@@ -1,0 +1,19 @@
+{{- /*
+Names the Substrate API flavor this release serves. The deployment-operator
+reads it before building devbox templates and keeps devboxes from becoming
+ready unless `interface` is the one it was built against, so a Substrate whose
+API moved on (or an upstream build without privileged actors) fails loudly
+instead of starting boxes that misbehave. Bump `interface` whenever the images
+change an API devboxes depend on, together with the operator's expectation.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: substrate-interface
+  namespace: {{ include "substrate.namespace" . }}
+  labels:
+    {{- include "substrate.labels" . | nindent 4 }}
+data:
+  interface: pluralsh.privileged-actors.v1
+  version: {{ include "substrate.version" . | quote }}
+  privilegedActors: {{ ternary "true" "false" (.Values.privilegedActors | default false) | quote }}

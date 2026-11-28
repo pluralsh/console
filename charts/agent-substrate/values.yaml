@@ -16,8 +16,9 @@ substrateVersion: ""
 objectstoreV1Support: auto
 
 image:
-  # -- Registry and repository prefix of the published Substrate images.
-  registry: ghcr.io/agent-substrate/substrate
+  # -- Registry and repository prefix of the published Substrate images: Plural's
+  # fork (github.com/pluralsh/substrate), which adds privileged actors.
+  registry: ghcr.io/pluralsh/substrate
   # -- Tag for every Substrate image. Defaults to substrateVersion.
   tag: ""
   pullPolicy: IfNotPresent
@@ -45,6 +46,11 @@ logLevel: info
 # -- Preview gates passed to every Substrate container as --preview=<a,b>
 # ("ALL" enables all of them). Empty passes `--preview=`.
 previewGates: []
+
+# -- Let WorkerPools opt into privileged containers (sandboxClasses[].allowPrivilegedActors), which devboxes use
+# to run rootful Docker, kind and k3s. false passes --disable-privileged-actors to ate-api-server and
+# ate-controller, so no worker runs one whatever its pool says, and devboxes fall back to rootless containers.
+privilegedActors: true
 
 # -- Coarse sizing, as ate-setup's --cluster-size: size0 or size10. size10
 # raises pod-certificate controller QPS, adds pgxpool parameters to the

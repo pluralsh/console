@@ -1,0 +1,63 @@
+#!/bin/sh
+# Starts the box's Docker daemon as root unless it is already running; /usr/local/bin/docker runs this through sudo.
+# The guest's filesystems are virtio-fs, which overlayfs can't use, so /var/lib/docker is an ext4 image mounted over a
+# loop device: DEVBOX_DOCKER_DISK, which the operator points at the home for Block homes, or the root filesystem.
+set -eu
+
+disk="${DEVBOX_DOCKER_DISK:-/var/lib/devbox/docker.ext4}"
+log=/var/log/dockerd.log
+
+exec 9> /run/devbox-dockerd.lock
+flock 9
+if /usr/bin/docker version > /dev/null 2>&1; then
+  exit 0
+fi
+
+# The box's /dev only holds the nodes Substrate creates.
+[ -e /dev/loop-control ] || mknod -m 0660 /dev/loop-control c 10 237
+for i in 0 1 2 3 4 5 6 7; do
+  [ -e "/dev/loop$i" ] || mknod -m 0660 "/dev/loop$i" b 7 "$i"
+done
+
+if ! mountpoint -q /var/lib/docker; then
+  dir="$(dirname "$disk")"
+  case "$dir" in
+    /home/dev | /home/dev/*) runuser -u dev -- mkdir -p "$dir" ;;
+    *) mkdir -p "$dir" ;;
+  esac
+  if [ ! -e "$disk" ]; then
+    # Sparse, so blocks are only allocated as Docker writes them: 90% of the filesystem holding it, capped at
+    # DEVBOX_DOCKER_DISK_GB (100 by default) since the root filesystem reports the node's disk.
+    size="$(df -P -k "$dir" | awk -v cap="${DEVBOX_DOCKER_DISK_GB:-100}" 'NR == 2 { s = int($2 * 0.9); c = cap * 1048576; print (s < c ? s : c) }')"
+    truncate -s "${size}K" "$disk.new"
+    mkfs.ext4 -q -m 0 -E lazy_itable_init=1,lazy_journal_init=1,nodiscard "$disk.new"
+    mv "$disk.new" "$disk"
+  else
+    e2fsck -p "$disk" > /dev/null || [ $? -lt 4 ]
+  fi
+  mkdir -p /var/lib/docker
+  mount -o loop "$disk" /var/lib/docker
+fi
+
+[ -e /sys/fs/cgroup/cgroup.controllers ] || mount -t cgroup2 cgroup2 /sys/fs/cgroup
+# cgroup v2 only delegates controllers from a non-root group with no processes of its own, so the box's processes move
+# into a child group first (as in Docker's dind image).
+if [ -e /sys/fs/cgroup/cgroup.type ]; then
+  mkdir -p /sys/fs/cgroup/init
+  xargs -rn1 < /sys/fs/cgroup/cgroup.procs > /sys/fs/cgroup/init/cgroup.procs 2> /dev/null || :
+fi
+sed -e 's/ / +/g' -e 's/^/+/' < /sys/fs/cgroup/cgroup.controllers > /sys/fs/cgroup/cgroup.subtree_control
+
+rm -f /var/run/docker.pid /var/run/docker.sock
+setsid dockerd > "$log" 2>&1 < /dev/null 9>&- &
+pid=$!
+tries=0
+until /usr/bin/docker version > /dev/null 2>&1; do
+  tries=$((tries + 1))
+  if [ "$tries" -gt 60 ] || ! kill -0 "$pid" 2> /dev/null; then
+    echo "dockerd did not start; the end of $log:" >&2
+    tail -n 20 "$log" >&2
+    exit 1
+  fi
+  sleep 1
+done

@@ -33,7 +33,10 @@ const (
 	DevboxAgentProbeConditionType       ConditionType = "AgentProbe"
 	DevboxGatewayReadyConditionType     ConditionType = "GatewayReady"
 	DevboxSubstrateInstallConditionType ConditionType = "SubstrateInstall"
-	DevboxDrainingConditionType         ConditionType = "Draining"
+	// DevboxSubstrateInterfaceConditionType is False while Substrate's substrate-interface ConfigMap is missing or
+	// names an API this operator wasn't built against; the runner builds no templates and isn't Ready meanwhile.
+	DevboxSubstrateInterfaceConditionType ConditionType = "SubstrateInterface"
+	DevboxDrainingConditionType           ConditionType = "Draining"
 	// DevboxEnvConditionType is False while a secret env var can't be resolved; instances start without it.
 	DevboxEnvConditionType ConditionType = "Env"
 )
@@ -185,7 +188,9 @@ type DevboxRunnerSpec struct {
 	AllowPublicEgress *bool `json:"allowPublicEgress,omitempty"`
 
 	// PackageServers opens egress to public package registries by ecosystem. All but Mise are on unless set to
-	// false.
+	// false. Their TLS passes through the egress proxy uninspected, since they're fetched without credentials, so
+	// clients that don't trust the box's egress CA (docker build steps, tools with bundled roots) reach
+	// them too. An httpAllowlist entry for one of their hosts takes precedence.
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:default={}
 	PackageServers *DevboxPackageServers `json:"packageServers,omitempty"`
@@ -196,8 +201,11 @@ type DevboxRunnerSpec struct {
 	// +kubebuilder:default={}
 	CloudProviders *DevboxCloudProviders `json:"cloudProviders,omitempty"`
 
-	// OCIRegistries opens egress to public container registries, for pulling images with podman, docker,
+	// OCIRegistries opens egress to public container registries, for pulling images with docker, kind,
 	// crane or helm. Docker Hub and GitHub Container Registry are on unless set to false.
+	// Like package servers, their TLS passes through the egress proxy uninspected, so kind nodes and nested
+	// containers that don't trust the box's egress CA can pull. An httpAllowlist entry for one of their hosts takes
+	// precedence.
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:default={}
 	OCIRegistries *DevboxOCIRegistries `json:"ociRegistries,omitempty"`
@@ -567,8 +575,8 @@ type DevboxWorkerPool struct {
 	// +kubebuilder:validation:Minimum=1
 	MaxInstances *int32 `json:"maxInstances,omitempty"`
 
-	// SandboxClass is the isolation technology. Immutable once the WorkerPool exists. Docker and Podman in the
-	// devbox-fat image only run on microvm.
+	// SandboxClass is the isolation technology. Immutable once the WorkerPool exists. Docker in the devbox-fat
+	// image only runs on microvm, and only where Agent Substrate allows privileged actors.
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:default=gvisor
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="sandboxClass is immutable"
@@ -1371,6 +1379,17 @@ func (in *DevboxRunnerSpec) CloudProviderHosts() []string {
 		if cloud.enabled {
 			out = append(out, cloudProviderHosts[cloud.name]...)
 		}
+	}
+	return out
+}
+
+// PassthroughPresetHosts are the preset hosts whose TLS passes through the egress proxy uninspected: the package
+// servers and OCI registries, which clients fetch from without credentials. Clients that don't trust the box's egress
+// CA, such as docker build steps, kind nodes and tools with bundled roots, then reach them too.
+func (in *DevboxRunnerSpec) PassthroughPresetHosts() map[string]bool {
+	out := map[string]bool{}
+	for _, h := range append(in.PackageServerHosts(), in.OCIRegistryHosts()...) {
+		out[h] = true
 	}
 	return out
 }

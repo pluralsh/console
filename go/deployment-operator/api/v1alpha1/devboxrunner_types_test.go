@@ -121,6 +121,19 @@ func TestEgressPresetHostsIncludeEveryPreset(t *testing.T) {
 	}
 }
 
+func TestPassthroughPresetHostsArePackageServersAndRegistries(t *testing.T) {
+	spec := &DevboxRunnerSpec{}
+	got := spec.PassthroughPresetHosts()
+	for _, h := range append(spec.PackageServerHosts(), spec.OCIRegistryHosts()...) {
+		if !got[h] {
+			t.Errorf("PassthroughPresetHosts() is missing %s", h)
+		}
+	}
+	if got["*.amazonaws.com"] || got["accounts.google.com"] {
+		t.Errorf("PassthroughPresetHosts() = %v, want no cloud or OAuth hosts", got)
+	}
+}
+
 func TestOAuthProviderHosts(t *testing.T) {
 	on, off := true, false
 	if got := (&DevboxRunnerSpec{}).OAuthProviderHosts(); got != nil {

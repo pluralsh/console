@@ -68,6 +68,7 @@
     },
     "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"] },
     "previewGates": { "$ref": "#/definitions/stringList" },
+    "privilegedActors": { "type": "boolean" },
     "clusterSize": { "type": "string", "enum": ["size0", "size10"] },
     "systemInfra": {
       "type": "object",

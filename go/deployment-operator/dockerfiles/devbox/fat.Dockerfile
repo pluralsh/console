@@ -66,6 +66,8 @@ ARG CRANE_VERSION=0.22.1
 ARG PLURAL_VERSION=0.12.69
 # renovate: datasource=github-releases depName=avivsinai/bitbucket-cli
 ARG BKT_VERSION=0.41.1
+# renovate: datasource=github-releases depName=kubernetes-sigs/kind
+ARG KIND_VERSION=0.33.0
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -107,6 +109,8 @@ RUN set -eux; \
     curl -fsSLO "${base}/${f}"; verify "${f}" "${base}/checksums.txt"; mkdir plural; tar -xzf "${f}" -C plural; install -m 0755 plural/plural /out/plural; \
     f="bkt_${BKT_VERSION}_linux_${carch}.tar.gz"; base="https://github.com/avivsinai/bitbucket-cli/releases/download/v${BKT_VERSION}"; \
     curl -fsSLO "${base}/${f}"; verify "${f}" "${base}/checksums.txt"; mkdir bkt; tar -xzf "${f}" -C bkt; install -m 0755 bkt/bkt /out/bkt; \
+    f="kind-linux-${arch}"; base="https://github.com/kubernetes-sigs/kind/releases/download/v${KIND_VERSION}"; \
+    curl -fsSLO "${base}/${f}"; verify "${f}" "${base}/${f}.sha256sum"; install -D -m 0755 "${f}" /kind/kind; \
     rm -rf /dl/*
 
 # ---------------------------------------------------------------------------
@@ -143,6 +147,11 @@ ARG AWS_CLI_VERSION=2.40.3
 # renovate: datasource=pypi depName=azure-cli
 ARG AZURE_CLI_VERSION=2.92.0
 ARG GCLOUD_VERSION=593.0.0
+# Docker's apt repository (download.docker.com/linux/debian).
+ARG DOCKER_VERSION=29.10.1
+ARG CONTAINERD_VERSION=2.4.2-4
+ARG DOCKER_BUILDX_VERSION=0.39.1
+ARG DOCKER_COMPOSE_VERSION=5.8.1
 
 USER root
 # Root build steps must not write caches into /home/dev (the workspace volume).
@@ -167,6 +176,7 @@ COPY --from=uv /uv /uvx /usr/local/bin/
 COPY --from=erlang /usr/local/lib/erlang /usr/local/lib/erlang
 COPY --from=erlang /usr/local/bin/rebar3 /usr/local/bin/rebar3
 COPY --from=devops /out/ /usr/local/bin/
+COPY --from=devops /kind/kind /usr/local/libexec/devbox/kind
 COPY --chmod=0755 deployment-operator/dockerfiles/devbox/rootfs/fat/usr/local/bin/ /usr/local/bin/
 
 ENV RUSTUP_HOME=/usr/local/rustup \
@@ -265,63 +275,37 @@ RUN set -eux; \
     cd /; rm -rf "${tmp}" /root/.config /root/.cache; \
     aws --version; gcloud --version > /dev/null; az version --output none
 
-# Containers: rootful Podman, with `docker`, `docker compose` and `docker-compose`
-# mapped onto it, on microVM boxes only (/usr/local/bin/podman refuses on
-# gVisor). /usr/local/bin/podman runs it as root through sudo in a user
-# namespace that maps every id onto itself (/usr/local/libexec/devbox/userns),
-# since Substrate never grants a box CAP_SYS_ADMIN. The microVM guest's
-# filesystems are virtio-fs, which overlayfs can't use as an upper layer, and it
-# has no /dev/fuse, so images use the vfs driver. It has no /dev/net/tun or
-# NET_ADMIN either, so containers share the box's network:
-# /usr/local/bin/podman-compose runs every compose service on it with service
-# names resolving to 127.0.0.1, and traffic leaves through the box's egress
-# policy. The guest masks parts of /proc and has no cgroup mount, so a container
-# can't mount a fresh procfs or get cgroups: containers bind-mount the box's
-# /proc in their own PID namespace and run without limits, and build steps use
-# buildah's chroot isolation.
-# Images, containers and volumes live on the box's root filesystem by default, not the home: a ZeroFS home turns
-# every fsync into an object-storage flush, which databases in compose stacks issue per commit. Every snapshot
-# carries the root filesystem, so they also grow each suspend and resume, and a new image starts them empty.
-# With a Block home the operator points CONTAINERS_STORAGE_CONF at storage.home.conf, which keeps them on the
-# home's cloud disk instead: snapshots stay small and they survive new images.
+# Containers: Docker Engine with buildx, compose and kind, on privileged microVM
+# boxes only: /usr/local/bin/docker refuses on gVisor and unprivileged boxes,
+# and otherwise starts dockerd as root on first use
+# (/usr/local/libexec/devbox/dockerd). dockerd keeps its data on an ext4 image
+# over a loop device, since overlayfs can't use the guest's virtio-fs
+# filesystems. The image lives on the root filesystem, not the home, since a
+# ZeroFS home turns every fsync into an object-storage flush. Every snapshot
+# carries the root filesystem, so with a Block home the operator points
+# DEVBOX_DOCKER_DISK at the home's cloud disk instead. /usr/local/bin/kind
+# mounts the box's CA bundle into kind's nodes so their containerd trusts the
+# egress proxy.
 COPY --chmod=0755 deployment-operator/dockerfiles/devbox/rootfs/fat/usr/local/libexec/devbox/ /usr/local/libexec/devbox/
 # hadolint ignore=DL3008
 RUN set -eux; \
+    install -d -m 0755 /etc/apt/keyrings; \
+    curl -fsSLo /etc/apt/keyrings/docker.asc https://download.docker.com/linux/debian/gpg; \
+    gpg --show-keys --with-colons /etc/apt/keyrings/docker.asc | grep -qx 'fpr:::::::::9DC858229FC7DD38854AE2D88D81803C0EBFCD88:'; \
+    . /etc/os-release; \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian ${VERSION_CODENAME} stable" \
+      > /etc/apt/sources.list.d/docker.list; \
+    dist="~debian.${VERSION_ID}~${VERSION_CODENAME}"; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      podman podman-docker podman-compose crun catatonit \
-      netavark aardvark-dns passt nftables; \
+      "docker-ce=5:${DOCKER_VERSION}-1${dist}" "docker-ce-cli=5:${DOCKER_VERSION}-1${dist}" \
+      "containerd.io=${CONTAINERD_VERSION}${dist}" \
+      "docker-buildx-plugin=${DOCKER_BUILDX_VERSION}-1${dist}" "docker-compose-plugin=${DOCKER_COMPOSE_VERSION}-1${dist}" \
+      iptables e2fsprogs; \
     rm -rf /var/lib/apt/lists/*; \
-    touch /etc/containers/nodocker; \
-    ln -s podman /usr/local/bin/docker; \
-    ln -s /usr/local/bin/podman-compose /usr/local/bin/docker-compose; \
-    printf '%s\n' \
-      '[storage]' \
-      'driver = "vfs"' \
-      'runroot = "/run/containers/storage"' \
-      'graphroot = "/var/lib/containers/storage"' \
-      > /etc/containers/storage.conf; \
-    sed 's|^graphroot = .*|graphroot = "/home/dev/.local/share/containers/rootful"|' \
-      /etc/containers/storage.conf > /etc/containers/storage.home.conf; \
-    mkdir -p /etc/containers/containers.conf.d; \
-    printf '%s\n' \
-      '[containers]' \
-      'netns = "host"' \
-      'cgroups = "disabled"' \
-      'mounts = ["type=bind,source=/proc,destination=/proc"]' \
-      'log_driver = "k8s-file"' \
-      '' \
-      '[engine]' \
-      'compose_warning_logs = false' \
-      'compose_providers = ["/usr/local/bin/podman-compose"]' \
-      'cgroup_manager = "cgroupfs"' \
-      'events_logger = "file"' \
-      'runtime = "crun"' \
-      '' \
-      '[engine.runtimes]' \
-      'crun = ["/usr/bin/crun"]' \
-      > /etc/containers/containers.conf.d/devbox.conf; \
-    podman --version; docker --version; podman-compose --version
+    mkdir -p /etc/docker; \
+    echo '{"group": "dev"}' > /etc/docker/daemon.json; \
+    docker --version; /usr/bin/docker compose version; /usr/bin/docker buildx version; kind version
 
 RUN jq --arg flavor fat \
       --arg go "${GO_VERSION}" --arg rust "${RUST_VERSION}" --arg java "${TEMURIN_TAG}" \
@@ -346,7 +330,6 @@ ENV HOME=/home/dev \
     AWS_PAGER="" \
     MISE_ERLANG_COMPILE=false \
     MISE_ERLANG_PRECOMPILED_OS=ubuntu-24.04 \
-    PODMAN_IGNORE_CGROUPSV1_WARNING=1 \
     PATH=/home/dev/.local/share/mise/shims:/home/dev/.local/bin:/home/dev/go/bin:/home/dev/.cargo/bin:/home/dev/.dotnet/tools:/usr/local/sbin:/usr/local/bin:/usr/local/cargo/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 USER 1000:1000

@@ -22,7 +22,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.initContainers[0].image
-          value: ghcr.io/agent-substrate/substrate/objectstore-plugin:v1.0.0
+          value: ghcr.io/pluralsh/substrate/objectstore-plugin:v1.0.1-plural.2
       - contains:
           path: spec.template.spec.initContainers[0].env
           content:

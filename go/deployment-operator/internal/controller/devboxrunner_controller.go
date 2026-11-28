@@ -137,6 +137,16 @@ func (r *DevboxRunnerReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{RequeueAfter: nextPoll}, nil
 	}
 
+	features, ok, err := r.checkSubstrateInterface(ctx, runner)
+	if err != nil || !ok {
+		if err != nil {
+			logger.Error(err, "unable to read the substrate interface")
+		}
+		r.markReady(runner)
+		r.trySyncConsole(ctx, runner)
+		return jitterRequeue(requeueDevboxRunnerError, jitter), nil
+	}
+
 	api, err := r.Substrate.For(ctx, runner)
 	if err != nil {
 		return r.substrateError(ctx, runner, err)
@@ -145,7 +155,7 @@ func (r *DevboxRunnerReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if err != nil {
 		return r.substrateError(ctx, runner, err)
 	}
-	if err := r.reconcileWorkerPool(ctx, api, runner); err != nil {
+	if err := r.reconcileWorkerPool(ctx, api, runner, features); err != nil {
 		utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxWorkerPoolReadyConditionType, metav1.ConditionFalse, v1alpha1.ErrorConditionReason, err.Error())
 		r.markReady(runner)
 		r.trySyncConsole(ctx, runner)
@@ -162,7 +172,7 @@ func (r *DevboxRunnerReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return jitterRequeue(requeueDevboxRunnerError, jitter), nil
 	}
 
-	if err := r.reconcileRevisions(ctx, api, runner, atespace, lo.FromPtr(runner.Status.ResolvedImage)); err != nil {
+	if err := r.reconcileRevisions(ctx, api, runner, atespace, lo.FromPtr(runner.Status.ResolvedImage), features); err != nil {
 		return r.substrateError(ctx, runner, err)
 	}
 	if err := r.gcRevisions(ctx, api, runner, atespace); err != nil {
@@ -259,6 +269,7 @@ func (r *DevboxRunnerReconciler) reconcileImage(ctx context.Context, runner *v1a
 
 func (r *DevboxRunnerReconciler) markReady(runner *v1alpha1.DevboxRunner) {
 	blocking := []v1alpha1.ConditionType{
+		v1alpha1.DevboxSubstrateInterfaceConditionType,
 		v1alpha1.DevboxImageContractConditionType,
 		v1alpha1.DevboxGatewayReadyConditionType,
 	}
@@ -420,6 +431,7 @@ func (r *DevboxRunnerReconciler) devboxAttributes(runner *v1alpha1.DevboxRunner,
 		return console.DevboxAttributes{}, err
 	}
 
+	passthrough := runner.Spec.PassthroughPresetHosts()
 	attrs := console.DevboxAttributes{
 		Name:                runner.ConsoleName(),
 		Image:               &image,
@@ -433,7 +445,11 @@ func (r *DevboxRunnerReconciler) devboxAttributes(runner *v1alpha1.DevboxRunner,
 		HTTPAllowlist: append(lo.Map(runner.Spec.HTTPAllowlist, func(e v1alpha1.DevboxHTTPAllowlistEntry, _ int) *console.DevboxHTTPAllowAttributes {
 			return &console.DevboxHTTPAllowAttributes{Host: e.Host, Port: lo.ToPtr(int64(lo.FromPtrOr(e.Port, 443))), Passthrough: e.Passthrough}
 		}), append(lo.Map(runner.Spec.EgressPresetHosts(), func(h string, _ int) *console.DevboxHTTPAllowAttributes {
-			return &console.DevboxHTTPAllowAttributes{Host: h, Port: lo.ToPtr(int64(443))}
+			attrs := &console.DevboxHTTPAllowAttributes{Host: h, Port: lo.ToPtr(int64(443))}
+			if passthrough[h] {
+				attrs.Passthrough = lo.ToPtr(true)
+			}
+			return attrs
 		}), publicEgressAttributes(runner)...)...),
 		IdlePolicy: devboxIdlePolicyAttributes(runner.Spec.IdlePolicy),
 		Autonomy:   devboxAutonomyAttributes(runner),

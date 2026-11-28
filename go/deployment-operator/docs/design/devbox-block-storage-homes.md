@@ -297,16 +297,16 @@ it. Homes only grow; lowering `spec.home.size` affects new homes only.
 ### Container storage
 
 Substrate carries a box's root filesystem changes in every snapshot (on microVM, as a tar of the rootfs upper
-layer), and the devbox images keep Podman's images,
-containers and volumes there by default, with the `vfs` driver, which stores every layer as a full copy. A few
-compose stacks can make every suspend and resume carry gigabytes. With a Block home, the operator sets
-`CONTAINERS_STORAGE_CONF=/etc/containers/storage.home.conf`, which keeps that storage at
-`/home/dev/.local/share/containers/rootful` instead. Snapshots shrink to the box's own changes, images survive new
-images of the box, and images the golden boot pulls ship in the seed. The costs:
+layer), and the devbox-fat image keeps Docker's images,
+containers and volumes there by default, in an ext4 image (`/var/lib/devbox/docker.ext4`) loop-mounted at
+`/var/lib/docker`. A few compose stacks or kind clusters can make every suspend and resume carry gigabytes. With a
+Block home, the operator sets `DEVBOX_DOCKER_DISK=/home/dev/.local/share/devbox/docker.ext4`, which keeps that image
+on the home instead. Snapshots shrink to the box's own changes, images survive new images of the box, and images the
+golden boot pulls ship in the seed. The costs:
 
-- Images count against `spec.home.size`, and `vfs` duplicates layers, so homes need more room than before.
-- Images built from a custom base need the same file, or need to set `CONTAINERS_STORAGE_CONF` themselves through
-  `spec.env`. The operator leaves the variable out when `spec.env` sets it.
+- Images count against `spec.home.size`: the ext4 image is sparse but may grow to 90% of the home.
+- Images built from a custom base need the same `docker` wrapper and `dockerd` script, or need to handle
+  `DEVBOX_DOCKER_DISK` themselves. The operator leaves the variable out when `spec.env` sets it.
 - ZeroFS and JuiceFS homes keep the root filesystem, because every fsync there is an object-storage round trip. A
   Snapshot home is snapshotted with the root filesystem anyway.
 

@@ -18,7 +18,7 @@
 // - protoc             v6.31.1
 // source: substrate/ateapi/ateapi.proto
 
-// Vendored from go.ate.dev/substrate@v1.0.0 api/ateapi/v1/ateapi.proto; only go_package differs.
+// Vendored from github.com/pluralsh/substrate@v1.0.1-plural.1 api/ateapi/v1/ateapi.proto; only go_package differs.
 // Regenerate with `make substrate-proto`. Importing go.ate.dev/substrate directly would force
 // k8s.io/* and otel upgrades on the whole operator module.
 

@@ -1,9 +1,10 @@
 # agent-substrate
 
-Installs [Agent Substrate](https://github.com/agent-substrate/substrate) from the published
-`ghcr.io/agent-substrate/substrate/<image>:<tag>` images, rendering what `ate-setup` applies from
-`manifests/ate-install` plus the secrets and config it generates imperatively. The default
-`appVersion` is Substrate **v1.0.0**.
+Installs [Agent Substrate](https://github.com/agent-substrate/substrate) from the
+`ghcr.io/pluralsh/substrate/<image>:<tag>` images of Plural's fork
+([pluralsh/substrate](https://github.com/pluralsh/substrate), upstream's release branch plus privileged
+actors), rendering what `ate-setup` applies from `manifests/ate-install` plus the secrets and config it
+generates imperatively. The default `appVersion` is **v1.0.1-plural.2**.
 
 It installs:
 
@@ -24,6 +25,7 @@ It installs:
 | Secrets hook | pre-install/pre-upgrade Job creating the CA pools, JWT pool, Postgres read-write password and authentication config |
 | NetworkPolicies | Substrate's default-deny plus per-component allows, and allows for CNPG and RustFS |
 | OTel | the shared `ate-otel-config` ConfigMap |
+| Interface sentinel | the `substrate-interface` ConfigMap, naming the Substrate API flavor (`pluralsh.privileged-actors.v1`) and whether privileged actors are allowed; the deployment-operator keeps devboxes from becoming ready unless it matches |
 
 There is no Redis: Substrate keeps all its state in Postgres and object storage.
 
@@ -255,7 +257,20 @@ End to end on a cluster (e.g. `hack/kind-up.sh`), in this order:
    ```
 
    `SubstrateInstall=False` names the missing setting; fix it with a `helm upgrade` of
-   agent-substrate and the operator re-checks on its next reconcile.
+   agent-substrate and the operator re-checks on its next reconcile. `SubstrateInterface=False`
+   means the `substrate-interface` ConfigMap is missing or names an API this operator wasn't built
+   against; until it matches, the runner builds no templates and isn't Ready. Install the
+   agent-substrate chart from the same console release as the operator.
+
+### Privileged devboxes
+
+With `privilegedActors: true` (the default) the operator puts `allowPrivilegedActors: true` on each
+runner's WorkerPool and builds templates whose devbox container is privileged
+(`securityContext.privileged`), so root under sudo can run rootful Docker, kind and k3s. The sandbox,
+not the container, stays the isolation boundary. `privilegedActors: false` passes
+`--disable-privileged-actors` to ate-api-server and ate-controller, so no worker runs a privileged
+container, and the operator goes back to unprivileged boxes with a fixed set of capabilities. Toggling
+it builds a new template revision for every runner.
 
 `hack/test.sh` runs the same three checks as the operator against every `ci/` file with
 `devboxes.enabled: true`.
@@ -383,10 +398,11 @@ Every value is documented in [`values.yaml`](values.yaml) and typed in
 | Key | Default | Description |
 | --- | --- | --- |
 | `substrateVersion` | chart `appVersion` | Substrate release; image tags and feature gates follow it |
-| `image.registry` | `ghcr.io/agent-substrate/substrate` | image prefix |
+| `image.registry` | `ghcr.io/pluralsh/substrate` | image prefix |
 | `image.tag` / `images.<name>.{repository,tag,digest}` | | per-image overrides |
 | `logLevel` | `info` | default log level |
 | `previewGates` | `[]` | `--preview` gates |
+| `privilegedActors` | `true` | let WorkerPools opt into privileged containers; `false` passes `--disable-privileged-actors` to ate-api-server and ate-controller |
 | `clusterSize` | `size0` | `size0` or `size10` |
 | `systemInfra.{cordon,nodeSelector,tolerations,affinity,topologySpreadConstraints}` | | system-infra scheduling |
 | `otel.endpoint`, `otel.extraEnv` | `""` | OTLP endpoint and extra OTel env |

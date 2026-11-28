@@ -106,6 +106,13 @@ func startDevboxEnv(t *testing.T) *devboxEnv {
 			t.Fatal(err)
 		}
 	}
+	// The agent-substrate chart's sentinel; without it no runner builds templates.
+	if err := c.Create(ctx, &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: substrateInterfaceConfigMap, Namespace: "ate-system"},
+		Data:       map[string]string{"interface": substrateInterface, "version": "v1.0.1-plural.1", "privilegedActors": "true"},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	// Every runner's homes are Block, so templates build only once the chart's class has passed its preflight.
 	if err := c.Create(ctx, &storagev1.StorageClass{
 		ObjectMeta: metav1.ObjectMeta{Name: v1alpha1.DevboxDefaultBlockStorageClass, Annotations: map[string]string{
@@ -427,7 +434,7 @@ func TestDevboxRunnerController(t *testing.T) {
 		replicas, _, _ := unstructured.NestedInt64(pool.Object, "spec", "replicas")
 		g.Expect(replicas).To(Equal(int64(1)))
 		classes, _, _ := unstructured.NestedSlice(pool.Object, "spec", "sandboxClasses")
-		g.Expect(classes).To(ConsistOf(HaveKeyWithValue("name", "gvisor")))
+		g.Expect(classes).To(ConsistOf(And(HaveKeyWithValue("name", "gvisor"), HaveKeyWithValue("allowPrivilegedActors", true))))
 		workerImage, _, _ := unstructured.NestedString(pool.Object, "spec", "workerImage")
 		g.Expect(workerImage).To(Equal("ghcr.io/example/ateworker-gvisor@sha256:abc"))
 		g.Expect(condition(runner, v1alpha1.DevboxWorkerPoolReadyConditionType).Status).To(Equal(metav1.ConditionFalse))
@@ -507,7 +514,8 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(tmpl.WorkerSelector.MatchLabels).To(Equal(map[string]string{"devboxes.plural.sh/runner.platform": "true"}))
 		g.Expect(pool.GetLabels()).To(HaveKeyWithValue("devboxes.plural.sh/runner.platform", "true"))
 		g.Expect(tmpl.Containers[0].WakeupProbe.HttpGet.Path).To(Equal("/readyz"))
-		g.Expect(tmpl.Containers[0].GetSecurityContext().GetCapabilities().GetAdd()).To(ConsistOf("SETUID", "SETGID", "SETFCAP", "DAC_OVERRIDE"))
+		g.Expect(tmpl.Containers[0].GetSecurityContext().GetPrivileged()).To(BeTrue())
+		g.Expect(tmpl.Containers[0].GetSecurityContext().GetCapabilities()).To(BeNil(), "Substrate rejects capabilities next to privileged")
 		g.Expect(tmpl.Resources.Limits.MemoryBytes).To(Equal(int64(4 << 30)))
 		g.Expect(tmpl.GoldenEgressPolicy).To(BeNil())
 
@@ -603,8 +611,10 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(runner.LatestRevision().Phase).To(Equal(v1alpha1.DevboxRevisionBuilding))
 		g.Expect(*runner.Status.TemplateRevision).To(Equal(int64(1)), "r1 keeps serving while r2 builds")
 		r2 := env.substrate.template(atespace, "platform-r2")
-		g.Expect(r2.GoldenEgressPolicy.Rules[0].Https.Hostnames).To(ContainElements("registry.npmjs.org", "proxy.golang.org", "repo.hex.pm"))
-		g.Expect(r2.GoldenEgressPolicy.Rules[0].Https.Hostnames).NotTo(ContainElement("index.crates.io"))
+		g.Expect(r2.GoldenEgressPolicy.Rules[0].Https.Hostnames).To(ContainElement("registry.npmjs.org"), "the allowlist entry wins over the package server preset")
+		passthrough := lo.FlatMap(r2.GoldenEgressPolicy.Rules, func(r *ateapi.EgressRule, _ int) []string { return r.GetTlsPassthrough().GetHostnames() })
+		g.Expect(passthrough).To(ContainElements("proxy.golang.org", "repo.hex.pm"))
+		g.Expect(passthrough).NotTo(ContainElements("registry.npmjs.org", "index.crates.io"))
 		g.Expect(r2.Containers[0].Env).To(ContainElement(&ateapi.EnvVar{Name: "MODE", Value: "dev"}))
 		g.Expect(r2.Containers[0].Env).NotTo(ContainElement(HaveField("Name", "API_TOKEN")), "secret env never enters the template")
 
@@ -1178,4 +1188,76 @@ func TestDevboxSubstrateInstallCheck(t *testing.T) {
 	problems, err = env.r.substrateInstallProblems(ctx)
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(problems).To(BeEmpty())
+}
+
+func TestDevboxSubstrateInterfaceCheck(t *testing.T) {
+	env := startDevboxEnv(t)
+	ctx := context.Background()
+	setInterface := func(t *testing.T, data map[string]string) {
+		cm := &corev1.ConfigMap{}
+		if err := env.client.Get(ctx, client.ObjectKey{Name: substrateInterfaceConfigMap, Namespace: "ate-system"}, cm); err != nil {
+			t.Fatal(err)
+		}
+		if data == nil {
+			if err := env.client.Delete(ctx, cm); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		cm.Data = data
+		if err := env.client.Update(ctx, cm); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("a privileged-actors Substrate makes boxes privileged", func(t *testing.T) {
+		g := NewWithT(t)
+		runner := &v1alpha1.DevboxRunner{}
+		features, ok, err := env.r.checkSubstrateInterface(ctx, runner)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(ok).To(BeTrue())
+		g.Expect(features.Privileged).To(BeTrue())
+		g.Expect(condition(runner, v1alpha1.DevboxSubstrateInterfaceConditionType)).To(HaveField("Status", metav1.ConditionTrue))
+		g.Expect(devboxSecurityContext(features).GetPrivileged()).To(BeTrue())
+	})
+
+	t.Run("disabled privileged actors fall back to capabilities", func(t *testing.T) {
+		g := NewWithT(t)
+		setInterface(t, map[string]string{"interface": substrateInterface, "version": "v1.0.1-plural.1", "privilegedActors": "false"})
+		runner := &v1alpha1.DevboxRunner{}
+		features, ok, err := env.r.checkSubstrateInterface(ctx, runner)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(ok).To(BeTrue())
+		g.Expect(features.Privileged).To(BeFalse())
+		sc := devboxSecurityContext(features)
+		g.Expect(sc.GetPrivileged()).To(BeFalse())
+		g.Expect(sc.GetCapabilities().GetAdd()).To(ConsistOf("SETUID", "SETGID", "SETFCAP", "DAC_OVERRIDE"))
+	})
+
+	t.Run("another interface blocks the runner", func(t *testing.T) {
+		g := NewWithT(t)
+		setInterface(t, map[string]string{"interface": "pluralsh.privileged-actors.v2", "version": "v1.1.0-plural.1"})
+		runner := &v1alpha1.DevboxRunner{}
+		_, ok, err := env.r.checkSubstrateInterface(ctx, runner)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(ok).To(BeFalse())
+		c := condition(runner, v1alpha1.DevboxSubstrateInterfaceConditionType)
+		g.Expect(c.Status).To(Equal(metav1.ConditionFalse))
+		g.Expect(c.Message).To(And(ContainSubstring("pluralsh.privileged-actors.v2"), ContainSubstring(substrateInterface)))
+	})
+
+	t.Run("a missing sentinel keeps the runner from becoming ready", func(t *testing.T) {
+		g := NewWithT(t)
+		setInterface(t, nil)
+		env.push(t, "devbox:v1")
+		runner := env.newRunner(t, "unregistered", "devbox:v1")
+		runner = env.reconcile(t, runner.Name, 3)
+		c := condition(runner, v1alpha1.DevboxSubstrateInterfaceConditionType)
+		g.Expect(c.Status).To(Equal(metav1.ConditionFalse))
+		g.Expect(c.Message).To(ContainSubstring("no ConfigMap ate-system/substrate-interface"))
+		g.Expect(runner.Status.Revisions).To(BeEmpty(), "no template is built against an unknown Substrate")
+		ready := condition(runner, v1alpha1.ReadyConditionType)
+		g.Expect(ready.Status).To(Equal(metav1.ConditionFalse))
+		g.Expect(ready.Message).To(ContainSubstring(string(v1alpha1.DevboxSubstrateInterfaceConditionType)))
+	})
 }

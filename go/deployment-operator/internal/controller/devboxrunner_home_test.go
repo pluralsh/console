@@ -76,7 +76,7 @@ func TestDevboxHomeVolumeSource(t *testing.T) {
 }
 
 func TestDevboxSystemEnv(t *testing.T) {
-	storageConf := &ateapi.EnvVar{Name: "CONTAINERS_STORAGE_CONF", Value: devboxContainerStorageConf}
+	dockerDisk := &ateapi.EnvVar{Name: devboxDockerDiskEnv, Value: devboxHomeDockerDisk}
 	for storage, onHome := range map[v1alpha1.DevboxHomeStorage]bool{
 		v1alpha1.DevboxHomeSnapshot: false,
 		v1alpha1.DevboxHomeJuiceFS:  false,
@@ -86,12 +86,12 @@ func TestDevboxSystemEnv(t *testing.T) {
 		t.Run(string(storage), func(t *testing.T) {
 			g := NewWithT(t)
 			runner := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{Home: &v1alpha1.DevboxHome{Storage: lo.ToPtr(storage)}}}
-			env := devboxSystemEnv(runner, "{}")
+			env := devboxSystemEnv(runner, "{}", substrateFeatures{})
 			g.Expect(env[0].GetName()).To(Equal(guest.EnvVar))
 			if onHome {
-				g.Expect(env).To(ContainElement(storageConf), "a Block home keeps container storage out of snapshots")
+				g.Expect(env).To(ContainElement(dockerDisk), "a Block home keeps Docker data out of snapshots")
 			} else {
-				g.Expect(env).NotTo(ContainElement(HaveField("Name", "CONTAINERS_STORAGE_CONF")), "container storage stays on the root filesystem")
+				g.Expect(env).NotTo(ContainElement(HaveField("Name", devboxDockerDiskEnv)), "Docker data stays on the root filesystem")
 			}
 		})
 	}
@@ -101,17 +101,17 @@ func TestDevboxSystemEnv(t *testing.T) {
 		runner := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{
 			Home: &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeBlock)},
 			Env: []v1alpha1.DevboxEnvVar{
-				{Name: "CONTAINERS_STORAGE_CONF", Value: lo.ToPtr("/etc/containers/storage.conf")},
+				{Name: devboxDockerDiskEnv, Value: lo.ToPtr("/var/lib/devbox/docker.ext4")},
 				{Name: devboxSandboxClassEnv, Value: lo.ToPtr("microvm")},
 			},
 		}}
-		g.Expect(devboxSystemEnv(runner, "{}")).To(HaveLen(1))
+		g.Expect(devboxSystemEnv(runner, "{}", substrateFeatures{})).To(HaveLen(1))
 	})
 
-	t.Run("names the sandbox class for the podman and docker wrappers", func(t *testing.T) {
+	t.Run("names the sandbox class for the docker wrapper", func(t *testing.T) {
 		g := NewWithT(t)
 		classEnv := func(runner *v1alpha1.DevboxRunner) *ateapi.EnvVar {
-			env, _ := lo.Find(devboxSystemEnv(runner, "{}"), func(e *ateapi.EnvVar) bool { return e.GetName() == devboxSandboxClassEnv })
+			env, _ := lo.Find(devboxSystemEnv(runner, "{}", substrateFeatures{}), func(e *ateapi.EnvVar) bool { return e.GetName() == devboxSandboxClassEnv })
 			return env
 		}
 		g.Expect(classEnv(&v1alpha1.DevboxRunner{}).GetValue()).To(Equal("gvisor"))
@@ -119,6 +119,14 @@ func TestDevboxSystemEnv(t *testing.T) {
 			SandboxClass: lo.ToPtr(v1alpha1.DevboxSandboxMicroVM),
 		}}}
 		g.Expect(classEnv(microvm).GetValue()).To(Equal("microvm"))
+	})
+
+	t.Run("tells the docker wrapper the box is privileged", func(t *testing.T) {
+		g := NewWithT(t)
+		runner := &v1alpha1.DevboxRunner{}
+		g.Expect(devboxSystemEnv(runner, "{}", substrateFeatures{})).NotTo(ContainElement(HaveField("Name", devboxPrivilegedEnv)))
+		g.Expect(devboxSystemEnv(runner, "{}", substrateFeatures{Privileged: true})).To(ContainElement(
+			And(HaveField("Name", devboxPrivilegedEnv), HaveField("Value", "true"))))
 	})
 }
 

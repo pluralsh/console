@@ -125,6 +125,15 @@ func TestRunnerFromCRDPackageServers(t *testing.T) {
 		t.Fatalf("go and ruby disabled, python defaulted: %v", custom)
 	}
 
+	for _, e := range RunnerFromCRD(&v1alpha1.DevboxRunner{}).HTTPAllowlist {
+		switch e.Host {
+		case "index.crates.io", "registry.npmjs.org", "files.pythonhosted.org", "registry-1.docker.io", "ghcr.io":
+			if !e.Passthrough {
+				t.Errorf("preset %s is intercepted, want TLS passthrough", e.Host)
+			}
+		}
+	}
+
 	none := RunnerFromCRD(&v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{
 		HTTPAllowlist:  []v1alpha1.DevboxHTTPAllowlistEntry{{Host: "example.com"}},
 		PackageServers: noPackages,

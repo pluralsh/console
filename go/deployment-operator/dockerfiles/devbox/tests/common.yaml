@@ -306,6 +306,6 @@ commandTests:
   # Left out on purpose (DBX-49).
   - name: excluded tools are absent
     command: sh
-    args: ["-c", "which agent-harness agent-mcpserver agent-bootstrap codebase-memory-mcp dockerd containerd; true"]
+    args: ["-c", "which agent-harness agent-mcpserver agent-bootstrap codebase-memory-mcp; true"]
     excludedOutput: [".+"]
 

@@ -58,6 +58,20 @@ func TestDevboxGoldenEgressPolicy(t *testing.T) {
 	g.Expect(scm.Https.Effects.ReplaceHeaders[0].CredentialUri).To(Equal("ate-secret://plural.sh/instances/golden.platform/scm/github.com"))
 	g.Expect(scm.Https.Effects.ReplaceHeaders[1].CredentialUri).To(Equal("ate-secret://plural.sh/instances/golden.platform/scm-token/github.com"))
 
+	passthrough := lo.FlatMap(policy.Rules, func(r *ateapi.EgressRule, _ int) []string { return r.GetTlsPassthrough().GetHostnames() })
+	g.Expect(passthrough).To(ContainElements("index.crates.io", "registry.npmjs.org", "registry-1.docker.io"), "package servers and OCI registries pass through")
+	g.Expect(hosts).NotTo(HaveKey("index.crates.io"))
+	g.Expect(hosts).NotTo(HaveKey("registry-1.docker.io"))
+
+	runner.Spec.HTTPAllowlist = append(runner.Spec.HTTPAllowlist, v1alpha1.DevboxHTTPAllowlistEntry{Host: "registry.npmjs.org"})
+	policy = devboxGoldenEgressPolicy(runner)
+	g.Expect(lo.ContainsBy(policy.Rules, func(r *ateapi.EgressRule) bool {
+		return lo.Contains(r.GetHttps().GetHostnames(), "registry.npmjs.org")
+	})).To(BeTrue(), "an allowlist entry for a package server takes precedence")
+	g.Expect(lo.ContainsBy(policy.Rules, func(r *ateapi.EgressRule) bool {
+		return lo.Contains(r.GetTlsPassthrough().GetHostnames(), "registry.npmjs.org")
+	})).To(BeFalse(), "Substrate rejects two rules on one host and port")
+
 	runner.Spec.AllowPublicEgress = lo.ToPtr(true)
 	policy = devboxGoldenEgressPolicy(runner)
 	g.Expect(policy.Rules).To(ContainElements(
