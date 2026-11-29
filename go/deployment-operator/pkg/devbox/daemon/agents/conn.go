@@ -340,6 +340,7 @@ func (m *Manager) detachSessionsLocked(t devboxv1.AgentType) {
 					StopReason: "error", UpdatedAt: timestamppb.New(m.clock.Now())})
 			}
 			s.tasks, s.autonomousTurn = nil, ""
+			m.busyChanged()
 			m.endInferredTurnLocked(s, "error")
 		}
 	}

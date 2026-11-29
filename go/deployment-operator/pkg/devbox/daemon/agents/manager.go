@@ -85,6 +85,9 @@ type Options struct {
 	OnAgentProcess func(agent devboxv1.AgentType, started bool)
 	// ReviewClient calls the AI proxy's decisions route for reviewed AUTO; http.DefaultClient when nil.
 	ReviewClient *http.Client
+	// OnBusyChange is told BusyReasons may have changed (a background command started or ended). It's called
+	// under the manager's locks, so it must not block or call back in.
+	OnBusyChange func()
 }
 
 // Manager owns every agent connection, thread and subagent session in the instance.
@@ -470,6 +473,12 @@ func (m *Manager) BusyReasons(now time.Time) []*devboxv1.BusyReason {
 		return out[i].GetTerminalId() < out[j].GetTerminalId()
 	})
 	return out
+}
+
+func (m *Manager) busyChanged() {
+	if m.opts.OnBusyChange != nil {
+		m.opts.OnBusyChange()
+	}
 }
 
 // commandReasonsLocked reports the commands agents still run, which outlive turns: background tasks (a backgrounded

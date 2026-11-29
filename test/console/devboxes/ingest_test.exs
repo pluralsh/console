@@ -72,6 +72,22 @@ defmodule Console.Devboxes.IngestTest do
       assert [%{"kind" => "agent_turn", "thread_id" => "6bb88f0c"}, %{"kind" => "totally_new_kind_" <> _}] =
                refetch(inst).idle_state.busy_reasons
     end
+
+    test "it broadcasts changed busy reasons, but not a moved deadline" do
+      inst = insert(:devbox_instance, status: :running)
+      cluster = inst.devbox.cluster
+      job = fn id, until -> %{kind: :BUSY_REASON_KIND_TERMINAL_JOB, thread_id: "t1", terminal_id: id, until: until} end
+      now = Timex.now()
+
+      Ingest.heartbeat(%{instances: [%{instance_id: inst.id, idle: %{idle: false, busy_reasons: [job.("bg-1", now)]}}]}, cluster)
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{idle_state: %{busy_reasons: [_]}}}}
+
+      Ingest.heartbeat(%{instances: [%{instance_id: inst.id, idle: %{idle: false, busy_reasons: [job.("bg-1", Timex.shift(now, minutes: 1))]}}]}, cluster)
+      refute_receive {:event, %PubSub.DevboxInstanceUpdated{}}
+
+      Ingest.heartbeat(%{instances: [%{instance_id: inst.id, idle: %{idle: false, busy_reasons: []}}]}, cluster)
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{idle_state: %{busy_reasons: []}}}}
+    end
   end
 
   describe "#report_instance_status/2" do
@@ -90,6 +106,15 @@ defmodule Console.Devboxes.IngestTest do
       assert updated.actor_ref == "actor-1"
       assert updated.started_at
       assert_receive {:event, %PubSub.DevboxInstanceUpdated{}}
+    end
+
+    test "a running report broadcasts the busy reasons it carries" do
+      inst = insert(:devbox_instance, status: :running, status_generation: 1)
+
+      {:ok, _} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_RUNNING,
+        idle: %{idle: false, busy_reasons: [%{kind: :BUSY_REASON_KIND_TERMINAL_JOB, thread_id: "t1", terminal_id: "bg-1"}]}}, inst.devbox.cluster)
+
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{idle_state: %{busy_reasons: [%{"terminal_id" => "bg-1"}]}}}}
     end
 
     test "a suspend explains its reason, including ones console has no atom for" do

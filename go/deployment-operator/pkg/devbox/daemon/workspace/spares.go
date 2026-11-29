@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/gitutil"
 )
 
@@ -66,25 +68,43 @@ func (m *Manager) fillSpares(ctx context.Context) {
 			m.dropWorktree(ctx, filepath.Join(m.opts.Home, strings.TrimSuffix(name, partialSuffix)), p)
 		}
 	}
+	var g errgroup.Group
+	g.SetLimit(worktreeParallelism)
 	for _, name := range names {
-		if ctx.Err() != nil {
-			return
-		}
 		src, spare := filepath.Join(m.opts.Home, name), filepath.Join(dir, name)
 		if gitutil.IsRepo(spare) {
 			continue
 		}
-		tmp := spare + partialSuffix
-		if _, err := gitutil.Run(ctx, src, "worktree", "add", "--quiet", "--detach", tmp, "HEAD"); err != nil {
-			m.log.Warn("checking out a spare worktree", "repo", name, "err", err)
-			m.dropWorktree(ctx, src, tmp)
-			continue
-		}
-		if err := m.moveWorktree(ctx, src, tmp, spare); err != nil {
-			m.log.Warn("checking out a spare worktree", "repo", name, "err", err)
-			m.dropWorktree(ctx, src, tmp)
+		g.Go(func() error {
+			if ctx.Err() != nil {
+				return nil
+			}
+			defer m.stepDone(stepWorktrees)
+			tmp := spare + partialSuffix
+			if _, err := gitutil.Run(ctx, src, "worktree", "add", "--quiet", "--detach", tmp, "HEAD"); err != nil {
+				m.log.Warn("checking out a spare worktree", "repo", name, "err", err)
+				m.dropWorktree(ctx, src, tmp)
+				return nil
+			}
+			if err := m.moveWorktree(ctx, src, tmp, spare); err != nil {
+				m.log.Warn("checking out a spare worktree", "repo", name, "err", err)
+				m.dropWorktree(ctx, src, tmp)
+			}
+			return nil
+		})
+	}
+	_ = g.Wait()
+}
+
+// missingSpares counts the main checkouts without a spare worktree, which FillSpares checks out.
+func (m *Manager) missingSpares() int {
+	n := 0
+	for _, c := range m.CheckoutInfo() {
+		if !gitutil.IsRepo(filepath.Join(m.sparesDir(), c.GetName())) {
+			n++
 		}
 	}
+	return n
 }
 
 // takeSpare moves the repository's spare worktree to dst on branch, created at the main checkout's HEAD unless it

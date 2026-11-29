@@ -1,4 +1,4 @@
-import { TerminalIcon } from '@pluralsh/design-system'
+import { CliIcon } from '@pluralsh/design-system'
 import { ComposerShelf } from 'components/workbenches/common/ComposerShelf'
 import { TRUNCATE } from 'components/utils/truncate'
 import { Body2P } from 'components/utils/typography/Text'
@@ -23,7 +23,7 @@ export function DevboxBackgroundCommands({
             key={id}
             title={label}
           >
-            <TerminalIcon
+            <CliIcon
               size={12}
               color="icon-xlight"
               css={{ flexShrink: 0 }}

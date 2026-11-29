@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -394,6 +395,60 @@ func TestIdlenessDoesNotOutliveASuspend(t *testing.T) {
 	inst.mu.Unlock()
 	if idle != nil {
 		t.Fatalf("heartbeats would still carry the suspended run's idleness: %v", idle)
+	}
+}
+
+func TestBusyReasonChangesReachConsoleInOrder(t *testing.T) {
+	h := newHarness(t, nil)
+	h.running("inst-1")
+	f := &forwarder{g: h.g, inst: h.g.get("inst-1")}
+	reports := func() []*devboxv1.ReportInstanceStatusRequest {
+		h.ingest.mu.Lock()
+		defer h.ingest.mu.Unlock()
+		var out []*devboxv1.ReportInstanceStatusRequest
+		for _, s := range h.ingest.statuses {
+			if s.GetIdle() != nil {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	wait := func(n int) []*devboxv1.ReportInstanceStatusRequest {
+		t.Helper()
+		for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if got := reports(); len(got) >= n {
+				return got
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%d idle reports, want %d", len(reports()), n)
+			}
+		}
+	}
+	task := func(id string, until time.Time) *devboxv1.BusyReason {
+		return &devboxv1.BusyReason{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB, ThreadId: "t1", TerminalId: id,
+			Until: timestamppb.New(until)}
+	}
+	now := time.Now()
+	f.setIdle(&devboxv1.IdleState{BusyReasons: []*devboxv1.BusyReason{task("bg-1", now)}})
+	wait(1)
+	// still busy, but the shelf gained a command: console hears it without waiting for a heartbeat
+	f.setIdle(&devboxv1.IdleState{BusyReasons: []*devboxv1.BusyReason{task("bg-1", now), task("bg-2", now)}})
+	wait(2)
+	// a moving deadline alone isn't news
+	f.setIdle(&devboxv1.IdleState{BusyReasons: []*devboxv1.BusyReason{task("bg-1", now.Add(time.Minute)), task("bg-2", now)}})
+	for i := range 5 {
+		f.setIdle(&devboxv1.IdleState{BusyReasons: []*devboxv1.BusyReason{task("bg-"+strconv.Itoa(i+3), now)}})
+	}
+	f.setIdle(&devboxv1.IdleState{Idle: true})
+	time.Sleep(200 * time.Millisecond)
+	got := reports()
+	if last := got[len(got)-1]; !last.GetIdle().GetIdle() || len(last.GetIdle().GetBusyReasons()) != 0 {
+		t.Fatalf("console was left with %v, not the newest state", last.GetIdle())
+	}
+	for _, r := range got[2:] {
+		if rs := r.GetIdle().GetBusyReasons(); len(rs) == 2 && rs[0].GetUntil().AsTime().After(now) {
+			t.Fatal("a moved deadline was reported")
+		}
 	}
 }
 

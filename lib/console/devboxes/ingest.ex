@@ -88,6 +88,7 @@ defmodule Console.Devboxes.Ingest do
         inst
         |> DevboxInstance.changeset(%{idle_state: idle_state(idle)})
         |> Repo.update()
+        |> notify_idle(inst)
       false -> :ok
     end
   end
@@ -154,6 +155,20 @@ defmodule Console.Devboxes.Ingest do
         |> when_ok(& {:unchanged, &1})
     end
   end
+
+  # clients show idleness and the busy reasons (an agent's background commands, clone progress), so a heartbeat
+  # changing either is broadcast; a busy reason's moving `until` alone isn't
+  defp notify_idle({:ok, new} = res, old) do
+    if idle_changed?(old, new), do: Devboxes.notify(res, :update), else: res
+  end
+  defp notify_idle(res, _), do: res
+
+  defp idle_changed?(%DevboxInstance{idle_state: old}, %DevboxInstance{idle_state: new}),
+    do: idle_key(old) != idle_key(new)
+
+  defp idle_key(%{idle: idle, idle_since: since, busy_reasons: reasons}),
+    do: {idle, since && DateTime.to_unix(since, :microsecond), Enum.map(reasons || [], &Map.drop(&1, ["until", :until]))}
+  defp idle_key(_), do: nil
 
   defp revoke_if_ended(%DevboxInstance{} = inst) do
     case DevboxInstance.terminal?(inst) do

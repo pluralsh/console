@@ -47,12 +47,12 @@ export function ComposerShelf({
         triggerWrapperStyles={{
           width: '100%',
           paddingRight: theme.spacing.medium,
-          '.icon': { width: 10, color: theme.colors['icon-xlight'] },
+          '.icon': { width: 10, color: theme.colors['icon-light'] },
         }}
         trigger={
           <ShelfHeaderSC>
-            <Body2P $color="text-primary-disabled">{title}</Body2P>
-            {aside && <Body2P $color="text-primary-disabled">{aside}</Body2P>}
+            <Body2P $color="text-light">{title}</Body2P>
+            {aside && <Body2P $color="text-xlight">{aside}</Body2P>}
           </ShelfHeaderSC>
         }
       >

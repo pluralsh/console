@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -360,25 +361,55 @@ func homeConditionDetail(msg string) *devboxv1.ErrorDetail {
 	return &devboxv1.ErrorDetail{Message: msg, Metadata: map[string]string{"type": homeCondition, "severity": "error"}}
 }
 
+// setIdle records the daemon's idle state and sends console any change clients show (idleness and busy reasons,
+// such as an agent's background commands) right away rather than with the next heartbeat.
 func (f *forwarder) setIdle(idle *devboxv1.IdleState) {
 	inst := f.inst
 	inst.mu.Lock()
-	changed := inst.idle == nil || inst.idle.GetIdle() != idle.GetIdle()
+	changed := inst.idle == nil || idleKey(inst.idle) != idleKey(idle)
 	inst.idle = idle
-	rec := inst.rec
+	inst.idleDirty = inst.idleDirty || changed
+	start := inst.idleDirty && !inst.idleReporting
+	inst.idleReporting = inst.idleReporting || start
 	inst.mu.Unlock()
-	if changed && rec.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
-		f.g.goBackground(func(ctx context.Context) {
-			f.g.report(ctx, &devboxv1.ReportInstanceStatusRequest{
-				InstanceId:       inst.ID,
-				Status:           devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING,
-				ActorId:          rec.ActorID(),
-				ImageDigest:      rec.ImageDigest,
-				TemplateRevision: rec.TemplateRevision,
-				Idle:             idle,
-			})
+	if start {
+		f.g.goBackground(f.reportIdle)
+	}
+}
+
+// reportIdle sends console the latest idle state until it has the newest: one loop per instance, so reports
+// can't land out of order and leave console with an older state.
+func (f *forwarder) reportIdle(ctx context.Context) {
+	inst := f.inst
+	for {
+		inst.mu.Lock()
+		rec, idle := inst.rec, inst.idle
+		if !inst.idleDirty || rec.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
+			inst.idleReporting = false
+			inst.mu.Unlock()
+			return
+		}
+		inst.idleDirty = false
+		inst.mu.Unlock()
+		f.g.report(ctx, &devboxv1.ReportInstanceStatusRequest{
+			InstanceId:       inst.ID,
+			Status:           devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING,
+			ActorId:          rec.ActorID(),
+			ImageDigest:      rec.ImageDigest,
+			TemplateRevision: rec.TemplateRevision,
+			Idle:             idle,
 		})
 	}
+}
+
+// idleKey identifies what clients show of an idle state: idleness and the busy reasons, not their moving deadlines.
+func idleKey(st *devboxv1.IdleState) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%v|%d", st.GetIdle(), st.GetIdleSince().AsTime().UnixNano())
+	for _, r := range st.GetBusyReasons() {
+		fmt.Fprintf(&b, "|%d:%s:%s:%s", r.GetKind(), r.GetDetail(), r.GetThreadId(), r.GetTerminalId())
+	}
+	return b.String()
 }
 
 // flush sends a batch to console's index and acknowledges it.

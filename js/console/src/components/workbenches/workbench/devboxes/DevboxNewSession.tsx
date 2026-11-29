@@ -21,7 +21,11 @@ import {
 } from './DevboxChips'
 import { DevboxComposer } from './DevboxComposer'
 import { DevboxCloneProgress } from './DevboxCloneProgress'
-import { cloneProgress, isInstanceLive, isInstanceTerminal } from './devboxIdle'
+import {
+  hydrationProgress,
+  isInstanceLive,
+  isInstanceTerminal,
+} from './devboxIdle'
 import { AutonomyPillSelect, PillSelect } from './DevboxPromptPills'
 import {
   agentLabel,
@@ -79,7 +83,7 @@ export function DevboxNewSession({
   const { start, error } = useStartDevboxThread(instance)
   const live = isInstanceLive(instance.status)
   const terminal = isInstanceTerminal(instance.status)
-  const cloning = live ? cloneProgress(instance.idleState) : null
+  const hydrating = live ? hydrationProgress(instance.idleState) : null
   const { listFiles, searchFiles } = useDevboxWorkspaceApi(
     live ? instance.id : null
   )
@@ -93,7 +97,7 @@ export function DevboxNewSession({
         </CaptionP>
       ) : (
         <>
-          {cloning && <DevboxCloneProgress progress={cloning} />}
+          {hydrating && <DevboxCloneProgress progress={hydrating} />}
           <DevboxComposer
             draftKey={`new:${instance.id}`}
             insertsFor={instance.id}
@@ -101,10 +105,12 @@ export function DevboxNewSession({
             listFiles={listFiles}
             searchFiles={searchFiles}
             autoFocus
-            disabled={!live || !agent || !!cloning}
+            disabled={!live || !agent || !!hydrating}
             placeholder={
-              cloning
-                ? 'Waiting for the repositories to finish cloning'
+              hydrating
+                ? hydrating.step === 'worktrees'
+                  ? 'Waiting for the worktrees to be set up'
+                  : 'Waiting for the repositories to finish cloning'
                 : live
                   ? `Tell ${agentLabel(agent)} what to do, / for commands or @ for files`
                   : 'You can start a session once the instance is running'

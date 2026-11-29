@@ -6,10 +6,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/gitutil"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/internal/gittest"
 )
 
@@ -85,16 +88,58 @@ func newWorkspace(t *testing.T) (*Manager, string) {
 	return m, home
 }
 
-func TestHydrationReportsCloneProgress(t *testing.T) {
-	m, _ := newWorkspace(t)
+// recordProgress collects what the hydration busy reason says at each OnProgress ("done" once it's gone).
+func recordProgress(m *Manager) func() []string {
+	var mu sync.Mutex
 	var seen []string
 	m.opts.OnProgress = func() {
 		detail := "done"
 		if rs := m.BusyReasons(); len(rs) == 1 && rs[0].GetTerminalId() == HydrationReasonID {
 			detail = rs[0].GetDetail()
 		}
-		seen = append(seen, detail)
+		mu.Lock()
+		defer mu.Unlock()
+		if len(seen) == 0 || seen[len(seen)-1] != detail {
+			seen = append(seen, detail)
+		}
 	}
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(seen)
+	}
+}
+
+// checkProgress requires seen to step through want in order, with every step's start and end and "done": clones
+// finishing together can skip a count between.
+func checkProgress(t *testing.T, seen []string, want ...string) {
+	t.Helper()
+	// only a count between a step's first and last can be skipped
+	skippable := func(w string) bool {
+		done, total, ok := strings.Cut(w[strings.LastIndex(w, " ")+1:], "/")
+		return ok && done != "0" && done != total
+	}
+	i := 0
+	for _, s := range seen {
+		for i < len(want) && want[i] != s {
+			if !skippable(want[i]) {
+				t.Fatalf("progress %q skipped %q (want %q)", seen, want[i], want)
+			}
+			i++
+		}
+		if i == len(want) {
+			t.Fatalf("progress %q, want %q", seen, want)
+		}
+		i++
+	}
+	if i != len(want) {
+		t.Fatalf("progress %q stopped short of %q", seen, want)
+	}
+}
+
+func TestHydrationReportsCloneProgress(t *testing.T) {
+	m, _ := newWorkspace(t)
+	seen := recordProgress(m)
 	src := t.TempDir()
 	api := gittest.Repo(t, filepath.Join(src, "acme", "api"), map[string]string{"main.go": "package main\n"})
 	web := gittest.Repo(t, filepath.Join(src, "acme", "web"), map[string]string{"index.html": "<html>\n"})
@@ -102,13 +147,32 @@ func TestHydrationReportsCloneProgress(t *testing.T) {
 	if err := m.Hydrate(context.Background(), []*devboxv1.RepositorySpec{{Url: api}, {Url: web}}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"cloning repositories 0/2", "cloning repositories 1/2", "cloning repositories 2/2", "done"}
-	if strings.Join(seen, ",") != strings.Join(want, ",") {
-		t.Fatalf("progress %q, want %q", seen, want)
-	}
+	checkProgress(t, seen(), "cloning repositories 0/2", "cloning repositories 1/2", "cloning repositories 2/2", "done")
 	if rs := m.BusyReasons(); len(rs) != 0 {
 		t.Fatalf("still busy after hydrating: %v", rs)
 	}
+}
+
+func TestHydrationPreparesSparesBeforeThreadsStart(t *testing.T) {
+	m, home := newWorkspace(t)
+	m.opts.Spawn = func(f func(context.Context)) { go f(context.Background()) }
+	seen := recordProgress(m)
+	src := t.TempDir()
+	var repos []*devboxv1.RepositorySpec
+	for _, name := range []string{"api", "web", "docs"} {
+		repos = append(repos, &devboxv1.RepositorySpec{Url: gittest.Repo(t, filepath.Join(src, "acme", name), map[string]string{"README.md": name + "\n"})})
+	}
+
+	if err := m.Hydrate(context.Background(), repos); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"api", "web", "docs"} {
+		if !gitutil.IsRepo(filepath.Join(home, ThreadsDir, SparesDir, name)) {
+			t.Errorf("no spare of %s once hydration ends", name)
+		}
+	}
+	checkProgress(t, seen(), "cloning repositories 0/3", "cloning repositories 1/3", "cloning repositories 2/3", "cloning repositories 3/3",
+		"preparing worktrees 0/3", "preparing worktrees 1/3", "preparing worktrees 2/3", "preparing worktrees 3/3", "done")
 }
 
 func TestHydrationCollision(t *testing.T) {

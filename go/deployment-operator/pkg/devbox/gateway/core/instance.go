@@ -72,19 +72,21 @@ type Instance struct {
 	// op serializes lifecycle operations (provision, suspend, resume, snapshot, cancel).
 	op sync.Mutex
 
-	mu          sync.Mutex
-	rec         Record
-	req         *devboxv1.CreateInstanceRequest
-	runner      *Runner
-	leases      []*devboxv1.Lease
-	leaseGen    uint64
-	idle        *devboxv1.IdleState
-	conditions  map[string]*devboxv1.ErrorDetail
-	aggregate   *devboxv1.InstanceAggregate
-	lastContact time.Time
-	awakeSince  time.Time
-	fwd         *forwarder
-	suspending  bool
+	mu       sync.Mutex
+	rec      Record
+	req      *devboxv1.CreateInstanceRequest
+	runner   *Runner
+	leases   []*devboxv1.Lease
+	leaseGen uint64
+	idle     *devboxv1.IdleState
+	// idleDirty is an idle state console hasn't been sent; idleReporting, that a reportIdle loop is sending it
+	idleDirty, idleReporting bool
+	conditions               map[string]*devboxv1.ErrorDetail
+	aggregate                *devboxv1.InstanceAggregate
+	lastContact              time.Time
+	awakeSince               time.Time
+	fwd                      *forwarder
+	suspending               bool
 	// probing is set while confirmUnresponsive checks a silent daemon.
 	probing bool
 	// homeRemounted is when remountHome last resumed the instance.

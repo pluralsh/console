@@ -356,6 +356,7 @@ func (m *Manager) applyStateLocked(s *session, ch acp.Change) {
 func (m *Manager) setForegroundLocked(s *session, fg *devboxv1.ForegroundState) {
 	s.foreground = fg
 	m.markDirtyLocked(s)
+	m.busyChanged()
 	payload := acp.Object{"sessionUpdate": acp.StateUpdate, "state": foregroundName(fg.GetState())}
 	if fg.GetStopReason() != "" {
 		payload["stopReason"] = fg.GetStopReason()
@@ -394,6 +395,7 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 	}
 	if acp.AsyncTaskEnded(state) {
 		delete(s.tasks, id)
+		m.busyChanged()
 		return
 	}
 	if _, ok := s.tasks[id]; ok || !spawned {
@@ -407,6 +409,7 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 		label = "background task"
 	}
 	setTask(s, id, label)
+	m.busyChanged()
 }
 
 func setTask(s *session, id, label string) {
@@ -457,6 +460,7 @@ func (m *Manager) backgroundLocked(s *session, items []any) {
 			setTask(s, v2BackgroundPrefix+acp.Str(o, "type")+":"+id, label)
 		}
 	}
+	m.busyChanged()
 }
 
 func foregroundName(k devboxv1.ForegroundStateKind) string {

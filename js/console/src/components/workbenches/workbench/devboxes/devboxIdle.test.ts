@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 
 import {
   busyReasonLabel,
-  cloneProgress,
   getDevboxAwakeStatus,
+  hydrationProgress,
   threadCommands,
 } from './devboxIdle'
 
@@ -23,26 +23,38 @@ describe('busyReasonLabel', () => {
   })
 })
 
-describe('cloneProgress', () => {
-  const hydrating = {
+describe('hydrationProgress', () => {
+  const hydrating = (detail: string) => ({
     kind: 'process_activity',
     terminal_id: 'workspace-hydration',
-    detail: 'cloning repositories 3/12',
-  }
+    detail,
+  })
 
   it('reads a first boot clone progress', () => {
-    expect(cloneProgress({ busyReasons: [hydrating] })).toEqual({
+    const cloning = hydrating('cloning repositories 3/12')
+    expect(hydrationProgress({ busyReasons: [cloning] })).toEqual({
+      step: 'cloning',
       done: 3,
       total: 12,
     })
-    expect(busyReasonLabel(hydrating)).toBe('cloning repositories')
+    expect(busyReasonLabel(cloning)).toBe('cloning repositories')
   })
 
-  it('is null once cloning is over', () => {
+  it('reads the worktrees prepared after cloning', () => {
+    const preparing = hydrating('preparing worktrees 5/23')
+    expect(hydrationProgress({ busyReasons: [preparing] })).toEqual({
+      step: 'worktrees',
+      done: 5,
+      total: 23,
+    })
+    expect(busyReasonLabel(preparing)).toBe('preparing worktrees')
+  })
+
+  it('is null once hydration is over', () => {
     expect(
-      cloneProgress({ busyReasons: [{ kind: 'process_activity' }] })
+      hydrationProgress({ busyReasons: [{ kind: 'process_activity' }] })
     ).toBeNull()
-    expect(cloneProgress(null)).toBeNull()
+    expect(hydrationProgress(null)).toBeNull()
   })
 })
 

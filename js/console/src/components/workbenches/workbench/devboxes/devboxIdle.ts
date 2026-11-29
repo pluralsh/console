@@ -81,28 +81,42 @@ const BUSY_REASON_LABELS: Record<string, string> = {
   pending_interaction: 'waiting on you',
 }
 
-// the daemon's workspace.HydrationReasonID: a first boot cloning its repositories, "cloning repositories <done>/<total>"
+// the daemon's workspace.HydrationReasonID: a first boot setting up until
+// sessions can start, "cloning repositories <done>/<total>" then "preparing
+// worktrees <done>/<total>"
 const HYDRATION_REASON_ID = 'workspace-hydration'
 
-export type DevboxCloneProgress = { done: number; total: number }
+export type DevboxHydrationProgress = {
+  step: 'cloning' | 'worktrees'
+  done: number
+  total: number
+}
 
-export function cloneProgress(
+export function hydrationProgress(
   idleState: Nullable<
     Pick<NonNullable<DevboxInstanceFragment['idleState']>, 'busyReasons'>
   >
-): Nullable<DevboxCloneProgress> {
+): Nullable<DevboxHydrationProgress> {
   const reason = idleState?.busyReasons?.find(
     (r) => r?.terminal_id === HYDRATION_REASON_ID
   )
   if (!reason) return null
-  const [, done, total] = /(\d+)\/(\d+)/.exec(`${reason.detail ?? ''}`) ?? []
-  return { done: Number(done ?? 0), total: Number(total ?? 0) }
+  const detail = `${reason.detail ?? ''}`
+  const [, done, total] = /(\d+)\/(\d+)/.exec(detail) ?? []
+  return {
+    step: detail.startsWith('preparing worktrees') ? 'worktrees' : 'cloning',
+    done: Number(done ?? 0),
+    total: Number(total ?? 0),
+  }
 }
 
 // a reason's detail can be a bare thread id, so it's only the last resort
 export function busyReasonLabel(reason: Record<string, unknown>) {
   const kind = `${reason.kind ?? ''}`.toLowerCase()
-  if (reason.terminal_id === HYDRATION_REASON_ID) return 'cloning repositories'
+  if (reason.terminal_id === HYDRATION_REASON_ID)
+    return `${reason.detail ?? ''}`.startsWith('preparing worktrees')
+      ? 'preparing worktrees'
+      : 'cloning repositories'
   // an agent's command, which can outlive its turn
   if (kind === 'terminal_job' && reason.thread_id)
     return 'agent command running'

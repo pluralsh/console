@@ -56,6 +56,7 @@ const (
 
 const (
 	idleInterval      = 10 * time.Second
+	idleKickDelay     = 250 * time.Millisecond
 	heartbeatInterval = 15 * time.Second
 	restoreCheck      = 2 * time.Second
 	// restoreSkew is how far the wall clock may run ahead of the monotonic clock before the daemon assumes the
@@ -93,9 +94,12 @@ type Daemon struct {
 	prs        *prs.Preparer
 	browser    *browser.Browser
 	idle       *idle.Detector
-	creds      *creds.Manager
-	verifier   *authn.Verifier
-	home       homeCheck
+	// idleKick asks idleLoop to evaluate now: busy reasons clients show (background commands, clone progress)
+	// changed
+	idleKick chan struct{}
+	creds    *creds.Manager
+	verifier *authn.Verifier
+	home     homeCheck
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -123,7 +127,8 @@ type Daemon struct {
 // New builds the daemon and restores its persisted state. Nothing runs until Run.
 func New(cfg Config) (*Daemon, error) {
 	cfg.defaults()
-	d := &Daemon{cfg: cfg, log: cfg.Log, bootID: uuid.NewString(), started: cfg.Clock.Now(), status: StatusBooting}
+	d := &Daemon{cfg: cfg, log: cfg.Log, bootID: uuid.NewString(), started: cfg.Clock.Now(), status: StatusBooting,
+		idleKick: make(chan struct{}, 1)}
 	d.ctx, d.cancel = context.WithCancel(context.Background())
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return nil, err
@@ -179,11 +184,7 @@ func New(cfg Config) (*Daemon, error) {
 			if d.ctx.Err() == nil {
 				d.bg.Go(func() { f(d.ctx) })
 			}
-		}, OnProgress: func() {
-			if d.idle != nil {
-				d.idle.Evaluate()
-			}
-		}})
+		}, OnProgress: d.kickIdle})
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +212,8 @@ func New(cfg Config) (*Daemon, error) {
 	d.agents = agents.New(agents.Options{Home: cfg.Home, StateDir: cfg.StateDir, Emitter: agents.EmitterFunc(d.emit),
 		Head: d.events.Head, Transcript: d.transcript, Launcher: launcher{d}, Supervisor: d.sup, Clock: cfg.Clock, Log: d.log.With("component", "agents"),
 		MaxRunning: cfg.MaxRunningThreads, Endpoints: d.endpoints, Worktrees: d.ws.Worktrees,
-		Checkouts: d.ws.CheckoutInfo, ExtraMCPServers: d.extraMCPServers, ReviewClient: d.reviewClient()})
+		Checkouts: d.ws.CheckoutInfo, ExtraMCPServers: d.extraMCPServers, ReviewClient: d.reviewClient(),
+		OnBusyChange: d.kickIdle})
 	d.prs = prs.New(prs.Options{
 		Checkouts: func(ctx context.Context) []*devboxv1.Checkout { return d.ws.List(ctx, true).GetCheckouts() },
 		Env:       d.baseEnv, Endpoints: d.endpoints, Client: d.reviewClient(), Harness: d.harness,
@@ -538,8 +540,27 @@ func (d *Daemon) idleLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C():
-			d.idle.Evaluate()
+		case <-d.idleKick:
+			// a burst of changes (an agent starting several commands) settles into one evaluation
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(idleKickDelay):
+			}
+			select {
+			case <-d.idleKick:
+			default:
+			}
 		}
+		d.idle.Evaluate()
+	}
+}
+
+// kickIdle has idleLoop evaluate soon. It never blocks, so it's safe under other components' locks.
+func (d *Daemon) kickIdle() {
+	select {
+	case d.idleKick <- struct{}{}:
+	default:
 	}
 }
 
