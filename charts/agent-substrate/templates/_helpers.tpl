@@ -54,12 +54,17 @@ imagePullSecrets:
 
 {{/*
 --preview, as ate-setup injects it into every Substrate container, with the
-gates the chart's own features need.
+gates the chart's own features need. The devbox operator sets a golden egress
+policy on every template whose golden boot clones repositories or runs mise or
+a bootstrap script, which ate-api-server rejects without GoldenEgressPolicy.
 */}}
 {{- define "substrate.previewArg" -}}
 {{- $gates := .Values.previewGates | default list -}}
-{{- if and (or .Values.juicefs.enabled .Values.zerofs.enabled .Values.block.enabled) (not (has "ALL" $gates)) -}}
+{{- if not (has "ALL" $gates) -}}
+{{- $gates = append $gates "GoldenEgressPolicy" -}}
+{{- if or .Values.juicefs.enabled .Values.zerofs.enabled .Values.block.enabled -}}
 {{- $gates = append $gates "ExternalVolumes" -}}
+{{- end -}}
 {{- end -}}
 {{- printf "--preview=%s" (join "," (uniq $gates)) -}}
 {{- end -}}

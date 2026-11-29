@@ -1,6 +1,7 @@
 package v1alpha1
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -8,6 +9,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/egress/scmpath"
 )
 
 const (
@@ -164,7 +167,8 @@ type DevboxRunnerSpec struct {
 	Bindings *DevboxRunnerBindings `json:"bindings,omitempty"`
 
 	// AllowedRepositories the git repositories allowed to be used with this devbox,
-	// with the same semantics as AgentRuntime.spec.allowedRepositories.
+	// with the same semantics as AgentRuntime.spec.allowedRepositories. The golden boot clones each one that
+	// repositories doesn't list, from its default branch.
 	// +kubebuilder:validation:Optional
 	AllowedRepositories []string `json:"allowedRepositories,omitempty"`
 
@@ -241,7 +245,8 @@ type DevboxRunnerSpec struct {
 
 	// Repositories are cloned into the home during the golden boot, with the box's SCM connections, so every
 	// instance starts with them checked out, along with whatever bootstrapScript builds in them. Each instance
-	// fetches them again when it first boots. When allowedRepositories is set, each must be on it.
+	// fetches them again when it first boots. When allowedRepositories is set, each must be on it, and entries of
+	// allowedRepositories missing here are cloned too; list one here to pick its branch or description.
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:MaxItems=32
 	// +listType=map
@@ -388,8 +393,51 @@ func (s *DevboxRunnerSpec) GoldenBootTimeout() time.Duration {
 
 // HasGoldenBootWork reports whether the golden boot clones, installs or runs anything.
 func (s *DevboxRunnerSpec) HasGoldenBootWork() bool {
-	return len(s.Repositories) > 0 || (s.BootstrapScript != nil && *s.BootstrapScript != "") ||
+	return len(s.EffectiveRepositories()) > 0 || (s.BootstrapScript != nil && *s.BootstrapScript != "") ||
 		(s.Mise != nil && s.Mise.Config != nil && *s.Mise.Config != "")
+}
+
+// EffectiveRepositories are the repositories the golden boot clones: spec.repositories, then every
+// allowedRepositories entry they don't already name, cloned over https from its default branch.
+func (s *DevboxRunnerSpec) EffectiveRepositories() []DevboxRepository {
+	repos := slices.Clone(s.Repositories)
+	seen := map[string]bool{}
+	for _, r := range repos {
+		seen[scmpath.Normalize(r.URL)] = true
+	}
+	for _, a := range s.AllowedRepositories {
+		url := allowedRepositoryURL(a)
+		if url == "" || seen[scmpath.Normalize(url)] {
+			continue
+		}
+		seen[scmpath.Normalize(url)] = true
+		repos = append(repos, DevboxRepository{URL: url})
+	}
+	return repos
+}
+
+// allowedRepositoryURL is the https clone URL of an allowedRepositories entry (host/owner/repo, an https URL or
+// git@host:owner/repo), keeping its case, or "" when it doesn't name a repository.
+func allowedRepositoryURL(entry string) string {
+	s := strings.TrimSuffix(strings.TrimSpace(entry), "/")
+	if rest, ok := strings.CutPrefix(s, "git@"); ok {
+		host, path, ok := strings.Cut(rest, ":")
+		if !ok {
+			return ""
+		}
+		s = host + "/" + path
+	} else if _, rest, ok := strings.Cut(s, "://"); ok {
+		s = rest
+		if at := strings.Index(s, "@"); at >= 0 && at < strings.IndexByte(s+"/", '/') {
+			s = s[at+1:]
+		}
+	}
+	host, path, ok := strings.Cut(s, "/")
+	path = strings.Trim(path, "/")
+	if !ok || host == "" || path == "" {
+		return ""
+	}
+	return "https://" + host + "/" + path
 }
 
 // DevboxHomeStorage is where an instance's /home/dev lives. The API accepts Block and Snapshot; the operator keeps

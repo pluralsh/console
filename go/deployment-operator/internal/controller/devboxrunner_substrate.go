@@ -502,7 +502,7 @@ func (r *DevboxRunnerReconciler) buildActorTemplate(runner *v1alpha1.DevboxRunne
 		Runner:  runner.ConsoleName(),
 		Browser: runner.Spec.Browser != nil && runner.Spec.Browser.Enabled,
 		Agents:  devboxGuestAgents(runner),
-		Repositories: lo.Map(runner.Spec.Repositories, func(r v1alpha1.DevboxRepository, _ int) guest.Repository {
+		Repositories: lo.Map(runner.Spec.EffectiveRepositories(), func(r v1alpha1.DevboxRepository, _ int) guest.Repository {
 			return guest.Repository{URL: r.URL, Branch: lo.FromPtr(r.Branch), Description: lo.FromPtr(r.Description)}
 		}),
 	}
@@ -656,7 +656,7 @@ func devboxGoldenEgressPolicy(runner *v1alpha1.DevboxRunner) *ateapi.EgressPolic
 	}
 	hasMise := runner.Spec.Mise != nil && lo.FromPtr(runner.Spec.Mise.Config) != ""
 
-	repos := lo.Map(runner.Spec.Repositories, func(r v1alpha1.DevboxRepository, _ int) string { return r.URL })
+	repos := lo.Map(runner.Spec.EffectiveRepositories(), func(r v1alpha1.DevboxRepository, _ int) string { return r.URL })
 	scm := rules.ATE(rules.BuildGoldenPolicy(runner.Name, repos))
 	// Substrate rejects two rules on one host and port, so the first rule for each wins: SCM, then the allowlist,
 	// then the presets.
@@ -773,8 +773,11 @@ func (r *DevboxRunnerReconciler) reconcileRevisions(ctx context.Context, api sub
 			return err
 		}
 		if _, err := api.CreateActorTemplate(ctx, template, devboxTemplateNeedsPreview(template)); err != nil {
-			utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxTemplateReadyConditionType, metav1.ConditionFalse, v1alpha1.DevboxFailedReason,
-				fmt.Sprintf("creating ActorTemplate %s: %s", name, err))
+			msg := fmt.Sprintf("creating ActorTemplate %s: %s", name, err)
+			if template.GoldenEgressPolicy != nil && strings.Contains(err.Error(), "golden_egress_policy: Forbidden") {
+				msg += "; repositories, mise and bootstrapScript need Substrate's GoldenEgressPolicy preview gate (agent-substrate previewGates)"
+			}
+			utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxTemplateReadyConditionType, metav1.ConditionFalse, v1alpha1.DevboxFailedReason, msg)
 			return err
 		}
 		// In-flight revisions were built from an older spec and must never be promoted.

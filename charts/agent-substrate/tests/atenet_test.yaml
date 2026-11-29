@@ -84,7 +84,7 @@ tests:
           content: --log-level=debug
       - contains:
           path: spec.template.spec.containers[0].args
-          content: --preview=PerTemplateSnapshotLocation,Foo
+          content: --preview=PerTemplateSnapshotLocation,Foo,GoldenEgressPolicy
 
   - it: extra egress-gateway SPIFFE IDs reach ate-api-server after atenet-egress
     template: templates/api-server.yaml

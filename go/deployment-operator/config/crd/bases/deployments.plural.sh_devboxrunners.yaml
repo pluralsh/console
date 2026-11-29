@@ -128,7 +128,8 @@ spec:
               allowedRepositories:
                 description: |-
                   AllowedRepositories the git repositories allowed to be used with this devbox,
-                  with the same semantics as AgentRuntime.spec.allowedRepositories.
+                  with the same semantics as AgentRuntime.spec.allowedRepositories. The golden boot clones each one that
+                  repositories doesn't list, from its default branch.
                 items:
                   type: string
                 type: array
@@ -650,7 +651,8 @@ spec:
                 description: |-
                   Repositories are cloned into the home during the golden boot, with the box's SCM connections, so every
                   instance starts with them checked out, along with whatever bootstrapScript builds in them. Each instance
-                  fetches them again when it first boots. When allowedRepositories is set, each must be on it.
+                  fetches them again when it first boots. When allowedRepositories is set, each must be on it, and entries of
+                  allowedRepositories missing here are cloned too; list one here to pick its branch or description.
                 items:
                   description: DevboxRepository is a repository the golden boot clones.
                   properties:

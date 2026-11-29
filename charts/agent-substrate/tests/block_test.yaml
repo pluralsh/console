@@ -265,7 +265,7 @@ tests:
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args
-          content: --preview=PerTemplateSnapshotLocation,ExternalVolumes
+          content: --preview=PerTemplateSnapshotLocation,GoldenEgressPolicy,ExternalVolumes
 
   - it: refuses parameters the driver owns
     template: templates/validate.yaml

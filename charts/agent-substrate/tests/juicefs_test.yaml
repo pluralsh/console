@@ -218,7 +218,7 @@ tests:
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args
-          content: --preview=PerTemplateSnapshotLocation,ExternalVolumes
+          content: --preview=PerTemplateSnapshotLocation,GoldenEgressPolicy,ExternalVolumes
 
   - it: leaves ALL alone
     template: templates/api-server.yaml

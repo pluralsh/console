@@ -253,7 +253,7 @@ func RunnerFromCRD(obj *v1alpha1.DevboxRunner) *Runner {
 			}
 		}
 	}
-	for _, repo := range obj.Spec.Repositories {
+	for _, repo := range obj.Spec.EffectiveRepositories() {
 		r.Repositories = append(r.Repositories, repo.URL)
 	}
 	r.Zones = obj.Zones()

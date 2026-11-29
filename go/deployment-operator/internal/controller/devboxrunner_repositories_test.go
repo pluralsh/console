@@ -31,6 +31,36 @@ func TestValidateDevboxRepositories(t *testing.T) {
 	g.Expect(validateDevboxRepositories(runner)).To(MatchError(ContainSubstring("listed twice")))
 }
 
+func TestEffectiveRepositoriesAddAllowedRepositories(t *testing.T) {
+	g := NewWithT(t)
+	spec := v1alpha1.DevboxRunnerSpec{
+		Repositories: []v1alpha1.DevboxRepository{{URL: "https://github.com/pluralsh/console", Branch: lo.ToPtr("master")}},
+		AllowedRepositories: []string{
+			"github.com/PluralSh/console.git",
+			"github.com/pluralsh/Plural",
+			"https://token@gitlab.example.com/team/svc.git",
+			"git@github.com:pluralsh/deployment-operator.git",
+			"github.com/pluralsh/plural",
+			"github.com",
+		},
+	}
+	g.Expect(spec.EffectiveRepositories()).To(Equal([]v1alpha1.DevboxRepository{
+		{URL: "https://github.com/pluralsh/console", Branch: lo.ToPtr("master")},
+		{URL: "https://github.com/pluralsh/Plural"},
+		{URL: "https://gitlab.example.com/team/svc.git"},
+		{URL: "https://github.com/pluralsh/deployment-operator.git"},
+	}), "listed repositories keep their branch; allowed ones are added once, and a bare host is skipped")
+	g.Expect(validateDevboxRepositories(&v1alpha1.DevboxRunner{Spec: spec})).To(Succeed())
+
+	spec.Repositories = nil
+	g.Expect(spec.HasGoldenBootWork()).To(BeTrue(), "allowed repositories alone give the golden boot work")
+	runner := &v1alpha1.DevboxRunner{ObjectMeta: metav1.ObjectMeta{Name: "platform"}, Spec: spec}
+	policy := devboxGoldenEgressPolicy(runner)
+	g.Expect(lo.ContainsBy(policy.Rules, func(r *ateapi.EgressRule) bool {
+		return lo.Contains(r.GetHttps().GetHostnames(), "gitlab.example.com") && r.GetHttps().GetEffects() != nil
+	})).To(BeTrue(), "the golden boot gets credentials for allowed repositories' hosts")
+}
+
 func TestDevboxGoldenEgressPolicy(t *testing.T) {
 	g := NewWithT(t)
 	runner := &v1alpha1.DevboxRunner{ObjectMeta: metav1.ObjectMeta{Name: "platform"}}

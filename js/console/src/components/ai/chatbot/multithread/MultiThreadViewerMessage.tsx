@@ -210,7 +210,6 @@ export function SimpleToolCall({
           )}
           <ShellCommandPreview
             command={command}
-            shimmer={showShimmer}
             reserveIconSpace={standaloneCommand && !!commandIcon}
           />
           <ToolCallContent
@@ -564,14 +563,15 @@ const ToolCallLineSC = styled.span(({ theme }) => ({
   },
 }))
 
-/** Long commands wrap rather than scroll sideways, then fold like tool output. */
+/**
+ * Long commands wrap rather than scroll sideways, then fold like tool output. The command never shimmers while it
+ * runs: the shimmer paints text with a clipped gradient, which would hide the syntax highlighting.
+ */
 function ShellCommandPreview({
   command,
-  shimmer,
   reserveIconSpace,
 }: {
   command: string
-  shimmer: boolean
   reserveIconSpace: boolean
 }) {
   const theme = useTheme()
@@ -586,7 +586,6 @@ function ShellCommandPreview({
 
   return (
     <CommandBoxSC>
-      {/* The shimmer's background-clip: text breaks on a scrolling element, so a plain div scrolls, not the pre. */}
       <CommandScrollSC
         ref={scrollRef}
         $expanded={expanded}
@@ -608,7 +607,6 @@ function ShellCommandPreview({
               overflowWrap: 'anywhere',
               ...(reserveIconSpace && { paddingRight: theme.spacing.large }),
             },
-            ...(shimmer && shimmerWithinCss(theme)),
           }}
         >
           {`$ ${command}`}

@@ -80,7 +80,8 @@ func undurableSnapshotNodes(actors []*ateapi.Actor) map[string]bool {
 
 // suspendedActorNodes counts the suspended actors Substrate resumes on each node: those whose snapshot stays local
 // there (Status.AssignedNode, for about 30 minutes after the suspend). The resume falls back to any worker when the
-// node has none with room, and then also moves the actor's block-storage home off that node.
+// node has none with room, and then also moves the actor's block-storage home off that node, so scaling down keeps
+// the workers on these nodes.
 func suspendedActorNodes(actors []*ateapi.Actor) map[string]int {
 	nodes := map[string]int{}
 	for _, actor := range actors {
@@ -167,7 +168,8 @@ func scaleUpWorkers(desired, schedulable, retained int64, maxReplicas int32) int
 
 // autoscaleWorkerPools sets the replicas of the runner's WorkerPools. Scaling up is immediate. Scaling down
 // waits ScaleDownDelay after the last scaling event, and only ever removes workers that host no instance and whose
-// node holds no snapshot that is yet to be uploaded (once the worker goes, the node autoscaler may remove it): it
+// node holds no snapshot that is yet to be uploaded (once the worker goes, the node autoscaler may remove it) and no
+// suspended actor that resumes there: it
 // drains them in Substrate so nothing new lands on them, re-checks they are still empty, and gives their pods
 // the lowest deletion cost before lowering replicas so the ReplicaSet removes exactly those pods. On an error each
 // pool keeps its replicas.
@@ -314,21 +316,24 @@ func (r *DevboxRunnerReconciler) scalePool(ctx context.Context, api substrate.AP
 }
 
 // drainIdleWorkers drains up to n active or unavailable workers that host no instance and whose node holds no
-// undurable snapshot, unavailable ones first, then those on nodes with the fewest suspended actors to resume there
-// (see suspendedActorNodes), moving them to view.drainedIdle, or to view.held if an instance landed on one before the drain took
-// effect. It returns how many left schedulable.
+// undurable snapshot, unavailable ones first, moving them to view.drainedIdle, or to view.held if an instance landed
+// on one before the drain took effect. It returns how many left schedulable. An active worker on a node with
+// suspended actors to resume there (see suspendedActorNodes) is kept: without it their resume moves off the node,
+// restoring from the upload and moving the block-storage home, which adds half a minute.
 func (r *DevboxRunnerReconciler) drainIdleWorkers(ctx context.Context, api substrate.API, view *devboxPoolView, n int64, pinned map[string]bool, suspended map[string]int) (int64, error) {
 	idle := lo.Filter(view.schedulable, func(p devboxWorkerPod, _ int) bool {
-		state := p.state()
-		return (state == ateapi.WorkerState_WORKER_STATE_ACTIVE || state == ateapi.WorkerState_WORKER_STATE_UNAVAILABLE) &&
-			p.actors() == 0 && !pinned[p.pod.Spec.NodeName]
+		switch {
+		case p.actors() > 0 || pinned[p.pod.Spec.NodeName]:
+			return false
+		case p.state() == ateapi.WorkerState_WORKER_STATE_UNAVAILABLE:
+			return true
+		default:
+			return p.state() == ateapi.WorkerState_WORKER_STATE_ACTIVE && suspended[p.pod.Spec.NodeName] == 0
+		}
 	})
 	sort.Slice(idle, func(i, j int) bool {
 		if a, b := idle[i].state() == ateapi.WorkerState_WORKER_STATE_UNAVAILABLE, idle[j].state() == ateapi.WorkerState_WORKER_STATE_UNAVAILABLE; a != b {
 			return a
-		}
-		if a, b := suspended[idle[i].pod.Spec.NodeName], suspended[idle[j].pod.Spec.NodeName]; a != b {
-			return a < b
 		}
 		return idle[i].pod.Name > idle[j].pod.Name
 	})
