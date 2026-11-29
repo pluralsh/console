@@ -49,6 +49,39 @@ func appendRange(t *testing.T, s *Store, session string, from, to uint64) {
 	}
 }
 
+func TestCopyRekeysToTheNewSession(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	if err := s.Append(ctx, []*devboxv1.AcpEntity{entity("s1", "a", 1, 2), entity("s1", "b", 3, 1), entity("other", "c", 9, 1)}); err != nil {
+		t.Fatal(err)
+	}
+	last, err := s.Copy(ctx, "s1", "s2")
+	if err != nil || last != 3 {
+		t.Fatalf("Copy = %d, %v", last, err)
+	}
+	p, err := s.Timeline(ctx, "s2", 0, 10, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := positions(p); fmt.Sprint(got) != "[1 3]" {
+		t.Fatalf("copied positions = %v", got)
+	}
+	for _, e := range p.Entities {
+		if e.GetKey().GetSessionId() != "s2" {
+			t.Fatalf("copied entity keyed to %q", e.GetKey().GetSessionId())
+		}
+	}
+	if p.Entities[0].GetRevision() != 2 {
+		t.Fatalf("revision = %d", p.Entities[0].GetRevision())
+	}
+	if src, _ := s.Timeline(ctx, "s1", 0, 10, nil); len(src.Entities) != 2 {
+		t.Fatalf("source after copy: %v", positions(src))
+	}
+	if last, err := s.Copy(ctx, "empty", "s3"); err != nil || last != 0 {
+		t.Fatalf("Copy of an empty session = %d, %v", last, err)
+	}
+}
+
 func TestAppendIsIdempotentOnRevision(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)

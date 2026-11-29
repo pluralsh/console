@@ -1,4 +1,5 @@
 import { createTheme } from '@mui/material/styles'
+import { FolderIcon, FolderOpenIcon } from '@pluralsh/design-system'
 import { SimpleTreeView } from '@mui/x-tree-view/SimpleTreeView'
 import { treeItemClasses } from '@mui/x-tree-view/TreeItem'
 import { TRUNCATE_LEFT } from 'components/utils/truncate'
@@ -8,6 +9,14 @@ import { getFileTypeIconKey } from 'utils/file'
 // trees read as secondary navigation, a step below body text, with icons sized to match
 export const FILE_TREE_ICON_SIZE = 14
 export const FILE_TREE_GLYPH_SIZE = 12
+export function TreeFolderIcon({ open }: { open: boolean }) {
+  return open ? (
+    <FolderOpenIcon size={FILE_TREE_GLYPH_SIZE} />
+  ) : (
+    <FolderIcon size={FILE_TREE_GLYPH_SIZE} />
+  )
+}
+
 export const FILE_TREE_TEXT = {
   fontSize: '0.8125rem',
   lineHeight: '1.25rem',

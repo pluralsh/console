@@ -25,11 +25,9 @@ import {
   DevboxPullRequestFragment,
   useDevboxInstanceQuery,
 } from 'generated/graphql'
-import { FeatureFlagContext } from 'components/flows/FeatureFlagContext'
 import {
   ReactElement,
   ReactNode,
-  use,
   useCallback,
   useEffect,
   useState,
@@ -88,11 +86,8 @@ export const isPanelTab = (tab: Nullable<string>): tab is DevboxPanelTab =>
 
 // the browser tab is only for boxes that run one
 function usePanelTabs(instance: Nullable<DevboxInstanceFragment>) {
-  const { featureFlags } = use(FeatureFlagContext)
   return PANEL_TABS.filter(
-    (t) =>
-      t.key !== 'browser' ||
-      (featureFlags.DevboxBrowser && instance?.devbox?.browser)
+    (t) => t.key !== 'browser' || instance?.devbox?.browser
   )
 }
 

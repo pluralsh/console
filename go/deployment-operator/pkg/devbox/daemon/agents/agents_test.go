@@ -1049,6 +1049,51 @@ func TestSlashCommands(t *testing.T) {
 	}
 }
 
+func TestForkStartsWithTheParentTranscript(t *testing.T) {
+	h := newManager(t, 4)
+	s := h.create(t, "t1")
+	h.prompt(t, s, "p1", "hello")
+	eventually(t, "echo", func() bool { return contains(h.agentText(s.GetSessionId()), "echo:hello") })
+	eventually(t, "idle", func() bool { return h.idle("t1") })
+
+	f, err := h.m.ForkThread(context.Background(), &devboxv1.ForkThreadRequest{
+		Thread: &devboxv1.ThreadRef{InstanceId: instance, ThreadId: "t1"}, NewThreadId: "t2",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.GetSessionId() == s.GetSessionId() {
+		t.Fatalf("fork reused the parent session %q", f.GetSessionId())
+	}
+	page, err := h.m.Timeline(context.Background(), &devboxv1.GetTimelineRequest{SessionId: f.GetSessionId()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last uint64
+	keys := map[string]bool{}
+	for _, e := range page.GetEntities() {
+		if e.GetKey().GetSessionId() != f.GetSessionId() {
+			t.Fatalf("forked entity keyed to session %q", e.GetKey().GetSessionId())
+		}
+		keys[e.GetKey().GetType().String()+"/"+e.GetKey().GetId()] = true
+		last = max(last, e.GetPosition())
+	}
+	if !keys["ENTITY_TYPE_USER_MESSAGE/prompt-p1"] || len(page.GetEntities()) < 2 {
+		t.Fatalf("fork timeline: %v", keys)
+	}
+
+	// The fork's own turns continue after the copied history.
+	h.prompt(t, f, "p2", "again")
+	eventually(t, "fork echo", func() bool { return contains(h.agentText(f.GetSessionId()), "echo:again") })
+	eventually(t, "fork idle", func() bool { return h.idle("t2") })
+	if p := h.entities(f.GetSessionId())["ENTITY_TYPE_USER_MESSAGE/prompt-p2"].GetPosition(); p <= last {
+		t.Fatalf("fork prompt position %d, copied history ends at %d", p, last)
+	}
+	if got := h.entities(s.GetSessionId())["ENTITY_TYPE_USER_MESSAGE/prompt-p2"]; got != nil {
+		t.Fatalf("fork prompt leaked into the parent: %v", got)
+	}
+}
+
 func TestAgentAuthFailureIsTyped(t *testing.T) {
 	h := newManager(t, 4)
 	s := h.create(t, "t1")

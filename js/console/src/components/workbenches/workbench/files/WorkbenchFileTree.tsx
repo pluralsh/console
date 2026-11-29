@@ -2,7 +2,6 @@ import { useApolloClient } from '@apollo/client'
 import { ThemeProvider as MuiThemeProvider } from '@mui/material/styles'
 import { TreeItem } from '@mui/x-tree-view/TreeItem'
 import {
-  FolderIcon,
   IconFrame,
   ReloadIcon,
   Spinner,
@@ -11,7 +10,7 @@ import {
 } from '@pluralsh/design-system'
 import { WorkbenchEmptyText } from 'components/workbenches/common/WorkbenchEmptyState'
 import {
-  FILE_TREE_GLYPH_SIZE,
+  TreeFolderIcon,
   FILE_TREE_ICON_SIZE,
   FileTypeIcon,
   fileTreeMuiTheme,
@@ -215,7 +214,9 @@ function DirectoryEntries({
         label={
           <EntryLabel
             name={file.name}
-            icon={<FolderIcon size={FILE_TREE_GLYPH_SIZE} />}
+            icon={
+              <TreeFolderIcon open={expanded.includes(dirItemId(file.path))} />
+            }
             onDelete={() => onDelete(file)}
             deleteLabel={`Delete folder ${file.name}`}
           />

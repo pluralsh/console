@@ -80,9 +80,7 @@ fragment DevboxTiny on Devbox {
   }
   decisionReview
   cluster {
-    id
-    name
-    handle
+    ...ClusterMinimal
   }
   agents {
     type

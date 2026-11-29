@@ -845,6 +845,13 @@ func (m *Manager) ForkThread(ctx context.Context, req *devboxv1.ForkThreadReques
 	}
 	m.threads[newID] = nt
 	ns := m.newSessionLocked(nt, acp.Str(res, "sessionId"))
+	// session/fork doesn't replay, so the fork's history is its parent's transcript up to now.
+	m.writeTranscriptLocked()
+	if last, err := m.opts.Transcript.Copy(m.ctx, src.id, ns.id); err != nil {
+		m.log.Error("copying transcript to fork", "from", src.id, "to", ns.id, "err", err)
+	} else {
+		ns.store.ReserveThrough(last)
+	}
 	ns.options = nil
 	for _, o := range src.options {
 		ns.options = append(ns.options, &cfgOption{raw: acp.CloneJSON(o.raw).(map[string]any), synthetic: o.synthetic})

@@ -91,7 +91,7 @@ export const PanelRailSC = styled.div(({ theme }) => ({
   flexShrink: 0,
   gap: theme.spacing.xxsmall,
   padding: `${theme.spacing.small} ${theme.spacing.xsmall}`,
-  borderLeft: theme.borders.default,
+  borderLeft: theme.borders.hairline,
   backgroundColor: theme.colors['fill-accent'],
 }))
 

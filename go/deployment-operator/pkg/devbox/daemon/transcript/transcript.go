@@ -269,6 +269,49 @@ func (s *Store) LastPosition(ctx context.Context, session string) (uint64, error
 	return uint64(max(last, 0)), err
 }
 
+// Copy gives session to every entity of session from, keeping positions and revisions, and returns the highest
+// position copied (0 when from has none). A forked session starts with its parent's history this way.
+func (s *Store) Copy(ctx context.Context, from, to string) (uint64, error) {
+	if from == "" || to == "" {
+		return 0, errors.New("empty session id")
+	}
+	var last uint64
+	err := s.db.Write(ctx, func(conn *sqlite.Conn) error {
+		var entities []*devboxv1.AcpEntity
+		err := sqlitex.Execute(conn, `SELECT entity FROM transcript_entities WHERE session = ?`, &sqlitex.ExecOptions{
+			Args: []any{from},
+			ResultFunc: func(stmt *sqlite.Stmt) error {
+				buf := make([]byte, stmt.ColumnLen(0))
+				stmt.ColumnBytes(0, buf)
+				e := &devboxv1.AcpEntity{}
+				if err := proto.Unmarshal(buf, e); err != nil {
+					return err
+				}
+				entities = append(entities, e)
+				return nil
+			},
+		})
+		if err != nil {
+			return err
+		}
+		for _, e := range entities {
+			e.Key.SessionId = to
+			data, err := proto.Marshal(e)
+			if err != nil {
+				return err
+			}
+			if err := sqlitex.Execute(conn, upsertEntity, &sqlitex.ExecOptions{
+				Args: []any{to, int64(e.GetKey().GetType()), e.GetKey().GetId(), dbPosition(e.GetPosition()), dbPosition(e.GetRevision()), data},
+			}); err != nil {
+				return err
+			}
+			last = max(last, e.GetPosition())
+		}
+		return nil
+	})
+	return last, err
+}
+
 // Reset deletes the whole transcript (a snapshot restored as a new instance starts with an empty history).
 func (s *Store) Reset(ctx context.Context) error {
 	return s.db.Write(ctx, func(conn *sqlite.Conn) error {

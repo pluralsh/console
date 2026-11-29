@@ -7,7 +7,6 @@ import {
   ReturnIcon,
 } from '@pluralsh/design-system'
 import { DevboxFileOpenContext } from 'components/ai/chatbot/DevboxFileChip'
-import { FeatureFlagContext } from 'components/flows/FeatureFlagContext'
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
@@ -29,7 +28,7 @@ import {
   usePromptDevboxThreadMutation,
   useSetDevboxThreadConfigOptionMutation,
 } from 'generated/graphql'
-import { use, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   WORKBENCH_DEVBOX_POSITION_QUERY_PARAM,
@@ -212,11 +211,10 @@ export function DevboxThreadPane({
 
   const sessionError = sessionId ? timeline.errors[sessionId] : undefined
   const { openFile, isOpen, tab, browserToMain } = useDevboxPanel()
-  const { featureFlags } = use(FeatureFlagContext)
   // a vnc ticket with a url opens it in the box's browser, which is then shown
   // where it already is, or in the main view
   const openUrl =
-    featureFlags.DevboxBrowser && instance.devbox?.browser && openStream
+    instance.devbox?.browser && openStream
       ? (url: string) => {
           openStream({ kind: 'vnc', url }).catch((e) =>
             popToast({
@@ -532,6 +530,7 @@ const PaneSC = styled.div(({ theme }) => ({
   gap: theme.spacing.medium,
   height: '100%',
   minHeight: 0,
+  [`& > :first-child:not(${ScrollSC})`]: { marginTop: theme.spacing.large },
 }))
 
 const ComposerStackSC = styled.div({
@@ -553,5 +552,6 @@ const ContentSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   gap: theme.spacing.medium,
+  paddingTop: theme.spacing.large,
   paddingBottom: theme.spacing.medium,
 }))

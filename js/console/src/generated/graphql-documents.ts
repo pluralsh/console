@@ -3589,9 +3589,7 @@ export const DevboxTinyFragmentDoc = /*#__PURE__*/ gql`
   }
   decisionReview
   cluster {
-    id
-    name
-    handle
+    ...ClusterMinimal
   }
   agents {
     type
@@ -3599,7 +3597,7 @@ export const DevboxTinyFragmentDoc = /*#__PURE__*/ gql`
     probeStatus
   }
 }
-    ` as unknown as DocumentNode<Types.DevboxTinyFragment, unknown>;
+    ${ClusterMinimalFragmentDoc}` as unknown as DocumentNode<Types.DevboxTinyFragment, unknown>;
 export const DevboxModelFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxModel on DevboxModel {
   id

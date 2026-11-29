@@ -3,7 +3,6 @@ import { TreeItem, treeItemClasses } from '@mui/x-tree-view/TreeItem'
 import {
   Chip,
   GitCompareIcon,
-  FolderIcon,
   IconFrame,
   ReloadIcon,
   Spinner,
@@ -11,6 +10,7 @@ import {
 import { GqlError } from 'components/utils/Alert'
 import {
   FILE_TREE_GLYPH_SIZE,
+  TreeFolderIcon,
   FILE_TREE_ICON_SIZE,
   FileTypeIcon,
   fileTreeMuiTheme,
@@ -116,6 +116,7 @@ export function DevboxDiffTab({
               key={node.id}
               node={node}
               selected={selected}
+              collapsed={collapsed}
             />
           ))}
         </StyledTreeView>
@@ -132,9 +133,11 @@ export function DevboxDiffTab({
 function ChangeTreeItem({
   node,
   selected,
+  collapsed,
 }: {
   node: ChangeTreeNode
   selected: Nullable<string>
+  collapsed: string[]
 }) {
   if (node.kind === 'file')
     return (
@@ -173,7 +176,7 @@ function ChangeTreeItem({
       label={
         <RowSC>
           <TreeItemIcon>
-            <FolderIcon size={FILE_TREE_GLYPH_SIZE} />
+            <TreeFolderIcon open={!collapsed.includes(node.id)} />
           </TreeItemIcon>
           <TreeItemText>{node.name}</TreeItemText>
           <MetaSC>
@@ -190,6 +193,7 @@ function ChangeTreeItem({
           key={child.id}
           node={child}
           selected={selected}
+          collapsed={collapsed}
         />
       ))}
     </TreeItem>

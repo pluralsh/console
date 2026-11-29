@@ -1,5 +1,4 @@
 import { Button, Callout, Flex, ReloadIcon } from '@pluralsh/design-system'
-import { FeatureFlagContext } from 'components/flows/FeatureFlagContext'
 import { GqlError } from 'components/utils/Alert'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
@@ -13,7 +12,7 @@ import {
   useResumeDevboxInstanceMutation,
   useWorkbenchDevboxesQuery,
 } from 'generated/graphql'
-import { use, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   WORKBENCH_DEVBOX_POSITION_QUERY_PARAM,
@@ -127,7 +126,6 @@ export function DevboxInstanceView({
   ].some(Boolean)
 
   const live = isInstanceLive(instance?.status)
-  const { featureFlags } = use(FeatureFlagContext)
   const {
     viewedFile,
     selectFile,
@@ -247,10 +245,7 @@ export function DevboxInstanceView({
             onImportSession={() => setImportOpen(true)}
           />
         </HeaderBarSC>
-        {live &&
-        browserInMain &&
-        featureFlags.DevboxBrowser &&
-        instance.devbox?.browser ? (
+        {live && browserInMain && instance.devbox?.browser ? (
           <DevboxBrowserView
             api={api}
             live={live}
@@ -410,8 +405,8 @@ const HeaderBarSC = styled.div(({ theme }) => ({
   boxSizing: 'border-box',
   height: DEVBOX_HEADER_HEIGHT,
   padding: `0 ${theme.spacing.large}`,
-  backgroundColor: theme.colors['fill-one'],
-  borderBottom: theme.borders.default,
+  backgroundColor: theme.colors['fill-accent'],
+  borderBottom: theme.borders.hairline,
 }))
 
 const BodySC = styled.div(({ theme }) => ({
@@ -420,7 +415,10 @@ const BodySC = styled.div(({ theme }) => ({
   flex: 1,
   minHeight: 0,
   gap: theme.spacing.medium,
-  padding: theme.spacing.large,
+  // no top padding: the transcript pads its own scroll content, so text scrolls
+  // up to the header instead of being cut off short of it
+  padding: `0 ${theme.spacing.large} ${theme.spacing.large}`,
+  '& > :first-child:not(:last-child)': { marginTop: theme.spacing.large },
 }))
 
 const ConversationSC = styled.div({

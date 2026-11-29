@@ -271,7 +271,7 @@ const HeaderSC = styled.div(({ theme }) => ({
   boxSizing: 'border-box',
   height: DEVBOX_HEADER_HEIGHT,
   padding: `0 ${theme.spacing.medium}`,
-  borderBottom: theme.borders.default,
+  borderBottom: theme.borders.hairline,
 }))
 
 const SessionsHeaderSC = styled.div(({ theme }) => ({

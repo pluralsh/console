@@ -1,8 +1,8 @@
 import { ThemeProvider as MuiThemeProvider } from '@mui/material/styles'
 import { TreeItem, treeItemClasses } from '@mui/x-tree-view/TreeItem'
-import { FolderIcon, Spinner, Tooltip } from '@pluralsh/design-system'
+import { Spinner, Tooltip } from '@pluralsh/design-system'
 import {
-  FILE_TREE_GLYPH_SIZE,
+  TreeFolderIcon,
   FILE_TREE_ICON_SIZE,
   FileTypeIcon,
   fileTreeMuiTheme,
@@ -202,7 +202,7 @@ function DirectoryEntries({
         label={
           <EntryLabel
             name={entry.name}
-            icon={<FolderIcon size={FILE_TREE_GLYPH_SIZE} />}
+            icon={<TreeFolderIcon open={expanded.includes(id)} />}
           />
         }
       >

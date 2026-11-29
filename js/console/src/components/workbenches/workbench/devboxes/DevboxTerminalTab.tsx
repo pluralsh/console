@@ -507,7 +507,7 @@ const SessionStripSC = styled.div(({ theme }) => ({
   flexShrink: 0,
   overflowX: 'auto',
   padding: `${theme.spacing.xxsmall} ${theme.spacing.xsmall}`,
-  borderBottom: theme.borders.default,
+  borderBottom: theme.borders.hairline,
 }))
 
 // mirrors the panel's tabs: the selected session carries a fill

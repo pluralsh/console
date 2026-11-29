@@ -15,6 +15,7 @@ import {
   DevboxTranscript,
   thoughtDuration,
   TranscriptPlacement,
+  unfence,
 } from './DevboxTranscript'
 import { McpToolIndexContext, mcpToolIndex } from './devboxIntegrations'
 import { acpContentBlock, acpToolCallContent } from './devboxTimeline'
@@ -58,6 +59,19 @@ const kindsOf = (container: HTMLElement) =>
   [...container.querySelectorAll('[data-entity]')].map((n) =>
     n.getAttribute('data-entity')
   )
+
+describe('unfence', () => {
+  it('strips a fence wrapping the whole output', () => {
+    expect(unfence('```console\nhello\nworld\n```')).toBe('hello\nworld')
+    expect(unfence('```\nhello\n```\n')).toBe('hello')
+  })
+
+  it('leaves partially fenced or unfenced text alone', () => {
+    expect(unfence('hello')).toBe('hello')
+    const mixed = 'ran:\n```console\nhello\n```'
+    expect(unfence(mixed)).toBe(mixed)
+  })
+})
 
 describe('DevboxTranscript', () => {
   it('marks the newest thought as thinking only while the turn runs', () => {

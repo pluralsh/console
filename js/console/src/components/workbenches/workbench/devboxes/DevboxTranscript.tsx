@@ -457,7 +457,14 @@ function MessageView({
           role={role}
           content={text}
           {...chatMessagePropsShared}
-          userMsgWrapperStyle={agentRunUserMsgStyle(theme)}
+          userMsgWrapperStyle={{
+            ...agentRunUserMsgStyle(theme),
+            // the same fill as the composer the message was typed into
+            backgroundColor:
+              theme.mode === 'light'
+                ? theme.colors['fill-zero']
+                : theme.colors['fill-zero-selected'],
+          }}
         />
       )}
       {rich.map((block, i) => (
@@ -599,6 +606,14 @@ function isGroupableToolCall(entity: DevboxEntityFragment) {
   return !isCmdToolKind(resolveToolCallKind(name, args))
 }
 
+const WRAPPING_FENCE = /^\s*```[\w-]*\n([\s\S]*?)\n?```\s*$/
+
+// agents send command output as markdown, wrapped in a ```console fence;
+// commands show it as plain output, so the fence would print literally
+export function unfence(text: string) {
+  return text.match(WRAPPING_FENCE)?.[1] ?? text
+}
+
 function toolOutput(
   toolCall: DevboxToolCallFragment,
   content: DevboxToolCallContent[],
@@ -684,7 +699,8 @@ function ToolCallView({
   const review = toolCall.toolCallId?.startsWith(GUARDIAN_REVIEW_PREFIX)
   const identity = toolIdentity(toolCall)
   const kind = resolveToolCallKind(identity.name, identity.arguments)
-  const output = toolOutput(toolCall, content, terminal)
+  const rawOutput = toolOutput(toolCall, content, terminal)
+  const output = isCmdToolKind(kind) ? unfence(rawOutput) : rawOutput
   const rich = content.filter(
     (c) =>
       c.__typename !== 'DevboxToolCallTerminal' &&

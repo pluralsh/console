@@ -634,7 +634,7 @@ const CommandScrollSC = styled.div<{ $expanded: boolean; $fade: boolean }>(
     minHeight: 0,
     lineHeight: toolOutputTextCss(theme).lineHeight,
     // Code pads its content by spacing.small on each side.
-    maxHeight: `calc(${$expanded ? EXPANDED_PREVIEW_LINES : COMMAND_COLLAPSED_LINES}lh + 2 * ${theme.spacing.small}px)`,
+    maxHeight: `calc(${$expanded ? EXPANDED_PREVIEW_LINES : COMMAND_COLLAPSED_LINES}lh + 2 * ${theme.spacing.small})`,
     overflow: $expanded ? 'auto' : 'hidden',
     ...($fade && previewFadeCss),
   })
@@ -659,7 +659,9 @@ const ShellCommandBodySC = styled.div<{ $hasHeader: boolean }>(
     width: '100%',
     marginTop: $hasHeader ? 0 : theme.spacing.small,
     boxSizing: 'border-box',
-    backgroundColor: 'transparent',
+    // the output (drawn transparent) sits on the same surface as the command
+    backgroundColor: toolSurfaceCss(theme).backgroundColor,
+    borderRadius: theme.borderRadiuses.large,
     position: 'relative',
   })
 )

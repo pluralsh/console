@@ -6,7 +6,7 @@ description: >-
   snapshot storage
 type: application
 version: 0.1.0
-appVersion: v1.0.1-plural.3
+appVersion: v1.0.1-plural.4
 kubeVersion: ">=1.34.0-0"
 home: https://github.com/agent-substrate/substrate
 sources:
