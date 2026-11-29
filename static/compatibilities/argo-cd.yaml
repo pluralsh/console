@@ -4,22 +4,28 @@ release_url: https://github.com/argoproj/argo-cd/releases/tag/v{vsn}
 helm_repository_url: https://argoproj.github.io/argo-helm
 eolApiSlug: argocd
 versions:
-- version: 3.6.2
+- version: 3.6.3
   kube: ['1.37', '1.36', '1.35']
   requirements: []
   incompatibilities: []
   summary:
     helm_changes: ''
-    chart_updates: [No Helm chart changelog was provided in the notes you shared;
-        this summary only covers Argo CD application (upstream) changes between v3.6.0
-        and v3.6.2.]
-    features: ['No new features are introduced in v3.6.2 relative to v3.6.0; v3.6.2
-        is a patch release focused on fixes, docs, and dependency/security updates.']
-    breaking_changes: [No breaking changes are called out in the v3.6.2 release notes
-        you provided (patch release).]
-  chart_version: 10.18.3
+    chart_updates: []
+    features: ['v3.6.x includes a large batch of 3.6.0 features (ApplicationSet progressive
+        sync metrics/controls, new built-in health checks, Dex TLS hardening options,
+        repo-server/perf improvements, OTEL spans, and multiple UI enhancements like
+        virtual scrolling and resource explorer).', 'v3.6.3 is primarily a security/bugfix
+        release with no major new end-user features; it focuses on stability and fixes
+        (GitHub App installation discovery performance, Kyverno health reporting,
+        OCI fallback behavior, and various cleanup fixes).']
+    breaking_changes: ["v3.6.3 changes Helm releaseName handling: release names are\
+        \ no longer treated as templates and must be valid Helm release names (lowercase\
+        \ alphanumerics plus '-' and '.', 1\u201353 chars, start/end alphanumeric).\
+        \ Apps relying on templated releaseName or invalid names will fail manifest\
+        \ generation after upgrade."]
+  chart_version: 10.20.0
   images: ['ecr-public.aws.com/docker/library/redis:8.6.4-alpine', 'ghcr.io/dexidp/dex:v2.46.1',
-    'quay.io/argoproj/argocd:v3.6.2']
+    'quay.io/argoproj/argocd:v3.6.3']
 - version: 3.6.0
   kube: ['1.37', '1.36', '1.35']
   requirements: []

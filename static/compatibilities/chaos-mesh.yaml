@@ -4,28 +4,46 @@ release_url: https://github.com/chaos-mesh/chaos-mesh/releases/tag/v{vsn}
 helm_repository_url: https://charts.chaos-mesh.org
 chart_name: chaos-mesh
 versions:
-- version: 2.8.8
+- version: 2.8.9
   kube: ['1.37', '1.36', '1.35']
   requirements: []
   incompatibilities: []
   summary:
-    helm_changes: ''
-    chart_updates: [Chaosd/PhysicalMachineChaos config mapping corrections and improved
-        controller selection via enabledControllers., 'Default behavior change: when
-        podPhaseSelectors is unset, Succeeded/Failed pods are skipped.', 'Build/packaging
-        changes: Go build metadata used for version info; chaos-daemon-helper now
-        built without CGO.']
-    features: ['Helm chart can deploy extra Kubernetes objects (useful for additional
-        RBAC, NetworkPolicies, etc.).', Workflow task templates now support labels
-        for better selection/organization.]
-    breaking_changes: [Redis Sentinel `redisPath` type corrected from boolean to string
-        directory path to the `redis-server` executable; existing boolean values must
-        be removed or replaced before upgrade., 'PhysicalMachineChaos disk-fill behavior
-        corrected: `fill-by-fallocate=true` uses fallocate; `false` or unset now uses
-        dd (previously mismapped).']
-  chart_version: 2.8.8
-  images: ['ghcr.io/chaos-mesh/chaos-coredns:v0.2.8', 'ghcr.io/chaos-mesh/chaos-daemon:v2.8.8',
-    'ghcr.io/chaos-mesh/chaos-dashboard:v2.8.8', 'ghcr.io/chaos-mesh/chaos-mesh:v2.8.8']
+    helm_changes: "## Helm / values changes to account for\n\n- **CRDs must be applied\
+      \ before `helm upgrade`** to v2.8.9 (note in v2.8.9 release notes). Use server-side\
+      \ apply:\n\n  ```sh\n  kubectl apply --server-side -f https://mirrors.chaos-mesh.org/v2.8.9/crd.yaml\n\
+      \  ```\n\n  If you hit field-manager ownership conflicts (Helm may own `.spec.versions`\
+      \ on **Schedule, StressChaos, WorkflowNode, Workflow** CRDs), re-apply with:\n\
+      \n  ```sh\n  kubectl apply --server-side --force-conflicts -f https://mirrors.chaos-mesh.org/v2.8.9/crd.yaml\n\
+      \  ```\n\n- **Default image registry changed**: chart now pulls from `cr.chaos-mesh.dev`\
+      \ by default. If you require GitHub Container Registry, set:\n\n  ```yaml\n\
+      \  images:\n    registry: ghcr.io\n  ```\n\n- **Behavioral default already introduced\
+      \ in v2.8.0 chart**: `enableCtrlServer` is **false by default** (verify if you\
+      \ previously relied on it being enabled).\n\n- **Chart supports deploying extra\
+      \ Kubernetes objects** (added in v2.8.0). If you want to use it, review the\
+      \ chart\u2019s \u201Cextra objects\u201D values and templates; no action needed\
+      \ if unused."
+    chart_updates: [Helm chart supports deploying extra Kubernetes objects (v2.8.0).,
+      Helm chart adds Gateway API `HTTPRoute` support for exposing Chaos Dashboard
+        (v2.8.9)., Avoid unnecessary pod rollouts when cert-manager manages certificates
+        (v2.8.9)., Remove redundant `SYS_PTRACE` from privileged chaos-daemon securityContext
+        in chart manifests (v2.8.9)., Default image registry switched to `cr.chaos-mesh.dev`
+        (v2.8.9)., '`enableCtrlServer` default set to false (v2.8.0).']
+    features: [Deploy extra Kubernetes objects via the Helm chart (useful for installing
+        related resources alongside Chaos Mesh)., Workflow templates now support labels
+        via `workflow.spec.templates.task` labels., "Dashboard can be exposed via\
+        \ Gateway API routing using an `HTTPRoute` resource (optional, depends on\
+        \ your cluster\u2019s Gateway API setup).", 'PodChaos container-kill can explicitly
+        target eligible restartable init containers (`restartPolicy: Always`).']
+    breaking_changes: [Potential **upgrade friction** due to CRD field ownership conflicts
+        when using server-side apply (Helm may own `.spec.versions`); resolve via
+        `--force-conflicts` after reviewing schema changes., 'Default container image
+        registry changed to `cr.chaos-mesh.dev`, which may break air-gapped or allow-list
+        setups unless `images.registry` is explicitly set to `ghcr.io` or your internal
+        mirror.']
+  chart_version: 2.8.9
+  images: ['cr.chaos-mesh.dev/chaos-mesh/chaos-coredns:v0.2.8', 'cr.chaos-mesh.dev/chaos-mesh/chaos-daemon:v2.8.9',
+    'cr.chaos-mesh.dev/chaos-mesh/chaos-dashboard:v2.8.9', 'cr.chaos-mesh.dev/chaos-mesh/chaos-mesh:v2.8.9']
 - version: 2.8.0
   kube: ['1.37', '1.36', '1.35']
   requirements: []
