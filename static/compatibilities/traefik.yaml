@@ -4,17 +4,37 @@ release_url: https://github.com/traefik/traefik/releases/tag/v{vsn}
 helm_repository_url: https://traefik.github.io/charts
 eolApiSlug: traefik
 versions:
-- version: 3.7.19
+- version: 3.8.0
   kube: ['1.37', '1.36', '1.35', '1.34']
   requirements: []
   incompatibilities: []
   summary:
     helm_changes: ''
     chart_updates: []
-    features: []
-    breaking_changes: []
-  chart_version: 42.4.2
-  images: ['docker.io/traefik:v3.7.19']
+    features: ['Security: v3.8.0 fixes three GitHub Security Advisories (GHSA-3rh5-223h-cpwr,
+        GHSA-42x2-976f-ph52, GHSA-9657-c2gv-wjpj); prioritize this upgrade and review
+        any security-related config impact.', 'ACME: new `reusePrivateKey` option
+        lets you keep using an existing private key when renewing/reissuing certificates,
+        which can reduce churn but needs a conscious choice for key-rotation policy.',
+      'Timeouts: per-router responding timeouts are now supported across Docker/Kubernetes
+        Ingress/CRD/GatewayAPI/middleware, enabling more granular read/write/idle
+        controls per route rather than only global/entryPoint defaults.', 'Kubernetes
+        CRD: `ServersTransport` gains new forwarding timeout fields, allowing more
+        explicit control of upstream connection/response behavior at the transport
+        level.', "Gateway API: major capability expansion\u2014ListenerSet support,\
+        \ listener filters, client cert validation, backend client cert support, HTTPRoute\
+        \ retry/mirroring/CORS, BackendTLSPolicy enhancements (TLSRoute + gRPC) and\
+        \ ClusterTrustBundle CA references.", "Routing rules: Host and HostSNI matchers\
+        \ now support double wildcards, enabling broader matching patterns (validate\
+        \ that this doesn\u2019t unintentionally broaden routes)."]
+    breaking_changes: ['Gateway API: Traefik now consumes `TCPRoute` via the v1 API
+        and explicitly drops support for Gateway API v1.5.x; you must run Gateway
+        API CRDs/controller version >= v1.7.0 per the migration note.', 'Migration
+        required: v3.8.0 explicitly requests reading the migration guide; expect behavior/config
+        defaults changes (not fully captured in the provided notes) and plan a staged
+        rollout with validation.']
+  chart_version: 43.0.0
+  images: ['docker.io/traefik:v3.8.0']
 - version: 3.7.4
   kube: ['1.37', '1.36', '1.35', '1.34']
   requirements: []
@@ -37,6 +57,7 @@ versions:
         if you are coming from <3.7.0 (not the case for 3.7.0 -> 3.7.4).']
   chart_version: 40.3.0
   images: ['docker.io/traefik:v3.7.4']
+  eolAt: '2026-11-23'
 - version: 3.7.0
   kube: ['1.36', '1.35', '1.34', '1.33']
   requirements: []
@@ -72,6 +93,7 @@ versions:
         changed/fixed and should be validated against your current annotations/config.']
   chart_version: 40.0.1
   images: ['docker.io/traefik:v3.7.0']
+  eolAt: '2026-11-23'
 - version: 3.6.0
   kube: ['1.35', '1.34', '1.33', '1.32']
   requirements: []

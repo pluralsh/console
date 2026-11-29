@@ -3,19 +3,70 @@ git_url: https://github.com/ray-project/kuberay
 release_url: https://github.com/ray-project/kuberay/releases/tag/v{vsn}
 helm_repository_url: https://ray-project.github.io/kuberay-helm
 versions:
-- version: 1.7.3
+- version: 1.8.0
   kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29', '1.28',
     '1.27', '1.26', '1.25', '1.24', '1.23']
   requirements: []
   incompatibilities: []
   summary:
-    helm_changes: ''
-    chart_updates: []
-    features: ['Security/dependency update: bumped `golang.org/x/net` to v0.62.0 and
-        `go-openapi/swag` to v0.27.1 to address CVEs (included in v1.7.3).']
-    breaking_changes: []
-  chart_version: 1.7.3
-  images: ['quay.io/kuberay/operator:v1.7.3']
+    helm_changes: "## Helm values / chart behavior changes to account for\n\n### kuberay-operator\
+      \ chart (operator install)\n- **Node label delivery (alpha)**: To use it you\
+      \ must enable **admission webhooks** and the feature gate.\n  - Set `webhooks.enabled:\
+      \ true` (requires cert-manager; **does not work with** `singleNamespaceInstall:\
+      \ true`).\n  - Allowlist node label keys with `configuration.allowedNodeLabels`\
+      \ (or operator flag `--allowed-node-labels`).\n  - Enable the feature gate:\
+      \ `--feature-gates=NodeLabelDelivery=true` (chart `featureGates`).\n- **Kubernetes\
+      \ node event forwarding (alpha)**:\n  - Enable `nodeEventForwarder.enabled:\
+      \ true`.\n  - Enable feature gate `--feature-gates=RayNodeEventForwarder=true`.\n\
+      \  - Optional filters: `nodeEventForwarder.sources`, `nodeEventForwarder.reasons`,\
+      \ `nodeEventForwarder.types` (defaults to `Warning`).\n  - **Not supported with**\
+      \ `singleNamespaceInstall: true`.\n- **History Server collector image control**:\
+      \ You can now set the collector sidecar image defaulting to the operator version.\n\
+      \  - Use Helm value `collectorImage` (or operator flag `--collector-image`).\n\
+      - **Removed operator configuration field**: `deleteRayJobAfterJobFinishes` was\
+      \ removed from operator `Configuration`; remove it from any `--config` file.\n\
+      \n### ray-cluster chart (workload chart)\n- New values supported:\n  - `common.envFrom`\
+      \ (applied to head + all worker Ray containers).\n  - Exposes `authOptions`\
+      \ and `upgradeStrategy`.\n- Bugfix behavior: `maxReplicas: 0` is now rendered\
+      \ correctly (no longer becomes `2147483647`).\n"
+    chart_updates: ['Ray History Server enhancements (beta): can list/show running
+        clusters from object storage without proxying; adds reload behavior; adds
+        OCI object storage backend; changes log upload format while running.', 'RayCluster
+        API/behavior updates: idleTerminationOptions for suspend/delete on idle; scaleStrategy.scaleGate;
+        default `RAY_AUTH_MODE=disabled` when authOptions.mode unset; workerGroupSpecs
+        becomes a map-list keyed by groupName for SSA merge; adds GCS FT active-passive
+        head API + validation (alpha, standby not provisioned).', 'RayService: clusterUpgradeOptions.gatewayRef
+        to attach to an existing Gateway (mutually exclusive with gatewayClassName).',
+      'RayCronJob: jobTemplate now supports metadata; underlying type change is breaking
+        (see below).', 'Operator scheduling integrations: Kubernetes WAS now does
+        in-place gang resize and supports autoscaling; switches to scheduling.k8s.io/v1alpha3;
+        Volcano integration sets subGroupPolicy and requires Volcano v1.14+.', Grafana
+        dashboards updated to Ray 2.58.]
+    features: ['History Server (beta) can display running RayClusters from object
+        storage without live-cluster proxying by default, and adds reload/auto-refresh
+        plus OCI object storage backend.', Node Label Delivery (alpha) can propagate
+        bound Kubernetes node labels into Ray node labels for more realistic Ray scheduling;
+        requires admission webhooks and an allowlist., 'Kubernetes Node Event Forwarding
+        (alpha) can forward node-level infrastructure events (e.g., GPU XID) to affected
+        Ray CRs so they appear in the Ray Dashboard.', 'Idle RayCluster termination
+        lets an autoscaler v2 managed cluster suspend or delete itself after a driver-idle
+        timeout, freeing head-node capacity.', 'RayService can reuse an existing Gateway
+        for incremental upgrades via gatewayRef, instead of creating one per RayService.']
+    breaking_changes: [RayCronJob `spec.jobTemplate` changed from a bare `RayJobSpec`
+        to `RayJobTemplateSpec` (`metadata` + `spec`); you must move existing fields
+        under `jobTemplate.spec`., 'RayJob: in HTTPMode, if the job disappears from
+        the head (e.g., head restart), it is now marked Failed instead of being silently
+        resubmitted; set `backoffLimit > 0` if you want retries.', Kubernetes Workload-Aware
+        Scheduling now uses `scheduling.k8s.io/v1alpha3` instead of `v1alpha2`; requires
+        Kubernetes 1.37 with the new API served (and both v1alpha3 and v1beta1 served
+        per notes)., 'History Server collector uploads running logs as `.chunks/`
+        objects; upgrade History Server together with the collector to ensure chunked
+        logs can be read, and expect higher object counts/PUTs.', Python client package
+        renamed from `python-client` to `kuberay-client` and import path from `python_client`
+        to `kuberay_client`; update install/imports., 'Operator config: remove the
+        unused `deleteRayJobAfterJobFinishes` field from any operator config file.']
+  chart_version: 1.8.0
+  images: ['quay.io/kuberay/operator:v1.8.0']
 - version: 1.7.1
   kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29', '1.28',
     '1.27', '1.26', '1.25', '1.24', '1.23']
