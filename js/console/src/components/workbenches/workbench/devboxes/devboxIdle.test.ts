@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   busyReasonLabel,
+  cloneProgress,
   getDevboxAwakeStatus,
   threadCommands,
 } from './devboxIdle'
@@ -19,6 +20,29 @@ describe('busyReasonLabel', () => {
     expect(
       busyReasonLabel({ kind: 'TERMINAL_JOB', terminal_id: 'pty-1' })
     ).toBe('terminal job running')
+  })
+})
+
+describe('cloneProgress', () => {
+  const hydrating = {
+    kind: 'process_activity',
+    terminal_id: 'workspace-hydration',
+    detail: 'cloning repositories 3/12',
+  }
+
+  it('reads a first boot clone progress', () => {
+    expect(cloneProgress({ busyReasons: [hydrating] })).toEqual({
+      done: 3,
+      total: 12,
+    })
+    expect(busyReasonLabel(hydrating)).toBe('cloning repositories')
+  })
+
+  it('is null once cloning is over', () => {
+    expect(
+      cloneProgress({ busyReasons: [{ kind: 'process_activity' }] })
+    ).toBeNull()
+    expect(cloneProgress(null)).toBeNull()
   })
 })
 

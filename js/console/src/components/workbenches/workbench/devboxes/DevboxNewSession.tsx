@@ -20,7 +20,8 @@ import {
   DevboxModelProviderIcon,
 } from './DevboxChips'
 import { DevboxComposer } from './DevboxComposer'
-import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
+import { DevboxCloneProgress } from './DevboxCloneProgress'
+import { cloneProgress, isInstanceLive, isInstanceTerminal } from './devboxIdle'
 import { AutonomyPillSelect, PillSelect } from './DevboxPromptPills'
 import {
   agentLabel,
@@ -78,6 +79,7 @@ export function DevboxNewSession({
   const { start, error } = useStartDevboxThread(instance)
   const live = isInstanceLive(instance.status)
   const terminal = isInstanceTerminal(instance.status)
+  const cloning = live ? cloneProgress(instance.idleState) : null
   const { listFiles, searchFiles } = useDevboxWorkspaceApi(
     live ? instance.id : null
   )
@@ -90,103 +92,108 @@ export function DevboxNewSession({
           This instance has ended. Start a new instance to keep working.
         </CaptionP>
       ) : (
-        <DevboxComposer
-          draftKey={`new:${instance.id}`}
-          insertsFor={instance.id}
-          commands={agentEntry?.commands}
-          listFiles={listFiles}
-          searchFiles={searchFiles}
-          autoFocus
-          disabled={!live || !agent}
-          placeholder={
-            live
-              ? `Tell ${agentLabel(agent)} what to do, / for commands or @ for files`
-              : 'You can start a session once the instance is running'
-          }
-          onSubmit={(text, files) =>
-            agent
-              ? start({
-                  agent,
-                  model,
-                  configOptions: autonomyOption
-                    ? { [autonomyOption.configId]: autonomy }
-                    : {},
-                  text,
-                  files,
-                }).then(
-                  (id) => {
-                    if (id) onStarted(id)
-                    return !!id
-                  },
-                  () => false
-                )
-              : false
-          }
-          toolbar={
-            <>
-              {!!agents.length && (
-                <PillSelect
-                  label="Agent"
-                  selectedKey={agent}
-                  onSelect={(key) =>
-                    setPicks({ agent: key as DevboxAgentType })
-                  }
-                  showArrow={agents.length > 1}
-                  disabled={agents.length < 2}
-                  title={
-                    agents.length < 2
-                      ? `${agentLabel(agent)}, the only one this box offers`
-                      : undefined
-                  }
-                  trigger={<DevboxAgentLabel agent={agent} />}
-                >
-                  {agents.map((a) => (
-                    <ListBoxItem
-                      key={a.type}
-                      label={agentLabel(a.type)}
-                      leftContent={<DevboxAgentIcon agent={a.type} />}
-                      disabled={unavailable(a.probeStatus)}
-                      description={
-                        unavailable(a.probeStatus)
-                          ? "Not installed in the box's image"
-                          : undefined
-                      }
-                    />
-                  ))}
-                </PillSelect>
-              )}
-              {!!models.length && (
-                <PillSelect
-                  label="Model"
-                  selectedKey={model}
-                  onSelect={(key) => setPicks({ ...picks, model: key })}
-                  trigger={
-                    <DevboxModelLabel
-                      model={model}
-                      label={modelDisplayNameOf(agentEntry, model) ?? 'Model'}
-                    />
-                  }
-                >
-                  {models.map((m) => (
-                    <ListBoxItem
-                      key={m.id}
-                      label={modelDisplayName(m)}
-                      description={m.description ?? undefined}
-                      leftContent={<DevboxModelProviderIcon model={m.id} />}
-                    />
-                  ))}
-                </PillSelect>
-              )}
-              {autonomyOption && !!autonomyLevels.length && (
-                <AutonomyPillSelect
-                  levels={autonomyLevels}
-                  value={autonomy}
-                  onSelect={(key) => setPicks({ ...picks, autonomy: key })}
-                />
-              )}
-            </>
-          }
-        />
+        <>
+          {cloning && <DevboxCloneProgress progress={cloning} />}
+          <DevboxComposer
+            draftKey={`new:${instance.id}`}
+            insertsFor={instance.id}
+            commands={agentEntry?.commands}
+            listFiles={listFiles}
+            searchFiles={searchFiles}
+            autoFocus
+            disabled={!live || !agent || !!cloning}
+            placeholder={
+              cloning
+                ? 'Waiting for the repositories to finish cloning'
+                : live
+                  ? `Tell ${agentLabel(agent)} what to do, / for commands or @ for files`
+                  : 'You can start a session once the instance is running'
+            }
+            onSubmit={(text, files) =>
+              agent
+                ? start({
+                    agent,
+                    model,
+                    configOptions: autonomyOption
+                      ? { [autonomyOption.configId]: autonomy }
+                      : {},
+                    text,
+                    files,
+                  }).then(
+                    (id) => {
+                      if (id) onStarted(id)
+                      return !!id
+                    },
+                    () => false
+                  )
+                : false
+            }
+            toolbar={
+              <>
+                {!!agents.length && (
+                  <PillSelect
+                    label="Agent"
+                    selectedKey={agent}
+                    onSelect={(key) =>
+                      setPicks({ agent: key as DevboxAgentType })
+                    }
+                    showArrow={agents.length > 1}
+                    disabled={agents.length < 2}
+                    title={
+                      agents.length < 2
+                        ? `${agentLabel(agent)}, the only one this box offers`
+                        : undefined
+                    }
+                    trigger={<DevboxAgentLabel agent={agent} />}
+                  >
+                    {agents.map((a) => (
+                      <ListBoxItem
+                        key={a.type}
+                        label={agentLabel(a.type)}
+                        leftContent={<DevboxAgentIcon agent={a.type} />}
+                        disabled={unavailable(a.probeStatus)}
+                        description={
+                          unavailable(a.probeStatus)
+                            ? "Not installed in the box's image"
+                            : undefined
+                        }
+                      />
+                    ))}
+                  </PillSelect>
+                )}
+                {!!models.length && (
+                  <PillSelect
+                    label="Model"
+                    selectedKey={model}
+                    onSelect={(key) => setPicks({ ...picks, model: key })}
+                    trigger={
+                      <DevboxModelLabel
+                        model={model}
+                        label={modelDisplayNameOf(agentEntry, model) ?? 'Model'}
+                      />
+                    }
+                  >
+                    {models.map((m) => (
+                      <ListBoxItem
+                        key={m.id}
+                        label={modelDisplayName(m)}
+                        description={m.description ?? undefined}
+                        leftContent={<DevboxModelProviderIcon model={m.id} />}
+                      />
+                    ))}
+                  </PillSelect>
+                )}
+                {autonomyOption && !!autonomyLevels.length && (
+                  <AutonomyPillSelect
+                    levels={autonomyLevels}
+                    value={autonomy}
+                    onSelect={(key) => setPicks({ ...picks, autonomy: key })}
+                  />
+                )}
+              </>
+            }
+          />
+        </>
       )}
       {!live && !terminal && (
         <CaptionP $color="text-xlight">

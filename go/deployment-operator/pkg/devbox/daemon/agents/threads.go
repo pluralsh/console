@@ -182,6 +182,14 @@ func (m *Manager) newSessionLocked(t *thread, id string) *session {
 	return s
 }
 
+// KnowsThread reports whether a thread id is recorded, deleted ones included, or being created.
+func (m *Manager) KnowsThread(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.threads[id]
+	return ok || m.creating[id] > 0
+}
+
 // CreateThread starts a thread: `session/new` with the thread's cwd and MCP servers, then the requested model and
 // config options. Idempotent on thread_id.
 func (m *Manager) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRequest) (*devboxv1.Session, error) {
@@ -228,7 +236,15 @@ func (m *Manager) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRe
 		rest = append(rest, st)
 	}
 	settings = rest
+	m.creating[id]++
 	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		if m.creating[id]--; m.creating[id] <= 0 {
+			delete(m.creating, id)
+		}
+		m.mu.Unlock()
+	}()
 
 	cwd := m.resolveCwd(req.GetCwd())
 	repos := req.GetWorktreeRepos()

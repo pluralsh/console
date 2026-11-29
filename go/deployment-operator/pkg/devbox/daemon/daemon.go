@@ -174,6 +174,12 @@ func New(cfg Config) (*Daemon, error) {
 			if d.agents != nil {
 				d.agents.Flush()
 			}
+		}, Spawn: func(f func(context.Context)) {
+			d.bg.Go(func() { f(d.ctx) })
+		}, OnProgress: func() {
+			if d.idle != nil {
+				d.idle.Evaluate()
+			}
 		}})
 	if err != nil {
 		return nil, err
@@ -210,7 +216,9 @@ func New(cfg Config) (*Daemon, error) {
 
 	sampler := &cpuSampler{d: d, inner: &idle.ProcSampler{Root: "/proc"}}
 	d.idle = idle.New(cfg.Clock, idle.PolicyOf(nil), idle.Sources{
-		Agent:          d.agents.BusyReasons,
+		Agent: func(now time.Time) []*devboxv1.BusyReason {
+			return append(d.agents.BusyReasons(now), d.ws.BusyReasons()...)
+		},
 		TerminalJobs:   d.terminalJobs,
 		StreamActivity: d.streamActivity,
 		CPU:            sampler,
@@ -725,6 +733,7 @@ func (d *Daemon) hydrate(req *devboxv1.InitializeRequest) {
 	ctx := d.ctx
 	status := StatusReady
 	d.writeGitAuth()
+	d.ws.ReconcileWorktrees(ctx, d.agents.KnowsThread)
 	if err := d.ws.Hydrate(ctx, req.GetRepositories()); err != nil {
 		d.log.Error("hydration", "err", err)
 		status = StatusDegraded
@@ -749,6 +758,7 @@ func (d *Daemon) hydrate(req *devboxv1.InitializeRequest) {
 			d.mu.Unlock()
 		}
 	}
+	d.ws.RefillSpares()
 	d.setStatus(status)
 }
 

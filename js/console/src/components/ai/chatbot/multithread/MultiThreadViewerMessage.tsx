@@ -593,7 +593,7 @@ function ShellCommandPreview({
         $fade={canExpand && !expanded}
       >
         <Code
-          language="bash"
+          language="shell-command"
           showHeader={false}
           fillLevel={0}
           css={{

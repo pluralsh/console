@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -61,6 +62,8 @@ type Options struct {
 	Condition func(typ, severity, msg string, active bool)
 	// OnChange is called after the checkout list changed.
 	OnChange func()
+	// OnProgress is called when first-boot cloning starts, clones another repository, or ends (BusyReasons).
+	OnProgress func()
 	// CloneRetry bounds how long hydration retries clones that can't reach their remote (DefaultCloneRetry when
 	// zero, none when negative).
 	CloneRetry time.Duration
@@ -69,6 +72,9 @@ type Options struct {
 	PrecloneRetry time.Duration
 	// Resources reports the box's size for AGENTS.md (DetectResources when nil).
 	Resources func() Resources
+	// Spawn runs background work until shutdown: refilling spare worktrees after a thread takes them. Nil
+	// disables the spares.
+	Spawn func(func(ctx context.Context))
 }
 
 type repoRecord struct {
@@ -100,6 +106,41 @@ type Manager struct {
 	checkouts []*devboxv1.Checkout
 	hydrated  bool
 	cloneMu   sync.Mutex
+	// cloning is a first boot's clone progress, while it runs.
+	cloning *cloneProgress
+	// fillMu serializes FillSpares; fillAgain asks the running fill for another pass.
+	fillMu    sync.Mutex
+	fillAgain atomic.Bool
+}
+
+type cloneProgress struct{ done, total int }
+
+// HydrationReasonID is the terminal_id of the busy reason a first boot's cloning reports: clients match it to show
+// the progress in its detail ("cloning repositories <done>/<total>").
+const HydrationReasonID = "workspace-hydration"
+
+// BusyReasons reports first-boot cloning, which keeps the box awake and tells clients how far it got.
+func (m *Manager) BusyReasons() []*devboxv1.BusyReason {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cloning == nil {
+		return nil
+	}
+	return []*devboxv1.BusyReason{{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_PROCESS_ACTIVITY, TerminalId: HydrationReasonID,
+		Detail: fmt.Sprintf("cloning repositories %d/%d", m.cloning.done, m.cloning.total)}}
+}
+
+func (m *Manager) setCloning(p *cloneProgress) {
+	m.mu.Lock()
+	m.cloning = p
+	m.mu.Unlock()
+	m.progress()
+}
+
+func (m *Manager) progress() {
+	if m.opts.OnProgress != nil {
+		m.opts.OnProgress()
+	}
 }
 
 // New returns a Manager and loads the recorded workspace state.
@@ -344,8 +385,10 @@ func (m *Manager) Hydrate(ctx context.Context, repos []*devboxv1.RepositorySpec)
 	m.mu.Unlock()
 	var errs []error
 	if !already {
+		m.setCloning(&cloneProgress{total: len(repos)})
 		m.refetch(ctx, repos)
 		failed, transient := m.cloneAll(ctx, repos, false)
+		m.setCloning(nil)
 		for _, r := range repos {
 			if err, ok := failed[r]; ok {
 				errs = append(errs, err)
@@ -461,6 +504,15 @@ func (m *Manager) cloneAll(ctx context.Context, repos []*devboxv1.RepositorySpec
 			switch {
 			case err == nil:
 				delete(failed, r)
+				m.mu.Lock()
+				counted := m.cloning != nil
+				if counted {
+					m.cloning.done++
+				}
+				m.mu.Unlock()
+				if counted {
+					m.progress()
+				}
 			case derr.Code(err) == codes.Unavailable ||
 				preclone && derr.Code(err) != codes.InvalidArgument && derr.Code(err) != codes.AlreadyExists:
 				failed[r] = err
@@ -650,10 +702,21 @@ func (m *Manager) ThreadWorktrees(threadID string) []string {
 // AllThreadWorktrees returns every thread's worktree paths, each mapped to its thread's id.
 func (m *Manager) AllThreadWorktrees() map[string]string {
 	out := map[string]string{}
-	threads, _ := os.ReadDir(filepath.Join(m.opts.Home, ThreadsDir))
-	for _, t := range threads {
-		for _, p := range m.ThreadWorktrees(t.Name()) {
-			out[p] = t.Name()
+	for _, id := range m.threadIDs() {
+		for _, p := range m.ThreadWorktrees(id) {
+			out[p] = id
+		}
+	}
+	return out
+}
+
+// threadIDs lists the threads with a directory under ThreadsDir, leaving out SparesDir.
+func (m *Manager) threadIDs() []string {
+	des, _ := os.ReadDir(filepath.Join(m.opts.Home, ThreadsDir))
+	var out []string
+	for _, de := range des {
+		if de.IsDir() && !strings.HasPrefix(de.Name(), ".") {
+			out = append(out, de.Name())
 		}
 	}
 	return out
@@ -663,11 +726,10 @@ func (m *Manager) AllThreadWorktrees() map[string]string {
 func (m *Manager) List(ctx context.Context, includeWorktrees bool) *devboxv1.ListRepositoriesResponse {
 	resp := &devboxv1.ListRepositoriesResponse{Checkouts: m.scan(ctx), ProjectMdPath: m.ProjectMDPath()}
 	if includeWorktrees {
-		threads, _ := os.ReadDir(filepath.Join(m.opts.Home, ThreadsDir))
-		for _, t := range threads {
-			for _, p := range m.ThreadWorktrees(t.Name()) {
+		for _, id := range m.threadIDs() {
+			for _, p := range m.ThreadWorktrees(id) {
 				if c, err := gitutil.Inspect(ctx, p); err == nil {
-					c.WorktreeThreadId = t.Name()
+					c.WorktreeThreadId = id
 					resp.Checkouts = append(resp.Checkouts, c)
 				}
 			}
@@ -745,8 +807,13 @@ func (m *Manager) Worktrees(threadID string, repos []string) (string, error) {
 			continue
 		}
 		g.Go(func() error {
+			_, err := gitutil.Run(ctx, src, "rev-parse", "--verify", "-q", "refs/heads/"+branch)
+			branchExists := err == nil
+			if m.takeSpare(ctx, names[i], dst, branch, branchExists) {
+				return nil
+			}
 			args := []string{"worktree", "add", "--quiet", "-b", branch, dst}
-			if _, err := gitutil.Run(ctx, src, "rev-parse", "--verify", "-q", "refs/heads/"+branch); err == nil {
+			if branchExists {
 				args = []string{"worktree", "add", "--quiet", dst, branch}
 			}
 			if _, err := gitutil.Run(ctx, src, args...); err != nil {
@@ -755,7 +822,9 @@ func (m *Manager) Worktrees(threadID string, repos []string) (string, error) {
 			return nil
 		})
 	}
-	if err := g.Wait(); err != nil {
+	err := g.Wait()
+	m.RefillSpares()
+	if err != nil {
 		return "", err
 	}
 	for _, name := range []string{ProjectMD, "AGENTS.md", "CLAUDE.md", "GEMINI.md"} {

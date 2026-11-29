@@ -81,9 +81,28 @@ const BUSY_REASON_LABELS: Record<string, string> = {
   pending_interaction: 'waiting on you',
 }
 
+// the daemon's workspace.HydrationReasonID: a first boot cloning its repositories, "cloning repositories <done>/<total>"
+const HYDRATION_REASON_ID = 'workspace-hydration'
+
+export type DevboxCloneProgress = { done: number; total: number }
+
+export function cloneProgress(
+  idleState: Nullable<
+    Pick<NonNullable<DevboxInstanceFragment['idleState']>, 'busyReasons'>
+  >
+): Nullable<DevboxCloneProgress> {
+  const reason = idleState?.busyReasons?.find(
+    (r) => r?.terminal_id === HYDRATION_REASON_ID
+  )
+  if (!reason) return null
+  const [, done, total] = /(\d+)\/(\d+)/.exec(`${reason.detail ?? ''}`) ?? []
+  return { done: Number(done ?? 0), total: Number(total ?? 0) }
+}
+
 // a reason's detail can be a bare thread id, so it's only the last resort
 export function busyReasonLabel(reason: Record<string, unknown>) {
   const kind = `${reason.kind ?? ''}`.toLowerCase()
+  if (reason.terminal_id === HYDRATION_REASON_ID) return 'cloning repositories'
   // an agent's command, which can outlive its turn
   if (kind === 'terminal_job' && reason.thread_id)
     return 'agent command running'

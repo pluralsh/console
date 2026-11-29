@@ -85,6 +85,32 @@ func newWorkspace(t *testing.T) (*Manager, string) {
 	return m, home
 }
 
+func TestHydrationReportsCloneProgress(t *testing.T) {
+	m, _ := newWorkspace(t)
+	var seen []string
+	m.opts.OnProgress = func() {
+		detail := "done"
+		if rs := m.BusyReasons(); len(rs) == 1 && rs[0].GetTerminalId() == HydrationReasonID {
+			detail = rs[0].GetDetail()
+		}
+		seen = append(seen, detail)
+	}
+	src := t.TempDir()
+	api := gittest.Repo(t, filepath.Join(src, "acme", "api"), map[string]string{"main.go": "package main\n"})
+	web := gittest.Repo(t, filepath.Join(src, "acme", "web"), map[string]string{"index.html": "<html>\n"})
+
+	if err := m.Hydrate(context.Background(), []*devboxv1.RepositorySpec{{Url: api}, {Url: web}}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"cloning repositories 0/2", "cloning repositories 1/2", "cloning repositories 2/2", "done"}
+	if strings.Join(seen, ",") != strings.Join(want, ",") {
+		t.Fatalf("progress %q, want %q", seen, want)
+	}
+	if rs := m.BusyReasons(); len(rs) != 0 {
+		t.Fatalf("still busy after hydrating: %v", rs)
+	}
+}
+
 func TestHydrationCollision(t *testing.T) {
 	m, home := newWorkspace(t)
 	src := t.TempDir()
@@ -189,6 +215,117 @@ func TestWorktrees(t *testing.T) {
 	}
 	if got := m.ThreadWorktrees("t3"); len(got) != 2 {
 		t.Fatalf("repeated repos made worktrees %v", got)
+	}
+}
+
+func TestThreadsTakeSpareWorktrees(t *testing.T) {
+	m, home := newWorkspace(t)
+	m.opts.Spawn = func(f func(context.Context)) { f(context.Background()) }
+	src := t.TempDir()
+	api := gittest.Repo(t, filepath.Join(src, "acme", "api"), map[string]string{"main.go": "package main\n"})
+	web := gittest.Repo(t, filepath.Join(src, "acme", "web"), map[string]string{"index.html": "<html>\n"})
+	if err := m.Hydrate(context.Background(), []*devboxv1.RepositorySpec{{Url: api}, {Url: web}}); err != nil {
+		t.Fatal(err)
+	}
+	m.FillSpares(context.Background())
+	spare := filepath.Join(home, ThreadsDir, SparesDir)
+	for _, name := range []string{"api", "web"} {
+		if _, err := os.Stat(filepath.Join(spare, name, ".git")); err != nil {
+			t.Fatalf("no spare worktree of %s: %v", name, err)
+		}
+	}
+	if all := m.AllThreadWorktrees(); len(all) != 0 {
+		t.Fatalf("spares listed as thread worktrees: %v", all)
+	}
+	for _, c := range m.List(context.Background(), true).GetCheckouts() {
+		if c.GetWorktreeThreadId() != "" {
+			t.Fatalf("spare listed as a checkout: %v", c)
+		}
+	}
+
+	// the main checkout moves on after the spare was made; the thread starts from where it is now
+	main := filepath.Join(home, "api")
+	gittest.Write(t, main, map[string]string{"new.go": "package main\n"})
+	gittest.Git(t, main, "add", "-A")
+	gittest.Git(t, main, "commit", "--quiet", "-m", "after the spare")
+	gittest.Write(t, spare, map[string]string{"api/marker": "taken\n"})
+
+	if _, err := m.Worktrees("t1", []string{"api", "web"}); err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(home, ThreadsDir, "t1", "api")
+	if _, err := os.Stat(filepath.Join(wt, "marker")); err != nil {
+		t.Fatal("the thread's worktree was checked out afresh rather than taken from the spare")
+	}
+	if _, err := os.Stat(filepath.Join(wt, "new.go")); err != nil {
+		t.Fatal("the thread's worktree isn't at the main checkout's HEAD")
+	}
+	if b := strings.TrimSpace(gittest.Git(t, wt, "rev-parse", "--abbrev-ref", "HEAD")); b != WorktreeBranch("t1") {
+		t.Fatalf("thread worktree on %q", b)
+	}
+	if !strings.Contains(gittest.Git(t, main, "worktree", "list"), filepath.Join(ThreadsDir, "t1", "api")) {
+		t.Fatal("git lost track of the moved worktree")
+	}
+	if got := m.ThreadWorktrees("t1"); len(got) != 2 {
+		t.Fatalf("thread worktrees %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(spare, "api", "marker")); err == nil {
+		t.Fatal("the spare wasn't replaced")
+	} else if _, err := os.Stat(filepath.Join(spare, "api", "new.go")); err != nil {
+		t.Fatal("no fresh spare of api after the thread took it")
+	}
+
+	// a thread whose branch already exists gets that branch
+	gittest.Git(t, main, "branch", WorktreeBranch("t2"), "HEAD~1")
+	if _, err := m.Worktrees("t2", []string{"api"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ThreadsDir, "t2", "api", "new.go")); err == nil {
+		t.Fatal("existing thread branch not checked out")
+	}
+}
+
+func TestReconcileWorktrees(t *testing.T) {
+	m, home := newWorkspace(t)
+	src := t.TempDir()
+	api := gittest.Repo(t, filepath.Join(src, "acme", "api"), map[string]string{"main.go": "package main\n"})
+	if err := m.Hydrate(context.Background(), []*devboxv1.RepositorySpec{{Url: api}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"t1", "t2"} {
+		if _, err := m.Worktrees(id, []string{"api"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// a crash right after a spare's rename into t3, before `git worktree repair`
+	m.FillSpares(context.Background())
+	threads, main := filepath.Join(home, ThreadsDir), filepath.Join(home, "api")
+	if err := os.MkdirAll(filepath.Join(threads, "t3"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(threads, SparesDir, "api"), filepath.Join(threads, "t3", "api")); err != nil {
+		t.Fatal(err)
+	}
+
+	removed := m.ReconcileWorktrees(context.Background(), func(id string) bool { return id != "t2" })
+	if strings.Join(removed, ",") != "t2" {
+		t.Fatalf("removed %v, want t2", removed)
+	}
+	if _, err := os.Stat(filepath.Join(threads, "t2")); !os.IsNotExist(err) {
+		t.Fatalf("orphaned thread directory left: %v", err)
+	}
+	gittest.Git(t, main, "worktree", "prune")
+	list := gittest.Git(t, main, "worktree", "list")
+	if strings.Contains(list, filepath.Join(ThreadsDir, "t2")) {
+		t.Fatalf("orphaned worktree still registered:\n%s", list)
+	}
+	for _, id := range []string{"t1", "t3"} {
+		if !strings.Contains(list, filepath.Join(ThreadsDir, id, "api")) {
+			t.Fatalf("%s's worktree unregistered after a prune:\n%s", id, list)
+		}
+	}
+	if !strings.Contains(gittest.Git(t, main, "branch", "--list", WorktreeBranch("t2")), WorktreeBranch("t2")) {
+		t.Fatal("the orphaned thread's branch was deleted")
 	}
 }
 

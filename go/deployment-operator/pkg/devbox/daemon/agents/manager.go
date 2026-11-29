@@ -112,14 +112,16 @@ type Manager struct {
 	conns          map[devboxv1.AgentType]*agentConn
 	starting       map[devboxv1.AgentType]chan struct{}
 	threads        map[string]*thread
-	sessions       map[string]*session
-	interactions   map[string]*interaction
-	running        int
-	waitQ          []*thread
-	pending        map[string][]bufferedUpdate
-	aggRevision    uint64
-	lastAgg        string
-	dirty          bool
+	// creating counts CreateThread calls per id that may have made worktrees but not yet recorded the thread.
+	creating     map[string]int
+	sessions     map[string]*session
+	interactions map[string]*interaction
+	running      int
+	waitQ        []*thread
+	pending      map[string][]bufferedUpdate
+	aggRevision  uint64
+	lastAgg      string
+	dirty        bool
 	// unwritten are settled revisions not yet in the transcript; timelines merge them in until the next flush.
 	unwritten map[entityRef]*devboxv1.AcpEntity
 	// stream names this run's numbering of seqs, each session's last Delta.seq.
@@ -161,7 +163,7 @@ func New(opts Options) *Manager {
 		opts: opts, log: opts.Log.With("component", "agents"), clock: opts.Clock, ctx: ctx, cancel: cancel,
 		launches: map[devboxv1.AgentType]*devboxv1.AgentLaunch{}, conns: map[devboxv1.AgentType]*agentConn{},
 		starting: map[devboxv1.AgentType]chan struct{}{}, threads: map[string]*thread{}, sessions: map[string]*session{},
-		interactions: map[string]*interaction{}, unwritten: map[entityRef]*devboxv1.AcpEntity{},
+		creating: map[string]int{}, interactions: map[string]*interaction{}, unwritten: map[entityRef]*devboxv1.AcpEntity{},
 		stream: uuid.NewString(), seqs: map[string]uint64{},
 	}
 }
