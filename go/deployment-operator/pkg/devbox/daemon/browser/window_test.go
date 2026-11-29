@@ -8,13 +8,17 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/proc"
 )
 
 // fakeChromium serves Chromium's browser endpoint, answering each CDP call with respond and recording it.
@@ -273,7 +277,129 @@ func TestPickCommandsAndHellos(t *testing.T) {
 		t.Fatal("voxl's commands pass through")
 	}
 	var m map[string]any
-	if err := json.Unmarshal(withPick([]byte(`{"t":"hello","w":10,"h":20}`)), &m); err != nil || m["pick"] != true || m["w"] != float64(10) {
+	if err := json.Unmarshal(withFeatures([]byte(`{"t":"hello","w":10,"h":20}`), false), &m); err != nil || m["pick"] != true || m["w"] != float64(10) || m["hidpi"] != nil {
 		t.Fatalf("hello %v %v", m, err)
+	}
+	m = nil
+	if err := json.Unmarshal(withFeatures([]byte(`{"t":"hello","w":10,"h":20}`), true), &m); err != nil || m["hidpi"] == nil {
+		t.Fatalf("scaling hello %v %v", m, err)
+	}
+	if s, ok := scaleCommand([]byte("dp,2.5")); !ok || s != 2.5 {
+		t.Fatalf("dp,2.5 read as %v %v", s, ok)
+	}
+	for _, msg := range []string{"dp,", "dp,NaN", "dp,x", "sz,1,2"} {
+		if _, ok := scaleCommand([]byte(msg)); ok {
+			t.Fatalf("%s read as a scale", msg)
+		}
+	}
+}
+
+func TestFitWindowsSizesInChromiumDIPs(t *testing.T) {
+	var mu sync.Mutex
+	screen := []int{1000, 700}
+	b, calls := fakeChromium(t, func(method string, params map[string]any) any {
+		switch method {
+		case "Target.getTargets":
+			return map[string]any{"targetInfos": []map[string]string{{"targetId": "a", "type": "page"}}}
+		case "Target.attachToTarget":
+			return map[string]any{"sessionId": "s"}
+		case "Runtime.evaluate":
+			if params["expression"] == "document.visibilityState" {
+				return map[string]any{"result": map[string]any{"value": "visible"}}
+			}
+			// Chromium picks the new scale up a moment later
+			mu.Lock()
+			defer mu.Unlock()
+			v := screen
+			screen = []int{500, 350}
+			return map[string]any{"result": map[string]any{"value": v}}
+		case "Browser.getWindowForTarget":
+			return map[string]any{"windowId": 7}
+		}
+		return map[string]any{}
+	})
+	b.xsettings, b.scale = &proc.Process{}, 2
+	if err := b.fitWindows(context.Background(), 1000, 700); err != nil {
+		t.Fatal(err)
+	}
+	got := calls()
+	if last := got[len(got)-1]; last != `Browser.setWindowBounds {"bounds":{"height":351,"left":0,"top":0,"width":501},"windowId":7}` {
+		t.Fatalf("calls:\n%s", strings.Join(got, "\n"))
+	}
+	if !b.sized(1000, 700) {
+		t.Fatal("fitted at scale 2")
+	}
+	b.scale = 1
+	if b.sized(1000, 700) {
+		t.Fatal("a new scale needs a refit")
+	}
+}
+
+func TestSetScaleServesChromiumDPI(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "xsettingsd")
+	hups := filepath.Join(dir, "hups")
+	script := fmt.Sprintf("#!/bin/sh\ntrap 'echo hup >> %s' HUP\n: > %[1]s\nwhile :; do sleep 0.05; done\n", hups)
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b := New(Options{Xsettingsd: bin, Display: fmt.Sprintf(":t%d", time.Now().UnixNano()), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if err := b.SetScale(2); err != nil {
+		t.Fatal("without xsettingsd, scaling is a no-op:", err)
+	}
+	s, err := b.spawnXsettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = b.opts.Supervisor.Stop(s.p, time.Second)
+		_ = os.Remove(b.xsettingsPath())
+	})
+	b.xsettings, b.scale = s.p, 1
+	// the script traps SIGHUP before it creates hups
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(hups); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("xsettingsd stand-in didn't start")
+		}
+	}
+	conf := func() string { data, _ := os.ReadFile(b.xsettingsPath()); return string(data) }
+	if c := conf(); c != "Xft/DPI 98304\n" {
+		t.Fatalf("initial conf %q", c)
+	}
+	count := func() int { data, _ := os.ReadFile(hups); return strings.Count(string(data), "hup") }
+	waitHups := func(n int) {
+		t.Helper()
+		for deadline := time.Now().Add(3 * time.Second); count() < n; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%d SIGHUPs, want %d", count(), n)
+			}
+		}
+	}
+	for _, step := range []struct {
+		scale float64
+		conf  string
+		hups  int
+	}{
+		{2, "Xft/DPI 196608\n", 1},
+		// rounded to a quarter: unchanged
+		{2.05, "Xft/DPI 196608\n", 1},
+		// clamped
+		{9, "Xft/DPI 294912\n", 2},
+		{0.5, "Xft/DPI 98304\n", 3},
+	} {
+		if err := b.SetScale(step.scale); err != nil {
+			t.Fatal(err)
+		}
+		waitHups(step.hups)
+		if c := conf(); c != step.conf {
+			t.Fatalf("scale %v: conf %q, want %q", step.scale, c, step.conf)
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	if n := count(); n != 3 {
+		t.Fatalf("%d SIGHUPs, want 3", n)
 	}
 }

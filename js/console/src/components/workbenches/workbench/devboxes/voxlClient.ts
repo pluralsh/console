@@ -22,6 +22,9 @@ type ServerMessage =
       resize?: { scale: number }
       // the daemon picks elements on this stream
       pick?: boolean
+      // the daemon renders the box's browser at the viewer's pixel ratio, up to
+      // maxScale and a maxW x maxH screen
+      hidpi?: { maxScale: number; maxW: number; maxH: number }
     }
   | {
       t: 'pick'
@@ -46,6 +49,7 @@ const cmd = {
   keyframe: 'kf',
   resize: (w: number, h: number) => `sz,${w},${h}`,
   pick: (on: boolean) => `pk,${on ? 1 : 0}`,
+  pixelRatio: (ratio: number) => `dp,${ratio}`,
   pong: (sent: number) => `po,${sent}`,
 }
 
@@ -69,6 +73,13 @@ export type VoxlClient = {
   focus: () => void
   // starts or stops picking an element; the result comes to onPick
   pick: (on: boolean) => void
+}
+
+// The pixel ratio to render the box's browser at: the display's, at most max
+// (and at least 1), in quarter steps so zooming the page doesn't resize the box
+// at every step.
+export function pixelRatio(display: number, max: number) {
+  return Math.max(1, Math.floor(Math.min(display, max) * 4) / 4)
 }
 
 export function webCodecsSupported() {
@@ -154,19 +165,48 @@ export function connectVoxl(
   // Dynamic resolution: the box's screen follows this view, so pages lay out at
   // its size instead of being letterboxed. 0 until a hello says it's on.
   let resizeScale = 0
+  // With hidpi, the screen is this view in device pixels and the box's browser
+  // renders at our pixel ratio, so a HiDPI display isn't sent an upscaled stream.
+  let hidpi: Nullable<{ maxScale: number; maxW: number; maxH: number }> = null
+  let ratio = 1
+  let lastRatio = 0
   let lastSize = ''
   let resizeTimer: ReturnType<typeof setTimeout> | undefined
   const requestSize = () => {
     const { width, height } = target.getBoundingClientRect()
     if (!resizeScale || !width || !height) return
-    const size = cmd.resize(
-      Math.round(width * resizeScale),
-      Math.round(height * resizeScale)
-    )
+    let k = resizeScale
+    if (hidpi) {
+      ratio = pixelRatio(
+        window.devicePixelRatio || 1,
+        Math.min(hidpi.maxScale, hidpi.maxW / width, hidpi.maxH / height)
+      )
+      k = ratio
+      if (ratio !== lastRatio) {
+        lastRatio = ratio
+        send(cmd.pixelRatio(ratio))
+      }
+    }
+    const size = cmd.resize(Math.round(width * k), Math.round(height * k))
     if (size === lastSize) return
     lastSize = size
     send(size)
   }
+  // a window dragged to a display with another pixel ratio
+  let ratioQuery: Nullable<MediaQueryList> = null
+  const onRatioChange = () => {
+    watchRatio()
+    requestSize()
+  }
+  const watchRatio = () => {
+    ratioQuery?.removeEventListener('change', onRatioChange)
+    ratioQuery =
+      window.matchMedia?.(
+        `(resolution: ${window.devicePixelRatio || 1}dppx)`
+      ) ?? null
+    ratioQuery?.addEventListener('change', onRatioChange)
+  }
+  watchRatio()
   const observer = new ResizeObserver(() => {
     layout()
     clearTimeout(resizeTimer)
@@ -230,8 +270,10 @@ export function connectVoxl(
         video.build(m.stripes?.length ? m.stripes : [[0, m.h]])
         layout()
         resizeScale = m.resize?.scale ?? 0
+        hidpi = m.hidpi ?? null
         if (first) {
           lastSize = ''
+          lastRatio = 0
           requestSize()
           onConnect({ pick: !!m.pick })
         }
@@ -298,9 +340,10 @@ export function connectVoxl(
   const onWheel = (e: WheelEvent) => {
     e.preventDefault()
     move(e)
+    // in screen pixels at one per CSS pixel, so a HiDPI screen scrolls pages as far
     const k =
       ((e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1) * desk.w) /
-      (surface.getBoundingClientRect().width || 1)
+      ((surface.getBoundingClientRect().width || 1) * (hidpi ? ratio : 1))
     queueScroll(e.deltaX * k, e.deltaY * k)
   }
   const onContextMenu = (e: Event) => e.preventDefault()
@@ -435,6 +478,7 @@ export function connectVoxl(
       clearTimeout(pendingPaste?.timer)
       clearTimeout(resizeTimer)
       document.removeEventListener('visibilitychange', onVisibility)
+      ratioQuery?.removeEventListener('change', onRatioChange)
       observer.disconnect()
       ws.close()
       video.reset()

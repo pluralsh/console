@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	neturl "net/url"
 	"os"
@@ -41,8 +42,8 @@ const (
 	VNCPath            = "/browser/vnc"
 	StreamPath         = devboxv1.BrowserStreamPath
 	// voxlMaxKbps caps voxl's adaptive bitrate (30 Mbps by default) for a stream that crosses KAS and the
-	// gateway.
-	voxlMaxKbps = 10000
+	// gateway. It only binds while the screen moves: voxl re-encodes still regions sharply outside the cap.
+	voxlMaxKbps = 20000
 	// startTimeout bounds a whole start, within console's 30s deadline on the OpenStream that triggers it, so
 	// the caller sees why it failed.
 	startTimeout = 20 * time.Second
@@ -56,7 +57,9 @@ type Options struct {
 	Xvfb     string
 	X11VNC   string
 	Voxl     string
-	Display  string
+	// Xsettingsd serves the display's Xft/DPI, which Chromium scales to live (SetScale).
+	Xsettingsd string
+	Display    string
 	// CDPPort is the localhost port agents connect to; the daemon proxies it to Chromium's own port (CDPPort+1)
 	// so the first connection can start the browser.
 	CDPPort    int
@@ -80,8 +83,15 @@ type Browser struct {
 	// voxl streams the display when the image ships it; voxlPassword guards its localhost port.
 	voxl         bool
 	voxlPassword string
+	// scaling: voxl viewers can ask for their device pixel ratio (SetScale), as xsettingsd is installed
+	scaling bool
 
-	mu       sync.Mutex
+	mu sync.Mutex
+	// xsettings is the running xsettingsd, and scale the device pixel ratio it serves Chromium
+	xsettings *proc.Process
+	scale     float64
+	// fitScale is the scale Chromium's windows were last fitted at (fitWindows)
+	fitScale float64
 	running  bool
 	starting chan struct{}
 	procs    []*proc.Process
@@ -117,6 +127,9 @@ func New(opts Options) *Browser {
 	if opts.Voxl == "" {
 		opts.Voxl = "voxl"
 	}
+	if opts.Xsettingsd == "" {
+		opts.Xsettingsd = "xsettingsd"
+	}
 	if opts.VoxlPort == 0 {
 		opts.VoxlPort = DefaultVoxlPort
 	}
@@ -138,6 +151,8 @@ func New(opts Options) *Browser {
 	b := &Browser{opts: opts, log: opts.Log.With("component", "browser")}
 	if _, err := exec.LookPath(opts.Voxl); err == nil {
 		b.voxl, b.voxlPassword = true, rand.Text()
+		_, err := exec.LookPath(opts.Xsettingsd)
+		b.scaling = err == nil
 	}
 	b.touch()
 	return b
@@ -289,15 +304,18 @@ func (b *Browser) start(width, height int32, url string) error {
 		b.log.Warn("browser didn't start", "err", err)
 		return err
 	}
+	screenW, screenH := width, height
 	if b.voxl {
-		// voxl shrinks the screen to each viewer's window and Chromium follows (ServeStream)
-		width, height = maxScreenWidth, maxScreenHeight
+		// voxl shrinks the screen to each viewer's window and Chromium follows (ServeStream); until a viewer
+		// connects, Chromium keeps a desktop-sized window
+		screenW, screenH = maxScreenWidth, maxScreenHeight
+		width, height = initialWindowWidth, initialWindowHeight
 	}
 	deadline := time.Now().Add(startTimeout)
 	display := strings.TrimPrefix(b.opts.Display, ":")
 	sock := filepath.Join("/tmp/.X11-unix", "X"+display)
 	if _, err := os.Stat(sock); err != nil {
-		s, err := b.spawn("xvfb", b.opts.Xvfb, b.opts.Display, "-screen", "0", fmt.Sprintf("%dx%dx24", width, height), "-nolisten", "tcp", "-ac")
+		s, err := b.spawn("xvfb", b.opts.Xvfb, b.opts.Display, "-screen", "0", fmt.Sprintf("%dx%dx24", screenW, screenH), "-nolisten", "tcp", "-ac")
 		if err != nil {
 			return fail(fmt.Errorf("start Xvfb: %w", err))
 		}
@@ -311,6 +329,16 @@ func (b *Browser) start(width, height int32, url string) error {
 		return fail(fmt.Errorf("start %s: %w", b.streamer(), err))
 	}
 	procs = append(procs, s)
+	var xsettings *proc.Process
+	if b.scaling {
+		// before Chromium, which reads the display's scale at startup and follows it after
+		if s, err := b.spawnXsettings(); err != nil {
+			b.log.Warn("start xsettingsd; the browser stays at one pixel per CSS pixel", "err", err)
+		} else {
+			procs = append(procs, s)
+			xsettings = s.p
+		}
+	}
 	profile := b.opts.ProfileDir
 	if profile == "" {
 		profile = filepath.Join(os.TempDir(), "devbox-chromium")
@@ -352,6 +380,7 @@ func (b *Browser) start(width, height int32, url string) error {
 	}
 	b.mu.Lock()
 	b.running, b.procs, b.started, b.width, b.height = true, running, b.opts.Clock.Now(), width, height
+	b.xsettings, b.scale = xsettings, 1
 	b.mu.Unlock()
 	for _, p := range running {
 		go b.watch(p)
@@ -370,9 +399,46 @@ func (b *Browser) spawnStreamer() (started, error) {
 	return b.spawnEnv("voxl", []string{"VOXL_PASSWORD=" + b.voxlPassword}, b.opts.Voxl,
 		"--addr=127.0.0.1", "--port="+strconv.Itoa(b.opts.VoxlPort), "--max-kbps="+strconv.Itoa(voxlMaxKbps),
 		"--audio-enabled=false", "--microphone-enabled=false", "--file-transfers=none",
-		// one screen pixel per CSS pixel of the viewer: pages lay out at the viewer's size without
-		// doubling the stream on HiDPI displays
+		// viewers size the screen in their own device pixels: those that tell us their pixel ratio
+		// (SetScale) ask for it times their view, and Chromium renders at that ratio
 		"--enable-resize", "--resize-scale=1")
+}
+
+func (b *Browser) xsettingsPath() string {
+	return filepath.Join(os.TempDir(), "devbox-xsettings-"+strings.TrimPrefix(b.opts.Display, ":")+".conf")
+}
+
+func writeXsettings(path string, scale float64) error {
+	return os.WriteFile(path, fmt.Appendf(nil, "Xft/DPI %d\n", int(math.Round(96*scale*1024))), 0o600)
+}
+
+func (b *Browser) spawnXsettings() (started, error) {
+	path := b.xsettingsPath()
+	if err := writeXsettings(path, 1); err != nil {
+		return started{}, err
+	}
+	return b.spawn("xsettingsd", b.opts.Xsettingsd, "-c", path)
+}
+
+// SetScale has Chromium render scale device pixels per CSS pixel, so a viewer with that pixel ratio gets a
+// sharp stream of a screen scale times its view, with pages laid out at the view's size. Chromium follows
+// xsettingsd's Xft/DPI live; the last viewer to ask wins.
+func (b *Browser) SetScale(scale float64) error {
+	scale = math.Round(min(max(scale, 1), maxScale)*4) / 4
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.xsettings == nil || scale == b.scale {
+		return nil
+	}
+	if err := writeXsettings(b.xsettingsPath(), scale); err != nil {
+		return err
+	}
+	if err := syscall.Kill(b.xsettings.Pid(), syscall.SIGHUP); err != nil {
+		return err
+	}
+	b.scale = scale
+	b.log.Info("browser scale", "scale", scale)
+	return nil
 }
 
 // watch tears the stack down when one of its processes dies.
@@ -406,7 +472,7 @@ func (b *Browser) open(ctx context.Context, target string) {
 func (b *Browser) Stop() *devboxv1.BrowserInfo {
 	b.mu.Lock()
 	procs := b.procs
-	b.procs, b.running = nil, false
+	b.procs, b.running, b.xsettings = nil, false, nil
 	b.mu.Unlock()
 	for i := len(procs) - 1; i >= 0; i-- {
 		_ = b.opts.Supervisor.Stop(procs[i], 3*time.Second)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -79,6 +80,13 @@ func (b *Browser) ServeStream(w http.ResponseWriter, r *http.Request) {
 	defer stop()
 	// the latest screen size voxl reported; Chromium's windows follow it
 	sizes := make(chan [2]int, 1)
+	fit := func(w, h int) {
+		select {
+		case <-sizes:
+		default:
+		}
+		sizes <- [2]int{w, h}
+	}
 	go func() {
 		for {
 			select {
@@ -104,13 +112,9 @@ func (b *Browser) ServeStream(w http.ResponseWriter, r *http.Request) {
 			if typ == websocket.MessageText {
 				if fromVoxl {
 					if w, h, ok := screenSize(data); ok {
-						data = withPick(data)
+						data = withFeatures(data, b.scaling)
 						if !b.sized(w, h) {
-							select {
-							case <-sizes:
-							default:
-							}
-							sizes <- [2]int{w, h}
+							fit(w, h)
 						}
 					}
 				} else if on, ok := pickCommand(data); ok {
@@ -119,6 +123,15 @@ func (b *Browser) ServeStream(w http.ResponseWriter, r *http.Request) {
 						picker.start(ctx)
 					} else {
 						picker.stop(true)
+					}
+					continue
+				} else if scale, ok := scaleCommand(data); ok {
+					if err := b.SetScale(scale); err != nil {
+						b.log.Warn("scale the browser", "err", err)
+					}
+					// windows are sized in DIPs, which the scale changes even when the screen doesn't
+					if w, h := b.screen(); !b.sized(w, h) {
+						fit(w, h)
 					}
 					continue
 				}
@@ -143,13 +156,31 @@ func pickCommand(msg []byte) (on, ok bool) {
 	return false, false
 }
 
-// withPick marks a voxl hello with "pick", telling the viewer it can pick elements on this stream.
-func withPick(hello []byte) []byte {
+// scaleCommand reads the viewer's `dp,<ratio>`: its device pixel ratio, which it sizes the screen by after.
+func scaleCommand(msg []byte) (float64, bool) {
+	v, ok := strings.CutPrefix(string(msg), "dp,")
+	if !ok {
+		return 0, false
+	}
+	scale, err := strconv.ParseFloat(v, 64)
+	if err != nil || math.IsNaN(scale) || math.IsInf(scale, 0) {
+		return 0, false
+	}
+	return scale, true
+}
+
+// withFeatures marks a voxl hello with what the daemon adds to the stream: "pick", as the viewer can pick
+// elements, and with scaling, "hidpi" with the largest screen, as the viewer can send its pixel ratio and
+// size the screen in device pixels.
+func withFeatures(hello []byte, scaling bool) []byte {
 	var m map[string]any
 	if json.Unmarshal(hello, &m) != nil {
 		return hello
 	}
 	m["pick"] = true
+	if scaling {
+		m["hidpi"] = map[string]any{"maxScale": maxScale, "maxW": maxScreenWidth, "maxH": maxScreenHeight}
+	}
 	out, err := json.Marshal(m)
 	if err != nil {
 		return hello

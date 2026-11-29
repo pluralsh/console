@@ -173,7 +173,7 @@ func (d *Daemon) Initialize(ctx context.Context, req *devboxv1.InitializeRequest
 			}
 		}()
 	}
-	go d.hydrate(req)
+	d.bg.Go(func() { d.hydrate(req) })
 	return &devboxv1.InitializeResponse{Info: d.info()}, nil
 }
 

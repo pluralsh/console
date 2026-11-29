@@ -175,7 +175,10 @@ func New(cfg Config) (*Daemon, error) {
 				d.agents.Flush()
 			}
 		}, Spawn: func(f func(context.Context)) {
-			d.bg.Go(func() { f(d.ctx) })
+			// shutdown may already be waiting on bg
+			if d.ctx.Err() == nil {
+				d.bg.Go(func() { f(d.ctx) })
+			}
 		}, OnProgress: func() {
 			if d.idle != nil {
 				d.idle.Evaluate()

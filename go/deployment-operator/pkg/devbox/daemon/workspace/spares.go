@@ -45,14 +45,19 @@ func (m *Manager) FillSpares(ctx context.Context) {
 }
 
 func (m *Manager) fillSpares(ctx context.Context) {
-	dir := m.sparesDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		m.log.Warn("spare worktrees", "err", err)
+	if ctx.Err() != nil {
 		return
 	}
+	dir := m.sparesDir()
 	var names []string
 	for _, c := range m.CheckoutInfo() {
 		names = append(names, c.GetName())
+	}
+	if len(names) > 0 {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			m.log.Warn("spare worktrees", "err", err)
+			return
+		}
 	}
 	des, _ := os.ReadDir(dir)
 	for _, de := range des {

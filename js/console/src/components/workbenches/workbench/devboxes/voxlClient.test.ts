@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { connectVoxl, keysymOf } from './voxlClient'
+import { connectVoxl, keysymOf, pixelRatio } from './voxlClient'
 
 class FakeSocket {
   static OPEN = 1
@@ -194,6 +194,60 @@ describe('connectVoxl', () => {
     expect(ws.sent.filter((s) => s.startsWith('sz,'))).toEqual(['sz,640,400'])
   })
 
+  it('asks a HiDPI box for a screen in device pixels at its pixel ratio', () => {
+    vi.stubGlobal('devicePixelRatio', 2)
+    const { ws } = connect()
+    const hidpi = { maxScale: 3, maxW: 3840, maxH: 2400 }
+    ws.message(
+      JSON.stringify({
+        t: 'hello',
+        w: 3840,
+        h: 2400,
+        resize: { scale: 1 },
+        hidpi,
+      })
+    )
+    expect(ws.sent.slice(-2)).toEqual(['dp,2', 'sz,1280,800'])
+    ws.message(
+      JSON.stringify({
+        t: 'hello',
+        w: 1280,
+        h: 800,
+        resize: { scale: 1 },
+        hidpi,
+      })
+    )
+    expect(ws.sent.filter((s) => /^(dp|sz),/.test(s))).toEqual([
+      'dp,2',
+      'sz,1280,800',
+    ])
+  })
+
+  it('keeps a HiDPI screen within the largest the box has', () => {
+    vi.stubGlobal('devicePixelRatio', 3)
+    const { ws } = connect()
+    ws.message(
+      JSON.stringify({
+        t: 'hello',
+        w: 1600,
+        h: 1000,
+        resize: { scale: 1 },
+        hidpi: { maxScale: 3, maxW: 1600, maxH: 1000 },
+      })
+    )
+    expect(ws.sent.slice(-2)).toEqual(['dp,2.5', 'sz,1600,1000'])
+  })
+
+  it("sends no pixel ratio to a box that doesn't scale", () => {
+    vi.stubGlobal('devicePixelRatio', 2)
+    const { ws } = connect()
+    ws.message(
+      JSON.stringify({ t: 'hello', w: 2560, h: 1600, resize: { scale: 1 } })
+    )
+    expect(ws.sent.some((s) => s.startsWith('dp,'))).toBe(false)
+    expect(ws.sent).toContain('sz,640,400')
+  })
+
   it("doesn't ask for a size when the box can't resize", () => {
     const { ws } = connect()
     ws.message(JSON.stringify({ t: 'hello', w: 1280, h: 800 }))
@@ -268,6 +322,16 @@ describe('connectVoxl', () => {
     second.client.disconnect()
     expect(second.onDisconnect).not.toHaveBeenCalled()
     expect(target.childElementCount).toBe(0)
+  })
+})
+
+describe('pixelRatio', () => {
+  it('rounds down to a quarter within 1 and the max', () => {
+    expect(pixelRatio(2, 3)).toBe(2)
+    expect(pixelRatio(1.1, 3)).toBe(1)
+    expect(pixelRatio(1.8, 3)).toBe(1.75)
+    expect(pixelRatio(3, 2.6)).toBe(2.5)
+    expect(pixelRatio(2, 0.8)).toBe(1)
   })
 })
 

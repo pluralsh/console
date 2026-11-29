@@ -272,9 +272,9 @@ commandTests:
     command: which
     args: ["certutil"]
     exitCode: 0
-  - name: Xvfb and voxl
+  - name: Xvfb, voxl and xsettingsd (HiDPI viewers)
     command: which
-    args: ["Xvfb", "voxl"]
+    args: ["Xvfb", "voxl", "xsettingsd"]
     exitCode: 0
   - name: voxl runs
     command: voxl
