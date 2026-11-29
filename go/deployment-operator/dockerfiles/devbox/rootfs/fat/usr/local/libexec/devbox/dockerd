@@ -36,7 +36,10 @@ if ! mountpoint -q /var/lib/docker; then
     e2fsck -p "$disk" > /dev/null || [ $? -lt 4 ]
   fi
   mkdir -p /var/lib/docker
-  mount -o loop "$disk" /var/lib/docker
+  # Direct I/O keeps the image's pages out of the guest page cache, where ext4 already caches them above the loop
+  # device: cached twice, a big build fills the guest's RAM, which the host then counts against the box's memory.
+  dev="$(losetup --find --show --direct-io=on "$disk")"
+  mount "$dev" /var/lib/docker
 fi
 
 [ -e /sys/fs/cgroup/cgroup.controllers ] || mount -t cgroup2 cgroup2 /sys/fs/cgroup

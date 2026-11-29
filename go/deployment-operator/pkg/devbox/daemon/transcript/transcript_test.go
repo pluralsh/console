@@ -1,13 +1,18 @@
 package transcript
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/klauspost/compress/zstd"
+	"google.golang.org/protobuf/encoding/protojson"
+
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/statedb"
 )
 
 func entity(session, id string, pos, rev uint64) *devboxv1.AcpEntity {
@@ -20,9 +25,9 @@ func entity(session, id string, pos, rev uint64) *devboxv1.AcpEntity {
 	}
 }
 
-func newStore(t *testing.T, opts ...Option) *Store {
+func newStore(t *testing.T) *Store {
 	t.Helper()
-	s := Memory(opts...)
+	s := Memory()
 	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
@@ -33,6 +38,15 @@ func positions(p *Page) []uint64 {
 		out[i] = e.GetPosition()
 	}
 	return out
+}
+
+func appendRange(t *testing.T, s *Store, session string, from, to uint64) {
+	t.Helper()
+	for i := from; i <= to; i++ {
+		if err := s.Append(context.Background(), []*devboxv1.AcpEntity{entity(session, fmt.Sprint(i), i, 1)}); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestAppendIsIdempotentOnRevision(t *testing.T) {
@@ -63,93 +77,47 @@ func TestAppendIsIdempotentOnRevision(t *testing.T) {
 	if page.HasMore {
 		t.Fatal("unexpected has_more")
 	}
+	if err := s.Append(ctx, []*devboxv1.AcpEntity{entity("", "x", 3, 1)}); err == nil {
+		t.Fatal("entity without a session accepted")
+	}
 }
 
-func TestCompactionPreservesTimelineAndPaging(t *testing.T) {
+func TestTimelinePagesForward(t *testing.T) {
 	ctx := context.Background()
-	s := newStore(t, WithChunkSize(3))
-
-	for i := uint64(1); i <= 10; i++ {
-		if err := s.Append(ctx, []*devboxv1.AcpEntity{entity("s1", fmt.Sprint(i), i, 1)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := s.Compact(ctx, "s1"); err != nil {
-		t.Fatal(err)
-	}
-	segs, _ := s.listKeys(ctx, segmentsPrefix("s1"))
-	if len(segs) != 0 {
-		t.Fatalf("segments left after compaction: %v", segs)
-	}
-	// A newer revision after compaction, a new entity, then a second compaction swapping generations.
+	s := newStore(t)
+	appendRange(t, s, "s1", 1, 10)
 	if err := s.Append(ctx, []*devboxv1.AcpEntity{entity("s1", "4", 4, 2), entity("s1", "11", 11, 1)}); err != nil {
 		t.Fatal(err)
 	}
+	// An in-flight entity far past the first page must wait for the page it belongs to.
+	overlay := []*devboxv1.AcpEntity{entity("s1", "12", 12, 1), entity("other", "x", 2, 9)}
 
-	collect := func() ([]uint64, map[uint64]uint64) {
-		var all []uint64
-		revs := map[uint64]uint64{}
-		after := uint64(0)
-		for range 20 {
-			page, err := s.Timeline(ctx, "s1", after, 4, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, e := range page.Entities {
-				revs[e.GetPosition()] = e.GetRevision()
-			}
-			all = append(all, positions(page)...)
-			after = page.NextPosition
-			if !page.HasMore {
-				break
-			}
+	var all []uint64
+	revs := map[uint64]uint64{}
+	after := uint64(0)
+	for range 20 {
+		page, err := s.Timeline(ctx, "s1", after, 4, overlay)
+		if err != nil {
+			t.Fatal(err)
 		}
-		return all, revs
-	}
-
-	check := func(stage string) {
-		all, revs := collect()
-		if len(all) != 11 {
-			t.Fatalf("%s: got %d entities %v, want 11", stage, len(all), all)
+		for _, e := range page.Entities {
+			revs[e.GetPosition()] = e.GetRevision()
 		}
-		for i, p := range all {
-			if p != uint64(i+1) {
-				t.Fatalf("%s: positions out of order: %v", stage, all)
-			}
-		}
-		if revs[4] != 2 {
-			t.Fatalf("%s: revision at position 4 = %d, want 2", stage, revs[4])
+		all = append(all, positions(page)...)
+		after = page.NextPosition
+		if !page.HasMore {
+			break
 		}
 	}
-	check("before second compaction")
-	if err := s.Compact(ctx, "s1"); err != nil {
-		t.Fatal(err)
-	}
-	check("after second compaction")
-
-	old, _ := s.listKeys(ctx, generationPrefix("s1", 1))
-	if len(old) != 0 {
-		t.Fatalf("previous generation not deleted: %v", old)
-	}
-	idx, _ := s.readIndex(ctx, "s1")
-	if idx.Generation != 2 || len(idx.Chunks) != 4 || idx.Entities != 11 {
-		t.Fatalf("index = %+v", idx)
+	if fmt.Sprint(all) != "[1 2 3 4 5 6 7 8 9 10 11 12]" || revs[4] != 2 {
+		t.Fatalf("paged forwards to %v (revision at 4 = %d)", all, revs[4])
 	}
 }
 
 func TestTimelineBeforePagesNewestFirst(t *testing.T) {
 	ctx := context.Background()
-	s := newStore(t, WithChunkSize(3))
-
-	for i := uint64(1); i <= 10; i++ {
-		if err := s.Append(ctx, []*devboxv1.AcpEntity{entity("s1", fmt.Sprint(i), i, 1)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := s.Compact(ctx, "s1"); err != nil {
-		t.Fatal(err)
-	}
-	// Uncompacted: a newer revision of a compacted entity and a new one; in memory: an in-flight entity.
+	s := newStore(t)
+	appendRange(t, s, "s1", 1, 10)
 	if err := s.Append(ctx, []*devboxv1.AcpEntity{entity("s1", "4", 4, 2), entity("s1", "11", 11, 1)}); err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +152,6 @@ func TestTimelineBeforePagesNewestFirst(t *testing.T) {
 		t.Fatalf("paged backwards to %v (revision at 4 = %d)", all, revs[4])
 	}
 
-	// A cursor inside a chunk, and one past the start.
 	mid, err := s.TimelineBefore(ctx, "s1", 6, 2, nil)
 	if err != nil || fmt.Sprint(positions(mid)) != "[4 5]" || !mid.HasMore {
 		t.Fatalf("page before 6 = %v, %v", mid, err)
@@ -192,6 +159,12 @@ func TestTimelineBeforePagesNewestFirst(t *testing.T) {
 	first, err := s.TimelineBefore(ctx, "s1", 1, 4, nil)
 	if err != nil || len(first.Entities) != 0 || first.HasMore {
 		t.Fatalf("page before 1 = %v, %v", first, err)
+	}
+	if last, err := s.LastPosition(ctx, "s1"); err != nil || last != 11 {
+		t.Fatalf("last position = %d, %v", last, err)
+	}
+	if last, err := s.LastPosition(ctx, "none"); err != nil || last != 0 {
+		t.Fatalf("last position of an empty session = %d, %v", last, err)
 	}
 }
 
@@ -214,34 +187,27 @@ func TestTimelineOverlay(t *testing.T) {
 
 func TestOnDiskStoreSurvivesReopenAndResets(t *testing.T) {
 	ctx := context.Background()
-	dir := filepath.Join(t.TempDir(), "transcripts")
-	s, err := Open(dir, WithCompactThreshold(2))
+	path := filepath.Join(t.TempDir(), "state.db")
+	db, err := statedb.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(ctx, db, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	const child = "s1/subagent/task-1"
-	for i := uint64(1); i <= 3; i++ {
-		if err := s.Append(ctx, []*devboxv1.AcpEntity{entity("s1", fmt.Sprint(i), i, 1), entity(child, fmt.Sprint(i), i, 1)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := s.CompactAll(ctx, false); err != nil {
-		t.Fatal(err)
-	}
-	if segs, _ := s.listKeys(ctx, segmentsPrefix(child)); len(segs) != 0 {
-		t.Fatalf("subagent session not compacted: %v", segs)
-	}
-	// A temporary file stranded by a crash mid-write is ignored.
-	if err := os.WriteFile(filepath.Join(dir, "sessions", sessionDir("s1"), "segments", "x.ndjson.zst.1.tmp"), []byte("torn"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_ = s.Close()
+	appendRange(t, s, "s1", 1, 3)
+	appendRange(t, s, child, 1, 3)
+	_ = db.Close()
 
-	s, err = Open(dir)
-	if err != nil {
+	if db, err = statedb.Open(path); err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close() //nolint:errcheck
+	defer db.Close() //nolint:errcheck
+	if s, err = Open(ctx, db, ""); err != nil {
+		t.Fatal(err)
+	}
 	for _, sess := range []string{"s1", child} {
 		page, err := s.Timeline(ctx, sess, 0, 10, nil)
 		if err != nil {
@@ -261,5 +227,59 @@ func TestOnDiskStoreSurvivesReopenAndResets(t *testing.T) {
 	}
 	if len(page.Entities) != 0 {
 		t.Fatalf("entities left after reset: %v", positions(page))
+	}
+}
+
+func writeLegacy(t *testing.T, path string, entities ...*devboxv1.AcpEntity) {
+	t.Helper()
+	var buf bytes.Buffer
+	for _, e := range entities {
+		line, err := protojson.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		buf.Write(line)
+		buf.WriteByte('\n')
+	}
+	enc, _ := zstd.NewWriter(nil)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, enc.EncodeAll(buf.Bytes(), nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenImportsTheFileStore(t *testing.T) {
+	ctx := context.Background()
+	legacy := filepath.Join(t.TempDir(), "transcripts")
+	session := filepath.Join(legacy, "sessions", "czE")
+	writeLegacy(t, filepath.Join(session, "snapshot", "g00000000000000000001", "000000.ndjson.zst"),
+		entity("s1", "1", 1, 1), entity("s1", "2", 2, 1))
+	// A segment newer than the snapshot, with a later revision of one of its entities.
+	writeLegacy(t, filepath.Join(session, "segments", "00000000000000000001-0-ab.ndjson.zst"),
+		entity("s1", "2", 2, 4), entity("s1", "3", 3, 1))
+	if err := os.WriteFile(filepath.Join(session, "segments", "torn.ndjson.zst"), []byte("torn"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := statedb.Memory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close() //nolint:errcheck
+	s, err := Open(ctx, db, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.Timeline(ctx, "s1", 0, 10, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(positions(page)) != "[1 2 3]" || page.Entities[1].GetRevision() != 4 {
+		t.Fatalf("imported %v (revision at 2 = %d)", positions(page), page.Entities[1].GetRevision())
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("file store left behind: %v", err)
 	}
 }

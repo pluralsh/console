@@ -225,7 +225,7 @@ type interaction struct {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Persistence (~/.plural/threads.json). Transcript content lives in ~/.plural/transcripts; this is only what the
+// Persistence (~/.plural/threads.json). Transcript content lives in ~/.plural/state.db; this is only what the
 // daemon needs to re-attach threads after a cold boot and keep positions, revisions and prompt idempotency
 // monotonic.
 // ---------------------------------------------------------------------------------------------------------------

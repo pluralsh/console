@@ -38,9 +38,6 @@ const PendingInteractionBusy = 15 * time.Minute
 // activityInterval is how stale a session row's last activity may get before activity alone re-emits it.
 const activityInterval = 10 * time.Second
 
-// compactionInterval is how often the transcript folds its segments into snapshots.
-const compactionInterval = 5 * time.Minute
-
 // Emitter appends events to the daemon's event log.
 type Emitter interface {
 	Emit(ev *devboxv1.DaemonEvent)
@@ -218,10 +215,8 @@ func (m *Manager) Stop(ctx context.Context) {
 func (m *Manager) background() {
 	settle := m.clock.NewTicker(time.Second)
 	flush := m.clock.NewTicker(300 * time.Millisecond)
-	compact := m.clock.NewTicker(compactionInterval)
 	defer settle.Stop()
 	defer flush.Stop()
-	defer compact.Stop()
 	for {
 		select {
 		case <-m.ctx.Done():
@@ -230,10 +225,6 @@ func (m *Manager) background() {
 			m.settleQuiet()
 		case <-flush.C():
 			m.Flush()
-		case <-compact.C():
-			if err := m.opts.Transcript.CompactAll(m.ctx, false); err != nil && m.ctx.Err() == nil {
-				m.log.Error("transcript compaction", "err", err)
-			}
 		}
 	}
 }

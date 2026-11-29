@@ -39,6 +39,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/internal/fsutil"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/proc"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/prs"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/statedb"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/terminal"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/transcript"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/trust"
@@ -81,6 +82,7 @@ type Daemon struct {
 	trustOK bool
 
 	events     *eventlog.Log
+	state      *statedb.DB
 	transcript *transcript.Store
 	sup        *proc.Supervisor
 	harness    *harness.Config
@@ -154,7 +156,10 @@ func New(cfg Config) (*Daemon, error) {
 		return nil, fmt.Errorf("event log: %w", err)
 	}
 	d.events = ev
-	if d.transcript, err = transcript.Open(filepath.Join(cfg.StateDir, "transcripts")); err != nil {
+	if d.state, err = statedb.Open(filepath.Join(cfg.StateDir, "state.db")); err != nil {
+		return nil, err
+	}
+	if d.transcript, err = transcript.Open(context.Background(), d.state, filepath.Join(cfg.StateDir, "transcripts")); err != nil {
 		return nil, fmt.Errorf("transcript: %w", err)
 	}
 	d.sup = proc.NewSupervisor(d.log.With("component", "proc"))
@@ -321,8 +326,8 @@ func (d *Daemon) shutdown(srv *http.Server) {
 	if err := d.events.Close(); err != nil {
 		d.log.Warn("event log close", "err", err)
 	}
-	if err := d.transcript.Close(); err != nil {
-		d.log.Warn("transcript close", "err", err)
+	if err := d.state.Close(); err != nil {
+		d.log.Warn("state database close", "err", err)
 	}
 }
 

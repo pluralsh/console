@@ -16,9 +16,10 @@ const (
 	// devboxWorkerMemoryReserve is kept out of instance sizing on every worker: Substrate reserves 64MiB of the
 	// worker's limit for itself, the rest is headroom for snapshot writes.
 	devboxWorkerMemoryReserve = 128 * mib
-	// A microVM actor books its memory limit plus 4MiB and 8MiB per GiB of the limit for the VMM.
+	// A microVM actor books its memory limit plus 4MiB and 72MiB per GiB of the limit: 8MiB for the VMM and a
+	// sixteenth for the host page cache of the guest's virtio-fs I/O. Matches Substrate's ateworker-microvm.
 	microVMFixedOverhead  = 4 * mib
-	microVMOverheadPerGiB = 8 * mib
+	microVMOverheadPerGiB = 72 * mib
 
 	devboxDefaultDiskReservePercent = 20
 	devboxDefaultSuspendedSnapshots = 1

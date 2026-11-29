@@ -23,7 +23,7 @@ tests:
           value: pluralsh.privileged-actors.v1
       - equal:
           path: data.version
-          value: v1.0.1-plural.2
+          value: v1.0.1-plural.3
       - equal:
           path: data.privilegedActors
           value: "true"
@@ -79,4 +79,4 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[?(@.name=="ate-controller")].image
-          value: ghcr.io/pluralsh/substrate/atecontroller:v1.0.1-plural.2
+          value: ghcr.io/pluralsh/substrate/atecontroller:v1.0.1-plural.3

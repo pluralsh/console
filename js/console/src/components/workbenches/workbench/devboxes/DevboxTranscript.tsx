@@ -37,7 +37,7 @@ import {
   getWorkbenchToolLabel,
   WorkbenchToolIcon,
 } from 'components/workbenches/tools/workbenchToolsUtils'
-import { ReactNode, use, useState } from 'react'
+import { memo, ReactNode, use, useState } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { isNonNullable } from 'utils/isNonNullable'
 import { isFileEditToolCall, toolCallDiffs } from './devboxApprovals'
@@ -212,39 +212,26 @@ export function DevboxTranscript({
                   {row.approval}
                 </Flex>
               )
-            case 'tools': {
-              const [first] = row.entities
+            case 'tools':
               return (
-                <div
-                  key={`tools:${first.id}`}
-                  data-position={first.position ?? undefined}
-                >
-                  {row.entities.length === 1 ? (
-                    <ToolCallView
-                      entity={first}
-                      terminal={terminal}
-                    />
-                  ) : (
-                    <ToolCallGroup
-                      entities={row.entities}
-                      terminal={terminal}
-                    />
+                <ToolsRow
+                  key={`tools:${row.entities[0].id}`}
+                  entities={row.entities}
+                  terminal={terminal}
+                  terminals={row.entities.flatMap((e) =>
+                    resolveTerminals(e, terminal)
                   )}
-                </div>
+                />
               )
-            }
             default:
               return (
-                <div
+                <EntityRow
                   key={`${row.entity.type}:${row.entity.id}`}
-                  data-position={row.entity.position ?? undefined}
-                >
-                  <DevboxEntityView
-                    entity={row.entity}
-                    terminal={terminal}
-                    streaming={running && row.entity === entities.at(-1)}
-                  />
-                </div>
+                  entity={row.entity}
+                  terminal={terminal}
+                  terminals={resolveTerminals(row.entity, terminal)}
+                  streaming={running && row.entity === entities.at(-1)}
+                />
               )
           }
         })}
@@ -253,6 +240,75 @@ export function DevboxTranscript({
     </>
   )
 }
+
+// the terminals a tool call shows the output of: rows re-render only when
+// their entities or these change, which relies on the timeline keeping the
+// identity of entities a delta didn't touch
+function resolveTerminals(
+  entity: DevboxEntityFragment,
+  terminal: TerminalLookup
+) {
+  return (entity.toolCall?.content ?? []).flatMap((c) =>
+    c?.__typename === 'DevboxToolCallTerminal' ? [terminal(c.terminalId)] : []
+  )
+}
+
+const sameItems = (a: readonly unknown[], b: readonly unknown[]) =>
+  a.length === b.length && a.every((v, i) => v === b[i])
+
+type RowTerminals = {
+  terminal: TerminalLookup
+  terminals: ReturnType<TerminalLookup>[]
+}
+
+const EntityRow = memo(
+  function EntityRow({
+    entity,
+    terminal,
+    streaming,
+  }: RowTerminals & { entity: DevboxEntityFragment; streaming: boolean }) {
+    return (
+      <div data-position={entity.position ?? undefined}>
+        <DevboxEntityView
+          entity={entity}
+          terminal={terminal}
+          streaming={streaming}
+        />
+      </div>
+    )
+  },
+  (prev, next) =>
+    prev.entity === next.entity &&
+    prev.streaming === next.streaming &&
+    sameItems(prev.terminals, next.terminals)
+)
+
+const ToolsRow = memo(
+  function ToolsRow({
+    entities,
+    terminal,
+  }: RowTerminals & { entities: DevboxEntityFragment[] }) {
+    const [first] = entities
+    return (
+      <div data-position={first.position ?? undefined}>
+        {entities.length === 1 ? (
+          <ToolCallView
+            entity={first}
+            terminal={terminal}
+          />
+        ) : (
+          <ToolCallGroup
+            entities={entities}
+            terminal={terminal}
+          />
+        )}
+      </div>
+    )
+  },
+  (prev, next) =>
+    sameItems(prev.entities, next.entities) &&
+    sameItems(prev.terminals, next.terminals)
+)
 
 export function DevboxEntityView({
   entity,
