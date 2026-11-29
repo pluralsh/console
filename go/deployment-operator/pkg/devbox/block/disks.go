@@ -41,6 +41,8 @@ type Disks interface {
 	Detach(ctx context.Context, disk, node string) error
 	// Free reports how many more of the provider's disks node can attach, or -1 when it doesn't say.
 	Free(ctx context.Context, node string) (int, error)
+	// NodeHasWorkers reports whether node runs a Substrate worker, so a box released there can resume there.
+	NodeHasWorkers(ctx context.Context, node string) (bool, error)
 	Delete(ctx context.Context, disk string) error
 	// Snapshot snapshots the disk under name and reports whether the snapshot can seed new disks yet.
 	Snapshot(ctx context.Context, name, disk string) (bool, error)
@@ -66,6 +68,8 @@ const (
 	selectedNode = "volume.kubernetes.io/selected-node"
 	// DiskLabel marks the claims, anchor pods and snapshots of disks, valued with the disk's name.
 	DiskLabel = "devboxes.plural.sh/block-disk"
+	// workerPoolLabel is the label Substrate gives the pods of every WorkerPool.
+	workerPoolLabel = "ate.dev/worker-pool"
 	// ClassLabel marks the provider StorageClasses and VolumeSnapshotClasses the controller creates.
 	ClassLabel = "devboxes.plural.sh/block-class"
 
@@ -363,6 +367,18 @@ func (k *KubeDisks) Free(ctx context.Context, node string) (int, error) {
 		}
 	}
 	return max(limit, 0), nil
+}
+
+// NodeHasWorkers counts a worker pod that is still starting, so a disk released on a node that's getting a worker
+// back stays attached.
+func (k *KubeDisks) NodeHasWorkers(ctx context.Context, node string) (bool, error) {
+	var pods corev1.PodList
+	if err := k.Client.List(ctx, &pods, client.HasLabels{workerPoolLabel}, client.MatchingFields{"spec.nodeName": node}); err != nil {
+		return false, status.Errorf(codes.Internal, "listing the worker pods on node %s: %v", node, err)
+	}
+	return slices.ContainsFunc(pods.Items, func(p corev1.Pod) bool {
+		return p.DeletionTimestamp == nil && p.Status.Phase != corev1.PodSucceeded && p.Status.Phase != corev1.PodFailed
+	}), nil
 }
 
 func (k *KubeDisks) deleteAnchor(ctx context.Context, disk string) error {

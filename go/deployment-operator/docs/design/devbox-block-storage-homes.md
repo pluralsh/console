@@ -118,7 +118,11 @@ Substrate creates volumes before it chooses a worker (see Zones), so:
   Released disks count against the node's attach limit, which Substrate doesn't consider when it places boxes, so
   an attach to a node with no slot left (its CSINode's allocatable count, less its VolumeAttachments) first
   detaches the disk released there longest. Otherwise a sweep every 30 seconds deletes the anchor once the delay is up and waits until the disk's
-  VolumeAttachment for that node is gone. `NodeUnstageVolume` syncs the home's filesystem before unmounting the
+  VolumeAttachment for that node is gone. The sweep detaches a released disk early once its node runs no pod
+  labeled `ate.dev/worker-pool`: its box can only resume on another node then, and that attach would otherwise
+  wait for the whole detach. The sweep detaches a released disk early once its node runs no pod
+  labeled `ate.dev/worker-pool`: its box can only resume on another node then, and that attach would otherwise
+  wait for the whole detach. `NodeUnstageVolume` syncs the home's filesystem before unmounting the
   staging path, so a disk left attached already holds everything the box wrote.
 - `DeleteVolume` captures the seed when the volume is its seed's golden volume (see Seeds), then deletes the anchor
   and the claim; the provider deletes the disk once it's detached.

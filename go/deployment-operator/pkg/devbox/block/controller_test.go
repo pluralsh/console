@@ -38,6 +38,11 @@ type fakeDisks struct {
 	// snapAttached are the disks snapshotted while still attached to a node.
 	snapAttached []string
 	limits       map[string]int // node -> attach limit; none: unlimited
+	noWorkers    map[string]bool
+}
+
+func (f *fakeDisks) NodeHasWorkers(_ context.Context, node string) (bool, error) {
+	return !f.noWorkers[node], nil
 }
 
 func (f *fakeDisks) Free(_ context.Context, node string) (int, error) {
@@ -507,6 +512,41 @@ func TestAReleasedDiskStaysAttachedForTheSameNode(t *testing.T) {
 	}
 	if rec, _ = c.Store.GetVolume(ctx, name); rec.Node != "" || !rec.DetachAt.IsZero() {
 		t.Fatalf("the sweep should record the detach, got %+v", rec)
+	}
+}
+
+func TestAReleasedDiskDetachesEarlyOnceItsNodeHasNoWorker(t *testing.T) {
+	ctx := context.Background()
+	d := newFakeDisks()
+	c := newController(d)
+	c.DetachDelay = 10 * time.Minute
+	gone, kept, back := "substrate-g-home", "substrate-k-home", "substrate-t-home"
+	for name, node := range map[string]string{gone: "node-a", kept: "node-a2", back: "node-a"} {
+		if _, err := create(t, c, name, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := publish(c, name, node); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unpublish(t, c, gone, "node-a")
+	unpublish(t, c, kept, "node-a2")
+
+	d.noWorkers = map[string]bool{"node-a": true}
+	if err := c.DetachReleased(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := d.attached[diskName(gone, 0)]; ok {
+		t.Fatal("a disk released on a node with no worker should detach before its delay")
+	}
+	if rec, _ := c.Store.GetVolume(ctx, gone); rec.Node != "" || !rec.DetachAt.IsZero() {
+		t.Fatalf("the early detach should be recorded, got %+v", rec)
+	}
+	if d.attached[diskName(kept, 0)] != "node-a2" {
+		t.Fatal("a disk released on a node that still runs a worker waits for its delay")
+	}
+	if d.attached[diskName(back, 0)] != "node-a" {
+		t.Fatal("a disk in use is never detached by the sweep")
 	}
 }
 

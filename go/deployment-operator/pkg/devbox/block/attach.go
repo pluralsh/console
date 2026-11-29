@@ -128,24 +128,58 @@ func (c *Controller) ControllerUnpublishVolume(ctx context.Context, req *csi.Con
 	return &csi.ControllerUnpublishVolumeResponse{}, nil
 }
 
-// DetachReleased detaches the disks released longer ago than DetachDelay.
+// DetachReleased detaches the disks released longer ago than DetachDelay, and those released on a node that no
+// longer runs a Substrate worker: their box can only resume on another node, whose attach would otherwise wait for
+// the detach.
 func (c *Controller) DetachReleased(ctx context.Context, now time.Time) error {
 	volumes, err := c.Store.ListVolumes(ctx)
 	if err != nil {
 		return fmt.Errorf("listing volumes: %w", err)
 	}
+	workers := map[string]bool{}
 	var errs []error
 	for _, v := range volumes {
-		if !v.DetachAt.IsZero() && !now.Before(v.DetachAt) {
+		switch {
+		case v.DetachAt.IsZero():
+		case !now.Before(v.DetachAt):
 			errs = append(errs, c.detachReleased(ctx, v.Name, now))
+		case v.Node != "" && !c.nodeHasWorkers(ctx, workers, v.Node):
+			errs = append(errs, c.detachAbandoned(ctx, v.Name, v.Node))
 		}
 	}
 	return errors.Join(errs...)
 }
 
+// nodeHasWorkers caches NodeHasWorkers for a sweep. A failure counts as having workers, so the disk waits for its
+// delay.
+func (c *Controller) nodeHasWorkers(ctx context.Context, cache map[string]bool, node string) bool {
+	if has, ok := cache[node]; ok {
+		return has
+	}
+	has, err := c.Disks.NodeHasWorkers(ctx, node)
+	if err != nil {
+		c.Log.Error(err, "checking the node for workers", "node", node)
+		has = true
+	}
+	cache[node] = has
+	return has
+}
+
 func (c *Controller) detachReleased(ctx context.Context, name string, now time.Time) error {
 	defer c.volumes.lock(name)()
 	return c.detachReleasedLocked(ctx, name, now)
+}
+
+// detachAbandoned detaches the volume's disk released on node before its delay is up, unless it was taken back or
+// moved since.
+func (c *Controller) detachAbandoned(ctx context.Context, name, node string) error {
+	defer c.volumes.lock(name)()
+	rec, err := c.Store.GetVolume(ctx, name)
+	if err != nil || rec == nil || rec.DetachAt.IsZero() || rec.Node != node {
+		return err
+	}
+	c.Log.Info("detaching a released disk early: its node runs no worker", "volume", name, "node", node)
+	return c.detachReleasedLocked(ctx, name, time.Time{})
 }
 
 // makeRoom detaches disks released on node, longest released first, while it has no attach slot left for

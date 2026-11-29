@@ -87,6 +87,8 @@ subjects:
 # VolumeSnapshotClass for it), creates a StorageClass of the provider per set of
 # parameters, matches disks' volumes to nodes, waits for detaches, collects
 # seeds no StorageClass names, and reports the preflight on its own StorageClass.
+# It lists the worker pods on a node to detach disks released there early once
+# the node runs no worker.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -97,6 +99,9 @@ rules:
   - apiGroups: [""]
     resources: [nodes, persistentvolumes]
     verbs: [get]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
   - apiGroups: [storage.k8s.io]
     resources: [csidrivers]
     verbs: [get]

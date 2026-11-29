@@ -236,3 +236,30 @@ func TestKubeDisksCountTheNodesFreeAttachSlots(t *testing.T) {
 		t.Fatalf("a node whose driver reports no limit should say so, got %d, %v", free, err)
 	}
 }
+
+func TestKubeDisksFindTheNodesWorkers(t *testing.T) {
+	ctx := context.Background()
+	pod := func(name, node string, labels map[string]string, phase corev1.PodPhase) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "workers", Labels: labels},
+			Spec:       corev1.PodSpec{NodeName: node},
+			Status:     corev1.PodStatus{Phase: phase},
+		}
+	}
+	worker := map[string]string{workerPoolLabel: "pool"}
+	c := fake.NewClientBuilder().
+		WithIndex(&corev1.Pod{}, "spec.nodeName", func(o client.Object) []string { return []string{o.(*corev1.Pod).Spec.NodeName} }).
+		WithObjects(
+			pod("starting", "node-a", worker, corev1.PodPending),
+			pod("anchor", "node-b", map[string]string{DiskLabel: "disk"}, corev1.PodRunning),
+			pod("done", "node-b", worker, corev1.PodSucceeded),
+		).Build()
+	k := &KubeDisks{Client: c, Namespace: "ate-system", Log: logr.Discard()}
+
+	if has, err := k.NodeHasWorkers(ctx, "node-a"); err != nil || !has {
+		t.Fatalf("a worker that is still starting counts, got %v, %v", has, err)
+	}
+	if has, err := k.NodeHasWorkers(ctx, "node-b"); err != nil || has {
+		t.Fatalf("other pods and ended workers don't count, got %v, %v", has, err)
+	}
+}

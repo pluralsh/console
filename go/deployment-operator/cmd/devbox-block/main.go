@@ -82,7 +82,7 @@ func main() {
 	flag.StringVar(&o.anchorImage, "anchor-image", "", "controller: the image of anchor pods, this one")
 	flag.StringVar(&o.anchorTemplate, "anchor-template", "", "controller: a file holding a partial Pod, merged over anchor pods' defaults: labels, annotations, priority class, resources...")
 	flag.DurationVar(&o.diskWait, "disk-wait", 2*time.Minute, "how long a call waits on the provider (controller) or the kubelet's mount (node) before asking Substrate to retry")
-	flag.DurationVar(&o.detachDelay, "detach-delay", 10*time.Minute, "controller: how long a disk stays attached to its node after Substrate detaches it, so a box resumed there skips the detach and attach; 0 detaches at once")
+	flag.DurationVar(&o.detachDelay, "detach-delay", 10*time.Minute, "controller: how long a disk stays attached to its node after Substrate detaches it, so a box resumed there skips the detach and attach, unless the node stops running a Substrate worker first; 0 detaches at once")
 
 	flag.StringVar(&o.endpoint, "endpoint", "/csi/csi.sock", "node: the CSI socket path")
 	flag.StringVar(&o.nodeID, "node-id", os.Getenv("NODE_NAME"), "node: this node's name (NODE_NAME)")
