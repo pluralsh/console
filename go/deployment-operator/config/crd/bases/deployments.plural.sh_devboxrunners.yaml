@@ -375,6 +375,11 @@ spec:
                   top of the built-in ones.
                 items:
                   properties:
+                    cleartext:
+                      description: |-
+                        Cleartext allows plain HTTP, e.g. apt mirrors on port 80. Passthrough only matches TLS, so plain HTTP needs
+                        this instead.
+                      type: boolean
                     host:
                       description: Host is a hostname or a *.suffix wildcard.
                       minLength: 1
@@ -384,7 +389,7 @@ spec:
                         credential injection or request authz).
                       type: boolean
                     port:
-                      default: 443
+                      description: Port defaults to 443, or 80 for cleartext entries.
                       format: int32
                       maximum: 65535
                       minimum: 1
@@ -392,6 +397,10 @@ spec:
                   required:
                   - host
                   type: object
+                  x-kubernetes-validations:
+                  - message: passthrough and cleartext are mutually exclusive
+                    rule: '!(has(self.passthrough) && self.passthrough && has(self.cleartext)
+                      && self.cleartext)'
                 maxItems: 256
                 type: array
               idlePolicy:
@@ -576,6 +585,12 @@ spec:
                   clients that don't trust the box's egress CA (docker build steps, tools with bundled roots) reach
                   them too. An httpAllowlist entry for one of their hosts takes precedence.
                 properties:
+                  debian:
+                    default: true
+                    description: |-
+                      Debian: the Debian archive and security mirrors apt uses, on 443 and on 80, where Debian images point apt
+                      by default (including docker build steps, which can't verify HTTPS before ca-certificates is installed).
+                    type: boolean
                   dotnet:
                     default: true
                     description: 'Dotnet: NuGet and .NET releases.'

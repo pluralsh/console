@@ -121,6 +121,40 @@ func TestEgressPresetHostsIncludeEveryPreset(t *testing.T) {
 	}
 }
 
+func TestHTTPAllowlistEntryEffectivePort(t *testing.T) {
+	on, port := true, int32(8080)
+	for _, tc := range []struct {
+		entry DevboxHTTPAllowlistEntry
+		want  int32
+	}{
+		{DevboxHTTPAllowlistEntry{Host: "a"}, 443},
+		{DevboxHTTPAllowlistEntry{Host: "a", Passthrough: &on}, 443},
+		{DevboxHTTPAllowlistEntry{Host: "a", Cleartext: &on}, 80},
+		{DevboxHTTPAllowlistEntry{Host: "a", Cleartext: &on, Port: &port}, 8080},
+	} {
+		if got := tc.entry.EffectivePort(); got != tc.want {
+			t.Errorf("%+v: EffectivePort() = %d, want %d", tc.entry, got, tc.want)
+		}
+	}
+}
+
+func TestCleartextPresetHosts(t *testing.T) {
+	off := false
+	spec := &DevboxRunnerSpec{}
+	for _, h := range spec.CleartextPresetHosts() {
+		if !spec.PassthroughPresetHosts()[h] {
+			t.Errorf("%s is open on 80 but not on 443", h)
+		}
+	}
+	if got := spec.CleartextPresetHosts(); !slices.Contains(got, "deb.debian.org") {
+		t.Errorf("default CleartextPresetHosts() = %v, want the Debian mirrors", got)
+	}
+	spec.PackageServers = &DevboxPackageServers{Debian: &off}
+	if got := spec.CleartextPresetHosts(); got != nil || slices.Contains(spec.PackageServerHosts(), "deb.debian.org") {
+		t.Errorf("with debian off, CleartextPresetHosts() = %v, PackageServerHosts() = %v", got, spec.PackageServerHosts())
+	}
+}
+
 func TestPassthroughPresetHostsArePackageServersAndRegistries(t *testing.T) {
 	spec := &DevboxRunnerSpec{}
 	got := spec.PassthroughPresetHosts()

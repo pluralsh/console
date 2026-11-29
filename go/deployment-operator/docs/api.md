@@ -947,8 +947,9 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `host` _string_ | Host is a hostname or a *.suffix wildcard. |  | MinLength: 1 <br />Required: \{\} <br /> |
-| `port` _integer_ |  | 443 | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `port` _integer_ | Port defaults to 443, or 80 for cleartext entries. |  | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
 | `passthrough` _boolean_ | Passthrough tunnels TLS without interception (no credential injection or request authz). |  | Optional: \{\} <br /> |
+| `cleartext` _boolean_ | Cleartext allows plain HTTP, e.g. apt mirrors on port 80. Passthrough only matches TLS, so plain HTTP needs<br />this instead. |  | Optional: \{\} <br /> |
 
 
 #### DevboxHome
@@ -1123,6 +1124,7 @@ _Appears in:_
 | `php` _boolean_ | PHP: Packagist and Composer. | true | Optional: \{\} <br /> |
 | `dotnet` _boolean_ | Dotnet: NuGet and .NET releases. | true | Optional: \{\} <br /> |
 | `terraform` _boolean_ | Terraform: the Terraform Registry and HashiCorp releases, where `terraform init` resolves every provider and<br />downloads HashiCorp's own (aws, google, azurerm, kubernetes, helm, ...) and where Terraform itself is<br />released. Partner and community providers and registry modules download from GitHub: Mise opens it on boxes<br />without a GitHub SCM connection, and with one the provider's repository has to be allowed. | true | Optional: \{\} <br /> |
+| `debian` _boolean_ | Debian: the Debian archive and security mirrors apt uses, on 443 and on 80, where Debian images point apt<br />by default (including docker build steps, which can't verify HTTPS before ca-certificates is installed). | true | Optional: \{\} <br /> |
 | `mise` _boolean_ | Mise: what `mise use` needs for languages and tools the image doesn't ship: mise's version and Java<br />metadata, GitHub releases (most tools are released there) and the other common release hosts. On boxes<br />without a GitHub SCM connection this opens github.com unauthenticated. | false | Optional: \{\} <br /> |
 
 

@@ -100,6 +100,9 @@ func TestRunnerFromCRDPackageServers(t *testing.T) {
 	hosts := func(r *Runner) []string {
 		var out []string
 		for _, e := range r.HTTPAllowlist {
+			if e.Cleartext {
+				continue
+			}
 			if e.Port != 443 {
 				t.Fatalf("package server %s on port %d, want 443", e.Host, e.Port)
 			}
@@ -139,8 +142,36 @@ func TestRunnerFromCRDPackageServers(t *testing.T) {
 		PackageServers: noPackages,
 		OCIRegistries:  noRegistries,
 	}})
-	if want := []egress.AllowEntry{{Host: "example.com"}}; !slices.Equal(none.HTTPAllowlist, want) {
+	if want := []egress.AllowEntry{{Host: "example.com", Port: 443}}; !slices.Equal(none.HTTPAllowlist, want) {
 		t.Fatalf("all package servers off: %v, want %v", none.HTTPAllowlist, want)
+	}
+}
+
+func TestRunnerFromCRDCleartext(t *testing.T) {
+	r := RunnerFromCRD(&v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{
+		HTTPAllowlist: []v1alpha1.DevboxHTTPAllowlistEntry{{Host: "mirror.example.com", Cleartext: ptr.To(true)}},
+		OCIRegistries: noRegistries,
+	}})
+	for _, want := range []egress.AllowEntry{
+		{Host: "mirror.example.com", Port: 80, Cleartext: true},
+		{Host: "deb.debian.org", Port: 443, Passthrough: true},
+		{Host: "deb.debian.org", Port: 80, Cleartext: true},
+		{Host: "security.debian.org", Port: 80, Cleartext: true},
+	} {
+		if !slices.Contains(r.HTTPAllowlist, want) {
+			t.Errorf("allowlist is missing %+v: %+v", want, r.HTTPAllowlist)
+		}
+	}
+	policy := egress.BuildPolicy(egress.InstanceInfo{InstanceID: "i", HTTPAllowlist: r.HTTPAllowlist})
+	if !slices.ContainsFunc(policy.Rules, func(rule egress.Rule) bool {
+		return rule.Host == "deb.debian.org" && rule.Scheme == egress.SchemeHTTP && rule.EffectivePort() == 80
+	}) {
+		t.Fatalf("no plain HTTP rule for deb.debian.org:80 in %+v", policy.Rules)
+	}
+
+	off := RunnerFromCRD(&v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{PackageServers: noPackages, OCIRegistries: noRegistries}})
+	if len(off.HTTPAllowlist) != 0 {
+		t.Fatalf("debian off: %+v", off.HTTPAllowlist)
 	}
 }
 
@@ -148,7 +179,7 @@ var (
 	noRegistries = &v1alpha1.DevboxOCIRegistries{DockerHub: ptr.To(false), GitHub: ptr.To(false)}
 	noPackages   = &v1alpha1.DevboxPackageServers{Go: ptr.To(false), Rust: ptr.To(false), JavaScript: ptr.To(false),
 		Java: ptr.To(false), Elixir: ptr.To(false), Python: ptr.To(false), Ruby: ptr.To(false), PHP: ptr.To(false), Dotnet: ptr.To(false),
-		Terraform: ptr.To(false)}
+		Terraform: ptr.To(false), Debian: ptr.To(false)}
 )
 
 func TestRunnerFromCRDOCIRegistries(t *testing.T) {

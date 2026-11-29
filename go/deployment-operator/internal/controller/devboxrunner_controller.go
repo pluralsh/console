@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -443,14 +444,16 @@ func (r *DevboxRunnerReconciler) devboxAttributes(runner *v1alpha1.DevboxRunner,
 		ScmConnections:      lo.ToSlicePtr(runner.Spec.ScmConnections),
 		Agents:              devboxAgentAttributes(runner, catalog),
 		HTTPAllowlist: append(lo.Map(runner.Spec.HTTPAllowlist, func(e v1alpha1.DevboxHTTPAllowlistEntry, _ int) *console.DevboxHTTPAllowAttributes {
-			return &console.DevboxHTTPAllowAttributes{Host: e.Host, Port: lo.ToPtr(int64(lo.FromPtrOr(e.Port, 443))), Passthrough: e.Passthrough}
-		}), append(lo.Map(runner.Spec.EgressPresetHosts(), func(h string, _ int) *console.DevboxHTTPAllowAttributes {
+			return &console.DevboxHTTPAllowAttributes{Host: e.Host, Port: lo.ToPtr(int64(e.EffectivePort())), Passthrough: e.Passthrough}
+		}), slices.Concat(lo.Map(runner.Spec.EgressPresetHosts(), func(h string, _ int) *console.DevboxHTTPAllowAttributes {
 			attrs := &console.DevboxHTTPAllowAttributes{Host: h, Port: lo.ToPtr(int64(443))}
 			if passthrough[h] {
 				attrs.Passthrough = lo.ToPtr(true)
 			}
 			return attrs
-		}), publicEgressAttributes(runner)...)...),
+		}), lo.Map(runner.Spec.CleartextPresetHosts(), func(h string, _ int) *console.DevboxHTTPAllowAttributes {
+			return &console.DevboxHTTPAllowAttributes{Host: h, Port: lo.ToPtr(int64(80))}
+		}), publicEgressAttributes(runner))...),
 		IdlePolicy: devboxIdlePolicyAttributes(runner.Spec.IdlePolicy),
 		Autonomy:   devboxAutonomyAttributes(runner),
 	}

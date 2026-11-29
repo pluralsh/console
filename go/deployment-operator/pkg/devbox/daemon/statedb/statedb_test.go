@@ -10,43 +10,60 @@ import (
 	"zombiezen.com/go/sqlite/sqlitex"
 )
 
-func TestMigrateAppliesOnlyNewSteps(t *testing.T) {
+func pragmaInt(t *testing.T, db *DB, name string) int64 {
+	t.Helper()
+	var v int64
+	if err := db.Read(context.Background(), func(conn *sqlite.Conn) error {
+		return sqlitex.ExecuteTransient(conn, "PRAGMA "+name, &sqlitex.ExecOptions{ResultFunc: func(stmt *sqlite.Stmt) error {
+			v = stmt.ColumnInt64(0)
+			return nil
+		}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// A database opened by an older daemon is migrated forward on the next Open, keeping its rows.
+func TestOpenAppliesNewMigrations(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "state.db")
 	db, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	steps := []string{`CREATE TABLE t (v INTEGER)`}
-	if err := db.Migrate(ctx, "c", steps); err != nil {
-		t.Fatal(err)
+	if v := pragmaInt(t, db, "user_version"); v != int64(len(migrations)) {
+		t.Fatalf("user_version = %d, want %d", v, len(migrations))
+	}
+	if id := pragmaInt(t, db, "application_id"); id != int64(appID) {
+		t.Fatalf("application_id = %#x, want %#x", id, appID)
 	}
 	if err := db.Write(ctx, func(conn *sqlite.Conn) error {
-		return sqlitex.Execute(conn, `INSERT INTO t (v) VALUES (1)`, nil)
+		return sqlitex.Execute(conn, `INSERT INTO transcript_entities VALUES ('s', 1, 'a', 1, 1, x'00')`, nil)
 	}); err != nil {
 		t.Fatal(err)
 	}
 	_ = db.Close()
 
+	shipped := migrations
+	t.Cleanup(func() { migrations = shipped })
+	migrations = append(shipped[:len(shipped):len(shipped)], `CREATE TABLE later (v INTEGER)`)
 	if db, err = Open(path); err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close() //nolint:errcheck
-	// Re-running the first step would fail: the table exists.
-	if err := db.Migrate(ctx, "c", append(steps, `ALTER TABLE t ADD COLUMN w INTEGER DEFAULT 2`)); err != nil {
-		t.Fatal(err)
+	if v := pragmaInt(t, db, "user_version"); v != int64(len(migrations)) {
+		t.Fatalf("user_version after the upgrade = %d, want %d", v, len(migrations))
 	}
-	var v, w int
+	n := -1
 	if err := db.Read(ctx, func(conn *sqlite.Conn) error {
-		return sqlitex.Execute(conn, `SELECT v, w FROM t`, &sqlitex.ExecOptions{ResultFunc: func(stmt *sqlite.Stmt) error {
-			v, w = stmt.ColumnInt(0), stmt.ColumnInt(1)
-			return nil
-		}})
+		return sqlitex.Execute(conn, `SELECT (SELECT COUNT(*) FROM transcript_entities) + (SELECT COUNT(*) FROM later)`,
+			&sqlitex.ExecOptions{ResultFunc: func(stmt *sqlite.Stmt) error { n = stmt.ColumnInt(0); return nil }})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if v != 1 || w != 2 {
-		t.Fatalf("row = (%d, %d), want (1, 2)", v, w)
+	if n != 1 {
+		t.Fatalf("rows after the upgrade = %d, want 1", n)
 	}
 
 	var mode string
@@ -66,6 +83,22 @@ func TestMigrateAppliesOnlyNewSteps(t *testing.T) {
 	}
 }
 
+func TestOpenRefusesAnotherDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	conn, err := sqlite.OpenConn(path, sqlite.OpenReadWrite|sqlite.OpenCreate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlitex.ExecuteTransient(conn, `CREATE TABLE other (v INTEGER)`, nil); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	if db, err := Open(path); err == nil {
+		_ = db.Close()
+		t.Fatal("Open() of another application's database succeeded")
+	}
+}
+
 func TestWriteRollsBackOnError(t *testing.T) {
 	ctx := context.Background()
 	db, err := Memory()
@@ -73,18 +106,15 @@ func TestWriteRollsBackOnError(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close() //nolint:errcheck
-	if err := db.Migrate(ctx, "c", []string{`CREATE TABLE t (v INTEGER)`}); err != nil {
-		t.Fatal(err)
-	}
 	_ = db.Write(ctx, func(conn *sqlite.Conn) error {
-		if err := sqlitex.Execute(conn, `INSERT INTO t (v) VALUES (1)`, nil); err != nil {
+		if err := sqlitex.Execute(conn, `INSERT INTO transcript_entities VALUES ('s', 1, 'a', 1, 1, x'00')`, nil); err != nil {
 			return err
 		}
 		return context.Canceled
 	})
 	n := -1
 	if err := db.Read(ctx, func(conn *sqlite.Conn) error {
-		return sqlitex.Execute(conn, `SELECT COUNT(*) FROM t`, &sqlitex.ExecOptions{ResultFunc: func(stmt *sqlite.Stmt) error {
+		return sqlitex.Execute(conn, `SELECT COUNT(*) FROM transcript_entities`, &sqlitex.ExecOptions{ResultFunc: func(stmt *sqlite.Stmt) error {
 			n = stmt.ColumnInt(0)
 			return nil
 		}})

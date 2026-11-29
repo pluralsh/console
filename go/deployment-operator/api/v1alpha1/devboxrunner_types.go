@@ -715,21 +715,38 @@ type DevboxWorkerPoolZone struct {
 	WorkerPool string `json:"workerPool"`
 }
 
+// +kubebuilder:validation:XValidation:rule="!(has(self.passthrough) && self.passthrough && has(self.cleartext) && self.cleartext)",message="passthrough and cleartext are mutually exclusive"
 type DevboxHTTPAllowlistEntry struct {
 	// Host is a hostname or a *.suffix wildcard.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	Host string `json:"host"`
 
+	// Port defaults to 443, or 80 for cleartext entries.
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=65535
-	// +kubebuilder:default=443
 	Port *int32 `json:"port,omitempty"`
 
 	// Passthrough tunnels TLS without interception (no credential injection or request authz).
 	// +kubebuilder:validation:Optional
 	Passthrough *bool `json:"passthrough,omitempty"`
+
+	// Cleartext allows plain HTTP, e.g. apt mirrors on port 80. Passthrough only matches TLS, so plain HTTP needs
+	// this instead.
+	// +kubebuilder:validation:Optional
+	Cleartext *bool `json:"cleartext,omitempty"`
+}
+
+// EffectivePort is Port, or the default for the entry's protocol.
+func (in DevboxHTTPAllowlistEntry) EffectivePort() int32 {
+	if in.Port != nil {
+		return *in.Port
+	}
+	if in.Cleartext != nil && *in.Cleartext {
+		return 80
+	}
+	return 443
 }
 
 // DevboxCloudProviders enables egress to each cloud's API endpoints (see CloudProviderHosts).
@@ -879,6 +896,12 @@ type DevboxPackageServers struct {
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:default=true
 	Terraform *bool `json:"terraform,omitempty"`
+
+	// Debian: the Debian archive and security mirrors apt uses, on 443 and on 80, where Debian images point apt
+	// by default (including docker build steps, which can't verify HTTPS before ca-certificates is installed).
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:default=true
+	Debian *bool `json:"debian,omitempty"`
 
 	// Mise: what `mise use` needs for languages and tools the image doesn't ship: mise's version and Java
 	// metadata, GitHub releases (most tools are released there) and the other common release hosts. On boxes
@@ -1286,8 +1309,12 @@ var packageServerHosts = map[string][]string{
 	// registry.terraform.io answers provider lookups with download URLs on releases.hashicorp.com for HashiCorp's
 	// providers; checkpoint-api.hashicorp.com is Terraform's version check
 	"terraform": {"registry.terraform.io", "releases.hashicorp.com", "checkpoint-api.hashicorp.com"},
+	"debian":    debianHosts,
 	"mise":      MiseHosts,
 }
+
+// debianHosts serve apt over HTTPS and plain HTTP alike; deb.debian.org is the CDN for every Debian suite.
+var debianHosts = []string{"deb.debian.org", "security.debian.org"}
 
 // MiseHosts are what mise installs from beyond the ecosystems' own hosts: its version, Java and download
 // metadata, GitHub releases and the object storage their assets redirect to, and the release hosts of common
@@ -1328,6 +1355,7 @@ func (in *DevboxRunnerSpec) PackageServerHosts() []string {
 		{"php", on(ps.PHP, true)},
 		{"dotnet", on(ps.Dotnet, true)},
 		{"terraform", on(ps.Terraform, true)},
+		{"debian", on(ps.Debian, true)},
 		{"mise", on(ps.Mise, false)},
 	} {
 		if !eco.enabled {
@@ -1392,6 +1420,14 @@ func (in *DevboxRunnerSpec) PassthroughPresetHosts() map[string]bool {
 		out[h] = true
 	}
 	return out
+}
+
+// CleartextPresetHosts are the preset hosts also opened to plain HTTP on port 80: the Debian mirrors.
+func (in *DevboxRunnerSpec) CleartextPresetHosts() []string {
+	if ps := in.PackageServers; ps != nil && ps.Debian != nil && !*ps.Debian {
+		return nil
+	}
+	return debianHosts
 }
 
 // PublicEgressHost is the hostname pattern AllowPublicEgress opens; Substrate matches every name with it.

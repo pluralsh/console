@@ -23,19 +23,7 @@ import (
 
 const defaultLimit = 200
 
-var migrations = []string{`
-CREATE TABLE transcript_entities (
-	session  TEXT    NOT NULL,
-	type     INTEGER NOT NULL,
-	id       TEXT    NOT NULL,
-	position INTEGER NOT NULL,
-	revision INTEGER NOT NULL,
-	entity   BLOB    NOT NULL,
-	PRIMARY KEY (session, type, id)
-) WITHOUT ROWID;
-CREATE INDEX transcript_entities_position ON transcript_entities (session, position);
-`}
-
+// The transcript_entities table is created by statedb's migrations.
 const upsertEntity = `
 INSERT INTO transcript_entities (session, type, id, position, revision, entity) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (session, type, id) DO UPDATE SET position = excluded.position, revision = excluded.revision, entity = excluded.entity
@@ -47,12 +35,9 @@ type Store struct {
 	owned bool
 }
 
-// Open migrates the transcript's tables in db and imports the transcript left in legacyDir by the file store this
-// one replaced, if any.
+// Open returns the transcript in db, first importing the transcript left in legacyDir by the file store this one
+// replaced, if any.
 func Open(ctx context.Context, db *statedb.DB, legacyDir string) (*Store, error) {
-	if err := db.Migrate(ctx, "transcript", migrations); err != nil {
-		return nil, err
-	}
 	s := &Store{db: db}
 	if legacyDir != "" {
 		if err := s.importLegacy(ctx, legacyDir); err != nil {

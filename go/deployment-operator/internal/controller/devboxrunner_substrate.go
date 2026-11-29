@@ -679,29 +679,35 @@ func devboxGoldenEgressPolicy(runner *v1alpha1.DevboxRunner) *ateapi.EgressPolic
 
 	https := map[int32][]string{}
 	passthrough := map[int32][]string{}
-	add := func(host string, port int32, tunnel bool) {
-		if !claim(host, port) {
-			return
-		}
-		if tunnel {
-			passthrough[port] = append(passthrough[port], host)
-		} else {
-			https[port] = append(https[port], host)
+	cleartext := map[int32][]string{}
+	add := func(hosts map[int32][]string, host string, port int32) {
+		if claim(host, port) {
+			hosts[port] = append(hosts[port], host)
 		}
 	}
 	for _, entry := range runner.Spec.HTTPAllowlist {
-		add(entry.Host, lo.FromPtrOr(entry.Port, 443), lo.FromPtr(entry.Passthrough))
+		switch {
+		case lo.FromPtr(entry.Cleartext):
+			add(cleartext, entry.Host, entry.EffectivePort())
+		case lo.FromPtr(entry.Passthrough):
+			add(passthrough, entry.Host, entry.EffectivePort())
+		default:
+			add(https, entry.Host, entry.EffectivePort())
+		}
 	}
 	for _, host := range runner.Spec.PackageServerHosts() {
-		add(host, 443, true)
+		add(passthrough, host, 443)
+	}
+	for _, host := range runner.Spec.CleartextPresetHosts() {
+		add(cleartext, host, 80)
 	}
 	if hasMise {
 		for _, host := range append([]string{"*.github.com", "*.githubusercontent.com"}, v1alpha1.MiseHosts...) {
-			add(host, 443, false)
+			add(https, host, 443)
 		}
 	}
 	for _, host := range runner.Spec.OCIRegistryHosts() {
-		add(host, 443, true)
+		add(passthrough, host, 443)
 	}
 
 	var rules []*ateapi.EgressRule
@@ -714,6 +720,11 @@ func devboxGoldenEgressPolicy(runner *v1alpha1.DevboxRunner) *ateapi.EgressPolic
 	for _, port := range sortedPorts(passthrough) {
 		rules = append(rules, &ateapi.EgressRule{TlsPassthrough: &ateapi.TlsPassthroughRule{
 			Hostnames: passthrough[port], Ports: &ateapi.Ports{Numbers: []int32{port}},
+		}})
+	}
+	for _, port := range sortedPorts(cleartext) {
+		rules = append(rules, &ateapi.EgressRule{Http: &ateapi.HttpRule{
+			Hostnames: cleartext[port], Ports: &ateapi.Ports{Numbers: []int32{port}},
 		}})
 	}
 	if runner.Spec.PublicEgress() {

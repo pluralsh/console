@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -71,6 +72,15 @@ func TestDevboxGoldenEgressPolicy(t *testing.T) {
 	g.Expect(lo.ContainsBy(policy.Rules, func(r *ateapi.EgressRule) bool {
 		return lo.Contains(r.GetTlsPassthrough().GetHostnames(), "registry.npmjs.org")
 	})).To(BeFalse(), "Substrate rejects two rules on one host and port")
+
+	g.Expect(policy.Rules).To(ContainElement(&ateapi.EgressRule{Http: &ateapi.HttpRule{
+		Hostnames: []string{"deb.debian.org", "security.debian.org"}, Ports: &ateapi.Ports{Numbers: []int32{80}},
+	}}), "apt's default plain-HTTP sources")
+	runner.Spec.HTTPAllowlist = append(runner.Spec.HTTPAllowlist, v1alpha1.DevboxHTTPAllowlistEntry{Host: "mirror.example.com", Cleartext: lo.ToPtr(true)})
+	policy = devboxGoldenEgressPolicy(runner)
+	g.Expect(lo.ContainsBy(policy.Rules, func(r *ateapi.EgressRule) bool {
+		return lo.Contains(r.GetHttp().GetHostnames(), "mirror.example.com") && slices.Equal(r.GetHttp().GetPorts().GetNumbers(), []int32{80})
+	})).To(BeTrue(), "a cleartext entry defaults to port 80")
 
 	runner.Spec.AllowPublicEgress = lo.ToPtr(true)
 	policy = devboxGoldenEgressPolicy(runner)

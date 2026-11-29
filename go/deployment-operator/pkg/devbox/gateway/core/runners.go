@@ -265,18 +265,19 @@ func RunnerFromCRD(obj *v1alpha1.DevboxRunner) *Runner {
 		r.InstanceCPU = c.InstanceCPU.MilliValue()
 	}
 	for _, e := range obj.Spec.HTTPAllowlist {
-		entry := egress.AllowEntry{Host: e.Host}
-		if e.Port != nil {
-			entry.Port = *e.Port
-		}
-		if e.Passthrough != nil {
-			entry.Passthrough = *e.Passthrough
-		}
-		r.HTTPAllowlist = append(r.HTTPAllowlist, entry)
+		r.HTTPAllowlist = append(r.HTTPAllowlist, egress.AllowEntry{
+			Host:        e.Host,
+			Port:        e.EffectivePort(),
+			Passthrough: deref(e.Passthrough),
+			Cleartext:   deref(e.Cleartext),
+		})
 	}
 	passthrough := obj.Spec.PassthroughPresetHosts()
 	for _, h := range obj.Spec.EgressPresetHosts() {
 		r.HTTPAllowlist = append(r.HTTPAllowlist, egress.AllowEntry{Host: h, Port: 443, Passthrough: passthrough[h]})
+	}
+	for _, h := range obj.Spec.CleartextPresetHosts() {
+		r.HTTPAllowlist = append(r.HTTPAllowlist, egress.AllowEntry{Host: h, Port: 80, Cleartext: true})
 	}
 	if obj.Spec.PublicEgress() {
 		r.HTTPAllowlist = append(r.HTTPAllowlist,
