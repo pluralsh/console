@@ -7,8 +7,7 @@ import {
   PencilIcon,
   TrashCanIcon,
 } from '@pluralsh/design-system'
-import { SimpleAccordion } from 'components/ai/chatbot/multithread/MultiThreadViewerMessage'
-import { ComposerShelfSC } from 'components/workbenches/common/ComposerShelf'
+import { ComposerShelf } from 'components/workbenches/common/ComposerShelf'
 import { GqlError } from 'components/utils/Alert'
 import { TRUNCATE } from 'components/utils/truncate'
 import { Body2P, CaptionP } from 'components/utils/typography/Text'
@@ -18,7 +17,7 @@ import {
   useUpdateDevboxQueuedPromptMutation,
 } from 'generated/graphql'
 import { useState } from 'react'
-import styled, { useTheme } from 'styled-components'
+import styled from 'styled-components'
 import { dayjsExtended as dayjs } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
 import { promptPreview } from './devboxThreads'
@@ -35,7 +34,6 @@ export function DevboxQueuedPrompts({
   thread: DevboxThreadFragment
   running: boolean
 }) {
-  const theme = useTheme()
   const prompts = (thread.queuedPrompts ?? []).filter(isNonNullable)
   const [update, { loading, error }] = useUpdateDevboxQueuedPromptMutation()
   const [editing, setEditing] = useState<Nullable<string>>(null)
@@ -52,66 +50,49 @@ export function DevboxQueuedPrompts({
     )
 
   return (
-    <ComposerShelfSC>
-      {error && (
-        <QueueErrorSC>
-          <GqlError error={error} />
-        </QueueErrorSC>
-      )}
-      <SimpleAccordion
-        defaultOpen
-        caret="right"
-        triggerWrapperStyles={{
-          width: '100%',
-          paddingRight: theme.spacing.medium,
-          '.icon': { width: 10, color: theme.colors['icon-xlight'] },
-        }}
-        trigger={
-          <QueueHeaderSC>
-            <Body2P $color="text-primary-disabled">
-              {prompts.length} Queued
-            </Body2P>
-            <Body2P $color="text-primary-disabled">
-              {running ? 'Sent when the agent finishes' : 'Up next'}
-            </Body2P>
-          </QueueHeaderSC>
-        }
-      >
-        <QueueBodySC>
-          {prompts.map((prompt) =>
-            editing === prompt.promptId ? (
-              <QueueItemEditor
-                key={prompt.promptId}
-                prompt={prompt}
-                loading={loading}
-                onCancel={() => setEditing(null)}
-                onSave={(text) =>
-                  act(
-                    prompt.promptId,
-                    DevboxQueuedPromptAction.Edit,
-                    text
-                  ).then((ok) => ok && setEditing(null))
-                }
-              />
-            ) : (
-              <QueueItem
-                key={prompt.promptId}
-                prompt={prompt}
-                loading={loading}
-                running={running}
-                onEdit={() => setEditing(prompt.promptId)}
-                onSendNow={() =>
-                  act(prompt.promptId, DevboxQueuedPromptAction.SendNow)
-                }
-                onRemove={() =>
-                  act(prompt.promptId, DevboxQueuedPromptAction.Cancel)
-                }
-              />
-            )
-          )}
-        </QueueBodySC>
-      </SimpleAccordion>
-    </ComposerShelfSC>
+    <ComposerShelf
+      title={`${prompts.length} Queued`}
+      aside={running ? 'Sent when the agent finishes' : 'Up next'}
+      banner={
+        error && (
+          <QueueErrorSC>
+            <GqlError error={error} />
+          </QueueErrorSC>
+        )
+      }
+    >
+      <QueueBodySC>
+        {prompts.map((prompt) =>
+          editing === prompt.promptId ? (
+            <QueueItemEditor
+              key={prompt.promptId}
+              prompt={prompt}
+              loading={loading}
+              onCancel={() => setEditing(null)}
+              onSave={(text) =>
+                act(prompt.promptId, DevboxQueuedPromptAction.Edit, text).then(
+                  (ok) => ok && setEditing(null)
+                )
+              }
+            />
+          ) : (
+            <QueueItem
+              key={prompt.promptId}
+              prompt={prompt}
+              loading={loading}
+              running={running}
+              onEdit={() => setEditing(prompt.promptId)}
+              onSendNow={() =>
+                act(prompt.promptId, DevboxQueuedPromptAction.SendNow)
+              }
+              onRemove={() =>
+                act(prompt.promptId, DevboxQueuedPromptAction.Cancel)
+              }
+            />
+          )
+        )}
+      </QueueBodySC>
+    </ComposerShelf>
   )
 }
 
@@ -241,16 +222,6 @@ function QueueItemEditor({
 }
 
 const QueueErrorSC = styled.div(({ theme }) => ({
-  padding: `0 ${theme.spacing.medium}`,
-}))
-
-const QueueHeaderSC = styled.div(({ theme }) => ({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: theme.spacing.medium,
-  width: '100%',
-  minWidth: 0,
   padding: `0 ${theme.spacing.medium}`,
 }))
 

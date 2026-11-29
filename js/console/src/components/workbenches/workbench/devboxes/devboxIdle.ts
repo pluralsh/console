@@ -84,6 +84,9 @@ const BUSY_REASON_LABELS: Record<string, string> = {
 // a reason's detail can be a bare thread id, so it's only the last resort
 export function busyReasonLabel(reason: Record<string, unknown>) {
   const kind = `${reason.kind ?? ''}`.toLowerCase()
+  // an agent's command, which can outlive its turn
+  if (kind === 'terminal_job' && reason.thread_id)
+    return 'agent command running'
   return (
     BUSY_REASON_LABELS[kind] ||
     (reason.thread_id ? BUSY_REASON_LABELS.agent_turn : '') ||
@@ -91,6 +94,28 @@ export function busyReasonLabel(reason: Record<string, unknown>) {
     (reason.detail as string) ||
     'busy'
   )
+}
+
+export type DevboxThreadCommand = { id: string; label: string }
+
+// commands a thread's agent has running, its background tasks included, as the box last reported them
+export function threadCommands(
+  idleState: Nullable<
+    Pick<NonNullable<DevboxInstanceFragment['idleState']>, 'busyReasons'>
+  >,
+  threadId: string
+): DevboxThreadCommand[] {
+  return (idleState?.busyReasons ?? [])
+    .filter(
+      (r): r is Record<string, unknown> =>
+        !!r &&
+        `${r.kind ?? ''}`.toLowerCase() === 'terminal_job' &&
+        r.thread_id === threadId
+    )
+    .map((r, i) => ({
+      id: `${r.terminal_id ?? i}`,
+      label: `${r.detail || 'background command'}`,
+    }))
 }
 
 export type DevboxAwakeTone =

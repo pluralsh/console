@@ -47,13 +47,18 @@ import { DevboxComposer } from './DevboxComposer'
 import { useDevboxPanel } from './DevboxControlPanel'
 import { describeThreadError } from './devboxErrors'
 import { McpToolIndexContext, useMcpToolIndex } from './devboxIntegrations'
-import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
+import {
+  isInstanceLive,
+  isInstanceTerminal,
+  threadCommands,
+} from './devboxIdle'
 import {
   DevboxInlineApproval,
   DevboxInteraction,
   isInlineApproval,
 } from './DevboxInteractionCard'
 import { PillSelect } from './DevboxPromptPills'
+import { DevboxBackgroundCommands } from './DevboxBackgroundCommands'
 import { DevboxQueuedPrompts } from './DevboxQueuedPrompts'
 import { DevboxSubagentActivity } from './DevboxSubagents'
 import {
@@ -320,6 +325,9 @@ export function DevboxThreadPane({
       {promptState.error && <GqlError error={promptState.error} />}
       {!subagent && (
         <ComposerStackSC>
+          <DevboxBackgroundCommands
+            commands={threadCommands(instance.idleState, thread.id)}
+          />
           <DevboxQueuedPrompts
             thread={thread}
             running={thread.foregroundState === DevboxForegroundState.Running}

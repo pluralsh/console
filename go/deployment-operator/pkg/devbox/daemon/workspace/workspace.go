@@ -67,6 +67,8 @@ type Options struct {
 	// PrecloneRetry bounds how long Preclone retries failed clones (DefaultPrecloneRetry when zero, none when
 	// negative).
 	PrecloneRetry time.Duration
+	// Resources reports the box's size for AGENTS.md (DetectResources when nil).
+	Resources func() Resources
 }
 
 type repoRecord struct {
@@ -161,14 +163,18 @@ func (m *Manager) ApplySkel() error {
 	return m.saveLocked()
 }
 
-// WriteInstructions writes ~/AGENTS.md and links ~/CLAUDE.md and ~/GEMINI.md to it. Existing regular files are
-// left alone (the user owns them).
+// WriteInstructions writes ~/AGENTS.md, with the box's current resources, and links ~/CLAUDE.md and ~/GEMINI.md
+// to it. Existing regular files are left alone (the user owns them).
 func (m *Manager) WriteInstructions() error {
 	path := filepath.Join(m.opts.Home, "AGENTS.md")
 	cur, err := os.ReadFile(path)
 	if err != nil || strings.HasPrefix(string(cur), "# Plural DevBox\n") {
-		if string(cur) != AgentsMD {
-			if err := fsutil.WriteFileAtomic(path, []byte(AgentsMD), 0o644); err != nil {
+		resources := m.opts.Resources
+		if resources == nil {
+			resources = func() Resources { return DetectResources(m.opts.Home) }
+		}
+		if next := RenderAgentsMD(resources()); string(cur) != next {
+			if err := fsutil.WriteFileAtomic(path, []byte(next), 0o644); err != nil {
 				return err
 			}
 		}

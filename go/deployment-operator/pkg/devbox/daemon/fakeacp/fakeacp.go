@@ -327,6 +327,41 @@ func (f *fakeAgent) prompt(sid string, params acp.Object) (any, *acp.RequestErro
 		if p := os.Getenv(LogEnv); p != "" {
 			_ = os.WriteFile(p+nativeHistorySuffix, []byte(sid), 0o600)
 		}
+	case text == "background-task":
+		// like claude-agent-acp: a backgrounded command outlives the turn that started it
+		f.update(sid, map[string]any{"sessionUpdate": "async_task_spawned", "asyncTaskId": "bg-1", "name": "Bash",
+			"taskType": "local_bash", "description": "npm run build", "toolCallId": "tc-bg"})
+		f.update(sid, map[string]any{"sessionUpdate": "async_task_progress", "asyncTaskId": "bg-1", "summary": "compiling"})
+		msg("started in the background")
+	case text == "background-wake":
+		// like claude-agent-acp: the backgrounded command ends after the turn, and the agent starts a turn of its own
+		f.update(sid, map[string]any{"sessionUpdate": "async_task_spawned", "asyncTaskId": "bg-1", "name": "Bash",
+			"taskType": "local_bash", "description": "npm run build", "toolCallId": "tc-bg"})
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			f.update(sid, map[string]any{"sessionUpdate": "async_task_state_update", "asyncTaskId": "bg-1", "state": "completed"})
+			f.update(sid, map[string]any{"sessionUpdate": "async_task_spawned", "asyncTaskId": "autonomous-turn-1",
+				"name": "Claude is working", "taskType": "turn", "showInTranscript": false})
+			msg("the build finished")
+			time.Sleep(400 * time.Millisecond)
+			f.update(sid, map[string]any{"sessionUpdate": "async_task_state_update", "asyncTaskId": "autonomous-turn-1", "state": "completed"})
+		}()
+		msg("started in the background")
+	case text == "unannounced-wake":
+		// like codex-acp and pi-acp on v1: the agent starts a turn of its own with no prompt and no turn task, and
+		// nothing marks its end
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			f.update(sid, map[string]any{"sessionUpdate": "agent_thought_chunk", "content": map[string]any{"type": "text", "text": "checking the job"}})
+			f.update(sid, map[string]any{"sessionUpdate": "tool_call", "toolCallId": "tc-wake", "title": "Read log", "kind": "read", "status": "in_progress"})
+			time.Sleep(700 * time.Millisecond)
+			f.update(sid, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "tc-wake", "status": "completed"})
+			msg("the job passed")
+		}()
+		msg("waiting on the job")
+	case text == "background-task-end":
+		f.update(sid, map[string]any{"sessionUpdate": "async_task_state_update", "asyncTaskId": "bg-1", "state": "completed"})
+		msg("background task done")
 	case strings.HasPrefix(text, "replay:"):
 		data, err := os.ReadFile(strings.TrimPrefix(text, "replay:"))
 		var updates []map[string]any

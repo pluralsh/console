@@ -1,0 +1,130 @@
+package workspace
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+)
+
+// Resources is what the box's processes get, as seen from inside it. Zero means unknown.
+type Resources struct {
+	CPUs float64
+	// Memory and Disk are bytes; Disk is the size of the filesystem holding the home directory.
+	Memory uint64
+	Disk   uint64
+}
+
+// DetectResources reads the box's CPU and memory limits (cgroup v2, else the machine's) and its home disk's size.
+func DetectResources(home string) Resources {
+	return detectResources("/sys/fs/cgroup", "/proc", home)
+}
+
+func detectResources(cgroup, proc, home string) Resources {
+	res := Resources{CPUs: float64(runtime.NumCPU()), Memory: memTotal(proc)}
+	if q := cgroupCPUs(cgroup); q > 0 && q < res.CPUs {
+		res.CPUs = q
+	}
+	if l := cgroupUint(filepath.Join(cgroup, "memory.max")); l > 0 && (res.Memory == 0 || l < res.Memory) {
+		res.Memory = l
+	}
+	var st syscall.Statfs_t
+	if home != "" && syscall.Statfs(home, &st) == nil {
+		res.Disk = uint64(st.Blocks) * uint64(st.Bsize)
+	}
+	return res
+}
+
+// cgroupCPUs is cpu.max's quota in CPUs ("<quota> <period>"), or 0 when unlimited or unreadable.
+func cgroupCPUs(cgroup string) float64 {
+	raw, err := os.ReadFile(filepath.Join(cgroup, "cpu.max"))
+	if err != nil {
+		return 0
+	}
+	f := strings.Fields(string(raw))
+	if len(f) != 2 {
+		return 0
+	}
+	quota, err1 := strconv.ParseFloat(f[0], 64)
+	period, err2 := strconv.ParseFloat(f[1], 64)
+	if err1 != nil || err2 != nil || period <= 0 {
+		return 0
+	}
+	return quota / period
+}
+
+// cgroupUint reads a cgroup limit file, or 0 when it's "max" or unreadable.
+func cgroupUint(path string) uint64 {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	v, _ := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 64)
+	return v
+}
+
+func memTotal(proc string) uint64 {
+	f, err := os.Open(filepath.Join(proc, "meminfo"))
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if rest, ok := strings.CutPrefix(sc.Text(), "MemTotal:"); ok {
+			kb, _ := strconv.ParseUint(strings.TrimSuffix(strings.TrimSpace(rest), " kB"), 10, 64)
+			return kb * 1024
+		}
+	}
+	return 0
+}
+
+// resourcesSection tells agents the box's size, so they fit heavy work to it.
+func resourcesSection(res Resources) string {
+	var parts []string
+	if res.CPUs > 0 {
+		unit := "CPUs"
+		if res.CPUs == 1 {
+			unit = "CPU"
+		}
+		parts = append(parts, strconv.FormatFloat(res.CPUs, 'f', -1, 64)+" "+unit)
+	}
+	if res.Memory > 0 {
+		parts = append(parts, size(res.Memory, 1)+" of memory")
+	}
+	if res.Disk > 0 {
+		parts = append(parts, "a "+size(res.Disk, 0)+" disk for ~")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	have := parts[0]
+	if len(parts) > 1 {
+		have = strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
+	}
+	return "\n## Resources\n\nThis box has " + have + `. Fit heavy work to it: cap build and test parallelism at the CPU
+count, don't run several memory-hungry jobs at once, and check free space with ` + "`df -h ~`" + ` before large downloads or
+builds. If a task needs more than the box has, say so instead of letting it run out of memory or disk.
+`
+}
+
+// size formats bytes in GiB (MiB below 1 GiB) with up to decimals places.
+func size(b uint64, decimals int) string {
+	const gib = 1 << 30
+	if b < gib {
+		return fmt.Sprintf("%d MiB", b>>20)
+	}
+	return strconv.FormatFloat(roundTo(float64(b)/gib, decimals), 'f', -1, 64) + " GiB"
+}
+
+func roundTo(v float64, decimals int) float64 {
+	p := 1.0
+	for range decimals {
+		p *= 10
+	}
+	return float64(int64(v*p+0.5)) / p
+}

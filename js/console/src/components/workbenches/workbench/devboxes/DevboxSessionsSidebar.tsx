@@ -7,6 +7,7 @@ import {
   PlusIcon,
   Select,
 } from '@pluralsh/design-system'
+import { PAGE_TOOLBAR_HEIGHT } from 'components/layout/PageToolbar'
 import { GqlError } from 'components/utils/Alert'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import {
@@ -34,7 +35,7 @@ import { useDevboxWorkbenchDeltas } from './useDevboxWorkbenchDeltas'
 
 export const DEVBOX_SESSIONS_SIDEBAR_WIDTH = 280
 // shared by the sidebar's switcher and the instance header so their bottom edges line up
-export const DEVBOX_HEADER_HEIGHT = 72
+export const DEVBOX_HEADER_HEIGHT = PAGE_TOOLBAR_HEIGHT
 
 export const DEVBOX_SWITCHER_PAGE_SIZE = 100
 
@@ -115,6 +116,7 @@ function InstanceSwitcher({
       {error && <GqlError error={error} />}
       <Select
         label="Select an instance"
+        size="small"
         selectedKey={instanceId ?? null}
         leftContent={
           current && <StatusDotSC $color={statusColor(theme, current)} />

@@ -321,43 +321,37 @@ export function DevboxInstanceHeader({
       gap="medium"
       css={{ minWidth: 0 }}
     >
-      <Flex
-        direction="column"
-        gap="xsmall"
-        css={{ minWidth: 0 }}
-      >
-        <TitleSC>
-          <TitleNameSC>
-            {box?.name && (
-              <>
-                <TitleBoxSC to={getAiSettingsDevboxAbsPath(box.id)}>
-                  {box.name}
-                </TitleBoxSC>
-                <TitleSlashSC>/</TitleSlashSC>
-              </>
-            )}
-            {instance.name || instance.id.slice(0, 8)}
-          </TitleNameSC>
-          {uptime &&
-            withTooltip(
-              'uptime',
-              uptime.tooltip,
-              <UptimeSC>
-                {uptime.label} {uptime.value}
-              </UptimeSC>
-            )}
-        </TitleSC>
+      <TitleSC>
+        <TitleNameSC>
+          {box?.name && (
+            <>
+              <TitleBoxSC to={getAiSettingsDevboxAbsPath(box.id)}>
+                {box.name}
+              </TitleBoxSC>
+              <TitleSlashSC>/</TitleSlashSC>
+            </>
+          )}
+          {instance.name || instance.id.slice(0, 8)}
+        </TitleNameSC>
+        {uptime &&
+          withTooltip(
+            'uptime',
+            uptime.tooltip,
+            <UptimeSC>
+              {uptime.label} {uptime.value}
+            </UptimeSC>
+          )}
         {!!detailGroups.length && (
           <DetailsSC>
-            {detailGroups.map(({ key, items }, i) => (
+            {detailGroups.map(({ key, items }) => (
               <Fragment key={key}>
-                {i > 0 && <DividerSC />}
+                <DividerSC />
                 <DetailGroupSC>{items}</DetailGroupSC>
               </Fragment>
             ))}
           </DetailsSC>
         )}
-      </Flex>
+      </TitleSC>
       <Flex
         gap="xsmall"
         align="center"
@@ -477,16 +471,18 @@ function CreatePrButton({ instance }: { instance: DevboxInstanceFragment }) {
   )
 }
 
+// name, uptime, then where it runs, its size and what it's doing, on one line; the details give way first
 const TitleSC = styled.div(({ theme }) => ({
   display: 'flex',
-  alignItems: 'baseline',
+  alignItems: 'center',
   gap: theme.spacing.small,
   minWidth: 0,
 }))
 
 const TitleNameSC = styled.span(({ theme }) => ({
   ...theme.partials.text.body2Bold,
-  minWidth: 0,
+  flexShrink: 0,
+  maxWidth: '50%',
   overflow: 'hidden',
   whiteSpace: 'nowrap',
   textOverflow: 'ellipsis',
@@ -512,9 +508,10 @@ const UptimeSC = styled.span(({ theme }) => ({
   color: theme.colors['text-xlight'],
 }))
 
-// one line, ellipsized; items stay inline so the ellipsis can cut mid-item
+// ellipsized; items stay inline so the ellipsis can cut mid-item
 const DetailsSC = styled.div(({ theme }) => ({
   ...theme.partials.text.caption,
+  flex: '0 1 auto',
   minWidth: 0,
   overflow: 'hidden',
   whiteSpace: 'nowrap',
@@ -546,6 +543,7 @@ const DividerSC = styled.span(({ theme }) => ({
   margin: `0 ${theme.spacing.small}`,
   verticalAlign: 'middle',
   backgroundColor: theme.colors['border-hairline'],
+  '&:first-child': { marginLeft: 0 },
 }))
 
 function SnapshotModal({

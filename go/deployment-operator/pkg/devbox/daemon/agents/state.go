@@ -171,6 +171,17 @@ type session struct {
 	commands   []*devboxv1.AvailableCommand
 	foreground *devboxv1.ForegroundState
 	usage      *devboxv1.Usage
+	// tasks are the agent's running background tasks (acp.StateAsyncTask, or a v2 state_update's background
+	// items), by ID, with what each runs. They die with the agent process.
+	tasks map[string]string
+	// autonomousTurn is the async task standing for a turn the agent started itself (after a background task
+	// ended), which runs the session's foreground until it ends.
+	autonomousTurn string
+	// inferredTurn is a turn a v1 adapter started without announcing it (codex-acp's own runtime turns, pi's
+	// extension wake-ups): content with no prompt running. It has no end signal, so it ends after a quiet spell
+	// with none of its tool calls (inferredTools) still running.
+	inferredTurn  bool
+	inferredTools map[string]bool
 
 	createdAt    time.Time
 	lastActivity time.Time

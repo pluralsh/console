@@ -537,6 +537,135 @@ func TestTurnBlockedOnAnUnansweredPermissionStopsKeepingTheBoxAwake(t *testing.T
 	}
 }
 
+func TestBackgroundTaskKeepsTheBoxAwakeAfterTheTurn(t *testing.T) {
+	h := newManager(t, 4)
+	s := h.create(t, "t1")
+	tasks := func() []*devboxv1.BusyReason {
+		var out []*devboxv1.BusyReason
+		for _, r := range h.m.BusyReasons(time.Now()) {
+			if r.GetKind() == devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+
+	h.prompt(t, s, "p1", "background-task")
+	eventually(t, "turn end", func() bool {
+		return h.idle("t1") && contains(h.agentText(s.GetSessionId()), "started in the background")
+	})
+	got := tasks()
+	if len(got) != 1 || got[0].GetDetail() != "npm run build" || got[0].GetThreadId() != "t1" || got[0].GetTerminalId() != "bg-1" {
+		t.Fatalf("a background task outliving its turn isn't busy: %v", got)
+	}
+	for key := range h.entities(s.GetSessionId()) {
+		if strings.HasPrefix(key, "ENTITY_TYPE_UNKNOWN/") {
+			t.Fatalf("async task updates leaked into the transcript as %s", key)
+		}
+	}
+
+	h.prompt(t, s, "p2", "background-task-end")
+	eventually(t, "task end", func() bool { return len(tasks()) == 0 })
+}
+
+func TestUnannouncedAgentTurnRunsTheThread(t *testing.T) {
+	quiet := inferredTurnQuiet
+	inferredTurnQuiet = 300 * time.Millisecond
+	t.Cleanup(func() { inferredTurnQuiet = quiet })
+	h := newManager(t, 4)
+	s := h.create(t, "t1")
+	running := func() bool {
+		th := h.thread("t1")
+		return th != nil && th.GetForeground().GetState() == devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING
+	}
+	agentTurn := func() bool {
+		for _, r := range h.m.BusyReasons(time.Now()) {
+			if r.GetKind() == devboxv1.BusyReasonKind_BUSY_REASON_KIND_AGENT_TURN {
+				return true
+			}
+		}
+		return false
+	}
+
+	h.prompt(t, s, "p1", "unannounced-wake")
+	eventually(t, "the agent's own turn", func() bool { return running() && agentTurn() })
+	// past the quiet spell, but its tool call is still running
+	time.Sleep(500 * time.Millisecond)
+	if !running() {
+		t.Fatal("the turn ended while its tool call was running")
+	}
+	eventually(t, "its end", func() bool {
+		return h.idle("t1") && !agentTurn() && contains(h.agentText(s.GetSessionId()), "the job passed")
+	})
+	if th := h.thread("t1"); th.GetForeground().GetStopReason() != "end_turn" {
+		t.Fatalf("stop reason %q", th.GetForeground().GetStopReason())
+	}
+}
+
+func TestAgentStartedTurnRunsTheThread(t *testing.T) {
+	h := newManager(t, 4)
+	s := h.create(t, "t1")
+	running := func() bool {
+		th := h.thread("t1")
+		return th != nil && th.GetForeground().GetState() == devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING
+	}
+	agentTurn := func() bool {
+		for _, r := range h.m.BusyReasons(time.Now()) {
+			if r.GetKind() == devboxv1.BusyReasonKind_BUSY_REASON_KIND_AGENT_TURN {
+				return true
+			}
+		}
+		return false
+	}
+
+	h.prompt(t, s, "p1", "background-wake")
+	eventually(t, "the agent's own turn", func() bool { return running() && agentTurn() })
+	// its message settles when the turn ends
+	eventually(t, "its end", func() bool {
+		return h.idle("t1") && !agentTurn() && contains(h.agentText(s.GetSessionId()), "the build finished")
+	})
+	if th := h.thread("t1"); th.GetForeground().GetStopReason() != "end_turn" {
+		t.Fatalf("stop reason %q", th.GetForeground().GetStopReason())
+	}
+	for _, r := range h.m.BusyReasons(time.Now()) {
+		t.Fatalf("still busy after the agent's turn: %v", r)
+	}
+}
+
+func TestV2BackgroundItemsKeepTheBoxAwake(t *testing.T) {
+	h := newManager(t, 4)
+	s := h.create(t, "t1")
+	h.prompt(t, s, "p1", "slow:0")
+	eventually(t, "turn end", func() bool {
+		return len(h.m.BusyReasons(time.Now())) == 0 && contains(h.agentText(s.GetSessionId()), "slept 0")
+	})
+	h.m.mu.Lock()
+	sess := h.m.sessions[s.GetSessionId()]
+	h.m.applyStateLocked(sess, acp.Change{Kind: acp.ChangeState, StateKind: acp.StateUpdate, Payload: acp.Object{
+		"state": "idle", "background": []any{map[string]any{"type": "terminal", "terminalId": "term-9"}}}})
+	h.m.mu.Unlock()
+	got := h.m.BusyReasons(time.Now())
+	if len(got) != 1 || got[0].GetKind() != devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB || got[0].GetThreadId() != "t1" {
+		t.Fatalf("a v2 background terminal isn't busy: %v", got)
+	}
+	h.m.mu.Lock()
+	h.m.applyStateLocked(sess, acp.Change{Kind: acp.ChangeState, StateKind: acp.StateUpdate, Payload: acp.Object{"state": "idle", "background": []any{}}})
+	h.m.mu.Unlock()
+	if got := h.m.BusyReasons(time.Now()); len(got) != 0 {
+		t.Fatalf("an emptied background list still keeps the box awake: %v", got)
+	}
+}
+
+func TestInitializeAsksForAsyncTasks(t *testing.T) {
+	h := newManager(t, 4)
+	h.create(t, "t1")
+	init := h.calls(t, acp.MethodInitialize)
+	air := acp.Obj(acp.Obj(acp.Obj(acp.Obj(init[0], "clientCapabilities"), "_meta"), "jetbrains"), "air")
+	if !slices.Contains(acp.Arr(air, "capabilities"), any("asyncTasks")) {
+		t.Fatalf("initialize didn't ask for async tasks: %v", air)
+	}
+}
+
 // specLauncher adjusts the fake agent's launch.
 type specLauncher struct {
 	testLauncher

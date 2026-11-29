@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -452,11 +453,51 @@ func (m *Manager) BusyReasons(now time.Time) []*devboxv1.BusyReason {
 		if t.running && unanswered[t] && now.Sub(m.lastChangeLocked(t)) >= PendingInteractionBusy {
 			continue
 		}
-		if t.running || t.waiting || len(t.queue) > 0 {
+		// a turn the agent started itself runs the foreground without a prompt of ours
+		autonomous := t.session != nil && t.session.attached &&
+			t.session.foreground.GetState() == devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING
+		if t.running || autonomous || t.waiting || len(t.queue) > 0 {
 			out = append(out, &devboxv1.BusyReason{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_AGENT_TURN, Detail: t.displayTitle(), ThreadId: t.id})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].GetThreadId() < out[j].GetThreadId() })
+	out = append(out, m.commandReasonsLocked()...)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].GetThreadId() != out[j].GetThreadId() {
+			return out[i].GetThreadId() < out[j].GetThreadId()
+		}
+		return out[i].GetTerminalId() < out[j].GetTerminalId()
+	})
+	return out
+}
+
+// commandReasonsLocked reports the commands agents still run, which outlive turns: background tasks (a backgrounded
+// command or a Monitor, after which the agent wakes itself) and terminals agents started through the client.
+func (m *Manager) commandReasonsLocked() []*devboxv1.BusyReason {
+	var out []*devboxv1.BusyReason
+	command := func(s *session, id, detail string) {
+		r := &devboxv1.BusyReason{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB, Detail: detail, TerminalId: id}
+		if s != nil && s.thread != nil {
+			r.ThreadId = s.thread.id
+		}
+		out = append(out, r)
+	}
+	for _, s := range m.sessions {
+		if !s.attached {
+			continue
+		}
+		for id, label := range s.tasks {
+			command(s, id, label)
+		}
+	}
+	m.termMu.Lock()
+	defer m.termMu.Unlock()
+	for id, t := range m.terms {
+		select {
+		case <-t.done:
+		default:
+			command(m.sessions[t.session], id, strings.Join(t.cmd.Args, " "))
+		}
+	}
 	return out
 }
 

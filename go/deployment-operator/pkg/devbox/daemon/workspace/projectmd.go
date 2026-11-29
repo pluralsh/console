@@ -182,3 +182,6 @@ sibling checkouts.
 Network access goes through an egress gateway that injects credentials: don't configure tokens or API keys
 yourself. Cloning a repository that isn't allowlisted fails with HTTP 403; report it instead of working around it.
 `
+
+// RenderAgentsMD is AgentsMD with the box's resources.
+func RenderAgentsMD(res Resources) string { return AgentsMD + resourcesSection(res) }
