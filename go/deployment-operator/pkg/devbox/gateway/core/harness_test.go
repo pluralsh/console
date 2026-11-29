@@ -56,6 +56,8 @@ type fakeDaemon struct {
 	homeError string
 	// busy makes PrepareSuspend refuse automatic suspends, as a daemon with an agent turn running does.
 	busy bool
+	// restarts is how many Initialize calls answer Unavailable, as a daemon restarting to load its home does.
+	restarts int
 
 	events   chan *devboxv1.DaemonEvent
 	breakSub chan struct{}
@@ -97,6 +99,10 @@ func (d *fakeDaemon) Initialize(ctx context.Context, req *devboxv1.InitializeReq
 	d.note(ctx)
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.restarts > 0 {
+		d.restarts--
+		return nil, status.Error(codes.Unavailable, "the daemon is restarting to load the home's state")
+	}
 	d.initialized = append(d.initialized, req)
 	return &devboxv1.InitializeResponse{AlreadyInitialized: len(d.initialized) > 1}, nil
 }

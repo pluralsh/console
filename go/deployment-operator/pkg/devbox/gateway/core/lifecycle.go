@@ -256,10 +256,24 @@ func (g *Gateway) wake(ctx context.Context, inst *Instance) error {
 		return fmt.Errorf("waiting for the daemon of %s: %w", ref, err)
 	}
 	g.refreshRunner(ctx, inst)
-	if _, err := daemon.Initialize(ctx, g.initRequest(inst)); err != nil {
-		return fmt.Errorf("initializing the daemon of %s: %w", ref, err)
+	for {
+		_, err := daemon.Initialize(ctx, g.initRequest(inst))
+		if err == nil {
+			return nil
+		}
+		// a daemon restored from an older snapshot than its home (a revert) restarts to load the home first
+		if status.Code(err) != codes.Unavailable {
+			return fmt.Errorf("initializing the daemon of %s: %w", ref, err)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("initializing the daemon of %s: %w", ref, errors.Join(err, ctx.Err()))
+		case <-time.After(time.Second):
+		}
+		if err := waitServing(ctx, daemon); err != nil {
+			return fmt.Errorf("waiting for the daemon of %s: %w", ref, err)
+		}
 	}
-	return nil
 }
 
 // refreshRunner rereads the instance's runner so Initialize carries current secret env; on failure the instance
@@ -458,7 +472,8 @@ func automatic(reason devboxv1.SuspendReason) bool {
 
 // recoverSuspend handles a failed SuspendActor, returning the status message to record: an actor that is
 // suspended anyway is fine, as is one left SUSPENDING, which the next resume finishes suspending first, and a
-// crashed one is reverted to its last snapshot, losing what it did since.
+// crashed one is reverted to its last snapshot, losing what it did since. A crashed actor is suspended even when
+// the revert fails: it isn't running, and the next resume re-enters the revert.
 func (g *Gateway) recoverSuspend(ctx context.Context, inst *Instance, cause error) (string, bool) {
 	ref := inst.ref()
 	a, err := g.deps.Actors.GetActor(ctx, ref)
@@ -468,11 +483,11 @@ func (g *Gateway) recoverSuspend(ctx context.Context, inst *Instance, cause erro
 	switch a.GetStatus().GetState() {
 	case ateapi.ActorState_ACTOR_STATE_SUSPENDED, ateapi.ActorState_ACTOR_STATE_SUSPENDING:
 		return "suspended after: " + cause.Error(), true
-	case ateapi.ActorState_ACTOR_STATE_CRASHED:
+	case ateapi.ActorState_ACTOR_STATE_CRASHED, ateapi.ActorState_ACTOR_STATE_REVERTING:
 		crash := a.GetStatus().GetCrash().GetMessage()
 		if err := g.deps.Actors.Revert(ctx, ref); err != nil {
-			g.log.Error(errors.Join(cause, err), "reverting crashed actor", "instance", inst.ID)
-			return "", false
+			g.log.Error(errors.Join(cause, err), "reverting crashed actor; the next resume retries it", "instance", inst.ID)
+			return crashedMessage(crash), true
 		}
 		g.log.Error(cause, "actor crashed; reverted to its last snapshot", "instance", inst.ID, "crash", crash)
 		return crashedMessage(crash), true

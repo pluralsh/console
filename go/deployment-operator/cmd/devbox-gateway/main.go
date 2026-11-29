@@ -380,7 +380,7 @@ func run(ctx context.Context, o *options, log logr.Logger) error {
 		prb.UseCredentials(egressSvc)
 	}
 
-	inproc, err := tunnel.NewInProcess(gw.Register)
+	inproc, err := tunnel.NewInProcess(gw.Register, core.ServerOptions()...)
 	if err != nil {
 		return err
 	}

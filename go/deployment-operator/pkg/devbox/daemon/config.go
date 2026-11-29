@@ -2,7 +2,9 @@ package daemon
 
 import (
 	"log/slog"
+	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
@@ -59,6 +61,9 @@ type Config struct {
 	// golden boot applies.
 	Guest *guest.Config
 
+	// Reexec replaces the process with a fresh daemon (execs /proc/self/exe by default).
+	Reexec func() error
+
 	Version string
 	Clock   clock.Clock
 	Log     *slog.Logger
@@ -109,5 +114,8 @@ func (c *Config) defaults() {
 	}
 	if c.Log == nil {
 		c.Log = slog.Default()
+	}
+	if c.Reexec == nil {
+		c.Reexec = func() error { return syscall.Exec("/proc/self/exe", os.Args, os.Environ()) }
 	}
 }

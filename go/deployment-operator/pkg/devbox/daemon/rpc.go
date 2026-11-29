@@ -119,6 +119,12 @@ func (d *Daemon) Initialize(ctx context.Context, req *devboxv1.InitializeRequest
 	d.initMu.Lock()
 	defer d.initMu.Unlock()
 
+	if d.staleMemory() {
+		d.log.Warn("the home has state this process never saw (the box was reverted to an earlier snapshot); restarting to load it")
+		d.restart.Do(func() { go d.restartFromHome() })
+		return nil, status.Error(codes.Unavailable, "the daemon is restarting to load the home's state")
+	}
+
 	d.mu.Lock()
 	prev := d.req
 	d.mu.Unlock()
@@ -141,6 +147,9 @@ func (d *Daemon) Initialize(ctx context.Context, req *devboxv1.InitializeRequest
 		d.mu.Lock()
 		err := d.saveInstanceLocked()
 		d.mu.Unlock()
+		if err == nil {
+			err = d.renewEpoch()
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -161,6 +170,9 @@ func (d *Daemon) Initialize(ctx context.Context, req *devboxv1.InitializeRequest
 	d.inst.FirstThreadDone = false
 	err := d.saveInstanceLocked()
 	d.mu.Unlock()
+	if err == nil {
+		err = d.renewEpoch()
+	}
 	if err != nil {
 		return nil, err
 	}

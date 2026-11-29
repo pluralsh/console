@@ -908,6 +908,70 @@ func TestCrashDuringSuspendReportsLostWork(t *testing.T) {
 	}
 }
 
+// A worker drained under a box crashes it, and the revert can die with the node's atelet; the box isn't running,
+// so it's suspended, and the next resume finishes the revert.
+func TestACrashedBoxWhoseRevertDiesIsSuspendedAndResumes(t *testing.T) {
+	h := newHarness(t, nil)
+	inst := h.running("inst-1")
+	h.ate.SetState(testAtespace, "dbx-inst-1", ateapi.ActorState_ACTOR_STATE_CRASHED, "")
+	h.ate.FailRevert = status.Error(codes.Internal, `workflow failed at step DiscardWorker: selected atelet "ate-system/atelet-r6zbb" has no assigned IPs`)
+	h.ate.FailRevertTimes = 1
+
+	req := &devboxv1.InstanceActionRequest{InstanceId: "inst-1", Reason: devboxv1.SuspendReason_SUSPEND_REASON_EVICTION}
+	if _, err := h.g.SuspendInstance(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	h.eventually("suspended", func() bool { return inst.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED })
+	if got := h.ate.State(testAtespace, "dbx-inst-1"); got != ateapi.ActorState_ACTOR_STATE_REVERTING {
+		t.Fatalf("actor state = %s", got)
+	}
+
+	resp, err := h.g.ResumeInstance(context.Background(), &devboxv1.InstanceActionRequest{InstanceId: "inst-1"})
+	if err != nil || resp.GetStatus() != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
+		t.Fatalf("resume = %v, %v", resp, err)
+	}
+	if got := h.ate.State(testAtespace, "dbx-inst-1"); got != ateapi.ActorState_ACTOR_STATE_RUNNING {
+		t.Fatalf("actor state = %s", got)
+	}
+}
+
+func TestResumeWaitsForADaemonRestartingToLoadItsHome(t *testing.T) {
+	h := newHarness(t, nil)
+	h.running("inst-1")
+	req := &devboxv1.InstanceActionRequest{InstanceId: "inst-1"}
+	if _, err := h.g.SuspendInstance(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	h.daemon.mu.Lock()
+	h.daemon.restarts = 1
+	before := len(h.daemon.initialized)
+	h.daemon.mu.Unlock()
+
+	resp, err := h.g.ResumeInstance(context.Background(), req)
+	if err != nil || resp.GetStatus() != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
+		t.Fatalf("resume = %v, %v", resp, err)
+	}
+	h.daemon.mu.Lock()
+	defer h.daemon.mu.Unlock()
+	if h.daemon.restarts != 0 || len(h.daemon.initialized) != before+1 {
+		t.Fatalf("restarts left %d, initialized %d times after the resume", h.daemon.restarts, len(h.daemon.initialized)-before)
+	}
+}
+
+func TestUnavailableAnswersExplainThemselves(t *testing.T) {
+	err := explainUnavailable(status.Error(codes.Unavailable, "actor dbx-1 unavailable: AssignWorker prerequisite not met"))
+	if d := detailOf(err, 0); status.Code(err) != codes.Unavailable || d.GetMessage() != "actor dbx-1 unavailable: AssignWorker prerequisite not met" {
+		t.Fatalf("err = %v, detail = %v", err, d)
+	}
+	starting := errStarting("inst-1")
+	if got := explainUnavailable(starting); detailOf(got, 0).GetReason() != devboxv1.ErrorReason_ERROR_REASON_INSTANCE_STARTING {
+		t.Fatalf("an explained Unavailable was replaced: %v", got)
+	}
+	if got := explainUnavailable(status.Error(codes.Internal, "boom")); len(status.Convert(got).Details()) != 0 {
+		t.Fatalf("a non-Unavailable error gained a detail: %v", got)
+	}
+}
+
 func TestSetInstanceLeasesClampsAndRelays(t *testing.T) {
 	h := newHarness(t, nil)
 	h.running("inst-1")

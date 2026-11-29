@@ -129,6 +129,8 @@ func TestResumeConvergesFromWhatAnInterruptedOperationLeft(t *testing.T) {
 		// a checkpoint cut off by its deadline: AssignWorker prerequisite not met (got: SUSPENDING)
 		{"suspend cut off midway", ateapi.ActorState_ACTOR_STATE_SUSPENDING, "SuspendActor"},
 		{"crashed", ateapi.ActorState_ACTOR_STATE_CRASHED, "RevertActor"},
+		// a revert that died midway: AssignWorker prerequisite not met (got: REVERTING)
+		{"revert died midway", ateapi.ActorState_ACTOR_STATE_REVERTING, "RevertActor"},
 		// a resume that died after assigning a worker is re-entered, not waited on
 		{"resume died midway", ateapi.ActorState_ACTOR_STATE_RESUMING, ""},
 	} {

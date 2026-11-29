@@ -304,7 +304,8 @@ func (c *Client) suspendOnce(ctx context.Context, ref Ref, synchronous bool) err
 	return err
 }
 
-// transient states end on their own, or when the operation that left them is re-entered.
+// transient states end on their own, or when the operation that left them is re-entered; Resume re-enters
+// suspends and reverts, and a resume re-enters itself.
 func transient(s ateapi.ActorState) bool {
 	switch s {
 	case ateapi.ActorState_ACTOR_STATE_RESUMING, ateapi.ActorState_ACTOR_STATE_SUSPENDING, ateapi.ActorState_ACTOR_STATE_REVERTING:
@@ -370,7 +371,8 @@ func (c *Client) Resume(ctx context.Context, ref Ref) error {
 				return false, serr
 			}
 			return false, again
-		case st == ateapi.ActorState_ACTOR_STATE_CRASHED:
+		case st == ateapi.ActorState_ACTOR_STATE_CRASHED, st == ateapi.ActorState_ACTOR_STATE_REVERTING:
+			// a revert that died midway (its node's atelet unreachable, say) stays REVERTING until it's re-entered
 			if rerr := c.Revert(ctx, ref); rerr != nil && !retryable(rerr) {
 				return false, rerr
 			}

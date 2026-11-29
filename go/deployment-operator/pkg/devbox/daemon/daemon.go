@@ -75,9 +75,12 @@ type instanceFile struct {
 type Daemon struct {
 	devboxv1.UnimplementedDaemonServer
 
-	cfg     Config
-	log     *slog.Logger
-	bootID  string
+	cfg    Config
+	log    *slog.Logger
+	bootID string
+	// epoch is the token this process last wrote to epochPath; see staleMemory.
+	epoch   string
+	restart sync.Once
 	started time.Time
 	image   *harness.ImageInfo
 	trustOK bool
@@ -234,6 +237,7 @@ func New(cfg Config) (*Daemon, error) {
 	if err := d.loadInstance(); err != nil {
 		d.log.Warn("persisted instance", "err", err)
 	}
+	d.epoch = d.diskEpoch()
 	return d, nil
 }
 
@@ -661,6 +665,44 @@ func (d *Daemon) loginLoop(ctx context.Context) {
 
 func (d *Daemon) instancePath() string { return filepath.Join(d.cfg.StateDir, "instance.json") }
 func (d *Daemon) catalogPath() string  { return filepath.Join(d.cfg.StateDir, "catalog.json") }
+func (d *Daemon) epochPath() string    { return filepath.Join(d.cfg.StateDir, "epoch") }
+
+func (d *Daemon) diskEpoch() string {
+	b, _ := os.ReadFile(d.epochPath())
+	return strings.TrimSpace(string(b))
+}
+
+// staleMemory reports whether the home holds state this process never saw: every Initialize writes a new epoch,
+// so a different one on disk means the box was reverted to an earlier memory snapshot (its last suspend, or the
+// golden image if it never suspended) while its home kept everything since. Persisting from that memory would
+// overwrite the home's threads and log with older ones.
+func (d *Daemon) staleMemory() bool {
+	disk := d.diskEpoch()
+	return disk != "" && disk != d.epoch
+}
+
+func (d *Daemon) renewEpoch() error {
+	epoch := uuid.NewString()
+	if err := fsutil.WriteFileAtomic(d.epochPath(), []byte(epoch+"\n"), 0o600); err != nil {
+		return err
+	}
+	d.epoch = epoch
+	return nil
+}
+
+// restartFromHome replaces this process with a fresh daemon, which loads the home's state, after stopping the
+// children it started. Nothing is persisted on the way out: this process's state is what's stale.
+func (d *Daemon) restartFromHome() {
+	time.Sleep(100 * time.Millisecond) // let the Initialize that found it stale answer
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	d.terms.CloseAll()
+	d.browser.Stop()
+	d.sup.StopAll(ctx, 5*time.Second)
+	if err := d.cfg.Reexec(); err != nil {
+		d.log.Error("restarting the daemon", "err", err)
+	}
+}
 
 func (d *Daemon) loadInstance() error {
 	var f instanceFile

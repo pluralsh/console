@@ -46,6 +46,11 @@ type Server struct {
 	FailSuspend error
 	// FailSuspendTimes, when positive, limits FailSuspend to that many calls.
 	FailSuspendTimes int
+	// FailRevert, when set, makes RevertActor fail with it after marking the actor REVERTING, like a revert whose
+	// node's atelet was unreachable.
+	FailRevert error
+	// FailRevertTimes, when positive, limits FailRevert to that many calls.
+	FailRevertTimes int
 	// Previews records the actors created with the preview header.
 	Previews map[string]bool
 	// ExternalHomes makes GetActor report an external "home" volume, named like Substrate's, on every actor.
@@ -283,6 +288,10 @@ func (s *Server) RevertActor(_ context.Context, req *ateapi.RevertActorRequest) 
 	a, ok := s.Actors[key(req.GetActor())]
 	if !ok {
 		return nil, status.Error(codes.NotFound, "actor not found")
+	}
+	if err := takeFailure(&s.FailRevert, &s.FailRevertTimes); err != nil {
+		a.Status = &ateapi.ActorStatus{State: ateapi.ActorState_ACTOR_STATE_REVERTING}
+		return nil, err
 	}
 	a.Status = &ateapi.ActorStatus{State: ateapi.ActorState_ACTOR_STATE_SUSPENDED}
 	return &ateapi.RevertActorResponse{}, nil

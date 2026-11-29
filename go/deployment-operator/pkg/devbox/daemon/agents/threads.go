@@ -246,6 +246,7 @@ func (m *Manager) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRe
 		m.mu.Unlock()
 	}()
 
+	start := time.Now()
 	cwd := m.resolveCwd(req.GetCwd())
 	repos := req.GetWorktreeRepos()
 	if len(repos) == 0 && cwd == m.opts.Home {
@@ -261,14 +262,17 @@ func (m *Manager) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRe
 		}
 		cwd = wt
 	}
+	worktreesAt := time.Now()
 	c, err := m.connection(ctx, agent)
 	if err != nil {
 		return nil, ToStatus(err)
 	}
+	connectedAt := time.Now()
 	res, err := c.call(ctx, acp.MethodSessionNew, map[string]any{"cwd": cwd, "mcpServers": m.mcpServers(c, id)})
 	if err != nil {
 		return nil, ToStatus(agentFailure(err, "session/new"))
 	}
+	sessionAt := time.Now()
 	sid := acp.Str(res, "sessionId")
 	if sid == "" {
 		return nil, ToStatus(agentFailure(errors.New("agent returned no sessionId"), "session/new"))
@@ -299,6 +303,9 @@ func (m *Manager) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRe
 		m.emitConditionLocked("thread_config_failed", "warning", fmt.Sprintf("thread %s: %v", id, err), true)
 		m.mu.Unlock()
 	}
+	m.log.Info("thread started", "thread", id, "agent", harness.AgentName(agent), "total", time.Since(start),
+		"worktrees", worktreesAt.Sub(start), "connect", connectedAt.Sub(worktreesAt),
+		"session_new", sessionAt.Sub(connectedAt), "config", time.Since(sessionAt))
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.flushLocked()
