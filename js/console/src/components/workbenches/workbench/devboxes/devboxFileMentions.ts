@@ -108,6 +108,22 @@ export function replaceAtCaret(
   container.dispatchEvent(new InputEvent('input', { bubbles: true }))
 }
 
+// the box of the character `before` characters before the caret (a typed token's `@` or `/`); null where it can't
+// be measured, e.g. in jsdom
+export function charRectBeforeCaret(
+  container: HTMLElement,
+  before: number
+): Nullable<DOMRect> {
+  const sel = document.getSelection()
+  const caret = sel?.rangeCount ? textCaret(sel.getRangeAt(0)) : null
+  if (!caret || !container.contains(caret.node)) return null
+  if (before < 1 || before > caret.offset) return null
+  const range = document.createRange()
+  range.setStart(caret.node, caret.offset - before)
+  range.setEnd(caret.node, caret.offset - before + 1)
+  return range.getBoundingClientRect?.() ?? null
+}
+
 // the caret as a text position; after an insertion it can sit between nodes
 function textCaret(range: Range): Nullable<{ node: Text; offset: number }> {
   const { endContainer: node, endOffset: offset } = range

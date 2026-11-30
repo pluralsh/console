@@ -26,7 +26,7 @@ import {
   matchSlashCommands,
   slashCommandHint,
 } from './devboxSlashCommands'
-import { getMentionQuery } from './devboxFileMentions'
+import { charRectBeforeCaret, getMentionQuery } from './devboxFileMentions'
 import { addToPrompt } from './devboxPromptInserts'
 import { serializeEditableDiv } from 'components/utils/contentEditableChips'
 
@@ -299,6 +299,37 @@ describe('DevboxComposer file mentions', () => {
       dir: 'src/',
       leaf: 'ma',
     })
+  })
+
+  it('measures the trigger character before the caret', () => {
+    const div = document.createElement('div')
+    const outside = document.createElement('div')
+    div.textContent = 'see @src'
+    outside.textContent = 'elsewhere'
+    document.body.append(div, outside)
+    const measured: string[] = []
+    Range.prototype.getBoundingClientRect = function (this: Range) {
+      measured.push(this.toString())
+      return new DOMRect(this.startOffset * 10, 0, 10, 20)
+    }
+    try {
+      const caretAt = (node: Node, offset: number) => {
+        const range = document.createRange()
+        range.setStart(node, offset)
+        document.getSelection()?.removeAllRanges()
+        document.getSelection()?.addRange(range)
+      }
+      caretAt(div.firstChild!, 8)
+      expect(charRectBeforeCaret(div, 4)?.x).toBe(40)
+      expect(measured).toEqual(['@'])
+      expect(charRectBeforeCaret(div, 9)).toBeNull()
+      caretAt(outside.firstChild!, 4)
+      expect(charRectBeforeCaret(div, 1)).toBeNull()
+    } finally {
+      delete (Range.prototype as Partial<Range>).getBoundingClientRect
+      div.remove()
+      outside.remove()
+    }
   })
 })
 
