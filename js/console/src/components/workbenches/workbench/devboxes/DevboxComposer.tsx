@@ -38,6 +38,7 @@ import {
 } from './devboxAutonomy'
 import {
   caretOffset,
+  charRectBeforeCaret,
   directoryToken,
   elementMentionChip,
   fileMentionChip,
@@ -481,6 +482,13 @@ export function DevboxComposer({
           }
           onPick={pick}
           onHover={setActive}
+          triggerRect={() =>
+            ref.current &&
+            charRectBeforeCaret(
+              ref.current,
+              slash ? caret : caret - (mention?.start ?? caret)
+            )
+          }
         />
       )}
       <PromptSC

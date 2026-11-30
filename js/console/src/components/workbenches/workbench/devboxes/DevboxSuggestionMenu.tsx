@@ -1,6 +1,19 @@
+import {
+  autoUpdate,
+  flip,
+  FloatingPortal,
+  offset,
+  shift,
+  size,
+  useFloating,
+} from '@floating-ui/react'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
-import { Fragment, ReactNode, useEffect, useRef } from 'react'
-import styled from 'styled-components'
+import { Fragment, ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
+import styled, { useTheme } from 'styled-components'
+
+const MENU_MAX_HEIGHT = 320
+const MENU_MAX_WIDTH = 420
+const VIEWPORT_PADDING = 8
 
 export type DevboxSuggestion = {
   key: string
@@ -20,6 +33,7 @@ export function DevboxSuggestionMenu({
   empty = 'No matches',
   onPick,
   onHover,
+  triggerRect,
 }: {
   label: string
   items: DevboxSuggestion[]
@@ -28,8 +42,49 @@ export function DevboxSuggestionMenu({
   empty?: string
   onPick: (index: number) => void
   onHover: (index: number) => void
+  // the box of the character that opened the menu; the menu falls back to the composer when it's null
+  triggerRect?: () => Nullable<DOMRect>
 }) {
+  const theme = useTheme()
   const listRef = useRef<HTMLDivElement>(null)
+  // portaled, since the thread's scroll container clips anything above the composer
+  const {
+    refs: { setReference, setPositionReference, setFloating },
+    elements: { domReference },
+    floatingStyles,
+    update,
+  } = useFloating({
+    placement: 'top-start',
+    strategy: 'fixed',
+    whileElementsMounted: autoUpdate,
+    middleware: [
+      offset(theme.spacingPx.xsmall),
+      flip({ padding: VIEWPORT_PADDING }),
+      shift({ padding: VIEWPORT_PADDING }),
+      size({
+        padding: VIEWPORT_PADDING,
+        apply({ availableHeight, availableWidth, elements }) {
+          Object.assign(elements.floating.style, {
+            maxHeight: `${Math.min(MENU_MAX_HEIGHT, availableHeight)}px`,
+            width: `${Math.min(MENU_MAX_WIDTH, availableWidth)}px`,
+          })
+        },
+      }),
+    ],
+  })
+
+  useLayoutEffect(() => {
+    if (!domReference) return
+    setPositionReference({
+      contextElement: domReference,
+      getBoundingClientRect: () =>
+        triggerRect?.() ?? domReference.getBoundingClientRect(),
+    })
+  }, [domReference, triggerRect, setPositionReference])
+  // typing can move the trigger character (a wrapped line, a growing prompt), which autoUpdate doesn't see
+  useLayoutEffect(() => {
+    update()
+  })
 
   useEffect(() => {
     listRef.current
@@ -38,63 +93,78 @@ export function DevboxSuggestionMenu({
   }, [active])
 
   return (
-    <MenuSC
-      ref={listRef}
-      role="listbox"
-      aria-label={label}
-    >
-      {items.length === 0 ? (
-        <EmptySC>
-          {loading ? (
-            <RectangleSkeleton
-              $width="100%"
-              $height="xlarge"
-            />
+    <>
+      <AnchorSC
+        ref={setReference}
+        aria-hidden
+      />
+      <FloatingPortal id={theme.portals.default.id}>
+        <MenuSC
+          ref={(el) => {
+            listRef.current = el
+            setFloating(el)
+          }}
+          style={floatingStyles}
+          role="listbox"
+          aria-label={label}
+        >
+          {items.length === 0 ? (
+            <EmptySC>
+              {loading ? (
+                <RectangleSkeleton
+                  $width="100%"
+                  $height="xlarge"
+                />
+              ) : (
+                empty
+              )}
+            </EmptySC>
           ) : (
-            empty
-          )}
-        </EmptySC>
-      ) : (
-        items.map((item, idx) => (
-          <Fragment key={item.key}>
-            {item.group && item.group !== items[idx - 1]?.group && (
-              <GroupSC aria-hidden>{item.group}</GroupSC>
-            )}
-            <RowSC
-              role="option"
-              aria-selected={idx === active}
-              $active={idx === active}
-              onMouseEnter={() => onHover(idx)}
-              // mousedown fires before the textarea loses focus
-              onMouseDown={(e) => {
-                e.preventDefault()
-                onPick(idx)
-              }}
-            >
-              {item.icon && <IconSC>{item.icon}</IconSC>}
-              <TextSC>
-                {item.mono ? (
-                  <TitleCodeSC>{item.title}</TitleCodeSC>
-                ) : (
-                  <TitleSC>{item.title}</TitleSC>
+            items.map((item, idx) => (
+              <Fragment key={item.key}>
+                {item.group && item.group !== items[idx - 1]?.group && (
+                  <GroupSC aria-hidden>{item.group}</GroupSC>
                 )}
-                {item.subtitle && <SubtitleSC>{item.subtitle}</SubtitleSC>}
-              </TextSC>
-              {item.kind && <KindSC>{item.kind}</KindSC>}
-            </RowSC>
-          </Fragment>
-        ))
-      )}
-    </MenuSC>
+                <RowSC
+                  role="option"
+                  aria-selected={idx === active}
+                  $active={idx === active}
+                  onMouseEnter={() => onHover(idx)}
+                  // mousedown fires before the textarea loses focus
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    onPick(idx)
+                  }}
+                >
+                  {item.icon && <IconSC>{item.icon}</IconSC>}
+                  <TextSC>
+                    {item.mono ? (
+                      <TitleCodeSC>{item.title}</TitleCodeSC>
+                    ) : (
+                      <TitleSC>{item.title}</TitleSC>
+                    )}
+                    {item.subtitle && <SubtitleSC>{item.subtitle}</SubtitleSC>}
+                  </TextSC>
+                  {item.kind && <KindSC>{item.kind}</KindSC>}
+                </RowSC>
+              </Fragment>
+            ))
+          )}
+        </MenuSC>
+      </FloatingPortal>
+    </>
   )
 }
 
-const MenuSC = styled.div(({ theme }) => ({
+// spans the composer (its positioned parent), whose box the menu falls back to
+const AnchorSC = styled.span({
   position: 'absolute',
-  left: 0,
-  bottom: `calc(100% + ${theme.spacing.xsmall})`,
-  width: 'min(420px, 100%)',
-  maxHeight: 320,
+  inset: 0,
+  pointerEvents: 'none',
+})
+
+const MenuSC = styled.div(({ theme }) => ({
+  maxHeight: MENU_MAX_HEIGHT,
   overflowY: 'auto',
   zIndex: theme.zIndexes.selectPopover,
   padding: theme.spacing.xxsmall,
