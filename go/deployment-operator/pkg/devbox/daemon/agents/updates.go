@@ -3,6 +3,7 @@ package agents
 import (
 	"encoding/json"
 	"sort"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -65,6 +66,11 @@ func (m *Manager) applyUpdateLocked(c *agentConn, sid string, update acp.Object)
 		return
 	}
 	now := m.clock.Now()
+	if s := m.sessions[sid]; s != nil && m.agentStartsTurnLocked(c, s, update) {
+		c.norm.TurnStarted(sid)
+		s.inferredTurn, s.inferredTools = true, map[string]bool{}
+		m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING, UpdatedAt: timestamppb.New(now)})
+	}
 	for _, ch := range c.norm.Normalize(sid, update) {
 		s := m.sessions[ch.SessionID]
 		if s == nil && ch.Subagent != nil && !m.replayingLocked(m.sessions[ch.Subagent.ParentSessionID]) {
@@ -95,6 +101,13 @@ func (m *Manager) applyUpdateLocked(c *agentConn, sid string, update acp.Object)
 			if ch.EntityType == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL && ch.Complete {
 				m.spawnerDoneLocked(s, ch.EntityID)
 			}
+			if s.inferredTurn && ch.EntityType == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL {
+				if ch.Complete {
+					delete(s.inferredTools, ch.EntityID)
+				} else {
+					s.inferredTools[ch.EntityID] = true
+				}
+			}
 		case acp.ChangeState:
 			m.markDirtyLocked(s)
 			m.applyStateLocked(s, ch)
@@ -102,6 +115,37 @@ func (m *Manager) applyUpdateLocked(c *agentConn, sid string, update acp.Object)
 			m.emitDeltaLocked(&devboxv1.Delta{SessionId: s.id, Op: devboxv1.DeltaOp_DELTA_OP_NOTICE, PayloadJson: acp.MustJSON(ch.Payload)})
 		}
 	}
+}
+
+// inferredTurnQuiet is how long an inferred turn may go without updates (and no tool call running) before it
+// counts as ended; inferredTurnMax bounds how long a tool call that never reports its end can hold it open.
+var (
+	inferredTurnQuiet = 30 * time.Second
+	inferredTurnMax   = 30 * time.Minute
+)
+
+// agentStartsTurnLocked is whether an update is a v1 agent starting a turn of its own on a thread's session: the
+// agent's output with no prompt running and no announced turn. v2 adapters report their own state_update.
+func (m *Manager) agentStartsTurnLocked(c *agentConn, s *session, update acp.Object) bool {
+	if c.caps.protocolVersion >= 2 || s.thread == nil || s.thread.session != s || !s.attached || s.thread.running ||
+		s.autonomousTurn != "" || s.inferredTurn || m.replayingLocked(s) {
+		return false
+	}
+	// not tool_call_update: a call from an earlier turn (a backgrounded one) can still report after it
+	switch acp.Str(update, "sessionUpdate") {
+	case "agent_message_chunk", "agent_thought_chunk", "tool_call", "plan":
+		return true
+	}
+	return false
+}
+
+// endInferredTurnLocked ends an inferred turn, if s has one.
+func (m *Manager) endInferredTurnLocked(s *session, stop string) {
+	if !s.inferredTurn {
+		return
+	}
+	s.inferredTurn, s.inferredTools = false, nil
+	m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, StopReason: stop, UpdatedAt: timestamppb.New(m.clock.Now())})
 }
 
 // replayingLocked is whether s or any ancestor is mid session/load replay: agents replay subagent history onto the
@@ -232,6 +276,10 @@ func (m *Manager) settleQuiet() {
 		for _, e := range s.store.Quiet(now) {
 			m.settleLocked(s, e)
 		}
+		if quiet := now.Sub(s.lastActivity); s.inferredTurn &&
+			(quiet >= inferredTurnQuiet && len(s.inferredTools) == 0 || quiet >= inferredTurnMax) {
+			m.endInferredTurnLocked(s, "end_turn")
+		}
 	}
 }
 
@@ -252,7 +300,16 @@ func (m *Manager) applyStateLocked(s *session, ch acp.Change) {
 	now := m.clock.Now()
 	switch ch.StateKind {
 	case acp.StateUpdate:
+		if acp.Has(p, "background") {
+			m.backgroundLocked(s, acp.Arr(p, "background"))
+		}
 		m.setForegroundLocked(s, foregroundOf(p, now))
+		return
+	case acp.StateAsyncTask:
+		// a replay re-announces tasks of past turns, which died with the process that ran them
+		if !m.replayingLocked(s) {
+			m.trackTaskLocked(s, p)
+		}
 		return
 	case acp.StateConfigOptionUpdate:
 		s.options = mergeConfigOptions(s.options, acp.Arr(p, "configOptions"))
@@ -299,6 +356,7 @@ func (m *Manager) applyStateLocked(s *session, ch acp.Change) {
 func (m *Manager) setForegroundLocked(s *session, fg *devboxv1.ForegroundState) {
 	s.foreground = fg
 	m.markDirtyLocked(s)
+	m.busyChanged()
 	payload := acp.Object{"sessionUpdate": acp.StateUpdate, "state": foregroundName(fg.GetState())}
 	if fg.GetStopReason() != "" {
 		payload["stopReason"] = fg.GetStopReason()
@@ -310,6 +368,99 @@ func (m *Manager) setForegroundLocked(s *session, fg *devboxv1.ForegroundState) 
 	if fg.GetState() != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
 		m.settleSessionLocked(s)
 	}
+}
+
+func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
+	id := acp.Str(p, "asyncTaskId")
+	spawned := acp.Str(p, "sessionUpdate") == acp.AsyncTaskSpawned
+	state := acp.Str(p, "state")
+	// claude-agent-acp reports a turn it starts on its own as a task: it runs the foreground, like a prompt's turn
+	if (spawned && acp.Str(p, "taskType") == "turn") || (id != "" && id == s.autonomousTurn) {
+		switch {
+		case spawned:
+			s.autonomousTurn = id
+			m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING, UpdatedAt: timestamppb.New(m.clock.Now())})
+		case acp.AsyncTaskEnded(state):
+			s.autonomousTurn = ""
+			stop := "end_turn"
+			switch state {
+			case acp.StatusFailed:
+				stop = "error"
+			case "stopped":
+				stop = "cancelled"
+			}
+			m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, StopReason: stop, UpdatedAt: timestamppb.New(m.clock.Now())})
+		}
+		return
+	}
+	if acp.AsyncTaskEnded(state) {
+		delete(s.tasks, id)
+		m.busyChanged()
+		return
+	}
+	if _, ok := s.tasks[id]; ok || !spawned {
+		return
+	}
+	label := acp.Str(p, "description")
+	if label == "" {
+		label = acp.Str(p, "name")
+	}
+	if label == "" {
+		label = "background task"
+	}
+	setTask(s, id, label)
+	m.busyChanged()
+}
+
+func setTask(s *session, id, label string) {
+	if s.tasks == nil {
+		s.tasks = map[string]string{}
+	}
+	s.tasks[id] = label
+}
+
+// v2BackgroundPrefix keys the tasks of a v2 state_update's background items, which each update lists in full.
+const v2BackgroundPrefix = "background:"
+
+// backgroundLocked replaces the session's v2 background items: terminals, tool calls and subagents that run on
+// after the turn.
+func (m *Manager) backgroundLocked(s *session, items []any) {
+	for id := range s.tasks {
+		if strings.HasPrefix(id, v2BackgroundPrefix) {
+			delete(s.tasks, id)
+		}
+	}
+	for _, it := range items {
+		o, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		var id, label string
+		switch acp.Str(o, "type") {
+		case "terminal":
+			id = acp.Str(o, "terminalId")
+			label = "background command"
+			if e := s.store.Get(devboxv1.EntityType_ENTITY_TYPE_TERMINAL, id); e != nil && acp.Str(e.Body, "command") != "" {
+				label = acp.Str(e.Body, "command")
+			}
+		case "tool_call":
+			id = acp.Str(o, "toolCallId")
+			label = "background tool call"
+			if e := s.store.Get(devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL, id); e != nil && acp.Str(e.Body, "title") != "" {
+				label = acp.Str(e.Body, "title")
+			}
+		case "subagent":
+			id = acp.Str(o, "sessionId")
+			label = "background subagent"
+			if child := m.sessions[id]; child != nil && child.title != "" {
+				label = child.title
+			}
+		}
+		if id != "" {
+			setTask(s, v2BackgroundPrefix+acp.Str(o, "type")+":"+id, label)
+		}
+	}
+	m.busyChanged()
 }
 
 func foregroundName(k devboxv1.ForegroundStateKind) string {
@@ -334,8 +485,10 @@ func foregroundOf(p acp.Object, now time.Time) *devboxv1.ForegroundState {
 	default:
 		fg.State = devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE
 	}
-	if acp.Has(p, "backgroundWork") {
-		fg.BackgroundWork = acp.ValueOf(p["backgroundWork"], true)
+	for _, k := range []string{"backgroundWork", "background"} {
+		if acp.Has(p, k) {
+			fg.BackgroundWork = acp.ValueOf(p[k], true)
+		}
 	}
 	if e := acp.Obj(p, "error"); e != nil {
 		code, _ := acp.Int(e, "code")

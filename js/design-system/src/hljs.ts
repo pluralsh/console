@@ -77,6 +77,8 @@ import vim from 'highlight.js/lib/languages/vim'
 import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
 
+import { shellCommand } from './hljsShellCommand'
+
 /*
  * highlight.js terraform syntax highlighting definition
  *
@@ -231,6 +233,7 @@ hljs.registerLanguage('scala', scala)
 hljs.registerLanguage('scheme', scheme)
 hljs.registerLanguage('scss', scss)
 hljs.registerLanguage('shell', shell)
+hljs.registerLanguage('shell-command', shellCommand)
 hljs.registerLanguage('smalltalk', smalltalk)
 hljs.registerLanguage('sql', sql)
 hljs.registerLanguage('stylus', stylus)

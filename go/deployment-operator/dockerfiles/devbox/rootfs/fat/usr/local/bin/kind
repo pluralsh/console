@@ -1,0 +1,33 @@
+#!/bin/bash
+# kind, mounting the box's CA bundle into every node of a new cluster: it trusts the egress proxy's CA, which the
+# nodes' containerd needs to pull images through it.
+set -euo pipefail
+
+real=/usr/local/libexec/devbox/kind
+bundle=/var/lib/devbox/trust/ca-bundle.pem
+if [ "${1:-}" != create ] || [ "${2:-}" != cluster ] || [ ! -s "$bundle" ]; then
+  exec "$real" "$@"
+fi
+shift 2
+
+config=""
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --config) config="$2"; shift 2 ;;
+    --config=*) config="${1#--config=}"; shift ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+case "$config" in
+  "") printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\n' > "$tmp/in.yaml" ;;
+  -) cat > "$tmp/in.yaml" ;;
+  *) cp "$config" "$tmp/in.yaml" ;;
+esac
+BUNDLE="$bundle" yq '.nodes = (.nodes // [{"role": "control-plane"}]) |
+  .nodes[].extraMounts += [{"hostPath": strenv(BUNDLE), "containerPath": "/etc/ssl/certs/ca-certificates.crt", "readOnly": true}]' \
+  "$tmp/in.yaml" > "$tmp/config.yaml"
+"$real" create cluster --config "$tmp/config.yaml" "${args[@]}"

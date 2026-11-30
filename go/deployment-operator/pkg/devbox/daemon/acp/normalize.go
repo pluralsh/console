@@ -256,6 +256,8 @@ func (n *v1Normalizer) Normalize(sessionID string, update Object) []Change {
 		return []Change{unknownChange(target, lineage, update)}
 	case SubagentStateUpdate:
 		return n.subagentFinished(update)
+	case AsyncTaskSpawned, AsyncTaskProgress, AsyncTaskStateUpdate:
+		return asyncTask(target, lineage, update)
 	default:
 		return []Change{unknownChange(target, lineage, update)}
 	}

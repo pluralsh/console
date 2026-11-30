@@ -16,9 +16,9 @@ commandTests:
     command: sh
     args: ["-c", "which go cargo rustc java dotnet python3 uv kubectl helm terraform aws gcloud az; true"]
     excludedOutput: [".+"]
-  - name: no container engine (devbox-fat has rootless podman)
+  - name: no container engine (devbox-fat has Docker)
     command: sh
-    args: ["-c", "which podman docker docker-compose newuidmap newgidmap; true"]
+    args: ["-c", "which podman docker docker-compose dockerd containerd kind newuidmap newgidmap; true"]
     excludedOutput: [".+"]
 
 fileExistenceTests:

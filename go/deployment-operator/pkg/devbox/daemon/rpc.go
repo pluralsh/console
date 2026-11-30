@@ -119,6 +119,12 @@ func (d *Daemon) Initialize(ctx context.Context, req *devboxv1.InitializeRequest
 	d.initMu.Lock()
 	defer d.initMu.Unlock()
 
+	if d.staleMemory() {
+		d.log.Warn("the home has state this process never saw (the box was reverted to an earlier snapshot); restarting to load it")
+		d.restart.Do(func() { go d.restartFromHome() })
+		return nil, status.Error(codes.Unavailable, "the daemon is restarting to load the home's state")
+	}
+
 	d.mu.Lock()
 	prev := d.req
 	d.mu.Unlock()
@@ -141,6 +147,9 @@ func (d *Daemon) Initialize(ctx context.Context, req *devboxv1.InitializeRequest
 		d.mu.Lock()
 		err := d.saveInstanceLocked()
 		d.mu.Unlock()
+		if err == nil {
+			err = d.renewEpoch()
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -161,6 +170,9 @@ func (d *Daemon) Initialize(ctx context.Context, req *devboxv1.InitializeRequest
 	d.inst.FirstThreadDone = false
 	err := d.saveInstanceLocked()
 	d.mu.Unlock()
+	if err == nil {
+		err = d.renewEpoch()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +185,7 @@ func (d *Daemon) Initialize(ctx context.Context, req *devboxv1.InitializeRequest
 			}
 		}()
 	}
-	go d.hydrate(req)
+	d.bg.Go(func() { d.hydrate(req) })
 	return &devboxv1.InitializeResponse{Info: d.info()}, nil
 }
 
@@ -279,7 +291,8 @@ func (d *Daemon) SubscribeEvents(req *devboxv1.SubscribeEventsRequest, stream gr
 			case <-t.C:
 				head := d.events.Head()
 				if err := send(&devboxv1.DaemonEvent{Offset: head, EmittedAt: timestamppb.Now(),
-					Event: &devboxv1.DaemonEvent_Heartbeat{Heartbeat: &devboxv1.DaemonHeartbeat{HeadOffset: head, Idle: d.idle.State()}}}); err != nil {
+					Event: &devboxv1.DaemonEvent_Heartbeat{Heartbeat: &devboxv1.DaemonHeartbeat{HeadOffset: head, Idle: d.idle.State(),
+						HomeError: d.home.error()}}}); err != nil {
 					cancel()
 					return
 				}

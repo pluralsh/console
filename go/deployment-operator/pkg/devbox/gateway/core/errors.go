@@ -1,8 +1,10 @@
 package core
 
 import (
+	"context"
 	"fmt"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -35,6 +37,34 @@ func errStarting(id string) error {
 
 func errRecord(err error) error {
 	return status.Errorf(codes.Unavailable, "persisting the instance record: %v", err)
+}
+
+// ServerOptions are the options of the server console's calls reach the gateway through. Console reads an
+// Unavailable without an ErrorDetail as KAS failing to reach the cluster, so every Unavailable the gateway answers
+// (a daemon behind an actor that won't resume, say) carries one with its message.
+func ServerOptions() []grpc.ServerOption {
+	return []grpc.ServerOption{
+		grpc.ChainUnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+			resp, err := handler(ctx, req)
+			return resp, explainUnavailable(err)
+		}),
+		grpc.ChainStreamInterceptor(func(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+			return explainUnavailable(handler(srv, ss))
+		}),
+	}
+}
+
+func explainUnavailable(err error) error {
+	st, ok := status.FromError(err)
+	if !ok || st.Code() != codes.Unavailable {
+		return err
+	}
+	for _, d := range st.Details() {
+		if _, ok := d.(*devboxv1.ErrorDetail); ok {
+			return err
+		}
+	}
+	return statusError(codes.Unavailable, devboxv1.ErrorReason_ERROR_REASON_UNSPECIFIED, "%s", st.Message())
 }
 
 // detailOf extracts an ErrorDetail for status reports.

@@ -64,6 +64,10 @@ ARG YQ_VERSION=4.54.3
 ARG CRANE_VERSION=0.22.1
 # renovate: datasource=github-releases depName=pluralsh/plural-cli
 ARG PLURAL_VERSION=0.12.69
+# renovate: datasource=github-releases depName=avivsinai/bitbucket-cli
+ARG BKT_VERSION=0.41.1
+# renovate: datasource=github-releases depName=kubernetes-sigs/kind
+ARG KIND_VERSION=0.33.0
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -103,6 +107,10 @@ RUN set -eux; \
     curl -fsSLO "${base}/${f}"; verify "${f}" "${base}/checksums.txt"; mkdir crane; tar -xzf "${f}" -C crane; install -m 0755 crane/crane /out/crane; \
     f="plural-cli_${PLURAL_VERSION}_Linux_${arch}.tar.gz"; base="https://github.com/pluralsh/plural-cli/releases/download/v${PLURAL_VERSION}"; \
     curl -fsSLO "${base}/${f}"; verify "${f}" "${base}/checksums.txt"; mkdir plural; tar -xzf "${f}" -C plural; install -m 0755 plural/plural /out/plural; \
+    f="bkt_${BKT_VERSION}_linux_${carch}.tar.gz"; base="https://github.com/avivsinai/bitbucket-cli/releases/download/v${BKT_VERSION}"; \
+    curl -fsSLO "${base}/${f}"; verify "${f}" "${base}/checksums.txt"; mkdir bkt; tar -xzf "${f}" -C bkt; install -m 0755 bkt/bkt /out/bkt; \
+    f="kind-linux-${arch}"; base="https://github.com/kubernetes-sigs/kind/releases/download/v${KIND_VERSION}"; \
+    curl -fsSLO "${base}/${f}"; verify "${f}" "${base}/${f}.sha256sum"; install -D -m 0755 "${f}" /kind/kind; \
     rm -rf /dl/*
 
 # ---------------------------------------------------------------------------
@@ -139,6 +147,11 @@ ARG AWS_CLI_VERSION=2.40.3
 # renovate: datasource=pypi depName=azure-cli
 ARG AZURE_CLI_VERSION=2.92.0
 ARG GCLOUD_VERSION=593.0.0
+# Docker's apt repository (download.docker.com/linux/debian).
+ARG DOCKER_VERSION=29.10.1
+ARG CONTAINERD_VERSION=2.4.2-4
+ARG DOCKER_BUILDX_VERSION=0.39.1
+ARG DOCKER_COMPOSE_VERSION=5.8.1
 
 USER root
 # Root build steps must not write caches into /home/dev (the workspace volume).
@@ -163,6 +176,7 @@ COPY --from=uv /uv /uvx /usr/local/bin/
 COPY --from=erlang /usr/local/lib/erlang /usr/local/lib/erlang
 COPY --from=erlang /usr/local/bin/rebar3 /usr/local/bin/rebar3
 COPY --from=devops /out/ /usr/local/bin/
+COPY --from=devops /kind/kind /usr/local/libexec/devbox/kind
 COPY --chmod=0755 deployment-operator/dockerfiles/devbox/rootfs/fat/usr/local/bin/ /usr/local/bin/
 
 ENV RUSTUP_HOME=/usr/local/rustup \
@@ -261,48 +275,37 @@ RUN set -eux; \
     cd /; rm -rf "${tmp}" /root/.config /root/.cache; \
     aws --version; gcloud --version > /dev/null; az version --output none
 
-# Containers: rootless Podman as dev, with `docker`, `docker compose` and
-# `docker-compose` mapped onto it. The sandbox (gVisor by default) gives no overlay mounts in a user
-# namespace, FUSE or cgroup delegation, so images use the vfs driver and
-# containers run without cgroups. Containers share the box's network unless
-# given one (compose projects get theirs via pasta, with aardvark-dns resolving
-# service names); either way traffic leaves through the box's egress policy.
-# Images live under /home/dev/.local/share/containers, cached across snapshots.
+# Containers: Docker Engine with buildx, compose and kind, on privileged microVM
+# boxes only: /usr/local/bin/docker refuses on gVisor and unprivileged boxes,
+# and otherwise starts dockerd as root on first use
+# (/usr/local/libexec/devbox/dockerd). dockerd keeps its data on an ext4 image
+# over a loop device, since overlayfs can't use the guest's virtio-fs
+# filesystems. The image lives on the root filesystem, not the home, since a
+# ZeroFS home turns every fsync into an object-storage flush. Every snapshot
+# carries the root filesystem, so with a Block home the operator points
+# DEVBOX_DOCKER_DISK at the home's cloud disk instead. /usr/local/bin/kind
+# mounts the box's CA bundle into kind's nodes so their containerd trusts the
+# egress proxy.
+COPY --chmod=0755 deployment-operator/dockerfiles/devbox/rootfs/fat/usr/local/libexec/devbox/ /usr/local/libexec/devbox/
 # hadolint ignore=DL3008
 RUN set -eux; \
+    install -d -m 0755 /etc/apt/keyrings; \
+    curl -fsSLo /etc/apt/keyrings/docker.asc https://download.docker.com/linux/debian/gpg; \
+    gpg --show-keys --with-colons /etc/apt/keyrings/docker.asc | grep -qx 'fpr:::::::::9DC858229FC7DD38854AE2D88D81803C0EBFCD88:'; \
+    . /etc/os-release; \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian ${VERSION_CODENAME} stable" \
+      > /etc/apt/sources.list.d/docker.list; \
+    dist="~debian.${VERSION_ID}~${VERSION_CODENAME}"; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      podman podman-docker podman-compose uidmap crun catatonit \
-      netavark aardvark-dns passt nftables; \
+      "docker-ce=5:${DOCKER_VERSION}-1${dist}" "docker-ce-cli=5:${DOCKER_VERSION}-1${dist}" \
+      "containerd.io=${CONTAINERD_VERSION}${dist}" \
+      "docker-buildx-plugin=${DOCKER_BUILDX_VERSION}-1${dist}" "docker-compose-plugin=${DOCKER_COMPOSE_VERSION}-1${dist}" \
+      iptables e2fsprogs; \
     rm -rf /var/lib/apt/lists/*; \
-    echo "dev:100000:65536" > /etc/subuid; \
-    echo "dev:100000:65536" > /etc/subgid; \
-    touch /etc/containers/nodocker; \
-    ln -s /usr/bin/podman-compose /usr/local/bin/docker-compose; \
-    printf '%s\n' \
-      '[storage]' \
-      'driver = "vfs"' \
-      'runroot = "/run/containers/storage"' \
-      'graphroot = "/var/lib/containers/storage"' \
-      'rootless_storage_path = "/home/dev/.local/share/containers/storage"' \
-      > /etc/containers/storage.conf; \
-    mkdir -p /etc/containers/containers.conf.d; \
-    printf '%s\n' \
-      '[containers]' \
-      'netns = "host"' \
-      'cgroups = "disabled"' \
-      'log_driver = "k8s-file"' \
-      '' \
-      '[engine]' \
-      'compose_warning_logs = false' \
-      'cgroup_manager = "cgroupfs"' \
-      'events_logger = "file"' \
-      'runtime = "crun"' \
-      '' \
-      '[engine.runtimes]' \
-      'crun = ["/usr/bin/crun"]' \
-      > /etc/containers/containers.conf.d/devbox.conf; \
-    podman --version; docker --version; podman-compose --version
+    mkdir -p /etc/docker; \
+    echo '{"group": "dev"}' > /etc/docker/daemon.json; \
+    docker --version; /usr/bin/docker compose version; /usr/bin/docker buildx version; kind version
 
 RUN jq --arg flavor fat \
       --arg go "${GO_VERSION}" --arg rust "${RUST_VERSION}" --arg java "${TEMURIN_TAG}" \

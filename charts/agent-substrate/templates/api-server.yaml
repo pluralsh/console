@@ -151,6 +151,9 @@ spec:
             - --snapshot-location=@env
             {{- end }}
             - --authz-bootstrap-owners={{ include "substrate.bootstrapOwners" . }}
+            {{- if not .Values.privilegedActors }}
+            - --disable-privileged-actors
+            {{- end }}
             {{- with (include "substrate.devboxes" . | fromJson).egressGatewayExtraSPIFFEIDs }}
             - --egress-gateway-spiffe-id={{ include "substrate.spiffeID" (list $ns "atenet-egress") }}
             {{- range . }}

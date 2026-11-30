@@ -160,6 +160,9 @@ spec:
             - --ateapi-client-cert=/run/podidentity.podcert.ate.dev/credential-bundle.pem
             - --dns-egress-policy={{ $v.dnsEgressPolicy }}
             - --log-level={{ include "substrate.logLevel" (list . $v.logLevel) }}
+            {{- if not .Values.privilegedActors }}
+            - --disable-privileged-actors
+            {{- end }}
             - {{ include "substrate.previewArg" . }}
             {{- with $v.extraArgs }}
             {{- toYaml . | nindent 12 }}

@@ -33,11 +33,16 @@ import {
   DevboxThreadFragment,
   DevboxToolCallFragment,
 } from 'generated/graphql'
-import { ReactNode, useState } from 'react'
+import {
+  getWorkbenchToolLabel,
+  WorkbenchToolIcon,
+} from 'components/workbenches/tools/workbenchToolsUtils'
+import { memo, ReactNode, use, useState } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { isNonNullable } from 'utils/isNonNullable'
 import { isFileEditToolCall, toolCallDiffs } from './devboxApprovals'
 import { DevboxFileDiff } from './DevboxFileDiff'
+import { McpToolIndexContext, toolIntegration } from './devboxIntegrations'
 import { DevboxContentBlock, DevboxToolCallContent } from './devboxTimeline'
 import { subagentsBySpawner } from './devboxSubagentState'
 
@@ -207,39 +212,26 @@ export function DevboxTranscript({
                   {row.approval}
                 </Flex>
               )
-            case 'tools': {
-              const [first] = row.entities
+            case 'tools':
               return (
-                <div
-                  key={`tools:${first.id}`}
-                  data-position={first.position ?? undefined}
-                >
-                  {row.entities.length === 1 ? (
-                    <ToolCallView
-                      entity={first}
-                      terminal={terminal}
-                    />
-                  ) : (
-                    <ToolCallGroup
-                      entities={row.entities}
-                      terminal={terminal}
-                    />
+                <ToolsRow
+                  key={`tools:${row.entities[0].id}`}
+                  entities={row.entities}
+                  terminal={terminal}
+                  terminals={row.entities.flatMap((e) =>
+                    resolveTerminals(e, terminal)
                   )}
-                </div>
+                />
               )
-            }
             default:
               return (
-                <div
+                <EntityRow
                   key={`${row.entity.type}:${row.entity.id}`}
-                  data-position={row.entity.position ?? undefined}
-                >
-                  <DevboxEntityView
-                    entity={row.entity}
-                    terminal={terminal}
-                    streaming={running && row.entity === entities.at(-1)}
-                  />
-                </div>
+                  entity={row.entity}
+                  terminal={terminal}
+                  terminals={resolveTerminals(row.entity, terminal)}
+                  streaming={running && row.entity === entities.at(-1)}
+                />
               )
           }
         })}
@@ -248,6 +240,75 @@ export function DevboxTranscript({
     </>
   )
 }
+
+// the terminals a tool call shows the output of: rows re-render only when
+// their entities or these change, which relies on the timeline keeping the
+// identity of entities a delta didn't touch
+function resolveTerminals(
+  entity: DevboxEntityFragment,
+  terminal: TerminalLookup
+) {
+  return (entity.toolCall?.content ?? []).flatMap((c) =>
+    c?.__typename === 'DevboxToolCallTerminal' ? [terminal(c.terminalId)] : []
+  )
+}
+
+const sameItems = (a: readonly unknown[], b: readonly unknown[]) =>
+  a.length === b.length && a.every((v, i) => v === b[i])
+
+type RowTerminals = {
+  terminal: TerminalLookup
+  terminals: ReturnType<TerminalLookup>[]
+}
+
+const EntityRow = memo(
+  function EntityRow({
+    entity,
+    terminal,
+    streaming,
+  }: RowTerminals & { entity: DevboxEntityFragment; streaming: boolean }) {
+    return (
+      <div data-position={entity.position ?? undefined}>
+        <DevboxEntityView
+          entity={entity}
+          terminal={terminal}
+          streaming={streaming}
+        />
+      </div>
+    )
+  },
+  (prev, next) =>
+    prev.entity === next.entity &&
+    prev.streaming === next.streaming &&
+    sameItems(prev.terminals, next.terminals)
+)
+
+const ToolsRow = memo(
+  function ToolsRow({
+    entities,
+    terminal,
+  }: RowTerminals & { entities: DevboxEntityFragment[] }) {
+    const [first] = entities
+    return (
+      <div data-position={first.position ?? undefined}>
+        {entities.length === 1 ? (
+          <ToolCallView
+            entity={first}
+            terminal={terminal}
+          />
+        ) : (
+          <ToolCallGroup
+            entities={entities}
+            terminal={terminal}
+          />
+        )}
+      </div>
+    )
+  },
+  (prev, next) =>
+    sameItems(prev.entities, next.entities) &&
+    sameItems(prev.terminals, next.terminals)
+)
 
 export function DevboxEntityView({
   entity,
@@ -288,13 +349,28 @@ export function DevboxEntityView({
         >
           <AccordionSection
             label={
-              <Body2P
-                as="span"
-                $color="text-xlight"
-                $shimmer={streaming}
-              >
-                Thinking
-              </Body2P>
+              streaming ? (
+                <Body2P
+                  as="span"
+                  $color="text-xlight"
+                  $shimmer
+                >
+                  Thinking
+                </Body2P>
+              ) : (
+                <Body2P
+                  as="span"
+                  $color="text-light"
+                >
+                  Thought{' '}
+                  <Body2P
+                    as="span"
+                    $color="text-input-disabled"
+                  >
+                    {thoughtDuration(entity)}
+                  </Body2P>
+                </Body2P>
+              )
             }
           >
             <SimplifiedMarkdown
@@ -381,7 +457,14 @@ function MessageView({
           role={role}
           content={text}
           {...chatMessagePropsShared}
-          userMsgWrapperStyle={agentRunUserMsgStyle(theme)}
+          userMsgWrapperStyle={{
+            ...agentRunUserMsgStyle(theme),
+            // the same fill as the composer the message was typed into
+            backgroundColor:
+              theme.mode === 'light'
+                ? theme.colors['fill-zero']
+                : theme.colors['fill-zero-selected'],
+          }}
         />
       )}
       {rich.map((block, i) => (
@@ -523,6 +606,14 @@ function isGroupableToolCall(entity: DevboxEntityFragment) {
   return !isCmdToolKind(resolveToolCallKind(name, args))
 }
 
+const WRAPPING_FENCE = /^\s*```[\w-]*\n([\s\S]*?)\n?```\s*$/
+
+// agents send command output as markdown, wrapped in a ```console fence;
+// commands show it as plain output, so the fence would print literally
+export function unfence(text: string) {
+  return text.match(WRAPPING_FENCE)?.[1] ?? text
+}
+
 function toolOutput(
   toolCall: DevboxToolCallFragment,
   content: DevboxToolCallContent[],
@@ -600,6 +691,7 @@ function ToolCallView({
   terminal: TerminalLookup
 }) {
   const { spacing } = useTheme()
+  const mcpTools = use(McpToolIndexContext)
   const toolCall = entity.toolCall
   if (!toolCall) return null
   const content = (toolCall.content ?? []).filter(isNonNullable)
@@ -607,7 +699,8 @@ function ToolCallView({
   const review = toolCall.toolCallId?.startsWith(GUARDIAN_REVIEW_PREFIX)
   const identity = toolIdentity(toolCall)
   const kind = resolveToolCallKind(identity.name, identity.arguments)
-  const output = toolOutput(toolCall, content, terminal)
+  const rawOutput = toolOutput(toolCall, content, terminal)
+  const output = isCmdToolKind(kind) ? unfence(rawOutput) : rawOutput
   const rich = content.filter(
     (c) =>
       c.__typename !== 'DevboxToolCallTerminal' &&
@@ -616,6 +709,20 @@ function ToolCallView({
         c.content?.__typename === 'DevboxTextContent'
       )
   )
+  const integration = review ? null : toolIntegration(toolCall, mcpTools)
+  const integrationIcon = integration && (
+    <WorkbenchToolIcon
+      type={integration.type}
+      provider={integration.provider}
+      size={14}
+      css={{ flexShrink: 0 }}
+    />
+  )
+  const integrationTitle =
+    integration?.action != null
+      ? (getWorkbenchToolLabel(integration.type, integration.provider) ??
+        integration.workbenchToolName)
+      : undefined
   const diffs =
     !review && isFileEditToolCall(toolCall) ? toolCallDiffs(toolCall) : []
   if (diffs.length)
@@ -652,18 +759,21 @@ function ToolCallView({
         customTitle={
           review
             ? GUARDIAN_REVIEW_TITLE[status]
-            : kind === 'generic'
-              ? (toolCall.title ?? undefined)
-              : undefined
+            : (integrationTitle ??
+              (kind === 'generic' ? (toolCall.title ?? undefined) : undefined))
         }
+        customSubtitle={integrationTitle ? integration?.action : undefined}
         leadingIcon={
           status === 'failed' ? (
             <FailedFilledIcon
               size={12}
               color="icon-danger"
             />
-          ) : undefined
+          ) : (
+            (integrationIcon ?? undefined)
+          )
         }
+        commandIcon={integrationIcon ?? undefined}
         customResultBody={
           rich.length || (edit && output) ? (
             <Flex
@@ -796,6 +906,23 @@ function PlanView({
       </AccordionSection>
     </div>
   )
+}
+
+// thinking shorter than this reads as "briefly" rather than a count of seconds
+const BRIEF_THOUGHT_MS = 2000
+
+// how long a finished thought took, from its first chunk to its last
+export function thoughtDuration({
+  createdAt,
+  updatedAt,
+}: Pick<DevboxEntityFragment, 'createdAt' | 'updatedAt'>) {
+  const ms = Date.parse(updatedAt ?? '') - Date.parse(createdAt ?? '')
+  if (Number.isNaN(ms)) return null
+  if (ms < BRIEF_THOUGHT_MS) return 'briefly'
+  const secs = Math.round(ms / 1000)
+  if (secs < 60) return `${secs}s`
+  const rem = secs % 60
+  return rem ? `${Math.floor(secs / 60)}m ${rem}s` : `${secs / 60}m`
 }
 
 const ThoughtSC = styled.div<{ $streaming: boolean }>(

@@ -72,6 +72,22 @@ defmodule Console.Devboxes.IngestTest do
       assert [%{"kind" => "agent_turn", "thread_id" => "6bb88f0c"}, %{"kind" => "totally_new_kind_" <> _}] =
                refetch(inst).idle_state.busy_reasons
     end
+
+    test "it broadcasts changed busy reasons, but not a moved deadline" do
+      inst = insert(:devbox_instance, status: :running)
+      cluster = inst.devbox.cluster
+      job = fn id, until -> %{kind: :BUSY_REASON_KIND_TERMINAL_JOB, thread_id: "t1", terminal_id: id, until: until} end
+      now = Timex.now()
+
+      Ingest.heartbeat(%{instances: [%{instance_id: inst.id, idle: %{idle: false, busy_reasons: [job.("bg-1", now)]}}]}, cluster)
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{idle_state: %{busy_reasons: [_]}}}}
+
+      Ingest.heartbeat(%{instances: [%{instance_id: inst.id, idle: %{idle: false, busy_reasons: [job.("bg-1", Timex.shift(now, minutes: 1))]}}]}, cluster)
+      refute_receive {:event, %PubSub.DevboxInstanceUpdated{}}
+
+      Ingest.heartbeat(%{instances: [%{instance_id: inst.id, idle: %{idle: false, busy_reasons: []}}]}, cluster)
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{idle_state: %{busy_reasons: []}}}}
+    end
   end
 
   describe "#report_instance_status/2" do
@@ -90,6 +106,29 @@ defmodule Console.Devboxes.IngestTest do
       assert updated.actor_ref == "actor-1"
       assert updated.started_at
       assert_receive {:event, %PubSub.DevboxInstanceUpdated{}}
+    end
+
+    test "a running report broadcasts the busy reasons it carries" do
+      inst = insert(:devbox_instance, status: :running, status_generation: 1)
+
+      {:ok, _} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_RUNNING,
+        idle: %{idle: false, busy_reasons: [%{kind: :BUSY_REASON_KIND_TERMINAL_JOB, thread_id: "t1", terminal_id: "bg-1"}]}}, inst.devbox.cluster)
+
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{idle_state: %{busy_reasons: [%{"terminal_id" => "bg-1"}]}}}}
+    end
+
+    test "a suspend explains its reason, including ones console has no atom for" do
+      inst = insert(:devbox_instance, status: :running)
+
+      {:ok, updated} = Ingest.report_instance_status(%{
+        instance_id: inst.id,
+        status: :INSTANCE_STATUS_SUSPENDED,
+        suspend_reason: :SUSPEND_REASON_HOME_UNAVAILABLE,
+        generation: 1
+      }, inst.devbox.cluster)
+
+      assert updated.status == :suspended
+      assert updated.status_reason == "suspended: home unavailable"
     end
 
     test "resuming clears the idle state from before the suspend" do
@@ -283,6 +322,20 @@ defmodule Console.Devboxes.IngestTest do
 
       assert_receive {:event, %PubSub.DevboxInstanceIndexUpdated{item: %DevboxInstance.IndexDelta{revision: 3, sessions: [_, _], interactions: [_]}}}
       assert_receive {:event, %PubSub.DevboxThreadUpdated{}}
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{running_threads: 1}}}
+    end
+
+    test "it broadcasts the instance when its turns finish, but not for an unchanged aggregate" do
+      inst = insert(:devbox_instance, running_threads: 2, index_revision: 1)
+      cluster = inst.devbox.cluster
+
+      {:ok, _} = Ingest.upsert_instance_index(%{instance_id: inst.id, aggregate: %{revision: 2, running_threads: 2}}, cluster)
+      refute_receive {:event, %PubSub.DevboxInstanceUpdated{}}
+
+      {:ok, _} = Ingest.upsert_instance_index(%{instance_id: inst.id, aggregate: %{revision: 3, running_threads: 0}}, cluster)
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{id: id, running_threads: 0}}}
+      assert id == inst.id
+      assert refetch(inst).running_threads == 0
     end
 
     test "it files a subagent's interaction under the subagent, not its top-level thread" do
@@ -307,6 +360,52 @@ defmodule Console.Devboxes.IngestTest do
 
       child = Console.Repo.get_by!(DevboxInstanceSession, acp_session_id: "child")
       assert Console.Repo.get_by!(DevboxInstanceInteraction, external_id: "int-sub").session_id == child.id
+    end
+
+    test "it truncates overlong session and interaction titles instead of rejecting the batch" do
+      inst = insert(:devbox_instance)
+      thread = insert(:devbox_instance_session, instance: inst, acp_session_id: "parent")
+      long = String.duplicate("echo x; ", 100)
+
+      {:ok, %{sessions_applied: 1, interactions_applied: 1}} = Ingest.upsert_instance_index(%{
+        instance_id: inst.id,
+        sessions: [%{thread_id: thread.id, session_id: "parent", title: long, revision: 1}],
+        interactions: [%{
+          interaction_id: "int-long",
+          session_id: "parent",
+          kind: :INTERACTION_KIND_PERMISSION,
+          state: :INTERACTION_STATE_PENDING,
+          title: long,
+          revision: 1
+        }]
+      }, inst.devbox.cluster)
+
+      assert refetch(thread).title == String.slice(long, 0, 255)
+      assert Console.Repo.get_by!(DevboxInstanceInteraction, external_id: "int-long").title == String.slice(long, 0, 255)
+    end
+
+    test "it truncates titles by codepoint, which multi-codepoint graphemes outnumber" do
+      inst = insert(:devbox_instance)
+      thread = insert(:devbox_instance_session, instance: inst, acp_session_id: "parent")
+      # 200 graphemes, 400 codepoints
+      long = String.duplicate("e\u0301", 200)
+
+      {:ok, %{sessions_applied: 1, interactions_applied: 1}} = Ingest.upsert_instance_index(%{
+        instance_id: inst.id,
+        sessions: [%{thread_id: thread.id, session_id: "parent", title: long, revision: 1}],
+        interactions: [%{
+          interaction_id: "int-accents",
+          session_id: "parent",
+          kind: :INTERACTION_KIND_PERMISSION,
+          state: :INTERACTION_STATE_PENDING,
+          title: long,
+          revision: 1
+        }]
+      }, inst.devbox.cluster)
+
+      assert length(String.codepoints(refetch(thread).title)) == 255
+      interaction = Console.Repo.get_by!(DevboxInstanceInteraction, external_id: "int-accents")
+      assert length(String.codepoints(interaction.title)) == 255
     end
 
     test "it links a subagent indexed before its parent, in the same batch or a later one" do
@@ -348,6 +447,7 @@ defmodule Console.Devboxes.IngestTest do
       assert refetch(thread).title == "current"
       assert refetch(inst).running_threads == 0
       refute_receive {:event, %PubSub.DevboxInstanceIndexUpdated{}}
+      refute_receive {:event, %PubSub.DevboxInstanceUpdated{}}
     end
 
     test "a failed row rolls back the whole batch" do

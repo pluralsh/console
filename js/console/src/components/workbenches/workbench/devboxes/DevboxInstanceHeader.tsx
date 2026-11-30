@@ -5,24 +5,25 @@ import {
   CaretRightIcon,
   ClockIcon,
   Chip,
+  CpuIcon,
+  DatabaseIcon,
   DownloadIcon,
   Flex,
   GitCompareIcon,
   ICON_FRAME_ICON_SIZE,
   Input,
-  ListBoxItem,
   Modal,
   MoonIcon,
   PlayIcon,
+  RamIcon,
   StopIcon,
   Tooltip,
 } from '@pluralsh/design-system'
 import dayjs from 'dayjs'
 import { GqlError } from 'components/utils/Alert'
+import { DistroProviderIcon } from 'components/utils/ClusterDistro'
 import { Confirm } from 'components/utils/Confirm'
-import { MoreMenu } from 'components/utils/MoreMenu'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
-import { StackedText } from 'components/utils/table/StackedText'
 import {
   DevboxInstanceFragment,
   DevboxInstanceStatus,
@@ -32,8 +33,9 @@ import {
   useKeepDevboxInstanceAwakeMutation,
   useSuspendDevboxInstanceMutation,
 } from 'generated/graphql'
-import { ReactNode, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Fragment, ReactElement, ReactNode, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { getAiSettingsDevboxAbsPath } from 'routes/settingsRoutesConst'
 import { WORKBENCH_DEVBOX_THREAD_QUERY_PARAM } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
 import { formatDateTime, fromNow } from 'utils/datetime'
@@ -46,51 +48,46 @@ import { DevboxDiffStat, diffStatLabel } from './DevboxDiffStat'
 import { useDevboxPullRequests } from './devboxPullRequests'
 import { rootThread, selectedThread } from './devboxThreads'
 import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
-import { devboxSizing } from './devboxSizing'
+import { DevboxResource, devboxResources } from './devboxSizing'
 import { useKeepAwakeActions } from './DevboxKeepAwakeMenu'
+import { DevboxSlideMenu, MenuAction } from './DevboxSlideMenu'
 
 type InstanceDetail = { label: string; value: string; tooltip?: string }
 
-// the facts worth a glance: what the box runs on, how long it's been up, and what it works on
-export function instanceDetails(
+// how long it's been up, or since it slept or ended
+export function instanceUptime(
   instance: DevboxInstanceFragment,
   now: Date
+): Nullable<InstanceDetail> {
+  if (isInstanceLive(instance.status) && instance.awakeSince)
+    return {
+      label: 'Up',
+      value: elapsed(instance.awakeSince, now),
+      tooltip: `Awake since ${formatDateTime(instance.awakeSince)}`,
+    }
+  if (
+    instance.status === DevboxInstanceStatus.Suspended &&
+    instance.suspendedAt
+  )
+    return { label: 'Suspended', value: fromNow(instance.suspendedAt) }
+  if (isInstanceTerminal(instance.status) && instance.completedAt)
+    return { label: 'Ended', value: fromNow(instance.completedAt) }
+  return null
+}
+
+// the labelled facts beside its size and cluster: what it's working on and who's watching
+export function instanceDetails(
+  instance: DevboxInstanceFragment
 ): InstanceDetail[] {
-  const box = instance.devbox
-  const repos = (instance.repositories ?? []).filter(isNonNullable)
   const running = instance.runningThreads ?? 0
   const waiting = instance.waitingThreads ?? 0
-  const uptime: Nullable<InstanceDetail> =
-    isInstanceLive(instance.status) && instance.awakeSince
-      ? {
-          label: 'Up',
-          value: elapsed(instance.awakeSince, now),
-          tooltip: `Awake since ${formatDateTime(instance.awakeSince)}`,
-        }
-      : instance.status === DevboxInstanceStatus.Suspended &&
-          instance.suspendedAt
-        ? { label: 'Suspended', value: fromNow(instance.suspendedAt) }
-        : isInstanceTerminal(instance.status) && instance.completedAt
-          ? { label: 'Ended', value: fromNow(instance.completedAt) }
-          : null
 
   return [
-    box?.name && { label: 'Box', value: box.name },
-    {
-      label: 'Size',
-      value: devboxSizing(box?.resources) ?? 'default',
-    },
-    box?.cluster?.name && { label: 'Cluster', value: box.cluster.name },
-    uptime,
     (running || waiting) && {
       label: 'Threads',
       value: [running && `${running} running`, waiting && `${waiting} waiting`]
         .filter(Boolean)
         .join(', '),
-    },
-    !!repos.length && {
-      label: repos.length === 1 ? 'Repo' : 'Repos',
-      value: repos.length === 1 ? repoName(repos[0]) : `${repos.length}`,
     },
     instance.snapshot && {
       label: 'From snapshot',
@@ -116,25 +113,35 @@ function elapsed(from: string, now: Date) {
   return m ? `${m}m` : '<1m'
 }
 
-type MenuAction = {
-  key: string
-  label: string
-  description?: string
-  icon: ReactNode
-  right?: ReactNode
-  disabled?: boolean
-  destructive?: boolean
-}
-
 const AWAKE_MENU_KEY = 'awake-menu'
 const AWAKE_BACK_KEY = 'awake-back'
 
-const repoName = (url: string) =>
-  url
-    .replace(/\.git$/, '')
-    .split(/[/:]/)
-    .slice(-2)
-    .join('/')
+const RESOURCE_ICONS = {
+  cpu: CpuIcon,
+  memory: RamIcon,
+  disk: DatabaseIcon,
+} as const satisfies Record<DevboxResource['kind'], unknown>
+
+const DETAIL_ICON_SIZE = 12
+
+type DetailGroup = { key: string; items: ReactNode }
+
+const withTooltip = (
+  key: string,
+  tooltip: Nullable<string>,
+  node: ReactElement
+) =>
+  tooltip ? (
+    <Tooltip
+      key={key}
+      label={tooltip}
+      placement="bottom"
+    >
+      {node}
+    </Tooltip>
+  ) : (
+    node
+  )
 
 export function DevboxInstanceHeader({
   instance,
@@ -154,7 +161,6 @@ export function DevboxInstanceHeader({
   const { popToast } = useSimpleToast()
   const [stopOpen, setStopOpen] = useState(false)
   const [snapshotOpen, setSnapshotOpen] = useState(false)
-  const [submenu, setSubmenu] = useState(false)
   const live = isInstanceLive(instance.status)
   const terminal = isInstanceTerminal(instance.status)
   const suspended = instance.status === DevboxInstanceStatus.Suspended
@@ -182,7 +188,75 @@ export function DevboxInstanceHeader({
     .map((b) => billingBadgeLabel(b, instance.user?.name))
     .filter(isNonNullable)
 
-  const details = instanceDetails(instance, now)
+  const box = instance.devbox
+  const cluster = box?.cluster
+  const uptime = instanceUptime(instance, now)
+  const resources = devboxResources(box?.resources)
+  const details = instanceDetails(instance)
+  // where it runs | its size | what it's doing | who pays, on one line so the
+  // header keeps its fixed height
+  const detailGroups = (
+    [
+      cluster?.name && {
+        key: 'cluster',
+        items: (
+          <DetailSC>
+            <DistroProviderIcon
+              distro={cluster.distro}
+              provider={cluster.provider?.name}
+              size={DETAIL_ICON_SIZE}
+            />
+            {cluster.name}
+          </DetailSC>
+        ),
+      },
+      !!resources.length && {
+        key: 'size',
+        items: resources.map(({ kind, value, label }) => {
+          const Icon = RESOURCE_ICONS[kind]
+          return withTooltip(
+            kind,
+            label,
+            <DetailSC
+              key={kind}
+              aria-label={label}
+            >
+              <Icon
+                size={DETAIL_ICON_SIZE}
+                color="icon-xlight"
+              />
+              {value}
+            </DetailSC>
+          )
+        }),
+      },
+      !!details.length && {
+        key: 'details',
+        items: details.map(({ label, value, tooltip }) =>
+          withTooltip(
+            label,
+            tooltip,
+            <DetailSC key={label}>
+              <DetailLabelSC>{label}</DetailLabelSC>
+              <span>{value}</span>
+            </DetailSC>
+          )
+        ),
+      },
+      !!badges.length && {
+        key: 'billing',
+        items: badges.map((badge) => (
+          <Chip
+            key={badge}
+            size="small"
+            severity="info"
+          >
+            {badge}
+          </Chip>
+        )),
+      },
+    ] as (DetailGroup | '' | false | undefined)[]
+  ).filter((g): g is DetailGroup => !!g)
   const keepAwakeActions = useKeepAwakeActions({
     keepAwakeUntil: instance.keepAwakeUntil,
     maxDeferralSeconds,
@@ -240,8 +314,6 @@ export function DevboxInstanceHeader({
       },
     ] as (MenuAction | false | undefined)[]
   ).filter((a): a is MenuAction => !!a)
-  const actions = submenu ? awakeActions : mainActions
-
   return (
     <Flex
       justify="space-between"
@@ -249,58 +321,37 @@ export function DevboxInstanceHeader({
       gap="medium"
       css={{ minWidth: 0 }}
     >
-      <Flex
-        direction="column"
-        gap="xsmall"
-        css={{ minWidth: 0 }}
-      >
-        <StackedText
-          truncate
-          first={<span>{instance.name || instance.id.slice(0, 8)}</span>}
-          firstPartialType="body2Bold"
-          firstColor="text"
-        />
-        {!!details.length && (
+      <TitleSC>
+        <TitleNameSC>
+          {box?.name && (
+            <>
+              <TitleBoxSC to={getAiSettingsDevboxAbsPath(box.id)}>
+                {box.name}
+              </TitleBoxSC>
+              <TitleSlashSC>/</TitleSlashSC>
+            </>
+          )}
+          {instance.name || instance.id.slice(0, 8)}
+        </TitleNameSC>
+        {uptime &&
+          withTooltip(
+            'uptime',
+            uptime.tooltip,
+            <UptimeSC>
+              {uptime.label} {uptime.value}
+            </UptimeSC>
+          )}
+        {!!detailGroups.length && (
           <DetailsSC>
-            {details.map(({ label, value, tooltip }) => {
-              const item = (
-                <DetailSC key={label}>
-                  <DetailLabelSC>{label}</DetailLabelSC>
-                  <span>{value}</span>
-                </DetailSC>
-              )
-              return tooltip ? (
-                <Tooltip
-                  key={label}
-                  label={tooltip}
-                  placement="bottom"
-                >
-                  {item}
-                </Tooltip>
-              ) : (
-                item
-              )
-            })}
+            {detailGroups.map(({ key, items }) => (
+              <Fragment key={key}>
+                <DividerSC />
+                <DetailGroupSC>{items}</DetailGroupSC>
+              </Fragment>
+            ))}
           </DetailsSC>
         )}
-        {!!badges.length && (
-          <Flex
-            gap="xsmall"
-            align="center"
-            wrap="wrap"
-          >
-            {badges.map((badge) => (
-              <Chip
-                key={badge}
-                size="small"
-                severity="info"
-              >
-                {badge}
-              </Chip>
-            ))}
-          </Flex>
-        )}
-      </Flex>
+      </TitleSC>
       <Flex
         gap="xsmall"
         align="center"
@@ -318,40 +369,25 @@ export function DevboxInstanceHeader({
             Resume
           </Button>
         )}
-        {!!actions.length && (
-          <MoreMenu
+        {!!mainActions.length && (
+          <DevboxSlideMenu
+            main={mainActions}
+            sub={awakeActions}
+            submenuKey={AWAKE_MENU_KEY}
+            backKey={AWAKE_BACK_KEY}
             disabled={
               suspendState.loading ||
               keepAwakeState.loading ||
               cancelKeepAwakeState.loading
             }
-            keepOpenOn={(key) =>
-              key === AWAKE_MENU_KEY || key === AWAKE_BACK_KEY
-            }
-            onOpenChange={(open) => !open && setSubmenu(false)}
-            onSelectionChange={(key) => {
-              if (key === AWAKE_MENU_KEY) return setSubmenu(true)
-              if (key === AWAKE_BACK_KEY) return setSubmenu(false)
-              setSubmenu(false)
-              if (keepAwakeActions.onSelect(`${key}`)) return
+            onSelect={(key) => {
+              if (keepAwakeActions.onSelect(key)) return
               if (key === 'snapshot') setSnapshotOpen(true)
               if (key === 'import') onImportSession?.()
               if (key === 'suspend') suspend({ variables: { id: instance.id } })
               if (key === 'stop') setStopOpen(true)
             }}
-          >
-            {actions.map((a) => (
-              <ListBoxItem
-                key={a.key}
-                label={a.label}
-                description={a.description}
-                leftContent={a.icon}
-                rightContent={a.right}
-                disabled={a.disabled}
-                destructive={a.destructive}
-              />
-            ))}
-          </MoreMenu>
+          />
         )}
       </Flex>
       <Confirm
@@ -435,9 +471,47 @@ function CreatePrButton({ instance }: { instance: DevboxInstanceFragment }) {
   )
 }
 
-// one line, ellipsized; items stay inline so the ellipsis can cut mid-item
+// name, uptime, then where it runs, its size and what it's doing, on one line; the details give way first
+const TitleSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  alignItems: 'center',
+  gap: theme.spacing.small,
+  minWidth: 0,
+}))
+
+const TitleNameSC = styled.span(({ theme }) => ({
+  ...theme.partials.text.body2Bold,
+  flexShrink: 0,
+  maxWidth: '50%',
+  overflow: 'hidden',
+  whiteSpace: 'nowrap',
+  textOverflow: 'ellipsis',
+  color: theme.colors.text,
+}))
+
+const TitleBoxSC = styled(Link)(({ theme }) => ({
+  color: theme.colors['text-light'],
+  textDecoration: 'none',
+  '&:hover': { color: theme.colors.text, textDecoration: 'underline' },
+  '&:focus-visible': { outline: theme.borders['outline-focused'] },
+}))
+
+const TitleSlashSC = styled.span(({ theme }) => ({
+  margin: `0 ${theme.spacing.xsmall}`,
+  color: theme.colors['text-xlight'],
+}))
+
+const UptimeSC = styled.span(({ theme }) => ({
+  ...theme.partials.text.caption,
+  flexShrink: 0,
+  whiteSpace: 'nowrap',
+  color: theme.colors['text-xlight'],
+}))
+
+// ellipsized; items stay inline so the ellipsis can cut mid-item
 const DetailsSC = styled.div(({ theme }) => ({
   ...theme.partials.text.caption,
+  flex: '0 1 auto',
   minWidth: 0,
   overflow: 'hidden',
   whiteSpace: 'nowrap',
@@ -445,13 +519,31 @@ const DetailsSC = styled.div(({ theme }) => ({
   color: theme.colors['text-light'],
 }))
 
+const DetailGroupSC = styled.span(({ theme }) => ({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: theme.spacing.xsmall,
+  verticalAlign: 'middle',
+}))
+
 const DetailSC = styled.span(({ theme }) => ({
-  '&:not(:last-child)': { marginRight: theme.spacing.large },
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: theme.spacing.xxsmall,
 }))
 
 const DetailLabelSC = styled.span(({ theme }) => ({
-  marginRight: theme.spacing.xsmall,
   color: theme.colors['text-xlight'],
+}))
+
+const DividerSC = styled.span(({ theme }) => ({
+  display: 'inline-block',
+  width: 1,
+  height: 12,
+  margin: `0 ${theme.spacing.small}`,
+  verticalAlign: 'middle',
+  backgroundColor: theme.colors['border-hairline'],
+  '&:first-child': { marginLeft: 0 },
 }))
 
 function SnapshotModal({

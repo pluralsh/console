@@ -1,0 +1,19 @@
+#!/bin/sh
+# docker: the Docker CLI, starting the box's Docker daemon on first use. Containers need a privileged microVM box; the
+# operator sets DEVBOX_SANDBOX_CLASS on every box and DEVBOX_PRIVILEGED when Substrate allows privileged actors.
+real=/usr/bin/docker
+case "${1:-}" in
+  "" | -v | --version | help | --help) exec "$real" "$@" ;;
+esac
+if [ "${DEVBOX_SANDBOX_CLASS:-}" = gvisor ]; then
+  echo "docker: containers need a microVM devbox; this runner's workerPool.sandboxClass is gvisor (set it to microvm)" >&2
+  exit 125
+fi
+if [ "${DEVBOX_PRIVILEGED:-}" != true ]; then
+  echo "docker: containers need a privileged devbox; this cluster's Substrate disables privileged actors (agent-substrate privilegedActors)" >&2
+  exit 125
+fi
+if [ -z "${DOCKER_HOST:-}" ] && ! "$real" version > /dev/null 2>&1; then
+  sudo -n -E /usr/local/libexec/devbox/dockerd || exit 125
+fi
+exec "$real" "$@"

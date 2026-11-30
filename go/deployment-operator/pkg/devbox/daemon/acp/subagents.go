@@ -11,11 +11,12 @@ const (
 
 // AdvertiseNativeSubagents adds the client capabilities that switch native subagent sessions on: the draft
 // `subagents` capability, and the JetBrains AIR `_meta` extension. claude-agent-acp and codex-acp check either, but
-// their ACP SDK drops capability fields it doesn't know (`subagents` among them) before they look.
+// their ACP SDK drops capability fields it doesn't know (`subagents` among them) before they look. The AIR extension
+// also asks for `asyncTasks`, the lifecycle of background commands (see AsyncTaskSpawned).
 func AdvertiseNativeSubagents(caps map[string]any) {
 	caps["subagents"] = map[string]any{}
 	caps["_meta"] = map[string]any{"jetbrains": map[string]any{"air": map[string]any{
-		"version": 1, "capabilities": []any{"nativeSubagentSessions"},
+		"version": 1, "capabilities": []any{"nativeSubagentSessions", "asyncTasks"},
 	}}}
 }
 

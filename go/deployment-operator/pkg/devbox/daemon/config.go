@@ -2,7 +2,9 @@ package daemon
 
 import (
 	"log/slog"
+	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
@@ -40,9 +42,11 @@ type Config struct {
 	Chromium    string
 	Xvfb        string
 	X11VNC      string
+	Voxl        string
 	Display     string
 	CDPPort     int
 	VNCPort     int
+	VoxlPort    int
 	BrowserIdle time.Duration
 	// PlaywrightMCP is the Playwright MCP command added to every session (empty: image.json's playwrightMcp).
 	PlaywrightMCP string
@@ -56,6 +60,9 @@ type Config struct {
 	// Guest is the runner's DEVBOX_RUNNER_CONFIG, whose repositories, mise config and bootstrap script the
 	// golden boot applies.
 	Guest *guest.Config
+
+	// Reexec replaces the process with a fresh daemon (execs /proc/self/exe by default).
+	Reexec func() error
 
 	Version string
 	Clock   clock.Clock
@@ -96,6 +103,9 @@ func (c *Config) defaults() {
 	if c.VNCPort == 0 {
 		c.VNCPort = 5900
 	}
+	if c.VoxlPort == 0 {
+		c.VoxlPort = 6901
+	}
 	if c.Version == "" {
 		c.Version = "dev"
 	}
@@ -104,5 +114,8 @@ func (c *Config) defaults() {
 	}
 	if c.Log == nil {
 		c.Log = slog.Default()
+	}
+	if c.Reexec == nil {
+		c.Reexec = func() error { return syscall.Exec("/proc/self/exe", os.Args, os.Environ()) }
 	}
 }

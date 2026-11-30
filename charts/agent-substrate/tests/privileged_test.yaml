@@ -1,0 +1,82 @@
+suite: privileged actors and the substrate-interface sentinel
+release:
+  name: ate
+  namespace: ate-system
+capabilities:
+  majorVersion: 1
+  minorVersion: 34
+set:
+  objectStore.snapshotLocation: s3://snapshots/ate/
+tests:
+  # The deployment-operator's checkSubstrateInterface reads these keys verbatim.
+  - it: registers the interface the deployment-operator expects
+    template: templates/substrate-interface.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: substrate-interface
+      - equal:
+          path: metadata.namespace
+          value: ate-system
+      - equal:
+          path: data.interface
+          value: pluralsh.privileged-actors.v1
+      - equal:
+          path: data.version
+          value: v1.0.1-plural.4
+      - equal:
+          path: data.privilegedActors
+          value: "true"
+
+  - it: records privileged actors as disabled
+    template: templates/substrate-interface.yaml
+    set:
+      privilegedActors: false
+    asserts:
+      - equal:
+          path: data.privilegedActors
+          value: "false"
+
+  - it: leaves privileged actors allowed on ate-api-server by default
+    template: templates/api-server.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[?(@.name=="ate-api-server")].args
+          content: --disable-privileged-actors
+
+  - it: disables privileged actors on ate-api-server
+    template: templates/api-server.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      privilegedActors: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[?(@.name=="ate-api-server")].args
+          content: --disable-privileged-actors
+
+  - it: disables privileged actors on ate-controller
+    template: templates/controller.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      privilegedActors: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[?(@.name=="ate-controller")].args
+          content: --disable-privileged-actors
+
+  - it: pulls Plural's fork
+    template: templates/controller.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name=="ate-controller")].image
+          value: ghcr.io/pluralsh/substrate/atecontroller:v1.0.1-plural.4

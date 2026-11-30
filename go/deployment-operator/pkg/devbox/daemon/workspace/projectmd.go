@@ -181,4 +181,13 @@ sibling checkouts.
 
 Network access goes through an egress gateway that injects credentials: don't configure tokens or API keys
 yourself. Cloning a repository that isn't allowlisted fails with HTTP 403; report it instead of working around it.
+
+Run long or background commands with your harness's own background-task tools, and wait on them with those tools
+too. In Claude Code, start them with the Bash tool's run_in_background and watch them with the Monitor tool. The
+sandbox only sees commands started that way: it shows them to the user, and it keeps the box from suspending while
+they run. Don't background commands yourself with ` + "`&`" + `, nohup, setsid, tmux or screen, and don't wait on them with sleep
+loops that poll a log file: the user can't see those commands, and the box may suspend in the middle of them.
 `
+
+// RenderAgentsMD is AgentsMD with the box's resources.
+func RenderAgentsMD(res Resources) string { return AgentsMD + resourcesSection(res) }

@@ -331,7 +331,12 @@ function applyToSession(
     deltaOffset,
     entities: {
       ...session.entities,
-      [key]: { ...updated, settled: false, updatedAt: change.emittedAt },
+      [key]: {
+        ...updated,
+        settled: false,
+        createdAt: existing.createdAt ?? change.emittedAt,
+        updatedAt: change.emittedAt,
+      },
     },
   }
 }
@@ -671,15 +676,24 @@ function maxNullable(a: Nullable<number>, b: Nullable<number>) {
   return Math.max(a, b)
 }
 
+const orderedEntities = new WeakMap<
+  DevboxSessionTimeline['entities'],
+  DevboxEntityFragment[]
+>()
+
 export function selectOrderedEntities(
   session: Nullable<DevboxSessionTimeline>
 ): DevboxEntityFragment[] {
   if (!session) return []
-  return Object.values(session.entities).toSorted((a, b) => {
+  const cached = orderedEntities.get(session.entities)
+  if (cached) return cached
+  const ordered = Object.values(session.entities).toSorted((a, b) => {
     const pa = toNumber(a.position) ?? Number.MAX_SAFE_INTEGER
     const pb = toNumber(b.position) ?? Number.MAX_SAFE_INTEGER
     return pa - pb || `${a.id}`.localeCompare(`${b.id}`)
   })
+  orderedEntities.set(session.entities, ordered)
+  return ordered
 }
 
 export function selectTerminalOutput(

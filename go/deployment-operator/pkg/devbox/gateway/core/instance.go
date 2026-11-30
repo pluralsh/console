@@ -26,6 +26,8 @@ type Record struct {
 	Template         string `json:"template,omitempty"`
 	TemplateRevision int64  `json:"templateRevision,omitempty"`
 	ImageDigest      string `json:"imageDigest,omitempty"`
+	// Zone is the zone the actor is pinned to, where its home lives.
+	Zone string `json:"zone,omitempty"`
 
 	Status          string    `json:"status"`
 	SuspendReason   string    `json:"suspendReason,omitempty"`
@@ -70,26 +72,33 @@ type Instance struct {
 	// op serializes lifecycle operations (provision, suspend, resume, snapshot, cancel).
 	op sync.Mutex
 
-	mu          sync.Mutex
-	rec         Record
-	req         *devboxv1.CreateInstanceRequest
-	runner      *Runner
-	leases      []*devboxv1.Lease
-	leaseGen    uint64
-	idle        *devboxv1.IdleState
-	conditions  map[string]*devboxv1.ErrorDetail
-	aggregate   *devboxv1.InstanceAggregate
-	lastContact time.Time
-	awakeSince  time.Time
-	fwd         *forwarder
-	suspending  bool
+	mu       sync.Mutex
+	rec      Record
+	req      *devboxv1.CreateInstanceRequest
+	runner   *Runner
+	leases   []*devboxv1.Lease
+	leaseGen uint64
+	idle     *devboxv1.IdleState
+	// idleDirty is an idle state console hasn't been sent; idleReporting, that a reportIdle loop is sending it
+	idleDirty, idleReporting bool
+	conditions               map[string]*devboxv1.ErrorDetail
+	aggregate                *devboxv1.InstanceAggregate
+	lastContact              time.Time
+	awakeSince               time.Time
+	fwd                      *forwarder
+	suspending               bool
 	// probing is set while confirmUnresponsive checks a silent daemon.
 	probing bool
+	// homeRemounted is when remountHome last resumed the instance.
+	homeRemounted time.Time
 	// waking is the resume in flight, shared by every caller that needs the instance running.
 	waking     *wakeOp
 	sharedSnap bool
 	// scmHosts are the hosts of the box's SCM connections as console reports them; nil until fetched.
 	scmHosts []string
+	// egressApplied is egressInputs of the runner the actor's egress policy was last applied from; nil until this
+	// gateway applies one, since the actor may hold a policy from an older runner or gateway.
+	egressApplied any
 }
 
 func newInstance(rec Record) *Instance {

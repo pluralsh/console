@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,9 +38,6 @@ const PendingInteractionBusy = 15 * time.Minute
 
 // activityInterval is how stale a session row's last activity may get before activity alone re-emits it.
 const activityInterval = 10 * time.Second
-
-// compactionInterval is how often the transcript folds its segments into snapshots.
-const compactionInterval = 5 * time.Minute
 
 // Emitter appends events to the daemon's event log.
 type Emitter interface {
@@ -87,6 +85,9 @@ type Options struct {
 	OnAgentProcess func(agent devboxv1.AgentType, started bool)
 	// ReviewClient calls the AI proxy's decisions route for reviewed AUTO; http.DefaultClient when nil.
 	ReviewClient *http.Client
+	// OnBusyChange is told BusyReasons may have changed (a background command started or ended). It's called
+	// under the manager's locks, so it must not block or call back in.
+	OnBusyChange func()
 }
 
 // Manager owns every agent connection, thread and subagent session in the instance.
@@ -114,14 +115,16 @@ type Manager struct {
 	conns          map[devboxv1.AgentType]*agentConn
 	starting       map[devboxv1.AgentType]chan struct{}
 	threads        map[string]*thread
-	sessions       map[string]*session
-	interactions   map[string]*interaction
-	running        int
-	waitQ          []*thread
-	pending        map[string][]bufferedUpdate
-	aggRevision    uint64
-	lastAgg        string
-	dirty          bool
+	// creating counts CreateThread calls per id that may have made worktrees but not yet recorded the thread.
+	creating     map[string]int
+	sessions     map[string]*session
+	interactions map[string]*interaction
+	running      int
+	waitQ        []*thread
+	pending      map[string][]bufferedUpdate
+	aggRevision  uint64
+	lastAgg      string
+	dirty        bool
 	// unwritten are settled revisions not yet in the transcript; timelines merge them in until the next flush.
 	unwritten map[entityRef]*devboxv1.AcpEntity
 	// stream names this run's numbering of seqs, each session's last Delta.seq.
@@ -163,7 +166,7 @@ func New(opts Options) *Manager {
 		opts: opts, log: opts.Log.With("component", "agents"), clock: opts.Clock, ctx: ctx, cancel: cancel,
 		launches: map[devboxv1.AgentType]*devboxv1.AgentLaunch{}, conns: map[devboxv1.AgentType]*agentConn{},
 		starting: map[devboxv1.AgentType]chan struct{}{}, threads: map[string]*thread{}, sessions: map[string]*session{},
-		interactions: map[string]*interaction{}, unwritten: map[entityRef]*devboxv1.AcpEntity{},
+		creating: map[string]int{}, interactions: map[string]*interaction{}, unwritten: map[entityRef]*devboxv1.AcpEntity{},
 		stream: uuid.NewString(), seqs: map[string]uint64{},
 	}
 }
@@ -218,10 +221,8 @@ func (m *Manager) Stop(ctx context.Context) {
 func (m *Manager) background() {
 	settle := m.clock.NewTicker(time.Second)
 	flush := m.clock.NewTicker(300 * time.Millisecond)
-	compact := m.clock.NewTicker(compactionInterval)
 	defer settle.Stop()
 	defer flush.Stop()
-	defer compact.Stop()
 	for {
 		select {
 		case <-m.ctx.Done():
@@ -230,10 +231,6 @@ func (m *Manager) background() {
 			m.settleQuiet()
 		case <-flush.C():
 			m.Flush()
-		case <-compact.C():
-			if err := m.opts.Transcript.CompactAll(m.ctx, false); err != nil && m.ctx.Err() == nil {
-				m.log.Error("transcript compaction", "err", err)
-			}
 		}
 	}
 }
@@ -461,11 +458,57 @@ func (m *Manager) BusyReasons(now time.Time) []*devboxv1.BusyReason {
 		if t.running && unanswered[t] && now.Sub(m.lastChangeLocked(t)) >= PendingInteractionBusy {
 			continue
 		}
-		if t.running || t.waiting || len(t.queue) > 0 {
+		// a turn the agent started itself runs the foreground without a prompt of ours
+		autonomous := t.session != nil && t.session.attached &&
+			t.session.foreground.GetState() == devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING
+		if t.running || autonomous || t.waiting || len(t.queue) > 0 {
 			out = append(out, &devboxv1.BusyReason{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_AGENT_TURN, Detail: t.displayTitle(), ThreadId: t.id})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].GetThreadId() < out[j].GetThreadId() })
+	out = append(out, m.commandReasonsLocked()...)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].GetThreadId() != out[j].GetThreadId() {
+			return out[i].GetThreadId() < out[j].GetThreadId()
+		}
+		return out[i].GetTerminalId() < out[j].GetTerminalId()
+	})
+	return out
+}
+
+func (m *Manager) busyChanged() {
+	if m.opts.OnBusyChange != nil {
+		m.opts.OnBusyChange()
+	}
+}
+
+// commandReasonsLocked reports the commands agents still run, which outlive turns: background tasks (a backgrounded
+// command or a Monitor, after which the agent wakes itself) and terminals agents started through the client.
+func (m *Manager) commandReasonsLocked() []*devboxv1.BusyReason {
+	var out []*devboxv1.BusyReason
+	command := func(s *session, id, detail string) {
+		r := &devboxv1.BusyReason{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB, Detail: detail, TerminalId: id}
+		if s != nil && s.thread != nil {
+			r.ThreadId = s.thread.id
+		}
+		out = append(out, r)
+	}
+	for _, s := range m.sessions {
+		if !s.attached {
+			continue
+		}
+		for id, label := range s.tasks {
+			command(s, id, label)
+		}
+	}
+	m.termMu.Lock()
+	defer m.termMu.Unlock()
+	for id, t := range m.terms {
+		select {
+		case <-t.done:
+		default:
+			command(m.sessions[t.session], id, strings.Join(t.cmd.Args, " "))
+		}
+	}
 	return out
 }
 
