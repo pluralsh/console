@@ -277,7 +277,8 @@ RUN set -eux; \
 
 # Containers: Docker Engine with buildx, compose and kind, on privileged microVM
 # boxes only: /usr/local/bin/docker refuses on gVisor and unprivileged boxes,
-# and otherwise starts dockerd as root on first use
+# and otherwise starts dockerd as root on first use, under a supervisor that
+# restarts it if it exits and never starts a second one beside it
 # (/usr/local/libexec/devbox/dockerd). dockerd keeps its data on an ext4 image
 # over a loop device, since overlayfs can't use the guest's virtio-fs
 # filesystems. The image lives on the root filesystem, not the home, since a

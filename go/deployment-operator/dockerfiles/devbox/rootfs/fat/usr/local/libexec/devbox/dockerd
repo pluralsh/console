@@ -1,15 +1,83 @@
 #!/bin/sh
-# Starts the box's Docker daemon as root unless it is already running; /usr/local/bin/docker runs this through sudo.
+# Starts the box's Docker daemon as root, under a supervisor that keeps it running for the box's lifetime;
+# /usr/local/bin/docker runs this through sudo. PID 1 is devbox-daemon, not an init system, so the supervisor is a
+# loop that holds /run/devbox-dockerd.lock while it lives: whoever takes the lock is the only one that may start
+# dockerd, and everyone else only waits for its socket. A daemon that is alive but slow to answer (as after a resume)
+# is waited on, never replaced: a second dockerd would take over the socket of the first.
+#
 # The guest's filesystems are virtio-fs, which overlayfs can't use, so /var/lib/docker is an ext4 image mounted over a
 # loop device: DEVBOX_DOCKER_DISK, which the operator points at the home for Block homes, or the root filesystem.
 set -eu
 
 disk="${DEVBOX_DOCKER_DISK:-/var/lib/devbox/docker.ext4}"
 log=/var/log/dockerd.log
+pidfile=/var/run/docker.pid
+lock=/run/devbox-dockerd.lock
+wait_secs="${DEVBOX_DOCKERD_WAIT:-60}"
 
-exec 9> /run/devbox-dockerd.lock
-flock 9
-if /usr/bin/docker version > /dev/null 2>&1; then
+answers() { timeout 5 /usr/bin/docker version > /dev/null 2>&1; }
+
+# running_pid prints the PID in dockerd's pidfile if that process is a dockerd. /run is on the root filesystem, which
+# outlives the box's processes, so after a cold boot the pidfile can name a PID something else now has.
+running_pid() {
+  pid="$(cat "$pidfile" 2> /dev/null)" || return 1
+  [ -n "$pid" ] && [ "$(cat "/proc/$pid/comm" 2> /dev/null)" = dockerd ] && echo "$pid"
+}
+
+# wait_ready waits up to DEVBOX_DOCKERD_WAIT seconds for the socket to answer.
+wait_ready() {
+  deadline=$(($(date +%s) + wait_secs))
+  until answers; do
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+# supervise runs dockerd until the box stops, restarting it with backoff when it exits. A dockerd it didn't start (one
+# left by a supervisor that was killed) is adopted: waited on, then replaced once it exits.
+supervise() {
+  backoff=1
+  while :; do
+    if pid="$(running_pid)"; then
+      echo "devbox: adopting dockerd $pid" >> "$log"
+      while kill -0 "$pid" 2> /dev/null; do sleep 2; done
+      continue
+    fi
+    rm -f "$pidfile"
+    echo "devbox: starting dockerd at $(date -u +%FT%TZ)" >> "$log"
+    started="$(date +%s)"
+    status=0
+    dockerd >> "$log" 2>&1 < /dev/null 9>&- || status=$?
+    echo "devbox: dockerd exited with status $status at $(date -u +%FT%TZ)" >> "$log"
+    # A daemon that ran for a while gets restarted at once; one that keeps failing backs off up to a minute.
+    if [ $(($(date +%s) - started)) -ge 60 ]; then backoff=1; fi
+    sleep "$backoff"
+    backoff=$((backoff * 2)); [ "$backoff" -le 60 ] || backoff=60
+  done
+}
+
+fail() {
+  echo "$1; the end of $log:" >&2
+  tail -n 20 "$log" >&2
+  exit 1
+}
+
+if [ "${1:-}" = --supervise ]; then
+  supervise
+fi
+
+exec 9> "$lock"
+if ! flock -n 9; then
+  # The supervisor (or another first start) holds the lock: dockerd is running or about to.
+  wait_ready || fail "dockerd is running but hasn't answered in ${wait_secs}s; not starting another"
+  exit 0
+fi
+if running_pid > /dev/null; then
+  # A dockerd whose supervisor was killed: a new supervisor adopts it rather than starting another.
+  setsid "$0" --supervise > /dev/null 2>&1 < /dev/null &
+  wait_ready || fail "dockerd is running but hasn't answered in ${wait_secs}s; not starting another"
   exit 0
 fi
 
@@ -51,16 +119,6 @@ if [ -e /sys/fs/cgroup/cgroup.type ]; then
 fi
 sed -e 's/ / +/g' -e 's/^/+/' < /sys/fs/cgroup/cgroup.controllers > /sys/fs/cgroup/cgroup.subtree_control
 
-rm -f /var/run/docker.pid /var/run/docker.sock
-setsid dockerd > "$log" 2>&1 < /dev/null 9>&- &
-pid=$!
-tries=0
-until /usr/bin/docker version > /dev/null 2>&1; do
-  tries=$((tries + 1))
-  if [ "$tries" -gt 60 ] || ! kill -0 "$pid" 2> /dev/null; then
-    echo "dockerd did not start; the end of $log:" >&2
-    tail -n 20 "$log" >&2
-    exit 1
-  fi
-  sleep 1
-done
+# The supervisor inherits fd 9, so the lock stays held after this script exits, for as long as the supervisor lives.
+setsid "$0" --supervise > /dev/null 2>&1 < /dev/null &
+wait_ready || fail "dockerd did not start in ${wait_secs}s"
