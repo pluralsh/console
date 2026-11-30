@@ -73,7 +73,7 @@ func TestDevboxJuiceFSHomesOnSubstrate(t *testing.T) {
 	runner.Spec.Home = &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeJuiceFS), Size: &size, StorageClassName: &class}
 	seeds, uids := map[string]string{}, map[string]string{}
 	for _, rev := range []struct{ name, runtime string }{{"rev-a", cfg["E2E_RUNTIME_A"]}, {"rev-b", cfg["E2E_RUNTIME_B"]}} {
-		tmpl, _, err := (&DevboxRunnerReconciler{}).buildActorTemplate(runner, e.atespace, cfg["E2E_ENV_IMAGE"], rev.runtime)
+		tmpl, _, err := (&DevboxRunnerReconciler{}).buildActorTemplate(runner, e.atespace, cfg["E2E_ENV_IMAGE"], rev.runtime, substrateFeatures{})
 		if err != nil {
 			t.Fatal(err)
 		}

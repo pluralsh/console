@@ -189,7 +189,10 @@ defmodule Console.Devboxes.IngestTest do
       refute updated.update_deadline_at
       refute updated.rebase_error
 
-      # the gateway repeats the outcome with every report, which isn't another update
+      # the gateway repeats the outcome with every report, which isn't another update: a deadline scheduled since,
+      # for a newer revision, stays
+      deadline = DateTime.add(DateTime.utc_now(), 600)
+      updated = Console.Repo.update!(Ecto.Changeset.change(updated, update_deadline_at: deadline))
       {:ok, again} = Ingest.report_instance_status(%{
         instance_id: inst.id,
         status: :INSTANCE_STATUS_SUSPENDED,
@@ -199,6 +202,7 @@ defmodule Console.Devboxes.IngestTest do
         rebase_revision: 3
       }, cluster)
       assert DateTime.compare(again.last_rebased_at, updated.last_rebased_at) == :eq
+      assert DateTime.compare(again.update_deadline_at, deadline) == :eq
 
       # and a report without one leaves it alone
       {:ok, same} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_RUNNING, generation: 4}, cluster)

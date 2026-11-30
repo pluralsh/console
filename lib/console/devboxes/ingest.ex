@@ -164,16 +164,18 @@ defmodule Console.Devboxes.Ingest do
     revision = attrs[:rebase_revision] && to_string(attrs[:rebase_revision])
     case enum(attrs[:rebase_state], "rebase_state_") do
       :in_progress -> %{rebase_state: :in_progress, rebase_revision: revision, rebase_error: nil}
-      :succeeded ->
-        %{rebase_state: :succeeded, rebase_revision: revision, rebase_error: nil, rebase_attempts: 0, update_deadline_at: nil}
-        |> Map.merge(rebased_at(inst, revision))
+      :succeeded -> succeeded_attrs(inst, revision)
       :failed -> %{rebase_state: :failed, rebase_revision: revision, rebase_error: blank(attrs[:rebase_message]) || "the update failed"}
       _ -> %{}
     end
   end
 
-  defp rebased_at(%DevboxInstance{rebase_state: :succeeded, rebase_revision: revision}, revision), do: %{}
-  defp rebased_at(_, _), do: %{last_rebased_at: DateTime.utc_now()}
+  # a repeated success is no new update: it mustn't end a deadline scheduled since for a newer revision
+  defp succeeded_attrs(%DevboxInstance{rebase_state: :succeeded, rebase_revision: revision}, revision), do: %{}
+  defp succeeded_attrs(_, revision) do
+    %{rebase_state: :succeeded, rebase_revision: revision, rebase_error: nil, rebase_attempts: 0,
+      update_deadline_at: nil, last_rebased_at: DateTime.utc_now()}
+  end
 
   # clients show idleness and the busy reasons (an agent's background commands, clone progress), so a heartbeat
   # changing either is broadcast; a busy reason's moving `until` alone isn't
