@@ -88,6 +88,10 @@ type Options struct {
 	// OnBusyChange is told BusyReasons may have changed (a background command started or ended). It's called
 	// under the manager's locks, so it must not block or call back in.
 	OnBusyChange func()
+	// MemoryCurrent reports whether this process's state may be written to the home. It's false once the box was
+	// restored from an older memory snapshot than the home's state: flushing then would overwrite the home's
+	// threads, transcript and revisions with older ones. Nil means always.
+	MemoryCurrent func() bool
 }
 
 // Manager owns every agent connection, thread and subagent session in the instance.
@@ -268,6 +272,9 @@ func (m *Manager) Flush() {
 }
 
 func (m *Manager) flushLocked() {
+	if m.opts.MemoryCurrent != nil && !m.opts.MemoryCurrent() {
+		return
+	}
 	now := m.clock.Now()
 	m.writeTranscriptLocked()
 	// Revisions and entity positions must stay monotonic across restarts, so a flush that moves them persists.
