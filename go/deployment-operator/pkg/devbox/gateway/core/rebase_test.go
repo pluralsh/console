@@ -466,6 +466,24 @@ func TestRebaseRetriesALostActorUpdate(t *testing.T) {
 	})
 }
 
+// An outdated instance whose actor crashed while the gateway took it for suspended (its worker went away) still
+// moves on its resume: from its last snapshot.
+func TestResumeMovesACrashedOutdatedInstance(t *testing.T) {
+	h := newHarness(t, nil)
+	inst := h.running("inst-1")
+	h.suspended(inst)
+	h.release(true)
+	h.ate.SetState(testAtespace, "dbx-inst-1", ateapi.ActorState_ACTOR_STATE_CRASHED, "")
+
+	if _, err := h.g.ResumeInstance(context.Background(), &devboxv1.InstanceActionRequest{InstanceId: "inst-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := inst.record(); rec.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING || rec.TemplateRevision != 3 ||
+		rebaseStateOf(rec) != devboxv1.RebaseState_REBASE_STATE_SUCCEEDED || h.template(testActor) != "tmpl-r3" {
+		t.Fatalf("record = %+v", rec)
+	}
+}
+
 // The actor can't be moved: the instance comes back on the revision it had.
 func TestRebaseFailureToMoveResumesOnTheOldRevision(t *testing.T) {
 	h := newHarness(t, nil)
