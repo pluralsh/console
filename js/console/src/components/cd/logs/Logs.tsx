@@ -111,9 +111,7 @@ export function Logs({
       severity: 'info',
       delayTimeout: 6000,
     })
-    // only fire when the disabled state flips on
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [histogramDisabled])
+  }, [histogramDisabled, popToast])
 
   const time = useMemo<LogTimeRange>(
     () =>
