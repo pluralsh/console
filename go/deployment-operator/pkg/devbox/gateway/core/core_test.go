@@ -1002,6 +1002,48 @@ func TestSetInstanceLeasesClampsAndRelays(t *testing.T) {
 	}
 }
 
+// A relay goes through the router, which resumes a suspended actor: it waits for a lifecycle operation, or one that
+// raced a suspend would wake the instance right after it.
+func TestSetInstanceLeasesRelaysAfterAnOperation(t *testing.T) {
+	relayed := func(h *harness) int {
+		h.daemon.mu.Lock()
+		defer h.daemon.mu.Unlock()
+		return len(h.daemon.leases)
+	}
+
+	t.Run("relayed once it ends with the instance running", func(t *testing.T) {
+		h := newHarness(t, nil)
+		inst := h.running("inst-1")
+		inst.op.Lock()
+		_, err := h.g.SetInstanceLeases(context.Background(), &devboxv1.SetInstanceLeasesRequest{InstanceId: "inst-1", Generation: 1})
+		during := relayed(h)
+		inst.op.Unlock() // before any Fatal: the waiting relay would block the harness's shutdown
+		if err != nil {
+			t.Fatal(err)
+		}
+		if during != 0 {
+			t.Fatalf("relayed %d lease sets during an operation", during)
+		}
+		h.eventually("leases relayed", func() bool { return relayed(h) == 1 })
+	})
+
+	t.Run("dropped once the instance is suspended or has newer leases", func(t *testing.T) {
+		h := newHarness(t, nil)
+		inst := h.running("inst-1")
+		if _, err := h.g.SetInstanceLeases(context.Background(), &devboxv1.SetInstanceLeasesRequest{InstanceId: "inst-1", Generation: 2}); err != nil {
+			t.Fatal(err)
+		}
+		before := relayed(h)
+		if resp := h.g.relayLeases(context.Background(), inst, 1); resp != nil || relayed(h) != before {
+			t.Fatal("relayed replaced leases")
+		}
+		h.suspended(inst)
+		if resp := h.g.relayLeases(context.Background(), inst, 2); resp != nil || relayed(h) != before {
+			t.Fatal("relayed leases to a suspended instance")
+		}
+	})
+}
+
 func TestSnapshotAndStartFromSnapshot(t *testing.T) {
 	h := newHarness(t, nil)
 	h.running("inst-1")

@@ -485,6 +485,28 @@ func TestResumeMovesACrashedOutdatedInstance(t *testing.T) {
 	}
 }
 
+// A call through the router that raced the suspend resumed the actor behind the gateway: the update on resume
+// suspends it again and moves it.
+func TestResumeMovesAnInstanceWokenSinceItsSuspend(t *testing.T) {
+	h := newHarness(t, nil)
+	inst := h.running("inst-1")
+	h.suspended(inst)
+	h.release(true)
+	h.ate.SetState(testAtespace, "dbx-inst-1", ateapi.ActorState_ACTOR_STATE_RUNNING, "worker-1")
+	mark := len(h.ate.CallsSnapshot())
+
+	if _, err := h.g.ResumeInstance(context.Background(), &devboxv1.InstanceActionRequest{InstanceId: "inst-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.calls(mark); !slices.Equal(got, []string{"SuspendActor", "UpdateActor", "ResumeActor"}) {
+		t.Fatalf("substrate calls = %v", got)
+	}
+	if rec := inst.record(); rec.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING || rec.TemplateRevision != 3 ||
+		rebaseStateOf(rec) != devboxv1.RebaseState_REBASE_STATE_SUCCEEDED || h.template(testActor) != "tmpl-r3" {
+		t.Fatalf("record = %+v", rec)
+	}
+}
+
 // The actor can't be moved: the instance comes back on the revision it had.
 func TestRebaseFailureToMoveResumesOnTheOldRevision(t *testing.T) {
 	h := newHarness(t, nil)

@@ -290,8 +290,7 @@ home from the seed before its first resume (CreateVolume with the seed as its sn
 own CreateVolume for that home then fills in the class's parameters and group, before the first attach creates the
 disk. A seed records the group of the volume that claimed it, and only volumes of that group start from it. The
 gateway's identity may only make these calls (`--seed-clients`), and delete homes it seeded that Substrate never took.
-On a revision's own class, the first volume created for a seed claims it and is the golden boot's home, as it
-is with ZeroFS. When Substrate
+On a revision's own class, the first volume created for a seed claims it and is the golden boot's home. When Substrate
 deletes the golden actor after tagging it, the controller snapshots that disk with a VolumeSnapshot of its claim
 (named after the seed, so a retry finds the same snapshot), waits until it's ready, and records it on the
 seed before deleting the disk. A golden volume that never got a disk gives up its claim. Every later disk for the

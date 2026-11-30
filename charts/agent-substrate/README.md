@@ -395,7 +395,7 @@ zone was dropped.
 
 A runner's revisions share one StorageClass per set of home settings (the base class's provisioner,
 parameters and reclaim policy, and the home size), `devbox-home.<atespace>.<hash>`, so instances move
-between revisions with their disk, as with [JuiceFS](#juicefs-homes). While a
+between revisions with their disk. While a
 revision's golden boot runs, the gateway claims the golden actor's home as the revision's seed
 (CreateVolume with `claimSeed`). When Substrate deletes it, the controller snapshots its disk, and the
 gateway creates every later home of the revision from that snapshot before the instance's first resume

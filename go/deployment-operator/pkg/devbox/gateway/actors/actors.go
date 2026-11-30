@@ -202,12 +202,19 @@ func (c *Client) GetActorTemplate(ctx context.Context, ref Ref) (*ateapi.ActorTe
 // setTemplateAttempts bounds SetTemplate's retries of an update another operation got in the way of.
 const setTemplateAttempts = 4
 
+// suspendBeforeMoveTimeout bounds SetTemplate's suspend of a running actor, a durable snapshot with the home in it,
+// as long as the gateway gives its own suspends by default.
+const suspendBeforeMoveTimeout = 10 * time.Minute
+
 // SetTemplate points a (suspended) actor at another template; its next resume restores volume data and
 // cold-boots (filesystem fidelity). Substrate only accepts templates with the actor's volumes and container
 // mounts, and only changes a suspended actor's: a crashed one is first reverted to its last snapshot, as a resume
-// would. Like Suspend and Resume, it backs off and retries what another attempt can get past (retryable): an update
-// that lost to a concurrent write (it carries the version it read), an operation in flight that still holds the
-// actor, such as a suspend still detaching an external home, or Substrate briefly unreachable.
+// would, and a running one suspended (durably, as its next start restores from it, for at most
+// suspendBeforeMoveTimeout). Callers only move actors they suspended, but a call through the router that raced the
+// suspend resumes the actor again. Like Suspend and Resume, it backs off and retries what another attempt can get
+// past (retryable): an update that lost to a concurrent write (it carries the version it read), an operation in
+// flight that still holds the actor, such as a suspend still detaching an external home, or Substrate briefly
+// unreachable.
 func (c *Client) SetTemplate(ctx context.Context, ref Ref, template string) error {
 	return c.converge(ctx, setTemplateAttempts, func() (bool, error) {
 		actor, err := c.GetActor(ctx, ref)
@@ -217,9 +224,21 @@ func (c *Client) SetTemplate(ctx context.Context, ref Ref, template string) erro
 		if actor.GetActorTemplate().GetName() == template {
 			return true, nil
 		}
-		if actor.GetStatus().GetState() == ateapi.ActorState_ACTOR_STATE_CRASHED {
+		switch actor.GetStatus().GetState() {
+		case ateapi.ActorState_ACTOR_STATE_CRASHED:
 			if err := c.Revert(ctx, ref); err != nil {
 				return false, fmt.Errorf("reverting the crashed actor: %w", err)
+			}
+			if actor, err = c.GetActor(ctx, ref); err != nil {
+				return false, err
+			}
+		case ateapi.ActorState_ACTOR_STATE_RUNNING:
+			sctx, cancel := context.WithTimeout(ctx, suspendBeforeMoveTimeout)
+			serr := c.Suspend(sctx, ref, true)
+			cancel()
+			if serr != nil {
+				// not wrapped: Suspend already retried until its bound, so SetTemplate mustn't retry it again
+				return false, fmt.Errorf("suspending the running actor: %s", serr.Error())
 			}
 			if actor, err = c.GetActor(ctx, ref); err != nil {
 				return false, err

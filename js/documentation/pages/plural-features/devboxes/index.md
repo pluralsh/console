@@ -38,6 +38,6 @@ Devboxes run on Agent Substrate, which the `agent-substrate` Helm chart installs
 | Runner fields | Preview gate | Turned on |
 |---|---|---|
 | `spec.bootstrapScript`, `spec.mise`, `spec.repositories` | `GoldenEgressPolicy`: the golden boot reaches the network to clone repositories and install tools | Always |
-| `spec.home.storage: Block` (the default) | `ExternalVolumes`: the home is a volume of its own | With `block.enabled` (or `juicefs.enabled`, `zerofs.enabled`) |
+| `spec.home.storage: Block` (the default) | `ExternalVolumes`: the home is a volume of its own | With `block.enabled` |
 
 To add gates of your own, list them in the chart's `previewGates`. Gate names must match exactly: Substrate doesn't start with a gate it doesn't know. With `GoldenEgressPolicy` off (an older chart, say), a runner that sets any of its fields gets no new revision: its `TemplateReady` condition reports `actor_template.golden_egress_policy: Forbidden`, and instances keep using the previous revision.

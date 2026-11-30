@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"slices"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -409,27 +410,61 @@ func (g *Gateway) SetInstanceLeases(ctx context.Context, req *devboxv1.SetInstan
 	inst.leaseGen = req.GetGeneration()
 	running := inst.rec.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING
 	idle := inst.idle
-	actor := inst.rec.ActorID()
 	inst.mu.Unlock()
 
+	kept := &devboxv1.SetInstanceLeasesResponse{Leases: leases, Idle: idle}
 	if !running {
-		return &devboxv1.SetInstanceLeasesResponse{Leases: leases, Idle: idle}, nil
+		return kept, nil
 	}
+	// A relay through the router resumes a suspended actor, so it never runs alongside a lifecycle operation: one
+	// that raced a suspend would wake the instance right after it. While one runs, the relay waits for it in the
+	// background, and is dropped if the instance stopped or newer leases came.
+	if !inst.op.TryLock() {
+		g.goBackground(func(ctx context.Context) {
+			inst.op.Lock()
+			defer inst.op.Unlock()
+			g.relayLeases(ctx, inst, req.GetGeneration())
+		})
+		return kept, nil
+	}
+	defer inst.op.Unlock()
+	if resp := g.relayLeases(ctx, inst, req.GetGeneration()); resp != nil {
+		return resp, nil
+	}
+	return kept, nil
+}
+
+// relayLeasesTimeout bounds a relay, which holds the instance's lifecycle lock.
+const relayLeasesTimeout = 5 * time.Second
+
+// relayLeases hands a running instance's current leases to its daemon and returns its answer, or nil when the
+// instance isn't running, a newer generation replaced the one being relayed or the daemon didn't answer: it gets
+// them on its next Initialize. The caller holds inst.op.
+func (g *Gateway) relayLeases(ctx context.Context, inst *Instance, generation uint64) *devboxv1.SetInstanceLeasesResponse {
+	inst.mu.Lock()
+	current := inst.rec.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING && inst.leaseGen == generation
+	actor, leases := inst.rec.ActorID(), cloneLeases(inst.leases)
+	inst.mu.Unlock()
+	if !current {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, relayLeasesTimeout)
+	defer cancel()
 	resp, err := g.deps.Router.Daemon(actor).SetLeases(ctx, &devboxv1.SetInstanceLeasesRequest{
 		InstanceId: inst.ID,
 		Leases:     leases,
-		Generation: req.GetGeneration(),
+		Generation: generation,
 	})
 	if err != nil {
 		g.log.V(1).Info("relaying leases failed; the daemon gets them on the next Initialize", "instance", inst.ID, "error", err.Error())
-		return &devboxv1.SetInstanceLeasesResponse{Leases: leases, Idle: idle}, nil
+		return nil
 	}
 	if resp.GetIdle() != nil {
 		inst.mu.Lock()
 		inst.idle = resp.GetIdle()
 		inst.mu.Unlock()
 	}
-	return resp, nil
+	return resp
 }
 
 // ---- egress ----

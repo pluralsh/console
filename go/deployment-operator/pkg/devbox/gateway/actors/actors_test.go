@@ -423,6 +423,25 @@ func TestSetTemplateWaitsForAnOperationInFlight(t *testing.T) {
 	}
 }
 
+// An actor woken since its suspend (a call through the router that raced it) is suspended again, durably, and moved.
+func TestSetTemplateSuspendsARunningActor(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, fake := newClient(t)
+	ref := actors.Ref{Atespace: "rs-1", Name: "i-abc"}
+	running(t, c, ref)
+	if err := c.SetTemplate(ctx, ref, "tmpl-r2"); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := c.GetActor(ctx, ref)
+	if a.GetActorTemplate().GetName() != "tmpl-r2" || a.GetStatus().GetState() != ateapi.ActorState_ACTOR_STATE_SUSPENDED {
+		t.Fatalf("actor = %v", a)
+	}
+	if modes := fake.SuspendModesSnapshot(); len(modes) == 0 || modes[len(modes)-1] != ateapi.DurabilityMode_DURABILITY_MODE_SYNCHRONOUS {
+		t.Fatalf("suspend modes = %v", modes)
+	}
+}
+
 // A crashed actor moves from its last snapshot, as a resume would revert it.
 func TestSetTemplateRevertsACrashedActor(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
