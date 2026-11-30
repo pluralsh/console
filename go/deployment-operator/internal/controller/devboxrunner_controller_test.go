@@ -1248,7 +1248,6 @@ func TestDevboxRunnerRuntime(t *testing.T) {
 	})
 }
 
-// External homes: every revision names the runner's StorageClass.
 func TestDevboxRunnerAgentsNotAllowed(t *testing.T) {
 	g := NewWithT(t)
 	env := startDevboxEnv(t)
