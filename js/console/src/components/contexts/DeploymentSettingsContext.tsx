@@ -2,6 +2,7 @@ import {
   AvailableModel,
   AiProvider,
   DeploymentSettingsFragment,
+  LogDriver,
   ModelDefault,
   useDeploymentSettingsQuery,
   WorkbenchJobModelAttributes,
@@ -137,6 +138,14 @@ export function useLogLevelsEnabled() {
   const ctx = useDeploymentSettings()
 
   return !!(ctx?.logging?.enabled && ctx.logging.levels)
+}
+
+/** Whether the log store is loki-compatible (loki or victoria logs). */
+export function useLogsLokiLike() {
+  const ctx = useDeploymentSettings()
+  const driver = ctx?.logging?.driver
+
+  return driver === LogDriver.Loki || driver === LogDriver.Victoria
 }
 
 export function useMetricsEnabled() {
