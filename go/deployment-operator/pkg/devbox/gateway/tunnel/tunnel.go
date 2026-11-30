@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"strings"
 	"sync"
 	"time"
 
@@ -435,9 +436,17 @@ func toMD(m map[string]*devboxv1.MetadataValues) metadata.MD {
 	return md
 }
 
+// binaryMetadataSuffix ends the keys of binary metadata.
+const binaryMetadataSuffix = "-bin"
+
+// fromMD leaves out binary metadata, which the tunnel's string fields can't hold: a frame with it fails to marshal,
+// and the call is lost. A failed call's grpc-status-details-bin reaches KAS in the error frame (sendError).
 func fromMD(md metadata.MD) map[string]*devboxv1.MetadataValues {
 	out := make(map[string]*devboxv1.MetadataValues, len(md))
 	for k, v := range md {
+		if strings.HasSuffix(k, binaryMetadataSuffix) {
+			continue
+		}
 		out[k] = &devboxv1.MetadataValues{Value: v}
 	}
 	return out
