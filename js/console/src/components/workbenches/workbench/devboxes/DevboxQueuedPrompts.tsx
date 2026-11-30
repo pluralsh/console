@@ -10,7 +10,7 @@ import {
 import { ComposerShelf } from 'components/workbenches/common/ComposerShelf'
 import { GqlError } from 'components/utils/Alert'
 import { TRUNCATE } from 'components/utils/truncate'
-import { Body2P, CaptionP } from 'components/utils/typography/Text'
+import { CaptionP } from 'components/utils/typography/Text'
 import {
   DevboxQueuedPromptAction,
   DevboxThreadFragment,
@@ -119,12 +119,12 @@ function QueueItem({
   return (
     <QueueItemSC>
       <QueueItemContentSC>
-        <Body2P
+        <CaptionP
           $color="text-light"
-          css={{ ...TRUNCATE, width: '100%', letterSpacing: '0.025em' }}
+          css={{ ...TRUNCATE, width: '100%' }}
         >
           {promptPreview(prompt.text ?? '') || 'Attachments only'}
-        </Body2P>
+        </CaptionP>
         {!!meta.length && (
           <CaptionP $color="text-input-disabled">{meta.join(' · ')}</CaptionP>
         )}

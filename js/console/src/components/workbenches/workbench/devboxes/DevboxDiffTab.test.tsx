@@ -5,9 +5,12 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DevboxDiffTab } from './DevboxDiffTab'
 
+const changesError = vi.hoisted(() => ({ current: undefined as unknown }))
+
 vi.mock('./devboxChanges', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./devboxChanges')>()),
   useDevboxChanges: () => ({
+    error: changesError.current,
     groups: [
       {
         repository: 'console',
@@ -52,5 +55,24 @@ describe('DevboxDiffTab', () => {
     )
     fireEvent.click(screen.getByText('All changes'))
     expect(onSelect).toHaveBeenLastCalledWith('*')
+  })
+
+  it('says when the changes shown may be out of date', () => {
+    changesError.current = new Error('instance unreachable')
+    render(
+      <ThemeProvider theme={styledThemeDark}>
+        <DevboxDiffTab
+          instanceId="inst"
+          live
+          selected={null}
+          onSelect={vi.fn()}
+        />
+      </ThemeProvider>
+    )
+    expect(
+      screen.getByText(/may be out of date: instance unreachable/)
+    ).toBeTruthy()
+    expect(screen.getByText('webhooks.mdx')).toBeTruthy()
+    changesError.current = undefined
   })
 })
