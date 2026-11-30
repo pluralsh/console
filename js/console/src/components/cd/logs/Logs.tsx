@@ -106,12 +106,11 @@ export function Logs({
   useEffect(() => {
     if (!histogramDisabled || !shouldShowHistogramToast()) return
     popToast({
-      content:
-        `Histogram disabled for text filters over ranges longer than 1 day. ${
-          levelsEnabled
-            ? 'Select levels, which are already indexed, to identify a smaller time range to search within.'
-            : 'Enable detected levels in your log settings to filter these searches efficiently by level.'
-        } You can also clear the text filter or shorten the time range to restore it.`,
+      content: `Histogram disabled for text filters over ranges longer than 1 day. ${
+        levelsEnabled
+          ? 'Select levels, which are already indexed, to identify a smaller time range to search within.'
+          : 'Enable detected levels in your log settings to filter these searches efficiently by level.'
+      } You can also clear the text filter or shorten the time range to restore it.`,
       severity: 'info',
       delayTimeout: 6000,
     })
