@@ -13,6 +13,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/acp"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/derr"
@@ -348,6 +350,13 @@ func (m *Manager) detachSessionsLocked(t devboxv1.AgentType) {
 	for _, s := range m.sessions {
 		if s.agent == t {
 			s.attached = false
+			if s.autonomousTurn != "" {
+				m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE,
+					StopReason: "error", UpdatedAt: timestamppb.New(m.clock.Now())})
+			}
+			s.tasks, s.autonomousTurn = nil, ""
+			m.busyChanged()
+			m.endInferredTurnLocked(s, "error")
 		}
 	}
 	for _, in := range m.interactions {

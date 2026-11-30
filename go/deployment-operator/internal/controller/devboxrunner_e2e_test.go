@@ -55,7 +55,7 @@ func TestDevboxInstanceUpdatesOnSubstrate(t *testing.T) {
 		return r
 	}
 	build := func(name, runtime string, r *v1alpha1.DevboxRunner) *ateapi.ActorTemplate {
-		tmpl, _, err := (&DevboxRunnerReconciler{}).buildActorTemplate(r, e.atespace, cfg["E2E_ENV_IMAGE"], runtime)
+		tmpl, _, err := (&DevboxRunnerReconciler{}).buildActorTemplate(r, e.atespace, cfg["E2E_ENV_IMAGE"], runtime, substrateFeatures{})
 		if err != nil {
 			t.Fatal(err)
 		}

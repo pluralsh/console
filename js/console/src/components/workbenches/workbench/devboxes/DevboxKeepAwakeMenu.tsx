@@ -1,15 +1,6 @@
-import {
-  Button,
-  ClockIcon,
-  Flex,
-  FormField,
-  ICON_FRAME_ICON_SIZE,
-  Input,
-  Modal,
-  MoonIcon,
-} from '@pluralsh/design-system'
+import { Button, Flex, FormField, Input, Modal } from '@pluralsh/design-system'
 import dayjs from 'dayjs'
-import { ReactNode, useState } from 'react'
+import { useState } from 'react'
 import {
   clampCustomKeepAwake,
   isKeptAwake,
@@ -27,7 +18,6 @@ export type KeepAwakeItem = {
   key: string
   label: string
   description?: string
-  icon: ReactNode
   destructive?: boolean
 }
 
@@ -48,7 +38,6 @@ export function useKeepAwakeActions({
   const [custom, setCustom] = useState<Nullable<string>>(null)
   const kept = isKeptAwake({ keepAwakeUntil: currentUntil }, now)
   const ceiling = dayjs(now).add(maxDeferralSeconds, 'second')
-  const clock = <ClockIcon size={ICON_FRAME_ICON_SIZE.small} />
 
   const presets = KEEP_AWAKE_PRESETS.map((preset) => {
     const until = keepAwakeUntil({
@@ -65,19 +54,16 @@ export function useKeepAwakeActions({
       key: `${KEEP_AWAKE_KEY_PREFIX}${p.key}`,
       label: `${kept ? 'Extend by' : 'Keep awake for'} ${p.label}`,
       description: `until ${dayjs(p.until).format('h:mm A')}${p.capped ? ' (max)' : ''}`,
-      icon: clock,
     })),
     {
       key: `${KEEP_AWAKE_KEY_PREFIX}${CUSTOM}`,
       label: 'Keep awake until…',
-      icon: clock,
     },
     ...(kept
       ? [
           {
             key: `${KEEP_AWAKE_KEY_PREFIX}${SLEEP}`,
             label: 'Let it sleep when idle',
-            icon: <MoonIcon size={ICON_FRAME_ICON_SIZE.small} />,
             destructive: true,
           },
         ]

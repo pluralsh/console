@@ -33,7 +33,7 @@ The operator checks the label, the user and `DEVBOX_TRUST_DIR` when it resolves 
 These are optional but recommended:
 
 * **The devbox shell setup.** Copy `/etc/profile.d/devbox.sh` and `/usr/local/lib/devbox/devbox.sh` from one of the images below. Login shells reset `PATH`; the setup puts the agents back on it in terminals and loads the instance's cloud identities. Without it, agents still work, but `claude`, `codex` and the other CLIs are missing from terminals, or resolve to copies of your own.
-* **Chromium and Xvfb**, if the runner enables the browser: Chromium at `$DEVBOX_CHROMIUM` (default `/usr/bin/chromium`), plus `Xvfb` and `x11vnc`. Playwright MCP comes from the runtime.
+* **Chromium and Xvfb**, if the runner enables the browser: Chromium at `$DEVBOX_CHROMIUM` (default `/usr/bin/chromium`), plus `Xvfb` and a display streamer: `voxl` (H.264, what `devbox-minimal` ships) or `x11vnc`. Playwright MCP comes from the runtime.
 * **A system CA bundle at `/etc/ssl/certs/ca-certificates.crt`**, or `DEVBOX_SYSTEM_CA_BUNDLE` pointing at yours (for example `/etc/pki/tls/certs/ca-bundle.crt` on RHEL).
 * **Claude Code's managed settings** at `/etc/claude-code/managed-settings.json`, turning Claude's own sandbox off (`{"sandbox": {"enabled": false}}`): the devbox is the sandbox, and Claude's breaks downloads through the egress proxy. Without the file, the daemon sets the same default in the user's Claude settings, which users can change.
 * **Skeleton dotfiles** in `/etc/devbox/skel` (or `$DEVBOX_SKEL_DIR`). They're copied into the home on first boot without overwriting your files.
@@ -47,7 +47,7 @@ Pick the one closest to what your team uses and build `FROM` it:
 
 | Image | What it is |
 |---|---|
-| `ghcr.io/pluralsh/devbox-fat` | Everything in `devbox-minimal` plus language toolchains, DevOps tools, cloud CLIs and rootless Podman. The default. |
+| `ghcr.io/pluralsh/devbox-fat` | Everything in `devbox-minimal` plus language toolchains, DevOps tools, cloud CLIs, Docker Engine and kind (Docker runs only on microVM runners whose Agent Substrate allows privileged actors). The default. |
 | `ghcr.io/pluralsh/devbox-minimal` | Debian with shell tools, git, `gh`, `glab`, `mise`, Chromium and the devbox shell setup. |
 | [`base/ubuntu.Dockerfile`](https://github.com/pluralsh/console/blob/master/go/deployment-operator/dockerfiles/devbox/base/ubuntu.Dockerfile) | Ubuntu 24.04 with only the requirements above. Copy it or build it yourself. |
 | [`base/ubi.Dockerfile`](https://github.com/pluralsh/console/blob/master/go/deployment-operator/dockerfiles/devbox/base/ubi.Dockerfile) | Red Hat UBI 9 with only the requirements above. Copy it or build it yourself. |

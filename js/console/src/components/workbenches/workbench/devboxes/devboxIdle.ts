@@ -81,9 +81,45 @@ const BUSY_REASON_LABELS: Record<string, string> = {
   pending_interaction: 'waiting on you',
 }
 
+// the daemon's workspace.HydrationReasonID: a first boot setting up until
+// sessions can start, "cloning repositories <done>/<total>" then "preparing
+// worktrees <done>/<total>"
+const HYDRATION_REASON_ID = 'workspace-hydration'
+
+export type DevboxHydrationProgress = {
+  step: 'cloning' | 'worktrees'
+  done: number
+  total: number
+}
+
+export function hydrationProgress(
+  idleState: Nullable<
+    Pick<NonNullable<DevboxInstanceFragment['idleState']>, 'busyReasons'>
+  >
+): Nullable<DevboxHydrationProgress> {
+  const reason = idleState?.busyReasons?.find(
+    (r) => r?.terminal_id === HYDRATION_REASON_ID
+  )
+  if (!reason) return null
+  const detail = `${reason.detail ?? ''}`
+  const [, done, total] = /(\d+)\/(\d+)/.exec(detail) ?? []
+  return {
+    step: detail.startsWith('preparing worktrees') ? 'worktrees' : 'cloning',
+    done: Number(done ?? 0),
+    total: Number(total ?? 0),
+  }
+}
+
 // a reason's detail can be a bare thread id, so it's only the last resort
 export function busyReasonLabel(reason: Record<string, unknown>) {
   const kind = `${reason.kind ?? ''}`.toLowerCase()
+  if (reason.terminal_id === HYDRATION_REASON_ID)
+    return `${reason.detail ?? ''}`.startsWith('preparing worktrees')
+      ? 'preparing worktrees'
+      : 'cloning repositories'
+  // an agent's command, which can outlive its turn
+  if (kind === 'terminal_job' && reason.thread_id)
+    return 'agent command running'
   return (
     BUSY_REASON_LABELS[kind] ||
     (reason.thread_id ? BUSY_REASON_LABELS.agent_turn : '') ||
@@ -91,6 +127,28 @@ export function busyReasonLabel(reason: Record<string, unknown>) {
     (reason.detail as string) ||
     'busy'
   )
+}
+
+export type DevboxThreadCommand = { id: string; label: string }
+
+// commands a thread's agent has running, its background tasks included, as the box last reported them
+export function threadCommands(
+  idleState: Nullable<
+    Pick<NonNullable<DevboxInstanceFragment['idleState']>, 'busyReasons'>
+  >,
+  threadId: string
+): DevboxThreadCommand[] {
+  return (idleState?.busyReasons ?? [])
+    .filter(
+      (r): r is Record<string, unknown> =>
+        !!r &&
+        `${r.kind ?? ''}`.toLowerCase() === 'terminal_job' &&
+        r.thread_id === threadId
+    )
+    .map((r, i) => ({
+      id: `${r.terminal_id ?? i}`,
+      label: `${r.detail || 'background command'}`,
+    }))
 }
 
 export type DevboxAwakeTone =

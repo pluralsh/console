@@ -56,6 +56,7 @@ import {
   useDevboxPullRequests,
 } from './devboxPullRequests'
 import { attributeInteractions } from './devboxApprovals'
+import { DevboxAgentIcon } from './DevboxChips'
 import { agentLabel } from './devboxStartForm'
 import { DevboxTimelineStore } from './devboxTimeline'
 import { pendingInteractionsFor } from './devboxSubagentState'
@@ -417,8 +418,18 @@ function ThreadRow({
           )}
         </Flex>
         <ThreadMetaSC>
-          {agentLabel(thread.agent)}
-          {thread.lastActivityAt ? ` · ${fromNow(thread.lastActivityAt)}` : ''}
+          <AgentIconSC>
+            <DevboxAgentIcon
+              agent={thread.agent}
+              size={12}
+            />
+          </AgentIconSC>
+          <MetaTextSC>
+            {agentLabel(thread.agent)}
+            {thread.lastActivityAt
+              ? ` · ${fromNow(thread.lastActivityAt)}`
+              : ''}
+          </MetaTextSC>
         </ThreadMetaSC>
       </ThreadButtonSC>
       {!!openPrs?.length && (
@@ -489,11 +500,19 @@ export function ImportThreadModal({
           >
             <Flex direction="column">
               <span>{s.title || s.sessionId}</span>
-              <CaptionP $color="text-xlight">
-                {agentLabel(s.agent)}
-                {s.cwd ? ` · ${s.cwd}` : ''}
-                {s.updatedAt ? ` · ${fromNow(s.updatedAt)}` : ''}
-              </CaptionP>
+              <ThreadMetaSC>
+                <AgentIconSC>
+                  <DevboxAgentIcon
+                    agent={s.agent}
+                    size={12}
+                  />
+                </AgentIconSC>
+                <MetaTextSC>
+                  {agentLabel(s.agent)}
+                  {s.cwd ? ` · ${s.cwd}` : ''}
+                  {s.updatedAt ? ` · ${fromNow(s.updatedAt)}` : ''}
+                </MetaTextSC>
+              </ThreadMetaSC>
             </Flex>
             <Button
               small
@@ -620,10 +639,17 @@ const ThreadTitleSC = styled.span<{ $unread: boolean }>(
 )
 
 const ThreadMetaSC = styled.span(({ theme }) => ({
-  ...TRUNCATE,
   ...theme.partials.text.caption,
+  display: 'flex',
+  alignItems: 'center',
+  gap: theme.spacing.xxsmall,
+  minWidth: 0,
   color: theme.colors['text-xlight'],
 }))
+
+const AgentIconSC = styled.span({ display: 'flex', flexShrink: 0 })
+
+const MetaTextSC = styled.span({ ...TRUNCATE, minWidth: 0 })
 
 const PrBadgeSC = styled.span({ display: 'flex', flexShrink: 0 })
 

@@ -3,6 +3,7 @@ package actors_test
 import (
 	"context"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/actors/actorstest"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/egress"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate/ateapi"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/zones"
 )
 
 func newClient(t *testing.T) (*actors.Client, *actorstest.Server) {
@@ -127,6 +129,8 @@ func TestResumeConvergesFromWhatAnInterruptedOperationLeft(t *testing.T) {
 		// a checkpoint cut off by its deadline: AssignWorker prerequisite not met (got: SUSPENDING)
 		{"suspend cut off midway", ateapi.ActorState_ACTOR_STATE_SUSPENDING, "SuspendActor"},
 		{"crashed", ateapi.ActorState_ACTOR_STATE_CRASHED, "RevertActor"},
+		// a revert that died midway: AssignWorker prerequisite not met (got: REVERTING)
+		{"revert died midway", ateapi.ActorState_ACTOR_STATE_REVERTING, "RevertActor"},
 		// a resume that died after assigning a worker is re-entered, not waited on
 		{"resume died midway", ateapi.ActorState_ACTOR_STATE_RESUMING, ""},
 	} {
@@ -170,52 +174,89 @@ func TestResumeRetriesAnOperationInFlight(t *testing.T) {
 	}
 }
 
-// A suspend can still hold the actor (detaching an external home) when the move is attempted.
-func TestSetTemplateWaitsForAnOperationInFlight(t *testing.T) {
+func TestResumeWaitsBrieflyForAWorkerWithRoom(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	c, fake := newClient(t)
 	ref := actors.Ref{Atespace: "rs-1", Name: "i-abc"}
-	if _, err := c.CreateActor(ctx, actors.Spec{Ref: ref, Template: "tmpl-r1"}); err != nil {
+	if _, err := c.CreateActor(ctx, actors.Spec{Ref: ref, Template: "t"}); err != nil {
 		t.Fatal(err)
 	}
-	busy := status.Error(codes.Aborted, "another operation is in progress for this actor")
-	fake.FailUpdate, fake.FailUpdateTimes = busy, 3
-	start := time.Now()
-	if err := c.SetTemplate(ctx, ref, "tmpl-r2"); err != nil {
+	fake.FailResume = status.Error(codes.ResourceExhausted, "no worker that meets the constraints has room")
+	fake.FailResumeTimes = 2
+	if err := c.Resume(ctx, ref); err != nil {
 		t.Fatal(err)
 	}
-	// It waits between attempts (10, 20, 40 ms with the test's poll interval) for the operation to end.
-	if took := time.Since(start); took < 70*time.Millisecond {
-		t.Fatalf("SetTemplate retried without backing off: %s", took)
-	}
-	if a, _ := c.GetActor(ctx, ref); a.GetActorTemplate().GetName() != "tmpl-r2" {
-		t.Fatalf("template = %s", a.GetActorTemplate().GetName())
+	if got := fake.State(ref.Atespace, ref.Name); got != ateapi.ActorState_ACTOR_STATE_RUNNING {
+		t.Fatalf("state = %s", got)
 	}
 
-	fake.FailUpdate, fake.FailUpdateTimes = busy, 10
-	if err := c.SetTemplate(ctx, ref, "tmpl-r3"); status.Code(err) != codes.Aborted {
-		t.Fatalf("SetTemplate while the actor stays busy = %v", err)
+	fake.SetState(ref.Atespace, ref.Name, ateapi.ActorState_ACTOR_STATE_SUSPENDED, "")
+	fake.FailResume, fake.FailResumeTimes = status.Error(codes.ResourceExhausted, "no worker that meets the constraints has room"), 0
+	if err := c.WithCapacityWait(30*time.Millisecond).Resume(ctx, ref); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("resume with the pool full past the wait = %v", err)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("resume kept waiting past the capacity wait")
 	}
 }
 
-// A crashed actor moves from its last snapshot, as a resume would revert it.
-func TestSetTemplateRevertsACrashedActor(t *testing.T) {
+type recordedDemand struct {
+	mu    sync.Mutex
+	wants []string
+	done  []string
+}
+
+func (d *recordedDemand) Want(_ context.Context, atespace, actor, zone string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.wants = append(d.wants, atespace+"/"+actor+"@"+zone)
+	return nil
+}
+
+func (d *recordedDemand) Done(_ context.Context, atespace, actor string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.done = append(d.done, atespace+"/"+actor)
+	return nil
+}
+
+func TestResumeOfAZonalActorWaitsForItsZoneAsDemand(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	c, fake := newClient(t)
+	demand := &recordedDemand{}
+	c.WithDemand(demand).WithCapacityWait(time.Millisecond)
 	ref := actors.Ref{Atespace: "rs-1", Name: "i-abc"}
-	running(t, c, ref)
-	fake.SetState(ref.Atespace, ref.Name, ateapi.ActorState_ACTOR_STATE_CRASHED, "")
-	if err := c.SetTemplate(ctx, ref, "tmpl-r2"); err != nil {
+	a, err := c.CreateActor(ctx, actors.Spec{Ref: ref, Template: "t", Zone: "us-east-2b"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	a, _ := c.GetActor(ctx, ref)
-	if a.GetActorTemplate().GetName() != "tmpl-r2" || a.GetStatus().GetState() != ateapi.ActorState_ACTOR_STATE_SUSPENDED {
-		t.Fatalf("actor = %v", a)
+	if got := zones.OfActor(a); got != "us-east-2b" {
+		t.Fatalf("actor zone = %q", got)
 	}
-	if !slices.Contains(fake.CallsSnapshot(), "RevertActor rs-1/i-abc") {
-		t.Fatalf("calls = %v", fake.CallsSnapshot())
+
+	fake.FailResume = status.Error(codes.ResourceExhausted, "no worker that meets the constraints has room")
+	fake.FailResumeTimes = 3
+	if err := c.Resume(ctx, ref); err != nil {
+		t.Fatalf("a zonal resume waits past the capacity wait for its zone's worker: %v", err)
+	}
+	if len(demand.wants) == 0 || demand.wants[0] != "rs-1/i-abc@us-east-2b" {
+		t.Fatalf("demand wants = %v", demand.wants)
+	}
+	if !slices.Equal(demand.done, []string{"rs-1/i-abc"}) {
+		t.Fatalf("demand done = %v", demand.done)
+	}
+
+	fake.SetState(ref.Atespace, ref.Name, ateapi.ActorState_ACTOR_STATE_SUSPENDED, "")
+	fake.FailResume, fake.FailResumeTimes = status.Error(codes.ResourceExhausted, "no worker that meets the constraints has room"), 0
+	short, cancelShort := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancelShort()
+	if err := c.Resume(short, ref); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("a zonal resume out of time reports no capacity, got %v", err)
+	}
+	if len(demand.done) != 2 {
+		t.Fatalf("demand done = %v, want it cleared when the wait ends", demand.done)
 	}
 }
 
@@ -350,5 +391,54 @@ func TestEgressRulesDefaultPorts(t *testing.T) {
 	}
 	if want := []int32{443, 80, 443}; !slices.Equal(got, want) {
 		t.Fatalf("ports = %v, want %v", got, want)
+	}
+}
+
+// A suspend can still hold the actor (detaching an external home) when the move is attempted.
+func TestSetTemplateWaitsForAnOperationInFlight(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, fake := newClient(t)
+	ref := actors.Ref{Atespace: "rs-1", Name: "i-abc"}
+	if _, err := c.CreateActor(ctx, actors.Spec{Ref: ref, Template: "tmpl-r1"}); err != nil {
+		t.Fatal(err)
+	}
+	busy := status.Error(codes.Aborted, "another operation is in progress for this actor")
+	fake.FailUpdate, fake.FailUpdateTimes = busy, 3
+	start := time.Now()
+	if err := c.SetTemplate(ctx, ref, "tmpl-r2"); err != nil {
+		t.Fatal(err)
+	}
+	// It waits between attempts (10, 20, 40 ms with the test's poll interval) for the operation to end.
+	if took := time.Since(start); took < 70*time.Millisecond {
+		t.Fatalf("SetTemplate retried without backing off: %s", took)
+	}
+	if a, _ := c.GetActor(ctx, ref); a.GetActorTemplate().GetName() != "tmpl-r2" {
+		t.Fatalf("template = %s", a.GetActorTemplate().GetName())
+	}
+
+	fake.FailUpdate, fake.FailUpdateTimes = busy, 10
+	if err := c.SetTemplate(ctx, ref, "tmpl-r3"); status.Code(err) != codes.Aborted {
+		t.Fatalf("SetTemplate while the actor stays busy = %v", err)
+	}
+}
+
+// A crashed actor moves from its last snapshot, as a resume would revert it.
+func TestSetTemplateRevertsACrashedActor(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, fake := newClient(t)
+	ref := actors.Ref{Atespace: "rs-1", Name: "i-abc"}
+	running(t, c, ref)
+	fake.SetState(ref.Atespace, ref.Name, ateapi.ActorState_ACTOR_STATE_CRASHED, "")
+	if err := c.SetTemplate(ctx, ref, "tmpl-r2"); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := c.GetActor(ctx, ref)
+	if a.GetActorTemplate().GetName() != "tmpl-r2" || a.GetStatus().GetState() != ateapi.ActorState_ACTOR_STATE_SUSPENDED {
+		t.Fatalf("actor = %v", a)
+	}
+	if !slices.Contains(fake.CallsSnapshot(), "RevertActor rs-1/i-abc") {
+		t.Fatalf("calls = %v", fake.CallsSnapshot())
 	}
 }

@@ -32,16 +32,26 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/runtimemanifest"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate/ateapi"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/zones"
 )
 
 // WorkerPools are managed as unstructured objects so the operator doesn't depend on go.ate.dev/substrate.
 var workerPoolGVK = schema.GroupVersionKind{Group: "ate.dev", Version: "v1", Kind: "WorkerPool"}
 
-// devboxCapabilities are added to the devbox container's capability set. The box runs as dev (non-root), so its
-// processes hold none of them; they only bound what setuid-root helpers gain. newuidmap/newgidmap need SETUID,
-// SETGID and (to map uid 0) SETFCAP to give rootless Podman its subuid/subgid ranges; without them the kernel
-// refuses the multi-range uid_map and `docker` fails to start any container.
-var devboxCapabilities = []string{"SETUID", "SETGID", "SETFCAP"}
+// devboxCapabilities are added to the devbox container's capability set when Substrate disables privileged actors.
+// The box runs as dev (non-root), so its processes hold none of them; they only bound what setuid-root helpers (sudo)
+// gain: sudo switches users with SETUID and SETGID, packages that ship file capabilities need SETFCAP to install, and
+// DAC_OVERRIDE lets root under sudo open files dev owns. Such a box can't run Docker.
+var devboxCapabilities = []string{"SETUID", "SETGID", "SETFCAP", "DAC_OVERRIDE"}
+
+// devboxSecurityContext makes the box privileged where Substrate allows it, so root under sudo can run rootful
+// Docker, kind and k3s; the sandbox stays the isolation boundary. Substrate rejects capabilities next to privileged.
+func devboxSecurityContext(features substrateFeatures) *ateapi.SecurityContext {
+	if features.Privileged {
+		return &ateapi.SecurityContext{Privileged: true}
+	}
+	return &ateapi.SecurityContext{Capabilities: &ateapi.Capabilities{Add: devboxCapabilities}}
+}
 
 // workerPodAnnotations keep node autoscalers from evicting workers: a worker's boxes run outside any pod, so a
 // node with only a worker on it looks underused, and evicting the worker kills every box on it unsaved.
@@ -138,6 +148,10 @@ func devboxWorkerSelector(runner *v1alpha1.DevboxRunner) map[string]string {
 }
 
 func (r *DevboxRunnerReconciler) sandboxClass(runner *v1alpha1.DevboxRunner) v1alpha1.DevboxSandboxClass {
+	return devboxSandboxClass(runner)
+}
+
+func devboxSandboxClass(runner *v1alpha1.DevboxRunner) v1alpha1.DevboxSandboxClass {
 	if wp := runner.Spec.WorkerPool; wp != nil && wp.SandboxClass != nil {
 		return *wp.SandboxClass
 	}
@@ -147,7 +161,7 @@ func (r *DevboxRunnerReconciler) sandboxClass(runner *v1alpha1.DevboxRunner) v1a
 // reconcileWorkerPool creates or updates the runner's WorkerPool and labels its AdditionalPools. The
 // ActorTemplate worker_selector matches WorkerPool metadata labels, so every pool carries the runner's worker
 // selector.
-func (r *DevboxRunnerReconciler) reconcileWorkerPool(ctx context.Context, api substrate.API, runner *v1alpha1.DevboxRunner) error {
+func (r *DevboxRunnerReconciler) reconcileWorkerPool(ctx context.Context, api substrate.API, runner *v1alpha1.DevboxRunner, features substrateFeatures) error {
 	class := r.sandboxClass(runner)
 	wp := lo.FromPtr(runner.Spec.WorkerPool)
 
@@ -179,64 +193,109 @@ func (r *DevboxRunnerReconciler) reconcileWorkerPool(ctx context.Context, api su
 			class, r.Config.SubstrateNamespace, ateControllerName, class)
 	}
 
-	sandboxClass := map[string]any{"name": string(class)}
-	if wp.SandboxConfig != nil && *wp.SandboxConfig != "" {
-		sandboxClass["configRef"] = map[string]any{"name": *wp.SandboxConfig}
+	if err := common.EnsureSpawnedCAConfigMap(ctx, r.Client, r.Config.WorkerPoolNamespace); err != nil {
+		return fmt.Errorf("ensuring spawned CA configmap for worker pool namespace: %w", err)
 	}
 
+	pools, err := r.devboxPoolTargets(ctx, api, runner)
+	if err != nil {
+		return err
+	}
+
+	var autoscaleErr error
+	if wp.Autoscaling != nil {
+		autoscaleErr = r.autoscaleWorkerPools(ctx, api, runner, pools, class, capacity)
+	} else {
+		setFixedReplicas(pools.targets, int64(lo.FromPtrOr(wp.Replicas, 1)))
+	}
+
+	var ready, replicas int64
+	var notReady []string
+	for _, t := range pools.targets {
+		if err := r.applyWorkerPool(ctx, runner, t, class, image, features); err != nil {
+			return err
+		}
+		ready, replicas = ready+t.ready, replicas+t.replicas
+		if t.replicas > 0 && t.ready == 0 {
+			notReady = append(notReady, t.pool.GetName())
+		}
+	}
+	runner.Status.WorkerPool = pools.single
+	runner.Status.Zones = pools.zones
+	runner.Status.WorkerPoolZones = pools.zoneStatus()
+
+	if err := errors.Join(autoscaleErr, additionalErr, pools.cleanupErr); err != nil {
+		utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxWorkerPoolReadyConditionType, metav1.ConditionFalse, v1alpha1.ErrorConditionReason, err.Error())
+		return nil
+	}
+	if replicas > 0 && ready == 0 {
+		utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxWorkerPoolReadyConditionType, metav1.ConditionFalse, v1alpha1.DevboxPendingReason,
+			fmt.Sprintf("WorkerPool %s has no ready workers yet", strings.Join(notReady, ", ")))
+	} else {
+		utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxWorkerPoolReadyConditionType, metav1.ConditionTrue, v1alpha1.ReadyConditionReason,
+			fmt.Sprintf("%d/%d workers ready", ready, replicas))
+	}
+	return nil
+}
+
+// devboxWorkerPoolTemplate is the worker pod template of the runner's pool in zone, or of its single pool when
+// zone is "".
+func devboxWorkerPoolTemplate(runner *v1alpha1.DevboxRunner, zone string) (map[string]any, error) {
+	wp := lo.FromPtr(runner.Spec.WorkerPool)
 	template := map[string]any{
 		"labels":      stringMapToAny(devboxSelectorLabels(runner)),
 		"annotations": stringMapToAny(lo.Assign(workerPodAnnotations, wp.PodAnnotations)),
 	}
-	if len(wp.NodeSelector) > 0 {
-		template["nodeSelector"] = stringMapToAny(wp.NodeSelector)
+	nodeSelector := lo.Assign(wp.NodeSelector)
+	if zone != "" {
+		nodeSelector[zones.NodeLabel] = zone
+	}
+	if len(nodeSelector) > 0 {
+		template["nodeSelector"] = stringMapToAny(nodeSelector)
 	}
 	if wp.NodeAffinity != nil {
 		affinity, err := toUnstructured(wp.NodeAffinity)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		template["nodeAffinity"] = affinity
 	}
 	if len(wp.Tolerations) > 0 {
 		tolerations, err := toUnstructured(wp.Tolerations)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		template["tolerations"] = tolerations
 	}
 	if wp.Resources != nil {
 		resources, err := toUnstructured(wp.Resources)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		template["resources"] = resources
 	}
 	if wp.PriorityClassName != nil {
 		template["priorityClassName"] = *wp.PriorityClassName
 	}
+	return template, nil
+}
 
-	if err := common.EnsureSpawnedCAConfigMap(ctx, r.Client, r.Config.WorkerPoolNamespace); err != nil {
-		return fmt.Errorf("ensuring spawned CA configmap for worker pool namespace: %w", err)
+// applyWorkerPool creates or updates the target's WorkerPool with its planned replicas.
+func (r *DevboxRunnerReconciler) applyWorkerPool(ctx context.Context, runner *v1alpha1.DevboxRunner, t *devboxPoolTarget, class v1alpha1.DevboxSandboxClass, image string, features substrateFeatures) error {
+	wp := lo.FromPtr(runner.Spec.WorkerPool)
+	sandboxClass := map[string]any{"name": string(class)}
+	if features.Privileged {
+		sandboxClass["allowPrivilegedActors"] = true
+	}
+	if wp.SandboxConfig != nil && *wp.SandboxConfig != "" {
+		sandboxClass["configRef"] = map[string]any{"name": *wp.SandboxConfig}
+	}
+	template, err := devboxWorkerPoolTemplate(runner, t.zone)
+	if err != nil {
+		return err
 	}
 
-	pool := &unstructured.Unstructured{}
-	pool.SetGroupVersionKind(workerPoolGVK)
-	if err := r.Get(ctx, client.ObjectKey{Name: devboxWorkerPoolName(runner), Namespace: r.Config.WorkerPoolNamespace}, pool); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("getting WorkerPool: %w", err)
-	}
-	pool.SetGroupVersionKind(workerPoolGVK)
-	pool.SetName(devboxWorkerPoolName(runner))
-	pool.SetNamespace(r.Config.WorkerPoolNamespace)
-	// Read before CreateOrPatch, which strips status from an unstructured object it doesn't patch.
-	ready, _, _ := unstructured.NestedInt64(pool.Object, "status", "readyReplicas")
-
-	replicas := int64(lo.FromPtrOr(wp.Replicas, 1))
-	var autoscaleErr error
-	if wp.Autoscaling != nil {
-		replicas, autoscaleErr = r.autoscaleWorkerPool(ctx, api, runner, pool, class, capacity)
-	}
-
+	pool := t.pool
 	_, err = controllerutil.CreateOrPatch(ctx, r.Client, pool, func() error {
 		labels := pool.GetLabels()
 		if labels == nil {
@@ -248,13 +307,16 @@ func (r *DevboxRunnerReconciler) reconcileWorkerPool(ctx context.Context, api su
 		for k, v := range devboxWorkerSelector(runner) {
 			labels[k] = v
 		}
+		if t.zone != "" {
+			labels[zones.Label] = t.zone
+		}
 		pool.SetLabels(labels)
 		if err := controllerutil.SetOwnerReference(runner, pool, r.Scheme); err != nil {
 			return err
 		}
 
 		spec := map[string]any{
-			"replicas":       replicas,
+			"replicas":       t.replicas,
 			"workerImage":    image,
 			"sandboxClasses": []any{sandboxClass},
 			"template":       template,
@@ -262,20 +324,7 @@ func (r *DevboxRunnerReconciler) reconcileWorkerPool(ctx context.Context, api su
 		return unstructured.SetNestedMap(pool.Object, spec, "spec")
 	})
 	if err != nil {
-		return fmt.Errorf("reconciling WorkerPool: %w", err)
-	}
-
-	runner.Status.WorkerPool = lo.ToPtr(r.Config.WorkerPoolNamespace + "/" + pool.GetName())
-	if err := errors.Join(autoscaleErr, additionalErr); err != nil {
-		utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxWorkerPoolReadyConditionType, metav1.ConditionFalse, v1alpha1.ErrorConditionReason, err.Error())
-		return nil
-	}
-	if replicas > 0 && ready == 0 {
-		utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxWorkerPoolReadyConditionType, metav1.ConditionFalse, v1alpha1.DevboxPendingReason,
-			fmt.Sprintf("WorkerPool %s has no ready workers yet", pool.GetName()))
-	} else {
-		utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxWorkerPoolReadyConditionType, metav1.ConditionTrue, v1alpha1.ReadyConditionReason,
-			fmt.Sprintf("%d/%d workers ready", ready, replicas))
+		return fmt.Errorf("reconciling WorkerPool %s: %w", pool.GetName(), err)
 	}
 	return nil
 }
@@ -380,12 +429,33 @@ func (r *DevboxRunnerReconciler) deleteWorkerPool(ctx context.Context, runner *v
 	if err := r.releaseAdditionalPools(ctx, runner); err != nil {
 		return err
 	}
+	names := []string{devboxWorkerPoolName(runner)}
+	for _, zone := range runner.Zones() {
+		names = append(names, devboxZonalPoolName(runner, zone))
+	}
+	for _, p := range runner.Status.WorkerPoolZones {
+		_, name, _ := strings.Cut(p.WorkerPool, "/")
+		names = append(names, name)
+	}
+	for _, name := range lo.Uniq(names) {
+		if err := r.deletePool(ctx, name); err != nil {
+			return err
+		}
+	}
+	runner.Status.Zones, runner.Status.WorkerPoolZones = nil, nil
+	if atespace := lo.FromPtr(runner.Status.Atespace); atespace != "" {
+		return r.zoneDemand().Delete(ctx, atespace)
+	}
+	return nil
+}
+
+func (r *DevboxRunnerReconciler) deletePool(ctx context.Context, name string) error {
 	pool := &unstructured.Unstructured{}
 	pool.SetGroupVersionKind(workerPoolGVK)
-	pool.SetName(devboxWorkerPoolName(runner))
+	pool.SetName(name)
 	pool.SetNamespace(r.Config.WorkerPoolNamespace)
 	if err := r.Delete(ctx, pool); err != nil && !apierrors.IsNotFound(err) && !isNoKindMatch(err) {
-		return err
+		return fmt.Errorf("deleting WorkerPool %s: %w", name, err)
 	}
 	return nil
 }
@@ -467,7 +537,7 @@ func devboxRuntimeSelection(runner *v1alpha1.DevboxRunner) (agents []string, bro
 //   - the volumes and the devbox container's mounts never change
 //   - the runtime sidecar stays alive (devbox-runtime-installer blocks): an actor with an exited container
 //     can't be restored from a memory snapshot
-func (r *DevboxRunnerReconciler) buildActorTemplate(runner *v1alpha1.DevboxRunner, atespace, image, runtime string) (*ateapi.ActorTemplate, string, error) {
+func (r *DevboxRunnerReconciler) buildActorTemplate(runner *v1alpha1.DevboxRunner, atespace, image, runtime string, features substrateFeatures) (*ateapi.ActorTemplate, string, error) {
 	_, runtimeDigest, ok := strings.Cut(runtime, "@")
 	if !ok || runtimeDigest == "" {
 		return nil, "", fmt.Errorf("runtime image %q is not pinned by digest", runtime)
@@ -491,7 +561,7 @@ func (r *DevboxRunnerReconciler) buildActorTemplate(runner *v1alpha1.DevboxRunne
 		Runner:  runner.ConsoleName(),
 		Browser: runner.Spec.Browser != nil && runner.Spec.Browser.Enabled,
 		Agents:  devboxGuestAgents(runner),
-		Repositories: lo.Map(runner.Spec.Repositories, func(r v1alpha1.DevboxRepository, _ int) guest.Repository {
+		Repositories: lo.Map(runner.Spec.EffectiveRepositories(), func(r v1alpha1.DevboxRepository, _ int) guest.Repository {
 			return guest.Repository{URL: r.URL, Branch: lo.FromPtr(r.Branch), Description: lo.FromPtr(r.Description)}
 		}),
 	}
@@ -525,7 +595,7 @@ func (r *DevboxRunnerReconciler) buildActorTemplate(runner *v1alpha1.DevboxRunne
 			Image: image,
 			Command: []string{shell, "-c", devboxWaitAndExec, "devbox-runtime",
 				installID, devboxHomeMount + "/" + runtimeInstallDir, runtimemanifest.InstallDirName(installID)},
-			Env: append([]*ateapi.EnvVar{{Name: guest.EnvVar, Value: string(guestJSON)}}, devboxPlainEnv(runner)...),
+			Env: append(devboxSystemEnv(runner, string(guestJSON), features), devboxPlainEnv(runner)...),
 			WakeupProbe: &ateapi.WakeupProbe{
 				HttpGet:        &ateapi.HttpGetAction{Path: "/readyz", Port: devboxReadyzPort},
 				TimeoutSeconds: int32(readyz / time.Second),
@@ -535,7 +605,7 @@ func (r *DevboxRunnerReconciler) buildActorTemplate(runner *v1alpha1.DevboxRunne
 				{Name: devboxTrustVolume, MountPath: devboxEgressTrustMount},
 				{Name: devboxActorVolume, MountPath: devboxActorMetaMount},
 			},
-			SecurityContext: &ateapi.SecurityContext{Capabilities: &ateapi.Capabilities{Add: devboxCapabilities}},
+			SecurityContext: devboxSecurityContext(features),
 		}, {
 			Name:  runtimeContainerName,
 			Image: runtime,
@@ -593,8 +663,40 @@ func validateDevboxRepositories(runner *v1alpha1.DevboxRunner) error {
 	return nil
 }
 
+const (
+	devboxSandboxClassEnv = "DEVBOX_SANDBOX_CLASS"
+	devboxPrivilegedEnv   = "DEVBOX_PRIVILEGED"
+	devboxDockerDiskEnv   = "DEVBOX_DOCKER_DISK"
+	// devboxHomeDockerDisk keeps the devbox images' Docker data (images, containers and volumes) on the home rather
+	// than the root filesystem every snapshot carries.
+	devboxHomeDockerDisk = "/home/dev/.local/share/devbox/docker.ext4"
+)
+
+// devboxSystemEnv is the env the operator sets on a box. Substrate passes duplicate names through and processes
+// take the first, so names spec.env sets are left out. The devbox images' docker wrapper only runs Docker on a
+// privileged microVM box, which DEVBOX_SANDBOX_CLASS and DEVBOX_PRIVILEGED tell it. Only a Block home takes Docker's
+// data: ZeroFS and JuiceFS make fsyncs object-storage round trips, and a Snapshot home is snapshotted with the root
+// filesystem anyway.
+func devboxSystemEnv(runner *v1alpha1.DevboxRunner, guestJSON string, features substrateFeatures) []*ateapi.EnvVar {
+	env := []*ateapi.EnvVar{{Name: guest.EnvVar, Value: guestJSON}}
+	userSet := func(name string) bool {
+		return lo.ContainsBy(runner.Spec.Env, func(e v1alpha1.DevboxEnvVar) bool { return e.Name == name })
+	}
+	if !userSet(devboxSandboxClassEnv) {
+		env = append(env, &ateapi.EnvVar{Name: devboxSandboxClassEnv, Value: string(devboxSandboxClass(runner))})
+	}
+	if features.Privileged && !userSet(devboxPrivilegedEnv) {
+		env = append(env, &ateapi.EnvVar{Name: devboxPrivilegedEnv, Value: stringTrue})
+	}
+	if runner.Spec.HomeStorage() == v1alpha1.DevboxHomeBlock && !userSet(devboxDockerDiskEnv) {
+		env = append(env, &ateapi.EnvVar{Name: devboxDockerDiskEnv, Value: devboxHomeDockerDisk})
+	}
+	return env
+}
+
 // devboxHomeVolumeSource is /home/dev: a durable dir carried in the instance's snapshots, or a JuiceFS or ZeroFS
-// volume of the home's size, of the runner's StorageClass in every revision (see devboxGoldenHomeSeed).
+// volume of the home's size, of the runner's StorageClass in every revision (see devboxGoldenHomeSeed). A Block
+// revision's own class replaces it once the template is named (checkHomeStorageClass), after it keyed the hash.
 func devboxHomeVolumeSource(runner *v1alpha1.DevboxRunner) *ateapi.Volume {
 	if !runner.Spec.HomeStorage().External() {
 		return &ateapi.Volume{Name: devboxHomeVolume, DurableDir: &ateapi.DurableDirVolumeSource{}}
@@ -616,74 +718,112 @@ func devboxTemplateNeedsPreview(template *ateapi.ActorTemplate) bool {
 
 // devboxGoldenEgressPolicy lets the golden boot reach what it needs: the hosts of spec.repositories with the box's
 // SCM credentials injected (through the gateway's credential provider), then for the bootstrap script and mise the
-// runner's package servers, OCI registries and HTTP allowlist plus mise's own download hosts. Without customization
-// the golden boot needs no egress.
+// runner's HTTP allowlist, package servers and OCI registries (TLS passthrough, as for instances) and mise's own
+// download hosts. Without customization the golden boot needs no egress.
 func devboxGoldenEgressPolicy(runner *v1alpha1.DevboxRunner) *ateapi.EgressPolicyTemplate {
 	if !runner.Spec.HasGoldenBootWork() {
 		return nil
 	}
 	hasMise := runner.Spec.Mise != nil && lo.FromPtr(runner.Spec.Mise.Config) != ""
 
-	repos := lo.Map(runner.Spec.Repositories, func(r v1alpha1.DevboxRepository, _ int) string { return r.URL })
+	repos := lo.Map(runner.Spec.EffectiveRepositories(), func(r v1alpha1.DevboxRepository, _ int) string { return r.URL })
 	scm := rules.ATE(rules.BuildGoldenPolicy(runner.Name, repos))
-	// Substrate rejects two rules on one host and port, and the SCM rule must win where they meet.
+	// Substrate rejects two rules on one host and port, so the first rule for each wins: SCM, then the allowlist,
+	// then the presets.
 	taken := map[string]bool{}
+	claim := func(host string, port int32) bool {
+		key := fmt.Sprintf("%s:%d", strings.ToLower(host), port)
+		if taken[key] {
+			return false
+		}
+		taken[key] = true
+		return true
+	}
 	for _, r := range scm {
 		for _, host := range r.GetHttps().GetHostnames() {
 			for _, port := range r.GetHttps().GetPorts().GetNumbers() {
-				taken[fmt.Sprintf("%s:%d", strings.ToLower(host), port)] = true
+				claim(host, port)
 			}
 		}
 	}
-	free := func(host string, port int32) bool { return !taken[fmt.Sprintf("%s:%d", strings.ToLower(host), port)] }
 
 	https := map[int32][]string{}
-	var passthrough []*ateapi.EgressRule
-	if hasMise {
-		https[443] = append(https[443], "*.github.com", "*.githubusercontent.com")
-		https[443] = append(https[443], v1alpha1.MiseHosts...)
+	passthrough := map[int32][]string{}
+	cleartext := map[int32][]string{}
+	add := func(hosts map[int32][]string, host string, port int32) {
+		if claim(host, port) {
+			hosts[port] = append(hosts[port], host)
+		}
 	}
-	https[443] = append(https[443], runner.Spec.PackageServerHosts()...)
-	https[443] = append(https[443], runner.Spec.OCIRegistryHosts()...)
 	for _, entry := range runner.Spec.HTTPAllowlist {
-		port := lo.FromPtrOr(entry.Port, 443)
-		if !free(entry.Host, port) {
-			continue
+		switch {
+		case lo.FromPtr(entry.Cleartext):
+			add(cleartext, entry.Host, entry.EffectivePort())
+		case lo.FromPtr(entry.Passthrough):
+			add(passthrough, entry.Host, entry.EffectivePort())
+		default:
+			add(https, entry.Host, entry.EffectivePort())
 		}
-		if lo.FromPtr(entry.Passthrough) {
-			passthrough = append(passthrough, &ateapi.EgressRule{TlsPassthrough: &ateapi.TlsPassthroughRule{
-				Hostnames: []string{entry.Host}, Ports: &ateapi.Ports{Numbers: []int32{port}},
-			}})
-			continue
+	}
+	for _, host := range runner.Spec.PackageServerHosts() {
+		add(passthrough, host, 443)
+	}
+	for _, host := range runner.Spec.CleartextPresetHosts() {
+		add(cleartext, host, 80)
+	}
+	if hasMise {
+		for _, host := range append([]string{"*.github.com", "*.githubusercontent.com"}, v1alpha1.MiseHosts...) {
+			add(https, host, 443)
 		}
-		https[port] = append(https[port], entry.Host)
+	}
+	for _, host := range runner.Spec.OCIRegistryHosts() {
+		add(passthrough, host, 443)
 	}
 
-	ports := lo.Keys(https)
-	sort.Slice(ports, func(i, j int) bool { return ports[i] < ports[j] })
 	var rules []*ateapi.EgressRule
-	for _, port := range ports {
-		hosts := lo.Filter(lo.Uniq(https[port]), func(h string, _ int) bool { return free(h, port) })
-		if len(hosts) == 0 {
-			continue
-		}
+	for _, port := range sortedPorts(https) {
 		rules = append(rules, &ateapi.EgressRule{Https: &ateapi.HttpsRule{
-			Hostnames: hosts, Ports: &ateapi.Ports{Numbers: []int32{port}},
+			Hostnames: https[port], Ports: &ateapi.Ports{Numbers: []int32{port}},
 		}})
 	}
-	rules = append(append(rules, scm...), passthrough...)
+	rules = append(rules, scm...)
+	for _, port := range sortedPorts(passthrough) {
+		rules = append(rules, &ateapi.EgressRule{TlsPassthrough: &ateapi.TlsPassthroughRule{
+			Hostnames: passthrough[port], Ports: &ateapi.Ports{Numbers: []int32{port}},
+		}})
+	}
+	for _, port := range sortedPorts(cleartext) {
+		rules = append(rules, &ateapi.EgressRule{Http: &ateapi.HttpRule{
+			Hostnames: cleartext[port], Ports: &ateapi.Ports{Numbers: []int32{port}},
+		}})
+	}
+	if runner.Spec.PublicEgress() {
+		rules = append(rules,
+			&ateapi.EgressRule{TlsPassthrough: &ateapi.TlsPassthroughRule{
+				Hostnames: []string{v1alpha1.PublicEgressHost}, Ports: &ateapi.Ports{Numbers: []int32{443}},
+			}},
+			&ateapi.EgressRule{Http: &ateapi.HttpRule{
+				Hostnames: []string{v1alpha1.PublicEgressHost}, Ports: &ateapi.Ports{Numbers: []int32{80}},
+			}})
+	}
 	if len(rules) == 0 {
 		return nil
 	}
 	return &ateapi.EgressPolicyTemplate{Rules: rules}
 }
 
+func sortedPorts(hosts map[int32][]string) []int32 {
+	ports := lo.Keys(hosts)
+	sort.Slice(ports, func(i, j int) bool { return ports[i] < ports[j] })
+	return ports
+}
+
 // reconcileRevisions creates a new ActorTemplate revision when the template hash changes, then advances every
 // in-flight revision: Building (waiting for the golden tag), Probing (waiting for the gateway's agent probe),
 // and finally Ready or Failed. The newest Ready revision is the one new instances start from; older Ready
 // revisions are Retired and kept until garbage collection finds nothing references them.
-func (r *DevboxRunnerReconciler) reconcileRevisions(ctx context.Context, api substrate.API, runner *v1alpha1.DevboxRunner, atespace, image, runtime string) error {
-	template, hash, err := r.buildActorTemplate(runner, atespace, image, runtime)
+func (r *DevboxRunnerReconciler) reconcileRevisions(ctx context.Context, api substrate.API, runner *v1alpha1.DevboxRunner, atespace, image, runtime string, features substrateFeatures) error {
+	template, hash, err := r.buildActorTemplate(runner, atespace, image, runtime, features)
 	if err != nil {
 		utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxTemplateReadyConditionType, metav1.ConditionFalse, v1alpha1.DevboxMisconfiguredReason, err.Error())
 		return err
@@ -699,13 +839,16 @@ func (r *DevboxRunnerReconciler) reconcileRevisions(ctx context.Context, api sub
 		}
 		name := devboxTemplateName(runner, next)
 		template.Metadata.Name = name
-		if err := r.checkHomeStorageClass(ctx, runner); err != nil {
+		if err := r.checkHomeStorageClass(ctx, runner, template); err != nil {
 			utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxTemplateReadyConditionType, metav1.ConditionFalse, v1alpha1.DevboxMisconfiguredReason, err.Error())
 			return err
 		}
 		if _, err := api.CreateActorTemplate(ctx, template, devboxTemplateNeedsPreview(template)); err != nil {
-			utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxTemplateReadyConditionType, metav1.ConditionFalse, v1alpha1.DevboxFailedReason,
-				fmt.Sprintf("creating ActorTemplate %s: %s", name, err))
+			msg := fmt.Sprintf("creating ActorTemplate %s: %s", name, err)
+			if template.GoldenEgressPolicy != nil && strings.Contains(err.Error(), "golden_egress_policy: Forbidden") {
+				msg += "; repositories, mise and bootstrapScript need Substrate's GoldenEgressPolicy preview gate (agent-substrate previewGates)"
+			}
+			utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxTemplateReadyConditionType, metav1.ConditionFalse, v1alpha1.DevboxFailedReason, msg)
 			return err
 		}
 		// In-flight revisions were built from an older spec and must never be promoted.
@@ -735,8 +878,11 @@ func (r *DevboxRunnerReconciler) reconcileRevisions(ctx context.Context, api sub
 		}
 		if storage := runner.Spec.HomeStorage(); storage != v1alpha1.DevboxHomeSnapshot {
 			rev.HomeStorage = &storage
-			rev.HomeStorageClass = new(runner.Spec.HomeStorageClass())
 			rev.HomeSize = new(runner.Spec.HomeSize())
+			// A Block revision's home is on a class of its own (checkHomeStorageClass), so it records none.
+			if storage != v1alpha1.DevboxHomeBlock {
+				rev.HomeStorageClass = new(runner.Spec.HomeStorageClass())
+			}
 		}
 		runner.Status.Revisions = append([]v1alpha1.DevboxRevision{rev}, runner.Status.Revisions...)
 	}
@@ -965,7 +1111,7 @@ func (r *DevboxRunnerReconciler) gcRevisions(ctx context.Context, api substrate.
 			return fmt.Errorf("deleting ActorTemplate %s: %w", rev.Name, err)
 		}
 		if lo.FromPtr(rev.HomeStorage).External() && rev.HomeStorageClass == nil {
-			if err := r.deleteLegacyHomeStorageClass(ctx, atespace, rev.Name); err != nil {
+			if err := r.deleteHomeStorageClass(ctx, atespace, rev.Name); err != nil {
 				return err
 			}
 		}

@@ -31,7 +31,7 @@ func TestDevboxActorTemplateContainers(t *testing.T) {
 	g := NewWithT(t)
 	r := &DevboxRunnerReconciler{}
 
-	tmpl, hashNone, err := r.buildActorTemplate(templateRunner(), "space", testEnvImage, testRuntimeA)
+	tmpl, hashNone, err := r.buildActorTemplate(templateRunner(), "space", testEnvImage, testRuntimeA, substrateFeatures{})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(tmpl.Containers).To(HaveLen(2))
 
@@ -60,7 +60,7 @@ func TestDevboxActorTemplateContainers(t *testing.T) {
 	runner := templateRunner()
 	runner.Spec.Agents = []v1alpha1.DevboxAgent{{Type: v1alpha1.DevboxAgentClaude, Default: lo.ToPtr(true)}, {Type: v1alpha1.DevboxAgentPi}}
 	runner.Spec.Browser = &v1alpha1.DevboxBrowser{Enabled: true}
-	withAgents, hashAgents, err := r.buildActorTemplate(runner, "space", testEnvImage, testRuntimeA)
+	withAgents, hashAgents, err := r.buildActorTemplate(runner, "space", testEnvImage, testRuntimeA, substrateFeatures{})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(withAgents.Containers[1].Args).To(Equal([]string{"--digest", "sha256:aaaa", "--dst", "/mnt/home/.plural-runtime", "--agents", "claude,pi", "--browser"}))
 	// The devbox container waits for the install of exactly these agents, which the sidecar names the same way.
@@ -70,7 +70,7 @@ func TestDevboxActorTemplateContainers(t *testing.T) {
 	// The devbox container and the agents' launchers run with the image's shell.
 	runner = templateRunner()
 	runner.Spec.Runtime = &v1alpha1.DevboxRuntime{Shell: new("/usr/bin/bash")}
-	withShell, _, err := r.buildActorTemplate(runner, "space", testEnvImage, testRuntimeA)
+	withShell, _, err := r.buildActorTemplate(runner, "space", testEnvImage, testRuntimeA, substrateFeatures{})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(withShell.Containers[0].Command[0]).To(Equal("/usr/bin/bash"))
 	g.Expect(withShell.Containers[0].Command[4]).To(Equal(runtimemanifest.InstallID("sha256:aaaa", nil, false, "/usr/bin/bash")))
@@ -78,11 +78,11 @@ func TestDevboxActorTemplateContainers(t *testing.T) {
 
 	runner = templateRunner()
 	runner.Spec.Runtime = &v1alpha1.DevboxRuntime{Shell: lo.ToPtr("/busybox/sh")}
-	tmpl, _, err = r.buildActorTemplate(runner, "space", testEnvImage, testRuntimeA)
+	tmpl, _, err = r.buildActorTemplate(runner, "space", testEnvImage, testRuntimeA, substrateFeatures{})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(tmpl.Containers[0].Command[0]).To(Equal("/busybox/sh"))
 
-	_, _, err = r.buildActorTemplate(templateRunner(), "space", testEnvImage, "ghcr.io/pluralsh/devbox-runtime-core:0.12.0")
+	_, _, err = r.buildActorTemplate(templateRunner(), "space", testEnvImage, "ghcr.io/pluralsh/devbox-runtime-core:0.12.0", substrateFeatures{})
 	g.Expect(err).To(MatchError(ContainSubstring("not pinned by digest")))
 }
 
@@ -92,18 +92,18 @@ func TestDevboxActorTemplateAcrossRuntimes(t *testing.T) {
 	g := NewWithT(t)
 	r := &DevboxRunnerReconciler{}
 
-	a, hashA, err := r.buildActorTemplate(templateRunner(), "space", testEnvImage, testRuntimeA)
+	a, hashA, err := r.buildActorTemplate(templateRunner(), "space", testEnvImage, testRuntimeA, substrateFeatures{})
 	g.Expect(err).NotTo(HaveOccurred())
-	again, hashAgain, err := r.buildActorTemplate(templateRunner(), "space", testEnvImage, testRuntimeA)
+	again, hashAgain, err := r.buildActorTemplate(templateRunner(), "space", testEnvImage, testRuntimeA, substrateFeatures{})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(hashAgain).To(Equal(hashA), "the same digests are the same revision")
 	g.Expect(again.Containers[0].Command).To(Equal(a.Containers[0].Command))
 
-	b, hashB, err := r.buildActorTemplate(templateRunner(), "space", testEnvImage, testRuntimeB)
+	b, hashB, err := r.buildActorTemplate(templateRunner(), "space", testEnvImage, testRuntimeB, substrateFeatures{})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(hashB).NotTo(Equal(hashA), "a new runtime digest is a new revision")
 
-	_, hashEnv, err := r.buildActorTemplate(templateRunner(), "space", "ghcr.io/acme/env@sha256:2222", testRuntimeA)
+	_, hashEnv, err := r.buildActorTemplate(templateRunner(), "space", "ghcr.io/acme/env@sha256:2222", testRuntimeA, substrateFeatures{})
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(hashEnv).NotTo(Equal(hashA), "a new environment digest is a new revision")
 

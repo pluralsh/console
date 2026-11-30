@@ -1,9 +1,10 @@
 # agent-substrate
 
-Installs [Agent Substrate](https://github.com/agent-substrate/substrate) from the published
-`ghcr.io/agent-substrate/substrate/<image>:<tag>` images, rendering what `ate-setup` applies from
-`manifests/ate-install` plus the secrets and config it generates imperatively. The default
-`appVersion` is Substrate **v1.0.0**.
+Installs [Agent Substrate](https://github.com/agent-substrate/substrate) from the
+`ghcr.io/pluralsh/substrate/<image>:<tag>` images of Plural's fork
+([pluralsh/substrate](https://github.com/pluralsh/substrate), upstream's release branch plus privileged
+actors), rendering what `ate-setup` applies from `manifests/ate-install` plus the secrets and config it
+generates imperatively. The default `appVersion` is **v1.0.1-plural.4**.
 
 It installs:
 
@@ -24,6 +25,7 @@ It installs:
 | Secrets hook | pre-install/pre-upgrade Job creating the CA pools, JWT pool, Postgres read-write password and authentication config |
 | NetworkPolicies | Substrate's default-deny plus per-component allows, and allows for CNPG and RustFS |
 | OTel | the shared `ate-otel-config` ConfigMap |
+| Interface sentinel | the `substrate-interface` ConfigMap, naming the Substrate API flavor (`pluralsh.privileged-actors.v1`) and whether privileged actors are allowed; the deployment-operator keeps devboxes from becoming ready unless it matches |
 
 There is no Redis: Substrate keeps all its state in Postgres and object storage.
 
@@ -178,7 +180,7 @@ already have the roles and schema `ate-setup`'s bootstrap creates.
 | Extra ext_proc filter | `atenet.egress.additionalExtprocService` (e.g. `plrl-deploy-operator/devbox-egress-authz:50053`), spliced into the egress Envoy config at Substrate's `#ATE_MITM_EXTPROC_*` markers like `ate-setup` does |
 | SPIFFE IDs | `atenet.router.ingressAllowedSPIFFEIDs`, `auth.egressGatewayExtraSPIFFEIDs` (e.g. `spiffe://cluster.local/ns/plrl-deploy-operator/sa/devbox-gateway`) |
 | Route timeout | `atenet.router.routeTimeout` |
-| Preview gates | `previewGates`, passed as `--preview=` to every Substrate container. Devbox runners with `bootstrapScript`, `mise` or `repositories` need `GoldenEgressPolicy`; JuiceFS and ZeroFS homes need `ExternalVolumes`, which the chart adds itself |
+| Preview gates | `previewGates`, passed as `--preview=` to every Substrate container, plus `GoldenEgressPolicy` (devbox golden boots) and, with a home driver enabled, `ExternalVolumes` |
 | Dataplane | `atenet.dataplane: envoy` |
 | System-infra scheduling | `systemInfra.*` (`cordon` applies ate-setup's `--cordon-system-infra-components`) |
 | Telemetry | `otel.endpoint` (empty disables export), `logLevel` and per-component `logLevel` |
@@ -255,7 +257,20 @@ End to end on a cluster (e.g. `hack/kind-up.sh`), in this order:
    ```
 
    `SubstrateInstall=False` names the missing setting; fix it with a `helm upgrade` of
-   agent-substrate and the operator re-checks on its next reconcile.
+   agent-substrate and the operator re-checks on its next reconcile. `SubstrateInterface=False`
+   means the `substrate-interface` ConfigMap is missing or names an API this operator wasn't built
+   against; until it matches, the runner builds no templates and isn't Ready. Install the
+   agent-substrate chart from the same console release as the operator.
+
+### Privileged devboxes
+
+With `privilegedActors: true` (the default) the operator puts `allowPrivilegedActors: true` on each
+runner's WorkerPool and builds templates whose devbox container is privileged
+(`securityContext.privileged`), so root under sudo can run rootful Docker, kind and k3s. The sandbox,
+not the container, stays the isolation boundary. `privilegedActors: false` passes
+`--disable-privileged-actors` to ate-api-server and ate-controller, so no worker runs a privileged
+container, and the operator goes back to unprivileged boxes with a fixed set of capabilities. Toggling
+it builds a new template revision for every runner.
 
 `hack/test.sh` runs the same three checks as the operator against every `ci/` file with
 `devboxes.enabled: true`.
@@ -263,7 +278,7 @@ End to end on a cluster (e.g. `hack/kind-up.sh`), in this order:
 ### JuiceFS homes
 
 `juicefs.enabled: true` (opt-in; `juicefs.image.tag` is pinned to the chart's deployment-operator release) adds a JuiceFS filesystem a
-DevboxRunner can keep `/home/dev` in instead of in its snapshots (`spec.home.storage: JuiceFS`,
+DevboxRunner could keep `/home/dev` in instead of in its snapshots (`spec.home.storage: JuiceFS`, which DevboxRunners no longer accept: homes are [Block](#block-homes) or Snapshot;
 capped at `spec.home.size`, default `spec.resources.disk`). It reuses the chart's Postgres and
 bucket:
 
@@ -293,7 +308,7 @@ with `UNSUPPORTED` until Substrate can restore tags of templates with external v
 from older operators have a StorageClass of their own, `devbox-home.<atespace>.<template>`, with a
 `seed` parameter, which the operator deletes with the revision.
 
-The operator needs `get` and `delete` on `storageclasses.storage.k8s.io`.
+The operator needs `get` and `delete` on `storageclasses.storage.k8s.io`, and `create` for Block homes.
 
 ### ZeroFS homes
 
@@ -303,6 +318,10 @@ home is its own [ZeroFS](https://www.zerofs.net) filesystem under
 `<zerofs.prefix>/homes/<volume>/` in the snapshot bucket (or `zerofs.storageUrl`), encrypted with
 the password in `devbox-zerofs-encryption`. The secrets hook generates that secret once, or you can
 supply your own with `zerofs.encryption.existingSecret`. Losing the password loses every home.
+Both pods reach the bucket as ServiceAccount `devbox-zerofs`. Give it its own workload identity
+with list, get, put and delete on the bucket: an EKS Pod Identity association, or
+`zerofs.serviceAccount.annotations` for IRSA or Workload Identity (`zerofs.azureClientId` for Azure).
+Without one, the pods fall back to the node's credentials, and CreateVolume fails with `AccessDenied`.
 
 - **The controller** (`devbox-zerofs-controller`, unprivileged) passes a home's size and owner to
   the node and deletes the home's objects when Substrate deletes the volume. Only ate-api-server and,
@@ -315,14 +334,65 @@ supply your own with `zerofs.encryption.existingSecret`. Losing the password los
   and mounts it at atelet's staging path. Publishing bind-mounts that into the actor. Unstaging
   unmounts the home, disconnects the device and stops the writer, which flushes to the bucket, so
   the home can be staged on any other node. `updateStrategy` is `OnDelete`, because restarting the
-  plugin ends every home on the node.
+  plugin ends every home on the node. While a ZeroFS DevboxRunner exists, the deployment-operator
+  rolls outdated plugin pods one node at a time, idlest first: it drains the node's ZeroFS workers,
+  waits for their devboxes to suspend (at most its drain timeout, 30 minutes by default), deletes the
+  plugin pod, and replaces the drained workers once the new plugin is ready.
 
-A DevboxRunner uses it with `spec.home.storage: ZeroFS`. Its revisions share the runner's StorageClass
-and the gateway claims and seeds homes as with [JuiceFS](#juicefs-homes). When Substrate deletes the
-golden actor, the controller copies its objects to `<zerofs.prefix>/seeds/<seed>/`, and every later
-home of the revision starts from a server-side copy of that prefix. Snapshots don't save the home,
-and starting from a snapshot fails with `UNSUPPORTED`. Homes still count against
-`spec.resources.disk`, because each writer's cache sits on node disk.
+A DevboxRunner used it with `spec.home.storage: ZeroFS`, which DevboxRunners no longer accept (homes are
+Block or Snapshot). Its revisions share the runner's StorageClass and the gateway claims and seeds homes
+as with [JuiceFS](#juicefs-homes). When Substrate deletes the golden actor, the controller copies its
+objects to `<zerofs.prefix>/seeds/<seed>/`, and every later home of the revision starts from a
+server-side copy of that prefix. Snapshots don't save the home, and starting from a snapshot fails with
+`UNSUPPORTED`. Homes still count against `spec.resources.disk`, because each writer's cache sits on
+node disk.
+
+### Block homes
+
+`block.enabled: true` (opt-in; `block.image.tag` is pinned to the chart's deployment-operator release)
+adds a third home driver, `block.devbox.plural.sh` (StorageClass `block.storageClassName`): one disk
+per home, formatted ext4 and mounted by the node's kernel, with no userspace server or object store in
+the data path. The disks come from the CSI driver for disks the cluster already runs, the provider:
+`block.provider` (e.g. `ebs.csi.aws.com` or `pd.csi.storage.gke.io`), or by default the provisioner of
+the cluster's default StorageClass. The chart installs no provider and needs no cloud credentials: the
+provider's own install creates, attaches, formats, grows and snapshots the disks, driven through
+Kubernetes objects. The cluster must also serve VolumeSnapshots (the external-snapshotter CRDs and
+snapshot controller). `block.parameters` go to the provider for every disk, e.g. `type`, `iops`,
+`throughput` or `volumeInitializationRate`.
+
+- **The controller** (`devbox-block-controller`) records each home when Substrate creates it and
+  creates its disk on the first attach, as a PersistentVolumeClaim in the release namespace on a
+  StorageClass of the provider it creates, for the node Substrate picked. Substrate creates volumes
+  before it picks a worker, so the node isn't known any earlier. Each attach runs an anchor pod on the
+  node that mounts the claim, so the kubelet and the provider attach and mount the disk as for any pod.
+  An attach returns once the disk's VolumeAttachment is attached, and the node plugin waits for the
+  kubelet's mount; detaching deletes the anchor and waits for the disk's VolumeAttachment to go. An attach to a node in
+  another zone moves the disk there through a VolumeSnapshot. Disks grow, through their claims, to the
+  largest size any revision of their DevboxRunner asks for. The controller checks the provider when it
+  starts and every few minutes (its CSIDriver, the snapshot API and a VolumeSnapshotClass for it,
+  which it creates when there is none) and reports the result on its StorageClass, where the operator
+  reads it before a DevboxRunner uses block homes. Only ate-api-server can call it.
+- **The node plugin** (`devbox-block-node`) runs only where atelet runs. It bind-mounts the anchor's
+  mount of each disk to atelet's staging path, and gives a freshly formatted home to `block.home`'s
+  owner. It's privileged, to mount, and needs no Kubernetes API access. Restarting it doesn't end any
+  home, since the kernel owns the mounts, so it rolls normally.
+
+Anchor pods run one per running box, with `block.anchor.priorityClassName`, and count against each
+node's pod limit. Their defaults pass the restricted Pod Security Standard and the policies admission
+engines commonly ship (requests and limits, probes, non-root, a read-only root filesystem, no
+capabilities or host namespaces, their own token-less ServiceAccount). `block.anchor.podLabels`,
+`podAnnotations`, `resources`, `tolerations` and `hostNetwork` change them, and `block.anchor.overrides`
+merges any other part of the pod; the controller reads them from the `devbox-block-anchor-template`
+ConfigMap and restarts when they change. The controller and node pods take `podLabels`,
+`podAnnotations` and `resources` too, and have probes and CPU and memory limits; the node plugin is
+privileged, so admission policies need an exception for it as for ZeroFS's and JuiceFS's. DevboxRunners keep their homes on block disks by default (`spec.home.storage: Block`; `Snapshot` keeps them on the node instead), so turn on `block.enabled` with `devboxes.enabled`,
+and the operator runs one WorkerPool per zone, in the zones of the nodes its workers select (or
+`spec.workerPool.zones`, to choose them); the gateway keeps each box in its home's zone, moving a box whose
+zone was dropped. Each template revision
+gets a seeded StorageClass of its own. The first home from it is the golden
+boot's; when Substrate deletes it, the controller snapshots its disk, and every later home of the
+revision is created from that snapshot, in any zone. Snapshots of seeds no StorageClass names any more
+are deleted.
 
 ## Values
 
@@ -332,10 +402,11 @@ Every value is documented in [`values.yaml`](values.yaml) and typed in
 | Key | Default | Description |
 | --- | --- | --- |
 | `substrateVersion` | chart `appVersion` | Substrate release; image tags and feature gates follow it |
-| `image.registry` | `ghcr.io/agent-substrate/substrate` | image prefix |
+| `image.registry` | `ghcr.io/pluralsh/substrate` | image prefix |
 | `image.tag` / `images.<name>.{repository,tag,digest}` | | per-image overrides |
 | `logLevel` | `info` | default log level |
 | `previewGates` | `[]` | `--preview` gates |
+| `privilegedActors` | `true` | let WorkerPools opt into privileged containers; `false` passes `--disable-privileged-actors` to ate-api-server and ate-controller |
 | `clusterSize` | `size0` | `size0` or `size10` |
 | `systemInfra.{cordon,nodeSelector,tolerations,affinity,topologySpreadConstraints}` | | system-infra scheduling |
 | `otel.endpoint`, `otel.extraEnv` | `""` | OTLP endpoint and extra OTel env |
@@ -352,7 +423,8 @@ Every value is documented in [`values.yaml`](values.yaml) and typed in
 | `devboxes.{enabled,gatewayNamespace,routeTimeout,operatorServiceAccount}` | `false`, `plrl-deploy-operator`, `1h`, `plrl-deploy-operator/deployment-operator` | [devboxes preset](#devboxes) |
 | `k8sCredentialProvider.namespacePolicies` | `[]` | atespace allow-list |
 | `podCertificateController.*` | | namespace, workers, QPS/burst |
-| `sandboxConfigs.gvisor.enabled` / `.microvm.*` | `true` / `false` | SandboxConfigs (microVM assets must already be staged) |
+| `sandboxConfigs.gvisor.enabled` / `.microvm.*` | `true` / `false` | SandboxConfigs; microVM assets default to `<snapshot bucket>/microvm-assets/` in the backend's scheme (on Azure, the blob's https URL in `accountUrl`) |
+| `assetStaging.*` | disabled | post-install/upgrade Job that stages the microVM assets on any backend |
 | `networkPolicies.enabled` | `true` | NetworkPolicies |
 | `postgres.mode` | `cnpg` | `cnpg` or `external` |
 | `postgres.cnpg.{instances,storage,walStorage,preset,resources,parameters,affinity,backup,keepOnUninstall}` | 1 instance, 20Gi | CNPG Cluster |
@@ -371,7 +443,8 @@ Every value is documented in [`values.yaml`](values.yaml) and typed in
 - The API config and env ConfigMaps are Helm-rendered; the authentication config is written by the
   secrets hook (it needs the cluster's discovered issuer).
 - Only the Envoy dataplane is implemented; `atenet.dataplane: agentgateway` fails to render.
-- `microvm` SandboxConfig assets aren't staged by the chart (`ate-setup deploy sandboxconfig` does).
+- `microvm` SandboxConfig assets are staged by the chart's `assetStaging` Job, on S3, GCS or Azure Blob,
+  instead of `ate-setup deploy sandboxconfig` (GCS/Kind only).
 - `size10` pool parameters are added to CNPG DSNs only; external DSNs are used as given.
 - The `acr` preset reads the node's `/etc/kubernetes/azure.json`; verify it on your AKS node image.
 - CNPG backups use the in-tree `barmanObjectStore`, deprecated upstream in favour of the Barman

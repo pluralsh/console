@@ -27,12 +27,17 @@ import (
 const (
 	testAtespace = "ates-1"
 	testRunner   = "box"
+	// harnessCapacityWait is how long a resume waits for a worker with room.
+	harnessCapacityWait = 50 * time.Millisecond
 )
 
 // ---- fake daemon ----
 
 type fakeDaemon struct {
 	devboxv1.UnimplementedDaemonServer
+
+	// browserPath is the browser stream path the daemon reports (default /browser/vnc).
+	browserPath string
 
 	mu          sync.Mutex
 	initialized []*devboxv1.InitializeRequest
@@ -49,8 +54,12 @@ type fakeDaemon struct {
 	bootID string
 	// unhealthy makes Health fail, like a wedged box.
 	unhealthy bool
+	// homeError is what Health reports about the workspace volume.
+	homeError string
 	// busy makes PrepareSuspend refuse automatic suspends, as a daemon with an agent turn running does.
 	busy bool
+	// restarts is how many Initialize calls answer Unavailable, as a daemon restarting to load its home does.
+	restarts int
 
 	events   chan *devboxv1.DaemonEvent
 	breakSub chan struct{}
@@ -87,7 +96,7 @@ func (d *fakeDaemon) Health(context.Context, *devboxv1.HealthRequest) (*devboxv1
 	if len(d.initialized) == 0 {
 		return &devboxv1.HealthResponse{Status: "booting"}, nil
 	}
-	return &devboxv1.HealthResponse{Ready: true, Status: "ready"}, nil
+	return &devboxv1.HealthResponse{Ready: true, Status: "ready", HomeError: d.homeError}, nil
 }
 
 func (d *fakeDaemon) Initialize(ctx context.Context, req *devboxv1.InitializeRequest) (*devboxv1.InitializeResponse, error) {
@@ -97,6 +106,10 @@ func (d *fakeDaemon) Initialize(ctx context.Context, req *devboxv1.InitializeReq
 	if d.failInitialize > 0 {
 		d.failInitialize--
 		return nil, status.Error(codes.Internal, "state directory is from a newer daemon")
+	}
+	if d.restarts > 0 {
+		d.restarts--
+		return nil, status.Error(codes.Unavailable, "the daemon is restarting to load the home's state")
 	}
 	d.initialized = append(d.initialized, req)
 	return &devboxv1.InitializeResponse{AlreadyInitialized: len(d.initialized) > 1}, nil
@@ -120,6 +133,21 @@ func (d *fakeDaemon) CreateTerminal(_ context.Context, req *devboxv1.CreateTermi
 		id = "t1"
 	}
 	return &devboxv1.TerminalInfo{TerminalId: id}, nil
+}
+
+func (d *fakeDaemon) streamPath() string {
+	if d.browserPath != "" {
+		return d.browserPath
+	}
+	return "/browser/vnc"
+}
+
+func (d *fakeDaemon) GetBrowser(context.Context, *devboxv1.GetBrowserRequest) (*devboxv1.BrowserInfo, error) {
+	return &devboxv1.BrowserInfo{VncPath: d.streamPath()}, nil
+}
+
+func (d *fakeDaemon) StartBrowser(_ context.Context, req *devboxv1.StartBrowserRequest) (*devboxv1.BrowserInfo, error) {
+	return &devboxv1.BrowserInfo{Running: true, VncPath: d.streamPath(), Width: req.GetWidth(), Height: req.GetHeight()}, nil
 }
 
 func (d *fakeDaemon) PrepareSuspend(_ context.Context, req *devboxv1.PrepareSuspendRequest) (*devboxv1.PrepareSuspendResponse, error) {
@@ -448,7 +476,7 @@ func newHarness(t *testing.T, handler http.Handler) *harness {
 		RegistrationBackoff: 10 * time.Millisecond,
 	}, Deps{
 		Ingest:  h.ingest,
-		Actors:  actors.New(ateapi.NewControlClient(h.ate.Dial(t))).WithPollInterval(5 * time.Millisecond),
+		Actors:  actors.New(ateapi.NewControlClient(h.ate.Dial(t))).WithPollInterval(5 * time.Millisecond).WithCapacityWait(harnessCapacityWait),
 		Router:  &fakeRouter{conn: conn, baseURL: h.http.URL, rt: http.DefaultTransport},
 		Records: h.records,
 		Runners: testRunners(),

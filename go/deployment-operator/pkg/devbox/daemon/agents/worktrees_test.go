@@ -18,6 +18,9 @@ func TestThreadsGetTheirOwnWorktrees(t *testing.T) {
 		mu      sync.Mutex
 		home    string
 		created = map[string][]string{}
+		// whether the boot-time worktree reconcile would keep a thread's worktrees while they're being made
+		knows      func(string) bool
+		knownEarly = map[string]bool{}
 	)
 	h := newManagerWith(t, 4, devboxv1.BillingMode_BILLING_MODE_PROXY, func(o *Options) {
 		home = o.Home
@@ -29,17 +32,24 @@ func TestThreadsGetTheirOwnWorktrees(t *testing.T) {
 			}
 		}
 		o.Worktrees = func(id string, repos []string) (string, error) {
+			known := knows(id)
 			mu.Lock()
 			created[id] = repos
+			knownEarly[id] = known
 			mu.Unlock()
 			return filepath.Join(home, ".threads", id), nil
 		}
 	})
+	knows = h.m.KnowsThread
 
 	s := h.create(t, "t1")
 	mu.Lock()
 	got := created["t1"]
+	early := knownEarly["t1"]
 	mu.Unlock()
+	if !early || !h.m.KnowsThread("t1") || h.m.KnowsThread("nope") {
+		t.Fatalf("KnowsThread: while creating %v, after %v, unknown id %v", early, h.m.KnowsThread("t1"), h.m.KnowsThread("nope"))
+	}
 	if !slices.Equal(got, []string{"api", "console"}) {
 		t.Fatalf("t1 got worktrees of %v, want every main checkout", got)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
 
@@ -167,6 +168,13 @@ func (g *Gateway) doProvision(ctx context.Context, inst *Instance, src *startSou
 		}
 		homeDriver = d
 	}
+	if runner.Home.Storage.Zonal() && len(runner.Zones) > 0 {
+		zone, err := g.instanceZone(ctx, inst, runner)
+		if err != nil {
+			return err
+		}
+		spec.Zone = zone
+	}
 	actor, err := g.deps.Actors.CreateActor(ctx, spec)
 	if err != nil {
 		return fmt.Errorf("creating actor %s: %w", ref, err)
@@ -207,13 +215,47 @@ func (g *Gateway) applyEgress(ctx context.Context, inst *Instance) error {
 	if err != nil {
 		return err
 	}
+	inst.mu.Lock()
+	runner := inst.runner
+	inst.mu.Unlock()
 	if err := g.deps.Actors.ApplyEgressPolicy(ctx, inst.ref(), actors.EgressRules(egress.BuildPolicy(*info))); err != nil {
 		return fmt.Errorf("applying egress policy: %w", err)
+	}
+	if runner != nil {
+		inst.mu.Lock()
+		inst.egressApplied = egressInputs(runner)
+		inst.mu.Unlock()
 	}
 	if g.deps.Egress != nil {
 		g.deps.Egress.Invalidate(inst.ID)
 	}
 	return nil
+}
+
+// refreshEgress re-reads inst's runner and re-applies its egress policy when the runner's allowlist, presets,
+// cloud identities or repositories differ from what the actor's policy was built from, so live and suspended
+// boxes pick up runner edits. It compares against the applied policy rather than inst.runner, which adoption and
+// wakes refresh without re-applying; after a gateway restart that means one re-apply per box. Callers hold
+// inst.op.
+func (g *Gateway) refreshEgress(ctx context.Context, inst *Instance) error {
+	runner, err := g.deps.Runners.Get(ctx, inst.record().Runner)
+	if err != nil {
+		return err
+	}
+	inst.mu.Lock()
+	applied := inst.egressApplied
+	inst.runner = runner
+	inst.mu.Unlock()
+	if applied != nil && reflect.DeepEqual(applied, egressInputs(runner)) {
+		return nil
+	}
+	g.log.Info("re-applying egress policy", "instance", inst.ID, "runner", runner.Name, "firstSinceStart", applied == nil)
+	return g.applyEgress(ctx, inst)
+}
+
+// egressInputs are the runner fields instanceInfo builds an egress policy from.
+func egressInputs(r *Runner) any {
+	return []any{r.HTTPAllowlist, r.CloudIdentityHosts, r.AllowedRepositories, r.Repositories}
 }
 
 // wake resumes the actor, waits for its daemon and (re)initializes it. Initialize is idempotent: a restored
@@ -233,10 +275,24 @@ func (g *Gateway) wake(ctx context.Context, inst *Instance) error {
 		return fmt.Errorf("waiting for the daemon of %s: %w", ref, err)
 	}
 	g.refreshRunner(ctx, inst)
-	if _, err := daemon.Initialize(ctx, g.initRequest(inst)); err != nil {
-		return fmt.Errorf("initializing the daemon of %s: %w", ref, err)
+	for {
+		_, err := daemon.Initialize(ctx, g.initRequest(inst))
+		if err == nil {
+			return nil
+		}
+		// a daemon restored from an older snapshot than its home (a revert) restarts to load the home first
+		if status.Code(err) != codes.Unavailable {
+			return fmt.Errorf("initializing the daemon of %s: %w", ref, err)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("initializing the daemon of %s: %w", ref, errors.Join(err, ctx.Err()))
+		case <-time.After(time.Second):
+		}
+		if err := waitServing(ctx, daemon); err != nil {
+			return fmt.Errorf("waiting for the daemon of %s: %w", ref, err)
+		}
 	}
-	return nil
 }
 
 // refreshRunner rereads the instance's runner so Initialize carries current secret env; on failure the instance
@@ -435,7 +491,8 @@ func automatic(reason devboxv1.SuspendReason) bool {
 
 // recoverSuspend handles a failed SuspendActor, returning the status message to record: an actor that is
 // suspended anyway is fine, as is one left SUSPENDING, which the next resume finishes suspending first, and a
-// crashed one is reverted to its last snapshot, losing what it did since.
+// crashed one is reverted to its last snapshot, losing what it did since. A crashed actor is suspended even when
+// the revert fails: it isn't running, and the next resume re-enters the revert.
 func (g *Gateway) recoverSuspend(ctx context.Context, inst *Instance, cause error) (string, bool) {
 	ref := inst.ref()
 	a, err := g.deps.Actors.GetActor(ctx, ref)
@@ -445,11 +502,11 @@ func (g *Gateway) recoverSuspend(ctx context.Context, inst *Instance, cause erro
 	switch a.GetStatus().GetState() {
 	case ateapi.ActorState_ACTOR_STATE_SUSPENDED, ateapi.ActorState_ACTOR_STATE_SUSPENDING:
 		return "suspended after: " + cause.Error(), true
-	case ateapi.ActorState_ACTOR_STATE_CRASHED:
+	case ateapi.ActorState_ACTOR_STATE_CRASHED, ateapi.ActorState_ACTOR_STATE_REVERTING:
 		crash := a.GetStatus().GetCrash().GetMessage()
 		if err := g.deps.Actors.Revert(ctx, ref); err != nil {
-			g.log.Error(errors.Join(cause, err), "reverting crashed actor", "instance", inst.ID)
-			return "", false
+			g.log.Error(errors.Join(cause, err), "reverting crashed actor; the next resume retries it", "instance", inst.ID)
+			return crashedMessage(crash), true
 		}
 		g.log.Error(cause, "actor crashed; reverted to its last snapshot", "instance", inst.ID, "crash", crash)
 		return crashedMessage(crash), true
@@ -527,6 +584,13 @@ func (g *Gateway) resumeLocked(ctx context.Context, inst *Instance, applyUpdateP
 	case devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED:
 	default:
 		return st, status.Errorf(codes.FailedPrecondition, "instance %s is %s and can't be resumed", inst.ID, st)
+	}
+	if err := g.refreshEgress(ctx, inst); err != nil {
+		g.log.Error(err, "refreshing egress policy before resume", "instance", inst.ID)
+	}
+	g.refreshRunner(ctx, inst)
+	if err := g.repin(ctx, inst); err != nil {
+		g.log.Error(err, "moving instance out of a dropped zone; resuming in its old zone", "instance", inst.ID)
 	}
 	if applyUpdatePolicy {
 		g.updateOnResume(ctx, inst)
@@ -948,7 +1012,7 @@ func (g *Gateway) takeSnapshot(ctx context.Context, inst *Instance, req *devboxv
 }
 
 // saveHomeSeed copies a JuiceFS home, which isn't in the tag, into the snapshot's seed while the actor is still
-// suspended, so the copy matches the tag. Seeds are JuiceFS seeds, so a ZeroFS home isn't saved.
+// suspended, so the copy matches the tag. Seeds are JuiceFS seeds, so a ZeroFS or Block home isn't saved.
 func (g *Gateway) saveHomeSeed(ctx context.Context, inst *Instance, ref, tag actors.Ref) error {
 	if g.deps.Seeds == nil {
 		return nil
@@ -957,7 +1021,7 @@ func (g *Gateway) saveHomeSeed(ctx context.Context, inst *Instance, ref, tag act
 	if err != nil {
 		return fmt.Errorf("finding the home storage of %s: %w", ref, err)
 	}
-	if storage == v1alpha1.DevboxHomeZeroFS {
+	if storage == v1alpha1.DevboxHomeZeroFS || storage == v1alpha1.DevboxHomeBlock {
 		return nil
 	}
 	a, err := g.deps.Actors.GetActor(ctx, ref)

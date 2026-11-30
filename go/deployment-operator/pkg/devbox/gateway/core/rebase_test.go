@@ -315,14 +315,14 @@ func TestUpdateOnResumePolicy(t *testing.T) {
 	})
 }
 
-// No worker has room: the actor isn't crashed, so nothing is rolled back. The instance stays suspended on the
-// new revision and starts there when it is resumed again.
+// No worker has room for longer than the resume waits: the actor isn't crashed, so nothing is rolled back. The
+// instance stays suspended on the new revision and starts there when it is resumed again.
 func TestRebaseWithoutRoomStaysOnTheNewRevision(t *testing.T) {
 	h := newHarness(t, nil)
 	inst := h.running("inst-1")
 	h.release(false)
 	h.ate.FailResume = status.Error(codes.ResourceExhausted, "no worker has room for the actor")
-	h.ate.FailResumeTimes = 1
+	// No room until the test says so: longer than the harness's capacity wait.
 
 	h.rebase("inst-1", 0)
 	h.eventually("suspended on revision 3", func() bool {
@@ -337,6 +337,7 @@ func TestRebaseWithoutRoomStaysOnTheNewRevision(t *testing.T) {
 		t.Fatalf("record = %+v", rec)
 	}
 
+	h.ate.FailResume = nil
 	if _, err := h.g.ResumeInstance(context.Background(), &devboxv1.InstanceActionRequest{InstanceId: "inst-1"}); err != nil {
 		t.Fatal(err)
 	}

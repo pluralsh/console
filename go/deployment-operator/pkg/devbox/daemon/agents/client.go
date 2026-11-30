@@ -172,6 +172,7 @@ func (m *Manager) clientTerminal(ctx context.Context, c *agentConn, method strin
 		m.termMu.Lock()
 		delete(m.terms, id)
 		m.termMu.Unlock()
+		m.busyChanged()
 		return map[string]any{}, nil
 	}
 	return nil, &acp.RequestError{Code: -32601, Message: "method not found: " + method}
@@ -210,12 +211,14 @@ func (m *Manager) createClientTerminal(p acp.Object) (any, *acp.RequestError) {
 	if err := proc.Start(cmd, cmd.Start); err != nil {
 		return nil, internalError(err)
 	}
+	_ = proc.Deprioritize(cmd.Process.Pid)
 	m.termMu.Lock()
 	if m.terms == nil {
 		m.terms = map[string]*clientTerminal{}
 	}
 	m.terms[t.id] = t
 	m.termMu.Unlock()
+	m.busyChanged()
 	m.terminalEntity(t, command, args, cwd)
 	go func() {
 		err := proc.Wait(cmd)
@@ -237,6 +240,7 @@ func (m *Manager) createClientTerminal(p acp.Object) (any, *acp.RequestError) {
 		t.exit = exit
 		t.mu.Unlock()
 		close(t.done)
+		m.busyChanged()
 		m.terminalEntity(t, command, args, cwd)
 	}()
 	return map[string]any{"terminalId": t.id}, nil

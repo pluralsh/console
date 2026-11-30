@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,6 +32,10 @@ type forwarder struct {
 	received  uint64
 	ackedCond chan struct{}
 }
+
+// daemonCallTimeout bounds the forwarder's unary calls to the daemon, which can block behind a hung home; the
+// stream itself stays open so heartbeats keep arriving.
+const daemonCallTimeout = 15 * time.Second
 
 // startForwarder starts (or keeps) the instance's forwarder.
 func (g *Gateway) startForwarder(inst *Instance) {
@@ -119,7 +124,9 @@ func (f *forwarder) run() {
 	started := false
 	bootID := ""
 	for f.ctx.Err() == nil {
-		info, err := f.daemon.GetInfo(f.ctx, &devboxv1.GetInfoRequest{})
+		ictx, cancel := context.WithTimeout(f.ctx, daemonCallTimeout)
+		info, err := f.daemon.GetInfo(ictx, &devboxv1.GetInfoRequest{})
+		cancel()
 		if err == nil {
 			switch {
 			case !started:
@@ -250,6 +257,7 @@ func (f *forwarder) handle(ev *devboxv1.DaemonEvent, b *eventBatch) {
 		if hb.GetIdle() != nil {
 			f.setIdle(hb.GetIdle())
 		}
+		f.setHomeError(hb.GetHomeError())
 		return
 	}
 
@@ -331,25 +339,77 @@ func (f *forwarder) handle(ev *devboxv1.DaemonEvent, b *eventBatch) {
 	}
 }
 
+// homeCondition is the condition type the daemon reports a failed home under, set from heartbeats too since its
+// event log lives on that home.
+const homeCondition = "home_unavailable"
+
+func (f *forwarder) setHomeError(msg string) {
+	inst := f.inst
+	inst.mu.Lock()
+	if msg == "" {
+		delete(inst.conditions, homeCondition)
+	} else {
+		inst.conditions[homeCondition] = homeConditionDetail(msg)
+	}
+	inst.mu.Unlock()
+	if msg != "" {
+		f.g.remountHome(inst, msg)
+	}
+}
+
+func homeConditionDetail(msg string) *devboxv1.ErrorDetail {
+	return &devboxv1.ErrorDetail{Message: msg, Metadata: map[string]string{"type": homeCondition, "severity": "error"}}
+}
+
+// setIdle records the daemon's idle state and sends console any change clients show (idleness and busy reasons,
+// such as an agent's background commands) right away rather than with the next heartbeat.
 func (f *forwarder) setIdle(idle *devboxv1.IdleState) {
 	inst := f.inst
 	inst.mu.Lock()
-	changed := inst.idle == nil || inst.idle.GetIdle() != idle.GetIdle()
+	changed := inst.idle == nil || idleKey(inst.idle) != idleKey(idle)
 	inst.idle = idle
-	rec := inst.rec
+	inst.idleDirty = inst.idleDirty || changed
+	start := inst.idleDirty && !inst.idleReporting
+	inst.idleReporting = inst.idleReporting || start
 	inst.mu.Unlock()
-	if changed && rec.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
-		f.g.goBackground(func(ctx context.Context) {
-			f.g.report(ctx, &devboxv1.ReportInstanceStatusRequest{
-				InstanceId:       inst.ID,
-				Status:           devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING,
-				ActorId:          rec.ActorID(),
-				ImageDigest:      rec.ImageDigest,
-				TemplateRevision: rec.TemplateRevision,
-				Idle:             idle,
-			})
+	if start {
+		f.g.goBackground(f.reportIdle)
+	}
+}
+
+// reportIdle sends console the latest idle state until it has the newest: one loop per instance, so reports
+// can't land out of order and leave console with an older state.
+func (f *forwarder) reportIdle(ctx context.Context) {
+	inst := f.inst
+	for {
+		inst.mu.Lock()
+		rec, idle := inst.rec, inst.idle
+		if !inst.idleDirty || rec.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
+			inst.idleReporting = false
+			inst.mu.Unlock()
+			return
+		}
+		inst.idleDirty = false
+		inst.mu.Unlock()
+		f.g.report(ctx, &devboxv1.ReportInstanceStatusRequest{
+			InstanceId:       inst.ID,
+			Status:           devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING,
+			ActorId:          rec.ActorID(),
+			ImageDigest:      rec.ImageDigest,
+			TemplateRevision: rec.TemplateRevision,
+			Idle:             idle,
 		})
 	}
+}
+
+// idleKey identifies what clients show of an idle state: idleness and the busy reasons, not their moving deadlines.
+func idleKey(st *devboxv1.IdleState) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%v|%d", st.GetIdle(), st.GetIdleSince().AsTime().UnixNano())
+	for _, r := range st.GetBusyReasons() {
+		fmt.Fprintf(&b, "|%d:%s:%s:%s", r.GetKind(), r.GetDetail(), r.GetThreadId(), r.GetTerminalId())
+	}
+	return b.String()
 }
 
 // flush sends a batch to console's index and acknowledges it.
@@ -372,7 +432,10 @@ func (f *forwarder) flush(b *eventBatch) error {
 			return fmt.Errorf("upserting the instance index: %w", err)
 		}
 	}
-	if _, err := f.daemon.AckEvents(ctx, &devboxv1.AckEventsRequest{Offset: b.last}); err != nil {
+	actx, cancel := context.WithTimeout(ctx, daemonCallTimeout)
+	_, err := f.daemon.AckEvents(actx, &devboxv1.AckEventsRequest{Offset: b.last})
+	cancel()
+	if err != nil {
 		// Console already has everything; the daemon just keeps its log longer. Replays are idempotent.
 		g.log.V(1).Info("AckEvents failed", "instance", id, "offset", b.last, "error", err.Error())
 	}
@@ -432,5 +495,52 @@ func (g *Gateway) requestSuspend(inst *Instance, reason devboxv1.SuspendReason) 
 		if _, err := g.suspend(ctx, inst, reason); err != nil {
 			g.log.Error(err, "suspending instance", "instance", inst.ID, "reason", reason)
 		}
+	})
+}
+
+var (
+	// homeRemountGrace is how long after remounting a home the gateway ignores home errors, while the daemon's
+	// next probes clear (or confirm) the one it reported before the suspend.
+	homeRemountGrace = 3 * time.Minute
+	// homeRemountBackoff is how long after remounting a home a new failure only suspends the instance, rather
+	// than resuming it into the same failure.
+	homeRemountBackoff = 15 * time.Minute
+)
+
+// remountHome suspends and resumes an instance whose daemon reports that its home stopped taking writes, once.
+// Suspending unmounts the workspace volume (restarting a dead ZeroFS writer to flush and release it) and resuming
+// mounts it afresh. What the box wrote after the failure is lost either way.
+func (g *Gateway) remountHome(inst *Instance, why string) {
+	now := g.now()
+	inst.mu.Lock()
+	since := now.Sub(inst.homeRemounted)
+	if inst.suspending || (!inst.homeRemounted.IsZero() && since < homeRemountGrace) {
+		inst.mu.Unlock()
+		return
+	}
+	inst.suspending = true
+	resume := inst.homeRemounted.IsZero() || since > homeRemountBackoff
+	inst.mu.Unlock()
+	g.goBackground(func(ctx context.Context) {
+		defer func() {
+			inst.mu.Lock()
+			inst.suspending = false
+			inst.mu.Unlock()
+		}()
+		g.log.Info("the box's home stopped taking writes; suspending it", "instance", inst.ID, "why", why, "resume", resume)
+		st, err := g.suspend(ctx, inst, devboxv1.SuspendReason_SUSPEND_REASON_HOME_UNAVAILABLE)
+		if err != nil {
+			g.log.Error(err, "suspending instance", "instance", inst.ID, "reason", devboxv1.SuspendReason_SUSPEND_REASON_HOME_UNAVAILABLE)
+			return
+		}
+		if !resume || st != devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED {
+			return
+		}
+		if _, err := g.resume(ctx, inst); err != nil {
+			g.log.Error(err, "resuming instance after remounting its home", "instance", inst.ID)
+		}
+		inst.mu.Lock()
+		inst.homeRemounted = g.now()
+		inst.mu.Unlock()
 	})
 }

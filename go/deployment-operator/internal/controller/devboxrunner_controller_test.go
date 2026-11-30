@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -44,11 +45,11 @@ import (
 
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/block"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/guest"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/juicefs"
-	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/probe"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate/ateapi"
-	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/zerofs"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/zones"
 )
 
 const (
@@ -105,6 +106,23 @@ func startDevboxEnv(t *testing.T) *devboxEnv {
 		if err := c.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// The agent-substrate chart's sentinel; without it no runner builds templates.
+	if err := c.Create(ctx, &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: substrateInterfaceConfigMap, Namespace: "ate-system"},
+		Data:       map[string]string{"interface": substrateInterface, "version": "v1.0.1-plural.1", "privilegedActors": "true"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Every runner's homes are Block, so templates build only once the chart's class has passed its preflight.
+	if err := c.Create(ctx, &storagev1.StorageClass{
+		ObjectMeta: metav1.ObjectMeta{Name: v1alpha1.DevboxDefaultBlockStorageClass, Annotations: map[string]string{
+			block.AnnotationProvider: "ebs.csi.aws.com", block.AnnotationPreflight: block.PreflightOK,
+		}},
+		Provisioner: block.DriverName,
+		Parameters:  map[string]string{"type": "gp3"},
+	}); err != nil {
+		t.Fatal(err)
 	}
 
 	reg := httptest.NewServer(registry.New())
@@ -438,7 +456,7 @@ func TestDevboxRunnerController(t *testing.T) {
 		replicas, _, _ := unstructured.NestedInt64(pool.Object, "spec", "replicas")
 		g.Expect(replicas).To(Equal(int64(1)))
 		classes, _, _ := unstructured.NestedSlice(pool.Object, "spec", "sandboxClasses")
-		g.Expect(classes).To(ConsistOf(HaveKeyWithValue("name", "gvisor")))
+		g.Expect(classes).To(ConsistOf(And(HaveKeyWithValue("name", "gvisor"), HaveKeyWithValue("allowPrivilegedActors", true))))
 		workerImage, _, _ := unstructured.NestedString(pool.Object, "spec", "workerImage")
 		g.Expect(workerImage).To(Equal("ghcr.io/example/ateworker-gvisor@sha256:abc"))
 		g.Expect(condition(runner, v1alpha1.DevboxWorkerPoolReadyConditionType).Status).To(Equal(metav1.ConditionFalse))
@@ -524,7 +542,8 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(tmpl.WorkerSelector.MatchLabels).To(Equal(map[string]string{"devboxes.plural.sh/runner.platform": "true"}))
 		g.Expect(pool.GetLabels()).To(HaveKeyWithValue("devboxes.plural.sh/runner.platform", "true"))
 		g.Expect(tmpl.Containers[0].WakeupProbe.HttpGet.Path).To(Equal("/readyz"))
-		g.Expect(tmpl.Containers[0].GetSecurityContext().GetCapabilities().GetAdd()).To(ConsistOf("SETUID", "SETGID", "SETFCAP"))
+		g.Expect(tmpl.Containers[0].GetSecurityContext().GetPrivileged()).To(BeTrue())
+		g.Expect(tmpl.Containers[0].GetSecurityContext().GetCapabilities()).To(BeNil(), "Substrate rejects capabilities next to privileged")
 		g.Expect(tmpl.Resources.Limits.MemoryBytes).To(Equal(int64(4 << 30)))
 		g.Expect(tmpl.GoldenEgressPolicy).To(BeNil())
 
@@ -624,8 +643,10 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(runner.LatestRevision().Phase).To(Equal(v1alpha1.DevboxRevisionBuilding))
 		g.Expect(*runner.Status.TemplateRevision).To(Equal(int64(1)), "r1 keeps serving while r2 builds")
 		r2 := env.substrate.template(atespace, "platform-r2")
-		g.Expect(r2.GoldenEgressPolicy.Rules[0].Https.Hostnames).To(ContainElements("registry.npmjs.org", "proxy.golang.org", "repo.hex.pm"))
-		g.Expect(r2.GoldenEgressPolicy.Rules[0].Https.Hostnames).NotTo(ContainElement("index.crates.io"))
+		g.Expect(r2.GoldenEgressPolicy.Rules[0].Https.Hostnames).To(ContainElement("registry.npmjs.org"), "the allowlist entry wins over the package server preset")
+		passthrough := lo.FlatMap(r2.GoldenEgressPolicy.Rules, func(r *ateapi.EgressRule, _ int) []string { return r.GetTlsPassthrough().GetHostnames() })
+		g.Expect(passthrough).To(ContainElements("proxy.golang.org", "repo.hex.pm"))
+		g.Expect(passthrough).NotTo(ContainElements("registry.npmjs.org", "index.crates.io"))
 		g.Expect(r2.Containers[0].Env).To(ContainElement(&ateapi.EnvVar{Name: "MODE", Value: "dev"}))
 		g.Expect(r2.Containers[0].Env).NotTo(ContainElement(HaveField("Name", "API_TOKEN")), "secret env never enters the template")
 
@@ -822,7 +843,7 @@ func TestDevboxRunnerController(t *testing.T) {
 		env.newRunner(t, "elastic", "devbox:v1", func(r *v1alpha1.DevboxRunner) {
 			r.Spec.WorkerPool = &v1alpha1.DevboxWorkerPool{
 				Resources: &corev1.ResourceRequirements{Limits: corev1.ResourceList{
-					corev1.ResourceCPU: resource.MustParse("8"), corev1.ResourceMemory: resource.MustParse("32Gi"),
+					corev1.ResourceCPU: resource.MustParse("6"), corev1.ResourceMemory: resource.MustParse("32Gi"),
 				}},
 				DiskSize:        lo.ToPtr(resource.MustParse("110Gi")),
 				Autoscaling:     &v1alpha1.DevboxWorkerAutoscaling{MaxReplicas: 5},
@@ -831,12 +852,13 @@ func TestDevboxRunnerController(t *testing.T) {
 		})
 		runner := env.reconcile(t, "elastic", 2)
 
-		// 88Gi of disk over 28Gi per slot: 3 instances per worker, each with a third of the worker.
+		// 6 CPUs over 2 per instance (Block homes take none of the node's disk): 3 instances per worker, each with a
+		// third of the worker.
 		g.Expect(runner.Status.Capacity.InstancesPerWorker).To(Equal(int32(3)))
-		g.Expect(*runner.Status.Capacity.LimitedBy).To(Equal("disk"))
+		g.Expect(*runner.Status.Capacity.LimitedBy).To(Equal("cpu"))
 		g.Expect(runner.Status.AdditionalWorkerPools).To(Equal([]string{devboxTestNamespace + "/shared"}))
 		tmpl := env.substrate.template(*runner.Status.Atespace, "elastic-r1")
-		g.Expect(tmpl.Resources.Limits.CpuMillicores).To(Equal(int64(2666)))
+		g.Expect(tmpl.Resources.Limits.CpuMillicores).To(Equal(int64(2000)))
 		g.Expect(tmpl.Resources.Limits.MemoryBytes).To(Equal(int64((32<<30 - 128<<20) / 3 >> 20 << 20)))
 		g.Expect(tmpl.WorkerSelector.MatchLabels).To(Equal(map[string]string{"devboxes.plural.sh/runner.elastic": "true"}))
 		g.Expect(env.client.Get(ctx, client.ObjectKeyFromObject(shared), shared)).To(Succeed())
@@ -936,6 +958,93 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(shared.GetLabels()).NotTo(HaveKey("devboxes.plural.sh/runner.elastic"))
 	})
 
+	t.Run("block homes run a pool per zone sized by the zones holding homes", func(t *testing.T) {
+		g := NewWithT(t)
+		env.push(t, "devbox:v1")
+		env.newRunner(t, "zoned", "devbox:v1", func(r *v1alpha1.DevboxRunner) {
+			r.Spec.WorkerPool = &v1alpha1.DevboxWorkerPool{
+				Zones: []string{"zone-a", "zone-b", "zone-c"},
+				Resources: &corev1.ResourceRequirements{Limits: corev1.ResourceList{
+					corev1.ResourceCPU: resource.MustParse("8"), corev1.ResourceMemory: resource.MustParse("32Gi"),
+				}},
+				Autoscaling: &v1alpha1.DevboxWorkerAutoscaling{MaxReplicas: 6},
+			}
+		})
+		runner := env.reconcile(t, "zoned", 2)
+		atespace := *runner.Status.Atespace
+		var classes storagev1.StorageClassList
+		g.Expect(env.client.List(ctx, &classes, client.MatchingLabels{v1alpha1.DevboxRunnerNameLabel: "zoned"})).To(Succeed())
+		g.Expect(classes.Items).To(HaveLen(1))
+		g.Expect(classes.Items[0].Parameters).To(HaveKeyWithValue(block.ParamGroup, atespace))
+		homeSize := runner.Spec.HomeSize()
+		g.Expect(classes.Items[0].Parameters).To(HaveKeyWithValue(block.ParamSize, strconv.FormatInt(homeSize.Value(), 10)),
+			"each revision's class asks for the home size, which its disks grow to")
+		g.Expect(classes.Items[0].Parameters).To(HaveKeyWithValue("type", "gp3"))
+		g.Expect(runner.Status.WorkerPool).To(BeNil())
+		g.Expect(runner.Status.WorkerPoolZones).To(HaveLen(3))
+
+		replicas := func(zone string) int64 {
+			pool := &unstructured.Unstructured{}
+			pool.SetGroupVersionKind(workerPoolGVK)
+			g.Expect(env.client.Get(ctx, client.ObjectKey{Name: "devbox-zoned-" + zone, Namespace: devboxTestNamespace}, pool)).To(Succeed())
+			n, _, _ := unstructured.NestedInt64(pool.Object, "spec", "replicas")
+			return n
+		}
+		pool := &unstructured.Unstructured{}
+		pool.SetGroupVersionKind(workerPoolGVK)
+		g.Expect(env.client.Get(ctx, client.ObjectKey{Name: "devbox-zoned-zone-b", Namespace: devboxTestNamespace}, pool)).To(Succeed())
+		g.Expect(pool.GetLabels()).To(HaveKeyWithValue(zones.Label, "zone-b"))
+		g.Expect(pool.GetLabels()).To(HaveKeyWithValue("devboxes.plural.sh/runner.zoned", "true"))
+		selector, _, _ := unstructured.NestedStringMap(pool.Object, "spec", "template", "nodeSelector")
+		g.Expect(selector).To(Equal(map[string]string{zones.NodeLabel: "zone-b"}))
+		g.Expect([]int64{replicas("zone-a"), replicas("zone-b"), replicas("zone-c")}).To(Equal([]int64{1, 0, 0}),
+			"with no homes yet the minimum and spare go to the first zone, not to every zone")
+
+		pin := func(name, zone string) {
+			env.substrate.mu.Lock()
+			defer env.substrate.mu.Unlock()
+			if env.substrate.actors[atespace] == nil {
+				env.substrate.actors[atespace] = map[string]*ateapi.Actor{}
+			}
+			env.substrate.actors[atespace][name] = &ateapi.Actor{
+				Metadata:       &ateapi.ResourceMetadata{Atespace: atespace, Name: name},
+				WorkerSelector: zones.Selector(zone),
+				Status:         &ateapi.ActorStatus{State: ateapi.ActorState_ACTOR_STATE_SUSPENDED},
+			}
+		}
+		pin("box-1", "zone-b")
+		pin("box-2", "zone-b")
+		pin("box-3", "zone-c")
+		runner = env.reconcile(t, "zoned", 1)
+		g.Expect([]int64{replicas("zone-a"), replicas("zone-b"), replicas("zone-c")}).To(Equal([]int64{0, 1, 0}),
+			"the minimum and spare follow the zone holding the most homes")
+
+		demand := &zones.Demand{Client: env.client, Namespace: devboxTestNamespace}
+		g.Expect(demand.Want(ctx, atespace, "box-3", "zone-c")).To(Succeed())
+		runner = env.reconcile(t, "zoned", 1)
+		g.Expect(replicas("zone-c")).To(Equal(int64(1)), "an instance waiting for a worker grows its zone")
+		zoneC, _ := lo.Find(runner.Status.Capacity.Zones, func(z v1alpha1.DevboxZoneCapacity) bool { return z.Zone == "zone-c" })
+		g.Expect(zoneC).To(Equal(v1alpha1.DevboxZoneCapacity{Zone: "zone-c", DesiredWorkers: 1, Homes: 1, WaitingInstances: 1}))
+		g.Expect(demand.Done(ctx, atespace, "box-3")).To(Succeed())
+
+		runner = env.get(t, "zoned")
+		runner.Spec.WorkerPool.Zones = []string{"zone-a", "zone-b"}
+		g.Expect(env.client.Update(ctx, runner)).To(Succeed())
+		runner = env.reconcile(t, "zoned", 1)
+		g.Expect(runner.Status.WorkerPoolZones).To(ContainElement(v1alpha1.DevboxWorkerPoolZone{Zone: "zone-c", WorkerPool: devboxTestNamespace + "/devbox-zoned-zone-c"}),
+			"a dropped zone keeps its pool while it holds a home")
+
+		env.substrate.mu.Lock()
+		delete(env.substrate.actors[atespace], "box-3")
+		env.substrate.mu.Unlock()
+		runner = env.reconcile(t, "zoned", 1)
+		g.Expect(runner.Status.WorkerPoolZones).To(HaveLen(2))
+		gone := &unstructured.Unstructured{}
+		gone.SetGroupVersionKind(workerPoolGVK)
+		err := env.client.Get(ctx, client.ObjectKey{Name: "devbox-zoned-zone-c", Namespace: devboxTestNamespace}, gone)
+		g.Expect(apierrors.IsNotFound(err) || gone.GetDeletionTimestamp() != nil).To(BeTrue(), "and loses it once it holds none")
+	})
+
 	t.Run("delete drains running instances, waits for snapshots, then cleans up", func(t *testing.T) {
 		g := NewWithT(t)
 		runner := env.get(t, "platform")
@@ -991,9 +1100,44 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(policy.GetOwnerReferences()).To(HaveLen(len(gateway.GetOwnerReferences())))
 	})
 
+	t.Run("a home StorageClass from the wrong driver is rejected", func(t *testing.T) {
+		g := NewWithT(t)
+		env.push(t, "devbox:v1")
+		g.Expect(env.client.Create(ctx, &storagev1.StorageClass{
+			ObjectMeta:  metav1.ObjectMeta{Name: v1alpha1.DevboxDefaultJuiceFSStorageClass},
+			Provisioner: juicefs.DriverName,
+		})).To(Succeed())
+		env.newRunner(t, "mismatch", "devbox:v1", func(r *v1alpha1.DevboxRunner) {
+			r.Spec.Home = &v1alpha1.DevboxHome{StorageClassName: lo.ToPtr(v1alpha1.DevboxDefaultJuiceFSStorageClass)}
+		})
+		env.reconcile(t, "mismatch", 1)
+		_, _ = env.r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKey{Name: "mismatch"}})
+		runner := env.get(t, "mismatch")
+		g.Expect(condition(runner, v1alpha1.DevboxTemplateReadyConditionType).Message).
+			To(ContainSubstring("StorageClass devbox-juicefs is provisioned by " + juicefs.DriverName + ", not " + block.DriverName))
+		g.Expect(runner.Status.Revisions).To(BeEmpty())
+	})
+
+	t.Run("a Snapshot home stays on the node in a durable dir", func(t *testing.T) {
+		g := NewWithT(t)
+		env.push(t, "devbox:v1")
+		env.newRunner(t, "local", "devbox:v1", func(r *v1alpha1.DevboxRunner) {
+			r.Spec.Home = &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeSnapshot)}
+		})
+		runner := env.reconcile(t, "local", 2)
+		g.Expect(runner.Status.Revisions).To(HaveLen(1))
+		rev := runner.Status.Revisions[0]
+		g.Expect(rev.HomeStorage).To(BeNil(), "an unset revision home storage means Snapshot")
+		tmpl := env.substrate.template(*runner.Status.Atespace, rev.Name)
+		home, _ := lo.Find(tmpl.Volumes, func(v *ateapi.Volume) bool { return v.Name == devboxHomeVolume })
+		g.Expect(home.GetDurableDir()).NotTo(BeNil())
+		g.Expect(home.GetExternal()).To(BeNil())
+		g.Expect(runner.Status.WorkerPoolZones).To(BeEmpty(), "homes on the node aren't zonal")
+	})
+
 	t.Run("deleting the last runner removes the gateway", func(t *testing.T) {
 		g := NewWithT(t)
-		for _, name := range []string{"custom", "scheduled", "elastic", "rebuild"} {
+		for _, name := range []string{"custom", "scheduled", "elastic", "rebuild", "mismatch", "zoned", "local"} {
 			g.Expect(env.client.Delete(ctx, env.get(t, name))).To(Succeed())
 			_, err := env.r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKey{Name: name}})
 			g.Expect(err).NotTo(HaveOccurred())
@@ -1028,6 +1172,8 @@ func TestDevboxRunnerRuntime(t *testing.T) {
 		env.push(t, "devbox:v1")
 		env.newRunner(t, "daemon", "devbox:v1", func(r *v1alpha1.DevboxRunner) {
 			r.Spec.ImageUpdatePolicy = &v1alpha1.DevboxImageUpdatePolicy{Mode: lo.ToPtr(v1alpha1.DevboxImageUpdatePinned)}
+			// Block revisions each name a StorageClass of their own, so their volumes differ.
+			r.Spec.Home = &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeSnapshot)}
 		})
 		runner := env.reconcile(t, "daemon", 2)
 		g.Expect(runner.Status.Revisions).To(HaveLen(1))
@@ -1103,137 +1249,6 @@ func TestDevboxRunnerRuntime(t *testing.T) {
 }
 
 // External homes: every revision names the runner's StorageClass.
-func TestDevboxRunnerHomes(t *testing.T) {
-	env := startDevboxEnv(t)
-	ctx := context.Background()
-
-	t.Run("a JuiceFS home names the runner's StorageClass in every revision", func(t *testing.T) {
-		g := NewWithT(t)
-		env.push(t, "devbox:v1")
-		env.newRunner(t, "juicefs", "devbox:v1", func(r *v1alpha1.DevboxRunner) {
-			r.Spec.Home = &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeJuiceFS), Size: lo.ToPtr(resource.MustParse("100Gi"))}
-		})
-		env.reconcile(t, "juicefs", 1)
-		_, _ = env.r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKey{Name: "juicefs"}})
-		runner := env.get(t, "juicefs")
-		g.Expect(condition(runner, v1alpha1.DevboxTemplateReadyConditionType).Message).To(ContainSubstring("StorageClass devbox-juicefs for JuiceFS homes doesn't exist"))
-		g.Expect(runner.Status.Revisions).To(BeEmpty())
-
-		g.Expect(env.client.Create(ctx, &storagev1.StorageClass{
-			ObjectMeta:  metav1.ObjectMeta{Name: v1alpha1.DevboxDefaultJuiceFSStorageClass},
-			Provisioner: juicefs.DriverName,
-			Parameters:  map[string]string{juicefs.ParamUID: "1000"},
-		})).To(Succeed())
-		runner = env.reconcile(t, "juicefs", 1)
-		g.Expect(runner.Status.Revisions).To(HaveLen(1))
-		rev := runner.Status.Revisions[0]
-		g.Expect(rev.HomeStorage).To(HaveValue(Equal(v1alpha1.DevboxHomeJuiceFS)))
-		g.Expect(rev.HomeStorageClass).To(HaveValue(Equal(v1alpha1.DevboxDefaultJuiceFSStorageClass)))
-		g.Expect(rev.HomeSize).To(HaveValue(Equal(resource.MustParse("100Gi"))))
-		atespace := *runner.Status.Atespace
-
-		tmpl := env.substrate.template(atespace, rev.Name)
-		home, _ := lo.Find(tmpl.Volumes, func(v *ateapi.Volume) bool { return v.Name == devboxHomeVolume })
-		g.Expect(home.GetExternal().GetTemplate().GetCapacityBytes()).To(Equal(int64(100 << 30)))
-		g.Expect(home.GetExternal().GetTemplate().GetStorageClassName()).To(Equal(v1alpha1.DevboxDefaultJuiceFSStorageClass))
-		g.Expect(env.substrate.previews[rev.Name]).To(BeTrue())
-		g.Expect(rev.HomeSeed).To(HaveValue(Equal("golden." + tmpl.GetMetadata().GetUid())))
-
-		hash := rev.Hash
-		gatewayEnv := func() []corev1.EnvVar {
-			d := &appsv1.Deployment{}
-			g.Expect(env.client.Get(ctx, client.ObjectKey{Name: devboxGatewayName, Namespace: devboxTestNamespace}, d)).To(Succeed())
-			return d.Spec.Template.Spec.Containers[0].Env
-		}
-		g.Expect(gatewayEnv()).NotTo(ContainElement(HaveField("Name", "DEVBOX_JUICEFS_ADDRESS")), "no JuiceFS controller, no seeds")
-		g.Expect(env.client.Create(ctx, &corev1.Service{
-			ObjectMeta: metav1.ObjectMeta{Name: devboxJuiceFSService, Namespace: "ate-system"},
-			Spec:       corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: "grpc", Port: devboxHomeDriverPort}}},
-		})).To(Succeed())
-		runner = env.reconcile(t, "juicefs", 1)
-		g.Expect(runner.Status.Revisions).To(HaveLen(1), "the per-revision class doesn't change the template hash")
-		g.Expect(runner.Status.Revisions[0].Hash).To(Equal(hash))
-		g.Expect(gatewayEnv()).To(ContainElement(corev1.EnvVar{Name: "DEVBOX_JUICEFS_ADDRESS", Value: "devbox-juicefs.ate-system.svc:9820"}))
-
-		// The probe starts its actor from the golden home's seed. When the golden home wasn't captured, the
-		// revision is built again, once.
-		failProbe := func(revision int64) {
-			t.Helper()
-			cm := &corev1.ConfigMap{}
-			g.Expect(env.client.Get(ctx, client.ObjectKey{Name: DevboxProbeConfigMapName("juicefs", revision), Namespace: devboxTestNamespace}, cm)).To(Succeed())
-			var req DevboxProbeRequest
-			g.Expect(json.Unmarshal([]byte(cm.Data[DevboxProbeRequestKey]), &req)).To(Succeed())
-			g.Expect(req.HomeSeed).To(Equal(*runner.RevisionByNumber(revision).HomeSeed))
-			g.Expect(req.HomeBytes).To(Equal(int64(100 << 30)))
-			cm.Annotations = map[string]string{DevboxProbeStateAnnotation: DevboxProbeStateFailed}
-			cm.Data[DevboxProbeErrorKey] = probe.ErrHomeSeedMissing + " (seed golden.x)"
-			g.Expect(env.client.Update(ctx, cm)).To(Succeed())
-		}
-		env.substrate.finishGoldenBoot(atespace, rev.Name)
-		runner = env.reconcile(t, "juicefs", 1)
-		failProbe(1)
-		runner = env.reconcile(t, "juicefs", 2)
-		rebuilt := runner.RevisionByNumber(2)
-		g.Expect(rebuilt).NotTo(BeNil(), "revision 1 is retired and built again")
-		g.Expect(rebuilt.Message).To(HaveValue(Equal(devboxHomeSeedRebuilt)))
-		g.Expect(rebuilt.HomeSeed).NotTo(Equal(rev.HomeSeed), "a new template, so a new seed")
-
-		env.substrate.finishGoldenBoot(atespace, rebuilt.Name)
-		runner = env.reconcile(t, "juicefs", 1)
-		failProbe(2)
-		runner = env.reconcile(t, "juicefs", 1)
-		g.Expect(runner.RevisionByNumber(2).Phase).To(Equal(v1alpha1.DevboxRevisionFailed), "a second miss fails")
-	})
-
-	t.Run("a ZeroFS home names the runner's StorageClass in every revision", func(t *testing.T) {
-		g := NewWithT(t)
-		env.push(t, "devbox:v1")
-		env.newRunner(t, "zerofs", "devbox:v1", func(r *v1alpha1.DevboxRunner) {
-			r.Spec.Home = &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeZeroFS), Size: lo.ToPtr(resource.MustParse("20Gi"))}
-		})
-		env.reconcile(t, "zerofs", 1)
-		_, _ = env.r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKey{Name: "zerofs"}})
-		runner := env.get(t, "zerofs")
-		g.Expect(condition(runner, v1alpha1.DevboxTemplateReadyConditionType).Message).
-			To(ContainSubstring("StorageClass devbox-zerofs for ZeroFS homes doesn't exist; enable zerofs in the agent-substrate chart"))
-		g.Expect(runner.Status.Revisions).To(BeEmpty())
-
-		g.Expect(env.client.Create(ctx, &storagev1.StorageClass{
-			ObjectMeta:  metav1.ObjectMeta{Name: v1alpha1.DevboxDefaultZeroFSStorageClass},
-			Provisioner: zerofs.DriverName,
-			Parameters:  map[string]string{"csi.storage.k8s.io/fstype": "ext4"},
-		})).To(Succeed())
-		runner = env.reconcile(t, "zerofs", 1)
-		g.Expect(runner.Status.Revisions).To(HaveLen(1))
-		rev := runner.Status.Revisions[0]
-		g.Expect(rev.HomeStorage).To(HaveValue(Equal(v1alpha1.DevboxHomeZeroFS)))
-		g.Expect(rev.HomeStorageClass).To(HaveValue(Equal(v1alpha1.DevboxDefaultZeroFSStorageClass)))
-		atespace := *runner.Status.Atespace
-
-		tmpl := env.substrate.template(atespace, rev.Name)
-		home, _ := lo.Find(tmpl.Volumes, func(v *ateapi.Volume) bool { return v.Name == devboxHomeVolume })
-		g.Expect(home.GetDurableDir()).To(BeNil())
-		g.Expect(home.GetExternal().GetTemplate().GetCapacityBytes()).To(Equal(int64(20 << 30)))
-		g.Expect(home.GetExternal().GetTemplate().GetStorageClassName()).To(Equal(v1alpha1.DevboxDefaultZeroFSStorageClass))
-		g.Expect(env.substrate.previews[rev.Name]).To(BeTrue())
-		g.Expect(rev.HomeSeed).To(HaveValue(Equal("golden." + tmpl.GetMetadata().GetUid())))
-	})
-
-	t.Run("a home StorageClass from the wrong driver is rejected", func(t *testing.T) {
-		g := NewWithT(t)
-		env.push(t, "devbox:v1")
-		env.newRunner(t, "mismatch", "devbox:v1", func(r *v1alpha1.DevboxRunner) {
-			r.Spec.Home = &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeZeroFS), StorageClassName: lo.ToPtr(v1alpha1.DevboxDefaultJuiceFSStorageClass)}
-		})
-		env.reconcile(t, "mismatch", 1)
-		_, _ = env.r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKey{Name: "mismatch"}})
-		runner := env.get(t, "mismatch")
-		g.Expect(condition(runner, v1alpha1.DevboxTemplateReadyConditionType).Message).
-			To(ContainSubstring("StorageClass devbox-juicefs is provisioned by " + juicefs.DriverName + ", not " + zerofs.DriverName))
-		g.Expect(runner.Status.Revisions).To(BeEmpty())
-	})
-}
-
 func TestDevboxRunnerAgentsNotAllowed(t *testing.T) {
 	g := NewWithT(t)
 	env := startDevboxEnv(t)
@@ -1302,4 +1317,76 @@ func TestDevboxSubstrateInstallCheck(t *testing.T) {
 	problems, err = env.r.substrateInstallProblems(ctx)
 	g.Expect(err).NotTo(HaveOccurred())
 	g.Expect(problems).To(BeEmpty())
+}
+
+func TestDevboxSubstrateInterfaceCheck(t *testing.T) {
+	env := startDevboxEnv(t)
+	ctx := context.Background()
+	setInterface := func(t *testing.T, data map[string]string) {
+		cm := &corev1.ConfigMap{}
+		if err := env.client.Get(ctx, client.ObjectKey{Name: substrateInterfaceConfigMap, Namespace: "ate-system"}, cm); err != nil {
+			t.Fatal(err)
+		}
+		if data == nil {
+			if err := env.client.Delete(ctx, cm); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		cm.Data = data
+		if err := env.client.Update(ctx, cm); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("a privileged-actors Substrate makes boxes privileged", func(t *testing.T) {
+		g := NewWithT(t)
+		runner := &v1alpha1.DevboxRunner{}
+		features, ok, err := env.r.checkSubstrateInterface(ctx, runner)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(ok).To(BeTrue())
+		g.Expect(features.Privileged).To(BeTrue())
+		g.Expect(condition(runner, v1alpha1.DevboxSubstrateInterfaceConditionType)).To(HaveField("Status", metav1.ConditionTrue))
+		g.Expect(devboxSecurityContext(features).GetPrivileged()).To(BeTrue())
+	})
+
+	t.Run("disabled privileged actors fall back to capabilities", func(t *testing.T) {
+		g := NewWithT(t)
+		setInterface(t, map[string]string{"interface": substrateInterface, "version": "v1.0.1-plural.1", "privilegedActors": "false"})
+		runner := &v1alpha1.DevboxRunner{}
+		features, ok, err := env.r.checkSubstrateInterface(ctx, runner)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(ok).To(BeTrue())
+		g.Expect(features.Privileged).To(BeFalse())
+		sc := devboxSecurityContext(features)
+		g.Expect(sc.GetPrivileged()).To(BeFalse())
+		g.Expect(sc.GetCapabilities().GetAdd()).To(ConsistOf("SETUID", "SETGID", "SETFCAP", "DAC_OVERRIDE"))
+	})
+
+	t.Run("another interface blocks the runner", func(t *testing.T) {
+		g := NewWithT(t)
+		setInterface(t, map[string]string{"interface": "pluralsh.privileged-actors.v2", "version": "v1.1.0-plural.1"})
+		runner := &v1alpha1.DevboxRunner{}
+		_, ok, err := env.r.checkSubstrateInterface(ctx, runner)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(ok).To(BeFalse())
+		c := condition(runner, v1alpha1.DevboxSubstrateInterfaceConditionType)
+		g.Expect(c.Status).To(Equal(metav1.ConditionFalse))
+		g.Expect(c.Message).To(And(ContainSubstring("pluralsh.privileged-actors.v2"), ContainSubstring(substrateInterface)))
+	})
+
+	t.Run("a missing sentinel keeps the runner from becoming ready", func(t *testing.T) {
+		g := NewWithT(t)
+		setInterface(t, nil)
+		env.push(t, "devbox:v1")
+		runner := env.newRunner(t, "unregistered", "devbox:v1")
+		runner = env.reconcile(t, runner.Name, 3)
+		c := condition(runner, v1alpha1.DevboxSubstrateInterfaceConditionType)
+		g.Expect(c.Status).To(Equal(metav1.ConditionFalse))
+		g.Expect(c.Message).To(ContainSubstring("no ConfigMap ate-system/substrate-interface"))
+		g.Expect(runner.Status.Revisions).To(BeEmpty(), "no template is built against an unknown Substrate")
+		ready := condition(runner, v1alpha1.ReadyConditionType)
+		g.Expect(ready.Status).To(Equal(metav1.ConditionFalse))
+		g.Expect(ready.Message).To(ContainSubstring(string(v1alpha1.DevboxSubstrateInterfaceConditionType)))
+	})
 }

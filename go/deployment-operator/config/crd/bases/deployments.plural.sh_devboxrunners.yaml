@@ -111,10 +111,25 @@ spec:
                 x-kubernetes-validations:
                 - message: exactly one agent must be marked default
                   rule: self.filter(a, has(a.default) && a.default).size() == 1
+              allowPublicEgress:
+                description: |-
+                  AllowPublicEgress lets instances (and the golden boot) reach any host on ports 443 and 80, instead of only
+                  the allowlist and presets. HTTPS to hosts no other rule names is tunneled without interception, so those
+                  sites see their real certificates; the hosts egress injects credentials for (SCM, console, cloud identity,
+                  subscription billing) keep their specific rules, so credentials are still only sent where they belong.
+
+                  Security: this removes egress as a guardrail against exfiltration. An agent, a compromised dependency or a
+                  prompt injection in a page the agent reads can send workspace code, environment secrets and anything else in
+                  the box to an arbitrary server. Wildcard rules match names, not addresses, so names that resolve inside the
+                  cluster or private network (e.g. <svc>.<ns>.svc.cluster.local, internal DNS zones) become reachable on these
+                  ports too, subject only to your NetworkPolicies. Only enable it where boxes run code and agents you trust
+                  with that reach: sandboxed clusters with no sensitive internal services, demo or personal environments.
+                type: boolean
               allowedRepositories:
                 description: |-
                   AllowedRepositories the git repositories allowed to be used with this devbox,
-                  with the same semantics as AgentRuntime.spec.allowedRepositories.
+                  with the same semantics as AgentRuntime.spec.allowedRepositories. The golden boot clones each one that
+                  repositories doesn't list, from its default branch.
                 items:
                   type: string
                 type: array
@@ -338,25 +353,22 @@ spec:
                     anyOf:
                     - type: integer
                     - type: string
-                    description: |-
-                      Size is the most a JuiceFS or ZeroFS home may hold: a JuiceFS quota, or the size of the ZeroFS block device.
+                    description: Size is the size of each Block home's cloud disk.
                       Defaults to spec.resources.disk.
                     pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                     x-kubernetes-int-or-string: true
                   storage:
-                    default: Snapshot
-                    description: |-
-                      Storage defaults to Snapshot. Changing it rolls a new revision, and instances moved to it start with a fresh
-                      home.
+                    default: Block
+                    description: Storage defaults to Block. Changing it rolls a new
+                      revision, and instances moved to it start with a fresh home.
                     enum:
+                    - Block
                     - Snapshot
-                    - JuiceFS
-                    - ZeroFS
                     type: string
                   storageClassName:
                     description: |-
-                      StorageClassName is the JuiceFS or ZeroFS StorageClass. Defaults to the agent-substrate chart's
-                      devbox-juicefs or devbox-zerofs.
+                      StorageClassName is the block driver's StorageClass for Block homes. Defaults to the agent-substrate chart's
+                      devbox-block.
                     type: string
                 type: object
               httpAllowlist:
@@ -364,6 +376,11 @@ spec:
                   top of the built-in ones.
                 items:
                   properties:
+                    cleartext:
+                      description: |-
+                        Cleartext allows plain HTTP, e.g. apt mirrors on port 80. Passthrough only matches TLS, so plain HTTP needs
+                        this instead.
+                      type: boolean
                     host:
                       description: Host is a hostname or a *.suffix wildcard.
                       minLength: 1
@@ -373,7 +390,7 @@ spec:
                         credential injection or request authz).
                       type: boolean
                     port:
-                      default: 443
+                      description: Port defaults to 443, or 80 for cleartext entries.
                       format: int32
                       maximum: 65535
                       minimum: 1
@@ -381,6 +398,10 @@ spec:
                   required:
                   - host
                   type: object
+                  x-kubernetes-validations:
+                  - message: passthrough and cleartext are mutually exclusive
+                    rule: '!(has(self.passthrough) && self.passthrough && has(self.cleartext)
+                      && self.cleartext)'
                 maxItems: 256
                 type: array
               idlePolicy:
@@ -491,11 +512,50 @@ spec:
               name:
                 description: Name of the Devbox in console. Defaults to metadata.name.
                 type: string
+              oauthProviders:
+                description: |-
+                  OAuthProviders opens egress to identity providers' sign-in pages, token endpoints and the assets their
+                  login flows load, so apps under development can sign in through the box's browser. All are off unless
+                  set to true.
+                properties:
+                  apple:
+                    description: 'Apple: Sign in with Apple.'
+                    type: boolean
+                  auth0:
+                    description: 'Auth0: any Auth0 tenant, in every region, and Auth0''s
+                      CDN. Custom domains need httpAllowlist entries.'
+                    type: boolean
+                  github:
+                    description: 'GitHub: github.com sign-in and OAuth apps, the API,
+                      and the assets and avatars its pages load.'
+                    type: boolean
+                  gitlab:
+                    description: 'GitLab: gitlab.com sign-in and OAuth applications,
+                      and its asset hosts.'
+                    type: boolean
+                  google:
+                    description: |-
+                      Google: Google sign-in, its OAuth and OpenID Connect endpoints, and the scripts, fonts and avatars its
+                      pages load.
+                    type: boolean
+                  microsoft:
+                    description: |-
+                      Microsoft: Entra ID (work and school accounts), personal Microsoft accounts, Microsoft Graph and the CDNs
+                      their sign-in pages load from.
+                    type: boolean
+                  okta:
+                    description: 'Okta: any Okta or Okta Workforce tenant and Okta''s
+                      CDN. Custom sign-in domains need httpAllowlist entries.'
+                    type: boolean
+                type: object
               ociRegistries:
                 default: {}
                 description: |-
-                  OCIRegistries opens egress to public container registries, for pulling images with podman, docker,
+                  OCIRegistries opens egress to public container registries, for pulling images with docker, kind,
                   crane or helm. Docker Hub and GitHub Container Registry are on unless set to false.
+                  Like package servers, their TLS passes through the egress proxy uninspected, so kind nodes and nested
+                  containers that don't trust the box's egress CA can pull. An httpAllowlist entry for one of their hosts takes
+                  precedence.
                 properties:
                   dockerHub:
                     default: true
@@ -540,9 +600,17 @@ spec:
               packageServers:
                 default: {}
                 description: |-
-                  PackageServers opens egress to public package registries by ecosystem. Go, Rust, JavaScript, Java, Elixir
-                  and Python are on unless set to false.
+                  PackageServers opens egress to public package registries by ecosystem. All but Mise are on unless set to
+                  false. Their TLS passes through the egress proxy uninspected, since they're fetched without credentials, so
+                  clients that don't trust the box's egress CA (docker build steps, tools with bundled roots) reach
+                  them too. An httpAllowlist entry for one of their hosts takes precedence.
                 properties:
+                  debian:
+                    default: true
+                    description: |-
+                      Debian: the Debian archive and security mirrors apt uses, on 443 and on 80, where Debian images point apt
+                      by default (including docker build steps, which can't verify HTTPS before ca-certificates is installed).
+                    type: boolean
                   dotnet:
                     default: true
                     description: 'Dotnet: NuGet and .NET releases.'
@@ -589,12 +657,21 @@ spec:
                     default: true
                     description: 'Rust: crates.io and rustup.'
                     type: boolean
+                  terraform:
+                    default: true
+                    description: |-
+                      Terraform: the Terraform Registry and HashiCorp releases, where `terraform init` resolves every provider and
+                      downloads HashiCorp's own (aws, google, azurerm, kubernetes, helm, ...) and where Terraform itself is
+                      released. Partner and community providers and registry modules download from GitHub: Mise opens it on boxes
+                      without a GitHub SCM connection, and with one the provider's repository has to be allowed.
+                    type: boolean
                 type: object
               repositories:
                 description: |-
                   Repositories are cloned into the home during the golden boot, with the box's SCM connections, so every
                   instance starts with them checked out, along with whatever bootstrapScript builds in them. Each instance
-                  fetches them again when it first boots. When allowedRepositories is set, each must be on it.
+                  fetches them again when it first boots. When allowedRepositories is set, each must be on it, and entries of
+                  allowedRepositories missing here are cloned too; list one here to pick its branch or description.
                 items:
                   description: DevboxRepository is a repository the golden boot clones.
                   properties:
@@ -1053,8 +1130,9 @@ spec:
                     type: object
                   sandboxClass:
                     default: gvisor
-                    description: SandboxClass is the isolation technology. Immutable
-                      once the WorkerPool exists.
+                    description: |-
+                      SandboxClass is the isolation technology. Immutable once the WorkerPool exists. Docker in the devbox-fat
+                      image only runs on microvm, and only where Agent Substrate allows privileged actors.
                     enum:
                     - gvisor
                     - microvm
@@ -1119,6 +1197,20 @@ spec:
                     description: WorkerImage overrides the Substrate worker image
                       configured on the operator for the sandbox class.
                     type: string
+                  zones:
+                    description: |-
+                      Zones runs one WorkerPool per zone instead of one pool, each pinned to its zone's nodes with
+                      topology.kubernetes.io/zone. Block homes run that way without it too, in the zones of the nodes matching
+                      NodeSelector (or of every node, before any matches): a home's disk lives in one zone, and the gateway keeps
+                      each instance in its home's zone, packing new instances into the zone that already holds the most. Set it
+                      to choose the zones instead. Replicas and Autoscaling are totals across the zones: the minimum and the spare
+                      instance slots go only to zones holding homes, not to every zone.
+                    items:
+                      pattern: ^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$
+                      type: string
+                    maxItems: 6
+                    type: array
+                    x-kubernetes-list-type: set
                 type: object
                 x-kubernetes-validations:
                 - message: autoscaling.minReplicas must not exceed maxReplicas
@@ -1227,6 +1319,47 @@ spec:
                       DrainingWorkers those being removed.
                     format: int32
                     type: integer
+                  zones:
+                    description: |-
+                      Zones breaks the autoscaler's view down by zone when the runner runs a pool per zone; the fields above are
+                      totals.
+                    items:
+                      description: DevboxZoneCapacity is one zone's WorkerPool as
+                        the autoscaler sees it.
+                      properties:
+                        desiredWorkers:
+                          format: int32
+                          type: integer
+                        homes:
+                          description: |-
+                            Homes are the instances whose home lives in the zone, RunningInstances those running there, and
+                            WaitingInstances those waiting for a worker there.
+                          format: int32
+                          type: integer
+                        runningInstances:
+                          format: int32
+                          type: integer
+                        waitingInstances:
+                          format: int32
+                          type: integer
+                        workers:
+                          description: Workers are the zone's schedulable workers,
+                            DesiredWorkers the autoscaler's target for them.
+                          format: int32
+                          type: integer
+                        zone:
+                          type: string
+                      required:
+                      - desiredWorkers
+                      - homes
+                      - runningInstances
+                      - workers
+                      - zone
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - zone
+                    x-kubernetes-list-type: map
                 required:
                 - instancesPerWorker
                 type: object
@@ -1367,9 +1500,8 @@ spec:
                       description: HomeStorage is where this revision's template keeps
                         /home/dev; unset means Snapshot.
                       enum:
+                      - Block
                       - Snapshot
-                      - JuiceFS
-                      - ZeroFS
                       type: string
                     homeStorageClass:
                       description: |-
@@ -1421,8 +1553,36 @@ spec:
                 format: int64
                 type: integer
               workerPool:
-                description: WorkerPool is the namespaced name of the Substrate WorkerPool.
+                description: WorkerPool is the namespaced name of the Substrate WorkerPool,
+                  unset when the runner runs a pool per zone.
                 type: string
+              workerPoolZones:
+                description: |-
+                  WorkerPoolZones are the runner's WorkerPools when it runs one per zone, including pools of zones dropped
+                  from Zones that still hold instances' homes.
+                items:
+                  description: DevboxWorkerPoolZone is the WorkerPool of one zone.
+                  properties:
+                    workerPool:
+                      description: WorkerPool is the pool's namespace/name.
+                      type: string
+                    zone:
+                      type: string
+                  required:
+                  - workerPool
+                  - zone
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - zone
+                x-kubernetes-list-type: map
+              zones:
+                description: |-
+                  Zones are the zones the runner runs a WorkerPool in and places new instances in: spec.workerPool.zones, or
+                  for Block homes without them, the zones the operator found the runner's nodes in.
+                items:
+                  type: string
+                type: array
             type: object
         type: object
     served: true

@@ -433,6 +433,45 @@ func testCA(t *testing.T) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
+// A box reverted to its golden (or an earlier) memory snapshot keeps its home: the restored process must reload
+// the home rather than initialize over it with the threads and log it remembers.
+func TestADaemonOlderThanItsHomeRestartsInsteadOfInitializing(t *testing.T) {
+	cfg := testConfig(t, t.TempDir())
+	reexecs := make(chan struct{}, 1)
+	cfg.Reexec = func() error { reexecs <- struct{}{}; return nil }
+	golden := start(t, cfg)
+	ctx := ctxT(t)
+
+	// the box ran on this home after the golden snapshot, initialized by processes this one never was
+	if err := os.WriteFile(filepath.Join(cfg.StateDir, "epoch"), []byte("later\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	init := &devboxv1.InitializeRequest{InstanceId: "inst-1"}
+	if _, err := golden.client.Initialize(ctx, init); status.Code(err) != codes.Unavailable {
+		t.Fatalf("initialize on a newer home = %v, want Unavailable", err)
+	}
+	select {
+	case <-reexecs:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the daemon didn't restart")
+	}
+	if _, err := os.Stat(filepath.Join(cfg.StateDir, "instance.json")); !os.IsNotExist(err) {
+		t.Fatalf("the stale daemon persisted the instance: %v", err)
+	}
+	golden.stop()
+
+	fresh := start(t, cfg)
+	if _, err := fresh.client.Initialize(ctx, init); err != nil {
+		t.Fatalf("initialize after the restart: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(cfg.StateDir, "epoch")); strings.TrimSpace(string(b)) == "later" {
+		t.Fatal("Initialize didn't renew the epoch")
+	}
+	if _, err := fresh.client.Initialize(ctx, init); err != nil {
+		t.Fatalf("a second initialize of the same process: %v", err)
+	}
+}
+
 func TestSecretEnvStaysInMemory(t *testing.T) {
 	cfg := testConfig(t, t.TempDir())
 	r := start(t, cfg)

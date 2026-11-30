@@ -73,6 +73,10 @@ commandTests:
     command: yarn
     args: ["--version"]
     expectedOutput: ["1\\.22\\.22"]
+  - name: yarn 4 accepts the image's environment
+    command: sh
+    args: ["-c", "cd \"$(mktemp -d)\" && echo '{\"packageManager\":\"yarn@4.18.1\"}' > package.json && yarn config get enableStrictSsl"]
+    expectedOutput: ["^true"]
   - name: rust
     command: rustc
     args: ["--version"]
@@ -172,38 +176,57 @@ commandTests:
     command: yq
     args: ["--version"]
     expectedOutput: ["4\\.54\\.3"]
-  - name: podman
-    command: podman
-    args: ["--version"]
-    expectedOutput: ["podman version 5\\."]
-  - name: docker maps onto podman
+  - name: kind
+    command: kind
+    args: ["version"]
+    expectedOutput: ["kind v0\\.33\\.0"]
+  - name: docker
     command: docker
     args: ["--version"]
-    expectedOutput: ["podman version"]
-  - name: podman-compose
-    command: podman-compose
-    args: ["--version"]
-    expectedOutput: ["podman-compose version"]
-  - name: rootless container networks (pasta, netavark, aardvark-dns, nft)
+    expectedOutput: ["Docker version 29\\.10\\.1"]
+  - name: docker compose and buildx plugins
     command: sh
-    args: ["-c", "command -v pasta && command -v nft && ls /usr/lib/podman/netavark /usr/lib/podman/aardvark-dns"]
-    expectedOutput: ["pasta", "nft", "netavark", "aardvark-dns"]
-  - name: docker-compose is podman-compose
-    command: docker-compose
+    args: ["-c", "/usr/bin/docker compose version && /usr/bin/docker buildx version"]
+    expectedOutput: ["Docker Compose version v5\\.8\\.1", "github\\.com/docker/buildx v0\\.39\\.1"]
+  - name: docker-compose runs docker compose
+    command: cat
+    args: ["/usr/local/bin/docker-compose"]
+    expectedOutput: ['exec docker compose "\$@"']
+  - name: docker refuses on gVisor boxes
+    command: docker
+    args: ["ps"]
+    envVars:
+      - key: DEVBOX_SANDBOX_CLASS
+        value: gvisor
+      - key: DEVBOX_PRIVILEGED
+        value: "true"
+    exitCode: 125
+    expectedError: ["docker: containers need a microVM devbox"]
+  - name: docker refuses on unprivileged boxes
+    command: docker
+    args: ["ps"]
+    envVars:
+      - key: DEVBOX_SANDBOX_CLASS
+        value: microvm
+    exitCode: 125
+    expectedError: ["docker: containers need a privileged devbox"]
+  - name: docker, docker-compose and kind resolve to the box's wrappers
+    command: sh
+    args: ["-c", "command -v docker; command -v docker-compose; command -v kind"]
+    expectedOutput: ["(?m)^/usr/local/bin/docker\n/usr/local/bin/docker-compose\n/usr/local/bin/kind$"]
+  - name: dockerd keeps its data on an ext4 image, and its socket is dev's
+    command: sh
+    args: ["-c", "grep -o 'DEVBOX_DOCKER_DISK:-[^}]*' /usr/local/libexec/devbox/dockerd; cat /etc/docker/daemon.json; command -v mkfs.ext4; command -v iptables; command -v losetup"]
+    expectedOutput: ["DEVBOX_DOCKER_DISK:-/var/lib/devbox/docker\\.ext4", '"group": "dev"', "mkfs\\.ext4", "iptables", "losetup"]
+  - name: no Podman
+    command: sh
+    args: ["-c", "ls /etc/containers /usr/local/libexec/devbox/userns 2>&1; command -v podman; command -v podman-compose; true"]
+    expectedOutput: ["No such file or directory"]
+    excludedOutput: ["podman"]
+  - name: bkt (Bitbucket CLI)
+    command: bkt
     args: ["--version"]
-    expectedOutput: ["podman-compose version"]
-  - name: docker compose runs podman-compose without the provider banner
-    command: cat
-    args: ["/etc/containers/containers.conf.d/devbox.conf"]
-    expectedOutput: ["compose_warning_logs = false"]
-  - name: rootless podman stores images with vfs in the home directory
-    command: cat
-    args: ["/etc/containers/storage.conf"]
-    expectedOutput: ['driver = "vfs"', 'rootless_storage_path = "/home/dev/.local/share/containers/storage"']
-  - name: dev has subordinate ids for rootless containers
-    command: grep
-    args: ["^dev:", "/etc/subuid", "/etc/subgid"]
-    expectedOutput: ["/etc/subuid:dev:100000:65536", "/etc/subgid:dev:100000:65536"]
+    expectedOutput: ["bkt version 0\\.41\\.1"]
   - name: crane
     command: crane
     args: ["version"]

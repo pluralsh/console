@@ -1,11 +1,11 @@
 apiVersion: v2
 name: console-rapid
 description: rapid channel chart for the plural console (used for testing)
-appVersion: 0.12.56
-version: 0.4.60
+appVersion: 0.12.57
+version: 0.4.61
 dependencies:
   - name: controller
-    version: 0.0.223
+    version: 0.0.224
     repository: file://../controller
     condition: controller.enabled
   - name: flux2

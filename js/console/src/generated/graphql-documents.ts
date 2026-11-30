@@ -3644,9 +3644,7 @@ export const DevboxTinyFragmentDoc = /*#__PURE__*/ gql`
   }
   decisionReview
   cluster {
-    id
-    name
-    handle
+    ...ClusterMinimal
   }
   agents {
     type
@@ -3654,7 +3652,7 @@ export const DevboxTinyFragmentDoc = /*#__PURE__*/ gql`
     probeStatus
   }
 }
-    ` as unknown as DocumentNode<Types.DevboxTinyFragment, unknown>;
+    ${ClusterMinimalFragmentDoc}` as unknown as DocumentNode<Types.DevboxTinyFragment, unknown>;
 export const DevboxModelFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxModel on DevboxModel {
   id
@@ -4251,6 +4249,15 @@ export const DevboxPullRequestFragmentDoc = /*#__PURE__*/ gql`
   }
 }
     ${PullRequestBasicFragmentDoc}` as unknown as DocumentNode<Types.DevboxPullRequestFragment, unknown>;
+export const DevboxMcpToolFragmentDoc = /*#__PURE__*/ gql`
+    fragment DevboxMcpTool on DevboxMcpTool {
+  name
+  toolType
+  provider
+  workbenchToolId
+  workbenchToolName
+}
+    ` as unknown as DocumentNode<Types.DevboxMcpToolFragment, unknown>;
 export const DevboxPullRequestJobFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxPullRequestJob on DevboxPullRequestJob {
   id
@@ -9902,6 +9909,16 @@ export const DevboxInstanceDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxInstanceFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceQuery, Types.DevboxInstanceQueryVariables>;
+export const DevboxMcpToolsDocument = /*#__PURE__*/ gql`
+    query DevboxMcpTools($id: ID!) {
+  devboxInstance(id: $id) {
+    id
+    mcpTools {
+      ...DevboxMcpTool
+    }
+  }
+}
+    ${DevboxMcpToolFragmentDoc}` as unknown as DocumentNode<Types.DevboxMcpToolsQuery, Types.DevboxMcpToolsQueryVariables>;
 export const DevboxThreadDocument = /*#__PURE__*/ gql`
     query DevboxThread($id: ID!) {
   devboxThread(id: $id) {
@@ -10342,6 +10359,17 @@ export const DevboxInstanceStatusDeltaDocument = /*#__PURE__*/ gql`
     delta
     payload {
       ...DevboxInstanceTiny
+      agentConnections {
+        agent
+        protocolVersion
+        adapterName
+        adapterVersion
+        capabilities
+        billing
+      }
+      checkouts {
+        ...DevboxCheckout
+      }
       idleState {
         idle
         idleSince
@@ -10352,7 +10380,8 @@ export const DevboxInstanceStatusDeltaDocument = /*#__PURE__*/ gql`
     }
   }
 }
-    ${DevboxInstanceTinyFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceStatusDeltaSubscription, Types.DevboxInstanceStatusDeltaSubscriptionVariables>;
+    ${DevboxInstanceTinyFragmentDoc}
+${DevboxCheckoutFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceStatusDeltaSubscription, Types.DevboxInstanceStatusDeltaSubscriptionVariables>;
 export const DevboxThreadDeltaDocument = /*#__PURE__*/ gql`
     subscription DevboxThreadDelta($instanceId: ID!) {
   devboxThreadDelta(instanceId: $instanceId) {

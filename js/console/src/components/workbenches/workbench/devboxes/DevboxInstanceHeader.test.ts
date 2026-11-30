@@ -1,7 +1,7 @@
 import { DevboxInstanceFragment, DevboxInstanceStatus } from 'generated/graphql'
 import { describe, expect, it } from 'vitest'
 
-import { instanceDetails } from './DevboxInstanceHeader'
+import { instanceDetails, instanceUptime } from './DevboxInstanceHeader'
 
 const now = new Date('2026-11-20T12:00:00Z')
 
@@ -24,30 +24,39 @@ const instance = {
 } as unknown as DevboxInstanceFragment
 
 const asMap = (i: DevboxInstanceFragment) =>
-  Object.fromEntries(instanceDetails(i, now).map((d) => [d.label, d.value]))
+  Object.fromEntries(instanceDetails(i).map((d) => [d.label, d.value]))
 
 describe('instanceDetails', () => {
-  it('summarizes size, placement, uptime and work', () => {
+  it('summarizes its work', () => {
     expect(asMap(instance)).toEqual({
-      Box: 'devbox',
-      Size: '4 CPU · 16Gi · 50Gi disk',
-      Cluster: 'prod-us',
-      Up: '2h 15m',
       Threads: '2 running',
-      Repo: 'pluralsh/console',
       'From snapshot': 'before-refactor',
     })
   })
 
-  it('shows when a suspended instance went to sleep instead of uptime', () => {
-    const details = asMap({
-      ...instance,
-      status: DevboxInstanceStatus.Suspended,
-      suspendedAt: '2026-11-20T11:00:00Z',
-      runningThreads: 0,
+  it('drops idle threads', () => {
+    expect(asMap({ ...instance, runningThreads: 0 }).Threads).toBeUndefined()
+  })
+})
+
+describe('instanceUptime', () => {
+  it('shows how long a live instance has been up', () => {
+    expect(instanceUptime(instance, now)).toMatchObject({
+      label: 'Up',
+      value: '2h 15m',
     })
-    expect(details.Up).toBeUndefined()
-    expect(details.Suspended).toBeTruthy()
-    expect(details.Threads).toBeUndefined()
+  })
+
+  it('shows when a suspended instance went to sleep instead', () => {
+    expect(
+      instanceUptime(
+        {
+          ...instance,
+          status: DevboxInstanceStatus.Suspended,
+          suspendedAt: '2026-11-20T11:00:00Z',
+        },
+        now
+      )?.label
+    ).toBe('Suspended')
   })
 })

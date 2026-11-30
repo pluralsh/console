@@ -567,8 +567,10 @@ const (
 	SuspendReason_SUSPEND_REASON_DAEMON_UNRESPONSIVE  SuspendReason = 4
 	SuspendReason_SUSPEND_REASON_EVICTION             SuspendReason = 5
 	SuspendReason_SUSPEND_REASON_SNAPSHOT             SuspendReason = 6
+	// The workspace volume stopped taking writes; the gateway resumes the instance right after, remounting it.
+	SuspendReason_SUSPEND_REASON_HOME_UNAVAILABLE SuspendReason = 7
 	// Suspended to move the instance to another template revision (RebaseInstance).
-	SuspendReason_SUSPEND_REASON_UPDATE SuspendReason = 7
+	SuspendReason_SUSPEND_REASON_UPDATE SuspendReason = 8
 )
 
 // Enum value maps for SuspendReason.
@@ -581,7 +583,8 @@ var (
 		4: "SUSPEND_REASON_DAEMON_UNRESPONSIVE",
 		5: "SUSPEND_REASON_EVICTION",
 		6: "SUSPEND_REASON_SNAPSHOT",
-		7: "SUSPEND_REASON_UPDATE",
+		7: "SUSPEND_REASON_HOME_UNAVAILABLE",
+		8: "SUSPEND_REASON_UPDATE",
 	}
 	SuspendReason_value = map[string]int32{
 		"SUSPEND_REASON_UNSPECIFIED":          0,
@@ -591,7 +594,8 @@ var (
 		"SUSPEND_REASON_DAEMON_UNRESPONSIVE":  4,
 		"SUSPEND_REASON_EVICTION":             5,
 		"SUSPEND_REASON_SNAPSHOT":             6,
-		"SUSPEND_REASON_UPDATE":               7,
+		"SUSPEND_REASON_HOME_UNAVAILABLE":     7,
+		"SUSPEND_REASON_UPDATE":               8,
 	}
 )
 
@@ -1746,7 +1750,7 @@ const file_devbox_v1_common_proto_rawDesc = "" +
 	"#BUSY_REASON_KIND_INTERACTIVE_STREAM\x10\x04\x12!\n" +
 	"\x1dBUSY_REASON_KIND_VIEWER_LEASE\x10\x05\x12#\n" +
 	"\x1fBUSY_REASON_KIND_DEFERRAL_LEASE\x10\x06\x12(\n" +
-	"$BUSY_REASON_KIND_PENDING_INTERACTION\x10\a*\x87\x02\n" +
+	"$BUSY_REASON_KIND_PENDING_INTERACTION\x10\a*\xac\x02\n" +
 	"\rSuspendReason\x12\x1e\n" +
 	"\x1aSUSPEND_REASON_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SUSPEND_REASON_IDLE\x10\x01\x12\x17\n" +
@@ -1754,8 +1758,9 @@ const file_devbox_v1_common_proto_rawDesc = "" +
 	"#SUSPEND_REASON_MAX_CONTINUOUS_AWAKE\x10\x03\x12&\n" +
 	"\"SUSPEND_REASON_DAEMON_UNRESPONSIVE\x10\x04\x12\x1b\n" +
 	"\x17SUSPEND_REASON_EVICTION\x10\x05\x12\x1b\n" +
-	"\x17SUSPEND_REASON_SNAPSHOT\x10\x06\x12\x19\n" +
-	"\x15SUSPEND_REASON_UPDATE\x10\a*~\n" +
+	"\x17SUSPEND_REASON_SNAPSHOT\x10\x06\x12#\n" +
+	"\x1fSUSPEND_REASON_HOME_UNAVAILABLE\x10\a\x12\x19\n" +
+	"\x15SUSPEND_REASON_UPDATE\x10\b*~\n" +
 	"\vRebaseState\x12\x1c\n" +
 	"\x18REBASE_STATE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18REBASE_STATE_IN_PROGRESS\x10\x01\x12\x1a\n" +

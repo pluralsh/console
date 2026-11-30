@@ -182,6 +182,14 @@ func (m *Manager) newSessionLocked(t *thread, id string) *session {
 	return s
 }
 
+// KnowsThread reports whether a thread id is recorded, deleted ones included, or being created.
+func (m *Manager) KnowsThread(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.threads[id]
+	return ok || m.creating[id] > 0
+}
+
 // CreateThread starts a thread: `session/new` with the thread's cwd and MCP servers, then the requested model and
 // config options. Idempotent on thread_id.
 func (m *Manager) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRequest) (*devboxv1.Session, error) {
@@ -228,8 +236,17 @@ func (m *Manager) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRe
 		rest = append(rest, st)
 	}
 	settings = rest
+	m.creating[id]++
 	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		if m.creating[id]--; m.creating[id] <= 0 {
+			delete(m.creating, id)
+		}
+		m.mu.Unlock()
+	}()
 
+	start := time.Now()
 	cwd := m.resolveCwd(req.GetCwd())
 	repos := req.GetWorktreeRepos()
 	if len(repos) == 0 && cwd == m.opts.Home {
@@ -245,14 +262,17 @@ func (m *Manager) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRe
 		}
 		cwd = wt
 	}
+	worktreesAt := time.Now()
 	c, err := m.connection(ctx, agent)
 	if err != nil {
 		return nil, ToStatus(err)
 	}
+	connectedAt := time.Now()
 	res, err := c.call(ctx, acp.MethodSessionNew, map[string]any{"cwd": cwd, "mcpServers": m.mcpServers(c, id)})
 	if err != nil {
 		return nil, ToStatus(agentFailure(err, "session/new"))
 	}
+	sessionAt := time.Now()
 	sid := acp.Str(res, "sessionId")
 	if sid == "" {
 		return nil, ToStatus(agentFailure(errors.New("agent returned no sessionId"), "session/new"))
@@ -283,6 +303,9 @@ func (m *Manager) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRe
 		m.emitConditionLocked("thread_config_failed", "warning", fmt.Sprintf("thread %s: %v", id, err), true)
 		m.mu.Unlock()
 	}
+	m.log.Info("thread started", "thread", id, "agent", harness.AgentName(agent), "total", time.Since(start),
+		"worktrees", worktreesAt.Sub(start), "connect", connectedAt.Sub(worktreesAt),
+		"session_new", sessionAt.Sub(connectedAt), "config", time.Since(sessionAt))
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.flushLocked()
@@ -845,6 +868,13 @@ func (m *Manager) ForkThread(ctx context.Context, req *devboxv1.ForkThreadReques
 	}
 	m.threads[newID] = nt
 	ns := m.newSessionLocked(nt, acp.Str(res, "sessionId"))
+	// session/fork doesn't replay, so the fork's history is its parent's transcript up to now.
+	m.writeTranscriptLocked()
+	if last, err := m.opts.Transcript.Copy(m.ctx, src.id, ns.id); err != nil {
+		m.log.Error("copying transcript to fork", "from", src.id, "to", ns.id, "err", err)
+	} else {
+		ns.store.ReserveThrough(last)
+	}
 	ns.options = nil
 	for _, o := range src.options {
 		ns.options = append(ns.options, &cfgOption{raw: acp.CloneJSON(o.raw).(map[string]any), synthetic: o.synthetic})

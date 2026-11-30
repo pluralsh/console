@@ -39,6 +39,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/internal/fsutil"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/proc"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/prs"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/statedb"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/terminal"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/transcript"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/trust"
@@ -55,6 +56,7 @@ const (
 
 const (
 	idleInterval      = 10 * time.Second
+	idleKickDelay     = 250 * time.Millisecond
 	heartbeatInterval = 15 * time.Second
 	restoreCheck      = 2 * time.Second
 	// restoreSkew is how far the wall clock may run ahead of the monotonic clock before the daemon assumes the
@@ -75,14 +77,18 @@ type instanceFile struct {
 type Daemon struct {
 	devboxv1.UnimplementedDaemonServer
 
-	cfg     Config
-	log     *slog.Logger
-	bootID  string
+	cfg    Config
+	log    *slog.Logger
+	bootID string
+	// epoch is the token this process last wrote to epochPath; see staleMemory.
+	epoch   string
+	restart sync.Once
 	started time.Time
 	image   *harness.ImageInfo
 	trustOK bool
 
 	events     *eventlog.Log
+	state      *statedb.DB
 	transcript *transcript.Store
 	sup        *proc.Supervisor
 	harness    *harness.Config
@@ -93,8 +99,12 @@ type Daemon struct {
 	prs        *prs.Preparer
 	browser    *browser.Browser
 	idle       *idle.Detector
-	creds      *creds.Manager
-	verifier   *authn.Verifier
+	// idleKick asks idleLoop to evaluate now: busy reasons clients show (background commands, clone progress)
+	// changed
+	idleKick chan struct{}
+	creds    *creds.Manager
+	verifier *authn.Verifier
+	home     homeCheck
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -122,7 +132,8 @@ type Daemon struct {
 // New builds the daemon and restores its persisted state. Nothing runs until Run.
 func New(cfg Config) (*Daemon, error) {
 	cfg.defaults()
-	d := &Daemon{cfg: cfg, log: cfg.Log, bootID: uuid.NewString(), started: cfg.Clock.Now(), status: StatusBooting}
+	d := &Daemon{cfg: cfg, log: cfg.Log, bootID: uuid.NewString(), started: cfg.Clock.Now(), status: StatusBooting,
+		idleKick: make(chan struct{}, 1)}
 	d.ctx, d.cancel = context.WithCancel(context.Background())
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return nil, err
@@ -155,7 +166,10 @@ func New(cfg Config) (*Daemon, error) {
 		return nil, fmt.Errorf("event log: %w", err)
 	}
 	d.events = ev
-	if d.transcript, err = transcript.Open(filepath.Join(cfg.StateDir, "transcripts")); err != nil {
+	if d.state, err = statedb.Open(filepath.Join(cfg.StateDir, "state.db")); err != nil {
+		return nil, err
+	}
+	if d.transcript, err = transcript.Open(context.Background(), d.state, filepath.Join(cfg.StateDir, "transcripts")); err != nil {
 		return nil, fmt.Errorf("transcript: %w", err)
 	}
 	d.sup = proc.NewSupervisor(d.log.With("component", "proc"))
@@ -170,7 +184,12 @@ func New(cfg Config) (*Daemon, error) {
 			if d.agents != nil {
 				d.agents.Flush()
 			}
-		}})
+		}, Spawn: func(f func(context.Context)) {
+			// shutdown may already be waiting on bg
+			if d.ctx.Err() == nil {
+				d.bg.Go(func() { f(d.ctx) })
+			}
+		}, OnProgress: d.kickIdle})
 	if err != nil {
 		return nil, err
 	}
@@ -188,9 +207,9 @@ func New(cfg Config) (*Daemon, error) {
 		ChangesCache: files.NewChangesCache(d.log.With("component", "changes"))}
 	d.terms = terminal.New(terminal.Options{Home: cfg.Home, Shell: cfg.Shell, Env: d.baseEnv, Clock: cfg.Clock,
 		Log: d.log.With("component", "terminal")})
-	d.browser = browser.New(browser.Options{Chromium: cfg.Chromium, Xvfb: cfg.Xvfb, X11VNC: cfg.X11VNC,
-		Display: cfg.Display, CDPPort: cfg.CDPPort, VNCPort: cfg.VNCPort, ProfileDir: filepath.Join(cfg.StateDir, "browser"),
-		IdleTimeout: cfg.BrowserIdle, Env: d.baseEnv, Supervisor: d.sup, Clock: cfg.Clock,
+	d.browser = browser.New(browser.Options{Chromium: cfg.Chromium, Xvfb: cfg.Xvfb, X11VNC: cfg.X11VNC, Voxl: cfg.Voxl,
+		Display: cfg.Display, CDPPort: cfg.CDPPort, VNCPort: cfg.VNCPort, VoxlPort: cfg.VoxlPort, ProfileDir: filepath.Join(cfg.StateDir, "browser"),
+		IdleTimeout: cfg.BrowserIdle, Env: d.baseEnv, Supervisor: d.sup, Clock: cfg.Clock, Prepare: d.trustBrowser,
 		Log: d.log.With("component", "browser")})
 	d.creds = creds.New(creds.Options{Home: cfg.Home, IdentityDir: cfg.IdentityDir, AgentAuthDir: cfg.AgentAuthDir,
 		Client: d.sandboxCredentials, InstanceID: d.instanceID, Clock: cfg.Clock,
@@ -198,7 +217,8 @@ func New(cfg Config) (*Daemon, error) {
 	d.agents = agents.New(agents.Options{Home: cfg.Home, StateDir: cfg.StateDir, Emitter: agents.EmitterFunc(d.emit),
 		Head: d.events.Head, Transcript: d.transcript, Launcher: launcher{d}, Supervisor: d.sup, Clock: cfg.Clock, Log: d.log.With("component", "agents"),
 		MaxRunning: cfg.MaxRunningThreads, Endpoints: d.endpoints, Worktrees: d.ws.Worktrees,
-		Checkouts: d.ws.CheckoutInfo, ExtraMCPServers: d.extraMCPServers, ReviewClient: d.reviewClient()})
+		Checkouts: d.ws.CheckoutInfo, ExtraMCPServers: d.extraMCPServers, ReviewClient: d.reviewClient(),
+		OnBusyChange: d.kickIdle})
 	d.prs = prs.New(prs.Options{
 		Checkouts: func(ctx context.Context) []*devboxv1.Checkout { return d.ws.List(ctx, true).GetCheckouts() },
 		Env:       d.baseEnv, Endpoints: d.endpoints, Client: d.reviewClient(), Harness: d.harness,
@@ -206,7 +226,9 @@ func New(cfg Config) (*Daemon, error) {
 
 	sampler := &cpuSampler{d: d, inner: &idle.ProcSampler{Root: "/proc"}}
 	d.idle = idle.New(cfg.Clock, idle.PolicyOf(nil), idle.Sources{
-		Agent:          d.agents.BusyReasons,
+		Agent: func(now time.Time) []*devboxv1.BusyReason {
+			return append(d.agents.BusyReasons(now), d.ws.BusyReasons()...)
+		},
 		TerminalJobs:   d.terminalJobs,
 		StreamActivity: d.streamActivity,
 		CPU:            sampler,
@@ -217,6 +239,7 @@ func New(cfg Config) (*Daemon, error) {
 	if err := d.loadInstance(); err != nil {
 		d.log.Warn("persisted instance", "err", err)
 	}
+	d.epoch = d.diskEpoch()
 	return d, nil
 }
 
@@ -242,7 +265,8 @@ func (d *Daemon) Serve(ctx context.Context, ln net.Listener) error {
 	if err := d.agents.Start(); err != nil {
 		d.log.Error("agents start", "err", err)
 	}
-	d.bg.Go(func() { d.events.SyncEvery(d.ctx, time.Second) })
+	// Matches ext4's journal commit interval; each sync of the home is a ZeroFS flush.
+	d.bg.Go(func() { d.events.SyncEvery(d.ctx, 5*time.Second) })
 	d.bg.Go(func() { d.ws.Watch(d.ctx) })
 	d.bg.Go(func() { d.files.ChangesCache.Run(d.ctx) })
 	d.files.ChangesCache.Warm(d.ctx, d.ws.Checkouts())
@@ -256,6 +280,8 @@ func (d *Daemon) Serve(ctx context.Context, ln net.Listener) error {
 	d.bg.Go(func() { d.creds.RunOIDC(d.ctx) })
 	d.bg.Go(func() { d.idleLoop(d.ctx) })
 	d.bg.Go(func() { d.restoreLoop(d.ctx) })
+	d.bg.Go(func() { d.homeLoop(d.ctx) })
+	d.bg.Go(func() { d.toolPriorityLoop(d.ctx) })
 	d.bg.Go(func() { d.loginLoop(d.ctx) })
 	d.bg.Go(d.importJavaTrust)
 
@@ -321,8 +347,8 @@ func (d *Daemon) shutdown(srv *http.Server) {
 	if err := d.events.Close(); err != nil {
 		d.log.Warn("event log close", "err", err)
 	}
-	if err := d.transcript.Close(); err != nil {
-		d.log.Warn("transcript close", "err", err)
+	if err := d.state.Close(); err != nil {
+		d.log.Warn("state database close", "err", err)
 	}
 }
 
@@ -420,7 +446,7 @@ func (d *Daemon) baseEnv() []string {
 		set[k] = harness.PlaceholderKey
 	}
 	if d.trustOK {
-		for _, k := range append(trust.EnvVars, "PIP_CERT", "CARGO_HTTP_CAINFO", "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE") {
+		for _, k := range trust.EnvVars {
 			set[k] = d.cfg.TrustBundle()
 		}
 	}
@@ -522,8 +548,27 @@ func (d *Daemon) idleLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C():
-			d.idle.Evaluate()
+		case <-d.idleKick:
+			// a burst of changes (an agent starting several commands) settles into one evaluation
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(idleKickDelay):
+			}
+			select {
+			case <-d.idleKick:
+			default:
+			}
 		}
+		d.idle.Evaluate()
+	}
+}
+
+// kickIdle has idleLoop evaluate soon. It never blocks, so it's safe under other components' locks.
+func (d *Daemon) kickIdle() {
+	select {
+	case d.idleKick <- struct{}{}:
+	default:
 	}
 }
 
@@ -549,6 +594,7 @@ func (d *Daemon) restoreLoop(ctx context.Context) {
 func (d *Daemon) onRestore(skew time.Duration) {
 	d.log.Info("memory restore detected", "skew", skew.String())
 	d.idle.Reset()
+	d.home.reset(d.cfg.Clock.Now())
 	d.mu.Lock()
 	d.restored = true
 	d.mu.Unlock()
@@ -587,6 +633,25 @@ func (d *Daemon) importJavaTrust() {
 	}
 }
 
+// trustBrowser adds the egress CA(s) to the NSS database Chromium reads, before each start since it lives in the
+// home, which may have been remounted since boot.
+func (d *Daemon) trustBrowser(ctx context.Context) error {
+	certutil := trust.Certutil()
+	if certutil == "" {
+		d.log.Warn("no certutil; the browser won't trust the egress CA, so intercepted HTTPS sites fail")
+		return nil
+	}
+	dir := trust.NSSDir(d.cfg.Home)
+	n, err := trust.ImportNSS(ctx, certutil, dir, trust.Certificates(d.cfg.EgressCAGlobs))
+	if err != nil {
+		return fmt.Errorf("browser trust store: %w", err)
+	}
+	if n > 0 {
+		d.log.Info("imported egress CA into the browser's trust store", "certs", n, "db", dir)
+	}
+	return nil
+}
+
 func (d *Daemon) loginLoop(ctx context.Context) {
 	t := time.NewTicker(loginCheck)
 	defer t.Stop()
@@ -604,6 +669,44 @@ func (d *Daemon) loginLoop(ctx context.Context) {
 
 func (d *Daemon) instancePath() string { return filepath.Join(d.cfg.StateDir, "instance.json") }
 func (d *Daemon) catalogPath() string  { return filepath.Join(d.cfg.StateDir, "catalog.json") }
+func (d *Daemon) epochPath() string    { return filepath.Join(d.cfg.StateDir, "epoch") }
+
+func (d *Daemon) diskEpoch() string {
+	b, _ := os.ReadFile(d.epochPath())
+	return strings.TrimSpace(string(b))
+}
+
+// staleMemory reports whether the home holds state this process never saw: every Initialize writes a new epoch,
+// so a different one on disk means the box was reverted to an earlier memory snapshot (its last suspend, or the
+// golden image if it never suspended) while its home kept everything since. Persisting from that memory would
+// overwrite the home's threads and log with older ones.
+func (d *Daemon) staleMemory() bool {
+	disk := d.diskEpoch()
+	return disk != "" && disk != d.epoch
+}
+
+func (d *Daemon) renewEpoch() error {
+	epoch := uuid.NewString()
+	if err := fsutil.WriteFileAtomic(d.epochPath(), []byte(epoch+"\n"), 0o600); err != nil {
+		return err
+	}
+	d.epoch = epoch
+	return nil
+}
+
+// restartFromHome replaces this process with a fresh daemon, which loads the home's state, after stopping the
+// children it started. Nothing is persisted on the way out: this process's state is what's stale.
+func (d *Daemon) restartFromHome() {
+	time.Sleep(100 * time.Millisecond) // let the Initialize that found it stale answer
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	d.terms.CloseAll()
+	d.browser.Stop()
+	d.sup.StopAll(ctx, 5*time.Second)
+	if err := d.cfg.Reexec(); err != nil {
+		d.log.Error("restarting the daemon", "err", err)
+	}
+}
 
 func (d *Daemon) loadInstance() error {
 	var f instanceFile
@@ -700,6 +803,7 @@ func (d *Daemon) hydrate(req *devboxv1.InitializeRequest) {
 	ctx := d.ctx
 	status := StatusReady
 	d.writeGitAuth()
+	d.ws.ReconcileWorktrees(ctx, d.agents.KnowsThread)
 	if err := d.ws.Hydrate(ctx, req.GetRepositories()); err != nil {
 		d.log.Error("hydration", "err", err)
 		status = StatusDegraded
@@ -724,6 +828,7 @@ func (d *Daemon) hydrate(req *devboxv1.InitializeRequest) {
 			d.mu.Unlock()
 		}
 	}
+	d.ws.RefillSpares()
 	d.setStatus(status)
 }
 
@@ -737,7 +842,7 @@ func (d *Daemon) setStatus(s string) {
 func (d *Daemon) health() *devboxv1.HealthResponse {
 	d.mu.Lock()
 	resp := &devboxv1.HealthResponse{Status: d.status, Version: d.cfg.Version, BootId: d.bootID,
-		Restored: d.restored, WorkspaceHydrated: d.ws.Hydrated()}
+		Restored: d.restored, WorkspaceHydrated: d.ws.Hydrated(), HomeError: d.home.error()}
 	resp.Ready = d.status == StatusReady || d.status == StatusDegraded
 	d.restored = false
 	scrubbed := d.scrubbed

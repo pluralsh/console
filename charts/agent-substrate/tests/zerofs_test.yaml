@@ -249,7 +249,7 @@ tests:
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args
-          content: --preview=ExternalVolumes
+          content: --preview=GoldenEgressPolicy,ExternalVolumes
 
   - it: lets the plugins reach RustFS and only ate-api-server reach the controller
     template: templates/networkpolicies.yaml

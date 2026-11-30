@@ -12,12 +12,15 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc/codes"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
@@ -44,6 +47,8 @@ const (
 	maxCloneBackoff      = 20 * time.Second
 	// refetchTimeout bounds each git command refreshing a precloned repository on an instance's first boot.
 	refetchTimeout = 5 * time.Minute
+	// worktreeParallelism bounds the concurrent checkouts when a thread gets worktrees of many repositories.
+	worktreeParallelism = 4
 )
 
 // Options configure a Manager.
@@ -57,12 +62,19 @@ type Options struct {
 	Condition func(typ, severity, msg string, active bool)
 	// OnChange is called after the checkout list changed.
 	OnChange func()
+	// OnProgress is called when first-boot cloning starts, clones another repository, or ends (BusyReasons).
+	OnProgress func()
 	// CloneRetry bounds how long hydration retries clones that can't reach their remote (DefaultCloneRetry when
 	// zero, none when negative).
 	CloneRetry time.Duration
 	// PrecloneRetry bounds how long Preclone retries failed clones (DefaultPrecloneRetry when zero, none when
 	// negative).
 	PrecloneRetry time.Duration
+	// Resources reports the box's size for AGENTS.md (DetectResources when nil).
+	Resources func() Resources
+	// Spawn runs background work until shutdown: refilling spare worktrees after a thread takes them. Nil
+	// disables the spares.
+	Spawn func(func(ctx context.Context))
 }
 
 type repoRecord struct {
@@ -93,7 +105,75 @@ type Manager struct {
 	st        state
 	checkouts []*devboxv1.Checkout
 	hydrated  bool
-	cloneMu   sync.Mutex
+	// cloneMu guards choosing clone directories and inflight, the clones running by directory.
+	cloneMu  sync.Mutex
+	inflight map[string]inflightClone
+	// hydration is a first boot's progress (cloning, then preparing worktrees), while it runs.
+	hydration *hydrationProgress
+	// fillMu serializes FillSpares; fillAgain asks the running fill for another pass.
+	fillMu    sync.Mutex
+	fillAgain atomic.Bool
+}
+
+type inflightClone struct {
+	url  string
+	done chan struct{}
+}
+
+// hydrationProgress is a first boot's step ("cloning repositories", then "preparing worktrees") and how far it got.
+type hydrationProgress struct {
+	step        string
+	done, total int
+}
+
+// HydrationReasonID is the terminal_id of the busy reason a first boot reports until threads can start: clients
+// match it to show the progress in its detail ("cloning repositories <done>/<total>", then "preparing worktrees
+// <done>/<total>").
+const HydrationReasonID = "workspace-hydration"
+
+const (
+	stepCloning   = "cloning repositories"
+	stepWorktrees = "preparing worktrees"
+)
+
+// cloneParallelism bounds the clones a first boot runs at once.
+const cloneParallelism = 8
+
+// BusyReasons reports a first boot's hydration, which keeps the box awake and tells clients how far it got.
+func (m *Manager) BusyReasons() []*devboxv1.BusyReason {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.hydration == nil {
+		return nil
+	}
+	return []*devboxv1.BusyReason{{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_PROCESS_ACTIVITY, TerminalId: HydrationReasonID,
+		Detail: fmt.Sprintf("%s %d/%d", m.hydration.step, m.hydration.done, m.hydration.total)}}
+}
+
+func (m *Manager) setHydration(p *hydrationProgress) {
+	m.mu.Lock()
+	m.hydration = p
+	m.mu.Unlock()
+	m.progress()
+}
+
+// stepDone counts one more item of step, when it's the hydration's current one.
+func (m *Manager) stepDone(step string) {
+	m.mu.Lock()
+	counted := m.hydration != nil && m.hydration.step == step
+	if counted {
+		m.hydration.done++
+	}
+	m.mu.Unlock()
+	if counted {
+		m.progress()
+	}
+}
+
+func (m *Manager) progress() {
+	if m.opts.OnProgress != nil {
+		m.opts.OnProgress()
+	}
 }
 
 // New returns a Manager and loads the recorded workspace state.
@@ -157,14 +237,18 @@ func (m *Manager) ApplySkel() error {
 	return m.saveLocked()
 }
 
-// WriteInstructions writes ~/AGENTS.md and links ~/CLAUDE.md and ~/GEMINI.md to it. Existing regular files are
-// left alone (the user owns them).
+// WriteInstructions writes ~/AGENTS.md, with the box's current resources, and links ~/CLAUDE.md and ~/GEMINI.md
+// to it. Existing regular files are left alone (the user owns them).
 func (m *Manager) WriteInstructions() error {
 	path := filepath.Join(m.opts.Home, "AGENTS.md")
 	cur, err := os.ReadFile(path)
 	if err != nil || strings.HasPrefix(string(cur), "# Plural DevBox\n") {
-		if string(cur) != AgentsMD {
-			if err := fsutil.WriteFileAtomic(path, []byte(AgentsMD), 0o644); err != nil {
+		resources := m.opts.Resources
+		if resources == nil {
+			resources = func() Resources { return DetectResources(m.opts.Home) }
+		}
+		if next := RenderAgentsMD(resources()); string(cur) != next {
+			if err := fsutil.WriteFileAtomic(path, []byte(next), 0o644); err != nil {
 				return err
 			}
 		}
@@ -258,21 +342,24 @@ func (m *Manager) Clone(ctx context.Context, spec *devboxv1.RepositorySpec) (str
 // clone is Clone; a preclone has no per-command timeout (the golden boot's deadline bounds it) and is recorded as
 // precloned.
 func (m *Manager) clone(ctx context.Context, spec *devboxv1.RepositorySpec, preclone bool) (string, error) {
-	m.cloneMu.Lock()
-	defer m.cloneMu.Unlock()
-	dir, err := m.DirFor(spec)
-	if err != nil {
-		return "", err
-	}
-	if gitutil.IsRepo(dir) {
-		if preclone {
-			return dir, m.markPrecloned(spec, dir)
+	dir, done, err := m.claimCloneDir(ctx, spec)
+	return m.cloneInto(ctx, spec, preclone, dir, done, err)
+}
+
+// cloneInto finishes a clone claimCloneDir claimed.
+func (m *Manager) cloneInto(ctx context.Context, spec *devboxv1.RepositorySpec, preclone bool, dir string, done chan struct{}, err error) (string, error) {
+	if err != nil || done == nil {
+		if err == nil && preclone {
+			err = m.markPrecloned(spec, dir)
 		}
-		return dir, nil
+		return dir, err
 	}
-	if _, err := os.Stat(dir); err == nil {
-		return "", derr.New(codes.AlreadyExists, devboxv1.ErrorReason_ERROR_REASON_UNSPECIFIED, dir+" exists and is not a git checkout", nil)
-	}
+	defer func() {
+		m.cloneMu.Lock()
+		delete(m.inflight, dir)
+		m.cloneMu.Unlock()
+		close(done)
+	}()
 	args := []string{"clone", "--quiet"}
 	if spec.GetBranch() != "" {
 		args = append(args, "--branch", spec.GetBranch())
@@ -298,6 +385,66 @@ func (m *Manager) clone(ctx context.Context, spec *devboxv1.RepositorySpec, prec
 	err = m.saveLocked()
 	m.mu.Unlock()
 	return dir, err
+}
+
+// claimCloneDir picks the repository's directory and reserves it (empty, which git clones into) for the caller
+// to clone into, closing done once it has. Choosing names is serialized, since they're picked by what's on disk,
+// but clones run in parallel; one of the same remote or directory already running is waited for. A nil done
+// means the checkout is already there.
+func (m *Manager) claimCloneDir(ctx context.Context, spec *devboxv1.RepositorySpec) (string, chan struct{}, error) {
+	for {
+		m.cloneMu.Lock()
+		var wait chan struct{}
+		for _, c := range m.inflight {
+			if SameRemote(c.url, spec.GetUrl()) {
+				wait = c.done
+			}
+		}
+		dir := ""
+		if wait == nil {
+			var err error
+			if dir, err = m.DirFor(spec); err != nil {
+				m.cloneMu.Unlock()
+				return "", nil, err
+			}
+			if c, ok := m.inflight[dir]; ok {
+				wait = c.done
+			}
+		}
+		if wait != nil {
+			m.cloneMu.Unlock()
+			select {
+			case <-wait:
+				continue
+			case <-ctx.Done():
+				return "", nil, ctx.Err()
+			}
+		}
+		done, err := m.reserveCloneDirLocked(spec, dir)
+		m.cloneMu.Unlock()
+		if err != nil {
+			return "", nil, err
+		}
+		return dir, done, nil
+	}
+}
+
+func (m *Manager) reserveCloneDirLocked(spec *devboxv1.RepositorySpec, dir string) (chan struct{}, error) {
+	if gitutil.IsRepo(dir) {
+		return nil, nil
+	}
+	if _, err := os.Stat(dir); err == nil {
+		return nil, derr.New(codes.AlreadyExists, devboxv1.ErrorReason_ERROR_REASON_UNSPECIFIED, dir+" exists and is not a git checkout", nil)
+	}
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		return nil, err
+	}
+	if m.inflight == nil {
+		m.inflight = map[string]inflightClone{}
+	}
+	done := make(chan struct{})
+	m.inflight[dir] = inflightClone{url: spec.GetUrl(), done: done}
+	return done, nil
 }
 
 // markPrecloned records a checkout the golden boot found already in place (from the image's skeleton, or an
@@ -334,6 +481,8 @@ func (m *Manager) Hydrate(ctx context.Context, repos []*devboxv1.RepositorySpec)
 	m.mu.Unlock()
 	var errs []error
 	if !already {
+		m.setHydration(&hydrationProgress{step: stepCloning, total: len(repos)})
+		defer m.setHydration(nil)
 		m.refetch(ctx, repos)
 		failed, transient := m.cloneAll(ctx, repos, false)
 		for _, r := range repos {
@@ -357,6 +506,11 @@ func (m *Manager) Hydrate(ctx context.Context, repos []*devboxv1.RepositorySpec)
 	}
 	if err := m.Refresh(ctx); err != nil {
 		errs = append(errs, err)
+	}
+	if !already && m.opts.Spawn != nil {
+		// the first thread takes these instead of checking every repository out itself, so threads wait for them
+		m.setHydration(&hydrationProgress{step: stepWorktrees, total: m.missingSpares()})
+		m.FillSpares(ctx)
 	}
 	m.mu.Lock()
 	m.hydrated = true
@@ -393,41 +547,51 @@ func (m *Manager) refetch(ctx context.Context, repos []*devboxv1.RepositorySpec)
 		}
 	}
 	m.mu.Unlock()
+	var g errgroup.Group
+	g.SetLimit(cloneParallelism)
 	for _, r := range precloned {
-		dir := filepath.Join(m.opts.Home, r.Dir)
-		if !gitutil.IsRepo(dir) {
-			continue
+		g.Go(func() error {
+			m.refetchOne(ctx, repos, r)
+			return nil
+		})
+	}
+	_ = g.Wait()
+}
+
+func (m *Manager) refetchOne(ctx context.Context, repos []*devboxv1.RepositorySpec, r repoRecord) {
+	dir := filepath.Join(m.opts.Home, r.Dir)
+	if !gitutil.IsRepo(dir) {
+		return
+	}
+	log := m.log.With("repo", r.Dir)
+	if _, err := gitutil.RunTimeout(ctx, refetchTimeout, dir, "fetch", "--quiet", "--prune", "origin"); err != nil {
+		log.Warn("refetching precloned repository; keeping the golden boot's checkout", "err", err)
+		return
+	}
+	if out, err := gitutil.Run(ctx, dir, "status", "--porcelain", "--untracked-files=no"); err != nil || len(strings.TrimSpace(string(out))) > 0 {
+		log.Info("precloned repository has local changes; leaving its checkout alone")
+		return
+	}
+	branch := r.Branch
+	for _, spec := range repos {
+		if SameRemote(spec.GetUrl(), r.URL) && spec.GetBranch() != "" {
+			branch = spec.GetBranch()
 		}
-		log := m.log.With("repo", r.Dir)
-		if _, err := gitutil.RunTimeout(ctx, refetchTimeout, dir, "fetch", "--quiet", "--prune", "origin"); err != nil {
-			log.Warn("refetching precloned repository; keeping the golden boot's checkout", "err", err)
-			continue
+	}
+	out, _ := gitutil.Run(ctx, dir, "symbolic-ref", "--short", "-q", "HEAD")
+	current := strings.TrimSpace(string(out))
+	if branch != "" && branch != current {
+		if _, err := gitutil.Run(ctx, dir, "checkout", "--quiet", branch); err != nil {
+			log.Warn("switching precloned repository to the requested branch", "branch", branch, "err", err)
+			return
 		}
-		if out, err := gitutil.Run(ctx, dir, "status", "--porcelain", "--untracked-files=no"); err != nil || len(strings.TrimSpace(string(out))) > 0 {
-			log.Info("precloned repository has local changes; leaving its checkout alone")
-			continue
-		}
-		branch := r.Branch
-		for _, spec := range repos {
-			if SameRemote(spec.GetUrl(), r.URL) && spec.GetBranch() != "" {
-				branch = spec.GetBranch()
-			}
-		}
-		out, _ := gitutil.Run(ctx, dir, "symbolic-ref", "--short", "-q", "HEAD")
-		current := strings.TrimSpace(string(out))
-		if branch != "" && branch != current {
-			if _, err := gitutil.Run(ctx, dir, "checkout", "--quiet", branch); err != nil {
-				log.Warn("switching precloned repository to the requested branch", "branch", branch, "err", err)
-				continue
-			}
-			current = branch
-		}
-		if current == "" {
-			continue
-		}
-		if _, err := gitutil.Run(ctx, dir, "merge", "--ff-only", "--quiet", "@{upstream}"); err != nil {
-			log.Warn("fast-forwarding precloned repository", "branch", current, "err", err)
-		}
+		current = branch
+	}
+	if current == "" {
+		return
+	}
+	if _, err := gitutil.Run(ctx, dir, "merge", "--ff-only", "--quiet", "@{upstream}"); err != nil {
+		log.Warn("fast-forwarding precloned repository", "branch", current, "err", err)
 	}
 }
 
@@ -446,19 +610,33 @@ func (m *Manager) cloneAll(ctx context.Context, repos []*devboxv1.RepositorySpec
 	failed := map[*devboxv1.RepositorySpec]error{}
 	for {
 		var retry []*devboxv1.RepositorySpec
+		var mu sync.Mutex
+		var g errgroup.Group
+		g.SetLimit(cloneParallelism)
 		for _, r := range pending {
-			_, err := m.clone(ctx, r, preclone)
-			switch {
-			case err == nil:
-				delete(failed, r)
-			case derr.Code(err) == codes.Unavailable ||
-				preclone && derr.Code(err) != codes.InvalidArgument && derr.Code(err) != codes.AlreadyExists:
-				failed[r] = err
-				retry = append(retry, r)
-			default:
-				failed[r] = err
-			}
+			// directories are claimed in order, so of two repositories with one name the first gets it
+			dir, done, err := m.claimCloneDir(ctx, r)
+			g.Go(func() error {
+				_, err := m.cloneInto(ctx, r, preclone, dir, done, err)
+				if err == nil {
+					m.stepDone(stepCloning)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				switch {
+				case err == nil:
+					delete(failed, r)
+				case derr.Code(err) == codes.Unavailable ||
+					preclone && derr.Code(err) != codes.InvalidArgument && derr.Code(err) != codes.AlreadyExists:
+					failed[r] = err
+					retry = append(retry, r)
+				default:
+					failed[r] = err
+				}
+				return nil
+			})
 		}
+		_ = g.Wait()
 		if len(retry) == 0 || !time.Now().Add(backoff).Before(deadline) {
 			return failed, len(retry) > 0
 		}
@@ -640,10 +818,21 @@ func (m *Manager) ThreadWorktrees(threadID string) []string {
 // AllThreadWorktrees returns every thread's worktree paths, each mapped to its thread's id.
 func (m *Manager) AllThreadWorktrees() map[string]string {
 	out := map[string]string{}
-	threads, _ := os.ReadDir(filepath.Join(m.opts.Home, ThreadsDir))
-	for _, t := range threads {
-		for _, p := range m.ThreadWorktrees(t.Name()) {
-			out[p] = t.Name()
+	for _, id := range m.threadIDs() {
+		for _, p := range m.ThreadWorktrees(id) {
+			out[p] = id
+		}
+	}
+	return out
+}
+
+// threadIDs lists the threads with a directory under ThreadsDir, leaving out SparesDir.
+func (m *Manager) threadIDs() []string {
+	des, _ := os.ReadDir(filepath.Join(m.opts.Home, ThreadsDir))
+	var out []string
+	for _, de := range des {
+		if de.IsDir() && !strings.HasPrefix(de.Name(), ".") {
+			out = append(out, de.Name())
 		}
 	}
 	return out
@@ -653,11 +842,10 @@ func (m *Manager) AllThreadWorktrees() map[string]string {
 func (m *Manager) List(ctx context.Context, includeWorktrees bool) *devboxv1.ListRepositoriesResponse {
 	resp := &devboxv1.ListRepositoriesResponse{Checkouts: m.scan(ctx), ProjectMdPath: m.ProjectMDPath()}
 	if includeWorktrees {
-		threads, _ := os.ReadDir(filepath.Join(m.opts.Home, ThreadsDir))
-		for _, t := range threads {
-			for _, p := range m.ThreadWorktrees(t.Name()) {
+		for _, id := range m.threadIDs() {
+			for _, p := range m.ThreadWorktrees(id) {
 				if c, err := gitutil.Inspect(ctx, p); err == nil {
-					c.WorktreeThreadId = t.Name()
+					c.WorktreeThreadId = id
 					resp.Checkouts = append(resp.Checkouts, c)
 				}
 			}
@@ -712,26 +900,48 @@ func (m *Manager) Worktrees(threadID string, repos []string) (string, error) {
 	if err := os.MkdirAll(base, 0o755); err != nil {
 		return "", err
 	}
-	ctx := context.Background()
-	var created []string
+	// a repeated name would race two `git worktree add`s for the same destination
+	names := make([]string, 0, len(repos))
+	created := make([]string, 0, len(repos))
 	for _, name := range repos {
-		src := filepath.Join(m.opts.Home, name)
-		if strings.ContainsAny(name, "/\\") || !gitutil.IsRepo(src) {
+		if slices.Contains(names, name) {
+			continue
+		}
+		if strings.ContainsAny(name, "/\\") || !gitutil.IsRepo(filepath.Join(m.opts.Home, name)) {
 			return "", derr.New(codes.InvalidArgument, devboxv1.ErrorReason_ERROR_REASON_UNSPECIFIED, "no checkout ~/"+name, nil)
 		}
-		dst := filepath.Join(base, name)
-		created = append(created, dst)
+		names = append(names, name)
+		created = append(created, filepath.Join(base, name))
+	}
+	branch := WorktreeBranch(threadID)
+	ctx := context.Background()
+	var g errgroup.Group
+	g.SetLimit(worktreeParallelism)
+	for i, name := range names {
+		src, dst := filepath.Join(m.opts.Home, name), created[i]
 		if gitutil.IsRepo(dst) {
 			continue
 		}
-		branch := WorktreeBranch(threadID)
-		args := []string{"worktree", "add", "--quiet", "-b", branch, dst}
-		if _, err := gitutil.Run(ctx, src, "rev-parse", "--verify", "-q", "refs/heads/"+branch); err == nil {
-			args = []string{"worktree", "add", "--quiet", dst, branch}
-		}
-		if _, err := gitutil.Run(ctx, src, args...); err != nil {
-			return "", derr.New(codes.FailedPrecondition, devboxv1.ErrorReason_ERROR_REASON_UNSPECIFIED, err.Error(), nil)
-		}
+		g.Go(func() error {
+			_, err := gitutil.Run(ctx, src, "rev-parse", "--verify", "-q", "refs/heads/"+branch)
+			branchExists := err == nil
+			if m.takeSpare(ctx, names[i], dst, branch, branchExists) {
+				return nil
+			}
+			args := []string{"worktree", "add", "--quiet", "-b", branch, dst}
+			if branchExists {
+				args = []string{"worktree", "add", "--quiet", dst, branch}
+			}
+			if _, err := gitutil.Run(ctx, src, args...); err != nil {
+				return derr.New(codes.FailedPrecondition, devboxv1.ErrorReason_ERROR_REASON_UNSPECIFIED, err.Error(), nil)
+			}
+			return nil
+		})
+	}
+	err := g.Wait()
+	m.RefillSpares()
+	if err != nil {
+		return "", err
 	}
 	for _, name := range []string{ProjectMD, "AGENTS.md", "CLAUDE.md", "GEMINI.md"} {
 		if err := linkIfAbsent(filepath.Join(base, name), filepath.Join(m.opts.Home, name)); err != nil {

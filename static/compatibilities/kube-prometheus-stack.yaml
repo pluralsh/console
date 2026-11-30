@@ -5,6 +5,93 @@ readme_url: https://raw.githubusercontent.com/prometheus-community/helm-charts/m
 helm_repository_url: https://prometheus-community.github.io/helm-charts
 chart_changelog_url: https://raw.githubusercontent.com/prometheus-community/helm-charts/refs/heads/main/charts/kube-prometheus-stack/UPGRADE.md
 versions:
+- version: 94.2.2
+  kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29', '1.28',
+    '1.27', '1.26', '1.25']
+  requirements: []
+  incompatibilities: []
+  summary:
+    helm_changes: '- **`prometheus.prometheusSpec.staleSeriesCompactionThreshold`
+      is now rendered as a quoted value** to allow setting ratios (e.g., `"0.5"`).
+      If you previously set this as a number, it should continue to work, but be aware
+      it will be passed as a string in the rendered manifest.
+
+      '
+    chart_updates: [Quotes `staleSeriesCompactionThreshold` in the Prometheus spec
+        template so ratio values can be used without YAML/templating type issues.]
+    features: ['Allows `prometheus.prometheusSpec.staleSeriesCompactionThreshold`
+        to be configured with ratio values (e.g., `0.5`) by quoting it in the rendered
+        manifest.']
+    breaking_changes: []
+  chart_version: 94.2.2
+  images: ['docker.io/bats/bats:1.14.0', 'docker.io/grafana/grafana:13.3.2-distroless',
+    'ghcr.io/jkroepke/kube-webhook-certgen:1.11.1', 'quay.io/kiwigrid/k8s-sidecar:2.14.3',
+    'quay.io/prometheus-operator/prometheus-operator:v0.95.2', 'quay.io/prometheus/alertmanager:v0.35.1',
+    'quay.io/prometheus/node-exporter:v1.13.1-distroless', 'quay.io/prometheus/prometheus:v3.16.0-distroless',
+    'registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0']
+- version: 94.2.1
+  kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29', '1.28',
+    '1.27', '1.26', '1.25']
+  requirements: []
+  incompatibilities: []
+  summary:
+    helm_changes: ''
+    chart_updates: ['Alertmanager NetworkPolicy now explicitly allows **UDP** on the
+        Alertmanager cluster port (PR #7670).', 'Within the 93.11.1 notes (your starting
+        point), several bundled subcharts got security-hardening and values tidy-ups:
+        blackbox-exporter (labels, restricted PSS by default, values key ordering),
+        elasticsearch-exporter (no SA token mount, drop root group, preStop sleep
+        change, new collector/interval values), and Prometheus server/configmap-reload
+        securityContext hardening.', Grafana image tag was bumped to **v14.6.1** in
+        93.11.1.]
+    features: [Improved Alertmanager clustering compatibility in locked-down clusters
+        by permitting UDP traffic on the cluster port when NetworkPolicy is enabled.]
+    breaking_changes: []
+  chart_version: 94.2.1
+  images: ['docker.io/bats/bats:1.14.0', 'docker.io/grafana/grafana:13.3.2-distroless',
+    'ghcr.io/jkroepke/kube-webhook-certgen:1.11.1', 'quay.io/kiwigrid/k8s-sidecar:2.14.3',
+    'quay.io/prometheus-operator/prometheus-operator:v0.95.2', 'quay.io/prometheus/alertmanager:v0.35.1',
+    'quay.io/prometheus/node-exporter:v1.13.1-distroless', 'quay.io/prometheus/prometheus:v3.16.0-distroless',
+    'registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0']
+- version: 93.11.1
+  kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29', '1.28',
+    '1.27', '1.26', '1.25']
+  requirements: []
+  incompatibilities: []
+  summary:
+    helm_changes: "- No explicit **values.yaml breaking changes** were called out\
+      \ in these notes for 93.9.0 \u2192 93.11.1.\n- Expect **default security context\
+      \ / PodSecurity** tightening in subcharts (blackbox-exporter, elasticsearch-exporter,\
+      \ prometheus). If you rely on privileged settings, token mounts, or looser pod\
+      \ security defaults, review/override the new defaults.\n- New configurable options\
+      \ added to **prometheus-elasticsearch-exporter** (health-report & tasks collectors;\
+      \ `es.node`; `es.clusterinfo.interval`). Only relevant if you run/enable that\
+      \ exporter.\n"
+    chart_updates: [Grafana image tag bumped to **v14.6.1** (from prior chart version).,
+      kube-state-metrics image tag was bumped to **v9.1.0** at 93.9.0 (already included
+        in your starting version)., 'prometheus: hardened security contexts for the
+        server container and configmap-reload sidecar.', 'prometheus-blackbox-exporter:
+        common labels moved/ensured on DaemonSet pod template; values.yaml key ordering
+        cleanup; defaults adjusted to meet **restricted Pod Security Standard**.',
+      'prometheus-elasticsearch-exporter: default token mount disabled and root group
+        dropped; preStop hook changed from exec to native sleep; added new values
+        for additional collectors and ES settings.']
+    features: ['prometheus-elasticsearch-exporter gained new optional configuration
+        knobs for additional collectors (health-report, tasks) and ES metadata/interval
+        settings (`es.node`, `es.clusterinfo.interval`).', 'blackbox-exporter defaults
+        now align with Kubernetes restricted Pod Security Standard, which can simplify
+        running in locked-down clusters.']
+    breaking_changes: ["Pod security hardening in prometheus/blackbox-exporter/elasticsearch-exporter\
+        \ may break clusters that depended on previous, less restrictive defaults\
+        \ (e.g., expecting SA token mounts, running with higher privileges, or specific\
+        \ fsGroup behavior). Validate with your cluster\u2019s PodSecurity/PSA and\
+        \ any custom securityContext overrides before upgrading."]
+  chart_version: 93.11.1
+  images: ['docker.io/bats/bats:1.14.0', 'docker.io/grafana/grafana:13.3.2-distroless',
+    'ghcr.io/jkroepke/kube-webhook-certgen:1.11.1', 'quay.io/kiwigrid/k8s-sidecar:2.14.3',
+    'quay.io/prometheus-operator/prometheus-operator:v0.95.2', 'quay.io/prometheus/alertmanager:v0.35.1',
+    'quay.io/prometheus/node-exporter:v1.13.1-distroless', 'quay.io/prometheus/prometheus:v3.16.0-distroless',
+    'registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0']
 - version: 93.9.0
   kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29', '1.28',
     '1.27', '1.26', '1.25']
