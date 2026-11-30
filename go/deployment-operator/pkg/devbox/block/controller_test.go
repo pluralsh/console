@@ -2,13 +2,19 @@ package block
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
+	"net/url"
 	"testing"
 	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/go-logr/logr"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 )
 
@@ -737,5 +743,223 @@ func TestCollectSeedsDeletesSeedsNoClassNames(t *testing.T) {
 		if s, _ := c.Store.GetSeed(ctx, name); (s != nil) != want {
 			t.Fatalf("seed %s kept = %v, want %v", name, s != nil, want)
 		}
+	}
+}
+
+func preseed(t *testing.T, c *Controller, name, seed string) error {
+	t.Helper()
+	_, err := c.CreateVolume(context.Background(), &csi.CreateVolumeRequest{
+		Name:               name,
+		CapacityRange:      &csi.CapacityRange{RequiredBytes: 10 << 30},
+		VolumeCapabilities: mountCaps(),
+		VolumeContentSource: &csi.VolumeContentSource{Type: &csi.VolumeContentSource_Snapshot{
+			Snapshot: &csi.VolumeContentSource_SnapshotSource{SnapshotId: seed},
+		}},
+	})
+	return err
+}
+
+func claim(t *testing.T, c *Controller, name, seed string) error {
+	t.Helper()
+	_, err := c.CreateVolume(context.Background(), &csi.CreateVolumeRequest{Name: name, Parameters: map[string]string{ParamClaimSeed: seed}})
+	return err
+}
+
+// A runner's class has no seed: the gateway claims the golden actor's home, created by Substrate, for the revision.
+func TestTheGatewayClaimsTheGoldenVolumeOfASeedlessClass(t *testing.T) {
+	d := newFakeDisks()
+	c := newController(d)
+	class := map[string]string{"type": "gp3", ParamGroup: "ns"}
+	if _, err := create(t, c, "substrate-golden-home", class); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := publish(c, "substrate-golden-home", "node-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := claim(t, c, "substrate-golden-home", "golden.uid-1"); err != nil {
+		t.Fatalf("claiming the golden volume: %v", err)
+	}
+	if err := claim(t, c, "substrate-golden-home", "golden.uid-1"); err != nil {
+		t.Fatalf("claiming again should be a no-op: %v", err)
+	}
+	if err := claim(t, c, "substrate-golden-home", "golden.uid-2"); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("claiming a volume of another seed = %v, want AlreadyExists", err)
+	}
+	if _, err := create(t, c, "substrate-other-home", class); err != nil {
+		t.Fatal(err)
+	}
+	if err := claim(t, c, "substrate-other-home", "golden.uid-1"); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("a seed claimed by another volume = %v, want AlreadyExists", err)
+	}
+	if err := claim(t, c, "substrate-missing-home", "golden.uid-3"); status.Code(err) != codes.NotFound {
+		t.Fatalf("claiming a volume that doesn't exist = %v, want NotFound", err)
+	}
+
+	unpublish(t, c, "substrate-golden-home", "node-a")
+	deleteVolume(t, c, "substrate-golden-home")
+	if s, _ := c.Store.GetSeed(context.Background(), "golden.uid-1"); !s.captured() {
+		t.Fatalf("the claimed seed should be captured when Substrate deletes the golden volume, got %+v", s)
+	}
+}
+
+// The gateway seeds a new home before Substrate creates it; Substrate's call then brings the class's parameters.
+func TestAPreseededHomeStartsFromItsSeedWithItsClassParameters(t *testing.T) {
+	d := newFakeDisks()
+	c := newController(d)
+	ctx := context.Background()
+	if err := preseed(t, c, "substrate-a-home", "golden.uid-1"); status.Code(err) != codes.NotFound {
+		t.Fatalf("seeding from a seed nobody claimed = %v, want NotFound", err)
+	}
+	if err := c.Store.PutSeed(ctx, &SeedRecord{Name: "golden.uid-1", Claim: "substrate-golden-home"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := preseed(t, c, "substrate-a-home", "golden.uid-1"); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("seeding from a seed not captured yet = %v, want FailedPrecondition", err)
+	}
+	if rec, _ := c.Store.GetVolume(ctx, "substrate-a-home"); rec != nil {
+		t.Fatalf("a failed seeding records nothing, got %+v", rec)
+	}
+	if err := c.Store.PutSeed(ctx, &SeedRecord{Name: "golden.uid-1", Claim: "substrate-golden-home", SnapshotID: "snap-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := preseed(t, c, "substrate-a-home", "golden.uid-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := preseed(t, c, "substrate-a-home", "golden.uid-1"); err != nil {
+		t.Fatalf("seeding again should be a no-op: %v", err)
+	}
+
+	resp, err := create(t, c, "substrate-a-home", map[string]string{"type": "gp3", ParamGroup: "ns", ParamSize: "21474836480", ParamUID: "1000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uid := resp.GetVolume().GetVolumeContext()[ParamUID]; uid != "1000" {
+		t.Fatalf("Substrate's call should get the class's owner, got uid %q", uid)
+	}
+	rec, _ := c.Store.GetVolume(ctx, "substrate-a-home")
+	if rec.Group != "ns" || rec.Params["type"] != "gp3" || rec.Seed != "golden.uid-1" || rec.SnapshotID != "snap-1" || rec.Golden {
+		t.Fatalf("record = %+v", rec)
+	}
+	if _, err := publish(c, "substrate-a-home", "node-a"); err != nil {
+		t.Fatal(err)
+	}
+	if spec := d.creates[0].spec; spec.Snapshot != "snap-1" || spec.Params["type"] != "gp3" {
+		t.Fatalf("the disk should start from the seed with the class's parameters, got %+v", spec)
+	}
+	if s, _ := c.Store.GetSeed(ctx, "golden.uid-1"); s.Claim != "substrate-golden-home" {
+		t.Fatalf("seeding must never claim the seed, got %+v", s)
+	}
+
+	if err := preseed(t, c, "substrate-b-home", "Not_A_Seed"); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("an invalid seed id = %v, want InvalidArgument", err)
+	}
+}
+
+// A claim whose volume record failed to update after the seed was claimed finishes when the gateway retries.
+func TestAClaimRetriedAfterAPartialWriteFinishes(t *testing.T) {
+	c := newController(newFakeDisks())
+	ctx := context.Background()
+	if _, err := create(t, c, "substrate-golden-home", map[string]string{ParamGroup: "ns"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.PutSeed(ctx, &SeedRecord{Name: "golden.uid-1", Claim: "substrate-golden-home", Group: "ns"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := claim(t, c, "substrate-golden-home", "golden.uid-1"); err != nil {
+		t.Fatalf("retrying a claim: %v", err)
+	}
+	if rec, _ := c.Store.GetVolume(ctx, "substrate-golden-home"); !rec.Golden || rec.Seed != "golden.uid-1" {
+		t.Fatalf("record = %+v", rec)
+	}
+
+	if _, err := create(t, c, "substrate-groupless-home", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := claim(t, c, "substrate-groupless-home", "golden.uid-2"); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("claiming a volume of no group = %v, want FailedPrecondition", err)
+	}
+}
+
+// A seed's homes are its group's: a home of another runner can't start from it, and a seeded home takes its class
+// only once.
+func TestASeededHomeTakesItsClassOnceAndOnlyFromItsSeedsGroup(t *testing.T) {
+	c := newController(newFakeDisks())
+	ctx := context.Background()
+	if err := c.Store.PutSeed(ctx, &SeedRecord{Name: "golden.uid-1", Claim: "substrate-golden-home", SnapshotID: "snap-1", Group: "ns"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := preseed(t, c, "substrate-a-home", "golden.uid-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := create(t, c, "substrate-a-home", map[string]string{"type": "gp3", ParamGroup: "other"}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("a home of another group starting from the seed = %v, want PermissionDenied", err)
+	}
+	if _, err := create(t, c, "substrate-a-home", map[string]string{"type": "gp3", ParamGroup: "ns"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := create(t, c, "substrate-a-home", map[string]string{"type": "io2", ParamGroup: "big"}); err != nil {
+		t.Fatal(err)
+	}
+	if rec, _ := c.Store.GetVolume(ctx, "substrate-a-home"); rec.Params["type"] != "gp3" || rec.Group != "ns" || rec.ClassPending {
+		t.Fatalf("the home should keep the class it took first, got %+v", rec)
+	}
+}
+
+func asCaller(id string) context.Context {
+	u, _ := url.Parse(id)
+	return peer.NewContext(context.Background(), &peer.Peer{AuthInfo: credentials.TLSInfo{
+		State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{{URIs: []*url.URL{u}}}},
+	}})
+}
+
+// The devbox-gateway's identity may only claim seeds, seed new homes and delete the homes it seeded that Substrate
+// never took.
+func TestASeedClientOnlyClaimsAndSeeds(t *testing.T) {
+	const gateway = "spiffe://cluster.local/ns/plrl-deploy-operator/sa/devbox-gateway"
+	c := newController(newFakeDisks())
+	c.SeedClients = ParseClients(gateway + ",")
+	gw, api := asCaller(gateway), asCaller("spiffe://cluster.local/ns/ate-system/sa/ate-api-server")
+	ctx := context.Background()
+	if err := c.Store.PutSeed(ctx, &SeedRecord{Name: "golden.uid-1", Claim: "substrate-golden-home", SnapshotID: "snap-1", Group: "ns"}); err != nil {
+		t.Fatal(err)
+	}
+	req := func(name string, params map[string]string, seed string) *csi.CreateVolumeRequest {
+		r := &csi.CreateVolumeRequest{Name: name, CapacityRange: &csi.CapacityRange{RequiredBytes: 10 << 30}, VolumeCapabilities: mountCaps(), Parameters: params}
+		if seed != "" {
+			r.VolumeContentSource = &csi.VolumeContentSource{Type: &csi.VolumeContentSource_Snapshot{Snapshot: &csi.VolumeContentSource_SnapshotSource{SnapshotId: seed}}}
+		}
+		return r
+	}
+
+	if _, err := c.CreateVolume(gw, req("substrate-x-home", map[string]string{"type": "gp3"}, "")); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("the gateway creating a plain volume = %v, want PermissionDenied", err)
+	}
+	if _, err := c.CreateVolume(gw, req("substrate-x-home", map[string]string{"type": "io2"}, "golden.uid-1")); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("the gateway seeding a home with provider parameters = %v, want PermissionDenied", err)
+	}
+	if _, err := c.CreateVolume(gw, req("substrate-a-home", nil, "golden.uid-1")); err != nil {
+		t.Fatalf("the gateway seeding a home: %v", err)
+	}
+	if _, err := c.CreateVolume(api, req("substrate-b-home", map[string]string{ParamGroup: "ns"}, "")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.DeleteVolume(gw, &csi.DeleteVolumeRequest{VolumeId: "substrate-b-home"}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("the gateway deleting a home it didn't seed = %v, want PermissionDenied", err)
+	}
+	if _, err := c.DeleteVolume(gw, &csi.DeleteVolumeRequest{VolumeId: "substrate-a-home"}); err != nil {
+		t.Fatalf("the gateway deleting a home it seeded that Substrate never took: %v", err)
+	}
+	if _, err := c.DeleteVolume(api, &csi.DeleteVolumeRequest{VolumeId: "substrate-b-home"}); err != nil {
+		t.Fatalf("ate-api-server deleting a home: %v", err)
+	}
+
+	called := false
+	handler := func(context.Context, any) (any, error) { called = true; return nil, nil }
+	publish := &grpc.UnaryServerInfo{FullMethod: "/csi.v1.Controller/ControllerPublishVolume"}
+	if _, err := c.Restrict(gw, nil, publish, handler); status.Code(err) != codes.PermissionDenied || called {
+		t.Fatalf("the gateway attaching a disk = %v (handler called %v), want PermissionDenied", err, called)
+	}
+	if _, err := c.Restrict(api, nil, publish, handler); err != nil || !called {
+		t.Fatalf("ate-api-server attaching a disk = %v (handler called %v)", err, called)
 	}
 }

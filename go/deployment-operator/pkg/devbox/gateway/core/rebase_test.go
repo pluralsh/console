@@ -535,6 +535,9 @@ func TestHomeVolumesMoveOnlyWhenTheyMatch(t *testing.T) {
 	other.Class = "fast-homes"
 	nextSeed := juiceFSHome
 	nextSeed.Seed = "golden.next"
+	blockHome := Home{Storage: v1alpha1.DevboxHomeBlock, Class: "devbox-home.ates.21474836480", Bytes: 20 << 30, Seed: "golden.one"}
+	nextBlockSeed := blockHome
+	nextBlockSeed.Seed = "golden.two"
 	for _, tc := range []struct {
 		name     string
 		from, to Home
@@ -546,6 +549,8 @@ func TestHomeVolumesMoveOnlyWhenTheyMatch(t *testing.T) {
 		{"another size", juiceFSHome, bigger, false},
 		{"another class", juiceFSHome, other, false},
 		{"another storage", Home{}, juiceFSHome, false},
+		{"Block homes on the runner's class", blockHome, nextBlockSeed, true},
+		{"from a Block revision with a class of its own", Home{Storage: v1alpha1.DevboxHomeBlock}, blockHome, false},
 	} {
 		r := &Runner{Revisions: map[int64]RunnerRevision{1: {Home: tc.from}}}
 		if err := r.movable(1, nil, revisionTarget{home: tc.to}); (err == nil) != tc.movable {

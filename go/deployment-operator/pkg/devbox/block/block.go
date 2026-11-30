@@ -50,7 +50,15 @@ const (
 	// its group asks for. The operator sets them on each revision's class, with the runner's atespace as group.
 	ParamGroup = "group"
 	ParamSize  = "size"
+	// ParamClaimSeed claims a seed for an existing volume instead of creating one, as the JuiceFS and ZeroFS drivers'
+	// does: the devbox-gateway passes it for the golden actor's home it found through Substrate, whose disk becomes the
+	// seed when Substrate deletes it. It's never a StorageClass parameter.
+	ParamClaimSeed = "claimSeed"
 )
+
+// AnnotationSeeds lists, comma-separated, the seeds a StorageClass without a seed parameter keeps alive: the operator
+// names a runner's golden seeds on the runner's class, whose volumes the gateway seeds, since parameters can't change.
+const AnnotationSeeds = "block.devbox.plural.sh/seeds"
 
 // PublishContextSource carries where the disk is mounted on the node, relative to the kubelet's root directory,
 // from ControllerPublishVolume to the node plugin.
@@ -60,7 +68,7 @@ const PublishContextSource = "block.devbox.plural.sh/source"
 const contextCapacity = "capacityBytes"
 
 // ownParams are the parameters the provider never sees.
-var ownParams = map[string]bool{ParamUID: true, ParamGID: true, ParamMode: true, ParamSeed: true, ParamGroup: true, ParamSize: true}
+var ownParams = map[string]bool{ParamUID: true, ParamGID: true, ParamMode: true, ParamSeed: true, ParamGroup: true, ParamSize: true, ParamClaimSeed: true}
 
 // upstreamNamePattern is the names disks and snapshots get: DNS labels, which also fit in a label value.
 var upstreamNamePattern = regexp.MustCompile(`^[a-z]([-a-z0-9]{0,54}[a-z0-9])?$`)

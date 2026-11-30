@@ -225,6 +225,9 @@ spec:
             - --storage-class={{ $b.storageClassName }}
             - --default-capacity={{ mul $b.defaultCapacityGiB 1073741824 }}
             - --allowed-clients={{ include "substrate.block.allowedClients" . }}
+            {{- with include "substrate.block.seedClients" . }}
+            - --seed-clients={{ . }}
+            {{- end }}
             - --anchor-image={{ include "substrate.block.image" . }}
             - --anchor-template=/etc/devbox-block/anchor.yaml
             - --detach-delay={{ $b.detachDelay }}

@@ -308,7 +308,7 @@ with `UNSUPPORTED` until Substrate can restore tags of templates with external v
 from older operators have a StorageClass of their own, `devbox-home.<atespace>.<template>`, with a
 `seed` parameter, which the operator deletes with the revision.
 
-The operator needs `get` and `delete` on `storageclasses.storage.k8s.io`, and `create` for Block homes.
+The operator needs `get` and `delete` on `storageclasses.storage.k8s.io`, and `list`, `create` and `patch` for Block homes.
 
 ### ZeroFS homes
 
@@ -371,7 +371,10 @@ snapshot controller). `block.parameters` go to the provider for every disk, e.g.
   largest size any revision of their DevboxRunner asks for. The controller checks the provider when it
   starts and every few minutes (its CSIDriver, the snapshot API and a VolumeSnapshotClass for it,
   which it creates when there is none) and reports the result on its StorageClass, where the operator
-  reads it before a DevboxRunner uses block homes. Only ate-api-server can call it.
+  reads it before a DevboxRunner uses block homes. Only ate-api-server and, with `devboxes.enabled`, the
+  devbox-gateway can call it. The gateway (`--seed-clients`) may only claim seeds, seed new homes and delete
+  homes it seeded that Substrate never took. A custom `block.allowedClients` must list the gateway for
+  Block instances to move.
 - **The node plugin** (`devbox-block-node`) runs only where atelet runs. It bind-mounts the anchor's
   mount of each disk to atelet's staging path, and gives a freshly formatted home to `block.home`'s
   owner. It's privileged, to mount, and needs no Kubernetes API access. Restarting it doesn't end any
@@ -388,11 +391,21 @@ ConfigMap and restarts when they change. The controller and node pods take `podL
 privileged, so admission policies need an exception for it as for ZeroFS's and JuiceFS's. DevboxRunners keep their homes on block disks by default (`spec.home.storage: Block`; `Snapshot` keeps them on the node instead), so turn on `block.enabled` with `devboxes.enabled`,
 and the operator runs one WorkerPool per zone, in the zones of the nodes its workers select (or
 `spec.workerPool.zones`, to choose them); the gateway keeps each box in its home's zone, moving a box whose
-zone was dropped. Each template revision
-gets a seeded StorageClass of its own. The first home from it is the golden
-boot's; when Substrate deletes it, the controller snapshots its disk, and every later home of the
-revision is created from that snapshot, in any zone. Snapshots of seeds no StorageClass names any more
-are deleted.
+zone was dropped.
+
+A runner's revisions share one StorageClass per set of home settings (the base class's provisioner,
+parameters and reclaim policy, and the home size), `devbox-home.<atespace>.<hash>`, so instances move
+between revisions with their disk, as with [JuiceFS](#juicefs-homes). While a
+revision's golden boot runs, the gateway claims the golden actor's home as the revision's seed
+(CreateVolume with `claimSeed`). When Substrate deletes it, the controller snapshots its disk, and the
+gateway creates every later home of the revision from that snapshot before the instance's first resume
+(CreateVolume with the seed as its content source), in any zone. A seed only seeds homes of the runner
+whose golden home it was. The class names its live seeds in the
+`block.devbox.plural.sh/seeds` annotation, and the controller deletes the snapshots of seeds no
+StorageClass names any more. The controller announces this on its own StorageClass
+(`block.devbox.plural.sh/seed-claims`). Without that, as with drivers before it, each revision gets a
+StorageClass of its own, whose `seed` parameter ties its homes to its golden boot, and instances can't
+move between revisions.
 
 ## Values
 

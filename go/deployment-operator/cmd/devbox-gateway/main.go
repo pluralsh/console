@@ -74,6 +74,7 @@ type options struct {
 	routerAddress  string
 	juicefsAddress string
 	zerofsAddress  string
+	blockAddress   string
 	credProvider   string
 	extProc        string
 	mcpAddr        string
@@ -142,6 +143,7 @@ func register(fs *flag.FlagSet) *options {
 	fs.StringVar(&o.routerAddress, "router-address", env("DEVBOX_ROUTER_ADDRESS", router.DefaultAddress), "atenet-router address (DEVBOX_ROUTER_ADDRESS)")
 	fs.StringVar(&o.juicefsAddress, "juicefs-address", env("DEVBOX_JUICEFS_ADDRESS", ""), "JuiceFS CSI controller address, <service>.<namespace>.svc:<port>, for seeding JuiceFS homes and saving the homes of snapshots (DEVBOX_JUICEFS_ADDRESS; empty disables)")
 	fs.StringVar(&o.zerofsAddress, "zerofs-address", env("DEVBOX_ZEROFS_ADDRESS", ""), "ZeroFS CSI controller address, <service>.<namespace>.svc:<port>, for seeding ZeroFS homes (DEVBOX_ZEROFS_ADDRESS; empty disables)")
+	fs.StringVar(&o.blockAddress, "block-address", env("DEVBOX_BLOCK_ADDRESS", ""), "block CSI controller address, <service>.<namespace>.svc:<port>, for seeding Block homes (DEVBOX_BLOCK_ADDRESS; empty disables)")
 	fs.StringVar(&o.credProvider, "credential-provider-addr", env("DEVBOX_CREDENTIAL_PROVIDER_ADDR", egress.DefaultCredentialProviderAddr), "credential provider listen address (DEVBOX_CREDENTIAL_PROVIDER_ADDR)")
 	fs.StringVar(&o.extProc, "extproc-addr", env("DEVBOX_EXTPROC_ADDR", egress.DefaultAuthzAddr), "egress ext_proc listen address (DEVBOX_EXTPROC_ADDR)")
 	fs.StringVar(&o.mcpAddr, "mcp-addr", env("DEVBOX_MCP_ADDR", egress.DefaultMCPAddr), "devbox MCP and SandboxCredentials listen address (DEVBOX_MCP_ADDR)")
@@ -403,7 +405,7 @@ func run(ctx context.Context, o *options, log logr.Logger) error {
 		g.Go(func() error { return claimer.Run(gctx) })
 	}
 	if o.warmNodes {
-		wm := warmer.New(warmer.Config{}, warmer.Deps{Actors: ate, Runners: runners, Log: log.WithName("warmer")})
+		wm := warmer.New(warmer.Config{}, warmer.Deps{Actors: ate, Runners: runners, Homes: homeDrivers, Log: log.WithName("warmer")})
 		g.Go(func() error { return wm.Run(gctx) })
 	}
 	g.Go(func() error { return serveMetrics(gctx, o.metricsAddr) })
@@ -562,8 +564,8 @@ func portOf(addr string, def int32) int32 {
 }
 
 // dialHomeDrivers connects to the CSI controllers of the home drivers with addresses, with the gateway's pod
-// identity, which they allow by SPIFFE ID. They seed new homes from their revision's golden home, and JuiceFS's
-// also saves the homes of snapshots.
+// identity, which they allow by SPIFFE ID. They seed new homes (instances', probes' and warm actors') from their
+// revision's golden home, and JuiceFS's also saves the homes of snapshots.
 func (o *options) dialHomeDrivers() (map[v1alpha1.DevboxHomeStorage]homes.Driver, core.Seeds, func(), error) {
 	drivers := map[v1alpha1.DevboxHomeStorage]homes.Driver{}
 	var seeds core.Seeds
@@ -576,7 +578,7 @@ func (o *options) dialHomeDrivers() (map[v1alpha1.DevboxHomeStorage]homes.Driver
 	for _, d := range []struct {
 		storage v1alpha1.DevboxHomeStorage
 		address string
-	}{{v1alpha1.DevboxHomeJuiceFS, o.juicefsAddress}, {v1alpha1.DevboxHomeZeroFS, o.zerofsAddress}} {
+	}{{v1alpha1.DevboxHomeJuiceFS, o.juicefsAddress}, {v1alpha1.DevboxHomeZeroFS, o.zerofsAddress}, {v1alpha1.DevboxHomeBlock, o.blockAddress}} {
 		if d.address == "" {
 			continue
 		}

@@ -26,7 +26,10 @@ type VolumeRecord struct {
 	Golden bool `json:"golden,omitempty"`
 	// SnapshotID is the seed snapshot the disk is created from.
 	SnapshotID string `json:"snapshotID,omitempty"`
-	DiskID     string `json:"diskID,omitempty"`
+	// ClassPending marks a volume the gateway seeded, which takes its StorageClass's parameters and group from
+	// Substrate's CreateVolume, once.
+	ClassPending bool   `json:"classPending,omitempty"`
+	DiskID       string `json:"diskID,omitempty"`
 	// Node is the node the disk was last attached to, for detaching when Substrate doesn't name it.
 	Node string `json:"node,omitempty"`
 	// DetachAt is set while Substrate has released the disk but it stays attached to Node, so a resume there
@@ -39,6 +42,11 @@ type VolumeRecord struct {
 	Move *Move `json:"move,omitempty"`
 	// Garbage is what moves left behind, deleted by the collector.
 	Garbage []Garbage `json:"garbage,omitempty"`
+}
+
+// adoptClass gives a volume the gateway seeded the provider parameters and group of its StorageClass.
+func (r *VolumeRecord) adoptClass(params map[string]string) {
+	r.Params, r.Group, r.ClassPending = upstreamParams(params), params[ParamGroup], false
 }
 
 // Move is a disk being moved through a snapshot.
@@ -59,6 +67,8 @@ type SeedRecord struct {
 	Name       string `json:"name"`
 	Claim      string `json:"claim,omitempty"`
 	SnapshotID string `json:"snapshotID,omitempty"`
+	// Group is the group of the volume that claimed the seed; only volumes of that group start from it.
+	Group string `json:"group,omitempty"`
 }
 
 func (s *SeedRecord) captured() bool { return s != nil && s.SnapshotID != "" }

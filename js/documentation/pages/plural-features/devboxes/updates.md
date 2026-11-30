@@ -30,7 +30,7 @@ A devbox instance runs two images side by side in one sandbox, sharing the insta
 | Template revision | A fixed description of how the runner's instances run: the environment image, the runtime image, the agents and the rest of the runner's spec. The operator builds a new revision whenever any of these changes. | The deployment operator |
 | Golden boot | The first boot of a new revision, done once before anyone uses it. It installs the runtime, runs the runner's bootstrap work, and is saved as a snapshot that every new instance of that revision starts from. | The deployment operator |
 | Devbox gateway | Starts, suspends and resumes instances for Plural, and moves an instance from one revision to another. | The deployment operator |
-| Home storage | Where `/home/dev` lives. By default it's part of each instance's snapshots. With JuiceFS or ZeroFS (`spec.home.storage`) it's a volume of its own that follows the instance between nodes. | Your platform team chooses |
+| Home storage | Where `/home/dev` lives (`spec.home.storage`). By default (`Block`) it's a cloud disk of its own per instance, which stays in its zone. With `Snapshot` it's part of each instance's snapshots. | Your platform team chooses |
 
 ## How an update reaches an instance
 
@@ -67,7 +67,7 @@ Rough figures from a test cluster; your cluster's disks and object storage chang
 
 | What | About |
 |---|---|
-| Starting a new instance | a few seconds, under a second with a JuiceFS home |
+| Starting a new instance | a few seconds, plus creating its disk with a Block home |
 | Resuming without an update | under a second |
 | Resuming onto a daemon-only update | 5 seconds |
 | Resuming onto an agent update or an added agent | 5 to 15 seconds |
@@ -76,9 +76,9 @@ Rough figures from a test cluster; your cluster's disks and object storage chang
 
 ## Limits
 
-* **Changing a JuiceFS or ZeroFS home.** An instance only moves to a revision with the same home volume. Changing `spec.home.storage`, `spec.home.storageClassName` or `spec.home.size` gives new revisions another volume, so existing instances stay where they are. The same goes for JuiceFS instances created before the deployment operator gave all of a runner's revisions one StorageClass. Create a new instance to use the newer revision.
+* **Changing the home.** An instance only moves to a revision with the same home volume. Changing `spec.home.storage` or `spec.home.size`, or moving to a StorageClass with other parameters (`spec.home.storageClassName`), gives new revisions another volume, so existing instances stay where they are. The same goes for Block instances created before the deployment operator gave a runner's revisions one StorageClass, or with a block driver from before that (the agent-substrate chart's). Create a new instance to use the newer revision.
 * **Removing an agent.** Threads keep the agent they were started with. After an agent is removed from `spec.agents`, instances created before stay on their revision when they resume and in ordinary update campaigns. They only move when someone updates them on purpose: their owner with "Update instance", or a forced update at its deadline. Their threads on the removed agent then can't continue.
-* **Snapshots on JuiceFS or ZeroFS homes.** Starting an instance from a snapshot isn't supported yet for these homes.
+* **Snapshots on Block homes.** Starting an instance from a snapshot isn't supported yet for homes on their own volume.
 * **Environment images.** The runtime's agents need glibc 2.28 or newer. On an image without it, the runner's revision fails with a message that says so. See the [requirements](/plural-features/devboxes/environment-images#requirements).
 
 See the [Agent API reference](/api-reference/kubernetes/agent-api-reference#devboxrunner) for `spec.instanceUpdatePolicy`, `spec.home` and `spec.runtime`.

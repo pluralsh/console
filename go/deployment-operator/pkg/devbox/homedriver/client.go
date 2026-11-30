@@ -1,5 +1,5 @@
-// Package homedriver is the client of the devbox home drivers' CSI controllers (pkg/devbox/juicefs and
-// pkg/devbox/zerofs) that the gateway seeds homes through.
+// Package homedriver is the client of the devbox home drivers' CSI controllers (pkg/devbox/juicefs, pkg/devbox/zerofs
+// and pkg/devbox/block) that the gateway seeds homes through.
 package homedriver
 
 import (
@@ -10,7 +10,7 @@ import (
 )
 
 // claimSeedParam is the home drivers' CreateVolume parameter that claims a seed for an existing volume
-// (juicefs.ParamClaimSeed, zerofs.ParamClaimSeed).
+// (juicefs.ParamClaimSeed, zerofs.ParamClaimSeed, block.ParamClaimSeed).
 const claimSeedParam = "claimSeed"
 
 // Client is a home driver's CSI controller. It speaks only the standard CSI calls, with seeds as CSI snapshots,

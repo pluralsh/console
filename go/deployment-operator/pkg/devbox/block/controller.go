@@ -43,6 +43,9 @@ type Controller struct {
 	// DetachDelay is how long a disk Substrate detaches stays attached to its node, so a box resumed there within
 	// it skips the detach and the attach, each of which takes the provider 10-20s. 0 detaches at once.
 	DetachDelay time.Duration
+	// SeedClients are the SPIFFE IDs (the devbox-gateway's) that may only claim seeds, seed new homes from them and
+	// delete homes they seeded that Substrate never took (see Restrict). Every other allowed caller may do anything.
+	SeedClients map[string]bool
 	Log         logr.Logger
 
 	provider atomic.Pointer[Provider]
@@ -90,15 +93,26 @@ func (c *Controller) CreateVolume(ctx context.Context, req *csi.CreateVolumeRequ
 	if !validID(name) {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid volume name %q", name)
 	}
+	if seed, ok := req.GetParameters()[ParamClaimSeed]; ok {
+		return c.claimSeed(ctx, name, seed)
+	}
+	seeding := c.seedClient(ctx)
+	if seeding && (req.GetVolumeContentSource().GetSnapshot() == nil || len(req.GetParameters()) > 0) {
+		return nil, status.Error(codes.PermissionDenied, "this caller may only claim seeds and seed new homes from them")
+	}
 	if err := validateCapabilities(req.GetVolumeCapabilities()); err != nil {
 		return nil, err
 	}
-	if req.GetVolumeContentSource() != nil {
-		return nil, status.Error(codes.Unimplemented, "block homes start from their seed, not a snapshot or volume")
+	seed, preseed := req.GetParameters()[ParamSeed], false
+	if source := req.GetVolumeContentSource(); source != nil {
+		// The gateway seeds a new home from its revision's seed before Substrate creates the volume.
+		if source.GetSnapshot() == nil {
+			return nil, status.Error(codes.Unimplemented, "block homes start from a seed, not a volume")
+		}
+		seed, preseed = source.GetSnapshot().GetSnapshotId(), true
 	}
-	seed := req.GetParameters()[ParamSeed]
 	if seed != "" && !validID(seed) {
-		return nil, status.Errorf(codes.InvalidArgument, "parameter %s=%q isn't a valid seed id", ParamSeed, seed)
+		return nil, status.Errorf(codes.InvalidArgument, "seed id %q isn't valid", seed)
 	}
 	capacity := req.GetCapacityRange().GetRequiredBytes()
 	if capacity == 0 {
@@ -126,7 +140,8 @@ func (c *Controller) CreateVolume(ctx context.Context, req *csi.CreateVolumeRequ
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "reading volume %s: %v", name, err)
 	}
-	if rec == nil {
+	switch {
+	case rec == nil:
 		rec = &VolumeRecord{
 			Name:          name,
 			CapacityBytes: capacity,
@@ -134,15 +149,29 @@ func (c *Controller) CreateVolume(ctx context.Context, req *csi.CreateVolumeRequ
 			Seed:          seed,
 			Group:         req.GetParameters()[ParamGroup],
 		}
-		if seed != "" {
-			if err := c.seedVolume(ctx, rec); err != nil {
-				return nil, err
-			}
+		switch {
+		case preseed:
+			err = c.startFromSeed(ctx, rec)
+		case seed != "":
+			err = c.seedVolume(ctx, rec)
+		}
+		if err != nil {
+			return nil, err
 		}
 		if err := c.Store.PutVolume(ctx, rec); err != nil {
 			return nil, status.Errorf(codes.Internal, "recording volume %s: %v", name, err)
 		}
 		c.Log.Info("recorded volume", "volume", name, "seed", seed, "golden", rec.Golden, "snapshot", rec.SnapshotID)
+	case !preseed && rec.ClassPending:
+		// A home the gateway seeded carries none of the StorageClass's parameters; Substrate's call does, and comes
+		// before the first attach creates the disk.
+		if err := c.checkSeedGroup(ctx, rec, req.GetParameters()[ParamGroup]); err != nil {
+			return nil, err
+		}
+		rec.adoptClass(req.GetParameters())
+		if err := c.Store.PutVolume(ctx, rec); err != nil {
+			return nil, status.Errorf(codes.Internal, "recording volume %s: %v", name, err)
+		}
 	}
 	volumeContext := owner.context()
 	volumeContext[contextCapacity] = formatInt(rec.CapacityBytes)
@@ -151,6 +180,76 @@ func (c *Controller) CreateVolume(ctx context.Context, req *csi.CreateVolumeRequ
 		CapacityBytes: rec.CapacityBytes,
 		VolumeContext: volumeContext,
 	}}, nil
+}
+
+// claimSeed makes an existing volume, a golden actor's home, the source of seed: its disk is captured into the seed
+// when Substrate deletes it. Claiming again is a no-op; a seed or volume taken otherwise is AlreadyExists. Only a
+// volume of a group, a runner's, can claim, and only that group's volumes start from the seed.
+func (c *Controller) claimSeed(ctx context.Context, name, seed string) (*csi.CreateVolumeResponse, error) {
+	if !validID(seed) {
+		return nil, status.Errorf(codes.InvalidArgument, "parameter %s=%q isn't a valid seed id", ParamClaimSeed, seed)
+	}
+	defer c.seeds.lock(seed)()
+	defer c.volumes.lock(name)()
+	rec, err := c.Store.GetVolume(ctx, name)
+	switch {
+	case err != nil:
+		return nil, status.Errorf(codes.Internal, "reading volume %s: %v", name, err)
+	case rec == nil:
+		return nil, status.Errorf(codes.NotFound, "volume %s doesn't exist", name)
+	case rec.Seed == seed && rec.Golden:
+		return &csi.CreateVolumeResponse{Volume: &csi.Volume{VolumeId: name, CapacityBytes: rec.CapacityBytes}}, nil
+	case rec.Seed != "":
+		return nil, status.Errorf(codes.AlreadyExists, "volume %s belongs to seed %s", name, rec.Seed)
+	case rec.Group == "":
+		return nil, status.Errorf(codes.FailedPrecondition, "volume %s has no group, so it can't be a seed", name)
+	}
+	s, err := c.Store.GetSeed(ctx, seed)
+	switch {
+	case err != nil:
+		return nil, status.Errorf(codes.Internal, "reading seed %s: %v", seed, err)
+	case s == nil:
+		if err := c.Store.PutSeed(ctx, &SeedRecord{Name: seed, Claim: name, Group: rec.Group}); err != nil {
+			return nil, status.Errorf(codes.Internal, "claiming seed %s: %v", seed, err)
+		}
+	case s.Claim != name || s.captured():
+		return nil, status.Errorf(codes.AlreadyExists, "seed %s is claimed by volume %s", seed, s.Claim)
+	}
+	// A claim whose volume record failed to update is finished here.
+	rec.Seed, rec.Golden = seed, true
+	if err := c.Store.PutVolume(ctx, rec); err != nil {
+		return nil, status.Errorf(codes.Internal, "recording volume %s: %v", name, err)
+	}
+	c.Log.Info("volume claims seed", "volume", name, "seed", seed)
+	return &csi.CreateVolumeResponse{Volume: &csi.Volume{VolumeId: name, CapacityBytes: rec.CapacityBytes}}, nil
+}
+
+// startFromSeed points a volume the gateway seeds at its seed's snapshot. Unlike seedVolume it never claims: a seed
+// nobody claimed is NotFound, one not captured yet FailedPrecondition.
+func (c *Controller) startFromSeed(ctx context.Context, rec *VolumeRecord) error {
+	s, err := c.Store.GetSeed(ctx, rec.Seed)
+	switch {
+	case err != nil:
+		return status.Errorf(codes.Internal, "reading seed %s: %v", rec.Seed, err)
+	case s == nil:
+		return status.Errorf(codes.NotFound, "seed %s was never claimed", rec.Seed)
+	case !s.captured():
+		return status.Errorf(codes.FailedPrecondition, "seed %s isn't captured from volume %s yet", rec.Seed, s.Claim)
+	}
+	rec.SnapshotID, rec.ClassPending = s.SnapshotID, true
+	return nil
+}
+
+// checkSeedGroup keeps a volume of one group from starting from another group's seed.
+func (c *Controller) checkSeedGroup(ctx context.Context, rec *VolumeRecord, group string) error {
+	s, err := c.Store.GetSeed(ctx, rec.Seed)
+	switch {
+	case err != nil:
+		return status.Errorf(codes.Internal, "reading seed %s: %v", rec.Seed, err)
+	case s != nil && s.Group != "" && s.Group != group:
+		return status.Errorf(codes.PermissionDenied, "volume %s of group %q can't start from seed %s of group %q", rec.Name, group, rec.Seed, s.Group)
+	}
+	return nil
 }
 
 // seedVolume makes a new volume its seed's golden volume, or points it at the seed's snapshot once the seed is
@@ -167,7 +266,7 @@ func (c *Controller) seedVolume(ctx context.Context, rec *VolumeRecord) error {
 	case s != nil && s.Claim != "" && s.Claim != rec.Name:
 		return status.Errorf(codes.FailedPrecondition, "seed %s isn't captured from volume %s yet", rec.Seed, s.Claim)
 	}
-	if err := c.Store.PutSeed(ctx, &SeedRecord{Name: rec.Seed, Claim: rec.Name}); err != nil {
+	if err := c.Store.PutSeed(ctx, &SeedRecord{Name: rec.Seed, Claim: rec.Name, Group: rec.Group}); err != nil {
 		return status.Errorf(codes.Internal, "claiming seed %s: %v", rec.Seed, err)
 	}
 	rec.Golden = true
@@ -184,21 +283,16 @@ func (c *Controller) DeleteVolume(ctx context.Context, req *csi.DeleteVolumeRequ
 	if !validID(name) {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid volume id %q", name)
 	}
-	rec, err := c.Store.GetVolume(ctx, name)
+	rec, unlock, err := c.lockForDelete(ctx, name)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "reading volume %s: %v", name, err)
+		return nil, err
 	}
 	if rec == nil {
 		return &csi.DeleteVolumeResponse{}, nil
 	}
-	if rec.Golden {
-		defer c.seeds.lock(rec.Seed)()
-	}
-	defer c.volumes.lock(name)()
-	if rec, err = c.Store.GetVolume(ctx, name); err != nil {
-		return nil, status.Errorf(codes.Internal, "reading volume %s: %v", name, err)
-	} else if rec == nil {
-		return &csi.DeleteVolumeResponse{}, nil
+	defer unlock()
+	if c.seedClient(ctx) && !rec.ClassPending {
+		return nil, status.Error(codes.PermissionDenied, "this caller may only delete homes it seeded that Substrate never took")
 	}
 	if rec.Golden {
 		if rec.DiskID != "" && rec.Node != "" {
@@ -235,6 +329,34 @@ func (c *Controller) DeleteVolume(ctx context.Context, req *csi.DeleteVolumeRequ
 	}
 	c.Log.Info("deleted volume", "volume", name, "disk", rec.DiskID)
 	return &csi.DeleteVolumeResponse{}, nil
+}
+
+// lockForDelete locks a volume, and its seed's lock first when it's a golden volume, and returns its record; nil when
+// it doesn't exist. A claim can make a volume golden between reading it and locking it, so it locks again then.
+func (c *Controller) lockForDelete(ctx context.Context, name string) (*VolumeRecord, func(), error) {
+	seed := ""
+	for {
+		unlockSeed := func() {}
+		if seed != "" {
+			unlockSeed = c.seeds.lock(seed)
+		}
+		unlockVolume := c.volumes.lock(name)
+		unlock := func() { unlockVolume(); unlockSeed() }
+		rec, err := c.Store.GetVolume(ctx, name)
+		switch {
+		case err != nil:
+			unlock()
+			return nil, nil, status.Errorf(codes.Internal, "reading volume %s: %v", name, err)
+		case rec == nil:
+			unlock()
+			return nil, nil, nil
+		case rec.Golden && rec.Seed != seed:
+			unlock()
+			seed = rec.Seed
+			continue
+		}
+		return rec, unlock, nil
+	}
 }
 
 // captureSeed snapshots a golden volume's disk as its seed unless that happened already. A golden volume that was

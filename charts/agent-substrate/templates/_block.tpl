@@ -23,13 +23,25 @@
 {{- toYaml (mergeOverwrite (dict "metadata" $meta "spec" $spec) (deepCopy ($a.overrides | default dict))) -}}
 {{- end -}}
 
-{{/* SPIFFE IDs allowed to call the controller: ate-api-server creates, attaches and deletes homes. */}}
+{{/* SPIFFE IDs allowed to call the controller: ate-api-server creates, attaches and deletes homes, and the
+devbox-gateway claims golden homes as seeds and seeds new homes from them. */}}
 {{- define "substrate.block.allowedClients" -}}
 {{- $out := .Values.block.allowedClients -}}
 {{- if not $out -}}
 {{- $out = list (include "substrate.spiffeID" (list (include "substrate.namespace" .) "ate-api-server")) -}}
+{{- if .Values.devboxes.enabled -}}
+{{- $out = append $out (include "substrate.spiffeID" (list .Values.devboxes.gatewayNamespace "devbox-gateway")) -}}
+{{- end -}}
 {{- end -}}
 {{- join "," $out -}}
+{{- end -}}
+
+{{/* SPIFFE IDs among the allowed clients that may only claim seeds, seed new homes from them and delete the homes they
+seeded that Substrate never took: the devbox-gateway. */}}
+{{- define "substrate.block.seedClients" -}}
+{{- if .Values.devboxes.enabled -}}
+{{- include "substrate.spiffeID" (list .Values.devboxes.gatewayNamespace "devbox-gateway") -}}
+{{- end -}}
 {{- end -}}
 
 {{/* The CSIDriverConfig ate-api-server and atelet find the driver through. */}}

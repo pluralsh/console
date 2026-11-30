@@ -21,8 +21,10 @@ import (
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/labels"
 
+	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/actors"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/core"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/homes"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate/ateapi"
 )
@@ -40,6 +42,7 @@ type Actors interface {
 	ListActors(ctx context.Context, atespace string) ([]*ateapi.Actor, error)
 	GetActorTemplate(ctx context.Context, ref actors.Ref) (*ateapi.ActorTemplate, error)
 	CreateActor(ctx context.Context, spec actors.Spec) (*ateapi.Actor, error)
+	GetActor(ctx context.Context, ref actors.Ref) (*ateapi.Actor, error)
 	Resume(ctx context.Context, ref actors.Ref) error
 	WaitState(ctx context.Context, ref actors.Ref, states ...ateapi.ActorState) (*ateapi.Actor, error)
 	DeleteActor(ctx context.Context, ref actors.Ref) error
@@ -60,8 +63,10 @@ type Config struct {
 type Deps struct {
 	Actors  Actors
 	Runners Runners
-	Log     logr.Logger
-	Now     func() time.Time
+	// Homes are the home drivers by storage, which seed warm actors' homes as they seed instances'.
+	Homes map[v1alpha1.DevboxHomeStorage]homes.Driver
+	Log   logr.Logger
+	Now   func() time.Time
 }
 
 type Warmer struct {
@@ -124,7 +129,7 @@ func (w *Warmer) Run(ctx context.Context) error {
 // revision is a runner revision to warm.
 type revision struct {
 	runner, template, goldenTag string
-	external                    bool
+	home                        core.Home
 }
 
 // pass warms, on the nodes they haven't been on, every ready runner's current template and the older revisions
@@ -192,10 +197,10 @@ func revisionsToWarm(r *core.Runner, list []*ateapi.Actor) []revision {
 	byTemplate := map[string]revision{}
 	for _, rev := range r.Revisions {
 		if rev.Template != "" && rev.GoldenTag != "" {
-			byTemplate[rev.Template] = revision{runner: r.Name, template: rev.Template, goldenTag: rev.GoldenTag, external: rev.Home.Storage.External()}
+			byTemplate[rev.Template] = revision{runner: r.Name, template: rev.Template, goldenTag: rev.GoldenTag, home: rev.Home}
 		}
 	}
-	byTemplate[r.Template] = revision{runner: r.Name, template: r.Template, goldenTag: r.GoldenTag, external: r.Home.Storage.External()}
+	byTemplate[r.Template] = revision{runner: r.Name, template: r.Template, goldenTag: r.GoldenTag, home: r.Home}
 
 	uses := map[string]int{}
 	for _, a := range list {
@@ -324,13 +329,25 @@ func (w *Warmer) boot(ctx context.Context, rev revision, atespace string) (strin
 	}()
 
 	spec := actors.Spec{Ref: ref, Template: rev.template, SourceTag: rev.goldenTag}
-	if rev.external {
+	if rev.home.Storage.External() {
 		spec.SourceTag, spec.Preview = "", true
 	}
-	if _, err := w.deps.Actors.CreateActor(ctx, spec); err != nil {
+	// The golden memory snapshot expects the revision's golden home, which the driver seeds as for an instance.
+	driver := w.deps.Homes[rev.home.Storage]
+	if rev.home.Seed != "" && driver == nil {
+		return "", fmt.Errorf("the gateway has no %s controller address to seed the home of warm actor %s", rev.home.Storage, ref)
+	}
+	actor, err := w.deps.Actors.CreateActor(ctx, spec)
+	if err != nil {
 		return "", fmt.Errorf("creating warm actor %s: %w", ref, err)
 	}
-	if err := w.deps.Actors.Resume(ctx, ref); err != nil {
+	resume := func() error { return w.deps.Actors.Resume(ctx, ref) }
+	if rev.home.Seed != "" {
+		err = homes.Start(ctx, driver, w.deps.Actors, actor, rev.home.Seed, rev.home.Bytes, resume)
+	} else {
+		err = resume()
+	}
+	if err != nil {
 		return "", fmt.Errorf("resuming warm actor %s: %w", ref, err)
 	}
 	a, err := w.deps.Actors.WaitState(ctx, ref, ateapi.ActorState_ACTOR_STATE_RUNNING)

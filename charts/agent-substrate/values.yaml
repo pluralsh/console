@@ -475,7 +475,9 @@ block:
     uid: 1000
     gid: 1000
     mode: "0755"
-  # -- SPIFFE IDs allowed to call the controller. Empty: ate-api-server.
+  # -- SPIFFE IDs allowed to call the controller. Empty: ate-api-server and, with devboxes.enabled, the
+  # devbox-gateway, which may only claim and seed homes. A custom list must include the gateway for Block instances
+  # to move between revisions.
   allowedClients: []
   # The driver's pods request and limit CPU and memory, have liveness and readiness probes, and run as non-root with
   # a read-only root filesystem where they can, so common admission policies pass them. The node plugin has to be

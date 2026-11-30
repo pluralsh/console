@@ -3,6 +3,7 @@ package warmer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/actors"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/core"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/homes"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate/ateapi"
 )
@@ -50,9 +52,18 @@ func (f *fakeActors) GetActorTemplate(context.Context, actors.Ref) (*ateapi.Acto
 
 func (f *fakeActors) CreateActor(_ context.Context, spec actors.Spec) (*ateapi.Actor, error) {
 	f.boots = append(f.boots, spec)
-	a := &ateapi.Actor{Metadata: &ateapi.ResourceMetadata{Name: spec.Ref.Name}}
+	a := &ateapi.Actor{Metadata: &ateapi.ResourceMetadata{Name: spec.Ref.Name, Atespace: spec.Ref.Atespace, Uid: fmt.Sprintf("uid-%d", len(f.boots))}}
 	f.existing = append(f.existing, a)
 	return a, nil
+}
+
+func (f *fakeActors) GetActor(_ context.Context, ref actors.Ref) (*ateapi.Actor, error) {
+	for _, a := range f.existing {
+		if a.GetMetadata().GetName() == ref.Name {
+			return a, nil
+		}
+	}
+	return nil, status.Error(codes.NotFound, "no actor")
 }
 
 func (f *fakeActors) Resume(context.Context, actors.Ref) error { return f.resumeErr }
@@ -310,5 +321,40 @@ func TestRunStopsWithoutPermissionToListWorkers(t *testing.T) {
 	w := newWarmer(f)
 	if err := w.Run(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type seededHomes struct{ seeded []string }
+
+func (h *seededHomes) ClaimSeed(context.Context, string, string) error { return nil }
+func (h *seededHomes) SeedVolume(_ context.Context, volumeID, seedID string, _ int64) error {
+	h.seeded = append(h.seeded, volumeID+"<"+seedID)
+	return nil
+}
+func (h *seededHomes) DeleteVolume(context.Context, string) error { return nil }
+
+// A revision whose homes start from its golden home gets the warm actor's home seeded, as an instance's.
+func TestSeedsTheHomeOfAWarmActorOfASeededRevision(t *testing.T) {
+	f := &fakeActors{workers: []*ateapi.Worker{worker("node-a", 0, large)}, selector: large}
+	r := runner("devbox-large-r2")
+	w := newWarmer(f, r)
+	mustPass(t, w)
+
+	h := &seededHomes{}
+	w.deps.Homes = map[v1alpha1.DevboxHomeStorage]homes.Driver{v1alpha1.DevboxHomeBlock: h}
+	r.Template, r.GoldenTag = "devbox-large-r3", "devbox-large-r3-golden"
+	r.Home = core.Home{Storage: v1alpha1.DevboxHomeBlock, Class: "devbox-home.ates.21474836480", Bytes: 20 << 30, Seed: "golden.tmpl-uid"}
+	f.place = func(int) string { return "node-a" }
+	mustPass(t, w)
+	if len(f.boots) != 1 || !slices.Equal(h.seeded, []string{"substrate-uid-1-home<golden.tmpl-uid"}) {
+		t.Fatalf("boots %v seeded %v, want the warm actor's home seeded from the revision's golden home", f.boots, h.seeded)
+	}
+
+	// Without the driver the warm boot fails rather than restoring the golden memory over an empty home.
+	w.deps.Homes = nil
+	r.Template, r.GoldenTag = "devbox-large-r4", "devbox-large-r4-golden"
+	mustPass(t, w)
+	if len(f.boots) != 1 || len(h.seeded) != 1 {
+		t.Fatalf("boots %d seeded %v, want no warm actor created without the driver", len(f.boots), h.seeded)
 	}
 }

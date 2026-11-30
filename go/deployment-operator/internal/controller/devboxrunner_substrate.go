@@ -839,7 +839,8 @@ func (r *DevboxRunnerReconciler) reconcileRevisions(ctx context.Context, api sub
 		}
 		name := devboxTemplateName(runner, next)
 		template.Metadata.Name = name
-		if err := r.checkHomeStorageClass(ctx, runner, template); err != nil {
+		homeClass, err := r.checkHomeStorageClass(ctx, runner, template)
+		if err != nil {
 			utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxTemplateReadyConditionType, metav1.ConditionFalse, v1alpha1.DevboxMisconfiguredReason, err.Error())
 			return err
 		}
@@ -879,9 +880,9 @@ func (r *DevboxRunnerReconciler) reconcileRevisions(ctx context.Context, api sub
 		if storage := runner.Spec.HomeStorage(); storage != v1alpha1.DevboxHomeSnapshot {
 			rev.HomeStorage = &storage
 			rev.HomeSize = new(runner.Spec.HomeSize())
-			// A Block revision's home is on a class of its own (checkHomeStorageClass), so it records none.
-			if storage != v1alpha1.DevboxHomeBlock {
-				rev.HomeStorageClass = new(runner.Spec.HomeStorageClass())
+			// A Block revision on a class of its own records none, which keeps its instances where they are.
+			if homeClass != "" {
+				rev.HomeStorageClass = &homeClass
 			}
 		}
 		runner.Status.Revisions = append([]v1alpha1.DevboxRevision{rev}, runner.Status.Revisions...)
@@ -916,9 +917,15 @@ func (r *DevboxRunnerReconciler) advanceBuilding(ctx context.Context, api substr
 		return fmt.Errorf("getting ActorTemplate %s: %w", rev.Name, err)
 	}
 
-	// The gateway claims the golden boot's home for this seed while the boot runs.
+	// The gateway claims the golden boot's home for this seed while the boot runs. A Block class names it first.
 	if rev.HomeStorageClass != nil && rev.HomeSeed == nil {
 		rev.HomeSeed = new(devboxGoldenHomeSeed(tmpl.GetMetadata().GetUid()))
+		if lo.FromPtr(rev.HomeStorage) == v1alpha1.DevboxHomeBlock {
+			if err := r.keepBlockHomeSeeds(ctx, runner); err != nil {
+				rev.HomeSeed = nil
+				return err
+			}
+		}
 	}
 
 	golden := tmpl.GetStatus().GetGoldenSnapshotStatus()
@@ -1124,7 +1131,7 @@ func (r *DevboxRunnerReconciler) gcRevisions(ctx context.Context, api substrate.
 	runner.Status.Revisions = lo.Filter(runner.Status.Revisions, func(rev v1alpha1.DevboxRevision, _ int) bool {
 		return !lo.Contains(deleted, rev.Revision)
 	})
-	return nil
+	return r.keepBlockHomeSeeds(ctx, runner)
 }
 
 func (r *DevboxRunnerReconciler) referencedTemplates(ctx context.Context, api substrate.API, atespace string, runner *v1alpha1.DevboxRunner) (map[string]bool, error) {

@@ -3,7 +3,9 @@ package block
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	storagev1 "k8s.io/api/storage/v1"
@@ -13,8 +15,9 @@ import (
 // LiveSeeds reports the seeds some StorageClass still names.
 type LiveSeeds func(ctx context.Context) (map[string]bool, error)
 
-// KubeLiveSeeds reads the seed parameter of this driver's StorageClasses. The operator deletes a revision's class
-// when it collects the revision.
+// KubeLiveSeeds reads the seed parameter and the seeds annotation (AnnotationSeeds) of this driver's StorageClasses.
+// The operator deletes a revision's own class when it collects the revision, and drops a collected revision's seed
+// from its runner's class.
 func KubeLiveSeeds(c client.Reader) LiveSeeds {
 	return func(ctx context.Context) (map[string]bool, error) {
 		var list storagev1.StorageClassList
@@ -23,12 +26,33 @@ func KubeLiveSeeds(c client.Reader) LiveSeeds {
 		}
 		live := map[string]bool{}
 		for _, sc := range list.Items {
-			if seed := sc.Parameters[ParamSeed]; sc.Provisioner == DriverName && seed != "" {
+			if sc.Provisioner != DriverName {
+				continue
+			}
+			if seed := sc.Parameters[ParamSeed]; seed != "" {
+				live[seed] = true
+			}
+			for _, seed := range ParseSeeds(sc.Annotations[AnnotationSeeds]) {
 				live[seed] = true
 			}
 		}
 		return live, nil
 	}
+}
+
+// seedsSeparator separates the seeds in AnnotationSeeds.
+const seedsSeparator = ","
+
+// FormatSeeds is the AnnotationSeeds value naming seeds, sorted so it only changes with them.
+func FormatSeeds(seeds []string) string {
+	seeds = slices.Clone(seeds)
+	slices.Sort(seeds)
+	return strings.Join(seeds, seedsSeparator)
+}
+
+// ParseSeeds reads an AnnotationSeeds value.
+func ParseSeeds(value string) []string {
+	return slices.DeleteFunc(strings.Split(value, seedsSeparator), func(s string) bool { return s == "" })
 }
 
 // KubeGroupSize reads the size parameter of this driver's StorageClasses in a group.
