@@ -218,10 +218,10 @@ commandTests:
     command: sh
     args: ["-c", "grep -o 'DEVBOX_DOCKER_DISK:-[^}]*' /usr/local/libexec/devbox/dockerd; cat /etc/docker/daemon.json; command -v mkfs.ext4; command -v iptables; command -v losetup"]
     expectedOutput: ["DEVBOX_DOCKER_DISK:-/var/lib/devbox/docker\\.ext4", '"group": "dev"', "mkfs\\.ext4", "iptables", "losetup"]
-  - name: dockerd runs under a single supervisor
+  - name: dockerd runs under a single supervisor, with its sockets on tmpfs
     command: sh
-    args: ["-c", "grep -c -e '--supervise' -e 'flock -n 9' -e 'not starting another' /usr/local/libexec/devbox/dockerd"]
-    expectedOutput: ["^[4-9]"]
+    args: ["-c", "f=/usr/local/libexec/devbox/dockerd; grep -q -e '--supervise' $f && grep -q 'flock -n 9' $f && grep -q 'not starting another' $f && grep -q 'mount -t tmpfs' $f && grep -q 'sock=/run/docker/docker.sock' $f && echo ok"]
+    expectedOutput: ["^ok$"]
   - name: no Podman
     command: sh
     args: ["-c", "ls /etc/containers /usr/local/libexec/devbox/userns 2>&1; command -v podman; command -v podman-compose; true"]
