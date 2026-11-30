@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/pluralsh/console/go/nexus/internal/console"
 )
 
 // mockAuthenticator is a mock implementation of ConsoleAuthenticator for testing
@@ -284,4 +286,23 @@ func TestAuth_CaseInsensitivePrefix(t *testing.T) {
 			assert.Equal(t, tc.token, authenticator.calledWith)
 		})
 	}
+}
+
+// TestAuth_PaymentRequired tests that tokens blocked on billing get a 402 with Console's reason
+func TestAuth_PaymentRequired(t *testing.T) {
+	authenticator := &mockAuthenticator{err: &console.PaymentRequiredError{Reason: "enable billing to continue using ai"}}
+	middleware := Auth(authenticator)
+
+	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("handler should not be called when payment is required")
+	}))
+
+	req := httptest.NewRequest("POST", "/v1/chat/completions", nil)
+	req.Header.Set("Authorization", "Bearer test-token")
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusPaymentRequired, rec.Code)
+	assert.Contains(t, rec.Body.String(), "enable billing to continue using ai")
 }

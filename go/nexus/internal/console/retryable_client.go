@@ -95,6 +95,16 @@ func (r *RetryableClient) ProxyAuthentication(ctx context.Context, token string)
 	return r.client.ProxyAuthentication(ctx, token)
 }
 
+// MeterAiUsage reports aggregated token usage to Console, if the underlying client supports it
+func (r *RetryableClient) MeterAiUsage(ctx context.Context, usages []*pb.AiUsage) error {
+	reporter, ok := r.client.(UsageReporter)
+	if !ok {
+		return fmt.Errorf("console client does not support usage metering")
+	}
+
+	return reporter.MeterAiUsage(ctx, usages)
+}
+
 // Close closes the underlying client connection
 func (r *RetryableClient) Close() error {
 	return r.client.Close()

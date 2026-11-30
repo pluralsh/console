@@ -1,0 +1,53 @@
+defmodule Console.AI.Billing.PricingTest do
+  use ExUnit.Case, async: true
+  alias Console.AI.Billing.Pricing
+
+  # gpt-5.6-terra: $2/m input, $0.20/m cache read, $12/m output
+  describe "#normalize/3" do
+    test "the benchmark model is billed one to one" do
+      %{input: i, output: o, reasoning: r} =
+        Pricing.normalize("openai", "gpt-5.6-terra", %{input_tokens: 1_000, output_tokens: 500, reasoning_tokens: 100})
+
+      assert_in_delta i, 1_000, 0.001
+      assert_in_delta o, 400, 0.001
+      assert_in_delta r, 100, 0.001
+    end
+
+    test "cached input is billed at the cache read rate" do
+      %{input: i} = Pricing.normalize("openai", "gpt-5.6-terra", %{input_tokens: 1_000, cached_tokens: 500})
+
+      # 500 uncached + 500 cached at a tenth of the input rate
+      assert_in_delta i, 550, 0.001
+    end
+
+    test "other models are converted into benchmark credits by price" do
+      # claude-sonnet-5-5: $2/m input, $10/m output
+      %{input: i, output: o} =
+        Pricing.normalize("anthropic", "claude-sonnet-5-5", %{input_tokens: 1_200, output_tokens: 1_200})
+
+      assert_in_delta i, 1_200, 0.001
+      assert_in_delta o, 1_000, 0.001
+    end
+
+    test "bifrost provider names map onto the model db" do
+      # bedrock's claude sonnet 4.5: $3/m input, $15/m output
+      %{input: i, output: o} =
+        Pricing.normalize("bedrock", "anthropic.claude-sonnet-4-5-20250929-v1:0", %{input_tokens: 2_000, output_tokens: 1_200})
+
+      assert_in_delta i, 3_000, 0.001
+      assert_in_delta o, 1_500, 0.001
+    end
+
+    test "dated snapshots fall back to their base model" do
+      %{input: i} = Pricing.normalize("openai", "gpt-5.6-terra-2026-10-01", %{input_tokens: 1_000})
+      assert_in_delta i, 1_000, 0.001
+    end
+
+    test "unknown models are billed at the benchmark rate" do
+      %{input: i, output: o} = Pricing.normalize("openai", "some-unknown-model", %{input_tokens: 1_000, output_tokens: 10})
+
+      assert_in_delta i, 1_000, 0.001
+      assert_in_delta o, 10, 0.001
+    end
+  end
+end

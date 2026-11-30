@@ -68,6 +68,7 @@ defmodule Console.Application do
       Console.Buffers.PolicyEvaluation,
       Console.AI.Vector.Buffer,
       Console.Prom.Meter,
+      Console.AI.Billing.Buffer,
       Console.AI.Agents.Supervisor,
       Console.AI.MCP.Supervisor,
       Console.AI.Workbench.MCP.Clients,

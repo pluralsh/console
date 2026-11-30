@@ -12,6 +12,18 @@ defmodule Console.GRPC.Server do
     %Plrl.MeterMetricsResponse{success: true}
   end
 
+  def meter_ai_usage(%Plrl.MeterAiUsageRequest{usages: usages}, _) do
+    Enum.each(usages, fn %Plrl.AiUsage{} = usage ->
+      Console.AI.Billing.record(%{
+        input_tokens: usage.inputTokens,
+        output_tokens: usage.outputTokens,
+        cached_tokens: usage.cachedTokens,
+        reasoning_tokens: usage.reasoningTokens
+      }, usage.provider, usage.model)
+    end)
+    %Plrl.MeterAiUsageResponse{success: true}
+  end
+
   def get_ai_config(_req, _) do
     Settings.fetch()
     |> to_pb()
@@ -26,10 +38,25 @@ defmodule Console.GRPC.Server do
   end
 
   def proxy_authentication(%Plrl.ProxyAuthenticationRequest{token: token}, _) do
+    token
+    |> authenticate_proxy()
+    |> billing_cutoff()
+  end
+
+  defp authenticate_proxy(token) do
     if Credentials.devbox_token?(token),
       do: %Plrl.ProxyAuthenticationResponse{authenticated: match?({:ok, _}, Credentials.verify_ai_proxy(token))},
       else: user_authentication(token)
   end
+
+  # nexus answers valid tokens with a 402 while Plural has cut off this cloud console's ai usage
+  defp billing_cutoff(%Plrl.ProxyAuthenticationResponse{authenticated: true} = resp) do
+    case Console.AI.Billing.allowed() do
+      {:error, reason} -> %{resp | authenticated: false, paymentRequired: reason}
+      :ok -> resp
+    end
+  end
+  defp billing_cutoff(resp), do: resp
 
   defp user_authentication(token) do
     case Console.authed_user(token) do
