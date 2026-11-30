@@ -8,6 +8,7 @@ defmodule Console.Deployments.Settings do
   alias Console.Deployments.{AvailableModels, Clusters, Services}
 
   alias Console.Schema.{
+    AgentMigration,
     DeploymentSettings,
     User,
     Project,
@@ -334,15 +335,16 @@ defmodule Console.Deployments.Settings do
       |> DeploymentSettings.changeset(attrs)
       |> Repo.update()
     end)
-    |> add_operation(:migrations, fn
+    |> add_operation(:migration, fn
       %{update: %{helm_changed: h, version_changed: v} = settings} when h == true or v == true ->
         migration_attrs(%{}, settings)
-        |> Clusters.create_agent_migration(user)
+        |> Clusters.insert_agent_migration(user)
 
-      %{update: up} ->
-        {:ok, up}
+      _ ->
+        {:ok, nil}
     end)
-    |> execute(extract: :update)
+    |> execute()
+    |> notify_migration(:update, user)
     |> notify(:update, user)
   end
 
@@ -567,10 +569,19 @@ defmodule Console.Deployments.Settings do
       |> Repo.update()
     end)
     |> add_operation(:migration, fn _ ->
-      Clusters.create_agent_migration(%{name: vsn, ref: vsn}, bot)
+      Clusters.insert_agent_migration(%{name: vsn, ref: vsn}, bot)
     end)
-    |> execute(extract: :settings)
+    |> execute()
+    |> notify_migration(:settings, bot)
   end
+
+  # announces a migration only after its transaction commits, so applying it sees the committed settings
+  defp notify_migration({:ok, %{migration: %AgentMigration{} = migration} = result}, key, user) do
+    with {:ok, _} <- Clusters.notify_agent_migration(migration, user),
+      do: {:ok, result[key]}
+  end
+  defp notify_migration({:ok, result}, key, _), do: {:ok, result[key]}
+  defp notify_migration(error, _, _), do: error
 
   defp migration_attrs(
          attrs,

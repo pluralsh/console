@@ -1311,12 +1311,28 @@ defmodule Console.Deployments.Clusters do
   end
 
   def create_agent_migration(attrs, %User{} = user) do
+    insert_agent_migration(attrs, user)
+    |> notify(:create, user)
+  end
+
+  @doc """
+  Inserts an agent migration without announcing it, for callers inside a transaction. Announce it with
+  `notify_agent_migration/2` once the transaction commits: `apply_migration/1` runs in another process and
+  reads the deployment settings from the database, so it would otherwise see the settings from before the
+  transaction (e.g. a stale `agent_helm_values_templateable`).
+  """
+  @spec insert_agent_migration(map, User.t) :: {:ok, AgentMigration.t} | Console.error
+  def insert_agent_migration(attrs, %User{} = user) do
     %AgentMigration{}
     |> AgentMigration.changeset(attrs)
     |> allow(user, :create)
     |> when_ok(:insert)
-    |> notify(:create, user)
   end
+
+  @doc "Announces an agent migration inserted with `insert_agent_migration/2`, which applies it to every agent"
+  @spec notify_agent_migration(AgentMigration.t, User.t) :: {:ok, AgentMigration.t} | Console.error
+  def notify_agent_migration(%AgentMigration{} = migration, %User{} = user),
+    do: notify({:ok, migration}, :create, user)
 
   def create_agent_migration(attrs) do
     %AgentMigration{}
