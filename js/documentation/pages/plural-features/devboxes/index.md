@@ -27,9 +27,9 @@ spec:
     - type: codex
 ```
 
-The deployment operator delivers the devbox daemon and the agents with each release, independently of the environment image. Existing instances move to new versions in place, keeping their home directory and agent threads: by default when they next resume, or when an update is triggered from Plural. See [How devbox updates work](/plural-features/devboxes/updates).
+The environment image carries the devbox daemon and the coding agents. It defaults to `ghcr.io/pluralsh/devbox-fat` at the operator's version, with `ghcr.io/pluralsh/devbox-minimal` as the lean alternative. A custom image must meet the image contract (the `sh.plural.devbox/contract=v1` label, the `devbox-daemon` entrypoint and UID 1000), so it's normally built from one of these. A runner re-resolves a tag every hour; a digest stays pinned (`spec.imageUpdatePolicy`).
 
-See [Environment images](/plural-features/devboxes/environment-images) for building your own image, and the [Agent API reference](/api-reference/kubernetes/agent-api-reference#devboxrunner) for every `DevboxRunner` field.
+See the [Agent API reference](/api-reference/kubernetes/agent-api-reference#devboxrunner) for every `DevboxRunner` field, and [Run devboxes on your own device](/plural-features/devboxes/own-device) to turn a single machine into a devbox runner.
 
 ## Cluster setup
 
@@ -38,6 +38,6 @@ Devboxes run on Agent Substrate, which the `agent-substrate` Helm chart installs
 | Runner fields | Preview gate | Turned on |
 |---|---|---|
 | `spec.bootstrapScript`, `spec.mise`, `spec.repositories` | `GoldenEgressPolicy`: the golden boot reaches the network to clone repositories and install tools | Always |
-| `spec.home.storage: Block` (the default) | `ExternalVolumes`: the home is a volume of its own | With `block.enabled` |
+| `spec.home.storage: Block` (the default) | `ExternalVolumes`: the home is a volume of its own | With `block.enabled` (or `juicefs.enabled`, `zerofs.enabled`) |
 
 To add gates of your own, list them in the chart's `previewGates`. Gate names must match exactly: Substrate doesn't start with a gate it doesn't know. With `GoldenEgressPolicy` off (an older chart, say), a runner that sets any of its fields gets no new revision: its `TemplateReady` condition reports `actor_template.golden_egress_policy: Forbidden`, and instances keep using the previous revision.

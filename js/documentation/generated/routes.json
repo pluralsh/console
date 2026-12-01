@@ -393,7 +393,7 @@
   },
   "/plural-features/devboxes": {
     "relPath": "/plural-features/devboxes/index.md",
-    "lastmod": "2026-12-01T17:17:32.483Z"
+    "lastmod": "2026-12-01T17:18:57.000Z"
   },
   "/plural-features/devboxes/own-device": {
     "relPath": "/plural-features/devboxes/own-device.md",
@@ -445,11 +445,11 @@
   },
   "/plural-features/continuous-deployment/service-templating": {
     "relPath": "/plural-features/continuous-deployment/service-templating/index.md",
-    "lastmod": "2026-12-01T17:17:32.612Z"
+    "lastmod": "2026-12-01T17:20:29.575Z"
   },
   "/plural-features/continuous-deployment/service-templating/supporting-liquid-filters": {
     "relPath": "/plural-features/continuous-deployment/service-templating/supporting-liquid-filters.md",
-    "lastmod": "2026-12-01T17:17:32.645Z"
+    "lastmod": "2026-12-01T17:20:29.607Z"
   },
   "/plural-features/continuous-deployment/lua": {
     "relPath": "/plural-features/continuous-deployment/lua.md",
@@ -941,7 +941,7 @@
   },
   "/deployments/templating": {
     "relPath": "/plural-features/continuous-deployment/service-templating/index.md",
-    "lastmod": "2026-12-01T17:17:33.782Z"
+    "lastmod": "2026-12-01T17:20:30.789Z"
   },
   "/deployments/multi-tenancy": {
     "relPath": "/plural-features/projects-and-multi-tenancy/index.md",
