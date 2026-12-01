@@ -10,7 +10,7 @@
 # publish a stub build.
 
 ARG DEBIAN_IMAGE=debian:trixie-20261104-slim
-ARG GO_IMAGE=golang:1.27.2-trixie
+ARG GO_IMAGE=golang:1.27.4-trixie
 # The statically linked voxl, published by devbox-voxl.yaml from voxl.Dockerfile; bump the tag with its
 # VOXL_VERSION.
 ARG VOXL_IMAGE=ghcr.io/pluralsh/devbox-voxl:0.4.0
