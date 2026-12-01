@@ -5,7 +5,11 @@ import {
   TokenBreakdown,
   UsageMetricCard,
 } from 'components/workbenches/workbench/job/WorkbenchJobUsage'
-import { DevboxInstanceFragment, DevboxThreadFragment } from 'generated/graphql'
+import {
+  DevboxInstanceFragment,
+  DevboxThreadFragment,
+  useDevboxInstanceUsageQuery,
+} from 'generated/graphql'
 import { useMemo } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { threadTitle } from './devboxThreads'
@@ -15,11 +19,13 @@ import {
   formatUsageCost,
   hasUsage,
   instanceUsageRows,
+  mergeUsageThreads,
   isSubscriptionBilled,
   percentLabel,
   usageCost,
   usageLevelColor,
   usageTotals,
+  UsageThread,
 } from './devboxUsage'
 
 const exact = (value: Nullable<number>) =>
@@ -34,13 +40,23 @@ export function DevboxUsageTab({
   instance: DevboxInstanceFragment
   thread: Nullable<DevboxThreadFragment>
 }) {
-  const rows = useMemo(
-    () => instanceUsageRows(instance.threads),
-    [instance.threads]
+  // the instance's own list leaves out deleted sessions, whose usage still counts
+  const { data } = useDevboxInstanceUsageQuery({
+    variables: { id: instance.id },
+    fetchPolicy: 'cache-and-network',
+  })
+  const threads = useMemo(
+    () =>
+      mergeUsageThreads<UsageThread>(
+        instance.threads,
+        data?.devboxInstance?.usageThreads
+      ),
+    [instance.threads, data?.devboxInstance?.usageThreads]
   )
+  const rows = useMemo(() => instanceUsageRows(threads), [threads])
   const currency =
     thread?.usage?.currency ??
-    instance.threads?.find((t) => t?.usage?.currency)?.usage?.currency
+    threads.find((t) => t.usage?.currency)?.usage?.currency
 
   if (!rows.length && !hasUsage(thread?.usage))
     return (
@@ -180,6 +196,7 @@ function InstanceUsage({
                 >
                   {row.depth > 0 && '└ '}
                   {row.title}
+                  {row.deleted && <DeletedSC> (deleted)</DeletedSC>}
                 </CellSC>
                 <CellSC $selected={selected}>
                   {row.tokens > 0 ? formatTokenCount(row.tokens) : '–'}
@@ -211,6 +228,10 @@ function InstanceUsage({
     </SectionSC>
   )
 }
+
+const DeletedSC = styled.span(({ theme }) => ({
+  color: theme.colors['text-xlight'],
+}))
 
 const TabSC = styled.div(({ theme }) => ({
   display: 'flex',

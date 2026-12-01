@@ -1,4 +1,4 @@
-import { DevboxThreadKind } from 'generated/graphql'
+import { DevboxThreadKind, DevboxThreadStatus } from 'generated/graphql'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -7,6 +7,7 @@ import {
   formatUsageCost,
   hasUsage,
   instanceUsageRows,
+  mergeUsageThreads,
   usageCost,
   usageSummary,
   usageTotals,
@@ -113,5 +114,32 @@ describe('instanceUsageRows', () => {
       ['child', 0],
     ])
     expect(usageTotals(rows).cost).toBeNull()
+  })
+})
+
+describe('mergeUsageThreads', () => {
+  it('keeps deleted sessions in the totals, taking live rows over stale ones', () => {
+    const live = [thread('main', { totalTokens: 200 })]
+    const all = [
+      thread('main', { totalTokens: 100 }),
+      thread(
+        'gone',
+        { totalTokens: 50, totalCost: 0.5 },
+        { status: DevboxThreadStatus.Deleted }
+      ),
+    ]
+    const rows = instanceUsageRows(mergeUsageThreads(live, all))
+
+    expect(
+      rows.map(({ id, tokens, deleted }) => [id, tokens, deleted])
+    ).toEqual([
+      ['main', 200, false],
+      ['gone', 50, true],
+    ])
+    expect(usageTotals(rows)).toEqual({ tokens: 250, cost: 0.5 })
+  })
+
+  it('is just the live list until the usage query answers', () => {
+    expect(mergeUsageThreads([thread('main', null)], undefined)).toHaveLength(1)
   })
 })

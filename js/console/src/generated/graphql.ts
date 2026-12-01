@@ -24441,6 +24441,15 @@ export type DevboxInstanceQuery = { __typename?: 'RootQueryType', devboxInstance
           | { __typename?: 'DevboxToolCallUnknown', type: DevboxToolCallContentType, variant?: string | null, raw?: Record<string, unknown> | null }
          | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null };
 
+export type DevboxThreadUsageFragment = { __typename?: 'DevboxThread', id: string, kind: DevboxThreadKind, title?: string | null, agentTitle?: string | null, status: DevboxThreadStatus, parent?: { __typename?: 'DevboxThread', id: string } | null, usage?: { __typename?: 'DevboxUsage', inputTokens?: number | null, outputTokens?: number | null, cachedTokens?: number | null, reasoningTokens?: number | null, totalTokens?: number | null, contextSize?: number | null, contextUsed?: number | null, totalCost?: number | null, currency?: string | null } | null };
+
+export type DevboxInstanceUsageQueryVariables = Exact<{
+  id: Scalars['ID']['input'];
+}>;
+
+
+export type DevboxInstanceUsageQuery = { __typename?: 'RootQueryType', devboxInstance?: { __typename?: 'DevboxInstance', id: string, usageThreads?: Array<{ __typename?: 'DevboxThread', id: string, kind: DevboxThreadKind, title?: string | null, agentTitle?: string | null, status: DevboxThreadStatus, parent?: { __typename?: 'DevboxThread', id: string } | null, usage?: { __typename?: 'DevboxUsage', inputTokens?: number | null, outputTokens?: number | null, cachedTokens?: number | null, reasoningTokens?: number | null, totalTokens?: number | null, contextSize?: number | null, contextUsed?: number | null, totalCost?: number | null, currency?: string | null } | null } | null> | null } | null };
+
 export type DevboxMcpToolFragment = { __typename?: 'DevboxMcpTool', name: string, toolType: WorkbenchToolType, provider?: Provider | null, workbenchToolId: string, workbenchToolName: string };
 
 export type DevboxMcpToolsQueryVariables = Exact<{
@@ -35456,6 +35465,42 @@ export type DevboxInstanceQueryHookResult = ReturnType<typeof useDevboxInstanceQ
 export type DevboxInstanceLazyQueryHookResult = ReturnType<typeof useDevboxInstanceLazyQuery>;
 export type DevboxInstanceSuspenseQueryHookResult = ReturnType<typeof useDevboxInstanceSuspenseQuery>;
 export type DevboxInstanceQueryResult = Apollo.QueryResult<DevboxInstanceQuery, DevboxInstanceQueryVariables>;
+
+/**
+ * __useDevboxInstanceUsageQuery__
+ *
+ * To run a query within a React component, call `useDevboxInstanceUsageQuery` and pass it any options that fit your needs.
+ * When your component renders, `useDevboxInstanceUsageQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useDevboxInstanceUsageQuery({
+ *   variables: {
+ *      id: // value for 'id'
+ *   },
+ * });
+ */
+export function useDevboxInstanceUsageQuery(baseOptions: Apollo.QueryHookOptions<DevboxInstanceUsageQuery, DevboxInstanceUsageQueryVariables> & ({ variables: DevboxInstanceUsageQueryVariables; skip?: boolean; } | { skip: boolean; }) ) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useQuery<DevboxInstanceUsageQuery, DevboxInstanceUsageQueryVariables>(Operations.DevboxInstanceUsage, options);
+      }
+export function useDevboxInstanceUsageLazyQuery(baseOptions?: Apollo.LazyQueryHookOptions<DevboxInstanceUsageQuery, DevboxInstanceUsageQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return Apollo.useLazyQuery<DevboxInstanceUsageQuery, DevboxInstanceUsageQueryVariables>(Operations.DevboxInstanceUsage, options);
+        }
+// @ts-ignore
+export function useDevboxInstanceUsageSuspenseQuery(baseOptions?: Apollo.SuspenseQueryHookOptions<DevboxInstanceUsageQuery, DevboxInstanceUsageQueryVariables>): Apollo.UseSuspenseQueryResult<DevboxInstanceUsageQuery, DevboxInstanceUsageQueryVariables>;
+export function useDevboxInstanceUsageSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<DevboxInstanceUsageQuery, DevboxInstanceUsageQueryVariables>): Apollo.UseSuspenseQueryResult<DevboxInstanceUsageQuery | undefined, DevboxInstanceUsageQueryVariables>;
+export function useDevboxInstanceUsageSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<DevboxInstanceUsageQuery, DevboxInstanceUsageQueryVariables>) {
+          const options = baseOptions === Apollo.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return Apollo.useSuspenseQuery<DevboxInstanceUsageQuery, DevboxInstanceUsageQueryVariables>(Operations.DevboxInstanceUsage, options);
+        }
+export type DevboxInstanceUsageQueryHookResult = ReturnType<typeof useDevboxInstanceUsageQuery>;
+export type DevboxInstanceUsageLazyQueryHookResult = ReturnType<typeof useDevboxInstanceUsageLazyQuery>;
+export type DevboxInstanceUsageSuspenseQueryHookResult = ReturnType<typeof useDevboxInstanceUsageSuspenseQuery>;
+export type DevboxInstanceUsageQueryResult = Apollo.QueryResult<DevboxInstanceUsageQuery, DevboxInstanceUsageQueryVariables>;
 
 /**
  * __useDevboxMcpToolsQuery__
@@ -46832,6 +46877,7 @@ export const namedOperations = {
     WorkbenchDevboxSnapshots: 'WorkbenchDevboxSnapshots',
     WorkbenchDevboxInbox: 'WorkbenchDevboxInbox',
     DevboxInstance: 'DevboxInstance',
+    DevboxInstanceUsage: 'DevboxInstanceUsage',
     DevboxMcpTools: 'DevboxMcpTools',
     DevboxThread: 'DevboxThread',
     DevboxInstanceCommands: 'DevboxInstanceCommands',
@@ -47475,6 +47521,7 @@ export const namedOperations = {
     DevboxEntity: 'DevboxEntity',
     DevboxEntityChange: 'DevboxEntityChange',
     DevboxPullRequest: 'DevboxPullRequest',
+    DevboxThreadUsage: 'DevboxThreadUsage',
     DevboxMcpTool: 'DevboxMcpTool',
     DevboxPullRequestJob: 'DevboxPullRequestJob',
     ClusterRegistration: 'ClusterRegistration',

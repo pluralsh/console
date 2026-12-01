@@ -220,6 +220,8 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 			}
 			s.usage.Meta = acp.StructOf(acp.Object{"lastTurn": u})
 			addTurnTokens(s.usage, u)
+			// an agent may never send a usage_update, and unmarked usage is charged to the workbench budget
+			s.usage.Billing = c.spec.Billing
 		}
 		fg.Meta = acp.MetaStruct(res)
 	}

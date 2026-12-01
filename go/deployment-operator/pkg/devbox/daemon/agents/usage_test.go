@@ -63,3 +63,22 @@ func TestUsageSurvivesARestart(t *testing.T) {
 		t.Fatalf("usage from nowhere: %v", restored.usage)
 	}
 }
+
+// A turn's tokens reach the thread's row, turn after turn, marked with the agent's billing even when the agent
+// never sends a usage_update: unmarked usage would be charged to the workbench's proxy budget.
+func TestPromptUsageAccumulatesWithBilling(t *testing.T) {
+	h := newManagerBilling(t, 4, subscription)
+	s := h.create(t, "t1")
+	h.prompt(t, s, "p1", "hello")
+	eventually(t, "first turn's tokens", func() bool { return h.thread("t1").GetUsage().GetTotalTokens() == 15 })
+	h.prompt(t, s, "p2", "again")
+	eventually(t, "second turn's tokens", func() bool { return h.thread("t1").GetUsage().GetTotalTokens() == 30 })
+
+	u := h.thread("t1").GetUsage()
+	if u.GetInputTokens() != 20 || u.GetOutputTokens() != 10 {
+		t.Fatalf("usage %v, want 20 input and 10 output tokens", u)
+	}
+	if u.GetBilling() != subscription {
+		t.Fatalf("billing %v, want %v", u.GetBilling(), subscription)
+	}
+}

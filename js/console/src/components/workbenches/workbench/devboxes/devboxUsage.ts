@@ -5,6 +5,7 @@ import {
 import {
   DevboxThreadFragment,
   DevboxThreadKind,
+  DevboxThreadStatus,
   DevboxUsageFragment,
 } from 'generated/graphql'
 import { DefaultTheme } from 'styled-components'
@@ -13,10 +14,11 @@ import { threadTitle } from './devboxThreads'
 
 export type UsageLevel = 'none' | 'ok' | 'high' | 'full'
 
-type UsageThread = Pick<
+export type UsageThread = Pick<
   DevboxThreadFragment,
   'id' | 'kind' | 'title' | 'agentTitle'
 > & {
+  status?: Nullable<DevboxThreadStatus>
   parent?: Nullable<{ id: string }>
   usage?: Nullable<DevboxUsageFragment>
 }
@@ -27,6 +29,8 @@ export type UsageRow = {
   depth: number
   tokens: number
   cost: Nullable<number>
+  // deleted sessions stay in the totals: their tokens and cost were still spent
+  deleted: boolean
 }
 
 const HIGH_CONTEXT = 0.7
@@ -116,6 +120,17 @@ export function usageSummary(usage: Nullable<DevboxUsageFragment>) {
     .join(' · ')
 }
 
+// the sessions to account for: the live list, which updates as turns run, plus
+// any only the usage query knows about (deleted ones)
+export function mergeUsageThreads<T extends { id: string }>(
+  live: Nullable<Nullable<T>[]>,
+  all: Nullable<Nullable<T>[]>
+): T[] {
+  const merged = new Map<string, T>()
+  for (const t of [...(all ?? []), ...(live ?? [])]) if (t) merged.set(t.id, t)
+  return [...merged.values()]
+}
+
 // every session of an instance that reported usage, subagents under the thread
 // that started them
 export function instanceUsageRows(
@@ -148,6 +163,7 @@ export function instanceUsageRows(
         depth,
         tokens: billedTokenCount(t.usage),
         cost: usageCost(t.usage),
+        deleted: t.status === DevboxThreadStatus.Deleted,
       })
     const shown = rows.length > start
     below.forEach((c) => visit(c, shown ? depth + 1 : depth))

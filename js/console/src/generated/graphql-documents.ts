@@ -4195,6 +4195,21 @@ export const DevboxPullRequestFragmentDoc = /*#__PURE__*/ gql`
   }
 }
     ${PullRequestBasicFragmentDoc}` as unknown as DocumentNode<Types.DevboxPullRequestFragment, unknown>;
+export const DevboxThreadUsageFragmentDoc = /*#__PURE__*/ gql`
+    fragment DevboxThreadUsage on DevboxThread {
+  id
+  kind
+  title
+  agentTitle
+  status
+  parent {
+    id
+  }
+  usage {
+    ...DevboxUsage
+  }
+}
+    ${DevboxUsageFragmentDoc}` as unknown as DocumentNode<Types.DevboxThreadUsageFragment, unknown>;
 export const DevboxMcpToolFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxMcpTool on DevboxMcpTool {
   name
@@ -9848,6 +9863,16 @@ export const DevboxInstanceDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxInstanceFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceQuery, Types.DevboxInstanceQueryVariables>;
+export const DevboxInstanceUsageDocument = /*#__PURE__*/ gql`
+    query DevboxInstanceUsage($id: ID!) {
+  devboxInstance(id: $id) {
+    id
+    usageThreads: threads(includeDeleted: true) {
+      ...DevboxThreadUsage
+    }
+  }
+}
+    ${DevboxThreadUsageFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceUsageQuery, Types.DevboxInstanceUsageQueryVariables>;
 export const DevboxMcpToolsDocument = /*#__PURE__*/ gql`
     query DevboxMcpTools($id: ID!) {
   devboxInstance(id: $id) {
