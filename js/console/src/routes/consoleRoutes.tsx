@@ -59,9 +59,7 @@ const profileRoutes = [
     />
     <Route
       path={AI_SUBSCRIPTIONS_REL_PATH}
-      element={
-        <AiSubscriptions />
-      }
+      element={<AiSubscriptions />}
     />
   </Route>,
 ]

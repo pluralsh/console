@@ -203,11 +203,7 @@ export function useCommands({
         ],
       },
     ],
-    [
-      featureFlags.Edge,
-      openServiceAccountImpersonation,
-      setFeatureFlag,
-    ]
+    [featureFlags.Edge, openServiceAccountImpersonation, setFeatureFlag]
   )
 
   const commands = useMemo(

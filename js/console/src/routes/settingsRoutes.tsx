@@ -220,9 +220,7 @@ const aiSettingsRoutes = (
       />
       <Route
         path={AI_SETTINGS_DEVBOXES_REL_PATH}
-        element={
-          <AIDevboxes />
-        }
+        element={<AIDevboxes />}
       />
       <Route
         path={AI_SETTINGS_MCP_SERVERS_REL_PATH}
@@ -231,9 +229,7 @@ const aiSettingsRoutes = (
     </Route>
     <Route
       path={`${AI_SETTINGS_REL_PATH}/${AI_SETTINGS_DEVBOXES_REL_PATH}/:${AI_SETTINGS_DEVBOX_PARAM_ID}`}
-      element={
-        <AIDevboxDetail />
-      }
+      element={<AIDevboxDetail />}
     />
     <Route
       path={`${AI_SETTINGS_REL_PATH}/${AI_SETTINGS_MCP_SERVERS_REL_PATH}/${AI_SETTINGS_MCP_SERVERS_EDIT_REL_PATH}`}

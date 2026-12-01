@@ -180,9 +180,7 @@ export const workbenchesRoutes = [
       />
       <Route
         path={WORKBENCH_DEVBOXES_REL_PATH}
-        element={
-          <DevboxWorkspace />
-        }
+        element={<DevboxWorkspace />}
       />
     </Route>
     <Route
@@ -191,9 +189,7 @@ export const workbenchesRoutes = [
     />
     <Route
       path={WORKBENCH_DEVBOX_INSTANCE_REL_PATH}
-      element={
-        <DevboxInstancePage />
-      }
+      element={<DevboxInstancePage />}
     />
   </Route>,
   <Route

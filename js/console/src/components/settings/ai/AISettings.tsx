@@ -49,10 +49,10 @@ export function AISettings() {
   const tabs = useMemo(
     () =>
       directory.map(({ path, label, requiresAi }) => ({
-          label,
-          path: getAISettingsAbsPath(path),
-          enabled: !requiresAi || aiEnabled || path === tab,
-        })),
+        label,
+        path: getAISettingsAbsPath(path),
+        enabled: !requiresAi || aiEnabled || path === tab,
+      })),
     [aiEnabled, tab]
   )
 
