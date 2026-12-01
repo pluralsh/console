@@ -1529,6 +1529,15 @@ defmodule Console.Deployments.ClustersTest do
   end
 
   describe "#ping/2" do
+    test "the first ping marks the fleet as installed" do
+      cluster = insert(:cluster)
+      refute Clusters.installed?()
+
+      {:ok, _} = Clusters.ping(%{distro: :eks, current_version: "1.25.1"}, cluster)
+
+      assert Clusters.installed?()
+    end
+
     test "it can register a ping on a cluster" do
       cluster = insert(:cluster)
 
