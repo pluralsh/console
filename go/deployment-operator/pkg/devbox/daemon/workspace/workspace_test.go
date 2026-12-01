@@ -147,7 +147,8 @@ func TestHydrationReportsCloneProgress(t *testing.T) {
 	if err := m.Hydrate(context.Background(), []*devboxv1.RepositorySpec{{Url: api}, {Url: web}}); err != nil {
 		t.Fatal(err)
 	}
-	checkProgress(t, seen(), "cloning repositories 0/2", "cloning repositories 1/2", "cloning repositories 2/2", "done")
+	checkProgress(t, seen(), "cloning repositories 0/2", "cloning repositories 1/2", "cloning repositories 2/2",
+		"reading repositories 0/2", "reading repositories 1/2", "reading repositories 2/2", "done")
 	if rs := m.BusyReasons(); len(rs) != 0 {
 		t.Fatalf("still busy after hydrating: %v", rs)
 	}
@@ -172,6 +173,7 @@ func TestHydrationPreparesSparesBeforeThreadsStart(t *testing.T) {
 		}
 	}
 	checkProgress(t, seen(), "cloning repositories 0/3", "cloning repositories 1/3", "cloning repositories 2/3", "cloning repositories 3/3",
+		"reading repositories 0/3", "reading repositories 1/3", "reading repositories 2/3", "reading repositories 3/3",
 		"preparing worktrees 0/3", "preparing worktrees 1/3", "preparing worktrees 2/3", "preparing worktrees 3/3", "done")
 }
 
@@ -443,6 +445,30 @@ func TestPrecloneRefetchedOnFirstBoot(t *testing.T) {
 	if !inst.Hydrated() {
 		t.Error("the instance's hydration wasn't recorded")
 	}
+}
+
+// Precloned repositories count as cloned while they're refetched, rather than all at once after, and each counts
+// once though the clone pass that follows finds them in place too.
+func TestRefetchedPreclonesReportProgressOnce(t *testing.T) {
+	src := t.TempDir()
+	var specs []*devboxv1.RepositorySpec
+	for _, name := range []string{"api", "web", "cli"} {
+		specs = append(specs, &devboxv1.RepositorySpec{Url: gittest.Repo(t, filepath.Join(src, "acme", name), map[string]string{"f": name + "\n"})})
+	}
+	golden, home := newWorkspace(t)
+	if err := golden.Preclone(context.Background(), specs); err != nil {
+		t.Fatal(err)
+	}
+	inst, err := New(Options{Home: home, StateDir: filepath.Join(home, ".plural"), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := recordProgress(inst)
+	if err := inst.Hydrate(context.Background(), specs); err != nil {
+		t.Fatal(err)
+	}
+	checkProgress(t, seen(), "cloning repositories 0/3", "cloning repositories 1/3", "cloning repositories 2/3", "cloning repositories 3/3",
+		"reading repositories 0/3", "reading repositories 1/3", "reading repositories 2/3", "reading repositories 3/3", "done")
 }
 
 func readFile(t *testing.T, path string) string {

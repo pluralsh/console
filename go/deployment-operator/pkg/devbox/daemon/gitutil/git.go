@@ -45,6 +45,13 @@ func (e *Error) Error() string {
 func (e *Error) Unwrap() error { return e.err }
 
 // Run runs git in dir and returns stdout.
+// Checkout prefixes a git command that checks files out (clone, worktree add, checkout, merge) with parallel
+// checkout: on the devbox home every file written is a round trip to the host, which parallel workers overlap
+// (a console worktree checks out in half the time with 8).
+func Checkout(args ...string) []string {
+	return append([]string{"-c", "checkout.workers=8", "-c", "checkout.thresholdForParallelism=100"}, args...)
+}
+
 func Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	return RunEnv(ctx, dir, nil, args...)
 }
