@@ -306,7 +306,7 @@ defmodule Console.Deployments.WorkbenchesTest do
       assert workbench.configuration.sandbox.memory == "512Mi"
       assert Console.Schema.Workbench.sandbox_memory(workbench) == 512 * 1024 * 1024
 
-      for bad <- ["lots", "512", "512mi", "512Xi", "0Mi", "-5Mi", "1.5Gi", "2Gi", "1Mi"] do
+      for bad <- ["lots", "512", "512mi", "512Xi", "0Mi", "-5Mi", "1.5Gi", "2Gi", "1Mi", String.duplicate("9", 400) <> "Gi"] do
         {:error, %Ecto.Changeset{}} = Workbenches.update_workbench(%{
           configuration: %{sandbox: %{memory: bad}}
         }, workbench.id, user)
@@ -360,6 +360,9 @@ defmodule Console.Deployments.WorkbenchesTest do
       assert fork.budget.maximum == 100.0
       refute fork.budget.last
       assert_receive {:event, %PubSub.WorkbenchCreated{item: ^fork}}
+      assert_receive {:event, %PubSub.WorkbenchWebhookCreated{item: %{workbench_id: fork_id, webhook_id: hook_source_id}}}
+      assert fork_id == fork.id
+      assert hook_source_id == obs.id
 
       fork = Console.Repo.preload(fork, [
         :read_bindings, :tool_associations, :workbench_skills, :prompts,
@@ -381,6 +384,33 @@ defmodule Console.Deployments.WorkbenchesTest do
 
       assert refetch(workbench)
       assert length(Console.Repo.preload(workbench, :webhooks).webhooks) == 1
+    end
+
+    test "forks of workbenches without infrastructure configuration don't gain the new workbench defaults" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      workbench = insert(:workbench, project: project)
+
+      {:ok, fork} = Workbenches.fork_workbench(workbench.id, "forked", user)
+
+      %{configuration: %{infrastructure: infra}} = refetch(fork)
+      refute infra.services
+      refute infra.stacks
+      refute infra.kubernetes
+      refute infra.sentinels
+      refute infra.self_service
+
+      workbench = insert(:workbench, project: project, configuration: %{
+        infrastructure: %{services: true, stacks: false, kubernetes: false, sentinels: false}
+      })
+
+      {:ok, fork} = Workbenches.fork_workbench(workbench.id, "forked-explicit", user)
+
+      %{configuration: %{infrastructure: infra}} = refetch(fork)
+      assert infra.services
+      refute infra.stacks
+      refute infra.kubernetes
+      refute infra.sentinels
     end
 
     test "source workbench write bindings do not grant fork access" do

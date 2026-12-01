@@ -233,6 +233,7 @@ defmodule Console.Deployments.Workbenches do
       %Workbench{bot_user_id: user.id}
       |> Map.merge(Map.take(source, @fork_fields))
       |> Map.update!(:budget, &reset_budget/1)
+      |> Map.update!(:configuration, &fork_configuration/1)
       |> Workbench.changeset(fork_attrs(source, name))
       |> Repo.insert()
     end)
@@ -260,7 +261,10 @@ defmodule Console.Deployments.Workbenches do
         }
         |> WorkbenchWebhook.changeset()
         |> Repo.insert()
-        |> when_ok(&hook_access(&1, user))
+        |> when_ok(fn hook ->
+          with {:ok, _} <- hook_access(hook, user),
+            do: {:ok, hook}
+        end)
       end)
     end)
     |> add_operation(:crons, fn %{source: %{crons: crons}, workbench: wb} ->
@@ -286,9 +290,32 @@ defmodule Console.Deployments.Workbenches do
         end
       end)
     end)
-    |> execute(extract: :workbench)
-    |> notify(:create, user)
+    |> execute()
+    |> notify_fork(user)
   end
+
+  # copied webhooks need their own events so the cached webhook lists for their sources are evicted
+  defp notify_fork({:ok, %{workbench: workbench, webhooks: hooks}}, user) do
+    Enum.each(hooks, &notify({:ok, &1}, :create, user))
+    notify({:ok, workbench}, :create, user)
+  end
+  defp notify_fork(error, _), do: error
+
+  # new workbenches get the core infrastructure tools by default, so make a source without any explicit,
+  # otherwise its fork would gain tools it never had
+  defp fork_configuration(nil), do: fork_configuration(%Workbench.Configuration{})
+  defp fork_configuration(%Workbench.Configuration{infrastructure: nil} = conf) do
+    %{conf | infrastructure: %Workbench.Configuration.Infrastructure{
+      self_service: false,
+      services: false,
+      stacks: false,
+      kubernetes: false,
+      pod_logs: false,
+      vulnerabilities: false,
+      sentinels: false
+    }}
+  end
+  defp fork_configuration(conf), do: conf
 
   defp fork_attrs(%Workbench{} = source, name) do
     %{

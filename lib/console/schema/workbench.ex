@@ -330,13 +330,20 @@ defmodule Console.Schema.Workbench do
     bytes
   end
 
-  # Kube.Resource.memory/1 raises on unknown suffixes, so restrict to binary/decimal mega and giga units first
+  # parsed as an integer, since float parsing (eg Kube.Resource.memory/1) overflows on very long inputs
   defp parse_sandbox_memory(mem) do
-    case Regex.match?(~r/^[1-9][0-9]*(Ki|Mi|Gi|k|M|G)$/, mem) do
-      true -> Kube.Resource.memory(mem)
-      false -> {:error, :format}
+    case Regex.run(~r/^([1-9][0-9]*)(Ki|Mi|Gi|k|M|G)$/, mem) do
+      [_, num, unit] -> {:ok, String.to_integer(num) * memory_multiplier(unit)}
+      _ -> {:error, :format}
     end
   end
+
+  defp memory_multiplier("k"), do: 1000
+  defp memory_multiplier("M"), do: 1000 * 1000
+  defp memory_multiplier("G"), do: 1000 * 1000 * 1000
+  defp memory_multiplier("Ki"), do: 1024
+  defp memory_multiplier("Mi"), do: 1024 * 1024
+  defp memory_multiplier("Gi"), do: 1024 * 1024 * 1024
 
   def sandbox_changeset(model, attrs \\ %{}) do
     model
