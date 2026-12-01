@@ -685,8 +685,9 @@ func (m *Manager) cloneAll(ctx context.Context, repos []*devboxv1.RepositorySpec
 // scan lists checkouts directly under the home directory, inspecting up to scanParallelism at once: one at a time,
 // the git commands each runs (a status among them) added seconds to a first boot.
 func (m *Manager) scan(ctx context.Context) []*devboxv1.Checkout {
-	var dirs []string
-	for _, name := range m.checkoutDirs() {
+	names := m.checkoutDirs()
+	dirs := make([]string, 0, len(names))
+	for _, name := range names {
 		dirs = append(dirs, filepath.Join(m.opts.Home, name))
 	}
 	found := make([]*devboxv1.Checkout, len(dirs))
