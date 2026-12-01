@@ -3,7 +3,7 @@ defmodule Console.Deployments.SettingsTest do
   use Mimic
   alias Console.AI.Provider
   alias Console.PubSub
-  alias Console.Deployments.{Clusters, Settings}
+  alias Console.Deployments.Settings
 
   describe "#enable/1" do
     test "it will call the install command" do
@@ -190,10 +190,14 @@ defmodule Console.Deployments.SettingsTest do
       insert(:deployment_settings)
       template = "{% if cluster.handle == \"mgmt\" %}\nimage:\n  tag: test\n{% endif %}\n"
 
-      expect(Clusters, :notify_agent_migration, fn migration, user ->
-        refute Console.Repo.in_transaction?()
-        assert Settings.fetch_consistent().agent_helm_values_templateable
-        call_original(Clusters, :notify_agent_migration, [migration, user])
+      stub(PubSub.Broadcaster, :notify, fn
+        %PubSub.AgentMigrationCreated{} = event ->
+          refute Console.Repo.in_transaction?()
+          assert Settings.fetch_consistent().agent_helm_values_templateable
+          call_original(PubSub.Broadcaster, :notify, [event])
+
+        event ->
+          call_original(PubSub.Broadcaster, :notify, [event])
       end)
 
       {:ok, updated} = Settings.update(%{agent_helm_values: template, agent_helm_values_templateable: true}, admin)
@@ -205,7 +209,7 @@ defmodule Console.Deployments.SettingsTest do
 
     test "it doesn't announce a migration if the update fails" do
       insert(:deployment_settings)
-      reject(Clusters, :notify_agent_migration, 2)
+      reject(PubSub.Broadcaster, :notify, 1)
 
       {:error, _} = Settings.update(%{agent_helm_values: "bogus: values"}, insert(:user))
 
@@ -237,9 +241,9 @@ defmodule Console.Deployments.SettingsTest do
       insert(:user, bot_name: "console", roles: %{admin: true})
       insert(:deployment_settings)
 
-      expect(Clusters, :notify_agent_migration, fn migration, user ->
+      expect(PubSub.Broadcaster, :notify, fn %PubSub.AgentMigrationCreated{} = event ->
         refute Console.Repo.in_transaction?()
-        call_original(Clusters, :notify_agent_migration, [migration, user])
+        call_original(PubSub.Broadcaster, :notify, [event])
       end)
 
       {:ok, update} = Settings.migrate_agents()

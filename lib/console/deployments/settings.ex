@@ -344,7 +344,18 @@ defmodule Console.Deployments.Settings do
         {:ok, nil}
     end)
     |> execute()
-    |> notify_migration(:update, user)
+    |> case do
+      # announced only after the commit, so applying the migration reads the new settings
+      {:ok, %{update: settings, migration: %AgentMigration{} = migration}} ->
+        handle_notify(PubSub.AgentMigrationCreated, migration, actor: user)
+        {:ok, settings}
+
+      {:ok, %{update: settings}} ->
+        {:ok, settings}
+
+      err ->
+        err
+    end
     |> notify(:update, user)
   end
 
@@ -572,16 +583,16 @@ defmodule Console.Deployments.Settings do
       Clusters.insert_agent_migration(%{name: vsn, ref: vsn}, bot)
     end)
     |> execute()
-    |> notify_migration(:settings, bot)
-  end
+    |> case do
+      # announced only after the commit, so applying the migration reads the new agent version
+      {:ok, %{settings: settings, migration: migration}} ->
+        handle_notify(PubSub.AgentMigrationCreated, migration, actor: bot)
+        {:ok, settings}
 
-  # announces a migration only after its transaction commits, so applying it sees the committed settings
-  defp notify_migration({:ok, %{migration: %AgentMigration{} = migration} = result}, key, user) do
-    with {:ok, _} <- Clusters.notify_agent_migration(migration, user),
-      do: {:ok, result[key]}
+      err ->
+        err
+    end
   end
-  defp notify_migration({:ok, result}, key, _), do: {:ok, result[key]}
-  defp notify_migration(error, _, _), do: error
 
   defp migration_attrs(
          attrs,
