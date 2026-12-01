@@ -505,8 +505,7 @@ export function connectVoxl(
     focus: () => kbd.focus({ preventScroll: true }),
     pick: setPicking,
     openWindow: () => send(cmd.openWindow),
-    setColorScheme: (scheme: VoxlColorScheme) =>
-      send(cmd.colorScheme(scheme)),
+    setColorScheme: (scheme: VoxlColorScheme) => send(cmd.colorScheme(scheme)),
   }
 }
 

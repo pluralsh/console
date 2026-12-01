@@ -412,9 +412,7 @@ function DevboxVnc({
         {state.kind === 'connecting' && (
           <OverlaySC>
             <Spinner size={16} />
-            <CaptionP $color="text-light">
-              Starting the box's browser…
-            </CaptionP>
+            <CaptionP $color="text-light">Starting the box's browser…</CaptionP>
           </OverlaySC>
         )}
       </FrameSC>
@@ -504,9 +502,7 @@ const DockButtonSC = styled.button(({ theme }) => ({
   borderRadius: theme.borderRadiuses.large,
   '&:hover': {
     backgroundColor:
-      theme.mode === 'dark'
-        ? theme.colors.grey[800]
-        : theme.colors.grey[50],
+      theme.mode === 'dark' ? theme.colors.grey[800] : theme.colors.grey[50],
   },
   '&:focus-visible': { outline: theme.borders['outline-focused'] },
 }))
