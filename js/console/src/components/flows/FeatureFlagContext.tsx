@@ -20,17 +20,14 @@ const defaultDocsUrl = 'https://docs.plural.sh/'
 
 export type FeatureFlags = {
   Edge: boolean
-  Devboxes: boolean
 }
 
 const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
   Edge: false,
-  Devboxes: false,
 }
 
 const FEATURE_FLAG_LABELS: Record<keyof FeatureFlags, string> = {
   Edge: 'Edge',
-  Devboxes: 'Devboxes',
 }
 
 export const FeatureFlagContext = createContext<{
@@ -79,7 +76,6 @@ export const FeatureFlagProvider = ({ children }: { children: ReactNode }) => {
         }}
       >
         {curType === 'Edge' && <EdgeBodyContent />}
-        {curType === 'Devboxes' && <DevboxesBodyContent />}
       </FeatureFlagConfirmationModal>
       <Toast
         show={showToast}
@@ -168,17 +164,6 @@ function EdgeBodyContent() {
     <span>
       <strong>Edge</strong> is an experimental feature that allows you to deploy
       and manage your own edge compute resources on Plural.
-    </span>
-  )
-}
-
-function DevboxesBodyContent() {
-  return (
-    <span>
-      <strong>Devboxes</strong> is an experimental feature that gives workbench
-      agents persistent, interactive development environments. It needs a
-      DevboxRunner and Agent Substrate installed on a cluster, and may change
-      between releases.
     </span>
   )
 }
