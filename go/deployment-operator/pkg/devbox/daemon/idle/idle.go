@@ -101,13 +101,16 @@ type Detector struct {
 	// read to report that very failure.
 	evalMu sync.Mutex
 
-	mu           sync.Mutex
-	policy       Policy
-	leases       []*devboxv1.Lease
-	leaseGen     uint64
-	awakeSince   time.Time
-	idleSince    time.Time
-	requested    bool
+	mu         sync.Mutex
+	policy     Policy
+	leases     []*devboxv1.Lease
+	leaseGen   uint64
+	awakeSince time.Time
+	idleSince  time.Time
+	requested  bool
+	// requestedAt is when the last idle suspend was requested: one the gateway didn't carry out (it couldn't
+	// confirm with the box) is asked for again a grace period later while the box stays idle.
+	requestedAt  time.Time
 	ceilingFired bool
 	cpuBusyAt    time.Time
 	jobBusyAt    map[int]time.Time
@@ -251,10 +254,11 @@ func (d *Detector) Evaluate() *devboxv1.IdleState {
 
 	var req *devboxv1.SuspendRequested
 	switch {
-	case idle && !d.requested && !now.Before(d.idleSince.Add(p.GracePeriod)):
-		d.requested = true
+	case idle && (!d.requested || !now.Before(d.requestedAt.Add(p.GracePeriod))) && !now.Before(d.idleSince.Add(p.GracePeriod)):
+		d.requested, d.requestedAt = true, now
 		req = &devboxv1.SuspendRequested{Reason: devboxv1.SuspendReason_SUSPEND_REASON_IDLE, IdleSince: timestamppb.New(d.idleSince)}
-	case !d.ceilingFired && p.MaxContinuousAwake > 0 && now.Sub(d.awakeSince) >= p.MaxContinuousAwake && !agentTurn(agent):
+	case !d.ceilingFired && p.MaxContinuousAwake > 0 && now.Sub(d.awakeSince) >= p.MaxContinuousAwake &&
+		!holdsCeiling(agent, now.Sub(d.awakeSince), p):
 		d.ceilingFired = true
 		req = &devboxv1.SuspendRequested{Reason: devboxv1.SuspendReason_SUSPEND_REASON_MAX_CONTINUOUS_AWAKE}
 		if !d.idleSince.IsZero() {
@@ -292,7 +296,11 @@ func (d *Detector) Veto(reason devboxv1.SuspendReason) string {
 		if d.src.Agent == nil {
 			return ""
 		}
-		if agent := d.src.Agent(d.clock.Now()); agentTurn(agent) {
+		now := d.clock.Now()
+		d.mu.Lock()
+		awake, p := now.Sub(d.awakeSince), d.policy
+		d.mu.Unlock()
+		if agent := d.src.Agent(now); holdsCeiling(agent, awake, p) {
 			// The ceiling fires again once the turn ends.
 			d.mu.Lock()
 			d.ceilingFired = false
@@ -301,6 +309,27 @@ func (d *Detector) Veto(reason devboxv1.SuspendReason) string {
 		}
 	}
 	return ""
+}
+
+// holdsCeiling is whether agent work defers the awake ceiling: a running turn always does, since suspending would cut
+// off the model's stream mid-turn, and a command an agent left running in the background does until the box has been
+// awake MaxDeferral past the ceiling, so a long build isn't cut short while a command that never ends (a dev server,
+// a tail -f) can't keep the box awake forever.
+func holdsCeiling(agent []*devboxv1.BusyReason, awake time.Duration, p Policy) bool {
+	if agentTurn(agent) {
+		return true
+	}
+	return agentCommand(agent) && awake < p.MaxContinuousAwake+p.MaxDeferral
+}
+
+// agentCommand is whether an agent still runs a command, a background task or a terminal, after its turn.
+func agentCommand(reasons []*devboxv1.BusyReason) bool {
+	for _, r := range reasons {
+		if r.GetKind() == devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB && r.GetThreadId() != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func agentTurn(reasons []*devboxv1.BusyReason) bool {
