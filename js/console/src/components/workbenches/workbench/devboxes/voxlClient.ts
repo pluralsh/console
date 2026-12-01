@@ -32,6 +32,8 @@ type ServerMessage =
       error?: string
       cancelled?: boolean
     }
+  // how many tabs the box's browser has open (the daemon's)
+  | { t: 'tabs'; n: number }
   | { t: 'ping'; s: number }
   | { t: 'clip'; d: string }
   | { t: 'close' }
@@ -49,6 +51,8 @@ const cmd = {
   keyframe: 'kf',
   resize: (w: number, h: number) => `sz,${w},${h}`,
   pick: (on: boolean) => `pk,${on ? 1 : 0}`,
+  openWindow: 'ow',
+  colorScheme: (scheme: VoxlColorScheme) => `cs,${scheme}`,
   pixelRatio: (ratio: number) => `dp,${ratio}`,
   pong: (sent: number) => `po,${sent}`,
 }
@@ -73,7 +77,13 @@ export type VoxlClient = {
   focus: () => void
   // starts or stops picking an element; the result comes to onPick
   pick: (on: boolean) => void
+  // opens a browser window in the box, after its last one was closed
+  openWindow: () => void
+  // the console's theme, which the box's browser follows
+  setColorScheme: (scheme: VoxlColorScheme) => void
 }
+
+export type VoxlColorScheme = 'light' | 'dark'
 
 // The pixel ratio to render the box's browser at: the display's, at most max
 // (and at least 1), in quarter steps so zooming the page doesn't resize the box
@@ -94,10 +104,14 @@ export function connectVoxl(
     onConnect,
     onDisconnect,
     onPick,
+    onTabs,
+    colorScheme,
   }: {
     onConnect: (features: { pick: boolean }) => void
     onDisconnect: () => void
     onPick?: (result: VoxlPickResult) => void
+    onTabs?: (count: number) => void
+    colorScheme?: VoxlColorScheme
   }
 ): VoxlClient {
   if (!webCodecsSupported())
@@ -217,6 +231,7 @@ export function connectVoxl(
   ws.onopen = () => {
     send(cmd.video(wantVideo))
     send(cmd.audio(false))
+    if (colorScheme) send(cmd.colorScheme(colorScheme))
   }
   ws.onclose = () => {
     video.reset()
@@ -257,6 +272,9 @@ export function connectVoxl(
               ? { error: m.error }
               : { cancelled: true }
         )
+        break
+      case 'tabs':
+        onTabs?.(m.n)
         break
       case 'hello': {
         const first = !desk.w
@@ -486,6 +504,9 @@ export function connectVoxl(
     },
     focus: () => kbd.focus({ preventScroll: true }),
     pick: setPicking,
+    openWindow: () => send(cmd.openWindow),
+    setColorScheme: (scheme: VoxlColorScheme) =>
+      send(cmd.colorScheme(scheme)),
   }
 }
 

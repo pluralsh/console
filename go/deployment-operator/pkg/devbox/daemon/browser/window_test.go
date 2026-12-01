@@ -366,7 +366,7 @@ func TestSetScaleServesChromiumDPI(t *testing.T) {
 		}
 	}
 	conf := func() string { data, _ := os.ReadFile(b.xsettingsPath()); return string(data) }
-	if c := conf(); c != "Xft/DPI 98304\n" {
+	if c := conf(); c != "Xft/DPI 98304\nNet/ThemeName \"DevboxDark\"\n" {
 		t.Fatalf("initial conf %q", c)
 	}
 	count := func() int { data, _ := os.ReadFile(hups); return strings.Count(string(data), "hup") }
@@ -383,12 +383,12 @@ func TestSetScaleServesChromiumDPI(t *testing.T) {
 		conf  string
 		hups  int
 	}{
-		{2, "Xft/DPI 196608\n", 1},
+		{2, "Xft/DPI 196608\nNet/ThemeName \"DevboxDark\"\n", 1},
 		// rounded to a quarter: unchanged
-		{2.05, "Xft/DPI 196608\n", 1},
+		{2.05, "Xft/DPI 196608\nNet/ThemeName \"DevboxDark\"\n", 1},
 		// clamped
-		{9, "Xft/DPI 294912\n", 2},
-		{0.5, "Xft/DPI 98304\n", 3},
+		{9, "Xft/DPI 294912\nNet/ThemeName \"DevboxDark\"\n", 2},
+		{0.5, "Xft/DPI 98304\nNet/ThemeName \"DevboxDark\"\n", 3},
 	} {
 		if err := b.SetScale(step.scale); err != nil {
 			t.Fatal(err)
@@ -401,5 +401,19 @@ func TestSetScaleServesChromiumDPI(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if n := count(); n != 3 {
 		t.Fatalf("%d SIGHUPs, want 3", n)
+	}
+	if err := b.SetColorScheme(true); err != nil {
+		t.Fatal(err)
+	}
+	waitHups(4)
+	if c, want := conf(), "Xft/DPI 98304\nNet/ThemeName \"Adwaita\"\n"; c != want {
+		t.Fatalf("light: conf %q, want %q", c, want)
+	}
+	if err := b.SetColorScheme(true); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if n := count(); n != 4 {
+		t.Fatalf("%d SIGHUPs, want 4", n)
 	}
 }

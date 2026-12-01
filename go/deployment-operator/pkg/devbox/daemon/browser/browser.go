@@ -57,9 +57,12 @@ type Options struct {
 	Xvfb     string
 	X11VNC   string
 	Voxl     string
-	// Xsettingsd serves the display's Xft/DPI, which Chromium scales to live (SetScale).
+	// Xsettingsd serves the display's Xft/DPI and GTK theme, which Chromium follows live (SetScale,
+	// SetColorScheme).
 	Xsettingsd string
-	Display    string
+	// Xsetroot gives the bare screen an arrow cursor in place of X's default cross.
+	Xsetroot string
+	Display  string
 	// CDPPort is the localhost port agents connect to; the daemon proxies it to Chromium's own port (CDPPort+1)
 	// so the first connection can start the browser.
 	CDPPort    int
@@ -90,6 +93,8 @@ type Browser struct {
 	// xsettings is the running xsettingsd, and scale the device pixel ratio it serves Chromium
 	xsettings *proc.Process
 	scale     float64
+	// light: the last viewer's console is in light mode, so Chromium is too; dark until one says
+	light bool
 	// fitScale is the scale Chromium's windows were last fitted at (fitWindows)
 	fitScale float64
 	running  bool
@@ -129,6 +134,9 @@ func New(opts Options) *Browser {
 	}
 	if opts.Xsettingsd == "" {
 		opts.Xsettingsd = "xsettingsd"
+	}
+	if opts.Xsetroot == "" {
+		opts.Xsetroot = "xsetroot"
 	}
 	if opts.VoxlPort == 0 {
 		opts.VoxlPort = DefaultVoxlPort
@@ -324,6 +332,7 @@ func (b *Browser) start(width, height int32, url string) error {
 			return fail(fmt.Errorf("xvfb didn't start: %w", err))
 		}
 	}
+	b.arrowCursor()
 	s, err := b.spawnStreamer()
 	if err != nil {
 		return fail(fmt.Errorf("start %s: %w", b.streamer(), err))
@@ -353,7 +362,7 @@ func (b *Browser) start(width, height int32, url string) error {
 			b.log.Warn("preparing the browser", "err", err)
 		}
 	}
-	args := make([]string, 0, 14+len(b.opts.ExtraFlags))
+	args := make([]string, 0, 15+len(b.opts.ExtraFlags))
 	// The box's sandbox (gVisor) is the isolation boundary, and Chromium's own sandbox can't start inside it.
 	// The window is a pixel past the screen, which Chromium would otherwise fall a pixel short of (fitWindows).
 	args = append(args, b.opts.Chromium, "--no-sandbox",
@@ -361,12 +370,20 @@ func (b *Browser) start(width, height int32, url string) error {
 		"--remote-debugging-address=127.0.0.1", "--remote-debugging-port="+strconv.Itoa(b.internalCDPPort()),
 		"--user-data-dir="+profile, fmt.Sprintf("--window-size=%d,%d", width+1, height+1), "--window-position=0,0", "--start-maximized",
 	)
+	b.mu.Lock()
+	light := b.light
+	b.mu.Unlock()
+	// Appearance → Device follows the GTK theme xsettingsd serves (SetColorScheme). Without it there's no
+	// desktop color scheme and Chromium would load light; --force-dark-mode only applies at startup.
+	if xsettings == nil && !light {
+		args = append(args, "--force-dark-mode")
+	}
 	args = append(args, b.opts.ExtraFlags...)
 	if url == "" {
 		url = "about:blank"
 	}
 	args = append(args, url)
-	s, err = b.spawn("chromium", args...)
+	s, err = b.spawnEnv("chromium", []string{"XDG_DATA_DIRS=" + b.themesDir() + ":" + xdgDataDirs()}, args...)
 	if err != nil {
 		return fail(fmt.Errorf("start chromium: %w", err))
 	}
@@ -408,16 +425,66 @@ func (b *Browser) xsettingsPath() string {
 	return filepath.Join(os.TempDir(), "devbox-xsettings-"+strings.TrimPrefix(b.opts.Display, ":")+".conf")
 }
 
-func writeXsettings(path string, scale float64) error {
-	return os.WriteFile(path, fmt.Appendf(nil, "Xft/DPI %d\n", int(math.Round(96*scale*1024))), 0o600)
+// The GTK themes Chromium's Appearance → Device follows. GTK 3 builds in Adwaita's dark variant but only
+// serves it by name from a theme directory, so darkTheme is one that imports it (writeDarkTheme).
+const (
+	lightTheme = "Adwaita"
+	darkTheme  = "DevboxDark"
+)
+
+func writeXsettings(path string, scale float64, light bool) error {
+	theme := darkTheme
+	if light {
+		theme = lightTheme
+	}
+	return os.WriteFile(path, fmt.Appendf(nil, "Xft/DPI %d\nNet/ThemeName %q\n", int(math.Round(96*scale*1024)), theme), 0o600)
 }
 
 func (b *Browser) spawnXsettings() (started, error) {
+	if err := b.writeDarkTheme(); err != nil {
+		return started{}, err
+	}
+	b.mu.Lock()
+	light := b.light
+	b.mu.Unlock()
 	path := b.xsettingsPath()
-	if err := writeXsettings(path, 1); err != nil {
+	if err := writeXsettings(path, 1, light); err != nil {
 		return started{}, err
 	}
 	return b.spawn("xsettingsd", b.opts.Xsettingsd, "-c", path)
+}
+
+// themesDir is a data dir for Chromium's XDG_DATA_DIRS, holding darkTheme.
+func (b *Browser) themesDir() string {
+	return filepath.Join(os.TempDir(), "devbox-gtk-"+strings.TrimPrefix(b.opts.Display, ":"))
+}
+
+func (b *Browser) writeDarkTheme() error {
+	dir := filepath.Join(b.themesDir(), "themes", darkTheme, "gtk-3.0")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	css := `@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");` + "\n"
+	return os.WriteFile(filepath.Join(dir, "gtk.css"), []byte(css), 0o600)
+}
+
+func xdgDataDirs() string {
+	if d := os.Getenv("XDG_DATA_DIRS"); d != "" {
+		return d
+	}
+	return "/usr/local/share:/usr/share"
+}
+
+// arrowCursor sets the root window's cursor, which shows wherever no Chromium window is, to an arrow. It's
+// cosmetic, so an image without xsetroot keeps X's cross.
+func (b *Browser) arrowCursor() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, b.opts.Xsetroot, "-cursor_name", "left_ptr")
+	cmd.Env = append(b.opts.Env(), "DISPLAY="+b.opts.Display)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		b.log.Debug("set the screen's cursor", "err", err, "output", string(out))
+	}
 }
 
 // SetScale has Chromium render scale device pixels per CSS pixel, so a viewer with that pixel ratio gets a
@@ -430,7 +497,7 @@ func (b *Browser) SetScale(scale float64) error {
 	if b.xsettings == nil || scale == b.scale {
 		return nil
 	}
-	if err := writeXsettings(b.xsettingsPath(), scale); err != nil {
+	if err := writeXsettings(b.xsettingsPath(), scale, b.light); err != nil {
 		return err
 	}
 	if err := syscall.Kill(b.xsettings.Pid(), syscall.SIGHUP); err != nil {
@@ -439,6 +506,24 @@ func (b *Browser) SetScale(scale float64) error {
 	b.scale = scale
 	b.log.Info("browser scale", "scale", scale)
 	return nil
+}
+
+// SetColorScheme has Chromium match the viewer's console theme. Chromium follows the GTK theme xsettingsd
+// serves live; the last viewer to ask wins, and the next start keeps it.
+func (b *Browser) SetColorScheme(light bool) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if light == b.light {
+		return nil
+	}
+	b.light = light
+	if b.xsettings == nil {
+		return nil
+	}
+	if err := writeXsettings(b.xsettingsPath(), b.scale, light); err != nil {
+		return err
+	}
+	return syscall.Kill(b.xsettings.Pid(), syscall.SIGHUP)
 }
 
 // watch tears the stack down when one of its processes dies.

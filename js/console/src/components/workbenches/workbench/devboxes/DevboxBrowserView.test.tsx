@@ -221,7 +221,7 @@ describe('DevboxBrowserView', () => {
     )
     renderView()
     expect(await screen.findByText(/No usable sandbox!/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open browser' }))
     await waitFor(() => expect(openStream).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(rfb.instances).toHaveLength(1))
   })
