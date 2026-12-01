@@ -116,6 +116,9 @@ fragment Workbench on Workbench {
       maxDeferral
       allowSubscriptionCredentials
     }
+    sandbox {
+      memory
+    }
   }
   modes {
     ...WorkbenchJobModesFields
@@ -1936,6 +1939,12 @@ mutation DeleteWorkbenchEval($id: ID!) {
 mutation WorkbenchEvalSkill($id: ID!, $prompt: String) {
   workbenchEvalSkill(id: $id, prompt: $prompt) {
     ...WorkbenchJob
+  }
+}
+
+mutation ForkWorkbench($id: ID!, $name: String!) {
+  forkWorkbench(id: $id, name: $name) {
+    ...WorkbenchTiny
   }
 }
 

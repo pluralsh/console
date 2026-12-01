@@ -292,6 +292,164 @@ defmodule Console.Deployments.WorkbenchesTest do
     end
   end
 
+  describe "workbench sandbox configuration" do
+    test "it validates sandbox memory quantities" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+
+      {:ok, workbench} = Workbenches.create_workbench(%{
+        name: "sandboxed",
+        project_id: project.id,
+        configuration: %{sandbox: %{memory: "512Mi"}}
+      }, user)
+
+      assert workbench.configuration.sandbox.memory == "512Mi"
+      assert Console.Schema.Workbench.sandbox_memory(workbench) == 512 * 1024 * 1024
+
+      for bad <- ["lots", "512", "512mi", "512Xi", "0Mi", "-5Mi", "1.5Gi", "2Gi", "1Mi", String.duplicate("9", 400) <> "Gi"] do
+        {:error, %Ecto.Changeset{}} = Workbenches.update_workbench(%{
+          configuration: %{sandbox: %{memory: bad}}
+        }, workbench.id, user)
+      end
+
+      {:ok, workbench} = Workbenches.update_workbench(%{configuration: %{sandbox: %{memory: nil}}}, workbench.id, user)
+      refute workbench.configuration.sandbox.memory
+      assert Console.Schema.Workbench.sandbox_memory(workbench) == 250 * 1024 * 1024
+    end
+  end
+
+  describe "fork_workbench/3" do
+    test "project writers can deep clone a workbench and its associations" do
+      user = insert(:user)
+      owner = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      runtime = insert(:agent_runtime)
+      workbench = insert(:workbench,
+        project: project,
+        agent_runtime: runtime,
+        system_prompt: "be helpful",
+        configuration: %{coding: %{mode: :write, repositories: ["https://github.com/pluralsh/console.git"]}},
+        budget: %{enabled: true, maximum: 100.0, unit: :dollar, last: 3.0, last_updated: Timex.now()},
+        read_bindings: [%{user_id: owner.id}]
+      )
+      tool = insert(:workbench_tool, project: project)
+      insert(:workbench_tool_association, workbench: workbench, tool: tool)
+      insert(:workbench_skill, workbench: workbench, name: "skill")
+      insert(:workbench_prompt, workbench: workbench, title: "title", category: "cat")
+      policy = insert(:policy, project: project)
+      insert(:workbench_policy, workbench: workbench, policy: policy, matches: %{regexes: ["^kube"]})
+      insert(:workbench_policy, workbench: workbench, binding_policy: insert(:binding_policy))
+      obs = insert(:observability_webhook, read_bindings: [%{user_id: user.id}])
+      insert(:workbench_webhook, workbench: workbench, webhook: obs, user: owner, name: "hook", prompt: "triage", matches: %{substring: "error"})
+      insert(:workbench_cron, workbench: workbench, user: owner, crontab: "0 * * * *", last_run_at: Timex.now())
+      devbox = insert(:devbox, create_bindings: [%{user_id: user.id}])
+      insert(:workbench_devbox, workbench: workbench, devbox: devbox)
+      insert(:workbench_job, workbench: workbench)
+
+      {:ok, fork} = Workbenches.fork_workbench(workbench.id, "forked", user)
+
+      assert fork.id != workbench.id
+      assert fork.name == "forked"
+      assert fork.project_id == project.id
+      assert fork.agent_runtime_id == runtime.id
+      assert fork.bot_user_id == user.id
+      assert fork.system_prompt == "be helpful"
+      assert fork.read_policy_id != workbench.read_policy_id
+      assert fork.configuration.coding.mode == :write
+      assert fork.configuration.coding.repositories == ["https://github.com/pluralsh/console.git"]
+      assert fork.budget.maximum == 100.0
+      refute fork.budget.last
+      assert_receive {:event, %PubSub.WorkbenchCreated{item: ^fork}}
+      assert_receive {:event, %PubSub.WorkbenchWebhookCreated{item: %{workbench_id: fork_id, webhook_id: hook_source_id}}}
+      assert fork_id == fork.id
+      assert hook_source_id == obs.id
+
+      fork = Console.Repo.preload(fork, [
+        :read_bindings, :tool_associations, :workbench_skills, :prompts,
+        :workbench_policies, :webhooks, :crons, :workbench_devboxes, :jobs
+      ])
+
+      assert Enum.map(fork.read_bindings, & &1.user_id) == [owner.id]
+      assert Enum.map(fork.tool_associations, & &1.tool_id) == [tool.id]
+      assert Enum.map(fork.workbench_skills, & &1.name) == ["skill"]
+      assert [%{title: "title", category: "cat"}] = fork.prompts
+      assert [%{policy_id: policy_id, matches: %{regexes: ["^kube"]}}] = fork.workbench_policies
+      assert policy_id == policy.id
+      assert [%{name: "hook", prompt: "triage", user_id: user_id, webhook_id: obs_id, matches: %{substring: "error"}}] = fork.webhooks
+      assert user_id == user.id
+      assert obs_id == obs.id
+      assert [%{crontab: "0 * * * *", user_id: ^user_id, last_run_at: nil}] = fork.crons
+      assert Enum.map(fork.workbench_devboxes, & &1.devbox_id) == [devbox.id]
+      assert fork.jobs == []
+
+      assert refetch(workbench)
+      assert length(Console.Repo.preload(workbench, :webhooks).webhooks) == 1
+    end
+
+    test "forks of workbenches without infrastructure configuration don't gain the new workbench defaults" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      workbench = insert(:workbench, project: project)
+
+      {:ok, fork} = Workbenches.fork_workbench(workbench.id, "forked", user)
+
+      %{configuration: %{infrastructure: infra}} = refetch(fork)
+      refute infra.services
+      refute infra.stacks
+      refute infra.kubernetes
+      refute infra.sentinels
+      refute infra.self_service
+
+      workbench = insert(:workbench, project: project, configuration: %{
+        infrastructure: %{services: true, stacks: false, kubernetes: false, sentinels: false}
+      })
+
+      {:ok, fork} = Workbenches.fork_workbench(workbench.id, "forked-explicit", user)
+
+      %{configuration: %{infrastructure: infra}} = refetch(fork)
+      assert infra.services
+      refute infra.stacks
+      refute infra.kubernetes
+      refute infra.sentinels
+    end
+
+    test "source workbench write bindings do not grant fork access" do
+      user = insert(:user)
+      project = insert(:project)
+      workbench = insert(:workbench, project: project, write_bindings: [%{user_id: user.id}])
+
+      {:error, _} = Workbenches.fork_workbench(workbench.id, "forked", user)
+    end
+
+    test "it rolls back if the user cannot attach a devbox" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      workbench = insert(:workbench, project: project)
+      insert(:workbench_devbox, workbench: workbench, devbox: insert(:devbox, create_bindings: [%{user_id: insert(:user).id}]))
+
+      {:error, _} = Workbenches.fork_workbench(workbench.id, "forked", user)
+      refute Workbenches.get_workbench_by_name("forked")
+    end
+
+    test "it rolls back if the user cannot read a webhook source" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      workbench = insert(:workbench, project: project)
+      insert(:workbench_webhook, workbench: workbench, webhook: insert(:observability_webhook))
+
+      {:error, _} = Workbenches.fork_workbench(workbench.id, "forked", user)
+      refute Workbenches.get_workbench_by_name("forked")
+    end
+
+    test "it fails on duplicate names" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      workbench = insert(:workbench, project: project)
+
+      {:error, _} = Workbenches.fork_workbench(workbench.id, workbench.name, user)
+    end
+  end
+
   describe "delete_workbench/2" do
     test "project writers can delete a workbench" do
       user = insert(:user)

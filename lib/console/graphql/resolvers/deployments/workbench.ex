@@ -469,6 +469,9 @@ defmodule Console.GraphQl.Resolvers.Deployments.Workbench do
   def update_workbench(%{id: id, attributes: attrs}, %{context: %{current_user: user}}),
     do: Workbenches.update_workbench(attrs, id, user)
 
+  def fork_workbench(%{id: id, name: name}, %{context: %{current_user: user}}),
+    do: Workbenches.fork_workbench(id, name, user)
+
   def delete_workbench(%{id: id}, %{context: %{current_user: user}}),
     do: Workbenches.delete_workbench(id, user)
 
