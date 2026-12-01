@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -289,6 +290,8 @@ type fakeIngest struct {
 	// scmHosts answer SCM connection lookups (an SCM selector without host), one credential per host.
 	scmHosts   []string
 	scmLookups int
+	// refuseResets fails status reports that reset the index, as an unreachable console would.
+	refuseResets bool
 }
 
 func (f *fakeIngest) record(s string) {
@@ -315,6 +318,9 @@ func (f *fakeIngest) Heartbeat(_ context.Context, req *devboxv1.HeartbeatRequest
 func (f *fakeIngest) ReportInstanceStatus(_ context.Context, req *devboxv1.ReportInstanceStatusRequest, _ ...grpc.CallOption) (*devboxv1.ReportInstanceStatusResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.refuseResets && req.GetIndexReset() {
+		return nil, errors.New("console unavailable")
+	}
 	f.record("status:" + req.GetStatus().String())
 	f.statuses = append(f.statuses, req)
 	return &devboxv1.ReportInstanceStatusResponse{Status: req.GetStatus()}, nil

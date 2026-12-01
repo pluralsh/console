@@ -150,6 +150,8 @@ func (f *forwarder) run() {
 		if f.ctx.Err() != nil {
 			return
 		}
+		// a broken stream is often the box itself going away: see what Substrate says rather than wait for a pass
+		f.g.checkActor(f.inst)
 		attempt++
 		wait := min(time.Duration(attempt)*500*time.Millisecond, 10*time.Second)
 		log.V(1).Info("event subscription ended; resubscribing", "error", fmt.Sprint(err), "in", wait)
@@ -419,6 +421,10 @@ func (f *forwarder) flush(b *eventBatch) error {
 	}
 	ctx := f.ctx
 	g, id := f.g, f.inst.ID
+	// console skips a restored box's lower revisions until it resets its index, and an acknowledged event is gone
+	if !g.resetIndex(ctx, f.inst) {
+		return errors.New("console hasn't reset the instance index since the actor was reverted")
+	}
 	indexed := make([]*devboxv1.Session, 0, len(b.sessions))
 	for _, s := range b.sessions {
 		indexed = append(indexed, s)

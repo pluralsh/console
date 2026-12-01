@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"strings"
 	"sync"
 	"time"
 
@@ -435,9 +436,15 @@ func toMD(m map[string]*devboxv1.MetadataValues) metadata.MD {
 	return md
 }
 
+// fromMD converts metadata for the tunnel, whose values are proto strings. Binary ("-bin") values are raw bytes
+// there and would fail to marshal, losing the call's reply: grpc-status-details-bin, which grpc-go leaves in the
+// trailer of every error carrying details, travels in TunnelStatus.details instead, and others are dropped.
 func fromMD(md metadata.MD) map[string]*devboxv1.MetadataValues {
 	out := make(map[string]*devboxv1.MetadataValues, len(md))
 	for k, v := range md {
+		if strings.HasSuffix(k, "-bin") {
+			continue
+		}
 		out[k] = &devboxv1.MetadataValues{Value: v}
 	}
 	return out

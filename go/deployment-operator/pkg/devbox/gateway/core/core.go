@@ -81,6 +81,8 @@ type Config struct {
 	MaxDeltaBatch       int
 	BackstopInterval    time.Duration
 	EvictionInterval    time.Duration
+	HealthInterval      time.Duration
+	StuckAfter          time.Duration
 	UnresponsiveAfter   time.Duration
 	StreamTokenTTL      time.Duration
 	RegistrationBackoff time.Duration
@@ -106,6 +108,8 @@ func (c *Config) defaults() {
 	set(&c.DeltaInterval, 50*time.Millisecond)
 	set(&c.BackstopInterval, 30*time.Second)
 	set(&c.EvictionInterval, 15*time.Second)
+	set(&c.HealthInterval, 10*time.Second)
+	set(&c.StuckAfter, 10*time.Minute)
 	set(&c.UnresponsiveAfter, 5*time.Minute)
 	set(&c.StreamTokenTTL, time.Minute)
 	set(&c.RegistrationBackoff, 2*time.Second)
@@ -207,11 +211,11 @@ func (g *Gateway) Register(s grpc.ServiceRegistrar) {
 	devboxv1.RegisterGatewayServer(s, g)
 }
 
-// Run runs registration, heartbeats, backstops and eviction polling until ctx is done, then stops event
-// forwarders and waits for background operations.
+// Run runs registration, heartbeats, backstops, eviction polling and the actor health loop until ctx is done,
+// then stops event forwarders and waits for background operations.
 func (g *Gateway) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
-	loops := []func(context.Context){g.runIngest, g.runBackstops, g.runEvictionWatch}
+	loops := []func(context.Context){g.runIngest, g.runBackstops, g.runEvictionWatch, g.runHealth}
 	for _, loop := range loops {
 		wg.Add(1)
 		go func() {
@@ -345,13 +349,8 @@ func (g *Gateway) setStatus(ctx context.Context, inst *Instance, u statusUpdate)
 	inst.rec.Message = u.message
 	inst.rec.UpdatedAt = now
 	rec := inst.rec
-	idle := inst.idle
-	inst.mu.Unlock()
-
-	if err := g.persist(ctx, &rec); err != nil {
-		g.log.Error(err, "persisting instance record", "instance", inst.ID)
-	}
-	g.report(ctx, &devboxv1.ReportInstanceStatusRequest{
+	// taken under inst.mu, so reports of this record order the same way its changes did (see resetIndex)
+	req := &devboxv1.ReportInstanceStatusRequest{
 		InstanceId:       inst.ID,
 		Status:           u.status,
 		SuspendReason:    u.reason,
@@ -360,23 +359,37 @@ func (g *Gateway) setStatus(ctx context.Context, inst *Instance, u statusUpdate)
 		ActorId:          rec.ActorID(),
 		ImageDigest:      rec.ImageDigest,
 		TemplateRevision: rec.TemplateRevision,
-		Idle:             idle,
-	})
+		Idle:             inst.idle,
+		Generation:       g.nextGeneration(),
+	}
+	inst.mu.Unlock()
+
+	if err := g.persist(ctx, &rec); err != nil {
+		g.log.Error(err, "persisting instance record", "instance", inst.ID)
+	}
+	g.report(ctx, req)
+	if rec.IndexReset {
+		g.resetIndex(ctx, inst)
+	}
 }
 
-func (g *Gateway) report(ctx context.Context, req *devboxv1.ReportInstanceStatusRequest) {
+// report sends a status report, retrying briefly; false means console never acknowledged it.
+func (g *Gateway) report(ctx context.Context, req *devboxv1.ReportInstanceStatusRequest) bool {
 	req.ObservedAt = timestamppb.New(g.now())
-	req.Generation = g.nextGeneration()
+	if req.Generation == 0 {
+		req.Generation = g.nextGeneration()
+	}
 	for attempt := range 3 {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		_, err := g.deps.Ingest.ReportInstanceStatus(rctx, req)
 		cancel()
 		if err == nil {
-			return
+			return true
 		}
 		g.log.Error(err, "reporting instance status", "instance", req.GetInstanceId(), "status", req.GetStatus(), "attempt", attempt+1)
 		time.Sleep(time.Duration(attempt+1) * 200 * time.Millisecond)
 	}
+	return false
 }
 
 func (g *Gateway) persist(ctx context.Context, rec *Record) error {

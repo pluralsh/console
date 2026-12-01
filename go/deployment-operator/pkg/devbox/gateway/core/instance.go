@@ -10,6 +10,7 @@ import (
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/actors"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate/ateapi"
 )
 
 // Record is the durable state of an instance (see Records), so a restarted gateway can reconcile with console's
@@ -37,6 +38,9 @@ type Record struct {
 	CreatedAt       time.Time `json:"createdAt"`
 	UpdatedAt       time.Time `json:"updatedAt"`
 	SuspendedAt     time.Time `json:"suspendedAt,omitempty"`
+	// IndexReset is set, durably, before the actor is reverted to an earlier snapshot and cleared once console has
+	// reset the index it holds for it; until then the forwarder sends console nothing (see resetIndex).
+	IndexReset bool `json:"indexReset,omitempty"`
 
 	// Request is the protojson CreateInstanceRequest, kept current with allowlist and billing changes.
 	Request json.RawMessage `json:"request"`
@@ -89,6 +93,15 @@ type Instance struct {
 	suspending               bool
 	// probing is set while confirmUnresponsive checks a silent daemon.
 	probing bool
+	// actorState is the actor's state as the health loop last saw it, since actorStateSince; actorChecked is when
+	// checkActor last looked.
+	actorState      ateapi.ActorState
+	actorStateSince time.Time
+	actorChecked    time.Time
+	// resetting serializes index-reset reports, so a late retry can't reset console's index after the forwarder
+	// started filling it again; reverts counts markReverted, so a report only clears the reset it carried.
+	resetting sync.Mutex
+	reverts   uint64
 	// homeRemounted is when remountHome last resumed the instance.
 	homeRemounted time.Time
 	// waking is the resume in flight, shared by every caller that needs the instance running.

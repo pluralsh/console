@@ -1013,7 +1013,12 @@ type ReportInstanceStatusRequest struct {
 	Idle             *IdleState             `protobuf:"bytes,9,opt,name=idle,proto3" json:"idle,omitempty"`
 	ObservedAt       *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
 	// Monotonic per instance; console ignores older reports.
-	Generation    uint64 `protobuf:"varint,11,opt,name=generation,proto3" json:"generation,omitempty"`
+	Generation uint64 `protobuf:"varint,11,opt,name=generation,proto3" json:"generation,omitempty"`
+	// The box was reverted to an earlier snapshot since the last report: its agents are gone, and the index console
+	// holds can be ahead of the box's, whose revisions restart from what its home last persisted. Console resets the
+	// instance's index (threads idle with nothing queued, pending interactions expired, every revision zero) so what
+	// the box reports next applies. Sent before the box's forwarder starts again.
+	IndexReset    bool `protobuf:"varint,12,opt,name=index_reset,json=indexReset,proto3" json:"index_reset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1123,6 +1128,13 @@ func (x *ReportInstanceStatusRequest) GetGeneration() uint64 {
 		return x.Generation
 	}
 	return 0
+}
+
+func (x *ReportInstanceStatusRequest) GetIndexReset() bool {
+	if x != nil {
+		return x.IndexReset
+	}
+	return false
 }
 
 type ReportInstanceStatusResponse struct {
@@ -2378,7 +2390,7 @@ const file_devbox_v1_ingest_proto_rawDesc = "" +
 	"\x06stream\x18\r \x01(\tR\x06stream\"E\n" +
 	"\x19PushInstanceDeltasRequest\x12(\n" +
 	"\x06deltas\x18\x01 \x03(\v2\x10.devbox.v1.DeltaR\x06deltas\"\x1c\n" +
-	"\x1aPushInstanceDeltasResponse\"\xec\x03\n" +
+	"\x1aPushInstanceDeltasResponse\"\x8d\x04\n" +
 	"\x1bReportInstanceStatusRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x121\n" +
@@ -2395,7 +2407,9 @@ const file_devbox_v1_ingest_proto_rawDesc = "" +
 	"observedAt\x12\x1e\n" +
 	"\n" +
 	"generation\x18\v \x01(\x04R\n" +
-	"generation\"Q\n" +
+	"generation\x12\x1f\n" +
+	"\vindex_reset\x18\f \x01(\bR\n" +
+	"indexReset\"Q\n" +
 	"\x1cReportInstanceStatusResponse\x121\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x19.devbox.v1.InstanceStatusR\x06status\"\xc9\x02\n" +
 	"\x15ReportSnapshotRequest\x12\x1f\n" +

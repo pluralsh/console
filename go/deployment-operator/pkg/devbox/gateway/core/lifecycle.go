@@ -245,7 +245,7 @@ func (g *Gateway) wake(ctx context.Context, inst *Instance) error {
 	ref := inst.ref()
 	ctx, cancel := context.WithTimeout(ctx, g.cfg.ReadyTimeout)
 	defer cancel()
-	if err := g.deps.Actors.Resume(ctx, ref); err != nil {
+	if err := g.deps.Actors.ResumeReverting(ctx, ref, func() { g.markReverted(ctx, inst) }); err != nil {
 		return fmt.Errorf("resuming actor %s: %w", ref, err)
 	}
 	if _, err := g.deps.Actors.WaitState(ctx, ref, ateapi.ActorState_ACTOR_STATE_RUNNING); err != nil {
@@ -490,6 +490,7 @@ func (g *Gateway) recoverSuspend(ctx context.Context, inst *Instance, cause erro
 		return "suspended after: " + cause.Error(), true
 	case ateapi.ActorState_ACTOR_STATE_CRASHED, ateapi.ActorState_ACTOR_STATE_REVERTING:
 		crash := a.GetStatus().GetCrash().GetMessage()
+		g.markReverted(ctx, inst)
 		if err := g.deps.Actors.Revert(ctx, ref); err != nil {
 			g.log.Error(errors.Join(cause, err), "reverting crashed actor; the next resume retries it", "instance", inst.ID)
 			return crashedMessage(crash), true
@@ -572,10 +573,21 @@ func (g *Gateway) resumeLocked(ctx context.Context, inst *Instance) (devboxv1.In
 	if err := g.repin(ctx, inst); err != nil {
 		g.log.Error(err, "moving instance out of a dropped zone; resuming in its old zone", "instance", inst.ID)
 	}
-	if err := g.wake(ctx, inst); err != nil {
+	err := g.wake(ctx, inst)
+	if errors.Is(err, actors.ErrCrashed) {
+		// crashed on the way up: back to the last snapshot, and one more try
+		g.markReverted(ctx, inst)
+		if rerr := g.deps.Actors.Revert(ctx, inst.ref()); rerr == nil {
+			g.log.Error(err, "actor crashed while resuming; reverted it and resuming again", "instance", inst.ID)
+			err = g.wake(ctx, inst)
+		}
 		if errors.Is(err, actors.ErrCrashed) {
 			_ = g.deps.Actors.Revert(ctx, inst.ref())
 		}
+	}
+	if err != nil {
+		// still suspended, but console's index is of a box that no longer exists
+		g.resetIndex(ctx, inst)
 		// not Unavailable: console reads that as the cluster being offline, which hides the real failure
 		return devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED, status.Errorf(codes.Internal, "resuming instance %s: %v", inst.ID, err)
 	}
@@ -877,7 +889,8 @@ func (g *Gateway) adoptOnce(ctx context.Context, inst *Instance) bool {
 		}
 		g.setStatus(ctx, inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING})
 		g.startForwarder(inst)
-	case ateapi.ActorState_ACTOR_STATE_CRASHED:
+	case ateapi.ActorState_ACTOR_STATE_CRASHED, ateapi.ActorState_ACTOR_STATE_REVERTING:
+		g.markReverted(ctx, inst)
 		if err := g.deps.Actors.Revert(ctx, inst.ref()); err != nil {
 			g.log.Error(err, "reverting crashed actor", "instance", inst.ID)
 		}

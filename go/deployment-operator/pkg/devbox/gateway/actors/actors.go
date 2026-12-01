@@ -319,6 +319,11 @@ func transient(s ateapi.ActorState) bool {
 // room it keeps trying for capacityWait, which outlasts a warm actor holding a pool's last slot. An actor pinned to
 // a zone instead waits until ctx ends, recorded as demand so the autoscaler starts a worker in that zone.
 func (c *Client) Resume(ctx context.Context, ref Ref) error {
+	return c.ResumeReverting(ctx, ref, nil)
+}
+
+// ResumeReverting is Resume calling beforeRevert, when not nil, each time before it reverts the actor.
+func (c *Client) ResumeReverting(ctx context.Context, ref Ref, beforeRevert func()) error {
 	var full time.Time
 	var exhausted error
 	zone, waiting := "", false
@@ -373,6 +378,9 @@ func (c *Client) Resume(ctx context.Context, ref Ref) error {
 			return false, again
 		case st == ateapi.ActorState_ACTOR_STATE_CRASHED, st == ateapi.ActorState_ACTOR_STATE_REVERTING:
 			// a revert that died midway (its node's atelet unreachable, say) stays REVERTING until it's re-entered
+			if beforeRevert != nil {
+				beforeRevert()
+			}
 			if rerr := c.Revert(ctx, ref); rerr != nil && !Retryable(rerr) {
 				return false, rerr
 			}

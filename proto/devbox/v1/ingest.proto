@@ -208,6 +208,11 @@ message ReportInstanceStatusRequest {
   google.protobuf.Timestamp observed_at = 10;
   // Monotonic per instance; console ignores older reports.
   uint64 generation = 11;
+  // The box was reverted to an earlier snapshot since the last report: its agents are gone, and the index console
+  // holds can be ahead of the box's, whose revisions restart from what its home last persisted. Console resets the
+  // instance's index (threads idle with nothing queued, pending interactions expired, every revision zero) so what
+  // the box reports next applies. Sent before the box's forwarder starts again.
+  bool index_reset = 12;
 }
 
 message ReportInstanceStatusResponse {
