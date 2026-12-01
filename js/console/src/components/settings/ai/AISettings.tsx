@@ -1,8 +1,7 @@
 import { Outlet, useMatch } from 'react-router-dom'
 
-import { Suspense, use, useMemo } from 'react'
+import { Suspense, useMemo } from 'react'
 import { useDeploymentSettingsSuspenseQuery } from 'generated/graphql'
-import { FeatureFlagContext } from 'components/flows/FeatureFlagContext'
 
 import {
   AI_SETTINGS_ABS_PATH,
@@ -46,21 +45,15 @@ export function AISettings() {
   const tab = useMatch(`${AI_SETTINGS_ABS_PATH}/:tab`)?.params.tab ?? ''
   const { data: deploymentSettings } = useDeploymentSettingsSuspenseQuery()
   const aiEnabled = deploymentSettings.deploymentSettings?.ai?.enabled ?? false
-  const { featureFlags } = use(FeatureFlagContext)
 
   const tabs = useMemo(
     () =>
-      directory
-        .filter(
-          ({ path }) =>
-            path !== AI_SETTINGS_DEVBOXES_REL_PATH || featureFlags.Devboxes
-        )
-        .map(({ path, label, requiresAi }) => ({
+      directory.map(({ path, label, requiresAi }) => ({
           label,
           path: getAISettingsAbsPath(path),
           enabled: !requiresAi || aiEnabled || path === tab,
         })),
-    [aiEnabled, tab, featureFlags.Devboxes]
+    [aiEnabled, tab]
   )
 
   useSetBreadcrumbs(useMemo(() => getAISettingsBreadcrumbs(tab ?? ''), [tab]))

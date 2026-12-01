@@ -24,7 +24,7 @@ function renderGated(featureFlags: FeatureFlags) {
             <Route
               path="devboxes/boxes/:devboxId"
               element={
-                <FeatureFlagGate flag="Devboxes">
+                <FeatureFlagGate flag="Edge">
                   <span>devboxes</span>
                 </FeatureFlagGate>
               }
@@ -38,12 +38,12 @@ function renderGated(featureFlags: FeatureFlags) {
 
 describe('FeatureFlagGate', () => {
   it('renders the page when the flag is on', () => {
-    renderGated({ Edge: false, Devboxes: true })
+    renderGated({ Edge: true })
     expect(screen.getByText('devboxes')).toBeTruthy()
   })
 
   it('redirects to the parent route when the flag is off', () => {
-    renderGated({ Edge: false, Devboxes: false })
+    renderGated({ Edge: false })
     expect(screen.queryByText('devboxes')).toBeNull()
     expect(screen.getByText('workbench')).toBeTruthy()
   })

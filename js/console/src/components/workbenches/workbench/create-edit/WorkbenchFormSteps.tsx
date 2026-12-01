@@ -33,7 +33,6 @@ import {
   Dispatch,
   ReactNode,
   SetStateAction,
-  use,
   useCallback,
   useEffect,
   useId,
@@ -52,7 +51,6 @@ import {
   GitRepositoryImportFields,
   useGitRepositoryImport,
 } from 'components/cd/repos/GitRepositoriesImportGit'
-import { FeatureFlagContext } from 'components/flows/FeatureFlagContext'
 import { FormBindings } from 'components/utils/bindings'
 import { EditableDiv } from 'components/utils/EditableDiv'
 import {
@@ -669,11 +667,9 @@ function GitRepositoryImportSubStep({
 
 export function WorkbenchCodingAgentStep(props: WorkbenchFormStepProps) {
   const { setTabs } = useWorkbenchFormCardTabs()
-  const { featureFlags } = use(FeatureFlagContext)
   const [subTab, setSubTab] = useState<'runtime' | 'devboxes'>('runtime')
 
   useEffect(() => {
-    if (!featureFlags.Devboxes) return
     setTabs(
       <CardTabs>
         <CardTab
@@ -691,9 +687,9 @@ export function WorkbenchCodingAgentStep(props: WorkbenchFormStepProps) {
       </CardTabs>
     )
     return () => setTabs(null)
-  }, [setTabs, subTab, featureFlags.Devboxes])
+  }, [setTabs, subTab])
 
-  return featureFlags.Devboxes && subTab === 'devboxes' ? (
+  return subTab === 'devboxes' ? (
     <WorkbenchDevboxesSubStep {...props} />
   ) : (
     <WorkbenchAgentRuntimeSubStep {...props} />

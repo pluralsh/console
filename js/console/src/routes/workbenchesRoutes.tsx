@@ -33,7 +33,6 @@ import { WorkbenchMonitoring } from 'components/workbenches/workbench/monitoring
 import { WorkbenchMonitorSettings } from 'components/workbenches/workbench/monitoring/WorkbenchMonitorSettings'
 import { WorkbenchFiles } from 'components/workbenches/workbench/files/WorkbenchFiles'
 import { Navigate, Route } from 'react-router-dom'
-import { FeatureFlagGate } from 'components/flows/FeatureFlagContext'
 import { CHATBOTS_SETTINGS_CREATE_ABS_PATH } from './settingsRoutesConst'
 import {
   WORKBENCH_DEVBOX_INSTANCE_REL_PATH,
@@ -182,9 +181,7 @@ export const workbenchesRoutes = [
       <Route
         path={WORKBENCH_DEVBOXES_REL_PATH}
         element={
-          <FeatureFlagGate flag="Devboxes">
-            <DevboxWorkspace />
-          </FeatureFlagGate>
+          <DevboxWorkspace />
         }
       />
     </Route>
@@ -195,9 +192,7 @@ export const workbenchesRoutes = [
     <Route
       path={WORKBENCH_DEVBOX_INSTANCE_REL_PATH}
       element={
-        <FeatureFlagGate flag="Devboxes">
-          <DevboxInstancePage />
-        </FeatureFlagGate>
+        <DevboxInstancePage />
       }
     />
   </Route>,
