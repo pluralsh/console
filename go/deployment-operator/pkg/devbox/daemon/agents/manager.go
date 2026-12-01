@@ -425,6 +425,30 @@ func (m *Manager) subagentRowLocked(s *session) *devboxv1.Session {
 	return row
 }
 
+// withBackgroundTasks reports the commands a session still runs after its turn (background tasks and terminals)
+// as the foreground's background work, when the agent didn't report any itself (ACP v1 agents don't), so console
+// shows the thread as running rather than finished while they do.
+func withBackgroundTasks(fg *devboxv1.ForegroundState, tasks map[string]string) *devboxv1.ForegroundState {
+	if len(tasks) == 0 || fg.GetBackgroundWork() != nil {
+		return fg
+	}
+	ids := make([]string, 0, len(tasks))
+	for id := range tasks {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	items := make([]any, 0, len(ids))
+	for _, id := range ids {
+		items = append(items, map[string]any{"id": id, "label": tasks[id]})
+	}
+	out := &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE}
+	if fg != nil {
+		out = proto.Clone(fg).(*devboxv1.ForegroundState)
+	}
+	out.BackgroundWork = acp.ValueOf(items, true)
+	return out
+}
+
 func fillSessionRow(row *devboxv1.Session, s *session) {
 	row.SessionId = s.id
 	if s.title != "" {
@@ -432,7 +456,12 @@ func fillSessionRow(row *devboxv1.Session, s *session) {
 	}
 	row.LastActivityAt = timestamppb.New(s.lastActivity)
 	row.EntityCount = s.store.Count()
-	row.Foreground = s.foreground
+	tasks := s.tasks
+	if !s.attached {
+		// as in commandReasonsLocked: a detached session's agent process, and so its tasks, are gone
+		tasks = nil
+	}
+	row.Foreground = withBackgroundTasks(s.foreground, tasks)
 	row.ConfigOptions = s.configProtos()
 	row.AvailableCommands = s.commands
 	row.Usage = s.usage
