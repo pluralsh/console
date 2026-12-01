@@ -219,6 +219,7 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 				s.usage = &devboxv1.Usage{}
 			}
 			s.usage.Meta = acp.StructOf(acp.Object{"lastTurn": u})
+			addTurnTokens(s.usage, u)
 		}
 		fg.Meta = acp.MetaStruct(res)
 	}

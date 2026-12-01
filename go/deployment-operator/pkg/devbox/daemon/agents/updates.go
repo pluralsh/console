@@ -332,7 +332,9 @@ func (m *Manager) applyStateLocked(s *session, ch acp.Change) {
 			s.meta["agent"] = meta
 		}
 	case acp.StateUsageUpdate:
-		s.usage = usageOf(p)
+		u := usageOf(p)
+		carryTokens(u, s.usage)
+		s.usage = u
 		if s.thread != nil {
 			if c := m.conns[s.agent]; c != nil {
 				s.usage.Billing = c.spec.Billing
@@ -513,6 +515,31 @@ func usageOf(p acp.Object) *devboxv1.Usage {
 		u.Cost = &devboxv1.Cost{Amount: amt, Currency: acp.Str(c, "currency")}
 	}
 	return u
+}
+
+// carryTokens keeps the session's consumed tokens across a usage_update, which only reports the context window
+// and cost.
+func carryTokens(u, prev *devboxv1.Usage) {
+	if prev == nil {
+		return
+	}
+	u.InputTokens, u.OutputTokens, u.CachedTokens = prev.GetInputTokens(), prev.GetOutputTokens(), prev.GetCachedTokens()
+	u.ReasoningTokens, u.TotalTokens = prev.GetReasoningTokens(), prev.GetTotalTokens()
+}
+
+// addTurnTokens adds a prompt response's usage (the tokens of that turn) to the session's totals. Cache reads
+// and writes count as cached tokens, and the total is never less than what the parts add up to.
+func addTurnTokens(u *devboxv1.Usage, turn acp.Object) {
+	count := func(k string) int64 {
+		v, _ := acp.Int(turn, k)
+		return max(v, 0)
+	}
+	input, output, thought := count("inputTokens"), count("outputTokens"), count("thoughtTokens")
+	u.InputTokens += input
+	u.OutputTokens += output
+	u.ReasoningTokens += thought
+	u.CachedTokens += count("cachedReadTokens") + count("cachedWriteTokens")
+	u.TotalTokens += max(count("totalTokens"), input+output+thought)
 }
 
 // mergeConfigOptions replaces the agent-reported options and keeps synthetic (v1 models/modes) options the agent

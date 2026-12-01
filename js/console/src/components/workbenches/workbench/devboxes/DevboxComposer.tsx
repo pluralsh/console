@@ -171,6 +171,7 @@ export function DevboxComposer({
   draftKey,
   insertsFor,
   toolbar,
+  meter,
   onSubmit,
   onCancel,
   onSetConfigOption,
@@ -203,6 +204,8 @@ export function DevboxComposer({
   insertsFor?: Nullable<string>
   // extra controls beside the attach button
   toolbar?: ReactNode
+  // sits after the options, at the end of the row
+  meter?: ReactNode
   // resolving to false (a failed send) keeps the draft
   onSubmit: (
     prompt: string,
@@ -613,6 +616,7 @@ export function DevboxComposer({
               </PillSelect>
             )
           })}
+          {meter}
         </WorkbenchPromptOptionsGroup>
       </OptionsRowSC>
       {running && onCancel ? (
