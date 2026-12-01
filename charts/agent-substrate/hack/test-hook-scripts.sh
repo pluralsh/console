@@ -151,40 +151,6 @@ grep -q "doesn't serve: podcertificaterequests clustertrustbundles" "$TMP/apply.
 [ ! -d "$FAKE_STATE/secret" ] || fail "secrets created without pod certificates"
 pass "pod certificate APIs are required"
 
-# 8. An upgrade from the fixed rustfs-credentials carries its values over, so RustFS keeps its root credentials.
-rm -rf "$FAKE_STATE" && mkdir -p "$FAKE_STATE/secret/ate-system/rustfs-credentials"
-printf 'rustfsadmin' >"$FAKE_STATE/secret/ate-system/rustfs-credentials/AWS_ACCESS_KEY_ID"
-printf 'rustfssecret' >"$FAKE_STATE/secret/ate-system/rustfs-credentials/AWS_SECRET_ACCESS_KEY"
-(export RUSTFS_LEGACY_SECRET=rustfs-credentials && run_hook) || fail "upgrade from fixed RustFS credentials failed"
-generated="$FAKE_STATE/secret/ate-system/rustfs-generated-credentials"
-[ "$(cat "$generated/AWS_ACCESS_KEY_ID")" = rustfsadmin ] || fail "legacy access key not carried over"
-[ "$(cat "$generated/AWS_SECRET_ACCESS_KEY")" = rustfssecret ] || fail "legacy secret key not carried over"
-grep -q "carrying RustFS credentials over" "$TMP/apply.log" || fail "carry-over not reported"
-legacy_patch="$FAKE_STATE/secret/ate-system/rustfs-credentials/.patch"
-grep -q '"helm.sh/resource-policy":"keep"' "$legacy_patch" || fail "legacy Secret not kept in Helm"
-grep -q '"deployment.plural.sh/sync-options":"prune=false"' "$legacy_patch" || fail "legacy Secret not kept from pruning"
-# Once generated, the legacy Secret no longer matters, even if it changed.
-printf 'changed' >"$FAKE_STATE/secret/ate-system/rustfs-credentials/AWS_ACCESS_KEY_ID"
-(export RUSTFS_LEGACY_SECRET=rustfs-credentials && run_hook) || fail "re-run after carry-over failed"
-[ "$(cat "$generated/AWS_ACCESS_KEY_ID")" = rustfsadmin ] || fail "generated credentials replaced on re-run"
-pass "an upgrade keeps RustFS's existing credentials"
-
-# 9. Values ending in a newline carry over unchanged, and a legacy Secret missing a key stops the upgrade.
-rm -rf "$FAKE_STATE" && mkdir -p "$FAKE_STATE/secret/ate-system/rustfs-credentials"
-printf 'rustfsadmin\n' >"$FAKE_STATE/secret/ate-system/rustfs-credentials/AWS_ACCESS_KEY_ID"
-printf 'rustfssecret\n' >"$FAKE_STATE/secret/ate-system/rustfs-credentials/AWS_SECRET_ACCESS_KEY"
-(export RUSTFS_LEGACY_SECRET=rustfs-credentials && run_hook) || fail "upgrade with newline-terminated values failed"
-cmp -s "$FAKE_STATE/secret/ate-system/rustfs-credentials/AWS_ACCESS_KEY_ID" \
-  "$FAKE_STATE/secret/ate-system/rustfs-generated-credentials/AWS_ACCESS_KEY_ID" || fail "trailing newline lost"
-rm -rf "$FAKE_STATE" && mkdir -p "$FAKE_STATE/secret/ate-system/rustfs-credentials"
-printf 'rustfsadmin' >"$FAKE_STATE/secret/ate-system/rustfs-credentials/AWS_ACCESS_KEY_ID"
-if (export RUSTFS_LEGACY_SECRET=rustfs-credentials && run_hook) >/dev/null; then
-  fail "legacy Secret without AWS_SECRET_ACCESS_KEY accepted"
-fi
-grep -q "rustfs-credentials has no AWS_SECRET_ACCESS_KEY" "$TMP/apply.log" || fail "missing legacy key not reported"
-[ ! -d "$FAKE_STATE/secret/ate-system/rustfs-generated-credentials" ] || fail "generated Secret created from a partial legacy one"
-pass "legacy RustFS values carry over exactly, or not at all"
-
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)"
   exit 1

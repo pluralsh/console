@@ -27,7 +27,7 @@ helm lint . --quiet --kube-version "$KUBE_VERSION" || status=1
 echo "== template + kubeconform"
 # The defaults, and a microvm runner with more of the spec set.
 helm template default . --kube-version "$KUBE_VERSION" >"$OUT/default.yaml" || status=1
-helm template gpu . --kube-version "$KUBE_VERSION" \
+helm template microvm . --kube-version "$KUBE_VERSION" \
   --set spec.workerPool.sandboxClass=microvm --set spec.workerPool.maxInstances=2 \
   --set 'spec.scmConnections={github}' >"$OUT/microvm.yaml" || status=1
 kubeconform -strict -summary -kubernetes-version "$KUBE_VERSION" \

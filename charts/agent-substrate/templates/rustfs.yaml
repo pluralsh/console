@@ -49,11 +49,6 @@ spec:
     - name: api
       port: 9000
       targetPort: api
-    {{- if $r.console.enabled }}
-    - name: console
-      port: 9001
-      targetPort: console
-    {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -93,12 +88,9 @@ spec:
           env:
             - name: RUSTFS_ADDRESS
               value: ":9000"
-            {{- if $r.console.enabled }}
-            - name: RUSTFS_CONSOLE_ADDRESS
-              value: ":9001"
-            {{- end }}
+            # The web admin console is off: nothing uses it.
             - name: RUSTFS_CONSOLE_ENABLE
-              value: {{ $r.console.enabled | toString | quote }}
+              value: "false"
             - name: RUSTFS_VOLUMES
               value: /data
             - name: RUSTFS_ACCESS_KEY
@@ -114,10 +106,6 @@ spec:
           ports:
             - name: api
               containerPort: 9000
-            {{- if $r.console.enabled }}
-            - name: console
-              containerPort: 9001
-            {{- end }}
           readinessProbe:
             tcpSocket:
               port: api

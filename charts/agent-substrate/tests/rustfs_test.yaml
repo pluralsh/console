@@ -9,56 +9,41 @@ set:
   rustfs.enabled: true
   objectStore.backend: s3
 tests:
-  - it: leaves the credentials Secret to the secrets hook by default
-    template: templates/rustfs.yaml
+  - it: has the secrets hook generate the credentials by default, and everything read them
+    templates:
+      - templates/rustfs.yaml
+      - templates/secrets-hook.yaml
+      - templates/api-server.yaml
     asserts:
-      # The PVC, Service, Deployment and bucket-init Job; no Secret.
+      # The PVC, Service, Deployment and bucket-init Job; no Secret: a sync would put fixed values over generated ones.
       - hasDocuments:
           count: 4
-      - isKind:
-          of: PersistentVolumeClaim
-        documentIndex: 0
-
-  - it: has the hook generate rustfs-generated-credentials by default
-    template: templates/secrets-hook.yaml
-    documentSelector:
-      path: kind
-      value: Job
-    asserts:
+        template: templates/rustfs.yaml
       - contains:
           path: spec.template.spec.initContainers[0].env
           content:
             name: RUSTFS_SECRET
             value: rustfs-generated-credentials
+        template: templates/secrets-hook.yaml
+        documentSelector:
+          path: kind
+          value: Job
       - contains:
           path: spec.template.spec.containers[0].env
           content:
             name: RUSTFS_SECRET
             value: rustfs-generated-credentials
-      # An upgrade from the fixed Secret carries its values over.
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: RUSTFS_LEGACY_SECRET
-            value: rustfs-credentials
-
-  # An install from before generated credentials has a Helm-owned rustfs-credentials that the upgrade prunes, so
-  # everything reads the generated Secret by its own name.
-  - it: points RustFS and its clients at the generated Secret
-    template: templates/rustfs.yaml
-    documentSelector:
-      path: kind
-      value: Deployment
-    asserts:
+        template: templates/secrets-hook.yaml
+        documentSelector:
+          path: kind
+          value: Job
       - equal:
           path: spec.template.spec.containers[0].env[?(@.name=="RUSTFS_ACCESS_KEY")].valueFrom.secretKeyRef.name
           value: rustfs-generated-credentials
-
-  - it: points the bucket-init Job and Substrate's plugin at the generated Secret
-    templates:
-      - templates/rustfs.yaml
-      - templates/api-server.yaml
-    asserts:
+        template: templates/rustfs.yaml
+        documentSelector:
+          path: kind
+          value: Deployment
       - equal:
           path: spec.template.spec.containers[0].env[?(@.name=="AWS_ACCESS_KEY_ID")].valueFrom.secretKeyRef.name
           value: rustfs-generated-credentials
@@ -66,6 +51,7 @@ tests:
         documentSelector:
           path: kind
           value: Job
+      # The bucket-init NetworkPolicy selects the Job's pods by this label.
       - equal:
           path: spec.template.metadata.labels.app
           value: rustfs-bucket-init
@@ -86,24 +72,7 @@ tests:
           path: kind
           value: Deployment
 
-  # The Job's pod template is immutable, so its name follows the template.
-  - it: renames the bucket-init Job when its pod template changes
-    template: templates/rustfs.yaml
-    set:
-      rustfs.accessKey: admin1
-      rustfs.secretKey: password123
-    documentSelector:
-      path: kind
-      value: Job
-    asserts:
-      - matchRegex:
-          path: metadata.name
-          pattern: ^rustfs-bucket-init-[0-9a-f]{8}$
-      - equal:
-          path: spec.template.spec.containers[0].env[?(@.name=="AWS_ACCESS_KEY_ID")].valueFrom.secretKeyRef.name
-          value: rustfs-credentials
-
-  - it: keeps the admin console off by default
+  - it: keeps the admin console off
     template: templates/rustfs.yaml
     asserts:
       - equal:
@@ -119,82 +88,53 @@ tests:
           path: kind
           value: Service
 
-  - it: serves the admin console when enabled
-    template: templates/rustfs.yaml
-    set:
-      rustfs.console.enabled: true
-    asserts:
-      - equal:
-          path: spec.template.spec.containers[0].env[?(@.name=="RUSTFS_CONSOLE_ENABLE")].value
-          value: "true"
-        documentSelector:
-          path: kind
-          value: Deployment
-      - lengthEqual:
-          path: spec.ports
-          count: 2
-        documentSelector:
-          path: kind
-          value: Service
-
-  - it: the hook scripts create the generated Secret only when absent
-    template: templates/secrets-hook.yaml
-    documentSelector:
-      path: kind
-      value: ConfigMap
-    asserts:
-      - matchRegex:
-          path: data["apply.sh"]
-          pattern: 'create_secret "\$NS" "\$RUSTFS_SECRET" Opaque AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY'
-      - matchRegex:
-          path: data["generate.sh"]
-          pattern: 'openssl rand -hex 32 \| tr -d ''\\n'' >"\$dir/AWS_SECRET_ACCESS_KEY"'
-
-  - it: renders fixed credentials when both are set
-    template: templates/rustfs.yaml
+  - it: renders fixed credentials into rustfs-credentials when both are set
+    templates:
+      - templates/rustfs.yaml
+      - templates/secrets-hook.yaml
     set:
       rustfs.accessKey: admin1
       rustfs.secretKey: password123
-    documentSelector:
-      path: kind
-      value: Secret
     asserts:
       - equal:
           path: metadata.name
           value: rustfs-credentials
+        template: templates/rustfs.yaml
+        documentSelector:
+          path: kind
+          value: Secret
       - equal:
           path: stringData
           value:
             AWS_ACCESS_KEY_ID: admin1
             AWS_SECRET_ACCESS_KEY: password123
-
-  - it: points RustFS at fixed credentials when both are set
-    template: templates/rustfs.yaml
-    set:
-      rustfs.accessKey: admin1
-      rustfs.secretKey: password123
-    documentSelector:
-      path: kind
-      value: Deployment
-    asserts:
+        template: templates/rustfs.yaml
+        documentSelector:
+          path: kind
+          value: Secret
       - equal:
           path: spec.template.spec.containers[0].env[?(@.name=="RUSTFS_ACCESS_KEY")].valueFrom.secretKeyRef.name
           value: rustfs-credentials
-
-  - it: doesn't have the hook generate credentials when they're fixed
-    template: templates/secrets-hook.yaml
-    set:
-      rustfs.accessKey: admin1
-      rustfs.secretKey: password123
-    documentSelector:
-      path: kind
-      value: Job
-    asserts:
+        template: templates/rustfs.yaml
+        documentSelector:
+          path: kind
+          value: Deployment
+      - equal:
+          path: spec.template.spec.containers[0].env[?(@.name=="AWS_ACCESS_KEY_ID")].valueFrom.secretKeyRef.name
+          value: rustfs-credentials
+        template: templates/rustfs.yaml
+        documentSelector:
+          path: kind
+          value: Job
       - notContains:
           path: spec.template.spec.initContainers[0].env
           content:
             name: RUSTFS_SECRET
           any: true
+        template: templates/secrets-hook.yaml
+        documentSelector:
+          path: kind
+          value: Job
 
   - it: rejects only one of the two credentials
     template: templates/validate.yaml

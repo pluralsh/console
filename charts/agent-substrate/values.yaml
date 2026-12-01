@@ -692,9 +692,6 @@ rustfs:
   # rustfs-credentials instead.
   accessKey: ""
   secretKey: ""
-  # -- RustFS's web admin console on port 9001. Nothing in the chart uses it, so it's off.
-  console:
-    enabled: false
   persistence:
     size: 1Gi
     storageClass: ""

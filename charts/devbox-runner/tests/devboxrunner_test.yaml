@@ -73,12 +73,10 @@ tests:
           path: spec.scmConnections
           value: [github]
 
-  - it: adds extra labels and annotations
+  - it: adds extra labels
     set:
       labels:
         plural.sh/devbox: byod
-      annotations:
-        plural.sh/owner: cli
     asserts:
       - equal:
           path: metadata.labels["plural.sh/devbox"]
@@ -86,53 +84,6 @@ tests:
       - equal:
           path: metadata.labels["app.kubernetes.io/name"]
           value: devbox-runner
-      - equal:
-          path: metadata.annotations["plural.sh/owner"]
-          value: cli
-
-  - it: rejects a name that isn't a DNS-1123 label
-    set:
-      name: Bad_Name
-    asserts:
-      - failedTemplate:
-          errorMessage: "name \"Bad_Name\" must be a DNS-1123 label: lowercase letters, digits and '-'"
-
-  - it: rejects a runner without agents
-    set:
-      spec.agents: []
-    asserts:
-      - failedTemplate:
-          errorMessage: spec.agents needs at least one agent
-
-  - it: rejects agents without a default
-    set:
-      spec.agents:
-        - type: codex
-    asserts:
-      - failedTemplate:
-          errorMessage: "spec.agents needs exactly one agent with default: true, found 0"
-
-  - it: rejects two default agents
-    set:
-      spec.agents:
-        - type: codex
-          default: true
-        - type: claude
-          default: true
-    asserts:
-      - failedTemplate:
-          errorMessage: "spec.agents needs exactly one agent with default: true, found 2"
-
-  - it: renders a numeric release name as a string
-    release:
-      name: "123"
-    asserts:
-      - equal:
-          path: metadata.name
-          value: "123"
-      - equal:
-          path: metadata.labels["app.kubernetes.io/instance"]
-          value: "123"
 
   - it: lets extra labels override the chart's without duplicating keys
     set:

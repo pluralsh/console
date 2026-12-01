@@ -169,17 +169,12 @@ already have the roles and schema `ate-setup`'s bootstrap creates.
 - **`rustfs.enabled`**: an S3-compatible RustFS Deployment on one PVC for single-node clusters (kind,
   dev and `plural devbox up` devices), its bucket (created by the `rustfs-bucket-init-<hash>` Job) and
   credentials, with `snapshotLocation` defaulting to `s3://<bucket>/`. The secrets hook generates the
-  `rustfs-generated-credentials` Secret on first install and never replaces it. Set both
-  `rustfs.accessKey` and `rustfs.secretKey` to use fixed credentials, rendered as `rustfs-credentials`
-  (and kept in the Helm release), instead. Up to chart 0.1.1 the default was a fixed `rustfs-credentials`;
-  an upgrade carries its values over into `rustfs-generated-credentials` and keeps the old Secret
-  (annotated `helm.sh/resource-policy: keep` and `prune=false`), because JuiceFS and ZeroFS node pods
-  update OnDelete and still reference it. Delete `rustfs-credentials` once those pods are replaced.
-  RustFS and its clients read the credentials only when they start, so rotating them takes restarts: delete
-  both Secrets, upgrade, restart the RustFS Deployment, then replace the JuiceFS and ZeroFS node pods (they
-  update OnDelete), suspending active devboxes first. The admin console (port 9001) is off unless
-  `rustfs.console.enabled` is set. RustFS has one replica, so snapshots share the
-  node's disk and go with it.
+  `rustfs-generated-credentials` Secret on first install and never replaces it; set both `rustfs.accessKey`
+  and `rustfs.secretKey` to render fixed ones as `rustfs-credentials` instead. Clients read the credentials
+  when they start, and the JuiceFS and ZeroFS node pods update `OnDelete`. To change them, including
+  upgrading from 0.1.1 or earlier (fixed `rustfsadmin`/`rustfsadmin` unless you set others) to generated
+  ones: suspend active devboxes first, upgrade, then replace the JuiceFS and ZeroFS node pods; the upgrade
+  restarts the rest. To upgrade without that, set both keys to the ones the install already uses. RustFS has one replica, so snapshots share the node's disk.
 
 ## Devbox settings
 

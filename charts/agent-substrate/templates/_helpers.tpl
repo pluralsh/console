@@ -116,7 +116,7 @@ deployment-operator's ServiceAccount with devboxes.enabled.
 
 {{/*
 The Secret with RustFS's credentials. Generated ones get their own name: an install from before they were generated
-has a Helm-owned rustfs-credentials that the upgrade prunes, so the hook can't keep and reuse it.
+has a Helm-owned rustfs-credentials that the upgrade prunes, so the hook can't take it over.
 */}}
 {{- define "substrate.rustfs.credentialsSecret" -}}
 {{- if include "substrate.rustfs.generatedCredentials" . -}}rustfs-generated-credentials{{- else -}}rustfs-credentials{{- end -}}

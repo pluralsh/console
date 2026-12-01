@@ -1,26 +1,9 @@
 {{- $name := include "devbox-runner.name" . -}}
-{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $name) -}}
-{{- fail (printf "name %q must be a DNS-1123 label: lowercase letters, digits and '-'" $name) -}}
-{{- end -}}
-{{- if not .Values.spec.agents -}}
-{{- fail "spec.agents needs at least one agent" -}}
-{{- end -}}
-{{- $defaults := 0 -}}
-{{- range .Values.spec.agents -}}
-{{- if .default }}{{ $defaults = add1 $defaults }}{{ end -}}
-{{- end -}}
-{{- if ne (int $defaults) 1 -}}
-{{- fail (printf "spec.agents needs exactly one agent with default: true, found %d" (int $defaults)) -}}
-{{- end -}}
 apiVersion: deployments.plural.sh/v1alpha1
 kind: DevboxRunner
 metadata:
   name: {{ $name | quote }}
   labels:
     {{- include "devbox-runner.labels" . | nindent 4 }}
-  {{- with .Values.annotations }}
-  annotations:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
 spec:
   {{- toYaml .Values.spec | nindent 2 }}

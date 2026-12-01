@@ -11,27 +11,11 @@ per runner, next to the `agent-substrate` chart. Use it anywhere else you want a
 | Value | Default | Notes |
 |---|---|---|
 | `name` | release name | The DevboxRunner's name. It's cluster-scoped, so one name per cluster. |
-| `labels`, `annotations` | `{}` | Added to the DevboxRunner. Labels override the chart's own on a clash. |
-| `spec` | see `values.yaml` | Rendered as the DevboxRunner spec. Maps merge with the defaults and lists replace them. |
+| `labels` | `{}` | Added to the DevboxRunner, overriding the chart's own on a clash. |
+| `spec` | see `values.yaml` | Rendered as the DevboxRunner spec, which the CRD validates. Maps merge with the defaults and lists replace them. |
 
-The defaults suit a single-node device:
+The defaults suit a single-node device: Snapshot homes on the node's disk, the gVisor sandbox (`microvm` needs
+`/dev/kvm` and can't be changed later), and one worker whose limits, which its instances share, fit one default
+devbox. Raise `workerPool.resources` to run more at once, or let `plural devbox` size them from the node.
 
-- `home.storage: Snapshot` keeps homes on the node's disk, in the instance's snapshots.
-- `workerPool.sandboxClass: gvisor`. For `microvm`, the node needs `/dev/kvm`, and each instance also costs
-  4Mi plus 72Mi per GiB of memory on the host: set `workerPool.resources` memory to at least `4516Mi` for the
-  default `4Gi` instance. The sandbox class can't be changed later.
-- `workerPool.replicas: 1` with `resources` limits of 2 CPU / 4224Mi, which fits one default instance (the
-  operator keeps 128Mi of the worker's memory limit for itself). Instances share the worker's limits, so raise
-  them to run more at once; `plural devbox` sets them from the node.
-  Autoscaling also needs these limits, and with `spareInstances` it keeps at least one worker up anyway.
-- `agents` needs exactly one agent with `default: true`.
-
-Every other `DevboxRunner` field (`image`, `scmConnections`, `httpAllowlist`, `autonomy`, `idlePolicy`, ...) can
-be set under `spec`. The CRD validates them when the runner is applied.
-
-## Tests
-
-```sh
-helm lint charts/devbox-runner
-helm unittest charts/devbox-runner
-```
+Run `hack/test.sh` for lint, kubeconform and the unit tests.
