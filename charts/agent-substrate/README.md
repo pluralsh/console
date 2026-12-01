@@ -175,7 +175,9 @@ already have the roles and schema `ate-setup`'s bootstrap creates.
   an upgrade carries its values over into `rustfs-generated-credentials` and keeps the old Secret
   (annotated `helm.sh/resource-policy: keep` and `prune=false`), because JuiceFS and ZeroFS node pods
   update OnDelete and still reference it. Delete `rustfs-credentials` once those pods are replaced.
-  To rotate the credentials, delete both Secrets before upgrading. The admin console (port 9001) is off unless
+  RustFS and its clients read the credentials only when they start, so rotating them takes restarts: delete
+  both Secrets, upgrade, restart the RustFS Deployment, then replace the JuiceFS and ZeroFS node pods (they
+  update OnDelete), suspending active devboxes first. The admin console (port 9001) is off unless
   `rustfs.console.enabled` is set. RustFS has one replica, so snapshots share the
   node's disk and go with it.
 
