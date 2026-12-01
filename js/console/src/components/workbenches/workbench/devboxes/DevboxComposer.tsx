@@ -204,7 +204,7 @@ export function DevboxComposer({
   insertsFor?: Nullable<string>
   // extra controls beside the attach button
   toolbar?: ReactNode
-  // sits after the options, at the end of the row
+  // sits at the end of the options row, beside the send button
   meter?: ReactNode
   // resolving to false (a failed send) keeps the draft
   onSubmit: (
@@ -616,8 +616,8 @@ export function DevboxComposer({
               </PillSelect>
             )
           })}
-          {meter}
         </WorkbenchPromptOptionsGroup>
+        {meter}
       </OptionsRowSC>
       {running && onCancel ? (
         <Tooltip label="Stop the agent">
@@ -673,7 +673,12 @@ const PromptSC = styled(EditableDiv)(({ theme }) => ({
   },
 }))
 
-// leaves room for the absolutely positioned send button
+// leaves room for the absolutely positioned send button; the options wrap
+// on the left while anything after them stays beside the button
 const OptionsRowSC = styled.div(({ theme }) => ({
-  paddingRight: theme.spacing.xlarge,
+  display: 'flex',
+  alignItems: 'flex-end',
+  gap: theme.spacing.xsmall,
+  paddingRight: `calc(${theme.spacing.xlarge} + ${theme.spacing.xsmall})`,
+  '& > :first-child': { flex: 1 },
 }))

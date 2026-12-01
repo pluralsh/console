@@ -51,6 +51,9 @@ export function DevboxUsageMeter({
     minHeight: 0,
     sizeToContent: true,
     placement: 'right',
+    // the composer sits at the bottom of the page, so open above it
+    flipFallbackStrategy: 'bestFit',
+    flipBeforeSize: true,
   })
 
   const share = contextShare(usage)
