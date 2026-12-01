@@ -127,7 +127,7 @@ addons:
           \ image could impact environments relying on specific OS packages/certs\
           \ or strict image scanning/allowlists."]
     chart_version: 2.41.0
-    images: ['quay.io/argoproj/argo-rollouts:v1.9.0']
+    images: []
   - version: 1.8.0
     kube: ['1.31', '1.30', '1.29', '1.28']
     requirements: []
@@ -1086,6 +1086,15 @@ addons:
   release_url: https://github.com/kubernetes-sigs/aws-efs-csi-driver/releases/tag/v{vsn}
   helm_repository_url: https://kubernetes-sigs.github.io/aws-efs-csi-driver
   versions:
+  - version: 4.0.0
+    kube: []
+    requirements: []
+    incompatibilities: []
+    summary: null
+    chart_version: 5.0.0
+    images: ['public.ecr.aws/csi-components/csi-node-driver-registrar:v2.18.0-eksbuild.6',
+      'public.ecr.aws/csi-components/csi-provisioner:v6.4.0-eksbuild.6', 'public.ecr.aws/csi-components/livenessprobe:v2.20.0-eksbuild.6',
+      'public.ecr.aws/efs-csi-driver/amazon/aws-efs-csi-driver:v4.0.0']
   - version: 3.6.0
     kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29',
       '1.28', '1.27', '1.26', '1.25', '1.24', '1.23', '1.22', '1.21', '1.20', '1.19',
@@ -16996,7 +17005,7 @@ addons:
           gRPC cloudprovider API deprecates several fields in favor of duration/bytes-based
           replacements., scale-down-enabled flag deprecated; plan to migrate away
           from relying on it.]
-    chart_version: 9.60.1
+    chart_version: 9.61.0
     images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.37.0']
   - version: 1.35.0
     kube: ['1.35']
@@ -21213,25 +21222,22 @@ addons:
   helm_repository_url: https://prometheus-community.github.io/helm-charts
   chart_changelog_url: https://raw.githubusercontent.com/prometheus-community/helm-charts/refs/heads/main/charts/kube-prometheus-stack/UPGRADE.md
   versions:
-  - version: 94.2.2
+  - version: 94.3.0
     kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29',
       '1.28', '1.27', '1.26', '1.25']
     requirements: []
     incompatibilities: []
     summary:
-      helm_changes: '- **`prometheus.prometheusSpec.staleSeriesCompactionThreshold`
-        is now rendered as a quoted value** to allow setting ratios (e.g., `"0.5"`).
-        If you previously set this as a number, it should continue to work, but be
-        aware it will be passed as a string in the rendered manifest.
-
-        '
-      chart_updates: [Quotes `staleSeriesCompactionThreshold` in the Prometheus spec
-          template so ratio values can be used without YAML/templating type issues.]
-      features: ['Allows `prometheus.prometheusSpec.staleSeriesCompactionThreshold`
-          to be configured with ratio values (e.g., `0.5`) by quoting it in the rendered
-          manifest.']
+      helm_changes: ''
+      chart_updates: [Grafana image/tag updated to `v14.7.0`., (From 94.2.1) Alertmanager
+          NetworkPolicy updated to allow UDP on the cluster port (relevant if you
+          use NetworkPolicy enforcement).]
+      features: [Grafana bumped to v14.7.0 (may include upstream Grafana fixes and
+          minor changes)., "Alertmanager peer/cluster traffic now explicitly allows\
+          \ UDP in the chart\u2019s NetworkPolicy, improving compatibility in clusters\
+          \ that use UDP-based gossip/peer discovery."]
       breaking_changes: []
-    chart_version: 94.2.2
+    chart_version: 94.3.0
     images: ['docker.io/bats/bats:1.14.0', 'docker.io/grafana/grafana:13.3.2-distroless',
       'ghcr.io/jkroepke/kube-webhook-certgen:1.11.1', 'quay.io/kiwigrid/k8s-sidecar:2.14.3',
       'quay.io/prometheus-operator/prometheus-operator:v0.95.2', 'quay.io/prometheus/alertmanager:v0.35.1',
@@ -27133,28 +27139,32 @@ addons:
     summary:
       helm_changes: ''
       chart_updates: []
-      features: ['Modernized fs-backup to a micro-service architecture, adding concurrency
-          control, cancel/resume, better resilience across node-agent restarts, and
-          steadier resource usage.', fs-backup now supports Windows workloads by running
-          data mover pods on Windows nodes; complements CSI snapshot data movement
-          for Windows introduced in 1.16., 'Adds (beta) Kubernetes VolumeGroupSnapshot
-          support for CSI snapshot backups and CSI snapshot data movement to provide
-          point-in-time, write-order-consistent snapshots across multiple volumes.',
-        'PriorityClass support can now be configured separately for the Velero server,
-          node-agent, data mover pods, and backup repository maintenance jobs.', 'Data
-          mover scalability/resiliency improvements: PrepareQueueLength to limit pending
-          pod creation, better handling of node-agent restarts/orphaned transfers,
-          and restore node-selection (including per-storage-class) parity with backup.',
-        Resource policies gain include/exclude filters (includeExcludePolicy) to reuse
-          resource filtering rules across backups.]
-      breaking_changes: ['Restic uploader path removed: `--uploader-type=restic` is
-          no longer valid for new installs/backups; restoring from existing restic
-          backups remains supported only until v1.19.', Repository maintenance job
-          settings were removed from Velero server CLI flags and are now configured
-          via a dedicated ConfigMap; removed flags include `--keep-latest-maintenance-jobs`
-          and the maintenance job CPU/memory request/limit flags., 'PVC restore behavior
-          change: Velero now always removes the `selected-node` annotation when no
-          node mapping exists; previously it could be preserved if the node existed.']
+      features: ['Modernized file system backup (fs-backup) to a micro-service architecture,
+          improving robustness, restart/resume behavior, and resource usage; adds
+          capabilities like concurrency control, cancel, and resume.', File system
+          backup now supports Windows clusters by allowing data mover pods to run
+          on Windows nodes for Windows volume backup/restore., Adds (beta) VolumeGroupSnapshot
+          support for coordinated point-in-time snapshots across multiple volumes
+          for better write-order consistency., 'Adds PriorityClass support across
+          Velero components (server, node-agent, data movers, maintenance jobs) so
+          workloads can be scheduled with explicit priorities.', 'Improves data mover
+          scalability/resiliency: configurable node-agent PrepareQueueLength to limit
+          pending pod creation, better handling of node-agent restarts, and enhanced
+          node selection for CSI snapshot data movement restore (including per-storage-class
+          node selection).', Extends resource policies with includeExcludePolicy so
+          reusable include/exclude filters can be stored in a ConfigMap and applied
+          across backups., 'Adds/updates various operational enhancements: BSL availability
+          metric and checks, imagePullSecrets inheritance for data mover/maintenance
+          jobs, parameter validation for install/server, kubelet mount path parameterization,
+          third-party tolerations for data mover pods, and s390x build support.']
+      breaking_changes: ['Restic uploader for fs-backup is removed: `--uploader-type=restic`
+          is no longer valid for new installs/backups (restores from existing restic-path
+          backups still supported until v1.19).', 'Repository maintenance job settings
+          are no longer configurable via Velero server CLI flags (e.g., `--keep-latest-maintenance-jobs`,
+          CPU/mem requests/limits); these moved to a maintenance job ConfigMap.',
+        'Restore behavior change: during PVC restore, Velero now always removes the
+          `selected-node` annotation when no node mapping exists (previously preserved
+          if the node existed).']
     chart_version: 11.4.0
     images: ['docker.io/bitnamilegacy/kubectl:1.37', 'docker.io/velero/velero:v1.17.1']
   - version: 1.17.0
@@ -27210,39 +27220,53 @@ addons:
     requirements: []
     incompatibilities: []
     summary:
-      helm_changes: ''
-      chart_updates: []
-      features: ['Windows cluster support: Velero can now run in Windows/hybrid clusters,
-          including node-agent, data mover pods, and maintenance jobs on Windows nodes;
-          built-in data mover supports Windows workload backup/restore lifecycle.
-          Includes a hybrid, all-in-one multi-arch image build.', 'Parallel Item Block
-          backup: item blocks (grouped correlated resources) are now processed concurrently
-          using a worker pool to increase backup throughput; pre/post hooks run within
-          item blocks and can execute in parallel. Configure with `--item-block-worker-count`
-          (default 1).', 'Data mover restore scalability for WaitForFirstConsumer
-          volumes: optional spreading of data mover restores across nodes instead
-          of being constrained to the attached node. Enabled via new node-agent config
-          flag `ignoreDelayBinding`.', 'Improved data mover observability: additional
-          logging of intermediate object statuses on failure and logging errors when
-          cleanup of intermediate objects fails (enabled automatically).', 'CSI snapshot
-          usability: removes unnecessary retained VolumeSnapshotContent objects from
-          backups, reducing cross-cluster sync/restore noise.', 'Backup repository
-          maintenance improvements: BackupRepository CR now includes `RecentMaintenance`
-          history; running maintenance jobs are recaptured after server restarts;
-          maintenance/init skipped for readOnly BSL; configurable `fullMaintenanceInterval`
-          (normalGC/fastGC/eagerGC) via backup repository config.', 'Volume Policy
-          enhancement: filter volumes by PVC labels.', 'Object-level resource status
-          restore control: per-object annotation `velero.io/restore-status` to decide
-          whether status should be restored.', 'Velero restore helper binary merged
-          into main Velero image: `velero`, `velero-helper`, and `velero-restore-helper`
-          shipped in a single image.']
-      breaking_changes: ['Runtime/dependency bumps: Go 1.23.7 and Kopia 0.19.0 may
-          affect plugin compatibility and base image expectations; validate any custom
-          plugins/sidecars against new versions.', 'Windows support introduces limitations:
-          fs-backup is not supported for Windows workloads (runs only on Linux nodes
-          for Linux workloads) and Windows security descriptors/NTFS extended attributes
-          are not backed up/restored, which can break restores for non-admin Windows
-          workloads.']
+      helm_changes: "## Helm / configuration changes to check\n\n- **New server flag:**\
+        \ `--item-block-worker-count` (defaults to `1`). If you want faster backups\
+        \ and have API-server/headroom, set this explicitly.\n- **Node-agent config\
+        \ change:** new `ignoreDelayBinding` option in the node-agent config to allow\
+        \ data-mover restores for `WaitForFirstConsumer` volumes to be distributed\
+        \ across nodes (improves parallelism).\n- **BackupRepository config change:**\
+        \ new `fullMaintenanceInterval` option (modes: `normalGC`, `fastGC` ~12h,\
+        \ `eagerGC` ~6h) to control Kopia full maintenance/GC frequency.\n- **Image\
+        \ change:** `velero-restore-helper` is now **bundled into the main Velero\
+        \ image**. If your Helm chart/deployment referenced a separate restore-helper\
+        \ image, remove/stop overriding it.\n- **ReadOnly BSL behavior:** maintenance\
+        \ jobs and repository initialization will **not** run against `readOnly` BackupStorageLocations\
+        \ / BackupRepositories\u2014verify expectations for DR/secondary clusters.\n\
+        \n_No explicit Helm chart value key renames were provided in the app release\
+        \ notes; validate against the Velero Helm chart changelog if you use it._"
+      chart_updates: [Velero core adds multi-arch + Windows build support and can
+          run node-agent/data-mover/maintenance on Windows nodes (hybrid clusters).,
+        Backup engine now performs **parallel ItemBlock processing** via a worker
+          pool to improve throughput; hooks can run in parallel as part of ItemBlocks.,
+        'Data mover restore scheduling improved: optional spreading across nodes even
+          with `WaitForFirstConsumer` volumes (via `ignoreDelayBinding`).', 'Observability
+          improvements: more detailed intermediate-object status/error logging for
+          data mover operations and cleanup failures.', 'CSI snapshot usability: no
+          longer retains `VolumeSnapshotContent` in backups (reduces cross-cluster
+          sync/restore noise).', 'BackupRepository maintenance: adds `RecentMaintenance`
+          history, recaptures running jobs after server restart, and skips readonly
+          locations; configurable full maintenance intervals.', 'Volume policy enhancements:
+          can filter volumes using **PVC label selectors** (and additional CSI PV
+          attributes support landed around this release).', Per-object resource status
+          restore control via `velero.io/restore-status` annotation., Improved API
+          discovery behavior using aggregated discovery; general resilience/logging
+          fixes.]
+      features: [Windows cluster support for Velero components and data mover backup/restore
+          of Windows workloads (with documented limitations)., Parallel ItemBlock
+          backup processing with configurable worker count to improve backup throughput.,
+        Configurable distribution of data mover restores across nodes for better scalability
+          with delay-binding volumes., Improved observability for data mover failures
+          and cleanup issues via richer node-agent logs., Cleaner CSI snapshot backups
+          by excluding retained VolumeSnapshotContent objects., 'More resilient and
+          observable BackupRepository maintenance, including history tracking and
+          restart recapture.', VolumePolicy can now select volumes by PVC labels.,
+        Per-object control of restoring resource status via annotation., Velero restore
+          helper binaries are now included in the single Velero image.]
+      breaking_changes: ['No explicit breaking changes were called out in the v1.16.0
+          release notes provided. Review your Helm chart changelog and test restores/backups,
+          especially if you relied on separate restore-helper images or readonly BSL
+          maintenance behavior.']
     chart_version: 10.1.3
     images: ['docker.io/bitnamilegacy/kubectl:1.37', 'velero/velero:v1.16.2']
   - version: 1.15.0
@@ -27254,29 +27278,36 @@ addons:
     summary:
       helm_changes: ''
       chart_updates: []
-      features: ['Data mover micro service: CSI Snapshot data movement now runs in
-          dedicated backup/restore pods instead of node-agent hostPath access, improving
-          security isolation, resiliency, and per-operation resource tuning.', Item
-          Block + ItemBlockAction (IBA) plugin type introduced to group correlated
-          resources (built-in for Pods/PVCs today) to enable future parallelized backups;
-          v1.15 supports the model/plugins but still processes single-threaded., 'Repository
-          maintenance job node selection via a new configMap, allowing maintenance
-          workloads to be scheduled onto specific/idle nodes.', 'BackupPVC configuration
-          via a new configMap, including (a) read-only mounting for faster expose
-          on some storage backends (e.g., Ceph) and (b) selecting a different StorageClass
-          for backupPVCs.', Backup repository cache limit configurable per-repository
-          via a new configMap to avoid eviction from ephemeral-storage pressure.,
-        'Performance improvements: fixed memory leak after plugin calls; plugins now
-          inherit client-qps/client-burst; kopia upstream improvements reduce memory
-          for maintenance on large repos.']
-      breaking_changes: [Restic uploader path for fs-backup is deprecated starting
-          v1.15; backups/restores still succeed but emit warnings when restic is selected/used.,
-        Node-agent configMap name is no longer fixed; if you customize it you must
-          set server arg `--node-agent-configmap` accordingly., 'Repository maintenance
-          job tuning flags are effectively replaced by the new repository maintenance
-          configMap (flags kept for backward compatibility, but configMap values take
-          precedence).', Changing PVC selected-node feature is deprecated and will
-          be removed in a future release; avoid relying on it.]
+      features: ['Data mover micro service: CSI Snapshot Data Movement transfers now
+          run in dedicated backup/restore pods instead of node-agent pods, improving
+          security (no hostPath), per-operation resource control, and isolation/resilience.',
+        "Item Block + ItemBlockAction (IBA) plugin framework added to group related\
+          \ resources into \u201Citem blocks\u201D (built-in for Pods/PVCs, customizable\
+          \ for other kinds) as groundwork for future concurrent backups (still single-threaded\
+          \ in 1.15).", 'Node selection support for repository maintenance jobs via
+          a new repository maintenance configuration ConfigMap, allowing maintenance
+          workloads to be steered to specific/idle nodes.', 'Backup PVC configuration
+          via ConfigMap: option to mount backupPVCs read-only to speed expose on some
+          storage backends (e.g., Ceph).', 'Backup PVC storage class selection via
+          the same backupPVC configuration ConfigMap, enabling different SLAs/cost
+          profiles for backupPVCs than workload PVCs.', Backup repository cache size
+          configuration via a new backup repository configuration ConfigMap (cacheLimit)
+          to control ephemeral storage usage and avoid pod eviction., 'Performance
+          improvements: fix server memory leak after plugin calls; propagate client-qps/client-burst
+          to plugins; include Kopia upstream fixes to reduce memory usage during maintenance
+          for large repos.']
+      breaking_changes: ['Restic filesystem backup/restore path is deprecated starting
+          in 1.15: operations still succeed but emit warnings when installed with
+          --uploader-type=restic or when restic path is used; plan migration to kopia/uploader
+          alternatives per deprecation policy.', Node-agent configuration ConfigMap
+          name is no longer fixed; if you customize it you must set the node-agent
+          server parameter node-agent-configmap accordingly (otherwise Velero may
+          not find the config)., Repository maintenance job tunables are moving from
+          Velero server flags to a dedicated repository maintenance job configuration
+          ConfigMap; flags remain for backward compatibility but ConfigMap values
+          take precedence when both are set., "The \u201Cchange PVC selected-node\u201D\
+          \ feature is deprecated in 1.15 and is not recommended for continued use;\
+          \ expect removal in a future release."]
     chart_version: 8.7.2
     images: ['docker.io/bitnami/kubectl:1.37', 'velero/velero:v1.15.2']
   - version: 1.14.0
@@ -28916,9 +28947,8 @@ addons:
           \ (lowercase alphanumerics plus '-' and '.', 1\u201353 chars, start/end\
           \ alphanumeric). Apps relying on templated releaseName or invalid names\
           \ will fail manifest generation after upgrade."]
-    chart_version: 10.20.0
-    images: ['ecr-public.aws.com/docker/library/redis:8.6.4-alpine', 'ghcr.io/dexidp/dex:v2.46.1',
-      'quay.io/argoproj/argocd:v3.6.3']
+    chart_version: 10.20.2
+    images: []
   - version: 3.6.0
     kube: ['1.37', '1.36', '1.35']
     requirements: []
@@ -29804,6 +29834,19 @@ addons:
   release_url: https://github.com/vectordotdev/vector/releases/tag/v{vsn}
   helm_repository_url: https://helm.vector.dev/
   versions:
+  - version: 0.63.0
+    kube: ['1.37', '1.36', '1.35']
+    requirements: []
+    incompatibilities: []
+    summary:
+      helm_changes: ''
+      chart_updates: []
+      features: [Release notes indicate 4 new features were added in 0.63.0 (details
+          not included in the provided notes).]
+      breaking_changes: ['Release notes indicate there is 1 breaking change in 0.63.0,
+          but the specific change is not included in the provided notes.']
+    chart_version: 0.63.0
+    images: ['docker.io/timberio/vector:0.63.0-distroless-libc']
   - version: 0.62.0
     kube: ['1.37', '1.36', '1.35']
     requirements: []
@@ -29956,7 +29999,7 @@ addons:
           has been removed; configurations must be adjusted accordingly., '`azure_logs_ingestion`
           sink using Client Secret credentials now requires explicitly setting `azure_credential_kind`.']
     chart_version: 0.52.0
-    images: ['docker.io/timberio/vector:0.55.0-distroless-libc']
+    images: []
   - version: 0.54.0
     kube: ['1.35', '1.34', '1.33']
     requirements: []
