@@ -35,6 +35,12 @@ tests:
           content:
             name: RUSTFS_SECRET
             value: rustfs-generated-credentials
+      # An upgrade from the fixed Secret carries its values over.
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RUSTFS_LEGACY_SECRET
+            value: rustfs-credentials
 
   # An install from before generated credentials has a Helm-owned rustfs-credentials that the upgrade prunes, so
   # everything reads the generated Secret by its own name.

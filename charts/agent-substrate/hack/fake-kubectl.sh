@@ -58,6 +58,11 @@ case "$1" in
     [ -d "$dir" ] || { echo "Error from server (NotFound): $kind \"$name\" not found" >&2; exit 1; }
     case "$jsonpath" in
       "jsonpath={.data.tls\.crt}") base64 <"$dir/tls.crt" | tr -d '\n' ;;
+      "jsonpath={.data."*"}")
+        key="${jsonpath#jsonpath=\{.data.}"
+        key="${key%\}}"
+        [ -f "$dir/$key" ] && base64 <"$dir/$key" | tr -d '\n'
+        ;;
       "") ;;
       *) echo "fake-kubectl: unsupported jsonpath $jsonpath" >&2; exit 2 ;;
     esac

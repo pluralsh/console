@@ -151,6 +151,21 @@ grep -q "doesn't serve: podcertificaterequests clustertrustbundles" "$TMP/apply.
 [ ! -d "$FAKE_STATE/secret" ] || fail "secrets created without pod certificates"
 pass "pod certificate APIs are required"
 
+# 8. An upgrade from the fixed rustfs-credentials carries its values over, so RustFS keeps its root credentials.
+rm -rf "$FAKE_STATE" && mkdir -p "$FAKE_STATE/secret/ate-system/rustfs-credentials"
+printf 'rustfsadmin' >"$FAKE_STATE/secret/ate-system/rustfs-credentials/AWS_ACCESS_KEY_ID"
+printf 'rustfssecret' >"$FAKE_STATE/secret/ate-system/rustfs-credentials/AWS_SECRET_ACCESS_KEY"
+(export RUSTFS_LEGACY_SECRET=rustfs-credentials && run_hook) || fail "upgrade from fixed RustFS credentials failed"
+generated="$FAKE_STATE/secret/ate-system/rustfs-generated-credentials"
+[ "$(cat "$generated/AWS_ACCESS_KEY_ID")" = rustfsadmin ] || fail "legacy access key not carried over"
+[ "$(cat "$generated/AWS_SECRET_ACCESS_KEY")" = rustfssecret ] || fail "legacy secret key not carried over"
+grep -q "carrying RustFS credentials over" "$TMP/apply.log" || fail "carry-over not reported"
+# Once generated, the legacy Secret no longer matters, even if it changed.
+printf 'changed' >"$FAKE_STATE/secret/ate-system/rustfs-credentials/AWS_ACCESS_KEY_ID"
+(export RUSTFS_LEGACY_SECRET=rustfs-credentials && run_hook) || fail "re-run after carry-over failed"
+[ "$(cat "$generated/AWS_ACCESS_KEY_ID")" = rustfsadmin ] || fail "generated credentials replaced on re-run"
+pass "an upgrade keeps RustFS's existing credentials"
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)"
   exit 1

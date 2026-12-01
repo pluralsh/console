@@ -171,8 +171,9 @@ already have the roles and schema `ate-setup`'s bootstrap creates.
   credentials, with `snapshotLocation` defaulting to `s3://<bucket>/`. The secrets hook generates the
   `rustfs-generated-credentials` Secret on first install and never replaces it. Set both
   `rustfs.accessKey` and `rustfs.secretKey` to use fixed credentials, rendered as `rustfs-credentials`
-  (and kept in the Helm release), instead. Up to chart 0.1.1 the default was the public `rustfsadmin`;
-  upgrading moves RustFS to generated credentials. The admin console (port 9001) is off unless
+  (and kept in the Helm release), instead. Up to chart 0.1.1 the default was a fixed `rustfs-credentials`;
+  an upgrade carries its values over into `rustfs-generated-credentials`, so RustFS and the pods using it
+  keep working. To rotate them, delete both Secrets before upgrading. The admin console (port 9001) is off unless
   `rustfs.console.enabled` is set. RustFS has one replica, so snapshots share the
   node's disk and go with it.
 

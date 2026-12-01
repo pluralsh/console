@@ -17,7 +17,9 @@ per runner, next to the `agent-substrate` chart. Use it anywhere else you want a
 The defaults suit a single-node device:
 
 - `home.storage: Snapshot` keeps homes on the node's disk, in the instance's snapshots.
-- `workerPool.sandboxClass: gvisor`. Set `microvm` when the node has `/dev/kvm`. It can't be changed later.
+- `workerPool.sandboxClass: gvisor`. For `microvm`, the node needs `/dev/kvm`, and each instance also costs
+  4Mi plus 72Mi per GiB of memory on the host: set `workerPool.resources` memory to at least `4516Mi` for the
+  default `4Gi` instance. The sandbox class can't be changed later.
 - `workerPool.replicas: 1` with `resources` limits of 2 CPU / 4224Mi, which fits one default instance (the
   operator keeps 128Mi of the worker's memory limit for itself). Instances share the worker's limits, so raise
   them to run more at once; `plural devbox` sets them from the node.
