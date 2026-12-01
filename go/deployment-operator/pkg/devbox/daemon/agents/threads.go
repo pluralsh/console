@@ -401,6 +401,10 @@ func (m *Manager) setConfig(ctx context.Context, c *agentConn, s *session, confi
 	}
 	synthetic, id, sid := opt.synthetic, opt.id(), s.id
 	wasAuto := s.thread != nil && s.thread.autonomy == devboxv1.Autonomy_AUTONOMY_AUTO
+	prevAutonomy := devboxv1.Autonomy_AUTONOMY_UNSPECIFIED
+	if s.thread != nil {
+		prevAutonomy = s.thread.autonomy
+	}
 	requestedMode := ""
 	if opt.category() == modeCategory {
 		requestedMode = value
@@ -422,7 +426,6 @@ func (m *Manager) setConfig(ctx context.Context, c *agentConn, s *session, confi
 		return nil, ToStatus(agentFailure(err, "set config option "+id))
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if opts := acp.Arr(res, "configOptions"); opts != nil {
 		s.options = mergeConfigOptions(s.options, opts)
 	} else if synthetic != "" && (synthetic != modeCategory || s.modeUpdates == modeUpdates) {
@@ -434,8 +437,29 @@ func (m *Manager) setConfig(ctx context.Context, c *agentConn, s *session, confi
 		s.thread.model = value
 	}
 	noteAutoFallbackLocked(s, wasAuto, requestedMode)
-	m.syncAutonomyLocked(s)
-	m.emitConfigLocked(s)
+	t := s.thread
+	// A model switch can leave the agent in another mode (Claude drops back to its default). The thread's
+	// autonomy is its own setting, so put the mode back instead of letting the sync read the drift as a change.
+	restore := devboxv1.Autonomy_AUTONOMY_UNSPECIFIED
+	if opt.category() == modelCategory && t != nil && t.session == s && prevAutonomy != devboxv1.Autonomy_AUTONOMY_UNSPECIFIED {
+		restore = clampAutonomy(prevAutonomy, m.supportedLevelsLocked(t.agent, s))
+		if want := m.levelModeLocked(t.agent, s, restore); want == "" || acp.Str(modeOption(s).raw, "currentValue") == want {
+			t.autonomy = restore
+			restore = devboxv1.Autonomy_AUTONOMY_UNSPECIFIED
+		}
+	}
+	if restore == devboxv1.Autonomy_AUTONOMY_UNSPECIFIED {
+		m.syncAutonomyLocked(s)
+		m.emitConfigLocked(s)
+		defer m.mu.Unlock()
+		return s.configProtos(), nil
+	}
+	m.mu.Unlock()
+	if err := m.applyAutonomy(ctx, c, t, restore); err != nil {
+		m.log.Warn("restoring thread autonomy after a model switch", "thread", t.id, "err", err)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	return s.configProtos(), nil
 }
 
