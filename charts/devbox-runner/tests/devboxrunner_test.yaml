@@ -1,0 +1,144 @@
+suite: devbox runner
+release:
+  name: default
+templates:
+  - templates/devboxrunner.yaml
+tests:
+  - it: renders the single-node defaults
+    asserts:
+      - isKind:
+          of: DevboxRunner
+      - isAPIVersion:
+          of: deployments.plural.sh/v1alpha1
+      - equal:
+          path: metadata.name
+          value: default
+      - equal:
+          path: spec.home.storage
+          value: Snapshot
+      - equal:
+          path: spec.workerPool.sandboxClass
+          value: gvisor
+      # A fixed worker with limits: autoscaling needs limits to size workers, and keeps one up anyway.
+      - equal:
+          path: spec.workerPool.replicas
+          value: 1
+      - equal:
+          path: spec.workerPool.resources.limits
+          value:
+            cpu: "2"
+            memory: 4224Mi
+      - notExists:
+          path: spec.workerPool.autoscaling
+      - equal:
+          path: spec.agents
+          value:
+            - type: claude
+              default: true
+
+  - it: takes its name from values over the release name
+    set:
+      name: gpu-runner
+    asserts:
+      - equal:
+          path: metadata.name
+          value: gpu-runner
+
+  - it: merges spec maps with the defaults and replaces lists
+    set:
+      spec.workerPool.sandboxClass: microvm
+      spec.workerPool.maxInstances: 2
+      spec.agents:
+        - type: codex
+          default: true
+        - type: claude
+      spec.scmConnections: [github]
+    asserts:
+      - equal:
+          path: spec.workerPool.sandboxClass
+          value: microvm
+      - equal:
+          path: spec.workerPool.maxInstances
+          value: 2
+      - equal:
+          path: spec.workerPool.replicas
+          value: 1
+      - equal:
+          path: spec.home.storage
+          value: Snapshot
+      - lengthEqual:
+          path: spec.agents
+          count: 2
+      - equal:
+          path: spec.scmConnections
+          value: [github]
+
+  - it: adds extra labels and annotations
+    set:
+      labels:
+        plural.sh/devbox: byod
+      annotations:
+        plural.sh/owner: cli
+    asserts:
+      - equal:
+          path: metadata.labels["plural.sh/devbox"]
+          value: byod
+      - equal:
+          path: metadata.labels["app.kubernetes.io/name"]
+          value: devbox-runner
+      - equal:
+          path: metadata.annotations["plural.sh/owner"]
+          value: cli
+
+  - it: rejects a name that isn't a DNS-1123 label
+    set:
+      name: Bad_Name
+    asserts:
+      - failedTemplate:
+          errorMessage: "name \"Bad_Name\" must be a DNS-1123 label: lowercase letters, digits and '-'"
+
+  - it: rejects a runner without agents
+    set:
+      spec.agents: []
+    asserts:
+      - failedTemplate:
+          errorMessage: spec.agents needs at least one agent
+
+  - it: rejects agents without a default
+    set:
+      spec.agents:
+        - type: codex
+    asserts:
+      - failedTemplate:
+          errorMessage: "spec.agents needs exactly one agent with default: true, found 0"
+
+  - it: rejects two default agents
+    set:
+      spec.agents:
+        - type: codex
+          default: true
+        - type: claude
+          default: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "spec.agents needs exactly one agent with default: true, found 2"
+
+  - it: renders a numeric release name as a string
+    release:
+      name: "123"
+    asserts:
+      - equal:
+          path: metadata.name
+          value: "123"
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: "123"
+
+  - it: lets extra labels override the chart's without duplicating keys
+    set:
+      labels:
+        app.kubernetes.io/name: my-runner
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/name"]
+          value: my-runner

@@ -176,12 +176,12 @@ Call with (dict "ctx" $ "mode" "control").
 - name: AWS_ACCESS_KEY_ID
   valueFrom:
     secretKeyRef:
-      name: rustfs-credentials
+      name: {{ include "substrate.rustfs.credentialsSecret" . }}
       key: AWS_ACCESS_KEY_ID
 - name: AWS_SECRET_ACCESS_KEY
   valueFrom:
     secretKeyRef:
-      name: rustfs-credentials
+      name: {{ include "substrate.rustfs.credentialsSecret" . }}
       key: AWS_SECRET_ACCESS_KEY
 {{- else }}
 {{- with $os.s3.region }}

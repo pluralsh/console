@@ -1,0 +1,40 @@
+# -- DevboxRunner name (the cluster-scoped object's name). Defaults to the release name.
+name: ""
+
+# -- Extra labels for the DevboxRunner. They override the chart's own labels on a clash.
+labels: {}
+
+# -- Extra annotations for the DevboxRunner.
+annotations: {}
+
+# -- DevboxRunner spec, rendered as is. Maps merge with these defaults; lists (agents, scmConnections, ...)
+# replace them. See the DevboxRunner CRD (deployments.plural.sh/v1alpha1) for every field.
+spec:
+  # -- Coding agents installed in each instance. At least one, and exactly one with default: true.
+  agents:
+    - type: claude
+      default: true
+  # -- Each instance's minimum CPU, memory and disk.
+  resources:
+    cpu: "2"
+    memory: 4Gi
+    disk: 20Gi
+  # -- Snapshot homes live on the instance's node and travel in its snapshots, so they need no storage beyond
+  # the node's: the device cluster's only disk.
+  home:
+    storage: Snapshot
+  workerPool:
+    # -- gvisor or microvm. microvm needs /dev/kvm on the node. Immutable once the runner exists.
+    sandboxClass: gvisor
+    # -- One worker on a single node. Its limits are what its instances share, so they size how many run at once;
+    # the operator keeps 128Mi of the memory limit out of instance sizing, so this fits one default 4Gi devbox.
+    # `plural devbox` sets them from the node's free capacity. Autoscaling would also need these limits, and keeps
+    # at least one worker anyway (spareInstances), so a fixed worker is simpler on one node.
+    replicas: 1
+    resources:
+      requests:
+        cpu: "2"
+        memory: 4224Mi
+      limits:
+        cpu: "2"
+        memory: 4224Mi

@@ -166,9 +166,15 @@ already have the roles and schema `ate-setup`'s bootstrap creates.
   `accountUrl` must be `https`, and the image must be pinned by `digest` (or `tag`). Federate both
   client IDs with `system:serviceaccount:ate-system:atelet` and
   `system:serviceaccount:ate-system:ate-api-server` on the AKS OIDC issuer.
-- **`rustfs.enabled`** (kind and dev only): an S3-compatible RustFS Deployment, its bucket (created
-  by the `rustfs-bucket-init` Job) and credentials, with `snapshotLocation` defaulting to
-  `s3://<bucket>/`.
+- **`rustfs.enabled`**: an S3-compatible RustFS Deployment on one PVC for single-node clusters (kind,
+  dev and `plural devbox up` devices), its bucket (created by the `rustfs-bucket-init-<hash>` Job) and
+  credentials, with `snapshotLocation` defaulting to `s3://<bucket>/`. The secrets hook generates the
+  `rustfs-generated-credentials` Secret on first install and never replaces it. Set both
+  `rustfs.accessKey` and `rustfs.secretKey` to use fixed credentials, rendered as `rustfs-credentials`
+  (and kept in the Helm release), instead. Up to chart 0.1.1 the default was the public `rustfsadmin`;
+  upgrading moves RustFS to generated credentials. The admin console (port 9001) is off unless
+  `rustfs.console.enabled` is set. RustFS has one replica, so snapshots share the
+  node's disk and go with it.
 
 ## Devbox settings
 
@@ -427,7 +433,7 @@ Every value is documented in [`values.yaml`](values.yaml) and typed in
 | `postgres.external.{readWrite,owner,serverCA}` | | external DSNs and CA |
 | `objectStore.backend`, `objectStore.snapshotLocation` | `s3`, `""` | snapshot storage |
 | `objectStore.s3.*`, `objectStore.azureBlob.*` | | backend settings |
-| `rustfs.*` | disabled | embedded RustFS |
+| `rustfs.*` | disabled, generated credentials | embedded RustFS: `image`, `bucket`, `accessKey`/`secretKey` (both or neither), `persistence.{size,storageClass}` |
 | `juicefs.*` | disabled | [JuiceFS homes](#juicefs-homes): image, `name`, `storageClassName`, `bucket`, `postgres`, `home.{uid,gid,mode}`, controller and node `mountFlags`/`resources` |
 | `zerofs.*` | disabled | [ZeroFS homes](#zerofs-homes): image, `storageClassName`, `storageUrl`/`prefix`, `encryption.existingSecret`, `home.{uid,gid,mode}`, node cache sizes, `nbdClientFlags`, `objectStoreOptions` and scheduling |
 | `secretsHook.{opensslImage,kubectlImage,caValidityDays}` | `alpine/openssl:3.5.9`, `alpine/kubectl:1.37.2`, 365 | secrets hook |

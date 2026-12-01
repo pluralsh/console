@@ -1561,9 +1561,9 @@ func (in *DevboxRunnerSpec) OAuthProviderHosts() []string {
 }
 
 // ociRegistryHosts are the API and blob hosts each registry's pulls touch, all on 443. Substrate wildcards
-// cover exactly one label.
+// cover exactly one label. Docker Hub redirects blob downloads to either of its CDNs (Cloudflare or CloudFront).
 var ociRegistryHosts = map[string][]string{
-	"dockerHub":  {"docker.io", "index.docker.io", "registry-1.docker.io", "auth.docker.io", "production.cloudflare.docker.com"},
+	"dockerHub":  {"docker.io", "index.docker.io", "registry-1.docker.io", "auth.docker.io", "production.cloudflare.docker.com", "production.cloudfront.docker.com"},
 	"github":     {"ghcr.io", "pkg-containers.githubusercontent.com"},
 	"quay":       {"quay.io", "cdn.quay.io", "cdn01.quay.io", "cdn02.quay.io", "cdn03.quay.io", "quayio-production-s3.s3.amazonaws.com"},
 	"google":     {"gcr.io", "*.gcr.io", "*.pkg.dev"},

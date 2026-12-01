@@ -109,6 +109,19 @@ deployment-operator's ServiceAccount with devboxes.enabled.
 {{- end -}}
 {{- end -}}
 
+{{/* "true" when the secrets hook generates RustFS's credentials: RustFS on, no fixed credentials. */}}
+{{- define "substrate.rustfs.generatedCredentials" -}}
+{{- if and .Values.rustfs.enabled (not .Values.rustfs.accessKey) (not .Values.rustfs.secretKey) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+The Secret with RustFS's credentials. Generated ones get their own name: an install from before they were generated
+has a Helm-owned rustfs-credentials that the upgrade prunes, so the hook can't keep and reuse it.
+*/}}
+{{- define "substrate.rustfs.credentialsSecret" -}}
+{{- if include "substrate.rustfs.generatedCredentials" . -}}rustfs-generated-credentials{{- else -}}rustfs-credentials{{- end -}}
+{{- end -}}
+
 {{/* "true" when rustfs supplies the S3 store. */}}
 {{- define "substrate.rustfs" -}}
 {{- if .Values.rustfs.enabled -}}true{{- end -}}

@@ -79,6 +79,10 @@ fi
 if [ -n "${ZEROFS_SECRET:-}" ]; then
   create_secret "$NS" "$ZEROFS_SECRET" kubernetes.io/basic-auth username password
 fi
+# RustFS starts with these as its root credentials; replacing them would lock everything out of the bucket.
+if [ -n "${RUSTFS_SECRET:-}" ]; then
+  create_secret "$NS" "$RUSTFS_SECRET" Opaque AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+fi
 
 # actor-id-ca-certs publishes just the root of actor-id-ca-pool, which the
 # egress gateway verifies actor client certificates against. Kept in sync.
