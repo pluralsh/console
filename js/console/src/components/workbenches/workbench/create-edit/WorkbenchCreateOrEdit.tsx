@@ -44,6 +44,7 @@ import {
   workbenchFormSteps,
   WorkbenchStepLabel,
 } from './WorkbenchFormSteps'
+import { sandboxMemoryError } from './sandboxMemory'
 
 // Context lets individual form steps register card tabs and override footer actions
 // without the form needing to know which step is active or what UI they need.
@@ -485,7 +486,12 @@ const validateStep = (
   step: WorkbenchStepLabel,
   formState: WorkbenchFormState
 ) => {
-  if (step === 'Workbench setup' && !formState.name) return false
+  if (
+    step === 'Workbench setup' &&
+    (!formState.name ||
+      !!sandboxMemoryError(formState.configuration?.sandbox?.memory))
+  )
+    return false
   return true
 }
 
@@ -510,8 +516,15 @@ function formStateToAttributes(
     ...rest
   } = state
 
+  const attrs = deepOmitFalsy(rest)
+
   return {
-    ...deepOmitFalsy(rest),
+    ...attrs,
+    // sent explicitly, since a cleared limit is omitted by deepOmitFalsy and wouldn't reset to the default
+    configuration: {
+      ...attrs.configuration,
+      sandbox: { memory: rest.configuration?.sandbox?.memory || null },
+    },
     name: name ?? '',
     ...(includeWorkbenchSkills && {
       workbenchSkills: (workbenchSkills ?? [])
@@ -571,7 +584,8 @@ function sanitizeInitialForm({
   readBindings,
   writeBindings,
 }: WorkbenchFragment): WorkbenchFormState {
-  const { infrastructure, coding, observability, devbox } = configuration ?? {}
+  const { infrastructure, coding, observability, devbox, sandbox } =
+    configuration ?? {}
   // new workbenches start with the core plural-native infrastructure tools on
   const isNew = !id
   const {
@@ -637,6 +651,7 @@ function sanitizeInitialForm({
         maxDeferral: devbox?.maxDeferral,
         allowSubscriptionCredentials: devbox?.allowSubscriptionCredentials,
       },
+      sandbox: { memory: sandbox?.memory ?? null },
     },
     modes: modesFormValue(modes),
     budget: budget ?? null,

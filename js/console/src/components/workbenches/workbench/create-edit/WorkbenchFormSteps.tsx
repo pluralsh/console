@@ -1,4 +1,6 @@
 import {
+  Accordion,
+  AccordionItem,
   ArrowTopRightIcon,
   Button,
   Card,
@@ -88,6 +90,11 @@ import { WorkbenchModesForm } from '../WorkbenchPromptModeSelector/WorkbenchMode
 import { KnowledgeSubStep } from './KnowledgeSubStep'
 import { PluralSkillsSubStep } from './PluralSkillsSubStep'
 import { WorkbenchDevboxesSubStep } from './WorkbenchDevboxesSubStep'
+import {
+  SANDBOX_MEMORY_DEFAULT,
+  SANDBOX_MEMORY_MAX,
+  sandboxMemoryError,
+} from './sandboxMemory'
 import {
   useWorkbenchFormCardTabs,
   useWorkbenchFormFooterActions,
@@ -322,7 +329,59 @@ export function WorkbenchSetupStep({
           </Flex>
         </FormField>
       </Flex>
+      <WorkbenchAdvancedSettings
+        formState={formState}
+        setFormState={setFormState}
+      />
     </>
+  )
+}
+
+function WorkbenchAdvancedSettings({
+  formState,
+  setFormState,
+}: WorkbenchFormStepProps) {
+  const update = createFormUpdater(setFormState)
+  const memory = formState.configuration?.sandbox?.memory ?? ''
+  const memoryError = sandboxMemoryError(memory)
+  // start open if anything is overridden, so existing settings aren't hidden
+  const [open, setOpen] = useState(!!memory)
+
+  return (
+    <Accordion
+      type="single"
+      value={open ? 'advanced' : ''}
+      // can't collapse over an invalid value, which would hide why saving is disabled
+      onValueChange={(v) => setOpen(!!v || !!memoryError)}
+    >
+      <AccordionItem
+        value="advanced"
+        trigger="Advanced settings"
+      >
+        <FormField
+          label="Python sandbox memory limit"
+          hint={
+            memoryError ??
+            `Memory each Python sandbox run may use, as a Kubernetes quantity (max ${SANDBOX_MEMORY_MAX}). Leave blank for the default of ${SANDBOX_MEMORY_DEFAULT}.`
+          }
+          error={!!memoryError}
+        >
+          <Input
+            placeholder={`${SANDBOX_MEMORY_DEFAULT} (default)`}
+            value={memory}
+            error={!!memoryError}
+            onChange={(e) =>
+              update((d) => {
+                d.configuration = d.configuration ?? {}
+                d.configuration.sandbox = {
+                  memory: e.target.value.trim() || null,
+                }
+              })
+            }
+          />
+        </FormField>
+      </AccordionItem>
+    </Accordion>
   )
 }
 
