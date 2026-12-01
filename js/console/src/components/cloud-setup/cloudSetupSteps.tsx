@@ -14,7 +14,7 @@ import { GqlError, GqlErrorType } from 'components/utils/Alert'
 import { GenerateAccessToken } from 'components/utils/GenerateAccessToken'
 import LoadingIndicator from 'components/utils/LoadingIndicator'
 import { SidebarBtnSC } from 'components/workbenches/workbench/create-edit/WorkbenchCreateOrEdit'
-import { useScmConnectionQuery } from 'generated/graphql'
+import { useMeQuery, useScmConnectionQuery } from 'generated/graphql'
 import { ReactNode, Suspense, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import styled from 'styled-components'
@@ -36,11 +36,23 @@ const PREVIEW_CLOUD_SETUP =
 
 export function useCloudSetupState() {
   const { configuration } = useLogin()
+  const [markedConnected, setMarkedConnected] = useCloudSetupFlag(
+    'cloud-setup-cloud-connected'
+  )
+  const isCloud = PREVIEW_CLOUD_SETUP || !!configuration?.cloud
+  const installed = !PREVIEW_CLOUD_SETUP && !!configuration?.installed
 
-  if (PREVIEW_CLOUD_SETUP) return { isCloud: true, cloudConnected: false }
+  // The login query only refreshes every few minutes; poll faster until the
+  // management cluster checks in so the step completes on its own.
+  useMeQuery({
+    pollInterval: 15 * 1000,
+    skip: !isCloud || installed || markedConnected,
+  })
+
   return {
-    isCloud: !!configuration?.cloud,
-    cloudConnected: !!configuration?.installed,
+    isCloud,
+    cloudConnected: installed || markedConnected,
+    markCloudConnected: () => setMarkedConnected(true),
   }
 }
 
@@ -62,7 +74,8 @@ export type SetupStep = { key: SetupStepKey; label: string; done: boolean }
 // Step state for the Home setup card. Steps complete themselves from backend state; "Learn" is
 // optional reading, so opening it counts as done.
 export function useCloudSetupSteps() {
-  const { isCloud, cloudConnected } = useCloudSetupState()
+  const { isCloud, cloudConnected, markCloudConnected } =
+    useCloudSetupState()
   const [params] = useSearchParams()
   const returningFromGitHub = !!params.get(INSTALLATION_ID_PARAM)
   const [learnDone, setLearnDone] = useCloudSetupFlag('cloud-setup-learn-done')
@@ -110,6 +123,7 @@ export function useCloudSetupSteps() {
     steps,
     activeStep,
     selectStep,
+    markCloudConnected,
   }
 }
 
@@ -157,18 +171,23 @@ export function CloudSetupStepContent({
   activeStep,
   cloudConnected,
   scmConnected,
+  onCloudConnected,
   showVideo = true,
 }: {
   activeStep: SetupStepKey
   cloudConnected: boolean
   scmConnected: boolean
+  onCloudConnected?: () => void
   // set false where a guide panel already shows the video
   showVideo?: boolean
 }) {
   return (
     <StepContentSC>
       {activeStep === SetupStepKey.ConnectCloud && (
-        <ConnectCloudPanel done={cloudConnected} />
+        <ConnectCloudPanel
+          done={cloudConnected}
+          onConnected={onCloudConnected}
+        />
       )}
       {activeStep === SetupStepKey.SourceControl && (
         <SourceControlPanel done={scmConnected} />
@@ -224,7 +243,13 @@ function DoneChip({ children }: { children: ReactNode }) {
   )
 }
 
-function ConnectCloudPanel({ done }: { done: boolean }) {
+function ConnectCloudPanel({
+  done,
+  onConnected,
+}: {
+  done: boolean
+  onConnected?: () => void
+}) {
   const [error, setError] = useState<GqlErrorType | undefined>(undefined)
 
   if (done)
@@ -254,6 +279,16 @@ function ConnectCloudPanel({ done }: { done: boolean }) {
           step checks itself off when your cluster checks in.
         </p>
       </SubStepSC>
+      {onConnected && (
+        <div>
+          <Button
+            secondary
+            onClick={onConnected}
+          >
+            I've connected to my cloud
+          </Button>
+        </div>
+      )}
     </>
   )
 }
