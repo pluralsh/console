@@ -62,6 +62,8 @@ type fakeDaemon struct {
 	events   chan *devboxv1.DaemonEvent
 	breakSub chan struct{}
 	settled  uint64
+	// prepareErr, when set, is what PrepareSuspend fails with (a box too loaded to answer, say).
+	prepareErr error
 	// onPrepare runs inside PrepareSuspend, before it returns settled.
 	onPrepare func()
 	onAck     func(offset uint64)
@@ -145,10 +147,13 @@ func (d *fakeDaemon) StartBrowser(_ context.Context, req *devboxv1.StartBrowserR
 func (d *fakeDaemon) PrepareSuspend(_ context.Context, req *devboxv1.PrepareSuspendRequest) (*devboxv1.PrepareSuspendResponse, error) {
 	d.mu.Lock()
 	d.prepares = append(d.prepares, req)
-	hook, settled, busy := d.onPrepare, d.settled, d.busy
+	hook, settled, busy, prepareErr := d.onPrepare, d.settled, d.busy, d.prepareErr
 	d.mu.Unlock()
 	if hook != nil {
 		hook()
+	}
+	if prepareErr != nil {
+		return nil, prepareErr
 	}
 	if busy && req.GetReason() != devboxv1.SuspendReason_SUSPEND_REASON_USER {
 		return nil, status.Error(codes.FailedPrecondition, "agent running: agent_turn fix the build")

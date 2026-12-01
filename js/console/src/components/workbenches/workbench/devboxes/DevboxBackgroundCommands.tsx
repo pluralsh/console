@@ -1,7 +1,7 @@
 import { CliIcon } from '@pluralsh/design-system'
 import { ComposerShelf } from 'components/workbenches/common/ComposerShelf'
 import { TRUNCATE } from 'components/utils/truncate'
-import { Body2P } from 'components/utils/typography/Text'
+import { CaptionP } from 'components/utils/typography/Text'
 import styled from 'styled-components'
 import { DevboxThreadCommand } from './devboxIdle'
 
@@ -51,7 +51,7 @@ const ItemSC = styled.div(({ theme }) => ({
   padding: `${theme.spacing.xxsmall} ${theme.spacing.xsmall}`,
 }))
 
-const LabelSC = styled(Body2P)(({ theme }) => ({
+const LabelSC = styled(CaptionP)(({ theme }) => ({
   ...TRUNCATE,
   color: theme.colors['text-light'],
   fontFamily: theme.fontFamilies.mono,

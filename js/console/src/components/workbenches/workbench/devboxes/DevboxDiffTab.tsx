@@ -81,6 +81,14 @@ export function DevboxDiffTab({
           headerActions
         )}
       {error && !groups && <GqlError error={error} />}
+      {error && groups && (
+        <PaddedSC>
+          <CaptionP $color="text-warning-light">
+            Couldn't refresh changes, so these may be out of date:{' '}
+            {error.message}
+          </CaptionP>
+        </PaddedSC>
+      )}
       <MuiThemeProvider theme={fileTreeMuiTheme}>
         <StyledTreeView
           itemChildrenIndentation={12}

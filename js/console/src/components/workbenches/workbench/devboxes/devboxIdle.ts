@@ -82,14 +82,26 @@ const BUSY_REASON_LABELS: Record<string, string> = {
 }
 
 // the daemon's workspace.HydrationReasonID: a first boot setting up until
-// sessions can start, "cloning repositories <done>/<total>" then "preparing
-// worktrees <done>/<total>"
+// sessions can start, "cloning repositories <done>/<total>", "reading
+// repositories <done>/<total>", then "preparing worktrees <done>/<total>"
 const HYDRATION_REASON_ID = 'workspace-hydration'
 
 export type DevboxHydrationProgress = {
-  step: 'cloning' | 'worktrees'
+  step: 'cloning' | 'reading' | 'worktrees'
   done: number
   total: number
+}
+
+const HYDRATION_LABELS = {
+  cloning: 'cloning repositories',
+  reading: 'reading repositories',
+  worktrees: 'preparing worktrees',
+} as const
+
+function hydrationStep(detail: string): DevboxHydrationProgress['step'] {
+  if (detail.startsWith(HYDRATION_LABELS.worktrees)) return 'worktrees'
+  if (detail.startsWith(HYDRATION_LABELS.reading)) return 'reading'
+  return 'cloning'
 }
 
 export function hydrationProgress(
@@ -104,7 +116,7 @@ export function hydrationProgress(
   const detail = `${reason.detail ?? ''}`
   const [, done, total] = /(\d+)\/(\d+)/.exec(detail) ?? []
   return {
-    step: detail.startsWith('preparing worktrees') ? 'worktrees' : 'cloning',
+    step: hydrationStep(detail),
     done: Number(done ?? 0),
     total: Number(total ?? 0),
   }
@@ -114,9 +126,7 @@ export function hydrationProgress(
 export function busyReasonLabel(reason: Record<string, unknown>) {
   const kind = `${reason.kind ?? ''}`.toLowerCase()
   if (reason.terminal_id === HYDRATION_REASON_ID)
-    return `${reason.detail ?? ''}`.startsWith('preparing worktrees')
-      ? 'preparing worktrees'
-      : 'cloning repositories'
+    return HYDRATION_LABELS[hydrationStep(`${reason.detail ?? ''}`)]
   // an agent's command, which can outlive its turn
   if (kind === 'terminal_job' && reason.thread_id)
     return 'agent command running'
