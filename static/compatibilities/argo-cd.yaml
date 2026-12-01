@@ -23,9 +23,8 @@ versions:
         \ alphanumerics plus '-' and '.', 1\u201353 chars, start/end alphanumeric).\
         \ Apps relying on templated releaseName or invalid names will fail manifest\
         \ generation after upgrade."]
-  chart_version: 10.20.0
-  images: ['ecr-public.aws.com/docker/library/redis:8.6.4-alpine', 'ghcr.io/dexidp/dex:v2.46.1',
-    'quay.io/argoproj/argocd:v3.6.3']
+  chart_version: 10.20.2
+  images: []
 - version: 3.6.0
   kube: ['1.37', '1.36', '1.35']
   requirements: []
