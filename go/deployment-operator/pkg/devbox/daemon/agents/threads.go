@@ -351,53 +351,13 @@ func (m *Manager) applyInitialConfig(ctx context.Context, c *agentConn, t *threa
 // setConfig changes one config option and returns the agent's reported options.
 func (m *Manager) setConfig(ctx context.Context, c *agentConn, s *session, configID, value string) ([]*devboxv1.ConfigOption, error) {
 	if configID == autonomyCategory {
-		lvl := autonomyOfValue(value)
-		if lvl == devboxv1.Autonomy_AUTONOMY_UNSPECIFIED {
-			return nil, derr.InvalidAgentOrModel(fmt.Sprintf("%q is not a valid value for autonomy", value))
-		}
-		if s.thread == nil {
-			return nil, derr.InvalidAgentOrModel("autonomy is set per thread")
-		}
-		if err := m.applyAutonomy(ctx, c, s.thread, lvl); err != nil {
-			return nil, err
-		}
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		return s.configProtos(), nil
+		return m.setAutonomyConfig(ctx, c, s, value)
 	}
 	m.mu.Lock()
-	var opt *cfgOption
-	for _, o := range s.options {
-		if o.id() == configID || (o.category() == configID && configID != "") {
-			opt = o
-			break
-		}
-	}
-	if opt == nil {
+	opt, value, err := m.resolveOptionLocked(s, configID, value)
+	if err != nil {
 		m.mu.Unlock()
-		return nil, derr.InvalidAgentOrModel(fmt.Sprintf("unknown config option %q", configID))
-	}
-	if !optionAllows(opt.raw, value) {
-		alt := ""
-		if opt.category() == modelCategory {
-			for _, id := range harness.ModelIDs(s.agent, value)[1:] {
-				if optionAllows(opt.raw, id) {
-					alt = id
-					break
-				}
-			}
-		}
-		if alt == "" {
-			m.mu.Unlock()
-			return nil, derr.InvalidAgentOrModel(fmt.Sprintf("%q is not a valid value for %s", value, opt.id()))
-		}
-		value = alt
-	}
-	if opt.category() == modeCategory {
-		if err := m.modeAllowedLocked(s.agent, s, value); err != nil {
-			m.mu.Unlock()
-			return nil, err
-		}
+		return nil, err
 	}
 	synthetic, id, sid := opt.synthetic, opt.id(), s.id
 	wasAuto := s.thread != nil && s.thread.autonomy == devboxv1.Autonomy_AUTONOMY_AUTO
@@ -412,16 +372,7 @@ func (m *Manager) setConfig(ctx context.Context, c *agentConn, s *session, confi
 	modeUpdates := s.modeUpdates
 	m.mu.Unlock()
 
-	var res acp.Object
-	var err error
-	switch synthetic {
-	case modelCategory:
-		res, err = c.call(ctx, acp.MethodSetModel, map[string]any{"sessionId": sid, "modelId": value})
-	case modeCategory:
-		res, err = c.call(ctx, acp.MethodSetMode, map[string]any{"sessionId": sid, "modeId": value})
-	default:
-		res, err = c.call(ctx, acp.MethodSetConfigOption, map[string]any{"sessionId": sid, "configId": id, "value": value})
-	}
+	res, err := callSetConfig(ctx, c, synthetic, sid, id, value)
 	if err != nil {
 		return nil, ToStatus(agentFailure(err, "set config option "+id))
 	}
@@ -438,16 +389,7 @@ func (m *Manager) setConfig(ctx context.Context, c *agentConn, s *session, confi
 	}
 	noteAutoFallbackLocked(s, wasAuto, requestedMode)
 	t := s.thread
-	// A model switch can leave the agent in another mode (Claude drops back to its default). The thread's
-	// autonomy is its own setting, so put the mode back instead of letting the sync read the drift as a change.
-	restore := devboxv1.Autonomy_AUTONOMY_UNSPECIFIED
-	if opt.category() == modelCategory && t != nil && t.session == s && prevAutonomy != devboxv1.Autonomy_AUTONOMY_UNSPECIFIED {
-		restore = clampAutonomy(prevAutonomy, m.supportedLevelsLocked(t.agent, s))
-		if want := m.levelModeLocked(t.agent, s, restore); want == "" || acp.Str(modeOption(s).raw, "currentValue") == want {
-			t.autonomy = restore
-			restore = devboxv1.Autonomy_AUTONOMY_UNSPECIFIED
-		}
-	}
+	restore := m.autonomyToRestoreLocked(s, opt, prevAutonomy)
 	if restore == devboxv1.Autonomy_AUTONOMY_UNSPECIFIED {
 		m.syncAutonomyLocked(s)
 		m.emitConfigLocked(s)
@@ -461,6 +403,88 @@ func (m *Manager) setConfig(ctx context.Context, c *agentConn, s *session, confi
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return s.configProtos(), nil
+}
+
+// setAutonomyConfig sets the thread's autonomy, the synthetic autonomy option.
+func (m *Manager) setAutonomyConfig(ctx context.Context, c *agentConn, s *session, value string) ([]*devboxv1.ConfigOption, error) {
+	lvl := autonomyOfValue(value)
+	if lvl == devboxv1.Autonomy_AUTONOMY_UNSPECIFIED {
+		return nil, derr.InvalidAgentOrModel(fmt.Sprintf("%q is not a valid value for autonomy", value))
+	}
+	if s.thread == nil {
+		return nil, derr.InvalidAgentOrModel("autonomy is set per thread")
+	}
+	if err := m.applyAutonomy(ctx, c, s.thread, lvl); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return s.configProtos(), nil
+}
+
+// resolveOptionLocked finds the session's option for configID (an id or a category) and the value to set it to:
+// value, or for a model the first of its alternative IDs the option allows. A mode must be one the agent may use.
+func (m *Manager) resolveOptionLocked(s *session, configID, value string) (*cfgOption, string, error) {
+	var opt *cfgOption
+	for _, o := range s.options {
+		if o.id() == configID || (o.category() == configID && configID != "") {
+			opt = o
+			break
+		}
+	}
+	if opt == nil {
+		return nil, "", derr.InvalidAgentOrModel(fmt.Sprintf("unknown config option %q", configID))
+	}
+	if !optionAllows(opt.raw, value) {
+		alt := ""
+		if opt.category() == modelCategory {
+			for _, id := range harness.ModelIDs(s.agent, value)[1:] {
+				if optionAllows(opt.raw, id) {
+					alt = id
+					break
+				}
+			}
+		}
+		if alt == "" {
+			return nil, "", derr.InvalidAgentOrModel(fmt.Sprintf("%q is not a valid value for %s", value, opt.id()))
+		}
+		value = alt
+	}
+	if opt.category() == modeCategory {
+		if err := m.modeAllowedLocked(s.agent, s, value); err != nil {
+			return nil, "", err
+		}
+	}
+	return opt, value, nil
+}
+
+// callSetConfig sends the ACP call that sets an option: set_model and set_mode for the synthetic model and mode
+// options, set_config_option otherwise.
+func callSetConfig(ctx context.Context, c *agentConn, synthetic, sid, id, value string) (acp.Object, error) {
+	switch synthetic {
+	case modelCategory:
+		return c.call(ctx, acp.MethodSetModel, map[string]any{"sessionId": sid, "modelId": value})
+	case modeCategory:
+		return c.call(ctx, acp.MethodSetMode, map[string]any{"sessionId": sid, "modeId": value})
+	default:
+		return c.call(ctx, acp.MethodSetConfigOption, map[string]any{"sessionId": sid, "configId": id, "value": value})
+	}
+}
+
+// autonomyToRestoreLocked is the autonomy to put back after setting opt, or UNSPECIFIED if there's nothing to do.
+// A model switch can leave the agent in another mode (Claude drops back to its default). The thread's autonomy is
+// its own setting, so the mode is put back instead of letting the sync read the drift as a change.
+func (m *Manager) autonomyToRestoreLocked(s *session, opt *cfgOption, prevAutonomy devboxv1.Autonomy) devboxv1.Autonomy {
+	t := s.thread
+	if opt.category() != modelCategory || t == nil || t.session != s || prevAutonomy == devboxv1.Autonomy_AUTONOMY_UNSPECIFIED {
+		return devboxv1.Autonomy_AUTONOMY_UNSPECIFIED
+	}
+	restore := clampAutonomy(prevAutonomy, m.supportedLevelsLocked(t.agent, s))
+	if want := m.levelModeLocked(t.agent, s, restore); want == "" || acp.Str(modeOption(s).raw, "currentValue") == want {
+		t.autonomy = restore
+		return devboxv1.Autonomy_AUTONOMY_UNSPECIFIED
+	}
+	return restore
 }
 
 // emitConfigLocked marks a session's options changed and emits them as a config_option_update.
