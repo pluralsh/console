@@ -19,6 +19,7 @@ files=""
 jsonpath=""
 file="-"
 raw=""
+patch=""
 positional=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -29,6 +30,8 @@ while [ $# -gt 0 ]; do
     -o) [ "$2" = yaml ] || jsonpath="$2"; shift 2 ;;
     -f) file="$2"; shift 2 ;;
     --raw) raw="$2"; shift 2 ;;
+    --type) shift 2 ;;
+    -p) patch="$2"; shift 2 ;;
     *) positional="$positional $1"; shift ;;
   esac
 done
@@ -61,7 +64,8 @@ case "$1" in
       "jsonpath={.data."*"}")
         key="${jsonpath#jsonpath=\{.data.}"
         key="${key%\}}"
-        [ -f "$dir/$key" ] && base64 <"$dir/$key" | tr -d '\n'
+        # Like kubectl, a missing key prints nothing and succeeds.
+        if [ -f "$dir/$key" ]; then base64 <"$dir/$key" | tr -d '\n'; fi
         ;;
       "") ;;
       *) echo "fake-kubectl: unsupported jsonpath $jsonpath" >&2; exit 2 ;;
@@ -95,6 +99,13 @@ case "$1" in
     mkdir -p "$dir"
     for f in $files; do cp "${f#*=}" "$dir/${f%%=*}"; done
     echo "$type" >"$dir/.type"
+    ;;
+  patch)
+    # patch secret <name> --type merge -p <json>; the last patch is kept in .patch.
+    kind="$2" name="$3"
+    dir="$(obj_dir "$kind" "$ns" "$name")"
+    [ -d "$dir" ] || { echo "Error from server (NotFound): $kind \"$name\" not found" >&2; exit 1; }
+    printf '%s' "$patch" >"$dir/.patch"
     ;;
   apply)
     if [ "$file" = - ]; then input="$(cat)"; else input="$(cat "$file")"; fi

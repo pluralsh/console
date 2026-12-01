@@ -81,19 +81,29 @@ if [ -n "${ZEROFS_SECRET:-}" ]; then
 fi
 # RustFS starts with these as its root credentials; replacing them would lock everything out of the bucket.
 # Installs from before generated credentials have RUSTFS_LEGACY_SECRET (the fixed rustfs-credentials): carry its
-# values over instead of generating new ones, so RustFS keeps its root credentials and pods still holding the old
-# values (JuiceFS node pods update OnDelete) keep their access through the upgrade.
+# values over instead of generating new ones, so RustFS keeps its root credentials.
 if [ -n "${RUSTFS_SECRET:-}" ]; then
-  if [ -n "${RUSTFS_LEGACY_SECRET:-}" ] && ! kubectl get secret -n "$NS" "$RUSTFS_SECRET" >/dev/null 2>&1 &&
-    kubectl get secret -n "$NS" "$RUSTFS_LEGACY_SECRET" >/dev/null 2>&1; then
+  legacy=""
+  if [ -n "${RUSTFS_LEGACY_SECRET:-}" ] && kubectl get secret -n "$NS" "$RUSTFS_LEGACY_SECRET" >/dev/null 2>&1; then
+    legacy="$RUSTFS_LEGACY_SECRET"
+  fi
+  if [ -n "$legacy" ] && ! kubectl get secret -n "$NS" "$RUSTFS_SECRET" >/dev/null 2>&1; then
     for key in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
-      value="$(kubectl get secret -n "$NS" "$RUSTFS_LEGACY_SECRET" -o "jsonpath={.data.$key}" | base64 -d)"
-      [ -n "$value" ] || { echo "secret $NS/$RUSTFS_LEGACY_SECRET has no $key" >&2; exit 1; }
-      printf '%s' "$value" >"$WORK/$RUSTFS_SECRET/$key"
+      # Decoded straight into the file: command substitution would drop trailing newlines.
+      kubectl get secret -n "$NS" "$legacy" -o "jsonpath={.data.$key}" | base64 -d >"$WORK/$RUSTFS_SECRET/$key"
+      [ -s "$WORK/$RUSTFS_SECRET/$key" ] || { echo "secret $NS/$legacy has no $key" >&2; exit 1; }
     done
-    echo "carrying RustFS credentials over from $NS/$RUSTFS_LEGACY_SECRET"
+    echo "carrying RustFS credentials over from $NS/$legacy"
   fi
   create_secret "$NS" "$RUSTFS_SECRET" Opaque AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+  # The upgrade drops the legacy Secret from the release, but pods from before it (the JuiceFS and ZeroFS node
+  # DaemonSets update OnDelete) still reference it and would fail to restart a container without it. Keep it
+  # past the upgrade, in Helm and in the deployment-operator; it can be deleted once those pods are replaced.
+  if [ -n "$legacy" ]; then
+    kubectl patch secret -n "$NS" "$legacy" --type merge -p \
+      '{"metadata":{"annotations":{"helm.sh/resource-policy":"keep","deployment.plural.sh/sync-options":"prune=false"}}}' >/dev/null
+    echo "keeping $NS/$legacy for pods that still reference it"
+  fi
 fi
 
 # actor-id-ca-certs publishes just the root of actor-id-ca-pool, which the

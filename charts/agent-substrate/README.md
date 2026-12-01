@@ -172,8 +172,10 @@ already have the roles and schema `ate-setup`'s bootstrap creates.
   `rustfs-generated-credentials` Secret on first install and never replaces it. Set both
   `rustfs.accessKey` and `rustfs.secretKey` to use fixed credentials, rendered as `rustfs-credentials`
   (and kept in the Helm release), instead. Up to chart 0.1.1 the default was a fixed `rustfs-credentials`;
-  an upgrade carries its values over into `rustfs-generated-credentials`, so RustFS and the pods using it
-  keep working. To rotate them, delete both Secrets before upgrading. The admin console (port 9001) is off unless
+  an upgrade carries its values over into `rustfs-generated-credentials` and keeps the old Secret
+  (annotated `helm.sh/resource-policy: keep` and `prune=false`), because JuiceFS and ZeroFS node pods
+  update OnDelete and still reference it. Delete `rustfs-credentials` once those pods are replaced.
+  To rotate the credentials, delete both Secrets before upgrading. The admin console (port 9001) is off unless
   `rustfs.console.enabled` is set. RustFS has one replica, so snapshots share the
   node's disk and go with it.
 
