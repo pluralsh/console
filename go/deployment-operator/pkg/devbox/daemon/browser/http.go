@@ -99,11 +99,6 @@ func (b *Browser) ServeStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
-	go b.watchTabs(ctx, c, func() {
-		if w, h := b.screen(); w > 0 && h > 0 {
-			fit(w, h)
-		}
-	})
 	picker := &streamPicker{b: b, viewer: c}
 	defer picker.stop(false)
 	relay := func(dst, src *websocket.Conn, fromVoxl bool) {
@@ -139,18 +134,6 @@ func (b *Browser) ServeStream(w http.ResponseWriter, r *http.Request) {
 						fit(w, h)
 					}
 					continue
-				} else if light, ok := colorSchemeCommand(data); ok {
-					if err := b.SetColorScheme(light); err != nil {
-						b.log.Warn("set the browser's color scheme", "err", err)
-					}
-					continue
-				} else if string(data) == "ow" {
-					go func() {
-						if err := b.openWindow(ctx); err != nil {
-							b.log.Warn("open a browser window", "err", err)
-						}
-					}()
-					continue
 				}
 			}
 			if err := dst.Write(ctx, typ, data); err != nil {
@@ -168,17 +151,6 @@ func pickCommand(msg []byte) (on, ok bool) {
 	case "pk,1":
 		return true, true
 	case "pk,0":
-		return false, true
-	}
-	return false, false
-}
-
-// colorSchemeCommand reads the viewer's `cs,light` or `cs,dark`: its console's theme.
-func colorSchemeCommand(msg []byte) (light, ok bool) {
-	switch string(msg) {
-	case "cs,light":
-		return true, true
-	case "cs,dark":
 		return false, true
 	}
 	return false, false

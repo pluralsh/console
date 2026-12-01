@@ -46,6 +46,8 @@ const voxl = vi.hoisted(() => ({
   canPick: true,
   picks: [] as boolean[],
   onPick: null as Nullable<(result: unknown) => void>,
+  onBlank: null as Nullable<(blank: boolean) => void>,
+  refits: 0,
 }))
 
 vi.mock('./voxlClient', () => ({
@@ -57,18 +59,22 @@ vi.mock('./voxlClient', () => ({
     {
       onConnect,
       onPick,
+      onBlank,
     }: {
       onConnect: (f: { pick: boolean }) => void
       onPick: (result: unknown) => void
+      onBlank: (blank: boolean) => void
     }
   ) => {
     voxl.urls.push({ url, protocols })
     voxl.onPick = onPick
+    voxl.onBlank = onBlank
     onConnect({ pick: voxl.canPick })
     return {
       disconnect() {},
       focus() {},
       pick: (on: boolean) => voxl.picks.push(on),
+      refit: () => voxl.refits++,
     }
   },
 }))
@@ -128,6 +134,7 @@ describe('DevboxBrowserView', () => {
     voxl.urls = []
     voxl.canPick = true
     voxl.picks = []
+    voxl.refits = 0
     openStream.mockClear()
     onMove.mockClear()
     onPick.mockClear()
@@ -164,6 +171,65 @@ describe('DevboxBrowserView', () => {
     await waitFor(() =>
       expect(screen.queryByText(/Starting the box's browser/)).toBeNull()
     )
+  })
+
+  it('shows the desktop once the last window closes, and reopens it from the dock', async () => {
+    openStream.mockResolvedValueOnce(voxlTicket)
+    renderView()
+    await waitFor(() => expect(voxl.onBlank).not.toBeNull())
+    expect(screen.getByRole('button', { name: 'Browser' })).toBeTruthy()
+    act(() => voxl.onBlank?.(true))
+    const dock = screen.getByRole('button', { name: 'Open browser' })
+    fireEvent.click(dock)
+    fireEvent.click(dock)
+    fireEvent.click(dock)
+    await waitFor(() =>
+      expect(openStream).toHaveBeenLastCalledWith({
+        kind: 'vnc',
+        url: 'about:blank',
+      })
+    )
+    // one tab, however often it's clicked while pending
+    expect(openStream).toHaveBeenCalledTimes(2)
+    expect(voxl.urls).toHaveLength(1)
+    act(() => voxl.onBlank?.(false))
+    expect(screen.getByRole('button', { name: 'Browser' })).toBeTruthy()
+    expect(voxl.refits).toBe(1)
+  })
+
+  it('reopens on a web page where the console only allows those', async () => {
+    openStream.mockResolvedValueOnce(voxlTicket)
+    renderView()
+    await waitFor(() => expect(voxl.onBlank).not.toBeNull())
+    act(() => voxl.onBlank?.(true))
+    openStream.mockRejectedValueOnce(
+      new Error('the browser can only open http(s) urls')
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open browser' }))
+    await waitFor(() =>
+      expect(openStream).toHaveBeenLastCalledWith({
+        kind: 'vnc',
+        url: 'https://www.google.com/',
+      })
+    )
+    expect(screen.queryByText(/Couldn't open the browser/)).toBeNull()
+  })
+
+  it("says when a reopened window doesn't show, and lets it be retried", async () => {
+    openStream.mockResolvedValueOnce(voxlTicket)
+    renderView()
+    await waitFor(() => expect(voxl.onBlank).not.toBeNull())
+    vi.useFakeTimers()
+    try {
+      act(() => voxl.onBlank?.(true))
+      fireEvent.click(screen.getByRole('button', { name: 'Open browser' }))
+      await act(() => vi.advanceTimersByTimeAsync(15_000))
+      expect(screen.getByText(/The browser didn't open/)).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Open browser' }))
+      expect(openStream).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('picks an element in the page for the prompt', async () => {

@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"math"
 	"time"
-
-	"github.com/coder/websocket"
 )
 
 // The X screen Xvfb starts at when voxl streams it. voxl's dynamic resolution (RandR) can only shrink a screen
@@ -70,63 +68,6 @@ func (b *Browser) fitWindows(ctx context.Context, w, h int) error {
 	b.width, b.height, b.fitScale = int32(w), int32(h), scale
 	b.mu.Unlock()
 	return nil
-}
-
-// watchTabs tells the viewer how many tabs Chromium has open, {"t":"tabs","n":N}, as they open and close, so
-// the console can show its desktop once the last window is closed. With no window manager, a new window
-// opens at its default size, so refit runs as tabs are added.
-func (b *Browser) watchTabs(ctx context.Context, viewer *websocket.Conn, refit func()) {
-	cdp, err := b.dialCDP(ctx)
-	if err != nil {
-		b.log.Warn("watch chromium's tabs", "err", err)
-		return
-	}
-	defer cdp.Close()
-	created, destroyed := cdp.on("", "Target.targetCreated"), cdp.on("", "Target.targetDestroyed")
-	if err := cdp.call(ctx, "", "Target.setDiscoverTargets", map[string]any{"discover": true}, nil); err != nil {
-		b.log.Warn("watch chromium's tabs", "err", err)
-		return
-	}
-	last := -1
-	for {
-		// re-listed after each event, registered before the list, so none is missed
-		pages, err := cdp.pages(ctx)
-		if err != nil {
-			return
-		}
-		if n := len(pages); n != last {
-			if last >= 0 && n > last {
-				refit()
-			}
-			last = n
-			data, _ := json.Marshal(map[string]any{"t": "tabs", "n": n})
-			if err := viewer.Write(ctx, websocket.MessageText, data); err != nil {
-				return
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-cdp.done:
-			return
-		case <-created:
-			created = cdp.on("", "Target.targetCreated")
-		case <-destroyed:
-			destroyed = cdp.on("", "Target.targetDestroyed")
-		}
-	}
-}
-
-// openWindow opens a blank Chromium window: the viewer's dock, once the last one was closed.
-func (b *Browser) openWindow(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	cdp, err := b.dialCDP(ctx)
-	if err != nil {
-		return err
-	}
-	defer cdp.Close()
-	return cdp.call(ctx, "", "Target.createTarget", map[string]any{"url": "about:blank", "newWindow": true}, nil)
 }
 
 // chromiumScreen waits for Chromium to see the w x h screen at scale, which it picks up from X a moment after

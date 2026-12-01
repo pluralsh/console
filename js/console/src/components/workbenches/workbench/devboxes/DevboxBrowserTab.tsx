@@ -12,7 +12,7 @@ import { SelectElementIcon } from 'components/utils/icons/SelectElementIcon'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { CaptionP } from 'components/utils/typography/Text'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import styled, { useTheme } from 'styled-components'
+import styled from 'styled-components'
 import { DevboxUnavailable } from './DevboxUnavailable'
 import {
   devboxStreamSocketUrl,
@@ -22,7 +22,6 @@ import {
 import {
   connectVoxl,
   VOXL_SUBPROTOCOL,
-  VoxlColorScheme,
   VoxlPickedElement,
   VoxlPickResult,
 } from './voxlClient'
@@ -37,9 +36,17 @@ type BrowserClient = {
   disconnect: () => void
   focus: () => void
   pick?: (on: boolean) => void
-  openWindow?: () => void
-  setColorScheme?: (scheme: VoxlColorScheme) => void
+  refit?: () => void
 }
+
+// what the dock opens once the box's last window was closed: opening a stream
+// with a url opens it in a new tab
+const REOPEN_URL = 'about:blank'
+// older consoles only let the browser open http(s) urls
+const REOPEN_FALLBACK_URL = 'https://www.google.com/'
+// The box answers once it has asked Chromium for the tab, not once a window
+// shows, so a reopen fails if the screen isn't back by then.
+const REOPEN_TIMEOUT_MS = 15_000
 
 export type DevboxBrowserPlacement = 'panel' | 'main'
 
@@ -89,43 +96,35 @@ function DesktopChrome({
   )
 }
 
+// Chromium's product logo (chrome/app/theme/chromium/product_logo.svg)
 function ChromiumMark() {
   return (
     <svg
       width="32"
       height="32"
-      viewBox="0 0 48 48"
+      viewBox="0 0 256 256"
+      fill="none"
       aria-hidden
     >
-      <circle
-        cx="24"
-        cy="24"
-        r="20"
-        fill="#1A73E8"
-      />
       <path
-        d="M24 4a20 20 0 0 1 17.3 10H24z"
-        fill="#EA4335"
-      />
-      <path
-        d="M41.3 14A20 20 0 0 1 24 44V24z"
-        fill="#FBBC04"
-      />
-      <path
-        d="M24 44A20 20 0 0 1 6.7 14H24z"
-        fill="#34A853"
-      />
-      <circle
-        cx="24"
-        cy="24"
-        r="8"
+        d="M128 191.995c35.346 0 64-28.654 64-64 0-35.347-28.654-64-64-64-35.346 0-64 28.654-64 64 0 35.346 28.654 64 64 64Z"
         fill="#fff"
       />
-      <circle
-        cx="24"
-        cy="24"
-        r="6"
+      <path
+        d="M96.01 183.41a63.681 63.681 0 0 1-23.42-23.43l-.007.004-55.425-96a128.027 128.027 0 0 0 110.841 192.018l55.436-96.018a63.985 63.985 0 0 1-16.465 18.775 64.007 64.007 0 0 1-70.96 4.651Z"
+        fill="#669DF6"
+      />
+      <path
+        d="M191.991 127.984a63.683 63.683 0 0 1-8.581 31.996l.007.004-55.426 96a128.029 128.029 0 0 0 110.872-192H127.991a64 64 0 0 1 64 64Z"
+        fill="#AECBFA"
+      />
+      <path
+        d="M128 180c28.719 0 52-23.281 52-52s-23.281-52-52-52-52 23.281-52 52 23.281 52 52 52Z"
         fill="#1A73E8"
+      />
+      <path
+        d="M95.99 72.59a63.684 63.684 0 0 1 32.001-8.566v-.008h110.851A128.035 128.035 0 0 0 127.991.026 128.028 128.028 0 0 0 17.13 63.999l55.436 96.018a64.003 64.003 0 0 1 4.65-70.961A64 64 0 0 1 95.991 72.59Z"
+        fill="#1967D2"
       />
     </svg>
   )
@@ -178,8 +177,7 @@ async function connectBrowser(
   openStream: NonNullable<DevboxWorkspaceApi['openStream']>,
   onState: (state: VncState) => void,
   onPick: (result: VoxlPickResult) => void,
-  onTabs: (count: number) => void,
-  colorScheme: () => VoxlColorScheme
+  onBlank: (blank: boolean) => void
 ): Promise<BrowserClient> {
   const ticket = await openStream({ kind: 'vnc' })
   const protocols = ticketSubprotocols(ticket)
@@ -188,8 +186,7 @@ async function connectBrowser(
       onConnect: ({ pick }) => onState({ kind: 'connected', pick }),
       onDisconnect: () => onState({ kind: 'disconnected' }),
       onPick,
-      onTabs,
-      colorScheme: colorScheme(),
+      onBlank,
     })
   // lib/rfb is CommonJS, and the production build hands its whole exports
   // object back as the default
@@ -237,24 +234,30 @@ function DevboxVnc({
   const [fullscreen, setFullscreen] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [picking, setPicking] = useState(false)
-  // the box's open tabs, once the daemon says (older daemons don't)
-  const [tabs, setTabs] = useState<Nullable<number>>(null)
+  // the box's screen is black: Chromium's last window was closed
+  const [blank, setBlank] = useState(false)
+  const [reopening, setReopening] = useState(false)
+  const [reopenError, setReopenError] = useState<Nullable<string>>(null)
+  // set synchronously, so clicks while a reopen is pending don't each open a tab
+  const reopenPending = useRef(false)
+  const reopenTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const refitPending = useRef(false)
   const { popToast } = useSimpleToast()
   const picked = useRef({ onPick, popToast })
   useEffect(() => {
     picked.current = { onPick, popToast }
   })
-  const colorScheme: VoxlColorScheme =
-    useTheme().mode === 'light' ? 'light' : 'dark'
-  const colorSchemeRef = useRef(colorScheme)
-  useEffect(() => {
-    colorSchemeRef.current = colorScheme
-    clientRef.current?.setColorScheme?.(colorScheme)
-  }, [colorScheme])
+  const endReopen = (error: Nullable<string>) => {
+    clearTimeout(reopenTimer.current)
+    reopenPending.current = false
+    setReopening(false)
+    setReopenError(error)
+  }
+  useEffect(() => () => clearTimeout(reopenTimer.current), [])
 
   useEffect(() => {
     let disposed = false
-    setTabs(null)
+    setBlank(false)
     const target = targetRef.current
     if (target)
       connectBrowser(
@@ -275,10 +278,14 @@ function DevboxVnc({
               severity: 'danger',
             })
         },
-        (count) => {
-          if (!disposed) setTabs(count)
-        },
-        () => colorSchemeRef.current
+        (b) => {
+          if (disposed) return
+          setBlank(b)
+          if (b) return
+          // a window is back, from the dock or not, at its default size
+          refitPending.current = true
+          endReopen(null)
+        }
       )
         .then((client) => {
           if (disposed) client.disconnect()
@@ -313,14 +320,37 @@ function DevboxVnc({
   }
   const disconnected = state.kind === 'disconnected'
   // the stream is up but its last window was closed, leaving the bare screen
-  const noWindow = state.kind === 'connected' && tabs === 0
+  const noWindow = state.kind === 'connected' && blank
   const openBrowser = () => {
     if (disconnected) {
       setState({ kind: 'connecting' })
       setAttempt((a) => a + 1)
-    } else if (noWindow) clientRef.current?.openWindow?.()
-    else clientRef.current?.focus()
+    } else if (noWindow) {
+      if (reopenPending.current) return
+      reopenPending.current = true
+      setReopening(true)
+      setReopenError(null)
+      reopenTimer.current = setTimeout(
+        () =>
+          endReopen("The browser didn't open. Click the icon to try again."),
+        REOPEN_TIMEOUT_MS
+      )
+      openStream({ kind: 'vnc', url: REOPEN_URL })
+        .catch((e) => {
+          if (!/http\(s\) urls/.test((e as Error).message)) throw e
+          return openStream({ kind: 'vnc', url: REOPEN_FALLBACK_URL })
+        })
+        .catch((e) => {
+          if (reopenPending.current)
+            endReopen(`Couldn't open the browser: ${(e as Error).message}`)
+        })
+    } else clientRef.current?.focus()
   }
+  useEffect(() => {
+    if (noWindow || !refitPending.current) return
+    refitPending.current = false
+    clientRef.current?.refit?.()
+  }, [noWindow])
   const fullscreenLabel = fullscreen ? 'Exit fullscreen' : 'View fullscreen'
   const canPick =
     !!onPick && state.kind === 'connected' && !!state.pick && !fullscreen
@@ -341,6 +371,10 @@ function DevboxVnc({
           <CaptionP $color="text-light">
             Couldn't reach the box's browser: {state.error}
           </CaptionP>
+        ) : reopening ? (
+          <Spinner size={16} />
+        ) : reopenError ? (
+          <CaptionP $color="text-light">{reopenError}</CaptionP>
         ) : undefined
       }
       toolbar={
@@ -482,28 +516,19 @@ const WindowSlotSC = styled.div({
   minWidth: 0,
 })
 
-const DockSC = styled.div(({ theme }) => ({
+const DockSC = styled.div({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
   flexShrink: 0,
-  padding: theme.spacing.xxsmall,
-  borderRadius: 18,
-  backgroundColor:
-    theme.mode === 'dark' ? theme.colors.grey[900] : theme.colors['fill-zero'],
-  border: theme.borders.default,
-  boxShadow: theme.boxShadows.moderate,
-}))
+})
 
 const DockButtonSC = styled.button(({ theme }) => ({
   ...theme.partials.reset.button,
   display: 'flex',
-  padding: theme.spacing.xxsmall,
-  borderRadius: theme.borderRadiuses.large,
-  '&:hover': {
-    backgroundColor:
-      theme.mode === 'dark' ? theme.colors.grey[800] : theme.colors.grey[50],
-  },
+  borderRadius: '50%',
+  transition: 'transform 0.15s ease',
+  '&:hover': { transform: 'scale(1.08)' },
   '&:focus-visible': { outline: theme.borders['outline-focused'] },
 }))
 
