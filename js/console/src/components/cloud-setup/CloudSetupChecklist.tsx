@@ -31,6 +31,7 @@ export function CloudSetupChecklist() {
     steps,
     activeStep,
     selectStep,
+    markCloudConnected,
   } = useCloudSetupSteps()
   const [collapsed, setCollapsed] = useCloudSetupFlag('cloud-setup-collapsed')
   const [dismissed, setDismissed] = useCloudSetupFlag('cloud-setup-dismissed')
@@ -98,6 +99,7 @@ export function CloudSetupChecklist() {
               activeStep={activeStep}
               cloudConnected={cloudConnected}
               scmConnected={scmConnected}
+              onCloudConnected={markCloudConnected}
             />
           </StepPanelSC>
         </SplitSC>

@@ -961,8 +961,16 @@ defmodule Console.Deployments.Clusters do
       |> stabilize_node_statistics(cluster)
     )
     |> Repo.update()
+    |> evict_installed(cluster)
     |> notify(:ping)
   end
+
+  # `installed?/0` caches a `false` result, so drop it when the first cluster reports in.
+  defp evict_installed({:ok, _} = res, %Cluster{pinged_at: nil}) do
+    @cache_adapter.delete(:installed)
+    res
+  end
+  defp evict_installed(res, _), do: res
 
   defp stabilize_insight_components(%{insight_components: [_ | _] = new} = attrs, %Cluster{insight_components: existing}) do
     key = fn %{group: g, version: v, kind: k, name: n} = attrs -> {g, v, k, Map.get(attrs, :namespace), n} end
