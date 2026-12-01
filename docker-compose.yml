@@ -17,7 +17,9 @@ services:
     environment:
       - node.name=es01
       - cluster.name=docker-es-cluster
-      - cluster.initial_master_nodes=es01
+      # A single node doesn't enforce Elasticsearch's bootstrap checks, so it starts on hosts with the default
+      # vm.max_map_count (65530) instead of crash-looping, e.g. in devboxes, where it can't be raised from compose.
+      - discovery.type=single-node
       - xpack.security.enabled=false
       - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
     mem_limit: 1g
