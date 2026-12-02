@@ -1,4 +1,4 @@
-import { Suspense, useMemo } from 'react'
+import { Suspense } from 'react'
 import { Outlet, useLocation, useMatch } from 'react-router-dom'
 
 import { PluralErrorBoundary } from '../../cd/PluralErrorBoundary'
@@ -20,17 +20,14 @@ export function ResourceCategory({
   const { search } = useLocation()
   const tab = useMatch(`${basePath}/:tab/*`)?.params?.tab ?? ''
 
-  const headerContent = useMemo(
-    () => (
-      <ToolbarTabs
-        directory={directory.map(({ path, label }) => ({
-          label,
-          path: `${basePath}/${path}${search}`,
-        }))}
-        activeFn={(path) => path === `${basePath}/${tab}${search}`}
-      />
-    ),
-    [basePath, directory, search, tab]
+  const headerContent = (
+    <ToolbarTabs
+      directory={directory.map(({ path, label }) => ({
+        label,
+        path: `${basePath}/${path}${search}`,
+      }))}
+      activeFn={(path) => path === `${basePath}/${tab}${search}`}
+    />
   )
 
   useSetPageHeaderContent(headerContent)

@@ -13,7 +13,7 @@ import { PodMetrics } from 'components/cd/cluster/pod/PodMetrics'
 
 import { GqlError } from 'components/utils/Alert'
 
-import { ReactElement, useMemo, useState } from 'react'
+import { ReactElement, useState } from 'react'
 import {
   Outlet,
   useNavigate,
@@ -90,24 +90,19 @@ export function Pod(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: namespace ?? '',
-          url: `${getWorkloadsAbsPath(
-            clusterId
-          )}/${PODS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
-        },
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(clusterId, Kind.Pod, name, namespace),
-        },
-      ],
-      [cluster, clusterId, name, namespace]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: namespace ?? '',
+      url: `${getWorkloadsAbsPath(
+        clusterId
+      )}/${PODS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
+    },
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(clusterId, Kind.Pod, name, namespace),
+    },
+  ])
 
   if (isLoading) {
     return <LoadingIndicator />
@@ -254,13 +249,10 @@ export function PodLogs(): ReactElement<any> {
   const { name = '', namespace = '', clusterId = '' } = useParams()
   const pod = useOutletContext() as Nullable<PodPodDetail>
   const theme = useTheme()
-  const containers: Array<string> = useMemo(
-    () => [
-      ...(pod?.initContainers?.map((c) => c!.name!) ?? []),
-      ...(pod?.containers?.map((c) => c!.name!) ?? []),
-    ],
-    [pod]
-  )
+  const containers: Array<string> = [
+    ...(pod?.initContainers?.map((c) => c!.name!) ?? []),
+    ...(pod?.containers?.map((c) => c!.name!) ?? []),
+  ]
   const [selected, setSelected] = useState<Nullable<Key>>(
     containers.at(0) ?? ''
   )
@@ -304,13 +296,10 @@ export function PodLogs(): ReactElement<any> {
       (query.state.data?.pages?.length ?? 0) > 1 ? false : 30_000,
   })
 
-  const logs = useMemo(
-    () =>
-      data?.pages.flatMap((page) =>
-        page.logs.map((line) => line.content || '').reverse()
-      ) ?? [],
-    [data?.pages]
-  )
+  const logs =
+    data?.pages.flatMap((page) =>
+      page.logs.map((line) => line.content || '').reverse()
+    ) ?? []
   const latestPage = data?.pages.at(-1)
   const isTerminallyTruncated =
     latestPage?.info.truncated && !latestPage.info.hasMore
@@ -394,13 +383,10 @@ export function PodExec(): ReactElement<any> {
   const [searchParams] = useSearchParams()
   const container = searchParams.get('container')
 
-  const containers: Array<string> = useMemo(
-    () => [
-      ...(pod?.initContainers?.map((c) => c!.name!) ?? []),
-      ...(pod?.containers?.map((c) => c!.name!) ?? []),
-    ],
-    [pod]
-  )
+  const containers: Array<string> = [
+    ...(pod?.initContainers?.map((c) => c!.name!) ?? []),
+    ...(pod?.containers?.map((c) => c!.name!) ?? []),
+  ]
   const selected = container ?? containers.at(0) ?? ''
 
   return (

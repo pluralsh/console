@@ -1,5 +1,5 @@
 import { ApolloError } from '@apollo/client'
-import { ReactNode, useMemo, useState } from 'react'
+import { ReactNode, useState } from 'react'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import {
@@ -55,26 +55,23 @@ export default function Navigation({ error }: { error?: ApolloError }) {
   const showDataSelect =
     !error && !isObservabilityPath && !pathname.includes(AUDIT_REL_PATH)
 
-  const directory: Directory = useMemo(
-    () => [
-      { path: WORKLOADS_REL_PATH, label: 'Workloads' },
-      { path: NETWORK_REL_PATH, label: 'Network' },
-      { path: STORAGE_REL_PATH, label: 'Storage' },
-      { path: CONFIGURATION_REL_PATH, label: 'Configuration' },
-      { path: RBAC_REL_PATH, label: 'RBAC' },
-      { path: CLUSTER_REL_PATH, label: 'Cluster' },
-      { path: METRICS_REL_PATH, label: 'Metrics', enabled: metricsEnabled },
-      { path: LOGS_REL_PATH, label: 'Logs', enabled: logsEnabled },
-      { path: CUSTOM_RESOURCES_REL_PATH, label: 'Custom resources' },
-      { path: AUDIT_REL_PATH, label: 'Audit logs' },
-    ],
-    [logsEnabled, metricsEnabled]
-  )
+  const directory: Directory = [
+    { path: WORKLOADS_REL_PATH, label: 'Workloads' },
+    { path: NETWORK_REL_PATH, label: 'Network' },
+    { path: STORAGE_REL_PATH, label: 'Storage' },
+    { path: CONFIGURATION_REL_PATH, label: 'Configuration' },
+    { path: RBAC_REL_PATH, label: 'RBAC' },
+    { path: CLUSTER_REL_PATH, label: 'Cluster' },
+    { path: METRICS_REL_PATH, label: 'Metrics', enabled: metricsEnabled },
+    { path: LOGS_REL_PATH, label: 'Logs', enabled: logsEnabled },
+    { path: CUSTOM_RESOURCES_REL_PATH, label: 'Custom resources' },
+    { path: AUDIT_REL_PATH, label: 'Audit logs' },
+  ]
 
-  const pageHeaderContext = useMemo(
-    () => ({ setHeaderContent, setHeaderAction }),
-    []
-  )
+  const pageHeaderContext = {
+    setHeaderContent,
+    setHeaderAction,
+  }
 
   return (
     <PageWithSidebar

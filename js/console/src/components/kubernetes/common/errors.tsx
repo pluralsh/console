@@ -1,4 +1,4 @@
-import { ReactElement, useCallback, useEffect, useState } from 'react'
+import { ReactElement, useEffect, useState } from 'react'
 import { GraphQLToast } from '@pluralsh/design-system'
 
 import { hash } from '../../../utils/sha'
@@ -13,12 +13,12 @@ function ErrorToast({ errors }: ErrorToastProps): Nullable<ReactElement<any>> {
   const [queue, setQueue] = useState<Array<Error>>(errors?.slice(1) ?? [])
   const [error, setError] = useState<Nullable<Error>>(errors?.at(0))
   const [sha, setSHA] = useState<string>()
-  const onClose = useCallback(() => {
+  const onClose = () => {
     const error = [...queue].shift()
 
     setQueue(queue.slice(1))
     setError(error)
-  }, [queue])
+  }
 
   useEffect(() => {
     calculateSHA(JSON.stringify(error))

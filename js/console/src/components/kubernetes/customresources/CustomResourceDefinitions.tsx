@@ -102,7 +102,7 @@ export default function CustomResourceDefinitions() {
   const cluster = useCluster()
   const pinnedResources = usePinnedResources()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   const { colLabels, colCreationTimestamp } = useDefaultColumns(columnHelper)
   const columns = useMemo(
@@ -124,14 +124,11 @@ export default function CustomResourceDefinitions() {
     [colLabels, colCreationTimestamp]
   )
 
-  const headerContent = useMemo(
-    () => (
-      <PinnedCustomResourceDefinitions
-        cluster={cluster}
-        pinnedResources={pinnedResources}
-      />
-    ),
-    [cluster, pinnedResources]
+  const headerContent = (
+    <PinnedCustomResourceDefinitions
+      cluster={cluster}
+      pinnedResources={pinnedResources}
+    />
   )
 
   useSetPageHeaderContent(headerContent)

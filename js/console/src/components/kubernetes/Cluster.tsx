@@ -7,7 +7,6 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
-  useMemo,
 } from 'react'
 import {
   Navigate,
@@ -139,10 +138,7 @@ export default function Cluster({
   // Variable changes miss the cache, so `data` is empty while the new cluster
   // loads. Keep the previous result on screen so the dashboard doesn't unmount.
   const queryData = data ?? previousData
-  const clusters = useMemo(
-    () => mapExistingNodes(queryData?.clusters),
-    [queryData?.clusters]
-  )
+  const clusters = mapExistingNodes(queryData?.clusters)
   const cluster = selectMatchingCluster(clusterId, [
     data?.cluster,
     queryData?.cluster,
@@ -176,23 +172,15 @@ export default function Cluster({
     refetchInterval: 30_000,
   })
 
-  const namespaceListError = useMemo(
-    () =>
-      getNamespaceListLoadError(
-        namespacesData,
-        namespacesQueryError,
-        namespacesError
-      ),
-    [namespacesData, namespacesQueryError, namespacesError]
+  const namespaceListError = getNamespaceListLoadError(
+    namespacesData,
+    namespacesQueryError,
+    namespacesError
   )
 
-  const namespaces = useMemo(
-    () =>
-      (namespacesData?.namespaces ?? [])
-        .map((namespace) => namespace?.objectMeta?.name)
-        .filter((namespace): namespace is string => !isEmpty(namespace)),
-    [namespacesData?.namespaces]
-  )
+  const namespaces = (namespacesData?.namespaces ?? [])
+    .map((namespace) => namespace?.objectMeta?.name)
+    .filter((namespace): namespace is string => !isEmpty(namespace))
 
   useEffect(() => {
     if (!clusterId || !namespaceListError) return
@@ -204,24 +192,16 @@ export default function Cluster({
     })
   }, [clusterId, namespaceListError, popToast])
 
-  const context = useMemo(
-    () =>
-      ({
-        clusters,
-        refetch,
-        cluster,
-        namespaces,
-      }) as ClusterContextT,
-    [clusters, refetch, cluster, namespaces]
-  )
+  const context = {
+    clusters,
+    refetch,
+    cluster,
+    namespaces,
+  } as ClusterContextT
 
-  const defaultClusterId = useMemo(
-    () =>
-      getDefaultKubernetesClusterId(
-        clusters,
-        sessionStorage.getItem(LAST_SELECTED_CLUSTER_KEY)
-      ),
-    [clusters]
+  const defaultClusterId = getDefaultKubernetesClusterId(
+    clusters,
+    sessionStorage.getItem(LAST_SELECTED_CLUSTER_KEY)
   )
 
   useLayoutEffect(() => {

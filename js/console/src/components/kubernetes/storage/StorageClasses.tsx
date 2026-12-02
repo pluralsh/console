@@ -59,7 +59,7 @@ const colParameters = columnHelper.accessor(
 export default function StorageClasses() {
   const cluster = useCluster()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   const { colAction, colName, colLabels, colCreationTimestamp } =
     useDefaultColumns(columnHelper)
