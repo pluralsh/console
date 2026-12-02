@@ -38,7 +38,7 @@ import styled from 'styled-components'
 import { isNonNullable } from 'utils/isNonNullable'
 import {
   AI_SUBSCRIPTIONS_ABS_PATH,
-  useSwitchToProxy,
+  useSwitchBilling,
 } from './devboxCredentials'
 import { attributeInteractions, findToolCall } from './devboxApprovals'
 import { useFollowBottom } from './useFollowBottom'
@@ -187,7 +187,7 @@ export function DevboxThreadPane({
   const agent = findAgent(instance.devbox, thread.agent)
   const proxyBilled = isProxyBilled(instance, thread.agent)
   const proxyModelIds = agent?.models?.filter(isNonNullable).map((m) => m.id)
-  const switchToProxy = useSwitchToProxy()
+  const switchToProxy = useSwitchBilling()
   const { popToast } = useSimpleToast()
   const [switchingModel, setSwitchingModel] =
     useState<Nullable<{ configId: string; value: string }>>(null)
@@ -472,7 +472,7 @@ export function ThreadErrorBanner({
   instance: DevboxInstanceFragment
 }) {
   const { popToast } = useSimpleToast()
-  const switchToProxy = useSwitchToProxy()
+  const switchToProxy = useSwitchBilling()
   const [switching, setSwitching] = useState(false)
   const info = describeThreadError(thread)
   if (!info) return null
