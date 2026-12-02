@@ -194,10 +194,12 @@ func TestHealthLoopAdoptsAnActorWokenOutsideTheGateway(t *testing.T) {
 	if inst.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED {
 		t.Fatal("adopted an actor seen running only once")
 	}
-	h.clock.advance(h.g.cfg.HealthInterval)
-	h.g.healthPass(context.Background())
-
+	// then pass once per interval, as the live loop does, until it adopts the actor: a single pass isn't guaranteed to,
+	// since the suspend can still hold the instance's lock (passes skip a held instance) and a background actor check
+	// that read the actor before it woke can land late and restart how long it has been seen running
 	h.eventually("running", func() bool {
+		h.clock.advance(h.g.cfg.HealthInterval)
+		h.g.healthPass(context.Background())
 		return inst.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING && inst.forwarder() != nil
 	})
 	if after, _, _, _ := h.daemon.snapshot(); after <= inits {
