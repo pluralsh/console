@@ -47,6 +47,11 @@ const REOPEN_FALLBACK_URL = 'https://www.google.com/'
 // The box answers once it has asked Chromium for the tab, not once a window
 // shows, so a reopen fails if the screen isn't back by then.
 const REOPEN_TIMEOUT_MS = 15_000
+// Older boxes open the tab but never answer, so the console refits the new
+// window onto the screen on a schedule rather than waiting for the reply.
+const REOPEN_REFIT_MS = [1000, 2500, 5000]
+// how an older box's unanswered reopen fails; the tab still opens
+const UNANSWERED_REOPEN = /dropped mid-request/
 
 export type DevboxBrowserPlacement = 'panel' | 'main'
 
@@ -241,19 +246,31 @@ function DevboxVnc({
   // set synchronously, so clicks while a reopen is pending don't each open a tab
   const reopenPending = useRef(false)
   const reopenTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const refitTimers = useRef<ReturnType<typeof setTimeout>[]>([])
   const refitPending = useRef(false)
   const { popToast } = useSimpleToast()
   const picked = useRef({ onPick, popToast })
   useEffect(() => {
     picked.current = { onPick, popToast }
   })
+  const clearRefits = () => {
+    refitTimers.current.forEach(clearTimeout)
+    refitTimers.current = []
+  }
   const endReopen = (error: Nullable<string>) => {
     clearTimeout(reopenTimer.current)
+    clearRefits()
     reopenPending.current = false
     setReopening(false)
     setReopenError(error)
   }
-  useEffect(() => () => clearTimeout(reopenTimer.current), [])
+  useEffect(
+    () => () => {
+      clearTimeout(reopenTimer.current)
+      refitTimers.current.forEach(clearTimeout)
+    },
+    []
+  )
 
   useEffect(() => {
     let disposed = false
@@ -337,21 +354,24 @@ function DevboxVnc({
           endReopen("The browser didn't open. Click the icon to try again."),
         REOPEN_TIMEOUT_MS
       )
-      openStream({ kind: 'vnc', url: REOPEN_URL })
+      // this view is hidden, so the box never refits the new tab onto the
+      // screen by itself; ask with the size it last had
+      const fit = () => clientRef.current?.refit?.()
+      const open = (url: string) => {
+        clearRefits()
+        refitTimers.current = REOPEN_REFIT_MS.map((ms) => setTimeout(fit, ms))
+        return openStream({ kind: 'vnc', url })
+      }
+      open(REOPEN_URL)
         .catch((e) => {
           if (!/http\(s\) urls/.test((e as Error).message)) throw e
-          return openStream({ kind: 'vnc', url: REOPEN_FALLBACK_URL })
+          return open(REOPEN_FALLBACK_URL)
         })
-        .then(() => {
-          // the new tab exists, but this view is hidden so the box never
-          // refits it onto the screen; ask with the size it last had
-          const fit = () => clientRef.current?.refit?.()
-          fit()
-          setTimeout(fit, 800)
-        })
+        .then(fit)
         .catch((e) => {
-          if (reopenPending.current)
-            endReopen(`Couldn't open the browser: ${(e as Error).message}`)
+          const message = (e as Error).message
+          if (reopenPending.current && !UNANSWERED_REOPEN.test(message))
+            endReopen(`Couldn't open the browser: ${message}`)
         })
     } else clientRef.current?.focus()
   }

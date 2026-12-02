@@ -217,6 +217,38 @@ describe('DevboxBrowserView', () => {
     expect(screen.queryByText(/Couldn't open the browser/)).toBeNull()
   })
 
+  it("fits a reopened window even when an older box doesn't answer", async () => {
+    openStream.mockResolvedValueOnce(voxlTicket)
+    renderView()
+    await waitFor(() => expect(voxl.onBlank).not.toBeNull())
+    vi.useFakeTimers()
+    try {
+      act(() => voxl.onBlank?.(true))
+      let drop: (e: Error) => void = () => {}
+      openStream.mockReturnValueOnce(
+        new Promise((_, reject) => {
+          drop = reject
+        })
+      )
+      const refits = voxl.refits
+      fireEvent.click(screen.getByRole('button', { name: 'Open browser' }))
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+      expect(voxl.refits).toBeGreaterThan(refits)
+      await act(async () =>
+        drop(
+          new Error(
+            "the connection to the devbox's cluster dropped mid-request; try again"
+          )
+        )
+      )
+      expect(screen.queryByText(/Couldn't open the browser/)).toBeNull()
+      act(() => voxl.onBlank?.(false))
+      expect(screen.queryByRole('button', { name: 'Open browser' })).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("says when a reopened window doesn't show, and lets it be retried", async () => {
     openStream.mockResolvedValueOnce(voxlTicket)
     renderView()
