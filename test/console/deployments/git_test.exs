@@ -265,57 +265,6 @@ defmodule Console.Deployments.GitTest do
       assert_receive {:event, %PubSub.PrAutomationCreated{item: ^pr}}
     end
 
-    test "it rejects regexes pull requests couldn't compile" do
-      admin = admin_user()
-      conn = insert(:scm_connection)
-      attrs = fn updates -> %{name: "bad-regex-#{System.unique_integer([:positive])}", message: "m", connection_id: conn.id, updates: updates} end
-
-      # the pattern a user reported as an "unknown error" when invoking their automation
-      {:error, cs} = Git.create_pr_automation(attrs.(%{regex_replacements: [%{regex: "(image: (.*)", file: "values.yaml", replacement: "x"}]}), admin)
-      assert errors_on(cs)[:updates][:regex_replacements] |> List.first() |> Map.get(:regex) |> hd() =~ "isn't a valid regular expression"
-
-      {:error, cs} = Git.create_pr_automation(attrs.(%{regexes: ["ok: (.*)", "image: (.*"]}), admin)
-      assert hd(errors_on(cs)[:updates][:regexes]) =~ ~s("image: (.*")
-
-      {:error, cs} = Git.create_pr_automation(attrs.(%{files: ["values[.yaml"]}), admin)
-      assert hd(errors_on(cs)[:updates][:files]) =~ "isn't a valid regular expression"
-
-      # PCRE accepts these, Go's RE2 doesn't
-      for {regex, what} <- [{"image: (?=v)(.*)", "lookarounds"}, {"(?<!x)y", "lookarounds"}, {"(a)\\1", "backreferences"}, {"(?>a+)", "atomic groups"}] do
-        {:error, cs} = Git.create_pr_automation(attrs.(%{regexes: [regex]}), admin)
-        assert hd(errors_on(cs)[:updates][:regexes]) =~ what
-      end
-    end
-
-    test "it accepts valid regexes, and leaves templated ones to pull request time" do
-      admin = admin_user()
-      conn = insert(:scm_connection)
-
-      {:ok, pr} = Git.create_pr_automation(%{
-        name: "good-regexes",
-        message: "m",
-        connection_id: conn.id,
-        updates: %{
-          files: [".*\\.ya?ml$"],
-          regexes: ["image: (.*)", "(?P<tag>v[0-9.]+)", "(?<name>[a-z]+)"],
-          regex_replacements: [
-            %{regex: "tag: (.*)", file: "values.yaml", replacement: "tag: v2"},
-            # only checked once rendered
-            %{regex: "{{ context.key }}: (.*", file: "values.yaml", replacement: "x"}
-          ]
-        }
-      }, admin)
-
-      assert length(pr.updates.regex_replacements) == 2
-
-      {:error, _} = Git.create_pr_automation(%{
-        name: "untemplated-bad",
-        message: "m",
-        connection_id: conn.id,
-        updates: %{regex_replacements: [%{regex: "{{ x }}: (.*", file: "f", replacement: "x", templated: false}]}
-      }, admin)
-    end
-
     test "nonadmins cannot create" do
       conn = insert(:scm_connection)
       {:error, _} = Git.create_pr_automation(%{

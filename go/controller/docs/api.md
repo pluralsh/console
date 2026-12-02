@@ -4544,9 +4544,11 @@ _Appears in:_
 
 PrAutomationUpdateConfiguration defines how to modify existing files in the target repository.
 
-Its regexes are compiled with Go's RE2 when a pull request is created; the validation rules below compile them
-with RE2 too (CEL's matches), so an invalid one is rejected when the resource is applied rather than failing every
-pull request it creates.
+Its regexes are compiled with Go's RE2 when a pull request is created (`plural pr template`). CEL has no "is this a
+valid regex" function, but its matches compiles its pattern with RE2 as well and errors on an invalid one, which
+rejects the resource; so each rule below asks whether matching with the pattern yields a bool, which is only false
+when the pattern doesn't compile. Files are templated before they're compiled, so one with template markers ({{ or
+{%) can only be checked once rendered, at pull request time; regexes aren't templated.
 
 
 
@@ -4884,8 +4886,9 @@ _Appears in:_
 
 RegexReplacement defines a specific find-and-replace operation using regular expressions.
 
-The regex must be a valid Go (RE2) regular expression. A templated one (the default) holding template markers
-({{ or {%) can only be checked once rendered, when a pull request is created, so it's validated only without them.
+The regex must be a valid Go (RE2) regular expression; see PrAutomationUpdateConfiguration for how that's checked.
+Pull requests template it before compiling it (whatever templated says), so one with template markers ({{ or {%)
+is only checked once rendered.
 
 
 

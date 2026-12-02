@@ -814,8 +814,9 @@ spec:
                       description: |-
                         RegexReplacement defines a specific find-and-replace operation using regular expressions.
 
-                        The regex must be a valid Go (RE2) regular expression. A templated one (the default) holding template markers
-                        ({{ or {%) can only be checked once rendered, when a pull request is created, so it's validated only without them.
+                        The regex must be a valid Go (RE2) regular expression; see PrAutomationUpdateConfiguration for how that's checked.
+                        Pull requests template it before compiling it (whatever templated says), so one with template markers ({{ or {%)
+                        is only checked once rendered.
                       properties:
                         file:
                           description: File this replacement will work on.
@@ -839,9 +840,8 @@ spec:
                       type: object
                       x-kubernetes-validations:
                       - message: regex must be a valid Go (RE2) regular expression
-                        rule: (!has(self.templated) || self.templated) && (self.regex.contains('{{')
-                          || self.regex.contains('{%')) || 'a'.matches(self.regex)
-                          || !'a'.matches(self.regex)
+                        rule: self.regex.contains('{{') || self.regex.contains('{%')
+                          || type('a'.matches(self.regex)) == bool
                     maxItems: 256
                     type: array
                   regexes:
@@ -891,11 +891,11 @@ spec:
                 type: object
                 x-kubernetes-validations:
                 - message: regexes must be valid Go (RE2) regular expressions
-                  rule: '!has(self.regexes) || self.regexes.all(r, ''a''.matches(r)
-                    || !''a''.matches(r))'
+                  rule: '!has(self.regexes) || self.regexes.all(r, type(''a''.matches(r))
+                    == bool)'
                 - message: files must be valid Go (RE2) regular expressions
-                  rule: '!has(self.files) || self.files.all(f, ''a''.matches(f) ||
-                    !''a''.matches(f))'
+                  rule: '!has(self.files) || self.files.all(f, f.contains(''{{'')
+                    || f.contains(''{%'') || type(''a''.matches(f)) == bool)'
               vendor:
                 description: Software vendoring logic to perform in this PR
                 properties:

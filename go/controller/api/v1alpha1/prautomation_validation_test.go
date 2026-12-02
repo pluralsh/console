@@ -89,11 +89,18 @@ func TestPrAutomationRegexValidation(t *testing.T) {
 		rejected(t, err, "regex must be a valid Go (RE2) regular expression")
 	})
 
-	t.Run("a non-templated replacement is checked even with template markers", func(t *testing.T) {
+	t.Run("patterns pull requests template are left until rendered", func(t *testing.T) {
+		// `plural pr template` renders regex replacements (whatever templated says) and file patterns before
+		// compiling them, so they can only be checked then; regexes aren't templated, so they're always checked
 		err := apply(&v1alpha1.PrAutomationUpdateConfiguration{
+			Files:             []*string{ptr.To(`{{ context.dir }}/values[.yaml`)},
 			RegexReplacements: []v1alpha1.RegexReplacement{{Regex: `{{ x }}: (.*`, File: "values.yaml", Replacement: "x", Templated: ptr.To(false)}},
 		})
-		rejected(t, err, "regex must be a valid Go (RE2) regular expression")
+		if err != nil {
+			t.Fatalf("templated patterns rejected before they could be rendered: %v", err)
+		}
+		err = apply(&v1alpha1.PrAutomationUpdateConfiguration{Regexes: []*string{ptr.To(`{{ x }}: (.*`)}})
+		rejected(t, err, "regexes must be valid Go (RE2) regular expressions")
 	})
 
 	t.Run("PCRE-only syntax RE2 can't compile is rejected", func(t *testing.T) {
