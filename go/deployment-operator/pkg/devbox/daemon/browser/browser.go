@@ -6,6 +6,7 @@
 package browser
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"log/slog"
 	"math"
 	"net"
+	"net/http"
 	neturl "net/url"
 	"os"
 	"os/exec"
@@ -489,14 +491,24 @@ func (b *Browser) watch(p *proc.Process) {
 
 // open asks Chromium to open a URL in a new tab.
 func (b *Browser) open(ctx context.Context, target string) {
-	c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", b.internalCDPPort()), 2*time.Second)
+	d := net.Dialer{Timeout: 2 * time.Second}
+	c, err := d.DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", b.internalCDPPort()))
 	if err != nil {
 		return
 	}
 	defer c.Close()
+	// Chromium can hold the connection open after answering, so read one response rather than to EOF.
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
 	req := fmt.Sprintf("PUT /json/new?%s HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", neturl.QueryEscape(target))
-	_, _ = c.Write([]byte(req))
-	_, _ = io.Copy(io.Discard, io.LimitReader(c, 64<<10))
+	if _, err := c.Write([]byte(req)); err != nil {
+		return
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+	if err != nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	_ = resp.Body.Close()
 }
 
 // Stop stops the browser stack.
