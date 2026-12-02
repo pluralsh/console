@@ -1,4 +1,4 @@
-import { ReactNode, createContext, useContext, useMemo } from 'react'
+import { ReactNode, createContext, useContext } from 'react'
 import { type ImmerReducer, useImmerReducer } from 'use-immer'
 
 type DocPageState = {
@@ -55,18 +55,17 @@ export const useDocPageContext = () => {
 export function DocPageContextProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useImmerReducer(reducer, defaultState)
 
-  const contextVal = useMemo(
-    () => ({
-      ...state,
-      scrollToHash: (hash: string) => {
-        dispatch({ type: 'scrollToHash', payload: hash })
-      },
-      setHash: (hash: string) => {
-        dispatch({ type: 'setHash', payload: hash })
-      },
-    }),
-    [dispatch, state]
-  )
+  const contextVal = {
+    ...state,
+
+    scrollToHash: (hash: string) => {
+      dispatch({ type: 'scrollToHash', payload: hash })
+    },
+
+    setHash: (hash: string) => {
+      dispatch({ type: 'setHash', payload: hash })
+    },
+  }
 
   return (
     <DocPageContext.Provider value={contextVal}>

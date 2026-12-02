@@ -86,7 +86,7 @@ function getOutputsJson(outputs: StackOutputT[]) {
 }
 
 function CopyOutputsButton({ outputs }: { outputs: StackOutputT[] }) {
-  const outputsJson = useMemo(() => getOutputsJson(outputs), [outputs])
+  const outputsJson = getOutputsJson(outputs)
   const { copied, handleCopy } = useCopyText(outputsJson, 1000)
 
   return (
@@ -138,12 +138,10 @@ export default function StackOutput() {
   const [filterString, setFilterString] = useState('')
   const debouncedFilterString = useDebounce(filterString, 100)
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getBreadcrumbs(stack.id, stack.name), { label: 'output' }],
-      [stack]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(stack.id, stack.name),
+    { label: 'output' },
+  ])
 
   const { data, loading } = useStackOutputQuery({
     variables: { id: stack.id ?? '' },

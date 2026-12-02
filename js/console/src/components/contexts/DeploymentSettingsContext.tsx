@@ -109,22 +109,20 @@ export function useAiModels(): {
 export function useAvailableAiModelOptions(): WorkbenchJobModelAttributes[] {
   const { availableModels } = use(DeploymentSettingsContext)
 
-  return useMemo(() => {
-    const seen = new Set<string>()
+  const seen = new Set<string>()
 
-    return (availableModels ?? []).flatMap((option) => {
-      const provider = option?.provider
-      const model = option?.model?.trim()
-      if (!provider || !model) return []
+  return (availableModels ?? []).flatMap((option) => {
+    const provider = option?.provider
+    const model = option?.model?.trim()
+    if (!provider || !model) return []
 
-      const key = `${provider}:${model}`
-      if (seen.has(key)) return []
+    const key = `${provider}:${model}`
+    if (seen.has(key)) return []
 
-      seen.add(key)
+    seen.add(key)
 
-      return [{ provider, model }]
-    })
-  }, [availableModels])
+    return [{ provider, model }]
+  })
 }
 
 export function useLogsEnabled() {
@@ -188,20 +186,12 @@ export function DeploymentSettingsProvider({
     errorPolicy: 'all',
   })
 
-  const providerValue = useMemo(
-    () => ({
-      data: data?.deploymentSettings,
-      defaultModels: data?.defaultModels,
-      availableModels: data?.availableModels,
-      loading,
-    }),
-    [
-      data?.availableModels,
-      data?.defaultModels,
-      data?.deploymentSettings,
-      loading,
-    ]
-  )
+  const providerValue = {
+    data: data?.deploymentSettings,
+    defaultModels: data?.defaultModels,
+    availableModels: data?.availableModels,
+    loading,
+  }
 
   return (
     <DeploymentSettingsContext value={providerValue}>

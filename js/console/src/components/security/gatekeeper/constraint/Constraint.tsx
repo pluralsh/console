@@ -2,7 +2,7 @@ import {
   PolicyConstraintQuery,
   usePolicyConstraintQuery,
 } from 'generated/graphql'
-import { useMemo } from 'react'
+
 import { Outlet, useLocation, useParams } from 'react-router-dom'
 import {
   GATEKEEPER_AFFECTED_RESOURCES_PATH,
@@ -30,30 +30,24 @@ function Constraint() {
 
   const policy = data?.policyConstraint
 
-  const ctx: ConstraintContextType = useMemo(
-    () => ({
-      policy,
-      loading,
-    }),
-    [policy, loading]
-  )
+  const ctx: ConstraintContextType = {
+    policy,
+    loading,
+  }
 
-  const tabs = useMemo(
-    () => [
-      {
-        label: 'Details',
-        path: getGatekeeperPath({ constraintId, tab: GATEKEEPER_DETAILS_PATH }),
-      },
-      {
-        label: 'Affected resources',
-        path: getGatekeeperPath({
-          constraintId,
-          tab: GATEKEEPER_AFFECTED_RESOURCES_PATH,
-        }),
-      },
-    ],
-    [constraintId]
-  )
+  const tabs = [
+    {
+      label: 'Details',
+      path: getGatekeeperPath({ constraintId, tab: GATEKEEPER_DETAILS_PATH }),
+    },
+    {
+      label: 'Affected resources',
+      path: getGatekeeperPath({
+        constraintId,
+        tab: GATEKEEPER_AFFECTED_RESOURCES_PATH,
+      }),
+    },
+  ]
 
   return (
     <PageColumnSC>

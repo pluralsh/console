@@ -1,4 +1,4 @@
-import { ReactNode, useMemo } from 'react'
+import { ReactNode } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import {
   CheckIcon,
@@ -43,7 +43,7 @@ const colSecret = columnHelper.accessor((o) => o.secret, {
 })
 
 function useColumns(): Array<object> {
-  return useMemo(() => [colName, colValue, colSecret], [])
+  return [colName, colValue, colSecret]
 }
 
 export default function StackRunOutput(): ReactNode {

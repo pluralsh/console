@@ -22,8 +22,6 @@ import {
   ReactNode,
   SetStateAction,
   use,
-  useCallback,
-  useMemo,
 } from 'react'
 import { useLocation } from 'react-router-dom'
 import styled, { useTheme } from 'styled-components'
@@ -90,10 +88,10 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
     'sidebar-expanded',
     false
   )
-  const ctx = useMemo(
-    () => ({ isExpanded, setIsExpanded }),
-    [isExpanded, setIsExpanded]
-  )
+  const ctx = {
+    isExpanded,
+    setIsExpanded,
+  }
   return <SidebarContext value={ctx}>{children}</SidebarContext>
 }
 
@@ -235,38 +233,25 @@ export function Sidebar() {
   const { featureFlags } = use(FeatureFlagContext)
   const { pathname } = useLocation()
   const theme = useTheme()
-  const isActive = useCallback(
-    (menuItem: MenuItemPath) => isActiveMenuItem(menuItem, pathname),
-    [pathname]
-  )
+  const isActive = (menuItem: MenuItemPath) =>
+    isActiveMenuItem(menuItem, pathname)
   const isCDEnabled = useCDEnabled({ redirect: false })
   const defaultCDPath = useDefaultCDPath()
   const updateAvailable = useApplicationUpdateAvailable()
 
-  const menuItems = useMemo(
-    () =>
-      getMenuItems({
-        isSandbox: !!configuration?.isSandbox,
-        isCDEnabled,
-        featureFlags,
-        cdPath: defaultCDPath,
-        personaConfig: personaConfiguration,
-        homeIcon: (
-          <SidebarLogoSC
-            src={theme.mode === 'light' ? APP_ICON_LIGHT : APP_ICON_DARK}
-            alt="Plural console"
-          />
-        ),
-      }),
-    [
-      configuration?.isSandbox,
-      isCDEnabled,
-      featureFlags,
-      defaultCDPath,
-      personaConfiguration,
-      theme.mode,
-    ]
-  )
+  const menuItems = getMenuItems({
+    isSandbox: !!configuration?.isSandbox,
+    isCDEnabled,
+    featureFlags,
+    cdPath: defaultCDPath,
+    personaConfig: personaConfiguration,
+    homeIcon: (
+      <SidebarLogoSC
+        src={theme.mode === 'light' ? APP_ICON_LIGHT : APP_ICON_DARK}
+        alt="Plural console"
+      />
+    ),
+  })
 
   if (!me) return null
 

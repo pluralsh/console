@@ -1,11 +1,5 @@
 import { useDebounce } from '@react-hooks-library/core'
-import {
-  Dispatch,
-  SetStateAction,
-  useCallback,
-  useEffect,
-  useState,
-} from 'react'
+import { Dispatch, SetStateAction, useEffect, useState } from 'react'
 
 const identity = (x: any) => x
 
@@ -16,7 +10,7 @@ function usePersistedState<T>(
   debounceMs: number = 0, // optional debounce, if 0 then will persist immediately on state change
   parser = identity
 ): [T, Dispatch<SetStateAction<T>>] {
-  const getLocalStorageValue = useCallback(() => {
+  const getLocalStorageValue = () => {
     try {
       const item = localStorage.getItem(`plural-${key}`)
       if (item) return parser(JSON.parse(item))
@@ -24,7 +18,7 @@ function usePersistedState<T>(
       console.error('Error on localStorage.getItem of', key, e)
     }
     return defaultValue
-  }, [key, defaultValue, parser])
+  }
 
   const [state, setState] = useState<T>(getLocalStorageValue())
   const debouncedState = useDebounce(state, debounceMs)

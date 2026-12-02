@@ -2,7 +2,7 @@ import { Flex } from '@pluralsh/design-system'
 import { ansiToJson } from 'anser'
 import { textStyle } from 'components/utils/AnsiText'
 import escapeCarriageReturn from 'escape-carriage'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import styled, { useTheme } from 'styled-components'
 
 function CommandLogLine({ line, number, follow }) {
@@ -10,14 +10,10 @@ function CommandLogLine({ line, number, follow }) {
   const mounted = useRef<any>(undefined)
   const lineRef = useRef<any>(undefined)
 
-  const blocks = useMemo(
-    () =>
-      ansiToJson(escapeCarriageReturn(line), {
-        json: true,
-        remove_empty: true,
-      }),
-    [line]
-  )
+  const blocks = ansiToJson(escapeCarriageReturn(line), {
+    json: true,
+    remove_empty: true,
+  })
 
   useEffect(() => {
     if (!mounted.current && follow && lineRef && lineRef.current)

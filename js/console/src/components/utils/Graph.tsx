@@ -161,14 +161,10 @@ export const Graph = memo(function Graph({
   }, [graph, markers, yTickBase])
   const [plotRef, { width: chartWidth, height: chartHeight }] =
     useChartSize<HTMLDivElement>()
-  const left = useMemo(
-    () =>
-      yAxisLabelsWidth(
-        yAxis.ticks.map((tick) =>
-          String(typeof yFormat === 'function' ? yFormat(tick) : tick)
-        )
-      ),
-    [yAxis, yFormat]
+  const left = yAxisLabelsWidth(
+    yAxis.ticks.map((tick) =>
+      String(typeof yFormat === 'function' ? yFormat(tick) : tick)
+    )
   )
   const xAxis = useMemo(() => {
     const window = timeWindow ?? dataWindow(graph)
@@ -178,14 +174,11 @@ export const Graph = memo(function Graph({
       overhangPx: { left, right },
     })
   }, [chartWidth, graph, left, timeWindow])
-  const margin = useMemo(
-    () => ({
-      ...GRAPH_MARGIN,
-      left,
-      right: xAxisOverhang(xAxis?.labelChars ?? DEFAULT_X_LABEL_CHARS),
-    }),
-    [left, xAxis]
-  )
+  const margin = {
+    ...GRAPH_MARGIN,
+    left,
+    right: xAxisOverhang(xAxis?.labelChars ?? DEFAULT_X_LABEL_CHARS),
+  }
 
   if (graph.length === 0) return <CaptionP>no data</CaptionP>
 

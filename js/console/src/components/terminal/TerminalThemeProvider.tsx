@@ -1,4 +1,4 @@
-import { ReactNode, useMemo } from 'react'
+import { ReactNode } from 'react'
 
 import usePersistedState from 'components/hooks/usePersistedState'
 
@@ -13,10 +13,10 @@ function TerminalThemeProvider({ children }: { children: ReactNode }) {
     THEME_KEY,
     'dark_pastel'
   )
-  const terminalThemeValue = useMemo<TerminalThemeContextValue>(
-    () => [terminalTheme, setTerminalTheme],
-    [terminalTheme, setTerminalTheme]
-  )
+  const terminalThemeValue: TerminalThemeContextValue = [
+    terminalTheme,
+    setTerminalTheme,
+  ]
 
   return (
     <TerminalThemeContext value={terminalThemeValue}>

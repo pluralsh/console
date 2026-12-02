@@ -14,7 +14,6 @@ import { formatDateTime } from 'utils/datetime'
 
 import { useTheme } from 'styled-components'
 
-import { useMemo } from 'react'
 import {
   GATEKEEPER_ABS_PATH,
   GATEKEEPER_DETAILS_PATH,
@@ -30,17 +29,12 @@ function ConstraintDetails() {
 
   const { policy } = useOutletContext<ConstraintContextType>()
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        { label: `${SECURITY_REL_PATH}`, url: `${SECURITY_ABS_PATH}}` },
-        { label: GATEKEEPER_REL_PATH, url: `${GATEKEEPER_ABS_PATH}` },
-        { label: policy?.name || '' },
-        { label: GATEKEEPER_DETAILS_PATH },
-      ],
-      [policy?.name]
-    )
-  )
+  useSetBreadcrumbs([
+    { label: `${SECURITY_REL_PATH}`, url: `${SECURITY_ABS_PATH}}` },
+    { label: GATEKEEPER_REL_PATH, url: `${GATEKEEPER_ABS_PATH}` },
+    { label: policy?.name || '' },
+    { label: GATEKEEPER_DETAILS_PATH },
+  ])
 
   if (!policy) {
     return <EmptyState message="Policy details not found" />

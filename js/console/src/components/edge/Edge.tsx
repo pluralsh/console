@@ -2,7 +2,7 @@ import { useSetBreadcrumbs } from '@pluralsh/design-system'
 import { PageColumnSC } from 'components/layout/PageLayout'
 import { PageToolbar } from 'components/layout/PageToolbar'
 import { ResponsivePageFullWidth } from 'components/utils/layout/ResponsivePageFullWidth'
-import { ReactNode, Suspense, useMemo, useState } from 'react'
+import { ReactNode, Suspense, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 
 import { EDGE_ABS_PATH, EDGE_BASE_CRUMBS } from '../../routes/edgeRoutes.tsx'
@@ -16,21 +16,14 @@ export default function Edge(): ReactNode {
   const directory = useDirectory()
   const tab = useCurrentTab()
 
-  const pageHeaderContext = useMemo(
-    () => ({
-      setHeaderContent,
-    }),
-    []
-  )
+  const pageHeaderContext = {
+    setHeaderContent,
+  }
 
-  const tabs = useMemo(
-    () =>
-      directory.map(({ label, path }) => ({
-        label,
-        path: `${EDGE_ABS_PATH}/${path}`,
-      })),
-    [directory]
-  )
+  const tabs = directory.map(({ label, path }) => ({
+    label,
+    path: `${EDGE_ABS_PATH}/${path}`,
+  }))
 
   useSetBreadcrumbs(EDGE_BASE_CRUMBS)
 

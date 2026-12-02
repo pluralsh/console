@@ -7,7 +7,7 @@ import {
   Input,
   Modal,
 } from '@pluralsh/design-system'
-import { type ComponentProps, ReactNode, useCallback } from 'react'
+import { type ComponentProps, ReactNode } from 'react'
 import { useTheme } from 'styled-components'
 
 import {
@@ -72,20 +72,17 @@ function EditScmConnectionModalBase({
   })
 
   const allowSubmit = hasUpdates && isValidScmForm(formState, false)
-  const onSubmit = useCallback(
-    (e) => {
-      e.preventDefault()
-      if (allowSubmit) {
-        mutation({
-          variables: {
-            id: scmConnection.id,
-            attributes: sanitizeScmAttributes(formState),
-          },
-        })
-      }
-    },
-    [allowSubmit, formState, mutation, scmConnection.id]
-  )
+  const onSubmit = (e) => {
+    e.preventDefault()
+    if (allowSubmit) {
+      mutation({
+        variables: {
+          id: scmConnection.id,
+          attributes: sanitizeScmAttributes(formState),
+        },
+      })
+    }
+  }
 
   return (
     <Modal

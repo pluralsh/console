@@ -99,10 +99,10 @@ export function Flows() {
     { q: debouncedSearchString, ...filterVars }
   )
 
-  const flows = useMemo(() => mapExistingNodes(data?.flows), [data])
-  const statusCounts = useMemo(
-    () => toCounts(data?.flowServiceCounts, (entry) => entry.status),
-    [data]
+  const flows = mapExistingNodes(data?.flows)
+  const statusCounts = toCounts(
+    data?.flowServiceCounts,
+    (entry) => entry.status
   )
   const hasActiveSearch = !!debouncedSearchString
   const isSearchPending =

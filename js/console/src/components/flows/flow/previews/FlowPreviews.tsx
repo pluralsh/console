@@ -46,18 +46,13 @@ export function FlowPreviews() {
   }
 
   useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <Button
-          secondary
-          small
-          onClick={() => setShowModal(true)}
-        >
-          Spawn a PR preview
-        </Button>
-      ),
-      []
-    )
+    <Button
+      secondary
+      small
+      onClick={() => setShowModal(true)}
+    >
+      Spawn a PR preview
+    </Button>
   )
 
   const { data, loading, error, pageInfo, fetchNextPage, setVirtualSlice } =
