@@ -293,6 +293,8 @@ type fakeIngest struct {
 	scmLookups int
 	// refuseResets fails status reports that reset the index, as an unreachable console would.
 	refuseResets bool
+	// refuseReport, when set, fails the status reports it returns true for, as an unreachable console would.
+	refuseReport func(*devboxv1.ReportInstanceStatusRequest) bool
 }
 
 func (f *fakeIngest) record(s string) {
@@ -320,6 +322,9 @@ func (f *fakeIngest) ReportInstanceStatus(_ context.Context, req *devboxv1.Repor
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.refuseResets && req.GetIndexReset() {
+		return nil, errors.New("console unavailable")
+	}
+	if f.refuseReport != nil && f.refuseReport(req) {
 		return nil, errors.New("console unavailable")
 	}
 	f.record("status:" + req.GetStatus().String())

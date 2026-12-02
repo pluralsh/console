@@ -102,6 +102,11 @@ type Instance struct {
 	// started filling it again; reverts counts markReverted, so a report only clears the reset it carried.
 	resetting sync.Mutex
 	reverts   uint64
+	// pendingReport is a status report console didn't acknowledge that nothing else would repair (see
+	// reportSuspended): the health loop resends it until console accepts it or a newer status supersedes it.
+	// retryingReport keeps those resends from overlapping.
+	pendingReport  *devboxv1.ReportInstanceStatusRequest
+	retryingReport sync.Mutex
 	// homeRemounted is when remountHome last resumed the instance.
 	homeRemounted time.Time
 	// waking is the resume in flight, shared by every caller that needs the instance running.

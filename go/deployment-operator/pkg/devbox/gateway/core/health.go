@@ -51,6 +51,7 @@ func (g *Gateway) healthPass(ctx context.Context) {
 			continue
 		}
 		g.retryReset(inst)
+		g.retryReport(inst)
 		ref := inst.ref()
 		// an empty atespace lists every atespace's actors
 		if ref.Name == "" || ref.Atespace == "" {

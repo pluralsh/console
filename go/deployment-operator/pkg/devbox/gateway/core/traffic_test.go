@@ -94,3 +94,76 @@ func TestResumeReportsResumingAndFailure(t *testing.T) {
 		t.Fatalf("gateway status = %s", st)
 	}
 }
+
+// Console hears "resuming" when a wake starts, and only the failure report brings it back. If console misses that
+// report, the health loop resends it until console takes it: nothing else would (heartbeats don't carry the status,
+// and an explicit resume of a "resuming" instance doesn't reach the gateway), leaving it "resuming" for good.
+func TestAFailedResumeReportConsoleMissedIsResent(t *testing.T) {
+	h := newHarness(t, nil)
+	inst := h.running("inst-1")
+	req := &devboxv1.InstanceActionRequest{InstanceId: "inst-1"}
+	if _, err := h.g.SuspendInstance(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	h.eventually("suspended", func() bool { return inst.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED })
+
+	failure := func(r *devboxv1.ReportInstanceStatusRequest) bool {
+		return r.GetStatus() == devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED && strings.HasPrefix(r.GetMessage(), "resume failed")
+	}
+	reported := func() bool {
+		h.ingest.mu.Lock()
+		defer h.ingest.mu.Unlock()
+		for _, s := range h.ingest.statuses {
+			if failure(s) {
+				return true
+			}
+		}
+		return false
+	}
+	h.ingest.mu.Lock()
+	h.ingest.refuseReport = failure
+	h.ingest.mu.Unlock()
+	h.ate.FailResume = status.Error(codes.InvalidArgument, "template is gone")
+	h.ate.FailResumeTimes = 1 << 20
+	if _, err := h.g.ResumeInstance(context.Background(), req); err == nil {
+		t.Fatal("resume succeeded")
+	}
+	if last := h.ingest.lastStatus(); last.GetStatus() != devboxv1.InstanceStatus_INSTANCE_STATUS_PROVISIONING || last.GetMessage() != resumingMessage {
+		t.Fatalf("console's last status = %v, want it stuck at resuming", last)
+	}
+
+	// console comes back: the next health passes resend the failure
+	h.ingest.mu.Lock()
+	h.ingest.refuseReport = nil
+	h.ingest.mu.Unlock()
+	h.eventually("the failure resent", func() bool {
+		h.g.healthPass(context.Background())
+		return reported()
+	})
+	if last := h.ingest.lastStatus(); !failure(last) || last.GetSuspendReason() != devboxv1.SuspendReason_SUSPEND_REASON_USER {
+		t.Fatalf("console's last status = %v", last)
+	}
+	// cleared by the resend's goroutine once console acknowledged it
+	h.eventually("the delivered report no longer pending", func() bool {
+		inst.mu.Lock()
+		defer inst.mu.Unlock()
+		return inst.pendingReport == nil
+	})
+}
+
+// A newer status supersedes a report still pending, so a late resend can't put console back on an older one.
+func TestANewerStatusSupersedesAPendingReport(t *testing.T) {
+	h := newHarness(t, nil)
+	inst := h.running("inst-1")
+	inst.mu.Lock()
+	inst.pendingReport = &devboxv1.ReportInstanceStatusRequest{InstanceId: "inst-1", Status: devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED}
+	inst.mu.Unlock()
+
+	h.g.setStatus(context.Background(), inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING})
+
+	inst.mu.Lock()
+	defer inst.mu.Unlock()
+	if inst.pendingReport != nil {
+		t.Fatal("a newer status left an older report pending")
+	}
+}

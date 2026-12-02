@@ -341,6 +341,8 @@ func (g *Gateway) setStatus(ctx context.Context, inst *Instance, u statusUpdate)
 		inst.idle = nil
 	}
 	inst.rec.Status = u.status.String()
+	// a newer status supersedes a report still pending (reportSuspended)
+	inst.pendingReport = nil
 	inst.rec.SuspendReason = ""
 	if u.status == devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED {
 		inst.rec.SuspendReason = u.reason.String()

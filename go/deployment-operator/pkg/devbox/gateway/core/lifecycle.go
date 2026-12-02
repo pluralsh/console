@@ -622,9 +622,13 @@ const resumingMessage = "resuming"
 // touching the record: after a failed wake (console last heard "resuming") and when adopting a suspended instance
 // whose wake a gateway restart cut short. A message other than the suspend reason also stops console from
 // auto-resuming an idle suspend on every viewer ping; the user resumes it explicitly.
+//
+// It's the only thing that brings console back from "resuming", which neither heartbeats nor the health loop repair
+// and an explicit resume answers without asking the gateway, so one console didn't acknowledge is kept pending and
+// the health loop resends it (retryReport) until console accepts it or a newer status supersedes it.
 func (g *Gateway) reportSuspended(ctx context.Context, inst *Instance, message string) {
 	rec := inst.record()
-	g.report(ctx, &devboxv1.ReportInstanceStatusRequest{
+	req := &devboxv1.ReportInstanceStatusRequest{
 		InstanceId:       inst.ID,
 		Status:           devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED,
 		SuspendReason:    devboxv1.SuspendReason(devboxv1.SuspendReason_value[rec.SuspendReason]),
@@ -632,6 +636,33 @@ func (g *Gateway) reportSuspended(ctx context.Context, inst *Instance, message s
 		ActorId:          rec.ActorID(),
 		ImageDigest:      rec.ImageDigest,
 		TemplateRevision: rec.TemplateRevision,
+	}
+	if !g.report(ctx, req) {
+		inst.mu.Lock()
+		inst.pendingReport = req
+		inst.mu.Unlock()
+	}
+}
+
+// retryReport resends inst's pending status report (reportSuspended) in the background, at most one at a time. The
+// report keeps its generation, so a resend that lands after a newer status can't undo it.
+func (g *Gateway) retryReport(inst *Instance) {
+	inst.mu.Lock()
+	req := inst.pendingReport
+	inst.mu.Unlock()
+	if req == nil || !inst.retryingReport.TryLock() {
+		return
+	}
+	g.goBackground(func(ctx context.Context) {
+		defer inst.retryingReport.Unlock()
+		if !g.report(ctx, req) {
+			return
+		}
+		inst.mu.Lock()
+		if inst.pendingReport == req {
+			inst.pendingReport = nil
+		}
+		inst.mu.Unlock()
 	})
 }
 
