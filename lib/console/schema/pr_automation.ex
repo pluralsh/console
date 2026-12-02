@@ -235,9 +235,35 @@ defmodule Console.Schema.PrAutomation do
   defp update_changeset(model, attrs) do
     model
     |> cast(attrs, ~w(regexes files yq replace_template match_strategy)a)
+    |> validate_change(:regexes, &regex_errors/2)
+    |> validate_change(:files, &regex_errors/2)
     |> cast_embed(:regex_replacements, with: &regex_replacement_cs/2)
     |> cast_embed(:yaml_overlays, with: &yaml_overlay_cs/2)
   end
+
+  # Pull requests apply these regexes with Go's RE2 (`plural pr template`), so an invalid one would fail every pull
+  # request the automation creates, long after it was saved. Elixir compiles PCRE, which also accepts some syntax RE2
+  # rejects, so that's checked for too.
+  @re2_unsupported [
+    {~r/\(\?<?[=!]/, "lookarounds"},
+    {~r/\(\?>/, "atomic groups"},
+    {~r/\\[1-9]|\\k[<{']/, "backreferences"}
+  ]
+
+  defp regex_errors(field, regexes), do: Enum.flat_map(List.wrap(regexes), &regex_error(field, &1))
+
+  defp regex_error(field, regex) when is_binary(regex) do
+    case Regex.compile(regex) do
+      {:ok, _} ->
+        case Enum.find(@re2_unsupported, fn {re, _} -> Regex.match?(re, regex) end) do
+          {_, what} -> [{field, "#{inspect(regex)} uses #{what}, which Go (RE2) regular expressions don't support"}]
+          nil -> []
+        end
+      {:error, {reason, at}} ->
+        [{field, "#{inspect(regex)} isn't a valid regular expression: #{reason} at position #{at}"}]
+    end
+  end
+  defp regex_error(_, _), do: []
 
   defp create_changeset(model, attrs) do
     model
@@ -269,7 +295,18 @@ defmodule Console.Schema.PrAutomation do
   end
 
   defp regex_replacement_cs(model, attrs) do
-    cast(model, attrs, ~w(regex replacement file templated)a)
+    model
+    |> cast(attrs, ~w(regex replacement file templated)a)
+    |> validate_replacement_regex()
+  end
+
+  # a templated regex (the default) holding template markers can only be checked once rendered, at pull request time
+  defp validate_replacement_regex(cs) do
+    regex = get_field(cs, :regex)
+    case get_field(cs, :templated) != false and is_binary(regex) and String.contains?(regex, ["{{", "{%"]) do
+      true -> cs
+      false -> validate_change(cs, :regex, &regex_errors/2)
+    end
   end
 
   defp yaml_overlay_cs(model, attrs) do

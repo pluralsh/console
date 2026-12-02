@@ -4544,6 +4544,10 @@ _Appears in:_
 
 PrAutomationUpdateConfiguration defines how to modify existing files in the target repository.
 
+Its regexes are compiled with Go's RE2 when a pull request is created; the validation rules below compile them
+with RE2 too (CEL's matches), so an invalid one is rejected when the resource is applied rather than failing every
+pull request it creates.
+
 
 
 _Appears in:_
@@ -4551,11 +4555,11 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `files` _string array_ | Files to update. |  | Optional: \{\} <br /> |
+| `files` _string array_ | Files to update, as regular expressions matched against file paths. |  | MaxItems: 256 <br />Optional: \{\} <br />items:MaxLength: 4096 <br /> |
 | `matchStrategy` _[MatchStrategy](#matchstrategy)_ | MatchStrategy, see enum for behavior. |  | Optional: \{\} <br /> |
-| `regexReplacements` _[RegexReplacement](#regexreplacement) array_ | Full regex + replacement structs in case there is different behavior per regex |  | Optional: \{\} <br /> |
+| `regexReplacements` _[RegexReplacement](#regexreplacement) array_ | Full regex + replacement structs in case there is different behavior per regex |  | MaxItems: 256 <br />Optional: \{\} <br /> |
 | `yamlOverlays` _[YamlOverlay](#yamloverlay) array_ | Replacement via overlaying a yaml structure on an existing yaml file |  | Optional: \{\} <br /> |
-| `regexes` _string array_ | Regexes to apply on each file. |  | Optional: \{\} <br /> |
+| `regexes` _string array_ | Regexes to apply on each file. |  | MaxItems: 256 <br />Optional: \{\} <br />items:MaxLength: 4096 <br /> |
 | `replaceTemplate` _string_ | ReplaceTemplate is a template to use when replacing a regex. |  | Optional: \{\} <br /> |
 | `yq` _string_ | Yq (unused so far) |  | Optional: \{\} <br /> |
 
@@ -4880,6 +4884,9 @@ _Appears in:_
 
 RegexReplacement defines a specific find-and-replace operation using regular expressions.
 
+The regex must be a valid Go (RE2) regular expression. A templated one (the default) holding template markers
+({{ or {%) can only be checked once rendered, when a pull request is created, so it's validated only without them.
+
 
 
 _Appears in:_
@@ -4887,7 +4894,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `regex` _string_ | Regex to match a substring on. |  | Required: \{\} <br /> |
+| `regex` _string_ | Regex to match a substring on. |  | MaxLength: 4096 <br />Required: \{\} <br /> |
 | `file` _string_ | File this replacement will work on. |  | Required: \{\} <br /> |
 | `replacement` _string_ | Replacement to be substituted for the match in the regex. |  | Required: \{\} <br /> |
 | `templated` _boolean_ | Templated indicates whether you want to apply templating to the regex before compiling. |  | Optional: \{\} <br /> |
