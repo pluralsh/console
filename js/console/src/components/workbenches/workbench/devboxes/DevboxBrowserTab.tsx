@@ -374,6 +374,11 @@ function DevboxVnc({
   const disconnected = state.kind === 'disconnected'
   // the stream is up but its last window was closed, leaving the bare screen
   const noWindow = state.kind === 'connected' && blank
+  const reloadStream = () => {
+    endReopen(null)
+    setState({ kind: 'connecting' })
+    setAttempt((a) => a + 1)
+  }
   const openBrowser = () => {
     if (disconnected) {
       setState({ kind: 'connecting' })
@@ -385,7 +390,9 @@ function DevboxVnc({
       setReopenError(null)
       reopenTimer.current = setTimeout(
         () =>
-          endReopen("The browser didn't open. Click the icon to try again."),
+          endReopen(
+            "The browser opened but isn't showing. Reload it, or click the icon to try again."
+          ),
         REOPEN_TIMEOUT_MS
       )
       // the box never refits the new tab onto the screen by itself
@@ -437,7 +444,17 @@ function DevboxVnc({
             Couldn't reach the box's browser: {state.error}
           </CaptionP>
         ) : reopenError ? (
-          <CaptionP $color="text-light">{reopenError}</CaptionP>
+          <ReopenErrorSC>
+            <CaptionP $color="text-light">{reopenError}</CaptionP>
+            {/* a new stream fits the box's windows to the screen, as a page refresh does */}
+            <Button
+              small
+              secondary
+              onClick={reloadStream}
+            >
+              Reload browser
+            </Button>
+          </ReopenErrorSC>
         ) : undefined
       }
       toolbar={
@@ -700,6 +717,14 @@ const FullscreenActionsSC = styled.div(({ theme }) => ({
   position: 'absolute',
   top: theme.spacing.small,
   right: theme.spacing.small,
+}))
+
+const ReopenErrorSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'center',
+  gap: theme.spacing.small,
+  textAlign: 'center',
 }))
 
 const LoadingLabelSC = styled.span(({ theme }) => ({

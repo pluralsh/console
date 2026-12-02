@@ -262,9 +262,15 @@ describe('DevboxBrowserView', () => {
       act(() => voxl.onBlank?.(true))
       fireEvent.click(screen.getByRole('button', { name: 'Open browser' }))
       await act(() => vi.advanceTimersByTimeAsync(15_000))
-      expect(screen.getByText(/The browser didn't open/)).toBeTruthy()
+      expect(screen.getByText(/isn't showing/)).toBeTruthy()
       fireEvent.click(screen.getByRole('button', { name: 'Open browser' }))
       expect(openStream).toHaveBeenCalledTimes(3)
+      await act(() => vi.advanceTimersByTimeAsync(15_000))
+      // reloading reconnects the stream, which fits the box's windows
+      fireEvent.click(screen.getByRole('button', { name: 'Reload browser' }))
+      expect(screen.queryByText(/isn't showing/)).toBeNull()
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(openStream).toHaveBeenLastCalledWith({ kind: 'vnc' })
     } finally {
       vi.useRealTimers()
     }
