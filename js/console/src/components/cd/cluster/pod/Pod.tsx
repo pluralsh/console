@@ -4,7 +4,7 @@ import { PageToolbar } from 'components/layout/PageToolbar'
 import { ResponsiveLayoutContentContainer } from 'components/utils/layout/ResponsiveLayoutContentContainer'
 import { ResponsiveLayoutSidecarContainer } from 'components/utils/layout/ResponsiveLayoutSidecarContainer'
 import { ResponsiveLayoutSpacer } from 'components/utils/layout/ResponsiveLayoutSpacer'
-import { useMemo } from 'react'
+
 import { Outlet, useMatch, useParams } from 'react-router-dom'
 import styled, { useTheme } from 'styled-components'
 
@@ -80,62 +80,44 @@ export default function Pod() {
     skip: !runId,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...(type === 'flow'
-          ? getFlowBreadcrumbs(flowData?.flow?.name, 'services')
-          : type === 'service'
-            ? getServiceDetailsBreadcrumbs({
-                service: serviceData?.serviceDeployment ?? {
-                  id: serviceId ?? '',
-                },
-                cluster: clusterData?.cluster,
-                tab: 'pods',
-              })
-            : type === 'agent-run'
-              ? getAgentRunBreadcrumbs(
-                  runId ?? '',
-                  agentRunData?.agentRun?.prompt ?? '',
-                  'pods'
-                )
-              : getClusterBreadcrumbs({
-                  cluster: clusterData?.cluster || { id: clusterId ?? '' },
-                  tab: 'pods',
-                })),
-        ...(name && namespace
-          ? [
-              {
-                label: name,
-                url: getPodDetailsPath({
-                  type,
-                  clusterId,
-                  serviceId,
-                  flowIdOrName,
-                  name,
-                  namespace,
-                }),
-              },
-              ...(tab ? [{ label: tab, url: '' }] : []),
-            ]
-          : []),
-      ],
-      [
-        agentRunData?.agentRun?.prompt,
-        clusterData?.cluster,
-        clusterId,
-        flowData?.flow?.name,
-        flowIdOrName,
-        name,
-        namespace,
-        runId,
-        serviceData?.serviceDeployment,
-        serviceId,
-        tab,
-        type,
-      ]
-    )
-  )
+  useSetBreadcrumbs([
+    ...(type === 'flow'
+      ? getFlowBreadcrumbs(flowData?.flow?.name, 'services')
+      : type === 'service'
+        ? getServiceDetailsBreadcrumbs({
+            service: serviceData?.serviceDeployment ?? {
+              id: serviceId ?? '',
+            },
+            cluster: clusterData?.cluster,
+            tab: 'pods',
+          })
+        : type === 'agent-run'
+          ? getAgentRunBreadcrumbs(
+              runId ?? '',
+              agentRunData?.agentRun?.prompt ?? '',
+              'pods'
+            )
+          : getClusterBreadcrumbs({
+              cluster: clusterData?.cluster || { id: clusterId ?? '' },
+              tab: 'pods',
+            })),
+    ...(name && namespace
+      ? [
+          {
+            label: name,
+            url: getPodDetailsPath({
+              type,
+              clusterId,
+              serviceId,
+              flowIdOrName,
+              name,
+              namespace,
+            }),
+          },
+          ...(tab ? [{ label: tab, url: '' }] : []),
+        ]
+      : []),
+  ])
   const { data, loading, error } = usePodQuery({
     variables: {
       name,

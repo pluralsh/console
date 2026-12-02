@@ -125,14 +125,10 @@ export const hasHotkeys = (command): command is CommandWithHotkeys =>
 export function useCommandsWithHotkeys() {
   const commands = useCommands({ showHidden: true })
 
-  return useMemo(
-    () =>
-      commands
-        .map((group) => group.commands)
-        .flat()
-        .filter(hasHotkeys),
-    [commands]
-  )
+  return commands
+    .map((group) => group.commands)
+    .flat()
+    .filter(hasHotkeys)
 }
 
 export function useCommands({
@@ -166,289 +162,270 @@ export function useCommands({
       : undefined
   }, [data?.clusters])
 
-  const hiddenCommands = useMemo(
-    () => [
-      {
-        commands: [
-          ...(!featureFlags.Edge
-            ? [
-                {
-                  id: 'enable-edge',
-                  label: 'Enable Edge',
-                  icon: EdgeComputeIcon,
-                  callback: () => setFeatureFlag('Edge', true),
-                  deps: [setFeatureFlag],
-                },
-              ]
-            : [
-                {
-                  id: 'disable-edge',
-                  label: 'Disable Edge',
-                  icon: EdgeComputeIcon,
-                  callback: () => setFeatureFlag('Edge', false),
-                  deps: [setFeatureFlag],
-                },
-              ]),
-          ...(openServiceAccountImpersonation
-            ? [
-                {
-                  id: 'impersonate-service-account',
-                  label: 'Impersonate service account',
-                  icon: KeyIcon,
-                  callback: openServiceAccountImpersonation,
-                  deps: [openServiceAccountImpersonation],
-                },
-              ]
-            : []),
-        ],
-      },
-    ],
-    [featureFlags.Edge, openServiceAccountImpersonation, setFeatureFlag]
-  )
+  const hiddenCommands = [
+    {
+      commands: [
+        ...(!featureFlags.Edge
+          ? [
+              {
+                id: 'enable-edge',
+                label: 'Enable Edge',
+                icon: EdgeComputeIcon,
+                callback: () => setFeatureFlag('Edge', true),
+                deps: [setFeatureFlag],
+              },
+            ]
+          : [
+              {
+                id: 'disable-edge',
+                label: 'Disable Edge',
+                icon: EdgeComputeIcon,
+                callback: () => setFeatureFlag('Edge', false),
+                deps: [setFeatureFlag],
+              },
+            ]),
+        ...(openServiceAccountImpersonation
+          ? [
+              {
+                id: 'impersonate-service-account',
+                label: 'Impersonate service account',
+                icon: KeyIcon,
+                callback: openServiceAccountImpersonation,
+                deps: [openServiceAccountImpersonation],
+              },
+            ]
+          : []),
+      ],
+    },
+  ]
 
-  const commands = useMemo(
-    () => [
-      {
-        commands: [
-          {
-            id: 'home',
-            label: 'Home',
-            icon: HomeIcon,
-            callback: () => navigate('/'),
-            deps: [navigate],
-            hotkeys: ['shift H'],
-            autoFocus: true,
-          },
-          {
-            id: 'cd',
-            label: 'Continuous deployment (CD)',
-            icon: GitPullIcon,
-            callback: () => navigate(CD_ABS_PATH),
-            deps: [navigate],
-            hotkeys: ['shift C'],
-          },
-          {
-            id: 'stacks',
-            label: 'Stacks',
-            icon: StackIcon,
-            callback: () => navigate(`/${STACKS_ROOT_PATH}`),
-            deps: [navigate],
-            hotkeys: ['shift S'],
-          },
-          {
-            id: 'service-catalog',
-            label: 'Service catalog',
-            icon: CatalogIcon,
-            callback: () => navigate(CATALOGS_ABS_PATH),
-            deps: [navigate],
-            hotkeys: ['shift S+C'],
-          },
-          {
-            id: 'kubernetes-dashboard',
-            label: 'Kubernetes Dashboard',
-            icon: KubernetesAltIcon,
-            callback: () => navigate(`/${KUBERNETES_ROOT_PATH}`),
-            deps: [navigate],
-            hotkeys: ['shift K'],
-          },
-          {
-            id: 'plural-ai',
-            label: 'Plural AI',
-            icon: AiSparkleOutlineIcon,
-            callback: () => navigate(AI_ABS_PATH),
-            deps: [navigate],
-            hotkeys: ['shift A'],
-          },
+  const commands = [
+    {
+      commands: [
+        {
+          id: 'home',
+          label: 'Home',
+          icon: HomeIcon,
+          callback: () => navigate('/'),
+          deps: [navigate],
+          hotkeys: ['shift H'],
+          autoFocus: true,
+        },
+        {
+          id: 'cd',
+          label: 'Continuous deployment (CD)',
+          icon: GitPullIcon,
+          callback: () => navigate(CD_ABS_PATH),
+          deps: [navigate],
+          hotkeys: ['shift C'],
+        },
+        {
+          id: 'stacks',
+          label: 'Stacks',
+          icon: StackIcon,
+          callback: () => navigate(`/${STACKS_ROOT_PATH}`),
+          deps: [navigate],
+          hotkeys: ['shift S'],
+        },
+        {
+          id: 'service-catalog',
+          label: 'Service catalog',
+          icon: CatalogIcon,
+          callback: () => navigate(CATALOGS_ABS_PATH),
+          deps: [navigate],
+          hotkeys: ['shift S+C'],
+        },
+        {
+          id: 'kubernetes-dashboard',
+          label: 'Kubernetes Dashboard',
+          icon: KubernetesAltIcon,
+          callback: () => navigate(`/${KUBERNETES_ROOT_PATH}`),
+          deps: [navigate],
+          hotkeys: ['shift K'],
+        },
+        {
+          id: 'plural-ai',
+          label: 'Plural AI',
+          icon: AiSparkleOutlineIcon,
+          callback: () => navigate(AI_ABS_PATH),
+          deps: [navigate],
+          hotkeys: ['shift A'],
+        },
 
-          {
-            id: 'flows',
-            label: 'Flows',
-            icon: FlowIcon,
-            callback: () => navigate(FLOWS_ABS_PATH),
-            deps: [navigate],
-            hotkeys: ['shift F'],
+        {
+          id: 'flows',
+          label: 'Flows',
+          icon: FlowIcon,
+          callback: () => navigate(FLOWS_ABS_PATH),
+          deps: [navigate],
+          hotkeys: ['shift F'],
+        },
+        ...(featureFlags.Edge
+          ? [
+              {
+                id: 'edge',
+                label: 'Edge',
+                icon: EdgeComputeIcon,
+                callback: () => navigate(EDGE_ABS_PATH),
+                deps: [navigate],
+                hotkeys: ['shift E'],
+              },
+            ]
+          : []),
+        {
+          id: 'workbenches',
+          label: 'Workbenches',
+          icon: WorkbenchIcon,
+          callback: () => navigate(WORKBENCHES_ABS_PATH),
+          deps: [navigate],
+          hotkeys: ['shift W'],
+        },
+        {
+          id: 'pull-requests',
+          label: "Pull requests (PR's)",
+          icon: PrOpenIcon,
+          callback: () => navigate(PR_ABS_PATH),
+          deps: [navigate],
+          hotkeys: ['shift P+R'],
+        },
+        {
+          id: 'security',
+          label: 'Security',
+          icon: WarningShieldIcon,
+          callback: () => navigate(SECURITY_ABS_PATH),
+          deps: [navigate],
+        },
+        {
+          id: 'cost-management',
+          label: 'Cost management',
+          icon: CostManagementIcon,
+          callback: () => navigate(COST_MANAGEMENT_ABS_PATH),
+          deps: [navigate],
+          hotkeys: ['shift C+M'],
+        },
+        {
+          id: 'settings',
+          label: 'Settings',
+          icon: GearTrainIcon,
+          callback: () => navigate(SETTINGS_ABS_PATH),
+          deps: [navigate],
+        },
+      ],
+    },
+    {
+      commands: [
+        {
+          id: 'clusters',
+          prefix: 'CD >',
+          label: 'Clusters',
+          icon: ClusterIcon,
+          callback: () => navigate(`${CD_ABS_PATH}/${CLUSTERS_REL_PATH}`),
+          deps: [navigate],
+          hotkeys: ['G then C'],
+        },
+        {
+          id: 'pods',
+          prefix: 'CD > Clusters >',
+          label: 'Pods',
+          icon: PodContainerIcon,
+          callback: () => {
+            if (cluster?.id)
+              navigate(
+                `${getClusterDetailsPath({
+                  clusterId: cluster?.id,
+                })}/${PODS_REL_PATH}`
+              )
           },
-          ...(featureFlags.Edge
-            ? [
-                {
-                  id: 'edge',
-                  label: 'Edge',
-                  icon: EdgeComputeIcon,
-                  callback: () => navigate(EDGE_ABS_PATH),
-                  deps: [navigate],
-                  hotkeys: ['shift E'],
-                },
-              ]
-            : []),
-          {
-            id: 'workbenches',
-            label: 'Workbenches',
-            icon: WorkbenchIcon,
-            callback: () => navigate(WORKBENCHES_ABS_PATH),
-            deps: [navigate],
-            hotkeys: ['shift W'],
-          },
-          {
-            id: 'pull-requests',
-            label: "Pull requests (PR's)",
-            icon: PrOpenIcon,
-            callback: () => navigate(PR_ABS_PATH),
-            deps: [navigate],
-            hotkeys: ['shift P+R'],
-          },
-          {
-            id: 'security',
-            label: 'Security',
-            icon: WarningShieldIcon,
-            callback: () => navigate(SECURITY_ABS_PATH),
-            deps: [navigate],
-          },
-          {
-            id: 'cost-management',
-            label: 'Cost management',
-            icon: CostManagementIcon,
-            callback: () => navigate(COST_MANAGEMENT_ABS_PATH),
-            deps: [navigate],
-            hotkeys: ['shift C+M'],
-          },
-          {
-            id: 'settings',
-            label: 'Settings',
-            icon: GearTrainIcon,
-            callback: () => navigate(SETTINGS_ABS_PATH),
-            deps: [navigate],
-          },
-        ],
-      },
-      {
-        commands: [
-          {
-            id: 'clusters',
-            prefix: 'CD >',
-            label: 'Clusters',
-            icon: ClusterIcon,
-            callback: () => navigate(`${CD_ABS_PATH}/${CLUSTERS_REL_PATH}`),
-            deps: [navigate],
-            hotkeys: ['G then C'],
-          },
-          {
-            id: 'pods',
-            prefix: 'CD > Clusters >',
-            label: 'Pods',
-            icon: PodContainerIcon,
-            callback: () => {
-              if (cluster?.id)
-                navigate(
-                  `${getClusterDetailsPath({
-                    clusterId: cluster?.id,
-                  })}/${PODS_REL_PATH}`
-                )
-            },
-            deps: [navigate, cluster?.id],
-            disabled: !cluster?.id,
-            hotkeys: ['G then P'],
-          },
-          {
-            id: 'services',
-            prefix: 'CD >',
-            label: 'Services',
-            icon: ToolsIcon,
-            callback: () => navigate(`${CD_ABS_PATH}/${SERVICES_REL_PATH}`),
-            deps: [navigate],
-            hotkeys: ['G then S'],
-          },
-          {
-            id: 'pr-automations',
-            prefix: "PR's >",
-            label: 'PR automations',
-            icon: PrQueueIcon,
-            callback: () => navigate(PR_AUTOMATIONS_ABS_PATH),
-            deps: [navigate],
-            hotkeys: ['G then A'],
-          },
-          {
-            id: 'user-management',
-            prefix: 'Settings >',
-            label: 'User management',
-            icon: PeopleIcon,
-            callback: () => navigate(USER_MANAGEMENT_ABS_PATH),
-            deps: [navigate],
-            hotkeys: ['G then U'],
-          },
-        ],
-      },
-      {
-        commands: [
-          {
-            id: 'search-docs',
-            label: 'Search docs',
-            icon: DocumentIcon,
-            callback: () => setDocsSearchOpen(true),
-            hotkeys: ['shift D'],
-          },
-        ],
-      },
-      {
-        commands: [
-          {
-            id: 'share-secret',
-            label: 'Share secret',
-            icon: EyeIcon,
-            callback: openShareSecret,
-            options: { preventDefault: true },
-            hotkeys: ['C then S'],
-          },
-          {
-            id: 'access-token',
-            label: 'Create access token',
-            icon: KeyIcon,
-            callback: openAccessTokenModal,
-            options: { preventDefault: true },
-            hotkeys: ['C then A'],
-          },
-          {
-            id: 'switch-mode',
-            label: `Switch to ${mode === 'dark' ? 'light' : 'dark'} mode`,
-            icon: SprayIcon,
-            callback: () =>
-              setThemeColorMode(mode === 'dark' ? 'light' : 'dark'),
-            deps: [mode],
-            options: { preventDefault: true },
-            hotkeys: ['shift T'],
-          },
-        ],
-      },
-      ...(showHidden ? hiddenCommands : []),
-    ],
-    [
-      navigate,
-      featureFlags.Edge,
-      cluster?.id,
-      openShareSecret,
-      openAccessTokenModal,
-      mode,
-      showHidden,
-      hiddenCommands,
-      setDocsSearchOpen,
-    ]
-  )
+          deps: [navigate, cluster?.id],
+          disabled: !cluster?.id,
+          hotkeys: ['G then P'],
+        },
+        {
+          id: 'services',
+          prefix: 'CD >',
+          label: 'Services',
+          icon: ToolsIcon,
+          callback: () => navigate(`${CD_ABS_PATH}/${SERVICES_REL_PATH}`),
+          deps: [navigate],
+          hotkeys: ['G then S'],
+        },
+        {
+          id: 'pr-automations',
+          prefix: "PR's >",
+          label: 'PR automations',
+          icon: PrQueueIcon,
+          callback: () => navigate(PR_AUTOMATIONS_ABS_PATH),
+          deps: [navigate],
+          hotkeys: ['G then A'],
+        },
+        {
+          id: 'user-management',
+          prefix: 'Settings >',
+          label: 'User management',
+          icon: PeopleIcon,
+          callback: () => navigate(USER_MANAGEMENT_ABS_PATH),
+          deps: [navigate],
+          hotkeys: ['G then U'],
+        },
+      ],
+    },
+    {
+      commands: [
+        {
+          id: 'search-docs',
+          label: 'Search docs',
+          icon: DocumentIcon,
+          callback: () => setDocsSearchOpen(true),
+          hotkeys: ['shift D'],
+        },
+      ],
+    },
+    {
+      commands: [
+        {
+          id: 'share-secret',
+          label: 'Share secret',
+          icon: EyeIcon,
+          callback: openShareSecret,
+          options: { preventDefault: true },
+          hotkeys: ['C then S'],
+        },
+        {
+          id: 'access-token',
+          label: 'Create access token',
+          icon: KeyIcon,
+          callback: openAccessTokenModal,
+          options: { preventDefault: true },
+          hotkeys: ['C then A'],
+        },
+        {
+          id: 'switch-mode',
+          label: `Switch to ${mode === 'dark' ? 'light' : 'dark'} mode`,
+          icon: SprayIcon,
+          callback: () => setThemeColorMode(mode === 'dark' ? 'light' : 'dark'),
+          deps: [mode],
+          options: { preventDefault: true },
+          hotkeys: ['shift T'],
+        },
+      ],
+    },
+    ...(showHidden ? hiddenCommands : []),
+  ]
 
-  return useMemo(() => {
-    return commands.map((group) => {
-      const fuse = new Fuse(group.commands as Array<Command>, {
-        keys: ['label', 'prefix'],
-        threshold: 0.3,
-      })
-
-      return {
-        ...group,
-        commands:
-          filter?.length > 0
-            ? fuse.search(filter).map((result) => result.item)
-            : group.commands,
-      }
+  return commands.map((group) => {
+    const fuse = new Fuse(group.commands as Array<Command>, {
+      keys: ['label', 'prefix'],
+      threshold: 0.3,
     })
-  }, [commands, filter])
+
+    return {
+      ...group,
+      commands:
+        filter?.length > 0
+          ? fuse.search(filter).map((result) => result.item)
+          : group.commands,
+    }
+  })
 }
 
 export function useHistory({
@@ -479,10 +456,7 @@ export function useHistory({
     { q: isEmpty(throttledFilter) ? undefined : throttledFilter }
   )
 
-  const threads = useMemo(
-    () => mapExistingNodes(data?.chatThreads),
-    [data?.chatThreads]
-  )
+  const threads = mapExistingNodes(data?.chatThreads)
   const history = threads.map((thread) => {
     return {
       id: thread.id,

@@ -12,7 +12,7 @@ import { DateTimeCol } from 'components/utils/table/DateTimeCol'
 import { StackedText } from 'components/utils/table/StackedText'
 import { InlineLink } from 'components/utils/typography/InlineLink'
 import { AuditFragment, useAuditsQuery } from 'generated/graphql'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { formatLocation } from 'utils/geo'
 import { extendConnection, mapExistingNodes } from 'utils/graphql'
@@ -138,27 +138,24 @@ export default function AuditsList() {
   const pageInfo = data?.audits?.pageInfo
   const audits = useMemo(() => mapExistingNodes(data?.audits), [data])
 
-  const fetchMoreOnBottomReached = useCallback(
-    (element?: HTMLDivElement | undefined) => {
-      if (!element) return
+  const fetchMoreOnBottomReached = (element?: HTMLDivElement | undefined) => {
+    if (!element) return
 
-      const { scrollHeight, scrollTop, clientHeight } = element
+    const { scrollHeight, scrollTop, clientHeight } = element
 
-      // Once scrolled within FETCH_MARGIN of the bottom of the table, fetch more data if there is any.
-      if (
-        scrollHeight - scrollTop - clientHeight < FETCH_MARGIN &&
-        !loading &&
-        pageInfo?.hasNextPage
-      ) {
-        fetchMore({
-          variables: { cursor: pageInfo?.endCursor },
-          updateQuery: (prev, { fetchMoreResult: { audits } }) =>
-            extendConnection(prev, audits, 'audits'),
-        })
-      }
-    },
-    [fetchMore, loading, pageInfo]
-  )
+    // Once scrolled within FETCH_MARGIN of the bottom of the table, fetch more data if there is any.
+    if (
+      scrollHeight - scrollTop - clientHeight < FETCH_MARGIN &&
+      !loading &&
+      pageInfo?.hasNextPage
+    ) {
+      fetchMore({
+        variables: { cursor: pageInfo?.endCursor },
+        updateQuery: (prev, { fetchMoreResult: { audits } }) =>
+          extendConnection(prev, audits, 'audits'),
+      })
+    }
+  }
 
   if (!data) return <LoadingIndicator />
 

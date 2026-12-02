@@ -4,7 +4,7 @@ import {
   Table,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTheme } from 'styled-components'
 
 import { NotificationRoutersDocument } from 'generated/graphql-documents'
@@ -70,7 +70,7 @@ export default function NotificationRouters() {
     keyPath: ['notificationRouters'],
   })
 
-  useSetPageHeaderContent(useMemo(() => <CreateRouterButton />, []))
+  useSetPageHeaderContent(<CreateRouterButton />)
 
   if (error && !data?.notificationRouters) {
     return <GqlError error={error} />

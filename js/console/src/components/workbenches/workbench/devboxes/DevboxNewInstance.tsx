@@ -20,7 +20,7 @@ import {
   useWorkbenchDevboxesQuery,
   useWorkbenchDevboxSnapshotsQuery,
 } from 'generated/graphql'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   getWorkbenchAbsPath,
@@ -63,10 +63,7 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
     skip: !workbenchId,
     fetchPolicy: 'cache-and-network',
   })
-  const boxes = useMemo(
-    () => (data?.workbench?.devboxes ?? []).filter(isNonNullable),
-    [data]
-  )
+  const boxes = (data?.workbench?.devboxes ?? []).filter(isNonNullable)
   const snapshots = mapExistingNodes(
     snapshotsData?.workbench?.devboxSnapshots
   ).filter((s) => s.status === DevboxSnapshotStatus.Ready)

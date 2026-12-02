@@ -6,7 +6,7 @@ import {
   Toast,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
-import { ReactElement, useMemo, useState } from 'react'
+import { ReactElement, useState } from 'react'
 import { Outlet, useParams } from 'react-router-dom'
 import { formatLocalizedDateTime } from 'utils/datetime'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -76,29 +76,19 @@ export default function CronJob(): ReactElement<any> {
     },
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: namespace ?? '',
-          url: `${getWorkloadsAbsPath(
-            clusterId
-          )}/${CRON_JOBS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
-        },
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(
-            clusterId,
-            Kind.CronJob,
-            name,
-            namespace
-          ),
-        },
-      ],
-      [cluster, clusterId, name, namespace]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: namespace ?? '',
+      url: `${getWorkloadsAbsPath(
+        clusterId
+      )}/${CRON_JOBS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
+    },
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(clusterId, Kind.CronJob, name, namespace),
+    },
+  ])
 
   if (error) {
     return <GqlError error={error} />

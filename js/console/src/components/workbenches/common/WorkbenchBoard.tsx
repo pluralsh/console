@@ -39,12 +39,12 @@ function useBoardLoadMore({
     if (!fetchingMore) fetchingRef.current = false
   }, [fetchingMore, fetchNextPage, hasNextPage])
 
-  const onVisible = useCallback(() => {
+  const onVisible = () => {
     if (fetchingRef.current || fetchingMore || !hasNextPage) return
     fetchingRef.current = true
     setRequestedWith(() => fetchNextPage)
     fetchNextPage()
-  }, [fetchNextPage, fetchingMore, hasNextPage])
+  }
 
   return { onVisible, loadingMore: requestedWith === fetchNextPage }
 }
@@ -296,6 +296,7 @@ export const clickableCardStyles = (theme: DefaultTheme) =>
     position: 'relative',
     cursor: 'pointer',
     '&:hover': { backgroundColor: theme.colors['fill-one-hover'] },
+
     // hovering a control inside the card (not the card target, which is a
     // direct child) shouldn't highlight the whole card
     '&:has(> :not(a, button) :is(a, button, [data-clickable="true"]):hover)': {

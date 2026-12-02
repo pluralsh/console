@@ -9,7 +9,7 @@ import { StretchedFlex } from 'components/utils/StretchedFlex'
 import { StackedText } from 'components/utils/table/StackedText'
 import { useWorkbenchJobQuery } from 'generated/graphql'
 import { truncate } from 'lodash'
-import { useMemo } from 'react'
+
 import { useParams } from 'react-router-dom'
 import {
   getWorkbenchAbsPath,
@@ -65,19 +65,14 @@ export function WorkbenchJob() {
   const trimmedPrompt = job?.prompt?.trim() ?? ''
   const breadcrumbPrompt = prettifyPrompt(trimmedPrompt) || 'workbench job'
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        { label: 'workbenches', url: WORKBENCHES_ABS_PATH },
-        { label: workbenchName, url: getWorkbenchAbsPath(workbenchId) },
-        {
-          label: truncate(breadcrumbPrompt, { length: 50 }),
-          url: getWorkbenchJobAbsPath({ workbenchId, jobId }),
-        },
-      ],
-      [breadcrumbPrompt, jobId, workbenchId, workbenchName]
-    )
-  )
+  useSetBreadcrumbs([
+    { label: 'workbenches', url: WORKBENCHES_ABS_PATH },
+    { label: workbenchName, url: getWorkbenchAbsPath(workbenchId) },
+    {
+      label: truncate(breadcrumbPrompt, { length: 50 }),
+      url: getWorkbenchJobAbsPath({ workbenchId, jobId }),
+    },
+  ])
 
   if (!(job || loading))
     return !jobId ||

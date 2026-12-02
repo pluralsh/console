@@ -3,7 +3,7 @@ import {
   SidecarItem,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
-import { ReactElement, useMemo } from 'react'
+import { ReactElement } from 'react'
 import { Outlet, useParams } from 'react-router-dom'
 import { formatLocalizedDateTime } from 'utils/datetime'
 import { useQuery } from '@tanstack/react-query'
@@ -79,29 +79,24 @@ export default function Deployment(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: namespace ?? '',
-          url: `${getWorkloadsAbsPath(
-            clusterId
-          )}/${DEPLOYMENTS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
-        },
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(
-            clusterId,
-            Kind.Deployment,
-            name,
-            namespace
-          ),
-        },
-      ],
-      [cluster, clusterId, name, namespace]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: namespace ?? '',
+      url: `${getWorkloadsAbsPath(
+        clusterId
+      )}/${DEPLOYMENTS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
+    },
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(
+        clusterId,
+        Kind.Deployment,
+        name,
+        namespace
+      ),
+    },
+  ])
 
   if (isLoading) {
     return <LoadingIndicator />

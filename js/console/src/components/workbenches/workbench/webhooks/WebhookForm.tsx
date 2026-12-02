@@ -9,7 +9,7 @@ import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { StackedText } from 'components/utils/table/StackedText'
 import { useWorkbenchQuery } from 'generated/graphql'
 import queryString from 'query-string'
-import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   getWorkbenchWebhookTriggersAbsPath,
@@ -84,19 +84,14 @@ export function WebhookForm() {
   })
   const workbench = workbenchData?.workbench
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getWorkbenchBreadcrumbs(workbench),
-        {
-          label: 'webhook trigger',
-          url: getWorkbenchWebhookTriggersAbsPath(workbenchId),
-        },
-        { label: 'create webhook' },
-      ],
-      [workbench, workbenchId]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getWorkbenchBreadcrumbs(workbench),
+    {
+      label: 'webhook trigger',
+      url: getWorkbenchWebhookTriggersAbsPath(workbenchId),
+    },
+    { label: 'create webhook' },
+  ])
 
   const onUnmount = useEffectEvent(() => {
     if (isOpen) closeSetupGuidePanel()

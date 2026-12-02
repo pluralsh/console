@@ -65,29 +65,19 @@ export default function Ingress(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: namespace ?? '',
-          url: `${getNetworkAbsPath(
-            cluster?.id
-          )}/${INGRESSES_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
-        },
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(
-            clusterId,
-            Kind.Ingress,
-            name,
-            namespace
-          ),
-        },
-      ],
-      [cluster, clusterId, name, namespace]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: namespace ?? '',
+      url: `${getNetworkAbsPath(
+        cluster?.id
+      )}/${INGRESSES_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
+    },
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(clusterId, Kind.Ingress, name, namespace),
+    },
+  ])
 
   if (error) {
     return <GqlError error={error} />

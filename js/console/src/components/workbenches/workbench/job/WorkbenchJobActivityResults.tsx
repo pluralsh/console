@@ -59,7 +59,6 @@ import {
   ReactNode,
   useContext,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -81,10 +80,7 @@ export function MemoActivityIcon({
   jobUpdate: Nullable<WorkbenchJobActivityResultFragment['jobUpdate']>
 }) {
   const newValue = jobUpdate?.workingTheory ?? jobUpdate?.conclusion ?? ''
-  const oldValue = useMemo(
-    () => getOldContentFromTextDiff(newValue, jobUpdate?.diff),
-    [newValue, jobUpdate?.diff]
-  )
+  const oldValue = getOldContentFromTextDiff(newValue, jobUpdate?.diff)
 
   return (
     <ActivityModalIcon
@@ -367,19 +363,21 @@ export function JobActivityMetricsChart({
   const graphTheme = useGraphTheme()
   const [chartRef, size] = useChartSize<HTMLDivElement>()
 
-  const { leftMargin, pointCount } = useMemo(() => {
-    let min = Infinity
-    let max = -Infinity
-    let count = 0
-    for (const { data } of series) {
-      count += data.length
-      for (const { y } of data) {
-        if (y < min) min = y
-        if (y > max) max = y
-      }
+  let min = Infinity
+  let max = -Infinity
+  let count = 0
+  for (const { data } of series) {
+    count += data.length
+    for (const { y } of data) {
+      if (y < min) min = y
+      if (y > max) max = y
     }
-    return { leftMargin: yAxisWidth(min, max, null), pointCount: count }
-  }, [series])
+  }
+
+  const { leftMargin, pointCount } = {
+    leftMargin: yAxisWidth(min, max, null),
+    pointCount: count,
+  }
 
   if (pointCount === 0) return null
 

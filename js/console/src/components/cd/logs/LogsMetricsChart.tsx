@@ -103,10 +103,8 @@ export function LogsMetricsChart({
     skip: !(clusterId || serviceId),
   })
 
-  const buckets = useMemo(
-    () =>
-      stackBuckets(data?.logAggregationBuckets?.filter(isNonNullable) ?? []),
-    [data]
+  const buckets = stackBuckets(
+    data?.logAggregationBuckets?.filter(isNonNullable) ?? []
   )
   const initialLoading = loading && !data
   const yMax = Math.max(1, ...buckets.map((b) => b.count))
@@ -130,12 +128,12 @@ export function LogsMetricsChart({
     (x: number) => xToIndex(x, rowWidth, buckets.length),
     [rowWidth, buckets.length]
   )
-  const getBarAreaX = useCallback((clientX: number) => {
+  const getBarAreaX = (clientX: number) => {
     const area = barsAreaRef.current
     if (!area) return 0
     const rect = area.getBoundingClientRect()
     return Math.min(Math.max(clientX - rect.left, 0), rect.width)
-  }, [])
+  }
 
   const dragRef = useRef(drag)
   const dragContextRef = useRef({

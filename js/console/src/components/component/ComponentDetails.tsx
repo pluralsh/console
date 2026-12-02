@@ -43,6 +43,7 @@ export type ComponentDetailsContext = {
   loading: boolean
   cluster?: Nullable<ClusterMinimalFragment>
   serviceId?: string
+  serviceComponents?: ServiceDeploymentComponentFragment[]
 }
 
 export function ComponentDetails({
@@ -76,33 +77,25 @@ export function ComponentDetails({
 
   // To avoid mapping between component types and fields of data returned by API
   // we are picking first available value from API object for now.
-  const value: Nullable<ComponentDetailsT> = useMemo(
-    () =>
-      data ? Object.values(data).find((value) => value !== undefined) : null,
-    [data]
-  )
+  const value: Nullable<ComponentDetailsT> = data
+    ? Object.values(data).find((value) => value !== undefined)
+    : null
   const visibleError = data ? undefined : error
 
   const subpath = useMatch(`${pathMatchString}/:subpath`)?.params?.subpath || ''
-  const outletContext: ComponentDetailsContext = useMemo(
-    () => ({
-      component,
-      componentDetails: value,
-      loading,
-      refetch,
-      cluster: service?.cluster,
-      serviceId: service?.id,
-      serviceComponents,
-    }),
-    [component, loading, refetch, service, serviceComponents, value]
-  )
+  const outletContext: ComponentDetailsContext = {
+    component,
+    componentDetails: value,
+    loading,
+    refetch,
+    cluster: service?.cluster,
+    serviceId: service?.id,
+    serviceComponents,
+  }
   const pluralServiceDeploymentRef =
     value?.__typename === 'PluralServiceDeployment' ? value.reference : null
 
-  const hasNotFoundError = useMemo(
-    () => visibleError?.message?.includes('not found'),
-    [visibleError]
-  )
+  const hasNotFoundError = visibleError?.message?.includes('not found')
 
   const filteredDirectory = getDirectory(component?.insight).filter(
     ({ onlyFor, onlyIfNoError, onlyIfDryRun, prometheus, path }) =>
@@ -118,7 +111,9 @@ export function ComponentDetails({
   const tabs = filteredDirectory.map(({ path, label }) => ({ path, label }))
 
   const [headerContent, setHeaderContent] = useState<ReactNode>()
-  const pageHeaderContext = useMemo(() => ({ setHeaderContent }), [])
+  const pageHeaderContext = {
+    setHeaderContent,
+  }
 
   useEffect(() => {
     if (currentTab || !service) return // default to first tab once everything is loaded
@@ -187,9 +182,8 @@ function ViewInDashboardButton({
 }) {
   const { name, kind, namespace, group } = component
 
-  const supportedResourceKind = useMemo(
-    () => Object.values(Kind).find((k) => k === kind?.toLowerCase()),
-    [kind]
+  const supportedResourceKind = Object.values(Kind).find(
+    (k) => k === kind?.toLowerCase()
   )
 
   const to = useMemo(() => {

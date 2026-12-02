@@ -2,7 +2,7 @@ import { POLL_INTERVAL } from 'components/cluster/constants'
 import { AlertsTable } from 'components/utils/alerts/AlertsTable'
 import { useFetchPaginatedData } from 'components/utils/table/useFetchPaginatedData'
 import { ClusterAlertsDocument } from 'generated/graphql-documents'
-import { useMemo } from 'react'
+
 import { mapExistingNodes } from 'utils/graphql'
 import { useClusterContext } from './Cluster'
 
@@ -17,10 +17,7 @@ export function ClusterAlerts() {
       },
       { clusterId: cluster?.id ?? '' }
     )
-  const alerts = useMemo(
-    () => mapExistingNodes(data?.cluster?.alerts),
-    [data?.cluster?.alerts]
-  )
+  const alerts = mapExistingNodes(data?.cluster?.alerts)
 
   return (
     <AlertsTable

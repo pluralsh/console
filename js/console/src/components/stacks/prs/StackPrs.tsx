@@ -34,12 +34,7 @@ import { STACK_DELTA_FALLBACK_POLL_INTERVAL } from '../common/useStackDeltas'
 export function StackPrs() {
   const { stack } = useOutletContext<StackOutletContextT>()
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getBreadcrumbs(stack.id, stack.name), { label: 'prs' }],
-      [stack]
-    )
-  )
+  useSetBreadcrumbs([...getBreadcrumbs(stack.id, stack.name), { label: 'prs' }])
 
   const { data, loading, error, pageInfo, fetchNextPage, setVirtualSlice } =
     useFetchPaginatedData(

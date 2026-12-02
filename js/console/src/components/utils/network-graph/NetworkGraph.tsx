@@ -20,7 +20,7 @@ import {
   useClusterNamespacesQuery,
 } from 'generated/graphql'
 import { isEmpty } from 'lodash'
-import { ComponentProps, useMemo, useState } from 'react'
+import { ComponentProps, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import styled, { useTheme } from 'styled-components'
 import { isNonNullable } from 'utils/isNonNullable'
@@ -91,29 +91,28 @@ function NetworkGraphInternal({
       ?.filter(isNonNullable)
       .map((ns) => ns.metadata.name) ?? []
 
-  const { nodes: baseNodes, edges: baseEdges } = useMemo(() => {
-    let filteredData =
-      networkData
-        ?.filter(isNonNullable)
-        .filter(
-          (edge) =>
-            !namespace ||
-            edge.from.namespace === namespace ||
-            edge.to.namespace === namespace
-        )
-        .filter((edge) =>
-          traffic === 'internal-only'
-            ? !!edge.from.namespace && !!edge.to.namespace
-            : true
-        ) ?? []
+  let filteredData =
+    networkData
+      ?.filter(isNonNullable)
+      .filter(
+        (edge) =>
+          !namespace ||
+          edge.from.namespace === namespace ||
+          edge.to.namespace === namespace
+      )
+      .filter((edge) =>
+        traffic === 'internal-only'
+          ? !!edge.from.namespace && !!edge.to.namespace
+          : true
+      ) ?? []
 
-    if (throttledQ)
-      filteredData = new Fuse(filteredData, searchOptions)
-        .search(throttledQ)
-        .map(({ item }) => item)
+  if (throttledQ)
+    filteredData = new Fuse(filteredData, searchOptions)
+      .search(throttledQ)
+      .map(({ item }) => item)
 
-    return getNetworkNodesAndEdges(filteredData)
-  }, [namespace, networkData, throttledQ, traffic])
+  const { nodes: baseNodes, edges: baseEdges } =
+    getNetworkNodesAndEdges(filteredData)
 
   return (
     <WrapperSC>

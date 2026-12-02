@@ -7,7 +7,7 @@ import {
   Select,
   SelectButton,
 } from '@pluralsh/design-system'
-import { useMemo } from 'react'
+
 import { useTheme } from 'styled-components'
 
 const GRAPHQL_SCOPE_VALUES = [
@@ -60,17 +60,13 @@ export function AccessTokensCreateScope({
   setSelectedScopes: (s: string[]) => void
 }) {
   const theme = useTheme()
-  const selectedScopeSet = useMemo(
-    () => new Set(selectedScopes),
-    [selectedScopes]
-  )
+  const selectedScopeSet = new Set(selectedScopes)
 
   const removeScope = (scope: string) =>
     setSelectedScopes(selectedScopes.filter((s) => s !== scope))
 
-  const sortedScopes = useMemo(
-    () => [...GRAPHQL_SCOPE_VALUES].sort((a, b) => a.localeCompare(b)),
-    []
+  const sortedScopes = [...GRAPHQL_SCOPE_VALUES].sort((a, b) =>
+    a.localeCompare(b)
   )
 
   const selectionCountLabel = `${selectedScopes.length} scope${

@@ -6,7 +6,7 @@ import {
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
 import { useTheme } from 'styled-components'
-import { useMemo } from 'react'
+
 import isEmpty from 'lodash/isEmpty'
 import { useParams } from 'react-router-dom'
 
@@ -63,24 +63,17 @@ export default function Backups() {
     { clusterId }
   )
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...BACKUPS_CLUSTERS_BASE_CRUMBS,
-        {
-          label: cluster?.name ?? clusterId,
-          url: getBackupsClusterAbsPath(clusterId),
-        },
-        {
-          label: 'backups',
-          url: `${getBackupsClusterAbsPath(
-            clusterId
-          )}/${CLUSTER_BACKUPS_REL_PATH}`,
-        },
-      ],
-      [cluster, clusterId]
-    )
-  )
+  useSetBreadcrumbs([
+    ...BACKUPS_CLUSTERS_BASE_CRUMBS,
+    {
+      label: cluster?.name ?? clusterId,
+      url: getBackupsClusterAbsPath(clusterId),
+    },
+    {
+      label: 'backups',
+      url: `${getBackupsClusterAbsPath(clusterId)}/${CLUSTER_BACKUPS_REL_PATH}`,
+    },
+  ])
 
   if (clusterError || error) {
     return <GqlError error={error} />

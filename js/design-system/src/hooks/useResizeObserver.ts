@@ -1,24 +1,21 @@
-import { type RefObject, useCallback } from 'react'
+import { type RefObject } from 'react'
 import { useIsomorphicLayoutEffect } from '@react-spring/web'
 
 const useResizeObserver = (
   ref: RefObject<HTMLElement | null>,
   callback: (entry: DOMRectReadOnly) => void
 ) => {
-  const handleResize = useCallback(
-    (entries: ResizeObserverEntry[]) => {
-      if (!Array.isArray(entries)) {
-        return
-      }
+  const handleResize = (entries: ResizeObserverEntry[]) => {
+    if (!Array.isArray(entries)) {
+      return
+    }
 
-      const entry = entries[0]
+    const entry = entries[0]
 
-      if (callback) {
-        callback(entry.contentRect)
-      }
-    },
-    [callback]
-  )
+    if (callback) {
+      callback(entry.contentRect)
+    }
+  }
 
   useIsomorphicLayoutEffect(() => {
     if (!ref.current) {

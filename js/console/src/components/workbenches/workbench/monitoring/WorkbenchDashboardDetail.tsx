@@ -17,7 +17,7 @@ import {
   WorkbenchDashboardInput,
   WorkbenchMonitoringDashboardQueryResult,
 } from 'generated/graphql'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation } from 'react-router-dom'
 import styled from 'styled-components'
@@ -96,23 +96,11 @@ function DashboardDetailView({
   onUpdate?: () => void
 }) {
   const { pathname, search } = useLocation()
-  const graphs = useMemo(
-    () => dashboard.graphs?.filter(isNonNullable).map(toPanelGraph) ?? [],
-    [dashboard.graphs]
-  )
-  const allInputs = useMemo(
-    () => dashboard.inputs?.filter(isNonNullable) ?? [],
-    [dashboard.inputs]
-  )
-  const inputs = useMemo(
-    () => allInputs.filter((input) => !isTimeRangeInput(input)),
-    [allInputs]
-  )
-  const rangeInputs = useMemo(
-    () => allInputs.filter(isTimeRangeInput),
-    [allInputs]
-  )
-  const shared = useMemo(() => parseMonitoringShareSearch(search), [search])
+  const graphs = dashboard.graphs?.filter(isNonNullable).map(toPanelGraph) ?? []
+  const allInputs = dashboard.inputs?.filter(isNonNullable) ?? []
+  const inputs = allInputs.filter((input) => !isTimeRangeInput(input))
+  const rangeInputs = allInputs.filter(isTimeRangeInput)
+  const shared = parseMonitoringShareSearch(search)
   const inputSignature = inputs
     .map((input) => `${input.name}:${input.type}:${!!input.datasource}`)
     .join('|')
@@ -134,13 +122,10 @@ function DashboardDetailView({
     selectWindow: onRangeSelect,
   } = useTimeRange(() => shared.range ?? DEFAULT_TIME_RANGE)
 
-  const timeRange = useMemo<DashboardTimeRangeAttributes>(
-    () => ({
-      start: timeWindow.start.toISOString(),
-      end: timeWindow.end.toISOString(),
-    }),
-    [timeWindow]
-  )
+  const timeRange: DashboardTimeRangeAttributes = {
+    start: timeWindow.start.toISOString(),
+    end: timeWindow.end.toISOString(),
+  }
 
   const rangeDuration = encodeDuration(rangeDurationMs(range))
   const variables = useMemo(() => {
@@ -153,11 +138,11 @@ function DashboardDetailView({
     for (const input of rangeInputs) out[input.name] = rangeDuration
     return out
   }, [filters, rangeInputs, rangeDuration])
-  const onInputReadyChange = useCallback((name: string, ready: boolean) => {
+  const onInputReadyChange = (name: string, ready: boolean) => {
     setReadyInputs((current) =>
       current[name] === ready ? current : { ...current, [name]: ready }
     )
-  }, [])
+  }
   const inputDefinitionChanged = trackedInputSignature !== inputSignature
   if (inputDefinitionChanged) {
     setTrackedInputSignature(inputSignature)
@@ -186,10 +171,7 @@ function DashboardDetailView({
   const [fullscreen, setFullscreen] = useState(false)
   const fullscreenTriggerRef = useRef<HTMLDivElement>(null)
   const containerRef = useDefinitionPanelContainer()
-  const definitionYaml = useMemo(
-    () => dashboardDefinitionYaml(dashboard),
-    [dashboard]
-  )
+  const definitionYaml = dashboardDefinitionYaml(dashboard)
 
   const openFullscreen = () => {
     setDefinitionOpen(false)

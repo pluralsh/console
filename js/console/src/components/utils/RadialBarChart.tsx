@@ -1,5 +1,5 @@
 import { ResponsiveRadialBar } from '@nivo/radial-bar'
-import { ComponentProps, useMemo } from 'react'
+import { ComponentProps } from 'react'
 
 import styled, { useTheme } from 'styled-components'
 
@@ -130,10 +130,7 @@ function RadialBarChart({
   data: ComponentProps<typeof ResponsiveRadialBar>['data']
 } & Omit<Partial<ComponentProps<typeof ResponsiveRadialBar>>, 'data'>) {
   const chartTheme = useChartTheme()
-  const CenteredMetric = useMemo(
-    () => createCenteredMetric(centerVal, centerLabel),
-    [centerLabel, centerVal]
-  )
+  const CenteredMetric = createCenteredMetric(centerVal, centerLabel)
 
   return (
     <RadialBarChartSC

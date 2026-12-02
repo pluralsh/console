@@ -1,6 +1,6 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
 import { Conjunction } from 'generated/graphql'
-import { Dispatch, Key, useMemo, useState } from 'react'
+import { Dispatch, Key, useState } from 'react'
 import { Outlet, useMatch } from 'react-router-dom'
 import {
   CM_CHART_VIEW_REL_PATH,
@@ -41,10 +41,10 @@ export function CostManagement() {
   const tagKeysState = useState<Set<Key>>(new Set())
   const tagOpState = useState<Conjunction>(Conjunction.Or)
 
-  const ctx: CMContextType = useMemo(
-    () => ({ tagKeysState, tagOpState }),
-    [tagKeysState, tagOpState]
-  )
+  const ctx: CMContextType = {
+    tagKeysState,
+    tagOpState,
+  }
 
   return (
     <PageColumnSC>

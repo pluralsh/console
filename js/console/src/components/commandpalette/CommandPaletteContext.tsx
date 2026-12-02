@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useMemo, useState } from 'react'
+import { createContext, ReactNode, useState } from 'react'
 
 export enum CommandPaletteTab {
   Threads = 'Chat threads',
@@ -27,18 +27,17 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
   const [initialTab, setInitialTab] = useState<CommandPaletteTab>(
     CommandPaletteTab.Commands
   )
-  const ctx = useMemo(
-    () => ({
-      cmdkOpen,
-      setCmdkOpen: (open, initialTab) => {
-        setCmdkOpen(open)
-        setInitialTab(initialTab ?? CommandPaletteTab.Commands)
-      },
-      docsSearchOpen,
-      setDocsSearchOpen,
-      initialTab,
-    }),
-    [cmdkOpen, docsSearchOpen, initialTab]
-  )
+  const ctx = {
+    cmdkOpen,
+
+    setCmdkOpen: (open, initialTab) => {
+      setCmdkOpen(open)
+      setInitialTab(initialTab ?? CommandPaletteTab.Commands)
+    },
+
+    docsSearchOpen,
+    setDocsSearchOpen,
+    initialTab,
+  }
   return <CommandPaletteContext value={ctx}>{children}</CommandPaletteContext>
 }

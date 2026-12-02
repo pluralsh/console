@@ -18,7 +18,7 @@ import { ClusterProviderIcon } from 'components/utils/Provider'
 import { ClusterTinyFragment } from 'generated/graphql'
 import { ClusterSelectorDocument } from 'generated/graphql-documents'
 import isEmpty from 'lodash/isEmpty'
-import { ComponentPropsWithRef, useMemo, useState } from 'react'
+import { ComponentPropsWithRef, useState } from 'react'
 import { useTheme } from 'styled-components'
 
 import { useProjectId } from '../../contexts/ProjectsContext'
@@ -67,13 +67,9 @@ export default function ClusterSelector({
     }
   )
 
-  const clusters = useMemo(
-    () =>
-      withCurrentCluster(
-        data?.clusters?.edges?.flatMap((e) => (e?.node ? e.node : [])) || [],
-        data?.cluster
-      ),
-    [data?.cluster, data?.clusters?.edges]
+  const clusters = withCurrentCluster(
+    data?.clusters?.edges?.flatMap((e) => (e?.node ? e.node : [])) || [],
+    data?.cluster
   )
 
   const findCluster = (clusterId: Nullable<string>) => {

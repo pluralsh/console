@@ -31,7 +31,6 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -92,22 +91,15 @@ export function PolicyDefinition() {
     },
     { id: policy?.id ?? '' }
   )
-  const evals = useMemo(
-    () => mapExistingNodes(data?.policy?.policyEvaluations),
-    [data]
-  )
-  const evalOptions = useMemo(
-    () =>
-      evals.map((evaluation) => ({
-        id: evaluation.id,
-        label: formatEvalSelectLabel(
-          evaluation.id,
-          evaluation.input as PolicyEvalMap,
-          evaluation.insertedAt
-        ),
-      })),
-    [evals]
-  )
+  const evals = mapExistingNodes(data?.policy?.policyEvaluations)
+  const evalOptions = evals.map((evaluation) => ({
+    id: evaluation.id,
+    label: formatEvalSelectLabel(
+      evaluation.id,
+      evaluation.input as PolicyEvalMap,
+      evaluation.insertedAt
+    ),
+  }))
   const { item: selectedEval } = useEnsurePagedItem(evals, selectedEvalId, {
     data,
     loading,
@@ -152,7 +144,7 @@ export function PolicyDefinition() {
     })
   }, [dirty, editorValue, policy, updatePolicy])
 
-  const onRun = useCallback(() => {
+  const onRun = () => {
     if (!policy?.id || !inputIsValid) return
 
     evaluatePolicy({
@@ -162,16 +154,13 @@ export function PolicyDefinition() {
         policy: editorValue,
       },
     })
-  }, [editorValue, evaluatePolicy, inputIsValid, inputJson, policy])
+  }
 
-  const onSelectEval = useCallback(
-    (id: string) => {
-      setSelectedEvalId(id)
-      appliedEvalId.current = null
-      setSearchParams(id ? { evalId: id } : {}, { replace: true })
-    },
-    [setSearchParams]
-  )
+  const onSelectEval = (id: string) => {
+    setSelectedEvalId(id)
+    appliedEvalId.current = null
+    setSearchParams(id ? { evalId: id } : {}, { replace: true })
+  }
   const onEdit = useCallback(() => setEditOpen(true), [])
   const onDelete = useCallback(() => setConfirmDelete(true), [])
 
@@ -186,15 +175,11 @@ export function PolicyDefinition() {
     setInputJson(stringifyEvalMap(selectedEval.input as PolicyEvalMap))
   }, [selectedEval])
 
-  const workbenchPrompt = useMemo(
-    () =>
-      buildPolicyWorkbenchPrompt({
-        name: policy?.name,
-        policy: editorValue,
-        input: inputJson,
-      }),
-    [editorValue, inputJson, policy?.name]
-  )
+  const workbenchPrompt = buildPolicyWorkbenchPrompt({
+    name: policy?.name,
+    policy: editorValue,
+    input: inputJson,
+  })
 
   useLayoutEffect(() => {
     setHeaderActions(

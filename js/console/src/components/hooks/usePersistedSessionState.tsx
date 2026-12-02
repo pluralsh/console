@@ -1,10 +1,4 @@
-import {
-  Dispatch,
-  SetStateAction,
-  useCallback,
-  useEffect,
-  useState,
-} from 'react'
+import { Dispatch, SetStateAction, useEffect, useState } from 'react'
 
 const identity = (x: any) => x
 
@@ -14,7 +8,7 @@ function usePersistedSessionState<T>(
   defaultValue: T,
   parser = identity
 ): [T, Dispatch<SetStateAction<T>>] {
-  const getSessionStorageValue = useCallback(() => {
+  const getSessionStorageValue = () => {
     try {
       const item = sessionStorage.getItem(`plural-${key}`)
 
@@ -24,7 +18,7 @@ function usePersistedSessionState<T>(
     }
 
     return defaultValue
-  }, [key, defaultValue, parser])
+  }
 
   const [state, setState] = useState<T>(getSessionStorageValue())
 

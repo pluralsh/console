@@ -19,7 +19,7 @@ import {
   WorkbenchToolType,
 } from 'generated/graphql'
 import { capitalize, isEmpty } from 'lodash'
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   getWorkbenchAbsPath,
@@ -104,9 +104,7 @@ export function WorkbenchToolCreateOrEdit({
   const tool = data?.workbenchTool
   const isLoading = !tool && loading
 
-  useSetBreadcrumbs(
-    useMemo(() => getBreadcrumbs(mode, id, tool), [mode, id, tool])
-  )
+  useSetBreadcrumbs(getBreadcrumbs(mode, id, tool))
   const type = (searchParams.get(WORKBENCHES_TOOLS_TYPE_PARAM) ??
     '') as WorkbenchToolType // the effect below ensures this type is valid
   const provider =

@@ -45,7 +45,7 @@ import {
   useResumeDevboxThreadMutation,
   WorkbenchJobStatus,
 } from 'generated/graphql'
-import { ReactNode, useMemo, useState } from 'react'
+import { ReactNode, useState } from 'react'
 import { JOB_STATUS_COLORS, JobStatusIcon } from '../WorkbenchJobsGroupedList'
 import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
@@ -160,10 +160,7 @@ export function DevboxThreadList({
     selectedThreadId
   )
   const { pullRequests } = useDevboxPullRequests(instance.id)
-  const openPrs = useMemo(
-    () => openPullRequestsByThread(pullRequests),
-    [pullRequests]
-  )
+  const openPrs = openPullRequestsByThread(pullRequests)
   const [renaming, setRenaming] = useState<Nullable<DevboxThreadFragment>>(null)
   const [deleting, setDeleting] = useState<Nullable<DevboxThreadFragment>>(null)
   const [collapsed, setCollapsed] = usePersistedState<DevboxThreadStage[]>(

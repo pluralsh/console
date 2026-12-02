@@ -1,4 +1,3 @@
-import { useMemo } from 'react'
 import {
   Breadcrumb,
   EmptyState,
@@ -53,10 +52,7 @@ export default function ObjectStores() {
 
   const objectStores = data?.objectStores
 
-  const headerActions = useMemo(
-    () => <CreateObjectStore refetch={refetch} />,
-    [refetch]
-  )
+  const headerActions = <CreateObjectStore refetch={refetch} />
 
   useSetPageHeaderContent(headerActions)
   useSetBreadcrumbs(BACKUPS_OBJECT_STORES_BASE_CRUMBS)

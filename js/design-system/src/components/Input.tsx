@@ -7,7 +7,6 @@ import {
   type MouseEventHandler,
   type ReactNode,
   type Ref,
-  useCallback,
   useLayoutEffect,
   useRef,
 } from 'react'
@@ -371,9 +370,9 @@ function Input({
   const inputAreaRef = useRef<HTMLDivElement>(null)
   const inputContentRef = useRef<HTMLDivElement>(null)
   const inputContentWidthRef = useRef<number>(0)
-  const onInputContentResize = useCallback<
-    Parameters<typeof useRefResizeObserver>[1]
-  >((entry) => {
+  const onInputContentResize: Parameters<typeof useRefResizeObserver>[1] = (
+    entry
+  ) => {
     const prevWidth = inputContentWidthRef.current
 
     inputContentWidthRef.current = entry.contentRect.width
@@ -390,7 +389,7 @@ function Input({
         behavior: 'smooth',
       })
     }
-  }, [])
+  }
   const inputContentRefCb = useRefResizeObserver(
     inputContentRef,
     onInputContentResize
@@ -421,36 +420,26 @@ function Input({
       ? 'small'
       : 'medium'
 
-  const wrappedOnChange: NonNullable<InputPropsFull['onChange']> = useCallback(
-    (e) => {
-      onChange?.(e)
-    },
-    [onChange]
-  )
+  const wrappedOnChange: NonNullable<InputPropsFull['onChange']> = (e) => {
+    onChange?.(e)
+  }
 
-  const wrappedOnKeyDown: NonNullable<InputPropsFull['onKeyDown']> =
-    useCallback(
-      (e) => {
-        if (!multiline && e.key === 'Enter' && typeof onEnter === 'function') {
-          onEnter?.(e)
-        }
-        if (e.key === 'Backspace' && inputRef?.current?.selectionStart === 0) {
-          onDeleteInputContent?.(e)
-        }
-        if (typeof onKeyDown === 'function') {
-          onKeyDown?.(e)
-        }
-      },
-      [inputRef, multiline, onDeleteInputContent, onEnter, onKeyDown]
-    )
+  const wrappedOnKeyDown: NonNullable<InputPropsFull['onKeyDown']> = (e) => {
+    if (!multiline && e.key === 'Enter' && typeof onEnter === 'function') {
+      onEnter?.(e)
+    }
+    if (e.key === 'Backspace' && inputRef?.current?.selectionStart === 0) {
+      onDeleteInputContent?.(e)
+    }
+    if (typeof onKeyDown === 'function') {
+      onKeyDown?.(e)
+    }
+  }
 
-  const outerOnClick: NonNullable<InputPropsFull['onClick']> = useCallback(
-    (e) => {
-      e.preventDefault()
-      inputRef?.current?.focus()
-    },
-    [inputRef]
-  )
+  const outerOnClick: NonNullable<InputPropsFull['onClick']> = (e) => {
+    e.preventDefault()
+    inputRef?.current?.focus()
+  }
 
   useLayoutEffect(() => {
     if (!multiline) return

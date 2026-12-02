@@ -11,7 +11,7 @@ import {
 } from '@pluralsh/design-system'
 import usePersistedState from 'components/hooks/usePersistedState'
 import { InlineLink } from 'components/utils/typography/InlineLink'
-import { createContext, ReactNode, use, useCallback, useState } from 'react'
+import { createContext, ReactNode, use, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { EDGE_ABS_PATH } from 'routes/edgeRoutes'
 
@@ -48,17 +48,14 @@ export const FeatureFlagProvider = ({ children }: { children: ReactNode }) => {
   const [showModal, setShowModal] = useState(false)
   const [showToast, setShowToast] = useState(false)
 
-  const setFeatureFlag = useCallback(
-    (key: keyof FeatureFlags, value: boolean) => {
-      if (featureFlags[key] && value) return
-      if (value) {
-        // show confirmation modal before setting the flag to true
-        setCurType(key)
-        setShowModal(true)
-      } else setFeatureFlagsState({ ...featureFlags, [key]: false })
-    },
-    [featureFlags, setFeatureFlagsState]
-  )
+  const setFeatureFlag = (key: keyof FeatureFlags, value: boolean) => {
+    if (featureFlags[key] && value) return
+    if (value) {
+      // show confirmation modal before setting the flag to true
+      setCurType(key)
+      setShowModal(true)
+    } else setFeatureFlagsState({ ...featureFlags, [key]: false })
+  }
 
   return (
     <FeatureFlagContext value={{ featureFlags, setFeatureFlag }}>

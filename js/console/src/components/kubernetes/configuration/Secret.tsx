@@ -55,29 +55,19 @@ export default function Secret(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: namespace ?? '',
-          url: `${getConfigurationAbsPath(
-            cluster?.id
-          )}/${SECRETS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
-        },
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(
-            clusterId,
-            Kind.Secret,
-            name,
-            namespace
-          ),
-        },
-      ],
-      [cluster, clusterId, name, namespace]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: namespace ?? '',
+      url: `${getConfigurationAbsPath(
+        cluster?.id
+      )}/${SECRETS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
+    },
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(clusterId, Kind.Secret, name, namespace),
+    },
+  ])
 
   if (isLoading) return <LoadingIndicator />
 
@@ -166,20 +156,17 @@ export function SecretData(): ReactElement<any> {
   const secret = useOutletContext() as SecretSecretDetail
   const [revealAll, setRevealAll] = useState(false)
 
-  const headerContent = useMemo(
-    () => (
-      <Button
-        secondary
-        small
-        startIcon={
-          revealAll ? <EyeClosedIcon size={12} /> : <EyeIcon size={12} />
-        }
-        onClick={() => setRevealAll(!revealAll)}
-      >
-        {revealAll ? 'Hide all' : 'Reveal all'}
-      </Button>
-    ),
-    [revealAll, setRevealAll]
+  const headerContent = (
+    <Button
+      secondary
+      small
+      startIcon={
+        revealAll ? <EyeClosedIcon size={12} /> : <EyeIcon size={12} />
+      }
+      onClick={() => setRevealAll(!revealAll)}
+    >
+      {revealAll ? 'Hide all' : 'Reveal all'}
+    </Button>
   )
 
   useSetPageHeaderContent(headerContent)

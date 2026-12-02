@@ -5,7 +5,7 @@ import { WorkbenchTabWrapper } from 'components/workbenches/common/WorkbenchTabW
 import { AlertsTable } from '../utils/alerts/AlertsTable'
 import { useFetchPaginatedData } from 'components/utils/table/useFetchPaginatedData'
 import { WorkbenchesAlertsDocument } from 'generated/graphql-documents'
-import { useMemo } from 'react'
+
 import { mapExistingNodes } from 'utils/graphql'
 
 export function WorkbenchesAlerts() {
@@ -16,7 +16,7 @@ export function WorkbenchesAlerts() {
       keyPath: ['workbenchAlerts'],
     })
 
-  const alerts = useMemo(() => mapExistingNodes(data?.workbenchAlerts), [data])
+  const alerts = mapExistingNodes(data?.workbenchAlerts)
 
   return (
     <WorkbenchTabWrapper>

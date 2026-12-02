@@ -32,7 +32,7 @@ import {
   WorkbenchJobModesAttributes,
 } from 'generated/graphql'
 import isEqual from 'lodash/isEqual'
-import { ComponentProps, useMemo } from 'react'
+import { ComponentProps } from 'react'
 
 import { tagsToNameValue } from '../services/CreateGlobalService'
 import { TagSelection } from '../services/TagSelection'
@@ -105,14 +105,10 @@ function ClusterSettingsModalInner({
 }: ComponentProps<typeof Modal> & {
   cluster: Nullable<ClustersRowFragment>
 }) {
-  const initialTags: Record<string, string> = useMemo(
-    () =>
-      Object.fromEntries(
-        cluster?.tags
-          ?.map((tag) => [tag?.name, tag?.value || ''])
-          .filter((t) => !!t[0]) || []
-      ),
-    [cluster?.tags]
+  const initialTags: Record<string, string> = Object.fromEntries(
+    cluster?.tags
+      ?.map((tag) => [tag?.name, tag?.value || ''])
+      .filter((t) => !!t[0]) || []
   )
   const { me } = useLogin()
   const isAdmin = !!me?.roles?.admin

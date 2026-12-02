@@ -83,18 +83,13 @@ export default function Node() {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(clusterId, Kind.Namespace, name),
-        },
-      ],
-      [cluster, clusterId, name]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(clusterId, Kind.Namespace, name),
+    },
+  ])
 
   if (!node)
     return error ? (

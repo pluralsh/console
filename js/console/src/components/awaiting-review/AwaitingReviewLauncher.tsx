@@ -2,7 +2,7 @@ import { useClickOutside, useKeyDown } from '@react-hooks-library/core'
 import { useTransition, animated } from '@react-spring/web'
 import { useAwaitingReview } from 'components/contexts/AwaitingReviewContext'
 import { useTopLevelSidePanel } from 'components/layout/TopLevelSidePanel'
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTheme } from 'styled-components'
 import { AwaitingReviewLauncherButton } from './AwaitingReviewLauncherButton'
@@ -16,7 +16,7 @@ export default function AwaitingReviewLauncher() {
   const ref = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
-  const toggle = useCallback(() => setOpen((o) => !o), [])
+  const toggle = () => setOpen((o) => !o)
   const { sidePanel } = useTopLevelSidePanel()
   const [panelPosition, setPanelPosition] = useState<{
     left?: number

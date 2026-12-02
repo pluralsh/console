@@ -83,12 +83,10 @@ export function Chatbots() {
     mapExistingNodes(connectionsData?.chatProviderConnections)
   )
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getWorkbenchBreadcrumbs(workbench), { label: 'chatbots' }],
-      [workbench]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getWorkbenchBreadcrumbs(workbench),
+    { label: 'chatbots' },
+  ])
 
   const columns = useMemo(
     () =>

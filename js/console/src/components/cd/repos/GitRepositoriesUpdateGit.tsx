@@ -12,7 +12,7 @@ import {
   useUpdateGitRepositoryMutation,
 } from 'generated/graphql'
 import { useTheme } from 'styled-components'
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { FormEvent, useEffect, useRef, useState } from 'react'
 import { GqlError } from 'components/utils/Alert'
 
 import { ModalMountTransition } from 'components/utils/ModalMountTransition'
@@ -26,7 +26,7 @@ import {
 
 export function UpdateGitRepository({ repo }: { repo: GitRepositoryFragment }) {
   const [isOpen, setIsOpen] = useState(false)
-  const closeModal = useCallback(() => setIsOpen(false), [])
+  const closeModal = () => setIsOpen(false)
 
   return (
     <>
@@ -98,15 +98,12 @@ export function ModalForm({
         ? !privateKey
         : !username && !password
       : false)
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (!disabled && !loading) {
-        mutation()
-      }
-    },
-    [disabled, loading, mutation]
-  )
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!disabled && !loading) {
+      mutation()
+    }
+  }
 
   const inputRef = useRef<HTMLInputElement>(null)
 

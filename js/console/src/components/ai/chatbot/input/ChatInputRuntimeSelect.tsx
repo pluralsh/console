@@ -5,7 +5,6 @@ import {
 } from 'generated/graphql'
 
 import { AIAgentRuntimesSelector } from 'components/ai/agent-runs/AIAgentRuntimesSelector.tsx'
-import { useCallback } from 'react'
 
 export function ChatInputRuntimeSelect({
   currentThread,
@@ -19,21 +18,18 @@ export function ChatInputRuntimeSelect({
 
   const currentRuntimeId = currentThread?.session?.runtime?.id
 
-  const onRuntimeChange = useCallback(
-    (runtimeId: string | null) => {
-      if (runtimeId !== currentRuntimeId)
-        updateThread({
-          variables: {
-            id: currentThread.id,
-            attributes: {
-              summary: currentThread.summary,
-              session: { runtimeId },
-            },
+  const onRuntimeChange = (runtimeId: string | null) => {
+    if (runtimeId !== currentRuntimeId)
+      updateThread({
+        variables: {
+          id: currentThread.id,
+          attributes: {
+            summary: currentThread.summary,
+            session: { runtimeId },
           },
-        })
-    },
-    [currentThread.id, currentThread.summary, currentRuntimeId, updateThread]
-  )
+        },
+      })
+  }
 
   return (
     <>

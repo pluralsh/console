@@ -7,14 +7,7 @@ import {
   Spinner,
 } from '@pluralsh/design-system'
 import sortBy from 'lodash/sortBy'
-import {
-  ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { ReactNode, useEffect, useRef, useState } from 'react'
 
 import styled from 'styled-components'
 import {
@@ -39,18 +32,12 @@ export default function Step({ step, open, live }: StepProps): ReactNode {
   const [logs, setLogs] = useState(step?.logs as Array<RunLogs>)
   const show = folded === undefined ? open && logs.length > 0 : !folded
 
-  const command = useMemo(
-    () => `${step.cmd} ${step.args?.join(' ')}`,
-    [step.args, step.cmd]
-  )
+  const command = `${step.cmd} ${step.args?.join(' ')}`
 
-  const toLogsString = useCallback(
-    (logs: Array<RunLogs>) =>
-      sortBy(logs ?? [], ['insertedAt'])
-        .map((l) => l!.logs)
-        .join(''),
-    []
-  )
+  const toLogsString = (logs: Array<RunLogs>) =>
+    sortBy(logs ?? [], ['insertedAt'])
+      .map((l) => l!.logs)
+      .join('')
 
   // the harness can flush a step's last logs after marking it complete, so keep
   // listening until the whole run finishes

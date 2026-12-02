@@ -6,7 +6,7 @@ import {
 } from '@pluralsh/design-system'
 import { createColumnHelper } from '@tanstack/react-table'
 import { isEmpty } from 'lodash'
-import { ReactElement, useMemo } from 'react'
+import { ReactElement } from 'react'
 import { Outlet, useOutletContext, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AxiosInstance } from '../../../helpers/axios.ts'
@@ -58,18 +58,13 @@ export default function Namespace(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(clusterId, Kind.Namespace, name),
-        },
-      ],
-      [cluster, clusterId, name]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(clusterId, Kind.Namespace, name),
+    },
+  ])
 
   if (error) {
     return <GqlError error={error} />

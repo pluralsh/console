@@ -6,15 +6,7 @@ import {
   Input,
   ReturnIcon,
 } from '@pluralsh/design-system'
-import {
-  Dispatch,
-  KeyboardEvent,
-  SetStateAction,
-  use,
-  useCallback,
-  useMemo,
-  useState,
-} from 'react'
+import { Dispatch, KeyboardEvent, SetStateAction, use, useState } from 'react'
 import { useTheme } from 'styled-components'
 import { ChatThreadTinyFragment } from '../../generated/graphql.ts'
 import { fromNow } from '../../utils/datetime.ts'
@@ -80,39 +72,32 @@ export default function CommandPalette({
     ),
   })
 
-  const directory = useMemo(
-    () =>
-      [
-        {
-          path: CommandPaletteTab.Threads,
-          label: CommandPaletteTab.Threads,
-          enabled: threadsEnabled,
-        },
-        {
-          path: CommandPaletteTab.Commands,
-          icon: <CommandIcon />,
-          label: CommandPaletteTab.Commands,
-          enabled: true,
-        },
-      ].filter((d) => d.enabled),
-    [threadsEnabled]
-  )
-
-  const onScroll = useCallback(
-    (e: React.UIEvent<HTMLDivElement>) => {
-      const isNearBottom =
-        e.currentTarget.scrollTop + e.currentTarget.clientHeight >=
-        e.currentTarget.scrollHeight - 100
-      if (
-        isNearBottom &&
-        activeTab === CommandPaletteTab.Threads &&
-        pageInfo?.hasNextPage
-      ) {
-        fetchNextPage()
-      }
+  const directory = [
+    {
+      path: CommandPaletteTab.Threads,
+      label: CommandPaletteTab.Threads,
+      enabled: threadsEnabled,
     },
-    [fetchNextPage, pageInfo?.hasNextPage, activeTab]
-  )
+    {
+      path: CommandPaletteTab.Commands,
+      icon: <CommandIcon />,
+      label: CommandPaletteTab.Commands,
+      enabled: true,
+    },
+  ].filter((d) => d.enabled)
+
+  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const isNearBottom =
+      e.currentTarget.scrollTop + e.currentTarget.clientHeight >=
+      e.currentTarget.scrollHeight - 100
+    if (
+      isNearBottom &&
+      activeTab === CommandPaletteTab.Threads &&
+      pageInfo?.hasNextPage
+    ) {
+      fetchNextPage()
+    }
+  }
 
   return (
     <>
@@ -294,25 +279,19 @@ function CommandAdvancedInput({
   const { colors, borderRadiuses } = useTheme()
   const { createNewThread } = useChatbot()
 
-  const sendMessage = useCallback(
-    (message: string) => {
-      createNewThread({ summary: 'New Chat with Plural AI' }, message)
-      onCmdKClose?.()
-    },
-    [createNewThread, onCmdKClose]
-  )
+  const sendMessage = (message: string) => {
+    createNewThread({ summary: 'New Chat with Plural AI' }, message)
+    onCmdKClose?.()
+  }
 
   // setting focus on the parent wrapper here makes hitting enter go to the highlighted thread instead of sending a new chat message
   // hard to strike exactly the right balance here but this works pretty well
-  const onChatKeyDown = useCallback(
-    (e: KeyboardEvent<HTMLDivElement>) => {
-      if (e.key === 'ArrowDown' && numItems > 0) {
-        const parentWrapper = e.currentTarget.closest('[cmdk-root]')
-        if (parentWrapper instanceof HTMLElement) parentWrapper.focus()
-      }
-    },
-    [numItems]
-  )
+  const onChatKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowDown' && numItems > 0) {
+      const parentWrapper = e.currentTarget.closest('[cmdk-root]')
+      if (parentWrapper instanceof HTMLElement) parentWrapper.focus()
+    }
+  }
 
   return curTab === CommandPaletteTab.Threads ? (
     <ChatInput

@@ -14,7 +14,6 @@ import {
 
 import { useServiceDeploymentComponentMetricsQuery } from 'generated/graphql'
 
-import { useMemo } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { useTheme } from 'styled-components'
 
@@ -76,14 +75,10 @@ export default function ComponentMetrics() {
   const { component, componentDetails, serviceId } =
     useOutletContext<ComponentDetailsContext>()
 
-  const graphs = useMemo(
-    () =>
-      resourceMetricGraphs(
-        getPodResourceReservations(
-          (componentDetails as ComponentDetailsWithPodsT)?.pods
-        )
-      ),
-    [componentDetails]
+  const graphs = resourceMetricGraphs(
+    getPodResourceReservations(
+      (componentDetails as ComponentDetailsWithPodsT)?.pods
+    )
   )
 
   return (

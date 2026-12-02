@@ -33,7 +33,7 @@ function NodeGroup({
   ...props
 }: NodeGroupProps): ReactElement<any> {
   const theme = useTheme()
-  const regions = useMemo(() => RegionsForProvider[provider], [provider])
+  const regions = RegionsForProvider[provider]
   const [selectedRegion, setSelectedRegion] = useState<Nullable<string>>(
     initialNodeGroup.nodeType
   )

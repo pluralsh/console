@@ -128,11 +128,7 @@ export default function StackRunDetail(): ReactNode {
   }, [stackRun, stackId, runId, pathname])
 
   useSetBreadcrumbs(
-    useMemo(
-      () =>
-        getRunBreadcrumbs(stackRun?.stack?.name, stackId || '', runId || ''),
-      [runId, stackId, stackRun?.stack?.name]
-    )
+    getRunBreadcrumbs(stackRun?.stack?.name, stackId || '', runId || '')
   )
 
   if (loading && !stackRun) {

@@ -9,7 +9,7 @@ import {
   Tooltip,
 } from '@pluralsh/design-system'
 import { useSyncCooldown } from 'components/hooks/useSyncCooldown'
-import { ComponentPropsWithRef, useCallback, useState } from 'react'
+import { ComponentPropsWithRef, useState } from 'react'
 
 export default function KickButton({
   pulledAt,
@@ -37,10 +37,10 @@ export default function KickButton({
   })
   const [lastSync, setLastSync] = useState<Date | undefined>(undefined)
   const { disabled, secondsRemaining } = useSyncCooldown(lastSync, 15 * 1000)
-  const onClick = useCallback(() => {
+  const onClick = () => {
     setLastSync(new Date())
     mutation()
-  }, [mutation])
+  }
 
   return (
     <div>

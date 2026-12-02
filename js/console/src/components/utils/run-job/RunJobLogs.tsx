@@ -3,7 +3,7 @@ import {
   useSentinelRunJobK8sJobLogsQuery,
   useStackRunJobLogsQuery,
 } from 'generated/graphql'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useTheme } from 'styled-components'
 
@@ -30,17 +30,14 @@ export function RunJobLogs() {
   const id = (type === 'stack' ? params.runId : params.jobId) ?? ''
 
   const pods = useJobPods()
-  const containers = useMemo(
-    () =>
-      pods?.flatMap(
-        (p) =>
-          p?.spec?.containers?.flatMap?.((c) => ({
-            id: `${p.metadata.name}++${p.metadata.namespace}++${c?.name}`,
-            ...c,
-          })) ?? []
-      ) ?? [],
-    [pods]
-  )
+  const containers =
+    pods?.flatMap(
+      (p) =>
+        p?.spec?.containers?.flatMap?.((c) => ({
+          id: `${p.metadata.name}++${p.metadata.namespace}++${c?.name}`,
+          ...c,
+        })) ?? []
+    ) ?? []
 
   const [sinceSeconds, setSinceSeconds] = useState(SinceSecondsOptions.HalfHour)
   const [selectedContainer, setSelectedContainer] =
@@ -77,14 +74,11 @@ export function RunJobLogs() {
   const error = type === 'stack' ? stackError : sentinelError
   const refetch = type === 'stack' ? stackRefetch : sentinelRefetch
 
-  const logs = useMemo(
-    () =>
-      (type === 'stack'
-        ? stackData?.stackRun?.job?.logs || []
-        : sentinelData?.sentinelRunJob?.job?.logs || []
-      ).filter(isNonNullable),
-    [type, stackData, sentinelData]
-  )
+  const logs = (
+    type === 'stack'
+      ? stackData?.stackRun?.job?.logs || []
+      : sentinelData?.sentinelRunJob?.job?.logs || []
+  ).filter(isNonNullable)
 
   if (error) return <GqlError error={error} />
 

@@ -90,14 +90,13 @@ export function AIAgentRunMessages({ run }: { run: AgentRunFragment }) {
     },
   })
 
+  const byId = new Map<string, AgentMessageFragment>()
+  for (const msg of [...(run.messages ?? []), ...subscribedMessages]) {
+    if (msg && !isHiddenAgentMessage(msg)) byId.set(msg.id, msg)
+  }
+
   // Merge by id (subscribed wins for updates), then restore conversation order by seq.
-  const agentMessages = useMemo(() => {
-    const byId = new Map<string, AgentMessageFragment>()
-    for (const msg of [...(run.messages ?? []), ...subscribedMessages]) {
-      if (msg && !isHiddenAgentMessage(msg)) byId.set(msg.id, msg)
-    }
-    return Array.from(byId.values()).sort((a, b) => a.seq - b.seq)
-  }, [subscribedMessages, run.messages])
+  const agentMessages = Array.from(byId.values()).sort((a, b) => a.seq - b.seq)
 
   const messages: ChatFragment[] = useMemo(
     () =>
@@ -116,17 +115,13 @@ export function AIAgentRunMessages({ run }: { run: AgentRunFragment }) {
     [messages, run.prompt]
   )
 
-  const hasPendingTool = useMemo(
-    () =>
-      agentMessages.some((msg) => {
-        const state = msg.metadata?.tool?.state
-        return (
-          state === AgentMessageToolState.Running ||
-          state === AgentMessageToolState.Pending
-        )
-      }),
-    [agentMessages]
-  )
+  const hasPendingTool = agentMessages.some((msg) => {
+    const state = msg.metadata?.tool?.state
+    return (
+      state === AgentMessageToolState.Running ||
+      state === AgentMessageToolState.Pending
+    )
+  })
 
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {

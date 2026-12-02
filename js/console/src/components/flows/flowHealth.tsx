@@ -8,7 +8,7 @@ import {
 } from 'generated/graphql'
 import { compact, startCase } from 'lodash'
 import pluralize from 'pluralize'
-import { MouseEvent, ReactNode, useCallback } from 'react'
+import { MouseEvent, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getFlowDetailsPath } from 'routes/flowRoutesConsts'
 import styled from 'styled-components'
@@ -105,15 +105,12 @@ function bucketPhrase(bucket: HealthBucket, count: number) {
 function useStopNav(to?: string) {
   const navigate = useNavigate()
 
-  return useCallback(
-    (event: MouseEvent) => {
-      if (!to) return
-      event.preventDefault()
-      event.stopPropagation()
-      navigate(to)
-    },
-    [navigate, to]
-  )
+  return (event: MouseEvent) => {
+    if (!to) return
+    event.preventDefault()
+    event.stopPropagation()
+    navigate(to)
+  }
 }
 
 function FlowNavChip({

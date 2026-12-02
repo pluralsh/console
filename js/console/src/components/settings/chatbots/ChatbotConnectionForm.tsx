@@ -70,10 +70,7 @@ export function ChatbotConnectionForm({
   const routeState = location.state as Nullable<RouteState>
   const { popToast } = useSimpleToast()
   const mode = existingConnection ? 'edit' : 'create'
-  const initialFormState = useMemo(
-    () => getInitialFormState(existingConnection),
-    [existingConnection]
-  )
+  const initialFormState = getInitialFormState(existingConnection)
   const [formState, setFormState] =
     useState<ChatbotConnectionFormState>(initialFormState)
 

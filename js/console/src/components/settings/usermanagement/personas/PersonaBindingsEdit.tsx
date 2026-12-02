@@ -1,10 +1,5 @@
 import { Button, Modal } from '@pluralsh/design-system'
-import {
-  ComponentProps,
-  SubmitEventHandler,
-  useCallback,
-  useState,
-} from 'react'
+import { ComponentProps, SubmitEventHandler, useState } from 'react'
 
 import {
   PersonaFragment,
@@ -72,22 +67,19 @@ export function EditPersonaBindingsModal({
 
   const allowSubmit = true
 
-  const onSubmit: SubmitEventHandler<HTMLElement> = useCallback(
-    (e) => {
-      e.preventDefault()
-      if (bindings && allowSubmit) {
-        mutation({
-          variables: {
-            id: persona.id,
-            attributes: {
-              bindings: bindingsToBindingAttributes(bindings),
-            },
+  const onSubmit: SubmitEventHandler<HTMLElement> = (e) => {
+    e.preventDefault()
+    if (bindings && allowSubmit) {
+      mutation({
+        variables: {
+          id: persona.id,
+          attributes: {
+            bindings: bindingsToBindingAttributes(bindings),
           },
-        })
-      }
-    },
-    [allowSubmit, bindings, mutation, persona.id]
-  )
+        },
+      })
+    }
+  }
 
   return (
     <Modal

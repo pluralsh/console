@@ -11,7 +11,7 @@ import {
   PrOpenIcon,
 } from '@pluralsh/design-system'
 import { StackedText } from 'components/utils/table/StackedText'
-import { useMemo } from 'react'
+
 import styled from 'styled-components'
 import pluralize from 'pluralize'
 import { getURLPath } from 'utils/url'
@@ -26,15 +26,11 @@ export function PrEvidenceDetails({
   onGoBack: () => void
 }) {
   // 'contents' is actually the post-patch content, so we need to reverse the patch to get the old content
-  const fileDiffs = useMemo(
-    () =>
-      files.map((file) => ({
-        filename: file.filename,
-        newContent: file.contents ?? '',
-        ...getOldContentFromUnifiedDiff(file.contents, file.patch),
-      })),
-    [files]
-  )
+  const fileDiffs = files.map((file) => ({
+    filename: file.filename,
+    newContent: file.contents ?? '',
+    ...getOldContentFromUnifiedDiff(file.contents, file.patch),
+  }))
 
   return (
     <WrapperSC>

@@ -5,7 +5,7 @@ import {
   SearchIcon,
   Tooltip,
 } from '@pluralsh/design-system'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { POLL_INTERVAL } from 'components/cluster/constants'
 import {
@@ -128,20 +128,14 @@ export function Logs({
     [range, durationSeconds]
   )
 
-  const onRangeChange = useCallback(
-    (next: TimeRange) => {
-      setFollowing(true)
-      setRange(next)
-    },
-    [setRange]
-  )
-  const onRangeSelect = useCallback(
-    (start: Date, end: Date) => {
-      setFollowing(true)
-      selectWindow(start, end)
-    },
-    [selectWindow]
-  )
+  const onRangeChange = (next: TimeRange) => {
+    setFollowing(true)
+    setRange(next)
+  }
+  const onRangeSelect = (start: Date, end: Date) => {
+    setFollowing(true)
+    selectWindow(start, end)
+  }
 
   const { data, loading, error, fetchMore } = useLogAggregationQuery({
     variables: {
@@ -162,27 +156,19 @@ export function Logs({
   })
   const initialLoading = !data && loading
 
-  const logs = useMemo(
-    () => data?.logAggregation?.filter(isNonNullable) ?? [],
-    [data]
-  )
+  const logs = data?.logAggregation?.filter(isNonNullable) ?? []
 
-  const addLabel = useCallback(
-    (key: string, value: string) => {
-      const alreadyAdded = labels.some((l) => l.key === key)
-      if (!alreadyAdded) setLabels([...labels, { key, value }])
-      popToast({
-        content: `Filter ${key} ${alreadyAdded ? 'already added' : 'added'}`,
-        severity: alreadyAdded ? 'danger' : 'success',
-        delayTimeout: 2000,
-      })
-    },
-    [labels, popToast]
-  )
-  const removeLabel = useCallback(
-    (key: string) => setLabels(labels.filter((l) => l.key !== key)),
-    [labels, setLabels]
-  )
+  const addLabel = (key: string, value: string) => {
+    const alreadyAdded = labels.some((l) => l.key === key)
+    if (!alreadyAdded) setLabels([...labels, { key, value }])
+    popToast({
+      content: `Filter ${key} ${alreadyAdded ? 'already added' : 'added'}`,
+      severity: alreadyAdded ? 'danger' : 'success',
+      delayTimeout: 2000,
+    })
+  }
+  const removeLabel = (key: string) =>
+    setLabels(labels.filter((l) => l.key !== key))
 
   return (
     <MainContentWrapperSC>

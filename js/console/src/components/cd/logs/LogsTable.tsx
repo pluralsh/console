@@ -7,7 +7,7 @@ import {
   LogQueryOperator,
 } from 'generated/graphql'
 import { isEmpty } from 'lodash'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTheme } from 'styled-components'
 import { LogContextPanel } from './LogContextPanel'
 import { LogLine } from './LogLine'
@@ -53,7 +53,7 @@ export function LogsTable({
   const [logLine, setLogLine] = useState<Nullable<LogLineFragment>>(null)
   const [hasNextPage, setHasNextPage] = useState(true)
 
-  const fetchOlderLogs = useCallback(() => {
+  const fetchOlderLogs = () => {
     if (loading || !hasNextPage) return
     const before = logs[logs.length - 1]?.timestamp
     fetchMore({
@@ -74,27 +74,15 @@ export function LogsTable({
         return { logAggregation: [...(prev.logAggregation ?? []), ...newLogs] }
       },
     })
-  }, [
-    loading,
-    hasNextPage,
-    fetchMore,
-    queryLength,
-    logs,
-    duration,
-    rangeStart,
-    queryOperator,
-  ])
+  }
 
   const lastScrollTop = useRef(0)
-  const onScrollCapture = useCallback(
-    (e: React.UIEvent<HTMLDivElement>) => {
-      const scrollTop = e.currentTarget.scrollTop
-      if (scrollTop === 0) setFollowing?.(true)
-      else if (lastScrollTop.current === 0) setFollowing?.(false)
-      lastScrollTop.current = scrollTop
-    },
-    [setFollowing]
-  )
+  const onScrollCapture = (e: React.UIEvent<HTMLDivElement>) => {
+    const scrollTop = e.currentTarget.scrollTop
+    if (scrollTop === 0) setFollowing?.(true)
+    else if (lastScrollTop.current === 0) setFollowing?.(false)
+    lastScrollTop.current = scrollTop
+  }
 
   return (
     <>

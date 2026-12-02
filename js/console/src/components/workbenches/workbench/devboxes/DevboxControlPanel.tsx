@@ -25,13 +25,7 @@ import {
   DevboxPullRequestFragment,
   useDevboxInstanceQuery,
 } from 'generated/graphql'
-import {
-  ReactElement,
-  ReactNode,
-  useCallback,
-  useEffect,
-  useState,
-} from 'react'
+import { ReactElement, ReactNode, useEffect, useState } from 'react'
 import { matchPath, useLocation, useSearchParams } from 'react-router-dom'
 import {
   WORKBENCH_DEVBOX_CHANGE_QUERY_PARAM,
@@ -116,14 +110,11 @@ export function useDevboxPanel() {
   const [params, setParams] = useSearchParams()
   const tabParam = params.get(WORKBENCH_DEVBOX_TAB_QUERY_PARAM)
 
-  const setOpen = useCallback(
-    (open: boolean) => {
-      localStorage.setItem(OPEN_KEY, `${open}`)
-      if (open) setSidePanel(SIDE_PANEL_TYPE)
-      else closeSidePanel(SIDE_PANEL_TYPE)
-    },
-    [setSidePanel, closeSidePanel]
-  )
+  const setOpen = (open: boolean) => {
+    localStorage.setItem(OPEN_KEY, `${open}`)
+    if (open) setSidePanel(SIDE_PANEL_TYPE)
+    else closeSidePanel(SIDE_PANEL_TYPE)
+  }
   const update = (changes: Record<string, Nullable<string>>) =>
     setParams(
       (prev) => {

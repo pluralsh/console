@@ -14,7 +14,7 @@ import { ResponsiveLayoutPage } from 'components/utils/layout/ResponsiveLayoutPa
 import LoadingIndicator from 'components/utils/LoadingIndicator'
 import { StackedText } from 'components/utils/table/StackedText'
 import { useCatalogQuery } from 'generated/graphql'
-import { useState, useMemo } from 'react'
+import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import {
   CATALOG_PARAM_ID,
@@ -35,15 +35,10 @@ export function Catalog() {
 
   const catalog = data?.catalog
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getSelfServiceBreadcrumbs('service catalog', CATALOGS_ABS_PATH),
-        { label: catalog?.name ?? id },
-      ],
-      [catalog?.name, id]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getSelfServiceBreadcrumbs('service catalog', CATALOGS_ABS_PATH),
+    { label: catalog?.name ?? id },
+  ])
 
   if (error) return <GqlError error={error} />
   if (!catalog) return <LoadingIndicator />

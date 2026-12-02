@@ -21,7 +21,7 @@ import {
   useCreateServiceDeploymentMutation,
   useGitRepositoriesQuery,
 } from 'generated/graphql'
-import { FormEvent, useCallback, useState } from 'react'
+import { FormEvent, useState } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { mapExistingNodes } from 'utils/graphql'
 
@@ -168,7 +168,7 @@ export function DeployServiceModal({
     !secretsErrors &&
     !mutationLoading
 
-  const deployService = useCallback(() => {
+  const deployService = () => {
     const helm =
       hasHelmRepo && helmSettingsValid
         ? {
@@ -197,48 +197,21 @@ export function DeployServiceModal({
     }
 
     mutation({ variables })
-  }, [
-    chart,
-    clusterId,
-    gitFolder,
-    gitRef,
-    gitSettingsValid,
-    hasGitRepo,
-    hasHelmRepo,
-    helmSettingsValid,
-    helmUrl,
-    helmValues,
-    helmValuesFiles,
-    mutation,
-    name,
-    namespace,
-    repositoryId,
-    secrets,
-    version,
-  ])
+  }
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
 
-      if (allowGoToRepo) {
-        setFormState(FormState.Repository)
-      } else if (allowGoToHelmValues) {
-        setFormState(FormState.HelmValues)
-      } else if (allowGoToSecrets) {
-        setFormState(FormState.Secrets)
-      } else if (allowDeploy) {
-        deployService()
-      }
-    },
-    [
-      allowGoToRepo,
-      allowGoToHelmValues,
-      allowGoToSecrets,
-      allowDeploy,
-      deployService,
-    ]
-  )
+    if (allowGoToRepo) {
+      setFormState(FormState.Repository)
+    } else if (allowGoToHelmValues) {
+      setFormState(FormState.HelmValues)
+    } else if (allowGoToSecrets) {
+      setFormState(FormState.Secrets)
+    } else if (allowDeploy) {
+      deployService()
+    }
+  }
 
   const repos = mapExistingNodes(reposData?.gitRepositories).filter(
     (repo) => repo.health === 'PULLABLE'

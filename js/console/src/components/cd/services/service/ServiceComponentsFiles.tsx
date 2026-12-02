@@ -272,18 +272,15 @@ export function ComponentsFilesView() {
       </MuiThemeProvider>
     ) : undefined
 
-  const heading = useMemo(
-    () => (
-      <StackedText
-        loading={serviceLoading}
-        first={service?.name}
-        firstColor="text"
-        firstPartialType="body1Bold"
-        second={`ID: ${service?.id}`}
-        secondPartialType="caption"
-      />
-    ),
-    [service, serviceLoading]
+  const heading = (
+    <StackedText
+      loading={serviceLoading}
+      first={service?.name}
+      firstColor="text"
+      firstPartialType="body1Bold"
+      second={`ID: ${service?.id}`}
+      secondPartialType="caption"
+    />
   )
 
   useSetSidenavContent(sidenavContent)

@@ -63,22 +63,18 @@ export function WorkbenchIssues() {
         ...filterVars,
       }
     )
-  const issues = useMemo(
-    () => mapExistingNodes(data?.workbench?.issues),
-    [data]
+  const issues = mapExistingNodes(data?.workbench?.issues)
+  const providerCounts = toCounts(
+    data?.workbench?.issueCounts?.providers,
+    (e) => e.provider
   )
-  const providerCounts = useMemo(
-    () => toCounts(data?.workbench?.issueCounts?.providers, (e) => e.provider),
-    [data]
+  const statusCounts = toCounts(
+    data?.workbench?.issueCounts?.statuses,
+    (e) => e.status
   )
-  const statusCounts = useMemo(
-    () => toCounts(data?.workbench?.issueCounts?.statuses, (e) => e.status),
-    [data]
-  )
-  const filterEmptyKind = useMemo(
-    () =>
-      getIssueFilterEmptyKind(display, visibleIssueProviders(providerCounts)),
-    [display, providerCounts]
+  const filterEmptyKind = getIssueFilterEmptyKind(
+    display,
+    visibleIssueProviders(providerCounts)
   )
 
   const filtered = hasUncheckedIssueFilters(display)
@@ -90,15 +86,12 @@ export function WorkbenchIssues() {
     onResetFilters,
   }
   // the list groups by status itself, one query per group
-  const groupFilters = useMemo(
-    () => ({
-      q: isEmpty(debouncedSearchString) ? undefined : debouncedSearchString,
-      providers: filterVars.providers,
-      sort: filterVars.sort,
-      direction: filterVars.direction,
-    }),
-    [debouncedSearchString, filterVars]
-  )
+  const groupFilters = {
+    q: isEmpty(debouncedSearchString) ? undefined : debouncedSearchString,
+    providers: filterVars.providers,
+    sort: filterVars.sort,
+    direction: filterVars.direction,
+  }
   const listProps = {
     issues,
     loading: !data && loading,

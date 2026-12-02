@@ -5,7 +5,7 @@ import {
   useDevboxMcpToolsQuery,
   WorkbenchToolType,
 } from 'generated/graphql'
-import { createContext, useMemo } from 'react'
+import { createContext } from 'react'
 
 export type ToolIntegration = {
   type: WorkbenchToolType
@@ -101,7 +101,7 @@ export function useMcpToolIndex(instanceId: Nullable<string>): McpToolIndex {
     fetchPolicy: 'cache-first',
   })
   const tools = data?.devboxInstance?.mcpTools
-  return useMemo(() => mcpToolIndex(tools), [tools])
+  return mcpToolIndex(tools)
 }
 
 export function mcpToolIndex(

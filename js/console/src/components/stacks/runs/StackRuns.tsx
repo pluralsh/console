@@ -1,5 +1,5 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
-import { useMemo } from 'react'
+
 import { useOutletContext } from 'react-router-dom'
 
 import { STACK_DELTA_FALLBACK_POLL_INTERVAL } from '../common/useStackDeltas'
@@ -10,12 +10,10 @@ import { StackRunsTable } from './StackRunsTable'
 export default function StackRuns() {
   const { stack } = useOutletContext() as StackOutletContextT
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getBreadcrumbs(stack.id, stack.name), { label: 'runs' }],
-      [stack]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(stack.id, stack.name),
+    { label: 'runs' },
+  ])
 
   return (
     <StackRunsTable

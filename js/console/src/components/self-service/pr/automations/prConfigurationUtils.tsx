@@ -9,7 +9,7 @@ import {
   useCreatePullRequestMutation,
 } from 'generated/graphql'
 import { isEmpty } from 'lodash'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { isNonNullable } from 'utils/isNonNullable'
 import { parseToBool } from 'utils/parseToBool'
 import { ReviewPrFormState } from './wizard/CreatePrSteps'
@@ -106,22 +106,15 @@ export function usePrAutomationForm({
   threadId?: string
   prCallAttributes?: Nullable<PrCallAttributes>
 }) {
-  const defaults = useMemo(
-    () => getStateDefaults(prAutomation, prCallAttributes),
-    [prAutomation, prCallAttributes]
-  )
+  const defaults = getStateDefaults(prAutomation, prCallAttributes)
 
   const [curConfigVals, setCurConfigVals] = useState(defaults.curConfigVals)
   const [reviewFormState, setReviewFormState] = useState<ReviewPrFormState>(
     defaults.reviewFormState
   )
-  const pages = useMemo(
-    () =>
-      Array.from(
-        new Set(prAutomation?.configuration?.map((cfg) => cfg?.page ?? 0))
-      ).sort((a, b) => a - b),
-    [prAutomation?.configuration]
-  )
+  const pages = Array.from(
+    new Set(prAutomation?.configuration?.map((cfg) => cfg?.page ?? 0))
+  ).sort((a, b) => a - b)
   const firstPage = isEmpty(pages) ? 0 : Math.min(...pages)
   const [vistedPages, setVistedPages] = useState<Set<number>>(
     new Set([firstPage])
@@ -165,18 +158,17 @@ export function usePrAutomationForm({
     },
   })
 
-  const pageData = useMemo(
-    () => ({
-      pages,
-      curPage,
-      goToPage: (page: number) => {
-        setVistedPages((prev) => new Set(prev).add(page))
-        setCurPage(page)
-      },
-      vistedPages,
-    }),
-    [pages, curPage, vistedPages]
-  )
+  const pageData = {
+    pages,
+    curPage,
+
+    goToPage: (page: number) => {
+      setVistedPages((prev) => new Set(prev).add(page))
+      setCurPage(page)
+    },
+
+    vistedPages,
+  }
 
   return {
     curConfigVals,

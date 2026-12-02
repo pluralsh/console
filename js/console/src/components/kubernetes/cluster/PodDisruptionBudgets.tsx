@@ -1,6 +1,6 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
 import { createColumnHelper } from '@tanstack/react-table'
-import { useMemo } from 'react'
+
 import { KubernetesClusterFragment, Maybe } from '../../../generated/graphql'
 import {
   PoddisruptionbudgetPodDisruptionBudget as PodDisruptionBudgetT,
@@ -32,33 +32,30 @@ export const usePodDisruptionBudgetListColumns = () => {
   const { colAction, colName, colNamespace, colLabels, colCreationTimestamp } =
     useDefaultColumns(columnHelper)
 
-  return useMemo(
-    () => [
-      colName,
-      colNamespace,
-      columnHelper.accessor((pdb) => pdb.minAvailable, {
-        id: 'minAvailable',
-        header: 'Min available',
-        cell: ({ getValue }) => getValue(),
-      }),
-      columnHelper.accessor((pdb) => pdb.maxUnavailable, {
-        id: 'maxUnavailable',
-        header: 'Max unavailable',
-        cell: ({ getValue }) => getValue(),
-      }),
-      colLabels,
-      colCreationTimestamp,
-      colAction,
-    ],
-    [colCreationTimestamp, colLabels, colName, colNamespace, colAction]
-  )
+  return [
+    colName,
+    colNamespace,
+    columnHelper.accessor((pdb) => pdb.minAvailable, {
+      id: 'minAvailable',
+      header: 'Min available',
+      cell: ({ getValue }) => getValue(),
+    }),
+    columnHelper.accessor((pdb) => pdb.maxUnavailable, {
+      id: 'maxUnavailable',
+      header: 'Max unavailable',
+      cell: ({ getValue }) => getValue(),
+    }),
+    colLabels,
+    colCreationTimestamp,
+    colAction,
+  ]
 }
 
 export default function PodDisruptionBudgets() {
   const cluster = useCluster()
   const columns = usePodDisruptionBudgetListColumns()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   return (
     <ResourceList<PodDisruptionBudgetListT, PodDisruptionBudgetT>

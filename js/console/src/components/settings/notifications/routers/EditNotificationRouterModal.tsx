@@ -1,10 +1,4 @@
-import {
-  ComponentProps,
-  FormEvent,
-  useCallback,
-  useMemo,
-  useState,
-} from 'react'
+import { ComponentProps, FormEvent, useCallback, useState } from 'react'
 import {
   Button,
   ComboBox,
@@ -75,14 +69,10 @@ function EditNotificationRouterModalBase({
     variables: { q: sinksQ },
   })
 
-  const initialState = useMemo(
-    () =>
-      ({
-        name: router?.name || '',
-        sinks: router?.sinks?.filter(isNonNullable) || [],
-      }) as const satisfies FormState,
-    [router?.name, router?.sinks]
-  )
+  const initialState = {
+    name: router?.name || '',
+    sinks: router?.sinks?.filter(isNonNullable) || [],
+  } as const satisfies FormState
   const { state, update, hasUpdates } = useUpdateState<FormState>(
     initialState,
     {
@@ -114,28 +104,25 @@ function EditNotificationRouterModalBase({
 
   const allowSubmit = hasUpdates
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
 
-      if (!allowSubmit) {
-        return
-      }
-      mutation({
-        variables: {
-          attributes: {
-            name: state.name,
-            ...(state.events ? { events: state.events } : {}),
-            ...(state.filters ? { filters: state.filters } : {}),
-            routerSinks: state.sinks.map((sink) => ({
-              sinkId: sink.id,
-            })),
-          },
+    if (!allowSubmit) {
+      return
+    }
+    mutation({
+      variables: {
+        attributes: {
+          name: state.name,
+          ...(state.events ? { events: state.events } : {}),
+          ...(state.filters ? { filters: state.filters } : {}),
+          routerSinks: state.sinks.map((sink) => ({
+            sinkId: sink.id,
+          })),
         },
-      })
-    },
-    [allowSubmit, mutation, state]
-  )
+      },
+    })
+  }
 
   return (
     <ModalAlt

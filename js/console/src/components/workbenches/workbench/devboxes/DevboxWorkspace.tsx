@@ -5,7 +5,7 @@ import {
   useDevboxInstanceQuery,
   useWorkbenchDevboxInstancesQuery,
 } from 'generated/graphql'
-import { useMemo } from 'react'
+
 import {
   Navigate,
   useOutletContext,
@@ -81,29 +81,24 @@ export function DevboxInstancePage() {
   const instance = data?.devboxInstance
   const instanceName = instance ? instance.name || instance.id.slice(0, 8) : ''
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getWorkbenchBreadcrumbs(workbench),
-        {
-          label: 'devboxes',
-          url: getWorkbenchDevboxStartAbsPath({ workbenchId }),
-        },
-        ...(instanceName
-          ? [
-              {
-                label: instanceName,
-                url: getWorkbenchDevboxInstanceAbsPath({
-                  workbenchId,
-                  instanceId,
-                }),
-              },
-            ]
-          : []),
-      ],
-      [workbench, workbenchId, instanceId, instanceName]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getWorkbenchBreadcrumbs(workbench),
+    {
+      label: 'devboxes',
+      url: getWorkbenchDevboxStartAbsPath({ workbenchId }),
+    },
+    ...(instanceName
+      ? [
+          {
+            label: instanceName,
+            url: getWorkbenchDevboxInstanceAbsPath({
+              workbenchId,
+              instanceId,
+            }),
+          },
+        ]
+      : []),
+  ])
   const { tab } = useDevboxPanel()
   // the trees open what's picked in the main view, so they take the usual side panel width
   useSidePanelWidth(

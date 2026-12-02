@@ -133,8 +133,5 @@ export function useKubernetesPodResourceReservations({
     refetchInterval: 30_000,
   })
 
-  return useMemo(
-    () => getPodResourceReservationsFromList(podsQuery.data?.pods),
-    [podsQuery.data?.pods]
-  )
+  return getPodResourceReservationsFromList(podsQuery.data?.pods)
 }

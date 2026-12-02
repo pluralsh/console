@@ -18,7 +18,7 @@ import {
 } from 'generated/graphql'
 import { produce } from 'immer'
 import { capitalize, uniqBy } from 'lodash'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTheme } from 'styled-components'
 import { formatDateTime } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
@@ -110,12 +110,8 @@ export function useAgentRunTodos(run: Nullable<AgentRunFragment>) {
     },
   })
 
-  return useMemo(
-    () =>
-      uniqBy(
-        (run?.todos ?? []).concat(subscribedTodos).filter(isNonNullable),
-        'title'
-      ),
-    [subscribedTodos, run?.todos]
+  return uniqBy(
+    (run?.todos ?? []).concat(subscribedTodos).filter(isNonNullable),
+    'title'
   )
 }

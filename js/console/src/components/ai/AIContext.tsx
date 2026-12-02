@@ -23,7 +23,6 @@ import {
   ReactNode,
   SetStateAction,
   use,
-  useCallback,
   useEffect,
   useState,
 } from 'react'
@@ -96,15 +95,15 @@ function ChatbotContextProvider({ children }: { children: ReactNode }) {
   const [actionsPanelOpen, setActionsPanelOpenState] = useState<boolean>(false)
   const [mcpPanelOpen, setMcpPanelOpenState] = useState<boolean>(false)
 
-  const setActionsPanelOpen = useCallback((show: boolean) => {
+  const setActionsPanelOpen = (show: boolean) => {
     setActionsPanelOpenState(show)
     if (show) setMcpPanelOpenState(false)
-  }, [])
+  }
 
-  const setMcpPanelOpen = useCallback((show: boolean) => {
+  const setMcpPanelOpen = (show: boolean) => {
     setMcpPanelOpenState(show)
     if (show) setActionsPanelOpenState(false)
-  }, [])
+  }
   const [currentThreadId, setCurrentThreadId] = usePersistedState<
     Nullable<string>
   >('plural-ai-current-thread-id', null)
@@ -222,32 +221,23 @@ export function useChatbot() {
   const [forkThread, { loading: forkLoading, error: forkError }] =
     useCloneChatThreadMutation()
 
-  const goToThread = useCallback(
-    (threadId: Nullable<string>, queuedMessage?: Nullable<string>) => {
-      setCurrentThreadId(threadId)
-      setViewType(AIViewTypes.ChatThread)
-      setCurrentResearchId(null)
-      setOpen(true)
-      if (queuedMessage && threadId)
-        setQueuedChatMessage({ message: queuedMessage, threadId })
-    },
-    [
-      setCurrentThreadId,
-      setCurrentResearchId,
-      setOpen,
-      setQueuedChatMessage,
-      setViewType,
-    ]
-  )
+  const goToThread = (
+    threadId: Nullable<string>,
+    queuedMessage?: Nullable<string>
+  ) => {
+    setCurrentThreadId(threadId)
+    setViewType(AIViewTypes.ChatThread)
+    setCurrentResearchId(null)
+    setOpen(true)
+    if (queuedMessage && threadId)
+      setQueuedChatMessage({ message: queuedMessage, threadId })
+  }
 
-  const goToInfraResearch = useCallback(
-    (researchId: string) => {
-      setViewType(AIViewTypes.InfraResearch)
-      setCurrentResearchId(researchId)
-      setOpen(true)
-    },
-    [setCurrentResearchId, setOpen, setViewType]
-  )
+  const goToInfraResearch = (researchId: string) => {
+    setViewType(AIViewTypes.InfraResearch)
+    setCurrentResearchId(researchId)
+    setOpen(true)
+  }
 
   const createNewThread = (
     attributes: ChatThreadAttributes,

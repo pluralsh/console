@@ -1,4 +1,4 @@
-import { ComponentPropsWithRef, useMemo, useRef } from 'react'
+import { ComponentPropsWithRef, useRef } from 'react'
 import {
   type AriaSwitchProps,
   VisuallyHidden,
@@ -165,31 +165,20 @@ export const useSwitch = ({
   )
   const { focusProps, isFocusVisible } = useFocusRing()
 
-  return useMemo(
-    () => ({
-      inputProps: { ...inputProps, ...focusProps, ref },
-      styleProps: {
-        $focused: isFocusVisible,
-        $disabled: isDisabled,
-        $checked: isSelected,
-        $readOnly: isReadOnly,
-        $variant: variant ?? 'default',
-        $size: size ?? 'medium',
-      },
-      state,
-    }),
-    [
-      focusProps,
-      inputProps,
-      isDisabled,
-      isFocusVisible,
-      isReadOnly,
-      isSelected,
-      size,
-      state,
-      variant,
-    ]
-  )
+  return {
+    inputProps: { ...inputProps, ...focusProps, ref },
+
+    styleProps: {
+      $focused: isFocusVisible,
+      $disabled: isDisabled,
+      $checked: isSelected,
+      $readOnly: isReadOnly,
+      $variant: variant ?? 'default',
+      $size: size ?? 'medium',
+    },
+
+    state,
+  }
 }
 
 export function Switch({ children, className, ...props }: SwitchProps) {

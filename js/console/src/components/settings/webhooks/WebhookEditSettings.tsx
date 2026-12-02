@@ -90,16 +90,11 @@ export function WebhookEditSettings() {
     webhookId,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...SETTINGS_BREADCRUMBS,
-        { label: 'webhooks', url: WEBHOOKS_SETTINGS_ABS_PATH },
-        { label: 'edit webhook', url: editPath },
-      ],
-      [editPath]
-    )
-  )
+  useSetBreadcrumbs([
+    ...SETTINGS_BREADCRUMBS,
+    { label: 'webhooks', url: WEBHOOKS_SETTINGS_ABS_PATH },
+    { label: 'edit webhook', url: editPath },
+  ])
   const onUnmount = useEffectEvent(() => {
     if (isOpen) closeSetupGuidePanel()
   })

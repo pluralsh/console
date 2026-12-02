@@ -57,15 +57,10 @@ export function CronSchedules() {
 
   const crons = useMemo(() => mapExistingNodes(data?.workbench?.crons), [data])
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getWorkbenchBreadcrumbs(workbench),
-        { label: 'cron schedules' },
-      ],
-      [workbench]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getWorkbenchBreadcrumbs(workbench),
+    { label: 'cron schedules' },
+  ])
 
   const columns = useMemo(
     () =>

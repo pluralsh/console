@@ -1,4 +1,4 @@
-import { ComponentProps, FormEvent, useCallback, useMemo } from 'react'
+import { ComponentProps, FormEvent } from 'react'
 import { Button, FormField, Input, Modal } from '@pluralsh/design-system'
 
 import { GqlError } from 'components/utils/Alert'
@@ -43,19 +43,17 @@ function UpsertNotificationSinkModal({
   const slackUrl = sink?.configuration.slack?.url
   const teamsUrl = sink?.configuration.teams?.url
   const theme = useTheme()
-  const initialState = useMemo(
-    () => ({
-      name: '',
-      hookUrl: '',
-      ...(mode === 'edit'
-        ? {
-            name: sinkName,
-            hookUrl: slackUrl || teamsUrl,
-          }
-        : {}),
-    }),
-    [mode, sinkName, slackUrl, teamsUrl]
-  )
+  const initialState = {
+    name: '',
+    hookUrl: '',
+
+    ...(mode === 'edit'
+      ? {
+          name: sinkName,
+          hookUrl: slackUrl || teamsUrl,
+        }
+      : {}),
+  }
   const { state, update, hasUpdates } = useUpdateState<{
     name: string
     hookUrl: string
@@ -83,29 +81,26 @@ function UpsertNotificationSinkModal({
 
   const allowSubmit = state.name && state.hookUrl && hasUpdates
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
 
-      if (!allowSubmit) {
-        return
-      }
-      mutation({
-        variables: {
-          attributes: {
-            name: state.name,
-            type: hookType,
-            configuration: {
-              [hookType]: {
-                url: state.hookUrl,
-              },
+    if (!allowSubmit) {
+      return
+    }
+    mutation({
+      variables: {
+        attributes: {
+          name: state.name,
+          type: hookType,
+          configuration: {
+            [hookType]: {
+              url: state.hookUrl,
             },
           },
         },
-      })
-    },
-    [allowSubmit, hookType, mutation, state.hookUrl, state.name]
-  )
+      },
+    })
+  }
 
   return (
     <Modal

@@ -10,7 +10,7 @@ import {
 import { useDebounce } from '@react-hooks-library/core'
 import { ViolationStatisticsQuery } from 'generated/graphql'
 import { ClustersDocument } from 'generated/graphql-documents'
-import { Dispatch, SetStateAction, useCallback, useMemo, useState } from 'react'
+import { Dispatch, SetStateAction, useState } from 'react'
 import styled, { useTheme } from 'styled-components'
 
 import { mapExistingNodes } from '../../../utils/graphql'
@@ -78,10 +78,7 @@ function GatekeeperFilter({
     }))
     .filter(({ id }) => Boolean(id))
 
-  const clusters = useMemo(
-    () => mapExistingNodes(clustersData?.clusters),
-    [clustersData?.clusters]
-  )
+  const clusters = mapExistingNodes(clustersData?.clusters)
 
   const statusLabel = 'Status'
   const clusterLabel = 'Cluster'
@@ -102,22 +99,21 @@ function GatekeeperFilter({
     })
   }
 
-  const fetchMoreClustersOnBottomReached = useCallback(
-    (element?: HTMLDivElement | undefined) => {
-      if (!element) return
+  const fetchMoreClustersOnBottomReached = (
+    element?: HTMLDivElement | undefined
+  ) => {
+    if (!element) return
 
-      const { scrollHeight, scrollTop, clientHeight } = element
+    const { scrollHeight, scrollTop, clientHeight } = element
 
-      if (
-        scrollHeight - scrollTop - clientHeight < FETCH_MARGIN &&
-        !loading &&
-        pageInfo.hasNextPage
-      ) {
-        fetchNextPage()
-      }
-    },
-    [fetchNextPage, loading, pageInfo]
-  )
+    if (
+      scrollHeight - scrollTop - clientHeight < FETCH_MARGIN &&
+      !loading &&
+      pageInfo.hasNextPage
+    ) {
+      fetchNextPage()
+    }
+  }
 
   return (
     <Accordion

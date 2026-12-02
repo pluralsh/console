@@ -1,6 +1,6 @@
 import { Button, Card, FormField, Input } from '@pluralsh/design-system'
 
-import { FormEventHandler, useCallback } from 'react'
+import { FormEventHandler } from 'react'
 import styled, { useTheme } from 'styled-components'
 
 import { useUpdateState } from 'components/hooks/useUpdateState'
@@ -32,42 +32,39 @@ export default function ObservabilitySettings() {
 
   const allowSubmit = formState.hasUpdates
 
-  const onSubmit = useCallback<FormEventHandler>(
-    (e) => {
-      e.preventDefault()
-      const attributes = {
-        prometheusConnection: formState.state.prometheusConnection.host
-          ? formState.state.prometheusConnection
-          : undefined,
-        lokiConnection: formState.state.lokiConnection.host
-          ? formState.state.lokiConnection
-          : undefined,
-      }
+  const onSubmit: FormEventHandler = (e) => {
+    e.preventDefault()
+    const attributes = {
+      prometheusConnection: formState.state.prometheusConnection.host
+        ? formState.state.prometheusConnection
+        : undefined,
+      lokiConnection: formState.state.lokiConnection.host
+        ? formState.state.lokiConnection
+        : undefined,
+    }
 
-      if (allowSubmit) {
-        updateSettings({
-          variables: {
-            attributes: filterIncomplete(attributes),
-          },
-          onCompleted: (data) => {
-            const { lokiConnection, prometheusConnection } =
-              data?.updateDeploymentSettings || {}
+    if (allowSubmit) {
+      updateSettings({
+        variables: {
+          attributes: filterIncomplete(attributes),
+        },
+        onCompleted: (data) => {
+          const { lokiConnection, prometheusConnection } =
+            data?.updateDeploymentSettings || {}
 
-            formState.update({
-              ...(lokiConnection
-                ? { lokiConnection: prune(lokiConnection) }
-                : {}),
-              ...(prometheusConnection
-                ? { prometheusConnection: prune(prometheusConnection) }
-                : {}),
-            })
-            refetch()
-          },
-        })
-      }
-    },
-    [allowSubmit, formState, refetch, updateSettings]
-  )
+          formState.update({
+            ...(lokiConnection
+              ? { lokiConnection: prune(lokiConnection) }
+              : {}),
+            ...(prometheusConnection
+              ? { prometheusConnection: prune(prometheusConnection) }
+              : {}),
+          })
+          refetch()
+        },
+      })
+    }
+  }
 
   return (
     <ObservabilitySettingsCardSC>

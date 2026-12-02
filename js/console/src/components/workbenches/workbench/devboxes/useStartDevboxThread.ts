@@ -4,7 +4,6 @@ import {
   useCreateDevboxThreadMutation,
   usePromptDevboxThreadMutation,
 } from 'generated/graphql'
-import { useCallback } from 'react'
 
 export type DevboxSessionStart = {
   agent: DevboxAgentType
@@ -23,45 +22,42 @@ export function useStartDevboxThread(
   const [prompt, promptState] = usePromptDevboxThreadMutation()
   const instanceId = instance?.id
 
-  const start = useCallback(
-    async ({
-      agent,
-      model,
-      configOptions = {},
-      text = '',
-      files = [],
-    }: DevboxSessionStart) => {
-      if (!instanceId) return null
-      const options = Object.entries(configOptions)
-        .filter((e): e is [string, string] => !!e[1])
-        .map(([configId, value]) => ({ configId, value }))
-      const { data } = await create({
-        variables: {
-          instanceId,
-          attributes: {
-            agent,
-            ...(model ? { model } : {}),
-            ...(options.length ? { configOptions: options } : {}),
-          },
+  const start = async ({
+    agent,
+    model,
+    configOptions = {},
+    text = '',
+    files = [],
+  }: DevboxSessionStart) => {
+    if (!instanceId) return null
+    const options = Object.entries(configOptions)
+      .filter((e): e is [string, string] => !!e[1])
+      .map(([configId, value]) => ({ configId, value }))
+    const { data } = await create({
+      variables: {
+        instanceId,
+        attributes: {
+          agent,
+          ...(model ? { model } : {}),
+          ...(options.length ? { configOptions: options } : {}),
         },
-        // the view resolves the selected thread from the instance's threads
-        refetchQueries: ['DevboxInstance'],
-        awaitRefetchQueries: true,
+      },
+      // the view resolves the selected thread from the instance's threads
+      refetchQueries: ['DevboxInstance'],
+      awaitRefetchQueries: true,
+    })
+    const id = data?.createDevboxThread?.id
+    if (!id) return null
+    if (text || files.length)
+      await prompt({
+        variables: {
+          id,
+          prompt: text || null,
+          ...(files.length ? { attachments: files } : {}),
+        },
       })
-      const id = data?.createDevboxThread?.id
-      if (!id) return null
-      if (text || files.length)
-        await prompt({
-          variables: {
-            id,
-            prompt: text || null,
-            ...(files.length ? { attachments: files } : {}),
-          },
-        })
-      return id
-    },
-    [create, instanceId, prompt]
-  )
+    return id
+  }
 
   return {
     start,

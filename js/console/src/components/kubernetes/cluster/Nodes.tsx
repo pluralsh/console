@@ -143,7 +143,7 @@ const colActions = columnHelper.accessor(() => null, {
 export default function Nodes() {
   const cluster = useCluster()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   const { colName, colLabels, colCreationTimestamp } =
     useDefaultColumns(columnHelper)

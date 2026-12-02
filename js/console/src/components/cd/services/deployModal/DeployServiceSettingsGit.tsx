@@ -15,7 +15,6 @@ import {
   ChangeEvent,
   ComponentPropsWithRef,
   EventHandler,
-  useMemo,
   useState,
 } from 'react'
 
@@ -206,20 +205,16 @@ export function RepositorySelector({
 
   const selectedRepo = repositories.find((r) => r.id === repositoryId)
 
-  const repoSearchResults = useMemo(
-    () =>
-      repositories
-        .map((repo) => {
-          const rankingInfo = rankItem(repo, comboBoxInput, {
-            accessors: [(v) => v.url],
-          })
+  const repoSearchResults = repositories
+    .map((repo) => {
+      const rankingInfo = rankItem(repo, comboBoxInput, {
+        accessors: [(v) => v.url],
+      })
 
-          return { item: repo, rankingInfo }
-        })
-        .filter((item) => item.rankingInfo.passed)
-        .sort((a, b) => compareItems(a.rankingInfo, b.rankingInfo)),
-    [comboBoxInput, repositories]
-  )
+      return { item: repo, rankingInfo }
+    })
+    .filter((item) => item.rankingInfo.passed)
+    .sort((a, b) => compareItems(a.rankingInfo, b.rankingInfo))
 
   return (
     <ComboBox

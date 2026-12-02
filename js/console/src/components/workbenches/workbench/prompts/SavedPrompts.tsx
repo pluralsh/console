@@ -80,12 +80,10 @@ export function SavedPrompts() {
     [data]
   )
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getWorkbenchBreadcrumbs(workbench), { label: 'saved prompts' }],
-      [workbench]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getWorkbenchBreadcrumbs(workbench),
+    { label: 'saved prompts' },
+  ])
 
   const columns = useMemo(
     () =>

@@ -1,6 +1,6 @@
 import { Button, PrOpenIcon } from '@pluralsh/design-system'
 import { usePrAutomationLazyQuery } from 'generated/graphql'
-import { ComponentProps, useCallback, useState } from 'react'
+import { ComponentProps, useState } from 'react'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { CreatePrModal } from './CreatePrModal'
 
@@ -17,7 +17,7 @@ export function CreatePrAutomation({
   const { popToast } = useSimpleToast()
   const [fetchPrAutomation, { data, loading }] = usePrAutomationLazyQuery()
 
-  const handleOpen = useCallback(async () => {
+  const handleOpen = async () => {
     onOpen?.()
     if (data?.prAutomation?.id === id) {
       setOpen(true)
@@ -30,7 +30,7 @@ export function CreatePrAutomation({
       return
     }
     if (result.data?.prAutomation) setOpen(true)
-  }, [data?.prAutomation, fetchPrAutomation, id, onOpen, popToast])
+  }
 
   return (
     <>

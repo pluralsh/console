@@ -93,10 +93,7 @@ export default function KubernetesMetrics({
     name,
     namespace,
   })
-  const graphs = useMemo(
-    () => resourceMetricGraphs(podReservations),
-    [podReservations]
-  )
+  const graphs = resourceMetricGraphs(podReservations)
   const resource = useMemo(
     () => ({ clusterId, group, version, kind, name, namespace }),
     [clusterId, group, version, kind, name, namespace]

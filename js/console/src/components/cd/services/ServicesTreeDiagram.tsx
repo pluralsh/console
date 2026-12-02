@@ -4,7 +4,6 @@ import {
   ServiceDeployment,
   ServiceTreeNodeFragment,
 } from 'generated/graphql'
-import { useMemo } from 'react'
 
 import { chunk } from 'lodash'
 
@@ -123,9 +122,9 @@ export function ServicesTreeDiagram({
   services: ServiceTreeNodeFragment[]
   globalServices: GlobalServiceFragment[]
 }) {
-  const { nodes: baseNodes, edges: baseEdges } = useMemo(
-    () => getNodesAndEdges(services, globalServices),
-    [globalServices, services]
+  const { nodes: baseNodes, edges: baseEdges } = getNodesAndEdges(
+    services,
+    globalServices
   )
 
   return (

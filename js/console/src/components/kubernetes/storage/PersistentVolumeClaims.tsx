@@ -1,6 +1,6 @@
 import { ChipList, useSetBreadcrumbs } from '@pluralsh/design-system'
 import { createColumnHelper } from '@tanstack/react-table'
-import { useMemo } from 'react'
+
 import { KubernetesClusterFragment } from '../../../generated/graphql'
 import { Maybe } from 'generated/graphql-plural'
 
@@ -57,61 +57,58 @@ export const usePersistentVolumeClaimListColumns = () => {
   const { colAction, colName, colNamespace, colLabels, colCreationTimestamp } =
     useDefaultColumns(columnHelper)
 
-  return useMemo(
-    () => [
-      colName,
-      colNamespace,
-      columnHelper.accessor((pvc) => pvc.status, {
-        id: 'status',
-        header: 'Status',
-        cell: ({ getValue }) => <PVCStatusChip status={getValue()} />,
-      }),
-      columnHelper.accessor((pvc) => pvc.volume, {
-        id: 'volume',
-        header: 'Volume',
-        cell: ({ getValue }) => (
-          <ResourceLink
-            objectRef={{
-              kind: Kind.PersistentVolume,
-              name: getValue(),
-            }}
-            onClick={(e) => e.stopPropagation()}
-          />
-        ),
-      }),
-      columnHelper.accessor((pvc) => pvc.storageClass, {
-        id: 'storageClass',
-        header: 'Storage class',
-        cell: ({ getValue }) => (
-          <ResourceLink
-            objectRef={{
-              kind: Kind.StorageClass,
-              name: getValue(),
-            }}
-            onClick={(e) => e.stopPropagation()}
-          />
-        ),
-      }),
-      columnHelper.accessor((pvc) => pvc.accessModes, {
-        id: 'accessModes',
-        header: 'Access modes',
-        cell: ({ getValue }) => (
-          <ChipList
-            size="small"
-            limit={1}
-            values={Object.entries(getValue() || {})}
-            transformValue={(accessModes) => accessModes.join(': ')}
-            emptyState={null}
-          />
-        ),
-      }),
-      colCapacity,
-      colLabels,
-      colCreationTimestamp,
-      colAction,
-    ],
-    [colCreationTimestamp, colLabels, colName, colNamespace, colAction]
-  )
+  return [
+    colName,
+    colNamespace,
+    columnHelper.accessor((pvc) => pvc.status, {
+      id: 'status',
+      header: 'Status',
+      cell: ({ getValue }) => <PVCStatusChip status={getValue()} />,
+    }),
+    columnHelper.accessor((pvc) => pvc.volume, {
+      id: 'volume',
+      header: 'Volume',
+      cell: ({ getValue }) => (
+        <ResourceLink
+          objectRef={{
+            kind: Kind.PersistentVolume,
+            name: getValue(),
+          }}
+          onClick={(e) => e.stopPropagation()}
+        />
+      ),
+    }),
+    columnHelper.accessor((pvc) => pvc.storageClass, {
+      id: 'storageClass',
+      header: 'Storage class',
+      cell: ({ getValue }) => (
+        <ResourceLink
+          objectRef={{
+            kind: Kind.StorageClass,
+            name: getValue(),
+          }}
+          onClick={(e) => e.stopPropagation()}
+        />
+      ),
+    }),
+    columnHelper.accessor((pvc) => pvc.accessModes, {
+      id: 'accessModes',
+      header: 'Access modes',
+      cell: ({ getValue }) => (
+        <ChipList
+          size="small"
+          limit={1}
+          values={Object.entries(getValue() || {})}
+          transformValue={(accessModes) => accessModes.join(': ')}
+          emptyState={null}
+        />
+      ),
+    }),
+    colCapacity,
+    colLabels,
+    colCreationTimestamp,
+    colAction,
+  ]
 }
 
 export default function PersistentVolumeClaims() {
@@ -119,7 +116,7 @@ export default function PersistentVolumeClaims() {
   const { hasNamespaceFilterActive } = useDataSelect()
   const columns = usePersistentVolumeClaimListColumns()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   return (
     <ResourceList<

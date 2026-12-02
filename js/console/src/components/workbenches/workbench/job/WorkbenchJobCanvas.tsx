@@ -13,7 +13,7 @@ import {
 } from 'generated/graphql'
 import { WorkbenchJobActivityFragmentDoc } from 'generated/graphql-documents'
 import { isEmpty } from 'lodash'
-import { useMemo } from 'react'
+
 import styled from 'styled-components'
 import { updateFragment } from 'utils/graphql'
 import { isNonNullable } from 'utils/isNonNullable'
@@ -48,10 +48,7 @@ export function WorkbenchJobCanvas({
     },
   })
 
-  const { graphs, queries } = useMemo(
-    () => canvasPanels((canvas ?? []).filter(isNonNullable)),
-    [canvas]
-  )
+  const { graphs, queries } = canvasPanels((canvas ?? []).filter(isNonNullable))
   const queryArgs = Object.values(queries).map(({ query }) => query.toolArgs)
   const definedRange = definedJobTimeRange(queryArgs)
   const { range, now, timeWindow, revision, setRange, selectWindow } =
@@ -61,10 +58,10 @@ export function WorkbenchJobCanvas({
   const { start, end } = touched ? timeWindow : rangeWindow(definedRange, now)
   const startIso = start.toISOString()
   const endIso = end.toISOString()
-  const timeRange = useMemo<DashboardTimeRangeAttributes>(
-    () => ({ start: startIso, end: endIso }),
-    [startIso, endIso]
-  )
+  const timeRange: DashboardTimeRangeAttributes = {
+    start: startIso,
+    end: endIso,
+  }
 
   if (isEmpty(graphs)) return null
 
