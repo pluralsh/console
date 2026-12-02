@@ -158,7 +158,7 @@ func (g *Gateway) reconcile(ctx context.Context, summaries []*devboxv1.InstanceS
 			g.report(ctx, &devboxv1.ReportInstanceStatusRequest{InstanceId: rec.InstanceID, Status: rec.status(), ActorId: rec.ActorID(), Message: rec.Message})
 			continue
 		}
-		inst := g.add(newInstance(*rec))
+		inst := g.add(adoptedInstance(*rec))
 		g.adoptLeases(inst, s)
 		g.goBackground(func(ctx context.Context) { g.adopt(ctx, inst) })
 	}

@@ -1,0 +1,13 @@
+apiVersion: v2
+name: devbox-runner
+description: >-
+  Renders one DevboxRunner for the deployment operator. Defaults suit a single-node device cluster set up by
+  `plural devbox up`: Snapshot homes, the gVisor sandbox and one fixed worker
+type: application
+version: 0.1.0
+home: https://github.com/pluralsh/console/tree/master/charts/devbox-runner
+sources:
+  - https://github.com/pluralsh/console/tree/master/charts/devbox-runner
+maintainers:
+  - name: Plural
+    email: support@plural.sh

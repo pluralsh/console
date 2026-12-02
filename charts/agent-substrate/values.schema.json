@@ -426,8 +426,8 @@
         "image": { "type": "string", "minLength": 1 },
         "bucketInitImage": { "type": "string", "minLength": 1 },
         "bucket": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$" },
-        "accessKey": { "type": "string", "minLength": 3 },
-        "secretKey": { "type": "string", "minLength": 8 },
+        "accessKey": { "type": "string", "anyOf": [{ "maxLength": 0 }, { "minLength": 3 }] },
+        "secretKey": { "type": "string", "anyOf": [{ "maxLength": 0 }, { "minLength": 8 }] },
         "persistence": {
           "type": "object",
           "properties": { "size": { "type": "string" }, "storageClass": { "type": "string" } }

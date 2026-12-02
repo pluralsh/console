@@ -8,7 +8,7 @@ import (
 
 func TestOCIRegistryHosts(t *testing.T) {
 	on, off := true, false
-	hub := []string{"docker.io", "index.docker.io", "registry-1.docker.io", "auth.docker.io", "production.cloudflare.docker.com"}
+	hub := []string{"docker.io", "index.docker.io", "registry-1.docker.io", "auth.docker.io", "production.cloudflare.docker.com", "production.cloudfront.docker.com"}
 	ghcr := []string{"ghcr.io", "pkg-containers.githubusercontent.com"}
 
 	for _, tc := range []struct {

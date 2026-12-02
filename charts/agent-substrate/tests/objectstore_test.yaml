@@ -116,12 +116,13 @@ tests:
         documentSelector:
           path: metadata.name
           value: ate-api-server-envvars
-      - containsDocument:
-          kind: Job
-          apiVersion: batch/v1
-          name: rustfs-bucket-init
-          any: true
+      - matchRegex:
+          path: metadata.name
+          pattern: ^rustfs-bucket-init-[0-9a-f]{8}$
         template: templates/rustfs.yaml
+        documentSelector:
+          path: kind
+          value: Job
       - notExists:
           path: metadata.annotations["helm.sh/hook"]
         template: templates/rustfs.yaml
