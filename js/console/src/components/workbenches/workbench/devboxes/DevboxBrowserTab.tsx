@@ -1,5 +1,6 @@
 import type RFB from '@novnc/novnc/lib/rfb'
 import {
+  AgentLoadingIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   Button,
@@ -92,13 +93,7 @@ function DesktopChrome({
                 <OpeningSC role="status">
                   {/* the box's screen is black whatever the console theme */}
                   <ThemeProvider theme={styledThemeDark}>
-                    <Body2P
-                      as="span"
-                      $color="text-xlight"
-                      $shimmer
-                    >
-                      Opening the browser
-                    </Body2P>
+                    <LoadingLabel>Opening the browser</LoadingLabel>
                   </ThemeProvider>
                 </OpeningSC>
               )}
@@ -118,6 +113,25 @@ function DesktopChrome({
         </StageSC>
       </ViewSC>
     </ShellSC>
+  )
+}
+
+// the thread's working look: the agent icon beside a shimmering label
+function LoadingLabel({ children }: { children: ReactNode }) {
+  return (
+    <LoadingLabelSC>
+      <AgentLoadingIcon
+        size={14}
+        variant="cursorEq"
+      />
+      <Body2P
+        as="span"
+        $color="text-xlight"
+        $shimmer
+      >
+        {children}
+      </Body2P>
+    </LoadingLabelSC>
   )
 }
 
@@ -494,13 +508,7 @@ function DevboxVnc({
         )}
         {state.kind === 'connecting' && (
           <OverlaySC>
-            <Body2P
-              as="span"
-              $color="text-xlight"
-              $shimmer
-            >
-              Starting the box's browser
-            </Body2P>
+            <LoadingLabel>Starting the box's browser</LoadingLabel>
           </OverlaySC>
         )}
       </FrameSC>
@@ -692,6 +700,12 @@ const FullscreenActionsSC = styled.div(({ theme }) => ({
   position: 'absolute',
   top: theme.spacing.small,
   right: theme.spacing.small,
+}))
+
+const LoadingLabelSC = styled.span(({ theme }) => ({
+  display: 'flex',
+  alignItems: 'center',
+  gap: theme.spacing.small,
 }))
 
 const OverlaySC = styled.div(({ theme }) => ({
