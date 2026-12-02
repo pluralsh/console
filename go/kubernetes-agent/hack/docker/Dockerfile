@@ -66,6 +66,20 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
         -X 'github.com/pluralsh/console/go/kubernetes-agent/cmd.BuildTime=${BUILD_TIME}'" \
     -o /binaries/agentk ./cmd/agentk
 
+# Refresh the packages that the distroless runtime image provides. Keep this
+# separate from the Go builder so the final image, rather than only a discarded
+# build stage, contains the patched package files and metadata.
+FROM debian:12.15-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime-packages
+
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y ca-certificates=20250419~deb12u2 tzdata=2026f-0+deb12u1 \
+    && mkdir -p /var/lib/dpkg/status.d \
+    && for package in ca-certificates tzdata; do \
+        awk -v package="$package" 'BEGIN { RS="" } $1 == "Package:" && $2 == package { print }' /var/lib/dpkg/status > "/var/lib/dpkg/status.d/$package"; \
+        cp "/var/lib/dpkg/info/$package.md5sums" "/var/lib/dpkg/status.d/$package.md5sums"; \
+    done \
+    && rm -rf /var/lib/apt/lists/*
+
 # Final stage - minimal image with all three binaries
 FROM gcr.io/distroless/static-debian12:nonroot AS final
 
@@ -93,6 +107,18 @@ LABEL source="https://github.com/pluralsh/console/go/kubernetes-agent" \
       org.opencontainers.image.description="KAS server image for Plural CD" \
       org.opencontainers.image.base.name="gcr.io/distroless/static-debian12:nonroot" \
       org.opencontainers.image.rebuild-trigger="2026-06-26-kas"
+
+# Refresh package assets and metadata in the actual runtime image. Distroless
+# stores its package records individually under status.d rather than status.
+COPY --from=runtime-packages /etc/ca-certificates /etc/ca-certificates
+COPY --from=runtime-packages /etc/ca-certificates.conf /etc/ca-certificates.conf
+COPY --from=runtime-packages /etc/ssl/certs /etc/ssl/certs
+COPY --from=runtime-packages /usr/share/ca-certificates /usr/share/ca-certificates
+COPY --from=runtime-packages /usr/share/zoneinfo /usr/share/zoneinfo
+COPY --from=runtime-packages /var/lib/dpkg/status.d/ca-certificates /var/lib/dpkg/status.d/ca-certificates
+COPY --from=runtime-packages /var/lib/dpkg/status.d/ca-certificates.md5sums /var/lib/dpkg/status.d/ca-certificates.md5sums
+COPY --from=runtime-packages /var/lib/dpkg/status.d/tzdata /var/lib/dpkg/status.d/tzdata
+COPY --from=runtime-packages /var/lib/dpkg/status.d/tzdata.md5sums /var/lib/dpkg/status.d/tzdata.md5sums
 
 # Copy all binaries from builder
 COPY --from=builder /binaries/api /api
