@@ -200,7 +200,8 @@ func enable(dir string) error {
 // write access to each leaf's cgroup.procs, and to that of the common ancestor of the daemon's group and the leaves.
 // The workload's limits stay root's, so nothing the dev user runs can lift its own cap by accident.
 func delegate(o PrepareOptions) error {
-	paths := []string{filepath.Join(o.Root, parent), filepath.Join(o.Root, parent, "cgroup.procs")}
+	paths := make([]string, 0, 2+3*len(placeable))
+	paths = append(paths, filepath.Join(o.Root, parent), filepath.Join(o.Root, parent, "cgroup.procs"))
 	for _, l := range placeable {
 		dir := LeafPath(o.Root, l)
 		paths = append(paths, dir, filepath.Join(dir, "cgroup.procs"), filepath.Join(dir, "cgroup.threads"))
