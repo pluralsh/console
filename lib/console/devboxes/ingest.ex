@@ -509,11 +509,21 @@ defmodule Console.Devboxes.Ingest do
     revision = attrs[:revision] || 0
     case existing do
       %DevboxInstanceInteraction{revision: rev} when is_integer(rev) and rev >= revision and revision > 0 -> {:ok, nil}
-      _ ->
-        (existing || %DevboxInstanceInteraction{instance_id: instance_id})
-        |> DevboxInstanceInteraction.changeset(interaction_attrs(instance_id, attrs))
-        |> Repo.insert_or_update()
+      # answered is final: an expired request answered late (see Threads.respond/3) stays answered when the box's
+      # log replays its expiry, e.g. after a revert reset the revisions
+      %DevboxInstanceInteraction{state: :answered} = answered ->
+        case enum(attrs[:state], "interaction_state_") do
+          state when state in ~w(expired cancelled)a -> {:ok, nil}
+          _ -> write_new_interaction(answered, instance_id, attrs)
+        end
+      _ -> write_new_interaction(existing, instance_id, attrs)
     end
+  end
+
+  defp write_new_interaction(existing, instance_id, attrs) do
+    (existing || %DevboxInstanceInteraction{instance_id: instance_id})
+    |> DevboxInstanceInteraction.changeset(interaction_attrs(instance_id, attrs))
+    |> Repo.insert_or_update()
   end
 
   defp interaction_attrs(instance_id, attrs) do

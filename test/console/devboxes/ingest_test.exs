@@ -90,6 +90,18 @@ defmodule Console.Devboxes.IngestTest do
     end
   end
 
+  describe "late answers" do
+    test "a replayed expiry doesn't undo a late answer" do
+      inst = insert(:devbox_instance, status: :running)
+      interaction = insert(:devbox_instance_interaction, instance: inst, state: :answered, revision: 0, external_id: "int-late")
+
+      {:ok, _} = Ingest.upsert_instance_index(%{instance_id: inst.id, offset: 1,
+        interactions: [%{interaction_id: "int-late", state: :INTERACTION_STATE_EXPIRED, revision: 3}]}, inst.devbox.cluster)
+
+      assert refetch(interaction).state == :answered
+    end
+  end
+
   describe "#report_instance_status/2" do
     test "it applies valid transitions and notifies" do
       inst = insert(:devbox_instance, status: :pending)

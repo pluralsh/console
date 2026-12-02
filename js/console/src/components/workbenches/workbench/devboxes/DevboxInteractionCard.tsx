@@ -67,14 +67,15 @@ export function DevboxInteractionCard({
   error?: ReactNode
 }) {
   const pending = interaction.state === DevboxInteractionState.Pending
+  const answerable = isAnswerable(interaction)
   // once answered, the transcript's own tool call shows what ran
   const preview =
-    pending && interaction.kind === DevboxInteractionKind.Permission
+    answerable && interaction.kind === DevboxInteractionKind.Permission
       ? approvalPreview(toolCall ?? interaction.toolCall)
       : null
   return (
     <InteractionSC
-      $pending={pending}
+      $pending={answerable}
       data-interaction={interaction.kind}
     >
       <Flex
@@ -116,7 +117,13 @@ export function DevboxInteractionCard({
           {reviewSummary(interaction.review)}
         </CaptionP>
       )}
-      {pending &&
+      {answerable && !pending && (
+        <CaptionP $color="text-warning-light">
+          The agent restarted before this was answered. Answering now sends your
+          answer to the thread as a new message.
+        </CaptionP>
+      )}
+      {answerable &&
         (interaction.kind === DevboxInteractionKind.Permission ? (
           <PermissionForm
             interaction={interaction}
@@ -150,6 +157,15 @@ export function DevboxInteractionCard({
     </InteractionSC>
   )
 }
+
+// a pending request, or one that expired because the box restarted before anyone answered: console sends a late
+// answer to the thread as a prompt (Threads.respond)
+export const isAnswerable = (interaction: DevboxInteractionFragment) =>
+  interaction.state === DevboxInteractionState.Pending ||
+  interaction.state === DevboxInteractionState.Expired
+
+export const isExpired = (interaction: DevboxInteractionFragment) =>
+  interaction.state === DevboxInteractionState.Expired
 
 export const isInlineApproval = (interaction: DevboxInteractionFragment) =>
   interaction.state === DevboxInteractionState.Pending &&

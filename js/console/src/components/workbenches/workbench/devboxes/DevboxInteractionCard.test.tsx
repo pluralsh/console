@@ -57,6 +57,35 @@ const schema = {
 }
 
 describe('DevboxInteractionCard', () => {
+  it('keeps a question that expired in a restart answerable, and says the answer goes to the thread', () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        state: DevboxInteractionState.Expired,
+        title: 'Rewrite the PR description?',
+        requestedSchema: {
+          properties: { note: { type: 'string', title: 'Note' } },
+        },
+      })
+    )
+    expect(screen.getByText(/restarted before this was answered/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'go' } })
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).toHaveBeenCalled()
+  })
+
+  it('shows an answered request without a form', () => {
+    renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        state: DevboxInteractionState.Answered,
+        title: 'Rewrite the PR description?',
+      })
+    )
+    expect(screen.queryByText('Submit')).toBeNull()
+    expect(screen.queryByText(/restarted before this was answered/)).toBeNull()
+  })
+
   it('names the integration a workbench MCP permission request would reach', () => {
     const call: DevboxToolCallFragment = {
       toolCallId: 'tc-mcp',
@@ -263,7 +292,11 @@ describe('recommendedFirst', () => {
       { label: 'Leave it' },
       { label: 'Append a section (Recommended)' },
     ])?.map((c) => c.label)
-    expect(labels).toEqual(['Append a section (Recommended)', 'Commit only', 'Leave it'])
+    expect(labels).toEqual([
+      'Append a section (Recommended)',
+      'Commit only',
+      'Leave it',
+    ])
   })
 
   it('leaves options without a recommendation alone', () => {

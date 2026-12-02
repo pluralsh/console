@@ -403,16 +403,41 @@ defmodule Console.Devboxes.Threads do
   end
 
   @doc """
-  Answers a pending interaction (a permission request or elicitation).  The answer is recorded optimistically; the
-  daemon's next index revision is authoritative.
+  Answers an interaction (a permission request or elicitation).  A pending one is answered on the box; the answer is
+  recorded optimistically and the daemon's next index revision is authoritative.
+
+  An expired one asked from a process that's gone: the box restarted (an out-of-memory kill and revert, say) before
+  anyone answered, and nothing waits for the reply any more.  It's still answerable: the answer goes to its thread as
+  a new prompt, which wakes the box if it's suspended, so the agent picks up where it was cut off rather than the
+  question being lost.
   """
   @spec respond(binary, map, User.t) :: {:ok, DevboxInstanceInteraction.t} | error
-  def respond(id, response, %User{id: user_id} = user) do
+  def respond(id, response, %User{} = user) do
+    interaction = get_interaction!(id)
+    with {:ok, interaction} <- allow(interaction, user, :respond),
+      do: do_respond(interaction, response, user)
+  end
+
+  # under the row's lock, so two people answering the same expired request send one prompt
+  defp do_respond(%DevboxInstanceInteraction{state: :expired, id: id}, response, %User{} = user) do
     start_transaction()
-    |> add_operation(:interaction, fn _ ->
-      get_interaction!(id)
-      |> allow(user, :respond)
+    |> add_operation(:interaction, fn _ -> DevboxInstanceInteraction.with_lock() |> Repo.get!(id) |> expired() end)
+    |> add_operation(:response, fn %{interaction: interaction} -> validate_response(interaction, response) end)
+    |> add_operation(:thread, fn %{interaction: interaction} -> prompt_thread(interaction) end)
+    |> add_operation(:prompt, fn %{thread: thread, interaction: interaction, response: response} ->
+      send_prompt(thread.id, late_answer(interaction, response), user)
     end)
+    |> add_operation(:update, fn %{interaction: interaction, response: response} ->
+      interaction
+      |> DevboxInstanceInteraction.changeset(%{state: :answered, response: response, answered_by_id: user.id, answered_at: DateTime.utc_now()})
+      |> Repo.update()
+    end)
+    |> execute(extract: :update)
+    |> notify(:update)
+  end
+  defp do_respond(%DevboxInstanceInteraction{} = interaction, response, %User{id: user_id} = user) do
+    start_transaction()
+    |> add_operation(:interaction, fn _ -> {:ok, interaction} end)
     |> add_operation(:pending, fn %{interaction: interaction} -> pending(interaction) end)
     |> add_operation(:response, fn %{interaction: interaction} -> validate_response(interaction, response) end)
     |> add_operation(:instance, fn %{interaction: interaction} -> live_instance(interaction.instance_id) end)
@@ -433,6 +458,60 @@ defmodule Console.Devboxes.Threads do
     |> execute(extract: :update)
     |> notify(:update)
   end
+
+  # the thread a late answer goes to: a subagent's question goes to the thread that started the subagent, which is
+  # the one a prompt can reach
+  defp prompt_thread(%DevboxInstanceInteraction{session_id: nil}), do: {:error, "this request has no thread to answer in"}
+  defp prompt_thread(%DevboxInstanceInteraction{session_id: id}), do: root_thread(get_thread!(id))
+
+  defp root_thread(%DevboxInstanceSession{kind: :thread} = thread), do: {:ok, thread}
+  defp root_thread(%DevboxInstanceSession{parent_id: nil}), do: {:error, "this request has no thread to answer in"}
+  defp root_thread(%DevboxInstanceSession{parent_id: id}), do: root_thread(get_thread!(id))
+
+  @doc false
+  def late_answer(%DevboxInstanceInteraction{} = interaction, response) do
+    """
+    Earlier you asked: "#{asked(interaction)}". The devbox restarted before I answered, so that request was dropped \
+    and you never got my reply. My answer: #{answer(interaction, response)}. Carry on from where you were with that \
+    in mind.
+    """
+    |> String.trim()
+  end
+
+  defp asked(%DevboxInstanceInteraction{message: msg}) when is_binary(msg) and msg != "", do: msg
+  defp asked(%DevboxInstanceInteraction{kind: :permission, title: title}) when is_binary(title) and title != "",
+    do: "may I #{title}?"
+  defp asked(%DevboxInstanceInteraction{title: title}) when is_binary(title) and title != "", do: title
+  defp asked(_), do: "for my input"
+
+  defp answer(%DevboxInstanceInteraction{kind: :permission}, %{cancelled: true}), do: "no, don't do that"
+  defp answer(%DevboxInstanceInteraction{kind: :permission, options: opts}, %{option_id: id}) do
+    case Enum.find(opts || [], & &1.option_id == id) do
+      %{name: name} when is_binary(name) and name != "" -> name
+      _ -> id
+    end
+  end
+  defp answer(_, %{action: "decline"}), do: "I'd rather not answer that"
+  defp answer(_, %{action: "cancel"}), do: "never mind, drop it"
+  defp answer(%DevboxInstanceInteraction{kind: :url_elicitation}, %{action: "accept"}), do: "done, I completed it"
+  defp answer(%DevboxInstanceInteraction{requested_schema: schema}, %{action: "accept", content: %{} = content})
+       when map_size(content) > 0 do
+    props = (schema || %{})["properties"] || %{}
+    content
+    |> Enum.reject(fn {_, v} -> v in [nil, ""] end)
+    |> Enum.map(fn {key, value} -> field_answer(props[to_string(key)], key, value) end)
+    |> Enum.join("; ")
+  end
+  defp answer(_, _), do: "yes"
+
+  defp field_answer(%{"title" => title}, _, value) when is_binary(title) and title != "", do: "#{title}: #{format_value(value)}"
+  defp field_answer(_, key, value), do: "#{key}: #{format_value(value)}"
+
+  defp format_value(values) when is_list(values), do: Enum.map_join(values, ", ", &to_string/1)
+  defp format_value(value), do: to_string(value)
+
+  defp expired(%DevboxInstanceInteraction{state: :expired} = i), do: {:ok, i}
+  defp expired(%DevboxInstanceInteraction{state: state}), do: {:error, "this request was already #{state}"}
 
   defp pending(%DevboxInstanceInteraction{state: :pending} = i), do: {:ok, i}
   defp pending(%DevboxInstanceInteraction{state: state}), do: {:error, "this request was already #{state}"}

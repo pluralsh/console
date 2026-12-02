@@ -362,6 +362,49 @@ defmodule Console.Devboxes.ThreadsTest do
       {:ok, answered} = Threads.respond(interaction.id, %{action: :accept, content: %{"name" => "x"}}, thread.user)
       assert answered.state == :answered
     end
+
+    test "a question that expired in a restart is answered as a prompt to its thread" do
+      thread = owned_thread()
+      interaction = insert(:devbox_instance_interaction,
+        instance: thread.instance,
+        session: thread,
+        kind: :form_elicitation,
+        state: :expired,
+        options: [],
+        message: "Rewrite the PR description?",
+        requested_schema: %{"properties" => %{"question_0" => %{"title" => "PR body", "oneOf" => []}}}
+      )
+      reject(Control.Test, :respond, 3)
+      expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => text}], [] ->
+        assert id == thread.id
+        assert text =~ ~s(Earlier you asked: "Rewrite the PR description?")
+        assert text =~ "restarted"
+        assert text =~ "My answer: PR body: Append a section"
+        :ok
+      end)
+
+      {:ok, answered} = Threads.respond(interaction.id, %{action: :accept, content: %{"question_0" => "Append a section"}}, thread.user)
+
+      assert answered.state == :answered
+      assert answered.answered_by_id == thread.user_id
+      {:error, _} = Threads.respond(interaction.id, %{action: :accept, content: %{"question_0" => "again"}}, thread.user)
+    end
+
+    test "a subagent's expired approval is answered in the thread that started the subagent" do
+      thread = owned_thread()
+      subagent = insert(:devbox_instance_session, instance: thread.instance, kind: :subagent, parent: thread)
+      interaction = insert(:devbox_instance_interaction, instance: thread.instance, session: subagent, state: :expired,
+        title: "run `make test`")
+      expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => text}], [] ->
+        assert id == thread.id
+        assert text =~ "may I run `make test`?"
+        assert text =~ "My answer: Allow"
+        :ok
+      end)
+
+      {:ok, answered} = Threads.respond(interaction.id, %{option_id: "allow"}, thread.user)
+      assert answered.state == :answered
+    end
   end
 
   describe "#add_repository/3" do
