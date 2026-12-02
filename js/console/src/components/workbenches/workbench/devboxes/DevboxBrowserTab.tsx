@@ -6,7 +6,6 @@ import {
   ExpandIcon,
   IconFrame,
   ShrinkIcon,
-  Spinner,
   styledThemeDark,
 } from '@pluralsh/design-system'
 import { SelectElementIcon } from 'components/utils/icons/SelectElementIcon'
@@ -495,8 +494,13 @@ function DevboxVnc({
         )}
         {state.kind === 'connecting' && (
           <OverlaySC>
-            <Spinner size={16} />
-            <CaptionP $color="text-light">Starting the box's browser…</CaptionP>
+            <Body2P
+              as="span"
+              $color="text-xlight"
+              $shimmer
+            >
+              Starting the box's browser
+            </Body2P>
           </OverlaySC>
         )}
       </FrameSC>
