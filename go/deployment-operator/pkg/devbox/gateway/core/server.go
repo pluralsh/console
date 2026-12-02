@@ -159,6 +159,14 @@ func (g *Gateway) ImportThread(ctx context.Context, req *devboxv1.ImportThreadRe
 	return d.ImportThread(ctx, req)
 }
 
+func (g *Gateway) SeedAgentSession(ctx context.Context, req *devboxv1.SeedAgentSessionRequest) (*devboxv1.SeedAgentSessionResponse, error) {
+	_, d, err := g.running(ctx, req.GetInstanceId(), false)
+	if err != nil {
+		return nil, err
+	}
+	return d.SeedAgentSession(ctx, req)
+}
+
 func (g *Gateway) ResumeThread(ctx context.Context, req *devboxv1.ResumeThreadRequest) (*devboxv1.ThreadResponse, error) {
 	_, d, err := g.running(ctx, req.GetThread().GetInstanceId(), req.GetResumeIfSuspended())
 	if err != nil {

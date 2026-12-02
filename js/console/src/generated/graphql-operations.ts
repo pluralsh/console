@@ -261,6 +261,8 @@ export { CreateDevboxSnapshotDocument as CreateDevboxSnapshot } from './graphql-
 export { DeleteDevboxSnapshotDocument as DeleteDevboxSnapshot } from './graphql-documents'
 export { CreateDevboxThreadDocument as CreateDevboxThread } from './graphql-documents'
 export { ImportDevboxThreadDocument as ImportDevboxThread } from './graphql-documents'
+export { ImportAgentRunToDevboxDocument as ImportAgentRunToDevbox } from './graphql-documents'
+export { CompatibleDevboxInstancesDocument as CompatibleDevboxInstances } from './graphql-documents'
 export { ResumeDevboxThreadDocument as ResumeDevboxThread } from './graphql-documents'
 export { CloseDevboxThreadDocument as CloseDevboxThread } from './graphql-documents'
 export { DeleteDevboxThreadDocument as DeleteDevboxThread } from './graphql-documents'

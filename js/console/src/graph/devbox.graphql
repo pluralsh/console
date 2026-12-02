@@ -1147,6 +1147,33 @@ mutation ImportDevboxThread(
   }
 }
 
+mutation ImportAgentRunToDevbox($runId: ID!, $instanceId: ID!) {
+  importAgentRunToDevbox(runId: $runId, instanceId: $instanceId) {
+    id
+    instance {
+      id
+      workbench {
+        id
+      }
+    }
+  }
+}
+
+query CompatibleDevboxInstances($agent: DevboxAgentType!) {
+  compatibleDevboxInstances(agent: $agent) {
+    id
+    name
+    workbench {
+      id
+      name
+    }
+    devbox {
+      id
+      name
+    }
+  }
+}
+
 mutation ResumeDevboxThread($id: ID!) {
   resumeDevboxThread(id: $id) {
     ...DevboxThread

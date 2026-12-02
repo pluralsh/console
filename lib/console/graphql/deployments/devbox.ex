@@ -1181,6 +1181,14 @@ defmodule Console.GraphQl.Deployments.Devbox do
       resolve &Deployments.devbox_importable_sessions/2
     end
 
+    field :compatible_devbox_instances, list_of(:devbox_instance) do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :write
+      arg :agent, non_null(:devbox_agent_type)
+
+      resolve &Deployments.compatible_devbox_instances/2
+    end
+
     @desc "One directory level of an instance's workspace, or with a query the best fuzzy matches anywhere beneath it"
     field :devbox_files, list_of(:devbox_file_entry) do
       middleware Authenticated
@@ -1362,6 +1370,15 @@ defmodule Console.GraphQl.Deployments.Devbox do
       arg :attributes,  non_null(:devbox_import_attributes)
 
       resolve &Deployments.import_devbox_thread/2
+    end
+
+    field :import_agent_run_to_devbox, :devbox_thread do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :write
+      arg :run_id, non_null(:id)
+      arg :instance_id, non_null(:id)
+
+      resolve &Deployments.import_agent_run_to_devbox/2
     end
 
     field :resume_devbox_thread, :devbox_thread do

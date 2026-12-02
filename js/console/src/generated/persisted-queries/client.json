@@ -1317,6 +1317,16 @@
          "name": "ImportDevboxThread",
          "body": "mutation ImportDevboxThread($instanceId: ID!, $attributes: DevboxImportAttributes!) {\n  importDevboxThread(instanceId: $instanceId, attributes: $attributes) {\n    ...DevboxThread\n    __typename\n  }\n}\n\nfragment DevboxThread on DevboxThread {\n  id\n  sessionId\n  kind\n  agent\n  title\n  agentTitle\n  model\n  cwd\n  worktreeRepos\n  status\n  stage\n  imported\n  lastActivityAt\n  entityCount\n  foregroundState\n  stopReason\n  error\n  backgroundWork\n  billing\n  revision\n  configOptions {\n    ...DevboxConfigOption\n    __typename\n  }\n  availableCommands {\n    ...DevboxCommand\n    __typename\n  }\n  usage {\n    ...DevboxUsage\n    __typename\n  }\n  queuedPrompts {\n    promptId\n    text\n    attachments\n    queuedAt\n    __typename\n  }\n  parentToolCallId\n  parent {\n    id\n    sessionId\n    __typename\n  }\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment DevboxConfigOption on DevboxConfigOption {\n  configId\n  name\n  description\n  category\n  type\n  currentValue\n  options {\n    value\n    name\n    description\n    group\n    __typename\n  }\n  __typename\n}\n\nfragment DevboxCommand on DevboxCommand {\n  name\n  description\n  inputHint\n  __typename\n}\n\nfragment DevboxUsage on DevboxUsage {\n  inputTokens\n  outputTokens\n  cachedTokens\n  reasoningTokens\n  totalTokens\n  contextSize\n  contextUsed\n  totalCost\n  currency\n  __typename\n}"
       },
+      "sha256:8d1de953881ce09fa45d995d7eacb76cdf7b9cf1f6dfb72fb2648e7e66da3756": {
+         "type": "mutation",
+         "name": "ImportAgentRunToDevbox",
+         "body": "mutation ImportAgentRunToDevbox($runId: ID!, $instanceId: ID!) {\n  importAgentRunToDevbox(runId: $runId, instanceId: $instanceId) {\n    id\n    instance {\n      id\n      workbench {\n        id\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n}"
+      },
+      "sha256:10e9535abc4120f7735d255a11c9ecf2c49c3bfa725932a340d805c327ac11d4": {
+         "type": "query",
+         "name": "CompatibleDevboxInstances",
+         "body": "query CompatibleDevboxInstances($agent: DevboxAgentType!) {\n  compatibleDevboxInstances(agent: $agent) {\n    id\n    name\n    workbench {\n      id\n      name\n      __typename\n    }\n    devbox {\n      id\n      name\n      __typename\n    }\n    __typename\n  }\n}"
+      },
       "sha256:90af9bb75dac30710d5727eb9c4bcf35e0367ef3c8d909f37a9fb1c7cbea3abf": {
          "type": "mutation",
          "name": "ResumeDevboxThread",

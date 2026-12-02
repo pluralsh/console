@@ -52,6 +52,14 @@ func ToStatus(err error) error {
 	return err
 }
 
+func cwdWithin(home, path string) bool {
+	rel, err := filepath.Rel(home, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	return true
+}
+
 func (m *Manager) resolveCwd(cwd string) string {
 	switch {
 	case cwd == "" || cwd == "~":
@@ -727,7 +735,11 @@ func (m *Manager) ImportThread(ctx context.Context, req *devboxv1.ImportThreadRe
 		m.mu.Unlock()
 		return nil, derr.New(codes.AlreadyExists, devboxv1.ErrorReason_ERROR_REASON_UNSPECIFIED, "session already belongs to thread "+s.thread.id, nil)
 	}
-	t := &thread{id: id, agent: agent, cwd: m.opts.Home, createdBy: req.GetImportedBy(), createdAt: m.clock.Now(), imported: true, dirty: true}
+	cwd := m.opts.Home
+	if req.GetCwd() != "" {
+		cwd = m.resolveCwd(req.GetCwd())
+	}
+	t := &thread{id: id, agent: agent, cwd: cwd, createdBy: req.GetImportedBy(), createdAt: m.clock.Now(), imported: true, dirty: true}
 	m.threads[id] = t
 	s := m.newSessionLocked(t, req.GetAgentSessionId())
 	s.attached = false
@@ -747,8 +759,12 @@ func (m *Manager) ImportThread(ctx context.Context, req *devboxv1.ImportThreadRe
 		m.mu.Unlock()
 		return nil, ToStatus(agentFailure(err, method))
 	}
-	if cwd := acp.Str(res, "cwd"); cwd != "" {
-		s.cwd, t.cwd = cwd, cwd
+	if reported := acp.Str(res, "cwd"); reported != "" {
+		// An imported agent run still names the pod path it was recorded in. Keep the checkout on this box.
+		if req.GetCwd() != "" && !cwdWithin(m.opts.Home, reported) {
+			reported = cwd
+		}
+		s.cwd, t.cwd = reported, reported
 	}
 	s.attached = true
 	sessionResult(s, res)

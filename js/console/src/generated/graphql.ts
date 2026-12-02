@@ -11885,6 +11885,7 @@ export type RootMutationType = {
   /** Chat mutation that can also execute MCP servers in line with the overall completion */
   hybridChat?: Maybe<Array<Maybe<Chat>>>;
   impersonateServiceAccount?: Maybe<User>;
+  importAgentRunToDevbox?: Maybe<DevboxThread>;
   importDevboxThread?: Maybe<DevboxThread>;
   ingestClusterCost?: Maybe<Scalars['Boolean']['output']>;
   installAddOn?: Maybe<ServiceDeployment>;
@@ -13115,6 +13116,12 @@ export type RootMutationTypeImpersonateServiceAccountArgs = {
 };
 
 
+export type RootMutationTypeImportAgentRunToDevboxArgs = {
+  instanceId: Scalars['ID']['input'];
+  runId: Scalars['ID']['input'];
+};
+
+
 export type RootMutationTypeImportDevboxThreadArgs = {
   attributes: DevboxImportAttributes;
   instanceId: Scalars['ID']['input'];
@@ -14053,6 +14060,7 @@ export type RootQueryType = {
   clusterVulnerabilityAggregate?: Maybe<Array<Maybe<ClusterVulnAggregate>>>;
   /** a relay connection of all clusters visible to the current user */
   clusters?: Maybe<ClusterConnection>;
+  compatibleDevboxInstances?: Maybe<Array<Maybe<DevboxInstance>>>;
   complianceReportGenerator?: Maybe<ComplianceReportGenerator>;
   complianceReportGenerators?: Maybe<ComplianceReportGeneratorConnection>;
   complianceReports?: Maybe<ComplianceReportsConnection>;
@@ -14659,6 +14667,11 @@ export type RootQueryTypeClustersArgs = {
   tag?: InputMaybe<TagInput>;
   tagQuery?: InputMaybe<TagQuery>;
   upgradeable?: InputMaybe<Scalars['Boolean']['input']>;
+};
+
+
+export type RootQueryTypeCompatibleDevboxInstancesArgs = {
+  agent: DevboxAgentType;
 };
 
 
@@ -24770,6 +24783,21 @@ export type ImportDevboxThreadMutationVariables = Exact<{
 
 
 export type ImportDevboxThreadMutation = { __typename?: 'RootMutationType', importDevboxThread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, kind: DevboxThreadKind, agent?: DevboxAgentType | null, title?: string | null, agentTitle?: string | null, model?: string | null, cwd?: string | null, worktreeRepos?: Array<string | null> | null, status: DevboxThreadStatus, stage: DevboxThreadStage, imported?: boolean | null, lastActivityAt?: string | null, entityCount?: number | null, foregroundState?: DevboxForegroundState | null, stopReason?: string | null, error?: Record<string, unknown> | null, backgroundWork?: Record<string, unknown> | null, billing?: string | null, revision?: number | null, parentToolCallId?: string | null, insertedAt?: string | null, updatedAt?: string | null, configOptions?: Array<{ __typename?: 'DevboxConfigOption', configId: string, name?: string | null, description?: string | null, category?: string | null, type?: string | null, currentValue?: string | null, options?: Array<{ __typename?: 'DevboxConfigOptionValue', value: string, name?: string | null, description?: string | null, group?: string | null } | null> | null } | null> | null, availableCommands?: Array<{ __typename?: 'DevboxCommand', name: string, description?: string | null, inputHint?: string | null } | null> | null, usage?: { __typename?: 'DevboxUsage', inputTokens?: number | null, outputTokens?: number | null, cachedTokens?: number | null, reasoningTokens?: number | null, totalTokens?: number | null, contextSize?: number | null, contextUsed?: number | null, totalCost?: number | null, currency?: string | null } | null, queuedPrompts?: Array<{ __typename?: 'DevboxQueuedPrompt', promptId: string, text?: string | null, attachments?: Array<string | null> | null, queuedAt?: string | null } | null> | null, parent?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null };
+
+export type ImportAgentRunToDevboxMutationVariables = Exact<{
+  runId: Scalars['ID']['input'];
+  instanceId: Scalars['ID']['input'];
+}>;
+
+
+export type ImportAgentRunToDevboxMutation = { __typename?: 'RootMutationType', importAgentRunToDevbox?: { __typename?: 'DevboxThread', id: string, instance?: { __typename?: 'DevboxInstance', id: string, workbench?: { __typename?: 'Workbench', id: string } | null } | null } | null };
+
+export type CompatibleDevboxInstancesQueryVariables = Exact<{
+  agent: DevboxAgentType;
+}>;
+
+
+export type CompatibleDevboxInstancesQuery = { __typename?: 'RootQueryType', compatibleDevboxInstances?: Array<{ __typename?: 'DevboxInstance', id: string, name?: string | null, workbench?: { __typename?: 'Workbench', id: string, name: string } | null, devbox?: { __typename?: 'Devbox', id: string, name: string } | null } | null> | null };
 
 export type ResumeDevboxThreadMutationVariables = Exact<{
   id: Scalars['ID']['input'];
@@ -36495,6 +36523,69 @@ export function useImportDevboxThreadMutation(baseOptions?: Apollo.MutationHookO
 export type ImportDevboxThreadMutationHookResult = ReturnType<typeof useImportDevboxThreadMutation>;
 export type ImportDevboxThreadMutationResult = Apollo.MutationResult<ImportDevboxThreadMutation>;
 export type ImportDevboxThreadMutationOptions = Apollo.BaseMutationOptions<ImportDevboxThreadMutation, ImportDevboxThreadMutationVariables>;
+export type ImportAgentRunToDevboxMutationFn = Apollo.MutationFunction<ImportAgentRunToDevboxMutation, ImportAgentRunToDevboxMutationVariables>;
+
+/**
+ * __useImportAgentRunToDevboxMutation__
+ *
+ * To run a mutation, you first call `useImportAgentRunToDevboxMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `useImportAgentRunToDevboxMutation` returns a tuple that includes:
+ * - A mutate function that you can call at any time to execute the mutation
+ * - An object with fields that represent the current status of the mutation's execution
+ *
+ * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
+ *
+ * @example
+ * const [importAgentRunToDevboxMutation, { data, loading, error }] = useImportAgentRunToDevboxMutation({
+ *   variables: {
+ *      runId: // value for 'runId'
+ *      instanceId: // value for 'instanceId'
+ *   },
+ * });
+ */
+export function useImportAgentRunToDevboxMutation(baseOptions?: Apollo.MutationHookOptions<ImportAgentRunToDevboxMutation, ImportAgentRunToDevboxMutationVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useMutation<ImportAgentRunToDevboxMutation, ImportAgentRunToDevboxMutationVariables>(Operations.ImportAgentRunToDevbox, options);
+      }
+export type ImportAgentRunToDevboxMutationHookResult = ReturnType<typeof useImportAgentRunToDevboxMutation>;
+export type ImportAgentRunToDevboxMutationResult = Apollo.MutationResult<ImportAgentRunToDevboxMutation>;
+export type ImportAgentRunToDevboxMutationOptions = Apollo.BaseMutationOptions<ImportAgentRunToDevboxMutation, ImportAgentRunToDevboxMutationVariables>;
+
+/**
+ * __useCompatibleDevboxInstancesQuery__
+ *
+ * To run a query within a React component, call `useCompatibleDevboxInstancesQuery` and pass it any options that fit your needs.
+ * When your component renders, `useCompatibleDevboxInstancesQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useCompatibleDevboxInstancesQuery({
+ *   variables: {
+ *      agent: // value for 'agent'
+ *   },
+ * });
+ */
+export function useCompatibleDevboxInstancesQuery(baseOptions: Apollo.QueryHookOptions<CompatibleDevboxInstancesQuery, CompatibleDevboxInstancesQueryVariables> & ({ variables: CompatibleDevboxInstancesQueryVariables; skip?: boolean; } | { skip: boolean; }) ) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useQuery<CompatibleDevboxInstancesQuery, CompatibleDevboxInstancesQueryVariables>(Operations.CompatibleDevboxInstances, options);
+      }
+export function useCompatibleDevboxInstancesLazyQuery(baseOptions?: Apollo.LazyQueryHookOptions<CompatibleDevboxInstancesQuery, CompatibleDevboxInstancesQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return Apollo.useLazyQuery<CompatibleDevboxInstancesQuery, CompatibleDevboxInstancesQueryVariables>(Operations.CompatibleDevboxInstances, options);
+        }
+// @ts-ignore
+export function useCompatibleDevboxInstancesSuspenseQuery(baseOptions?: Apollo.SuspenseQueryHookOptions<CompatibleDevboxInstancesQuery, CompatibleDevboxInstancesQueryVariables>): Apollo.UseSuspenseQueryResult<CompatibleDevboxInstancesQuery, CompatibleDevboxInstancesQueryVariables>;
+export function useCompatibleDevboxInstancesSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<CompatibleDevboxInstancesQuery, CompatibleDevboxInstancesQueryVariables>): Apollo.UseSuspenseQueryResult<CompatibleDevboxInstancesQuery | undefined, CompatibleDevboxInstancesQueryVariables>;
+export function useCompatibleDevboxInstancesSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<CompatibleDevboxInstancesQuery, CompatibleDevboxInstancesQueryVariables>) {
+          const options = baseOptions === Apollo.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return Apollo.useSuspenseQuery<CompatibleDevboxInstancesQuery, CompatibleDevboxInstancesQueryVariables>(Operations.CompatibleDevboxInstances, options);
+        }
+export type CompatibleDevboxInstancesQueryHookResult = ReturnType<typeof useCompatibleDevboxInstancesQuery>;
+export type CompatibleDevboxInstancesLazyQueryHookResult = ReturnType<typeof useCompatibleDevboxInstancesLazyQuery>;
+export type CompatibleDevboxInstancesSuspenseQueryHookResult = ReturnType<typeof useCompatibleDevboxInstancesSuspenseQuery>;
+export type CompatibleDevboxInstancesQueryResult = Apollo.QueryResult<CompatibleDevboxInstancesQuery, CompatibleDevboxInstancesQueryVariables>;
 export type ResumeDevboxThreadMutationFn = Apollo.MutationFunction<ResumeDevboxThreadMutation, ResumeDevboxThreadMutationVariables>;
 
 /**
@@ -46902,6 +46993,7 @@ export const namedOperations = {
     DevboxFile: 'DevboxFile',
     DevboxChanges: 'DevboxChanges',
     AgentCredentials: 'AgentCredentials',
+    CompatibleDevboxInstances: 'CompatibleDevboxInstances',
     ClusterRegistration: 'ClusterRegistration',
     ClusterRegistrations: 'ClusterRegistrations',
     ClusterISOImages: 'ClusterISOImages',
@@ -47185,6 +47277,7 @@ export const namedOperations = {
     DeleteDevboxSnapshot: 'DeleteDevboxSnapshot',
     CreateDevboxThread: 'CreateDevboxThread',
     ImportDevboxThread: 'ImportDevboxThread',
+    ImportAgentRunToDevbox: 'ImportAgentRunToDevbox',
     ResumeDevboxThread: 'ResumeDevboxThread',
     CloseDevboxThread: 'CloseDevboxThread',
     DeleteDevboxThread: 'DeleteDevboxThread',

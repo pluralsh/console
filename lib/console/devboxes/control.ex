@@ -32,6 +32,8 @@ defmodule Console.Devboxes.Control do
   @doc "The agents' own `session/list`; resolves to `{:ok, [%{agent, session_id, title, cwd, updated_at}]}`"
   @callback list_sessions(instance) :: result
   @callback import_thread(instance, thread) :: result
+  @doc "Plants an agent-run session archive into the instance's agent store. `attrs` is `%{agent, session_url, cwd}`"
+  @callback seed_agent_session(instance, attrs :: map) :: result
   @callback resume_thread(instance, thread) :: result
   @callback close_thread(instance, thread) :: result
   @callback delete_thread(instance, thread) :: result
@@ -94,6 +96,7 @@ defmodule Console.Devboxes.Control do
     create_thread: 3,
     list_sessions: 1,
     import_thread: 2,
+    seed_agent_session: 2,
     resume_thread: 2,
     close_thread: 2,
     delete_thread: 2,

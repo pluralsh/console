@@ -242,6 +242,10 @@ defmodule Console.Schema.DevboxInstance do
     from(i in query, where: i.user_id == ^user_id)
   end
 
+  def for_writable_workbenches(query \\ __MODULE__, user) do
+    from(i in query, where: i.workbench_id in subquery(Workbench.ids(Workbench.for_writer(user))))
+  end
+
   @valid ~w(name agent requested_model repositories config_options agent_billing max_running_threads status
             status_reason actor_ref template_revision image_digest restore_fidelity foreground_state viewers
             viewer_lease_until keep_awake_until keep_awake_by_id awake_since index_revision status_generation

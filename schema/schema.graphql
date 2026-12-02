@@ -857,6 +857,8 @@ type RootQueryType {
 
   devboxImportableSessions(instanceId: ID!): [DevboxImportableSession]
 
+  compatibleDevboxInstances(agent: DevboxAgentType!): [DevboxInstance]
+
   "One directory level of an instance's workspace, or with a query the best fuzzy matches anywhere beneath it"
   devboxFiles(
     instanceId: ID!
@@ -1920,6 +1922,8 @@ type RootMutationType {
   createDevboxThread(instanceId: ID!, attributes: DevboxThreadAttributes): DevboxThread
 
   importDevboxThread(instanceId: ID!, attributes: DevboxImportAttributes!): DevboxThread
+
+  importAgentRunToDevbox(runId: ID!, instanceId: ID!): DevboxThread
 
   resumeDevboxThread(id: ID!): DevboxThread
 
