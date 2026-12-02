@@ -475,27 +475,29 @@ const ConsoleBarSC = styled.div(({ theme }) => ({
   borderBottom: theme.borders.hairline,
 }))
 
-// soft film grain over the washes; a tiled svg, so it costs nothing at runtime
+// film grain over the beam; a tiled svg, painted once and repeated
 const wallpaperGrain = `url("data:image/svg+xml;utf8,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>`
+  `<svg xmlns="http://www.w3.org/2000/svg" width="140" height="140"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="3" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>`
 )}")`
 
 const ViewSC = styled.div(({ theme }) => {
   const dark = theme.mode === 'dark'
+  const b = theme.colors.blue
   const g = theme.colors.grey
-  // light pools and a deeper edge, like light falling across a desktop
-  const washes = dark
+  // one beam of light from the lower right, falling off to black on a diagonal
+  const voidColor = dark ? '#05060a' : g[25]
+  const beam = dark
     ? [
-        `radial-gradient(80% 60% at 0% -10%, ${g[600]} 0%, transparent 58%)`,
-        `radial-gradient(70% 55% at 110% 110%, ${g[700]} 0%, transparent 52%)`,
-        `radial-gradient(40% 35% at 70% 15%, ${g[800]} 0%, transparent 70%)`,
-        `linear-gradient(160deg, ${g[950]} 0%, ${g[900]} 46%, ${g[850]} 100%)`,
+        `linear-gradient(180deg, ${voidColor} 0%, transparent 46%)`,
+        `linear-gradient(90deg, ${voidColor} 0%, transparent 34%)`,
+        `radial-gradient(120% 95% at 108% 125%, ${b[400]} 0%, ${b[600]} 16%, ${b[800]} 34%, transparent 64%)`,
+        `radial-gradient(70% 55% at 62% 88%, ${b[700]} 0%, transparent 58%)`,
       ]
     : [
-        `radial-gradient(80% 60% at 0% -10%, ${theme.colors['fill-zero']} 0%, transparent 60%)`,
-        `radial-gradient(70% 55% at 110% 110%, ${g[200]} 0%, transparent 54%)`,
-        `radial-gradient(40% 35% at 72% 12%, ${g[25]} 0%, transparent 70%)`,
-        `linear-gradient(160deg, ${g[25]} 0%, ${g[50]} 46%, ${g[150]} 100%)`,
+        `linear-gradient(180deg, ${g[25]} 0%, transparent 50%)`,
+        `linear-gradient(90deg, ${g[50]} 0%, transparent 36%)`,
+        `radial-gradient(120% 95% at 108% 125%, ${b[200]} 0%, ${b[100]} 22%, transparent 66%)`,
+        `radial-gradient(70% 55% at 62% 88%, ${b[50]} 0%, transparent 60%)`,
       ]
   return {
     position: 'relative',
@@ -504,18 +506,17 @@ const ViewSC = styled.div(({ theme }) => {
     flex: 1,
     minHeight: 0,
     minWidth: 0,
-    backgroundColor: dark ? g[950] : g[50],
-    backgroundImage: washes.join(', '),
-    boxShadow: `inset 0 0 160px ${dark ? g[950] : g[200]}`,
+    backgroundColor: voidColor,
+    backgroundImage: beam.join(', '),
+    boxShadow: `inset 0 0 180px ${dark ? '#000' : g[150]}`,
     '&::before': {
       content: '""',
       position: 'absolute',
       inset: 0,
       pointerEvents: 'none',
-      opacity: dark ? 0.22 : 0.14,
+      opacity: dark ? 0.55 : 0.28,
       backgroundImage: wallpaperGrain,
-      backgroundSize: '180px 180px',
-      mixBlendMode: 'overlay',
+      backgroundSize: '140px 140px',
     },
   }
 })
