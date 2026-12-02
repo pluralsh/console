@@ -1,11 +1,10 @@
 import { Avatar } from '@pluralsh/design-system'
 
-import { use, useState } from 'react'
+import { useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import styled from 'styled-components'
 
 import { useLogin } from 'components/contexts'
-import { FeatureFlagContext } from 'components/flows/FeatureFlagContext'
 import {
   PageContentSC,
   PageSidebarHeaderSC,
@@ -42,7 +41,6 @@ export const PROFILE_BREADCRUMBS = [{ label: 'profile', url: PROFILE_ABS_PATH }]
 export default function MyProfile() {
   const { me } = useLogin()
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null)
-  const { featureFlags } = use(FeatureFlagContext)
 
   if (!me) return null
 
@@ -54,7 +52,7 @@ export default function MyProfile() {
             <Body2BoldP>Profile</Body2BoldP>
           </PageSidebarHeaderSC>
           <PageSidebarNav
-            directory={featureFlags.Devboxes ? devboxesDirectory : directory}
+            directory={devboxesDirectory}
             pathPrefix={PROFILE_ABS_PATH}
           />
           <SidebarFooterSC>

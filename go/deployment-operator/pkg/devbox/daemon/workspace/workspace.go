@@ -120,21 +120,28 @@ type inflightClone struct {
 	done chan struct{}
 }
 
-// hydrationProgress is a first boot's step ("cloning repositories", then "preparing worktrees") and how far it got.
+// hydrationProgress is a first boot's step ("cloning repositories", "reading repositories", then "preparing
+// worktrees") and how far it got. counted holds what's been counted in the step, so a repository refetched and
+// then found already cloned counts once.
 type hydrationProgress struct {
 	step        string
 	done, total int
+	counted     map[string]bool
 }
 
 // HydrationReasonID is the terminal_id of the busy reason a first boot reports until threads can start: clients
 // match it to show the progress in its detail ("cloning repositories <done>/<total>", then "preparing worktrees
-// <done>/<total>").
+// <done>/<total>"; "reading repositories <done>/<total>" in between).
 const HydrationReasonID = "workspace-hydration"
 
 const (
 	stepCloning   = "cloning repositories"
+	stepReading   = "reading repositories"
 	stepWorktrees = "preparing worktrees"
 )
+
+// scanParallelism bounds the checkouts a scan inspects at once: each runs several git commands, one a status.
+const scanParallelism = 8
 
 // cloneParallelism bounds the clones a first boot runs at once.
 const cloneParallelism = 8
@@ -159,10 +166,23 @@ func (m *Manager) setHydration(p *hydrationProgress) {
 
 // stepDone counts one more item of step, when it's the hydration's current one.
 func (m *Manager) stepDone(step string) {
+	m.stepDoneOnce(step, "")
+}
+
+// stepDoneOnce counts key as done in step, when it's the hydration's current one, unless it was already: an empty
+// key always counts.
+func (m *Manager) stepDoneOnce(step, key string) {
 	m.mu.Lock()
-	counted := m.hydration != nil && m.hydration.step == step
+	h := m.hydration
+	counted := h != nil && h.step == step && (key == "" || !h.counted[key])
 	if counted {
-		m.hydration.done++
+		h.done++
+		if key != "" {
+			if h.counted == nil {
+				h.counted = map[string]bool{}
+			}
+			h.counted[key] = true
+		}
 	}
 	m.mu.Unlock()
 	if counted {
@@ -360,7 +380,7 @@ func (m *Manager) cloneInto(ctx context.Context, spec *devboxv1.RepositorySpec, 
 		m.cloneMu.Unlock()
 		close(done)
 	}()
-	args := []string{"clone", "--quiet"}
+	args := gitutil.Checkout("clone", "--quiet")
 	if spec.GetBranch() != "" {
 		args = append(args, "--branch", spec.GetBranch())
 	}
@@ -504,6 +524,9 @@ func (m *Manager) Hydrate(ctx context.Context, repos []*devboxv1.RepositorySpec)
 		_ = m.saveLocked()
 		m.mu.Unlock()
 	}
+	if !already {
+		m.setHydration(&hydrationProgress{step: stepReading, total: m.repoDirs()})
+	}
 	if err := m.Refresh(ctx); err != nil {
 		errs = append(errs, err)
 	}
@@ -564,6 +587,14 @@ func (m *Manager) refetchOne(ctx context.Context, repos []*devboxv1.RepositorySp
 		return
 	}
 	log := m.log.With("repo", r.Dir)
+	for _, spec := range repos {
+		if SameRemote(spec.GetUrl(), r.URL) {
+			// counted however this ends, since the repository is in place either way; the clone pass after only
+			// checks that, and counts what's left (by directory, so nothing twice)
+			defer m.stepDoneOnce(stepCloning, dir)
+			break
+		}
+	}
 	if _, err := gitutil.RunTimeout(ctx, refetchTimeout, dir, "fetch", "--quiet", "--prune", "origin"); err != nil {
 		log.Warn("refetching precloned repository; keeping the golden boot's checkout", "err", err)
 		return
@@ -581,7 +612,7 @@ func (m *Manager) refetchOne(ctx context.Context, repos []*devboxv1.RepositorySp
 	out, _ := gitutil.Run(ctx, dir, "symbolic-ref", "--short", "-q", "HEAD")
 	current := strings.TrimSpace(string(out))
 	if branch != "" && branch != current {
-		if _, err := gitutil.Run(ctx, dir, "checkout", "--quiet", branch); err != nil {
+		if _, err := gitutil.Run(ctx, dir, gitutil.Checkout("checkout", "--quiet", branch)...); err != nil {
 			log.Warn("switching precloned repository to the requested branch", "branch", branch, "err", err)
 			return
 		}
@@ -590,7 +621,7 @@ func (m *Manager) refetchOne(ctx context.Context, repos []*devboxv1.RepositorySp
 	if current == "" {
 		return
 	}
-	if _, err := gitutil.Run(ctx, dir, "merge", "--ff-only", "--quiet", "@{upstream}"); err != nil {
+	if _, err := gitutil.Run(ctx, dir, gitutil.Checkout("merge", "--ff-only", "--quiet", "@{upstream}")...); err != nil {
 		log.Warn("fast-forwarding precloned repository", "branch", current, "err", err)
 	}
 }
@@ -617,9 +648,9 @@ func (m *Manager) cloneAll(ctx context.Context, repos []*devboxv1.RepositorySpec
 			// directories are claimed in order, so of two repositories with one name the first gets it
 			dir, done, err := m.claimCloneDir(ctx, r)
 			g.Go(func() error {
-				_, err := m.cloneInto(ctx, r, preclone, dir, done, err)
+				cloned, err := m.cloneInto(ctx, r, preclone, dir, done, err)
 				if err == nil {
-					m.stepDone(stepCloning)
+					m.stepDoneOnce(stepCloning, cloned)
 				}
 				mu.Lock()
 				defer mu.Unlock()
@@ -651,30 +682,54 @@ func (m *Manager) cloneAll(ctx context.Context, repos []*devboxv1.RepositorySpec
 	}
 }
 
-// scan lists checkouts directly under the home directory.
+// scan lists checkouts directly under the home directory, inspecting up to scanParallelism at once: one at a time,
+// the git commands each runs (a status among them) added seconds to a first boot.
 func (m *Manager) scan(ctx context.Context) []*devboxv1.Checkout {
-	des, err := os.ReadDir(m.opts.Home)
-	if err != nil {
-		return nil
+	names := m.checkoutDirs()
+	dirs := make([]string, 0, len(names))
+	for _, name := range names {
+		dirs = append(dirs, filepath.Join(m.opts.Home, name))
 	}
-	var out []*devboxv1.Checkout
-	for _, de := range des {
-		if !de.IsDir() || strings.HasPrefix(de.Name(), ".") {
-			continue
+	found := make([]*devboxv1.Checkout, len(dirs))
+	var g errgroup.Group
+	g.SetLimit(scanParallelism)
+	for i, dir := range dirs {
+		g.Go(func() error {
+			if c, err := gitutil.Inspect(ctx, dir); err == nil {
+				found[i] = c
+			}
+			m.stepDone(stepReading)
+			return nil
+		})
+	}
+	_ = g.Wait()
+	out := make([]*devboxv1.Checkout, 0, len(found))
+	for _, c := range found {
+		if c != nil {
+			out = append(out, c)
 		}
-		dir := filepath.Join(m.opts.Home, de.Name())
-		if !gitutil.IsRepo(dir) {
-			continue
-		}
-		c, err := gitutil.Inspect(ctx, dir)
-		if err != nil {
-			continue
-		}
-		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].GetName() < out[j].GetName() })
 	return out
 }
+
+// checkoutDirs names the git checkouts directly under the home directory.
+func (m *Manager) checkoutDirs() []string {
+	des, err := os.ReadDir(m.opts.Home)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, de := range des {
+		if de.IsDir() && !strings.HasPrefix(de.Name(), ".") && gitutil.IsRepo(filepath.Join(m.opts.Home, de.Name())) {
+			out = append(out, de.Name())
+		}
+	}
+	return out
+}
+
+// repoDirs counts the checkouts a scan inspects, the total of the "reading repositories" step.
+func (m *Manager) repoDirs() int { return len(m.checkoutDirs()) }
 
 func (m *Manager) description(name string) string {
 	m.mu.Lock()
@@ -928,9 +983,9 @@ func (m *Manager) Worktrees(threadID string, repos []string) (string, error) {
 			if m.takeSpare(ctx, names[i], dst, branch, branchExists) {
 				return nil
 			}
-			args := []string{"worktree", "add", "--quiet", "-b", branch, dst}
+			args := gitutil.Checkout("worktree", "add", "--quiet", "-b", branch, dst)
 			if branchExists {
-				args = []string{"worktree", "add", "--quiet", dst, branch}
+				args = gitutil.Checkout("worktree", "add", "--quiet", dst, branch)
 			}
 			if _, err := gitutil.Run(ctx, src, args...); err != nil {
 				return derr.New(codes.FailedPrecondition, devboxv1.ErrorReason_ERROR_REASON_UNSPECIFIED, err.Error(), nil)

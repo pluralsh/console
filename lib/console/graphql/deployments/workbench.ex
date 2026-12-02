@@ -113,6 +113,11 @@ defmodule Console.GraphQl.Deployments.Workbench do
     field :coding,         :workbench_coding_attributes, description: "coding capabilities (mode, repositories, babysitting)"
     field :observability,  :workbench_observability_attributes, description: "observability capabilities (logs, metrics)"
     field :devbox,         :workbench_devbox_config_attributes, description: "limits for devbox instances started from this workbench"
+    field :sandbox,        :workbench_sandbox_config_attributes, description: "resource limits for the python sandbox used by this workbench's agents"
+  end
+
+  input_object :workbench_sandbox_config_attributes do
+    field :memory, :string, description: "memory limit for each sandbox execution as a kubernetes quantity, eg 512Mi (default 250Mi, max 1Gi)"
   end
 
   input_object :workbench_devbox_config_attributes do
@@ -1206,6 +1211,11 @@ defmodule Console.GraphQl.Deployments.Workbench do
     field :coding,         :workbench_coding, description: "coding capabilities"
     field :observability,  :workbench_observability, description: "observability capabilities"
     field :devbox,         :workbench_devbox_config, description: "limits for devbox instances"
+    field :sandbox,        :workbench_sandbox_config, description: "resource limits for the python sandbox"
+  end
+
+  object :workbench_sandbox_config do
+    field :memory, :string, description: "memory limit for each sandbox execution, the default is used if unset"
   end
 
   object :workbench_devbox_config do
@@ -2070,6 +2080,18 @@ defmodule Console.GraphQl.Deployments.Workbench do
       arg :attributes, :workbench_attributes
 
       resolve &Deployments.update_workbench/2
+    end
+
+    @desc "Deep clones a workbench and its tools, skills, prompts, policies, webhooks, crons and devboxes under a new name"
+    field :fork_workbench, :workbench do
+      middleware Authenticated
+      middleware Scope,
+        resource: :workbench,
+        action: :write
+      arg :id,   non_null(:id), description: "the id of the workbench to fork"
+      arg :name, non_null(:string), description: "the name of the new workbench"
+
+      resolve &Deployments.fork_workbench/2
     end
 
     field :delete_workbench, :workbench do

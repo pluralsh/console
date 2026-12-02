@@ -242,6 +242,32 @@ defmodule Console.Devboxes.IngestTest do
       assert refetch(thread).title == "renamed"
     end
 
+    test "background work keeps a finished turn's thread running until it ends" do
+      inst = insert(:devbox_instance)
+      thread = insert(:devbox_instance_session, instance: inst, acp_session_id: "s1")
+      work = [%{"id" => "bg-1", "label" => "mix compile"}]
+
+      {:ok, _} = Ingest.upsert_instance_index(%{
+        instance_id: inst.id,
+        sessions: [%{thread_id: thread.id, session_id: "s1", revision: 2,
+                     foreground: %{state: :FOREGROUND_STATE_KIND_IDLE, stop_reason: "end_turn", background_work: work}}]
+      }, inst.devbox.cluster)
+
+      updated = refetch(thread)
+      assert %{"value" => [%{"id" => "bg-1"}]} = updated.background_work
+      assert DevboxInstanceSession.stage(updated) == :running
+
+      {:ok, _} = Ingest.upsert_instance_index(%{
+        instance_id: inst.id,
+        sessions: [%{thread_id: thread.id, session_id: "s1", revision: 3,
+                     foreground: %{state: :FOREGROUND_STATE_KIND_IDLE, stop_reason: "end_turn"}}]
+      }, inst.devbox.cluster)
+
+      updated = refetch(thread)
+      refute updated.background_work
+      assert DevboxInstanceSession.stage(updated) == :completed
+    end
+
     test "it upserts sessions and interactions and links subagents" do
       inst = insert(:devbox_instance)
       thread = insert(:devbox_instance_session, instance: inst, acp_session_id: "parent")

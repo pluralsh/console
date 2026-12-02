@@ -39,6 +39,24 @@ defmodule Console.AI.Tools.Workbench.CodemodeTest do
     assert Jason.decode!(result) == %{"result" => %{"names" => ["api"]}, "stdout" => ""}
   end
 
+  test "enforces the configured memory limit" do
+    python = ~s|len("x" * (150 * 1024 * 1024))|
+
+    assert {:error, _} = Codemode.implement(%Codemode{tools: [], policies: [], python: python, max_memory: 64 * 1024 * 1024})
+    assert {:ok, result} = Codemode.implement(%Codemode{tools: [], policies: [], python: python})
+    assert Jason.decode!(result)["result"] == 150 * 1024 * 1024
+  end
+
+  test "new/2 applies the workbench sandbox memory" do
+    workbench = %Console.Schema.Workbench{configuration: %{sandbox: %{memory: "512Mi"}}}
+    job = %Console.Schema.WorkbenchJob{workbench_id: "wid", workbench: workbench}
+
+    assert %Codemode{max_memory: 536_870_912, workbench_id: "wid", tools: []} = Codemode.new(job)
+
+    job = %Console.Schema.WorkbenchJob{workbench_id: "wid", workbench: %Console.Schema.Workbench{}}
+    assert %Codemode{max_memory: 262_144_000, policies: [:p]} = Codemode.new(job, policies: [:p])
+  end
+
   test "truncates oversized sandbox output" do
     sandbox = %Codemode{
       tools: [],

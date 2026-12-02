@@ -1,4 +1,6 @@
 import {
+  Accordion,
+  AccordionItem,
   ArrowTopRightIcon,
   Button,
   Card,
@@ -31,7 +33,6 @@ import {
   Dispatch,
   ReactNode,
   SetStateAction,
-  use,
   useCallback,
   useEffect,
   useId,
@@ -50,7 +51,6 @@ import {
   GitRepositoryImportFields,
   useGitRepositoryImport,
 } from 'components/cd/repos/GitRepositoriesImportGit'
-import { FeatureFlagContext } from 'components/flows/FeatureFlagContext'
 import { FormBindings } from 'components/utils/bindings'
 import { EditableDiv } from 'components/utils/EditableDiv'
 import {
@@ -88,6 +88,11 @@ import { WorkbenchModesForm } from '../WorkbenchPromptModeSelector/WorkbenchMode
 import { KnowledgeSubStep } from './KnowledgeSubStep'
 import { PluralSkillsSubStep } from './PluralSkillsSubStep'
 import { WorkbenchDevboxesSubStep } from './WorkbenchDevboxesSubStep'
+import {
+  SANDBOX_MEMORY_DEFAULT,
+  SANDBOX_MEMORY_MAX,
+  sandboxMemoryError,
+} from './sandboxMemory'
 import {
   useWorkbenchFormCardTabs,
   useWorkbenchFormFooterActions,
@@ -322,7 +327,59 @@ export function WorkbenchSetupStep({
           </Flex>
         </FormField>
       </Flex>
+      <WorkbenchAdvancedSettings
+        formState={formState}
+        setFormState={setFormState}
+      />
     </>
+  )
+}
+
+function WorkbenchAdvancedSettings({
+  formState,
+  setFormState,
+}: WorkbenchFormStepProps) {
+  const update = createFormUpdater(setFormState)
+  const memory = formState.configuration?.sandbox?.memory ?? ''
+  const memoryError = sandboxMemoryError(memory)
+  // start open if anything is overridden, so existing settings aren't hidden
+  const [open, setOpen] = useState(!!memory)
+
+  return (
+    <Accordion
+      type="single"
+      value={open ? 'advanced' : ''}
+      // can't collapse over an invalid value, which would hide why saving is disabled
+      onValueChange={(v) => setOpen(!!v || !!memoryError)}
+    >
+      <AccordionItem
+        value="advanced"
+        trigger="Advanced settings"
+      >
+        <FormField
+          label="Python sandbox memory limit"
+          hint={
+            memoryError ??
+            `Memory each Python sandbox run may use, as a Kubernetes quantity (max ${SANDBOX_MEMORY_MAX}). Leave blank for the default of ${SANDBOX_MEMORY_DEFAULT}.`
+          }
+          error={!!memoryError}
+        >
+          <Input
+            placeholder={`${SANDBOX_MEMORY_DEFAULT} (default)`}
+            value={memory}
+            error={!!memoryError}
+            onChange={(e) =>
+              update((d) => {
+                d.configuration = d.configuration ?? {}
+                d.configuration.sandbox = {
+                  memory: e.target.value.trim() || null,
+                }
+              })
+            }
+          />
+        </FormField>
+      </AccordionItem>
+    </Accordion>
   )
 }
 
@@ -610,11 +667,9 @@ function GitRepositoryImportSubStep({
 
 export function WorkbenchCodingAgentStep(props: WorkbenchFormStepProps) {
   const { setTabs } = useWorkbenchFormCardTabs()
-  const { featureFlags } = use(FeatureFlagContext)
   const [subTab, setSubTab] = useState<'runtime' | 'devboxes'>('runtime')
 
   useEffect(() => {
-    if (!featureFlags.Devboxes) return
     setTabs(
       <CardTabs>
         <CardTab
@@ -632,9 +687,9 @@ export function WorkbenchCodingAgentStep(props: WorkbenchFormStepProps) {
       </CardTabs>
     )
     return () => setTabs(null)
-  }, [setTabs, subTab, featureFlags.Devboxes])
+  }, [setTabs, subTab])
 
-  return featureFlags.Devboxes && subTab === 'devboxes' ? (
+  return subTab === 'devboxes' ? (
     <WorkbenchDevboxesSubStep {...props} />
   ) : (
     <WorkbenchAgentRuntimeSubStep {...props} />

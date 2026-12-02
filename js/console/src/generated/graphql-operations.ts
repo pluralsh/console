@@ -524,6 +524,7 @@ export { CreateWorkbenchEvalDocument as CreateWorkbenchEval } from './graphql-do
 export { UpdateWorkbenchEvalDocument as UpdateWorkbenchEval } from './graphql-documents'
 export { DeleteWorkbenchEvalDocument as DeleteWorkbenchEval } from './graphql-documents'
 export { WorkbenchEvalSkillDocument as WorkbenchEvalSkill } from './graphql-documents'
+export { ForkWorkbenchDocument as ForkWorkbench } from './graphql-documents'
 export { DeleteWorkbenchDocument as DeleteWorkbench } from './graphql-documents'
 export { CreateWorkbenchToolDocument as CreateWorkbenchTool } from './graphql-documents'
 export { UpdateWorkbenchToolDocument as UpdateWorkbenchTool } from './graphql-documents'

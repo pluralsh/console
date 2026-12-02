@@ -472,6 +472,48 @@ func TestADaemonOlderThanItsHomeRestartsInsteadOfInitializing(t *testing.T) {
 	}
 }
 
+// A restored process runs, and flushes every few hundred milliseconds, before the gateway's Initialize could tell it
+// the home moved on: it must not write its older state over the home's in the meantime.
+func TestARestoredDaemonOlderThanItsHomeWritesNothing(t *testing.T) {
+	cfg := testConfig(t, t.TempDir())
+	reexecs := make(chan struct{}, 1)
+	cfg.Reexec = func() error { reexecs <- struct{}{}; return nil }
+	r := start(t, cfg)
+	ctx := ctxT(t)
+	if _, err := r.client.Initialize(ctx, &devboxv1.InitializeRequest{InstanceId: "inst-1"}); err != nil {
+		t.Fatal(err)
+	}
+	r.d.agents.Flush()
+
+	// the box ran on, and was suspended, after the snapshot this memory comes from
+	if err := os.WriteFile(filepath.Join(cfg.StateDir, "epoch"), []byte("later\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	threads := filepath.Join(cfg.StateDir, "threads.json")
+	if err := os.WriteFile(threads, []byte(`{"later":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	head := r.d.events.Head()
+	// what a restore looks like to memoryCurrent: the wall clock jumped since its last look
+	r.d.memMu.Lock()
+	r.d.memChecked = time.Time{}
+	r.d.memMu.Unlock()
+
+	r.d.condition("test", "info", "after the restore", true)
+	r.d.agents.Flush()
+	if b, _ := os.ReadFile(threads); string(b) != `{"later":true}` {
+		t.Fatalf("the stale daemon overwrote threads.json: %s", b)
+	}
+	if got := r.d.events.Head(); got != head {
+		t.Fatalf("the stale daemon appended to the event log: head %v -> %v", head, got)
+	}
+	select {
+	case <-reexecs:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the daemon didn't restart")
+	}
+}
+
 func TestSecretEnvStaysInMemory(t *testing.T) {
 	cfg := testConfig(t, t.TempDir())
 	r := start(t, cfg)

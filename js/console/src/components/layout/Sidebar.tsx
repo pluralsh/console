@@ -121,6 +121,14 @@ function getMenuItems({
       hotkeys: ['shift H'],
     },
     {
+      text: 'Workbenches',
+      expandedLabel: 'Workbenches',
+      icon: <WorkbenchIcon />,
+      path: WORKBENCHES_ABS_PATH,
+      enabled: !!(personaConfig?.all || personaConfig?.sidebar?.workbenches),
+      hotkeys: ['shift W'],
+    },
+    {
       text: 'Continuous deployment',
       expandedLabel: 'CD',
       icon: <GitPullIcon />,
@@ -145,14 +153,6 @@ function getMenuItems({
       path: FLOWS_ABS_PATH,
       enabled: !!(personaConfig?.all || personaConfig?.sidebar?.flows),
       hotkeys: ['shift F'],
-    },
-    {
-      text: 'Workbenches',
-      expandedLabel: 'Workbenches',
-      icon: <WorkbenchIcon />,
-      path: WORKBENCHES_ABS_PATH,
-      enabled: !!(personaConfig?.all || personaConfig?.sidebar?.workbenches),
-      hotkeys: ['shift W'],
     },
     {
       text: 'Self service',

@@ -151,9 +151,9 @@ defmodule Console.AI.Workbench.Subagents.Infrastructure do
   defp build_codemode(tools, job, policies) do
     case {Enum.split_with(tools, &codemode?/1), Console.PseudoFS.enabled?()} do
       {{[_ | _] = codemode, regular}, _} ->
-        [%Codemode{tools: codemode, policies: policies, workbench_id: job.workbench_id} | regular]
+        [Codemode.new(job, tools: codemode, policies: policies) | regular]
       # the sandbox is also how the subagent reaches the workbench filesystem its prompt points it to
-      {_, true} -> [%Codemode{tools: [], policies: policies, workbench_id: job.workbench_id} | tools]
+      {_, true} -> [Codemode.new(job, policies: policies) | tools]
       _ -> tools
     end
   end

@@ -208,6 +208,73 @@ func TestCeilingWaitsForTheAgentTurn(t *testing.T) {
 	}
 }
 
+// A command an agent left running after its turn (a backgrounded build) keeps the box awake: no idle suspend at all,
+// and the awake ceiling waits for it, up to MaxDeferral past the ceiling.
+func TestABackgroundCommandKeepsTheBoxAwake(t *testing.T) {
+	f := newFixture()
+	command := []*devboxv1.BusyReason{{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB, Detail: "mix compile",
+		ThreadId: "t1", TerminalId: "bg-1"}}
+	f.agent = command
+	f.step(23 * time.Hour)
+	if len(f.ev.requests) != 0 {
+		t.Fatalf("suspend requested while a background command runs: %v", f.ev.requests)
+	}
+	if why := f.d.Veto(devboxv1.SuspendReason_SUSPEND_REASON_IDLE); why == "" {
+		t.Fatal("idle suspend not vetoed while a background command runs")
+	}
+
+	f.step(2 * time.Hour) // past the 24h ceiling
+	if len(f.ev.requests) != 0 {
+		t.Fatalf("ceiling cut off a background command: %v", f.ev.requests)
+	}
+	if why := f.d.Veto(devboxv1.SuspendReason_SUSPEND_REASON_MAX_CONTINUOUS_AWAKE); why == "" {
+		t.Fatal("max-awake suspend not vetoed while a background command runs")
+	}
+
+	// a command that never ends holds the ceiling off for MaxDeferral, not forever
+	f.step(12 * time.Hour)
+	if len(f.ev.requests) != 1 || f.ev.requests[0].GetReason() != devboxv1.SuspendReason_SUSPEND_REASON_MAX_CONTINUOUS_AWAKE {
+		t.Fatalf("ceiling past the deferral: %v", f.ev.requests)
+	}
+	if why := f.d.Veto(devboxv1.SuspendReason_SUSPEND_REASON_MAX_CONTINUOUS_AWAKE); why != "" {
+		t.Fatalf("vetoed past the deferral: %s", why)
+	}
+}
+
+func TestTheCeilingFiresOnceABackgroundCommandEnds(t *testing.T) {
+	f := newFixture()
+	f.agent = []*devboxv1.BusyReason{{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB, Detail: "npm run build",
+		ThreadId: "t1", TerminalId: "bg-1"}}
+	f.step(25 * time.Hour)
+	if len(f.ev.requests) != 0 {
+		t.Fatalf("ceiling cut off a background command: %v", f.ev.requests)
+	}
+	f.agent = nil
+	f.step(time.Minute)
+	if len(f.ev.requests) != 1 || f.ev.requests[0].GetReason() != devboxv1.SuspendReason_SUSPEND_REASON_MAX_CONTINUOUS_AWAKE {
+		t.Fatalf("ceiling after the command: %v", f.ev.requests)
+	}
+}
+
+// The gateway may not carry out an idle suspend (it couldn't confirm with the box): a box still idle a grace period
+// later asks again rather than staying up until the awake ceiling.
+func TestAnIdleBoxAsksAgainForASuspendThatDidntHappen(t *testing.T) {
+	f := newFixture()
+	f.d.Evaluate()
+	f.step(5 * time.Minute)
+	if len(f.ev.requests) != 1 {
+		t.Fatalf("requests %v", f.ev.requests)
+	}
+	f.step(time.Minute)
+	if len(f.ev.requests) != 1 {
+		t.Fatalf("asked again before a grace period passed: %v", f.ev.requests)
+	}
+	f.step(4 * time.Minute)
+	if len(f.ev.requests) != 2 || f.ev.requests[1].GetReason() != devboxv1.SuspendReason_SUSPEND_REASON_IDLE {
+		t.Fatalf("no repeat request a grace period later: %v", f.ev.requests)
+	}
+}
+
 func TestVetoesAnIdleSuspendOnceBusy(t *testing.T) {
 	f := newFixture()
 	f.d.Evaluate()
