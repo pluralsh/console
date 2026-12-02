@@ -1356,7 +1356,8 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `minReplicas` _integer_ |  | 1 | Minimum: 0 <br />Optional: \{\} <br /> |
 | `maxReplicas` _integer_ |  |  | Minimum: 1 <br />Required: \{\} <br /> |
-| `spareInstances` _integer_ | SpareInstances is how many free instance slots are kept across the runner's pools, so a resume doesn't<br />wait for a new worker (and node) to start. | 1 | Minimum: 0 <br />Optional: \{\} <br /> |
+| `spareInstances` _integer_ | SpareInstances is how many free instance slots are kept across the runner's pools, so a resume doesn't<br />wait for a new worker (and node) to start. | 2 | Minimum: 0 <br />Optional: \{\} <br /> |
+| `spareInstancesPercent` _integer_ | SpareInstancesPercent keeps this percentage of the running instances free as well, when that is more than<br />SpareInstances, so headroom grows with the fleet and a burst of resumes doesn't wait on new nodes. | 10 | Maximum: 100 <br />Minimum: 0 <br />Optional: \{\} <br /> |
 | `scaleDownDelay` _[Duration](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#duration-v1-meta)_ | ScaleDownDelay is how long after the last scaling event idle workers are kept before being removed. | 10m | Optional: \{\} <br /> |
 
 

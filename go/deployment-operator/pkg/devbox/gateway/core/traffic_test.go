@@ -17,8 +17,10 @@ import (
 func TestDeltasOfEveryBoxShareOnePush(t *testing.T) {
 	h := newHarness(t, nil)
 	h.g.cfg.DeltaInterval = time.Hour // pushed by hand below
-	h.running("inst-1")
-	h.running("inst-2")
+	one, two := h.running("inst-1"), h.running("inst-2")
+	// running() returns once an instance reports RUNNING, which it does just before starting its forwarder, and once
+	// any forwarder subscribed (inst-1's already counts for inst-2): wait for both forwarders themselves
+	h.eventually("both forwarders started", func() bool { return one.forwarder() != nil && two.forwarder() != nil })
 	for i, id := range []string{"inst-1", "inst-2", "inst-1"} {
 		h.g.get(id).forwarder().deltas <- &devboxv1.Delta{InstanceId: id, Offset: uint64(i + 1)}
 	}
