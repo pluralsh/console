@@ -481,24 +481,16 @@ const wallpaperGrain = `url("data:image/svg+xml;utf8,${encodeURIComponent(
 )}")`
 
 const ViewSC = styled.div(({ theme }) => {
-  const dark = theme.mode === 'dark'
   const b = theme.colors.blue
-  const g = theme.colors.grey
-  // one beam of light from the lower right, falling off to black on a diagonal
-  const voidColor = dark ? '#05060a' : g[25]
-  const beam = dark
-    ? [
-        `linear-gradient(180deg, ${voidColor} 0%, transparent 46%)`,
-        `linear-gradient(90deg, ${voidColor} 0%, transparent 34%)`,
-        `radial-gradient(120% 95% at 108% 125%, ${b[400]} 0%, ${b[600]} 16%, ${b[800]} 34%, transparent 64%)`,
-        `radial-gradient(70% 55% at 62% 88%, ${b[700]} 0%, transparent 58%)`,
-      ]
-    : [
-        `linear-gradient(180deg, ${g[25]} 0%, transparent 50%)`,
-        `linear-gradient(90deg, ${g[50]} 0%, transparent 36%)`,
-        `radial-gradient(120% 95% at 108% 125%, ${b[200]} 0%, ${b[100]} 22%, transparent 66%)`,
-        `radial-gradient(70% 55% at 62% 88%, ${b[50]} 0%, transparent 60%)`,
-      ]
+  // the desktop stays this picture in either console theme: a blue beam in the
+  // lower right, falling off to black
+  const voidColor = '#05060a'
+  const beam = [
+    `linear-gradient(180deg, ${voidColor} 0%, transparent 42%)`,
+    `linear-gradient(90deg, ${voidColor} 0%, transparent 28%)`,
+    `radial-gradient(95% 85% at 100% 100%, ${b[400]} 0%, ${b[600]} 20%, ${b[800]} 40%, transparent 72%)`,
+    `radial-gradient(60% 50% at 72% 78%, ${b[700]} 0%, transparent 62%)`,
+  ]
   return {
     position: 'relative',
     display: 'flex',
@@ -508,13 +500,13 @@ const ViewSC = styled.div(({ theme }) => {
     minWidth: 0,
     backgroundColor: voidColor,
     backgroundImage: beam.join(', '),
-    boxShadow: `inset 0 0 180px ${dark ? '#000' : g[150]}`,
+    boxShadow: 'inset 0 0 160px #000',
     '&::before': {
       content: '""',
       position: 'absolute',
       inset: 0,
       pointerEvents: 'none',
-      opacity: dark ? 0.55 : 0.28,
+      opacity: 0.5,
       backgroundImage: wallpaperGrain,
       backgroundSize: '140px 140px',
     },
@@ -536,7 +528,7 @@ const StageSC = styled.div(({ theme }) => ({
   flex: 1,
   minHeight: 0,
   minWidth: 0,
-  padding: `${theme.spacing.large} ${theme.spacing.large} ${theme.spacing.medium}`,
+  padding: '36px 32px 20px',
   gap: theme.spacing.medium,
 }))
 
