@@ -354,8 +354,7 @@ function DevboxVnc({
           endReopen("The browser didn't open. Click the icon to try again."),
         REOPEN_TIMEOUT_MS
       )
-      // this view is hidden, so the box never refits the new tab onto the
-      // screen by itself; ask with the size it last had
+      // the box never refits the new tab onto the screen by itself
       const fit = () => clientRef.current?.refit?.()
       const open = (url: string) => {
         clearRefits()
@@ -393,15 +392,15 @@ function DevboxVnc({
 
   return (
     <DesktopChrome
-      closed={disconnected || noWindow}
+      // shown again while reopening, so a window wrongly taken for closed
+      // (a black page in fullscreen) comes back on the first click
+      closed={disconnected || (noWindow && !reopening)}
       onOpen={openBrowser}
       note={
         state.kind === 'disconnected' && state.error ? (
           <CaptionP $color="text-light">
             Couldn't reach the box's browser: {state.error}
           </CaptionP>
-        ) : reopening ? (
-          <Spinner size={16} />
         ) : reopenError ? (
           <CaptionP $color="text-light">{reopenError}</CaptionP>
         ) : undefined

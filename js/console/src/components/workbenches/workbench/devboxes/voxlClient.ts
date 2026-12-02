@@ -229,6 +229,7 @@ export function connectVoxl(
   // the view is hidden then and measures as nothing
   let view = { w: 0, h: 0 }
   let resizeTimer: ReturnType<typeof setTimeout> | undefined
+  let refitTimer: ReturnType<typeof setTimeout> | undefined
   const rememberView = () => {
     const { width, height } = target.getBoundingClientRect()
     if (!resizeScale || !width || !height) return view
@@ -252,12 +253,12 @@ export function connectVoxl(
     if (!w || !h) return
     const size = cmd.resize(w, h)
     if (size === lastSize) return
+    clearTimeout(refitTimer)
     lastSize = size
     send(size)
   }
   // The box only fits Chromium's windows to the screen when the screen's size
   // changes, so a new window is fitted by way of a screen a little shorter.
-  let refitTimer: ReturnType<typeof setTimeout> | undefined
   const refit = () => {
     const { w, h } = rememberView()
     if (!resizeScale || !w || !h) return
@@ -266,8 +267,9 @@ export function connectVoxl(
     send(cmd.keyframe)
     clearTimeout(refitTimer)
     refitTimer = setTimeout(() => {
-      send(cmd.resize(w, h))
-      lastSize = cmd.resize(w, h)
+      const now = rememberView()
+      lastSize = cmd.resize(now.w, now.h)
+      send(lastSize)
       send(cmd.keyframe)
     }, REFIT_MS)
   }

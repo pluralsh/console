@@ -181,6 +181,8 @@ describe('DevboxBrowserView', () => {
     act(() => voxl.onBlank?.(true))
     const dock = screen.getByRole('button', { name: 'Open browser' })
     fireEvent.click(dock)
+    // shown right away, in case a black page was taken for a closed window
+    expect(screen.getByRole('button', { name: 'Browser' })).toBeTruthy()
     fireEvent.click(dock)
     fireEvent.click(dock)
     await waitFor(() =>
@@ -192,7 +194,7 @@ describe('DevboxBrowserView', () => {
     // one tab, however often it's clicked while pending
     expect(openStream).toHaveBeenCalledTimes(2)
     expect(voxl.urls).toHaveLength(1)
-    // fitted as soon as the box accepts the tab, while the view is still hidden
+    // fitted as soon as the box accepts the tab
     await waitFor(() => expect(voxl.refits).toBeGreaterThan(0))
     act(() => voxl.onBlank?.(false))
     expect(screen.getByRole('button', { name: 'Browser' })).toBeTruthy()
