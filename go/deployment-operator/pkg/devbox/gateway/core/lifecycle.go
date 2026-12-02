@@ -38,7 +38,7 @@ func (g *Gateway) create(ctx context.Context, req *devboxv1.CreateInstanceReques
 		return g.createResponse(inst), nil
 	}
 	if rec, err := g.loadRecord(ctx, req.GetInstanceId()); err == nil && rec != nil && rec.Actor != "" {
-		inst := g.add(newInstance(*rec))
+		inst := g.add(adoptedInstance(*rec))
 		if !terminal(inst.status()) {
 			g.goBackground(func(ctx context.Context) { g.adopt(ctx, inst) })
 		}
@@ -775,9 +775,10 @@ func (g *Gateway) completeStale(ctx context.Context, inst *Instance, completeAft
 	inst.op.Lock()
 	defer inst.op.Unlock()
 	inst.mu.Lock()
-	st, suspendedAt := inst.rec.status(), inst.rec.SuspendedAt
+	st, suspendedAt, adopting := inst.rec.status(), inst.rec.SuspendedAt, inst.adopting
 	inst.mu.Unlock()
-	if st != devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED || suspendedAt.IsZero() || g.now().Sub(suspendedAt) <= completeAfter {
+	// An instance not yet adopted may only be recorded as suspended: its actor can be running.
+	if adopting || st != devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED || suspendedAt.IsZero() || g.now().Sub(suspendedAt) <= completeAfter {
 		return nil
 	}
 	return g.endLocked(ctx, inst, devboxv1.InstanceStatus_INSTANCE_STATUS_COMPLETED, "suspended longer than completeAfter")
@@ -802,31 +803,72 @@ func (g *Gateway) endLocked(ctx context.Context, inst *Instance, final devboxv1.
 
 // ---- adoption after a restart ----
 
-// adopt reconciles an instance loaded from its record with the actor's actual state.
+// adopt reconciles an instance loaded from its record with the actor's actual state. While Substrate's API doesn't
+// answer, as when the gateway starts before it after a node restart, it tries again with backoff until the instance
+// ends or the gateway stops: an instance left unadopted keeps the status its record had, a running box shown as
+// suspended.
 func (g *Gateway) adopt(ctx context.Context, inst *Instance) {
+	wait := g.cfg.AdoptRetry
+	for !g.adoptOnce(ctx, inst) {
+		if !sleep(ctx, wait) {
+			return
+		}
+		wait = min(2*wait, g.cfg.AdoptRetryMax)
+	}
+	inst.mu.Lock()
+	inst.adopting = false
+	inst.mu.Unlock()
+	if g.adopted != nil {
+		g.adopted(inst.ID)
+	}
+}
+
+// adoptLookupTimeout bounds each adoption's actor lookup, which holds the instance's operation lock: a Substrate
+// that takes the call but never answers would otherwise hold up every operation on the instance.
+const adoptLookupTimeout = 30 * time.Second
+
+// adoptOnce adopts inst, reporting false when Substrate's API didn't answer (or was busy) and adoption should be
+// tried again. The operation lock is released between tries, so other operations on the instance aren't held up.
+func (g *Gateway) adoptOnce(ctx context.Context, inst *Instance) bool {
 	inst.op.Lock()
 	defer inst.op.Unlock()
+	// Between tries the instance may have ended (cancelled, completed): its actor is gone on purpose, and adopting it
+	// would report it FAILED over its final status.
+	if terminal(inst.status()) || g.get(inst.ID) != inst {
+		return true
+	}
 	rec := inst.record()
 	if runner, err := g.deps.Runners.Get(ctx, rec.Runner); err == nil {
 		inst.mu.Lock()
 		inst.runner = runner
 		inst.mu.Unlock()
 	}
-	a, err := g.deps.Actors.GetActor(ctx, inst.ref())
+	lookup, cancel := context.WithTimeout(ctx, adoptLookupTimeout)
+	a, err := g.deps.Actors.GetActor(lookup, inst.ref())
+	cancel()
 	if substrate.IsNotFound(err) {
 		if rec.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_PROVISIONING {
 			g.log.Info("re-provisioning instance whose actor was never created", "instance", inst.ID)
 			if err := g.doProvision(ctx, inst, nil); err != nil {
 				g.setStatus(ctx, inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_FAILED, message: err.Error(), err: detailOf(err, 0)})
 			}
-			return
+			return true
 		}
 		g.setStatus(ctx, inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_FAILED, message: "the instance's actor no longer exists"})
-		return
+		return true
+	}
+	if err != nil && ctx.Err() != nil {
+		return false // the gateway is stopping; adopt sees that and returns
+	}
+	// Any other error is tried again too: until adoption sees the actor, the record may be stale, and the instance is
+	// kept from backstops and requests that would act on it.
+	if actors.Retryable(err) || status.Code(err) == codes.DeadlineExceeded {
+		g.log.Info("Substrate isn't answering yet; adopting the instance again later", "instance", inst.ID, "error", err.Error())
+		return false
 	}
 	if err != nil {
-		g.log.Error(err, "adopting instance", "instance", inst.ID)
-		return
+		g.log.Error(err, "adopting instance; trying again later", "instance", inst.ID)
+		return false
 	}
 	switch a.GetStatus().GetState() {
 	case ateapi.ActorState_ACTOR_STATE_RUNNING, ateapi.ActorState_ACTOR_STATE_RESUMING:
@@ -839,13 +881,16 @@ func (g *Gateway) adopt(ctx context.Context, inst *Instance) {
 		if err := g.deps.Actors.Revert(ctx, inst.ref()); err != nil {
 			g.log.Error(err, "reverting crashed actor", "instance", inst.ID)
 		}
+		inst.stopForwarder()
 		g.setStatus(ctx, inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED, reason: devboxv1.SuspendReason_SUSPEND_REASON_DAEMON_UNRESPONSIVE, message: crashedMessage(a.GetStatus().GetCrash().GetMessage())})
 	default:
 		reason := devboxv1.SuspendReason(devboxv1.SuspendReason_value[rec.SuspendReason])
+		inst.stopForwarder()
 		if rec.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED {
 			g.setStatus(ctx, inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED, reason: reason})
 		}
 	}
+	return true
 }
 
 // cloneLeases deep-copies leases.

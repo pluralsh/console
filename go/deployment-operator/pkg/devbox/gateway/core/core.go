@@ -84,6 +84,10 @@ type Config struct {
 	UnresponsiveAfter   time.Duration
 	StreamTokenTTL      time.Duration
 	RegistrationBackoff time.Duration
+	// AdoptRetry is the first wait before adopting an instance again while Substrate's API doesn't answer, as after a
+	// node restart, when the gateway can start before it; the wait doubles up to AdoptRetryMax.
+	AdoptRetry    time.Duration
+	AdoptRetryMax time.Duration
 }
 
 func (c *Config) defaults() {
@@ -105,6 +109,8 @@ func (c *Config) defaults() {
 	set(&c.UnresponsiveAfter, 5*time.Minute)
 	set(&c.StreamTokenTTL, time.Minute)
 	set(&c.RegistrationBackoff, 2*time.Second)
+	set(&c.AdoptRetry, time.Second)
+	set(&c.AdoptRetryMax, 30*time.Second)
 	if c.MaxBatch <= 0 {
 		c.MaxBatch = 256
 	}
@@ -146,6 +152,9 @@ type Gateway struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+
+	// adopted, when set (by tests), is called once adoption of an instance is done.
+	adopted func(id string)
 
 	mu        sync.RWMutex
 	instances map[string]*Instance
