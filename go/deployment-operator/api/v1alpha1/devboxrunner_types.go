@@ -353,7 +353,8 @@ type DevboxResources struct {
 	Memory *resource.Quantity `json:"memory,omitempty"`
 
 	// Disk is the size of the durable /home/dev workspace volume. Each instance slot is budgeted Disk plus Memory
-	// for its own snapshot and Memory for each of the WorkerPool's SuspendedSnapshotsPerInstance.
+	// for its own snapshot and Memory for each of the WorkerPool's SuspendedSnapshotsPerInstance. Unless the home
+	// is Block, it also caps the disk image Docker keeps on a microVM box's root filesystem.
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:default="20Gi"
 	Disk *resource.Quantity `json:"disk,omitempty"`

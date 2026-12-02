@@ -27,7 +27,8 @@ if ! mountpoint -q /var/lib/docker; then
   esac
   if [ ! -e "$disk" ]; then
     # Sparse, so blocks are only allocated as Docker writes them: 90% of the filesystem holding it, capped at
-    # DEVBOX_DOCKER_DISK_GB (100 by default) since the root filesystem reports the node's disk.
+    # DEVBOX_DOCKER_DISK_GB (100 by default) since the root filesystem reports the node's disk. The operator sets it
+    # to the runner's disk when the image is on the root filesystem: a microVM restore writes it back in full.
     size="$(df -P -k "$dir" | awk -v cap="${DEVBOX_DOCKER_DISK_GB:-100}" 'NR == 2 { s = int($2 * 0.9); c = cap * 1048576; print (s < c ? s : c) }')"
     truncate -s "${size}K" "$disk.new"
     mkfs.ext4 -q -m 0 -E lazy_itable_init=1,lazy_journal_init=1,nodiscard "$disk.new"

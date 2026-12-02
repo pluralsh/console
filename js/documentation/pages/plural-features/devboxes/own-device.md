@@ -23,7 +23,7 @@ The CLI never downloads or installs k3s or any other binary. When something is m
 | Operating system | Linux with systemd as PID 1 and cgroup v2. On a Jetson, JetPack 6 or newer. On macOS, see [macOS](#macos). |
 | k3s | The k3s binary, 1.37 or newer. 1.37 serves the pod certificate APIs Agent Substrate uses without feature gates. Install only the binary; the CLI runs it as its own service. |
 | Memory | 6 GiB at least, 12 GiB or more recommended. Agent Substrate takes about 2 GiB, and each devbox 2 to 4 GiB. |
-| Disk | 30 GiB free at least. Images, snapshots and caches grow with use. |
+| Disk | 30 GiB free at least. Images, snapshots and caches grow with use, and each devbox can take about twice its disk size (its home, plus Docker's images and containers inside it), plus its snapshots. |
 | microVM sandbox | `/dev/kvm`. Without it, devboxes run in the gVisor sandbox. |
 | Privileges | `sudo` for the few steps that need root. Run the CLI as your own user, not as root. |
 | Console | A login to Console (`plural login`, or `PLURAL_CONSOLE_URL` and `PLURAL_CONSOLE_TOKEN`). Creating a project needs a Console admin, because only admins can allow agent workloads in a project. |
@@ -71,7 +71,7 @@ A device keeps its project and name: `up` refuses a different `--project` or `--
 
 With `--sandbox auto`, the default, devboxes run in microVMs when the node has `/dev/kvm`, and in gVisor otherwise. Set `--sandbox microvm` or `--sandbox gvisor` to choose. A runner's sandbox can't change later; add another runner instead.
 
-The CLI sizes the runner to the machine. Each devbox gets 2 CPUs (fewer on small devices), 4 GiB of memory (2 GiB when 4 doesn't fit) and 20 GiB of disk by default, and the runner runs as many devboxes at once as fit next to Agent Substrate. Override this with `--cpu`, `--memory`, `--disk` and `--max-instances`.
+The CLI sizes the runner to the machine. Each devbox gets 2 CPUs (fewer on small devices), 4 GiB of memory (2 GiB when 4 doesn't fit) and 20 GiB of disk by default (Docker's images and containers inside the devbox get the same size again), and the runner runs as many devboxes at once as fit next to Agent Substrate. Override this with `--cpu`, `--memory`, `--disk` and `--max-instances`.
 
 Other runner settings:
 
