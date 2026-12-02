@@ -483,9 +483,9 @@ const wallpaperGrain = `url("data:image/svg+xml;utf8,${encodeURIComponent(
 const ViewSC = styled.div(({ theme }) => {
   const dark = theme.mode === 'dark'
   const b = theme.colors.blue
-  const g = theme.colors.grey
-  // the same beam in both themes: dark falls off to black, light is a sky wash
+  // dark is one beam into black; light is a pale sky with a few soft clouds
   const field = dark ? '#05060a' : b[50]
+  const paper = theme.colors['fill-zero']
   const beam = dark
     ? [
         `linear-gradient(180deg, ${field} 0%, transparent 42%)`,
@@ -494,9 +494,10 @@ const ViewSC = styled.div(({ theme }) => {
         `radial-gradient(60% 50% at 72% 78%, ${b[700]} 0%, transparent 62%)`,
       ]
     : [
-        `linear-gradient(180deg, ${g[25]} 0%, transparent 58%)`,
-        `radial-gradient(28% 24% at 12% 0%, ${theme.colors['fill-zero']} 0%, transparent 70%)`,
-        `radial-gradient(100% 90% at 100% 100%, ${b[300]} 0%, ${b[200]} 24%, ${b[100]} 48%, transparent 76%)`,
+        `radial-gradient(48% 42% at 24% 36%, ${b[200]} 0%, transparent 72%)`,
+        `radial-gradient(46% 40% at 74% 68%, ${b[100]} 0%, transparent 74%)`,
+        `radial-gradient(36% 32% at 30% 78%, ${paper} 0%, transparent 70%)`,
+        `radial-gradient(40% 34% at 78% 22%, ${paper} 0%, transparent 72%)`,
       ]
   return {
     position: 'relative',
@@ -507,13 +508,13 @@ const ViewSC = styled.div(({ theme }) => {
     minWidth: 0,
     backgroundColor: field,
     backgroundImage: beam.join(', '),
-    boxShadow: `inset 0 0 140px ${dark ? '#000' : b[100]}`,
+    boxShadow: dark ? 'inset 0 0 140px #000' : 'none',
     '&::before': {
       content: '""',
       position: 'absolute',
       inset: 0,
       pointerEvents: 'none',
-      opacity: dark ? 0.5 : 0.16,
+      opacity: dark ? 0.5 : 0.22,
       backgroundImage: wallpaperGrain,
       backgroundSize: '140px 140px',
     },
