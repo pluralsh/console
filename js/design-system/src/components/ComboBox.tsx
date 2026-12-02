@@ -11,10 +11,8 @@ import {
   type ReactElement,
   type ReactNode,
   type RefObject,
-  useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -180,9 +178,9 @@ function ComboBoxInput({
   const theme = useTheme()
   // Need to filter out undefined properties so they won't override
   // outerInputProps for <Input>
-  const innerInputProps = useMemo(
-    () => omitBy(omit(inputProps, inputEventPropNames), isUndefined),
-    [inputProps]
+  const innerInputProps = omitBy(
+    omit(inputProps, inputEventPropNames),
+    isUndefined
   )
 
   return (
@@ -262,59 +260,50 @@ function ComboBox({
   const isOpen =
     typeof isOpenProp === 'boolean' ? isOpenProp : isOpenUncontrolled
 
-  const wrappedOnOpenChange: NonNullable<typeof onOpenChange> = useCallback(
-    (nextIsOpen, menuTrigger) => {
-      setIsOpenUncontrolled(nextIsOpen)
-      if (nextIsOpen !== isOpen) {
-        if (onOpenChange) onOpenChange(nextIsOpen, menuTrigger)
-      }
-    },
-    [isOpen, onOpenChange]
-  )
+  const wrappedOnOpenChange: NonNullable<typeof onOpenChange> = (
+    nextIsOpen,
+    menuTrigger
+  ) => {
+    setIsOpenUncontrolled(nextIsOpen)
+    if (nextIsOpen !== isOpen) {
+      if (onOpenChange) onOpenChange(nextIsOpen, menuTrigger)
+    }
+  }
 
-  const setIsOpen = useCallback(
-    (isOpen: boolean) => {
-      wrappedOnOpenChange(isOpen, 'manual')
-    },
-    [wrappedOnOpenChange]
-  )
+  const setIsOpen = (isOpen: boolean) => {
+    wrappedOnOpenChange(isOpen, 'manual')
+  }
 
-  const wrappedOnSelectionChange: NonNullable<typeof onSelectionChange> =
-    useCallback(
-      (newKey) => {
-        if (onSelectionChange) {
-          onSelectionChange(typeof newKey === 'string' ? newKey : '')
-          setIsOpen(false)
-        }
-      },
-      [onSelectionChange, setIsOpen]
-    )
+  const wrappedOnSelectionChange: NonNullable<typeof onSelectionChange> = (
+    newKey
+  ) => {
+    if (onSelectionChange) {
+      onSelectionChange(typeof newKey === 'string' ? newKey : '')
+      setIsOpen(false)
+    }
+  }
 
-  const wrappedOnFocusChange: NonNullable<typeof onFocusChange> = useCallback(
-    (isFocused) => {
-      // Enforce open on focus
-      if (isFocused && !isOpen && !focusIsSyntheticRef.current) {
-        setIsOpen(true)
-      }
-      if (onFocusChange) {
-        onFocusChange(isFocused)
-      }
-    },
-    [isOpen, onFocusChange, setIsOpen]
-  )
+  const wrappedOnFocusChange: NonNullable<typeof onFocusChange> = (
+    isFocused
+  ) => {
+    // Enforce open on focus
+    if (isFocused && !isOpen && !focusIsSyntheticRef.current) {
+      setIsOpen(true)
+    }
+    if (onFocusChange) {
+      onFocusChange(isFocused)
+    }
+  }
 
-  const wrappedOnInputChange: NonNullable<typeof onInputChange> = useCallback(
-    (input) => {
-      if (input !== previousInputValue.current) {
-        previousInputValue.current = input
-        setIsOpen(true)
-      }
-      if (onInputChange) {
-        onInputChange(input)
-      }
-    },
-    [onInputChange, setIsOpen]
-  )
+  const wrappedOnInputChange: NonNullable<typeof onInputChange> = (input) => {
+    if (input !== previousInputValue.current) {
+      previousInputValue.current = input
+      setIsOpen(true)
+    }
+    if (onInputChange) {
+      onInputChange(input)
+    }
+  }
 
   const comboStateBaseProps = useSelectComboStateProps<ComboBoxProps>({
     dropdownHeader,
@@ -387,34 +376,31 @@ function ComboBox({
 
   const chipListRef = useRef<HTMLDivElement>(null)
 
-  const onDeleteChip = useCallback(
-    (key: string) => {
-      const elt = chipListRef?.current?.querySelector(
-        `[${CHIP_ATTR_KEY}="${CSS.escape(key)}"]`
-      )
-      const prevChipClose = elt?.previousElementSibling?.querySelector(
+  const onDeleteChip = (key: string) => {
+    const elt = chipListRef?.current?.querySelector(
+      `[${CHIP_ATTR_KEY}="${CSS.escape(key)}"]`
+    )
+    const prevChipClose = elt?.previousElementSibling?.querySelector(
+      '[data-close-button]'
+    )
+
+    if (prevChipClose instanceof HTMLElement) {
+      prevChipClose.focus()
+    } else {
+      const nextChipClose = elt?.nextElementSibling?.querySelector(
         '[data-close-button]'
       )
 
-      if (prevChipClose instanceof HTMLElement) {
-        prevChipClose.focus()
+      if (nextChipClose instanceof HTMLElement) {
+        nextChipClose.focus?.()
       } else {
-        const nextChipClose = elt?.nextElementSibling?.querySelector(
-          '[data-close-button]'
-        )
-
-        if (nextChipClose instanceof HTMLElement) {
-          nextChipClose.focus?.()
-        } else {
-          inputInnerRef.current?.focus?.()
-        }
+        inputInnerRef.current?.focus?.()
       }
+    }
 
-      onDeleteChipProp?.(key)
-    },
-    [onDeleteChipProp]
-  )
-  const handleKeyDown = useCallback<KeyboardEventHandler>((e) => {
+    onDeleteChipProp?.(key)
+  }
+  const handleKeyDown: KeyboardEventHandler = (e) => {
     const elt = e.currentTarget
 
     const dir: 0 | 1 | -1 =
@@ -460,68 +446,60 @@ function ComboBox({
         )?.focus?.()
       }
     }
-  }, [])
+  }
 
-  const outerInputProps = useMemo(
-    () => ({
-      inputContent: (
-        <>
-          {inputContent}
-          {!isEmpty(chips) && (
-            <InputChipList
-              ref={chipListRef}
-              onKeyDown={handleKeyDown}
-            >
-              {chips?.map((chipProps) => (
-                <Chip
-                  fillLevel={2}
-                  size="small"
-                  condensed
-                  truncateWidth={100}
-                  truncateEdge="start"
-                  closeButton
-                  tooltip
-                  onClick={onChipClick}
-                  closeButtonProps={{
-                    onClick: () => {
-                      const key = chipProps?.key?.toString()
+  const outerInputProps = {
+    inputContent: (
+      <>
+        {inputContent}
+        {!isEmpty(chips) && (
+          <InputChipList
+            ref={chipListRef}
+            onKeyDown={handleKeyDown}
+          >
+            {chips?.map((chipProps) => (
+              <Chip
+                fillLevel={2}
+                size="small"
+                condensed
+                truncateWidth={100}
+                truncateEdge="start"
+                closeButton
+                tooltip
+                onClick={onChipClick}
+                closeButtonProps={{
+                  onClick: () => {
+                    const key = chipProps?.key?.toString()
 
-                      if (key) onDeleteChip?.(key)
-                    },
-                    'aria-label': `Remove ${chipProps.key?.toString() ?? ''}`,
-                  }}
-                  {...{ [CHIP_ATTR_KEY]: chipProps?.key }}
-                  {...chipProps}
-                />
-              ))}
-            </InputChipList>
-          )}
-        </>
-      ),
-      ...(onDeleteChipProp
-        ? {
-            onDeleteInputContent: () => {
-              const key = chips?.[chips.length - 1]?.key?.toString()
+                    if (key) onDeleteChip?.(key)
+                  },
+                  'aria-label': `Remove ${chipProps.key?.toString() ?? ''}`,
+                }}
+                {...{ [CHIP_ATTR_KEY]: chipProps?.key }}
+                {...chipProps}
+              />
+            ))}
+          </InputChipList>
+        )}
+      </>
+    ),
 
-              if (key) onDeleteChipProp?.(key)
-            },
-          }
-        : {}),
-      ...inputPropsProp,
-      ...(inputPropsProp.ref
-        ? { ref: mergeRefs([inputPropsProp.ref, triggerRef]) }
-        : { ref: triggerRef }),
-    }),
-    [
-      chips,
-      handleKeyDown,
-      inputContent,
-      onDeleteChip,
-      onDeleteChipProp,
-      inputPropsProp,
-      triggerRef,
-    ]
-  )
+    ...(onDeleteChipProp
+      ? {
+          onDeleteInputContent: () => {
+            const key = chips?.[chips.length - 1]?.key?.toString()
+
+            if (key) onDeleteChipProp?.(key)
+          },
+        }
+      : {}),
+
+    ...inputPropsProp,
+
+    ...(inputPropsProp.ref
+      ? { ref: mergeRefs([inputPropsProp.ref, triggerRef]) }
+      : { ref: triggerRef }),
+  }
 
   return (
     <ComboBoxInner {...containerProps}>

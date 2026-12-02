@@ -4,10 +4,8 @@ import {
   type PropsWithChildren,
   type ReactNode,
   type RefObject,
-  useCallback,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -226,21 +224,18 @@ function CodeTabs() {
     isDisabled: tabInterface !== 'tabs',
   }
 
-  useResizeObserver(
-    tabsRef,
-    useCallback(() => {
-      const scrollWidth = tabsRef?.current?.scrollWidth
-      const clientWidth = tabsRef?.current?.clientWidth
+  useResizeObserver(tabsRef, () => {
+    const scrollWidth = tabsRef?.current?.scrollWidth
+    const clientWidth = tabsRef?.current?.clientWidth
 
-      if (typeof scrollWidth === 'number' && typeof clientWidth === 'number') {
-        if (clientWidth - scrollWidth < 0) {
-          setTabInterface('dropdown')
-        } else {
-          setTabInterface('tabs')
-        }
+    if (typeof scrollWidth === 'number' && typeof clientWidth === 'number') {
+      if (clientWidth - scrollWidth < 0) {
+        setTabInterface('dropdown')
+      } else {
+        setTabInterface('tabs')
       }
-    }, [setTabInterface])
-  )
+    }
+  })
 
   if (!tabStateRef) return null
 
@@ -332,13 +327,10 @@ function CodeContent({
 }) {
   const mermaidRef = useRef<MermaidRefHandle>(null)
   const [mermaidError, setMermaidErrorState] = useState<Nullable<Error>>(null)
-  const setMermaidError = useCallback(
-    (error: Nullable<Error>) => {
-      setMermaidErrorState(error)
-      setMermaidErrorProp?.(error)
-    },
-    [setMermaidErrorProp]
-  )
+  const setMermaidError = (error: Nullable<Error>) => {
+    setMermaidErrorState(error)
+    setMermaidErrorProp?.(error)
+  }
 
   const codeString = children?.trim() || ''
   const multiLine = !!codeString.match(/\r?\n/) || hasSetHeight
@@ -434,27 +426,18 @@ function CodeUnstyled({
 
   showHeader = tabs ? true : showHeader === undefined ? !!language : showHeader
 
-  const uiContext: TabsContext = useMemo(
-    () => ({
-      tabInterface,
-      setTabInterface,
-      tabs,
-      tabStateRef,
-      selectedKey: selectedTabKey,
-      onSelectionChange: (key: string) => {
-        setSelectedTabKey(key)
-        if (typeof onSelectedTabChange === 'function') onSelectedTabChange(key)
-      },
-    }),
-    [
-      onSelectedTabChange,
-      selectedTabKey,
-      setSelectedTabKey,
-      tabInterface,
-      setTabInterface,
-      tabs,
-    ]
-  )
+  const uiContext: TabsContext = {
+    tabInterface,
+    setTabInterface,
+    tabs,
+    tabStateRef,
+    selectedKey: selectedTabKey,
+
+    onSelectionChange: (key: string) => {
+      setSelectedTabKey(key)
+      if (typeof onSelectedTabChange === 'function') onSelectedTabChange(key)
+    },
+  }
 
   const selectedTabLanguage = tabs?.find(
     (tab) => tab.key === selectedTabKey
@@ -564,11 +547,8 @@ const Code = styled(CodeUnstyled)((_) => ({
 
 export function useCopyText(text: string, resetMs: number = 1000) {
   const [copied, setCopied] = useState(false)
-  const handleCopy = useCallback(
-    () =>
-      window.navigator.clipboard.writeText(text).then(() => setCopied(true)),
-    [text]
-  )
+  const handleCopy = () =>
+    window.navigator.clipboard.writeText(text).then(() => setCopied(true))
   useEffect(() => {
     if (copied) {
       const timeout = setTimeout(() => setCopied(false), resetMs)

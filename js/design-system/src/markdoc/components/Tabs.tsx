@@ -2,7 +2,6 @@ import {
   type PropsWithChildren,
   type ReactNode,
   createContext,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -42,10 +41,7 @@ export function Tabs({ tabs }: { tabs: TabProps[] }) {
     selectedKey,
     onSelectionChange: setSelectedKey,
   }
-  const keyedTabs = useMemo(
-    () => tabs.map((tab, i) => ({ key: getTabKey(tab, i), ...tab })),
-    [tabs]
-  )
+  const keyedTabs = tabs.map((tab, i) => ({ key: getTabKey(tab, i), ...tab }))
 
   return (
     <TabContext.Provider value={selectedKey}>

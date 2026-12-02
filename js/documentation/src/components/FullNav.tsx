@@ -4,7 +4,6 @@ import {
   type ReactNode,
   type SetStateAction,
   useEffect,
-  useMemo,
   useState,
 } from 'react'
 
@@ -139,10 +138,10 @@ export function FullNav({
     }
   }
 
-  const navContextValue = useMemo(
-    () => ({ setIsOpen: setIsOpen || setIsOpenStub, isOpen: !!isOpen }),
-    [setIsOpen, isOpen]
-  )
+  const navContextValue = {
+    setIsOpen: setIsOpen || setIsOpenStub,
+    isOpen: !!isOpen,
+  }
 
   const content = (
     <NavContext.Provider value={navContextValue}>

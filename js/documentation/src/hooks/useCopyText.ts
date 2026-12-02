@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 /**
  * Hook for copy-to-clipboard with visual feedback.
@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react'
  */
 export function useCopyText(text: string) {
   const [copied, setCopied] = useState(false)
-  const handleCopy = useCallback(async () => {
+  const handleCopy = async () => {
     try {
       await window.navigator.clipboard.writeText(text)
       setCopied(true)
@@ -18,7 +18,7 @@ export function useCopyText(text: string) {
 
       return false
     }
-  }, [text])
+  }
 
   useEffect(() => {
     if (copied) {

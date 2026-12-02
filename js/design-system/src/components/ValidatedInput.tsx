@@ -4,7 +4,6 @@ import {
   type ComponentPropsWithoutRef,
   type PropsWithChildren,
   type ReactNode,
-  useCallback,
   useState,
 } from 'react'
 
@@ -41,15 +40,10 @@ function ValidatedInput({
   ...input
 }: ValidatedInputProps) {
   const [error, setError] = useState<ValidationResponse>(null)
-  const wrappedOnChange = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => {
-      onChange?.(e)
-      setError(
-        validation && e.target?.value ? validation(e.target.value) : null
-      )
-    },
-    [onChange, validation]
-  )
+  const wrappedOnChange = (e: ChangeEvent<HTMLInputElement>) => {
+    onChange?.(e)
+    setError(validation && e.target?.value ? validation(e.target.value) : null)
+  }
 
   return (
     <FormField

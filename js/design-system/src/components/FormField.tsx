@@ -8,7 +8,6 @@ import {
   type ReactNode,
   createContext,
   useContext,
-  useMemo,
 } from 'react'
 
 import { useLabel } from 'react-aria'
@@ -76,17 +75,14 @@ function FormField({
   })
 
   labelProps = { ...labelProps, ...useLabelProps.labelProps }
-  const contextVal = useMemo(
-    () => ({
-      fieldProps: useLabelProps.fieldProps,
-      label,
-      caption,
-      hint,
-      error,
-      maxLength,
-    }),
-    [caption, error, hint, label, maxLength, useLabelProps.fieldProps]
-  )
+  const contextVal = {
+    fieldProps: useLabelProps.fieldProps,
+    label,
+    caption,
+    hint,
+    error,
+    maxLength,
+  }
 
   const topContent = hasTopContent && (
     <Flex align="center">

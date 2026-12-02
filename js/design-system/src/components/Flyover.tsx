@@ -1,4 +1,4 @@
-import { type ComponentPropsWithRef, type ReactNode, useCallback } from 'react'
+import { type ComponentPropsWithRef, type ReactNode } from 'react'
 
 import styled from 'styled-components'
 
@@ -35,12 +35,9 @@ function Flyover({
   children,
   ...props
 }: FlyoverProps) {
-  const triggerClose = useCallback(
-    (open: boolean) => {
-      if (!open) onClose?.()
-    },
-    [onClose]
-  )
+  const triggerClose = (open: boolean) => {
+    if (!open) onClose?.()
+  }
 
   return (
     <ModalWrapperSC

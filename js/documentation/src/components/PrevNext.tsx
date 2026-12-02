@@ -1,5 +1,3 @@
-import { useMemo } from 'react'
-
 import NextLink from 'next/link'
 import { useRouter } from 'next/router'
 
@@ -39,14 +37,11 @@ export default function PrevNext() {
   const path = removeTrailingSlashes(getBarePathFromPath(useRouter().asPath))
   const navData = useNavMenu()
 
-  const [prev, next] = useMemo(() => {
-    const flat = flattenNav(navData, []).filter(
-      (item, i, arr) => arr.findIndex((x) => x.href === item.href) === i
-    )
-    const idx = flat.findIndex((item) => item.href === path)
-
-    return idx < 0 ? [] : [flat[idx - 1], flat[idx + 1]]
-  }, [navData, path])
+  const flat = flattenNav(navData, []).filter(
+    (item, i, arr) => arr.findIndex((x) => x.href === item.href) === i
+  )
+  const idx = flat.findIndex((item) => item.href === path)
+  const [prev, next] = idx < 0 ? [] : [flat[idx - 1], flat[idx + 1]]
 
   if (!prev && !next) return null
 

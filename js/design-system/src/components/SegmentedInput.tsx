@@ -49,17 +49,13 @@ export default function SegmentedInput({
     segments.map((segment) => segment.initialVal ?? '')
   )
 
-  const displayedValue = useMemo(
-    () =>
-      segmentVals
-        .map((val, segNum) =>
-          val === ''
-            ? segments[segNum].name
-            : val.padStart(segments[segNum].length, '0')
-        )
-        .join(separator),
-    [segmentVals, segments, separator]
-  )
+  const displayedValue = segmentVals
+    .map((val, segNum) =>
+      val === ''
+        ? segments[segNum].name
+        : val.padStart(segments[segNum].length, '0')
+    )
+    .join(separator)
 
   // maps the segment number to its indices in the string (not including separators)
   const segNumToSelectionRange: { start: number; end: number }[] =
@@ -75,12 +71,8 @@ export default function SegmentedInput({
 
   // maps indices in the string (including separators) to their segment number
   // will have some extra entries at the end but that's fine
-  const cursorPosToSegNum: number[] = useMemo(
-    () =>
-      segments.flatMap((segInfo, segNum) =>
-        Array(segInfo.length + separator.length).fill(segNum)
-      ),
-    [segments, separator.length]
+  const cursorPosToSegNum: number[] = segments.flatMap((segInfo, segNum) =>
+    Array(segInfo.length + separator.length).fill(segNum)
   )
 
   // select clicked segment on focus (RAF to ensure the cursor position is updated), deselect on blur
@@ -115,99 +107,89 @@ export default function SegmentedInput({
     setSelectedSegIdx(newIdx)
   }
 
-  const updateSegment = useCallback(
-    (segIdx: number, newValue: string) => {
-      if (!inRange(segIdx, 0, segments.length)) return
+  const updateSegment = (segIdx: number, newValue: string) => {
+    if (!inRange(segIdx, 0, segments.length)) return
 
-      const { length, min = 0, max } = segments[segIdx]
-      let validatedValue = newValue
+    const { length, min = 0, max } = segments[segIdx]
+    let validatedValue = newValue
 
-      // only validate against min/max when the segment is fully filled
-      if (validatedValue.length === length) {
-        const numValue = parseInt(validatedValue, 10)
-        if (!Number.isNaN(numValue))
-          validatedValue = clamp(numValue, min, max).toString()
-      }
+    // only validate against min/max when the segment is fully filled
+    if (validatedValue.length === length) {
+      const numValue = parseInt(validatedValue, 10)
+      if (!Number.isNaN(numValue))
+        validatedValue = clamp(numValue, min, max).toString()
+    }
 
-      setSegmentVals(
-        produce((prev) => {
-          prev[segIdx] = validatedValue
-        })
-      )
-    },
-    [segments]
-  )
+    setSegmentVals(
+      produce((prev) => {
+        prev[segIdx] = validatedValue
+      })
+    )
+  }
 
   // handle arrow left/right navigation
-  const handleSegmentChange = useCallback(
-    (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (selectedSegIdx === null) return
+  const handleSegmentChange = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (selectedSegIdx === null) return
 
-      const key = e.key
-      const direction = key === 'ArrowRight' ? 1 : -1
-      const nextIndex = selectedSegIdx + direction
+    const key = e.key
+    const direction = key === 'ArrowRight' ? 1 : -1
+    const nextIndex = selectedSegIdx + direction
 
-      if (nextIndex >= 0 && nextIndex < segments.length) {
-        setSelectedSegIdx(nextIndex)
-      }
-    },
-    [selectedSegIdx, segments.length]
-  )
+    if (nextIndex >= 0 && nextIndex < segments.length) {
+      setSelectedSegIdx(nextIndex)
+    }
+  }
 
-  const handleSegmentValueChange = useCallback(
-    ({ key }: React.KeyboardEvent<HTMLInputElement>) => {
-      if (selectedSegIdx === null) return
-      const { min = 0, max, length } = segments[selectedSegIdx]
-      const curSegVal = segmentVals[selectedSegIdx]
-      let newVal = ''
+  const handleSegmentValueChange = ({
+    key,
+  }: React.KeyboardEvent<HTMLInputElement>) => {
+    if (selectedSegIdx === null) return
+    const { min = 0, max, length } = segments[selectedSegIdx]
+    const curSegVal = segmentVals[selectedSegIdx]
+    let newVal = ''
 
-      // handle arrow up/down keys
-      if (key === 'ArrowUp' || key === 'ArrowDown') {
-        const segValNum = curSegVal === '' ? min : parseInt(curSegVal, 10)
-        if (Number.isNaN(segValNum)) return
-        newVal = `${clamp(segValNum + (key === 'ArrowUp' ? 1 : -1), min, max)}`
-      }
-      // handle numeric kesy
-      else if (/^\d$/.test(key)) {
-        newVal = curSegVal.length < length ? curSegVal + key : key
-        // auto-advance when the segment is completely filled
-        if (newVal.length === length && selectedSegIdx < segments.length - 1)
-          setSelectedSegIdx(selectedSegIdx + 1)
-      }
-      updateSegment(selectedSegIdx, newVal)
-    },
-    [selectedSegIdx, segments, segmentVals, updateSegment]
-  )
+    // handle arrow up/down keys
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      const segValNum = curSegVal === '' ? min : parseInt(curSegVal, 10)
+      if (Number.isNaN(segValNum)) return
+      newVal = `${clamp(segValNum + (key === 'ArrowUp' ? 1 : -1), min, max)}`
+    }
+    // handle numeric kesy
+    else if (/^\d$/.test(key)) {
+      newVal = curSegVal.length < length ? curSegVal + key : key
+      // auto-advance when the segment is completely filled
+      if (newVal.length === length && selectedSegIdx < segments.length - 1)
+        setSelectedSegIdx(selectedSegIdx + 1)
+    }
+    updateSegment(selectedSegIdx, newVal)
+  }
 
   // handle clearing segment (delete/backspace)
-  const handleSegmentClear = useCallback(() => {
+  const handleSegmentClear = () => {
     if (selectedSegIdx === null) return
 
     updateSegment(selectedSegIdx, '')
-  }, [selectedSegIdx, updateSegment])
+  }
 
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLInputElement>) => {
-      const key = e.key
-      if (!(e.ctrlKey || e.metaKey || key === 'Tab')) e.preventDefault()
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const key = e.key
+    if (!(e.ctrlKey || e.metaKey || key === 'Tab')) e.preventDefault()
 
-      switch (key) {
-        case 'ArrowRight':
-        case 'ArrowLeft':
-          handleSegmentChange(e)
-          break
-        case 'Backspace':
-        case 'Delete':
-          handleSegmentClear()
-          break
-        default:
-          if (/^\d$/.test(key) || key === 'ArrowUp' || key === 'ArrowDown')
-            handleSegmentValueChange(e)
-          break
-      }
-    },
-    [handleSegmentChange, handleSegmentValueChange, handleSegmentClear]
-  )
+    switch (key) {
+      case 'ArrowRight':
+      case 'ArrowLeft':
+        handleSegmentChange(e)
+        break
+      case 'Backspace':
+      case 'Delete':
+        handleSegmentClear()
+        break
+      default:
+        if (/^\d$/.test(key) || key === 'ArrowUp' || key === 'ArrowDown')
+          handleSegmentValueChange(e)
+        break
+    }
+  }
   // a little hacky but not the end of the world
   useImperativeHandle(
     ref,

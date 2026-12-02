@@ -1,4 +1,3 @@
-import { useMemo } from 'react'
 import ReactDiffViewer, {
   DiffMethod,
   type ReactDiffViewerProps,
@@ -38,57 +37,55 @@ export function DiffViewer({
 }: DiffViewerProps) {
   const theme = useTheme()
 
-  const mergedStyles = useMemo(() => {
-    const colors = {
-      diffViewerBackground: 'transparent',
-      gutterBackground: 'transparent',
-      codeFoldGutterBackground: 'transparent',
-      addedColor: theme.colors.text,
-      removedColor: theme.colors.text,
-      removedBackground: opacity(DIFF_RED, 0.18),
-      removedGutterBackground: opacity(DIFF_RED, 0.18),
-      wordRemovedBackground: opacity(DIFF_RED, 0.4),
-      addedBackground: opacity(DIFF_GREEN, 0.16),
-      addedGutterBackground: opacity(DIFF_GREEN, 0.16),
-      wordAddedBackground: opacity(DIFF_GREEN, 0.4),
-    }
+  const colors = {
+    diffViewerBackground: 'transparent',
+    gutterBackground: 'transparent',
+    codeFoldGutterBackground: 'transparent',
+    addedColor: theme.colors.text,
+    removedColor: theme.colors.text,
+    removedBackground: opacity(DIFF_RED, 0.18),
+    removedGutterBackground: opacity(DIFF_RED, 0.18),
+    wordRemovedBackground: opacity(DIFF_RED, 0.4),
+    addedBackground: opacity(DIFF_GREEN, 0.16),
+    addedGutterBackground: opacity(DIFF_GREEN, 0.16),
+    wordAddedBackground: opacity(DIFF_GREEN, 0.4),
+  }
 
-    return merge(
-      {
-        content: {
-          width: '100%',
-          overflow: 'visible',
-        },
-        line: { ...theme.partials.text.code },
-        gutter: {
-          '&& pre': {
-            opacity: 1,
-            color: theme.colors['text-xlight'],
-            ...theme.partials.text.mono,
-          },
-          minWidth: 'fit-content',
-          paddingLeft: theme.spacing.medium,
-          paddingRight: theme.spacing.large,
-          wordBreak: 'normal',
-        },
-        marker: { '& pre': theme.partials.text.mono },
-        codeFold: { '& a': { color: theme.colors['text-xlight'] } },
-        codeFoldContent: { color: theme.colors['text-xlight'] },
-        contentText: {
-          paddingRight: theme.spacing.medium,
-          lineBreak: 'auto',
+  const mergedStyles = merge(
+    {
+      content: {
+        width: '100%',
+        overflow: 'visible',
+      },
+      line: { ...theme.partials.text.code },
+      gutter: {
+        '&& pre': {
+          opacity: 1,
+          color: theme.colors['text-xlight'],
           ...theme.partials.text.mono,
         },
-        emptyLine: { backgroundColor: 'transparent' },
-        diffContainer: { wordBreak: 'break-word', tabSize: 2, minWidth: 0 },
-        variables: {
-          dark: colors,
-          light: colors,
-        },
+        minWidth: 'fit-content',
+        paddingLeft: theme.spacing.medium,
+        paddingRight: theme.spacing.large,
+        wordBreak: 'normal',
       },
-      styles
-    )
-  }, [styles, theme])
+      marker: { '& pre': theme.partials.text.mono },
+      codeFold: { '& a': { color: theme.colors['text-xlight'] } },
+      codeFoldContent: { color: theme.colors['text-xlight'] },
+      contentText: {
+        paddingRight: theme.spacing.medium,
+        lineBreak: 'auto',
+        ...theme.partials.text.mono,
+      },
+      emptyLine: { backgroundColor: 'transparent' },
+      diffContainer: { wordBreak: 'break-word', tabSize: 2, minWidth: 0 },
+      variables: {
+        dark: colors,
+        light: colors,
+      },
+    },
+    styles
+  )
 
   return (
     <WrapWithIf
