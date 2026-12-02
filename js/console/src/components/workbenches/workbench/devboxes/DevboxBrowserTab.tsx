@@ -257,7 +257,6 @@ function DevboxVnc({
 
   useEffect(() => {
     let disposed = false
-    setBlank(false)
     const target = targetRef.current
     if (target)
       connectBrowser(
@@ -266,7 +265,10 @@ function DevboxVnc({
         (s) => {
           if (disposed) return
           setState(s)
-          if (s.kind !== 'connected') setPicking(false)
+          if (s.kind !== 'connected') {
+            setPicking(false)
+            setBlank(false)
+          }
         },
         (result) => {
           if (disposed) return
@@ -473,18 +475,48 @@ const ConsoleBarSC = styled.div(({ theme }) => ({
   borderBottom: theme.borders.hairline,
 }))
 
+// soft film grain over the washes; a tiled svg, so it costs nothing at runtime
+const wallpaperGrain = `url("data:image/svg+xml;utf8,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>`
+)}")`
+
 const ViewSC = styled.div(({ theme }) => {
   const dark = theme.mode === 'dark'
+  const g = theme.colors.grey
+  // light pools and a deeper edge, like light falling across a desktop
+  const washes = dark
+    ? [
+        `radial-gradient(80% 60% at 0% -10%, ${g[600]} 0%, transparent 58%)`,
+        `radial-gradient(70% 55% at 110% 110%, ${g[700]} 0%, transparent 52%)`,
+        `radial-gradient(40% 35% at 70% 15%, ${g[800]} 0%, transparent 70%)`,
+        `linear-gradient(160deg, ${g[950]} 0%, ${g[900]} 46%, ${g[850]} 100%)`,
+      ]
+    : [
+        `radial-gradient(80% 60% at 0% -10%, ${theme.colors['fill-zero']} 0%, transparent 60%)`,
+        `radial-gradient(70% 55% at 110% 110%, ${g[200]} 0%, transparent 54%)`,
+        `radial-gradient(40% 35% at 72% 12%, ${g[25]} 0%, transparent 70%)`,
+        `linear-gradient(160deg, ${g[25]} 0%, ${g[50]} 46%, ${g[150]} 100%)`,
+      ]
   return {
+    position: 'relative',
     display: 'flex',
     flexDirection: 'column',
     flex: 1,
     minHeight: 0,
     minWidth: 0,
-    backgroundColor: dark ? theme.colors.grey[950] : theme.colors.grey[50],
-    backgroundImage: dark
-      ? `linear-gradient(180deg, ${theme.colors.grey[950]} 0%, ${theme.colors.grey[900]} 46%, ${theme.colors.grey[800]} 100%)`
-      : `linear-gradient(180deg, ${theme.colors.grey[25]} 0%, ${theme.colors.grey[50]} 48%, ${theme.colors.grey[100]} 100%)`,
+    backgroundColor: dark ? g[950] : g[50],
+    backgroundImage: washes.join(', '),
+    boxShadow: `inset 0 0 160px ${dark ? g[950] : g[200]}`,
+    '&::before': {
+      content: '""',
+      position: 'absolute',
+      inset: 0,
+      pointerEvents: 'none',
+      opacity: dark ? 0.22 : 0.14,
+      backgroundImage: wallpaperGrain,
+      backgroundSize: '180px 180px',
+      mixBlendMode: 'overlay',
+    },
   }
 })
 
@@ -496,6 +528,7 @@ const ToolbarSC = styled.div(({ theme }) => ({
 }))
 
 const StageSC = styled.div(({ theme }) => ({
+  position: 'relative',
   display: 'flex',
   flexDirection: 'column',
   alignItems: 'center',
