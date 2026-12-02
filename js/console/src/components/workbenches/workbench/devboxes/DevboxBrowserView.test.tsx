@@ -183,6 +183,7 @@ describe('DevboxBrowserView', () => {
     fireEvent.click(dock)
     // shown right away, in case a black page was taken for a closed window
     expect(screen.getByRole('button', { name: 'Browser' })).toBeTruthy()
+    expect(screen.getByText('Opening the browser…')).toBeTruthy()
     fireEvent.click(dock)
     fireEvent.click(dock)
     await waitFor(() =>
@@ -198,6 +199,7 @@ describe('DevboxBrowserView', () => {
     await waitFor(() => expect(voxl.refits).toBeGreaterThan(0))
     act(() => voxl.onBlank?.(false))
     expect(screen.getByRole('button', { name: 'Browser' })).toBeTruthy()
+    expect(screen.queryByText('Opening the browser…')).toBeNull()
     expect(voxl.refits).toBeGreaterThan(1)
   })
 

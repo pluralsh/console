@@ -59,6 +59,7 @@ export type DevboxBrowserPlacement = 'panel' | 'main'
 function DesktopChrome({
   toolbar,
   closed,
+  opening,
   onOpen,
   note,
   children,
@@ -66,6 +67,8 @@ function DesktopChrome({
   toolbar?: ReactNode
   // the browser window is gone; the desktop and its dock stay
   closed?: boolean
+  // a window was asked for and the screen is still black
+  opening?: boolean
   onOpen?: () => void
   note?: ReactNode
   children: ReactNode
@@ -82,7 +85,18 @@ function DesktopChrome({
           <WindowSlotSC>
             {closed && note}
             {/* hidden rather than unmounted, so the stream keeps running for the dock to reopen */}
-            <WindowSC $hidden={!!closed}>{children}</WindowSC>
+            <WindowSC $hidden={!!closed}>
+              {children}
+              {opening && (
+                // lets clicks through, in case the black is a page after all
+                <OpeningSC role="status">
+                  <Spinner size={16} />
+                  <CaptionP $color="text-always-white">
+                    Opening the browser…
+                  </CaptionP>
+                </OpeningSC>
+              )}
+            </WindowSC>
           </WindowSlotSC>
           {onOpen && (
             <DockSC>
@@ -395,6 +409,7 @@ function DevboxVnc({
       // shown again while reopening, so a window wrongly taken for closed
       // (a black page in fullscreen) comes back on the first click
       closed={disconnected || (noWindow && !reopening)}
+      opening={noWindow && reopening}
       onOpen={openBrowser}
       note={
         state.kind === 'disconnected' && state.error ? (
@@ -599,6 +614,7 @@ const windowRadius = 10
 const windowMaxWidth = 1120
 
 const WindowSC = styled.div<{ $hidden?: boolean }>(({ theme, $hidden }) => ({
+  position: 'relative',
   display: $hidden ? 'none' : 'flex',
   flexDirection: 'column',
   flex: '0 1 auto',
@@ -613,6 +629,16 @@ const WindowSC = styled.div<{ $hidden?: boolean }>(({ theme, $hidden }) => ({
   border: theme.borders.default,
   backgroundColor: theme.colors['fill-zero'],
   boxShadow: theme.boxShadows.moderate,
+}))
+
+const OpeningSC = styled.div(({ theme }) => ({
+  position: 'absolute',
+  inset: 0,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: theme.spacing.small,
+  pointerEvents: 'none',
 }))
 
 const FrameSC = styled.div(({ theme }) => ({
