@@ -10,7 +10,7 @@ import {
 } from '@pluralsh/design-system'
 import { SelectElementIcon } from 'components/utils/icons/SelectElementIcon'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
-import { CaptionP } from 'components/utils/typography/Text'
+import { Body2P, CaptionP } from 'components/utils/typography/Text'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
 import { DevboxUnavailable } from './DevboxUnavailable'
@@ -90,10 +90,15 @@ function DesktopChrome({
               {opening && (
                 // lets clicks through, in case the black is a page after all
                 <OpeningSC role="status">
-                  <Spinner size={16} />
-                  <CaptionP $color="text-always-white">
-                    Opening the browser…
-                  </CaptionP>
+                  <OpeningPillSC>
+                    <Body2P
+                      as="span"
+                      $color="text-xlight"
+                      $shimmer
+                    >
+                      Opening the browser
+                    </Body2P>
+                  </OpeningPillSC>
                 </OpeningSC>
               )}
             </WindowSC>
@@ -631,14 +636,22 @@ const WindowSC = styled.div<{ $hidden?: boolean }>(({ theme, $hidden }) => ({
   boxShadow: theme.boxShadows.moderate,
 }))
 
-const OpeningSC = styled.div(({ theme }) => ({
+const OpeningSC = styled.div({
   position: 'absolute',
   inset: 0,
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  gap: theme.spacing.small,
   pointerEvents: 'none',
+})
+
+// a console surface, so the label reads on the box's black screen in either theme
+const OpeningPillSC = styled.div(({ theme }) => ({
+  padding: `${theme.spacing.small}px ${theme.spacing.large}px`,
+  borderRadius: theme.borderRadiuses.large,
+  border: theme.borders['fill-two'],
+  backgroundColor: theme.colors['fill-one'],
+  boxShadow: theme.boxShadows.moderate,
 }))
 
 const FrameSC = styled.div(({ theme }) => ({
