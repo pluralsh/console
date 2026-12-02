@@ -4,6 +4,10 @@ defmodule Console.Devboxes.SessionArchive do
   """
   alias Console.Schema.AgentRun
 
+  # The manifest is a small JSON document. The rest of the archive is the provider history, which the
+  # devbox downloads itself.
+  @max_manifest_bytes 1_048_576
+
   @spec manifest(AgentRun.t) :: {:ok, map} | {:error, term}
   def manifest(%AgentRun{upload: %{session: %{file_name: name} = file} = upload}) when is_binary(name) and name != "" do
     with url when is_binary(url) <- Console.Uploads.url({file, upload}, :original, signed: true),
@@ -28,24 +32,24 @@ defmodule Console.Devboxes.SessionArchive do
   defp session_fields(_, _), do: {:error, "session archive has no session id"}
 
   defp read_manifest(body) do
-    path = Path.join(System.tmp_dir!(), "agent-session-#{Ecto.UUID.generate()}.tar.gz")
-    File.write!(path, IO.iodata_to_binary(body))
-
-    try do
-      with {:ok, files} <- :erl_tar.extract(String.to_charlist(path), [:compressed, :memory]),
-           {_, content} <- manifest_file(files),
-           {:ok, decoded} <- Jason.decode(IO.iodata_to_binary(content)) do
-        {:ok, decoded}
-      else
-        nil -> {:error, "session archive has no manifest"}
-        _ -> {:error, "could not read the session archive"}
-      end
-    after
-      File.rm(path)
+    with {:ok, content} <- extract_manifest(IO.iodata_to_binary(body)),
+         {:ok, decoded} <- Jason.decode(content) do
+      {:ok, decoded}
+    else
+      {:error, reason} when is_binary(reason) -> {:error, reason}
+      _ -> {:error, "could not read the session archive"}
     end
   end
 
-  defp manifest_file(files) do
-    Enum.find(files, fn {name, _} -> to_string(name) == "manifest.json" end)
+  defp extract_manifest(body) do
+    case :erl_tar.extract({:binary, body}, [:compressed, :memory, {:files, [~c"manifest.json"]}]) do
+      {:ok, [{_, content}]} -> bounded_manifest(IO.iodata_to_binary(content))
+      {:ok, []} -> {:error, "session archive has no manifest"}
+      _ -> {:error, "could not read the session archive"}
+    end
   end
+
+  defp bounded_manifest(content) when byte_size(content) > @max_manifest_bytes,
+    do: {:error, "session manifest is too large"}
+  defp bounded_manifest(content), do: {:ok, content}
 end

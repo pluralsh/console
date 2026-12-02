@@ -473,6 +473,18 @@ defmodule Console.Devboxes.ThreadsTest do
       assert thread.cwd == "~/console"
       assert thread.acp_session_id == "sess-cloned"
     end
+
+    test "it does not seed a session that is already a thread" do
+      inst = owned_instance(writer: true)
+      run = insert(:agent_run, user: inst.user, repository: "https://github.com/pluralsh/console.git")
+      insert(:agent_run_upload, agent_run: run)
+      insert(:devbox_instance_session, instance: inst, user: inst.user, acp_session_id: "sess-imported", agent: :claude)
+      stub_session("claude", "sess-imported")
+
+      {:error, message} = Threads.import_agent_run(run.id, inst.id, inst.user)
+
+      assert message =~ "already imported"
+    end
   end
 
   describe "#compatible_instances/2" do
@@ -485,6 +497,17 @@ defmodule Console.Devboxes.ThreadsTest do
       {:ok, [listed]} = Threads.compatible_instances(:claude, inst.user)
 
       assert listed.id == inst.id
+    end
+
+    test "global read access does not list instances the user cannot write" do
+      user = insert(:user)
+      deployment_settings(read_bindings: [%{user_id: user.id}])
+      writable = owned_instance(writer: true, user: user)
+      _readable = insert(:devbox_instance, status: :running, user: insert(:user), workbench: insert(:workbench, read_bindings: [%{user_id: user.id}]))
+
+      {:ok, [listed]} = Threads.compatible_instances(:claude, user)
+
+      assert listed.id == writable.id
     end
   end
 
@@ -514,7 +537,10 @@ defmodule Console.Devboxes.ThreadsTest do
       "session" => %{"id" => session_id, "archivePath" => "projects"}
     })
     path = Path.join(System.tmp_dir!(), "session-#{System.unique_integer([:positive])}.tar.gz")
-    :ok = :erl_tar.create(String.to_charlist(path), [{~c"manifest.json", manifest}], [:compressed])
+    :ok = :erl_tar.create(String.to_charlist(path), [
+      {~c"projects/extra.jsonl", "{}"},
+      {~c"manifest.json", manifest}
+    ], [:compressed])
     body = File.read!(path)
     File.rm!(path)
     body

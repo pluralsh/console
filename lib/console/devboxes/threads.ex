@@ -168,16 +168,54 @@ defmodule Console.Devboxes.Threads do
          {:ok, inst} <- allow(inst, user, :write),
          {:ok, _} <- supports(inst, agent, [:load, :resume], "import"),
          {:ok, manifest} <- SessionArchive.manifest(run),
-         :ok <- provider_matches(manifest, agent),
-         {:ok, cwd} <- checkout_cwd(inst, run.repository, user),
-         {:ok, _} <- Control.seed_agent_session(inst, %{agent: agent, session_url: manifest.url, cwd: cwd}) |> control_result(:seeded) do
-      import_thread(%{
-        agent: agent,
-        session_id: manifest.session_id,
-        title: run_title(run.prompt),
-        cwd: cwd
-      }, instance_id, user)
+         :ok <- provider_matches(manifest, agent) do
+      seed_and_import(inst, user, agent, manifest, run)
     end
+  end
+
+  # Seeding restores the archive over the agent's files. A session that is already a thread, or one another
+  # import is planting, must be rejected before that write so a later copy cannot erase newer history.
+  defp seed_and_import(inst, user, agent, manifest, run) do
+    Repo.transaction(fn ->
+      lock_session_import(inst.id, manifest.session_id)
+
+      case existing_session(inst.id, manifest.session_id) do
+        nil ->
+          case checkout_cwd(inst, run.repository, user) do
+            {:ok, cwd} -> plant_session(inst, user, agent, manifest, cwd, run)
+            {:error, reason} -> Repo.rollback(reason)
+          end
+        _ -> Repo.rollback("this session is already imported on this devbox")
+      end
+    end)
+  end
+
+  defp plant_session(inst, user, agent, manifest, cwd, run) do
+    with {:ok, _} <- Control.seed_agent_session(inst, %{agent: agent, session_url: manifest.url, cwd: cwd}) |> control_result(:seeded),
+         {:ok, thread} <- import_thread(%{
+           agent: agent,
+           session_id: manifest.session_id,
+           title: run_title(run.prompt),
+           cwd: cwd
+         }, inst.id, user) do
+      thread
+    else
+      {:error, reason} -> Repo.rollback(reason)
+    end
+  end
+
+  defp lock_session_import(instance_id, session_id) do
+    Ecto.Adapters.SQL.query!(
+      Repo,
+      "SELECT pg_advisory_xact_lock($1, $2)",
+      [:erlang.phash2(instance_id), :erlang.phash2(session_id)]
+    )
+  end
+
+  defp existing_session(instance_id, session_id) do
+    DevboxInstanceSession.for_instance(instance_id)
+    |> DevboxInstanceSession.for_acp_id(session_id)
+    |> Repo.one()
   end
 
   @doc """

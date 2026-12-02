@@ -251,7 +251,7 @@ defmodule Console.Schema.Workbench do
 
   def for_writer(query \\ __MODULE__, user)
   def for_writer(query, %User{} = user) do
-    Rbac.globally_readable(query, user, fn query, id, groups ->
+    Rbac.globally_writable(query, user, fn query, id, groups ->
       from(w in query,
         join: p in assoc(w, :project),
         left_join: b in PolicyBinding,
