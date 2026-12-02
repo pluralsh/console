@@ -127,6 +127,8 @@ plural devbox down --purge  # also stop and delete the k3s cluster and all devbo
 
 `stop` and `start` manage the k3s cluster `up` started; with `--existing-cluster`, stop and start that cluster the way you run it. `stop` doesn't suspend running devboxes, so suspend the ones you're using in Console first. A stopped cluster stays off after a reboot until `start`, and Console shows the device as disconnected meanwhile. `down` without `--purge` needs the cluster running, since Console removes its services through it.
 
+Suspend or delete the device's devboxes in Console before `down`: removing a runner waits up to 30 minutes for its running devboxes to suspend.
+
 `down` deletes the device's runners, the project's Agent Substrate when this device created it and no other device uses it, the cluster's registration, and the project when the CLI created it. Without `--purge`, Console has the cluster's agent delete its services first, and `down` waits for that; if it takes longer, run `down` again to finish. The cluster keeps running, and `plural devbox up` registers it again.
 
 A project's Agent Substrate service, and with it the project, stays while any device uses it, including when the device that created it leaves first. Delete them in Console once the project's last device is gone.
