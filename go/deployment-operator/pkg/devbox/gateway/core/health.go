@@ -47,7 +47,9 @@ func (g *Gateway) runHealth(ctx context.Context) {
 func (g *Gateway) healthPass(ctx context.Context) {
 	byAtespace := map[string][]*Instance{}
 	for _, inst := range g.list() {
-		if !hasActor(inst.status()) {
+		// adoption owns an instance loaded after a restart until it has seen the actor: the record may be stale (a
+		// running box recorded as suspended), and adoption retries while Substrate doesn't answer
+		if !hasActor(inst.status()) || inst.isAdopting() {
 			continue
 		}
 		g.retryReset(inst)
@@ -79,7 +81,7 @@ func (g *Gateway) healthPass(ctx context.Context) {
 func (g *Gateway) checkActor(inst *Instance) {
 	now := g.now()
 	inst.mu.Lock()
-	if !hasActor(inst.rec.status()) || now.Sub(inst.actorChecked) < healthCheckSpacing {
+	if !hasActor(inst.rec.status()) || inst.adopting || now.Sub(inst.actorChecked) < healthCheckSpacing {
 		inst.mu.Unlock()
 		return
 	}

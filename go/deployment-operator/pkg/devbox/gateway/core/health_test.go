@@ -258,3 +258,29 @@ func TestHealthLoopLeavesHealthyAndBusyInstancesAlone(t *testing.T) {
 		t.Fatalf("statuses %d -> %d, status %s", before, got, inst.status())
 	}
 }
+
+// TestHealthLeavesAnAdoptingInstanceToAdoption: until adoption has seen the actor, an instance's record may be
+// stale (a running box recorded as suspended), and adoption is retrying; the health loop mustn't reconcile it too.
+func TestHealthLeavesAnAdoptingInstanceToAdoption(t *testing.T) {
+	h := newHarness(t, nil)
+	g2, adopted := restartUnadopted(t, h)
+	inst := g2.get("inst-1")
+	seen := func() bool {
+		inst.mu.Lock()
+		defer inst.mu.Unlock()
+		return !inst.actorStateSince.IsZero()
+	}
+
+	g2.healthPass(context.Background())
+	g2.checkActor(inst)
+	if seen() {
+		t.Fatal("the health loop reconciled an instance adoption hasn't finished with")
+	}
+
+	h.ate.SetFailGet(nil, 0)
+	waitAdopted(t, adopted)
+	g2.healthPass(context.Background())
+	if !seen() {
+		t.Fatal("the health loop skipped an adopted instance")
+	}
+}
