@@ -164,14 +164,17 @@ defmodule Console.Deployments.Services do
        when is_binary(path) and path != "",
        do: res
   defp digest_filter({:repository, _, _} = res, %Service{helm: %Service.Helm{values_files: [_ | _]}}), do: res
+  defp digest_filter({:repository, _, _} = res, %Service{helm: %Service.Helm{kustomize_postrender: path}})
+       when is_binary(path) and path != "",
+       do: res
   defp digest_filter({:repository, _, _}, %Service{helm: %Service.Helm{url: u}}) when is_binary(u),
     do: false
   defp digest_filter({:repository, _, _}, %Service{helm: %Service.Helm{repository: %{namespace: ns, name: n}}})
     when is_binary(ns) and is_binary(n), do: false
   defp digest_filter(ref, _), do: ref
 
-  defp subdigests(%Service{helm: %Service.Helm{values_files: f, values: v, lua_script: s, lua_file: lf, lua_folder: lfo}}) do
-    combined_sha((f || []) ++ Enum.filter([v, s, lf, lfo], & &1))
+  defp subdigests(%Service{helm: %Service.Helm{values_files: f, values: v, lua_script: s, lua_file: lf, lua_folder: lfo, kustomize_postrender: kp}}) do
+    combined_sha((f || []) ++ Enum.filter([v, s, lf, lfo, kp], & &1))
   end
   defp subdigests(_), do: ""
 
@@ -240,7 +243,22 @@ defmodule Console.Deployments.Services do
          {:ok, contents} <- Tar.tar_stream(f),
          contents = Map.new(contents),
          {:ok, chart} <- tarfile(%{svc | norevise: true}),
-         splice <- Map.take(contents, files) |> maybe_values(helm),
+         splice <- Map.take(contents, files) |> Map.merge(git_paths(contents, helm)) |> maybe_values(helm),
+      do: Tar.splice(chart, splice)
+  end
+
+  # a chart from a helm repository (or another git repository) whose post-render overlay or lua lives in the
+  # service's own repository: the agent reads those paths from the tarball root, so they're spliced in with the chart
+  def tarstream(%Service{repository_id: id, helm: %Service.Helm{repository_id: rid, chart: c} = helm} = svc)
+      when is_binary(id) and (is_binary(c) or is_binary(rid)) and
+             ((is_binary(helm.kustomize_postrender) and helm.kustomize_postrender != "") or
+              (is_binary(helm.lua_folder) and helm.lua_folder != "") or
+              (is_binary(helm.lua_file) and helm.lua_file != "")) do
+    with {:ok, f} <- Git.Discovery.fetch(svc),
+         {:ok, contents} <- Tar.tar_stream(f),
+         contents = Map.new(contents),
+         {:ok, chart} <- tarfile(%{svc | norevise: true}),
+         splice <- git_paths(contents, helm) |> maybe_values(helm),
       do: Tar.splice(chart, splice)
   end
 
@@ -270,6 +288,39 @@ defmodule Console.Deployments.Services do
       do: {:ok, f}
   end
   def tarfile(%Service{} = svc), do: Git.Discovery.fetch(svc)
+
+  # the files under the service repository's post-render overlay and lua folder, and its lua file: what the agent
+  # reads from the tarball besides the chart and values files. Without them a chart from a helm repository failed
+  # with e.g. "error preparing kustomize overlay: lstat .../kustomize-postrender: no such file or directory"
+  @doc false
+  def git_paths(contents, %Service.Helm{kustomize_postrender: kp, lua_folder: lfo, lua_file: lf}) do
+    folders = Enum.map(present([kp, lfo]), &folder_prefix/1)
+    files = Enum.map(present([lf]), &normalize_path/1)
+    Map.filter(contents, fn {path, _} ->
+      path in files or Enum.any?(folders, &(&1 == "" or String.starts_with?(path, &1)))
+    end)
+  end
+
+  defp present(paths), do: Enum.filter(paths, &(is_binary(&1) and String.trim(&1) != ""))
+
+  # "./overlay/", "overlay/" and "overlay" all name the folder "overlay/"; "." and "./" the repository root
+  defp folder_prefix(path) do
+    case normalize_path(path) do
+      "" -> ""
+      p -> p <> "/"
+    end
+  end
+
+  defp normalize_path(path) do
+    path
+    |> String.trim()
+    |> String.replace_prefix("./", "")
+    |> String.trim_trailing("/")
+    |> case do
+      "." -> ""
+      p -> p
+    end
+  end
 
   defp maybe_values(files, %Service.Helm{values: vals}) when is_binary(vals),
     do: Map.merge(files, %{"values.yaml.static" => vals})
