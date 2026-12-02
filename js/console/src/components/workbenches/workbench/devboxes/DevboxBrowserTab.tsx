@@ -481,16 +481,23 @@ const wallpaperGrain = `url("data:image/svg+xml;utf8,${encodeURIComponent(
 )}")`
 
 const ViewSC = styled.div(({ theme }) => {
+  const dark = theme.mode === 'dark'
   const b = theme.colors.blue
-  // the desktop stays this picture in either console theme: a blue beam in the
-  // lower right, falling off to black
-  const voidColor = '#05060a'
-  const beam = [
-    `linear-gradient(180deg, ${voidColor} 0%, transparent 42%)`,
-    `linear-gradient(90deg, ${voidColor} 0%, transparent 28%)`,
-    `radial-gradient(95% 85% at 100% 100%, ${b[400]} 0%, ${b[600]} 20%, ${b[800]} 40%, transparent 72%)`,
-    `radial-gradient(60% 50% at 72% 78%, ${b[700]} 0%, transparent 62%)`,
-  ]
+  const g = theme.colors.grey
+  // the same beam in both themes: dark falls off to black, light is a sky wash
+  const field = dark ? '#05060a' : b[50]
+  const beam = dark
+    ? [
+        `linear-gradient(180deg, ${field} 0%, transparent 42%)`,
+        `linear-gradient(90deg, ${field} 0%, transparent 28%)`,
+        `radial-gradient(95% 85% at 100% 100%, ${b[400]} 0%, ${b[600]} 20%, ${b[800]} 40%, transparent 72%)`,
+        `radial-gradient(60% 50% at 72% 78%, ${b[700]} 0%, transparent 62%)`,
+      ]
+    : [
+        `linear-gradient(180deg, ${g[25]} 0%, transparent 58%)`,
+        `radial-gradient(28% 24% at 12% 0%, ${theme.colors['fill-zero']} 0%, transparent 70%)`,
+        `radial-gradient(100% 90% at 100% 100%, ${b[300]} 0%, ${b[200]} 24%, ${b[100]} 48%, transparent 76%)`,
+      ]
   return {
     position: 'relative',
     display: 'flex',
@@ -498,15 +505,15 @@ const ViewSC = styled.div(({ theme }) => {
     flex: 1,
     minHeight: 0,
     minWidth: 0,
-    backgroundColor: voidColor,
+    backgroundColor: field,
     backgroundImage: beam.join(', '),
-    boxShadow: 'inset 0 0 160px #000',
+    boxShadow: `inset 0 0 140px ${dark ? '#000' : b[100]}`,
     '&::before': {
       content: '""',
       position: 'absolute',
       inset: 0,
       pointerEvents: 'none',
-      opacity: 0.5,
+      opacity: dark ? 0.5 : 0.16,
       backgroundImage: wallpaperGrain,
       backgroundSize: '140px 140px',
     },
