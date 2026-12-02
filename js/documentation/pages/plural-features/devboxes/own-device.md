@@ -119,9 +119,13 @@ plural devbox up --existing-cluster --kubeconfig ~/.lima/k3s/copied-from-guest/k
 
 ```sh
 plural devbox status   # the setup, its runners and their state
+plural devbox stop     # stop the k3s cluster to free its CPU and memory, keeping its data
+plural devbox start    # start it again; Console reconnects and the runners come back
 plural devbox down     # remove the device from Console, keeping its cluster
 plural devbox down --purge  # also stop and delete the k3s cluster and all devbox data
 ```
+
+`stop` and `start` manage the k3s cluster `up` started; with `--existing-cluster`, stop and start that cluster the way you run it. `stop` doesn't suspend running devboxes, so suspend the ones you're using in Console first. A stopped cluster stays off after a reboot until `start`, and Console shows the device as disconnected meanwhile. `down` without `--purge` needs the cluster running, since Console removes its services through it.
 
 `down` deletes the device's runners, the project's Agent Substrate when this device created it and no other device uses it, the cluster's registration, and the project when the CLI created it. Without `--purge`, Console has the cluster's agent delete its services first, and `down` waits for that; if it takes longer, run `down` again to finish. The cluster keeps running, and `plural devbox up` registers it again.
 
