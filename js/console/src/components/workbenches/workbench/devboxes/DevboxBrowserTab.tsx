@@ -342,6 +342,13 @@ function DevboxVnc({
           if (!/http\(s\) urls/.test((e as Error).message)) throw e
           return openStream({ kind: 'vnc', url: REOPEN_FALLBACK_URL })
         })
+        .then(() => {
+          // the new tab exists, but this view is hidden so the box never
+          // refits it onto the screen; ask with the size it last had
+          const fit = () => clientRef.current?.refit?.()
+          fit()
+          setTimeout(fit, 800)
+        })
         .catch((e) => {
           if (reopenPending.current)
             endReopen(`Couldn't open the browser: ${(e as Error).message}`)

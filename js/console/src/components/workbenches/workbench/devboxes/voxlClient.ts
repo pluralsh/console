@@ -225,10 +225,13 @@ export function connectVoxl(
   let ratio = 1
   let lastRatio = 0
   let lastSize = ''
+  // the last screen asked for; a reopened window is fitted from this, because
+  // the view is hidden then and measures as nothing
+  let view = { w: 0, h: 0 }
   let resizeTimer: ReturnType<typeof setTimeout> | undefined
-  const requestSize = () => {
+  const rememberView = () => {
     const { width, height } = target.getBoundingClientRect()
-    if (!resizeScale || !width || !height) return
+    if (!resizeScale || !width || !height) return view
     let k = resizeScale
     if (hidpi) {
       ratio = pixelRatio(
@@ -241,7 +244,13 @@ export function connectVoxl(
         send(cmd.pixelRatio(ratio))
       }
     }
-    const size = cmd.resize(Math.round(width * k), Math.round(height * k))
+    view = { w: Math.round(width * k), h: Math.round(height * k) }
+    return view
+  }
+  const requestSize = () => {
+    const { w, h } = rememberView()
+    if (!w || !h) return
+    const size = cmd.resize(w, h)
     if (size === lastSize) return
     lastSize = size
     send(size)
@@ -250,13 +259,17 @@ export function connectVoxl(
   // changes, so a new window is fitted by way of a screen a little shorter.
   let refitTimer: ReturnType<typeof setTimeout> | undefined
   const refit = () => {
-    const { width, height } = target.getBoundingClientRect()
-    if (!resizeScale || !width || !height) return
-    const k = hidpi ? ratio : resizeScale
-    send(cmd.resize(Math.round(width * k), Math.round(height * k) - 2))
+    const { w, h } = rememberView()
+    if (!resizeScale || !w || !h) return
+    send(cmd.resize(w, Math.max(1, h - 2)))
     lastSize = ''
+    send(cmd.keyframe)
     clearTimeout(refitTimer)
-    refitTimer = setTimeout(requestSize, REFIT_MS)
+    refitTimer = setTimeout(() => {
+      send(cmd.resize(w, h))
+      lastSize = cmd.resize(w, h)
+      send(cmd.keyframe)
+    }, REFIT_MS)
   }
   // a window dragged to a display with another pixel ratio
   let ratioQuery: Nullable<MediaQueryList> = null

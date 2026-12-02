@@ -192,9 +192,11 @@ describe('DevboxBrowserView', () => {
     // one tab, however often it's clicked while pending
     expect(openStream).toHaveBeenCalledTimes(2)
     expect(voxl.urls).toHaveLength(1)
+    // fitted as soon as the box accepts the tab, while the view is still hidden
+    await waitFor(() => expect(voxl.refits).toBeGreaterThan(0))
     act(() => voxl.onBlank?.(false))
     expect(screen.getByRole('button', { name: 'Browser' })).toBeTruthy()
-    expect(voxl.refits).toBe(1)
+    expect(voxl.refits).toBeGreaterThan(1)
   })
 
   it('reopens on a web page where the console only allows those', async () => {
