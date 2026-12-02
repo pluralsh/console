@@ -72,10 +72,7 @@ export default function PipelineJobLogs() {
   })
   const data = currentData || previousData
 
-  const logs = useMemo(
-    () => (data?.pipelineGate?.job?.logs || []).filter(isNonNullable),
-    [data?.pipelineGate?.job?.logs]
-  )
+  const logs = (data?.pipelineGate?.job?.logs || []).filter(isNonNullable)
 
   if (error) {
     return <GqlError error={error} />

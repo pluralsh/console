@@ -14,7 +14,7 @@ import {
   TrashCanIcon,
 } from '@pluralsh/design-system'
 import { WorkbenchEmptyState } from 'components/workbenches/common/WorkbenchEmptyState'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTheme } from 'styled-components'
 
 import { StackedText } from 'components/utils/table/StackedText'
@@ -103,19 +103,12 @@ export function PluralSkillsSubStep({
     useDeleteWorkbenchSkillMutation()
   const [mutationError, setMutationError] = useState<Nullable<string>>(null)
   const mutationLoading = createLoading || updateLoading || deleteLoading
-  const existingSkillNames = useMemo(
-    () => skills.map((skill) => skill.name),
-    [skills]
-  )
+  const existingSkillNames = skills.map((skill) => skill.name)
   const [editingName, setEditingName] = useState<string | null>(null)
 
-  const editingSkill = useMemo(
-    () =>
-      !editingName
-        ? null
-        : (skills.find((s) => s.name === editingName) ?? null),
-    [editingName, skills]
-  )
+  const editingSkill = !editingName
+    ? null
+    : (skills.find((s) => s.name === editingName) ?? null)
 
   const handleCreate = () => setEditingName(CREATE_MODE_NAME)
 
@@ -372,15 +365,11 @@ function PluralSkillForm({
   const [currentStep, setCurrentStep] = useState<SkillFormStep>('metadata')
   const { setFooterActions } = useWorkbenchFormFooterActions()
   const { setRightContent } = useWorkbenchFormCardRightContent()
-  const validationError = useMemo(
-    () =>
-      validateSkillName({
-        draftName: draft.name,
-        existingSkillNames,
-        editingName: initialSkill?.name,
-      }),
-    [draft.name, existingSkillNames, initialSkill?.name]
-  )
+  const validationError = validateSkillName({
+    draftName: draft.name,
+    existingSkillNames,
+    editingName: initialSkill?.name,
+  })
   const canContinue = !!draft.name.trim() && !validationError
   const canSave = canContinue && !!draft.contents.trim()
 
@@ -393,13 +382,10 @@ function PluralSkillForm({
     draftRef.current = draft
   }, [draft, onCancel, onSave])
 
-  const selectedSubagents = useMemo(
-    () =>
-      (draft.subagents?.filter(isNonNullable) as
-        | WorkbenchSkillSubagent[]
-        | undefined) ?? [],
-    [draft.subagents]
-  )
+  const selectedSubagents =
+    (draft.subagents?.filter(isNonNullable) as
+      | WorkbenchSkillSubagent[]
+      | undefined) ?? []
 
   const [prevDraft, setPrevDraft] = useState(draft)
   if (

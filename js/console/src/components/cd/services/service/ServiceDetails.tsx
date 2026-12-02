@@ -303,30 +303,21 @@ function ServiceDetailsBase() {
   const logsEnabled = useLogsEnabled()
   const metricsEnabled = useMetricsEnabled()
 
-  const directory = useMemo(
-    () =>
-      getDirectory({
-        serviceDeployment,
-        logsEnabled,
-        metricsEnabled,
-        settingsEnabled: personaType !== 'no-settings',
-      }),
-    [logsEnabled, metricsEnabled, personaType, serviceDeployment]
-  )
+  const directory = getDirectory({
+    serviceDeployment,
+    logsEnabled,
+    metricsEnabled,
+    settingsEnabled: personaType !== 'no-settings',
+  })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getServiceDetailsBreadcrumbs({
-          cluster: serviceDeployment?.cluster ?? { id: clusterId ?? '' },
-          service: serviceDeployment ?? { id: serviceId ?? '' },
-          flow: flowData?.flow,
-          tab,
-        }),
-      ],
-      [clusterId, flowData?.flow, serviceDeployment, serviceId, tab]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getServiceDetailsBreadcrumbs({
+      cluster: serviceDeployment?.cluster ?? { id: clusterId ?? '' },
+      service: serviceDeployment ?? { id: serviceId ?? '' },
+      flow: flowData?.flow,
+      tab,
+    }),
+  ])
 
   return (
     <PageWithSidebar

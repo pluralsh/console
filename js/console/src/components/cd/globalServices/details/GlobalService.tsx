@@ -14,7 +14,7 @@ import {
   GlobalServicesDocument,
   SyncGlobalServiceDocument,
 } from 'generated/graphql-documents'
-import { useMemo } from 'react'
+
 import { PageColumnSC } from 'components/layout/PageLayout'
 import { PageToolbar } from 'components/layout/PageToolbar'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -43,12 +43,10 @@ export function GlobalService() {
   const globalService = data?.globalService
   const isLoading = !data && loading
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...crumbs, { label: globalService?.name ?? globalServiceId }],
-      [globalService?.name, globalServiceId]
-    )
-  )
+  useSetBreadcrumbs([
+    ...crumbs,
+    { label: globalService?.name ?? globalServiceId },
+  ])
 
   if (error)
     return (
@@ -108,10 +106,7 @@ function GlobalServiceSelect({
     { projectId }
   )
 
-  const globalServices = useMemo(
-    () => mapExistingNodes(data?.globalServices),
-    [data?.globalServices]
-  )
+  const globalServices = mapExistingNodes(data?.globalServices)
 
   if (error)
     return (

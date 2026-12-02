@@ -7,7 +7,7 @@ import {
   useServiceTreeQuery,
 } from 'generated/graphql'
 import isEmpty from 'lodash/isEmpty'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { useTheme } from 'styled-components'
 
@@ -39,10 +39,7 @@ export function ServicesTree() {
     },
   })
 
-  const services = useMemo(
-    () => mapExistingNodes(data?.serviceTree),
-    [data?.serviceTree]
-  )
+  const services = mapExistingNodes(data?.serviceTree)
 
   const {
     data: globalServicesData,
@@ -52,10 +49,7 @@ export function ServicesTree() {
     variables: { projectId, first: servicesLimit },
   })
 
-  const globalServices = useMemo(
-    () => mapExistingNodes(globalServicesData?.globalServices),
-    [globalServicesData?.globalServices]
-  )
+  const globalServices = mapExistingNodes(globalServicesData?.globalServices)
 
   const {
     data: aggData,
@@ -66,10 +60,7 @@ export function ServicesTree() {
     fetchPolicy: 'cache-and-network',
     pollInterval: STATUS_COUNTS_POLL_INTERVAL,
   })
-  const statusCounts = useMemo(
-    () => getServiceStatuses((aggData || aggPrev)?.serviceStatuses),
-    [aggData, aggPrev]
-  )
+  const statusCounts = getServiceStatuses((aggData || aggPrev)?.serviceStatuses)
 
   useEffect(() => setRefetch?.(() => refetch), [refetch, setRefetch])
   const isLoading =

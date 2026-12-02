@@ -1,4 +1,3 @@
-import { useMemo } from 'react'
 import { useTheme } from 'styled-components'
 import {
   CertificateIcon,
@@ -18,26 +17,21 @@ export function ProviderCredentialSelect({
   credentials: ProviderCredential[]
 } & Omit<SelectPropsSingle, 'children' | 'selectionMode'>) {
   const theme = useTheme()
-  const items = useMemo(
-    () => [
+  const items = [
+    <ListBoxItem
+      key=""
+      textValue={DEFAULT_TEXT}
+      label={
+        <span css={{ color: theme.colors['text-light'] }}>{DEFAULT_TEXT}</span>
+      }
+    />,
+    ...credentials.map((p) => (
       <ListBoxItem
-        key=""
-        textValue={DEFAULT_TEXT}
-        label={
-          <span css={{ color: theme.colors['text-light'] }}>
-            {DEFAULT_TEXT}
-          </span>
-        }
-      />,
-      ...credentials.map((p) => (
-        <ListBoxItem
-          key={p.id}
-          label={p.name}
-        />
-      )),
-    ],
-    [credentials, theme.colors]
-  )
+        key={p.id}
+        label={p.name}
+      />
+    )),
+  ]
 
   return (
     <Select

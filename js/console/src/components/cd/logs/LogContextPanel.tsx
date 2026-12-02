@@ -13,7 +13,7 @@ import {
   LogLineFragment,
   useLogAggregationLazyQuery,
 } from 'generated/graphql'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { LogLine } from './LogLine'
 
@@ -56,17 +56,16 @@ export function LogContextPanel({
     fetchPolicy: 'cache-and-network',
   })
 
-  const logs = useMemo(() => {
-    const above =
-      afterData?.logAggregation
-        ?.filter((l): l is LogLineFragment => !!l && l.log !== logLine.log)
-        ?.reverse() ?? []
-    const below =
-      beforeData?.logAggregation?.filter(
-        (l): l is LogLineFragment => !!l && l.log !== logLine.log
-      ) ?? []
-    return isShowingMore ? [...above, logLine, ...below] : [logLine]
-  }, [beforeData, logLine, afterData, isShowingMore])
+  const above =
+    afterData?.logAggregation
+      ?.filter((l): l is LogLineFragment => !!l && l.log !== logLine.log)
+      ?.reverse() ?? []
+  const below =
+    beforeData?.logAggregation?.filter(
+      (l): l is LogLineFragment => !!l && l.log !== logLine.log
+    ) ?? []
+
+  const logs = isShowingMore ? [...above, logLine, ...below] : [logLine]
 
   const initialLoading =
     (!beforeData && beforeLoading) || (!afterData && afterLoading)
@@ -83,20 +82,14 @@ export function LogContextPanel({
     [selectedLogRef]
   )
 
-  const handleToggleContext = useCallback(() => {
+  const handleToggleContext = () => {
     if (!beforeData && !afterData) {
       Promise.all([fetchBeforeContext(), fetchAfterContext()]).then(() => {
         centerMainLog({ smooth: false })
       })
     }
     setIsShowingMore((prev) => !prev)
-  }, [
-    afterData,
-    beforeData,
-    centerMainLog,
-    fetchAfterContext,
-    fetchBeforeContext,
-  ])
+  }
 
   // render needs to finish before centering
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { MutableRefObject, ReactNode, useCallback, useRef } from 'react'
+import { MutableRefObject, ReactNode, useRef } from 'react'
 import {
   SubTab,
   TabList,
@@ -35,11 +35,7 @@ export function ProviderTabSelector({
     onSelectionChange: onProviderChange,
   }
 
-  const isDisabled = useCallback(
-    (p) => !enabledProviders.some((enabledP) => p === enabledP),
-
-    [enabledProviders]
-  )
+  const isDisabled = (p) => !enabledProviders.some((enabledP) => p === enabledP)
 
   return (
     <>

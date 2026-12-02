@@ -20,7 +20,6 @@ import {
   outputShareOfTotal,
   reasoningShareOfOutput,
 } from '../../common/workbenchUsage'
-import { useMemo } from 'react'
 
 function usageCardBackground(theme: DefaultTheme) {
   return theme.mode === 'light'
@@ -108,7 +107,7 @@ function TokenBreakdown({
     usage?.cachedTokens != null ||
     usage?.reasoningTokens != null
 
-  const rows = useMemo(() => deriveTokenRows(usage, theme), [usage, theme])
+  const rows = deriveTokenRows(usage, theme)
   const totalTokens = billedTokenCount(usage)
 
   if (!hasAnyTokens) {

@@ -45,10 +45,8 @@ export const DashboardTimeseriesChart = memo(function DashboardTimeseriesChart({
     const { min, max } = seriesExtent(seriesValues(series))
     return unitAxis(min, max, unit)
   }, [series, unit])
-  const left = useMemo(
-    () =>
-      yAxisLabelsWidth(yAxis.ticks.map((tick) => formatUnitValue(tick, unit))),
-    [yAxis, unit]
+  const left = yAxisLabelsWidth(
+    yAxis.ticks.map((tick) => formatUnitValue(tick, unit))
   )
   // Ticks are spaced by measured plot width so labels never overlap; until
   // the chart is measured, fall back to the window's coarse label format.
@@ -65,15 +63,12 @@ export const DashboardTimeseriesChart = memo(function DashboardTimeseriesChart({
       }
     )
   }, [timeWindow, width, left])
-  const margin = useMemo(
-    () => ({
-      ...METRICS_CHART_MARGIN,
-      bottom: X_AXIS_HEIGHT_PX,
-      left,
-      right: xAxisOverhang(xAxis.labelChars),
-    }),
-    [left, xAxis.labelChars]
-  )
+  const margin = {
+    ...METRICS_CHART_MARGIN,
+    bottom: X_AXIS_HEIGHT_PX,
+    left,
+    right: xAxisOverhang(xAxis.labelChars),
+  }
 
   return (
     <MeasureSC ref={sizeRef}>

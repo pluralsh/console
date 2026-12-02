@@ -15,7 +15,7 @@ import {
 } from 'generated/graphql'
 import { AgentCredentialsDocument } from 'generated/graphql-documents'
 import dayjs from 'dayjs'
-import { useCallback } from 'react'
+
 import { isNonNullable } from 'utils/isNonNullable'
 export const AI_SUBSCRIPTIONS_REL_PATH = 'ai-subscriptions'
 export const AI_SUBSCRIPTIONS_ABS_PATH = `/profile/${AI_SUBSCRIPTIONS_REL_PATH}`
@@ -95,17 +95,14 @@ export function useWorkbenchAllowsSubscriptions(
 // restarts one agent's ACP process on the AI proxy and resumes its threads
 export function useSwitchToProxy() {
   const [mutation] = useSetDevboxAgentBillingMutation()
-  return useCallback(
-    async (instanceId: string, agent: DevboxAgentType) => {
-      await mutation({
-        variables: {
-          instanceId,
-          attributes: { agent, billing: DevboxBillingMode.Proxy },
-        },
-      })
-    },
-    [mutation]
-  )
+  return async (instanceId: string, agent: DevboxAgentType) => {
+    await mutation({
+      variables: {
+        instanceId,
+        attributes: { agent, billing: DevboxBillingMode.Proxy },
+      },
+    })
+  }
 }
 
 export const isUsableCredential = (

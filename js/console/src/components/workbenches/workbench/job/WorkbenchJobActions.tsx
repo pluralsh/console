@@ -8,7 +8,7 @@ import {
   WorkbenchJobActionFragment,
 } from 'generated/graphql'
 import { isEmpty } from 'lodash'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { WorkbenchJobActionCard } from './WorkbenchJobActionCard'
 import { WorkbenchJobActionDetail } from './WorkbenchJobActionDetail'
@@ -37,23 +37,13 @@ export function WorkbenchJobActions({
   // refetched on action activity deltas, so polling is only a fallback
   usePollWhileRunning(query, running)
 
-  const actions = useMemo(
-    () =>
-      [
-        ...mapActionNodes(data?.workbenchJob?.functionActions?.edges),
-        ...mapActionNodes(data?.workbenchJob?.kubernetesActions?.edges),
-        ...mapActionNodes(data?.workbenchJob?.execActions?.edges),
-      ].sort((a, b) => (a.insertedAt ?? '').localeCompare(b.insertedAt ?? '')),
-    [data]
-  )
-  const sections = useMemo(
-    () => groupWorkbenchJobActions(actions, theme),
-    [actions, theme]
-  )
-  const selected = useMemo(
-    () => actions.find((action) => action.id === selectedId) ?? null,
-    [actions, selectedId]
-  )
+  const actions = [
+    ...mapActionNodes(data?.workbenchJob?.functionActions?.edges),
+    ...mapActionNodes(data?.workbenchJob?.kubernetesActions?.edges),
+    ...mapActionNodes(data?.workbenchJob?.execActions?.edges),
+  ].sort((a, b) => (a.insertedAt ?? '').localeCompare(b.insertedAt ?? ''))
+  const sections = groupWorkbenchJobActions(actions, theme)
+  const selected = actions.find((action) => action.id === selectedId) ?? null
 
   if (selected) {
     return (

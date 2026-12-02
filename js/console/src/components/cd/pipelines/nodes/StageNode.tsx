@@ -13,13 +13,7 @@ import { produce } from 'immer'
 import { groupBy, mapValues } from 'lodash'
 import isEmpty from 'lodash/isEmpty'
 import upperFirst from 'lodash/upperFirst'
-import {
-  ComponentProps,
-  FormEvent,
-  useCallback,
-  useMemo,
-  useState,
-} from 'react'
+import { ComponentProps, FormEvent, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import styled, { useTheme } from 'styled-components'
 
@@ -238,18 +232,14 @@ export function StageNode({ id, data }: PipelineStageNodeProps) {
 
   const isRootStage = isEmpty(incomers) && !isEmpty(outgoers)
 
-  const servicePullRequests = useMemo(
-    () =>
-      mapValues(
-        groupBy(
-          stage.context?.pipelinePullRequests?.filter(
-            (pipelinePr) => pipelinePr?.stage?.id === stage.id
-          ),
-          (pipelinePr) => pipelinePr?.service?.id
-        ),
-        (prs) => prs?.map?.((pr) => pr?.pullRequest)
+  const servicePullRequests = mapValues(
+    groupBy(
+      stage.context?.pipelinePullRequests?.filter(
+        (pipelinePr) => pipelinePr?.stage?.id === stage.id
       ),
-    [stage.context?.pipelinePullRequests, stage.id]
+      (pipelinePr) => pipelinePr?.service?.id
+    ),
+    (prs) => prs?.map?.((pr) => pr?.pullRequest)
   )
 
   return (
@@ -406,27 +396,24 @@ function AddContextModal({
     },
   })
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (!json) {
-        setJsonError('JSON is required')
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!json) {
+      setJsonError('JSON is required')
 
-        return
-      }
-      try {
-        JSON.parse(json)
-      } catch (_) {
-        setJsonError('Invalid JSON')
+      return
+    }
+    try {
+      JSON.parse(json)
+    } catch (_) {
+      setJsonError('Invalid JSON')
 
-        return
-      }
-      mutation({
-        variables: { pipelineId, attributes: { context: json } },
-      })
-    },
-    [json, mutation, pipelineId]
-  )
+      return
+    }
+    mutation({
+      variables: { pipelineId, attributes: { context: json } },
+    })
+  }
 
   const actions = (
     <Button

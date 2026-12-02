@@ -95,10 +95,7 @@ export function WorkbenchesList() {
     if (display.view !== 'list') setVirtualSlice(undefined)
   }, [display.view, setVirtualSlice])
 
-  const workbenches = useMemo(
-    () => mapExistingNodes(data?.workbenches),
-    [data?.workbenches]
-  )
+  const workbenches = mapExistingNodes(data?.workbenches)
   const hasActiveSearch = !!debouncedSearchString
   const showSearchEmptyState = hasActiveSearch && workbenches.length === 0
 
@@ -108,31 +105,26 @@ export function WorkbenchesList() {
       : null
 
   useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <>
-          <ToolbarSearchInput
-            placeholder="Search workbenches"
-            value={searchString}
-            onChange={setSearchString}
-          />
-          <DisplayButton
-            showDot={false}
-            expanded={displayOpen}
-            onClick={() => setDisplayOpen((open) => !open)}
-          />
-          <Button
-            small
-            as={Link}
-            to={WORKBENCHES_CREATE_ABS_PATH}
-            startIcon={<AddIcon />}
-          >
-            Create workbench
-          </Button>
-        </>
-      ),
-      [searchString, displayOpen]
-    )
+    <>
+      <ToolbarSearchInput
+        placeholder="Search workbenches"
+        value={searchString}
+        onChange={setSearchString}
+      />
+      <DisplayButton
+        showDot={false}
+        expanded={displayOpen}
+        onClick={() => setDisplayOpen((open) => !open)}
+      />
+      <Button
+        small
+        as={Link}
+        to={WORKBENCHES_CREATE_ABS_PATH}
+        startIcon={<AddIcon />}
+      >
+        Create workbench
+      </Button>
+    </>
   )
 
   const content = () => {

@@ -1,6 +1,6 @@
 import { Flex, useSetBreadcrumbs } from '@pluralsh/design-system'
 import { useDebounce } from '@react-hooks-library/core'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 
 import { ToolbarSearchInput } from 'components/layout/PageToolbar'
 
@@ -42,19 +42,14 @@ export function Repositories() {
 
   useSetBreadcrumbs(crumbs)
   useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <>
-          <ToolbarSearchInput
-            placeholder="Search repositories"
-            value={filterString}
-            onChange={setFilterString}
-          />
-          <ImportGit />
-        </>
-      ),
-      [filterString]
-    )
+    <>
+      <ToolbarSearchInput
+        placeholder="Search repositories"
+        value={filterString}
+        onChange={setFilterString}
+      />
+      <ImportGit />
+    </>
   )
 
   return (

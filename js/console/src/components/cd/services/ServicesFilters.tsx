@@ -8,7 +8,6 @@ import {
   Dispatch,
   RefObject,
   SetStateAction,
-  useCallback,
   useDeferredValue,
   useEffect,
   useState,
@@ -90,12 +89,9 @@ export function ServicesFilters({
     setQueryStatusFilter(deferredStatusFilter)
   }, [setQueryStatusFilter, deferredStatusFilter])
 
-  const onClusterChange = useCallback(
-    (cluster) => {
-      setClusterId?.(cluster?.id || '')
-    },
-    [setClusterId]
-  )
+  const onClusterChange = (cluster) => {
+    setClusterId?.(cluster?.id || '')
+  }
 
   return (
     <ServiceFiltersSC>

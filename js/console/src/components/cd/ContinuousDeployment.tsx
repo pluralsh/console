@@ -145,13 +145,11 @@ export function useDefaultCDPath() {
   const cdEnabled = useCDEnabled()
   const directory = useDirectory({ filtered: false })
 
-  return useMemo(() => {
-    const firstEnabledPath = directory.find(({ enabled }) => enabled)?.path
+  const firstEnabledPath = directory.find(({ enabled }) => enabled)?.path
 
-    return !cdEnabled || !firstEnabledPath
-      ? CD_DEFAULT_ABS_PATH
-      : `${CD_ABS_PATH}/${firstEnabledPath}`
-  }, [cdEnabled, directory])
+  return !cdEnabled || !firstEnabledPath
+    ? CD_DEFAULT_ABS_PATH
+    : `${CD_ABS_PATH}/${firstEnabledPath}`
 }
 
 function useDirectory({ filtered = true }: { filtered?: boolean } = {}) {
@@ -207,32 +205,21 @@ export default function ContinuousDeployment() {
   const [headerContent, setHeaderContent] = useState<ReactNode>()
   const [scrollable, setScrollable] = useState(false)
 
-  const pageScrollableContext = useMemo(
-    () => ({
-      setScrollable,
-    }),
-    []
-  )
-  const pageHeaderContext = useMemo(
-    () =>
-      ({
-        setHeaderContent,
-      }) as HeaderContext,
-    []
-  )
+  const pageScrollableContext = {
+    setScrollable,
+  }
+  const pageHeaderContext = {
+    setHeaderContent,
+  } as HeaderContext
 
   const cdEnabled = useCDEnabled()
   const directory = useDirectory({ filtered: true })
 
   const tab = useCurrentTab()
-  const tabs = useMemo(
-    () =>
-      directory.map(({ label, path }) => ({
-        label,
-        path: `${CD_ABS_PATH}/${path}`,
-      })),
-    [directory]
-  )
+  const tabs = directory.map(({ label, path }) => ({
+    label,
+    path: `${CD_ABS_PATH}/${path}`,
+  }))
 
   return (
     <PageColumnSC>

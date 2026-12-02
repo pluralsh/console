@@ -80,19 +80,17 @@ const colVersion = columnHelper.accessor((row) => row, {
 export default function ClusterAddOnCompatibility() {
   const { addOn, kubeVersion } = useOutletContext<ClusterAddOnOutletContextT>()
 
-  const kubeVersions = useMemo(() => {
-    const kubeVs = new Set<string>()
+  const kubeVs = new Set<string>()
 
-    addOn?.addon?.versions?.forEach((v) => {
-      v?.kube?.forEach((k) => {
-        if (k) kubeVs.add(k.trim())
-      })
+  addOn?.addon?.versions?.forEach((v) => {
+    v?.kube?.forEach((k) => {
+      if (k) kubeVs.add(k.trim())
     })
+  })
 
-    return [...kubeVs].sort(
-      (a, b) => -compare(coerce(a) || '', coerce(b) || '')
-    )
-  }, [addOn?.addon?.versions])
+  const kubeVersions = [...kubeVs].sort(
+    (a, b) => -compare(coerce(a) || '', coerce(b) || '')
+  )
 
   const columns = useMemo(
     () => [

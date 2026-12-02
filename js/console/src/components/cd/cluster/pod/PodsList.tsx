@@ -358,7 +358,9 @@ export const PodsList = memo(
           }),
       [pods]
     )
-    const contextVal = useMemo(() => ({ serviceId }), [serviceId])
+    const contextVal = {
+      serviceId,
+    }
 
     const reactTableOptions = useMemo(
       () => ({

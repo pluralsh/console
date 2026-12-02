@@ -73,48 +73,38 @@ export function ClusterInsightComponent() {
   }, [service, serviceComponentId])
 
   useSetNavigationContent(
-    useMemo(
-      () => (
-        <ClusterInsightComponentLabel
-          component={component}
-          loading={!data && (loading || clusterLoading)}
-        />
-      ),
-      [component, data, loading, clusterLoading]
-    )
+    <ClusterInsightComponentLabel
+      component={component}
+      loading={!data && (loading || clusterLoading)}
+    />
   )
 
   useSetActionContent(
-    useMemo(
-      () => (
-        <Flex
-          gap="small"
-          align="center"
+    <Flex
+      gap="small"
+      align="center"
+    >
+      <Switch
+        checked={showRaw}
+        onChange={(checked) => setShowRaw(checked)}
+      >
+        Raw
+      </Switch>
+      <IconFrameRefreshButton
+        loading={clusterLoading}
+        refetch={refetch}
+      />
+      {serviceLink && (
+        <Button
+          secondary
+          as={Link}
+          to={serviceLink.to}
         >
-          <Switch
-            checked={showRaw}
-            onChange={(checked) => setShowRaw(checked)}
-          >
-            Raw
-          </Switch>
-          <IconFrameRefreshButton
-            loading={clusterLoading}
-            refetch={refetch}
-          />
-          {serviceLink && (
-            <Button
-              secondary
-              as={Link}
-              to={serviceLink.to}
-            >
-              {serviceLink.label}
-            </Button>
-          )}
-          <SendInsightToWorkbenchButton insight={component?.insight} />
-        </Flex>
-      ),
-      [showRaw, clusterLoading, refetch, component?.insight, serviceLink]
-    )
+          {serviceLink.label}
+        </Button>
+      )}
+      <SendInsightToWorkbenchButton insight={component?.insight} />
+    </Flex>
   )
 
   if (error)

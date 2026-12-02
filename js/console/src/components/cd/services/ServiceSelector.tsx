@@ -5,7 +5,7 @@ import {
   useServiceDeploymentTinySuspenseQuery,
 } from 'generated/graphql'
 import { useCurrentFlow } from 'components/flows/hooks/useCurrentFlow'
-import { Key, useCallback, useMemo } from 'react'
+import { Key } from 'react'
 import { useMatch, useNavigate, useParams } from 'react-router-dom'
 import {
   CD_SERVICE_PATH_MATCHER_ABS,
@@ -46,18 +46,10 @@ export function ServiceSelector() {
     fetchPolicy: 'cache-and-network',
   })
 
-  const serviceList = useMemo(
-    () =>
-      mapExistingNodes(
-        referrer === 'cd'
-          ? clusterServices?.serviceDeployments
-          : flowServices?.flow?.services
-      ),
-    [
-      clusterServices?.serviceDeployments,
-      flowServices?.flow?.services,
-      referrer,
-    ]
+  const serviceList = mapExistingNodes(
+    referrer === 'cd'
+      ? clusterServices?.serviceDeployments
+      : flowServices?.flow?.services
   )
 
   const urlSuffix =
@@ -65,23 +57,18 @@ export function ServiceSelector() {
       `/${referrer === 'cd' ? CD_SERVICE_PATH_MATCHER_ABS : FLOW_SERVICE_PATH_MATCHER_ABS}/*`
     )?.params['*'] ?? ''
 
-  const switchService = useCallback(
-    (newKey: Nullable<Key>) => {
-      if (typeof newKey === 'string' && newKey !== serviceId) {
-        const service = serviceList.find(
-          (deployment) => deployment.id === newKey
-        )
-        navigate(
-          `${getServiceDetailsPath({
-            flowIdOrName,
-            clusterId: service?.cluster?.id,
-            serviceId: service?.id,
-          })}/${urlSuffix}`
-        )
-      }
-    },
-    [flowIdOrName, navigate, serviceId, serviceList, urlSuffix]
-  )
+  const switchService = (newKey: Nullable<Key>) => {
+    if (typeof newKey === 'string' && newKey !== serviceId) {
+      const service = serviceList.find((deployment) => deployment.id === newKey)
+      navigate(
+        `${getServiceDetailsPath({
+          flowIdOrName,
+          clusterId: service?.cluster?.id,
+          serviceId: service?.id,
+        })}/${urlSuffix}`
+      )
+    }
+  }
 
   return (
     <Select

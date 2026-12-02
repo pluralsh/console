@@ -3,7 +3,7 @@ import {
   PrStatus,
   useDevboxPullRequestsQuery,
 } from 'generated/graphql'
-import { useMemo } from 'react'
+
 import { mapExistingNodes } from 'utils/graphql'
 
 // console polls the scm for merges and closes, so this picks them up without a reload
@@ -21,11 +21,8 @@ export function useDevboxPullRequests(
     nextFetchPolicy: 'cache-first',
     pollInterval: poll ? POLL_INTERVAL : 0,
   })
-  const pullRequests = useMemo(
-    () => mapExistingNodes(data?.pullRequests),
-    [data?.pullRequests]
-  )
-  const open = useMemo(() => openPullRequests(pullRequests), [pullRequests])
+  const pullRequests = mapExistingNodes(data?.pullRequests)
+  const open = openPullRequests(pullRequests)
   return { pullRequests, open, refetch }
 }
 

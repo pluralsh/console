@@ -7,7 +7,7 @@ import {
 } from '@pluralsh/design-system'
 import { useWorkbenchTriggersSummaryQuery } from 'generated/graphql'
 import { isEmpty } from 'lodash'
-import { PropsWithChildren, useMemo } from 'react'
+import { PropsWithChildren } from 'react'
 import { useNavigate } from 'react-router-dom'
 import styled from 'styled-components'
 import { mapExistingNodes } from 'utils/graphql'
@@ -46,20 +46,12 @@ export function WorkbenchSidePanel({
   })
 
   const workbench = data?.workbench
-  const tools = useMemo(
-    () =>
-      (workbench?.tools ?? []).filter((t): t is NonNullable<typeof t> => !!t),
-    [workbench]
+  const tools = (workbench?.tools ?? []).filter(
+    (t): t is NonNullable<typeof t> => !!t
   )
-  const crons = useMemo(() => mapExistingNodes(workbench?.crons), [workbench])
-  const webhooks = useMemo(
-    () => mapExistingNodes(workbench?.webhooks),
-    [workbench]
-  )
-  const chatbots = useMemo(
-    () => mapExistingNodes(workbench?.chatbots),
-    [workbench]
-  )
+  const crons = mapExistingNodes(workbench?.crons)
+  const webhooks = mapExistingNodes(workbench?.webhooks)
+  const chatbots = mapExistingNodes(workbench?.chatbots)
 
   const hasTools = !isEmpty(tools)
   const hasCrons = !isEmpty(crons)

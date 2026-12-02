@@ -4,7 +4,6 @@ import {
   Dispatch,
   SetStateAction,
   memo,
-  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -99,28 +98,25 @@ const HelmValuesInput = memo(
     const [fileName, setFileName] = useState<string | undefined>()
     const [fileError, setFileError] = useState<Nullable<string>>()
 
-    const readFile = useCallback<NonNullable<DropzoneOptions['onDrop']>>(
-      async (files) => {
-        if (isEmpty(files)) {
-          return
-        }
-        const file = files?.[0]
-        const content = await file?.text()
+    const readFile: NonNullable<DropzoneOptions['onDrop']> = async (files) => {
+      if (isEmpty(files)) {
+        return
+      }
+      const file = files?.[0]
+      const content = await file?.text()
 
-        if (!content) {
-          setFileError('File is empty')
-          setFileName(file.name)
+      if (!content) {
+        setFileError('File is empty')
+        setFileName(file.name)
 
-          return
-        }
-        // switching back to manual entry clears the upload state
-        setFileError(undefined)
-        setFileName(undefined)
-        setHelmValues(content)
-        setManual(true)
-      },
-      [setHelmValues]
-    )
+        return
+      }
+      // switching back to manual entry clears the upload state
+      setFileError(undefined)
+      setFileName(undefined)
+      setHelmValues(content)
+      setManual(true)
+    }
 
     return (
       <FormField

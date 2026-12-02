@@ -1,4 +1,4 @@
-import { RefObject, useCallback, useEffect, useRef } from 'react'
+import { RefObject, useEffect, useRef } from 'react'
 
 // how close to the bottom still counts as following along
 const PINNED_THRESHOLD = 80
@@ -42,9 +42,9 @@ export function useFollowBottom(
   }, [scrollRef, contentRef, enabled])
 
   // jump to the bottom and follow again, eg after the user sends a prompt
-  return useCallback(() => {
+  return () => {
     pinned.current = true
     const el = scrollRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [scrollRef])
+  }
 }
