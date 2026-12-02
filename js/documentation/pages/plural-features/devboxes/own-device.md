@@ -131,6 +131,8 @@ Suspend or delete the device's devboxes in Console before `down`: removing a run
 
 `down` deletes the device's runners, the project's Agent Substrate when this device created it and no other device uses it, the cluster's registration, and the project when the CLI created it. Without `--purge`, Console has the cluster's agent delete its services first, and `down` waits for that; if it takes longer, run `down` again to finish. The cluster keeps running, and `plural devbox up` registers it again.
 
+For the k3s cluster `up` started, `down --purge` also deletes Agent Substrate's data in `/var/lib/ate`. When another k3s, RKE2 or kubelet is installed, or another Kubernetes API server is listening on the machine, it leaves that data, the pod mounts and the network rules to the other cluster, and prints the commands that remove the data and mounts if that cluster doesn't need them.
+
 A project's Agent Substrate service, and with it the project, stays while any device uses it, including when the device that created it leaves first. Delete them in Console once the project's last device is gone.
 
 A machine runs one devbox cluster, which belongs to the user who set it up: another user's `up` and `down --purge` refuse it.
