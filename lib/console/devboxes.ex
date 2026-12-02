@@ -33,6 +33,8 @@ defmodule Console.Devboxes do
   @lease_resync 45
   # how long after a resume was asked for a viewer ping won't ask again (see maybe_resume/1)
   @resume_debounce 120
+  # the status reason of a suspended instance the gateway reported waking (the gateway's reportResuming)
+  @resuming "resuming"
 
   def get_devbox!(id), do: Repo.get!(Devbox, id)
   def get_devbox(id), do: Repo.get(Devbox, id)
@@ -492,23 +494,30 @@ defmodule Console.Devboxes do
   end
 
   @doc """
-  Asks the gateway to resume a suspended instance.
+  Asks the gateway to resume a suspended instance.  An instance the gateway is already waking answers as is.
   """
   @spec resume_instance(binary, User.t) :: instance_resp
   def resume_instance(id, %User{} = user) do
-    with {:ok, inst} <- allow(get_instance!(id), user, :keep_awake),
-         {:ok, inst} <- claim_resume(inst.id) do
-      # the gateway keeps waking it past a :starting (or a call that timed out on the way) and reports running
-      # when it's up
-      res = case Control.resume_instance(inst) do
-        {:error, reason} when reason in [:starting, :timeout] -> :ok
-        res -> res
+    with {:ok, inst} <- allow(get_instance!(id), user, :keep_awake) do
+      case claim_resume(inst.id) do
+        {:ok, inst} -> request_resume(inst)
+        {:error, {:resuming, inst}} -> {:ok, inst}
+        err -> err
       end
-      # re-read: the gateway reports running before ResumeInstance returns, and answering with the suspended copy
-      # would overwrite that status in the client's cache
-      with {:ok, _} <- control_result(res, inst),
-        do: {:ok, Repo.get!(DevboxInstance, inst.id)}
     end
+  end
+
+  defp request_resume(%DevboxInstance{} = inst) do
+    # the gateway keeps waking it past a :starting (or a call that timed out on the way) and reports running
+    # when it's up
+    res = case Control.resume_instance(inst) do
+      {:error, reason} when reason in [:starting, :timeout] -> :ok
+      res -> res
+    end
+    # re-read: the gateway reports running before ResumeInstance returns, and answering with the suspended copy
+    # would overwrite that status in the client's cache
+    with {:ok, _} <- control_result(res, inst),
+      do: {:ok, Repo.get!(DevboxInstance, inst.id)}
   end
 
   # Restarts a suspended instance's completeAfter clock under its lock, so `complete_stale_instances` can't end it
@@ -516,9 +525,12 @@ defmodule Console.Devboxes do
   # (which locks the instance) before ResumeInstance returns.
   #
   # It also stamps `resume_requested_at`, which debounces the resumes viewer pings ask for (see `maybe_resume/1`).
+  #
+  # The gateway reports a wake it started as `provisioning` ("resuming") while its own record stays suspended, so
+  # that's `{:error, {:resuming, inst}}`: a resume is already under way, and asking again would only join it.
   defp claim_resume(id, check \\ fn inst -> {:ok, inst} end) do
     start_transaction()
-    |> add_operation(:instance, fn _ -> DevboxInstance.with_lock() |> Repo.get!(id) |> ensure_status([:suspended]) end)
+    |> add_operation(:instance, fn _ -> DevboxInstance.with_lock() |> Repo.get!(id) |> resumable() end)
     |> add_operation(:check, fn %{instance: inst} -> check.(inst) end)
     |> add_operation(:claim, fn %{instance: inst} ->
       now = DateTime.utc_now()
@@ -527,6 +539,9 @@ defmodule Console.Devboxes do
     end)
     |> execute(extract: :claim)
   end
+
+  defp resumable(%DevboxInstance{status: :provisioning, status_reason: @resuming} = inst), do: {:error, {:resuming, inst}}
+  defp resumable(inst), do: ensure_status(inst, [:suspended])
 
   @doc """
   Moves an instance to a terminal state and revokes its credentials.

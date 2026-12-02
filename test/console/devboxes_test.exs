@@ -409,6 +409,16 @@ defmodule Console.DevboxesTest do
       expect(Control.Test, :resume_instance, fn _ -> {:error, "resuming instance: actor crashed"} end)
       {:error, "resuming instance: actor crashed"} = Devboxes.resume_instance(inst.id, inst.user)
     end
+
+    test "resuming an instance the gateway is already waking answers with it, without asking again" do
+      inst = owned_instance(status: :provisioning, status_reason: "resuming")
+      reject(Control.Test, :resume_instance, 1)
+
+      {:ok, %{status: :provisioning, status_reason: "resuming"}} = Devboxes.resume_instance(inst.id, inst.user)
+
+      starting = owned_instance(status: :provisioning)
+      {:error, _} = Devboxes.resume_instance(starting.id, starting.user)
+    end
   end
 
   describe "#complete_stale_instances/0" do
