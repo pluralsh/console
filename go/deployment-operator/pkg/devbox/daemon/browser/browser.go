@@ -6,7 +6,6 @@
 package browser
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -15,7 +14,6 @@ import (
 	"log/slog"
 	"math"
 	"net"
-	"net/http"
 	neturl "net/url"
 	"os"
 	"os/exec"
@@ -326,9 +324,6 @@ func (b *Browser) start(width, height int32, url string) error {
 			return fail(fmt.Errorf("xvfb didn't start: %w", err))
 		}
 	}
-	// Nothing else sets a cursor, so once Chromium's last window closes the pointer sits on the root window
-	// and X draws its default cross, which the stream forwards. An arrow there; a failure keeps the cross.
-	b.arrowCursor()
 	s, err := b.spawnStreamer()
 	if err != nil {
 		return fail(fmt.Errorf("start %s: %w", b.streamer(), err))
@@ -361,9 +356,8 @@ func (b *Browser) start(width, height int32, url string) error {
 	args := make([]string, 0, 14+len(b.opts.ExtraFlags))
 	// The box's sandbox (gVisor) is the isolation boundary, and Chromium's own sandbox can't start inside it.
 	// The window is a pixel past the screen, which Chromium would otherwise fall a pixel short of (fitWindows).
-	// Xvfb has no desktop color scheme, so Appearance → Device stays light; --force-dark-mode loads it dark.
 	args = append(args, b.opts.Chromium, "--no-sandbox",
-		"--no-first-run", "--no-default-browser-check", "--force-dark-mode", "--disable-dev-shm-usage", "--disable-background-networking",
+		"--no-first-run", "--no-default-browser-check", "--disable-dev-shm-usage", "--disable-background-networking",
 		"--remote-debugging-address=127.0.0.1", "--remote-debugging-port="+strconv.Itoa(b.internalCDPPort()),
 		"--user-data-dir="+profile, fmt.Sprintf("--window-size=%d,%d", width+1, height+1), "--window-position=0,0", "--start-maximized",
 	)
@@ -408,33 +402,6 @@ func (b *Browser) spawnStreamer() (started, error) {
 		// viewers size the screen in their own device pixels: those that tell us their pixel ratio
 		// (SetScale) ask for it times their view, and Chromium renders at that ratio
 		"--enable-resize", "--resize-scale=1")
-}
-
-// arrowCursor sets the root window's cursor to an arrow. It retries until the display accepts clients, and a
-// failure is logged rather than failing the start.
-func (b *Browser) arrowCursor() {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	var last error
-	var out []byte
-	for {
-		cmd := exec.CommandContext(ctx, "xsetroot", "-cursor_name", "left_ptr")
-		cmd.Env = append(b.opts.Env(), "DISPLAY="+b.opts.Display)
-		out, last = cmd.CombinedOutput()
-		if last == nil {
-			return
-		}
-		if errors.Is(last, exec.ErrNotFound) {
-			break
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(100 * time.Millisecond):
-			continue
-		}
-		break
-	}
-	b.log.Warn("set the screen's cursor; the bare screen keeps X's cross", "err", last, "output", string(out))
 }
 
 func (b *Browser) xsettingsPath() string {
@@ -491,24 +458,14 @@ func (b *Browser) watch(p *proc.Process) {
 
 // open asks Chromium to open a URL in a new tab.
 func (b *Browser) open(ctx context.Context, target string) {
-	d := net.Dialer{Timeout: 2 * time.Second}
-	c, err := d.DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", b.internalCDPPort()))
+	c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", b.internalCDPPort()), 2*time.Second)
 	if err != nil {
 		return
 	}
 	defer c.Close()
-	// Chromium can hold the connection open after answering, so read one response rather than to EOF.
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
 	req := fmt.Sprintf("PUT /json/new?%s HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", neturl.QueryEscape(target))
-	if _, err := c.Write([]byte(req)); err != nil {
-		return
-	}
-	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
-	if err != nil {
-		return
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-	_ = resp.Body.Close()
+	_, _ = c.Write([]byte(req))
+	_, _ = io.Copy(io.Discard, io.LimitReader(c, 64<<10))
 }
 
 // Stop stops the browser stack.

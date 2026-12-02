@@ -180,8 +180,6 @@ ARG OH_MY_ZSH_COMMIT=c0140703a53eb0d22be44f7bac318d0baacc927c
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# xsetroot (x11-xserver-utils) gives the bare screen an arrow cursor once Chromium's last window closes.
-# Its named cursors come from the cursor font, which xfonts-base provides. devbox-fat builds FROM this image.
 # hadolint ignore=DL3008
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -191,7 +189,7 @@ RUN apt-get update && \
       build-essential pkg-config \
       unzip zip xz-utils bzip2 tzdata \
       libatomic1 \
-      chromium libnss3-tools xvfb xauth xsettingsd x11-xserver-utils xfonts-base \
+      chromium libnss3-tools xvfb xauth xsettingsd \
       fonts-liberation fonts-dejavu-core fonts-noto-color-emoji && \
     ln -s /usr/bin/fdfind /usr/local/bin/fd && \
     git lfs install --system && \
