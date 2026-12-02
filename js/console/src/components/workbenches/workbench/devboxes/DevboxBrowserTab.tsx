@@ -449,7 +449,7 @@ function DevboxVnc({
             {/* a new stream fits the box's windows to the screen, as a page refresh does */}
             <Button
               small
-              secondary
+              floating
               onClick={reloadStream}
             >
               Reload browser
