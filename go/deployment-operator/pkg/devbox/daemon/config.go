@@ -57,6 +57,9 @@ type Config struct {
 	AgentOverrides map[devboxv1.AgentType]harness.Command
 	// InsecureNoAuth accepts calls without a request token even after Initialize delivered keys (local only).
 	InsecureNoAuth bool
+	// NoWorkloadCap leaves agents, terminals, the browser and Docker uncapped (see package cgroup). The cap is only
+	// ever set up when the daemon is the box's PID 1.
+	NoWorkloadCap bool
 	// Guest is the runner's DEVBOX_RUNNER_CONFIG, whose repositories, mise config and bootstrap script the
 	// golden boot applies.
 	Guest *guest.Config

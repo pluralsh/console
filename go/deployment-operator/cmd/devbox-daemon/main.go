@@ -3,6 +3,7 @@
 //
 //	devbox-daemon [flags]                 run the daemon
 //	devbox-daemon probe [--json] [flags]  probe the image's agents (section 4.2a) and print the catalog
+//	devbox-daemon cgroup-setup [flags]    build the box's capped workload cgroup, as root (the daemon runs it via sudo)
 //	devbox-daemon -version                print the version
 package main
 
@@ -25,6 +26,7 @@ import (
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/agents"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/cgroup"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/harness"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/trust"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/guest"
@@ -37,6 +39,9 @@ func main() {
 	args := os.Args[1:]
 	if len(args) > 0 && args[0] == "probe" {
 		os.Exit(runProbe(args[1:], os.Stdout, os.Stderr))
+	}
+	if len(args) > 0 && args[0] == "cgroup-setup" {
+		os.Exit(runCgroupSetup(args[1:], os.Stderr))
 	}
 	os.Exit(run(args))
 }
@@ -103,6 +108,7 @@ func register(fs *flag.FlagSet) *options {
 	fs.StringVar(&c.PlaywrightMCP, "playwright-mcp", env("DEVBOX_PLAYWRIGHT_MCP", ""), "Playwright MCP command (default: image.json playwrightMcp)")
 	fs.IntVar(&c.MaxRunningThreads, "max-running-threads", envInt("DEVBOX_MAX_RUNNING_THREADS", agents.DefaultMaxRunningThreads), "default running-thread limit")
 	fs.BoolVar(&c.InsecureNoAuth, "insecure-no-auth", envBool("DEVBOX_INSECURE_NO_AUTH"), "accept calls without a request token (local development only)")
+	fs.BoolVar(&c.NoWorkloadCap, "no-workload-cap", envBool("DEVBOX_NO_WORKLOAD_CAP"), "don't cap the memory of agents, terminals, the browser and Docker")
 	fs.StringVar(&o.logLevel, "log-level", env("DEVBOX_LOG_LEVEL", "info"), "debug, info, warn or error")
 	fs.StringVar(&o.logFormat, "log-format", env("DEVBOX_LOG_FORMAT", "json"), "json or text")
 	fs.BoolVar(&o.version, "version", false, "print the version and exit")
@@ -267,6 +273,26 @@ func runProbe(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if failed == len(entries) {
+		return 1
+	}
+	return 0
+}
+
+// runCgroupSetup builds the capped workload cgroup (cgroup.Prepare). The daemon runs it through sudo at startup.
+func runCgroupSetup(args []string, stderr io.Writer) int {
+	fs := flag.NewFlagSet("cgroup-setup", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	o := cgroup.PrepareOptions{}
+	fs.StringVar(&o.Root, "root", cgroup.DefaultRoot, "cgroup v2 mount")
+	fs.IntVar(&o.UID, "uid", 1000, "user the tree is delegated to")
+	fs.IntVar(&o.GID, "gid", 1000, "group the tree is delegated to")
+	fs.IntVar(&o.DaemonPID, "daemon-pid", 0, "daemon process moved into devbox/daemon")
+	fs.Uint64Var(&o.MemoryMax, "memory-max", 0, "workload memory.max in bytes")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if err := cgroup.Prepare(o); err != nil {
+		fmt.Fprintln(stderr, "cgroup-setup:", err)
 		return 1
 	}
 	return 0

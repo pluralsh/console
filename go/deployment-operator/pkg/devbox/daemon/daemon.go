@@ -31,6 +31,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/agents"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/authn"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/browser"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/cgroup"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/creds"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/eventlog"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/files"
@@ -75,9 +76,11 @@ type instanceFile struct {
 type Daemon struct {
 	devboxv1.UnimplementedDaemonServer
 
-	cfg    Config
-	log    *slog.Logger
-	bootID string
+	cfg Config
+	// workload is the capped cgroup agents, terminals, the browser and Docker run in; nil without one.
+	workload *cgroup.Workload
+	log      *slog.Logger
+	bootID   string
 	// epoch is the token this process last wrote to epochPath; see staleMemory.
 	epoch   string
 	restart sync.Once
@@ -207,12 +210,14 @@ func New(cfg Config) (*Daemon, error) {
 	}
 	d.files = &files.Service{Home: cfg.Home, Checkouts: d.ws,
 		ChangesCache: files.NewChangesCache(d.log.With("component", "changes"))}
+	// before anything the cap covers starts
+	d.workload = d.capWorkload()
 	d.terms = terminal.New(terminal.Options{Home: cfg.Home, Shell: cfg.Shell, Env: d.baseEnv, Clock: cfg.Clock,
-		Log: d.log.With("component", "terminal")})
+		Workload: d.workload.Leaf(cgroup.Terminals), Log: d.log.With("component", "terminal")})
 	d.browser = browser.New(browser.Options{Chromium: cfg.Chromium, Xvfb: cfg.Xvfb, X11VNC: cfg.X11VNC, Voxl: cfg.Voxl,
 		Display: cfg.Display, CDPPort: cfg.CDPPort, VNCPort: cfg.VNCPort, VoxlPort: cfg.VoxlPort, ProfileDir: filepath.Join(cfg.StateDir, "browser"),
 		IdleTimeout: cfg.BrowserIdle, Env: d.baseEnv, Supervisor: d.sup, Clock: cfg.Clock, Prepare: d.trustBrowser,
-		Log: d.log.With("component", "browser")})
+		Workload: d.workload.Leaf(cgroup.Browser), Log: d.log.With("component", "browser")})
 	d.creds = creds.New(creds.Options{Home: cfg.Home, IdentityDir: cfg.IdentityDir, AgentAuthDir: cfg.AgentAuthDir,
 		Client: d.sandboxCredentials, InstanceID: d.instanceID, Clock: cfg.Clock,
 		Log: d.log.With("component", "creds"), Condition: d.condition})
@@ -220,7 +225,7 @@ func New(cfg Config) (*Daemon, error) {
 		Head: d.events.Head, Transcript: d.transcript, Launcher: launcher{d}, Supervisor: d.sup, Clock: cfg.Clock, Log: d.log.With("component", "agents"),
 		MaxRunning: cfg.MaxRunningThreads, Endpoints: d.endpoints, Worktrees: d.ws.Worktrees,
 		Checkouts: d.ws.CheckoutInfo, ExtraMCPServers: d.extraMCPServers, ReviewClient: d.reviewClient(),
-		OnBusyChange: d.kickIdle, MemoryCurrent: d.memoryCurrent})
+		OnBusyChange: d.kickIdle, MemoryCurrent: d.memoryCurrent, Workload: d.workload.Leaf(cgroup.Agents)})
 	d.prs = prs.New(prs.Options{
 		Checkouts: func(ctx context.Context) []*devboxv1.Checkout { return d.ws.List(ctx, true).GetCheckouts() },
 		Env:       d.baseEnv, Endpoints: d.endpoints, Client: d.reviewClient(), Harness: d.harness,
@@ -901,4 +906,21 @@ func (d *Daemon) info() *devboxv1.DaemonInfo {
 	return &devboxv1.DaemonInfo{Version: d.cfg.Version, ContractVersion: contract, BootId: d.bootID,
 		StartedAt: timestamppb.New(d.started), InstanceId: instance, Agents: catalog,
 		Connections: d.agents.Connections(), HeadOffset: d.events.Head(), AckedOffset: d.events.Acked()}
+}
+
+// capWorkload sets up the capped cgroup (package cgroup) when the daemon is the box's PID 1: tests and local runs
+// never touch the host's cgroups. Failing leaves the box uncapped, as before, with a warning.
+func (d *Daemon) capWorkload() *cgroup.Workload {
+	if d.cfg.NoWorkloadCap || !proc.IsPID1() {
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		d.log.Warn("not capping the workload's memory", "err", err)
+		return nil
+	}
+	return cgroup.Setup(context.Background(), cgroup.Config{
+		Exe: exe, MemTotal: workspace.DetectResources(d.cfg.Home).Memory, Run: proc.Run,
+		Log: d.log.With("component", "cgroup"),
+	})
 }

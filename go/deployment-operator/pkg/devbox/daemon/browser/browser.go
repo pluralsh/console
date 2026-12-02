@@ -28,6 +28,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/cgroup"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/internal/clock"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/proc"
 )
@@ -67,6 +68,8 @@ type Options struct {
 	VoxlPort   int
 	ProfileDir string
 	ExtraFlags []string
+	// Workload is the capped cgroup the browser's processes start in (nil: uncapped).
+	Workload *cgroup.Placement
 	// Prepare runs before each Chromium start, e.g. to trust the egress CA; a failure is logged, not fatal.
 	Prepare     func(ctx context.Context) error
 	IdleTimeout time.Duration
@@ -285,6 +288,7 @@ func (b *Browser) spawnEnv(name string, env []string, args ...string) (started, 
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Env = append(append(b.opts.Env(), "DISPLAY="+b.opts.Display), env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	b.opts.Workload.Apply(cmd)
 	out := &tail{max: outputTail}
 	cmd.Stdout, cmd.Stderr = out, out
 	// Browser processes don't count as user activity on their own; stream bytes do.
