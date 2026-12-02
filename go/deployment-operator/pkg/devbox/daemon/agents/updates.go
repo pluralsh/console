@@ -397,6 +397,7 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 	}
 	if acp.AsyncTaskEnded(state) {
 		delete(s.tasks, id)
+		m.markDirtyLocked(s)
 		m.busyChanged()
 		return
 	}
@@ -411,6 +412,7 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 		label = "background task"
 	}
 	setTask(s, id, label)
+	m.markDirtyLocked(s)
 	m.busyChanged()
 }
 

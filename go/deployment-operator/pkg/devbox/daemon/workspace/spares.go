@@ -81,7 +81,7 @@ func (m *Manager) fillSpares(ctx context.Context) {
 			}
 			defer m.stepDone(stepWorktrees)
 			tmp := spare + partialSuffix
-			if _, err := gitutil.Run(ctx, src, "worktree", "add", "--quiet", "--detach", tmp, "HEAD"); err != nil {
+			if _, err := gitutil.Run(ctx, src, gitutil.Checkout("worktree", "add", "--quiet", "--detach", tmp, "HEAD")...); err != nil {
 				m.log.Warn("checking out a spare worktree", "repo", name, "err", err)
 				m.dropWorktree(ctx, src, tmp)
 				return nil
@@ -118,14 +118,14 @@ func (m *Manager) takeSpare(ctx context.Context, name, dst, branch string, branc
 	if err := m.moveWorktree(ctx, src, spare, dst); err != nil {
 		return false
 	}
-	args := []string{"checkout", "--quiet", branch}
+	args := gitutil.Checkout("checkout", "--quiet", branch)
 	if !branchExists {
 		head, err := gitutil.Run(ctx, src, "rev-parse", "--verify", "HEAD")
 		if err != nil {
 			m.dropWorktree(ctx, src, dst)
 			return false
 		}
-		args = []string{"checkout", "--quiet", "-b", branch, strings.TrimSpace(string(head))}
+		args = gitutil.Checkout("checkout", "--quiet", "-b", branch, strings.TrimSpace(string(head)))
 	}
 	if _, err := gitutil.Run(ctx, dst, args...); err != nil {
 		m.log.Warn("switching a spare worktree to the thread's branch", "repo", name, "err", err)

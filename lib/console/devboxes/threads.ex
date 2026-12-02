@@ -237,8 +237,30 @@ defmodule Console.Devboxes.Threads do
          {:ok, content} <- prompt_content(prompt, attachments),
          {:ok, inst} <- live_instance(thread.instance_id),
          {:ok, _} <- Billing.check(inst, thread.agent, user),
-      do: Control.send_prompt(inst, thread, content, attachments) |> control_result(thread)
+      do: Control.send_prompt(inst, thread, content, attachments) |> prompt_result(thread, content, attachments)
   end
+
+  # A prompt the box held behind the running turn goes on the thread's queue at once, so whoever sent it sees it on
+  # the shelf without waiting for the box's next report of the thread, which replaces the queue with its own.
+  defp prompt_result({:ok, %{disposition: :PROMPT_DISPOSITION_QUEUED, prompt_id: id}}, thread, content, attachments)
+       when is_binary(id) do
+    queued = Enum.map(thread.queued_prompts || [], &Map.take(&1, [:prompt_id, :text, :attachments, :queued_at]))
+    case Enum.any?(queued, &(&1.prompt_id == id)) do
+      true -> {:ok, thread}
+      false ->
+        entry = %{
+          prompt_id: id,
+          text: content |> Enum.filter(&match?(%{"type" => "text"}, &1)) |> Enum.map_join("\n\n", & &1["text"]),
+          attachments: Enum.map(attachments, & &1.name),
+          queued_at: DateTime.utc_now()
+        }
+        thread
+        |> DevboxInstanceSession.changeset(%{queued_prompts: queued ++ [entry]})
+        |> Repo.update()
+        |> notify(:update)
+    end
+  end
+  defp prompt_result(res, thread, _, _), do: control_result(res, thread)
 
   defp prompt_content(prompt, attachments) do
     content = Acp.prompt(prompt) |> Enum.reject(&match?(%{"type" => "text", "text" => t} when t in [nil, ""], &1))

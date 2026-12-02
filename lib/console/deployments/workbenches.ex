@@ -27,6 +27,7 @@ defmodule Console.Deployments.Workbenches do
     ChatConnection,
     WorkbenchChatbot,
     WorkbenchPolicy,
+    WorkbenchDevbox,
     WorkbenchJobActivityAgentRun,
     WorkbenchJobThought,
     AgentRun,
@@ -193,6 +194,151 @@ defmodule Console.Deployments.Workbenches do
     |> allow(user, :write)
     |> when_ok(:delete)
     |> notify(:delete, user)
+  end
+
+  @fork_fields ~w(description system_prompt project_id repository_id agent_runtime_id configuration modes budget skills)a
+  @fork_preloads [
+    :read_bindings,
+    :write_bindings,
+    :tool_associations,
+    :workbench_skills,
+    :workbench_policies,
+    :webhooks,
+    :crons,
+    :prompts,
+    workbench_devboxes: :devbox
+  ]
+
+  @doc """
+  Deep clones a workbench under a new name, copying its configuration, coding agent, rbac, tools, skills,
+  saved prompts, policies, webhooks, crons and devboxes.  Job history, memory and knowledge are not copied,
+  and the forking user becomes the bot user and actor for all cloned webhooks and crons.
+
+  Requires read access to the source workbench and write access to its project, along with the same
+  access checks required to create each association individually.
+  """
+  @spec fork_workbench(binary, binary, User.t()) :: workbench_resp
+  def fork_workbench(id, name, %User{} = user) do
+    start_transaction()
+    |> add_operation(:source, fn _ ->
+      get_workbench!(id)
+      |> Repo.preload(@fork_preloads)
+      |> allow(user, :read)
+    end)
+    |> add_operation(:project, fn %{source: %{project_id: project_id}} ->
+      # check against the project alone, so copied bindings can't grant the forking user access
+      allow(%Workbench{project_id: project_id, read_bindings: [], write_bindings: []}, user, :write)
+    end)
+    |> add_operation(:workbench, fn %{source: source} ->
+      %Workbench{bot_user_id: user.id}
+      |> Map.merge(Map.take(source, @fork_fields))
+      |> Map.update!(:budget, &reset_budget/1)
+      |> Map.update!(:configuration, &fork_configuration/1)
+      |> Workbench.changeset(fork_attrs(source, name))
+      |> Repo.insert()
+    end)
+    |> add_operation(:policies, fn %{source: %{workbench_policies: policies}, workbench: wb} ->
+      Enum.filter(policies, &is_nil(&1.binding_policy_id))
+      |> fork_each(fn p ->
+        %WorkbenchPolicy{workbench_id: wb.id, policy_id: p.policy_id, matches: p.matches}
+        |> WorkbenchPolicy.changeset()
+        |> Repo.insert()
+        |> when_ok(&allow(Repo.preload(&1, :policy).policy, user, :read))
+      end)
+    end)
+    |> add_operation(:webhooks, fn %{source: %{webhooks: hooks}, workbench: wb} ->
+      fork_each(hooks, fn h ->
+        %WorkbenchWebhook{
+          workbench_id: wb.id,
+          user_id: user.id,
+          name: h.name,
+          prompt: h.prompt,
+          priority: h.priority,
+          webhook_id: h.webhook_id,
+          issue_webhook_id: h.issue_webhook_id,
+          modes: h.modes,
+          matches: h.matches
+        }
+        |> WorkbenchWebhook.changeset()
+        |> Repo.insert()
+        |> when_ok(fn hook ->
+          with {:ok, _} <- hook_access(hook, user),
+            do: {:ok, hook}
+        end)
+      end)
+    end)
+    |> add_operation(:crons, fn %{source: %{crons: crons}, workbench: wb} ->
+      fork_each(crons, fn c ->
+        %WorkbenchCron{workbench_id: wb.id, user_id: user.id, crontab: c.crontab, prompt: c.prompt, modes: c.modes}
+        |> WorkbenchCron.changeset()
+        |> Repo.insert()
+      end)
+    end)
+    |> add_operation(:prompts, fn %{source: %{prompts: prompts}, workbench: wb} ->
+      fork_each(prompts, fn p ->
+        %WorkbenchPrompt{workbench_id: wb.id, title: p.title, category: p.category, prompt: p.prompt, modes: p.modes}
+        |> WorkbenchPrompt.changeset()
+        |> Repo.insert()
+      end)
+    end)
+    |> add_operation(:devboxes, fn %{source: %{workbench_devboxes: devboxes}, workbench: wb} ->
+      fork_each(devboxes, fn %{devbox: devbox} ->
+        with {:ok, _} <- allow(devbox, user, :create) do
+          %WorkbenchDevbox{}
+          |> WorkbenchDevbox.changeset(%{workbench_id: wb.id, devbox_id: devbox.id})
+          |> Repo.insert()
+        end
+      end)
+    end)
+    |> execute()
+    |> notify_fork(user)
+  end
+
+  # copied webhooks need their own events so the cached webhook lists for their sources are evicted
+  defp notify_fork({:ok, %{workbench: workbench, webhooks: hooks}}, user) do
+    Enum.each(hooks, &notify({:ok, &1}, :create, user))
+    notify({:ok, workbench}, :create, user)
+  end
+  defp notify_fork(error, _), do: error
+
+  # new workbenches get the core infrastructure tools by default, so make a source without any explicit,
+  # otherwise its fork would gain tools it never had
+  defp fork_configuration(nil), do: fork_configuration(%Workbench.Configuration{})
+  defp fork_configuration(%Workbench.Configuration{infrastructure: nil} = conf) do
+    %{conf | infrastructure: %Workbench.Configuration.Infrastructure{
+      self_service: false,
+      services: false,
+      stacks: false,
+      kubernetes: false,
+      pod_logs: false,
+      vulnerabilities: false,
+      sentinels: false
+    }}
+  end
+  defp fork_configuration(conf), do: conf
+
+  defp fork_attrs(%Workbench{} = source, name) do
+    %{
+      name: name,
+      read_bindings: fork_bindings(source.read_bindings),
+      write_bindings: fork_bindings(source.write_bindings),
+      tool_associations: Enum.map(source.tool_associations, &%{tool_id: &1.tool_id}),
+      workbench_skills: Enum.map(source.workbench_skills, &Map.take(&1, ~w(name description contents subagents)a))
+    }
+  end
+
+  defp fork_bindings(bindings), do: Enum.map(bindings, &Map.take(&1, ~w(user_id group_id)a))
+
+  defp reset_budget(%Budget{} = budget), do: %{budget | last: nil, last_updated: nil}
+  defp reset_budget(budget), do: budget
+
+  defp fork_each(records, fun) do
+    Enum.reduce_while(records, {:ok, []}, fn record, {:ok, acc} ->
+      case fun.(record) do
+        {:ok, res} -> {:cont, {:ok, [res | acc]}}
+        err -> {:halt, err}
+      end
+    end)
   end
 
   @doc "Creates a policy association for a workbench. Requires write access to the workbench and read access to the policy."

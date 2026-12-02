@@ -131,6 +131,9 @@ defmodule Console.GraphQl.Deployments.DevboxQueriesTest do
       queued = insert(:devbox_instance_session, instance: inst, status: :waiting)
       asking = insert(:devbox_instance_session, instance: inst, foreground_state: :requires_action)
       finished = insert(:devbox_instance_session, instance: inst, stop_reason: "end_turn")
+      # its turn ended, but a command it left running hasn't
+      backgrounded = insert(:devbox_instance_session, instance: inst, stop_reason: "end_turn",
+                                                     background_work: %{"value" => [%{"id" => "bg-1", "label" => "mix compile"}]})
       closed = insert(:devbox_instance_session, instance: inst, status: :closed)
 
       query = """
@@ -145,12 +148,13 @@ defmodule Console.GraphQl.Deployments.DevboxQueriesTest do
       assert Map.new(threads, &{&1["id"], &1["stage"]}) == %{
         running.id => "RUNNING",
         queued.id => "RUNNING",
+        backgrounded.id => "RUNNING",
         asking.id => "NEEDS_REVIEW",
         finished.id => "COMPLETED",
         closed.id => "COMPLETED"
       }
 
-      for {stage, expected} <- [{"RUNNING", [running, queued]}, {"NEEDS_REVIEW", [asking]}, {"COMPLETED", [finished, closed]}] do
+      for {stage, expected} <- [{"RUNNING", [running, queued, backgrounded]}, {"NEEDS_REVIEW", [asking]}, {"COMPLETED", [finished, closed]}] do
         {:ok, %{data: %{"devboxInstance" => %{"threads" => threads}}}} =
           run_query(query, %{"id" => inst.id, "stages" => [stage]}, %{current_user: user})
 

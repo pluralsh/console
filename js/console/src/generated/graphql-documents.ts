@@ -6539,6 +6539,9 @@ export const WorkbenchFragmentDoc = /*#__PURE__*/ gql`
       maxDeferral
       allowSubscriptionCredentials
     }
+    sandbox {
+      memory
+    }
   }
   modes {
     ...WorkbenchJobModesFields
@@ -13335,6 +13338,13 @@ export const WorkbenchEvalSkillDocument = /*#__PURE__*/ gql`
   }
 }
     ${WorkbenchJobFragmentDoc}` as unknown as DocumentNode<Types.WorkbenchEvalSkillMutation, Types.WorkbenchEvalSkillMutationVariables>;
+export const ForkWorkbenchDocument = /*#__PURE__*/ gql`
+    mutation ForkWorkbench($id: ID!, $name: String!) {
+  forkWorkbench(id: $id, name: $name) {
+    ...WorkbenchTiny
+  }
+}
+    ${WorkbenchTinyFragmentDoc}` as unknown as DocumentNode<Types.ForkWorkbenchMutation, Types.ForkWorkbenchMutationVariables>;
 export const DeleteWorkbenchDocument = /*#__PURE__*/ gql`
     mutation DeleteWorkbench($id: ID!) {
   deleteWorkbench(id: $id) {

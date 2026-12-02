@@ -243,6 +243,29 @@ defmodule Console.GraphQl.Deployments.WorkbenchMutationsTest do
     end
   end
 
+  describe "forkWorkbench" do
+    test "it can fork a workbench" do
+      workbench = insert(:workbench)
+      tool = insert(:workbench_tool)
+      insert(:workbench_tool_association, workbench: workbench, tool: tool)
+
+      {:ok, %{data: %{"forkWorkbench" => found}}} = run_query("""
+        mutation WorkbenchFork($id: ID!, $name: String!) {
+          forkWorkbench(id: $id, name: $name) {
+            id
+            name
+            tools { id }
+          }
+        }
+      """, %{"id" => workbench.id, "name" => "forked"}, %{current_user: admin_user()})
+
+      refute found["id"] == workbench.id
+      assert found["name"] == "forked"
+      assert Enum.map(found["tools"], & &1["id"]) == [tool.id]
+      assert refetch(workbench)
+    end
+  end
+
   describe "deleteWorkbench" do
     test "it can delete a workbench" do
       workbench = insert(:workbench)

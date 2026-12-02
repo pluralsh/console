@@ -3,6 +3,7 @@ defmodule Console.AI.Tools.Workbench.Codemode do
   alias Console.AI.Tools.Workbench.OutputType
   alias Console.AI.Tools.Workbench.Output
   alias Console.AI.Tool
+  alias Console.Schema.{Workbench, WorkbenchJob}
   alias Console.AI.Workbench.{Filesystem, SandboxPool}
 
   require EEx
@@ -15,8 +16,18 @@ defmodule Console.AI.Tools.Workbench.Codemode do
     field(:tools, {:array, :map}, virtual: true)
     field(:policies, {:array, :map}, virtual: true)
     field(:workbench_id, :binary_id, virtual: true)
+    field(:max_memory, :integer, virtual: true)
     field(:python, :string)
   end
+
+  @doc "Builds the sandbox tool for a job, applying its workbench's sandbox limits"
+  @spec new(WorkbenchJob.t, keyword) :: %__MODULE__{}
+  def new(%WorkbenchJob{workbench_id: wid} = job, attrs \\ []) do
+    struct(__MODULE__, Keyword.merge([tools: [], workbench_id: wid, max_memory: max_memory(job)], attrs))
+  end
+
+  defp max_memory(%WorkbenchJob{workbench: %Workbench{} = workbench}), do: Workbench.sandbox_memory(workbench)
+  defp max_memory(_), do: Workbench.sandbox_memory(nil)
 
   def name(_), do: "python_sandbox"
   def description(%__MODULE__{tools: tools, workbench_id: wid}) do
@@ -38,7 +49,7 @@ defmodule Console.AI.Tools.Workbench.Codemode do
     |> validate_required([:python])
   end
 
-  def implement(%__MODULE__{tools: tools, policies: policies, python: python, workbench_id: wid}) do
+  def implement(%__MODULE__{tools: tools, policies: policies, python: python, workbench_id: wid} = codemode) do
     SandboxPool.run(fn ->
       ExMonty.Sandbox.run(
         python,
@@ -49,8 +60,8 @@ defmodule Console.AI.Tools.Workbench.Codemode do
           limits: %{
             # execution-time budget (always enforced)
             max_duration_secs: 60.0,
-            # ~100MB memory limit (see note below)
-            max_memory: 100_000_000,
+            # per-workbench memory limit, see Workbench.sandbox_memory/1
+            max_memory: codemode.max_memory || Workbench.sandbox_memory(nil),
             # call stack depth limit
             max_recursion_depth: 100
           }
