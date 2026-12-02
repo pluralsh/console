@@ -8,6 +8,7 @@ metadata:
   namespace: {{ $ns }}
   labels:
     {{- include "substrate.labels" . | nindent 4 }}
+automountServiceAccountToken: false
 ---
 apiVersion: v1
 kind: ConfigMap

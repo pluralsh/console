@@ -14,7 +14,12 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-const assetsPrefix = "microvm-assets"
+const (
+	assetsPrefix = "microvm-assets"
+
+	upperDiskAsset = "rootfs-upper-disk"
+	upperDiskFile  = "upper-disk.ext4.zst"
+)
 
 // assetFiles maps each asset key in the SandboxConfig to the file assembled locally.
 var assetFiles = map[string]string{
@@ -22,6 +27,26 @@ var assetFiles = map[string]string{
 	"virtiofsd":        "virtiofsd",
 	"kata-kernel":      "vmlinux",
 	"kata-image":       "rootfs.img",
+	upperDiskAsset:     upperDiskFile,
+}
+
+// optionalAssets may be missing from a SandboxConfig: Substrate releases before v1.1 pin no upper disk.
+var optionalAssets = map[string]bool{upperDiskAsset: true}
+
+// pinnedAssets returns the assetFiles entries the SandboxConfig pins a digest for, or an error if it misses a required
+// one.
+func pinnedAssets(arch string, digests map[string]string) (map[string]string, error) {
+	out := map[string]string{}
+	for key, file := range assetFiles {
+		if digests[key] == "" {
+			if optionalAssets[key] {
+				continue
+			}
+			return nil, fmt.Errorf("no pinned digest for %s/%s", arch, key)
+		}
+		out[key] = file
+	}
+	return out, nil
 }
 
 // loadDigests reads arch -> asset key -> sha256 from the default version of a SandboxConfig.
@@ -76,14 +101,13 @@ func (s *stager) stage(ctx context.Context, arch string, digests map[string]stri
 	if len(digests) == 0 {
 		return fmt.Errorf("no pinned digests for %s in the SandboxConfig", arch)
 	}
-	for key := range assetFiles {
-		if digests[key] == "" {
-			return fmt.Errorf("no pinned digest for %s/%s", arch, key)
-		}
+	assets, err := pinnedAssets(arch, digests)
+	if err != nil {
+		return err
 	}
 
 	missing := false
-	for key := range assetFiles {
+	for key := range assets {
 		ok, err := s.bucket.Exists(ctx, objectKey(arch, digests[key]))
 		if err != nil {
 			return fmt.Errorf("checking %s/%s: %w", arch, key, err)
@@ -109,7 +133,7 @@ func (s *stager) stage(ctx context.Context, arch string, digests map[string]stri
 	if err := assemble(ctx, s.releasesBase, dir, arch, s.kataVersion, s.chVersion); err != nil {
 		return err
 	}
-	for key, file := range assetFiles {
+	for key, file := range assets {
 		got, err := fileSHA256(filepath.Join(dir, file))
 		if err != nil {
 			return err
@@ -118,7 +142,7 @@ func (s *stager) stage(ctx context.Context, arch string, digests map[string]stri
 			return fmt.Errorf("%s/%s: sha256 is %s, the SandboxConfig pins %s; the release or --kata-version/--cloud-hypervisor-version do not match the chart", arch, key, got, digests[key])
 		}
 	}
-	for key, file := range assetFiles {
+	for key, file := range assets {
 		if err := s.upload(ctx, objectKey(arch, digests[key]), filepath.Join(dir, file)); err != nil {
 			return fmt.Errorf("uploading %s/%s: %w", arch, key, err)
 		}
