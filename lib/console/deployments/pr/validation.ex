@@ -74,11 +74,16 @@ defmodule Console.Deployments.Pr.Validation do
     end
   end
 
+  # compiled with Regex.compile, never ~r/#{r}/: interpolating into the sigil raises on an invalid pattern, which
+  # surfaced as "unknown error" from createPullRequest (Configuration rejects one on save now, but automations saved
+  # before that can still hold one)
   defp do_validate(%Configuration{type: :string, name: n, validation: %Validation{regex: r}}, val)
       when is_binary(r) and is_binary(val) do
-    case String.match?(val, ~r/#{r}/) do
-      true -> :ok
-      false -> {:error, ~s(field "#{n}" with value "#{val}" does not match regex #{r})}
+    with {:ok, regex} <- compile(n, r) do
+      case Regex.match?(regex, val) do
+        true -> :ok
+        false -> {:error, ~s(field "#{n}" with value "#{val}" does not match regex #{r})}
+      end
     end
   end
 
@@ -86,6 +91,14 @@ defmodule Console.Deployments.Pr.Validation do
     when is_binary(val) and byte_size(val) > 0, do: :ok
   defp do_validate(%Configuration{type: t, name: n}, val),
     do: {:error, ~s(field "#{n}" with value "#{inspect(val)}" does not match type #{String.upcase(to_string(t))})}
+
+  defp compile(name, regex) do
+    case Regex.compile(regex) do
+      {:ok, compiled} -> {:ok, compiled}
+      {:error, {reason, at}} ->
+        {:error, ~s(field "#{name}" has an invalid validation regex #{regex}: #{reason} at position #{at}, fix it in the pr automation's configuration)}
+    end
+  end
 
   defp scope_query(:project), do: Project
   defp scope_query(:cluster), do: Cluster
