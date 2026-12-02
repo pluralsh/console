@@ -109,14 +109,25 @@ func New(cfg Config, deps Deps) *Warmer {
 func (w *Warmer) Run(ctx context.Context) error {
 	t := time.NewTicker(w.cfg.Interval)
 	defer t.Stop()
+	denied := false
 	for {
 		err := w.pass(ctx)
-		if c := status.Code(errors.Unwrap(err)); c == codes.PermissionDenied || c == codes.Unimplemented {
+		switch c := status.Code(errors.Unwrap(err)); {
+		case c == codes.Unimplemented:
 			w.deps.Log.Info("can't list Substrate workers; node warming disabled", "error", err.Error())
 			return nil
-		}
-		if err != nil && ctx.Err() == nil {
+		case c == codes.PermissionDenied:
+			// The operator grants the gateway global viewer (which listing workers needs) after it deploys the
+			// gateway, so a fresh install is denied until the DevboxRunner reconciles its atespace. Keep retrying.
+			if !denied {
+				w.deps.Log.Info("can't list Substrate workers yet; node warming waits for the gateway's global viewer grant", "error", err.Error())
+				denied = true
+			}
+		case err != nil && ctx.Err() == nil:
 			w.deps.Log.Info("node warming pass failed", "error", err.Error())
+		case err == nil && denied:
+			w.deps.Log.Info("can list Substrate workers; node warming enabled")
+			denied = false
 		}
 		select {
 		case <-ctx.Done():

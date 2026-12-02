@@ -475,6 +475,18 @@ func (c *ChangesCache) Invalidate(repos ...string) {
 	c.kick()
 }
 
+// InvalidateAll marks every checkout stale. After a memory restore the cache can't be trusted: the box was frozen
+// with the watch's events possibly still unread, and its home may have changed beside it.
+func (c *ChangesCache) InvalidateAll() {
+	c.mu.Lock()
+	for repo, st := range c.repos {
+		st.gen++
+		c.pending[repo] = true
+	}
+	c.mu.Unlock()
+	c.kick()
+}
+
 func (c *ChangesCache) kick() {
 	select {
 	case c.refresh <- struct{}{}:

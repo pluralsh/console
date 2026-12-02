@@ -110,7 +110,9 @@ export function DevboxNewSession({
               hydrating
                 ? hydrating.step === 'worktrees'
                   ? 'Waiting for the worktrees to be set up'
-                  : 'Waiting for the repositories to finish cloning'
+                  : hydrating.step === 'reading'
+                    ? 'Waiting for the repositories to be read'
+                    : 'Waiting for the repositories to finish cloning'
                 : live
                   ? `Tell ${agentLabel(agent)} what to do, / for commands or @ for files`
                   : 'You can start a session once the instance is running'

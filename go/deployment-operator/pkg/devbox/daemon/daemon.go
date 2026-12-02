@@ -83,9 +83,13 @@ type Daemon struct {
 	// epoch is the token this process last wrote to epochPath; see staleMemory.
 	epoch   string
 	restart sync.Once
-	started time.Time
-	image   *harness.ImageInfo
-	trustOK bool
+	// memMu guards memChecked and memStale (memoryCurrent).
+	memMu      sync.Mutex
+	memChecked time.Time
+	memStale   bool
+	started    time.Time
+	image      *harness.ImageInfo
+	trustOK    bool
 
 	events     *eventlog.Log
 	state      *statedb.DB
@@ -218,7 +222,7 @@ func New(cfg Config) (*Daemon, error) {
 		Head: d.events.Head, Transcript: d.transcript, Launcher: launcher{d}, Supervisor: d.sup, Clock: cfg.Clock, Log: d.log.With("component", "agents"),
 		MaxRunning: cfg.MaxRunningThreads, Endpoints: d.endpoints, Worktrees: d.ws.Worktrees,
 		Checkouts: d.ws.CheckoutInfo, ExtraMCPServers: d.extraMCPServers, ReviewClient: d.reviewClient(),
-		OnBusyChange: d.kickIdle})
+		OnBusyChange: d.kickIdle, MemoryCurrent: d.memoryCurrent})
 	d.prs = prs.New(prs.Options{
 		Checkouts: func(ctx context.Context) []*devboxv1.Checkout { return d.ws.List(ctx, true).GetCheckouts() },
 		Env:       d.baseEnv, Endpoints: d.endpoints, Client: d.reviewClient(), Harness: d.harness,
@@ -358,6 +362,9 @@ func (d *Daemon) Forward(sig syscall.Signal) { d.sup.Forward(sig) }
 // ---- event emission ----
 
 func (d *Daemon) emit(ev *devboxv1.DaemonEvent) {
+	if !d.memoryCurrent() {
+		return
+	}
 	if _, err := d.events.Append(ev); err != nil && !errors.Is(err, eventlog.ErrClosed) {
 		d.log.Error("event log append", "err", err)
 	}
@@ -595,6 +602,9 @@ func (d *Daemon) onRestore(skew time.Duration) {
 	d.log.Info("memory restore detected", "skew", skew.String())
 	d.idle.Reset()
 	d.home.reset(d.cfg.Clock.Now())
+	if d.files != nil && d.files.ChangesCache != nil {
+		d.files.ChangesCache.InvalidateAll()
+	}
 	d.mu.Lock()
 	d.restored = true
 	d.mu.Unlock()
@@ -683,6 +693,32 @@ func (d *Daemon) diskEpoch() string {
 func (d *Daemon) staleMemory() bool {
 	disk := d.diskEpoch()
 	return disk != "" && disk != d.epoch
+}
+
+// memoryCurrent is whether this process may write its state to the home: false, for good, once the box turns out
+// to have been restored from an older memory snapshot than the home's state (staleMemory), in which case the
+// daemon restarts to load the home. The epoch file is only read when the wall clock has jumped ahead of the
+// monotonic one since the last call, which is what a restore looks like, so the check costs nothing otherwise.
+// Writes run every few hundred milliseconds, well before the gateway's Initialize after a restore would notice.
+func (d *Daemon) memoryCurrent() bool {
+	now := time.Now()
+	d.memMu.Lock()
+	defer d.memMu.Unlock()
+	if d.memStale {
+		return false
+	}
+	prev := d.memChecked
+	d.memChecked = now
+	if !prev.IsZero() && now.Round(0).Sub(prev.Round(0))-now.Sub(prev) < time.Second {
+		return true
+	}
+	if d.staleMemory() {
+		d.memStale = true
+		d.log.Warn("the home has state this process never saw (the box was reverted to an earlier snapshot); not writing to it, and restarting to load it")
+		d.restart.Do(func() { go d.restartFromHome() })
+		return false
+	}
+	return true
 }
 
 func (d *Daemon) renewEpoch() error {

@@ -158,6 +158,27 @@ defmodule Console.Devboxes.ThreadsTest do
       {:ok, _} = Threads.send_prompt(thread.id, "do it", thread.user)
     end
 
+    test "a prompt the box queues is on the thread's queue at once" do
+      thread = owned_thread()
+      expect(Control.Test, :send_prompt, fn _, _, _, _ ->
+        {:ok, %{prompt_id: "p-1", disposition: :PROMPT_DISPOSITION_QUEUED, message_id: "prompt-p-1"}}
+      end)
+
+      {:ok, updated} = Threads.send_prompt(thread.id, "after this", thread.user)
+      assert [%{prompt_id: "p-1", text: "after this"}] = updated.queued_prompts
+      assert [%{prompt_id: "p-1"}] = refetch(thread).queued_prompts
+    end
+
+    test "a prompt the box sends right away isn't queued" do
+      thread = owned_thread()
+      expect(Control.Test, :send_prompt, fn _, _, _, _ ->
+        {:ok, %{prompt_id: "p-2", disposition: :PROMPT_DISPOSITION_SENT, message_id: "prompt-p-2"}}
+      end)
+
+      {:ok, updated} = Threads.send_prompt(thread.id, "now", thread.user)
+      assert updated.queued_prompts in [nil, []]
+    end
+
     @tag :tmp_dir
     test "it sends attachments, and a prompt can be attachments alone", %{tmp_dir: dir} do
       thread = owned_thread()

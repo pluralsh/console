@@ -571,7 +571,7 @@ defmodule Console.AI.Workbench.Engine do
       },
       %Subagent{subagents: subagents},
       %FetchNotes{job: job},
-      %Codemode{tools: [], workbench_id: job.workbench_id},
+      Codemode.new(job),
       %PullRequests{job: job},
       Notes,
       %Complete{job: job, user: env.user},

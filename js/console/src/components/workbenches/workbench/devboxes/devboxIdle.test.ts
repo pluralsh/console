@@ -40,6 +40,16 @@ describe('hydrationProgress', () => {
     expect(busyReasonLabel(cloning)).toBe('cloning repositories')
   })
 
+  it('reads the repositories being read after cloning', () => {
+    const reading = hydrating('reading repositories 7/23')
+    expect(hydrationProgress({ busyReasons: [reading] })).toEqual({
+      step: 'reading',
+      done: 7,
+      total: 23,
+    })
+    expect(busyReasonLabel(reading)).toBe('reading repositories')
+  })
+
   it('reads the worktrees prepared after cloning', () => {
     const preparing = hydrating('preparing worktrees 5/23')
     expect(hydrationProgress({ busyReasons: [preparing] })).toEqual({

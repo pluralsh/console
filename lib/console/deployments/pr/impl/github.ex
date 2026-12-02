@@ -7,23 +7,53 @@ defmodule Console.Deployments.Pr.Impl.Github do
 
   @behaviour Console.Deployments.Pr.Dispatcher
 
+  # httpoison's 5s receive timeout is too tight for creating pull requests on large repos
+  @http_options [recv_timeout: :timer.seconds(60), timeout: :timer.seconds(15)]
+  @transient_errors ~w(closed timeout connect_timeout econnreset)a
+  @create_attempts 3
+  @retry_backoff 250
+
   def create(pr, branch, ctx, labels \\ []) do
     with {:ok, client} <- client(pr),
          {:ok, owner, repo} <- identifier(pr),
-         {:ok, title, body} <- description(pr, ctx) do
-      Tentacat.Pulls.create(client, owner, repo, Map.merge(%{
-        head: branch,
-        title: title,
-        body: body,
-        base: pr.branch || "main",
-      }, if(pr.draft, do: %{draft: true}, else: %{})))
-      |> case do
-        {_, %{"html_url" => url} = result, _} ->
-          maybe_add_labels(client, owner, repo, result["number"], labels)
-          {:ok, %{title: title, url: url, body: body, ref: branch, base: pr.branch || "main", owner: owner(result)}}
-        {_, body, _} -> {:error, "failed to create pull request: #{Jason.encode!(body)}"}
-      end
+         {:ok, title, body} <- description(pr, ctx),
+         {:ok, %{"html_url" => url} = result} <- create_pull(client, owner, repo, Map.merge(%{
+            head: branch,
+            title: title,
+            body: body,
+            base: pr.branch || "main",
+          }, if(pr.draft, do: %{draft: true}, else: %{}))) do
+      maybe_add_labels(client, owner, repo, result["number"], labels)
+      {:ok, %{title: title, url: url, body: body, ref: branch, base: pr.branch || "main", owner: owner(result)}}
     end
+  end
+
+  # tentacat raises on transport errors, and a dropped connection or timeout can still have created the pull request.
+  # So transient failures are retried, and a retry github rejects as a duplicate adopts the open pull request for
+  # the branch, which the earlier attempt most likely created.
+  defp create_pull(client, owner, repo, attrs, attempt \\ 1) do
+    case safe_request(fn -> Tentacat.Pulls.create(client, owner, repo, attrs) end) do
+      {_, %{"html_url" => _} = result, _} -> {:ok, result}
+      {422, body, _} when attempt > 1 -> existing_pull(client, owner, repo, attrs, body)
+      {:error, %HTTPoison.Error{reason: reason}} when reason in @transient_errors and attempt < @create_attempts ->
+        :timer.sleep(@retry_backoff * attempt)
+        create_pull(client, owner, repo, attrs, attempt + 1)
+      {:error, %HTTPoison.Error{reason: reason}} -> {:error, "failed to create pull request: #{inspect(reason)}"}
+      {_, body, _} -> {:error, "failed to create pull request: #{Jason.encode!(body)}"}
+    end
+  end
+
+  defp existing_pull(client, owner, repo, %{head: head, base: base}, create_error) do
+    case safe_request(fn -> Tentacat.Pulls.filter(client, owner, repo, %{head: "#{owner}:#{head}", base: base, state: "open"}) end) do
+      {200, [%{"html_url" => _} = result | _], _} -> {:ok, result}
+      _ -> {:error, "failed to create pull request: #{Jason.encode!(create_error)}"}
+    end
+  end
+
+  defp safe_request(fun) do
+    fun.()
+  rescue
+    e in HTTPoison.Error -> {:error, e}
   end
 
   def webhook(%ScmConnection{} = conn, %ScmWebhook{owner: owner, hmac: hmac} = hook) do
@@ -236,7 +266,7 @@ defmodule Console.Deployments.Pr.Impl.Github do
       {:ok, url, token} -> {:ok, Tentacat.Client.new(%{access_token: token}, url)}
       err -> err
     end
-    |> add_opts(request_options(pr))
+    |> add_opts(request_options(pr) ++ @http_options)
   end
 
   defp fetch_app_token(url, %PrAutomation{connection: %ScmConnection{} = conn}),

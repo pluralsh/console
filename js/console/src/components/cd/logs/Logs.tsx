@@ -5,10 +5,13 @@ import {
   SearchIcon,
   Tooltip,
 } from '@pluralsh/design-system'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { POLL_INTERVAL } from 'components/cluster/constants'
-import { useLogLevelsEnabled } from 'components/contexts/DeploymentSettingsContext'
+import {
+  useLogLevelsEnabled,
+  useLogsLokiLike,
+} from 'components/contexts/DeploymentSettingsContext'
 import { useThrottle } from 'components/hooks/useThrottle'
 import { GqlError } from 'components/utils/Alert'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
@@ -43,6 +46,23 @@ export type LogsTimeRange = {
 }
 
 const LOG_PAGE_SIZE = 100
+const DAY_SECONDS = 24 * 60 * 60
+
+const HISTOGRAM_TOAST_KEY = 'plural:logs-histogram-disabled-toast'
+const HISTOGRAM_TOAST_COOLDOWN_MS = 3 * 60 * 60 * 1000
+
+// Returns true at most once per cooldown window, persisted across remounts/reloads.
+function shouldShowHistogramToast() {
+  try {
+    const last = Number(localStorage.getItem(HISTOGRAM_TOAST_KEY))
+    const nowMs = Date.now()
+    if (last && nowMs - last < HISTOGRAM_TOAST_COOLDOWN_MS) return false
+    localStorage.setItem(HISTOGRAM_TOAST_KEY, String(nowMs))
+  } catch {
+    // storage unavailable: fall through and show the toast
+  }
+  return true
+}
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 const LOG_RANGE_PRESETS = TIME_RANGE_PRESETS.filter(
@@ -77,6 +97,24 @@ export function Logs({
   const [following, setFollowing] = useState(true)
   const polling = range.live && following
   const durationSeconds = Math.round(rangeDurationMs(range) / 1000)
+
+  // Text filters over long ranges force expensive loki aggregations, so the
+  // histogram is disabled until the range is narrowed.
+  const lokiLike = useLogsLokiLike()
+  const histogramDisabled =
+    lokiLike && !!throttledQ.trim() && durationSeconds > DAY_SECONDS
+  useEffect(() => {
+    if (!histogramDisabled || !shouldShowHistogramToast()) return
+    popToast({
+      content: `Histogram disabled for text filters over ranges longer than 1 day. ${
+        levelsEnabled
+          ? 'Select levels, which are already indexed, to identify a smaller time range to search within.'
+          : 'Enable detected levels in your log settings to filter these searches efficiently by level.'
+      } You can also clear the text filter or shorten the time range to restore it.`,
+      severity: 'info',
+      delayTimeout: 6000,
+    })
+  }, [histogramDisabled, levelsEnabled, popToast])
 
   const time = useMemo<LogTimeRange>(
     () =>
@@ -194,12 +232,19 @@ export function Logs({
             width={300}
           />
           <Tooltip
-            label={showMetricsChart ? 'Hide histogram' : 'Show histogram'}
+            label={
+              histogramDisabled
+                ? 'Histogram disabled for text filters over 1 day'
+                : showMetricsChart
+                  ? 'Hide histogram'
+                  : 'Show histogram'
+            }
             placement="top"
           >
             <ChartToggleSC
               type="button"
-              aria-pressed={showMetricsChart}
+              aria-pressed={showMetricsChart && !histogramDisabled}
+              disabled={histogramDisabled}
               aria-label={
                 showMetricsChart ? 'Hide histogram' : 'Show histogram'
               }
@@ -222,7 +267,7 @@ export function Logs({
           overflow="hidden"
         >
           <LogsBodySC>
-            {showMetricsChart && (
+            {showMetricsChart && !histogramDisabled && (
               <LogsMetricsChart
                 clusterId={clusterId}
                 serviceId={serviceId}

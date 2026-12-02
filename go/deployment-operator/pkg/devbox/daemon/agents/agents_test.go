@@ -563,9 +563,18 @@ func TestBackgroundTaskKeepsTheBoxAwakeAfterTheTurn(t *testing.T) {
 			t.Fatalf("async task updates leaked into the transcript as %s", key)
 		}
 	}
+	// the thread's row carries the task too, so console shows the thread as still running
+	work := h.thread("t1").GetForeground().GetBackgroundWork().GetListValue().GetValues()
+	if len(work) != 1 || work[0].GetStructValue().GetFields()["label"].GetStringValue() != "npm run build" ||
+		work[0].GetStructValue().GetFields()["id"].GetStringValue() != "bg-1" {
+		t.Fatalf("thread row background work = %v", h.thread("t1").GetForeground().GetBackgroundWork())
+	}
 
 	h.prompt(t, s, "p2", "background-task-end")
 	eventually(t, "task end", func() bool { return len(tasks()) == 0 })
+	eventually(t, "row background work cleared", func() bool {
+		return h.thread("t1").GetForeground().GetBackgroundWork() == nil
+	})
 }
 
 func TestUnannouncedAgentTurnRunsTheThread(t *testing.T) {

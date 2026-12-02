@@ -667,6 +667,34 @@ func TestBusyBoxRefusesAutomaticSuspends(t *testing.T) {
 	}
 }
 
+// A box that can't answer PrepareSuspend in time may be busy (a build saturating it): an automatic suspend waits
+// for the next request rather than cutting it off, while the user's own suspend still goes through.
+func TestAutomaticSuspendWaitsWhenTheBoxCantAnswer(t *testing.T) {
+	h := newHarness(t, nil)
+	inst := h.running("inst-1")
+	h.daemon.mu.Lock()
+	h.daemon.prepareErr = status.Error(codes.Unavailable, "deadline exceeded")
+	h.daemon.mu.Unlock()
+
+	for _, reason := range []devboxv1.SuspendReason{devboxv1.SuspendReason_SUSPEND_REASON_IDLE, devboxv1.SuspendReason_SUSPEND_REASON_MAX_CONTINUOUS_AWAKE} {
+		resp, err := h.g.SuspendInstance(context.Background(), &devboxv1.InstanceActionRequest{InstanceId: "inst-1", Reason: reason})
+		if err != nil || resp.GetStatus() != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
+			t.Fatalf("%s suspend of a box that couldn't answer = %v, %v", reason, resp, err)
+		}
+	}
+	if st := h.ate.State(testAtespace, "dbx-inst-1"); st != ateapi.ActorState_ACTOR_STATE_RUNNING {
+		t.Fatalf("actor %s after unconfirmed automatic suspends", st)
+	}
+
+	resp, err := h.g.SuspendInstance(context.Background(), &devboxv1.InstanceActionRequest{InstanceId: "inst-1", Reason: devboxv1.SuspendReason_SUSPEND_REASON_USER})
+	if err != nil || resp.GetStatus() != devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED {
+		t.Fatalf("user suspend = %v, %v", resp, err)
+	}
+	if inst.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED {
+		t.Fatalf("status %s", inst.status())
+	}
+}
+
 func TestSuspendRequestedEvent(t *testing.T) {
 	h := newHarness(t, nil)
 	inst := h.running("inst-1")

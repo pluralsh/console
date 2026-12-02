@@ -451,6 +451,11 @@ func (g *Gateway) suspendLocked(ctx context.Context, inst *Instance, reason devb
 		case status.Code(err) == codes.FailedPrecondition && automatic(reason):
 			g.log.Info("box refused an automatic suspend; it stays running", "instance", inst.ID, "reason", reason, "why", status.Convert(err).Message())
 			return devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING, nil
+		case err != nil && automatic(reason):
+			// A box too loaded to answer in time is the one most likely to be busy: an automatic suspend it couldn't
+			// confirm waits for the next request (the daemon repeats an idle one, the backstop the ceiling).
+			g.log.Error(err, "PrepareSuspend failed; not suspending automatically", "instance", inst.ID, "reason", reason)
+			return devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING, nil
 		case err != nil:
 			g.log.Error(err, "PrepareSuspend failed; suspending anyway", "instance", inst.ID, "reason", reason)
 		default:

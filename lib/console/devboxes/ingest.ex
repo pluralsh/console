@@ -370,7 +370,7 @@ defmodule Console.Devboxes.Ingest do
       foreground_state: enum(Acp.get(foreground, :state), "foreground_state_kind_"),
       stop_reason: blank(Acp.get(foreground, :stop_reason)),
       error: mapify(Acp.get(foreground, :error)),
-      background_work: wrap(Acp.get(foreground, :background_work)),
+      background_work: background_work(Acp.get(foreground, :background_work)),
       billing: usage && billing(Acp.get(usage, :billing)),
       revision: attrs[:revision],
       config_options: attrs[:config_options] && Enum.map(attrs[:config_options], &config_option/1),
@@ -387,6 +387,7 @@ defmodule Console.Devboxes.Ingest do
     session
     |> Map.put_new(:error, nil)
     |> Map.put_new(:stop_reason, nil)
+    |> Map.put_new(:background_work, nil)
   end
   defp clear_foreground(session, _), do: session
 
@@ -959,6 +960,10 @@ defmodule Console.Devboxes.Ingest do
   defp mapify(%{} = map), do: Map.new(map, fn {k, v} -> {k, mapify(v)} end)
   defp mapify(l) when is_list(l), do: Enum.map(l, &mapify/1)
   defp mapify(v), do: v
+
+  # stored as nil when there's none, so "has background work" is a null check (DevboxInstanceSession.stage/1)
+  defp background_work(work) when work in [nil, false, "", [], %{}], do: nil
+  defp background_work(work), do: wrap(work)
 
   defp wrap(nil), do: nil
   defp wrap(%{} = m), do: mapify(m)

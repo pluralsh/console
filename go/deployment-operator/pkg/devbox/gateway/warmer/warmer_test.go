@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/go-logr/logr"
 	"google.golang.org/grpc/codes"
@@ -30,13 +31,21 @@ type fakeActors struct {
 	resumeErr error
 	listErr   error
 	deleteErr error
+	// onList runs after the n-th ListWorkers call (from 1), before it returns.
+	onList func(n int)
+	lists  int
 
 	boots   []actors.Spec
 	deleted []string
 }
 
 func (f *fakeActors) ListWorkers(context.Context) ([]*ateapi.Worker, error) {
-	return f.workers, f.listErr
+	f.lists++
+	err := f.listErr
+	if f.onList != nil {
+		f.onList(f.lists)
+	}
+	return f.workers, err
 }
 
 func (f *fakeActors) ListActors(context.Context, string) ([]*ateapi.Actor, error) {
@@ -316,8 +325,8 @@ func TestRetriesAFailedDeleteNextPass(t *testing.T) {
 	}
 }
 
-func TestRunStopsWithoutPermissionToListWorkers(t *testing.T) {
-	f := &fakeActors{listErr: status.Error(codes.PermissionDenied, "nope")}
+func TestRunStopsWhenListingWorkersIsUnimplemented(t *testing.T) {
+	f := &fakeActors{listErr: status.Error(codes.Unimplemented, "nope")}
 	w := newWarmer(f)
 	if err := w.Run(context.Background()); err != nil {
 		t.Fatal(err)
@@ -356,5 +365,32 @@ func TestSeedsTheHomeOfAWarmActorOfASeededRevision(t *testing.T) {
 	mustPass(t, w)
 	if len(f.boots) != 1 || len(h.seeded) != 1 {
 		t.Fatalf("boots %d seeded %v, want no warm actor created without the driver", len(f.boots), h.seeded)
+	}
+}
+
+// The operator grants the gateway global viewer after deploying it, so the first passes of a fresh install are
+// denied; the warmer must keep going until the grant lands.
+func TestRunRetriesWithoutPermissionToListWorkers(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := &fakeActors{listErr: status.Error(codes.PermissionDenied, "nope")}
+	f.onList = func(n int) {
+		switch n {
+		case 2:
+			f.listErr = nil
+		case 3:
+			cancel()
+		}
+	}
+	w := newWarmer(f)
+	w.cfg.Interval = time.Millisecond
+	if err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.lists < 3 {
+		t.Fatalf("listed workers %d times, want the warmer to retry past PermissionDenied", f.lists)
+	}
+	if !w.seeded {
+		t.Fatal("warmer never completed a pass after the grant")
 	}
 }
