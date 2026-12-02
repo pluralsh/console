@@ -174,7 +174,7 @@ already have the roles and schema `ate-setup`'s bootstrap creates.
   when they start, and the JuiceFS and ZeroFS node pods update `OnDelete`. To change them, including
   upgrading from 0.1.1 or earlier (fixed `rustfsadmin`/`rustfsadmin` unless you set others) to generated
   ones: suspend active devboxes first, upgrade, then replace the JuiceFS and ZeroFS node pods; the upgrade
-  restarts the rest. To upgrade without that, set both keys to the ones the install already uses. RustFS has one replica, so snapshots share the node's disk.
+  restarts the rest. A changed key with the same Secret name (say, after deleting `rustfs-generated-credentials` to rotate it) restarts nothing: also `kubectl rollout restart` the `rustfs` and Substrate Deployments. To upgrade without that, set both keys to the ones the install already uses. RustFS has one replica, so snapshots share the node's disk.
 
 ## Devbox settings
 

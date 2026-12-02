@@ -33,7 +33,7 @@ See the [Agent API reference](/api-reference/kubernetes/agent-api-reference#devb
 
 ## Cluster setup
 
-Devboxes run on Agent Substrate, which the `agent-substrate` Helm chart installs. Some runner fields use Substrate preview features. The chart turns on the ones devboxes need, so there's nothing to set:
+Devboxes run on Agent Substrate, which the `agent-substrate` Helm chart installs. Some runner fields use Substrate preview features. The chart turns on the gates devboxes need, but `Block` homes, the default, also need `block.enabled=true` on the chart (with a CSI driver that supports VolumeSnapshots); without it, set `spec.home.storage: Snapshot`:
 
 | Runner fields | Preview gate | Turned on |
 |---|---|---|
