@@ -5,6 +5,7 @@ import {
   FormField,
   ListBoxItem,
   Select,
+  Switch,
 } from '@pluralsh/design-system'
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
@@ -34,13 +35,19 @@ import { mapExistingNodes } from 'utils/graphql'
 import { isNonNullable } from 'utils/isNonNullable'
 import { WorkbenchEmptyState } from '../../common/WorkbenchEmptyState'
 import {
+  AGENT_PROVIDER,
   defaultBillingFrom,
+  linkedAgentsFrom,
+  PROVIDER_PLAN,
   useAgentCredentials,
   useWorkbenchAllowsSubscriptions,
 } from './devboxCredentials'
 import { devboxSizing } from './devboxSizing'
 import {
+  agentLabel,
+  DevboxStartValues,
   defaultStartValues,
+  findAgent,
   toInstanceAttributes,
   validateStartValues,
 } from './devboxStartForm'
@@ -52,6 +59,9 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [deleting, setDeleting] = useState(false)
+  const [billingChoice, setBillingChoice] = useState<
+    DevboxStartValues['billing']
+  >({})
 
   const { data, loading, error } = useWorkbenchDevboxesQuery({
     variables: { id: workbenchId },
@@ -121,11 +131,17 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
     ...defaultStartValues(
       box,
       data?.workbench?.configuration?.coding?.repositories,
-      allowsSubscriptions ? defaultBillingFrom(credentials.credentials) : {}
+      allowsSubscriptions
+        ? { ...defaultBillingFrom(credentials.credentials), ...billingChoice }
+        : {}
     ),
     snapshotId: snapshot?.id,
   }
   const invalid = Object.values(validateStartValues(values, box)).find(Boolean)
+  // the box's agents the owner linked a plan for, each switchable between it and the AI proxy
+  const planAgents = allowsSubscriptions
+    ? linkedAgentsFrom(credentials.credentials).filter((a) => findAgent(box, a))
+    : []
 
   const start = () => {
     if (invalid) return
@@ -249,6 +265,25 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
             </Flex>
           </FormField>
         )}
+        {planAgents.map((agent) => {
+          const provider = AGENT_PROVIDER[agent]
+          return (
+            provider && (
+              <Switch
+                key={agent}
+                checked={values.billing[agent] === 'subscription'}
+                onChange={(on) =>
+                  setBillingChoice((b) => ({
+                    ...b,
+                    [agent]: on ? 'subscription' : 'proxy',
+                  }))
+                }
+              >
+                Run {agentLabel(agent)} on my {PROVIDER_PLAN[provider]}
+              </Switch>
+            )
+          )
+        })}
         <Flex justify="flex-end">
           <Button
             loading={createState.loading || restoreState.loading}

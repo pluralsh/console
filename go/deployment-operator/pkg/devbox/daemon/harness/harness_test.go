@@ -154,6 +154,16 @@ func TestClaudeSubscriptionIgnoresProxyModels(t *testing.T) {
 	envIs(t, spec.Env, "ANTHROPIC_MODEL", "opus")
 }
 
+// "default" is Claude Code's ACP alias for the account's own default model, not a model id the API knows
+func TestClaudeDefaultAliasLeavesModelUnset(t *testing.T) {
+	launch := &devboxv1.AgentLaunch{Agent: devboxv1.AgentType_AGENT_TYPE_CLAUDE, Billing: devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION}
+	spec, err := testConfig(t).Spec(launch, proxyEndpoints, "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	envIs(t, spec.Env, "ANTHROPIC_MODEL", "")
+}
+
 func TestCodexDefaultsToProxyModel(t *testing.T) {
 	launch := &devboxv1.AgentLaunch{
 		Agent:       devboxv1.AgentType_AGENT_TYPE_CODEX,

@@ -362,7 +362,8 @@ func (c *Config) claudeSpec(set func(kv ...string), d agentDefaults, subscriptio
 	if m := aliases["haiku"]; m != "" {
 		set("ANTHROPIC_SMALL_FAST_MODEL", m)
 	}
-	if bootModel != "" {
+	// "default" is Claude Code's ACP alias for the account's default model; as ANTHROPIC_MODEL it's sent verbatim
+	if bootModel != "" && bootModel != "default" {
 		set(d.modelEnv, bootModel)
 	}
 	return c.syncClaudeAvailableModels(proxyModels.GetModels())
