@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   DevboxInteractionCard,
   elicitationContent,
+  multiChoices,
   recommendedFirst,
   validateElicitation,
 } from './DevboxInteractionCard'
@@ -303,5 +304,67 @@ describe('recommendedFirst', () => {
     const choices = [{ label: 'b' }, { label: 'a' }]
     expect(recommendedFirst(choices)).toEqual(choices)
     expect(recommendedFirst(undefined)).toBeUndefined()
+  })
+})
+
+describe('multi-select questions', () => {
+  // what claude-agent-acp sends for an AskUserQuestion with multiSelect
+  const multiSchema = {
+    properties: {
+      question_0: {
+        type: 'array',
+        title: 'Areas',
+        items: {
+          anyOf: [
+            { const: 'UI', title: 'UI' },
+            { const: 'API (Recommended)', title: 'API (Recommended)' },
+            { const: 'Docs', title: 'Docs' },
+          ],
+        },
+      },
+    },
+    required: ['question_0'],
+  }
+
+  it('offers the choices as checkboxes, recommended first', () => {
+    expect(
+      multiChoices(multiSchema.properties.question_0)?.map((c) => c.value)
+    ).toEqual(['API (Recommended)', 'UI', 'Docs'])
+    renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: multiSchema,
+      })
+    )
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3)
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('submits the picked choices as a list, and requires one', () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: multiSchema,
+      })
+    )
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByLabelText('Docs'))
+    fireEvent.click(screen.getByLabelText('UI'))
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).toHaveBeenCalledWith({
+      action: DevboxElicitationAction.Accept,
+      content: JSON.stringify({ question_0: ['UI', 'Docs'] }),
+    })
+  })
+
+  it('validates and encodes lists', () => {
+    expect(validateElicitation(multiSchema, { question_0: [] })).toEqual({
+      question_0: 'Pick at least one',
+    })
+    expect(elicitationContent(multiSchema, { question_0: ['UI'] })).toEqual({
+      question_0: ['UI'],
+    })
+    expect(elicitationContent(multiSchema, { question_0: [] })).toEqual({})
   })
 })

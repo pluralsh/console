@@ -285,6 +285,15 @@ type SchemaProperty = {
   enum?: string[]
   enumNames?: string[]
   oneOf?: { const: string; title?: string }[]
+  // a multi-select question (Claude's AskUserQuestion with multiSelect): an array of choices
+  items?: {
+    enum?: string[]
+    enumNames?: string[]
+    anyOf?: { const: string; title?: string }[]
+    oneOf?: { const: string; title?: string }[]
+  }
+  minItems?: number
+  maxItems?: number
   format?: string
   minimum?: number
   maximum?: number
@@ -298,8 +307,34 @@ type ElicitationSchema = {
   required?: string[]
 }
 
-type FormValue = string | boolean
+type FormValue = string | boolean | string[]
 type FormValues = Record<string, FormValue>
+
+type Choice = { value: string; label: string }
+
+// a single choice's options: enum (with enumNames) or oneOf
+function singleChoices(prop: SchemaProperty): Choice[] | undefined {
+  return recommendedFirst(
+    prop.enum
+      ? prop.enum.map((v, i) => ({ value: v, label: prop.enumNames?.[i] ?? v }))
+      : prop.oneOf?.map((o) => ({ value: o.const, label: o.title ?? o.const }))
+  )
+}
+
+// a multi-select's options: the items' enum, anyOf or oneOf
+export function multiChoices(prop: SchemaProperty): Choice[] | undefined {
+  if (prop.type !== 'array' || !prop.items) return undefined
+  const { items } = prop
+  const options = items.anyOf ?? items.oneOf
+  return recommendedFirst(
+    items.enum
+      ? items.enum.map((v, i) => ({
+          value: v,
+          label: items.enumNames?.[i] ?? v,
+        }))
+      : options?.map((o) => ({ value: o.const, label: o.title ?? o.const }))
+  )
+}
 
 // agents mark the option they recommend with "(Recommended)" (Claude's AskUserQuestion asks for it, and to list it
 // first, which models don't reliably do); it leads the list whatever order it came in, the rest keep theirs
@@ -336,12 +371,21 @@ export function validateElicitation(
   const errors: Record<string, string> = {}
   for (const [key, prop] of fields) {
     const value = values[key]
-    const empty = value === undefined || value === ''
+    const empty =
+      value === undefined ||
+      value === '' ||
+      (Array.isArray(value) && value.length === 0)
     if (empty) {
-      if (required.has(key) && prop.type !== 'boolean') errors[key] = 'Required'
+      if (required.has(key) && prop.type !== 'boolean')
+        errors[key] = prop.type === 'array' ? 'Pick at least one' : 'Required'
       continue
     }
-    if (prop.type === 'number' || prop.type === 'integer') {
+    if (Array.isArray(value)) {
+      if (prop.minItems != null && value.length < prop.minItems)
+        errors[key] = `Pick at least ${prop.minItems}`
+      else if (prop.maxItems != null && value.length > prop.maxItems)
+        errors[key] = `Pick at most ${prop.maxItems}`
+    } else if (prop.type === 'number' || prop.type === 'integer') {
       const n = Number(value)
       if (!Number.isFinite(n)) errors[key] = 'Enter a number'
       else if (prop.type === 'integer' && !Number.isInteger(n))
@@ -369,7 +413,12 @@ export function elicitationContent(raw: unknown, values: FormValues) {
   const content: Record<string, unknown> = {}
   for (const [key, prop] of fields) {
     const value = values[key]
-    if (value === undefined || value === '') continue
+    if (
+      value === undefined ||
+      value === '' ||
+      (Array.isArray(value) && value.length === 0)
+    )
+      continue
     content[key] =
       prop.type === 'number' || prop.type === 'integer' ? Number(value) : value
   }
@@ -379,10 +428,13 @@ export function elicitationContent(raw: unknown, values: FormValues) {
 function initialValues(raw: unknown): FormValues {
   const values: FormValues = {}
   for (const [key, prop] of parseElicitationSchema(raw).fields) {
-    if (prop.default !== undefined)
+    if (Array.isArray(prop.default))
+      values[key] = prop.default.map((v) => `${v}`)
+    else if (prop.default !== undefined)
       values[key] =
         typeof prop.default === 'boolean' ? prop.default : `${prop.default}`
     else if (prop.type === 'boolean') values[key] = false
+    else if (prop.type === 'array') values[key] = []
   }
   return values
 }
@@ -423,17 +475,46 @@ function ElicitationForm({
           const set = (v: FormValue) => setValues((s) => ({ ...s, [key]: v }))
           const label = prop.title || key
           const err = touched ? errors[key] : undefined
-          const choices = recommendedFirst(
-            prop.enum
-              ? prop.enum.map((v, i) => ({
-                  value: v,
-                  label: prop.enumNames?.[i] ?? v,
-                }))
-              : prop.oneOf?.map((o) => ({
-                  value: o.const,
-                  label: o.title ?? o.const,
-                }))
-          )
+          const choices = singleChoices(prop)
+          const multi = multiChoices(prop)
+          if (multi) {
+            const picked = Array.isArray(values[key])
+              ? (values[key] as string[])
+              : []
+            const toggle = (v: string, on: boolean) =>
+              set(
+                on
+                  ? multi
+                      .map((c) => c.value)
+                      .filter((c) => c === v || picked.includes(c))
+                  : picked.filter((c) => c !== v)
+              )
+            return (
+              <FormField
+                key={key}
+                label={label}
+                required={required.has(key)}
+                hint={err ?? prop.description}
+                error={!!err}
+              >
+                <Flex
+                  direction="column"
+                  gap="xsmall"
+                >
+                  {multi.map((c) => (
+                    <Checkbox
+                      key={c.value}
+                      small
+                      checked={picked.includes(c.value)}
+                      onChange={(e) => toggle(c.value, e.target.checked)}
+                    >
+                      {c.label}
+                    </Checkbox>
+                  ))}
+                </Flex>
+              </FormField>
+            )
+          }
           if (prop.type === 'boolean')
             return (
               <Checkbox
