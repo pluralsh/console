@@ -7,12 +7,13 @@ import {
   IconFrame,
   ShrinkIcon,
   Spinner,
+  styledThemeDark,
 } from '@pluralsh/design-system'
 import { SelectElementIcon } from 'components/utils/icons/SelectElementIcon'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { Body2P, CaptionP } from 'components/utils/typography/Text'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import styled from 'styled-components'
+import styled, { ThemeProvider } from 'styled-components'
 import { DevboxUnavailable } from './DevboxUnavailable'
 import {
   devboxStreamSocketUrl,
@@ -90,7 +91,8 @@ function DesktopChrome({
               {opening && (
                 // lets clicks through, in case the black is a page after all
                 <OpeningSC role="status">
-                  <OpeningPillSC>
+                  {/* the box's screen is black whatever the console theme */}
+                  <ThemeProvider theme={styledThemeDark}>
                     <Body2P
                       as="span"
                       $color="text-xlight"
@@ -98,7 +100,7 @@ function DesktopChrome({
                     >
                       Opening the browser
                     </Body2P>
-                  </OpeningPillSC>
+                  </ThemeProvider>
                 </OpeningSC>
               )}
             </WindowSC>
@@ -644,15 +646,6 @@ const OpeningSC = styled.div({
   justifyContent: 'center',
   pointerEvents: 'none',
 })
-
-// a console surface, so the label reads on the box's black screen in either theme
-const OpeningPillSC = styled.div(({ theme }) => ({
-  padding: `${theme.spacing.small}px ${theme.spacing.large}px`,
-  borderRadius: theme.borderRadiuses.large,
-  border: theme.borders['fill-two'],
-  backgroundColor: theme.colors['fill-one'],
-  boxShadow: theme.boxShadows.moderate,
-}))
 
 const FrameSC = styled.div(({ theme }) => ({
   position: 'relative',
