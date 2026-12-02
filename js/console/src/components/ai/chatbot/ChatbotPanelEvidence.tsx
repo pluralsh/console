@@ -2,7 +2,7 @@ import { Divider, Flex } from '@pluralsh/design-system'
 import { Body1P, CaptionP } from 'components/utils/typography/Text'
 import { AiInsightEvidenceFragment, EvidenceType } from 'generated/graphql'
 import { isEmpty } from 'lodash'
-import { ReactElement, useMemo } from 'react'
+import { ReactElement } from 'react'
 import styled from 'styled-components'
 import { AlertsEvidencePanel } from '../insights/AlertEvidencePanel'
 import {
@@ -21,10 +21,7 @@ export function ChatbotPanelEvidence({
   evidence: AiInsightEvidenceFragment[]
   headerText?: string
 }) {
-  const aggregatedEvidence = useMemo(
-    () => aggregateInsightEvidence(evidence),
-    [evidence]
-  )
+  const aggregatedEvidence = aggregateInsightEvidence(evidence)
   return (
     <WrapperSC>
       <Divider backgroundColor="fill-three" />

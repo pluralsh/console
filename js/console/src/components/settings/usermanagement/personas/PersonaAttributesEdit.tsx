@@ -23,7 +23,7 @@ import { useUpdateState } from 'components/hooks/useUpdateState'
 import { PersonaConfiguration } from './PersonaConfiguration'
 
 import { mergeWith } from 'lodash'
-import { ComponentProps, SubmitEventHandler, useCallback, useMemo } from 'react'
+import { ComponentProps, SubmitEventHandler } from 'react'
 import { useTheme } from 'styled-components'
 import { deepOmitKey } from 'utils/deepOmitKey'
 
@@ -174,10 +174,7 @@ export function EditPersonaAttributesModal({
   onClose: () => void
 }) {
   const theme = useTheme()
-  const initialConfig = useMemo(
-    () => getFullConfig(persona?.configuration),
-    [persona?.configuration]
-  )
+  const initialConfig = getFullConfig(persona?.configuration)
 
   const {
     state: formState,
@@ -214,15 +211,12 @@ export function EditPersonaAttributesModal({
 
   const allowSubmit = hasUpdates && !!name
 
-  const onSubmit: SubmitEventHandler<HTMLElement> = useCallback(
-    (e) => {
-      e.preventDefault()
-      if (allowSubmit) {
-        mutation()
-      }
-    },
-    [allowSubmit, mutation]
-  )
+  const onSubmit: SubmitEventHandler<HTMLElement> = (e) => {
+    e.preventDefault()
+    if (allowSubmit) {
+      mutation()
+    }
+  }
 
   return (
     <Modal

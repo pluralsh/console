@@ -1,7 +1,7 @@
 import { useResizeObserver } from '@pluralsh/design-system'
 import usePersistedState from 'components/hooks/usePersistedState'
 import { clamp, isNil } from 'lodash'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 const STORAGE_KEY = 'chatbot-panel-width'
 
@@ -42,14 +42,11 @@ export function useResizablePane(
     minWidthPx,
     maxPanelWidth
   )
-  const setPanelWidth = useCallback(
-    (newWidth: number) =>
-      setCalculatedPanelWidthState(
-        // The maximum could be smaller than the minimum on narrow screens.
-        clamp(newWidth, minWidthPx, maxPanelWidth)
-      ),
-    [maxPanelWidth, minWidthPx, setCalculatedPanelWidthState]
-  )
+  const setPanelWidth = (newWidth: number) =>
+    setCalculatedPanelWidthState(
+      // The maximum could be smaller than the minimum on narrow screens.
+      clamp(newWidth, minWidthPx, maxPanelWidth)
+    )
 
   useEffect(() => {
     if (storedPanelWidth !== calculatedPanelWidth)

@@ -3,7 +3,7 @@ import {
   useGitRepositoriesQuery,
   useUpdateDeploymentSettingsMutation,
 } from 'generated/graphql'
-import { FormEventHandler, useCallback } from 'react'
+import { FormEventHandler } from 'react'
 import { useTheme } from 'styled-components'
 import { mapExistingNodes } from 'utils/graphql'
 
@@ -33,36 +33,33 @@ export function GlobalSettingsRepositories() {
   )
   const allowSubmit = formState.hasUpdates
 
-  const onSubmit = useCallback<FormEventHandler>(
-    (e) => {
-      e.preventDefault()
-      if (allowSubmit) {
-        updateSettings({
-          variables: {
-            attributes: {
-              artifactRepositoryId: formState.state.artifactRepositoryId,
-              deployerRepositoryId: formState.state.deployerRepositoryId,
-            },
+  const onSubmit: FormEventHandler = (e) => {
+    e.preventDefault()
+    if (allowSubmit) {
+      updateSettings({
+        variables: {
+          attributes: {
+            artifactRepositoryId: formState.state.artifactRepositoryId,
+            deployerRepositoryId: formState.state.deployerRepositoryId,
           },
-          onCompleted: (data) => {
-            const { artifactRepository, deployerRepository } =
-              data?.updateDeploymentSettings || {}
+        },
+        onCompleted: (data) => {
+          const { artifactRepository, deployerRepository } =
+            data?.updateDeploymentSettings || {}
 
-            formState.update({
-              ...(artifactRepository
-                ? { artifactRepositoryId: artifactRepository.id }
-                : {}),
-              ...(deployerRepository
-                ? { deployerRepositoryId: deployerRepository.id }
-                : {}),
-            })
-            refetch()
-          },
-        })
-      }
-    },
-    [allowSubmit, formState, refetch, updateSettings]
-  )
+          formState.update({
+            ...(artifactRepository
+              ? { artifactRepositoryId: artifactRepository.id }
+              : {}),
+            ...(deployerRepository
+              ? { deployerRepositoryId: deployerRepository.id }
+              : {}),
+          })
+          refetch()
+        },
+      })
+    }
+  }
 
   return (
     <ScrollablePage contentStyles={{ paddingTop: 0 }}>

@@ -11,7 +11,7 @@ import {
 import { TRUNCATE } from 'components/utils/truncate'
 import { Body2P } from 'components/utils/typography/Text'
 import { Body1P } from 'components/utils/typography/Text.tsx'
-import { useMemo } from 'react'
+
 import { useNavigate } from 'react-router-dom'
 import { getInfraResearchAbsPath } from 'routes/aiRoutesConsts.tsx'
 import styled, { useTheme } from 'styled-components'
@@ -34,10 +34,7 @@ export function ChatbotPanelInfraResearch() {
     pollInterval: POLL_INTERVAL,
   })
   const infraResearch = data?.infraResearch
-  const threads = useMemo(
-    () => data?.infraResearch?.threads?.filter(isNonNullable) ?? [],
-    [data]
-  )
+  const threads = data?.infraResearch?.threads?.filter(isNonNullable) ?? []
   const threadIdList = threads.map((thread) => thread.id)
 
   const isLoading = !data && loading

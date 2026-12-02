@@ -8,7 +8,7 @@ import {
   useUpdateDeploymentSettingsMutation,
 } from 'generated/graphql'
 import { upperFirst } from 'lodash'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { isNonNullable } from 'utils/isNonNullable'
 
@@ -55,34 +55,27 @@ function GlobalSettingsPermissionsCard({
   const [updateSettings, { loading, error }] =
     useUpdateDeploymentSettingsMutation()
 
-  const setBindings = useCallback<SetBindingsType>(
-    (bindings) => {
-      const finalBindings = bindings
-        .map((binding) => {
-          const { group, user } = binding || {}
+  const setBindings: SetBindingsType = (bindings) => {
+    const finalBindings = bindings
+      .map((binding) => {
+        const { group, user } = binding || {}
 
-          return group
-            ? { groupId: group.id }
-            : user
-              ? { userId: user.id }
-              : null
-        })
-        .filter(isNonNullable)
-      const bindingsKey = `${type}Bindings`
-
-      updateSettings({
-        variables: {
-          attributes: {
-            [bindingsKey]: finalBindings,
-          },
-        },
-        onCompleted: () => {
-          refetch()
-        },
+        return group ? { groupId: group.id } : user ? { userId: user.id } : null
       })
-    },
-    [refetch, type, updateSettings]
-  )
+      .filter(isNonNullable)
+    const bindingsKey = `${type}Bindings`
+
+    updateSettings({
+      variables: {
+        attributes: {
+          [bindingsKey]: finalBindings,
+        },
+      },
+      onCompleted: () => {
+        refetch()
+      },
+    })
+  }
   const bindings = deploymentSettings[`${type}Bindings`]
 
   return (

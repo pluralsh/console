@@ -11,7 +11,7 @@ import {
 } from 'generated/graphql'
 import mergeWith from 'lodash/mergeWith'
 import pick from 'lodash/pick'
-import { FormEvent, useMemo, useReducer, useState } from 'react'
+import { FormEvent, useReducer, useState } from 'react'
 import { useTheme } from 'styled-components'
 import { PartialDeep } from 'type-fest'
 import {
@@ -56,26 +56,15 @@ export function AISettingsProvider() {
   const [connectingProvider, setConnectingProvider] =
     useState<Nullable<AiProvider>>(null)
 
-  const unconfiguredProviders = useMemo(
-    () => getUnconfiguredProviders(ai),
-    [ai]
-  )
+  const unconfiguredProviders = getUnconfiguredProviders(ai)
 
-  const editValid = useMemo(
-    () =>
-      editingProvider
-        ? validateAttributes(enabled, editingProvider, providerSettings)
-        : false,
-    [enabled, editingProvider, providerSettings]
-  )
+  const editValid = editingProvider
+    ? validateAttributes(enabled, editingProvider, providerSettings)
+    : false
 
-  const connectValid = useMemo(
-    () =>
-      connectingProvider
-        ? validateAttributes(enabled, connectingProvider, providerSettings)
-        : false,
-    [enabled, connectingProvider, providerSettings]
-  )
+  const connectValid = connectingProvider
+    ? validateAttributes(enabled, connectingProvider, providerSettings)
+    : false
 
   const showMutationError = (error: Error) =>
     popToast({

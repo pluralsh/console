@@ -2,7 +2,7 @@ import { POLL_INTERVAL } from 'components/cluster/constants'
 import { GqlError } from 'components/utils/Alert'
 import { K8sRunJob } from 'components/utils/run-job/RunJob'
 import { useSentinelRunJobK8sJobQuery } from 'generated/graphql'
-import { useMemo } from 'react'
+
 import { useOutletContext } from 'react-router-dom'
 import { isNonNullable } from 'utils/isNonNullable'
 import { SentinelRunJobOutletCtxT } from './SentinelRunJob'
@@ -16,10 +16,7 @@ export function SentinelRunJobK8sJob() {
     pollInterval: POLL_INTERVAL,
   })
 
-  const pods = useMemo(
-    () => data?.sentinelRunJob?.job?.pods?.filter(isNonNullable) ?? [],
-    [data?.sentinelRunJob?.job?.pods]
-  )
+  const pods = data?.sentinelRunJob?.job?.pods?.filter(isNonNullable) ?? []
 
   if (error) return <GqlError error={error} />
 

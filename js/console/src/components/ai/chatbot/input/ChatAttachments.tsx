@@ -2,7 +2,7 @@ import { CloseIcon, PaperclipIcon, Tooltip } from '@pluralsh/design-system'
 import { FileTypeIcon } from 'components/utils/fileTree'
 import { AttachmentFragment } from 'generated/graphql'
 import { uniqBy } from 'lodash'
-import { ReactNode, useCallback, useEffect, useMemo } from 'react'
+import { ReactNode, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { getWorkbenchFilesAbsPath } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
@@ -31,9 +31,8 @@ export function usePendingAttachmentItems(
   files: File[],
   onChange: (files: File[]) => void
 ): AttachmentShelfItem[] {
-  const previews = useMemo(
-    () => files.map((f) => (isImageFile(f) ? URL.createObjectURL(f) : null)),
-    [files]
+  const previews = files.map((f) =>
+    isImageFile(f) ? URL.createObjectURL(f) : null
   )
 
   useEffect(
@@ -41,10 +40,8 @@ export function usePendingAttachmentItems(
     [previews]
   )
 
-  const remove = useCallback(
-    (key: string) => onChange(files.filter((f) => fileKey(f) !== key)),
-    [files, onChange]
-  )
+  const remove = (key: string) =>
+    onChange(files.filter((f) => fileKey(f) !== key))
 
   return files.map((file, i) => ({
     key: fileKey(file),

@@ -25,7 +25,7 @@ import {
   CaptionP,
 } from 'components/utils/typography/Text'
 import { PersonaConfigurationFragment } from 'generated/graphql'
-import { createContext, ReactNode, useContext, useMemo, useState } from 'react'
+import { createContext, ReactNode, useContext, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import {
@@ -145,7 +145,9 @@ export default function Settings() {
   const [startSlot, setStartSlot] = useState<HTMLDivElement | null>(null)
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null)
 
-  const pageHeaderContext = useMemo(() => ({ setHeaderContent }), [])
+  const pageHeaderContext = {
+    setHeaderContent,
+  }
 
   return (
     <PageWithSidebar

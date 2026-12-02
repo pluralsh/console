@@ -15,7 +15,7 @@ import {
 } from 'components/layout/PageToolbar'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { SubtabDirectory } from 'components/utils/SubTabs'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, Navigate, Outlet, useMatch } from 'react-router-dom'
 import {
   AI_ABS_PATH,
@@ -59,22 +59,19 @@ export function AI() {
   const showEnableAIDialog =
     aiEnabled === false && !dismissedAIDialog && !sessionDismissed
   const loading = useLoadingDeploymentSettings()
-  useSetBreadcrumbs(useMemo(() => getAIBreadcrumbs(tab), [tab]))
-  const directory: SubtabDirectory = useMemo(
-    () => [
-      { label: 'Agent runs', path: `${AI_ABS_PATH}/${AI_AGENT_RUNS_REL_PATH}` },
-      { label: 'Sentinels', path: `${AI_ABS_PATH}/${AI_SENTINELS_REL_PATH}` },
-      ...(confirmedNoWorkbenches
-        ? [
-            {
-              label: 'Chat threads',
-              path: `${AI_ABS_PATH}/${AI_THREADS_REL_PATH}`,
-            },
-          ]
-        : []),
-    ],
-    [confirmedNoWorkbenches]
-  )
+  useSetBreadcrumbs(getAIBreadcrumbs(tab))
+  const directory: SubtabDirectory = [
+    { label: 'Agent runs', path: `${AI_ABS_PATH}/${AI_AGENT_RUNS_REL_PATH}` },
+    { label: 'Sentinels', path: `${AI_ABS_PATH}/${AI_SENTINELS_REL_PATH}` },
+    ...(confirmedNoWorkbenches
+      ? [
+          {
+            label: 'Chat threads',
+            path: `${AI_ABS_PATH}/${AI_THREADS_REL_PATH}`,
+          },
+        ]
+      : []),
+  ]
 
   if (
     tab === AI_THREADS_REL_PATH &&

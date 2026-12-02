@@ -149,49 +149,41 @@ export function useMentionDataSources({
   })
   const repositoryData = repoCur || repoPrev
 
-  const clusters = useMemo<ClusterChipAttrs[]>(
-    () =>
-      mapExistingNodes(clusterData?.clusters)
-        .filter((n) => !!n.id)
-        .map(({ id, name, handle, distro, provider }) => ({
-          kind: MentionKind.Cluster,
-          'item-id': id,
-          'item-name': name ?? '',
-          handle,
-          distro,
-          provider: provider?.cloud ?? undefined,
-        })),
-    [clusterData]
-  )
+  const clusters: ClusterChipAttrs[] = mapExistingNodes(clusterData?.clusters)
+    .filter((n) => !!n.id)
+    .map(({ id, name, handle, distro, provider }) => ({
+      kind: MentionKind.Cluster,
+      'item-id': id,
+      'item-name': name ?? '',
+      handle,
+      distro,
+      provider: provider?.cloud ?? undefined,
+    }))
 
-  const services = useMemo<ServiceChipAttrs[]>(
-    () =>
-      mapExistingNodes(serviceData?.serviceDeployments)
-        .filter((n) => !!n.id)
-        .map((n) => ({
-          kind: MentionKind.Service,
-          'item-id': n.id,
-          'item-name': n.name,
-          namespace: n.namespace ?? undefined,
-          'cluster-id': n.cluster?.id ?? undefined,
-          'cluster-name': n.cluster?.name ?? undefined,
-          'cluster-handle': n.cluster?.handle ?? undefined,
-        })),
-    [serviceData]
+  const services: ServiceChipAttrs[] = mapExistingNodes(
+    serviceData?.serviceDeployments
   )
+    .filter((n) => !!n.id)
+    .map((n) => ({
+      kind: MentionKind.Service,
+      'item-id': n.id,
+      'item-name': n.name,
+      namespace: n.namespace ?? undefined,
+      'cluster-id': n.cluster?.id ?? undefined,
+      'cluster-name': n.cluster?.name ?? undefined,
+      'cluster-handle': n.cluster?.handle ?? undefined,
+    }))
 
-  const stacks = useMemo<StackChipAttrs[]>(
-    () =>
-      mapExistingNodes(stackData?.infrastructureStacks)
-        .filter((n): n is typeof n & { id: string } => !!n.id)
-        .map((n) => ({
-          kind: MentionKind.Stack,
-          'item-id': n.id,
-          'item-name': n.name,
-          type: n.type ?? undefined,
-        })),
-    [stackData]
+  const stacks: StackChipAttrs[] = mapExistingNodes(
+    stackData?.infrastructureStacks
   )
+    .filter((n): n is typeof n & { id: string } => !!n.id)
+    .map((n) => ({
+      kind: MentionKind.Stack,
+      'item-id': n.id,
+      'item-name': n.name,
+      type: n.type ?? undefined,
+    }))
 
   const monitoring = useMemo<MonitoringChipAttrs[]>(() => {
     if (!workbenchId) return []
@@ -242,19 +234,20 @@ export function useMentionDataSources({
       .map(({ item }) => item)
   }, [skillData, throttled])
 
-  const repositories = useMemo<RepositoryChipAttrs[]>(() => {
-    const urls =
-      allowedRepositories ??
-      mapExistingNodes(repositoryData?.agentRunRepositories)
-        .toSorted((a, b) => sortDatesDesc(a.lastUsedAt, b.lastUsedAt))
-        .map(({ url }) => url)
-    const matches = throttled
-      ? new Fuse(urls, repositoryFuseOptions)
-          .search(throttled)
-          .map(({ item }) => item)
-      : urls
+  const urls =
+    allowedRepositories ??
+    mapExistingNodes(repositoryData?.agentRunRepositories)
+      .toSorted((a, b) => sortDatesDesc(a.lastUsedAt, b.lastUsedAt))
+      .map(({ url }) => url)
+  const matches = throttled
+    ? new Fuse(urls, repositoryFuseOptions)
+        .search(throttled)
+        .map(({ item }) => item)
+    : urls
 
-    return matches.slice(0, MAX_PER_KIND).map((url) => {
+  const repositories: RepositoryChipAttrs[] = matches
+    .slice(0, MAX_PER_KIND)
+    .map((url) => {
       const { displayName, provider, slug } = repositoryMentionMetadata(url)
       return {
         kind: MentionKind.Repository,
@@ -265,7 +258,6 @@ export function useMentionDataSources({
         ...(provider ? { provider } : {}),
       }
     })
-  }, [allowedRepositories, repositoryData, throttled])
 
   const items = useMemo<ChipAttrs[]>(() => {
     if (wantsAt)

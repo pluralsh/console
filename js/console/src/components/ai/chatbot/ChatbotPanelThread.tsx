@@ -86,28 +86,25 @@ export function ChatbotPanelThread({
     },
   })
 
-  const { evidence, serverNames } = useMemo(
-    () => ({
-      evidence: curThreadDetails?.insight?.evidence
-        ?.filter(isNonNullable)
-        .filter(
-          ({ type }) => type === EvidenceType.Log || type === EvidenceType.Pr
-        ),
-      serverNames: uniq(
-        curThreadDetails?.tools?.map((tool) => tool?.server?.name ?? 'Unknown')
+  const { evidence, serverNames } = {
+    evidence: curThreadDetails?.insight?.evidence
+      ?.filter(isNonNullable)
+      .filter(
+        ({ type }) => type === EvidenceType.Log || type === EvidenceType.Pr
       ),
-    }),
-    [curThreadDetails]
-  )
+
+    serverNames: uniq(
+      curThreadDetails?.tools?.map((tool) => tool?.server?.name ?? 'Unknown')
+    ),
+  }
 
   const displayItems = useMemo(
     () => groupConsecutiveToolMessages(messages),
     [messages]
   )
 
-  const streamedDisplayItems = useMemo(
-    () => groupConsecutiveToolMessages(streamedMessages.map(toStreamedChat)),
-    [streamedMessages]
+  const streamedDisplayItems = groupConsecutiveToolMessages(
+    streamedMessages.map(toStreamedChat)
   )
 
   const scrollToBottom = useCallback(

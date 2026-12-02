@@ -9,7 +9,7 @@ import {
 import { GqlError } from 'components/utils/Alert'
 import { StackedText } from 'components/utils/table/StackedText'
 import { useSentinelQuery } from 'generated/graphql'
-import { ReactNode, useMemo, useState } from 'react'
+import { ReactNode, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { AI_SENTINELS_ABS_PATH } from 'routes/aiRoutesConsts'
 import styled, { useTheme } from 'styled-components'
@@ -31,12 +31,10 @@ export function Sentinel() {
   const sentinelLoading = !data && loading
   const sentinel = data?.sentinel
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getAIBreadcrumbs('sentinels'), { label: sentinel?.name ?? '' }],
-      [sentinel?.name]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getAIBreadcrumbs('sentinels'),
+    { label: sentinel?.name ?? '' },
+  ])
 
   if (error)
     return (

@@ -52,9 +52,8 @@ export function Sentinels() {
       pollInterval: POLL_INTERVAL,
     })
   const { sentinelStatistics } = statsData || statsPreviousData || {}
-  const statusCounts = useMemo(
-    () => getStatusCountMap(sentinelStatistics?.filter(isNonNullable) ?? []),
-    [sentinelStatistics]
+  const statusCounts = getStatusCountMap(
+    sentinelStatistics?.filter(isNonNullable) ?? []
   )
 
   if (error) return <GqlError error={error} />

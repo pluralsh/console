@@ -11,7 +11,7 @@ import {
   useUpdateOidcProviderMutation,
 } from 'generated/graphql'
 import { isEqual, uniqWith } from 'lodash'
-import { FormEvent, useCallback, useMemo, useState } from 'react'
+import { FormEvent, useMemo, useState } from 'react'
 import { isNonNullable } from 'utils/isNonNullable'
 
 export function OidcProviderWritePermissions({
@@ -81,14 +81,11 @@ function OidcProviderWritePermissionsModal({
     })
   const allowSubmit = !!writeBindings
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (!allowSubmit) return
-      mutation()
-    },
-    [allowSubmit, mutation]
-  )
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!allowSubmit) return
+    mutation()
+  }
 
   return (
     <Modal

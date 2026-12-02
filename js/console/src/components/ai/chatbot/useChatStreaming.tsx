@@ -6,7 +6,7 @@ import {
   useAiChatStreamSubscription,
 } from 'generated/graphql'
 import { produce } from 'immer'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 
 // TODO, migrate chatbot to use this too
 export function useChatStreaming({
@@ -51,31 +51,25 @@ export function useChatStreaming({
     }
   }
 
-  const streamedContent = useMemo(
-    () =>
-      streamedMessages.map((message) =>
-        message
-          .toSorted((a, b) => a.seq - b.seq)
-          .map((delta) => delta.content)
-          .join('')
-      ),
-    [streamedMessages]
+  const streamedContent = streamedMessages.map((message) =>
+    message
+      .toSorted((a, b) => a.seq - b.seq)
+      .map((delta) => delta.content)
+      .join('')
   )
 
-  const streamedChatFragments = useMemo<ChatFragment[]>(
-    () =>
-      streamedMessages.map((message, i) => {
-        const tool = message[0]?.tool
-        return {
-          id: `streaming-${i}`,
-          seq: i,
-          role: message[0]?.role ?? AiRole.Assistant,
-          type: tool ? ChatType.Tool : ChatType.Text,
-          content: streamedContent[i],
-          attributes: tool ? { tool: { name: tool.name } } : null,
-        }
-      }),
-    [streamedMessages, streamedContent]
+  const streamedChatFragments: ChatFragment[] = streamedMessages.map(
+    (message, i) => {
+      const tool = message[0]?.tool
+      return {
+        id: `streaming-${i}`,
+        seq: i,
+        role: message[0]?.role ?? AiRole.Assistant,
+        type: tool ? ChatType.Tool : ChatType.Text,
+        content: streamedContent[i],
+        attributes: tool ? { tool: { name: tool.name } } : null,
+      }
+    }
   )
 
   return {

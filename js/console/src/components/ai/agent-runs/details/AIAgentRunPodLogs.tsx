@@ -3,7 +3,7 @@ import { ContainerLogsTable } from 'components/cd/cluster/pod/logs/ContainerLogs
 import { SinceSecondsOptions } from 'components/cd/cluster/pod/logs/PodLogs.tsx'
 import { GqlError } from 'components/utils/Alert.tsx'
 import { useAgentRunPodLogsQuery } from 'generated/graphql'
-import { useMemo } from 'react'
+
 import { useParams } from 'react-router-dom'
 import { AI_AGENT_RUNS_PARAM_RUN_ID } from 'routes/aiRoutesConsts.tsx'
 import { isNonNullable } from 'utils/isNonNullable'
@@ -17,10 +17,7 @@ export function AIAgentRunPodLogs() {
     variables: { runId, container: defaultContainer, sinceSeconds },
     notifyOnNetworkStatusChange: true,
   })
-  const logs = useMemo(
-    () => data?.agentRun?.pod?.logs?.filter(isNonNullable) ?? [],
-    [data]
-  )
+  const logs = data?.agentRun?.pod?.logs?.filter(isNonNullable) ?? []
 
   if (error) return <GqlError error={error} />
 

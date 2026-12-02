@@ -1,7 +1,7 @@
 import { usePrevious } from '@pluralsh/design-system'
 
 import { isEmpty } from 'lodash'
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { ChatThreadMessagesDocument } from '../../../generated/graphql-documents'
 import { mapExistingNodes } from '../../../utils/graphql.ts'
 import { useFetchPaginatedData } from '../../utils/table/useFetchPaginatedData.tsx'
@@ -44,13 +44,9 @@ export function ChatbotPanelContent() {
     if (!!currentThread?.session?.done && !prevIsDone) refetch()
   }, [currentThread?.session?.done, prevIsDone, refetch])
 
-  const messages = useMemo(
-    () =>
-      currentThreadId
-        ? mapExistingNodes(data?.chatThread?.chats).toReversed()
-        : [],
-    [currentThreadId, data?.chatThread?.chats]
-  )
+  const messages = currentThreadId
+    ? mapExistingNodes(data?.chatThread?.chats).toReversed()
+    : []
 
   return (
     <>

@@ -23,7 +23,7 @@ import {
 import { POLL_INTERVAL } from 'components/cd/ContinuousDeployment.tsx'
 import { TableSkeleton } from 'components/utils/SkeletonLoaders.tsx'
 import { isEmpty } from 'lodash'
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { iconUrl } from 'utils/icon.ts'
 import { getServiceDetailsPath } from '../../../../routes/cdRoutesConsts.tsx'
@@ -63,30 +63,24 @@ export function ChatbotActionsPanel({
   const service = curSession?.service
   const stack = curSession?.stack
 
-  const { prs, services, stacks } = useMemo(
-    () => ({
-      prs: mapExistingNodes(curSession?.pullRequests),
-      services: mapExistingNodes(curSession?.serviceDeployments),
-      stacks: mapExistingNodes(curSession?.stacks),
-    }),
-    [curSession]
+  const { prs, services, stacks } = {
+    prs: mapExistingNodes(curSession?.pullRequests),
+    services: mapExistingNodes(curSession?.serviceDeployments),
+    stacks: mapExistingNodes(curSession?.stacks),
+  }
+
+  const prCallMessages = messages.filter(
+    (message) => message.type === ChatType.PrCall
   )
 
-  const prCallMessages = useMemo(() => {
-    return messages.filter((message) => message.type === ChatType.PrCall)
-  }, [messages])
-
-  const hasData = useMemo(
-    () =>
-      !isEmpty(prCallMessages) ||
-      !!pr ||
-      !isEmpty(prs) ||
-      !!service ||
-      !isEmpty(services) ||
-      !!stack ||
-      !isEmpty(stacks),
-    [pr, prCallMessages, prs, service, services, stack, stacks]
-  )
+  const hasData =
+    !isEmpty(prCallMessages) ||
+    !!pr ||
+    !isEmpty(prs) ||
+    !!service ||
+    !isEmpty(services) ||
+    !!stack ||
+    !isEmpty(stacks)
 
   useEffect(() => {
     if (!loading) setActionsPanelOpen(hasData)
