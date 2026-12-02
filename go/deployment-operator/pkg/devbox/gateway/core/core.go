@@ -105,7 +105,8 @@ func (c *Config) defaults() {
 	set(&c.DrainTimeout, 30*time.Second)
 	set(&c.SnapshotTimeout, 30*time.Minute)
 	set(&c.FlushInterval, 250*time.Millisecond)
-	set(&c.DeltaInterval, 50*time.Millisecond)
+	// one PushInstanceDeltas per interval for the whole gateway (see pushDeltas), not per instance
+	set(&c.DeltaInterval, 200*time.Millisecond)
 	set(&c.BackstopInterval, 30*time.Second)
 	set(&c.EvictionInterval, 15*time.Second)
 	set(&c.HealthInterval, 10*time.Second)
@@ -119,7 +120,7 @@ func (c *Config) defaults() {
 		c.MaxBatch = 256
 	}
 	if c.MaxDeltaBatch <= 0 {
-		c.MaxDeltaBatch = 128
+		c.MaxDeltaBatch = 512
 	}
 	if c.GatewayID == "" {
 		c.GatewayID = "devbox-gateway"
@@ -169,6 +170,9 @@ type Gateway struct {
 	lastGen uint64
 
 	streams *streamRegistry
+
+	// deltaOnce starts the gateway's delta pusher with its first forwarder.
+	deltaOnce sync.Once
 
 	evictionDisabled bool
 }

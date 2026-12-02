@@ -2458,6 +2458,11 @@ func (in *DevboxWorkerAutoscaling) DeepCopyInto(out *DevboxWorkerAutoscaling) {
 		*out = new(int32)
 		**out = **in
 	}
+	if in.SpareInstancesPercent != nil {
+		in, out := &in.SpareInstancesPercent, &out.SpareInstancesPercent
+		*out = new(int32)
+		**out = **in
+	}
 	if in.ScaleDownDelay != nil {
 		in, out := &in.ScaleDownDelay, &out.ScaleDownDelay
 		*out = new(metav1.Duration)

@@ -57,15 +57,12 @@ func (g *Gateway) startForwarder(inst *Instance) {
 		ackedCond: make(chan struct{}),
 	}
 	inst.fwd = f
-	g.wg.Add(2)
+	g.startDeltaPusher()
+	g.wg.Add(1)
 	go func() {
 		defer g.wg.Done()
 		defer close(f.done)
 		f.run()
-	}()
-	go func() {
-		defer g.wg.Done()
-		f.pushDeltas()
 	}()
 }
 
@@ -453,33 +450,66 @@ func (f *forwarder) flush(b *eventBatch) error {
 	return nil
 }
 
-func (f *forwarder) pushDeltas() {
-	ticker := time.NewTicker(f.g.cfg.DeltaInterval)
+// startDeltaPusher starts the gateway's one delta pusher, once.
+func (g *Gateway) startDeltaPusher() {
+	g.deltaOnce.Do(func() {
+		g.wg.Add(1)
+		go func() {
+			defer g.wg.Done()
+			g.pushDeltas(g.ctx)
+		}()
+	})
+}
+
+// pushDeltas sends every forwarder's pending deltas to console each DeltaInterval, in as few
+// PushInstanceDeltas calls as MaxDeltaBatch allows. One pusher for the whole gateway rather than one per instance:
+// each call is a unary request proxied by KAS, so with many boxes streaming at once per-instance ticks multiplied
+// KAS's request rate by the number of active boxes. Each forwarder keeps its own buffer, so a flooding box drops
+// only its own deltas, and an instance's deltas stay in order.
+func (g *Gateway) pushDeltas(ctx context.Context) {
+	ticker := time.NewTicker(g.cfg.DeltaInterval)
 	defer ticker.Stop()
-	var batch []*devboxv1.Delta
-	push := func() {
-		if len(batch) == 0 {
-			return
-		}
-		ctx, cancel := context.WithTimeout(f.ctx, 5*time.Second)
-		if _, err := f.g.deps.Ingest.PushInstanceDeltas(ctx, &devboxv1.PushInstanceDeltasRequest{Deltas: batch}); err != nil && f.ctx.Err() == nil {
-			f.g.log.Info("dropping deltas", "instance", f.inst.ID, "count", len(batch), "error", err.Error())
-		}
-		cancel()
-		batch = nil
-	}
 	for {
 		select {
-		case d := <-f.deltas:
-			batch = append(batch, d)
-			if len(batch) >= f.g.cfg.MaxDeltaBatch {
-				push()
-			}
-		case <-ticker.C:
-			push()
-		case <-f.ctx.Done():
+		case <-ctx.Done():
 			return
+		case <-ticker.C:
 		}
+		batch := g.drainDeltas()
+		for len(batch) > 0 {
+			n := min(len(batch), g.cfg.MaxDeltaBatch)
+			g.sendDeltas(ctx, batch[:n])
+			batch = batch[n:]
+		}
+	}
+}
+
+// drainDeltas takes what every running forwarder has buffered, without blocking.
+func (g *Gateway) drainDeltas() []*devboxv1.Delta {
+	var batch []*devboxv1.Delta
+	for _, inst := range g.list() {
+		f := inst.forwarder()
+		if f == nil {
+			continue
+		}
+		for drained := false; !drained; {
+			select {
+			case d := <-f.deltas:
+				batch = append(batch, d)
+			default:
+				drained = true
+			}
+		}
+	}
+	return batch
+}
+
+func (g *Gateway) sendDeltas(ctx context.Context, batch []*devboxv1.Delta) {
+	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, err := g.deps.Ingest.PushInstanceDeltas(rctx, &devboxv1.PushInstanceDeltasRequest{Deltas: batch}); err != nil && ctx.Err() == nil {
+		// live-only: viewers recover what they missed with GetTimeline
+		g.log.Info("dropping deltas", "count", len(batch), "error", err.Error())
 	}
 }
 

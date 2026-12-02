@@ -573,6 +573,7 @@ func (g *Gateway) resumeLocked(ctx context.Context, inst *Instance) (devboxv1.In
 	if err := g.repin(ctx, inst); err != nil {
 		g.log.Error(err, "moving instance out of a dropped zone; resuming in its old zone", "instance", inst.ID)
 	}
+	g.reportResuming(ctx, inst)
 	err := g.wake(ctx, inst)
 	if errors.Is(err, actors.ErrCrashed) {
 		// crashed on the way up: back to the last snapshot, and one more try
@@ -588,12 +589,50 @@ func (g *Gateway) resumeLocked(ctx context.Context, inst *Instance) (devboxv1.In
 	if err != nil {
 		// still suspended, but console's index is of a box that no longer exists
 		g.resetIndex(ctx, inst)
+		g.reportSuspended(ctx, inst, "resume failed: "+err.Error())
 		// not Unavailable: console reads that as the cluster being offline, which hides the real failure
 		return devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED, status.Errorf(codes.Internal, "resuming instance %s: %v", inst.ID, err)
 	}
 	g.setStatus(ctx, inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING})
 	g.startForwarder(inst)
 	return devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING, nil
+}
+
+// reportResuming tells console a wake started, as PROVISIONING with a "resuming" message. Only console's copy
+// changes: the gateway's record stays SUSPENDED until the wake ends, so its own state machine is untouched. Console
+// stops treating the instance as suspended, so viewer pings and resume_if_suspended calls no longer ask for
+// another resume while this one runs, which during a capacity shortfall could be minutes of one ResumeInstance
+// per open tab every ping through KAS. The wake ends with RUNNING or, on failure, reportSuspended.
+func (g *Gateway) reportResuming(ctx context.Context, inst *Instance) {
+	rec := inst.record()
+	g.report(ctx, &devboxv1.ReportInstanceStatusRequest{
+		InstanceId:       inst.ID,
+		Status:           devboxv1.InstanceStatus_INSTANCE_STATUS_PROVISIONING,
+		Message:          resumingMessage,
+		ActorId:          rec.ActorID(),
+		ImageDigest:      rec.ImageDigest,
+		TemplateRevision: rec.TemplateRevision,
+	})
+}
+
+// resumingMessage is the status reason console shows while a suspended instance wakes.
+const resumingMessage = "resuming"
+
+// reportSuspended re-reports a suspended instance's record to console, with message as its status reason, without
+// touching the record: after a failed wake (console last heard "resuming") and when adopting a suspended instance
+// whose wake a gateway restart cut short. A message other than the suspend reason also stops console from
+// auto-resuming an idle suspend on every viewer ping; the user resumes it explicitly.
+func (g *Gateway) reportSuspended(ctx context.Context, inst *Instance, message string) {
+	rec := inst.record()
+	g.report(ctx, &devboxv1.ReportInstanceStatusRequest{
+		InstanceId:       inst.ID,
+		Status:           devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED,
+		SuspendReason:    devboxv1.SuspendReason(devboxv1.SuspendReason_value[rec.SuspendReason]),
+		Message:          message,
+		ActorId:          rec.ActorID(),
+		ImageDigest:      rec.ImageDigest,
+		TemplateRevision: rec.TemplateRevision,
+	})
 }
 
 // running returns the daemon of a running instance, resuming it first when resumeIfSuspended is set
@@ -901,6 +940,9 @@ func (g *Gateway) adoptOnce(ctx context.Context, inst *Instance) bool {
 		inst.stopForwarder()
 		if rec.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED {
 			g.setStatus(ctx, inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED, reason: reason})
+		} else {
+			// console may still show the "resuming" of a wake the restart cut short
+			g.reportSuspended(ctx, inst, rec.Message)
 		}
 	}
 	return true

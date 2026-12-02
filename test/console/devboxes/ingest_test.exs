@@ -131,6 +131,20 @@ defmodule Console.Devboxes.IngestTest do
       assert updated.status_reason == "suspended: home unavailable"
     end
 
+    test "a wake the gateway reports as resuming, then failing, ends suspended with why" do
+      inst = insert(:devbox_instance, status: :suspended, status_reason: "suspended: idle", status_generation: 1)
+
+      {:ok, resuming} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_PROVISIONING,
+        message: "resuming", generation: 2}, inst.devbox.cluster)
+      assert resuming.status == :provisioning
+      assert resuming.status_reason == "resuming"
+
+      {:ok, failed} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_SUSPENDED,
+        suspend_reason: :SUSPEND_REASON_IDLE, message: "resume failed: no worker has room", generation: 3}, inst.devbox.cluster)
+      assert failed.status == :suspended
+      assert failed.status_reason == "resume failed: no worker has room"
+    end
+
     test "resuming clears the idle state from before the suspend" do
       past = Timex.now() |> Timex.shift(minutes: -5)
       inst = insert(:devbox_instance, status: :suspended, idle_state: %{idle: true, idle_since: past, suspends_at: past})

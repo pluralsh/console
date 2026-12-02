@@ -285,6 +285,20 @@ type ElicitationSchema = {
 type FormValue = string | boolean
 type FormValues = Record<string, FormValue>
 
+// agents mark the option they recommend with "(Recommended)" (Claude's AskUserQuestion asks for it, and to list it
+// first, which models don't reliably do); it leads the list whatever order it came in, the rest keep theirs
+const RECOMMENDED = /\(recommended\)/i
+
+export function recommendedFirst<T extends { label: string }>(
+  choices: T[] | undefined
+): T[] | undefined {
+  if (!choices) return choices
+  return [
+    ...choices.filter((c) => RECOMMENDED.test(c.label)),
+    ...choices.filter((c) => !RECOMMENDED.test(c.label)),
+  ]
+}
+
 export function parseElicitationSchema(raw: unknown): {
   fields: [string, SchemaProperty][]
   required: Set<string>
@@ -393,15 +407,17 @@ function ElicitationForm({
           const set = (v: FormValue) => setValues((s) => ({ ...s, [key]: v }))
           const label = prop.title || key
           const err = touched ? errors[key] : undefined
-          const choices = prop.enum
-            ? prop.enum.map((v, i) => ({
-                value: v,
-                label: prop.enumNames?.[i] ?? v,
-              }))
-            : prop.oneOf?.map((o) => ({
-                value: o.const,
-                label: o.title ?? o.const,
-              }))
+          const choices = recommendedFirst(
+            prop.enum
+              ? prop.enum.map((v, i) => ({
+                  value: v,
+                  label: prop.enumNames?.[i] ?? v,
+                }))
+              : prop.oneOf?.map((o) => ({
+                  value: o.const,
+                  label: o.title ?? o.const,
+                }))
+          )
           if (prop.type === 'boolean')
             return (
               <Checkbox

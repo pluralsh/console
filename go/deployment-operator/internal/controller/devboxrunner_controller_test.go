@@ -797,7 +797,8 @@ func TestDevboxRunnerController(t *testing.T) {
 					corev1.ResourceCPU: resource.MustParse("6"), corev1.ResourceMemory: resource.MustParse("32Gi"),
 				}},
 				DiskSize:        lo.ToPtr(resource.MustParse("110Gi")),
-				Autoscaling:     &v1alpha1.DevboxWorkerAutoscaling{MaxReplicas: 5},
+				// one spare slot, not the default floor and percentage, which this scenario's arithmetic predates
+				Autoscaling:     &v1alpha1.DevboxWorkerAutoscaling{MaxReplicas: 5, SpareInstances: lo.ToPtr(int32(1)), SpareInstancesPercent: lo.ToPtr(int32(0))},
 				AdditionalPools: []v1alpha1.DevboxWorkerPoolRef{{Name: "shared"}},
 			}
 		})

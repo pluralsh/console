@@ -31,6 +31,8 @@ defmodule Console.Devboxes do
 
   @viewer_ttl 90
   @lease_resync 45
+  # how long after a resume was asked for a viewer ping won't ask again (see maybe_resume/1)
+  @resume_debounce 120
 
   def get_devbox!(id), do: Repo.get!(Devbox, id)
   def get_devbox(id), do: Repo.get(Devbox, id)
@@ -512,11 +514,15 @@ defmodule Console.Devboxes do
   # Restarts a suspended instance's completeAfter clock under its lock, so `complete_stale_instances` can't end it
   # while the resume is in flight.  The lock can't be held across the resume: the gateway reports `running`
   # (which locks the instance) before ResumeInstance returns.
-  defp claim_resume(id) do
+  #
+  # It also stamps `resume_requested_at`, which debounces the resumes viewer pings ask for (see `maybe_resume/1`).
+  defp claim_resume(id, check \\ fn inst -> {:ok, inst} end) do
     start_transaction()
     |> add_operation(:instance, fn _ -> DevboxInstance.with_lock() |> Repo.get!(id) |> ensure_status([:suspended]) end)
+    |> add_operation(:check, fn %{instance: inst} -> check.(inst) end)
     |> add_operation(:claim, fn %{instance: inst} ->
-      DevboxInstance.changeset(inst, %{suspended_at: DateTime.utc_now()})
+      now = DateTime.utc_now()
+      DevboxInstance.changeset(inst, %{suspended_at: now, resume_requested_at: now})
       |> Repo.update()
     end)
     |> execute(extract: :claim)
@@ -739,12 +745,27 @@ defmodule Console.Devboxes do
 
   # only an idle suspend: a visible tab's viewer lease should have vetoed it, so it lost a race with the lease (e.g.
   # the tab opened mid-suspend); a user's suspend or the awake ceiling must stick while the tab stays open
+  #
+  # Every visible tab pings about every 30s, so it's debounced: no ping asks again within @resume_debounce of the
+  # last resume anyone asked for (checked under the instance lock, so concurrent pings from several tabs make one
+  # call).  The gateway reports a wake it started as `provisioning` ("resuming"), which ends this too, but a slow
+  # cluster can take a while to say so, and a failed wake reports its error as the status reason, so pings stop
+  # retrying it and the user resumes explicitly.
   defp maybe_resume(%DevboxInstance{status: :suspended, status_reason: "suspended: idle"} = inst) do
-    with {:ok, claimed} <- claim_resume(inst.id),
+    with {:ok, claimed} <- claim_resume(inst.id, &resume_due/1),
       do: Control.resume_instance(claimed)
     {:ok, inst}
   end
   defp maybe_resume(inst), do: {:ok, inst}
+
+  @doc false
+  def resume_due(%DevboxInstance{resume_requested_at: %DateTime{} = at} = inst) do
+    case DateTime.diff(DateTime.utc_now(), at, :second) < @resume_debounce do
+      true -> {:error, :resume_requested}
+      false -> {:ok, inst}
+    end
+  end
+  def resume_due(inst), do: {:ok, inst}
 
   @doc """
   Keeps an instance awake until `until`, clamped to the effective `maxDeferral` and to the box's

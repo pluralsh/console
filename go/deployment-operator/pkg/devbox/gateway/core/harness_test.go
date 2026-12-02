@@ -282,6 +282,7 @@ type fakeIngest struct {
 	snapshots []*devboxv1.ReportSnapshotRequest
 	indexes   []*devboxv1.UpsertInstanceIndexRequest
 	deltas    []*devboxv1.Delta
+	pushes    int
 	creds     []*devboxv1.GetInstanceCredentialsRequest
 	updates   []*devboxv1.UpdateAgentCredentialRequest
 	heartbeat []*devboxv1.HeartbeatRequest
@@ -345,6 +346,7 @@ func (f *fakeIngest) PushInstanceDeltas(_ context.Context, req *devboxv1.PushIns
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.deltas = append(f.deltas, req.GetDeltas()...)
+	f.pushes++
 	return &devboxv1.PushInstanceDeltasResponse{}, nil
 }
 

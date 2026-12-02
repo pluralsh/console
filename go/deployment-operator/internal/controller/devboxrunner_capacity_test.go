@@ -304,13 +304,24 @@ func TestScaleUpWorkers(t *testing.T) {
 func TestDesiredDevboxWorkers(t *testing.T) {
 	g := NewWithT(t)
 	as := &v1alpha1.DevboxWorkerAutoscaling{MinReplicas: lo.ToPtr(int32(1)), MaxReplicas: 4, SpareInstances: lo.ToPtr(int32(2))}
-	g.Expect(desiredDevboxWorkers(as, 3, 0, 0)).To(Equal(int64(1)))
-	g.Expect(desiredDevboxWorkers(as, 3, 4, 0)).To(Equal(int64(2)))
-	g.Expect(desiredDevboxWorkers(as, 3, 5, 0)).To(Equal(int64(3)))
-	g.Expect(desiredDevboxWorkers(as, 3, 5, 2)).To(Equal(int64(2)), "free slots on additional pools count as spare")
-	g.Expect(desiredDevboxWorkers(as, 3, 30, 0)).To(Equal(int64(4)), "capped at maxReplicas")
-	g.Expect(desiredDevboxWorkers(&v1alpha1.DevboxWorkerAutoscaling{MinReplicas: lo.ToPtr(int32(0)), MaxReplicas: 4, SpareInstances: lo.ToPtr(int32(0))}, 3, 0, 0)).
+	g.Expect(desiredDevboxWorkers(as, 3, 0, 0, 0)).To(Equal(int64(1)))
+	g.Expect(desiredDevboxWorkers(as, 3, 4, 0, 0)).To(Equal(int64(2)))
+	g.Expect(desiredDevboxWorkers(as, 3, 5, 0, 0)).To(Equal(int64(3)))
+	g.Expect(desiredDevboxWorkers(as, 3, 5, 0, 2)).To(Equal(int64(2)), "free slots on additional pools count as spare")
+	g.Expect(desiredDevboxWorkers(as, 3, 30, 0, 0)).To(Equal(int64(4)), "capped at maxReplicas")
+	g.Expect(desiredDevboxWorkers(as, 3, 1, 3, 0)).To(Equal(int64(2)), "instances waiting for a worker count")
+	g.Expect(desiredDevboxWorkers(&v1alpha1.DevboxWorkerAutoscaling{MinReplicas: lo.ToPtr(int32(0)), MaxReplicas: 4, SpareInstances: lo.ToPtr(int32(0))}, 3, 0, 0, 0)).
 		To(Equal(int64(0)), "scales to zero with no spare")
+}
+
+func TestSpareDevboxInstances(t *testing.T) {
+	g := NewWithT(t)
+	as := &v1alpha1.DevboxWorkerAutoscaling{MaxReplicas: 10, SpareInstances: lo.ToPtr(int32(2)), SpareInstancesPercent: lo.ToPtr(int32(10))}
+	g.Expect(spareDevboxInstances(as, 0)).To(Equal(int64(2)))
+	g.Expect(spareDevboxInstances(as, 15)).To(Equal(int64(2)), "the floor wins on a small fleet")
+	g.Expect(spareDevboxInstances(as, 30)).To(Equal(int64(3)), "the percentage wins on a large one")
+	g.Expect(spareDevboxInstances(as, 31)).To(Equal(int64(4)), "rounded up")
+	g.Expect(spareDevboxInstances(&v1alpha1.DevboxWorkerAutoscaling{MaxReplicas: 10}, 100)).To(Equal(int64(1)), "unset percentage keeps SpareInstances")
 }
 
 func TestAdditionalFreeInstances(t *testing.T) {

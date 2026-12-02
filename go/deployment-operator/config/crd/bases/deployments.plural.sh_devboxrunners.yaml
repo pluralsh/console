@@ -783,11 +783,20 @@ spec:
                           event idle workers are kept before being removed.
                         type: string
                       spareInstances:
-                        default: 1
+                        default: 2
                         description: |-
                           SpareInstances is how many free instance slots are kept across the runner's pools, so a resume doesn't
                           wait for a new worker (and node) to start.
                         format: int32
+                        minimum: 0
+                        type: integer
+                      spareInstancesPercent:
+                        default: 10
+                        description: |-
+                          SpareInstancesPercent keeps this percentage of the running instances free as well, when that is more than
+                          SpareInstances, so headroom grows with the fleet and a burst of resumes doesn't wait on new nodes.
+                        format: int32
+                        maximum: 100
                         minimum: 0
                         type: integer
                     required:

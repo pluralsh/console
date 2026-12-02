@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   DevboxInteractionCard,
   elicitationContent,
+  recommendedFirst,
   validateElicitation,
 } from './DevboxInteractionCard'
 import { McpToolIndexContext, mcpToolIndex } from './devboxIntegrations'
@@ -252,5 +253,22 @@ describe('validateElicitation', () => {
     expect(
       elicitationContent(schema, { name: 'Ada', count: '2', email: '' })
     ).toEqual({ name: 'Ada', count: 2 })
+  })
+})
+
+describe('recommendedFirst', () => {
+  it('moves the recommended option to the top and keeps the rest in order', () => {
+    const labels = recommendedFirst([
+      { label: 'Commit only' },
+      { label: 'Leave it' },
+      { label: 'Append a section (Recommended)' },
+    ])?.map((c) => c.label)
+    expect(labels).toEqual(['Append a section (Recommended)', 'Commit only', 'Leave it'])
+  })
+
+  it('leaves options without a recommendation alone', () => {
+    const choices = [{ label: 'b' }, { label: 'a' }]
+    expect(recommendedFirst(choices)).toEqual(choices)
+    expect(recommendedFirst(undefined)).toBeUndefined()
   })
 })

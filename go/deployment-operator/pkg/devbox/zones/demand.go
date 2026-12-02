@@ -21,7 +21,7 @@ const DemandTTL = 15 * time.Minute
 // DemandLabel marks the demand ConfigMaps.
 const DemandLabel = "devboxes.plural.sh/zone-demand"
 
-// Waiting is an instance waiting for a worker in Zone since Since.
+// Waiting is an instance waiting for a worker in Zone (any worker, when empty) since Since.
 type Waiting struct {
 	Zone  string    `json:"zone"`
 	Since time.Time `json:"since"`
@@ -104,7 +104,8 @@ func (d *Demand) Waiting(ctx context.Context, atespace string) (map[string]Waiti
 	out := map[string]Waiting{}
 	for actor, raw := range cm.Data {
 		var w Waiting
-		if json.Unmarshal([]byte(raw), &w) != nil || w.Zone == "" || d.now().Sub(w.Seen) > DemandTTL {
+		// an empty zone is an instance of a runner without zones, waiting for any worker of its single pool
+		if json.Unmarshal([]byte(raw), &w) != nil || d.now().Sub(w.Seen) > DemandTTL {
 			continue
 		}
 		out[actor] = w

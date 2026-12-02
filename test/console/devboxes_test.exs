@@ -546,6 +546,39 @@ defmodule Console.DevboxesTest do
       {:ok, _} = Devboxes.ping_instance(inst.id, inst.user)
     end
 
+    test "pings from several tabs ask for one resume until the debounce passes" do
+      inst = owned_instance(status: :suspended, status_reason: "suspended: idle")
+      expect(Control.Test, :resume_instance, fn _ -> :ok end)
+
+      {:ok, _} = Devboxes.ping_instance(inst.id, inst.user)
+      {:ok, _} = Devboxes.ping_instance(inst.id, inst.user)
+      {:ok, _} = Devboxes.ping_instance(inst.id, inst.user)
+
+      assert refetch(inst).resume_requested_at
+    end
+
+    test "a ping asks for another resume once the debounce passed" do
+      long_ago = Timex.now() |> Timex.shift(minutes: -5)
+      inst = owned_instance(status: :suspended, status_reason: "suspended: idle", resume_requested_at: long_ago)
+      expect(Control.Test, :resume_instance, fn _ -> :ok end)
+
+      {:ok, _} = Devboxes.ping_instance(inst.id, inst.user)
+    end
+
+    test "pinging doesn't retry a resume the gateway reported failed" do
+      inst = owned_instance(status: :suspended, status_reason: "resume failed: no worker has room")
+      reject(Control.Test, :resume_instance, 1)
+
+      {:ok, _} = Devboxes.ping_instance(inst.id, inst.user)
+    end
+
+    test "an explicit resume isn't debounced" do
+      inst = owned_instance(status: :suspended, status_reason: "suspended: idle", resume_requested_at: Timex.now())
+      expect(Control.Test, :resume_instance, fn _ -> :ok end)
+
+      {:ok, _} = Devboxes.resume_instance(inst.id, inst.user)
+    end
+
     test "pinging leaves a user's suspend alone" do
       inst = owned_instance(status: :suspended, status_reason: "suspended: user")
       reject(Control.Test, :resume_instance, 1)

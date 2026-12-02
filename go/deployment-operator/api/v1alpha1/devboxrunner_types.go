@@ -677,8 +677,16 @@ type DevboxWorkerAutoscaling struct {
 	// wait for a new worker (and node) to start.
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Minimum=0
-	// +kubebuilder:default=1
+	// +kubebuilder:default=2
 	SpareInstances *int32 `json:"spareInstances,omitempty"`
+
+	// SpareInstancesPercent keeps this percentage of the running instances free as well, when that is more than
+	// SpareInstances, so headroom grows with the fleet and a burst of resumes doesn't wait on new nodes.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=100
+	// +kubebuilder:default=10
+	SpareInstancesPercent *int32 `json:"spareInstancesPercent,omitempty"`
 
 	// ScaleDownDelay is how long after the last scaling event idle workers are kept before being removed.
 	// +kubebuilder:validation:Optional

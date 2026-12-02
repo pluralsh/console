@@ -27,7 +27,8 @@ defmodule Console.Schema.DevboxInstance do
 
   @transitions %{
     pending:      ~w(provisioning running failed cancelled)a,
-    provisioning: ~w(running failed cancelled)a,
+    # provisioning -> suspended: a suspended box the gateway reported waking ("resuming") whose wake failed
+    provisioning: ~w(running suspended failed cancelled)a,
     running:      ~w(suspended snapshotting provisioning completed failed cancelled)a,
     suspended:    ~w(running provisioning completed failed cancelled)a,
     snapshotting: ~w(running suspended failed cancelled)a,
@@ -132,6 +133,7 @@ defmodule Console.Schema.DevboxInstance do
     field :waiting_threads,        :integer, default: 0
     field :started_at,             :utc_datetime_usec
     field :suspended_at,           :utc_datetime_usec
+    field :resume_requested_at,    :utc_datetime_usec
     field :completed_at,           :utc_datetime_usec
     field :last_activity_at,       :utc_datetime_usec
     field :credentials_revoked_at, :utc_datetime_usec
@@ -245,7 +247,7 @@ defmodule Console.Schema.DevboxInstance do
   @valid ~w(name agent requested_model repositories config_options agent_billing max_running_threads status
             status_reason actor_ref template_revision image_digest restore_fidelity foreground_state viewers
             viewer_lease_until keep_awake_until keep_awake_by_id awake_since index_revision status_generation
-            lease_generation running_threads waiting_threads started_at suspended_at completed_at last_activity_at
+            lease_generation running_threads waiting_threads started_at suspended_at resume_requested_at completed_at last_activity_at
             credentials_revoked_at workbench_id devbox_id snapshot_id user_id)a
 
   def changeset(model, attrs \\ %{}) do
