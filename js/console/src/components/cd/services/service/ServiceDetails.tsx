@@ -1,6 +1,5 @@
 import { Chip, Flex, Select, useSetBreadcrumbs } from '@pluralsh/design-system'
 import {
-  memo,
   ReactNode,
   Suspense,
   useLayoutEffect,
@@ -140,49 +139,49 @@ export function useServiceSubPageBreadcrumbs(section: string) {
   return { tab }
 }
 
-export const ErrorsLabelWithChip = memo(
-  ({ errors }: { errors: Nullable<Nullable<ServiceError>[]> }) => {
-    const warnings = errors?.filter((e) => e?.warning) ?? []
+export const ErrorsLabelWithChip = ({
+  errors,
+}: {
+  errors: Nullable<Nullable<ServiceError>[]>
+}) => {
+  const warnings = errors?.filter((e) => e?.warning) ?? []
 
-    const severity =
-      errors?.length === 0
-        ? 'success'
-        : warnings.length === errors?.length
-          ? 'warning'
-          : 'danger'
+  const severity =
+    errors?.length === 0
+      ? 'success'
+      : warnings.length === errors?.length
+        ? 'warning'
+        : 'danger'
 
-    return (
-      <Flex gap="small">
-        Errors
-        <Chip
-          size="small"
-          severity={severity}
-        >
-          {errors?.length}
-        </Chip>
-      </Flex>
-    )
-  }
-)
-
-export const DirLabelWithChip = memo(
-  ({
-    count,
-    type,
-  }: {
-    count: Nullable<number>
-    type: 'Alerts' | 'Recommendations'
-  }) => (
+  return (
     <Flex gap="small">
-      {type}
+      Errors
       <Chip
         size="small"
-        severity="neutral"
+        severity={severity}
       >
-        {count || 0}
+        {errors?.length}
       </Chip>
     </Flex>
   )
+}
+
+export const DirLabelWithChip = ({
+  count,
+  type,
+}: {
+  count: Nullable<number>
+  type: 'Alerts' | 'Recommendations'
+}) => (
+  <Flex gap="small">
+    {type}
+    <Chip
+      size="small"
+      severity="neutral"
+    >
+      {count || 0}
+    </Chip>
+  </Flex>
 )
 
 export const getDirectory = ({

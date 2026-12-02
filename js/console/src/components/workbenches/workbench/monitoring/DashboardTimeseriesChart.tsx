@@ -11,7 +11,7 @@ import type { TimeWindow } from 'components/utils/timerange/timeRange'
 import { niceTimeTicks } from 'components/utils/timeTicks'
 import { useChartSize } from 'components/utils/useChartSize'
 import { DashboardGraphUnit } from 'generated/graphql'
-import { type ComponentProps, memo, useMemo } from 'react'
+import { type ComponentProps, useMemo } from 'react'
 import styled from 'styled-components'
 import {
   JobActivityMetricsChart,
@@ -28,7 +28,7 @@ function* seriesValues(series: MetricSeries[]) {
 }
 
 /** Metrics chart pinned to the dashboard window, with drag-to-zoom. */
-export const DashboardTimeseriesChart = memo(function DashboardTimeseriesChart({
+export function DashboardTimeseriesChart({
   series,
   timeWindow,
   unit,
@@ -104,7 +104,7 @@ export const DashboardTimeseriesChart = memo(function DashboardTimeseriesChart({
       </ChartRangeSelect>
     </MeasureSC>
   )
-})
+}
 
 const MeasureSC = styled.div({
   height: '100%',

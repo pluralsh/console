@@ -5,7 +5,7 @@ import {
 } from '@nivo/line'
 import { type PartialTheme as NivoThemeType } from '@nivo/theming'
 import dayjs from 'dayjs'
-import { memo, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTheme } from 'styled-components'
 import { COLORS } from 'utils/color'
 import {
@@ -124,7 +124,7 @@ function dataWindow(series: GraphSeries[]): TimeWindow | null {
     : null
 }
 
-export const Graph = memo(function Graph({
+export function Graph({
   data,
   yFormat,
   timeWindow,
@@ -305,4 +305,4 @@ export const Graph = memo(function Graph({
       />
     </div>
   )
-})
+}

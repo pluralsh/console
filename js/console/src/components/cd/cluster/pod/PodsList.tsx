@@ -10,7 +10,6 @@ import { isEmpty } from 'lodash'
 import {
   ComponentProps,
   createContext,
-  memo,
   useContext,
   useMemo,
   useState,
@@ -319,84 +318,82 @@ function getPodImages(spec: Pod['spec']) {
 
 const PodsListContext = createContext<any>({})
 
-export const PodsList = memo(
-  ({
-    pods,
-    columns,
-    clusterId,
+export const PodsList = ({
+  pods,
+  columns,
+  clusterId,
+  serviceId,
+  linkToK8sDashboard = false,
+  linkBasePath = '/pods',
+  refetch,
+  reactTableOptions: reactTableOptionsProp,
+  ...props
+}: PodListProps) => {
+  const tableData: PodTableRow[] = useMemo(
+    () =>
+      (pods || [])
+        .filter((pod): pod is Pod => !!pod)
+        .map((pod) => {
+          const { containers } = pod.spec
+
+          const {
+            cpu: { requests: cpuRequests, limits: cpuLimits },
+            memory: { requests: memoryRequests, limits: memoryLimits },
+          } = getPodResources(containers)
+
+          return {
+            name: pod?.metadata?.name,
+            nodeName: pod?.spec?.nodeName || undefined,
+            namespace: pod?.metadata?.namespace || undefined,
+            namespaceIcon: undefined,
+            memory: { requests: memoryRequests, limits: memoryLimits },
+            cpu: { requests: cpuRequests, limits: cpuLimits },
+            restarts: getRestarts(pod.status),
+            containers: getPodContainersStats(pod.status),
+            images: getPodImages(pod.spec),
+            creationTimestamp: pod?.metadata?.creationTimestamp || undefined,
+          }
+        }),
+    [pods]
+  )
+  const contextVal = {
     serviceId,
-    linkToK8sDashboard = false,
-    linkBasePath = '/pods',
-    refetch,
-    reactTableOptions: reactTableOptionsProp,
-    ...props
-  }: PodListProps) => {
-    const tableData: PodTableRow[] = useMemo(
-      () =>
-        (pods || [])
-          .filter((pod): pod is Pod => !!pod)
-          .map((pod) => {
-            const { containers } = pod.spec
-
-            const {
-              cpu: { requests: cpuRequests, limits: cpuLimits },
-              memory: { requests: memoryRequests, limits: memoryLimits },
-            } = getPodResources(containers)
-
-            return {
-              name: pod?.metadata?.name,
-              nodeName: pod?.spec?.nodeName || undefined,
-              namespace: pod?.metadata?.namespace || undefined,
-              namespaceIcon: undefined,
-              memory: { requests: memoryRequests, limits: memoryLimits },
-              cpu: { requests: cpuRequests, limits: cpuLimits },
-              restarts: getRestarts(pod.status),
-              containers: getPodContainersStats(pod.status),
-              images: getPodImages(pod.spec),
-              creationTimestamp: pod?.metadata?.creationTimestamp || undefined,
-            }
-          }),
-      [pods]
-    )
-    const contextVal = {
-      serviceId,
-    }
-
-    const reactTableOptions = useMemo(
-      () => ({
-        ...reactTableOptionsProp,
-        meta: {
-          ...(reactTableOptionsProp?.meta || {}),
-          refetch,
-          linkBasePath,
-        },
-      }),
-      [linkBasePath, reactTableOptionsProp, refetch]
-    )
-
-    return (
-      <PodsListContext.Provider value={contextVal}>
-        <Table
-          data={tableData}
-          columns={columns}
-          virtualizeRows
-          reactTableOptions={reactTableOptions}
-          emptyStateProps={{ message: 'No pods available.' }}
-          {...props}
-          getRowLink={({ original }) => {
-            const { namespace, name } = (original ?? {}) as PodTableRow
-            return (
-              <Link
-                to={
-                  clusterId && linkToK8sDashboard
-                    ? `${getKubernetesAbsPath(clusterId)}/pods/${namespace}/${name}`
-                    : `${linkBasePath}/${namespace}/${name}`
-                }
-              />
-            )
-          }}
-        />
-      </PodsListContext.Provider>
-    )
   }
-)
+
+  const reactTableOptions = useMemo(
+    () => ({
+      ...reactTableOptionsProp,
+      meta: {
+        ...(reactTableOptionsProp?.meta || {}),
+        refetch,
+        linkBasePath,
+      },
+    }),
+    [linkBasePath, reactTableOptionsProp, refetch]
+  )
+
+  return (
+    <PodsListContext.Provider value={contextVal}>
+      <Table
+        data={tableData}
+        columns={columns}
+        virtualizeRows
+        reactTableOptions={reactTableOptions}
+        emptyStateProps={{ message: 'No pods available.' }}
+        {...props}
+        getRowLink={({ original }) => {
+          const { namespace, name } = (original ?? {}) as PodTableRow
+          return (
+            <Link
+              to={
+                clusterId && linkToK8sDashboard
+                  ? `${getKubernetesAbsPath(clusterId)}/pods/${namespace}/${name}`
+                  : `${linkBasePath}/${namespace}/${name}`
+              }
+            />
+          )
+        }}
+      />
+    </PodsListContext.Provider>
+  )
+}
