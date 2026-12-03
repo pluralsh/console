@@ -347,8 +347,9 @@ defmodule Console.Devboxes.AgentCredentialsTest do
       assert refetch(inst).agent_billing == inst.agent_billing
     end
 
-    test "recovery settles on the proxy when the previous mode is rejected too" do
+    test "recovery keeps prompts gated until the gateway confirms the proxy" do
       %{inst: inst} = subscribed(:claude)
+      collaborator = insert(:user)
       expect(Control.Test, :set_agent_billing, fn _, _ -> {:error, :interrupted} end)
       assert {:error, _} = Devboxes.set_agent_billing(inst.id, %{agent: :claude, billing: :proxy}, inst.user)
 
@@ -357,10 +358,18 @@ defmodule Console.Devboxes.AgentCredentialsTest do
       Devboxes.recover_billing_switches()
       expect(Control.Test, :set_agent_billing, fn _, %{billing: :subscription} -> {:error, "rejected"} end)
       Devboxes.recover_billing_switches()
+      # the daemon may still run on the owner's subscription, so collaborators can't prompt it yet
+      assert {:error, "agent billing is changing" <> _} = Billing.check(refetch(inst), :claude, collaborator)
 
+      expect(Control.Test, :set_agent_billing, fn _, %{billing: :proxy} -> {:error, "rejected"} end)
+      Devboxes.recover_billing_switches()
+      assert {:error, "agent billing is changing" <> _} = Billing.check(refetch(inst), :claude, collaborator)
+
+      expect(Control.Test, :set_agent_billing, fn _, %{billing: :proxy} -> :ok end)
+      Devboxes.recover_billing_switches()
       settled = refetch(inst)
       refute settled.agent_billing["claude"]
-      assert {:ok, _} = Billing.check(settled, :claude, inst.user)
+      assert {:ok, _} = Billing.check(settled, :claude, collaborator)
     end
 
     test "recovery completes a subscription switch left behind by a crashed caller" do

@@ -476,11 +476,12 @@ defmodule Console.Devboxes do
                 :retry
               {:error, reason} ->
                 Logger.warning("billing recovery rejected for #{id}/#{agent}: #{inspect(reason)}")
-                # Retry the prior policy once (a pending entry without a fallback of its own); if that's rejected too,
-                # or there was none, settle on the proxy, which the workbench budget always covers.
-                next = case pending["fallback"] do
-                  nil -> nil
-                  previous -> Billing.pending_entry(previous)
+                # Try the prior policy (a pending entry without a fallback of its own), then the proxy. Each stays
+                # pending, keeping prompts gated, until the gateway confirms it; a rejected proxy is just retried.
+                next = cond do
+                  Map.has_key?(pending, "fallback") -> Billing.pending_entry(pending["fallback"])
+                  launch.billing == :subscription -> Billing.pending_entry(nil)
+                  true -> pending
                 end
                 finish_agent_billing(id, agent, next)
               ok ->

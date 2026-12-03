@@ -129,10 +129,22 @@ func (g *Gateway) SetAgentBilling(ctx context.Context, req *devboxv1.SetAgentBil
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
-	rec := inst.updateRequest(func(r *devboxv1.CreateInstanceRequest) {
-		r.Agents = slices.DeleteFunc(r.Agents, func(a *devboxv1.AgentLaunch) bool { return a.GetAgent() == req.GetAgent().GetAgent() })
-		r.Agents = append(r.Agents, req.GetAgent())
-	})
+	agent := req.GetAgent().GetAgent()
+	var prev *devboxv1.AgentLaunch
+	setLaunch := func(l *devboxv1.AgentLaunch) Record {
+		return inst.updateRequest(func(r *devboxv1.CreateInstanceRequest) {
+			r.Agents = slices.DeleteFunc(r.Agents, func(a *devboxv1.AgentLaunch) bool {
+				if a.GetAgent() == agent && prev == nil {
+					prev = a
+				}
+				return a.GetAgent() == agent
+			})
+			if l != nil {
+				r.Agents = append(r.Agents, l)
+			}
+		})
+	}
+	rec := setLaunch(req.GetAgent())
 	if err := g.persist(ctx, &rec); err != nil {
 		return nil, errRecord(err)
 	}
@@ -143,7 +155,38 @@ func (g *Gateway) SetAgentBilling(ctx context.Context, req *devboxv1.SetAgentBil
 	if inst.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
 		return &devboxv1.SetAgentBillingResponse{}, nil
 	}
-	return g.deps.Router.Daemon(inst.ActorID()).SetAgentBilling(ctx, req)
+	resp, err := g.deps.Router.Daemon(inst.ActorID()).SetAgentBilling(ctx, req)
+	if err == nil || billingSwitchUndecided(err) {
+		// console's recovery settles an undecided switch
+		return resp, err
+	}
+	// The daemon refused and kept its old launch; console restores its billing too, so put back the launch and
+	// the egress policy that goes with it.
+	rec = setLaunch(prev)
+	if perr := g.persist(context.WithoutCancel(ctx), &rec); perr != nil {
+		g.log.Error(perr, "restore launch after a rejected billing switch", "instance", inst.ID)
+	} else if eerr := g.applyEgress(context.WithoutCancel(ctx), inst); eerr != nil {
+		g.log.Error(eerr, "restore egress after a rejected billing switch", "instance", inst.ID)
+	}
+	return nil, err
+}
+
+// billingSwitchUndecided reports a failure that may have left the daemon switched, as console's Control.GRPC reads
+// it: a timeout or cancellation, or an Unavailable that isn't the daemon's own answer (an ErrorDetail message).
+func billingSwitchUndecided(err error) bool {
+	st := status.Convert(err)
+	switch st.Code() {
+	case codes.DeadlineExceeded, codes.Canceled:
+		return true
+	case codes.Unavailable:
+		for _, d := range st.Details() {
+			if ed, ok := d.(*devboxv1.ErrorDetail); ok && ed.GetMessage() != "" {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // ---- threads and turns ----
