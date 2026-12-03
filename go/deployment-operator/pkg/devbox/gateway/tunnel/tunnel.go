@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-logr/logr"
 	"golang.org/x/sync/errgroup"
@@ -439,15 +440,24 @@ func toMD(m map[string]*devboxv1.MetadataValues) metadata.MD {
 // binaryMetadataSuffix ends the keys of binary metadata.
 const binaryMetadataSuffix = "-bin"
 
-// fromMD leaves out binary metadata, which the tunnel's string fields can't hold: a frame with it fails to marshal,
-// and the call is lost. A failed call's grpc-status-details-bin reaches KAS in the error frame (sendError).
+// fromMD copies metadata into the tunnel's string values. It leaves out binary metadata and values that aren't
+// UTF-8, which a proto string can't hold: a frame with them fails to marshal, and the call is lost. A failed call's
+// grpc-status-details-bin reaches KAS in the error frame (sendError).
 func fromMD(md metadata.MD) map[string]*devboxv1.MetadataValues {
 	out := make(map[string]*devboxv1.MetadataValues, len(md))
 	for k, v := range md {
 		if strings.HasSuffix(k, binaryMetadataSuffix) {
 			continue
 		}
-		out[k] = &devboxv1.MetadataValues{Value: v}
+		vals := make([]string, 0, len(v))
+		for _, s := range v {
+			if utf8.ValidString(s) {
+				vals = append(vals, s)
+			}
+		}
+		if len(vals) > 0 {
+			out[k] = &devboxv1.MetadataValues{Value: vals}
+		}
 	}
 	return out
 }

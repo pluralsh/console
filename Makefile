@@ -105,7 +105,7 @@ testdown: ## tear down test dependencies
 	docker compose down
 
 test-full: ## run test suite in docker (TEST_CMD=...)
-	@docker compose -f docker-compose.test.yml up --attach=console --build --abort-on-container-exit --exit-code-from console; \
+	@CONSOLE_CMD='"export MIX_ENV=test && $(TEST_CMD)"' docker compose -f docker-compose.test.yml up --attach=console --build --abort-on-container-exit --exit-code-from console; \
 	status=$$?; \
 	docker compose -f docker-compose.test.yml down; \
 	exit $$status

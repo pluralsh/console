@@ -432,6 +432,13 @@ func (c *Config) codexSpec(set func(kv ...string), d agentDefaults, subscription
 	if subscription {
 		// auth.json is a symlink into the tmpfs; keep Codex off the OS keyring so it reads and rewrites it.
 		want["cli_auth_credentials_store"] = "file"
+		// The proxy's provider ID, pointed at ChatGPT: Codex threads can't change provider, so this lets them
+		// resume across a billing switch. Egress refuses WebSockets, which the built-in openai provider tries first.
+		want["model_provider"] = codexProvider
+		want["model_providers."+codexProvider] = map[string]any{
+			"name": codexProvider, "base_url": codexChatGPTURL, "wire_api": "responses", "requires_openai_auth": true,
+			"supports_websockets": false,
+		}
 	} else if aiProxy != "" {
 		set("CODEX_API_KEY", PlaceholderKey, "DEFAULT_AUTH_REQUEST", `{"methodId":"api-key"}`)
 		want["model_provider"] = codexProvider
@@ -650,6 +657,9 @@ func (c *Config) writeCodexCatalog(models []string) (string, error) {
 }
 
 const codexProvider = "plural"
+
+// codexChatGPTURL is where Codex sends ChatGPT-plan requests (its built-in openai provider under a ChatGPT login).
+const codexChatGPTURL = "https://chatgpt.com/backend-api/codex"
 
 // codexKeys are the config.toml settings the daemon manages, dotted for nested tables. Codex is configured
 // through its config file rather than `-c` flags because ACP adapters start `codex app-server` themselves and
