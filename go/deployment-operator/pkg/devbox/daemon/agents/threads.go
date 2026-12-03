@@ -499,6 +499,47 @@ func (m *Manager) emitConfigLocked(s *session) {
 }
 
 // optionAllows checks a value against a select option's values (grouped or flat). Non-select options accept any.
+// keepOfferedModel moves a thread resumed under new billing off a model it no longer offers (Codex's proxy and
+// ChatGPT providers list different models) onto the first one it does.
+func (m *Manager) keepOfferedModel(ctx context.Context, c *agentConn, t *thread) error {
+	m.mu.Lock()
+	s := t.session
+	var id, to string
+	if s != nil {
+		for _, o := range s.options {
+			if o.category() == modelCategory {
+				id, to = o.id(), modelFallback(o.raw)
+				break
+			}
+		}
+	}
+	m.mu.Unlock()
+	if to == "" {
+		return nil
+	}
+	_, err := m.setConfig(ctx, c, s, id, to)
+	return err
+}
+
+// modelFallback is the first offered model when a select option's current value isn't offered, otherwise "".
+func modelFallback(o acp.Object) string {
+	if optionAllows(o, acp.Str(o, "currentValue")) {
+		return ""
+	}
+	for _, v := range acp.Arr(o, "options") {
+		vo, _ := v.(map[string]any)
+		if val := acp.Str(vo, "value"); val != "" {
+			return val
+		}
+		for _, g := range acp.Arr(vo, "options") {
+			if go_, ok := g.(map[string]any); ok && acp.Str(go_, "value") != "" {
+				return acp.Str(go_, "value")
+			}
+		}
+	}
+	return ""
+}
+
 func optionAllows(o acp.Object, value string) bool {
 	if acp.Str(o, "type") != "" && acp.Str(o, "type") != "select" {
 		return true
@@ -990,6 +1031,9 @@ func (m *Manager) SetAgentBilling(ctx context.Context, launch *devboxv1.AgentLau
 		if err := m.ensureAttached(ctx, c, t, false); err != nil {
 			m.log.Warn("resume after billing switch", "thread", t.id, "err", err)
 			continue
+		}
+		if err := m.keepOfferedModel(ctx, c, t); err != nil {
+			m.log.Warn("model after billing switch", "thread", t.id, "err", err)
 		}
 		resumed = append(resumed, t.id)
 	}
