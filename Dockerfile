@@ -3,7 +3,10 @@ ARG OTP_VERSION=28.5
 ARG OS_VARIANT=alpine
 ARG OS_VERSION=3.23.4
 ARG TOOLS_IMAGE=${OS_VARIANT}:${OS_VERSION}
-ARG RUNNER_IMAGE=alpine:3.23.4 # TODO: change back to ${OS_VARIANT}:${OS_VERSION}
+# Keep the runtime on Alpine 3.24: its supported package repository contains
+# the patched BusyBox, OpenSSL, GnuTLS, expat, git, musl, and zlib releases.
+# The builder stays on 3.23 because that is the published Hex image variant.
+ARG RUNNER_IMAGE=alpine:3.24.4
 
 FROM node:26.12.0-alpine as node
 
