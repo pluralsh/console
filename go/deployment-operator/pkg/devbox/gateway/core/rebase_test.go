@@ -115,11 +115,13 @@ func TestRebaseRunningInstance(t *testing.T) {
 	if rec.Template != "tmpl-r3" || rec.DaemonVersion != "0.12.1" || rebaseStateOf(rec) != devboxv1.RebaseState_REBASE_STATE_SUCCEEDED || rec.RebaseRevision != 3 {
 		t.Fatalf("record = %+v", rec)
 	}
-	last := h.ingest.lastStatus()
-	if last.GetStatus() != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING || last.GetTemplateRevision() != 3 || last.GetDaemonVersion() != "0.12.1" ||
-		last.GetRebaseState() != devboxv1.RebaseState_REBASE_STATE_SUCCEEDED || last.GetRebaseRevision() != 3 {
-		t.Fatalf("last status report = %v", last)
-	}
+	// The record is updated before its status report goes out.
+	h.eventually("the update reported", func() bool {
+		last := h.ingest.lastStatus()
+		return last.GetStatus() == devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING && last.GetTemplateRevision() == 3 &&
+			last.GetDaemonVersion() == "0.12.1" && last.GetRebaseState() == devboxv1.RebaseState_REBASE_STATE_SUCCEEDED &&
+			last.GetRebaseRevision() == 3
+	})
 	persisted, err := h.records.Get(context.Background(), "inst-1")
 	if err != nil || persisted.TemplateRevision != 3 || persisted.Rebase != nil {
 		t.Fatalf("persisted record = %+v, %v", persisted, err)
@@ -424,7 +426,10 @@ func TestAdoptCompletesARebaseThatAlreadyStarted(t *testing.T) {
 	h.suspended(inst)
 	h.release(false)
 	h.rebase("inst-1", 0)
-	h.eventually("moved", func() bool { return inst.record().Rebase != nil })
+	h.eventually("moved", func() bool {
+		rec := inst.record()
+		return rec.Rebase != nil && rebaseStateOf(rec) == devboxv1.RebaseState_REBASE_STATE_SUCCEEDED
+	})
 	h.ate.SetState(testAtespace, "dbx-inst-1", ateapi.ActorState_ACTOR_STATE_RUNNING, "worker-1")
 
 	h.g.adopt(context.Background(), inst)
@@ -441,7 +446,10 @@ func TestAdoptRollsBackARebaseThatDoesNotStart(t *testing.T) {
 	h.suspended(inst)
 	h.release(false)
 	h.rebase("inst-1", 0)
-	h.eventually("moved", func() bool { return inst.record().Rebase != nil })
+	h.eventually("moved", func() bool {
+		rec := inst.record()
+		return rec.Rebase != nil && rebaseStateOf(rec) == devboxv1.RebaseState_REBASE_STATE_SUCCEEDED
+	})
 	h.ate.SetState(testAtespace, "dbx-inst-1", ateapi.ActorState_ACTOR_STATE_RUNNING, "worker-1")
 	h.daemon.mu.Lock()
 	h.daemon.failInitialize = 1
@@ -473,7 +481,11 @@ func TestAdoptLeavesAnInstanceThatDoesNotStartSuspended(t *testing.T) {
 			h.suspended(inst)
 			h.release(false)
 			h.rebase("inst-1", 0)
-			h.eventually("moved", func() bool { return inst.record().Rebase != nil })
+			// The record holds the pending update before the actor moves, so wait for the move to finish too.
+			h.eventually("moved", func() bool {
+				rec := inst.record()
+				return rec.Rebase != nil && rebaseStateOf(rec) == devboxv1.RebaseState_REBASE_STATE_SUCCEEDED
+			})
 			h.ate.SetState(testAtespace, "dbx-inst-1", ateapi.ActorState_ACTOR_STATE_RUNNING, "worker-1")
 			h.daemon.mu.Lock()
 			setup(h)
