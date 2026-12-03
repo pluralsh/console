@@ -58,10 +58,10 @@ read-write login comes from managed.roles.
 endpointURL: {{ printf "http://rustfs.%s.svc:9000" (include "substrate.namespace" .) }}
 s3Credentials:
   accessKeyId:
-    name: rustfs-credentials
+    name: {{ include "substrate.rustfs.credentialsSecret" . }}
     key: AWS_ACCESS_KEY_ID
   secretAccessKey:
-    name: rustfs-credentials
+    name: {{ include "substrate.rustfs.credentialsSecret" . }}
     key: AWS_SECRET_ACCESS_KEY
 {{- else if .Values.objectStore.s3.credentialsSecret }}
 s3Credentials:

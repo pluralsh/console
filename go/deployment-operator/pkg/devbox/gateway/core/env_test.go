@@ -195,7 +195,7 @@ func TestRunnerFromCRDOCIRegistries(t *testing.T) {
 	}
 
 	defaults := hosts(nil)
-	for _, h := range []string{"registry-1.docker.io", "auth.docker.io", "production.cloudflare.docker.com", "ghcr.io"} {
+	for _, h := range []string{"registry-1.docker.io", "auth.docker.io", "production.cloudflare.docker.com", "production.cloudfront.docker.com", "ghcr.io"} {
 		if !slices.Contains(defaults, h) {
 			t.Errorf("default allowlist missing %s: %v", h, defaults)
 		}

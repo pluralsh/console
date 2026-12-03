@@ -47,6 +47,10 @@ func (g *Gateway) SuspendInstance(ctx context.Context, req *devboxv1.InstanceAct
 	if inst == nil {
 		return nil, errNotFound(req.GetInstanceId())
 	}
+	// Its record may not match its actor until adoption has run: acting on it now could be lost or undone.
+	if inst.isAdopting() {
+		return nil, errStarting(inst.ID)
+	}
 	reason := req.GetReason()
 	if reason == devboxv1.SuspendReason_SUSPEND_REASON_UNSPECIFIED {
 		reason = devboxv1.SuspendReason_SUSPEND_REASON_USER
@@ -62,6 +66,10 @@ func (g *Gateway) ResumeInstance(ctx context.Context, req *devboxv1.InstanceActi
 	inst := g.get(req.GetInstanceId())
 	if inst == nil {
 		return nil, errNotFound(req.GetInstanceId())
+	}
+	// Its record may not match its actor until adoption has run: acting on it now could be lost or undone.
+	if inst.isAdopting() {
+		return nil, errStarting(inst.ID)
 	}
 	st, err := g.resume(ctx, inst)
 	if err != nil {

@@ -1196,7 +1196,7 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `cpu` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#quantity-resource-api)_ | CPU limit per instance. When the WorkerPool has limits this is the minimum, and instances get an even share<br />of the worker's CPU. | 2 | Optional: \{\} <br /> |
 | `memory` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#quantity-resource-api)_ | Memory limit per instance, a minimum in the same way as CPU. | 4Gi | Optional: \{\} <br /> |
-| `disk` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#quantity-resource-api)_ | Disk is the size of the durable /home/dev workspace volume. Each instance slot is budgeted Disk plus Memory<br />for its own snapshot and Memory for each of the WorkerPool's SuspendedSnapshotsPerInstance. | 20Gi | Optional: \{\} <br /> |
+| `disk` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#quantity-resource-api)_ | Disk is the size of the durable /home/dev workspace volume. Each instance slot is budgeted Disk plus Memory<br />for its own snapshot and Memory for each of the WorkerPool's SuspendedSnapshotsPerInstance. Unless the home<br />is Block, it also caps the disk image Docker keeps on a microVM box's root filesystem. | 20Gi | Optional: \{\} <br /> |
 
 
 #### DevboxRevision

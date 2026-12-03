@@ -6,6 +6,7 @@ fragment ProjectFragment on Project {
     default
     description
     disableInsights
+    allowAgents
     readBindings { ...PolicyBindingFragment }
     writeBindings { ...PolicyBindingFragment }
 }

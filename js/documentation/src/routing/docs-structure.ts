@@ -222,6 +222,7 @@ export const docsStructure: DocSection[] = [
         sections: [
           { path: 'environment-images', title: 'Environment images' },
           { path: 'updates', title: 'How devbox updates work' },
+          { path: 'own-device', title: 'Run devboxes on your own device' },
         ],
       },
       {

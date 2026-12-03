@@ -275,9 +275,9 @@ const (
 	maxRetryBackoff = 15 * time.Second
 )
 
-// retryable is an error another attempt can get past: an operation in flight, or Substrate or the worker briefly
+// Retryable is an error another attempt can get past: an operation in flight, or Substrate or the worker briefly
 // unreachable (it can place a restore on a worker that just went away).
-func retryable(err error) bool {
+func Retryable(err error) bool {
 	switch status.Code(err) {
 	case codes.Aborted, codes.Unavailable:
 		return true
@@ -298,7 +298,7 @@ func (c *Client) converge(ctx context.Context, attempts int, step func() (bool, 
 		if done {
 			return nil
 		}
-		if err != nil && !retryable(err) || attempt == attempts {
+		if err != nil && !Retryable(err) || attempt == attempts {
 			return err
 		}
 		select {
@@ -393,7 +393,7 @@ func (c *Client) Resume(ctx context.Context, ref Ref) error {
 			}
 			return false, err
 		}
-		if status.Code(err) != codes.FailedPrecondition && !retryable(err) {
+		if status.Code(err) != codes.FailedPrecondition && !Retryable(err) {
 			return false, err
 		}
 		a, gerr := c.GetActor(ctx, ref)
@@ -407,17 +407,17 @@ func (c *Client) Resume(ctx context.Context, ref Ref) error {
 			return true, nil
 		case st == ateapi.ActorState_ACTOR_STATE_SUSPENDING:
 			// a suspend that didn't finish; re-entering it lands the actor SUSPENDED
-			if serr := c.suspendOnce(ctx, ref, false); serr != nil && !retryable(serr) {
+			if serr := c.suspendOnce(ctx, ref, false); serr != nil && !Retryable(serr) {
 				return false, serr
 			}
 			return false, again
 		case st == ateapi.ActorState_ACTOR_STATE_CRASHED, st == ateapi.ActorState_ACTOR_STATE_REVERTING:
 			// a revert that died midway (its node's atelet unreachable, say) stays REVERTING until it's re-entered
-			if rerr := c.Revert(ctx, ref); rerr != nil && !retryable(rerr) {
+			if rerr := c.Revert(ctx, ref); rerr != nil && !Retryable(rerr) {
 				return false, rerr
 			}
 			return false, again
-		case transient(st), retryable(err):
+		case transient(st), Retryable(err):
 			return false, again
 		}
 		return false, err

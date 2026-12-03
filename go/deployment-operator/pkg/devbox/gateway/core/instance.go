@@ -133,6 +133,23 @@ type Instance struct {
 	// egressApplied is egressInputs of the runner the actor's egress policy was last applied from; nil until this
 	// gateway applies one, since the actor may hold a policy from an older runner or gateway.
 	egressApplied any
+	// adopting is set from loading the instance's record until adoption has reconciled it with its actor; until
+	// then the record's status may be stale (a running box recorded as suspended).
+	adopting bool
+}
+
+// isAdopting reports whether adoption hasn't yet reconciled the instance with its actor.
+func (i *Instance) isAdopting() bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.adopting
+}
+
+// adoptedInstance is an instance loaded from its record, to be adopted.
+func adoptedInstance(rec Record) *Instance {
+	inst := newInstance(rec)
+	inst.adopting = true
+	return inst
 }
 
 func newInstance(rec Record) *Instance {

@@ -89,4 +89,11 @@ fi
 if [ -n "${ZEROFS_SECRET:-}" ]; then
   password "$ZEROFS_SECRET" zerofs
 fi
+# RustFS root credentials, under the S3 env names everything reading the Secret uses.
+if [ -n "${RUSTFS_SECRET:-}" ]; then
+  dir="$WORK/$RUSTFS_SECRET"
+  mkdir -p "$dir"
+  printf 'ate-%s' "$(openssl rand -hex 8)" >"$dir/AWS_ACCESS_KEY_ID"
+  openssl rand -hex 32 | tr -d '\n' >"$dir/AWS_SECRET_ACCESS_KEY"
+fi
 echo "generated candidate key material in $WORK"

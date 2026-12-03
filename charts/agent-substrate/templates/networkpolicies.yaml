@@ -353,7 +353,7 @@ spec:
                 values: [ate-api-server, atelet, agent-substrate-microvm-assets{{ if .Values.juicefs.enabled }}, devbox-juicefs-controller, devbox-juicefs-node{{ end }}{{ if .Values.zerofs.enabled }}, devbox-zerofs-controller, devbox-zerofs-node{{ end }}]
         - podSelector:
             matchLabels:
-              batch.kubernetes.io/job-name: rustfs-bucket-init
+              app: rustfs-bucket-init
       ports:
         - protocol: TCP
           port: api

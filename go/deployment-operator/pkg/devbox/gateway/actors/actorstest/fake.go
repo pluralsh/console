@@ -37,6 +37,12 @@ type Server struct {
 	SuspendModes []ateapi.DurabilityMode
 	// TagFidelity is the fidelity of tags created from actors, MEMORY by default.
 	TagFidelity ateapi.SnapshotFidelity
+	// FailGet, when set, makes GetActor fail with it, like an API server that isn't up yet.
+	FailGet error
+	// FailGetTimes, when positive, limits FailGet to that many calls.
+	FailGetTimes int
+	// failedGets counts the GetActor calls FailGet failed.
+	failedGets int
 	// FailResume, when set, makes ResumeActor fail with it.
 	FailResume error
 	// FailResumeTimes, when positive, limits FailResume to that many calls.
@@ -152,9 +158,28 @@ func (s *Server) nextVersion() int64 {
 	return s.version
 }
 
+// SetFailGet makes the next times GetActor calls fail with err (every call when times is 0); nil clears it. It locks,
+// unlike setting the fields, so it's safe while a gateway is using the server.
+func (s *Server) SetFailGet(err error, times int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.FailGet, s.FailGetTimes = err, times
+}
+
+// FailedGets is how many GetActor calls FailGet has failed.
+func (s *Server) FailedGets() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.failedGets
+}
+
 func (s *Server) GetActor(_ context.Context, req *ateapi.GetActorRequest) (*ateapi.Actor, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := takeFailure(&s.FailGet, &s.FailGetTimes); err != nil {
+		s.failedGets++
+		return nil, err
+	}
 	a, ok := s.Actors[key(req.GetActor())]
 	if !ok {
 		return nil, status.Errorf(codes.NotFound, "actor %s not found", key(req.GetActor()))

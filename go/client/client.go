@@ -6966,6 +6966,7 @@ type ProjectFragment struct {
 	Default         *bool                    "json:\"default,omitempty\" graphql:\"default\""
 	Description     *string                  "json:\"description,omitempty\" graphql:\"description\""
 	DisableInsights *bool                    "json:\"disableInsights,omitempty\" graphql:\"disableInsights\""
+	AllowAgents     *bool                    "json:\"allowAgents,omitempty\" graphql:\"allowAgents\""
 	ReadBindings    []*PolicyBindingFragment "json:\"readBindings,omitempty\" graphql:\"readBindings\""
 	WriteBindings   []*PolicyBindingFragment "json:\"writeBindings,omitempty\" graphql:\"writeBindings\""
 }
@@ -7011,6 +7012,12 @@ func (t *ProjectFragment) GetDisableInsights() *bool {
 		t = &ProjectFragment{}
 	}
 	return t.DisableInsights
+}
+func (t *ProjectFragment) GetAllowAgents() *bool {
+	if t == nil {
+		t = &ProjectFragment{}
+	}
+	return t.AllowAgents
 }
 func (t *ProjectFragment) GetReadBindings() []*PolicyBindingFragment {
 	if t == nil {
@@ -58495,6 +58502,7 @@ fragment ProjectFragment on Project {
 	default
 	description
 	disableInsights
+	allowAgents
 	readBindings {
 		... PolicyBindingFragment
 	}
@@ -58572,6 +58580,7 @@ fragment ProjectFragment on Project {
 	default
 	description
 	disableInsights
+	allowAgents
 	readBindings {
 		... PolicyBindingFragment
 	}
@@ -58649,6 +58658,7 @@ fragment ProjectFragment on Project {
 	default
 	description
 	disableInsights
+	allowAgents
 	readBindings {
 		... PolicyBindingFragment
 	}
@@ -69375,6 +69385,7 @@ fragment ProjectFragment on Project {
 	default
 	description
 	disableInsights
+	allowAgents
 	readBindings {
 		... PolicyBindingFragment
 	}
@@ -69448,6 +69459,7 @@ fragment ProjectFragment on Project {
 	default
 	description
 	disableInsights
+	allowAgents
 	readBindings {
 		... PolicyBindingFragment
 	}
@@ -73328,6 +73340,7 @@ fragment ProjectFragment on Project {
 	default
 	description
 	disableInsights
+	allowAgents
 	readBindings {
 		... PolicyBindingFragment
 	}
@@ -73452,6 +73465,7 @@ fragment ProjectFragment on Project {
 	default
 	description
 	disableInsights
+	allowAgents
 	readBindings {
 		... PolicyBindingFragment
 	}
@@ -73576,6 +73590,7 @@ fragment ProjectFragment on Project {
 	default
 	description
 	disableInsights
+	allowAgents
 	readBindings {
 		... PolicyBindingFragment
 	}
@@ -75351,6 +75366,7 @@ fragment ProjectFragment on Project {
 	default
 	description
 	disableInsights
+	allowAgents
 	readBindings {
 		... PolicyBindingFragment
 	}
@@ -75414,6 +75430,7 @@ fragment ProjectFragment on Project {
 	default
 	description
 	disableInsights
+	allowAgents
 	readBindings {
 		... PolicyBindingFragment
 	}
@@ -75500,6 +75517,7 @@ fragment ProjectFragment on Project {
 	default
 	description
 	disableInsights
+	allowAgents
 	readBindings {
 		... PolicyBindingFragment
 	}
@@ -75559,6 +75577,7 @@ fragment ProjectFragment on Project {
 	default
 	description
 	disableInsights
+	allowAgents
 	readBindings {
 		... PolicyBindingFragment
 	}
@@ -75619,6 +75638,7 @@ fragment ProjectFragment on Project {
 	default
 	description
 	disableInsights
+	allowAgents
 	readBindings {
 		... PolicyBindingFragment
 	}
