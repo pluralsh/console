@@ -254,7 +254,9 @@ export function DevboxUsage({
               <div
                 css={{
                   display: 'flex',
-                  gap: theme.spacing.medium,
+                  flexWrap: 'wrap',
+                  columnGap: theme.spacing.medium,
+                  rowGap: theme.spacing.xxsmall,
                   fontSize: 13,
                   color: theme.colors['text-light'],
                 }}
@@ -338,7 +340,6 @@ export function DevboxUsage({
           columns={agentColumns}
           highlightedRowId={filters.agent === 'all' ? undefined : filters.agent}
           reactTableOptions={{ getRowId: (row: AgentRow) => row.name }}
-          minWidth={860}
         />
       </UsageSectionSC>
 
@@ -371,7 +372,6 @@ export function DevboxUsage({
             fillLevel={1}
             data={data.userRows}
             columns={userColumns}
-            minWidth={620}
             emptyStateProps={{
               message: 'No devbox activity for these filters in this range.',
             }}

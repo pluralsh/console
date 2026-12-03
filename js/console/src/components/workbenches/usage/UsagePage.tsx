@@ -81,6 +81,10 @@ export function WorkbenchesUsage() {
       <div
         css={{
           position: 'sticky',
+          // below desktopSmall the wrapped filters get tall; let them scroll away
+          [`@media (max-width: ${theme.breakpoints.desktopSmall}px)`]: {
+            position: 'static',
+          },
           top: `-${theme.spacing.large}`,
           zIndex: 2,
           marginTop: `-${theme.spacing.large}`,
@@ -174,8 +178,10 @@ export function WorkbenchesUsage() {
           <div
             css={{
               display: 'flex',
+              flexWrap: 'wrap',
               alignItems: 'center',
               gap: theme.spacing.small,
+              minWidth: 0,
             }}
           >
             <span css={{ fontSize: 13, color: theme.colors['text-xlight'] }}>
