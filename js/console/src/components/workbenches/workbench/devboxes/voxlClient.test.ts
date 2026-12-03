@@ -194,6 +194,26 @@ describe('connectVoxl', () => {
     expect(ws.sent.filter((s) => s.startsWith('sz,'))).toEqual(['sz,640,400'])
   })
 
+  it('refits to the view the size it is when the refit finishes', () => {
+    vi.useFakeTimers()
+    try {
+      const { client, ws } = connect()
+      ws.message(
+        JSON.stringify({ t: 'hello', w: 640, h: 400, resize: { scale: 1 } })
+      )
+      client.refit?.()
+      expect(ws.sent).toContain('sz,640,398')
+      target.getBoundingClientRect = () =>
+        ({ width: 800, height: 500 }) as DOMRect
+      vi.advanceTimersByTime(600)
+      expect(ws.sent.filter((s) => s.startsWith('sz,')).at(-1)).toBe(
+        'sz,800,500'
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('asks a HiDPI box for a screen in device pixels at its pixel ratio', () => {
     vi.stubGlobal('devicePixelRatio', 2)
     const { ws } = connect()
