@@ -499,8 +499,8 @@ func (m *Manager) emitConfigLocked(s *session) {
 }
 
 // optionAllows checks a value against a select option's values (grouped or flat). Non-select options accept any.
-// keepOfferedModel moves a thread resumed under new billing off a model it no longer offers (Codex's proxy and
-// ChatGPT providers list different models) onto the first one it does.
+// keepOfferedModel moves a reattached thread off a model the agent no longer offers, as after a billing switch
+// (Codex's proxy and ChatGPT providers list different models), onto the first one it does.
 func (m *Manager) keepOfferedModel(ctx context.Context, c *agentConn, t *thread) error {
 	m.mu.Lock()
 	s := t.session
@@ -648,6 +648,9 @@ func (m *Manager) ensureAttached(ctx context.Context, c *agentConn, t *thread, r
 		if _, err := m.setConfig(ctx, c, s, "model", model); err != nil {
 			m.log.Warn("restore thread model", "thread", t.id, "err", err)
 		}
+	}
+	if err := m.keepOfferedModel(ctx, c, t); err != nil {
+		m.log.Warn("model under current billing", "thread", t.id, "err", err)
 	}
 	if autonomy != devboxv1.Autonomy_AUTONOMY_UNSPECIFIED {
 		if err := m.applyAutonomy(ctx, c, t, autonomy); err != nil {
@@ -1031,9 +1034,6 @@ func (m *Manager) SetAgentBilling(ctx context.Context, launch *devboxv1.AgentLau
 		if err := m.ensureAttached(ctx, c, t, false); err != nil {
 			m.log.Warn("resume after billing switch", "thread", t.id, "err", err)
 			continue
-		}
-		if err := m.keepOfferedModel(ctx, c, t); err != nil {
-			m.log.Warn("model after billing switch", "thread", t.id, "err", err)
 		}
 		resumed = append(resumed, t.id)
 	}

@@ -312,7 +312,8 @@ defmodule Console.Devboxes.AgentCredentials do
     with {:ok, cred} <- AgentCredential.refresh_changeset(cred, %{
                           secret: bundle,
                           metadata: Map.merge(cred.metadata || %{}, meta),
-                          expires_at: meta_expiry(meta) || cred.expires_at,
+                          # auth.json logins carry no expiry of their own (see shape/2)
+                          expires_at: nil,
                           last_refreshed_at: refreshed_at || now
                         }) |> Repo.update(),
          {:ok, cred} <- AgentCredential.lease_changeset(cred, %{lease_expires_at: DateTime.add(now, @lease_ttl, :second)}) |> Repo.update(),

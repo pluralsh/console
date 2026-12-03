@@ -447,11 +447,27 @@ defmodule Console.Devboxes do
         case Control.set_agent_billing(inst, Map.put(Billing.for_agent(inst, agent), :principal, user)) |> control_result(inst) do
           {:ok, inst} -> notify({:ok, inst}, :update)
           err ->
-            DevboxInstance.changeset(inst, %{agent_billing: prev.agent_billing}) |> Repo.update()
+            restore_agent_billing(id, to_string(agent), prev.agent_billing)
             err
         end
       err -> err
     end
+  end
+
+  # puts back one agent's entry only, so a switch of another agent made meanwhile survives
+  defp restore_agent_billing(id, key, prev) do
+    stringify = &Map.new(&1 || %{}, fn {k, v} -> {to_string(k), v} end)
+    start_transaction()
+    |> add_operation(:instance, fn _ -> {:ok, DevboxInstance.with_lock() |> Repo.get!(id)} end)
+    |> add_operation(:restored, fn %{instance: inst} ->
+      billing = stringify.(inst.agent_billing)
+      billing = case Map.fetch(stringify.(prev), key) do
+        {:ok, entry} -> Map.put(billing, key, entry)
+        :error -> Map.delete(billing, key)
+      end
+      DevboxInstance.changeset(inst, %{agent_billing: billing}) |> Repo.update()
+    end)
+    |> execute()
   end
 
   @doc """

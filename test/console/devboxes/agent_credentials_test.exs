@@ -139,7 +139,9 @@ defmodule Console.Devboxes.AgentCredentialsTest do
   describe "update/2" do
     setup do
       user = insert(:user)
-      cred = insert(:agent_credential, user: user, provider: :codex, kind: :codex_chatgpt_auth, secret: bundle("a"))
+      # linked before auth.json logins stopped taking the id_token's expiry
+      cred = insert(:agent_credential, user: user, provider: :codex, kind: :codex_chatgpt_auth, secret: bundle("a"),
+                                       expires_at: Timex.now() |> Timex.shift(hours: 1))
       holder = insert(:devbox_instance, user: user, agent_billing: launch(:codex, cred))
       other = insert(:devbox_instance, user: user, agent_billing: launch(:codex, cred))
       {:ok, _} = AgentCredentials.deliver(holder, :codex)
@@ -155,6 +157,7 @@ defmodule Console.Devboxes.AgentCredentialsTest do
 
       assert current.version == 2
       assert refetch(cred).secret == bundle("b")
+      refute refetch(cred).expires_at
       assert_receive {:pushed, id, %{version: 2, refresh_lease_holder: false}}
       assert id == other.id
     end
@@ -284,6 +287,22 @@ defmodule Console.Devboxes.AgentCredentialsTest do
 
       {:error, _} = Devboxes.set_agent_billing(inst.id, %{agent: :claude, billing: :proxy}, inst.user)
       assert Billing.subscription?(Console.Repo.get!(Console.Schema.DevboxInstance, inst.id), :claude)
+    end
+
+    test "a rejected switch keeps another agent's switch made meanwhile" do
+      %{inst: inst} = subscribed(:claude)
+      codex = %{"billing" => "subscription", "credential_id" => "cred", "credential_kind" => "codex_chatgpt_auth"}
+      expect(Control.Test, :set_agent_billing, fn _, %{billing: :proxy} ->
+        # another request switches codex while this call is in flight
+        cur = Console.Repo.get!(Console.Schema.DevboxInstance, inst.id)
+        cur |> Ecto.Changeset.change(agent_billing: Map.put(cur.agent_billing, "codex", codex)) |> Console.Repo.update!()
+        {:error, "gateway unavailable"}
+      end)
+
+      {:error, _} = Devboxes.set_agent_billing(inst.id, %{agent: :claude, billing: :proxy}, inst.user)
+      after_ = Console.Repo.get!(Console.Schema.DevboxInstance, inst.id)
+      assert Billing.subscription?(after_, :claude)
+      assert after_.agent_billing["codex"] == codex
     end
   end
 
