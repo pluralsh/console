@@ -208,6 +208,9 @@ func e2eRunner() *v1alpha1.DevboxRunner {
 	r := &v1alpha1.DevboxRunner{ObjectMeta: metav1.ObjectMeta{Name: "e2e", UID: types.UID("e2e")}}
 	r.Spec.Agents = []v1alpha1.DevboxAgent{{Type: v1alpha1.DevboxAgentClaude, Default: lo.ToPtr(true)}, {Type: v1alpha1.DevboxAgentCodex}}
 	r.Spec.Resources = &v1alpha1.DevboxResources{CPU: lo.ToPtr(resource.MustParse("500m")), Memory: lo.ToPtr(resource.MustParse("1Gi"))}
+	// Instances here are clones of a golden tag, which Substrate refuses for templates with external volumes, so the
+	// homes are snapshot directories rather than the default Block volumes.
+	r.Spec.Home = &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeSnapshot)}
 	return r
 }
 

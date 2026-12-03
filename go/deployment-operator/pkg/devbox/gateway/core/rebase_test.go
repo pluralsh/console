@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -450,6 +451,56 @@ func TestAdoptRollsBackARebaseThatDoesNotStart(t *testing.T) {
 	if rec := inst.record(); rec.Rebase != nil || rec.TemplateRevision != 2 || rec.SkipRevision != 3 || rebaseStateOf(rec) != devboxv1.RebaseState_REBASE_STATE_FAILED ||
 		rec.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING || h.template(testActor) != "tmpl-r2" {
 		t.Fatalf("record = %+v", rec)
+	}
+}
+
+// The gateway stopped after the instance started on the new revision, where its daemon never becomes usable, and
+// the rollback doesn't get it running either: adoption leaves it suspended and ends, rather than trying again.
+func TestAdoptLeavesAnInstanceThatDoesNotStartSuspended(t *testing.T) {
+	for name, setup := range map[string]func(h *harness){
+		"rolling back fails": func(h *harness) {
+			h.daemon.failInitialize = 1
+			h.ate.FailUpdate = status.Error(codes.InvalidArgument, "volumes differ")
+			h.ate.FailUpdateTimes = 1
+		},
+		"it doesn't start on the old revision either": func(h *harness) {
+			h.daemon.failInitialize = 2
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			inst := h.running("inst-1")
+			h.suspended(inst)
+			h.release(false)
+			h.rebase("inst-1", 0)
+			h.eventually("moved", func() bool { return inst.record().Rebase != nil })
+			h.ate.SetState(testAtespace, "dbx-inst-1", ateapi.ActorState_ACTOR_STATE_RUNNING, "worker-1")
+			h.daemon.mu.Lock()
+			setup(h)
+			h.daemon.mu.Unlock()
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				h.g.adopt(context.Background(), inst)
+			}()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("adoption didn't end")
+			}
+			if rec := inst.record(); rec.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED ||
+				rec.SuspendReason != devboxv1.SuspendReason_SUSPEND_REASON_UPDATE.String() ||
+				rebaseStateOf(rec) != devboxv1.RebaseState_REBASE_STATE_FAILED {
+				t.Fatalf("record = %+v", rec)
+			}
+			inst.mu.Lock()
+			adopting := inst.adopting
+			inst.mu.Unlock()
+			if adopting {
+				t.Fatal("the instance is still marked as adopting")
+			}
+		})
 	}
 }
 
