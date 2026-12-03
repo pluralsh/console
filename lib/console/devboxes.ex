@@ -440,16 +440,52 @@ defmodule Console.Devboxes do
   connection on the gateway.
   """
   @spec set_agent_billing(binary, map, User.t) :: instance_resp
-  def set_agent_billing(id, %{agent: agent} = entry, %User{} = user) do
+  def set_agent_billing(id, entry, %User{} = user) do
+    # one switch per instance at a time, held across the gateway call without an open transaction, so a failed
+    # switch can't restore over one that succeeded meanwhile
+    Repo.checkout(fn ->
+      key = :erlang.phash2({:devbox_agent_billing, id})
+      Repo.query!("SELECT pg_advisory_lock($1)", [key])
+      try do
+        switch_agent_billing(id, entry, user)
+      after
+        Repo.query!("SELECT pg_advisory_unlock($1)", [key])
+      end
+    end)
+  end
+
+  defp switch_agent_billing(id, %{agent: agent} = entry, user) do
+    # committed before the gateway call: a Codex agent fetches its credential during it, which reads the billing
     start_transaction()
     |> add_operation(:instance, fn _ -> DevboxInstance.with_lock() |> Repo.get!(id) |> ensure_live() end)
     |> add_operation(:update, fn %{instance: inst} -> Billing.update(inst, entry, user) end)
-    |> add_operation(:control, fn %{update: inst} ->
-      Control.set_agent_billing(inst, Map.put(Billing.for_agent(inst, agent), :principal, user))
-      |> control_result(inst)
+    |> execute()
+    |> case do
+      {:ok, %{instance: prev, update: inst}} ->
+        case Control.set_agent_billing(inst, Map.put(Billing.for_agent(inst, agent), :principal, user)) |> control_result(inst) do
+          {:ok, inst} -> notify({:ok, inst}, :update)
+          err ->
+            restore_agent_billing(id, to_string(agent), prev.agent_billing)
+            err
+        end
+      err -> err
+    end
+  end
+
+  # puts back one agent's entry only, so a switch of another agent made meanwhile survives
+  defp restore_agent_billing(id, key, prev) do
+    stringify = &Map.new(&1 || %{}, fn {k, v} -> {to_string(k), v} end)
+    start_transaction()
+    |> add_operation(:instance, fn _ -> {:ok, DevboxInstance.with_lock() |> Repo.get!(id)} end)
+    |> add_operation(:restored, fn %{instance: inst} ->
+      billing = stringify.(inst.agent_billing)
+      billing = case Map.fetch(stringify.(prev), key) do
+        {:ok, entry} -> Map.put(billing, key, entry)
+        :error -> Map.delete(billing, key)
+      end
+      DevboxInstance.changeset(inst, %{agent_billing: billing}) |> Repo.update()
     end)
-    |> execute(extract: :update)
-    |> notify(:update)
+    |> execute()
   end
 
   @doc """

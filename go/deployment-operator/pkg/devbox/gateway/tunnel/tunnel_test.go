@@ -301,3 +301,16 @@ func TestRawCodecRejectsOtherTypes(t *testing.T) {
 		t.Fatal("canceledOrTimedOut")
 	}
 }
+
+// A call failing with error details carries a binary grpc-status-details-bin trailer; proto strings can't hold it,
+// and marshaling it used to tear the tunnel down instead of returning the error.
+func TestFromMDKeepsTrailersMarshalable(t *testing.T) {
+	md := metadata.Pairs("grpc-status-details-bin", "\x08\x09\xff\xfe", "x-raw-bin", "\xc3\x28", "x-request-id", "abc")
+	trailer := &devboxv1.TunnelTrailer{Meta: fromMD(md)}
+	if _, err := proto.Marshal(trailer); err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if got := trailer.GetMeta(); len(got) != 1 || got["x-request-id"].GetValue()[0] != "abc" {
+		t.Fatalf("meta = %v", got)
+	}
+}
