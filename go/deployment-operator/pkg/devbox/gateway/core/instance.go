@@ -67,6 +67,9 @@ func (r *Record) setRequest(req *devboxv1.CreateInstanceRequest) {
 
 // Instance is one devbox instance managed by this gateway.
 type Instance struct {
+	// billingMu serializes a switch with recovery after the caller loses its reply.
+	billingMu sync.Mutex
+
 	ID string
 
 	// op serializes lifecycle operations (provision, suspend, resume, snapshot, cancel).

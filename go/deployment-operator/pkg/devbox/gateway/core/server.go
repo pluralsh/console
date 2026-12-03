@@ -124,6 +124,11 @@ func (g *Gateway) SetAgentBilling(ctx context.Context, req *devboxv1.SetAgentBil
 	if inst == nil {
 		return nil, errNotFound(req.GetInstanceId())
 	}
+	inst.billingMu.Lock()
+	defer inst.billingMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
 	rec := inst.updateRequest(func(r *devboxv1.CreateInstanceRequest) {
 		r.Agents = slices.DeleteFunc(r.Agents, func(a *devboxv1.AgentLaunch) bool { return a.GetAgent() == req.GetAgent().GetAgent() })
 		r.Agents = append(r.Agents, req.GetAgent())

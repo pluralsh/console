@@ -393,6 +393,11 @@ func (d *Daemon) ListCommands(_ context.Context, req *devboxv1.ListCommandsReque
 }
 
 func (d *Daemon) SetAgentBilling(ctx context.Context, req *devboxv1.SetAgentBillingRequest) (*devboxv1.SetAgentBillingResponse, error) {
+	d.billingMu.Lock()
+	defer d.billingMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
 	launch := req.GetAgent()
 	if launch.GetAgent() == devboxv1.AgentType_AGENT_TYPE_UNSPECIFIED {
 		return nil, status.Error(codes.InvalidArgument, "agent is required")

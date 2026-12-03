@@ -29,6 +29,7 @@ defmodule Console.Devboxes do
   @type instance_resp :: {:ok, DevboxInstance.t} | error
   @type snapshot_resp :: {:ok, DevboxSnapshot.t} | error
 
+  @uncertain_switch_errors [:timeout, :interrupted, :not_connected]
   @viewer_ttl 90
   @lease_resync 45
 
@@ -437,51 +438,74 @@ defmodule Console.Devboxes do
   """
   @spec set_agent_billing(binary, map, User.t) :: instance_resp
   def set_agent_billing(id, entry, %User{} = user) do
-    # one switch per instance at a time, held across the gateway call without an open transaction, so a failed
-    # switch can't restore over one that succeeded meanwhile
-    Repo.checkout(fn ->
-      key = :erlang.phash2({:devbox_agent_billing, id})
-      Repo.query!("SELECT pg_advisory_lock($1)", [key])
-      try do
-        switch_agent_billing(id, entry, user)
-      after
-        Repo.query!("SELECT pg_advisory_unlock($1)", [key])
-      end
-    end)
+    DevboxInstance.with_billing_lock(id, fn -> switch_agent_billing(id, entry, user) end)
   end
 
   defp switch_agent_billing(id, %{agent: agent} = entry, user) do
     # committed before the gateway call: a Codex agent fetches its credential during it, which reads the billing
-    start_transaction()
+    staged = start_transaction()
     |> add_operation(:instance, fn _ -> DevboxInstance.with_lock() |> Repo.get!(id) |> ensure_live() end)
-    |> add_operation(:update, fn %{instance: inst} -> Billing.update(inst, entry, user) end)
-    |> execute()
-    |> case do
-      {:ok, %{instance: prev, update: inst}} ->
-        case Control.set_agent_billing(inst, Map.put(Billing.for_agent(inst, agent), :principal, user)) |> control_result(inst) do
-          {:ok, inst} -> notify({:ok, inst}, :update)
-          err ->
-            restore_agent_billing(id, to_string(agent), prev.agent_billing)
-            err
-        end
-      err -> err
+    |> add_operation(:stage, fn %{instance: inst} -> Billing.stage(inst, entry, user) end)
+    |> execute(extract: :stage)
+
+    with {:ok, %{instance: inst, previous: previous, requested: requested}} <- staged do
+      launch = Map.put(Billing.for_agent(inst, agent), :principal, user)
+      case Control.set_agent_billing(inst, launch) do
+        {:error, reason} = err when reason in @uncertain_switch_errors ->
+          # Delivery is uncertain. Leave the committed target for the recovery job.
+          Error.control(err)
+        {:error, _} = err ->
+          with {:ok, _} <- finish_agent_billing(id, to_string(agent), previous), do: Error.control(err)
+        ok ->
+          with {:ok, _} <- control_result(ok, inst),
+            do: finish_agent_billing(id, to_string(agent), requested) |> notify(:update)
+      end
     end
   end
 
-  # puts back one agent's entry only, so a switch of another agent made meanwhile survives
-  defp restore_agent_billing(id, key, prev) do
-    stringify = &Map.new(&1 || %{}, fn {k, v} -> {to_string(k), v} end)
+  @doc "Reapplies unacknowledged switches after a lost reply or a Console restart."
+  def recover_billing_switches do
+    for id <- Repo.all(DevboxInstance.pending_billing_switches()) do
+      DevboxInstance.with_billing_lock(id, fn ->
+        # A foreground switch or another scheduler may have settled this instance since the scan.
+        with %DevboxInstance{} = inst <- Repo.get(DevboxInstance.live(), id) do
+          for {agent, %{"switching" => true} = pending} <- inst.agent_billing || %{} do
+            launch = Billing.for_agent(inst, agent) |> Map.put(:principal, %{user_id: inst.user_id})
+            case Control.set_agent_billing(inst, launch) do
+              {:error, reason} when reason in @uncertain_switch_errors or reason in [:starting, :suspended] ->
+                :retry
+              {:error, reason} ->
+                Logger.warning("billing recovery rejected for #{id}/#{agent}: #{inspect(reason)}")
+                # Retry the prior policy once (a pending entry without a fallback of its own); if that's rejected too,
+                # or there was none, settle on the proxy, which the workbench budget always covers.
+                next = case pending["fallback"] do
+                  nil -> nil
+                  previous -> Billing.pending_entry(previous)
+                end
+                finish_agent_billing(id, agent, next)
+              ok ->
+                with {:ok, _} <- control_result(ok, inst) do
+                  entry = if launch.billing == :subscription, do: Map.drop(pending, ["switching", "fallback"])
+                  finish_agent_billing(id, agent, entry) |> notify(:update)
+                end
+            end
+          end
+        end
+      end)
+    end
+  end
+
+  defp finish_agent_billing(id, key, entry) do
     start_transaction()
     |> add_operation(:instance, fn _ -> {:ok, DevboxInstance.with_lock() |> Repo.get!(id)} end)
-    |> add_operation(:restored, fn %{instance: inst} ->
-      billing = stringify.(inst.agent_billing)
-      billing = case Map.fetch(stringify.(prev), key) do
-        {:ok, entry} -> Map.put(billing, key, entry)
-        :error -> Map.delete(billing, key)
+    |> add_operation(:update, fn %{instance: inst} ->
+      billing = case entry do
+        nil -> Map.delete(inst.agent_billing, key)
+        entry -> Map.put(inst.agent_billing, key, entry)
       end
       DevboxInstance.changeset(inst, %{agent_billing: billing}) |> Repo.update()
     end)
-    |> execute()
+    |> execute(extract: :update)
   end
 
   @doc """

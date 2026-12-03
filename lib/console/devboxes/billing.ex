@@ -128,7 +128,14 @@ defmodule Console.Devboxes.Billing do
   """
   @spec check(DevboxInstance.t, atom | binary, User.t) :: {:ok, DevboxInstance.t} | Console.error
   def check(%DevboxInstance{} = inst, agent, %User{} = user) do
-    case {for_agent(inst, agent), inst.user_id == user.id} do
+    case Map.get(inst.agent_billing || %{}, to_string(agent)) do
+      %{"switching" => true} -> {:error, "agent billing is changing; retry the prompt after the switch"}
+      _ -> check_launch(inst, for_agent(inst, agent), user)
+    end
+  end
+
+  defp check_launch(inst, launch, user) do
+    case {launch, inst.user_id == user.id} do
       {%{billing: :subscription}, true} -> {:ok, inst}
       {%{billing: :subscription, allow_collaborators: true}, _} -> {:ok, inst}
       {%{billing: :subscription}, _} ->
@@ -148,24 +155,37 @@ defmodule Console.Devboxes.Billing do
   defp workbench(%DevboxInstance{workbench_id: id}), do: Workbenches.get_workbench!(id)
 
   @doc """
-  Switches one agent of a running instance between proxy and subscription billing.  Owner only.
+  Stages one owner's billing switch so the restarting agent can fetch its credential.
+  Returns both entries needed to settle the switch. A nil entry selects the proxy.
   """
-  @spec update(DevboxInstance.t, map, User.t) :: {:ok, DevboxInstance.t} | Console.error
-  def update(%DevboxInstance{user_id: uid} = inst, %{agent: agent} = entry, %User{id: uid} = user) do
+  @spec stage(DevboxInstance.t, map, User.t) :: {:ok, %{instance: DevboxInstance.t, previous: term, requested: map | nil}} | Console.error
+  def stage(%DevboxInstance{user_id: uid} = inst, %{agent: agent} = entry, %User{id: uid} = user) do
     inst = Console.Repo.preload(inst, [:devbox, :workbench])
-    type = to_string(agent_type(agent))
+    key = to_string(agent_type(agent))
     with {:ok, resolved} <- resolve_entry(entry, inst.devbox, AgentCredentials.usable(uid), inst.workbench) do
       billing = Map.new(inst.agent_billing || %{}, fn {k, v} -> {to_string(k), v} end)
-      billing = case resolved do
-        {k, launch} -> Map.put(billing, k, launch)
-        nil -> Map.delete(billing, type)
+      requested = case resolved do
+        {^key, launch} -> launch
+        nil -> nil
       end
-      DevboxInstance.changeset(inst, %{agent_billing: billing})
+      previous = billing[key]
+      fallback = case previous do
+        %{"switching" => true} -> Map.get(previous, "fallback")
+        entry -> entry
+      end
+      pending = requested |> pending_entry() |> Map.put("fallback", fallback)
+      DevboxInstance.changeset(inst, %{agent_billing: Map.put(billing, key, pending)})
       |> allow(user, :prompt)
       |> when_ok(:update)
+      |> when_ok(fn updated -> %{instance: updated, previous: billing[key], requested: requested} end)
     end
   end
-  def update(_, _, _), do: {:error, "only the instance's owner can change its billing"}
+  def stage(_, _, _), do: {:error, "only the instance's owner can change its billing"}
+
+  # Historical billing entries can be bare mode strings.
+  def pending_entry(nil), do: pending_entry("proxy")
+  def pending_entry(mode) when is_binary(mode), do: pending_entry(%{"billing" => mode})
+  def pending_entry(entry), do: Map.put(entry, "switching", true)
 
   @doc "The subscription provider an agent bills to"
   @spec provider(atom | binary) :: atom | nil
