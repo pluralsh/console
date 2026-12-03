@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,8 +19,11 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	typedcorev1 "k8s.io/client-go/kubernetes/typed/core/v1"
+	typedstoragev1 "k8s.io/client-go/kubernetes/typed/storage/v1"
 	"k8s.io/client-go/util/retry"
 	"k8s.io/klog/v2"
+
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/dm"
 )
 
 const raidDevice = "/dev/md/ate"
@@ -39,7 +43,27 @@ type config struct {
 	readyLabel   string
 	readyFile    string
 	interval     time.Duration
+	// blockSlots is how many block volume slots to create, 0 for none or blockSlotsAuto.
+	blockSlots int
+	// blockSlotsWait is how long blockSlotsAuto waits for the node's CSI drivers to report their attach limits.
+	blockSlotsWait time.Duration
 }
+
+// slotsResource is the extended resource Substrate's atelet grants the slots with, which every microVM worker
+// requests.
+const slotsResource corev1.ResourceName = "ate.dev/kvm"
+
+const (
+	// blockSlotsAuto creates as many slots as the node can attach disks. A slot only holds an attached disk, so the
+	// node runs out of attachments, which the scheduler and autoscalers already account for, before it runs out of
+	// slots.
+	blockSlotsAuto = -1
+	// maxAutoBlockSlots bounds blockSlotsAuto against drivers that report no real limit.
+	maxAutoBlockSlots = 128
+	// fallbackBlockSlots is blockSlotsAuto's count when no CSI driver reports an attach limit in time.
+	fallbackBlockSlots = 16
+	csiNodePoll        = 5 * time.Second
+)
 
 type executor interface {
 	// Output runs a command and returns its stdout. A non-zero exit is returned as an error with an ExitCode method.
@@ -64,9 +88,12 @@ type prep struct {
 	exec      executor
 	nodes     typedcorev1.NodeInterface
 	pods      typedcorev1.PodsGetter
+	csiNodes  typedstoragev1.CSINodeInterface
 	mountinfo string
 	// birthTime is when a path's file was created; for a mount's root, when its filesystem was made.
 	birthTime func(path string) (time.Time, error)
+	// openMapper opens device-mapper on the host.
+	openMapper func() (dm.Mapper, func() error, error)
 }
 
 func (p *prep) loop(ctx context.Context) {
@@ -90,6 +117,10 @@ func (p *prep) reconcile(ctx context.Context) error {
 	if err := p.ensureMounted(ctx); err != nil {
 		return err
 	}
+	if err := p.ensureSlots(ctx); err != nil {
+		// Boxes with filesystem homes still run, and workers that need slots stay pending without them.
+		klog.ErrorS(err, "creating block volume slots", "node", p.nodeName)
+	}
 	if err := p.restartStalePods(ctx); err != nil {
 		return err
 	}
@@ -111,6 +142,103 @@ func (p *prep) marker() string {
 // mountedMarker is touched on the boot disk after each mount, so its mtime is when the data disk was last mounted.
 func (p *prep) mountedMarker() string {
 	return filepath.Join(p.hostRoot, "var/lib/plural-devbox-disk-prep-mounted")
+}
+
+// slotsMarker is written under the host's /run, which a reboot clears along with the slots, whenever slots are
+// created. Its mtime is when this boot's slots appeared and it holds their count.
+func (p *prep) slotsMarker() string {
+	return filepath.Join(p.hostRoot, "run/plural-devbox-block-slots")
+}
+
+// ensureSlots creates the block volume slots that are missing. atelet advertises them to workers once they exist, and
+// the block driver's node plugin maps homes onto them.
+func (p *prep) ensureSlots(ctx context.Context) error {
+	if p.blockSlots == 0 {
+		return nil
+	}
+	m, closeMapper, err := p.openMapper()
+	if err != nil {
+		return err
+	}
+	defer closeMapper()
+	count, err := p.slotCount(ctx)
+	if err != nil {
+		return err
+	}
+	created, err := dm.EnsureSlots(m, count)
+	if created > 0 {
+		klog.InfoS("created block volume slots", "created", created, "slots", count)
+		if err := os.MkdirAll(filepath.Dir(p.slotsMarker()), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(p.slotsMarker(), []byte(strconv.Itoa(count)), 0o644); err != nil {
+			return err
+		}
+	}
+	return err
+}
+
+// slotCount is how many slots this boot has. An auto count is decided once per boot: workers are only granted the
+// slots that exist when they start.
+func (p *prep) slotCount(ctx context.Context) (int, error) {
+	if p.blockSlots != blockSlotsAuto {
+		return p.blockSlots, nil
+	}
+	data, err := os.ReadFile(p.slotsMarker())
+	if errors.Is(err, os.ErrNotExist) {
+		return p.attachLimit(ctx), nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if len(strings.TrimSpace(string(data))) == 0 {
+		// Written by a version that didn't record the count: keep the slots it made.
+		return 0, nil
+	}
+	count, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		return 0, fmt.Errorf("reading this boot's slot count from %s: %w", p.slotsMarker(), err)
+	}
+	return count, nil
+}
+
+// attachLimit is the most volumes one of the node's CSI drivers can attach, waiting up to blockSlotsWait for the
+// drivers to register, or fallbackBlockSlots.
+func (p *prep) attachLimit(ctx context.Context) int {
+	deadline := time.Now().Add(p.blockSlotsWait)
+	for {
+		limit, err := p.reportedAttachLimit(ctx)
+		if limit > 0 {
+			return min(limit, maxAutoBlockSlots)
+		}
+		if apierrors.IsForbidden(err) || !time.Now().Before(deadline) {
+			klog.ErrorS(err, "no CSI driver reported an attach limit, so boxes may run out of slots before attachments",
+				"node", p.nodeName, "slots", fallbackBlockSlots)
+			return fallbackBlockSlots
+		}
+		select {
+		case <-ctx.Done():
+			return fallbackBlockSlots
+		case <-time.After(csiNodePoll):
+		}
+	}
+}
+
+func (p *prep) reportedAttachLimit(ctx context.Context) (int, error) {
+	node, err := p.csiNodes.Get(ctx, p.nodeName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var limit int32
+	for _, d := range node.Spec.Drivers {
+		if d.Allocatable != nil && d.Allocatable.Count != nil {
+			limit = max(limit, *d.Allocatable.Count)
+		}
+	}
+	return int(limit), nil
 }
 
 func (p *prep) ensureMounted(ctx context.Context) error {
@@ -180,31 +308,68 @@ func (p *prep) backfillMountedMarker(target string) error {
 // directory the mount hides, e.g. a Substrate worker whose socket atelet can then never reach. Workers tolerate the
 // startup taint so the cluster autoscaler can size the pool from its template, and atelet can race a remount after a
 // reboot, so both can start first.
+//
+// It also restarts the microVM workers that started before this boot's block volume slots were created: they were
+// granted none, or, since the kubelet keeps a container's device grants across a reboot, slots whose device numbers
+// may have changed. Turning slots on for a node that already runs workers therefore drains them.
 func (p *prep) restartStalePods(ctx context.Context) error {
-	info, err := os.Stat(p.mountedMarker())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+	mountedAt, err := modTime(p.mountedMarker())
 	if err != nil {
 		return err
 	}
-	mountedAt := info.ModTime()
+	slotsAt, err := modTime(p.slotsMarker())
+	if err != nil {
+		return err
+	}
+	if mountedAt.IsZero() && slotsAt.IsZero() {
+		return nil
+	}
 
 	pods, err := p.pods.Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{FieldSelector: "spec.nodeName=" + p.nodeName})
 	if err != nil {
 		return fmt.Errorf("listing pods on %s: %w", p.nodeName, err)
 	}
 	for _, pod := range pods.Items {
-		if pod.Spec.NodeName != p.nodeName || pod.DeletionTimestamp != nil || pod.Status.StartTime == nil ||
-			!pod.Status.StartTime.Time.Before(mountedAt) || !p.mountsDataPath(pod) {
+		if pod.Spec.NodeName != p.nodeName || pod.DeletionTimestamp != nil || pod.Status.StartTime == nil {
+			continue
+		}
+		started := pod.Status.StartTime.Time
+		var reason string
+		switch {
+		case started.Before(mountedAt) && p.mountsDataPath(pod):
+			reason = "started before the data disk was mounted"
+		case started.Before(slotsAt) && requestsSlots(pod):
+			reason = "was granted block volume slots before they were created"
+		default:
 			continue
 		}
 		if err := p.pods.Pods(pod.Namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 			return fmt.Errorf("restarting pod %s/%s: %w", pod.Namespace, pod.Name, err)
 		}
-		klog.InfoS("restarted pod that started before the data disk was mounted", "pod", klog.KObj(&pod), "path", p.mountPath)
+		klog.InfoS("restarted pod that "+reason, "pod", klog.KObj(&pod), "path", p.mountPath)
 	}
 	return nil
+}
+
+// modTime is the file's mtime, or zero when it doesn't exist.
+func modTime(path string) (time.Time, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return info.ModTime(), nil
+}
+
+func requestsSlots(pod corev1.Pod) bool {
+	for _, c := range pod.Spec.Containers {
+		if _, ok := c.Resources.Limits[slotsResource]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // mountsDataPath reports whether the pod mounts the data disk's path, or a directory under it, from the host.

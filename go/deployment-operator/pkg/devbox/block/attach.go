@@ -38,6 +38,9 @@ func (c *Controller) ControllerPublishVolume(ctx context.Context, req *csi.Contr
 	if rec == nil {
 		return nil, status.Errorf(codes.NotFound, "volume %s doesn't exist", name)
 	}
+	if rawDevice([]*csi.VolumeCapability{req.GetVolumeCapability()}) != rec.RawDevice {
+		return nil, status.Errorf(codes.FailedPrecondition, "volume %s was created in the other volume mode", name)
+	}
 
 	if rec.DiskID != "" && rec.Node != "" && rec.Node != node {
 		// Still on the last node: released there, or Substrate lost that node without detaching. It detaches first,
@@ -277,7 +280,7 @@ func (c *Controller) createDisk(ctx context.Context, rec *VolumeRecord, node str
 		rec.CapacityBytes = max(rec.CapacityBytes, want)
 	}
 	disk := diskName(rec.Name, rec.Generation)
-	size, err := c.Disks.Create(ctx, disk, DiskSpec{CapacityBytes: rec.CapacityBytes, Params: rec.Params, Node: node, Snapshot: rec.SnapshotID})
+	size, err := c.Disks.Create(ctx, disk, DiskSpec{CapacityBytes: rec.CapacityBytes, Params: rec.Params, Node: node, Snapshot: rec.SnapshotID, RawDevice: rec.RawDevice})
 	if err != nil {
 		return err
 	}
@@ -352,7 +355,7 @@ func (c *Controller) move(ctx context.Context, rec *VolumeRecord, node string) e
 	}
 	generation := rec.Generation + 1
 	disk := diskName(rec.Name, generation)
-	size, err := c.Disks.Create(ctx, disk, DiskSpec{CapacityBytes: rec.CapacityBytes, Params: rec.Params, Node: node, Snapshot: rec.Move.Snapshot})
+	size, err := c.Disks.Create(ctx, disk, DiskSpec{CapacityBytes: rec.CapacityBytes, Params: rec.Params, Node: node, Snapshot: rec.Move.Snapshot, RawDevice: rec.RawDevice})
 	if err != nil {
 		return err
 	}

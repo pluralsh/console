@@ -739,3 +739,47 @@ func TestCollectSeedsDeletesSeedsNoClassNames(t *testing.T) {
 		}
 	}
 }
+
+func TestBlockVolumesGetBlockModeDisks(t *testing.T) {
+	d := newFakeDisks()
+	c := newController(d)
+	ctx := context.Background()
+	block := &csi.VolumeCapability{
+		AccessType: &csi.VolumeCapability_Block{Block: &csi.VolumeCapability_BlockVolume{}},
+		AccessMode: &csi.VolumeCapability_AccessMode{Mode: csi.VolumeCapability_AccessMode_SINGLE_NODE_WRITER},
+	}
+	for name, caps := range map[string][]*csi.VolumeCapability{
+		"substrate-a1-home": {block},
+		"substrate-a2-home": mountCaps(),
+	} {
+		if _, err := c.CreateVolume(ctx, &csi.CreateVolumeRequest{
+			Name: name, CapacityRange: &csi.CapacityRange{RequiredBytes: 10 << 30}, VolumeCapabilities: caps,
+			Parameters: map[string]string{ParamSeed: "ns.tmpl-" + name[10:12]},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := c.CreateVolume(ctx, &csi.CreateVolumeRequest{
+		Name: "substrate-a3-home", CapacityRange: &csi.CapacityRange{RequiredBytes: 10 << 30}, VolumeCapabilities: mountCaps(),
+		Parameters: map[string]string{ParamSeed: "ns.tmpl-a1"},
+	}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("a filesystem volume of a block volume's seed = %v, want FailedPrecondition", err)
+	}
+
+	if _, err := publish(c, "substrate-a1-home", "node-b"); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("publishing a block volume as a filesystem = %v, want FailedPrecondition", err)
+	}
+	if _, err := c.ControllerPublishVolume(ctx, &csi.ControllerPublishVolumeRequest{
+		VolumeId: "substrate-a1-home", NodeId: "node-b", VolumeCapability: block,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := publish(c, "substrate-a2-home", "node-b"); err != nil {
+		t.Fatal(err)
+	}
+	for disk, raw := range map[string]bool{"substrate-a1-home": true, "substrate-a2-home": false} {
+		if got := d.disks[disk].RawDevice; got != raw {
+			t.Errorf("disk %s RawDevice = %v, want %v", disk, got, raw)
+		}
+	}
+}

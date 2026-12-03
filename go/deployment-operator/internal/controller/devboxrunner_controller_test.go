@@ -352,6 +352,13 @@ func TestDevboxRunnerCRDValidation(t *testing.T) {
 			{Name: "b", Default: lo.ToPtr(true), Azure: &v1alpha1.DevboxAzureIdentity{TenantID: "t", ClientID: "c"}},
 		}}, err: "at most one cloud identity can be marked default"},
 		"bad cpu threshold": {spec: v1alpha1.DevboxRunnerSpec{Agents: agents(true), IdlePolicy: &v1alpha1.DevboxIdlePolicy{CPUThreshold: lo.ToPtr("five")}}, err: "cpuThreshold"},
+		"block device home on gvisor": {spec: v1alpha1.DevboxRunnerSpec{Agents: agents(true),
+			Home: &v1alpha1.DevboxHome{VolumeMode: lo.ToPtr(v1alpha1.DevboxHomeVolumeBlock)},
+		}, err: "home.volumeMode Block needs workerPool.sandboxClass microvm"},
+		"block device home on a snapshot home": {spec: v1alpha1.DevboxRunnerSpec{Agents: agents(true),
+			Home:       &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeSnapshot), VolumeMode: lo.ToPtr(v1alpha1.DevboxHomeVolumeBlock)},
+			WorkerPool: &v1alpha1.DevboxWorkerPool{SandboxClass: lo.ToPtr(v1alpha1.DevboxSandboxMicroVM)},
+		}, err: "volumeMode Block needs Block storage"},
 	}
 	i := 0
 	for desc, tc := range cases {
@@ -386,6 +393,13 @@ func TestDevboxRunnerCRDValidation(t *testing.T) {
 	err := env.client.Update(ctx, created)
 	g.Expect(err).To(HaveOccurred())
 	g.Expect(err.Error()).To(ContainSubstring("sandboxClass is immutable"))
+
+	blockDevice := &v1alpha1.DevboxRunner{ObjectMeta: metav1.ObjectMeta{Name: "block-device-home"}, Spec: v1alpha1.DevboxRunnerSpec{
+		Agents:     agents(true),
+		Home:       &v1alpha1.DevboxHome{VolumeMode: lo.ToPtr(v1alpha1.DevboxHomeVolumeBlock)},
+		WorkerPool: &v1alpha1.DevboxWorkerPool{SandboxClass: lo.ToPtr(v1alpha1.DevboxSandboxMicroVM)},
+	}}
+	g.Expect(env.client.Create(ctx, blockDevice)).To(Succeed())
 }
 
 func TestDevboxRunnerController(t *testing.T) {
@@ -796,7 +810,7 @@ func TestDevboxRunnerController(t *testing.T) {
 				Resources: &corev1.ResourceRequirements{Limits: corev1.ResourceList{
 					corev1.ResourceCPU: resource.MustParse("6"), corev1.ResourceMemory: resource.MustParse("32Gi"),
 				}},
-				DiskSize:        lo.ToPtr(resource.MustParse("110Gi")),
+				DiskSize: lo.ToPtr(resource.MustParse("110Gi")),
 				// one spare slot, not the default floor and percentage, which this scenario's arithmetic predates
 				Autoscaling:     &v1alpha1.DevboxWorkerAutoscaling{MaxReplicas: 5, SpareInstances: lo.ToPtr(int32(1)), SpareInstancesPercent: lo.ToPtr(int32(0))},
 				AdditionalPools: []v1alpha1.DevboxWorkerPoolRef{{Name: "shared"}},

@@ -115,6 +115,7 @@ type DevboxRunnerBindings struct {
 }
 
 // DevboxRunnerSpec defines the desired state of DevboxRunner.
+// +kubebuilder:validation:XValidation:rule="!has(self.home) || !has(self.home.volumeMode) || self.home.volumeMode != 'Block' || (has(self.workerPool) && has(self.workerPool.sandboxClass) && self.workerPool.sandboxClass == 'microvm')",message="home.volumeMode Block needs workerPool.sandboxClass microvm"
 type DevboxRunnerSpec struct {
 	// Name of the Devbox in console. Defaults to metadata.name.
 	// +kubebuilder:validation:Optional
@@ -480,6 +481,7 @@ const (
 //
 // With Snapshot, the home stays on the instance's node and rides in every snapshot, which needs no storage beyond
 // the node's, e.g. on machines without cloud disks.
+// +kubebuilder:validation:XValidation:rule="!has(self.volumeMode) || self.volumeMode == 'Filesystem' || !has(self.storage) || self.storage == 'Block'",message="volumeMode Block needs Block storage"
 type DevboxHome struct {
 	// Storage defaults to Block. Changing it rolls a new revision, and instances moved to it start with a fresh home.
 	// +kubebuilder:validation:Optional
@@ -494,6 +496,28 @@ type DevboxHome struct {
 	// devbox-block.
 	// +kubebuilder:validation:Optional
 	StorageClassName *string `json:"storageClassName,omitempty"`
+
+	// VolumeMode is how a Block home reaches a microvm instance. Filesystem, the default, mounts the disk on the
+	// node and shares it into the instance. Block attaches the disk to the microVM as its own virtio-blk disk, whose
+	// ext4 the guest mounts, so the home's data stays out of the node's page cache and virtio-fs. Block needs a
+	// microvm WorkerPool and block volume slots on its nodes (devbox-disk-prep --block-slots=auto). Changing it
+	// rolls a new revision; existing instances keep their revision and home, and new ones start with fresh homes.
+	// +kubebuilder:validation:Optional
+	VolumeMode *DevboxHomeVolumeMode `json:"volumeMode,omitempty"`
+}
+
+// DevboxHomeVolumeMode is how a Block home reaches the instance.
+// +kubebuilder:validation:Enum=Filesystem;Block
+type DevboxHomeVolumeMode string
+
+const (
+	DevboxHomeVolumeFilesystem DevboxHomeVolumeMode = "Filesystem"
+	DevboxHomeVolumeBlock      DevboxHomeVolumeMode = "Block"
+)
+
+// HomeBlockDevice reports whether Block homes attach to instances as block devices.
+func (s *DevboxRunnerSpec) HomeBlockDevice() bool {
+	return s.HomeStorage() == DevboxHomeBlock && s.Home != nil && s.Home.VolumeMode != nil && *s.Home.VolumeMode == DevboxHomeVolumeBlock
 }
 
 // HomeStorage is where instances keep /home/dev.
