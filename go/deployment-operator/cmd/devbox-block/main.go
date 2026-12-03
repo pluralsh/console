@@ -52,6 +52,7 @@ type options struct {
 	servingBundle     string
 	clientCA          string
 	allowedClients    string
+	seedClients       string
 	anchorImage       string
 	anchorTemplate    string
 	diskWait          time.Duration
@@ -79,6 +80,7 @@ func main() {
 	flag.StringVar(&o.servingBundle, "serving-bundle", "/run/servicedns.podcert.ate.dev/credential-bundle.pem", "controller: the serving credential bundle")
 	flag.StringVar(&o.clientCA, "client-ca", "/run/podidentity.podcert.ate.dev/trust-bundle.pem", "controller: the trust bundle callers must chain to")
 	flag.StringVar(&o.allowedClients, "allowed-clients", "", "controller: comma-separated SPIFFE IDs allowed to call")
+	flag.StringVar(&o.seedClients, "seed-clients", "", "controller: comma-separated SPIFFE IDs among the allowed ones that may only claim seeds and seed homes (the devbox-gateway's)")
 	flag.StringVar(&o.anchorImage, "anchor-image", "", "controller: the image of anchor pods, this one")
 	flag.StringVar(&o.anchorTemplate, "anchor-template", "", "controller: a file holding a partial Pod, merged over anchor pods' defaults: labels, annotations, priority class, resources...")
 	flag.DurationVar(&o.diskWait, "disk-wait", 2*time.Minute, "how long a call waits on the provider (controller) or the kubelet's mount (node) before asking Substrate to retry")
@@ -178,6 +180,7 @@ func runController(ctx context.Context, o *options, log logr.Logger) error {
 		GroupSize:       block.KubeGroupSize(kube),
 		DefaultCapacity: o.defaultCapacity,
 		DetachDelay:     o.detachDelay,
+		SeedClients:     block.ParseClients(o.seedClients),
 		Log:             log,
 	}
 	identity := &block.Identity{Version: version, Controller: true, Preflight: controller.Ready}
@@ -201,7 +204,7 @@ func runController(ctx context.Context, o *options, log logr.Logger) error {
 		}
 		return nil
 	}
-	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsConfig)))
+	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsConfig)), grpc.UnaryInterceptor(controller.Restrict))
 	csi.RegisterIdentityServer(srv, identity)
 	csi.RegisterControllerServer(srv, controller)
 	lis, err := net.Listen("tcp", o.listen)

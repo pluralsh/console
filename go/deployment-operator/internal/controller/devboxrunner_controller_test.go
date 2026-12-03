@@ -23,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -116,7 +117,7 @@ func startDevboxEnv(t *testing.T) *devboxEnv {
 	// Every runner's homes are Block, so templates build only once the chart's class has passed its preflight.
 	if err := c.Create(ctx, &storagev1.StorageClass{
 		ObjectMeta: metav1.ObjectMeta{Name: v1alpha1.DevboxDefaultBlockStorageClass, Annotations: map[string]string{
-			block.AnnotationProvider: "ebs.csi.aws.com", block.AnnotationPreflight: block.PreflightOK,
+			block.AnnotationProvider: "ebs.csi.aws.com", block.AnnotationPreflight: block.PreflightOK, block.AnnotationSeedClaims: block.SeedClaimsV1,
 		}},
 		Provisioner: block.DriverName,
 		Parameters:  map[string]string{"type": "gp3"},
@@ -143,6 +144,7 @@ func startDevboxEnv(t *testing.T) *devboxEnv {
 			OperatorVersion:     devboxTestVersion,
 			OperatorNamespace:   devboxTestNamespace,
 			DefaultImage:        env.registry + "/devbox-fat:" + devboxTestVersion,
+			RuntimeImage:        env.registry + "/devbox-runtime-core:" + devboxTestVersion,
 			GatewayImage:        "ghcr.io/pluralsh/devbox-gateway:" + devboxTestVersion,
 			GatewayReplicas:     1,
 			WorkerImages:        map[v1alpha1.DevboxSandboxClass]string{v1alpha1.DevboxSandboxGVisor: "ghcr.io/example/ateworker-gvisor@sha256:abc"},
@@ -163,6 +165,7 @@ func startDevboxEnv(t *testing.T) *devboxEnv {
 		Images:    &RegistryImageResolver{Client: c, SecretNamespace: devboxTestNamespace},
 		Probe:     &ConfigMapProbeClient{Client: c, Reader: c, Namespace: devboxTestNamespace, Tokens: env.console},
 	}
+	env.pushRuntime(t, devboxTestVersion)
 	return env
 }
 
@@ -174,9 +177,26 @@ func goodDevboxImage(c *v1.Config) {
 		v1alpha1.DevboxImageDaemonVersionLabel: devboxTestVersion,
 		v1alpha1.DevboxImageFlavorLabel:        "minimal",
 	}
-	c.Entrypoint = []string{devboxDaemonEntrypoint}
 	c.User = "1000:1000"
 	c.Env = []string{"DEVBOX_TRUST_DIR=/var/lib/devbox/trust"}
+}
+
+func runtimeImage(daemonVersion string) imageConfig {
+	return func(c *v1.Config) {
+		c.Labels = map[string]string{
+			v1alpha1.DevboxRuntimeContractLabel:    v1alpha1.DevboxRuntimeContractV1,
+			v1alpha1.DevboxImageDaemonVersionLabel: daemonVersion,
+		}
+		c.Entrypoint = []string{"/devbox-runtime-installer"}
+		c.User = ""
+		c.Env = nil
+	}
+}
+
+// pushRuntime writes a fresh runtime image under the tag the reconciler resolves, and returns its digest.
+func (e *devboxEnv) pushRuntime(t *testing.T, daemonVersion string) string {
+	t.Helper()
+	return e.push(t, "devbox-runtime-core:"+devboxTestVersion, runtimeImage(daemonVersion))
 }
 
 // push writes a fresh random image to the test registry and returns its digest.
@@ -424,7 +444,9 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(runner.Finalizers).To(ContainElement(DevboxRunnerFinalizer))
 		g.Expect(*runner.Status.ResolvedImage).To(Equal(env.registry + "/devbox@" + digest))
 		g.Expect(condition(runner, v1alpha1.DevboxImageContractConditionType).Status).To(Equal(metav1.ConditionTrue))
-		g.Expect(condition(runner, v1alpha1.DevboxImageOutdatedConditionType).Status).To(Equal(metav1.ConditionFalse))
+		g.Expect(condition(runner, v1alpha1.DevboxRuntimeResolvedConditionType).Status).To(Equal(metav1.ConditionTrue))
+		g.Expect(*runner.Status.ResolvedRuntime).To(HavePrefix(env.registry + "/devbox-runtime-core@sha256:"))
+		g.Expect(*runner.Status.DaemonVersion).To(Equal(devboxTestVersion))
 
 		pool := &unstructured.Unstructured{}
 		pool.SetGroupVersionKind(workerPoolGVK)
@@ -509,8 +531,14 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(runner.Status.Revisions[0].Phase).To(Equal(v1alpha1.DevboxRevisionBuilding))
 		tmpl := env.substrate.template(atespace, "platform-r1")
 		g.Expect(tmpl).NotTo(BeNil())
+		g.Expect(tmpl.Containers).To(HaveLen(2))
+		g.Expect(tmpl.Containers[0].Name).To(Equal("devbox"), "the devbox container must be first, or an updated instance loses its home")
 		g.Expect(tmpl.Containers[0].Image).To(Equal(*runner.Status.ResolvedImage))
-		g.Expect(tmpl.Containers[0].Command).To(BeEmpty())
+		g.Expect(tmpl.Containers[0].Command[:2]).To(Equal([]string{"/bin/sh", "-c"}))
+		g.Expect(tmpl.Containers[1].Name).To(Equal("plural-runtime"))
+		g.Expect(tmpl.Containers[1].Image).To(Equal(*runner.Status.ResolvedRuntime))
+		g.Expect(*runner.Status.Revisions[0].Runtime).To(Equal(*runner.Status.ResolvedRuntime))
+		g.Expect(*runner.Status.Revisions[0].DaemonVersion).To(Equal(devboxTestVersion))
 		g.Expect(tmpl.WorkerSelector.MatchLabels).To(Equal(map[string]string{"devboxes.plural.sh/runner.platform": "true"}))
 		g.Expect(pool.GetLabels()).To(HaveKeyWithValue("devboxes.plural.sh/runner.platform", "true"))
 		g.Expect(tmpl.Containers[0].WakeupProbe.HttpGet.Path).To(Equal("/readyz"))
@@ -572,6 +600,10 @@ func TestDevboxRunnerController(t *testing.T) {
 
 		upsert := env.console.lastUpsert("platform")
 		g.Expect(*upsert.TemplateRevision).To(Equal("platform-r1"))
+		g.Expect(*upsert.Revision).To(Equal(int64(1)), "instances report their revision by number")
+		g.Expect(*upsert.RuntimeImage).To(Equal(*runner.Status.ResolvedRuntime))
+		g.Expect(*upsert.DaemonVersion).To(Equal(devboxTestVersion))
+		g.Expect(*upsert.UpdateMode).To(Equal(console.DevboxUpdateModeOnResume))
 		g.Expect(*upsert.Agents[0].ProbeStatus).To(Equal(console.DevboxProbeStatusOk))
 		g.Expect(*upsert.Agents[0].AdapterName).To(Equal("claude-code-acp"))
 		g.Expect(upsert.Agents[0].Models).To(ConsistOf(&console.DevboxModelAttributes{ID: "claude-sonnet-4-5", Name: lo.ToPtr("Sonnet 4.5")}))
@@ -635,7 +667,8 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(json.Unmarshal([]byte(r2.Containers[0].Env[0].Value), &cfg)).To(Succeed())
 		g.Expect(cfg.BootstrapScript).To(Equal("npm i -g pnpm"))
 		g.Expect(cfg.Repositories).To(Equal([]guest.Repository{{URL: "https://github.com/pluralsh/console", Branch: "master"}}))
-		g.Expect(r2.Containers[0].WakeupProbe.TimeoutSeconds).To(Equal(int32(1800)), "golden boot work gets the bootstrap timeout")
+		g.Expect(r2.Containers[0].WakeupProbe.TimeoutSeconds).To(Equal(int32((devboxReadyzTimeout+1800*time.Second)/time.Second)),
+			"golden boot work gets the bootstrap timeout on top of the runtime's install")
 		scm := lo.Filter(r2.GoldenEgressPolicy.Rules, func(r *ateapi.EgressRule, _ int) bool {
 			return slices.Equal(r.GetHttps().GetHostnames(), []string{"github.com"})
 		})
@@ -652,6 +685,22 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(runner.RevisionByNumber(1).Phase).To(Equal(v1alpha1.DevboxRevisionRetired))
 		g.Expect(env.substrate.template(atespace, "platform-r1")).NotTo(BeNil(), "an instance still references r1")
 
+		// The instance was moved to r2 and hasn't started there: the gateway's record names r1 as where it goes
+		// back to, which keeps r1 although no actor points at it.
+		g.Expect(env.substrate.DeleteActor(ctx, atespace, "instance-1")).To(Succeed())
+		env.substrate.addActor(atespace, "instance-1", "platform-r2", ateapi.ActorState_ACTOR_STATE_SUSPENDED)
+		record := &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: "devbox-instance-1", Namespace: devboxTestNamespace, Labels: map[string]string{v1alpha1.DevboxInstanceRecordLabel: "true"}},
+			Data:       map[string]string{v1alpha1.DevboxInstanceRecordKey: `{"instanceId":"instance-1","runner":"platform","rebase":{"fromTemplate":"platform-r1","fromRevision":1,"toTemplate":"platform-r2","toRevision":2}}`},
+		}
+		g.Expect(env.client.Create(ctx, record)).To(Succeed())
+		runner = env.reconcile(t, "platform", 1)
+		g.Expect(runner.RevisionByNumber(1)).NotTo(BeNil(), "r1 is where a pending update rolls back to")
+		g.Expect(env.substrate.template(atespace, "platform-r1")).NotTo(BeNil())
+
+		// It started on r2: the record no longer needs r1.
+		record.Data[v1alpha1.DevboxInstanceRecordKey] = `{"instanceId":"instance-1","runner":"platform"}`
+		g.Expect(env.client.Update(ctx, record)).To(Succeed())
 		g.Expect(env.substrate.DeleteActor(ctx, atespace, "instance-1")).To(Succeed())
 		runner = env.reconcile(t, "platform", 1)
 		g.Expect(runner.RevisionByNumber(1)).To(BeNil(), "r1's own golden actor is no reference")
@@ -725,16 +774,16 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(runner.LatestRevision()).To(SatisfyAll(HaveField("Revision", int64(2)), HaveField("Phase", v1alpha1.DevboxRevisionFailed)))
 	})
 
-	t.Run("an image that overrides ENTRYPOINT fails the contract", func(t *testing.T) {
+	t.Run("an image that doesn't run as UID 1000 fails the contract", func(t *testing.T) {
 		g := NewWithT(t)
-		env.push(t, "custom:bad", func(c *v1.Config) { c.Entrypoint = []string{"/bin/bash"} })
+		env.push(t, "custom:bad", func(c *v1.Config) { c.User = "root" })
 		env.newRunner(t, "custom", "custom:bad")
 
 		runner := env.reconcile(t, "custom", 2)
 		contract := condition(runner, v1alpha1.DevboxImageContractConditionType)
 		g.Expect(contract.Status).To(Equal(metav1.ConditionFalse))
 		g.Expect(contract.Reason).To(Equal(string(v1alpha1.DevboxImageContractViolatedReason)))
-		g.Expect(contract.Message).To(ContainSubstring("must not override ENTRYPOINT"))
+		g.Expect(contract.Message).To(ContainSubstring("want UID 1000"))
 		g.Expect(runner.Status.ResolvedImage).To(BeNil())
 		g.Expect(runner.Status.Revisions).To(BeEmpty())
 		g.Expect(condition(runner, v1alpha1.ReadyConditionType).Status).To(Equal(metav1.ConditionFalse))
@@ -996,26 +1045,6 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(apierrors.IsNotFound(err) || gone.GetDeletionTimestamp() != nil).To(BeTrue(), "and loses it once it holds none")
 	})
 
-	t.Run("an old daemon is flagged outdated, a newer one fails the contract", func(t *testing.T) {
-		g := NewWithT(t)
-		env.push(t, "custom:old", func(c *v1.Config) { c.Labels[v1alpha1.DevboxImageDaemonVersionLabel] = "0.9.3" })
-		env.newRunner(t, "old", "custom:old")
-		runner := env.reconcile(t, "old", 2)
-		g.Expect(condition(runner, v1alpha1.DevboxImageContractConditionType).Status).To(Equal(metav1.ConditionTrue))
-		outdated := condition(runner, v1alpha1.DevboxImageOutdatedConditionType)
-		g.Expect(outdated.Status).To(Equal(metav1.ConditionTrue))
-		g.Expect(outdated.Message).To(ContainSubstring("rebuild on the new base image"))
-
-		goodDigest := *runner.Status.ResolvedImage
-		env.push(t, "custom:new", func(c *v1.Config) { c.Labels[v1alpha1.DevboxImageDaemonVersionLabel] = "0.13.0" })
-		runner.Spec.Image = lo.ToPtr(env.registry + "/custom:new")
-		g.Expect(env.client.Update(ctx, runner)).To(Succeed())
-		runner = env.reconcile(t, "old", 1)
-		g.Expect(condition(runner, v1alpha1.DevboxImageContractConditionType).Message).To(ContainSubstring("newer than the operator"))
-		g.Expect(*runner.Status.ResolvedImage).To(Equal(goodDigest), "the last good digest is kept")
-		g.Expect(runner.Status.Revisions).To(HaveLen(1))
-	})
-
 	t.Run("delete drains running instances, waits for snapshots, then cleans up", func(t *testing.T) {
 		g := NewWithT(t)
 		runner := env.get(t, "platform")
@@ -1057,7 +1086,7 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(env.client.Get(ctx, client.ObjectKey{Name: devboxGatewayName, Namespace: devboxTestNamespace}, gateway)).
 			To(Succeed(), "other runners still need the gateway")
 		g.Expect(lo.Map(gateway.GetOwnerReferences(), func(ref metav1.OwnerReference, _ int) string { return ref.Name })).
-			To(ContainElements("custom", "old", "scheduled", "elastic"), "every runner sharing the gateway owns it")
+			To(ContainElements("custom", "scheduled", "elastic"), "every runner sharing the gateway owns it")
 		for name, obj := range map[string]client.Object{
 			devboxGatewayName:       &corev1.ServiceAccount{},
 			devboxGatewaySecretName: &corev1.Secret{},
@@ -1108,7 +1137,7 @@ func TestDevboxRunnerController(t *testing.T) {
 
 	t.Run("deleting the last runner removes the gateway", func(t *testing.T) {
 		g := NewWithT(t)
-		for _, name := range []string{"custom", "old", "scheduled", "elastic", "rebuild", "mismatch", "zoned", "local"} {
+		for _, name := range []string{"custom", "scheduled", "elastic", "rebuild", "mismatch", "zoned", "local"} {
 			g.Expect(env.client.Delete(ctx, env.get(t, name))).To(Succeed())
 			_, err := env.r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKey{Name: name}})
 			g.Expect(err).NotTo(HaveOccurred())
@@ -1118,6 +1147,228 @@ func TestDevboxRunnerController(t *testing.T) {
 		err = env.client.Get(ctx, client.ObjectKey{Name: devboxEgressAuthzName, Namespace: devboxTestNamespace}, &corev1.Service{})
 		g.Expect(apierrors.IsNotFound(err)).To(BeTrue())
 	})
+}
+
+// The runtime sidecar's image, resolved apart from the environment image.
+func TestDevboxRunnerRuntime(t *testing.T) {
+	env := startDevboxEnv(t)
+	ctx := context.Background()
+
+	t.Run("the daemon baked into the environment image is ignored", func(t *testing.T) {
+		g := NewWithT(t)
+		env.push(t, "custom:old", func(c *v1.Config) {
+			c.Labels[v1alpha1.DevboxImageDaemonVersionLabel] = "0.9.3"
+			c.Entrypoint = []string{"/usr/local/bin/devbox-daemon"}
+		})
+		env.newRunner(t, "old", "custom:old")
+		runner := env.reconcile(t, "old", 2)
+		g.Expect(condition(runner, v1alpha1.DevboxImageContractConditionType).Status).To(Equal(metav1.ConditionTrue))
+		g.Expect(*runner.Status.DaemonVersion).To(Equal(devboxTestVersion), "the daemon version is the runtime's")
+		g.Expect(runner.Status.Revisions).To(HaveLen(1))
+	})
+
+	t.Run("a new runtime digest rolls a revision with the same environment image, a bad one keeps the old", func(t *testing.T) {
+		g := NewWithT(t)
+		env.push(t, "devbox:v1")
+		env.newRunner(t, "daemon", "devbox:v1", func(r *v1alpha1.DevboxRunner) {
+			r.Spec.ImageUpdatePolicy = &v1alpha1.DevboxImageUpdatePolicy{Mode: lo.ToPtr(v1alpha1.DevboxImageUpdatePinned)}
+		})
+		runner := env.reconcile(t, "daemon", 2)
+		g.Expect(runner.Status.Revisions).To(HaveLen(1))
+		first := *runner.LatestRevision()
+		atespace := *runner.Status.Atespace
+		// r1 is superseded while it builds, and collected with its template.
+		r1 := env.substrate.template(atespace, first.Name)
+
+		// The same runtime tag at the same digest: nothing rolls, however often it is re-resolved.
+		expire := func() {
+			runner = env.get(t, "daemon")
+			runner.Status.RuntimeResolvedAt = &metav1.Time{Time: time.Now().Add(-2 * time.Hour)}
+			g.Expect(env.client.Status().Update(ctx, runner)).To(Succeed())
+		}
+		expire()
+		runner = env.reconcile(t, "daemon", 1)
+		g.Expect(runner.Status.Revisions).To(HaveLen(1), "an unchanged runtime digest does not roll a revision")
+
+		// A runtime that fails its contract keeps the digest in use.
+		env.push(t, "devbox-runtime-core:"+devboxTestVersion)
+		expire()
+		runner = env.reconcile(t, "daemon", 1)
+		resolved := condition(runner, v1alpha1.DevboxRuntimeResolvedConditionType)
+		g.Expect(resolved.Status).To(Equal(metav1.ConditionFalse))
+		g.Expect(resolved.Message).To(ContainSubstring(v1alpha1.DevboxRuntimeContractLabel))
+		g.Expect(*runner.Status.ResolvedRuntime).To(Equal(*first.Runtime))
+		g.Expect(runner.Status.Revisions).To(HaveLen(1))
+
+		// A new daemon: same environment image, new runtime, new revision.
+		newDigest := env.pushRuntime(t, "0.12.1")
+		runner = env.reconcile(t, "daemon", 1)
+		g.Expect(condition(runner, v1alpha1.DevboxRuntimeResolvedConditionType).Status).To(Equal(metav1.ConditionTrue))
+		g.Expect(*runner.Status.ResolvedRuntime).To(HaveSuffix(newDigest))
+		g.Expect(*runner.Status.DaemonVersion).To(Equal("0.12.1"))
+		latest := runner.LatestRevision()
+		g.Expect(latest.Revision).To(Equal(int64(2)))
+		g.Expect(latest.Image).To(Equal(first.Image))
+		g.Expect(*latest.Runtime).To(HaveSuffix(newDigest))
+		g.Expect(*latest.DaemonVersion).To(Equal("0.12.1"))
+
+		// Substrate only moves an actor between templates with the same volumes and devbox mounts.
+		r2 := env.substrate.template(atespace, latest.Name)
+		g.Expect(r2.Volumes).To(HaveLen(len(r1.Volumes)))
+		for i := range r1.Volumes {
+			g.Expect(proto.Equal(r1.Volumes[i], r2.Volumes[i])).To(BeTrue())
+		}
+		g.Expect(r2.Containers[0].VolumeMounts).To(HaveLen(len(r1.Containers[0].VolumeMounts)))
+		for i := range r1.Containers[0].VolumeMounts {
+			g.Expect(proto.Equal(r1.Containers[0].VolumeMounts[i], r2.Containers[0].VolumeMounts[i])).To(BeTrue())
+		}
+
+		// Later tests share the registry: restore the runtime they were written against.
+		env.pushRuntime(t, devboxTestVersion)
+	})
+
+	t.Run("without a resolvable runtime no revision is built", func(t *testing.T) {
+		g := NewWithT(t)
+		env.push(t, "devbox:v1")
+		env.newRunner(t, "no-runtime", "devbox:v1")
+		image := env.r.Config.RuntimeImage
+		env.r.Config.RuntimeImage = env.registry + "/missing-runtime:1"
+		t.Cleanup(func() { env.r.Config.RuntimeImage = image })
+
+		runner := env.reconcile(t, "no-runtime", 2)
+		g.Expect(runner.Status.ResolvedImage).NotTo(BeNil())
+		g.Expect(runner.Status.ResolvedRuntime).To(BeNil())
+		g.Expect(condition(runner, v1alpha1.DevboxRuntimeResolvedConditionType).Status).To(Equal(metav1.ConditionFalse))
+		g.Expect(runner.Status.Revisions).To(BeEmpty())
+		g.Expect(condition(runner, v1alpha1.ReadyConditionType).Status).To(Equal(metav1.ConditionFalse))
+		g.Expect(runner.Status.WorkerPool).NotTo(BeNil(), "the worker pool is reconciled without a runtime")
+		g.Expect(runner.Status.ID).NotTo(BeNil(), "and so is the console registration")
+	})
+}
+
+// Block homes: a runner's revisions share one StorageClass per home size, which names their golden seeds.
+func TestDevboxRunnerBlockHomes(t *testing.T) {
+	env := startDevboxEnv(t)
+	ctx := context.Background()
+	g := NewWithT(t)
+	env.push(t, "devbox:v1")
+	env.newRunner(t, "blocky", "devbox:v1")
+	runner := env.reconcile(t, "blocky", 2)
+	atespace := *runner.Status.Atespace
+	home := func(rev *v1alpha1.DevboxRevision) *ateapi.Volume {
+		v, _ := lo.Find(env.substrate.template(atespace, rev.Name).Volumes, func(v *ateapi.Volume) bool { return v.Name == devboxHomeVolume })
+		return v
+	}
+	seedsOf := func(class string) string {
+		sc := &storagev1.StorageClass{}
+		g.Expect(env.client.Get(ctx, client.ObjectKey{Name: class}, sc)).To(Succeed())
+		return sc.Annotations[block.AnnotationSeeds]
+	}
+	liveSeeds := func(runner *v1alpha1.DevboxRunner, class string) string {
+		seeds := lo.FilterMap(runner.Status.Revisions, func(rev v1alpha1.DevboxRevision, _ int) (string, bool) {
+			return lo.FromPtr(rev.HomeSeed), lo.FromPtr(rev.HomeStorageClass) == class && rev.HomeSeed != nil
+		})
+		slices.Sort(seeds)
+		return strings.Join(seeds, ",")
+	}
+
+	size := runner.Spec.HomeSize()
+	r1 := *runner.LatestRevision()
+	class := lo.FromPtr(r1.HomeStorageClass)
+	g.Expect(class).To(HavePrefix("devbox-home." + atespace + "."))
+	g.Expect(r1.HomeStorage).To(HaveValue(Equal(v1alpha1.DevboxHomeBlock)))
+	g.Expect(r1.HomeSeed).To(HaveValue(HavePrefix("golden.")))
+	// r1 is superseded while it builds, and collected with its template.
+	home1 := home(&r1)
+	g.Expect(home1.GetExternal().GetTemplate().GetStorageClassName()).To(Equal(class))
+	sc := &storagev1.StorageClass{}
+	g.Expect(env.client.Get(ctx, client.ObjectKey{Name: class}, sc)).To(Succeed())
+	g.Expect(sc.Parameters).To(Equal(map[string]string{"type": "gp3", block.ParamGroup: atespace, block.ParamSize: strconv.FormatInt(size.Value(), 10)}),
+		"the runner's class has the driver's group and size, and no seed")
+	g.Expect(seedsOf(class)).To(Equal(*r1.HomeSeed), "the class names the golden seed the gateway claims")
+
+	// A new revision of the same home size shares the class, so instances move to it.
+	runner = env.get(t, "blocky")
+	runner.Spec.Env = []v1alpha1.DevboxEnvVar{{Name: "REVISION", Value: lo.ToPtr("2")}}
+	g.Expect(env.client.Update(ctx, runner)).To(Succeed())
+	runner = env.reconcile(t, "blocky", 1)
+	r2 := *runner.LatestRevision()
+	g.Expect(r2.Revision).To(Equal(int64(2)))
+	g.Expect(r2.HomeStorageClass).To(HaveValue(Equal(class)))
+	g.Expect(proto.Equal(home1, home(&r2))).To(BeTrue(), "the home volume is the same in both revisions")
+	g.Expect(seedsOf(class)).To(Equal(liveSeeds(runner, class)))
+	g.Expect(seedsOf(class)).To(ContainSubstring(*r2.HomeSeed))
+
+	// Another home size is another volume: a new class, and the old one goes with the last revision naming it.
+	runner = env.get(t, "blocky")
+	biggerSize := resource.MustParse("30Gi")
+	runner.Spec.Home = &v1alpha1.DevboxHome{Size: &biggerSize}
+	g.Expect(env.client.Update(ctx, runner)).To(Succeed())
+	runner = env.reconcile(t, "blocky", 2)
+	r3 := *runner.LatestRevision()
+	bigger := lo.FromPtr(r3.HomeStorageClass)
+	g.Expect(bigger).To(And(HavePrefix("devbox-home."+atespace+"."), Not(Equal(class))))
+	g.Expect(env.client.Get(ctx, client.ObjectKey{Name: bigger}, sc)).To(Succeed())
+	g.Expect(sc.Parameters).To(HaveKeyWithValue(block.ParamSize, strconv.FormatInt(biggerSize.Value(), 10)))
+	g.Expect(seedsOf(bigger)).To(Equal(*r3.HomeSeed))
+	if !lo.ContainsBy(runner.Status.Revisions, func(rev v1alpha1.DevboxRevision) bool { return lo.FromPtr(rev.HomeStorageClass) == class }) {
+		err := env.client.Get(ctx, client.ObjectKey{Name: class}, &storagev1.StorageClass{})
+		g.Expect(apierrors.IsNotFound(err)).To(BeTrue(), "a class no revision names is deleted")
+	} else {
+		g.Expect(seedsOf(class)).To(Equal(liveSeeds(runner, class)), "collected revisions' seeds are dropped")
+	}
+
+	// Another base class with other parameters is another volume, so another class.
+	g.Expect(env.client.Create(ctx, &storagev1.StorageClass{
+		ObjectMeta: metav1.ObjectMeta{Name: "fast-block", Annotations: map[string]string{
+			block.AnnotationProvider: "ebs.csi.aws.com", block.AnnotationPreflight: block.PreflightOK, block.AnnotationSeedClaims: block.SeedClaimsV1,
+		}},
+		Provisioner: block.DriverName,
+		Parameters:  map[string]string{"type": "io2"},
+	})).To(Succeed())
+	runner = env.get(t, "blocky")
+	runner.Spec.Home.StorageClassName = lo.ToPtr("fast-block")
+	g.Expect(env.client.Update(ctx, runner)).To(Succeed())
+	runner = env.reconcile(t, "blocky", 1)
+	fast := lo.FromPtr(runner.LatestRevision().HomeStorageClass)
+	g.Expect(fast).NotTo(Equal(bigger))
+	g.Expect(env.client.Get(ctx, client.ObjectKey{Name: fast}, sc)).To(Succeed())
+	g.Expect(sc.Parameters).To(HaveKeyWithValue("type", "io2"))
+
+	// A class of the runner's name the runner doesn't own isn't used.
+	runner = env.get(t, "blocky")
+	runner.Spec.Home.StorageClassName = nil
+	runner.Spec.Env = []v1alpha1.DevboxEnvVar{{Name: "REVISION", Value: lo.ToPtr("squatted")}}
+	g.Expect(env.client.Update(ctx, runner)).To(Succeed())
+	// The runner's class for the default base class went with the revisions naming it.
+	g.Expect(apierrors.IsNotFound(env.client.Get(ctx, client.ObjectKey{Name: bigger}, &storagev1.StorageClass{}))).To(BeTrue())
+	g.Expect(env.client.Create(ctx, &storagev1.StorageClass{
+		ObjectMeta: metav1.ObjectMeta{Name: bigger}, Provisioner: block.DriverName, Parameters: map[string]string{"type": "gp2"},
+	})).To(Succeed())
+	runner = env.reconcile(t, "blocky", 1)
+	g.Expect(condition(runner, v1alpha1.DevboxTemplateReadyConditionType).Message).To(ContainSubstring("isn't this runner's home class"))
+	g.Expect(env.client.Delete(ctx, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: bigger}})).To(Succeed())
+
+	// A block driver that can't claim seeds gets the class of its own per revision, as before.
+	base := &storagev1.StorageClass{}
+	g.Expect(env.client.Get(ctx, client.ObjectKey{Name: v1alpha1.DevboxDefaultBlockStorageClass}, base)).To(Succeed())
+	delete(base.Annotations, block.AnnotationSeedClaims)
+	g.Expect(env.client.Update(ctx, base)).To(Succeed())
+	t.Cleanup(func() {
+		base.Annotations[block.AnnotationSeedClaims] = block.SeedClaimsV1
+		_ = env.client.Update(ctx, base)
+	})
+	runner = env.get(t, "blocky")
+	runner.Spec.Env = []v1alpha1.DevboxEnvVar{{Name: "REVISION", Value: lo.ToPtr("4")}}
+	g.Expect(env.client.Update(ctx, runner)).To(Succeed())
+	runner = env.reconcile(t, "blocky", 1)
+	r4 := *runner.LatestRevision()
+	g.Expect(r4.Revision).To(BeNumerically(">", r3.Revision+1))
+	g.Expect(r4.HomeStorageClass).To(BeNil())
+	g.Expect(r4.HomeSeed).To(BeNil())
+	own := &storagev1.StorageClass{}
+	g.Expect(env.client.Get(ctx, client.ObjectKey{Name: devboxHomeStorageClassName(atespace, r4.Name)}, own)).To(Succeed())
+	g.Expect(own.Parameters).To(HaveKeyWithValue(block.ParamSeed, devboxHomeSeed(atespace, r4.Name)))
 }
 
 func TestDevboxRunnerAgentsNotAllowed(t *testing.T) {

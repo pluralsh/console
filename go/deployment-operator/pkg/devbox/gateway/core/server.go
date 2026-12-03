@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"slices"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -75,6 +76,54 @@ func (g *Gateway) ResumeInstance(ctx context.Context, req *devboxv1.InstanceActi
 		return nil, err
 	}
 	return &devboxv1.InstanceActionResponse{InstanceId: inst.ID, Status: st}, nil
+}
+
+// RebaseInstance moves an instance to another revision of its runner in the background; the outcome is reported
+// with the instance's status.
+func (g *Gateway) RebaseInstance(ctx context.Context, req *devboxv1.RebaseInstanceRequest) (*devboxv1.RebaseInstanceResponse, error) {
+	inst := g.get(req.GetInstanceId())
+	if inst == nil {
+		return nil, errNotFound(req.GetInstanceId())
+	}
+	rec := inst.record()
+	runner, err := g.deps.Runners.Get(ctx, rec.Runner)
+	if err != nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "%v", err)
+	}
+	to, err := runner.target(req.GetTargetRevision())
+	if err != nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "%v", err)
+	}
+	resp := &devboxv1.RebaseInstanceResponse{InstanceId: inst.ID, Status: rec.status(), TargetRevision: to.revision}
+	if rec.TemplateRevision == to.revision {
+		resp.Message = "already on this revision"
+		return resp, nil
+	}
+	// Only an unattended move keeps every agent the instance was offered: one a person asked for (its owner's, a
+	// forced update's at its deadline) goes ahead, as the docs say.
+	var keep []*devboxv1.AgentLaunch
+	if req.GetOnlyIfIdle() {
+		keep = inst.request().GetAgents()
+	}
+	if err := runner.movable(rec.TemplateRevision, keep, to); err != nil {
+		return nil, statusError(codes.FailedPrecondition, devboxv1.ErrorReason_ERROR_REASON_UNSUPPORTED, "instance %s can't be moved: %v", inst.ID, err)
+	}
+	switch st := rec.status(); st {
+	case devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING, devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED:
+	case devboxv1.InstanceStatus_INSTANCE_STATUS_PROVISIONING, devboxv1.InstanceStatus_INSTANCE_STATUS_PENDING,
+		devboxv1.InstanceStatus_INSTANCE_STATUS_SNAPSHOTTING:
+		return nil, statusError(codes.Unavailable, devboxv1.ErrorReason_ERROR_REASON_INSTANCE_STARTING, "instance %s is %s", inst.ID, st)
+	default:
+		return nil, status.Errorf(codes.FailedPrecondition, "instance %s is %s", inst.ID, st)
+	}
+	if req.GetOnlyIfIdle() && inst.inUse() {
+		resp.Message = errInUse.Error()
+		return resp, nil
+	}
+	reason, onlyIfIdle := req.GetReason(), req.GetOnlyIfIdle()
+	g.goBackground(func(ctx context.Context) { g.rebase(ctx, inst, to, reason, onlyIfIdle) })
+	resp.Accepted = true
+	return resp, nil
 }
 
 func (g *Gateway) SnapshotInstance(_ context.Context, req *devboxv1.SnapshotInstanceRequest) (*devboxv1.SnapshotInstanceResponse, error) {
@@ -369,27 +418,61 @@ func (g *Gateway) SetInstanceLeases(ctx context.Context, req *devboxv1.SetInstan
 	inst.leaseGen = req.GetGeneration()
 	running := inst.rec.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING
 	idle := inst.idle
-	actor := inst.rec.ActorID()
 	inst.mu.Unlock()
 
+	kept := &devboxv1.SetInstanceLeasesResponse{Leases: leases, Idle: idle}
 	if !running {
-		return &devboxv1.SetInstanceLeasesResponse{Leases: leases, Idle: idle}, nil
+		return kept, nil
 	}
+	// A relay through the router resumes a suspended actor, so it never runs alongside a lifecycle operation: one
+	// that raced a suspend would wake the instance right after it. While one runs, the relay waits for it in the
+	// background, and is dropped if the instance stopped or newer leases came.
+	if !inst.op.TryLock() {
+		g.goBackground(func(ctx context.Context) {
+			inst.op.Lock()
+			defer inst.op.Unlock()
+			g.relayLeases(ctx, inst, req.GetGeneration())
+		})
+		return kept, nil
+	}
+	defer inst.op.Unlock()
+	if resp := g.relayLeases(ctx, inst, req.GetGeneration()); resp != nil {
+		return resp, nil
+	}
+	return kept, nil
+}
+
+// relayLeasesTimeout bounds a relay, which holds the instance's lifecycle lock.
+const relayLeasesTimeout = 5 * time.Second
+
+// relayLeases hands a running instance's current leases to its daemon and returns its answer, or nil when the
+// instance isn't running, a newer generation replaced the one being relayed or the daemon didn't answer: it gets
+// them on its next Initialize. The caller holds inst.op.
+func (g *Gateway) relayLeases(ctx context.Context, inst *Instance, generation uint64) *devboxv1.SetInstanceLeasesResponse {
+	inst.mu.Lock()
+	current := inst.rec.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING && inst.leaseGen == generation
+	actor, leases := inst.rec.ActorID(), cloneLeases(inst.leases)
+	inst.mu.Unlock()
+	if !current {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, relayLeasesTimeout)
+	defer cancel()
 	resp, err := g.deps.Router.Daemon(actor).SetLeases(ctx, &devboxv1.SetInstanceLeasesRequest{
 		InstanceId: inst.ID,
 		Leases:     leases,
-		Generation: req.GetGeneration(),
+		Generation: generation,
 	})
 	if err != nil {
 		g.log.V(1).Info("relaying leases failed; the daemon gets them on the next Initialize", "instance", inst.ID, "error", err.Error())
-		return &devboxv1.SetInstanceLeasesResponse{Leases: leases, Idle: idle}, nil
+		return nil
 	}
 	if resp.GetIdle() != nil {
 		inst.mu.Lock()
 		inst.idle = resp.GetIdle()
 		inst.mu.Unlock()
 	}
-	return resp, nil
+	return resp
 }
 
 // ---- egress ----

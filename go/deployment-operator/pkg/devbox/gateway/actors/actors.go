@@ -107,8 +107,8 @@ func New(control ateapi.ControlClient) *Client {
 	return &Client{control: control, poll: pollInterval, backoff: retryBackoff, capacityWait: capacityWait}
 }
 
-// WithPollInterval sets how often the Wait* helpers poll and, at most, how long Suspend and Resume back off
-// between attempts; tests shorten it.
+// WithPollInterval sets how often the Wait* helpers poll and, at most, how long Suspend, Resume and SetTemplate
+// back off between attempts; tests shorten it.
 func (c *Client) WithPollInterval(d time.Duration) *Client {
 	c.poll = d
 	c.backoff = min(c.backoff, d)
@@ -199,20 +199,56 @@ func (c *Client) GetActorTemplate(ctx context.Context, ref Ref) (*ateapi.ActorTe
 	return c.control.GetActorTemplate(ctx, &ateapi.GetActorTemplateRequest{ActorTemplate: ref.object()})
 }
 
+// setTemplateAttempts bounds SetTemplate's retries of an update another operation got in the way of.
+const setTemplateAttempts = 4
+
+// suspendBeforeMoveTimeout bounds SetTemplate's suspend of a running actor, a durable snapshot with the home in it,
+// as long as the gateway gives its own suspends by default.
+const suspendBeforeMoveTimeout = 10 * time.Minute
+
 // SetTemplate points a (suspended) actor at another template; its next resume restores volume data and
-// cold-boots (filesystem fidelity).
+// cold-boots (filesystem fidelity). Substrate only accepts templates with the actor's volumes and container
+// mounts, and only changes a suspended actor's: a crashed one is first reverted to its last snapshot, as a resume
+// would, and a running one suspended (durably, as its next start restores from it, for at most
+// suspendBeforeMoveTimeout). Callers only move actors they suspended, but a call through the router that raced the
+// suspend resumes the actor again. Like Suspend and Resume, it backs off and retries what another attempt can get
+// past (retryable): an update that lost to a concurrent write (it carries the version it read), an operation in
+// flight that still holds the actor, such as a suspend still detaching an external home, or Substrate briefly
+// unreachable.
 func (c *Client) SetTemplate(ctx context.Context, ref Ref, template string) error {
-	actor, err := c.GetActor(ctx, ref)
-	if err != nil {
-		return err
-	}
-	if actor.GetActorTemplate().GetName() == template {
-		return nil
-	}
-	actor.ActorTemplate = &ateapi.ObjectRef{Atespace: ref.Atespace, Name: template}
-	actor.Status = nil
-	_, err = c.control.UpdateActor(ctx, &ateapi.UpdateActorRequest{Actor: actor})
-	return err
+	return c.converge(ctx, setTemplateAttempts, func() (bool, error) {
+		actor, err := c.GetActor(ctx, ref)
+		if err != nil {
+			return false, err
+		}
+		if actor.GetActorTemplate().GetName() == template {
+			return true, nil
+		}
+		switch actor.GetStatus().GetState() {
+		case ateapi.ActorState_ACTOR_STATE_CRASHED:
+			if err := c.Revert(ctx, ref); err != nil {
+				return false, fmt.Errorf("reverting the crashed actor: %w", err)
+			}
+			if actor, err = c.GetActor(ctx, ref); err != nil {
+				return false, err
+			}
+		case ateapi.ActorState_ACTOR_STATE_RUNNING:
+			sctx, cancel := context.WithTimeout(ctx, suspendBeforeMoveTimeout)
+			serr := c.Suspend(sctx, ref, true)
+			cancel()
+			if serr != nil {
+				// not wrapped: Suspend already retried until its bound, so SetTemplate mustn't retry it again
+				return false, fmt.Errorf("suspending the running actor: %s", serr.Error())
+			}
+			if actor, err = c.GetActor(ctx, ref); err != nil {
+				return false, err
+			}
+		}
+		actor.ActorTemplate = &ateapi.ObjectRef{Atespace: ref.Atespace, Name: template}
+		actor.Status = nil
+		_, err = c.control.UpdateActor(ctx, &ateapi.UpdateActorRequest{Actor: actor})
+		return err == nil, err
+	})
 }
 
 // SetZone pins a (suspended) actor to another zone's workers from its next resume.
@@ -249,16 +285,20 @@ func Retryable(err error) bool {
 	return false
 }
 
-// converge runs step until it reports done, backing off between attempts. step returns done, or the error to
-// end with when it isn't retryable; the last error is returned when ctx ends.
-func (c *Client) converge(ctx context.Context, step func() (bool, error)) error {
+// untilDone makes converge retry until step is done or ctx ends.
+const untilDone = 0
+
+// converge runs step until it reports done, backing off between attempts, for at most attempts attempts
+// (untilDone: no limit). step returns done, or the error to end with when it isn't retryable; the last error is
+// returned when the attempts run out or ctx ends.
+func (c *Client) converge(ctx context.Context, attempts int, step func() (bool, error)) error {
 	backoff := c.backoff
-	for {
+	for attempt := 1; ; attempt++ {
 		done, err := step()
 		if done {
 			return nil
 		}
-		if err != nil && !Retryable(err) {
+		if err != nil && !Retryable(err) || attempt == attempts {
 			return err
 		}
 		select {
@@ -274,7 +314,7 @@ func (c *Client) converge(ctx context.Context, step func() (bool, error)) error 
 // the snapshot is durable (needed before eviction and tagging); asynchronous ones once the actor is suspended
 // locally.
 func (c *Client) Suspend(ctx context.Context, ref Ref, synchronous bool) error {
-	return c.converge(ctx, func() (bool, error) {
+	return c.converge(ctx, untilDone, func() (bool, error) {
 		err := c.suspendOnce(ctx, ref, synchronous)
 		if err == nil {
 			return true, nil
@@ -329,7 +369,7 @@ func (c *Client) Resume(ctx context.Context, ref Ref) error {
 			_ = c.demand.Done(dctx, ref.Atespace, ref.Name)
 		}
 	}()
-	err := c.converge(ctx, func() (bool, error) {
+	err := c.converge(ctx, untilDone, func() (bool, error) {
 		_, err := c.control.ResumeActor(ctx, &ateapi.ResumeActorRequest{Actor: ref.object()})
 		exhausted = nil
 		if err == nil {

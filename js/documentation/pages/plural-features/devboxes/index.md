@@ -27,9 +27,9 @@ spec:
     - type: codex
 ```
 
-The environment image carries the devbox daemon and the coding agents. It defaults to `ghcr.io/pluralsh/devbox-fat` at the operator's version, with `ghcr.io/pluralsh/devbox-minimal` as the lean alternative. A custom image must meet the image contract (the `sh.plural.devbox/contract=v1` label, the `devbox-daemon` entrypoint and UID 1000), so it's normally built from one of these. A runner re-resolves a tag every hour; a digest stays pinned (`spec.imageUpdatePolicy`).
+The deployment operator delivers the devbox daemon and the agents with each release, independently of the environment image. Existing instances move to new versions in place, keeping their home directory and agent threads: by default when they next resume, or when an update is triggered from Plural. See [How devbox updates work](/plural-features/devboxes/updates).
 
-See the [Agent API reference](/api-reference/kubernetes/agent-api-reference#devboxrunner) for every `DevboxRunner` field, and [Run devboxes on your own device](/plural-features/devboxes/own-device) to turn a single machine into a devbox runner.
+See [Environment images](/plural-features/devboxes/environment-images) for building your own image, the [Agent API reference](/api-reference/kubernetes/agent-api-reference#devboxrunner) for every `DevboxRunner` field, and [Run devboxes on your own device](/plural-features/devboxes/own-device) to turn a single machine into a devbox runner.
 
 ## Cluster setup
 

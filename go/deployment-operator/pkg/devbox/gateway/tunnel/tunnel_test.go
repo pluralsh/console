@@ -112,6 +112,9 @@ func first(v []string) string {
 	return v[0]
 }
 
+// detailedError is over 127 bytes, so its length prefix in the encoded details isn't valid UTF-8.
+const detailedError = "instance i1 can't be moved: its home volume differs between the revisions (storage, StorageClass or size), so it can't move; create a new instance to use the new revision"
+
 type fakeGateway struct {
 	devboxv1.UnimplementedGatewayServer
 	mu   sync.Mutex
@@ -126,6 +129,12 @@ func (g *fakeGateway) GetSessions(ctx context.Context, req *devboxv1.GetSessions
 	if req.GetInstanceId() == "suspended" {
 		_ = grpc.SendHeader(ctx, metadata.Pairs("x-served-by", "fake"))
 		return nil, status.Error(codes.FailedPrecondition, "instance is suspended")
+	}
+	if req.GetInstanceId() == "detailed" {
+		_ = grpc.SendHeader(ctx, metadata.Pairs("x-served-by", "fake"))
+		st, _ := status.New(codes.FailedPrecondition, detailedError).WithDetails(&devboxv1.ErrorDetail{
+			Reason: devboxv1.ErrorReason_ERROR_REASON_UNSUPPORTED, Message: detailedError})
+		return nil, st.Err()
 	}
 	_ = grpc.SetHeader(ctx, metadata.Pairs("x-served-by", "fake"))
 	return &devboxv1.GetSessionsResponse{Sessions: []*devboxv1.Session{{SessionId: "s-" + req.GetInstanceId()}}}, nil
@@ -240,6 +249,17 @@ func TestTunnelReconnectsWithBackoffAndServesCalls(t *testing.T) {
 	k.calls <- call{method: devboxv1.Gateway_GetSessions_FullMethodName, req: &devboxv1.GetSessionsRequest{InstanceId: "suspended"}}
 	r = waitResult(t, k)
 	if !slices.Equal(r.frames, []string{"header", "trailer", "error"}) || codes.Code(r.err.GetCode()) != codes.FailedPrecondition {
+		t.Fatalf("frames = %v, error = %v", r.frames, r.err)
+	}
+
+	// An error with details puts them in a binary trailer (grpc-status-details-bin), which the trailer frame can't
+	// carry: they reach KAS in the error frame.
+	if len(detailedError) <= 127 {
+		t.Fatal("detailedError must be over 127 bytes to encode invalid UTF-8")
+	}
+	k.calls <- call{method: devboxv1.Gateway_GetSessions_FullMethodName, req: &devboxv1.GetSessionsRequest{InstanceId: "detailed"}}
+	r = waitResult(t, k)
+	if !slices.Equal(r.frames, []string{"header", "trailer", "error"}) || r.err.GetMessage() != detailedError || len(r.err.GetDetails()) != 1 {
 		t.Fatalf("frames = %v, error = %v", r.frames, r.err)
 	}
 

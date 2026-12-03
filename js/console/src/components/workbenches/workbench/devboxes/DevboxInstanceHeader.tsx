@@ -19,6 +19,7 @@ import {
   RamIcon,
   StopIcon,
   Tooltip,
+  UpdatesIcon,
 } from '@pluralsh/design-system'
 import dayjs from 'dayjs'
 import { useLogin } from 'components/contexts'
@@ -34,6 +35,7 @@ import {
   useCancelDevboxKeepAwakeMutation,
   useCreateDevboxSnapshotMutation,
   useKeepDevboxInstanceAwakeMutation,
+  useRebaseDevboxInstanceMutation,
   useSuspendDevboxInstanceMutation,
 } from 'generated/graphql'
 import { Fragment, ReactElement, ReactNode, useState } from 'react'
@@ -63,6 +65,7 @@ import { useDevboxPullRequests } from './devboxPullRequests'
 import { rootThread, selectedThread } from './devboxThreads'
 import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
 import { DevboxResource, devboxResources } from './devboxSizing'
+import { canUpdate, updateChip, updateConfirmText } from './devboxUpdates'
 import { useKeepAwakeActions } from './DevboxKeepAwakeMenu'
 import { DevboxSlideMenu, MenuAction } from './DevboxSlideMenu'
 
@@ -182,6 +185,7 @@ export function DevboxInstanceHeader({
 }) {
   const { popToast } = useSimpleToast()
   const [stopOpen, setStopOpen] = useState(false)
+  const [updateOpen, setUpdateOpen] = useState(false)
   const [snapshotOpen, setSnapshotOpen] = useState(false)
   const [switching, setSwitching] =
     useState<Nullable<{ agent: DevboxAgentType; to: DevboxBilling }>>(null)
@@ -208,6 +212,13 @@ export function DevboxInstanceHeader({
   const [stop, stopState] = useCancelDevboxInstanceMutation({
     onCompleted: () => setStopOpen(false),
   })
+  const [update, updateState] = useRebaseDevboxInstanceMutation({
+    onCompleted: () => {
+      setUpdateOpen(false)
+      popToast({ content: 'Update started', severity: 'success' })
+    },
+  })
+  const updateStatus = updateChip(instance)
 
   const billing = (instance.agentBilling ?? []).filter(isNonNullable)
   const badges = (
@@ -346,6 +357,12 @@ export function DevboxInstanceHeader({
         label: 'Suspend',
         icon: <MoonIcon size={ICON_FRAME_ICON_SIZE.small} />,
       },
+      canUpdate(instance) && {
+        key: 'update',
+        label: 'Update instance',
+        description: updateStatus?.tooltip,
+        icon: <UpdatesIcon size={ICON_FRAME_ICON_SIZE.small} />,
+      },
       !terminal && {
         key: 'stop',
         label: 'Stop instance',
@@ -414,6 +431,19 @@ export function DevboxInstanceHeader({
             Resume
           </Button>
         )}
+        {updateStatus && (
+          <Tooltip
+            label={updateStatus.tooltip}
+            placement="bottom"
+          >
+            <Chip
+              size="small"
+              severity={updateStatus.severity}
+            >
+              {updateStatus.label}
+            </Chip>
+          </Tooltip>
+        )}
         {!!mainActions.length && (
           <DevboxSlideMenu
             main={mainActions}
@@ -430,6 +460,7 @@ export function DevboxInstanceHeader({
               if (key === 'snapshot') setSnapshotOpen(true)
               if (key === 'import') onImportSession?.()
               if (key === 'suspend') suspend({ variables: { id: instance.id } })
+              if (key === 'update') setUpdateOpen(true)
               if (key === 'stop') setStopOpen(true)
               const sw = switches.find(
                 (s) => `${BILLING_KEY}${s.agent}` === key
@@ -449,6 +480,16 @@ export function DevboxInstanceHeader({
         loading={stopState.loading}
         error={stopState.error}
         submit={() => stop({ variables: { id: instance.id } })}
+      />
+      <Confirm
+        open={updateOpen}
+        close={() => setUpdateOpen(false)}
+        label="Update"
+        title="Update instance"
+        text={updateConfirmText(instance)}
+        loading={updateState.loading}
+        error={updateState.error}
+        submit={() => update({ variables: { id: instance.id } })}
       />
       <Confirm
         open={!!switching}

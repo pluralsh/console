@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -436,12 +437,16 @@ func toMD(m map[string]*devboxv1.MetadataValues) metadata.MD {
 	return md
 }
 
-// fromMD copies metadata into the tunnel's string values. Status details travel in TunnelError instead, and other
-// binary values can't cross a proto string: marshaling them would fail and tear the tunnel down.
+// binaryMetadataSuffix ends the keys of binary metadata.
+const binaryMetadataSuffix = "-bin"
+
+// fromMD copies metadata into the tunnel's string values. It leaves out binary metadata and values that aren't
+// UTF-8, which a proto string can't hold: a frame with them fails to marshal, and the call is lost. A failed call's
+// grpc-status-details-bin reaches KAS in the error frame (sendError).
 func fromMD(md metadata.MD) map[string]*devboxv1.MetadataValues {
 	out := make(map[string]*devboxv1.MetadataValues, len(md))
 	for k, v := range md {
-		if k == "grpc-status-details-bin" {
+		if strings.HasSuffix(k, binaryMetadataSuffix) {
 			continue
 		}
 		vals := make([]string, 0, len(v))

@@ -74,10 +74,17 @@ What Substrate does **not** do:
 Add a fourth `DevboxHomeStorage`, `Block`, next to `Snapshot`, `JuiceFS` and `ZeroFS`. Like the other external
 types, changing a runner to it rolls a new revision whose instances start with fresh homes. `spec.home.size` sets
 the disk size and defaults to `spec.resources.disk`. The StorageClass defaults to the chart's `devbox-block`,
-whose extra parameters (such as `type: gp3`) pass through to the provider. `ensureHomeStorageClass` copies it per
-revision with the revision's seed, plus `group` (the runner's atespace) and `size` (the revision's home size) so
-homes can grow (see Growing a home). It refuses to roll a revision while the driver's preflight of the provider,
-reported on the StorageClass, hasn't passed. A Block home takes none of the worker node's disk budget.
+whose extra parameters (such as `type: gp3`) pass through to the provider. `checkHomeStorageClass` copies it once
+per runner and set of home settings, `devbox-home.<atespace>.<hash>` (a hash of the provisioner, the parameters with
+`group`, the runner's atespace, and `size`, the home size, and the reclaim policy), so homes can grow (see Growing a
+home). Every revision with the same settings names the same class, so its home volume
+is the same and instances move between revisions with their disk (PROD-5487). It refuses to roll a revision while
+the driver's preflight of the provider, reported on the StorageClass, hasn't passed. A Block home takes none of the
+worker node's disk budget.
+
+A driver from before seed claims doesn't report `block.devbox.plural.sh/seed-claims` on its StorageClass. Its
+revisions get a class of their own instead, `devbox-home.<atespace>.<template>` with the revision's `seed`, and
+their instances can't move.
 
 ### Driver
 
@@ -277,15 +284,23 @@ appears in the right zone depends on the node autoscaler:
 
 ### Seeds
 
-The first volume created for a seed claims it and is the golden boot's home, as it is with ZeroFS. When Substrate
+On a runner's class, which has no `seed`, the gateway claims the golden actor's home for the revision's seed
+(`golden.<template uid>`, CreateVolume with `claimSeed`) while the golden boot runs, and creates each new instance's
+home from the seed before its first resume (CreateVolume with the seed as its snapshot content source). Substrate's
+own CreateVolume for that home then fills in the class's parameters and group, before the first attach creates the
+disk. A seed records the group of the volume that claimed it, and only volumes of that group start from it. The
+gateway's identity may only make these calls (`--seed-clients`), and delete homes it seeded that Substrate never took.
+On a revision's own class, the first volume created for a seed claims it and is the golden boot's home. When Substrate
 deletes the golden actor after tagging it, the controller snapshots that disk with a VolumeSnapshot of its claim
 (named after the seed, so a retry finds the same snapshot), waits until it's ready, and records it on the
 seed before deleting the disk. A golden volume that never got a disk gives up its claim. Every later disk for the
 seed is created from that snapshot. Volumes recorded before the snapshot existed pick it up at their first attach.
 
 The controller collects seeds every 10 minutes. It deletes the snapshot of any seed that no StorageClass of
-the driver names, unless a volume that has no disk yet still needs it. Deleting a revision's StorageClass is
-therefore enough to free its seed.
+the driver names, in its `seed` parameter or its `block.devbox.plural.sh/seeds` annotation, unless a volume that
+has no disk yet still needs it. The operator keeps a runner's class annotated with the seeds of its revisions, and
+names a seed there before the revision's status publishes it to the gateway. Collecting a revision, or deleting its
+own StorageClass, is therefore enough to free its seed.
 
 On EBS, `block.parameters.volumeInitializationRate` makes a disk created from a snapshot hydrate at a known speed
 instead of fetching blocks lazily on first read.

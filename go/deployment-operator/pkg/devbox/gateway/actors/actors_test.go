@@ -393,3 +393,71 @@ func TestEgressRulesDefaultPorts(t *testing.T) {
 		t.Fatalf("ports = %v, want %v", got, want)
 	}
 }
+
+// A suspend can still hold the actor (detaching an external home) when the move is attempted.
+func TestSetTemplateWaitsForAnOperationInFlight(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, fake := newClient(t)
+	ref := actors.Ref{Atespace: "rs-1", Name: "i-abc"}
+	if _, err := c.CreateActor(ctx, actors.Spec{Ref: ref, Template: "tmpl-r1"}); err != nil {
+		t.Fatal(err)
+	}
+	busy := status.Error(codes.Aborted, "another operation is in progress for this actor")
+	fake.FailUpdate, fake.FailUpdateTimes = busy, 3
+	start := time.Now()
+	if err := c.SetTemplate(ctx, ref, "tmpl-r2"); err != nil {
+		t.Fatal(err)
+	}
+	// It waits between attempts (10, 20, 40 ms with the test's poll interval) for the operation to end.
+	if took := time.Since(start); took < 70*time.Millisecond {
+		t.Fatalf("SetTemplate retried without backing off: %s", took)
+	}
+	if a, _ := c.GetActor(ctx, ref); a.GetActorTemplate().GetName() != "tmpl-r2" {
+		t.Fatalf("template = %s", a.GetActorTemplate().GetName())
+	}
+
+	fake.FailUpdate, fake.FailUpdateTimes = busy, 10
+	if err := c.SetTemplate(ctx, ref, "tmpl-r3"); status.Code(err) != codes.Aborted {
+		t.Fatalf("SetTemplate while the actor stays busy = %v", err)
+	}
+}
+
+// An actor woken since its suspend (a call through the router that raced it) is suspended again, durably, and moved.
+func TestSetTemplateSuspendsARunningActor(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, fake := newClient(t)
+	ref := actors.Ref{Atespace: "rs-1", Name: "i-abc"}
+	running(t, c, ref)
+	if err := c.SetTemplate(ctx, ref, "tmpl-r2"); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := c.GetActor(ctx, ref)
+	if a.GetActorTemplate().GetName() != "tmpl-r2" || a.GetStatus().GetState() != ateapi.ActorState_ACTOR_STATE_SUSPENDED {
+		t.Fatalf("actor = %v", a)
+	}
+	if modes := fake.SuspendModesSnapshot(); len(modes) == 0 || modes[len(modes)-1] != ateapi.DurabilityMode_DURABILITY_MODE_SYNCHRONOUS {
+		t.Fatalf("suspend modes = %v", modes)
+	}
+}
+
+// A crashed actor moves from its last snapshot, as a resume would revert it.
+func TestSetTemplateRevertsACrashedActor(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, fake := newClient(t)
+	ref := actors.Ref{Atespace: "rs-1", Name: "i-abc"}
+	running(t, c, ref)
+	fake.SetState(ref.Atespace, ref.Name, ateapi.ActorState_ACTOR_STATE_CRASHED, "")
+	if err := c.SetTemplate(ctx, ref, "tmpl-r2"); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := c.GetActor(ctx, ref)
+	if a.GetActorTemplate().GetName() != "tmpl-r2" || a.GetStatus().GetState() != ateapi.ActorState_ACTOR_STATE_SUSPENDED {
+		t.Fatalf("actor = %v", a)
+	}
+	if !slices.Contains(fake.CallsSnapshot(), "RevertActor rs-1/i-abc") {
+		t.Fatalf("calls = %v", fake.CallsSnapshot())
+	}
+}

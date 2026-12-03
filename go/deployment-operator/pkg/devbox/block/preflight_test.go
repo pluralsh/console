@@ -145,7 +145,7 @@ func TestPreflightIsReportedOnTheStorageClass(t *testing.T) {
 	if err := c.Get(ctx, client.ObjectKey{Name: "devbox-block"}, sc); err != nil {
 		t.Fatal(err)
 	}
-	if sc.Annotations[AnnotationProvider] != "disk.example.com" || sc.Annotations[AnnotationPreflight] != "a; b" {
+	if sc.Annotations[AnnotationProvider] != "disk.example.com" || sc.Annotations[AnnotationPreflight] != "a; b" || sc.Annotations[AnnotationSeedClaims] != SeedClaimsV1 {
 		t.Fatalf("got annotations %v", sc.Annotations)
 	}
 }

@@ -27,6 +27,8 @@ import (
 const (
 	testAtespace = "ates-1"
 	testRunner   = "box"
+	// harnessCapacityWait is how long a resume waits for a worker with room.
+	harnessCapacityWait = 50 * time.Millisecond
 )
 
 // ---- fake daemon ----
@@ -62,6 +64,8 @@ type fakeDaemon struct {
 	events   chan *devboxv1.DaemonEvent
 	breakSub chan struct{}
 	settled  uint64
+	// failInitialize makes the next that many Initialize calls fail.
+	failInitialize int
 	// prepareErr, when set, is what PrepareSuspend fails with (a box too loaded to answer, say).
 	prepareErr error
 	// onPrepare runs inside PrepareSuspend, before it returns settled.
@@ -101,6 +105,10 @@ func (d *fakeDaemon) Initialize(ctx context.Context, req *devboxv1.InitializeReq
 	d.note(ctx)
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.failInitialize > 0 {
+		d.failInitialize--
+		return nil, status.Error(codes.Internal, "state directory is from a newer daemon")
+	}
 	if d.restarts > 0 {
 		d.restarts--
 		return nil, status.Error(codes.Unavailable, "the daemon is restarting to load the home's state")
@@ -473,7 +481,7 @@ func newHarness(t *testing.T, handler http.Handler) *harness {
 		RegistrationBackoff: 10 * time.Millisecond,
 	}, Deps{
 		Ingest:  h.ingest,
-		Actors:  actors.New(ateapi.NewControlClient(h.ate.Dial(t))).WithPollInterval(5 * time.Millisecond),
+		Actors:  actors.New(ateapi.NewControlClient(h.ate.Dial(t))).WithPollInterval(5 * time.Millisecond).WithCapacityWait(harnessCapacityWait),
 		Router:  &fakeRouter{conn: conn, baseURL: h.http.URL, rt: http.DefaultTransport},
 		Records: h.records,
 		Runners: testRunners(),
