@@ -76,10 +76,18 @@ export function WorkbenchesUsage() {
       }}
     >
       {/* Page header: view switcher */}
+      {/* One line when there's room; the subtitle wraps under the switcher when not */}
       <div
-        css={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}
+        css={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          columnGap: theme.spacing.medium,
+          rowGap: theme.spacing.xsmall,
+          minWidth: 0,
+        }}
       >
-        <h1 css={{ margin: 0, fontSize: 0, lineHeight: 0 }}>
+        <h1 css={{ margin: 0, fontSize: 0, lineHeight: 0, flex: '0 0 auto' }}>
           <ViewSwitcher
             view={view}
             setView={setView}
@@ -89,6 +97,8 @@ export function WorkbenchesUsage() {
           css={{
             ...theme.partials.text.body1,
             margin: 0,
+            flex: '1 1 320px',
+            minWidth: 0,
             color: theme.colors['text-light'],
           }}
         >
