@@ -436,7 +436,21 @@ defmodule Console.Devboxes do
   connection on the gateway.
   """
   @spec set_agent_billing(binary, map, User.t) :: instance_resp
-  def set_agent_billing(id, %{agent: agent} = entry, %User{} = user) do
+  def set_agent_billing(id, entry, %User{} = user) do
+    # one switch per instance at a time, held across the gateway call without an open transaction, so a failed
+    # switch can't restore over one that succeeded meanwhile
+    Repo.checkout(fn ->
+      key = :erlang.phash2({:devbox_agent_billing, id})
+      Repo.query!("SELECT pg_advisory_lock($1)", [key])
+      try do
+        switch_agent_billing(id, entry, user)
+      after
+        Repo.query!("SELECT pg_advisory_unlock($1)", [key])
+      end
+    end)
+  end
+
+  defp switch_agent_billing(id, %{agent: agent} = entry, user) do
     # committed before the gateway call: a Codex agent fetches its credential during it, which reads the billing
     start_transaction()
     |> add_operation(:instance, fn _ -> DevboxInstance.with_lock() |> Repo.get!(id) |> ensure_live() end)
