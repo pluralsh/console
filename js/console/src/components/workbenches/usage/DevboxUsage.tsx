@@ -92,15 +92,6 @@ export function DevboxFilterControls({
 
   return (
     <>
-      <span
-        aria-hidden
-        css={{
-          width: 1,
-          height: 24,
-          background: theme.colors['border-fill-two'],
-          margin: '0 4px',
-        }}
-      />
       <UsageFilterMenu
         label="Team"
         width={200}

@@ -4,7 +4,8 @@ import {
   TerminalIcon,
   WorkbenchIcon,
 } from '@pluralsh/design-system'
-import { useCallback, useState } from 'react'
+import { useSetPageHeaderContent } from 'components/cd/ContinuousDeployment'
+import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTheme } from 'styled-components'
 import { UsageRangeOption } from '../common/workbenchUsage'
@@ -43,6 +44,19 @@ export function WorkbenchesUsage() {
   const view: UsageView =
     params.get('view') === 'devbox' ? 'devbox' : 'workbench'
   const [range, setRange] = useState<UsageRangeOption>('1M')
+
+  // range lives in the page toolbar, like the other workbench tabs
+  useSetPageHeaderContent(
+    useMemo(
+      () => (
+        <UsageRangeToggle
+          range={range}
+          setRange={setRange}
+        />
+      ),
+      [range]
+    )
+  )
   const { filters, setFilters } = useDevboxFilters()
   const [exporter, setExporterState] = useState<() => void>()
   const setExporter = useCallback(
@@ -72,7 +86,8 @@ export function WorkbenchesUsage() {
         display: 'flex',
         flexDirection: 'column',
         gap: theme.spacing.large,
-        paddingTop: theme.spacing.xsmall,
+        paddingTop: theme.spacing.large,
+        flexShrink: 0,
       }}
     >
       {/* Page header: view switcher */}
@@ -127,10 +142,6 @@ export function WorkbenchesUsage() {
             gap: theme.spacing.xsmall,
           }}
         >
-          <UsageRangeToggle
-            range={range}
-            setRange={setRange}
-          />
           {view === 'devbox' && (
             <DevboxFilterControls
               filters={filters}
