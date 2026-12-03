@@ -72,7 +72,6 @@ export function WorkbenchesUsage() {
         display: 'flex',
         flexDirection: 'column',
         gap: theme.spacing.large,
-        paddingTop: theme.spacing.large,
         flexShrink: 0,
       }}
     >
