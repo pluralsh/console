@@ -160,7 +160,7 @@ func (p *prep) ensureSlots(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer closeMapper()
+	defer func() { _ = closeMapper() }()
 	count, err := p.slotCount(ctx)
 	if err != nil {
 		return err
