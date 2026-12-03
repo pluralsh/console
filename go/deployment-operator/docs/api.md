@@ -977,6 +977,7 @@ _Appears in:_
 | `storage` _[DevboxHomeStorage](#devboxhomestorage)_ | Storage defaults to Block. Changing it rolls a new revision, and instances moved to it start with a fresh home. | Block | Enum: [Block Snapshot] <br />Optional: \{\} <br /> |
 | `size` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#quantity-resource-api)_ | Size is the size of each Block home's cloud disk. Defaults to spec.resources.disk. |  | Optional: \{\} <br /> |
 | `storageClassName` _string_ | StorageClassName is the block driver's StorageClass for Block homes. Defaults to the agent-substrate chart's<br />devbox-block. |  | Optional: \{\} <br /> |
+| `volumeMode` _[DevboxHomeVolumeMode](#devboxhomevolumemode)_ | VolumeMode is how a Block home reaches a microvm instance. Filesystem, the default, mounts the disk on the<br />node and shares it into the instance. Block attaches the disk to the microVM as its own virtio-blk disk, whose<br />ext4 the guest mounts, so the home's data stays out of the node's page cache and virtio-fs. Block needs a<br />microvm WorkerPool and block volume slots on its nodes (devbox-disk-prep --block-slots=auto). Changing it<br />rolls a new revision; existing instances keep their revision and home, and new ones start with fresh homes. |  | Enum: [Filesystem Block] <br />Optional: \{\} <br /> |
 
 
 #### DevboxHomeStorage
@@ -999,6 +1000,24 @@ _Appears in:_
 | `JuiceFS` | DevboxHomeJuiceFS keeps the home in the agent-substrate chart's JuiceFS filesystem (juicefs.enabled), mounted<br />wherever the instance runs, so snapshots carry only memory and moving node doesn't copy the home.<br /> |
 | `ZeroFS` | DevboxHomeZeroFS keeps each home in its own ZeroFS filesystem in object storage, from the agent-substrate<br />chart's ZeroFS driver (zerofs.enabled): an ext4 block device that follows the instance from node to node, with<br />no metadata database. Snapshots carry only memory.<br /> |
 | `Block` | DevboxHomeBlock keeps each home on its own cloud disk, from the agent-substrate chart's block driver<br />(block.enabled), formatted ext4 and mounted by the node's kernel. A disk lives in one zone, so each instance<br />stays in its home's zone, and the runner runs a WorkerPool per zone (see spec.workerPool.zones). Snapshots<br />carry only memory.<br /> |
+
+
+#### DevboxHomeVolumeMode
+
+_Underlying type:_ _string_
+
+DevboxHomeVolumeMode is how a Block home reaches the instance.
+
+_Validation:_
+- Enum: [Filesystem Block]
+
+_Appears in:_
+- [DevboxHome](#devboxhome)
+
+| Field | Description |
+| --- | --- |
+| `Filesystem` |  |
+| `Block` |  |
 
 
 #### DevboxIdlePolicy
