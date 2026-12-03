@@ -303,8 +303,8 @@ export function niceMax(v: number) {
 export function UsageAreaChart({
   series,
   max,
-  formatY = (v) => `${v}`,
-  formatValue = (v) => `${v}`,
+  formatY = String,
+  formatValue = String,
   ariaLabel,
   yLabelWidth = 24,
 }: {
