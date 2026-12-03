@@ -87,7 +87,11 @@ export function WorkbenchesUsage() {
           paddingTop: theme.spacing.large,
           paddingBottom: theme.spacing.medium,
           marginBottom: `-${theme.spacing.medium}`,
-          background: theme.colors['page-background'],
+          // same as the console shell behind the page (ConsoleRoutesSC)
+          background:
+            theme.mode === 'light'
+              ? theme.colors['page-background']
+              : theme.colors['fill-zero'],
           display: 'flex',
           flexDirection: 'column',
           gap: theme.spacing.large,

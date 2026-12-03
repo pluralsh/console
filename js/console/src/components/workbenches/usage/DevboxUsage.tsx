@@ -3,6 +3,7 @@ import { createColumnHelper } from '@tanstack/react-table'
 import { ReactNode, useEffect, useMemo, useState } from 'react'
 import { DefaultTheme, useTheme } from 'styled-components'
 import { DevboxAgentType } from 'generated/graphql'
+import { WorkbenchStatCard } from '../common/WorkbenchStatCard'
 import type { UsageRangeOption } from '../common/workbenchUsage'
 import {
   DevboxAgentIcon,
@@ -206,72 +207,36 @@ export function DevboxUsage({
         gap: theme.spacing.large,
       }}
     >
-      {/* KPI strip */}
-      <section
-        aria-label="Summary"
+      {/* KPIs: same cards as the Workbench usage view */}
+      <div
         css={{
-          borderTop: theme.borders.default,
-          borderBottom: theme.borders.default,
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+          gap: theme.spacing.large,
+          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
         }}
       >
-        {data.kpis.map((k, i) => (
-          <div
+        {data.kpis.map((k) => (
+          <WorkbenchStatCard
             key={k.label}
-            css={{
-              padding: `24px 24px 24px ${i === 0 ? 4 : 24}px`,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: theme.spacing.xsmall,
-              borderLeft: i === 0 ? undefined : theme.borders.default,
-            }}
-          >
-            <div
-              css={{
-                ...theme.partials.text.overline,
-                color: theme.colors['text-light'],
-              }}
-            >
-              {k.label}
-            </div>
-            <div
-              css={{
-                fontFamily: theme.fontFamilies.semi,
-                fontSize: 40,
-                lineHeight: '48px',
-                fontWeight: 500,
-                letterSpacing: '-0.5px',
-                color: theme.colors.grey[25],
-              }}
-            >
-              {k.value}
-            </div>
-            <div
-              css={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: theme.spacing.xsmall,
-                fontSize: 13,
-                lineHeight: '18px',
-              }}
-            >
-              <SemiSC
-                css={{
-                  color: k.good
-                    ? theme.colors.green[500]
-                    : theme.colors.yellow[400],
-                }}
-              >
-                {k.delta}
-              </SemiSC>
-              <span css={{ color: theme.colors['text-xlight'] }}>
+            label={k.label}
+            value={k.value}
+            helper={
+              <>
+                <span
+                  css={{
+                    color: k.good
+                      ? theme.colors['text-success-light']
+                      : theme.colors['text-warning-light'],
+                  }}
+                >
+                  {k.delta}
+                </span>{' '}
                 {k.caption}
-              </span>
-            </div>
-          </div>
+              </>
+            }
+          />
         ))}
-      </section>
+      </div>
 
       {/* Over-time charts */}
       <div
