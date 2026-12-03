@@ -2,7 +2,13 @@ import { Chip, Table } from '@pluralsh/design-system'
 import { createColumnHelper } from '@tanstack/react-table'
 import { ReactNode, useEffect, useMemo, useState } from 'react'
 import { DefaultTheme, useTheme } from 'styled-components'
+import { DevboxAgentType } from 'generated/graphql'
 import type { UsageRangeOption } from '../common/workbenchUsage'
+import {
+  DevboxAgentIcon,
+  DevboxAgentLabel,
+} from '../workbench/devboxes/DevboxChips'
+import { agentLabel } from '../workbench/devboxes/devboxStartForm'
 import {
   DevboxFilters,
   DevboxUsageModel,
@@ -13,7 +19,6 @@ import {
   sumCells,
 } from './devboxUsageMock'
 import {
-  ColorDot,
   SemiSC,
   UsageAreaChart,
   UsageBar,
@@ -99,7 +104,6 @@ export function DevboxFilterControls({
       <UsageFilterMenu
         label="Team"
         width={200}
-        active={filters.team !== 'all'}
         selectedKey={filters.team}
         onChange={(team) => setFilters({ ...filters, team })}
         options={[
@@ -109,15 +113,14 @@ export function DevboxFilterControls({
       />
       <UsageFilterMenu
         label="Agent"
-        active={filters.agent !== 'all'}
         selectedKey={filters.agent}
         onChange={(agent) => setFilters({ ...filters, agent })}
         options={[
           { key: 'all', label: 'All agents' },
           ...model.agents.map((a) => ({
             key: a.id,
-            label: a.id,
-            leftContent: <ColorDot color={agentColor(theme, a.color)} />,
+            label: agentLabel(a.id),
+            leftContent: <DevboxAgentIcon agent={a.id} />,
           })),
         ]}
       />
@@ -151,7 +154,8 @@ export function devboxScopeParts(filters: DevboxFilters) {
   const parts: string[] = []
   if (filters.team !== 'all')
     parts.push(model.teams.find((t) => t.id === filters.team)?.label ?? '')
-  if (filters.agent !== 'all') parts.push(filters.agent)
+  if (filters.agent !== 'all')
+    parts.push(agentLabel(filters.agent as DevboxAgentType))
   return parts
 }
 
@@ -187,7 +191,7 @@ export function DevboxUsage({
           'est_cost_usd',
         ],
         data.agentRows.map((a) => [
-          a.name,
+          agentLabel(a.name),
           a.devboxes,
           a.created,
           a.merged,
@@ -396,7 +400,6 @@ export function DevboxUsage({
             subtitle={`Ranked by PRs created. ${data.activeUsers} ${data.activeUsers === 1 ? 'person' : 'people'} used devboxes in this range.`}
             right={
               <UsageFilterMenu
-                height={32}
                 width={140}
                 placement="right"
                 selectedKey={`${topN}`}
@@ -498,7 +501,7 @@ function Legend({ color, children }: { color: string; children: ReactNode }) {
 /* ---------- Tables ---------- */
 
 type AgentRow = {
-  name: string
+  name: DevboxAgentType
   color: string
   selected: boolean
   devboxes: number
@@ -513,8 +516,7 @@ type UserRow = {
   name: string
   initials: string
   team: string
-  agent: string
-  agentColor: string
+  agent: DevboxAgentType
   prs: number
   merged: number
   tokens: number
@@ -550,8 +552,7 @@ const agentColumns = [
     header: 'Agent',
     cell: ({ row: { original: a } }) => (
       <span css={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-        <ColorDot color={a.color} />
-        {a.name}
+        <DevboxAgentLabel agent={a.name} />
         {a.selected && (
           <Chip
             size="small"
@@ -638,8 +639,7 @@ const userColumns = [
     cell: ({ row: { original: u } }) => (
       <MutedText>
         <span css={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-          <ColorDot color={u.agentColor} />
-          {u.agent}
+          <DevboxAgentLabel agent={u.agent} />
         </span>
       </MutedText>
     ),
@@ -857,7 +857,6 @@ export function deriveDevboxUsage(
       initials: `${first?.[0] ?? ''}${last?.[0] ?? ''}`.toUpperCase(),
       team: model.teams.find((t) => t.id === r.u.team)?.label ?? r.u.team,
       agent: agent.id,
-      agentColor: agentColor(theme, agent.color),
       prs: r.created,
       merged: r.merged,
       tokens: r.tokens,

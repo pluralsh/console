@@ -4,12 +4,13 @@
 // deterministic, seeded dataset that has the same shape the dashboard needs.
 // Replace `getDevboxUsageModel` with a GraphQL query once the backend lands.
 
+import { DevboxAgentType } from 'generated/graphql'
 import type { UsageRangeOption } from '../common/workbenchUsage'
 
 export const DEVBOX_DAYS = 60
 
 export type DevboxAgent = {
-  id: string
+  id: DevboxAgentType
   color: 'blue' | 'green' | 'purple' | 'yellow'
 }
 
@@ -40,10 +41,34 @@ export type DevboxUsageModel = {
 }
 
 const AGENTS = [
-  { id: 'claude', color: 'blue', rate: 0.47, tok: 3.1, cpm: 0.57 },
-  { id: 'codex', color: 'green', rate: 0.36, tok: 3.15, cpm: 0.575 },
-  { id: 'backlot-claude', color: 'purple', rate: 0.33, tok: 3.9, cpm: 0.57 },
-  { id: 'opencode', color: 'yellow', rate: 0.38, tok: 3.6, cpm: 0.57 },
+  {
+    id: DevboxAgentType.Claude,
+    color: 'blue',
+    rate: 0.47,
+    tok: 3.1,
+    cpm: 0.57,
+  },
+  {
+    id: DevboxAgentType.Codex,
+    color: 'green',
+    rate: 0.36,
+    tok: 3.15,
+    cpm: 0.575,
+  },
+  {
+    id: DevboxAgentType.Gemini,
+    color: 'purple',
+    rate: 0.33,
+    tok: 3.9,
+    cpm: 0.57,
+  },
+  {
+    id: DevboxAgentType.Opencode,
+    color: 'yellow',
+    rate: 0.38,
+    tok: 3.6,
+    cpm: 0.57,
+  },
 ] as const
 
 const TEAMS: DevboxTeam[] = [

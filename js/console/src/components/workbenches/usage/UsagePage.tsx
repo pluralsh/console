@@ -1,15 +1,12 @@
 import {
   Button,
-  CaretDownIcon,
   DownloadIcon,
-  ListBoxItem,
-  Select,
   TerminalIcon,
   WorkbenchIcon,
 } from '@pluralsh/design-system'
-import { ComponentPropsWithRef, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import styled, { useTheme } from 'styled-components'
+import { useTheme } from 'styled-components'
 import { UsageRangeOption } from '../common/workbenchUsage'
 import { WorkbenchUsageView } from '../WorkbenchesUsage'
 import {
@@ -19,7 +16,7 @@ import {
   fmtDay,
   useDevboxFilters,
 } from './DevboxUsage'
-import { UsageRangeToggle } from './UsageUi'
+import { UsageFilterMenu, UsageRangeToggle } from './UsageUi'
 
 type UsageView = 'workbench' | 'devbox'
 
@@ -177,31 +174,6 @@ function rangeText(range: UsageRangeOption) {
   return `${fmtDay(start)} to ${fmtDay(end)}`
 }
 
-const ViewTriggerSC = styled.button(({ theme }) => ({
-  height: 44,
-  padding: '0 12px 0 10px',
-  marginLeft: -10,
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: theme.spacing.small,
-  background: 'transparent',
-  border: `1px solid ${theme.colors.grey[700]}`,
-  borderRadius: theme.borderRadiuses.medium,
-  color: theme.colors.text,
-  ...theme.partials.text.title2,
-  letterSpacing: '-0.25px',
-  cursor: 'pointer',
-  '&:hover': { background: theme.colors['fill-one'] },
-  '&:focus-visible': { outline: theme.borders['outline-focused'] },
-}))
-
-function ViewTrigger({
-  isOpen: _isOpen,
-  ...props
-}: ComponentPropsWithRef<typeof ViewTriggerSC> & { isOpen?: boolean }) {
-  return <ViewTriggerSC {...props} />
-}
-
 function ViewSwitcher({
   view,
   setView,
@@ -209,39 +181,19 @@ function ViewSwitcher({
   view: UsageView
   setView: (view: UsageView) => void
 }) {
-  const [isOpen, setIsOpen] = useState(false)
   const Icon = view === 'devbox' ? TerminalIcon : WorkbenchIcon
 
   return (
-    <Select
-      label="Usage source"
-      isOpen={isOpen}
-      onOpenChange={setIsOpen}
-      selectedKey={view}
-      onSelectionChange={(key) => key && setView(key as UsageView)}
+    <UsageFilterMenu
       width={320}
-      placement="left"
-      triggerButton={
-        <ViewTrigger type="button">
-          <Icon
-            size={20}
-            color="icon-light"
-          />
-          {VIEWS[view].label}
-          <CaretDownIcon
-            size={14}
-            color="icon-xlight"
-          />
-        </ViewTrigger>
-      }
-    >
-      {(Object.keys(VIEWS) as UsageView[]).map((key) => (
-        <ListBoxItem
-          key={key}
-          label={VIEWS[key].label}
-          description={VIEWS[key].hint}
-        />
-      ))}
-    </Select>
+      selectedKey={view}
+      onChange={(key) => setView(key as UsageView)}
+      options={(Object.keys(VIEWS) as UsageView[]).map((key) => ({
+        key,
+        label: VIEWS[key].label,
+        description: VIEWS[key].hint,
+      }))}
+      triggerLeftContent={<Icon size={14} />}
+    />
   )
 }

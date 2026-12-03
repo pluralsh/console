@@ -1,8 +1,9 @@
 import { ResponsiveLine } from '@nivo/line'
-import { CaretDownIcon, ListBoxItem, Select } from '@pluralsh/design-system'
+import { ListBoxItem, Select, SelectButton } from '@pluralsh/design-system'
+import { ButtonGroup } from 'components/utils/ButtonGroup'
 import { ChartTooltip } from 'components/utils/ChartTooltip'
 import { useChartTheme } from 'components/utils/charts'
-import { ComponentPropsWithRef, ReactNode, useState } from 'react'
+import { ReactNode, useState } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { USAGE_RANGE_OPTIONS, UsageRangeOption } from '../common/workbenchUsage'
 
@@ -86,90 +87,20 @@ export function UsageRangeToggle({
   range: UsageRangeOption
   setRange: (range: UsageRangeOption) => void
 }) {
-  const theme = useTheme()
-
   return (
-    <div
-      role="group"
-      aria-label="Time range"
-      css={{
-        display: 'flex',
-        border: `1px solid ${theme.colors.grey[700]}`,
-        borderRadius: theme.borderRadiuses.medium,
-        overflow: 'hidden',
-      }}
-    >
-      {USAGE_RANGE_OPTIONS.map((option, i) => {
-        const on = option === range
-
-        return (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={on}
-            onClick={() => setRange(option)}
-            css={{
-              height: 36,
-              minWidth: 52,
-              padding: '0 14px',
-              border: 0,
-              borderRight:
-                i < USAGE_RANGE_OPTIONS.length - 1
-                  ? `1px solid ${theme.colors.grey[700]}`
-                  : 0,
-              fontFamily: theme.fontFamilies.semi,
-              fontSize: 14,
-              cursor: 'pointer',
-              background: on ? theme.colors.grey[800] : 'transparent',
-              color: on ? theme.colors.grey[25] : theme.colors['text-xlight'],
-              fontWeight: on ? 500 : 400,
-              '&:hover': on ? {} : { background: theme.colors['fill-one'] },
-              '&:focus-visible': {
-                outline: theme.borders['outline-focused'],
-                outlineOffset: -2,
-              },
-            }}
-          >
-            {option}
-          </button>
-        )
-      })}
-    </div>
+    <ButtonGroup
+      size="small"
+      directory={USAGE_RANGE_OPTIONS.map((option) => ({
+        path: option,
+        label: option,
+      }))}
+      tab={range}
+      onClick={(key) => setRange(key as UsageRangeOption)}
+    />
   )
 }
 
 /* ---------- Filter menus ---------- */
-
-const FilterTriggerSC = styled.button<{
-  $active?: boolean
-  $height?: number
-  isOpen?: boolean
-}>(({ theme, $active, $height = 38 }) => ({
-  height: $height,
-  padding: '0 12px',
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: theme.spacing.xsmall,
-  borderRadius: theme.borderRadiuses.medium,
-  color: theme.colors.text,
-  fontFamily: theme.fontFamilies.sans,
-  fontSize: 14,
-  letterSpacing: '0.5px',
-  cursor: 'pointer',
-  whiteSpace: 'nowrap',
-  background: $active ? theme.colors['fill-one-selected'] : 'transparent',
-  border: `1px solid ${$active ? theme.colors.grey[200] : theme.colors.grey[700]}`,
-  '&:hover': { background: theme.colors['fill-one'] },
-  '&:focus-visible': { outline: theme.borders['outline-focused'] },
-}))
-
-// Select clones the trigger and passes `isOpen`; drop it before the DOM.
-function FilterTrigger({
-  isOpen: _isOpen,
-  ...props
-}: ComponentPropsWithRef<typeof FilterTriggerSC> & { isOpen?: boolean }) {
-  return <FilterTriggerSC {...props} />
-}
 
 export type UsageMenuOption = {
   key: string
@@ -183,74 +114,52 @@ export function UsageFilterMenu({
   options,
   selectedKey,
   onChange,
-  active,
-  height,
   width = 220,
   placement = 'left',
+  triggerLeftContent,
 }: {
   label?: string
+  triggerLeftContent?: ReactNode
   options: UsageMenuOption[]
   selectedKey: string
   onChange: (key: string) => void
-  active?: boolean
-  height?: number
   width?: number
   placement?: 'left' | 'right'
 }) {
-  const theme = useTheme()
   const [isOpen, setIsOpen] = useState(false)
   const current = options.find((o) => o.key === selectedKey)
 
   return (
-    <Select
-      label={label ?? current?.label}
-      isOpen={isOpen}
-      onOpenChange={setIsOpen}
-      selectedKey={selectedKey}
-      onSelectionChange={(key) => key != null && onChange(`${key}`)}
-      width={width}
-      placement={placement}
-      triggerButton={
-        <FilterTrigger
-          type="button"
-          $active={active}
-          $height={height}
-        >
-          {label && (
-            <span css={{ color: theme.colors['text-xlight'] }}>{label}</span>
-          )}
-          <span>{current?.label}</span>
-          <CaretDownIcon
-            size={12}
-            color="icon-xlight"
+    <div css={{ display: 'inline-block', flex: '0 0 auto' }}>
+      <Select
+        label={label ?? current?.label}
+        isOpen={isOpen}
+        onOpenChange={setIsOpen}
+        selectedKey={selectedKey}
+        onSelectionChange={(key) => key != null && onChange(`${key}`)}
+        width={width}
+        placement={placement}
+        triggerButton={
+          <SelectButton
+            size="small"
+            titleContent={label}
+            leftContent={triggerLeftContent ?? current?.leftContent}
+            css={{ whiteSpace: 'nowrap' }}
+          >
+            {current?.label}
+          </SelectButton>
+        }
+      >
+        {options.map((o) => (
+          <ListBoxItem
+            key={o.key}
+            label={o.label}
+            description={o.description}
+            leftContent={o.leftContent}
           />
-        </FilterTrigger>
-      }
-    >
-      {options.map((o) => (
-        <ListBoxItem
-          key={o.key}
-          label={o.label}
-          leftContent={o.leftContent}
-        />
-      ))}
-    </Select>
-  )
-}
-
-export function ColorDot({ color }: { color: string }) {
-  return (
-    <span
-      aria-hidden
-      css={{
-        width: 8,
-        height: 8,
-        flex: '0 0 8px',
-        borderRadius: 999,
-        background: color,
-        display: 'inline-block',
-      }}
-    />
+        ))}
+      </Select>
+    </div>
   )
 }
 
