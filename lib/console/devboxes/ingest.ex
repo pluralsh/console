@@ -235,13 +235,19 @@ defmodule Console.Devboxes.Ingest do
     snapshot
     |> DevboxSnapshot.changeset(drop_nils(%{
       status: status,
-      tag_ref: blank(Acp.get(ref, :tag_ref) || Acp.get(ref, :ref)),
+      tag_ref: blank(Acp.get(ref, :tag) || Acp.get(ref, :tag_ref) || Acp.get(ref, :ref)),
       fidelity: enum(Acp.get(ref, :fidelity), "snapshot_fidelity_"),
+      template_revision: snapshot_revision(Acp.get(ref, :template_revision)),
       size_bytes: attrs[:size_bytes],
       error: attrs[:error] && Acp.get(attrs[:error], :message)
     }))
     |> Repo.update()
   end
+
+  # The revision the snapshot was taken on, which the gateway reports: a suspended instance moved to a revision it
+  # hasn't started on yet is still on the one before, not the one Console copied from the instance. 0 is unset.
+  defp snapshot_revision(rev) when is_integer(rev) and rev > 0, do: to_string(rev)
+  defp snapshot_revision(_), do: nil
 
   defp maybe_prune(%DevboxSnapshot{status: :ready, workbench_id: wid}), do: Devboxes.prune_snapshots(wid)
   defp maybe_prune(_), do: []

@@ -278,6 +278,27 @@ defmodule Console.Devboxes.IngestTest do
       assert ready.size_bytes == 1024
     end
 
+    test "it saves the tag and revision of a snapshot as the gateway reports them" do
+      snapshot = insert(:devbox_snapshot, status: :pending, tag_ref: nil, template_revision: "3")
+
+      {:ok, ready} = Ingest.report_snapshot(reported_snapshot(snapshot, 2), snapshot.devbox.cluster)
+
+      assert ready.status == :ready
+      assert ready.tag_ref == "registry/x@sha256:1"
+      assert ready.fidelity == :filesystem
+      # a suspended instance moved to revision 3 that hasn't started on it yet is still on revision 2
+      assert ready.template_revision == "2"
+    end
+
+    test "it keeps the instance's revision when the gateway reports none" do
+      snapshot = insert(:devbox_snapshot, status: :pending, template_revision: "3")
+
+      {:ok, ready} = Ingest.report_snapshot(reported_snapshot(snapshot, 0), snapshot.devbox.cluster)
+
+      assert ready.status == :ready
+      assert ready.template_revision == "3"
+    end
+
     test "it marks a snapshot failed" do
       snapshot = insert(:devbox_snapshot, status: :pending)
 
@@ -747,5 +768,20 @@ defmodule Console.Devboxes.IngestTest do
       assert Ingest.enum(:INSTANCE_STATUS_UNSPECIFIED, "instance_status_") == nil
       assert Ingest.enum("INSTANCE_STATUS_SOMETHING_UNKNOWN_XYZ", "instance_status_") == nil
     end
+  end
+
+  # A ReportSnapshot request as the gateway sends it, decoded the way the gRPC server decodes it.
+  defp reported_snapshot(snapshot, revision) do
+    %Devbox.V1.ReportSnapshotRequest{
+      snapshot_id: snapshot.id,
+      state: :SNAPSHOT_STATE_SUCCEEDED,
+      snapshot: %Devbox.V1.SnapshotRef{
+        snapshot_id: snapshot.id,
+        tag: "registry/x@sha256:1",
+        template_revision: revision,
+        fidelity: :SNAPSHOT_FIDELITY_FILESYSTEM
+      }
+    }
+    |> Console.GRPC.Devbox.Proto.to_map()
   end
 end
