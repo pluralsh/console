@@ -80,7 +80,8 @@ func (n *Node) NodeStageVolume(ctx context.Context, req *csi.NodeStageVolumeRequ
 		return nil, err
 	}
 	if req.GetVolumeCapability().GetBlock() != nil {
-		return n.stageRaw(ctx, id, staging, req.GetPublishContext()[PublishContextSource], owner)
+		pc := req.GetPublishContext()
+		return n.stageRaw(ctx, id, staging, pc[PublishContextSource], parseOrigin(pc[PublishContextBlank]), owner)
 	}
 	source, err := n.source(req.GetPublishContext()[PublishContextSource])
 	if err != nil {

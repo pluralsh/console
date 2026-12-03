@@ -229,6 +229,9 @@ func TestDiskIsCreatedWhereTheFirstAttachCanReachIt(t *testing.T) {
 	if src := pub.GetPublishContext()[PublishContextSource]; src != "pods/uid/volumes/kubernetes.io~csi/pv-"+disk+"/mount" {
 		t.Fatalf("publish context should say where the disk is mounted, got %v", pub.GetPublishContext())
 	}
+	if b := pub.GetPublishContext()[PublishContextBlank]; b != "true" {
+		t.Fatalf("publish context should say the disk was created blank, got %q", b)
+	}
 	unpublish(t, c, "substrate-a1-home", "node-b")
 	if _, ok := d.attached[disk]; ok {
 		t.Fatal("unpublish should detach the disk")
@@ -324,6 +327,8 @@ func TestAttachToAnotherZoneMovesTheDiskThroughASnapshot(t *testing.T) {
 		t.Fatal("the moved disk keeps the volume's parameters")
 	case d.attached[moved] != "node-a" || pub.GetPublishContext()[PublishContextSource] == "":
 		t.Fatalf("the moved disk should be attached, got %v", d.attached)
+	case pub.GetPublishContext()[PublishContextBlank] != "false":
+		t.Fatal("a moved disk starts from a snapshot, so isn't blank")
 	}
 	rec, _ := c.Store.GetVolume(ctx, "substrate-m-home")
 	if rec.Move != nil || rec.Generation != 1 || len(rec.Garbage) != 1 || rec.Garbage[0].Disk != old {
@@ -661,11 +666,15 @@ func TestSeedIsCapturedFromTheGoldenVolumeAndSeedsLaterDisks(t *testing.T) {
 	if _, err := create(t, c, "substrate-b1-home", seed); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := publish(c, "substrate-b1-home", "node-b"); err != nil {
+	pub, err := publish(c, "substrate-b1-home", "node-b")
+	if err != nil {
 		t.Fatal(err)
 	}
 	if src := d.creates[1].spec.Snapshot; src != snapshotName("ns.tmpl-1") {
 		t.Fatalf("a later disk should start from the seed's snapshot, got %q", src)
+	}
+	if b := pub.GetPublishContext()[PublishContextBlank]; b != "false" {
+		t.Fatalf("a seeded disk isn't blank, got %q", b)
 	}
 }
 

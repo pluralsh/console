@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
@@ -85,7 +86,15 @@ func (c *Controller) ControllerPublishVolume(ctx context.Context, req *csi.Contr
 		}
 	}
 	c.Log.Info("attached volume", "volume", name, "disk", rec.DiskID, "node", node)
-	return &csi.ControllerPublishVolumeResponse{PublishContext: map[string]string{PublishContextSource: source}}, nil
+	return &csi.ControllerPublishVolumeResponse{PublishContext: map[string]string{
+		PublishContextSource: source,
+		PublishContextBlank:  strconv.FormatBool(createdBlank(rec)),
+	}}, nil
+}
+
+// createdBlank is whether the volume's disk was created empty: not from its seed's snapshot, nor moved through one.
+func createdBlank(rec *VolumeRecord) bool {
+	return rec.SnapshotID == "" && rec.Generation == 0
 }
 
 // ControllerUnpublishVolume releases the volume's disk from the node Substrate names or else the one it was last

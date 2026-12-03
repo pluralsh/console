@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
+	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -22,6 +23,7 @@ type fakeRaw struct {
 	mapped   map[uint32]string
 	open     map[string]int
 	prepared []string
+	homes    []Home
 	unmapped []string
 }
 
@@ -52,8 +54,9 @@ func (f *fakeRaw) Unmap(slot dm.Device) error {
 	return nil
 }
 
-func (f *fakeRaw) Prepare(node string, _ Owner) error {
+func (f *fakeRaw) Prepare(node string, home Home) error {
 	f.prepared = append(f.prepared, node)
+	f.homes = append(f.homes, home)
 	return nil
 }
 
@@ -83,13 +86,16 @@ func TestNodeMapsBlockVolumesOntoSlots(t *testing.T) {
 
 	stage := &csi.NodeStageVolumeRequest{
 		VolumeId: "substrate-a1-home", StagingTargetPath: staging, VolumeCapability: blockCapability(),
-		PublishContext: map[string]string{PublishContextSource: source},
+		PublishContext: map[string]string{PublishContextSource: source, PublishContextBlank: "true"},
 	}
 	if _, err := n.NodeStageVolume(ctx, stage); err != nil {
 		t.Fatalf("staging should wait for the kubelet to link the disk: %v", err)
 	}
 	if len(raw.prepared) != 1 || raw.prepared[0] != "/host/dev/dm-13" {
 		t.Fatalf("the home should be prepared on the slot, got %v", raw.prepared)
+	}
+	if h := raw.homes[0]; h.Volume != "substrate-a1-home" || h.Origin != OriginBlank {
+		t.Fatalf("the home should be prepared as the volume's, on a disk created blank, got %+v", h)
 	}
 	if ok, _ := m.IsMounted(staging); ok {
 		t.Fatal("a block volume's staging path isn't mounted")
@@ -142,17 +148,54 @@ func TestNodeRefusesBlockVolumesWithoutSlots(t *testing.T) {
 	}
 }
 
-func TestClassifyHome(t *testing.T) {
-	ext := make([]byte, 4096)
-	ext[1080], ext[1081] = 0x53, 0xef
-	other := make([]byte, 4096)
-	other[0] = 0xeb
+func extHead(id uuid.UUID) []byte {
+	head := make([]byte, homeProbeSize)
+	head[1080], head[1081] = 0x53, 0xef
+	copy(head[1128:], id[:])
+	return head
+}
+
+func TestReadSuperblock(t *testing.T) {
+	id := uuid.New()
+	if sb := readSuperblock(extHead(id)); !sb.ext || sb.uuid != id {
+		t.Fatalf("readSuperblock(ext4) = %+v, want ext with %s", sb, id)
+	}
+	// What a fresh EBS volume returned on devbox-dev: zeros for the first 4 KiB, noise after.
+	for name, head := range map[string][]byte{"zeros": make([]byte, homeProbeSize), "short": extHead(id)[:1100]} {
+		if sb := readSuperblock(head); sb.ext {
+			t.Errorf("readSuperblock(%s) = %+v, want no ext", name, sb)
+		}
+	}
+}
+
+func TestFormatHome(t *testing.T) {
+	home := Home{Volume: "substrate-a1-home"}
+	ours := readSuperblock(extHead(home.UUID()))
+	theirs := readSuperblock(extHead(Home{Volume: "substrate-b2-home"}.UUID()))
+	blank := extSuperblock{}
+	found := func(found bool) func() (bool, error) { return func() (bool, error) { return found, nil } }
+	unasked := func() (bool, error) { t.Fatal("blkid shouldn't be asked"); return false, nil }
 	for _, tc := range []struct {
-		head []byte
-		want homeKind
-	}{{make([]byte, 4096), homeBlank}, {ext, homeExt}, {other, homeOther}} {
-		if got := classifyHome(tc.head); got != tc.want {
-			t.Errorf("classifyHome() = %v, want %v", got, tc.want)
+		name   string
+		origin DiskOrigin
+		sb     extSuperblock
+		signed func() (bool, error)
+		format bool
+		err    bool
+	}{
+		{"created blank, noise", OriginBlank, blank, unasked, true, false},
+		{"created blank, another tenant's ext4", OriginBlank, theirs, unasked, true, false},
+		{"created blank, its own home", OriginBlank, ours, unasked, false, false},
+		{"from a snapshot, a seed's home", OriginSnapshot, theirs, unasked, false, false},
+		{"from a snapshot, no ext", OriginSnapshot, blank, unasked, false, true},
+		{"unknown origin, ext4", OriginUnknown, theirs, unasked, false, false},
+		{"unknown origin, nothing blkid knows", OriginUnknown, blank, found(false), true, false},
+		{"unknown origin, a signature", OriginUnknown, blank, found(true), false, true},
+	} {
+		home.Origin = tc.origin
+		format, err := formatHome(home, tc.sb, tc.signed)
+		if format != tc.format || (err != nil) != tc.err {
+			t.Errorf("%s: formatHome() = %v, %v; want %v, error %v", tc.name, format, err, tc.format, tc.err)
 		}
 	}
 }

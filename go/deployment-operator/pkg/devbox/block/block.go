@@ -59,6 +59,11 @@ const (
 // from ControllerPublishVolume to the node plugin.
 const PublishContextSource = "block.devbox.plural.sh/source"
 
+// PublishContextBlank tells the node plugin whether the controller created the volume's disk empty ("true"), or
+// from a seed's or a move's snapshot ("false"). Whatever an empty disk holds before its home is formatted isn't the
+// home's, so the node plugin formats over it; a snapshot's disk must already hold the home.
+const PublishContextBlank = "block.devbox.plural.sh/blank"
+
 // contextCapacity carries a volume's size in its volume context.
 const contextCapacity = "capacityBytes"
 

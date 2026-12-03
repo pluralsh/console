@@ -2,9 +2,9 @@
 #
 # ghcr.io/pluralsh/devbox-block: the CSI driver behind block storage devbox
 # homes (cmd/devbox-block): its controller, its node plugin and the anchor pods
-# that keep disks attached, plus mkfs.ext4 and resize2fs for block-mode homes,
-# which the node plugin formats and grows itself. Build context: ./go (pulling
-# from dhi.io needs `docker login dhi.io`)
+# that keep disks attached, plus blkid, mkfs.ext4 and resize2fs for block-mode
+# homes, which the node plugin checks, formats and grows itself. Build context:
+# ./go (pulling from dhi.io needs `docker login dhi.io`)
 #
 #   docker build -f deployment-operator/dockerfiles/devbox/block.Dockerfile go
 #
@@ -45,7 +45,7 @@ FROM ${RUNTIME_IMAGE}
 ARG VERSION=dev
 
 # hadolint ignore=DL3018
-RUN apk add --no-cache e2fsprogs e2fsprogs-extra
+RUN apk add --no-cache blkid e2fsprogs e2fsprogs-extra
 
 COPY --from=driver-build /out/devbox-block /devbox-block
 

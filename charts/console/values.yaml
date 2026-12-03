@@ -678,7 +678,7 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-send-timeout: '3600'
     nginx.ingress.kubernetes.io/session-cookie-path: /socket
   # kas-dns is used in secrets.yaml to set data.KAS_HOST
-  kas-dns: ~
+  kas_dns: ~
 
 # gatewayApi is used to configure Gateway API HTTPRoute resources (see templates/httproute.yaml)
 gatewayApi:

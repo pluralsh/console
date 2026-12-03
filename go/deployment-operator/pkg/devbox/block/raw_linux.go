@@ -87,18 +87,19 @@ func (s *SlotDevices) Unmap(slot dm.Device) error {
 	return dm.Unmap(c, slot.Name)
 }
 
-func (s *SlotDevices) Prepare(node string, owner Owner) error {
-	kind, err := probeHome(node)
+func (s *SlotDevices) Prepare(node string, home Home) error {
+	sb, err := probeHome(node)
 	if err != nil {
 		return err
 	}
-	switch kind {
-	case homeBlank:
-		if err := run("mkfs.ext4", "-q", "-m", "0", "-E", "nodiscard", node); err != nil {
+	format, err := formatHome(home, sb, func() (bool, error) { return signed(node) })
+	if err != nil {
+		return fmt.Errorf("%s: %w", node, err)
+	}
+	if format {
+		if err := run("mkfs.ext4", "-q", "-F", "-m", "0", "-E", "nodiscard", "-U", home.UUID().String(), node); err != nil {
 			return err
 		}
-	case homeOther:
-		return fmt.Errorf("%s holds something other than ext4, which isn't formatted over", node)
 	}
 	dir, err := os.MkdirTemp(s.TempDir, "home-")
 	if err != nil {
@@ -122,7 +123,7 @@ func (s *SlotDevices) Prepare(node string, owner Owner) error {
 	if prepare == nil {
 		prepare = PrepareHome
 	}
-	if err := prepare(dir, owner); err != nil {
+	if err := prepare(dir, home.Owner); err != nil {
 		return err
 	}
 	if err := (BindMounter{}).Sync(dir); err != nil {
@@ -135,20 +136,32 @@ func (s *SlotDevices) Prepare(node string, owner Owner) error {
 	return nil
 }
 
-// probeHome tells an ext2/3/4 filesystem, by its superblock's magic number, from a disk that's all zeros where
-// filesystems put their signatures, and from anything else.
-func probeHome(node string) (homeKind, error) {
+func probeHome(node string) (extSuperblock, error) {
 	f, err := os.Open(node)
 	if err != nil {
-		return 0, err
+		return extSuperblock{}, err
 	}
 	defer f.Close()
-	head := make([]byte, 64<<10)
+	head := make([]byte, homeProbeSize)
 	n, err := io.ReadFull(f, head)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return 0, fmt.Errorf("reading %s: %w", node, err)
+		return extSuperblock{}, fmt.Errorf("reading %s: %w", node, err)
 	}
-	return classifyHome(head[:n]), nil
+	return readSuperblock(head[:n]), nil
+}
+
+// signed is whether blkid finds a filesystem, partition table or any other signature it knows on node. Its exit
+// status is 2 when it finds none.
+func signed(node string) (bool, error) {
+	out, err := exec.Command("blkid", "-p", node).CombinedOutput()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &exit) && exit.ExitCode() == 2:
+		return false, nil
+	}
+	return false, fmt.Errorf("blkid -p %s: %w: %s", node, err, bytes.TrimSpace(out))
 }
 
 func run(name string, args ...string) error {

@@ -30,4 +30,4 @@ func (*SlotDevices) Map(uint32, uint32, int64) (dm.Device, error) {
 	return dm.Device{}, errNoBindMounts
 }
 func (*SlotDevices) Unmap(dm.Device) error       { return errNoBindMounts }
-func (*SlotDevices) Prepare(string, Owner) error { return errNoBindMounts }
+func (*SlotDevices) Prepare(string, Home) error { return errNoBindMounts }

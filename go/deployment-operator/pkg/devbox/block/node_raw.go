@@ -1,7 +1,6 @@
 package block
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
+	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -30,9 +30,9 @@ type RawDevices interface {
 	Map(major, minor uint32, size int64) (dm.Device, error)
 	// Unmap flushes the slot and frees it.
 	Unmap(slot dm.Device) error
-	// Prepare formats a blank home at node as ext4, grows its filesystem to the device, and hands a fresh home to
-	// its owner, mounting it only for that.
-	Prepare(node string, owner Owner) error
+	// Prepare formats the home at node as ext4 when formatHome says so, grows its filesystem to the device, and
+	// hands a fresh home to its owner, mounting it only for that.
+	Prepare(node string, home Home) error
 }
 
 // rawStageFile records the slot a staged block volume is mapped onto, in its staging directory.
@@ -63,7 +63,7 @@ func readRawStage(staging string) (*rawStage, error) {
 
 // stageRaw maps a slot onto the disk and readies the home on it. A staged volume isn't touched again: the guest may
 // have its filesystem mounted.
-func (n *Node) stageRaw(ctx context.Context, id, staging, rel string, owner Owner) (*csi.NodeStageVolumeResponse, error) {
+func (n *Node) stageRaw(ctx context.Context, id, staging, rel string, origin DiskOrigin, owner Owner) (*csi.NodeStageVolumeResponse, error) {
 	if n.Raw == nil {
 		return nil, status.Error(codes.FailedPrecondition, "this node plugin doesn't serve block volumes")
 	}
@@ -93,7 +93,7 @@ func (n *Node) stageRaw(ctx context.Context, id, staging, rel string, owner Owne
 	if slot.OpenCount > 0 {
 		return nil, status.Errorf(codes.FailedPrecondition, "volume %s is already in use through slot %s", id, slot.Name)
 	}
-	if err := n.Raw.Prepare(n.slotNode(slot), owner); err != nil {
+	if err := n.Raw.Prepare(n.slotNode(slot), Home{Volume: id, Origin: origin, Owner: owner}); err != nil {
 		return nil, status.Errorf(codes.Internal, "preparing the home of volume %s: %v", id, errors.Join(err, n.Raw.Unmap(slot)))
 	}
 	if err := os.MkdirAll(staging, 0o750); err != nil {
@@ -200,21 +200,79 @@ func (n *Node) waitDevice(ctx context.Context, id, source string) (major, minor 
 	}
 }
 
-type homeKind int
+// DiskOrigin is how the controller created a home's disk, from PublishContextBlank.
+type DiskOrigin int
 
 const (
-	homeBlank homeKind = iota
-	homeExt
-	homeOther
+	// OriginUnknown is a controller that predates PublishContextBlank.
+	OriginUnknown DiskOrigin = iota
+	OriginBlank
+	OriginSnapshot
 )
 
-func classifyHome(head []byte) homeKind {
-	// The superblock starts 1024 bytes in, with s_magic 0xEF53, little endian, 56 bytes into it.
-	if len(head) >= 1082 && head[1080] == 0x53 && head[1081] == 0xef {
-		return homeExt
+func parseOrigin(blank string) DiskOrigin {
+	switch blank {
+	case "true":
+		return OriginBlank
+	case "false":
+		return OriginSnapshot
 	}
-	if len(bytes.Trim(head, "\x00")) == 0 {
-		return homeBlank
+	return OriginUnknown
+}
+
+// Home is a block home to prepare.
+type Home struct {
+	Volume string
+	Origin DiskOrigin
+	Owner  Owner
+}
+
+// UUID is the filesystem UUID a home formatted for the volume carries, which tells it from whatever a recycled
+// disk held before.
+func (h Home) UUID() uuid.UUID {
+	return uuid.NewSHA1(homeUUIDSpace, []byte(h.Volume))
+}
+
+var homeUUIDSpace = uuid.MustParse("5d0c3a5e-8f0b-4d4e-9a57-1c6f2b7d9e10")
+
+// homeProbeSize covers an ext superblock: it starts 1024 bytes in, with s_magic (0xEF53, little endian) 56 bytes
+// into it and s_uuid 104 bytes into it.
+const homeProbeSize = 4 << 10
+
+type extSuperblock struct {
+	ext  bool
+	uuid uuid.UUID
+}
+
+func readSuperblock(head []byte) extSuperblock {
+	if len(head) < 1144 || head[1080] != 0x53 || head[1081] != 0xef {
+		return extSuperblock{}
 	}
-	return homeOther
+	sb := extSuperblock{ext: true}
+	copy(sb.uuid[:], head[1128:1144])
+	return sb
+}
+
+// formatHome is whether a home's disk is formatted before use. An empty disk isn't zeros everywhere nothing was
+// written (EBS hands back noise), and a recycled one (local or LVM provisioners, some Ceph pools) can hold another
+// tenant's filesystem, so one created blank is formatted unless it holds this volume's home. A snapshot's disk must
+// already hold an ext home. Without the controller's word, signed reports whether blkid finds anything on the
+// disk, and only a disk it finds nothing on is formatted.
+func formatHome(home Home, sb extSuperblock, signed func() (bool, error)) (bool, error) {
+	switch {
+	case home.Origin == OriginBlank:
+		return !sb.ext || sb.uuid != home.UUID(), nil
+	case sb.ext:
+		return false, nil
+	case home.Origin == OriginSnapshot:
+		return false, errors.New("the disk was created from a snapshot but holds no ext home")
+	}
+	found, err := signed()
+	if err != nil {
+		return false, err
+	}
+	if found {
+		return false, errors.New("the disk holds something other than ext4, which isn't formatted over")
+	}
+	return true, nil
 }
