@@ -1,8 +1,6 @@
 import { ResponsiveLine, type LineCustomSvgLayerProps } from '@nivo/line'
 import { Card, Flex, ProgressBar } from '@pluralsh/design-system'
-import { useSetPageHeaderContent } from 'components/cd/ContinuousDeployment'
 import { ChartTooltip } from 'components/utils/ChartTooltip'
-import { ButtonGroup } from 'components/utils/ButtonGroup'
 import { useChartTheme } from 'components/utils/charts'
 import { CaptionP } from 'components/utils/typography/Text'
 import { GqlError } from 'components/utils/Alert'
@@ -13,11 +11,11 @@ import {
   compactDateLabel,
   formatTokenCost,
   formatTokenCount,
-  USAGE_RANGE_OPTIONS,
   UsageRangeOption,
 } from './common/workbenchUsage'
 import { EvalResultsPeriod, useWorkbenchesUsageQuery } from 'generated/graphql'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
+import { downloadCsv } from './usage/usageCsv'
 import { DefaultTheme, useTheme } from 'styled-components'
 
 type UsageEntry = {
@@ -42,10 +40,15 @@ type UsageLineSeries = {
   data: Array<{ x: string; y: number }>
 }
 
-export function WorkbenchesUsage() {
+export function WorkbenchUsageView({
+  range,
+  setExporter,
+}: {
+  range: UsageRangeOption
+  setExporter: (fn: (() => void) | undefined) => void
+}) {
   const theme = useTheme()
   const layout = getUsageLayout(theme)
-  const [range, setRange] = useState<UsageRangeOption>('1D')
   const { data, loading, error } = useWorkbenchesUsageQuery({
     variables: { period: rangeToPeriod[range] },
     fetchPolicy: 'cache-and-network',
@@ -60,17 +63,30 @@ export function WorkbenchesUsage() {
   )
   const totals = useMemo(() => deriveTotals(entries), [entries])
 
-  useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <RangeButtonGroup
-          range={range}
-          setRange={setRange}
-        />
-      ),
-      [range]
+  useEffect(() => {
+    setExporter(() =>
+      downloadCsv(
+        `workbench-usage-${range}.csv`,
+        [
+          'timestamp',
+          'workbench',
+          'input_tokens',
+          'output_tokens',
+          'total_tokens',
+          'total_cost',
+        ],
+        entries.map((e) => [
+          e.timestamp ?? '',
+          e.workbench?.name ?? '',
+          e.inputTokens ?? 0,
+          e.outputTokens ?? 0,
+          billedTokenCount(e),
+          e.totalCost ?? '',
+        ])
+      )
     )
-  )
+    return () => setExporter(undefined)
+  }, [entries, range, setExporter])
 
   if (error) return <GqlError error={error} />
 
@@ -156,26 +172,6 @@ export function WorkbenchesUsage() {
         loading={loading}
       />
     </Flex>
-  )
-}
-
-function RangeButtonGroup({
-  range,
-  setRange,
-}: {
-  range: UsageRangeOption
-  setRange: (range: UsageRangeOption) => void
-}) {
-  return (
-    <ButtonGroup
-      size="small"
-      directory={USAGE_RANGE_OPTIONS.map((option) => ({
-        path: option,
-        label: option,
-      }))}
-      tab={range}
-      onClick={(key) => setRange(key as UsageRangeOption)}
-    />
   )
 }
 
