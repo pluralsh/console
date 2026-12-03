@@ -414,7 +414,9 @@ func (d *Daemon) SetAgentBilling(ctx context.Context, req *devboxv1.SetAgentBill
 		return nil, err
 	}
 	d.initMu.Lock()
+	defer d.initMu.Unlock()
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.req != nil {
 		r := proto.Clone(d.req).(*devboxv1.InitializeRequest)
 		replaced := false
@@ -428,11 +430,9 @@ func (d *Daemon) SetAgentBilling(ctx context.Context, req *devboxv1.SetAgentBill
 		}
 		d.req = r
 		if err := d.saveInstanceLocked(); err != nil {
-			d.log.Warn("persist instance", "err", err)
+			return nil, status.Errorf(codes.Aborted, "persisting daemon billing: %v", err)
 		}
 	}
-	d.mu.Unlock()
-	d.initMu.Unlock()
 	return &devboxv1.SetAgentBillingResponse{Connection: conn, ThreadIds: threads}, nil
 }
 

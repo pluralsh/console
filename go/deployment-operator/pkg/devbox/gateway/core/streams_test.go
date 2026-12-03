@@ -89,9 +89,9 @@ func sandboxHTTP(t *testing.T) http.Handler {
 	return mux
 }
 
-func gatewayClient(t *testing.T, g *Gateway) devboxv1.GatewayClient {
+func gatewayClient(t *testing.T, g *Gateway, opts ...grpc.ServerOption) devboxv1.GatewayClient {
 	lis := bufconn.Listen(1 << 20)
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(opts...)
 	g.Register(srv)
 	go func() { _ = srv.Serve(lis) }()
 	conn, err := grpc.NewClient("passthrough:///gw",

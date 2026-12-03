@@ -36,6 +36,7 @@ type fakeDaemon struct {
 
 	// browserPath is the browser stream path the daemon reports (default /browser/vnc).
 	browserPath string
+	billing     func() error
 
 	mu          sync.Mutex
 	initialized []*devboxv1.InitializeRequest
@@ -67,6 +68,16 @@ type fakeDaemon struct {
 	// onPrepare runs inside PrepareSuspend, before it returns settled.
 	onPrepare func()
 	onAck     func(offset uint64)
+}
+
+func (f *fakeDaemon) SetAgentBilling(context.Context, *devboxv1.SetAgentBillingRequest) (*devboxv1.SetAgentBillingResponse, error) {
+	if f.billing == nil {
+		return nil, status.Error(codes.FailedPrecondition, "switch rejected")
+	}
+	if err := f.billing(); err != nil {
+		return nil, err
+	}
+	return &devboxv1.SetAgentBillingResponse{}, nil
 }
 
 func newFakeDaemon() *fakeDaemon {
