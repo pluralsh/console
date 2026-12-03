@@ -88,7 +88,10 @@ export function UsageRangeToggle({
   setRange: (range: UsageRangeOption) => void
 }) {
   return (
+    // fill level 1: at level 0 the selected fill (fill-zero-selected) matches
+    // the page background and the selection disappears
     <ButtonGroup
+      fillLevel={1}
       size="small"
       directory={USAGE_RANGE_OPTIONS.map((option) => ({
         path: option,
