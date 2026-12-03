@@ -43,18 +43,26 @@ export function AIAgentRunDevboxButton({
   const agent = devboxAgentForRuntime(runtimeType)
   const [open, setOpen] = useState(false)
   const [instanceId, setInstanceId] = useState<string | null>(null)
-  const { data } = useCompatibleDevboxInstancesQuery({
-    variables: { agent: agent ?? DevboxAgentType.Claude },
-    skip: !hasSession || !agent,
-  })
+  const { data, loading, error: loadError } = useCompatibleDevboxInstancesQuery(
+    {
+      variables: { agent: agent ?? DevboxAgentType.Claude },
+      skip: !open || !hasSession || !agent,
+      fetchPolicy: 'network-only',
+    }
+  )
   const instances = data?.compatibleDevboxInstances?.flatMap((instance) =>
     instance ? [instance] : []
   )
-  const [importRun, { loading, error }] = useImportAgentRunToDevboxMutation()
+  const [importRun, { loading: importing, error }] =
+    useImportAgentRunToDevboxMutation()
 
-  if (!instances?.length) return null
+  if (!hasSession || !agent) return null
 
-  const selected = instanceId ?? instances[0].id
+  const selected =
+    (instanceId && instances?.find((instance) => instance.id === instanceId)
+      ?.id) ||
+    instances?.[0]?.id ||
+    null
   const close = () => {
     setOpen(false)
     setInstanceId(null)
@@ -66,7 +74,10 @@ export function AIAgentRunDevboxButton({
         small
         secondary
         startIcon={<PackageIcon />}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setInstanceId(null)
+          setOpen(true)
+        }}
       >
         Open in devbox
       </Button>
@@ -84,8 +95,10 @@ export function AIAgentRunDevboxButton({
               Cancel
             </Button>
             <Button
-              loading={loading}
+              loading={importing}
+              disabled={!selected || loading}
               onClick={() => {
+                if (!selected) return
                 importRun({
                   variables: { runId, instanceId: selected },
                   onCompleted: (result) => {
@@ -115,27 +128,36 @@ export function AIAgentRunDevboxButton({
             gap: spacing.medium,
           }}
         >
-          {error && <GqlError error={error} />}
+          {(error || loadError) && <GqlError error={error || loadError} />}
           <span>
             Continue this agent session on a running devbox. The instance
             checks out the run&apos;s repository, then resumes the uploaded
             session there.
           </span>
-          <Select
-            label="Devbox instance"
-            selectedKey={selected}
-            onSelectionChange={(key) => setInstanceId(`${key}`)}
-          >
-            {instances.map((instance) => (
-              <ListBoxItem
-                key={instance.id}
-                label={instance.name || instance.id.slice(0, 8)}
-                description={[instance.workbench?.name, instance.devbox?.name]
-                  .filter(Boolean)
-                  .join(' · ')}
-              />
-            ))}
-          </Select>
+          {loading && !data ? (
+            <span>Loading running instances…</span>
+          ) : !instances?.length ? (
+            <span>No running compatible instances. Start a devbox first.</span>
+          ) : (
+            <Select
+              label="Devbox instance"
+              selectedKey={selected}
+              onSelectionChange={(key) => setInstanceId(`${key}`)}
+            >
+              {instances.map((instance) => (
+                <ListBoxItem
+                  key={instance.id}
+                  label={instance.name || instance.id.slice(0, 8)}
+                  description={[
+                    instance.workbench?.name,
+                    instance.devbox?.name,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                />
+              ))}
+            </Select>
+          )}
         </div>
       </Modal>
     </>
