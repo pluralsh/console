@@ -1,0 +1,9 @@
+{{- $name := include "devbox-runner.name" . -}}
+apiVersion: deployments.plural.sh/v1alpha1
+kind: DevboxRunner
+metadata:
+  name: {{ $name | quote }}
+  labels:
+    {{- include "devbox-runner.labels" . | nindent 4 }}
+spec:
+  {{- toYaml .Values.spec | nindent 2 }}

@@ -46,6 +46,9 @@
 {{- if and .Values.rustfs.enabled (ne $os.backend "s3") -}}
 {{- fail "rustfs.enabled needs objectStore.backend=s3" -}}
 {{- end -}}
+{{- if and .Values.rustfs.enabled (ne (empty .Values.rustfs.accessKey) (empty .Values.rustfs.secretKey)) -}}
+{{- fail "rustfs.accessKey and rustfs.secretKey go together: set both, or neither to have the secrets hook generate them" -}}
+{{- end -}}
 {{- $loc := include "substrate.snapshotLocation" . -}}
 {{- if $loc -}}
 {{- if not (hasPrefix (get $schemes $os.backend) $loc) -}}

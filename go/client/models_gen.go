@@ -4417,11 +4417,13 @@ type DevboxInstance struct {
 	ViewerCount      *int64                   `json:"viewerCount,omitempty"`
 	Leases           []*DevboxLease           `json:"leases,omitempty"`
 	AgentBilling     []*DevboxAgentBilling    `json:"agentBilling,omitempty"`
-	Workbench        *Workbench               `json:"workbench,omitempty"`
-	Devbox           *Devbox                  `json:"devbox,omitempty"`
-	Snapshot         *DevboxSnapshot          `json:"snapshot,omitempty"`
-	User             *User                    `json:"user,omitempty"`
-	KeepAwakeBy      *User                    `json:"keepAwakeBy,omitempty"`
+	// the workbench MCP's integration tools, by the name agents call them
+	McpTools    []*DevboxMcpTool `json:"mcpTools,omitempty"`
+	Workbench   *Workbench       `json:"workbench,omitempty"`
+	Devbox      *Devbox          `json:"devbox,omitempty"`
+	Snapshot    *DevboxSnapshot  `json:"snapshot,omitempty"`
+	User        *User            `json:"user,omitempty"`
+	KeepAwakeBy *User            `json:"keepAwakeBy,omitempty"`
 	// the instance's threads and their subagents (kind SUBAGENT, under their parent)
 	Threads      []*DevboxThread      `json:"threads,omitempty"`
 	Interactions []*DevboxInteraction `json:"interactions,omitempty"`
@@ -4524,6 +4526,17 @@ type DevboxLease struct {
 	Kind      DevboxLeaseKind `json:"kind"`
 	ExpiresAt string          `json:"expiresAt"`
 	Holder    *User           `json:"holder,omitempty"`
+}
+
+type DevboxMcpTool struct {
+	// the tool's name on the plural-workbench MCP server
+	Name string `json:"name"`
+	// the integration it calls
+	ToolType WorkbenchToolType `json:"toolType"`
+	// the cloud provider, for cloud tools
+	Provider          *Provider `json:"provider,omitempty"`
+	WorkbenchToolID   string    `json:"workbenchToolId"`
+	WorkbenchToolName string    `json:"workbenchToolName"`
 }
 
 type DevboxMessageEntity struct {

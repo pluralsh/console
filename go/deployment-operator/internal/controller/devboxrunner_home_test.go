@@ -85,13 +85,18 @@ func TestDevboxSystemEnv(t *testing.T) {
 	} {
 		t.Run(string(storage), func(t *testing.T) {
 			g := NewWithT(t)
-			runner := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{Home: &v1alpha1.DevboxHome{Storage: lo.ToPtr(storage)}}}
+			runner := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{
+				Home:       &v1alpha1.DevboxHome{Storage: lo.ToPtr(storage)},
+				WorkerPool: &v1alpha1.DevboxWorkerPool{SandboxClass: lo.ToPtr(v1alpha1.DevboxSandboxMicroVM)},
+			}}
 			env := devboxSystemEnv(runner, "{}", substrateFeatures{})
 			g.Expect(env[0].GetName()).To(Equal(guest.EnvVar))
 			if onHome {
 				g.Expect(env).To(ContainElement(dockerDisk), "a Block home keeps Docker data out of snapshots")
+				g.Expect(env).NotTo(ContainElement(HaveField("Name", devboxDockerDiskGBEnv)), "the home's size bounds it")
 			} else {
 				g.Expect(env).NotTo(ContainElement(HaveField("Name", devboxDockerDiskEnv)), "Docker data stays on the root filesystem")
+				g.Expect(env).To(ContainElement(&ateapi.EnvVar{Name: devboxDockerDiskGBEnv, Value: "20"}), "capped at the default disk")
 			}
 		})
 	}
@@ -106,6 +111,31 @@ func TestDevboxSystemEnv(t *testing.T) {
 			},
 		}}
 		g.Expect(devboxSystemEnv(runner, "{}", substrateFeatures{})).To(HaveLen(1))
+	})
+
+	t.Run("caps a root-filesystem Docker image at the runner's disk, rounded up to whole GiB", func(t *testing.T) {
+		g := NewWithT(t)
+		for disk, gb := range map[string]string{"30Gi": "30", "1500Mi": "2", "10G": "10", "1Mi": "1", "9223372036854775807": "8589934592"} {
+			runner := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{
+				Home:       &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeSnapshot)},
+				WorkerPool: &v1alpha1.DevboxWorkerPool{SandboxClass: lo.ToPtr(v1alpha1.DevboxSandboxMicroVM)},
+				Resources:  &v1alpha1.DevboxResources{Disk: lo.ToPtr(resource.MustParse(disk))},
+			}}
+			g.Expect(devboxSystemEnv(runner, "{}", substrateFeatures{})).To(ContainElement(&ateapi.EnvVar{Name: devboxDockerDiskGBEnv, Value: gb}), disk)
+		}
+	})
+
+	t.Run("leaves Docker's image alone on gVisor boxes and where spec.env places it", func(t *testing.T) {
+		g := NewWithT(t)
+		snapshot := &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeSnapshot)}
+		gvisor := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{Home: snapshot}}
+		g.Expect(devboxSystemEnv(gvisor, "{}", substrateFeatures{})).NotTo(ContainElement(HaveField("Name", devboxDockerDiskGBEnv)))
+		placed := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{
+			Home:       snapshot,
+			WorkerPool: &v1alpha1.DevboxWorkerPool{SandboxClass: lo.ToPtr(v1alpha1.DevboxSandboxMicroVM)},
+			Env:        []v1alpha1.DevboxEnvVar{{Name: devboxDockerDiskEnv, Value: lo.ToPtr("/home/dev/docker.ext4")}},
+		}}
+		g.Expect(devboxSystemEnv(placed, "{}", substrateFeatures{})).NotTo(ContainElement(HaveField("Name", devboxDockerDiskGBEnv)))
 	})
 
 	t.Run("names the sandbox class for the docker wrapper", func(t *testing.T) {

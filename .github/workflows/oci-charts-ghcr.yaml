@@ -82,6 +82,9 @@ jobs:
         - name: agent-substrate
           dir: charts/agent-substrate
           repository: pluralsh/charts
+        - name: devbox-runner
+          dir: charts/devbox-runner
+          repository: pluralsh/charts
     steps:
     - name: Checkout
       uses: actions/checkout@v7

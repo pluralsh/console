@@ -128,7 +128,7 @@ tests:
           value: Cluster
       - equal:
           path: spec.backup.barmanObjectStore.s3Credentials.accessKeyId.name
-          value: rustfs-credentials
+          value: rustfs-generated-credentials
         documentSelector:
           path: kind
           value: Cluster

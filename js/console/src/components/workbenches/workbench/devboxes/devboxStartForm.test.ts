@@ -62,6 +62,16 @@ describe('devbox start form', () => {
     expect(hasStartErrors(validateStartValues(values, box))).toBe(false)
   })
 
+  it("keeps billing only for the box's agents", () => {
+    const values = defaultStartValues(box, [], {
+      [DevboxAgentType.Claude]: 'subscription',
+      [DevboxAgentType.Pi]: 'subscription',
+    })
+    expect(values.billing).toEqual({
+      [DevboxAgentType.Claude]: 'subscription',
+    })
+  })
+
   it('drops a picked auto autonomy once the agent bills to the proxy', () => {
     const values = {
       ...defaultStartValues(box, []),

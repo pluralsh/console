@@ -217,6 +217,13 @@ export const docsStructure: DocSection[] = [
         ],
       },
       {
+        path: 'devboxes',
+        title: 'Devboxes',
+        sections: [
+          { path: 'own-device', title: 'Run devboxes on your own device' },
+        ],
+      },
+      {
         path: 'continuous-deployment',
         title: 'Continuous deployment',
         sections: [

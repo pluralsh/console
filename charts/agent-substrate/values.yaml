@@ -680,14 +680,18 @@ objectStore:
     assetContainers: []
     tokenExpirationSeconds: 3600
 
-# Embedded RustFS (S3-compatible) for kind and dev only.
+# Embedded RustFS (S3-compatible), a single replica on a PVC: for kind, dev and single-node device clusters
+# (`plural devbox up`) whose only storage is the node's disk.
 rustfs:
   enabled: false
   image: rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b
   bucketInitImage: amazon/aws-cli:2.38.5@sha256:c8156a0e74e13929a42d7e60f0d4e14e7d28d980cd21822505d4bff80e5460c1
   bucket: ate-snapshots
-  accessKey: rustfsadmin
-  secretKey: rustfsadmin
+  # -- RustFS root credentials. Leave both empty (the default) and the secrets hook generates random ones into the
+  # rustfs-generated-credentials Secret on first install and keeps them; set both to render fixed ones into
+  # rustfs-credentials instead.
+  accessKey: ""
+  secretKey: ""
   persistence:
     size: 1Gi
     storageClass: ""

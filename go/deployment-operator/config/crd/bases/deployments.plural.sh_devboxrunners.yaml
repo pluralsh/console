@@ -694,7 +694,8 @@ spec:
                     default: 20Gi
                     description: |-
                       Disk is the size of the durable /home/dev workspace volume. Each instance slot is budgeted Disk plus Memory
-                      for its own snapshot and Memory for each of the WorkerPool's SuspendedSnapshotsPerInstance.
+                      for its own snapshot and Memory for each of the WorkerPool's SuspendedSnapshotsPerInstance. Unless the home
+                      is Block, it also caps the disk image Docker keeps on a microVM box's root filesystem.
                     pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                     x-kubernetes-int-or-string: true
                   memory:

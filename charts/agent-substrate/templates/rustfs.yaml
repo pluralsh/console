@@ -1,8 +1,10 @@
 {{- if .Values.rustfs.enabled }}
 {{- $ns := include "substrate.namespace" . -}}
 {{- $r := .Values.rustfs -}}
-# S3-compatible snapshot store for kind and dev only
-# (manifests/ate-install/kind/rustfs.yaml).
+# S3-compatible snapshot store for single-node clusters (manifests/ate-install/kind/rustfs.yaml).
+{{- if not (include "substrate.rustfs.generatedCredentials" .) }}
+# Fixed credentials from values. Without them the secrets hook generates rustfs-generated-credentials once and
+# keeps it, so it isn't rendered here: a sync would put fixed values back over the generated ones.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -15,6 +17,7 @@ stringData:
   AWS_ACCESS_KEY_ID: {{ $r.accessKey | quote }}
   AWS_SECRET_ACCESS_KEY: {{ $r.secretKey | quote }}
 ---
+{{- end }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -46,9 +49,6 @@ spec:
     - name: api
       port: 9000
       targetPort: api
-    - name: console
-      port: 9001
-      targetPort: console
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -71,37 +71,41 @@ spec:
         app: rustfs
     spec:
       securityContext:
+        runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       {{- include "substrate.systemInfraScheduling" . | nindent 6 }}
       containers:
         - name: rustfs
           image: {{ $r.image }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           env:
             - name: RUSTFS_ADDRESS
               value: ":9000"
-            - name: RUSTFS_CONSOLE_ADDRESS
-              value: ":9001"
+            # The web admin console is off: nothing uses it.
             - name: RUSTFS_CONSOLE_ENABLE
-              value: "true"
+              value: "false"
             - name: RUSTFS_VOLUMES
               value: /data
             - name: RUSTFS_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
-                  name: rustfs-credentials
+                  name: {{ include "substrate.rustfs.credentialsSecret" $ }}
                   key: AWS_ACCESS_KEY_ID
             - name: RUSTFS_SECRET_KEY
               valueFrom:
                 secretKeyRef:
-                  name: rustfs-credentials
+                  name: {{ include "substrate.rustfs.credentialsSecret" $ }}
                   key: AWS_SECRET_ACCESS_KEY
           ports:
             - name: api
               containerPort: 9000
-            - name: console
-              containerPort: 9001
           readinessProbe:
             tcpSocket:
               port: api
@@ -114,53 +118,79 @@ spec:
           persistentVolumeClaim:
             claimName: rustfs-data
 ---
+{{- $bucketInit := include "substrate.rustfs.bucketInitPod" . }}
+# A Job's pod template is immutable, so the name carries a hash of it: a change (such as the credentials Secret it
+# reads) creates a new Job, and the release prunes the old one, rustfs-bucket-init in earlier chart versions.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: rustfs-bucket-init
+  name: rustfs-bucket-init-{{ $bucketInit | sha256sum | trunc 8 }}
   namespace: {{ $ns }}
   labels:
     {{- include "substrate.labels" . | nindent 4 }}
 spec:
   backoffLimit: 6
   template:
-    spec:
-      restartPolicy: OnFailure
-      containers:
-        - name: create-bucket
-          image: {{ $r.bucketInitImage }}
-          env:
-            - name: AWS_REGION
-              value: us-east-1
-            - name: AWS_ENDPOINT_URL
-              value: http://rustfs.{{ $ns }}.svc:9000
-            - name: AWS_ACCESS_KEY_ID
-              valueFrom:
-                secretKeyRef:
-                  name: rustfs-credentials
-                  key: AWS_ACCESS_KEY_ID
-            - name: AWS_SECRET_ACCESS_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: rustfs-credentials
-                  key: AWS_SECRET_ACCESS_KEY
-          command:
-            - /bin/sh
-            - -c
-            - |
-              set -e
-              for i in $(seq 1 60); do
-                if aws s3api head-bucket --bucket {{ $r.bucket }} 2>/dev/null; then
-                  echo "bucket {{ $r.bucket }} already exists"
-                  exit 0
-                fi
-                if aws s3api create-bucket --bucket {{ $r.bucket }} 2>/dev/null; then
-                  echo "bucket {{ $r.bucket }} created"
-                  exit 0
-                fi
-                echo "waiting for rustfs to become available... ($i/60)"
-                sleep 2
-              done
-              echo "timed out waiting for rustfs"
-              exit 1
+    {{- $bucketInit | nindent 4 }}
 {{- end }}
+
+{{- define "substrate.rustfs.bucketInitPod" -}}
+{{- $ns := include "substrate.namespace" . -}}
+{{- $r := .Values.rustfs -}}
+metadata:
+  labels:
+    app: rustfs-bucket-init
+spec:
+  restartPolicy: OnFailure
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  {{- include "substrate.systemInfraScheduling" . | nindent 2 }}
+  containers:
+    - name: create-bucket
+      image: {{ $r.bucketInitImage }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      env:
+        # The aws CLI writes its cache under HOME, which the non-root user can't in the image's /root.
+        - name: HOME
+          value: /tmp
+        - name: AWS_REGION
+          value: us-east-1
+        - name: AWS_ENDPOINT_URL
+          value: http://rustfs.{{ $ns }}.svc:9000
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "substrate.rustfs.credentialsSecret" . }}
+              key: AWS_ACCESS_KEY_ID
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "substrate.rustfs.credentialsSecret" . }}
+              key: AWS_SECRET_ACCESS_KEY
+      command:
+        - /bin/sh
+        - -c
+        - |
+          set -e
+          for i in $(seq 1 60); do
+            if aws s3api head-bucket --bucket {{ $r.bucket }} 2>/dev/null; then
+              echo "bucket {{ $r.bucket }} already exists"
+              exit 0
+            fi
+            if aws s3api create-bucket --bucket {{ $r.bucket }} 2>/dev/null; then
+              echo "bucket {{ $r.bucket }} created"
+              exit 0
+            fi
+            echo "waiting for rustfs to become available... ($i/60)"
+            sleep 2
+          done
+          echo "timed out waiting for rustfs"
+          exit 1
+{{- end -}}
