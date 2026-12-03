@@ -1,7 +1,11 @@
 package agents
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,4 +102,78 @@ func TestPlantSessionRejectsADifferentProvider(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "codex") {
 		t.Fatalf("error = %v", err)
 	}
+}
+
+func TestSeedAgentSessionRejectsEmptyArchive(t *testing.T) {
+	m := &Manager{opts: Options{Home: t.TempDir()}}
+	_, _, err := m.SeedAgentSession(context.Background(), &devboxv1.SeedAgentSessionRequest{
+		Agent: devboxv1.AgentType_AGENT_TYPE_CLAUDE,
+	})
+	if err == nil || !strings.Contains(err.Error(), "session archive is empty") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestSeedAgentSessionPlantsFromArchiveBytes(t *testing.T) {
+	archive, err := gzipSessionArchive(artifacts.SessionManifest{
+		Version:    1,
+		AgentRunID: "run-1",
+		Provider:   "claude",
+		Session:    artifacts.SessionMetadata{ID: "session-bytes", ArchivePath: "projects"},
+	}, "projects/demo/session.jsonl", []byte("planted"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	home := t.TempDir()
+	m := &Manager{opts: Options{Home: home}}
+	sessionID, provider, err := m.SeedAgentSession(context.Background(), &devboxv1.SeedAgentSessionRequest{
+		Agent:          devboxv1.AgentType_AGENT_TYPE_CLAUDE,
+		SessionArchive: archive,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sessionID != "session-bytes" || provider != "claude" {
+		t.Fatalf("got %q %q", sessionID, provider)
+	}
+	got, err := os.ReadFile(filepath.Join(home, ".claude", "projects", "demo", "session.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "planted" {
+		t.Fatalf("session contents = %q", got)
+	}
+}
+
+func gzipSessionArchive(manifest artifacts.SessionManifest, path string, body []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	gzipWriter := gzip.NewWriter(&buf)
+	tarWriter := tar.NewWriter(gzipWriter)
+
+	manifestBytes, err := json.Marshal(manifest)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range []struct {
+		name string
+		data []byte
+	}{
+		{"manifest.json", manifestBytes},
+		{path, body},
+	} {
+		if err := tarWriter.WriteHeader(&tar.Header{Name: entry.name, Mode: 0644, Size: int64(len(entry.data))}); err != nil {
+			return nil, err
+		}
+		if _, err := tarWriter.Write(entry.data); err != nil {
+			return nil, err
+		}
+	}
+	if err := tarWriter.Close(); err != nil {
+		return nil, err
+	}
+	if err := gzipWriter.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }

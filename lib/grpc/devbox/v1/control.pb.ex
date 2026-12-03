@@ -329,6 +329,7 @@ defmodule Devbox.V1.SeedAgentSessionRequest do
   field :agent, 2, type: Devbox.V1.AgentType, enum: true
   field :session_url, 3, type: :string, json_name: "sessionUrl"
   field :cwd, 4, type: :string
+  field :session_archive, 5, type: :bytes, json_name: "sessionArchive"
 end
 
 defmodule Devbox.V1.SeedAgentSessionResponse do

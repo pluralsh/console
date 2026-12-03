@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/tool/artifacts"
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/actors"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate"
@@ -172,7 +173,19 @@ func (g *Gateway) SeedAgentSession(ctx context.Context, req *devboxv1.SeedAgentS
 	if err != nil {
 		return nil, err
 	}
-	return d.SeedAgentSession(ctx, req)
+	archive := req.GetSessionArchive()
+	if len(archive) == 0 {
+		archive, err = artifacts.DownloadSessionArchive(ctx, req.GetSessionUrl())
+		if err != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "download session archive: %v", err)
+		}
+	}
+	return d.SeedAgentSession(ctx, &devboxv1.SeedAgentSessionRequest{
+		InstanceId:     req.GetInstanceId(),
+		Agent:          req.GetAgent(),
+		Cwd:            req.GetCwd(),
+		SessionArchive: archive,
+	})
 }
 
 func (g *Gateway) ResumeThread(ctx context.Context, req *devboxv1.ResumeThreadRequest) (*devboxv1.ThreadResponse, error) {

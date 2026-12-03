@@ -13,12 +13,13 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/harness"
 )
 
-// SeedAgentSession downloads an agent-run session archive and plants it in this instance's agent home.
+// SeedAgentSession plants a session archive the gateway already downloaded into this instance's agent home.
+// The sandbox must not fetch session_url: object-store hosts are outside egress DNS.
 func (m *Manager) SeedAgentSession(ctx context.Context, req *devboxv1.SeedAgentSessionRequest) (string, string, error) {
-	if req.GetSessionUrl() == "" {
-		return "", "", fmt.Errorf("session url is empty")
+	if len(req.GetSessionArchive()) == 0 {
+		return "", "", fmt.Errorf("session archive is empty")
 	}
-	restored, err := artifacts.DownloadAndExtractSession(ctx, req.GetSessionUrl(), m.opts.Home)
+	restored, err := artifacts.ExtractSessionArchive(m.opts.Home, req.GetSessionArchive())
 	if err != nil {
 		return "", "", err
 	}

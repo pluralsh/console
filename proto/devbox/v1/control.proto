@@ -291,9 +291,12 @@ message ImportThreadRequest {
 message SeedAgentSessionRequest {
   string instance_id = 1;
   AgentType agent = 2;
+  // Signed object-store URL. The gateway downloads this; the daemon must not.
   string session_url = 3;
   // Directory the restored session should treat as its project. OpenCode import runs here.
   string cwd = 4;
+  // Gzipped session tar. The gateway fills this after downloading session_url; the daemon plants from these bytes.
+  bytes session_archive = 5;
 }
 
 message SeedAgentSessionResponse {

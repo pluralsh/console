@@ -1512,11 +1512,14 @@ type SeedAgentSessionRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	InstanceId string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
 	Agent      AgentType              `protobuf:"varint,2,opt,name=agent,proto3,enum=devbox.v1.AgentType" json:"agent,omitempty"`
-	SessionUrl string                 `protobuf:"bytes,3,opt,name=session_url,json=sessionUrl,proto3" json:"session_url,omitempty"`
+	// Signed object-store URL. The gateway downloads this; the daemon must not.
+	SessionUrl string `protobuf:"bytes,3,opt,name=session_url,json=sessionUrl,proto3" json:"session_url,omitempty"`
 	// Directory the restored session should treat as its project. OpenCode import runs here.
-	Cwd           string `protobuf:"bytes,4,opt,name=cwd,proto3" json:"cwd,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Cwd string `protobuf:"bytes,4,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	// Gzipped session tar. The gateway fills this after downloading session_url; the daemon plants from these bytes.
+	SessionArchive []byte `protobuf:"bytes,5,opt,name=session_archive,json=sessionArchive,proto3" json:"session_archive,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SeedAgentSessionRequest) Reset() {
@@ -1575,6 +1578,13 @@ func (x *SeedAgentSessionRequest) GetCwd() string {
 		return x.Cwd
 	}
 	return ""
+}
+
+func (x *SeedAgentSessionRequest) GetSessionArchive() []byte {
+	if x != nil {
+		return x.SessionArchive
+	}
+	return nil
 }
 
 type SeedAgentSessionResponse struct {
@@ -3523,14 +3533,15 @@ const file_devbox_v1_control_proto_rawDesc = "" +
 	"\vimported_by\x18\x05 \x01(\v2\x14.devbox.v1.PrincipalR\n" +
 	"importedBy\x12.\n" +
 	"\x13resume_if_suspended\x18\x06 \x01(\bR\x11resumeIfSuspended\x12\x10\n" +
-	"\x03cwd\x18\a \x01(\tR\x03cwd\"\x99\x01\n" +
+	"\x03cwd\x18\a \x01(\tR\x03cwd\"\xc2\x01\n" +
 	"\x17SeedAgentSessionRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12*\n" +
 	"\x05agent\x18\x02 \x01(\x0e2\x14.devbox.v1.AgentTypeR\x05agent\x12\x1f\n" +
 	"\vsession_url\x18\x03 \x01(\tR\n" +
 	"sessionUrl\x12\x10\n" +
-	"\x03cwd\x18\x04 \x01(\tR\x03cwd\"U\n" +
+	"\x03cwd\x18\x04 \x01(\tR\x03cwd\x12'\n" +
+	"\x0fsession_archive\x18\x05 \x01(\fR\x0esessionArchive\"U\n" +
 	"\x18SeedAgentSessionResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1a\n" +
