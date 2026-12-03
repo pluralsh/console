@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-logr/logr"
 	"golang.org/x/sync/errgroup"
@@ -435,10 +436,23 @@ func toMD(m map[string]*devboxv1.MetadataValues) metadata.MD {
 	return md
 }
 
+// fromMD copies metadata into the tunnel's string values. Status details travel in TunnelError instead, and other
+// binary values can't cross a proto string: marshaling them would fail and tear the tunnel down.
 func fromMD(md metadata.MD) map[string]*devboxv1.MetadataValues {
 	out := make(map[string]*devboxv1.MetadataValues, len(md))
 	for k, v := range md {
-		out[k] = &devboxv1.MetadataValues{Value: v}
+		if k == "grpc-status-details-bin" {
+			continue
+		}
+		vals := make([]string, 0, len(v))
+		for _, s := range v {
+			if utf8.ValidString(s) {
+				vals = append(vals, s)
+			}
+		}
+		if len(vals) > 0 {
+			out[k] = &devboxv1.MetadataValues{Value: vals}
+		}
 	}
 	return out
 }

@@ -437,15 +437,21 @@ defmodule Console.Devboxes do
   """
   @spec set_agent_billing(binary, map, User.t) :: instance_resp
   def set_agent_billing(id, %{agent: agent} = entry, %User{} = user) do
+    # committed before the gateway call: a Codex agent fetches its credential during it, which reads the billing
     start_transaction()
     |> add_operation(:instance, fn _ -> DevboxInstance.with_lock() |> Repo.get!(id) |> ensure_live() end)
     |> add_operation(:update, fn %{instance: inst} -> Billing.update(inst, entry, user) end)
-    |> add_operation(:control, fn %{update: inst} ->
-      Control.set_agent_billing(inst, Map.put(Billing.for_agent(inst, agent), :principal, user))
-      |> control_result(inst)
-    end)
-    |> execute(extract: :update)
-    |> notify(:update)
+    |> execute()
+    |> case do
+      {:ok, %{instance: prev, update: inst}} ->
+        case Control.set_agent_billing(inst, Map.put(Billing.for_agent(inst, agent), :principal, user)) |> control_result(inst) do
+          {:ok, inst} -> notify({:ok, inst}, :update)
+          err ->
+            DevboxInstance.changeset(inst, %{agent_billing: prev.agent_billing}) |> Repo.update()
+            err
+        end
+      err -> err
+    end
   end
 
   @doc """

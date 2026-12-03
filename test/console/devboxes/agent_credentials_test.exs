@@ -52,13 +52,16 @@ defmodule Console.Devboxes.AgentCredentialsTest do
 
     test "codex bundles carry their account metadata" do
       user = insert(:user)
-      id_token = jwt(%{"email" => "dev@example.com", "https://api.openai.com/auth" => %{"chatgpt_plan_type" => "pro", "chatgpt_account_id" => "acct-1"}})
+      exp = DateTime.utc_now() |> DateTime.add(3600) |> DateTime.to_unix()
+      id_token = jwt(%{"email" => "dev@example.com", "exp" => exp, "https://api.openai.com/auth" => %{"chatgpt_plan_type" => "pro", "chatgpt_account_id" => "acct-1"}})
       secret = Jason.encode!(%{"tokens" => %{"access_token" => "at", "refresh_token" => "rt", "id_token" => id_token, "account_id" => "acct-1"}})
 
       {:ok, cred} = AgentCredentials.link(%{kind: :codex_chatgpt_auth, secret: secret}, user)
 
       assert cred.metadata["plan"] == "pro"
       assert cred.metadata["account_id"] == "acct-1"
+      # the refresh token outlives the hour-long id_token, so the login doesn't expire with it
+      refute cred.expires_at
     end
   end
 
@@ -273,6 +276,14 @@ defmodule Console.Devboxes.AgentCredentialsTest do
       refute Billing.subscription?(inst, :claude)
 
       {:error, _} = Devboxes.set_agent_billing(inst.id, %{agent: :claude, billing: :proxy}, insert(:user))
+    end
+
+    test "a switch the gateway rejects keeps the old billing" do
+      %{inst: inst} = subscribed(:claude)
+      expect(Control.Test, :set_agent_billing, fn _, %{billing: :proxy} -> {:error, "gateway unavailable"} end)
+
+      {:error, _} = Devboxes.set_agent_billing(inst.id, %{agent: :claude, billing: :proxy}, inst.user)
+      assert Billing.subscription?(Console.Repo.get!(Console.Schema.DevboxInstance, inst.id), :claude)
     end
   end
 
