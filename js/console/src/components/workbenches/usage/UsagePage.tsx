@@ -75,99 +75,118 @@ export function WorkbenchesUsage() {
         flexShrink: 0,
       }}
     >
-      {/* Page header: view switcher */}
-      {/* One line when there's room; the subtitle wraps under the switcher when not */}
+      {/* Header + filters stay pinned while the dashboard scrolls under them.
+          The negative top margin and matching padding cover the scroll
+          container's 24px top padding so content can't show above them. */}
       <div
         css={{
+          position: 'sticky',
+          top: `-${theme.spacing.large}`,
+          zIndex: 2,
+          marginTop: `-${theme.spacing.large}`,
+          paddingTop: theme.spacing.large,
+          paddingBottom: theme.spacing.medium,
+          marginBottom: `-${theme.spacing.medium}`,
+          background: theme.colors['page-background'],
           display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          columnGap: theme.spacing.medium,
-          rowGap: theme.spacing.xsmall,
-          minWidth: 0,
+          flexDirection: 'column',
+          gap: theme.spacing.large,
         }}
       >
-        <h1 css={{ margin: 0, fontSize: 0, lineHeight: 0, flex: '0 0 auto' }}>
-          <ViewSwitcher
-            view={view}
-            setView={setView}
-          />
-        </h1>
-        <p
-          css={{
-            ...theme.partials.text.body1,
-            margin: 0,
-            flex: '1 1 320px',
-            minWidth: 0,
-            color: theme.colors['text-light'],
-          }}
-        >
-          {VIEWS[view].subtitle}
-        </p>
-      </div>
-
-      {/* Filter row */}
-      <div
-        role="toolbar"
-        aria-label="Filters"
-        css={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: theme.spacing.small,
-          paddingBottom: theme.spacing.xxsmall,
-        }}
-      >
+        {/* Page header: view switcher */}
+        {/* One line when there's room; the subtitle wraps under the switcher when not */}
         <div
           css={{
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',
-            gap: theme.spacing.xsmall,
+            columnGap: theme.spacing.medium,
+            rowGap: theme.spacing.xsmall,
+            minWidth: 0,
           }}
         >
-          <UsageRangeToggle
-            range={range}
-            setRange={setRange}
-          />
-          {view === 'devbox' && (
-            <span
-              aria-hidden
-              css={{
-                width: 1,
-                height: 24,
-                background: theme.colors['border-fill-two'],
-                margin: '0 4px',
-              }}
+          <h1 css={{ margin: 0, fontSize: 0, lineHeight: 0, flex: '0 0 auto' }}>
+            <ViewSwitcher
+              view={view}
+              setView={setView}
             />
-          )}
-          {view === 'devbox' && (
-            <DevboxFilterControls
-              filters={filters}
-              setFilters={setFilters}
-            />
-          )}
+          </h1>
+          <p
+            css={{
+              ...theme.partials.text.body1,
+              margin: 0,
+              flex: '1 1 320px',
+              minWidth: 0,
+              color: theme.colors['text-light'],
+            }}
+          >
+            {VIEWS[view].subtitle}
+          </p>
         </div>
+
+        {/* Filter row */}
         <div
+          role="toolbar"
+          aria-label="Filters"
           css={{
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
+            justifyContent: 'space-between',
             gap: theme.spacing.small,
+            paddingBottom: theme.spacing.xxsmall,
           }}
         >
-          <span css={{ fontSize: 13, color: theme.colors['text-xlight'] }}>
-            Showing {scope.join(' · ')}
-          </span>
-          <Button
-            secondary
-            small
-            startIcon={<DownloadIcon />}
-            disabled={!exporter}
-            onClick={() => exporter?.()}
+          <div
+            css={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: theme.spacing.xsmall,
+            }}
           >
-            Export CSV
-          </Button>
+            <UsageRangeToggle
+              range={range}
+              setRange={setRange}
+            />
+            {view === 'devbox' && (
+              <span
+                aria-hidden
+                css={{
+                  width: 1,
+                  height: 24,
+                  background: theme.colors['border-fill-two'],
+                  margin: '0 4px',
+                }}
+              />
+            )}
+            {view === 'devbox' && (
+              <DevboxFilterControls
+                filters={filters}
+                setFilters={setFilters}
+              />
+            )}
+          </div>
+          <div
+            css={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: theme.spacing.small,
+            }}
+          >
+            <span css={{ fontSize: 13, color: theme.colors['text-xlight'] }}>
+              Showing {scope.join(' · ')}
+            </span>
+            <Button
+              secondary
+              small
+              startIcon={<DownloadIcon />}
+              disabled={!exporter}
+              onClick={() => exporter?.()}
+            >
+              Export CSV
+            </Button>
+          </div>
         </div>
       </div>
 
