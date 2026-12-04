@@ -139,6 +139,7 @@ defmodule Console.Schema.DevboxInstance do
     field :credentials_revoked_at, :utc_datetime_usec
     field :summary,                :string
     field :summarized_at,          :utc_datetime_usec
+    field :next_summary_at,        :utc_datetime_usec
 
     embeds_many :agent_connections, AgentConnection, on_replace: :delete do
       field :agent,            Devbox.AgentType
@@ -219,14 +220,38 @@ defmodule Console.Schema.DevboxInstance do
     from(i in query, where: i.status not in ^@terminal)
   end
 
+  # how long after a thread's summary changes its instance's is rewritten: changes that land meanwhile share it
+  @summary_delay 120
+
   @doc """
-  Instances with activity their summary hasn't caught up with, that last saw it before `settled` (so a summary
-  isn't rewritten while every turn is still landing).
+  Schedules an instance's summary about two minutes (jittered, to spread the pipeline's load) after `now`, unless
+  one is already scheduled, so a busy box's summary is rewritten soon after it changes rather than once it's quiet.
   """
-  def unsummarized(query \\ __MODULE__, settled) do
+  def schedule_summary(query \\ __MODULE__, id, now) do
+    at = next_summary_at(now)
     from(i in query,
-      where: not is_nil(i.last_activity_at) and i.last_activity_at < ^settled and
-             (is_nil(i.summarized_at) or i.summarized_at < i.last_activity_at)
+      where: i.id == ^id,
+      update: [set: [next_summary_at: fragment("coalesce(?, ?)", i.next_summary_at, ^at)]]
+    )
+  end
+
+  @doc "When a summary scheduled at `now` is due: `@summary_delay` seconds later, give or take half that"
+  def next_summary_at(now \\ DateTime.utc_now()),
+    do: DateTime.add(now, @summary_delay + Console.jitter(div(@summary_delay, 2)), :second)
+
+  @doc """
+  Instances due a summary that have a thread whose summary changed since their last one.
+  """
+  def summarizable(query \\ __MODULE__) do
+    now = DateTime.utc_now()
+    changed = from(s in DevboxInstanceSession,
+      where: s.instance_id == parent_as(:instance).id and s.kind == ^:thread and not is_nil(s.summary_changed_at) and
+             (is_nil(parent_as(:instance).summarized_at) or s.summary_changed_at > parent_as(:instance).summarized_at),
+      select: 1
+    )
+    from(i in query, as: :instance,
+      where: not is_nil(i.next_summary_at) and i.next_summary_at <= ^now and exists(changed),
+      order_by: [asc: i.next_summary_at]
     )
   end
 
@@ -261,7 +286,7 @@ defmodule Console.Schema.DevboxInstance do
             status_reason actor_ref template_revision image_digest restore_fidelity foreground_state viewers
             viewer_lease_until keep_awake_until keep_awake_by_id awake_since index_revision status_generation
             lease_generation running_threads waiting_threads started_at suspended_at resume_requested_at completed_at last_activity_at
-            credentials_revoked_at summary summarized_at workbench_id devbox_id snapshot_id user_id)a
+            credentials_revoked_at summary summarized_at next_summary_at workbench_id devbox_id snapshot_id user_id)a
 
   def changeset(model, attrs \\ %{}) do
     model

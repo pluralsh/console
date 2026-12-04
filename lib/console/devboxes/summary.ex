@@ -4,15 +4,16 @@ defmodule Console.Devboxes.Summary do
 
   It's a summary of summaries: each thread's title is already the agent's one-line summary of that session, so the
   instance's summary is written from those (with each thread's stage and last activity), plus the instance's
-  status, repositories, checkouts and pull requests, rather than from any transcript.  Rewritten by the cron once
-  an instance's activity settles past its last summary, or on demand.
+  status, repositories, checkouts and pull requests, rather than from any transcript.
+
+  A thread's summary changing schedules its instance's (`next_summary_at`, see
+  `DevboxInstanceSession.changeset/2`), and the `Console.Pipelines.DevboxSummary` pipeline rewrites the ones due
+  that still have a thread changed since their last summary.  It can also be rewritten on demand.
   """
-  alias Console.{Devboxes, Repo}
+  use Console.Services.Base
+  alias Console.Devboxes
   alias Console.AI.Provider
   alias Console.Schema.{DevboxInstance, DevboxInstanceSession, PullRequest, User}
-
-  require Logger
-  require Ecto.Query
 
   @preface """
   You are summarizing a cloud development box where coding agents work on behalf of an engineer.  You'll get the
@@ -25,16 +26,15 @@ defmodule Console.Devboxes.Summary do
   markdown: just the sentences.
   """
 
-  # an instance's activity has to have been quiet this long before the cron rewrites its summary
-  @settle_minutes 10
-  # on-demand rewrites of a summary already newer than its activity are refused within this window
+  # on-demand rewrites of a summary that still covers every thread are refused within this window
   @refresh_cooldown 60
+  # how long the pipeline holds an instance it's summarizing before another poll may pick it up again
+  @claim_seconds 300
   @max_threads 40
-  @batch 50
 
   @doc """
-  Rewrites an instance's summary for a user who can read it.  One already covering the latest activity, written
-  within the last minute, is returned as is, so repeated clicks don't each cost a completion.
+  Rewrites an instance's summary for a user who can read it.  One still covering every thread, written within the
+  last minute, is returned as is, so repeated clicks don't each cost a completion.
   """
   @spec summarize_instance(binary, User.t) :: Devboxes.instance_resp
   def summarize_instance(id, %User{} = user) do
@@ -48,41 +48,47 @@ defmodule Console.Devboxes.Summary do
   end
 
   @doc """
-  Writes an instance's summary.  An instance without threads has nothing to summarize and is left alone.
+  The instances the pipeline should summarize now; none without AI enabled.
+  """
+  @spec pollable(integer) :: [DevboxInstance.t]
+  def pollable(limit) do
+    case Provider.enabled?() do
+      true ->
+        DevboxInstance.summarizable()
+        |> DevboxInstance.with_limit(limit)
+        |> Repo.all()
+      false -> []
+    end
+  end
+
+  @doc """
+  Summarizes an instance the pipeline picked up, holding it first so the next poll doesn't pick it up again while
+  the completion runs.
+  """
+  @spec summarize_due(DevboxInstance.t) :: Devboxes.instance_resp
+  def summarize_due(%DevboxInstance{} = inst) do
+    with {:ok, inst} <- hold(inst),
+      do: summarize(inst)
+  end
+
+  @doc """
+  Writes an instance's summary.  An instance without titled threads has nothing to summarize: its summary is left
+  as is, but it's marked summarized all the same, so it isn't picked up again until a thread changes.
   """
   @spec summarize(DevboxInstance.t) :: Devboxes.instance_resp
   def summarize(%DevboxInstance{} = inst) do
     inst = Repo.preload(inst, [:devbox, :threads, :pull_requests], force: true)
     started = DateTime.utc_now()
-    with [_ | _] = threads <- visible_threads(inst),
-         {:ok, text} when is_binary(text) <- Provider.completion([{:user, prompt(inst, threads)}], preface: @preface) do
-      save(inst.id, String.trim(text), started)
-    else
-      [] -> {:ok, inst}
-      {:ok, _} -> {:error, "the summarizer returned nothing"}
-      err -> err
-    end
+    with {:ok, text} <- write(inst, visible_threads(inst)),
+      do: save(inst.id, text, started)
   end
 
-  @doc """
-  Rewrites the summaries of instances whose activity has settled since they were last summarized.  A no-op
-  without AI enabled.
-  """
-  @spec summarize_stale() :: :ok
-  def summarize_stale() do
-    case Provider.enabled?() do
-      true ->
-        DevboxInstance.unsummarized(Timex.shift(DateTime.utc_now(), minutes: -@settle_minutes))
-        |> DevboxInstance.ordered(desc: :last_activity_at)
-        |> Ecto.Query.limit(@batch)
-        |> Repo.all()
-        |> Task.async_stream(&summarize/1, max_concurrency: 5, timeout: :timer.minutes(2), on_timeout: :kill_task)
-        |> Enum.each(fn
-          {:ok, {:ok, _}} -> :ok
-          {:ok, err} -> Logger.warning("failed to summarize a devbox instance: #{inspect(err)}")
-          {:exit, reason} -> Logger.warning("summarizing a devbox instance exited: #{inspect(reason)}")
-        end)
-      false -> :ok
+  defp write(_, []), do: {:ok, nil}
+  defp write(inst, threads) do
+    case Provider.completion([{:user, prompt(inst, threads)}], preface: @preface) do
+      {:ok, text} when is_binary(text) and text != "" -> {:ok, String.trim(text)}
+      {:ok, _} -> {:error, "the summarizer returned nothing"}
+      err -> err
     end
   end
 
@@ -94,17 +100,53 @@ defmodule Console.Devboxes.Summary do
   end
 
   defp fresh?(%DevboxInstance{summarized_at: %DateTime{} = at} = inst) do
-    Timex.after?(at, Timex.shift(DateTime.utc_now(), seconds: -@refresh_cooldown)) and
-      (is_nil(inst.last_activity_at) or not Timex.after?(inst.last_activity_at, at))
+    Timex.after?(at, Timex.shift(DateTime.utc_now(), seconds: -@refresh_cooldown)) and not changed_since?(inst.id, at)
   end
   defp fresh?(_), do: false
 
-  # stamped with when summarizing started, so activity during the completion still counts as unsummarized
-  defp save(id, text, at) do
-    Devboxes.get_instance!(id)
-    |> DevboxInstance.changeset(%{summary: text, summarized_at: at})
+  defp changed_since?(id, at) do
+    DevboxInstanceSession.for_instance(id)
+    |> DevboxInstanceSession.for_kind(:thread)
+    |> DevboxInstanceSession.summary_changed_since(at)
+    |> Repo.exists?()
+  end
+
+  defp hold(%DevboxInstance{} = inst) do
+    inst
+    |> DevboxInstance.changeset(%{next_summary_at: DateTime.add(DateTime.utc_now(), @claim_seconds, :second)})
     |> Repo.update()
+  end
+
+  # Stamped with when summarizing started, under the instance's lock: a summary started before the one already saved
+  # is dropped rather than replacing it, and a thread that changed while the completion ran schedules the next one
+  # (a change committed after this sees the cleared schedule and sets its own).
+  defp save(id, text, started) do
+    start_transaction()
+    |> add_operation(:instance, fn _ -> {:ok, Repo.get!(DevboxInstance.with_lock(), id)} end)
+    |> add_operation(:save, fn %{instance: inst} ->
+      case superseded?(inst, started) do
+        true -> {:ok, inst}
+        false ->
+          inst
+          |> DevboxInstance.changeset(Map.merge(summary_attrs(text), %{summarized_at: started, next_summary_at: next(id, started)}))
+          |> Repo.update()
+      end
+    end)
+    |> execute(extract: :save)
     |> Devboxes.notify(:update)
+  end
+
+  defp superseded?(%DevboxInstance{summarized_at: %DateTime{} = at}, started), do: DateTime.after?(at, started)
+  defp superseded?(_, _), do: false
+
+  defp summary_attrs(nil), do: %{}
+  defp summary_attrs(text), do: %{summary: text}
+
+  defp next(id, started) do
+    case changed_since?(id, started) do
+      true -> DevboxInstance.next_summary_at()
+      false -> nil
+    end
   end
 
   defp visible_threads(%DevboxInstance{threads: threads}) do

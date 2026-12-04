@@ -2,6 +2,7 @@ defmodule Console.Devboxes.SummaryTest do
   use Console.DataCase, async: true
   use Mimic
   alias Console.Devboxes.Summary
+  alias Console.Schema.{DevboxInstance, DevboxInstanceSession}
 
   setup context do
     deployment_settings(ai: %{enabled: !context[:ai_disabled], provider: :openai, openai: %{access_token: "key"}})
@@ -34,13 +35,9 @@ defmodule Console.Devboxes.SummaryTest do
       assert id == inst.id
     end
 
-    test "a summary already covering the latest activity isn't rewritten within a minute" do
-      inst = owned_instance(
-        last_activity_at: Timex.shift(Timex.now(), minutes: -5),
-        summary: "already written",
-        summarized_at: Timex.now()
-      )
-      insert(:devbox_instance_session, instance: inst, title: "a thread")
+    test "a summary still covering every thread isn't rewritten within a minute" do
+      inst = owned_instance(summary: "already written", summarized_at: Timex.now())
+      insert(:devbox_instance_session, instance: inst, title: "a thread", summary_changed_at: Timex.shift(Timex.now(), minutes: -5))
       reject(Console.AI.OpenAI, :completion, 3)
 
       {:ok, same} = Summary.summarize_instance(inst.id, inst.user)
@@ -48,13 +45,26 @@ defmodule Console.Devboxes.SummaryTest do
       assert same.summary == "already written"
     end
 
-    test "an instance without threads is left alone" do
-      inst = owned_instance(last_activity_at: Timex.now())
+    test "a thread that changed since the summary gets it rewritten" do
+      inst = owned_instance(summary: "already written", summarized_at: Timex.shift(Timex.now(), seconds: -10))
+      insert(:devbox_instance_session, instance: inst, title: "a new title", summary_changed_at: Timex.now())
+      expect(Console.AI.OpenAI, :completion, fn _, _, _ -> {:ok, "rewritten"} end)
+
+      {:ok, rewritten} = Summary.summarize_instance(inst.id, inst.user)
+
+      assert rewritten.summary == "rewritten"
+    end
+
+    test "an instance without titled threads is marked summarized, and left without a summary" do
+      inst = owned_instance(next_summary_at: Timex.now())
+      insert(:devbox_instance_session, instance: inst, title: nil, summary_changed_at: Timex.now())
       reject(Console.AI.OpenAI, :completion, 3)
 
       {:ok, same} = Summary.summarize_instance(inst.id, inst.user)
 
       refute same.summary
+      assert same.summarized_at
+      refute same.next_summary_at
     end
 
     test "users who can't read the instance can't summarize it" do
@@ -73,29 +83,95 @@ defmodule Console.Devboxes.SummaryTest do
     end
   end
 
-  describe "#summarize_stale/0" do
-    test "it summarizes instances whose activity settled past their last summary" do
-      settled = Timex.shift(Timex.now(), minutes: -30)
-      stale = owned_instance(last_activity_at: settled, summarized_at: Timex.shift(settled, minutes: -30))
-      never = owned_instance(last_activity_at: settled)
-      fresh = owned_instance(last_activity_at: settled, summarized_at: Timex.shift(settled, minutes: 5), summary: "fresh")
-      busy = owned_instance(last_activity_at: Timex.now())
-      for inst <- [stale, never, fresh, busy],
-        do: insert(:devbox_instance_session, instance: inst, title: "thread of #{inst.name}")
+  describe "scheduling" do
+    test "a thread's summary changing schedules its instance's, which further changes don't push out" do
+      inst = owned_instance()
 
-      expect(Console.AI.OpenAI, :completion, 2, fn _, messages, _ ->
-        prompt = inspect(messages)
-        refute prompt =~ "thread of #{fresh.name}"
-        refute prompt =~ "thread of #{busy.name}"
-        {:ok, "summarized"}
+      {:ok, thread} =
+        %DevboxInstanceSession{instance_id: inst.id, kind: :thread}
+        |> DevboxInstanceSession.changeset(%{status: :active, title: "Fix the flaky test"})
+        |> Repo.insert()
+
+      assert thread.summary_changed_at
+      %{next_summary_at: at} = refetch(inst)
+      assert Timex.after?(at, Timex.shift(Timex.now(), seconds: 30))
+      assert Timex.before?(at, Timex.shift(Timex.now(), seconds: 200))
+
+      {:ok, _} = thread |> DevboxInstanceSession.changeset(%{user_title: "Renamed"}) |> Repo.update()
+      assert refetch(inst).next_summary_at == at
+    end
+
+    test "per-turn thread changes don't schedule a summary" do
+      inst = owned_instance()
+      thread = insert(:devbox_instance_session, instance: inst, title: "a thread")
+
+      {:ok, updated} =
+        thread
+        |> DevboxInstanceSession.changeset(%{status: :waiting, foreground_state: :running, last_activity_at: Timex.now()})
+        |> Repo.update()
+
+      refute updated.summary_changed_at
+      refute refetch(inst).next_summary_at
+    end
+
+    test "it polls instances due a summary with a thread changed since their last one" do
+      past = Timex.shift(Timex.now(), minutes: -1)
+      due = owned_instance(next_summary_at: past)
+      covered = owned_instance(next_summary_at: past, summarized_at: Timex.now())
+      later = owned_instance(next_summary_at: Timex.shift(Timex.now(), minutes: 5))
+      for inst <- [due, covered, later],
+        do: insert(:devbox_instance_session, instance: inst, title: "t", summary_changed_at: Timex.shift(past, minutes: -1))
+
+      assert ids_equal(Summary.pollable(10), [due])
+    end
+
+    @tag :ai_disabled
+    test "nothing is polled without AI enabled" do
+      inst = owned_instance(next_summary_at: Timex.shift(Timex.now(), minutes: -1))
+      insert(:devbox_instance_session, instance: inst, title: "t", summary_changed_at: Timex.now())
+
+      assert Summary.pollable(10) == []
+    end
+
+    test "a summarized instance is unscheduled, unless a thread changed while its summary was written" do
+      quiet = owned_instance(next_summary_at: Timex.now())
+      insert(:devbox_instance_session, instance: quiet, title: "t", summary_changed_at: Timex.shift(Timex.now(), minutes: -1))
+      busy = owned_instance(next_summary_at: Timex.now())
+      thread = insert(:devbox_instance_session, instance: busy, title: "t", summary_changed_at: Timex.shift(Timex.now(), minutes: -1))
+
+      expect(Console.AI.OpenAI, :completion, fn _, _, _ -> {:ok, "quiet"} end)
+      {:ok, summarized} = Summary.summarize_due(quiet)
+      assert summarized.summary == "quiet"
+      refute summarized.next_summary_at
+
+      expect(Console.AI.OpenAI, :completion, fn _, _, _ ->
+        # the agent retitles its thread while the summary is being written
+        thread
+        |> DevboxInstanceSession.changeset(%{title: "a new title"})
+        |> Repo.update!()
+        {:ok, "busy"}
+      end)
+      {:ok, summarized} = Summary.summarize_due(busy)
+      assert summarized.summary == "busy"
+      assert summarized.next_summary_at
+      assert ids_equal(Summary.pollable(10), [])
+    end
+
+    test "a summary started before the one already saved doesn't replace it" do
+      inst = owned_instance()
+      insert(:devbox_instance_session, instance: inst, title: "t", summary_changed_at: Timex.now())
+
+      expect(Console.AI.OpenAI, :completion, fn _, _, _ ->
+        # a refresh that started later finishes first
+        refetch(inst)
+        |> DevboxInstance.changeset(%{summary: "newer", summarized_at: Timex.shift(Timex.now(), seconds: 5)})
+        |> Repo.update!()
+        {:ok, "older"}
       end)
 
-      :ok = Summary.summarize_stale()
+      {:ok, kept} = Summary.summarize(inst)
 
-      assert refetch(stale).summary == "summarized"
-      assert refetch(never).summary == "summarized"
-      assert refetch(fresh).summary == "fresh"
-      refute refetch(busy).summary
+      assert kept.summary == "newer"
     end
   end
 
