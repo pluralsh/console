@@ -12,7 +12,6 @@ import { GqlError } from 'components/utils/Alert'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import {
   DevboxForegroundState,
-  DevboxInstanceStatus,
   DevboxInstanceTinyFragment,
   useDevboxInstanceQuery,
   useWorkbenchDevboxInstancesQuery,
@@ -24,10 +23,15 @@ import {
   WORKBENCH_DEVBOX_POSITION_QUERY_PARAM,
   WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
-import styled, { DefaultTheme, useTheme } from 'styled-components'
+import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
 import { mapExistingNodes } from 'utils/graphql'
 import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
+import {
+  CONDITION_LABEL,
+  DevboxInstanceStatusIcon,
+  instanceCondition,
+} from './DevboxInstanceStatusIcon'
 import { DevboxThreadList } from './DevboxThreadList'
 import { buildThreadTree, NEW_SESSION, selectedThread } from './devboxThreads'
 import { DevboxTimelineStoreApi } from './useDevboxTimeline'
@@ -89,7 +93,6 @@ function InstanceSwitcher({
   workbenchId: string
   instanceId: Nullable<string>
 }) {
-  const theme = useTheme()
   const navigate = useNavigate()
   const { data, error, refetch } = useWorkbenchDevboxInstancesQuery({
     variables: { id: workbenchId, first: DEVBOX_SWITCHER_PAGE_SIZE },
@@ -121,9 +124,7 @@ function InstanceSwitcher({
         // wider than the sidebar, so each instance's short summary has room to read
         width={DEVBOX_SWITCHER_DROPDOWN_WIDTH}
         selectedKey={instanceId ?? null}
-        leftContent={
-          current && <StatusDotSC $color={statusColor(theme, current)} />
-        }
+        leftContent={current && <DevboxInstanceStatusIcon instance={current} />}
         onSelectionChange={(key) =>
           navigate(
             getWorkbenchDevboxInstanceAbsPath({
@@ -156,7 +157,7 @@ function InstanceSwitcher({
               <>
                 {[
                   i.devbox?.name,
-                  i.status.toLowerCase(),
+                  CONDITION_LABEL[instanceCondition(i)],
                   fromNow(i.lastActivityAt ?? i.insertedAt),
                 ]
                   .filter(Boolean)
@@ -166,7 +167,7 @@ function InstanceSwitcher({
                 )}
               </>
             }
-            leftContent={<StatusDotSC $color={statusColor(theme, i)} />}
+            leftContent={<DevboxInstanceStatusIcon instance={i} />}
           />
         ))}
       </Select>
@@ -242,26 +243,6 @@ function InstanceSessions({
   )
 }
 
-function statusColor(
-  theme: DefaultTheme,
-  instance: DevboxInstanceTinyFragment
-) {
-  if (instance.foregroundState === DevboxForegroundState.RequiresAction)
-    return theme.colors['icon-warning']
-  switch (instance.status) {
-    case DevboxInstanceStatus.Running:
-    case DevboxInstanceStatus.Snapshotting:
-      return theme.colors['icon-success']
-    case DevboxInstanceStatus.Pending:
-    case DevboxInstanceStatus.Provisioning:
-      return theme.colors['icon-info']
-    case DevboxInstanceStatus.Failed:
-      return theme.colors['icon-danger']
-    default:
-      return theme.colors['icon-xlight']
-  }
-}
-
 const WrapperSC = styled.div(({ theme }) => ({
   alignSelf: 'stretch',
   backgroundColor: theme.colors['fill-accent'],
@@ -324,13 +305,4 @@ const SummarySC = styled.span(({ theme }) => ({
   marginTop: theme.spacing.xxsmall,
   color: theme.colors['text-light'],
   whiteSpace: 'normal',
-}))
-
-const StatusDotSC = styled.span<{ $color: string }>(({ $color }) => ({
-  display: 'inline-block',
-  width: 8,
-  height: 8,
-  borderRadius: '50%',
-  flexShrink: 0,
-  backgroundColor: $color,
 }))
