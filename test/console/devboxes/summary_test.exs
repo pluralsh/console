@@ -68,6 +68,33 @@ defmodule Console.Devboxes.SummaryTest do
       refute same.next_summary_at
     end
 
+    test "without tool calls (Ollama), a plain completion writes both summaries" do
+      inst = owned_instance()
+      insert(:devbox_instance_session, instance: inst, title: "Fix the flaky ingest test", summary_changed_at: Timex.now())
+      stub(Console.AI.Provider, :tools?, fn -> false end)
+      reject(Console.AI.OpenAI, :tool_call, 4)
+      expect(Console.AI.OpenAI, :completion, fn _, _, _ ->
+        {:ok, "Fixing the flaky ingest test.\n\nThe box has been fixing the flaky ingest test in console; a PR is open."}
+      end)
+
+      {:ok, summarized} = Summary.summarize_instance(inst.id, inst.user)
+
+      assert summarized.short_summary == "Fixing the flaky ingest test"
+      assert summarized.summary == "The box has been fixing the flaky ingest test in console; a PR is open."
+    end
+
+    test "a short summary that runs long is cut to fit rather than failing the save" do
+      inst = owned_instance()
+      insert(:devbox_instance_session, instance: inst, title: "t", summary_changed_at: Timex.now())
+      summarizes(fn _ -> {"the long one", String.duplicate("word ", 100)} end)
+
+      {:ok, summarized} = Summary.summarize_instance(inst.id, inst.user)
+
+      assert summarized.summary == "the long one"
+      assert String.length(summarized.short_summary) == 200
+      assert String.ends_with?(summarized.short_summary, "…")
+    end
+
     test "users who can't read the instance can't summarize it" do
       inst = owned_instance()
 

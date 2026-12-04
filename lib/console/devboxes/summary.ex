@@ -21,13 +21,24 @@ defmodule Console.Devboxes.Summary do
   box's status, its repositories and branches, its pull requests, and its agent sessions: each with a title the
   agent wrote summarizing that session, where the session stands, and when it was last active.
 
-  Record two summaries with the tool.  The summary is two to four plain sentences telling a teammate what this box
-  has been working on, what came of it (pull requests, finished work) and what's still in flight or waiting on
-  someone: lead with the overall goal, mention specifics (repositories, pull requests) by name, and favor recent
-  activity.  The short summary is one short sentence, under 100 characters, naming what the box is working on, to
-  tell it apart in a list of boxes: no "this box", just the work (e.g. "Fixing the flaky ingest tests in console").
-  Plain text for both: no preamble, headings, lists or markdown.
+  Write two summaries.  The summary is two to four plain sentences telling a teammate what this box has been working
+  on, what came of it (pull requests, finished work) and what's still in flight or waiting on someone: lead with the
+  overall goal, mention specifics (repositories, pull requests) by name, and favor recent activity.  The short summary
+  is one short sentence, under 100 characters, naming what the box is working on, to tell it apart in a list of
+  boxes: no "this box", just the work (e.g. "Fixing the flaky ingest tests in console").  Plain text for both: no
+  preamble, headings, lists or markdown.
   """
+
+  @tool_preface @preface <> "\nRecord both with the tool.\n"
+
+  # for providers without tool calls (Ollama)
+  @completion_preface @preface <> """
+
+  Reply with the short summary alone on the first line, then a blank line, then the summary.  Don't label either.
+  """
+
+  # the column's 255, and a list only shows a line or two anyway
+  @short_limit 200
 
   # on-demand rewrites of a summary that still covers every thread are refused within this window
   @refresh_cooldown 60
@@ -87,12 +98,45 @@ defmodule Console.Devboxes.Summary do
   end
 
   defp write(_, []), do: {:ok, nil}
-  defp write(inst, threads) do
-    case Provider.simple_tool_call([{:user, prompt(inst, threads)}], DevboxSummary, preface: @preface, client: :default) do
-      {:ok, %DevboxSummary{summary: long, short_summary: short}} when is_binary(long) and is_binary(short) ->
-        {:ok, %{summary: String.trim(long), short_summary: short |> String.trim() |> String.trim_trailing(".")}}
+  defp write(inst, threads), do: generate([{:user, prompt(inst, threads)}], Provider.tools?())
+
+  # the tool provider (whatever's configured for tool calls) records both in one call; without tool calls, a plain
+  # completion puts the short summary on its first line
+  defp generate(history, true) do
+    case Provider.simple_tool_call(history, DevboxSummary, preface: @tool_preface) do
+      {:ok, %DevboxSummary{summary: long, short_summary: short}} -> summaries(long, short)
       {:ok, _} -> {:error, "the summarizer returned nothing"}
       err -> err
+    end
+  end
+  defp generate(history, false) do
+    with {:ok, text} when is_binary(text) <- Provider.completion(history, preface: @completion_preface) do
+      case String.split(String.trim(text), ~r/\R/, parts: 2) do
+        [short, long] -> summaries(long, short)
+        [only] -> summaries(only, only)
+      end
+    else
+      {:ok, _} -> {:error, "the summarizer returned nothing"}
+      err -> err
+    end
+  end
+
+  defp summaries(long, short) when is_binary(long) and is_binary(short) do
+    case {String.trim(long), short_summary(short)} do
+      {"", _} -> {:error, "the summarizer returned nothing"}
+      {long, ""} -> {:ok, %{summary: long, short_summary: short_summary(long)}}
+      {long, short} -> {:ok, %{summary: long, short_summary: short}}
+    end
+  end
+  defp summaries(_, _), do: {:error, "the summarizer returned nothing"}
+
+  # the first line only, without a trailing period, cut to @short_limit graphemes (with an ellipsis) if the model ran
+  # long, which a varchar column would otherwise refuse, failing the whole save
+  defp short_summary(text) do
+    text = text |> String.split(~r/\R/, parts: 2) |> hd() |> String.trim() |> String.trim_trailing(".")
+    case String.length(text) > @short_limit do
+      true -> String.slice(text, 0, @short_limit - 1) |> String.trim_trailing() |> Kernel.<>("…")
+      false -> text
     end
   end
 
