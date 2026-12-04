@@ -1,8 +1,17 @@
-import { Chip, Table } from '@pluralsh/design-system'
+import {
+  AppIcon,
+  ArrowUpIcon,
+  Button,
+  Chip,
+  ProgressBar,
+  Table,
+} from '@pluralsh/design-system'
+import { CaptionP } from 'components/utils/typography/Text'
 import { createColumnHelper } from '@tanstack/react-table'
 import { ReactNode, useEffect, useMemo, useState } from 'react'
 import { DefaultTheme, useTheme } from 'styled-components'
 import { DevboxAgentType } from 'generated/graphql'
+import { WorkbenchGraphCard } from '../common/WorkbenchGraphCard'
 import { WorkbenchStatCard } from '../common/WorkbenchStatCard'
 import type { UsageRangeOption } from '../common/workbenchUsage'
 import {
@@ -19,16 +28,7 @@ import {
   rangeWindows,
   sumCells,
 } from './devboxUsageMock'
-import {
-  SemiSC,
-  UsageAreaChart,
-  UsageBar,
-  UsageFilterMenu,
-  UsageSectionHeader,
-  UsageSectionSC,
-  midLabel,
-  niceMax,
-} from './UsageUi'
+import { UsageChartCard, UsageFilterMenu, UsageMeterList } from './UsageUi'
 import { downloadCsv } from './usageCsv'
 
 const MONTHS = [
@@ -60,13 +60,13 @@ const pct = (a: number, b: number) =>
 export function agentColor(theme: DefaultTheme, color: string) {
   switch (color) {
     case 'green':
-      return theme.colors.green[500]
+      return theme.colors['graph-green']
     case 'purple':
-      return theme.colors.purple[200]
+      return theme.colors['graph-lilac']
     case 'yellow':
-      return theme.colors.yellow[400]
+      return theme.colors['graph-red']
     default:
-      return theme.colors.blue[300]
+      return theme.colors['graph-blue']
   }
 }
 
@@ -87,7 +87,6 @@ export function DevboxFilterControls({
   filters: DevboxFilters
   setFilters: (f: DevboxFilters) => void
 }) {
-  const theme = useTheme()
   const model = getDevboxUsageModel()
   const anyFilter = filters.team !== 'all' || filters.agent !== 'all'
 
@@ -117,25 +116,13 @@ export function DevboxFilterControls({
         ]}
       />
       {anyFilter && (
-        <button
-          type="button"
+        <Button
+          tertiary
+          small
           onClick={() => setFilters({ team: 'all', agent: 'all' })}
-          css={{
-            height: 36,
-            padding: '0 8px',
-            background: 'transparent',
-            border: 0,
-            color: theme.colors['action-link-inline'],
-            fontFamily: theme.fontFamilies.sans,
-            fontSize: 14,
-            letterSpacing: '0.5px',
-            cursor: 'pointer',
-            textDecoration: 'underline',
-            '&:hover': { color: theme.colors['action-link-inline-hover'] },
-          }}
         >
           Clear filters
-        </button>
+        </Button>
       )}
     </>
   )
@@ -195,9 +182,6 @@ export function DevboxUsage({
     )
     return () => setExporter(undefined)
   }, [data, range, setExporter])
-  const blue = theme.colors.blue[300]
-  const green = theme.colors.green[500]
-  const purple = theme.colors.purple[200]
 
   return (
     <div
@@ -220,120 +204,76 @@ export function DevboxUsage({
             key={k.label}
             label={k.label}
             value={k.value}
-            helper={
-              <>
-                <span
-                  css={{
-                    color: k.good
-                      ? theme.colors['text-success-light']
-                      : theme.colors['text-warning-light'],
-                  }}
-                >
-                  {k.delta}
-                </span>{' '}
-                {k.caption}
-              </>
-            }
+            helper={<KpiDelta kpi={k} />}
           />
         ))}
       </div>
 
-      {/* Over-time charts */}
-      <div
-        css={{ display: 'flex', flexWrap: 'wrap', gap: theme.spacing.large }}
+      {/* Over-time charts: same layout as "Token & cost usage" */}
+      <WorkbenchGraphCard
+        title="PR velocity & time saved"
+        hint={`PRs opened and merged by devbox agents per ${range === '1D' ? 'hour' : 'day'}, and cumulative hours saved.`}
+        minContentHeight={0}
       >
-        <UsageSectionSC
-          aria-labelledby="devbox-vel-h"
-          css={{ flex: '3 1 480px' }}
+        <div
+          css={{
+            display: 'grid',
+            gap: theme.spacing.large,
+            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+          }}
         >
-          <UsageSectionHeader
-            id="devbox-vel-h"
-            title="PR velocity"
-            subtitle={`PRs opened and merged by devbox agents, per ${range === '1D' ? 'hour' : 'day'}.`}
-            right={
-              <div
-                css={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  columnGap: theme.spacing.medium,
-                  rowGap: theme.spacing.xxsmall,
-                  fontSize: 13,
-                  color: theme.colors['text-light'],
-                }}
-              >
-                <Legend color={blue}>
-                  Created · <SemiSC>{data.cur.created}</SemiSC>
-                </Legend>
-                <Legend color={green}>
-                  Merged · <SemiSC>{data.cur.merged}</SemiSC>
-                </Legend>
-              </div>
-            }
-          />
-          <UsageAreaChart
-            ariaLabel={`PRs created (${data.cur.created}) and merged (${data.cur.merged}), ${data.rangeText}.`}
-            max={data.velMax}
-            formatY={(v) =>
-              v === data.velMax / 2 ? midLabel(data.velMax) : `${v}`
-            }
+          <UsageChartCard
+            title="PRs created"
+            value={data.cur.created}
+            ariaLabel={`PRs created per ${range === '1D' ? 'hour' : 'day'}, ${data.rangeText}.`}
             formatValue={(v) => (range === '1D' ? v.toFixed(1) : `${v}`)}
             series={[
-              { id: 'Created', color: blue, data: data.created },
-              { id: 'Merged', color: green, data: data.merged },
+              {
+                id: 'PRs created',
+                color: theme.colors['graph-blue'],
+                data: data.created,
+              },
             ]}
           />
-        </UsageSectionSC>
-
-        <UsageSectionSC
-          aria-labelledby="devbox-hrs-h"
-          css={{ flex: '2 1 340px' }}
-        >
-          <UsageSectionHeader
-            id="devbox-hrs-h"
-            title="Hours saved"
-            subtitle="Cumulative, estimated from merged PR size."
-            right={
-              <SemiSC
-                css={{
-                  ...theme.partials.text.subtitle2,
-                  color: purple,
-                }}
-              >
-                {fmtHrs(data.cur.hours)}
-              </SemiSC>
-            }
+          <UsageChartCard
+            title="PRs merged"
+            value={data.cur.merged}
+            ariaLabel={`PRs merged per ${range === '1D' ? 'hour' : 'day'}, ${data.rangeText}.`}
+            formatValue={(v) => (range === '1D' ? v.toFixed(1) : `${v}`)}
+            series={[
+              {
+                id: 'PRs merged',
+                color: theme.colors['graph-lilac'],
+                data: data.merged,
+              },
+            ]}
           />
-          <UsageAreaChart
+          <UsageChartCard
+            title="Hours saved"
+            value={fmtHrs(data.cur.hours)}
             ariaLabel={`Cumulative hours saved, ${data.rangeText}, reaching ${fmtHrs(data.cur.hours)}.`}
-            max={data.hrsMax}
-            yLabelWidth={32}
-            formatY={(v) =>
-              `${v === data.hrsMax / 2 ? midLabel(data.hrsMax) : v}h`
-            }
-            formatValue={(v) => fmtHrs(v)}
+            formatValue={fmtHrs}
             series={[
               {
                 id: 'Hours saved',
-                color: purple,
-                fillOpacity: 0.16,
+                color: theme.colors['graph-green'],
                 data: data.hours,
               },
             ]}
           />
-        </UsageSectionSC>
-      </div>
+        </div>
+      </WorkbenchGraphCard>
 
       {/* By agent variant */}
-      <UsageSectionSC aria-labelledby="devbox-agent-h">
-        <UsageSectionHeader
-          id="devbox-agent-h"
-          title="By agent variant"
-          subtitle={
-            filters.agent === 'all'
-              ? 'Compare output and cost across the coding agents running in devboxes.'
-              : 'Always compares every agent. The agent filter highlights its row.'
-          }
-        />
+      <WorkbenchGraphCard
+        title="By agent variant"
+        hint={
+          filters.agent === 'all'
+            ? 'Compare output and cost across the coding agents running in devboxes.'
+            : 'Always compares every agent. The agent filter highlights its row.'
+        }
+        minContentHeight={0}
+      >
         <Table
           fillLevel={1}
           data={data.agentRows}
@@ -341,21 +281,18 @@ export function DevboxUsage({
           highlightedRowId={filters.agent === 'all' ? undefined : filters.agent}
           reactTableOptions={{ getRowId: (row: AgentRow) => row.name }}
         />
-      </UsageSectionSC>
+      </WorkbenchGraphCard>
 
       {/* Users + integrations */}
       <div
         css={{ display: 'flex', flexWrap: 'wrap', gap: theme.spacing.large }}
       >
-        <UsageSectionSC
-          aria-labelledby="devbox-users-h"
-          css={{ flex: '3 1 560px' }}
-        >
-          <UsageSectionHeader
-            id="devbox-users-h"
+        <div css={{ flex: '3 1 560px', minWidth: 0, display: 'grid' }}>
+          <WorkbenchGraphCard
             title="Top users"
-            subtitle={`Ranked by PRs created. ${data.activeUsers} ${data.activeUsers === 1 ? 'person' : 'people'} used devboxes in this range.`}
-            right={
+            hint={`Ranked by PRs created. ${data.activeUsers} ${data.activeUsers === 1 ? 'person' : 'people'} used devboxes in this range.`}
+            minContentHeight={0}
+            rightContent={
               <UsageFilterMenu
                 width={140}
                 placement="right"
@@ -367,89 +304,85 @@ export function DevboxUsage({
                 }))}
               />
             }
-          />
-          <Table
-            fillLevel={1}
-            data={data.userRows}
-            columns={userColumns}
-            emptyStateProps={{
-              message: 'No devbox activity for these filters in this range.',
-            }}
-          />
-        </UsageSectionSC>
-
-        <UsageSectionSC
-          aria-labelledby="devbox-tools-h"
-          css={{ flex: '2 1 360px' }}
-        >
-          <UsageSectionHeader
-            id="devbox-tools-h"
-            title="Tool calls by integration"
-            subtitle={
-              <>
-                Total{' '}
-                <SemiSC css={{ color: theme.colors.text }}>
-                  {data.toolTotal.toLocaleString('en-US')}
-                </SemiSC>{' '}
-                calls
-              </>
-            }
-          />
-          <ul
-            css={{
-              listStyle: 'none',
-              margin: 0,
-              padding: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: theme.spacing.medium,
-            }}
           >
-            {data.toolRows.map((t) => (
-              <li
-                key={t.name}
-                css={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: theme.spacing.xsmall,
-                }}
-              >
-                <span
-                  css={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    gap: theme.spacing.small,
-                  }}
-                >
-                  <span>{t.name}</span>
-                  <SemiSC css={{ color: theme.colors['text-light'] }}>
-                    {t.calls.toLocaleString('en-US')}{' '}
-                    <span css={{ color: theme.colors['text-xlight'] }}>
-                      · {t.share}
-                    </span>
-                  </SemiSC>
+            <Table
+              fillLevel={1}
+              data={data.userRows}
+              columns={userColumns}
+              emptyStateProps={{
+                message: 'No devbox activity for these filters in this range.',
+              }}
+            />
+          </WorkbenchGraphCard>
+        </div>
+
+        <div css={{ flex: '2 1 360px', minWidth: 0, display: 'grid' }}>
+          <WorkbenchGraphCard
+            title="Tool calls by integration"
+            hint={
+              <CaptionP $color="text-input-disabled">
+                Total calls&nbsp;
+                <span css={{ color: theme.colors['text-light'] }}>
+                  {data.toolTotal.toLocaleString('en-US')}
                 </span>
-                <UsageBar
-                  share={t.barShare}
-                  color={blue}
-                />
-              </li>
-            ))}
-          </ul>
-        </UsageSectionSC>
+              </CaptionP>
+            }
+            minContentHeight={0}
+          >
+            <UsageMeterList
+              rows={data.toolRows.map((t, i) => ({
+                key: t.name,
+                label: t.name,
+                value: `${t.calls.toLocaleString('en-US')} · ${t.share}`,
+                share: t.barShare,
+                color: TOOL_COLORS[i % TOOL_COLORS.length](theme),
+              }))}
+            />
+          </WorkbenchGraphCard>
+        </div>
       </div>
     </div>
   )
 }
 
-function Legend({ color, children }: { color: string; children: ReactNode }) {
+const TOOL_COLORS = [
+  (t: DefaultTheme) => t.colors['graph-blue'],
+  (t: DefaultTheme) => t.colors['graph-lilac'],
+  (t: DefaultTheme) => t.colors['graph-green'],
+  (t: DefaultTheme) => t.colors['graph-red'],
+]
+
+function KpiDelta({
+  kpi,
+}: {
+  kpi: { delta: string; good: boolean; caption: string }
+}) {
+  const theme = useTheme()
+  const up = kpi.delta.startsWith('+')
+  const down = kpi.delta.startsWith('−')
+  const color = kpi.good
+    ? theme.colors['text-success-light']
+    : theme.colors['text-danger-light']
+
   return (
-    <span css={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-      <span
-        aria-hidden
-        css={{ width: 12, height: 3, borderRadius: 2, background: color }}
-      />
-      {children}
+    <span
+      css={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: theme.spacing.xsmall,
+      }}
+    >
+      {(up || down) && (
+        <ArrowUpIcon
+          size={10}
+          color={color}
+          css={down ? { transform: 'rotate(180deg)' } : undefined}
+        />
+      )}
+      <span>
+        <span css={{ color }}>{kpi.delta.replace(/^[+−]/, '')}</span>{' '}
+        {kpi.caption}
+      </span>
     </span>
   )
 }
@@ -482,7 +415,7 @@ type UserRow = {
 function Num({ children, muted }: { children: ReactNode; muted?: boolean }) {
   const theme = useTheme()
   return (
-    <SemiSC
+    <span
       css={{
         display: 'block',
         width: '100%',
@@ -491,7 +424,7 @@ function Num({ children, muted }: { children: ReactNode; muted?: boolean }) {
       }}
     >
       {children}
-    </SemiSC>
+    </span>
   )
 }
 
@@ -507,7 +440,7 @@ const agentColumns = [
     id: 'agent',
     header: 'Agent',
     cell: ({ row: { original: a } }) => (
-      <span css={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+      <span css={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
         <DevboxAgentLabel agent={a.name} />
         {a.selected && (
           <Chip
@@ -548,13 +481,17 @@ const agentColumns = [
           width: '100%',
         }}
       >
-        <UsageBar
-          share={a.rate ?? 0}
-          color={a.color}
+        <ProgressBar
+          css={{ flex: '1 1 auto', marginTop: 0 }}
+          height={6}
+          mode="determinate"
+          progress={a.rate ?? 0}
+          progressColor={a.color}
+          completeColor={a.color}
         />
-        <SemiSC css={{ width: 40, textAlign: 'right' }}>
+        <span css={{ width: 40, textAlign: 'right' }}>
           {a.rate == null ? '—' : `${Math.round(a.rate * 100)}%`}
-        </SemiSC>
+        </span>
       </span>
     ),
   }),
@@ -628,26 +565,13 @@ function MutedText({ children }: { children: ReactNode }) {
 }
 
 function UserCell({ user }: { user: UserRow }) {
-  const theme = useTheme()
   return (
-    <span css={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-      <span
-        aria-hidden
-        css={{
-          width: 28,
-          height: 28,
-          borderRadius: 999,
-          background: theme.colors.grey[800],
-          border: `1px solid ${theme.colors.grey[700]}`,
-          display: 'grid',
-          placeItems: 'center',
-          fontFamily: theme.fontFamilies.semi,
-          fontSize: 11,
-          color: theme.colors['text-light'],
-        }}
-      >
-        {user.initials}
-      </span>
+    <span css={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+      <AppIcon
+        size="xxxsmall"
+        rounded
+        initials={user.initials}
+      />
       {user.name}
     </span>
   )
@@ -762,8 +686,6 @@ export function deriveDevboxUsage(
     acc += v
     return { x: created[i].x, y: +acc.toFixed(1) }
   })
-  const velMax = niceMax(Math.max(1, ...created.map((p) => p.y)) * 1.05)
-  const hrsMax = niceMax(acc * 1.05)
   const rangeText =
     range === '1D' ? date(win[1]) : `${date(win[0])} to ${date(win[1])}`
 
@@ -838,8 +760,6 @@ export function deriveDevboxUsage(
     created,
     merged,
     hours,
-    velMax,
-    hrsMax,
     rangeText,
     agentRows,
     userRows,

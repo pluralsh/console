@@ -6,6 +6,7 @@ import {
 } from '@pluralsh/design-system'
 import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { CaptionP } from 'components/utils/typography/Text'
 import styled, { useTheme } from 'styled-components'
 import { UsageRangeOption } from '../common/workbenchUsage'
 import { WorkbenchUsageView } from '../WorkbenchesUsage'
@@ -137,9 +138,9 @@ export function WorkbenchesUsage() {
                 aria-hidden
                 css={{
                   width: 1,
-                  height: 24,
-                  background: theme.colors['border-fill-two'],
-                  margin: '0 4px',
+                  height: theme.spacing.large,
+                  background: theme.colors.border,
+                  margin: `0 ${theme.spacing.xxsmall}`,
                 }}
               />
             )}
@@ -159,9 +160,9 @@ export function WorkbenchesUsage() {
               minWidth: 0,
             }}
           >
-            <span css={{ fontSize: 13, color: theme.colors['text-xlight'] }}>
+            <CaptionP $color="text-xlight">
               Showing {scope.join(' · ')}
-            </span>
+            </CaptionP>
             <Button
               secondary
               small
