@@ -10,7 +10,8 @@ const isVisible = () =>
   typeof document === 'undefined' || document.visibilityState === 'visible'
 
 // a visible tab holds a viewer lease that keeps the instance awake; hiding the
-// tab or leaving the page releases it so idle suspension can proceed. Pings
+// tab or leaving the page releases it, though the server keeps the box awake
+// for a while longer in case you come back, before idle suspension can proceed. Pings
 // continue while suspended: the server resumes an idle suspend on a ping (one
 // that raced the lease, or happened while the tab was hidden), so showing the
 // tab wakes the box without a click

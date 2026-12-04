@@ -30,6 +30,9 @@ defmodule Console.Devboxes do
   @type snapshot_resp :: {:ok, DevboxSnapshot.t} | error
 
   @viewer_ttl 90
+  # how long a viewer who hid the tab or left the page still holds the box awake: they're often off reading a pull
+  # request or another tab and coming back, and the box's idle grace period only starts once this runs out
+  @viewer_linger 600
   @lease_resync 45
   # how long after a resume was asked for a viewer ping won't ask again (see maybe_resume/1)
   @resume_debounce 120
@@ -739,12 +742,16 @@ defmodule Console.Devboxes do
   end
 
   @doc """
-  Drops a user's viewer lease (the tab was closed or hidden).
+  Drops a user's viewer lease (the tab was closed or hidden), leaving the box awake for `@viewer_linger` in case they
+  come back.  They no longer count as viewing it.
   """
   @spec leave_instance(binary, User.t) :: instance_resp
-  def leave_instance(id, %User{id: user_id} = user), do: update_viewers(id, user, &Map.delete(&1, user_id))
+  def leave_instance(id, %User{id: user_id} = user) do
+    linger = DateTime.add(DateTime.utc_now(), @viewer_linger, :second)
+    update_viewers(id, user, &Map.delete(&1, user_id), linger)
+  end
 
-  defp update_viewers(id, user, fun) do
+  defp update_viewers(id, user, fun, linger \\ nil) do
     start_transaction()
     |> add_operation(:instance, fn _ ->
       DevboxInstance.with_lock()
@@ -754,8 +761,9 @@ defmodule Console.Devboxes do
     |> add_operation(:live, fn %{instance: inst} -> ensure_live(inst) end)
     |> add_operation(:update, fn %{instance: inst} ->
       viewers = fun.(active_viewers(inst.viewers))
+      linger = latest([inst.viewer_linger_until, linger])
       inst
-      |> DevboxInstance.changeset(%{viewers: viewers, viewer_lease_until: viewer_lease(viewers)})
+      |> DevboxInstance.changeset(%{viewers: viewers, viewer_linger_until: linger, viewer_lease_until: viewer_lease(viewers, linger)})
       |> Repo.update()
     end)
     |> add_operation(:leases, fn %{instance: old, update: new} -> maybe_push_leases(old, new) end)
@@ -769,11 +777,23 @@ defmodule Console.Devboxes do
     |> Map.new()
   end
 
-  defp viewer_lease(viewers) when map_size(viewers) == 0, do: nil
-  defp viewer_lease(viewers) do
+  # the latest of the viewers' leases and a left viewer's linger, if any is still ahead
+  defp viewer_lease(viewers, linger) do
     Map.values(viewers)
     |> Enum.map(&parse_ts/1)
-    |> Enum.max(DateTime)
+    |> Enum.concat([linger])
+    |> latest()
+    |> then(fn
+      %DateTime{} = at -> if(DateTime.after?(at, DateTime.utc_now()), do: at)
+      nil -> nil
+    end)
+  end
+
+  defp latest(times) do
+    case Enum.reject(times, &is_nil/1) do
+      [] -> nil
+      times -> Enum.max(times, DateTime)
+    end
   end
 
   defp maybe_push_leases(%DevboxInstance{viewer_lease_until: old}, %DevboxInstance{viewer_lease_until: new} = inst) do

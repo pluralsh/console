@@ -536,6 +536,27 @@ defmodule Console.DevboxesTest do
       assert left.viewers == %{}
     end
 
+    test "a viewer who leaves still holds the box awake for a while, without counting as viewing it" do
+      inst = owned_instance()
+      {:ok, _} = Devboxes.ping_instance(inst.id, inst.user)
+
+      # hiding the tab to read a pull request
+      expect(Control.Test, :set_instance_leases, fn _, %{leases: [%{kind: :viewer, expires_at: at}]} ->
+        assert DateTime.diff(at, DateTime.utc_now()) > 500
+        :ok
+      end)
+      {:ok, left} = Devboxes.leave_instance(inst.id, inst.user)
+
+      assert left.viewers == %{}
+      assert DateTime.diff(left.viewer_lease_until, DateTime.utc_now()) > 500
+      assert DateTime.diff(left.viewer_linger_until, DateTime.utc_now()) > 500
+
+      # someone else's ping, with a shorter lease, doesn't cut the linger short
+      {:ok, pinged} = Devboxes.ping_instance(inst.id, admin_user())
+      assert pinged.viewer_lease_until == left.viewer_lease_until
+      assert map_size(pinged.viewers) == 1
+    end
+
     test "a viewer pinging every 30s keeps the gateway's lease from running out" do
       start = ~U[2026-11-26 12:00:07Z]
 

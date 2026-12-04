@@ -124,6 +124,7 @@ defmodule Console.Schema.DevboxInstance do
     field :foreground_state,       ForegroundState, default: :idle
     field :viewers,                :map
     field :viewer_lease_until,     :utc_datetime_usec
+    field :viewer_linger_until,    :utc_datetime_usec
     field :keep_awake_until,       :utc_datetime_usec
     field :awake_since,            :utc_datetime_usec
     field :index_revision,         :integer, default: 0
@@ -285,7 +286,7 @@ defmodule Console.Schema.DevboxInstance do
 
   @valid ~w(name agent requested_model repositories config_options agent_billing max_running_threads status
             status_reason actor_ref template_revision image_digest restore_fidelity foreground_state viewers
-            viewer_lease_until keep_awake_until keep_awake_by_id awake_since index_revision status_generation
+            viewer_lease_until viewer_linger_until keep_awake_until keep_awake_by_id awake_since index_revision status_generation
             lease_generation running_threads waiting_threads started_at suspended_at resume_requested_at completed_at last_activity_at
             credentials_revoked_at summary short_summary summarized_at next_summary_at workbench_id devbox_id snapshot_id user_id)a
 
