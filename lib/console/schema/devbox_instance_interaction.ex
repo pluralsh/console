@@ -22,6 +22,7 @@ defmodule Console.Schema.DevboxInstanceInteraction do
     field :expires_at,       :utc_datetime_usec
     field :revision,         :integer, default: 0
     field :late_answer_pending_at, :utc_datetime_usec
+    field :late_answer_prompt_id,  :string
     # Set instead of answered_by when the daemon answered by policy, e.g. "autonomy:full".
     field :answered_by_policy, :string
 
@@ -72,7 +73,7 @@ defmodule Console.Schema.DevboxInstanceInteraction do
   end
 
   @valid ~w(instance_id session_id external_id jsonrpc_id tool_call_id tool_call kind title message requested_schema url state
-            answered_by_id answered_by_policy answered_at response expires_at revision late_answer_pending_at)a
+            answered_by_id answered_by_policy answered_at response expires_at revision late_answer_pending_at late_answer_prompt_id)a
 
   def changeset(model, attrs \\ %{}) do
     model

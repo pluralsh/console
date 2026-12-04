@@ -425,9 +425,10 @@ defmodule Console.Devboxes.Threads do
   # wake. Holding the row's lock across it deadlocked a wake with an index reset pending, since applying the reset
   # updates every interaction row, this one included, and the gateway only finishes the wake once it's applied.
   #
-  # The claim marks the answer's prompt pending, and the prompt's id is the interaction's, so the box takes it once
-  # however often it's sent: if console restarts before the prompt is delivered, `deliver_late_answers/0` sends it
-  # again. If the prompt fails, the claim is given back so the request can be answered again.
+  # The claim marks the answer's prompt pending under a prompt id of its own, so the box takes it once however often
+  # it's sent: if console restarts before the prompt is delivered, `deliver_late_answers/0` sends it again. If the
+  # prompt fails, the claim is given back so the request can be answered again, and a new answer gets a new prompt
+  # id: reusing one would have the box drop the new answer as a duplicate of an earlier one it did take.
   defp do_respond(%DevboxInstanceInteraction{state: :expired, id: id}, response, %User{} = user) do
     with {:ok, %{claim: claimed, thread: thread}} <- claim_late_answer(id, response, user),
       do: deliver_late_answer(claimed, thread, user)
@@ -468,7 +469,8 @@ defmodule Console.Devboxes.Threads do
         response: response,
         answered_by_id: user.id,
         answered_at: DateTime.utc_now(),
-        late_answer_pending_at: DateTime.utc_now()
+        late_answer_pending_at: DateTime.utc_now(),
+        late_answer_prompt_id: Ecto.UUID.generate()
       })
       |> Repo.update()
     end)
@@ -476,7 +478,7 @@ defmodule Console.Devboxes.Threads do
   end
 
   defp deliver_late_answer(%DevboxInstanceInteraction{} = claimed, thread, %User{} = user) do
-    case send_prompt(thread.id, late_answer(claimed, stored_response(claimed.response)), user, [], prompt_id: claimed.id) do
+    case send_prompt(thread.id, late_answer(claimed, stored_response(claimed.response)), user, [], prompt_id: claimed.late_answer_prompt_id) do
       {:ok, _} ->
         claimed
         |> DevboxInstanceInteraction.changeset(%{late_answer_pending_at: nil})
@@ -493,8 +495,8 @@ defmodule Console.Devboxes.Threads do
 
   @doc """
   Sends the prompts of late answers whose delivery was cut off (console restarted after claiming the answer, before
-  the box took the prompt), as whoever answered.  Each goes with the interaction's id as its prompt id, so one the box
-  did take isn't taken twice, and one that can't be sent is given back to be answered again.
+  the box took the prompt), as whoever answered.  Each goes with its claim's prompt id, so one the box did take isn't
+  taken twice, and one that can't be sent is given back to be answered again.
   """
   @spec deliver_late_answers() :: :ok
   def deliver_late_answers() do
@@ -521,7 +523,7 @@ defmodule Console.Devboxes.Threads do
     |> add_operation(:release, fn
       %{interaction: %DevboxInstanceInteraction{state: :answered, answered_by_id: ^by, answered_at: ^at} = interaction} ->
         interaction
-        |> DevboxInstanceInteraction.changeset(%{state: :expired, response: nil, answered_by_id: nil, answered_at: nil, late_answer_pending_at: nil})
+        |> DevboxInstanceInteraction.changeset(%{state: :expired, response: nil, answered_by_id: nil, answered_at: nil, late_answer_pending_at: nil, late_answer_prompt_id: nil})
         |> Repo.update()
       %{interaction: interaction} -> {:ok, interaction}
     end)

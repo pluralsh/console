@@ -377,8 +377,9 @@ defmodule Console.Devboxes.ThreadsTest do
       reject(Control.Test, :respond, 3)
       expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => text}], [], opts ->
         assert id == thread.id
-        # the interaction's id, so a resend after a restart isn't taken twice
-        assert opts[:prompt_id] == interaction.id
+        # the claim's own prompt id, so a resend after a restart isn't taken twice
+        assert opts[:prompt_id] == refetch(interaction).late_answer_prompt_id
+        assert opts[:prompt_id]
         assert text =~ ~s(Earlier you asked: "Rewrite the PR description?")
         assert text =~ "restarted"
         assert text =~ "My answer: PR body: Append a section"
@@ -407,14 +408,15 @@ defmodule Console.Devboxes.ThreadsTest do
         response: %{"action" => "accept", "content" => %{"question_0" => "Append a section"}},
         answered_by: thread.user,
         answered_at: claimed_at,
-        late_answer_pending_at: claimed_at
+        late_answer_pending_at: claimed_at,
+        late_answer_prompt_id: "prompt-a"
       )
       # claimed just now: its request may still be delivering it
       in_flight = insert(:devbox_instance_interaction, instance: thread.instance, session: thread, state: :answered,
         answered_by: thread.user, answered_at: Timex.now(), late_answer_pending_at: Timex.now())
       expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => text}], [], opts ->
         assert id == thread.id
-        assert opts[:prompt_id] == interaction.id
+        assert opts[:prompt_id] == "prompt-a"
         assert text =~ "My answer: PR body: Append a section"
         :ok
       end)
@@ -431,7 +433,8 @@ defmodule Console.Devboxes.ThreadsTest do
       thread = owned_thread()
       claimed_at = Timex.shift(Timex.now(), minutes: -10)
       interaction = insert(:devbox_instance_interaction, instance: thread.instance, session: thread, state: :answered,
-        response: %{"option_id" => "allow"}, answered_by: thread.user, answered_at: claimed_at, late_answer_pending_at: claimed_at)
+        response: %{"option_id" => "allow"}, answered_by: thread.user, answered_at: claimed_at, late_answer_pending_at: claimed_at,
+        late_answer_prompt_id: "prompt-a")
       expect(Control.Test, :send_prompt, fn _, _, _, _, _ -> {:error, "the box couldn't wake"} end)
 
       :ok = Threads.deliver_late_answers()
@@ -439,7 +442,18 @@ defmodule Console.Devboxes.ThreadsTest do
       released = refetch(interaction)
       assert released.state == :expired
       refute released.late_answer_pending_at
+      refute released.late_answer_prompt_id
       refute released.answered_by_id
+
+      # the box may have taken the first answer after all: a new one must not reuse its prompt id, or the box would
+      # drop it as a duplicate
+      expect(Control.Test, :send_prompt, fn _, _, _, _, opts ->
+        assert opts[:prompt_id]
+        refute opts[:prompt_id] == "prompt-a"
+        :ok
+      end)
+      {:ok, answered} = Threads.respond(interaction.id, %{option_id: "allow"}, thread.user)
+      assert answered.state == :answered
     end
 
     test "a late answer is claimed before its prompt waits on the box, and given back if the prompt fails" do
