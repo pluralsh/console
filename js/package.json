@@ -7,9 +7,10 @@
     "documentation"
   ],
   "scripts": {
-    "lint": "biome check console/src design-system/src documentation/src documentation/pages && oxlint console/src design-system/src documentation/src documentation/pages",
+    "lint": "biome check console/src design-system/src documentation/src documentation/pages && oxlint console/src design-system/src documentation/src documentation/pages && yarn lint:tokens",
     "lint:biome": "biome check console/src design-system/src documentation/src documentation/pages",
     "lint:oxlint": "oxlint console/src design-system/src documentation/src documentation/pages",
+    "lint:tokens": "node scripts/check-design-tokens.mjs",
     "fix": "yarn lint:oxlint --fix && yarn lint:biome --write",
     "test": "yarn workspace console test && yarn workspace @pluralsh/design-system test"
   },
