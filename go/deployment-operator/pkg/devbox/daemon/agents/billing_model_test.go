@@ -3,6 +3,8 @@ package agents
 import (
 	"testing"
 
+	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
+
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/acp"
 )
 
@@ -27,5 +29,15 @@ func TestModelFallback(t *testing.T) {
 		if got := modelFallback(c.o); got != c.want {
 			t.Errorf("modelFallback(%v) = %q, want %q", c.o, got, c.want)
 		}
+	}
+}
+
+func TestFailedSwitchRestoresLaunch(t *testing.T) {
+	m := New(Options{}) // no launcher: starting the new connection will fail
+	defer m.cancel()
+	agent := devboxv1.AgentType_AGENT_TYPE_CODEX
+	_, _, err := m.SetAgentBilling(t.Context(), &devboxv1.AgentLaunch{Agent: agent, Billing: devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION})
+	if err == nil || m.Launch(agent).GetBilling() != devboxv1.BillingMode_BILLING_MODE_PROXY {
+		t.Fatalf("failed switch left launch %v (err %v)", m.Launch(agent), err)
 	}
 }

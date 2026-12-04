@@ -124,21 +124,74 @@ func (g *Gateway) SetAgentBilling(ctx context.Context, req *devboxv1.SetAgentBil
 	if inst == nil {
 		return nil, errNotFound(req.GetInstanceId())
 	}
-	rec := inst.updateRequest(func(r *devboxv1.CreateInstanceRequest) {
-		r.Agents = slices.DeleteFunc(r.Agents, func(a *devboxv1.AgentLaunch) bool { return a.GetAgent() == req.GetAgent().GetAgent() })
-		r.Agents = append(r.Agents, req.GetAgent())
-	})
+	if !inst.op.TryLock() {
+		return nil, status.Error(codes.Aborted, "instance lifecycle operation in progress")
+	}
+	defer inst.op.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	if inst.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
+		return nil, status.Error(codes.Aborted, "billing switch pending until the instance is running")
+	}
+	agent := req.GetAgent().GetAgent()
+	var prev *devboxv1.AgentLaunch
+	setLaunch := func(l *devboxv1.AgentLaunch) Record {
+		return inst.updateRequest(func(r *devboxv1.CreateInstanceRequest) {
+			r.Agents = slices.DeleteFunc(r.Agents, func(a *devboxv1.AgentLaunch) bool {
+				if a.GetAgent() == agent && prev == nil {
+					prev = a
+				}
+				return a.GetAgent() == agent
+			})
+			if l != nil {
+				r.Agents = append(r.Agents, l)
+			}
+		})
+	}
+	rec := setLaunch(req.GetAgent())
 	if err := g.persist(ctx, &rec); err != nil {
-		return nil, errRecord(err)
+		return nil, status.Errorf(codes.Aborted, "persisting billing switch: %v", err)
 	}
 	// Billing selects the AI proxy or subscription rules, so the egress policy changes with it.
 	if err := g.applyEgress(ctx, inst); err != nil {
-		return nil, status.Errorf(codes.Unavailable, "%v", err)
+		return nil, status.Errorf(codes.Aborted, "applying billing egress: %v", err)
 	}
-	if inst.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
-		return &devboxv1.SetAgentBillingResponse{}, nil
+	resp, err := g.deps.Router.Daemon(inst.ActorID()).SetAgentBilling(ctx, req)
+	if err == nil {
+		return resp, nil
 	}
-	return g.deps.Router.Daemon(inst.ActorID()).SetAgentBilling(ctx, req)
+	if billingSwitchUndecided(err) {
+		return nil, status.Errorf(codes.Aborted, "daemon billing outcome is uncertain: %v", err)
+	}
+
+	// The daemon refused and kept its old launch; console restores its billing too, so put back the launch and
+	// the egress policy that goes with it.
+	rec = setLaunch(prev)
+	if perr := g.persist(context.WithoutCancel(ctx), &rec); perr != nil {
+		return nil, status.Errorf(codes.Aborted, "restoring billing launch after rejection: %v", perr)
+	} else if eerr := g.applyEgress(context.WithoutCancel(ctx), inst); eerr != nil {
+		return nil, status.Errorf(codes.Aborted, "restoring billing egress after rejection: %v", eerr)
+	}
+	return nil, err
+}
+
+// billingSwitchUndecided reports a failure that may have left the daemon switched, as console's Control.GRPC reads
+// it: a timeout or cancellation, or an Unavailable that isn't the daemon's own answer (an ErrorDetail message).
+func billingSwitchUndecided(err error) bool {
+	st := status.Convert(err)
+	switch st.Code() {
+	case codes.Aborted, codes.DeadlineExceeded, codes.Canceled, codes.Unknown, codes.Internal:
+		return true
+	case codes.Unavailable:
+		for _, d := range st.Details() {
+			if ed, ok := d.(*devboxv1.ErrorDetail); ok && ed.GetMessage() != "" {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // ---- threads and turns ----

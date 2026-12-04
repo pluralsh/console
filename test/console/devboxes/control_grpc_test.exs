@@ -16,6 +16,11 @@ defmodule Console.Devboxes.Control.GrpcTest do
 
     def resume_instance(_, _), do: raise(GRPC.RPCError, status: :unimplemented, message: "nope")
 
+    def set_agent_billing(%V1.SetAgentBillingRequest{instance_id: id}, _) do
+      status = if id == "canceled", do: :cancelled, else: :aborted
+      raise GRPC.RPCError, status: status, message: "billing outcome uncertain"
+    end
+
     def get_timeline(%V1.GetTimelineRequest{} = req, _) do
       send(:persistent_term.get({__MODULE__, :test}), {:timeline, req})
       %V1.GetTimelineResponse{}
@@ -121,6 +126,12 @@ defmodule Console.Devboxes.Control.GrpcTest do
 
     {:ok, _} = Grpc.get_timeline(inst, "s1", %{after: 0})
     assert_receive {:timeline, %V1.GetTimelineRequest{cursor: {:after_position, 0}}}
+  end
+
+  test "aborted and canceled billing switches remain uncertain over gRPC", %{inst: inst} do
+    for id <- ["aborted", "canceled"] do
+      assert {:error, :interrupted} = Grpc.call(inst.devbox.cluster_id, :set_agent_billing, %V1.SetAgentBillingRequest{instance_id: id})
+    end
   end
 
   test "unavailable maps to not connected", %{inst: inst} do

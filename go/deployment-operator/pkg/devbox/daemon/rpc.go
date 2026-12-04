@@ -393,6 +393,11 @@ func (d *Daemon) ListCommands(_ context.Context, req *devboxv1.ListCommandsReque
 }
 
 func (d *Daemon) SetAgentBilling(ctx context.Context, req *devboxv1.SetAgentBillingRequest) (*devboxv1.SetAgentBillingResponse, error) {
+	d.billingMu.Lock()
+	defer d.billingMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
 	launch := req.GetAgent()
 	if launch.GetAgent() == devboxv1.AgentType_AGENT_TYPE_UNSPECIFIED {
 		return nil, status.Error(codes.InvalidArgument, "agent is required")
@@ -409,7 +414,9 @@ func (d *Daemon) SetAgentBilling(ctx context.Context, req *devboxv1.SetAgentBill
 		return nil, err
 	}
 	d.initMu.Lock()
+	defer d.initMu.Unlock()
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.req != nil {
 		r := proto.Clone(d.req).(*devboxv1.InitializeRequest)
 		replaced := false
@@ -423,11 +430,9 @@ func (d *Daemon) SetAgentBilling(ctx context.Context, req *devboxv1.SetAgentBill
 		}
 		d.req = r
 		if err := d.saveInstanceLocked(); err != nil {
-			d.log.Warn("persist instance", "err", err)
+			return nil, status.Errorf(codes.Aborted, "persisting daemon billing: %v", err)
 		}
 	}
-	d.mu.Unlock()
-	d.initMu.Unlock()
 	return &devboxv1.SetAgentBillingResponse{Connection: conn, ThreadIds: threads}, nil
 }
 

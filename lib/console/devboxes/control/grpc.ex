@@ -37,6 +37,8 @@ defmodule Console.Devboxes.Control.Grpc do
   @unimplemented GRPC.Status.unimplemented()
   @internal GRPC.Status.internal()
   @deadline_exceeded GRPC.Status.deadline_exceeded()
+  @aborted GRPC.Status.aborted()
+  @cancelled GRPC.Status.cancelled()
   # safe to send again when the connection drops before they answer
   @retryable ~w(
     resume_instance resume_thread open_stream get_timeline get_sessions list_threads list_commands
@@ -439,9 +441,13 @@ defmodule Console.Devboxes.Control.Grpc do
     with {:ok, channel} <- connect(),
          {:ok, metadata} <- Auth.control_metadata(cluster_id) do
       apply(Stub, rpc, [channel, req, [metadata: metadata, timeout: timeout]])
-      |> result()
+      |> rpc_result(rpc)
     end
   end
+
+  defp rpc_result({:error, %GRPC.RPCError{status: status}}, :set_agent_billing) when status in [@aborted, @cancelled],
+    do: {:error, :interrupted}
+  defp rpc_result(res, _), do: result(res)
 
   defp connect() do
     with {:ok, channel} <- GRPC.Client.Connection.get_channel(__MODULE__),

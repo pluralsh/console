@@ -1003,6 +1003,7 @@ func (m *Manager) ListCommands(ref *devboxv1.ThreadRef, sessionID string) ([]*de
 func (m *Manager) SetAgentBilling(ctx context.Context, launch *devboxv1.AgentLaunch) (*devboxv1.AgentConnection, []string, error) {
 	agent := launch.GetAgent()
 	m.mu.Lock()
+	previous := m.launchForLocked(agent)
 	m.launches[agent] = launch
 	old := m.conns[agent]
 	var threads []*thread
@@ -1026,6 +1027,11 @@ func (m *Manager) SetAgentBilling(ctx context.Context, launch *devboxv1.AgentLau
 	}
 	c, err := m.connection(ctx, agent)
 	if err != nil {
+		m.mu.Lock()
+		if m.launches[agent] == launch {
+			m.launches[agent] = previous
+		}
+		m.mu.Unlock()
 		return nil, nil, ToStatus(err)
 	}
 	sort.Slice(threads, func(i, j int) bool { return threads[i].id < threads[j].id })

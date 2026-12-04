@@ -73,6 +73,9 @@ type instanceFile struct {
 
 // Daemon is the running daemon.
 type Daemon struct {
+	// billingMu serializes a switch with recovery after the caller loses its reply.
+	billingMu sync.Mutex
+
 	devboxv1.UnimplementedDaemonServer
 
 	cfg    Config

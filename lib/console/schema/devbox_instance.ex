@@ -242,6 +242,28 @@ defmodule Console.Schema.DevboxInstance do
     from(i in query, where: i.user_id == ^user_id)
   end
 
+  def pending_billing_switches do
+    from(i in live(),
+      where: fragment("jsonb_path_exists(?, '$.* \\? (@.switching == true)')", i.agent_billing),
+      select: i.id)
+  end
+
+  # Serialize switches without holding a transaction while the daemon calls back for credentials.
+  def with_billing_lock(id, fun) do
+    key = :erlang.phash2({:devbox_agent_billing, String.downcase(id)})
+    Console.Repo.checkout(fn ->
+      case Console.Repo.query!("SELECT pg_try_advisory_lock($1)", [key]).rows do
+        [[false]] -> {:error, "another billing switch is in progress; retry after it finishes"}
+        [[true]] ->
+          try do
+            fun.()
+          after
+            Console.Repo.query!("SELECT pg_advisory_unlock($1)", [key])
+          end
+      end
+    end, timeout: :timer.minutes(2))
+  end
+
   @valid ~w(name agent requested_model repositories config_options agent_billing max_running_threads status
             status_reason actor_ref template_revision image_digest restore_fidelity foreground_state viewers
             viewer_lease_until keep_awake_until keep_awake_by_id awake_since index_revision status_generation
