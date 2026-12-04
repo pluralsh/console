@@ -37,31 +37,28 @@ versions:
   summary:
     helm_changes: ''
     chart_updates: []
-    features: ['Modernized fs-backup to a micro-service architecture, improving robustness
-        (survives node-agent restarts), adding concurrency control, cancel/resume,
-        and smoothing resource usage.', fs-backup now supports Windows workloads by
-        allowing data mover pods to run on Windows nodes., 'Beta support for Kubernetes
-        VolumeGroupSnapshot for both CSI snapshot backup and CSI snapshot data movement,
-        enabling crash-consistent multi-volume snapshots.', 'PriorityClass support
-        across Velero components (server, node-agent, data movers, maintenance jobs)
-        for better scheduling control.', 'Data mover scalability/resiliency improvements:
-        configurable node-agent PrepareQueueLength to avoid excessive Pending pods;
-        data movements can resume after node-agent restart and cancel orphaned work;
-        restore node-selection parity with backup and per-storage-class node selection.',
-      'Resource policy enhancements: reusable include/exclude filters via includeExcludePolicy
-        in resource policy ConfigMaps.', 'Operational improvements: BSL availability
-        gauge metric and stronger BSL status checks during backup/restore; imagePullSecrets
-        inheritance for data mover/maintenance pods; parameterized kubelet mount path;
-        optional disabling of node-agent hostPath mount; broader tolerations support
-        for data movers; s390x binary support.']
-    breaking_changes: ['Restic uploader path removed: --uploader-type=restic is no
-        longer valid for installation/backup creation. Restores from existing Restic
-        backups remain supported until v1.19.', Repository maintenance job settings
-        removed from Velero server flags; must be configured via the repository maintenance
-        job ConfigMap (flags like --keep-latest-maintenance-jobs and maintenance job
-        resource request/limit flags are removed)., 'PVC restore behavior change:
-        selected-node annotation is always removed when no node mapping exists (previously
-        it could be preserved if the node existed).']
+    features: ['Modernized fs-backup to a micro-service architecture, improving concurrency
+        control, cancel/resume behavior, resilience across node-agent restarts, and
+        more stable resource usage.', 'fs-backup now supports Windows clusters by
+        running data mover pods on Windows nodes, enabling full backup/restore scenarios
+        for Windows workloads.', Adds (beta) support for Kubernetes VolumeGroupSnapshots
+        for both CSI snapshot backups and CSI snapshot data movement to improve write-order
+        consistency across multiple volumes., 'Adds PriorityClass support across Velero
+        components (server, node-agent, data mover pods, and repository maintenance
+        jobs) so you can control scheduling/eviction priority.', 'Improves scalability/resiliency
+        of data movers by adding node-agent PrepareQueueLength to limit pending data
+        mover pod creation, restart survival/resume, and node-selection for restore
+        (including per-storage-class selection).', Adds reusable include/exclude policy
+        support in resource policy ConfigMaps (in addition to volumePolicy) to share
+        resource filters across backups.]
+    breaking_changes: [Restic uploader type is removed in v1.17; `--uploader-type=restic`
+        is no longer valid for new backups (restic-path restores remain supported
+        until v1.19)., 'Repository maintenance job configuration flags were removed
+        from the Velero server CLI (`--keep-latest-maintenance-jobs`, `--maintenance-job-*-request/limit`)
+        and must be provided via the repository maintenance job ConfigMap (with some
+        CLI fallback noted).', 'PVC restore behavior changed: Velero now always removes
+        the `selected-node` annotation during PVC restore when no node mapping exists;
+        previously it could be preserved if the node existed.']
   chart_version: 11.4.0
   images: ['docker.io/bitnamilegacy/kubectl:1.37', 'docker.io/velero/velero:v1.17.1']
 - version: 1.17.0
@@ -116,28 +113,44 @@ versions:
   incompatibilities: []
   summary:
     helm_changes: ''
-    chart_updates: []
-    features: ['Windows cluster support: Velero server/node-agent, data mover pods,
-        and maintenance jobs can run on Windows nodes and back up/restore Windows
-        workloads (with stated limitations).', 'Parallel ItemBlock backup: Velero
-        can now back up ItemBlocks concurrently to improve throughput; controlled
-        by new server flag `--item-block-worker-count` (default 1).', 'Data mover
-        restore scalability: new node-agent config flag `ignoreDelayBinding` lets
-        WaitForFirstConsumer restores spread across nodes rather than being constrained
-        to the attached node.', 'Improved observability for data mover: more status/error
-        logging for intermediate objects and cleanup failures (enabled by default).',
-      'CSI snapshot usability improvement: VolumeSnapshotContent objects that were
-        previously retained are no longer included in backups, reducing unnecessary
-        sync/restore noise.', 'BackupRepository maintenance resiliency/observability:
-        new `RecentMaintenance` history in BackupRepository CR status, maintenance
-        recapture after server restart, skip maintenance/init for readOnly BSLs, and
-        configurable `fullMaintenanceInterval` (normal/fast/eager GC).', 'VolumePolicy
-        enhancement: can filter volumes by PVC labels (and additional CSI PV VolumeAttributes
-        properties).', Object-level resource status restore control via per-object
-        annotation `velero.io/restore-status`., 'Velero restore helper binaries consolidated:
-        `velero`, `velero-helper`, and `velero-restore-helper` are now included in
-        the single `velero/velero` image.']
-    breaking_changes: []
+    chart_updates: ["**Runtime/dependency bumps**: Go runtime updated from **1.22.8\
+        \ \u2192 1.23.7** and **kopia 0.17.0 \u2192 0.19.0** (may affect plugin compatibility\
+        \ and performance characteristics).", '**Image contents change**: `velero-restore-helper`
+        is now bundled into the main Velero image (single image includes `velero`,
+        `velero-helper`, `velero-restore-helper`).', '**New/updated flags & configs**:
+        adds `--item-block-worker-count` server/install flag; adds `ignoreDelayBinding`
+        option in the **node-agent config**; adds `fullMaintenanceInterval` in **backup-repository
+        configuration** configmap; extends volume policy selection to include **PVC
+        label selectors**; introduces per-object restore status control via `velero.io/restore-status`
+        annotation.', '**Behavior changes**: CSI snapshot backups no longer retain
+        `VolumeSnapshotContent` in backups (reduces cross-cluster sync/restore noise);
+        maintenance no longer runs/initializes repositories when BSL is readOnly;
+        maintenance jobs are recaptured after server restarts; enhanced diagnostics
+        for data mover cleanup/expose failures.', '**Platform support expansion**:
+        adds Windows/hybrid cluster support impacting node-agent, data mover pods,
+        and maintenance jobs scheduling/tolerations.']
+    features: ['Windows/hybrid cluster support for Velero, including node-agent, data
+        mover pods, and maintenance jobs on Windows nodes, plus built-in data mover
+        support for Windows workloads.', Parallel Item Block backup processing with
+        configurable worker pool via `--item-block-worker-count` to improve backup
+        throughput on large resource sets., Data mover restore scalability improvement
+        for WaitForFirstConsumer volumes via `ignoreDelayBinding` to spread restores
+        across nodes., Improved data mover observability with additional intermediate
+        object status/error logging during failures and cleanup., CSI snapshot usability
+        improvement by excluding retained `VolumeSnapshotContent` objects from backups
+        (avoids syncing/restoring unnecessary CSI artifacts)., 'Backup repository
+        maintenance resiliency/observability improvements: `RecentMaintenance` history,
+        restart recapture, and new maintenance interval tuning via `fullMaintenanceInterval`
+        (normal/fast/eager GC).', Volume Policy enhancement to filter volumes by PVC
+        labels., Per-object resource status restore control using `velero.io/restore-status`
+        annotation., Velero restore helper binary merged into the main Velero image
+        to simplify image management.]
+    breaking_changes: ['If you relied on `VolumeSnapshotContent` objects being retained
+        in backups (e.g., for cross-cluster workflows), v1.16 changes this behavior
+        by removing them from backups.', 'Parallel Item Block processing can change
+        execution ordering/timing (hooks run in parallel within ItemBlocks), which
+        may surface race conditions in custom hooks or tooling that assumed serial
+        behavior.']
   chart_version: 10.1.3
   images: ['docker.io/bitnamilegacy/kubectl:1.37', 'velero/velero:v1.16.2']
 - version: 1.15.0
@@ -148,31 +161,30 @@ versions:
   summary:
     helm_changes: ''
     chart_updates: []
-    features: ['Data mover micro service for CSI Snapshot Data Movement moves transfer
-        work from node-agent pods to dedicated backup/restore pods, improving security
-        (no hostPath), per-operation resource tuning, isolation, and resilience.',
-      'Introduces Item Block concepts and the ItemBlockAction (IBA) plugin type with
-        built-in IBAs for Pods and PVCs, enabling future concurrent backup processing
-        (workflows are still single-threaded in v1.15).', Adds node selection for
-        repository maintenance jobs via a new repository maintenance configuration
-        ConfigMap., 'Adds backup PVC configuration via a ConfigMap, including optional
-        read-only mounts to speed expose on some storage backends (e.g., Ceph) and
-        ability to set a different StorageClass for backup PVCs.', Adds backup repository
-        cache size configuration per repository via a new ConfigMap to prevent eviction
-        due to ephemeral storage usage., 'Performance improvements: fixes a server
-        memory leak after plugin calls; propagates client-qps/client-burst settings
-        to plugins; includes Kopia upstream improvements to reduce high memory usage
-        during maintenance on large repos.']
-    breaking_changes: ['Restic uploader path for fs-backup enters deprecation: backups/restores
-        still succeed but emit warnings when restic is selected or used; plan migration
-        toward kopia-based flows.', node-agent configuration ConfigMap name is no
-        longer fixed; if you customize it you must set the node-agent server parameter
-        `node-agent-configmap` to match., 'Repository maintenance job tuning flags
-        are effectively moved to a repository maintenance configuration ConfigMap
-        (flags remain for backward compatibility, but ConfigMap values take precedence
-        when both are set).', "The \u201CChanging PVC selected-node\u201D feature\
-        \ is deprecated and will be removed in a future release; avoid relying on\
-        \ it going forward."]
+    features: ['Data mover micro service: CSI snapshot data movement now runs in dedicated
+        backup/restore pods instead of node-agent pods, improving security (no hostPath),
+        resilience, and per-operation resource tuning.', 'Item Block concepts and
+        new ItemBlockAction (IBA) plugin type to group related resources (built-in
+        for Pods/PVCs, extensible). Concurrency of item blocks is not enabled yet
+        but groundwork is in place.', 'Node selection for repository maintenance jobs
+        via a new repository maintenance configMap, allowing you to steer maintenance
+        workloads to specific nodes.', BackupPVC configuration via configMap to (a)
+        mount backup PVCs read-only for faster exposes on some storage backends and
+        (b) choose a different StorageClass for backup PVCs., Backup repository cache
+        limit configuration per repository via a new backup repository configMap to
+        avoid eviction from ephemeral storage pressure., 'Performance fixes: server
+        memory leak after plugin calls fixed; client QPS/burst settings are passed
+        through to plugins; Kopia upstream improvements reduce memory usage for large
+        repos/maintenance.']
+    breaking_changes: ['Restic is now deprecated for fs-backup: workflows still succeed
+        but emit warnings when restic is selected/used; plan migration to kopia/uploader
+        defaults over time.', node-agent configMap name is no longer fixed; if you
+        use a non-default name you must pass it via the node-agent server parameter
+        `node-agent-configmap`., Repository maintenance job settings are moving from
+        Velero server flags to the repository maintenance job configuration configMap;
+        configMap values take precedence when both are set (flags remain for backward
+        compatibility)., The 'changing PVC selected-node' feature is deprecated and
+        should not be relied on; it will be removed in a future release.]
   chart_version: 8.7.2
   images: ['docker.io/bitnami/kubectl:1.37', 'velero/velero:v1.15.2']
 - version: 1.14.0

@@ -52,13 +52,16 @@ defmodule Console.Devboxes.AgentCredentialsTest do
 
     test "codex bundles carry their account metadata" do
       user = insert(:user)
-      id_token = jwt(%{"email" => "dev@example.com", "https://api.openai.com/auth" => %{"chatgpt_plan_type" => "pro", "chatgpt_account_id" => "acct-1"}})
+      exp = DateTime.utc_now() |> DateTime.add(3600) |> DateTime.to_unix()
+      id_token = jwt(%{"email" => "dev@example.com", "exp" => exp, "https://api.openai.com/auth" => %{"chatgpt_plan_type" => "pro", "chatgpt_account_id" => "acct-1"}})
       secret = Jason.encode!(%{"tokens" => %{"access_token" => "at", "refresh_token" => "rt", "id_token" => id_token, "account_id" => "acct-1"}})
 
       {:ok, cred} = AgentCredentials.link(%{kind: :codex_chatgpt_auth, secret: secret}, user)
 
       assert cred.metadata["plan"] == "pro"
       assert cred.metadata["account_id"] == "acct-1"
+      # the refresh token outlives the hour-long id_token, so the login doesn't expire with it
+      refute cred.expires_at
     end
   end
 
@@ -136,7 +139,9 @@ defmodule Console.Devboxes.AgentCredentialsTest do
   describe "update/2" do
     setup do
       user = insert(:user)
-      cred = insert(:agent_credential, user: user, provider: :codex, kind: :codex_chatgpt_auth, secret: bundle("a"))
+      # linked before auth.json logins stopped taking the id_token's expiry
+      cred = insert(:agent_credential, user: user, provider: :codex, kind: :codex_chatgpt_auth, secret: bundle("a"),
+                                       expires_at: Timex.now() |> Timex.shift(hours: 1))
       holder = insert(:devbox_instance, user: user, agent_billing: launch(:codex, cred))
       other = insert(:devbox_instance, user: user, agent_billing: launch(:codex, cred))
       {:ok, _} = AgentCredentials.deliver(holder, :codex)
@@ -152,6 +157,7 @@ defmodule Console.Devboxes.AgentCredentialsTest do
 
       assert current.version == 2
       assert refetch(cred).secret == bundle("b")
+      refute refetch(cred).expires_at
       assert_receive {:pushed, id, %{version: 2, refresh_lease_holder: false}}
       assert id == other.id
     end
@@ -273,6 +279,30 @@ defmodule Console.Devboxes.AgentCredentialsTest do
       refute Billing.subscription?(inst, :claude)
 
       {:error, _} = Devboxes.set_agent_billing(inst.id, %{agent: :claude, billing: :proxy}, insert(:user))
+    end
+
+    test "a switch the gateway rejects keeps the old billing" do
+      %{inst: inst} = subscribed(:claude)
+      expect(Control.Test, :set_agent_billing, fn _, %{billing: :proxy} -> {:error, "gateway unavailable"} end)
+
+      {:error, _} = Devboxes.set_agent_billing(inst.id, %{agent: :claude, billing: :proxy}, inst.user)
+      assert Billing.subscription?(Console.Repo.get!(Console.Schema.DevboxInstance, inst.id), :claude)
+    end
+
+    test "a rejected switch keeps another agent's switch made meanwhile" do
+      %{inst: inst} = subscribed(:claude)
+      codex = %{"billing" => "subscription", "credential_id" => "cred", "credential_kind" => "codex_chatgpt_auth"}
+      expect(Control.Test, :set_agent_billing, fn _, %{billing: :proxy} ->
+        # another request switches codex while this call is in flight
+        cur = Console.Repo.get!(Console.Schema.DevboxInstance, inst.id)
+        cur |> Ecto.Changeset.change(agent_billing: Map.put(cur.agent_billing, "codex", codex)) |> Console.Repo.update!()
+        {:error, "gateway unavailable"}
+      end)
+
+      {:error, _} = Devboxes.set_agent_billing(inst.id, %{agent: :claude, billing: :proxy}, inst.user)
+      after_ = Console.Repo.get!(Console.Schema.DevboxInstance, inst.id)
+      assert Billing.subscription?(after_, :claude)
+      assert after_.agent_billing["codex"] == codex
     end
   end
 

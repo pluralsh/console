@@ -100,7 +100,8 @@ defmodule Console.Devboxes.AgentCredentials do
   def shape(:codex_chatgpt_auth, json) do
     case Jason.decode(json) do
       {:ok, %{"tokens" => %{"access_token" => at, "refresh_token" => rt} = tokens}} when is_binary(at) and is_binary(rt) ->
-        {:ok, %{"account_id" => tokens["account_id"]} |> Console.drop_nils() |> Map.merge(jwt_meta(tokens["id_token"]))}
+        # the id_token's exp is about an hour off; the refresh token keeps the login alive past it
+        {:ok, %{"account_id" => tokens["account_id"]} |> Console.drop_nils() |> Map.merge(Map.delete(jwt_meta(tokens["id_token"]), "exp"))}
       {:ok, _} -> {:error, "a Codex auth.json needs tokens.access_token and tokens.refresh_token (sign in with `codex login`)"}
       _ -> {:error, "a Codex auth.json must be valid JSON"}
     end
@@ -311,7 +312,8 @@ defmodule Console.Devboxes.AgentCredentials do
     with {:ok, cred} <- AgentCredential.refresh_changeset(cred, %{
                           secret: bundle,
                           metadata: Map.merge(cred.metadata || %{}, meta),
-                          expires_at: meta_expiry(meta) || cred.expires_at,
+                          # auth.json logins carry no expiry of their own (see shape/2)
+                          expires_at: nil,
                           last_refreshed_at: refreshed_at || now
                         }) |> Repo.update(),
          {:ok, cred} <- AgentCredential.lease_changeset(cred, %{lease_expires_at: DateTime.add(now, @lease_ttl, :second)}) |> Repo.update(),

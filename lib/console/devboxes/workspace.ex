@@ -37,6 +37,7 @@ defmodule Console.Devboxes.Workspace do
 
   defp validate_stream(:preview, %{port: port}) when is_integer(port) and port > 0 and port < 65_536, do: :ok
   defp validate_stream(:preview, _), do: {:error, "a preview stream needs a port between 1 and 65535"}
+  defp validate_stream(:vnc, %{url: "about:blank"}), do: :ok
   defp validate_stream(:vnc, %{url: url}) when is_binary(url) do
     case URI.new(url) do
       {:ok, %URI{scheme: scheme, host: host}} when scheme in ~w(http https) and is_binary(host) and host != "" -> :ok
