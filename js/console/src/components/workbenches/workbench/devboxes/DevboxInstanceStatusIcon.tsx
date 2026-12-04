@@ -4,6 +4,7 @@ import {
   DevboxInstanceStatus,
   DevboxInstanceTinyFragment,
 } from 'generated/graphql'
+import { useId } from 'react'
 import styled, {
   css,
   DefaultTheme,
@@ -110,17 +111,27 @@ export function conditionColor(
   }
 }
 
+// Squared like the workbench's buttons: a rounded-square outline with a
+// rounded square inside it, filled as far as the pie would be (a wedge clipped
+// to the inner square).
 const VIEWBOX = 14
 const CENTER = VIEWBOX / 2
-const RING = 6 // ring radius, drawn with a 1.5 stroke
-const PIE = 4 // the fill's radius, leaving a hairline gap inside the ring
+const STROKE = 1.5
+// the outline, inset half its stroke so it isn't clipped
+const OUTER = STROKE / 2
+const OUTER_SIZE = VIEWBOX - STROKE
+// the fill, leaving a hairline gap inside the outline
+const INNER = 3.5
+const INNER_SIZE = VIEWBOX - 2 * INNER
+// past the inner square's corners, so a wedge covers them
+const WEDGE = 6
 
 // the wedge from 12 o'clock clockwise through `fill` of a turn
 function wedge(fill: number) {
   const angle = fill * 2 * Math.PI
-  const x = CENTER + PIE * Math.sin(angle)
-  const y = CENTER - PIE * Math.cos(angle)
-  return `M ${CENTER} ${CENTER} L ${CENTER} ${CENTER - PIE} A ${PIE} ${PIE} 0 ${fill > 0.5 ? 1 : 0} 1 ${x} ${y} Z`
+  const x = CENTER + WEDGE * Math.sin(angle)
+  const y = CENTER - WEDGE * Math.cos(angle)
+  return `M ${CENTER} ${CENTER} L ${CENTER} ${CENTER - WEDGE} A ${WEDGE} ${WEDGE} 0 ${fill > 0.5 ? 1 : 0} 1 ${x} ${y} Z`
 }
 
 export function DevboxInstanceStatusIcon({
@@ -140,6 +151,11 @@ export function DevboxInstanceStatusIcon({
       : instanceCondition(instance)
   const color = conditionColor(theme, condition)
   const { fill, spin, dashed } = GLYPH[condition]
+  // react's ids carry characters url(#…) references choke on
+  const clipId = `devbox-status-${useId().replace(/[^\w-]/g, '')}`
+  // the buttons' radius, in the icon's own units; the fill's scaled to match
+  const outerRadius = (theme.borderRadiuses.medium * VIEWBOX) / size
+  const innerRadius = outerRadius * (INNER_SIZE / OUTER_SIZE)
   const label = CONDITION_LABEL[condition]
 
   return (
@@ -156,27 +172,44 @@ export function DevboxInstanceStatusIcon({
         viewBox={`0 0 ${VIEWBOX} ${VIEWBOX}`}
         fill="none"
       >
-        <circle
-          cx={CENTER}
-          cy={CENTER}
-          r={RING}
+        <defs>
+          <clipPath id={clipId}>
+            <rect
+              x={INNER}
+              y={INNER}
+              width={INNER_SIZE}
+              height={INNER_SIZE}
+              rx={innerRadius}
+            />
+          </clipPath>
+        </defs>
+        <rect
+          x={OUTER}
+          y={OUTER}
+          width={OUTER_SIZE}
+          height={OUTER_SIZE}
+          rx={outerRadius}
           stroke={color}
-          strokeWidth={1.5}
+          strokeWidth={STROKE}
           strokeDasharray={dashed ? '1.4 1.6' : undefined}
         />
         {fill >= 1 ? (
-          <circle
-            cx={CENTER}
-            cy={CENTER}
-            r={PIE}
+          <rect
+            x={INNER}
+            y={INNER}
+            width={INNER_SIZE}
+            height={INNER_SIZE}
+            rx={innerRadius}
             fill={color}
           />
         ) : fill > 0 ? (
-          <WedgeSC
-            d={wedge(fill)}
-            fill={color}
-            $spin={!!spin}
-          />
+          <g clipPath={`url(#${clipId})`}>
+            <WedgeSC
+              d={wedge(fill)}
+              fill={color}
+              $spin={!!spin}
+            />
+          </g>
         ) : null}
       </SvgSC>
     </Tooltip>

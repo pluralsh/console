@@ -63,9 +63,9 @@ describe('DevboxInstanceStatusIcon', () => {
       instance(DevboxInstanceStatus.Suspended)
     )
     // asleep: a dashed ring alone
-    expect(suspended.querySelectorAll('path, circle')).toHaveLength(1)
+    expect(suspended.querySelectorAll('svg > rect, path')).toHaveLength(1)
     expect(
-      suspended.querySelector('circle')?.getAttribute('stroke-dasharray')
+      suspended.querySelector('svg > rect')?.getAttribute('stroke-dasharray')
     ).toBeTruthy()
 
     // ended, stopped or completed: filled
@@ -74,13 +74,15 @@ describe('DevboxInstanceStatusIcon', () => {
       DevboxInstanceStatus.Completed,
     ]) {
       const { container } = renderIcon(instance(status))
-      expect(container.querySelectorAll('circle')).toHaveLength(2)
+      expect(container.querySelectorAll('svg > rect')).toHaveLength(2)
     }
 
     const { container: running } = renderIcon(
       instance(DevboxInstanceStatus.Running)
     )
-    expect(running.querySelectorAll('circle')).toHaveLength(2)
+    expect(running.querySelectorAll('svg > rect')).toHaveLength(2)
+    // squared like the workbench's buttons
+    expect(running.querySelector('svg > rect')?.getAttribute('rx')).toBe('3')
 
     const { container: needsYou } = renderIcon(
       instance(
