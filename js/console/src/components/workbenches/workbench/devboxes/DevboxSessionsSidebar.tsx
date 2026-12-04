@@ -74,7 +74,7 @@ export function DevboxSessionsSidebar({
         />
       ) : (
         <HintSC>
-          Pick a devbox to start an instance, then open sessions in it.
+          Sessions will show up here once your devbox is running.
         </HintSC>
       )}
     </WrapperSC>
