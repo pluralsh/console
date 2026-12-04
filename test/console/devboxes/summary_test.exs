@@ -153,6 +153,23 @@ defmodule Console.Devboxes.SummaryTest do
       assert ids_equal(Summary.pollable(10), [due])
     end
 
+    test "a live box that was never summarized is polled once it has a titled thread, scheduled or not" do
+      unscheduled = owned_instance(status: :suspended)
+      insert(:devbox_instance_session, instance: unscheduled, title: "from before scheduling")
+      ended = owned_instance(status: :completed)
+      insert(:devbox_instance_session, instance: ended, title: "t")
+      untitled = owned_instance()
+      insert(:devbox_instance_session, instance: untitled, title: nil)
+      summarized = owned_instance(summarized_at: Timex.now(), summary: "done")
+      insert(:devbox_instance_session, instance: summarized, title: "t")
+
+      assert ids_equal(Summary.pollable(10), [unscheduled])
+
+      summarizes(fn _ -> {"long", "short"} end)
+      {:ok, _} = Summary.summarize_due(unscheduled)
+      assert Summary.pollable(10) == []
+    end
+
     @tag :ai_disabled
     test "nothing is polled without AI enabled" do
       inst = owned_instance(next_summary_at: Timex.shift(Timex.now(), minutes: -1))

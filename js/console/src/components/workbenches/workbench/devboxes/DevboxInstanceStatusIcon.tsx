@@ -1,20 +1,15 @@
-import {
-  CheckOutlineIcon,
-  ErrorIcon,
-  MoonIcon,
-  PlayIcon,
-  Spinner,
-  StopIcon,
-  Tooltip,
-  WarningIcon,
-} from '@pluralsh/design-system'
+import { Tooltip } from '@pluralsh/design-system'
 import {
   DevboxForegroundState,
   DevboxInstanceStatus,
   DevboxInstanceTinyFragment,
 } from 'generated/graphql'
-import { ComponentType } from 'react'
-import styled, { DefaultTheme, useTheme } from 'styled-components'
+import styled, {
+  css,
+  DefaultTheme,
+  keyframes,
+  useTheme,
+} from 'styled-components'
 import { RESUMING_REASON } from './devboxIdle'
 
 type StatusInput = Pick<
@@ -60,36 +55,33 @@ export function instanceCondition(i: StatusInput): DevboxInstanceCondition {
 }
 
 export const CONDITION_LABEL: Record<DevboxInstanceCondition, string> = {
-  needsYou: 'needs you',
-  running: 'running',
-  starting: 'starting',
-  resuming: 'resuming',
-  snapshotting: 'snapshotting',
-  suspended: 'suspended',
-  completed: 'completed',
-  stopped: 'stopped',
-  failed: 'failed',
+  needsYou: 'Needs you',
+  running: 'Running',
+  starting: 'Starting',
+  resuming: 'Resuming',
+  snapshotting: 'Snapshotting',
+  suspended: 'Suspended',
+  completed: 'Completed',
+  stopped: 'Stopped',
+  failed: 'Failed',
 }
 
-// in-flight conditions spin instead of showing an icon
-const SPINNING = new Set<DevboxInstanceCondition>([
-  'starting',
-  'resuming',
-  'snapshotting',
-])
-
-const ICONS: Partial<
-  Record<
-    DevboxInstanceCondition,
-    ComponentType<{ size?: number; color?: string }>
-  >
+// Linear-style: a ring with a pie filled in to show how far along the box is
+// toward running, its color saying what kind of state it's in. Waking states
+// spin their wedge.
+const GLYPH: Record<
+  DevboxInstanceCondition,
+  { fill: number; spin?: boolean; dashed?: boolean }
 > = {
-  needsYou: WarningIcon,
-  running: PlayIcon,
-  suspended: MoonIcon,
-  completed: CheckOutlineIcon,
-  stopped: StopIcon,
-  failed: ErrorIcon,
+  suspended: { fill: 0 },
+  starting: { fill: 0.25, spin: true },
+  resuming: { fill: 0.25, spin: true },
+  snapshotting: { fill: 0.5 },
+  needsYou: { fill: 0.75 },
+  running: { fill: 1 },
+  completed: { fill: 1 },
+  failed: { fill: 1 },
+  stopped: { fill: 0, dashed: true },
 }
 
 export function conditionColor(
@@ -100,60 +92,109 @@ export function conditionColor(
     case 'needsYou':
       return theme.colors['icon-warning']
     case 'running':
-    case 'snapshotting':
       return theme.colors['icon-success']
     case 'starting':
     case 'resuming':
+    case 'snapshotting':
       return theme.colors['icon-info']
     case 'failed':
       return theme.colors['icon-danger']
+    case 'completed':
+      return theme.colors['icon-light']
     default:
       return theme.colors['icon-xlight']
   }
 }
 
+const VIEWBOX = 14
+const CENTER = VIEWBOX / 2
+const RING = 6 // ring radius, drawn with a 1.5 stroke
+const PIE = 4 // the fill's radius, leaving a hairline gap inside the ring
+
+// the wedge from 12 o'clock clockwise through `fill` of a turn
+function wedge(fill: number) {
+  const angle = fill * 2 * Math.PI
+  const x = CENTER + PIE * Math.sin(angle)
+  const y = CENTER - PIE * Math.cos(angle)
+  return `M ${CENTER} ${CENTER} L ${CENTER} ${CENTER - PIE} A ${PIE} ${PIE} 0 ${fill > 0.5 ? 1 : 0} 1 ${x} ${y} Z`
+}
+
 export function DevboxInstanceStatusIcon({
   instance,
-  size = 12,
+  resuming = false,
+  size = 14,
 }: {
   instance: StatusInput
+  // a resume asked for that the server hasn't reported yet
+  resuming?: boolean
   size?: number
 }) {
   const theme = useTheme()
-  const condition = instanceCondition(instance)
+  const condition =
+    resuming && instance.status === DevboxInstanceStatus.Suspended
+      ? 'resuming'
+      : instanceCondition(instance)
   const color = conditionColor(theme, condition)
-  const Icon = ICONS[condition]
+  const { fill, spin, dashed } = GLYPH[condition]
+  const label = CONDITION_LABEL[condition]
 
   return (
     <Tooltip
-      label={CONDITION_LABEL[condition]}
+      label={label}
       placement="top"
     >
-      <IconWrapSC
-        aria-label={CONDITION_LABEL[condition]}
-        $size={size}
+      <SvgSC
+        role="img"
+        aria-label={label}
+        data-condition={condition}
+        width={size}
+        height={size}
+        viewBox={`0 0 ${VIEWBOX} ${VIEWBOX}`}
+        fill="none"
       >
-        {SPINNING.has(condition) || !Icon ? (
-          <Spinner
-            size={size - 2}
-            color={color}
+        <circle
+          cx={CENTER}
+          cy={CENTER}
+          r={RING}
+          stroke={color}
+          strokeWidth={1.5}
+          strokeDasharray={dashed ? '1.4 1.6' : undefined}
+        />
+        {fill >= 1 ? (
+          <circle
+            cx={CENTER}
+            cy={CENTER}
+            r={PIE}
+            fill={color}
           />
-        ) : (
-          <Icon
-            size={size}
-            color={color}
+        ) : fill > 0 ? (
+          <WedgeSC
+            d={wedge(fill)}
+            fill={color}
+            $spin={!!spin}
           />
-        )}
-      </IconWrapSC>
+        ) : null}
+      </SvgSC>
     </Tooltip>
   )
 }
 
-const IconWrapSC = styled.span<{ $size: number }>(({ $size }) => ({
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  flexShrink: 0,
-  width: $size,
-  height: $size,
-}))
+const rotate = keyframes`
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+`
+
+const SvgSC = styled.svg({ display: 'block', flexShrink: 0 })
+
+const spinning = css`
+  animation: ${rotate} 1s linear infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+`
+
+const WedgeSC = styled.path<{ $spin: boolean }>`
+  transform-origin: ${CENTER}px ${CENTER}px;
+  transform-box: view-box;
+  ${({ $spin }) => $spin && spinning}
+`

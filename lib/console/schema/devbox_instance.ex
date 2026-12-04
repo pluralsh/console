@@ -242,7 +242,10 @@ defmodule Console.Schema.DevboxInstance do
     do: DateTime.add(now, @summary_delay + Console.jitter(div(@summary_delay, 2)), :second)
 
   @doc """
-  Instances due a summary that have a thread whose summary changed since their last one.
+  Instances due a summary: scheduled ones with a thread whose summary changed since their last summary, and live
+  ones that have never been summarized but have a titled thread, so a box whose threads predate scheduling (or a
+  missed schedule) is still picked up once.  Summarizing stamps `summarized_at` even when there's nothing to say, so
+  neither selects an instance twice for the same changes.
   """
   def summarizable(query \\ __MODULE__) do
     now = DateTime.utc_now()
@@ -251,9 +254,16 @@ defmodule Console.Schema.DevboxInstance do
              (is_nil(parent_as(:instance).summarized_at) or s.summary_changed_at > parent_as(:instance).summarized_at),
       select: 1
     )
+    titled = from(s in DevboxInstanceSession,
+      where: s.instance_id == parent_as(:instance).id and s.kind == ^:thread and s.status != ^:deleted and
+             (not is_nil(s.title) or not is_nil(s.user_title)),
+      select: 1
+    )
     from(i in query, as: :instance,
-      where: not is_nil(i.next_summary_at) and i.next_summary_at <= ^now and exists(changed),
-      order_by: [asc: i.next_summary_at]
+      where: (not is_nil(i.next_summary_at) and i.next_summary_at <= ^now and exists(changed)) or
+             (is_nil(i.summarized_at) and i.status not in ^@terminal and
+              (is_nil(i.next_summary_at) or i.next_summary_at <= ^now) and exists(titled)),
+      order_by: [asc_nulls_first: i.next_summary_at]
     )
   end
 

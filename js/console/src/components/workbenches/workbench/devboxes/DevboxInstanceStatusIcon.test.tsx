@@ -48,25 +48,47 @@ describe('instanceCondition', () => {
 })
 
 describe('DevboxInstanceStatusIcon', () => {
-  it('spins while resuming and shows an icon once settled', () => {
-    const { container, rerender } = render(
+  const renderIcon = (i: ReturnType<typeof instance>, resuming = false) =>
+    render(
       <ThemeProvider theme={styledThemeDark}>
         <DevboxInstanceStatusIcon
-          instance={instance(DevboxInstanceStatus.Provisioning, 'resuming')}
+          instance={i}
+          resuming={resuming}
         />
       </ThemeProvider>
     )
-    expect(screen.getByLabelText('resuming')).toBeTruthy()
-    expect(container.querySelector('svg')).toBeNull()
 
-    rerender(
-      <ThemeProvider theme={styledThemeDark}>
-        <DevboxInstanceStatusIcon
-          instance={instance(DevboxInstanceStatus.Suspended)}
-        />
-      </ThemeProvider>
+  it('fills the ring further the closer the box is to running', () => {
+    const { container: suspended } = renderIcon(
+      instance(DevboxInstanceStatus.Suspended)
     )
-    expect(screen.getByLabelText('suspended')).toBeTruthy()
-    expect(container.querySelector('svg')).toBeTruthy()
+    expect(suspended.querySelectorAll('path, circle')).toHaveLength(1)
+
+    const { container: running } = renderIcon(
+      instance(DevboxInstanceStatus.Running)
+    )
+    expect(running.querySelectorAll('circle')).toHaveLength(2)
+
+    const { container: needsYou } = renderIcon(
+      instance(
+        DevboxInstanceStatus.Running,
+        null,
+        DevboxForegroundState.RequiresAction
+      )
+    )
+    expect(needsYou.querySelector('path')).toBeTruthy()
+  })
+
+  it('spins while resuming, including a resume the server has not reported yet', () => {
+    renderIcon(instance(DevboxInstanceStatus.Provisioning, 'resuming'))
+    expect(screen.getByLabelText('Resuming')).toBeTruthy()
+
+    const { container } = renderIcon(
+      instance(DevboxInstanceStatus.Suspended),
+      true
+    )
+    expect(
+      container.querySelector('[data-condition="resuming"] path')
+    ).toBeTruthy()
   })
 })

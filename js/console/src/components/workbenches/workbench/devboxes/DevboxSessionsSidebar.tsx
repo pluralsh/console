@@ -27,11 +27,7 @@ import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
 import { mapExistingNodes } from 'utils/graphql'
 import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
-import {
-  CONDITION_LABEL,
-  DevboxInstanceStatusIcon,
-  instanceCondition,
-} from './DevboxInstanceStatusIcon'
+import { DevboxInstanceStatusIcon } from './DevboxInstanceStatusIcon'
 import { DevboxThreadList } from './DevboxThreadList'
 import { buildThreadTree, NEW_SESSION, selectedThread } from './devboxThreads'
 import { DevboxTimelineStoreApi } from './useDevboxTimeline'
@@ -153,18 +149,15 @@ function InstanceSwitcher({
           <ListBoxItem
             key={i.id}
             label={i.name || i.id.slice(0, 8)}
+            // the status is the icon's; the summary says what the box is doing
             description={
               <>
-                {[
-                  i.devbox?.name,
-                  CONDITION_LABEL[instanceCondition(i)],
-                  fromNow(i.lastActivityAt ?? i.insertedAt),
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
                 {i.shortSummary && (
                   <SummarySC title={i.shortSummary}>{i.shortSummary}</SummarySC>
                 )}
+                {[i.devbox?.name, fromNow(i.lastActivityAt ?? i.insertedAt)]
+                  .filter(Boolean)
+                  .join(' · ')}
               </>
             }
             leftContent={<DevboxInstanceStatusIcon instance={i} />}
@@ -302,7 +295,7 @@ const SummarySC = styled.span(({ theme }) => ({
   overflow: 'hidden',
   // the item's content sizes to max-content, so the summary needs a cap to wrap
   maxWidth: DEVBOX_SWITCHER_DROPDOWN_WIDTH - 80,
-  marginTop: theme.spacing.xxsmall,
+  marginBottom: theme.spacing.xxxsmall,
   color: theme.colors['text-light'],
   whiteSpace: 'normal',
 }))
