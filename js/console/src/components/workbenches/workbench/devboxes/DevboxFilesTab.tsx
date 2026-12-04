@@ -14,7 +14,7 @@ import { Body2P } from 'components/utils/typography/Text'
 import { uniq } from 'lodash'
 import { ReactNode, useEffect, useState } from 'react'
 import styled from 'styled-components'
-import { DevboxUnavailable } from './DevboxUnavailable'
+import { DevboxNotRunning, DevboxUnavailable } from './DevboxUnavailable'
 import {
   DevboxFileEntry,
   DevboxWorkspaceApi,
@@ -38,11 +38,13 @@ function revealedDirectories(path: Nullable<string>): string[] {
 }
 
 export function DevboxFilesTab({
+  instanceId,
   api,
   live,
   selected,
   onSelect,
 }: {
+  instanceId: string
   api: DevboxWorkspaceApi
   live: boolean
   selected: Nullable<string>
@@ -66,16 +68,16 @@ export function DevboxFilesTab({
       <PaddedSC>
         <DevboxUnavailable
           title="Files unavailable"
-          message="Console doesn't serve devbox files yet (devboxFiles, devboxFile)."
+          message="Browsing files isn't available for this devbox yet."
         />
       </PaddedSC>
     )
   if (!live)
     return (
       <PaddedSC>
-        <DevboxUnavailable
-          title="Instance isn't running"
-          message="Resume the instance to browse its files."
+        <DevboxNotRunning
+          instanceId={instanceId}
+          action="browse its files"
         />
       </PaddedSC>
     )

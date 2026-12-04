@@ -1,3 +1,4 @@
+import { AddIcon, Button, Tooltip } from '@pluralsh/design-system'
 import { ReactNode } from 'react'
 import styled from 'styled-components'
 
@@ -29,6 +30,38 @@ export function WorkbenchEmptyState({
         {children && <ActionsSC>{children}</ActionsSC>}
       </CardSC>
     </OuterSC>
+  )
+}
+
+// the quiet "+ Add …" link a sidebar section shows instead of an empty list,
+// eg monitoring's "Add dashboard" or devboxes' "New instance"
+// disabledReason greys it out and says why on hover
+export function WorkbenchEmptyAddButton({
+  children,
+  onClick,
+  disabledReason,
+}: {
+  children: string
+  onClick: () => void
+  disabledReason?: string
+}) {
+  const button = (
+    <EmptyAddButtonSC
+      small
+      tertiary
+      startIcon={<AddIcon size={12} />}
+      onClick={onClick}
+      disabled={!!disabledReason}
+    >
+      {children}
+    </EmptyAddButtonSC>
+  )
+  return disabledReason ? (
+    <Tooltip label={disabledReason}>
+      <span>{button}</span>
+    </Tooltip>
+  ) : (
+    button
   )
 }
 
@@ -89,4 +122,22 @@ const EmptyTextSC = styled.p(({ theme }) => ({
   margin: `${theme.spacing.large} auto`,
   padding: `0 ${theme.spacing.medium}`,
   textAlign: 'center',
+}))
+
+// matches the workbench side panel's add buttons
+const EmptyAddButtonSC = styled(Button)(({ theme }) => ({
+  ...theme.partials.reset.button,
+  ...theme.partials.text.caption,
+  alignSelf: 'start',
+  color: theme.colors['text-xlight'],
+  padding: 0,
+
+  '&:hover': {
+    ...theme.partials.reset.button,
+    ...theme.partials.text.caption,
+    color: theme.colors['text-light'],
+  },
+  '&:disabled, &:disabled:hover': {
+    color: theme.colors['text-input-disabled'],
+  },
 }))

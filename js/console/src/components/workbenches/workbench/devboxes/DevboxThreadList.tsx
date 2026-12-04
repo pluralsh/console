@@ -15,6 +15,7 @@ import {
   TrashCanIcon,
   WarningIcon,
 } from '@pluralsh/design-system'
+import { WorkbenchEmptyText } from 'components/workbenches/common/WorkbenchEmptyState'
 import { PrStatusIcon } from 'components/workbenches/common/WorkbenchJobPrIcon'
 import { ApolloError } from '@apollo/client'
 import usePersistedState from 'components/hooks/usePersistedState'
@@ -32,6 +33,7 @@ import { CaptionP } from 'components/utils/typography/Text'
 import {
   DevboxAgentType,
   DevboxInstanceFragment,
+  DevboxInstanceStatus,
   DevboxPullRequestFragment,
   DevboxThreadFragment,
   DevboxThreadStage,
@@ -51,6 +53,7 @@ import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
 import { isUnsupportedError } from './devboxErrors'
+import { isInstanceTerminal } from './devboxIdle'
 import {
   openPullRequestsByThread,
   useDevboxPullRequests,
@@ -219,7 +222,7 @@ export function DevboxThreadList({
   }
 
   if (!tree.length)
-    return <EmptySC $color="text-xlight">No threads yet</EmptySC>
+    return <WorkbenchEmptyText>No sessions yet</WorkbenchEmptyText>
 
   const renderThread = (thread: DevboxThreadNode) => {
     const actions = availableThreadActions(
@@ -237,21 +240,29 @@ export function DevboxThreadList({
           openPrs={openPrs.get(thread.id)}
           onSelect={() => onSelect(thread.id)}
           actions={
-            actions.length && !disabled ? (
+            actions.length ? (
               <MoreMenu
                 triggerProps={{ size: 'small' }}
                 onSelectionChange={(key) =>
                   run(thread, key as DevboxThreadAction)
                 }
               >
-                {actions.map((action) => (
-                  <ListBoxItem
-                    key={action}
-                    label={ACTION_LABELS[action]}
-                    leftContent={ACTION_ICONS[action]}
-                    destructive={action === 'delete'}
-                  />
-                ))}
+                {actions.map((action) => {
+                  // only renaming works without a running instance
+                  const blocked = disabled && action !== 'rename'
+                  return (
+                    <ListBoxItem
+                      key={action}
+                      label={ACTION_LABELS[action]}
+                      leftContent={ACTION_ICONS[action]}
+                      destructive={action === 'delete'}
+                      disabled={blocked}
+                      description={
+                        blocked ? blockedReason(instance.status) : undefined
+                      }
+                    />
+                  )
+                })}
               </MoreMenu>
             ) : null
           }
@@ -607,10 +618,6 @@ const GroupHeaderWrapSC = styled.div(({ theme }) => ({
   backgroundColor: theme.colors['fill-accent'],
 }))
 
-const EmptySC = styled(CaptionP)(({ theme }) => ({
-  padding: `${theme.spacing.xsmall} ${theme.spacing.medium}`,
-}))
-
 const ThreadRowSC = styled.div<{ $selected: boolean; $nested: boolean }>(
   ({ theme, $selected, $nested }) => ({
     display: 'flex',
@@ -675,3 +682,11 @@ const UnreadDotSC = styled.span(({ theme }) => ({
   flexShrink: 0,
   backgroundColor: theme.colors['icon-info'],
 }))
+
+// why a session action can't run, worded by the instance's status
+function blockedReason(status: DevboxInstanceStatus) {
+  if (isInstanceTerminal(status)) return 'The instance has ended'
+  if (status === DevboxInstanceStatus.Suspended)
+    return 'Resume the instance first'
+  return 'Available once the instance is running'
+}

@@ -331,7 +331,11 @@ export function DevboxInstanceHeader({
       },
       live && {
         key: 'snapshot',
-        label: 'Take snapshot',
+        // says why it's greyed out while one is being taken
+        label:
+          instance.status === DevboxInstanceStatus.Snapshotting
+            ? 'Taking a snapshot…'
+            : 'Take snapshot',
         icon: <CameraIcon size={ICON_FRAME_ICON_SIZE.small} />,
         disabled: instance.status === DevboxInstanceStatus.Snapshotting,
       },
@@ -514,7 +518,11 @@ function ChangesButton({ instanceId }: { instanceId: string }) {
 
 // the pr is credited to the thread in view (a subagent's to the thread it
 // works for), so its row shows the open-pr icon
-function CreatePrButton({ instance }: { instance: DevboxInstanceFragment }) {
+export function CreatePrButton({
+  instance,
+}: {
+  instance: DevboxInstanceFragment
+}) {
   const [params] = useSearchParams()
   const { refetch } = useDevboxPullRequests(instance.id)
   const { setOpen, setTab, showPullRequest } = useDevboxPanel()

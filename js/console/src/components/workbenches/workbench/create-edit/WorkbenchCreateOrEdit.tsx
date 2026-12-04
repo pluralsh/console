@@ -24,9 +24,11 @@ import {
   WorkbenchSkillSubagent,
 } from 'generated/graphql'
 import { createContext, ReactNode, useContext, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   getWorkbenchAbsPath,
+  WORKBENCH_EDIT_DEVBOXES_STEP,
+  WORKBENCH_EDIT_STEP_QUERY_PARAM,
   WORKBENCH_PARAM_ID,
   WORKBENCHES_ABS_PATH,
 } from 'routes/workbenchesRoutesConsts'
@@ -218,8 +220,12 @@ function WorkbenchForm({
   const isCreateMode = mode === 'create'
   const [formState, setFormState] =
     useState<WorkbenchFormState>(initialFormState)
-  const [curStep, setCurStepState] =
-    useState<WorkbenchStepLabel>('Workbench setup')
+  const [params] = useSearchParams()
+  const [curStep, setCurStepState] = useState<WorkbenchStepLabel>(() =>
+    params.get(WORKBENCH_EDIT_STEP_QUERY_PARAM) === WORKBENCH_EDIT_DEVBOXES_STEP
+      ? 'Coding agent'
+      : 'Workbench setup'
+  )
   const [cardTabs, setCardTabs] = useState<ReactNode | null>(null)
   const [footerActions, setFooterActions] = useState<ReactNode | null>(null)
   const [rightContent, setRightContent] = useState<ReactNode | null>(null)
