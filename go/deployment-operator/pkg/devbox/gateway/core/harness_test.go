@@ -44,6 +44,7 @@ type fakeDaemon struct {
 	acks        []uint64
 	leases      []*devboxv1.SetInstanceLeasesRequest
 	prepares    []*devboxv1.PrepareSuspendRequest
+	seeds       []*devboxv1.SeedAgentSessionRequest
 	tokens      []string
 	targets     []string
 	timelines   []*devboxv1.GetTimelineRequest
@@ -216,6 +217,13 @@ func (d *fakeDaemon) SetLeases(_ context.Context, req *devboxv1.SetInstanceLease
 	defer d.mu.Unlock()
 	d.leases = append(d.leases, req)
 	return &devboxv1.SetInstanceLeasesResponse{Leases: req.GetLeases(), Idle: &devboxv1.IdleState{Idle: false}}, nil
+}
+
+func (d *fakeDaemon) SeedAgentSession(_ context.Context, req *devboxv1.SeedAgentSessionRequest) (*devboxv1.SeedAgentSessionResponse, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.seeds = append(d.seeds, req)
+	return &devboxv1.SeedAgentSessionResponse{SessionId: "seeded-1", Provider: "claude"}, nil
 }
 
 func (d *fakeDaemon) snapshot() (inits, prompts int, subs, acks []uint64) {

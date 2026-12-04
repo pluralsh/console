@@ -9,8 +9,12 @@ defmodule Console.Devboxes.Threads do
   import Console.Devboxes, only: [control_result: 2, ensure_live: 1, resolve_config_options: 2]
   alias Console.PubSub
   alias Console.Devboxes
-  alias Console.Devboxes.{Billing, Control, Error, Acp, Ingest}
+  alias Console.Deployments.Agents
+  alias Console.Deployments.Pr.Git
+  alias Console.Devboxes.{Billing, Control, Error, Acp, Ingest, SessionArchive}
   alias Console.Schema.{
+    AgentRun,
+    AgentRuntime,
     Devbox,
     DevboxInstance,
     DevboxInstanceSession,
@@ -149,6 +153,84 @@ defmodule Console.Devboxes.Threads do
     end)
     |> execute(extract: :thread)
     |> notify(:update)
+  end
+
+  @importable_agents ~w(claude codex opencode gemini pi)a
+
+  @doc """
+  Plants an agent run's uploaded session on a running devbox instance and imports it as a thread.
+  """
+  @spec import_agent_run(binary, binary, User.t) :: thread_resp
+  def import_agent_run(run_id, instance_id, %User{} = user) do
+    with {:ok, run} <- load_run(run_id, user),
+         {:ok, agent} <- runtime_agent(run),
+         {:ok, inst} <- running_instance(instance_id),
+         {:ok, inst} <- allow(inst, user, :write),
+         {:ok, _} <- supports(inst, agent, [:load, :resume], "import"),
+         {:ok, manifest} <- SessionArchive.manifest(run),
+         :ok <- provider_matches(manifest, agent) do
+      seed_and_import(inst, user, agent, manifest, run)
+    end
+  end
+
+  # Seeding restores the archive over the agent's files. A session that is already a thread, or one another
+  # import is planting, must be rejected before that write so a later copy cannot erase newer history.
+  defp seed_and_import(inst, user, agent, manifest, run) do
+    Repo.transaction(fn ->
+      lock_session_import(inst.id, manifest.session_id)
+
+      case existing_session(inst.id, manifest.session_id) do
+        nil ->
+          case checkout_cwd(inst, run.repository, user) do
+            {:ok, cwd} -> plant_session(inst, user, agent, manifest, cwd, run)
+            {:error, reason} -> Repo.rollback(reason)
+          end
+        _ -> Repo.rollback("this session is already imported on this devbox")
+      end
+    end)
+  end
+
+  defp plant_session(inst, user, agent, manifest, cwd, run) do
+    with {:ok, _} <- Control.seed_agent_session(inst, %{agent: agent, session_url: manifest.url, cwd: cwd}) |> control_result(:seeded),
+         {:ok, thread} <- import_thread(%{
+           agent: agent,
+           session_id: manifest.session_id,
+           title: run_title(run.prompt),
+           cwd: cwd
+         }, inst.id, user) do
+      thread
+    else
+      {:error, reason} -> Repo.rollback(reason)
+    end
+  end
+
+  defp lock_session_import(instance_id, session_id) do
+    Ecto.Adapters.SQL.query!(
+      Repo,
+      "SELECT pg_advisory_xact_lock($1, $2)",
+      [:erlang.phash2(instance_id), :erlang.phash2(session_id)]
+    )
+  end
+
+  defp existing_session(instance_id, session_id) do
+    DevboxInstanceSession.for_instance(instance_id)
+    |> DevboxInstanceSession.for_acp_id(session_id)
+    |> Repo.one()
+  end
+
+  @doc """
+  Running instances the user can write to whose devbox agent can import this agent.
+  """
+  @spec compatible_instances(atom, User.t) :: {:ok, [DevboxInstance.t]} | error
+  def compatible_instances(agent, %User{} = user) do
+    instances =
+      DevboxInstance.for_status(:running)
+      |> DevboxInstance.for_writable_workbenches(user)
+      |> DevboxInstance.ordered()
+      |> Repo.all()
+      |> Repo.preload(:devbox)
+
+    {:ok, Enum.filter(instances, &compatible_agent?(&1, agent))}
   end
 
   @doc """
@@ -553,6 +635,99 @@ defmodule Console.Devboxes.Threads do
   end
 
   defp principal(%User{id: id, email: email, name: name}), do: %{user_id: id, email: email, name: name}
+
+  defp load_run(id, user) do
+    Agents.get_agent_run!(id)
+    |> Repo.preload([:runtime, :upload])
+    |> allow(user, :read)
+  end
+
+  defp runtime_agent(%AgentRun{runtime: %AgentRuntime{type: type}}) when type in @importable_agents, do: {:ok, type}
+  defp runtime_agent(%AgentRun{runtime: %AgentRuntime{type: :custom}}),
+    do: {:error, "custom agent runtimes cannot be imported into a devbox"}
+  defp runtime_agent(_), do: {:error, "this agent run has no runtime"}
+
+  defp running_instance(id) do
+    with {:ok, inst} <- live_instance(id),
+         :ok <- ensure_running(inst),
+         do: {:ok, inst}
+  end
+
+  defp ensure_running(%DevboxInstance{status: :running}), do: :ok
+  defp ensure_running(%DevboxInstance{status: status}), do: {:error, "devbox instance is #{status}"}
+
+  defp provider_matches(%{provider: provider}, agent) do
+    case String.downcase(provider) == Atom.to_string(agent) do
+      true -> :ok
+      false -> {:error, "session was recorded by #{provider}, this devbox import needs #{agent}"}
+    end
+  end
+
+  defp checkout_cwd(_inst, repo, _user) when not is_binary(repo) or repo == "", do: {:ok, "~"}
+  defp checkout_cwd(%DevboxInstance{devbox: devbox} = inst, repo, user) do
+    with true <- Devbox.allowed_repository?(devbox, repo) || {:error, "repository #{repo} is not allowed on this devbox"},
+         {:ok, repos} <- ensure_checkout(inst, repo, user),
+         %{path: path} <- find_checkout(repos, repo) do
+      {:ok, thread_cwd(path)}
+    else
+      nil -> {:error, "repository #{repo} was not checked out on this devbox"}
+      err -> err
+    end
+  end
+
+  defp ensure_checkout(inst, repo, user) do
+    with {:ok, repos} <- Control.list_repositories(inst) |> Error.control_ok() do
+      present_or_clone(inst, repo, user, repos)
+    end
+  end
+
+  defp present_or_clone(inst, repo, user, repos) do
+    case find_checkout(repos, repo) do
+      %{path: _} -> {:ok, repos}
+      nil -> clone_checkout(inst, repo, user)
+    end
+  end
+
+  defp clone_checkout(inst, repo, user) do
+    with {:ok, _} <- add_repository(inst.id, repo, user),
+         {:ok, repos} <- Control.list_repositories(inst) |> Error.control_ok(),
+         do: {:ok, repos}
+  end
+
+  # Threads only store "~" or "~/<repo>". The daemon resolves that under the instance home.
+  defp thread_cwd("~" <> _ = cwd), do: cwd
+  defp thread_cwd(path) when is_binary(path) do
+    case Regex.run(~r{/([^/]+)$}, path) do
+      [_, name] -> "~/" <> name
+      _ -> "~"
+    end
+  end
+  defp thread_cwd(_), do: "~"
+
+  defp find_checkout(repos, repo) do
+    wanted = Git.normalize_url(repo)
+    Enum.find(repos, fn checkout ->
+      remote = checkout[:remote] || checkout[:remote_url]
+      is_binary(remote) and is_binary(checkout[:path]) and Git.normalize_url(remote) == wanted
+    end)
+  end
+
+  defp compatible_agent?(%DevboxInstance{devbox: %Devbox{} = devbox}, agent) do
+    case Devbox.agent(devbox, agent) do
+      %Devbox.Agent{} = spec -> Devbox.Agent.supports?(spec, :load) or Devbox.Agent.supports?(spec, :resume)
+      _ -> false
+    end
+  end
+  defp compatible_agent?(_, _), do: false
+
+  defp run_title(prompt) when is_binary(prompt) do
+    prompt
+    |> String.trim()
+    |> String.split("\n", parts: 2)
+    |> List.first()
+    |> String.slice(0, 120)
+  end
+  defp run_title(_), do: nil
 
   def notify({:ok, %DevboxInstanceSession{} = thread}, :update),
     do: handle_notify(PubSub.DevboxThreadUpdated, thread)

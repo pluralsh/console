@@ -178,9 +178,21 @@ defmodule Console.Devboxes.Control.Grpc do
       thread_id: thread.id,
       agent: Proto.enum(thread.agent, V1.AgentType),
       agent_session_id: Proto.str(thread.acp_session_id),
-      resume_if_suspended: true
+      resume_if_suspended: true,
+      cwd: Proto.str(thread.cwd)
     }
     call(cluster_id(inst), :import_thread, req) |> to_map()
+  end
+
+  @impl true
+  def seed_agent_session(inst, %{agent: agent, session_url: url} = attrs) do
+    req = %V1.SeedAgentSessionRequest{
+      instance_id: inst.id,
+      agent: Proto.enum(agent, V1.AgentType),
+      session_url: url,
+      cwd: Proto.str(attrs[:cwd])
+    }
+    call(cluster_id(inst), :seed_agent_session, req, @thread_timeout) |> to_map()
   end
 
   @impl true

@@ -56,6 +56,8 @@ service Control {
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
   // ImportThread: `session/resume` with `replayFrom: start` (or `session/load` on v1) for a listed session.
   rpc ImportThread(ImportThreadRequest) returns (ThreadResponse);
+  // SeedAgentSession plants an agent-run session archive into the agent's native store so ImportThread can resume it.
+  rpc SeedAgentSession(SeedAgentSessionRequest) returns (SeedAgentSessionResponse);
   // ResumeThread: reopen a closed thread, `session/resume` (or `session/load`).
   rpc ResumeThread(ResumeThreadRequest) returns (ThreadResponse);
   // CloseThread: `session/close` (or cancel + drop on agents without close).
@@ -281,6 +283,25 @@ message ImportThreadRequest {
   string agent_session_id = 4;
   Principal imported_by = 5;
   bool resume_if_suspended = 6;
+  // Checkout the resumed session should use. Empty keeps the instance home.
+  string cwd = 7;
+}
+
+// SeedAgentSessionRequest downloads an agent-run session archive onto the instance and restores the agent's native store.
+message SeedAgentSessionRequest {
+  string instance_id = 1;
+  AgentType agent = 2;
+  // Signed object-store URL. The gateway downloads this; the daemon must not.
+  string session_url = 3;
+  // Directory the restored session should treat as its project. OpenCode import runs here.
+  string cwd = 4;
+  // Gzipped session tar. The gateway fills this after downloading session_url; the daemon plants from these bytes.
+  bytes session_archive = 5;
+}
+
+message SeedAgentSessionResponse {
+  string session_id = 1;
+  string provider = 2;
 }
 
 message ResumeThreadRequest {

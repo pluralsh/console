@@ -10183,6 +10183,35 @@ export const ImportDevboxThreadDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxThreadFragmentDoc}` as unknown as DocumentNode<Types.ImportDevboxThreadMutation, Types.ImportDevboxThreadMutationVariables>;
+export const ImportAgentRunToDevboxDocument = /*#__PURE__*/ gql`
+    mutation ImportAgentRunToDevbox($runId: ID!, $instanceId: ID!) {
+  importAgentRunToDevbox(runId: $runId, instanceId: $instanceId) {
+    id
+    instance {
+      id
+      workbench {
+        id
+      }
+    }
+  }
+}
+    ` as unknown as DocumentNode<Types.ImportAgentRunToDevboxMutation, Types.ImportAgentRunToDevboxMutationVariables>;
+export const CompatibleDevboxInstancesDocument = /*#__PURE__*/ gql`
+    query CompatibleDevboxInstances($agent: DevboxAgentType!) {
+  compatibleDevboxInstances(agent: $agent) {
+    id
+    name
+    workbench {
+      id
+      name
+    }
+    devbox {
+      id
+      name
+    }
+  }
+}
+    ` as unknown as DocumentNode<Types.CompatibleDevboxInstancesQuery, Types.CompatibleDevboxInstancesQueryVariables>;
 export const ResumeDevboxThreadDocument = /*#__PURE__*/ gql`
     mutation ResumeDevboxThread($id: ID!) {
   resumeDevboxThread(id: $id) {

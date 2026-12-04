@@ -27,6 +27,8 @@ defmodule Console.Devboxes.Control.Test do
   @impl true
   def import_thread(_, _), do: :ok
   @impl true
+  def seed_agent_session(_, _), do: :ok
+  @impl true
   def resume_thread(_, _), do: :ok
   @impl true
   def close_thread(_, _), do: :ok
