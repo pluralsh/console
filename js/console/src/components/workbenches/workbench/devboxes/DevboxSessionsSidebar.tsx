@@ -73,9 +73,7 @@ export function DevboxSessionsSidebar({
           timeline={timeline}
         />
       ) : (
-        <HintSC>
-          Pick a devbox to start an instance, then open sessions in it.
-        </HintSC>
+        <HintSC>Sessions will show up here once your devbox is running.</HintSC>
       )}
     </WrapperSC>
   )
