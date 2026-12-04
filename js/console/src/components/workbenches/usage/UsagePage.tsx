@@ -6,7 +6,7 @@ import {
 } from '@pluralsh/design-system'
 import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useTheme } from 'styled-components'
+import styled, { useTheme } from 'styled-components'
 import { UsageRangeOption } from '../common/workbenchUsage'
 import { WorkbenchUsageView } from '../WorkbenchesUsage'
 import {
@@ -75,32 +75,7 @@ export function WorkbenchesUsage() {
         flexShrink: 0,
       }}
     >
-      {/* Header + filters stay pinned while the dashboard scrolls under them.
-          The negative top margin and matching padding cover the scroll
-          container's 24px top padding so content can't show above them. */}
-      <div
-        css={{
-          position: 'sticky',
-          // below desktopSmall the wrapped filters get tall; let them scroll away
-          [`@media (max-width: ${theme.breakpoints.desktopSmall}px)`]: {
-            position: 'static',
-          },
-          top: `-${theme.spacing.large}`,
-          zIndex: 2,
-          marginTop: `-${theme.spacing.large}`,
-          paddingTop: theme.spacing.large,
-          paddingBottom: theme.spacing.medium,
-          marginBottom: `-${theme.spacing.medium}`,
-          // same as the console shell behind the page (ConsoleRoutesSC)
-          background:
-            theme.mode === 'light'
-              ? theme.colors['page-background']
-              : theme.colors['fill-zero'],
-          display: 'flex',
-          flexDirection: 'column',
-          gap: theme.spacing.large,
-        }}
-      >
+      <PinnedHeaderSC>
         {/* Page header: view switcher */}
         {/* One line when there's room; the subtitle wraps under the switcher when not */}
         <div
@@ -198,7 +173,7 @@ export function WorkbenchesUsage() {
             </Button>
           </div>
         </div>
-      </div>
+      </PinnedHeaderSC>
 
       {view === 'devbox' ? (
         <DevboxUsage
@@ -247,3 +222,30 @@ function ViewSwitcher({
     />
   )
 }
+
+// Header + filters stay pinned while the dashboard scrolls under them. The
+// negative top margin and matching padding cover the scroll container's 24px
+// top padding so content can't show above them. A styled component rather
+// than a css prop: the css-prop transform drops `theme` from the computed
+// media-query key, which threw "theme is not defined" at render.
+const PinnedHeaderSC = styled.div(({ theme }) => ({
+  position: 'sticky',
+  top: `-${theme.spacing.large}`,
+  zIndex: 2,
+  marginTop: `-${theme.spacing.large}`,
+  paddingTop: theme.spacing.large,
+  paddingBottom: theme.spacing.medium,
+  marginBottom: `-${theme.spacing.medium}`,
+  // same as the console shell behind the page (ConsoleRoutesSC)
+  background:
+    theme.mode === 'light'
+      ? theme.colors['page-background']
+      : theme.colors['fill-zero'],
+  display: 'flex',
+  flexDirection: 'column',
+  gap: theme.spacing.large,
+  // below desktopSmall the wrapped filters get tall; let them scroll away
+  [`@media (max-width: ${theme.breakpoints.desktopSmall}px)`]: {
+    position: 'static',
+  },
+}))
