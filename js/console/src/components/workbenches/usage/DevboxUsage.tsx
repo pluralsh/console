@@ -417,9 +417,6 @@ function Num({ children, muted }: { children: ReactNode; muted?: boolean }) {
   return (
     <span
       css={{
-        display: 'block',
-        width: '100%',
-        textAlign: 'right',
         color: muted ? theme.colors['text-light'] : theme.colors.text,
       }}
     >
@@ -427,12 +424,6 @@ function Num({ children, muted }: { children: ReactNode; muted?: boolean }) {
     </span>
   )
 }
-
-const RightHeader = ({ children }: { children: ReactNode }) => (
-  <span css={{ display: 'block', width: '100%', textAlign: 'right' }}>
-    {children}
-  </span>
-)
 
 const agentHelper = createColumnHelper<AgentRow>()
 const agentColumns = [
@@ -455,17 +446,17 @@ const agentColumns = [
   }),
   agentHelper.accessor('devboxes', {
     id: 'devboxes',
-    header: () => <RightHeader>Devboxes</RightHeader>,
+    header: 'Devboxes',
     cell: ({ getValue }) => <Num muted>{getValue()}</Num>,
   }),
   agentHelper.accessor('created', {
     id: 'created',
-    header: () => <RightHeader>PRs created</RightHeader>,
+    header: 'PRs created',
     cell: ({ getValue }) => <Num>{getValue()}</Num>,
   }),
   agentHelper.accessor('merged', {
     id: 'merged',
-    header: () => <RightHeader>Merged</RightHeader>,
+    header: 'Merged',
     cell: ({ getValue }) => <Num>{getValue()}</Num>,
   }),
   agentHelper.accessor('rate', {
@@ -489,7 +480,7 @@ const agentColumns = [
           progressColor={a.color}
           completeColor={a.color}
         />
-        <span css={{ width: 40, textAlign: 'right' }}>
+        <span css={{ minWidth: 40 }}>
           {a.rate == null ? '—' : `${Math.round(a.rate * 100)}%`}
         </span>
       </span>
@@ -497,17 +488,17 @@ const agentColumns = [
   }),
   agentHelper.accessor('tokens', {
     id: 'tokens',
-    header: () => <RightHeader>Tokens</RightHeader>,
+    header: 'Tokens',
     cell: ({ getValue }) => <Num muted>{fmtTok(getValue())}</Num>,
   }),
   agentHelper.accessor('cost', {
     id: 'cost',
-    header: () => <RightHeader>Est. cost</RightHeader>,
+    header: 'Est. cost',
     cell: ({ getValue }) => <Num muted>{fmtCost(getValue())}</Num>,
   }),
   agentHelper.display({
     id: 'cpm',
-    header: () => <RightHeader>Cost / merged PR</RightHeader>,
+    header: 'Cost / merged PR',
     cell: ({ row: { original: a } }) => (
       <Num>{a.merged ? fmtCost(a.cost / a.merged) : '—'}</Num>
     ),
@@ -539,22 +530,22 @@ const userColumns = [
   }),
   userHelper.accessor('prs', {
     id: 'prs',
-    header: () => <RightHeader>PRs</RightHeader>,
+    header: 'PRs',
     cell: ({ getValue }) => <Num>{getValue()}</Num>,
   }),
   userHelper.display({
     id: 'rate',
-    header: () => <RightHeader>Merge rate</RightHeader>,
+    header: 'Merge rate',
     cell: ({ row: { original: u } }) => <Num>{pct(u.merged, u.prs)}</Num>,
   }),
   userHelper.accessor('tokens', {
     id: 'tokens',
-    header: () => <RightHeader>Tokens</RightHeader>,
+    header: 'Tokens',
     cell: ({ getValue }) => <Num muted>{fmtTok(getValue())}</Num>,
   }),
   userHelper.accessor('hours', {
     id: 'hours',
-    header: () => <RightHeader>Hours saved</RightHeader>,
+    header: 'Hours saved',
     cell: ({ getValue }) => <Num>{fmtHrs(getValue())}</Num>,
   }),
 ]
