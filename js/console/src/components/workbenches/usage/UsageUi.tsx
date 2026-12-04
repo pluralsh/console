@@ -8,7 +8,7 @@ import {
 } from '@pluralsh/design-system'
 import { ButtonGroup } from 'components/utils/ButtonGroup'
 import { ChartTooltip } from 'components/utils/ChartTooltip'
-import { useChartTheme } from 'components/utils/charts'
+import { lineChartAreaProps, useChartTheme } from 'components/utils/charts'
 import { CaptionP } from 'components/utils/typography/Text'
 import { ReactNode, useState } from 'react'
 import { useTheme } from 'styled-components'
@@ -246,12 +246,10 @@ export function UsageChartCard({
                 </g>
               ),
             }}
-            enableArea
-            areaOpacity={0.18}
+            {...lineChartAreaProps}
             enableGridX={false}
             enableGridY={false}
             enablePoints={false}
-            lineWidth={1}
             useMesh
             curve="linear"
             tooltip={({ point }) => (

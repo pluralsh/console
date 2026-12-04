@@ -1,7 +1,12 @@
 import { ResponsiveLine, type LineCustomSvgLayerProps } from '@nivo/line'
 import { Card, Flex, ProgressBar } from '@pluralsh/design-system'
 import { ChartTooltip } from 'components/utils/ChartTooltip'
-import { useChartTheme } from 'components/utils/charts'
+import {
+  CHART_LINE_WIDTH,
+  ChartAreaGradient,
+  lineChartAreaProps,
+  useChartTheme,
+} from 'components/utils/charts'
 import { CaptionP } from 'components/utils/typography/Text'
 import { GqlError } from 'components/utils/Alert'
 import { WorkbenchGraphCard } from './common/WorkbenchGraphCard'
@@ -14,7 +19,7 @@ import {
   UsageRangeOption,
 } from './common/workbenchUsage'
 import { EvalResultsPeriod, useWorkbenchesUsageQuery } from 'generated/graphql'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useId, useMemo } from 'react'
 import { downloadCsv } from './usage/usageCsv'
 import { DefaultTheme, useTheme } from 'styled-components'
 
@@ -213,6 +218,8 @@ function UsageLineChart({
   }
   const hasData = series.length > 0
   const isSinglePoint = series.length === 1
+  // ids from useId contain characters that url(#…) won't accept
+  const singlePointGradientId = `usage-area-${useId().replace(/[^a-zA-Z0-9-]/g, '')}`
   const singlePointYValue = isSinglePoint ? Number(series[0]?.y ?? 0) : 0
   const singlePointAreaLayer = ({
     points,
@@ -223,15 +230,20 @@ function UsageLineChart({
     if (!isSinglePoint || !point) return null
 
     return (
-      <rect
-        x={0}
-        y={point.y}
-        width={innerWidth}
-        height={innerHeight - point.y}
-        fill={color}
-        opacity={0.18}
-        pointerEvents="none"
-      />
+      <>
+        <ChartAreaGradient
+          id={singlePointGradientId}
+          color={color}
+        />
+        <rect
+          x={0}
+          y={point.y}
+          width={innerWidth}
+          height={innerHeight - point.y}
+          fill={`url(#${singlePointGradientId})`}
+          pointerEvents="none"
+        />
+      </>
     )
   }
 
@@ -323,8 +335,8 @@ function UsageLineChart({
               'mesh',
               'legends',
             ]}
+            {...lineChartAreaProps}
             enableArea={!isSinglePoint}
-            areaOpacity={0.18}
             enableGridX={false}
             enableGridY={false}
             markers={
@@ -335,14 +347,13 @@ function UsageLineChart({
                       value: singlePointYValue,
                       lineStyle: {
                         stroke: color,
-                        strokeWidth: 1,
+                        strokeWidth: CHART_LINE_WIDTH,
                       },
                     },
                   ]
                 : []
             }
             enablePoints={false}
-            lineWidth={1}
             pointSize={theme.spacingPx.small}
             pointBorderWidth={theme.spacingPx.xxxsmall}
             pointBorderColor={theme.colors['fill-accent']}
