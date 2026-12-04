@@ -1212,10 +1212,10 @@
          "name": "AgentCredentials",
          "body": "query AgentCredentials {\n  agentCredentials {\n    ...AgentCredential\n    __typename\n  }\n}\n\nfragment AgentCredential on AgentCredential {\n  id\n  provider\n  kind\n  label\n  status\n  version\n  defaultBilling\n  failureCount\n  email\n  plan\n  linkedAt\n  expiresAt\n  lastRefreshedAt\n  lastUsedAt\n  insertedAt\n  updatedAt\n  __typename\n}"
       },
-      "sha256:03d59abbf99c4be5e572ed8b61063a78021f4e4b5a93802e2f0beb45513c0d5b": {
+      "sha256:42c272edd0922172441ecde93ad9bb6cd4d269dfbd2bf21bad0f4d9a91ec2889": {
          "type": "mutation",
          "name": "OpenDevboxStream",
-         "body": "mutation OpenDevboxStream($instanceId: ID!, $kind: DevboxStreamKind!, $terminalId: String, $port: Int, $url: String) {\n  openDevboxStream(\n    instanceId: $instanceId\n    kind: $kind\n    terminalId: $terminalId\n    port: $port\n    url: $url\n  ) {\n    ...DevboxStream\n    __typename\n  }\n}\n\nfragment DevboxStream on DevboxStream {\n  streamId\n  kind\n  url\n  token\n  expiresAt\n  subprotocols\n  terminalId\n  __typename\n}"
+         "body": "mutation OpenDevboxStream($instanceId: ID!, $kind: DevboxStreamKind!, $terminalId: String, $port: Int, $url: String, $cols: Int, $rows: Int) {\n  openDevboxStream(\n    instanceId: $instanceId\n    kind: $kind\n    terminalId: $terminalId\n    port: $port\n    url: $url\n    cols: $cols\n    rows: $rows\n  ) {\n    ...DevboxStream\n    __typename\n  }\n}\n\nfragment DevboxStream on DevboxStream {\n  streamId\n  kind\n  url\n  token\n  expiresAt\n  subprotocols\n  terminalId\n  __typename\n}"
       },
       "sha256:beed751326e1830771ba8252be0941aa802fd95e53718a810475ec836888c9dd": {
          "type": "mutation",

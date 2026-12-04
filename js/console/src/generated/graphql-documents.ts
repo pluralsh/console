@@ -9987,13 +9987,15 @@ export const AgentCredentialsDocument = /*#__PURE__*/ gql`
 }
     ${AgentCredentialFragmentDoc}` as unknown as DocumentNode<Types.AgentCredentialsQuery, Types.AgentCredentialsQueryVariables>;
 export const OpenDevboxStreamDocument = /*#__PURE__*/ gql`
-    mutation OpenDevboxStream($instanceId: ID!, $kind: DevboxStreamKind!, $terminalId: String, $port: Int, $url: String) {
+    mutation OpenDevboxStream($instanceId: ID!, $kind: DevboxStreamKind!, $terminalId: String, $port: Int, $url: String, $cols: Int, $rows: Int) {
   openDevboxStream(
     instanceId: $instanceId
     kind: $kind
     terminalId: $terminalId
     port: $port
     url: $url
+    cols: $cols
+    rows: $rows
   ) {
     ...DevboxStream
   }

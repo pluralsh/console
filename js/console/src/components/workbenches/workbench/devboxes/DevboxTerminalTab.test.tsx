@@ -120,14 +120,15 @@ describe('DevboxTerminalTab sessions', () => {
     const { unmount } = renderTab(openStream)
     await act(async () => {})
     expect(openStream.mock.lastCall?.[0].terminalId).toBeFalsy()
+    // a new shell starts at the terminal's size
+    expect(openStream.mock.lastCall?.[0]).toMatchObject({ cols: 80, rows: 24 })
     unmount()
 
     renderTab(openStream)
     await act(async () => {})
-    expect(openStream).toHaveBeenLastCalledWith({
-      kind: 'terminal',
-      terminalId: 'term-1',
-    })
+    expect(openStream).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'terminal', terminalId: 'term-1' })
+    )
   })
 
   it('connects a remembered session only once it is shown', async () => {
@@ -145,18 +146,16 @@ describe('DevboxTerminalTab sessions', () => {
     renderTab(openStream)
     await act(async () => {})
     expect(openStream).toHaveBeenCalledTimes(1)
-    expect(openStream).toHaveBeenLastCalledWith({
-      kind: 'terminal',
-      terminalId: 'term-a',
-    })
+    expect(openStream).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'terminal', terminalId: 'term-a' })
+    )
 
     fireEvent.click(screen.getByRole('tab', { name: /Terminal 2/ }))
     await act(async () => {})
     expect(openStream).toHaveBeenCalledTimes(2)
-    expect(openStream).toHaveBeenLastCalledWith({
-      kind: 'terminal',
-      terminalId: 'term-b',
-    })
+    expect(openStream).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'terminal', terminalId: 'term-b' })
+    )
   })
 
   it('keeps the shell it created when unmounted before the box answered', async () => {
@@ -179,10 +178,9 @@ describe('DevboxTerminalTab sessions', () => {
 
     renderTab(openStream, 'inst-unmounted')
     await act(async () => {})
-    expect(openStream).toHaveBeenLastCalledWith({
-      kind: 'terminal',
-      terminalId: 'created',
-    })
+    expect(openStream).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'terminal', terminalId: 'created' })
+    )
   })
 
   it('stays connected while hidden behind another panel tab', async () => {

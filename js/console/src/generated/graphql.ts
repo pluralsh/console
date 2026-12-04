@@ -13229,9 +13229,11 @@ export type RootMutationTypeOnDemandRunArgs = {
 
 
 export type RootMutationTypeOpenDevboxStreamArgs = {
+  cols?: InputMaybe<Scalars['Int']['input']>;
   instanceId: Scalars['ID']['input'];
   kind: DevboxStreamKind;
   port?: InputMaybe<Scalars['Int']['input']>;
+  rows?: InputMaybe<Scalars['Int']['input']>;
   terminalId?: InputMaybe<Scalars['String']['input']>;
   url?: InputMaybe<Scalars['String']['input']>;
 };
@@ -24625,6 +24627,8 @@ export type OpenDevboxStreamMutationVariables = Exact<{
   terminalId?: InputMaybe<Scalars['String']['input']>;
   port?: InputMaybe<Scalars['Int']['input']>;
   url?: InputMaybe<Scalars['String']['input']>;
+  cols?: InputMaybe<Scalars['Int']['input']>;
+  rows?: InputMaybe<Scalars['Int']['input']>;
 }>;
 
 
@@ -35971,6 +35975,8 @@ export type OpenDevboxStreamMutationFn = Apollo.MutationFunction<OpenDevboxStrea
  *      terminalId: // value for 'terminalId'
  *      port: // value for 'port'
  *      url: // value for 'url'
+ *      cols: // value for 'cols'
+ *      rows: // value for 'rows'
  *   },
  * });
  */

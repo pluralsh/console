@@ -417,11 +417,22 @@ defmodule Console.Devboxes.Control.Grpc do
 
   defp create_terminal(inst, :terminal, opts) do
     case opts[:terminal_id] do
-      nil -> %V1.CreateTerminalRequest{instance_id: inst.id, created_by: principal(opts[:principal])}
+      # sized like the client's terminal: a shell started at another size draws its first prompt for the wrong width
+      # (zsh's partial-line `%` marker wraps onto a line of its own)
+      nil -> %V1.CreateTerminalRequest{
+        instance_id: inst.id,
+        created_by: principal(opts[:principal]),
+        cols: terminal_dimension(opts[:cols]),
+        rows: terminal_dimension(opts[:rows])
+      }
       _ -> nil
     end
   end
   defp create_terminal(_, _, _), do: nil
+
+  # 0 leaves the daemon's default size
+  defp terminal_dimension(n) when is_integer(n) and n > 0 and n <= 1000, do: n
+  defp terminal_dimension(_), do: 0
 
   ## transport
 

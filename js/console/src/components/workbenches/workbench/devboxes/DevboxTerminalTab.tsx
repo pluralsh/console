@@ -460,7 +460,15 @@ function startDevboxTerminal(
   const connect = async (reconnect: boolean) => {
     onState(reconnect ? 'reconnecting' : 'connecting')
     try {
-      const ticket = await openStream({ kind: 'terminal', terminalId })
+      // sized like this terminal, so a new shell draws its first prompt for
+      // the right width (zsh's partial-line `%` otherwise wraps onto its own line)
+      fit.fit()
+      const ticket = await openStream({
+        kind: 'terminal',
+        terminalId,
+        cols: xterm.cols,
+        rows: xterm.rows,
+      })
       if (disposed) return
       terminalId = ticket.terminalId ?? terminalId
       if (terminalId) onTerminalId(terminalId)

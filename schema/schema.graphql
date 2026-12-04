@@ -1979,6 +1979,12 @@ type RootMutationType {
 
     "for vnc streams, an http(s) url to open in the instance's browser"
     url: String
+
+    "a new terminal's width, so its shell draws its first prompt at the client's size"
+    cols: Int
+
+    "a new terminal's height"
+    rows: Int
   ): DevboxStream
 
   writeDevboxFile(

@@ -344,7 +344,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
   end
 
   def open_devbox_stream(%{instance_id: id, kind: kind} = args, %{context: %{current_user: user}}),
-    do: Workspace.open_stream(id, kind, Map.take(args, [:terminal_id, :port, :url]), user)
+    do: Workspace.open_stream(id, kind, Map.take(args, [:terminal_id, :port, :url, :cols, :rows]), user)
 
   def devbox_files(%{instance_id: id} = args, %{context: %{current_user: user}}),
     do: Workspace.list_files(id, args[:path], args, user)

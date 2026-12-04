@@ -1487,6 +1487,8 @@ defmodule Console.GraphQl.Deployments.Devbox do
       arg :terminal_id, :string, description: "reattach to a terminal, a new one is created if unset"
       arg :port,        :integer, description: "the port to preview"
       arg :url,         :string, description: "for vnc streams, an http(s) url to open in the instance's browser"
+      arg :cols,        :integer, description: "a new terminal's width, so its shell draws its first prompt at the client's size"
+      arg :rows,        :integer, description: "a new terminal's height"
 
       resolve &Deployments.open_devbox_stream/2
     end

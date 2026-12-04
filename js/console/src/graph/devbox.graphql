@@ -945,6 +945,8 @@ mutation OpenDevboxStream(
   $terminalId: String
   $port: Int
   $url: String
+  $cols: Int
+  $rows: Int
 ) {
   openDevboxStream(
     instanceId: $instanceId
@@ -952,6 +954,8 @@ mutation OpenDevboxStream(
     terminalId: $terminalId
     port: $port
     url: $url
+    cols: $cols
+    rows: $rows
   ) {
     ...DevboxStream
   }
