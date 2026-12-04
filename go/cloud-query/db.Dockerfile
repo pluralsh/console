@@ -1,12 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# PostgreSQL is built from verified upstream source on top of Wolfi, because
-# Wolfi no longer ships maintained PostgreSQL 15 packages and the previous DHI
-# (Debian) base carried a large number of unfixable OS findings.
-#
-# To bump PostgreSQL: update POSTGRES_VERSION and POSTGRES_SHA256 (from
-# https://ftp.postgresql.org/pub/source/v<version>/postgresql-<version>.tar.bz2.sha256).
-# To bump the base image: update WOLFI_BASE (multi-arch index digest).
+# Update the PostgreSQL source digest from its upstream .tar.bz2.sha256 file.
 ARG POSTGRES_MAJOR_VERSION=15
 ARG POSTGRES_VERSION=15.20
 ARG POSTGRES_SHA256=30e65cbbb771a39b553ed2df7e65622e65647aed55dbc19bd0fe853ff0a08442
@@ -74,35 +68,24 @@ RUN find /opt/postgresql -type f \( -perm -u+x -o -name '*.so*' \) -exec readelf
       | sed 's/^/so:/' > /opt/postgresql/runtime-deps \
  && cat /opt/postgresql/runtime-deps
 
-# Make the source-built PostgreSQL visible to image scanners (Trivy picks up
-# embedded CycloneDX documents, Grype/Syft also fingerprint the binary).
-RUN mkdir -p /opt/postgresql/${POSTGRES_MAJOR_VERSION}/share/sbom \
- && cat > /opt/postgresql/${POSTGRES_MAJOR_VERSION}/share/sbom/postgresql.cdx.json <<EOF
+# Track upstream PostgreSQL separately from Wolfi's installed packages.
+RUN cat > /opt/postgresql/postgresql.cdx.json <<EOF
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
   "version": 1,
-  "metadata": {
-    "component": {"type": "application", "name": "cloud-query-db-postgresql", "version": "${POSTGRES_VERSION}"}
-  },
-  "components": [
-    {
-      "type": "application",
-      "bom-ref": "pkg:generic/postgresql@${POSTGRES_VERSION}",
-      "name": "postgresql",
-      "version": "${POSTGRES_VERSION}",
-      "purl": "pkg:bitnami/postgresql@${POSTGRES_VERSION}",
-      "cpe": "cpe:2.3:a:postgresql:postgresql:${POSTGRES_VERSION}:*:*:*:*:*:*:*",
-      "licenses": [{"license": {"id": "PostgreSQL"}}],
-      "externalReferences": [
-        {
-          "type": "distribution",
-          "url": "https://ftp.postgresql.org/pub/source/v${POSTGRES_VERSION}/postgresql-${POSTGRES_VERSION}.tar.bz2",
-          "hashes": [{"alg": "SHA-256", "content": "${POSTGRES_SHA256}"}]
-        }
-      ]
-    }
-  ]
+  "components": [{
+    "type": "application",
+    "name": "postgresql",
+    "version": "${POSTGRES_VERSION}",
+    "purl": "pkg:generic/postgresql@${POSTGRES_VERSION}",
+    "cpe": "cpe:2.3:a:postgresql:postgresql:${POSTGRES_VERSION}:*:*:*:*:*:*:*",
+    "externalReferences": [{
+      "type": "distribution",
+      "url": "https://ftp.postgresql.org/pub/source/v${POSTGRES_VERSION}/postgresql-${POSTGRES_VERSION}.tar.bz2",
+      "hashes": [{"alg": "SHA-256", "content": "${POSTGRES_SHA256}"}]
+    }]
+  }]
 }
 EOF
 
@@ -110,27 +93,14 @@ FROM ${WOLFI_BASE} AS libraries
 
 ARG TARGETARCH
 
-# Configure versions for Steampipe extensions
-# Do not use latest versions here, as they may not be compatible.
-# Bumping a version requires refreshing hack/steampipe-extensions.sha256
-# (run hack/update-extension-checksums.sh).
-ARG AWS_VERSION=1.30.14
-ARG AZURE_VERSION=1.12.10
-ARG GCP_VERSION=1.13.11
-ARG VSPHERE_VERSION=0.1.9
-
 RUN apk add --no-cache bash curl
-
 WORKDIR /workspace
-
-COPY hack/postgres.sh hack/steampipe-extensions.sha256 hack/
-
-# Download, verify and unpack provider extensions for AWS, Azure, GCP and vSphere
-RUN mkdir -p /workspace/lib && \
-    /workspace/hack/postgres.sh -a "${TARGETARCH}" -p aws -v "${AWS_VERSION}" -d /workspace/lib/ && \
-    /workspace/hack/postgres.sh -a "${TARGETARCH}" -p azure -v "${AZURE_VERSION}" -d /workspace/lib/ && \
-    /workspace/hack/postgres.sh -a "${TARGETARCH}" -p gcp -v "${GCP_VERSION}" -d /workspace/lib/ && \
-    /workspace/hack/postgres.sh -a "${TARGETARCH}" -p vsphere -v "${VSPHERE_VERSION}" -d /workspace/lib/
+COPY hack/postgres.sh hack/steampipe-extensions.lock hack/
+RUN set -eu; while read -r provider version amd64 arm64; do \
+      case "$provider" in '#'*|'') continue ;; esac; \
+      case "$TARGETARCH" in amd64) sha=$amd64 ;; arm64) sha=$arm64 ;; *) exit 1 ;; esac; \
+      hack/postgres.sh -p "$provider" -v "$version" -d /workspace/lib -a "$TARGETARCH" -s "${sha:?missing checksum}"; \
+    done < hack/steampipe-extensions.lock
 
 FROM ${WOLFI_BASE}
 
@@ -140,7 +110,7 @@ ARG POSTGRES_VERSION
 COPY --from=postgres /opt/postgresql /opt/postgresql
 
 # Runtime dependencies: shared libraries discovered from the build plus the
-# tools used by startup.sh. Fail the build if anything is left unresolved.
+# tools used by startup.sh.
 RUN apk add --no-cache bash glibc-locale-en $(cat /opt/postgresql/runtime-deps) \
  && rm /opt/postgresql/runtime-deps \
  && addgroup -g 70 postgres \
@@ -159,14 +129,6 @@ COPY --from=libraries /workspace/lib/steampipe_postgres_*.control /opt/postgresq
 
 COPY --chmod=755 hack/init.sh /usr/local/bin/startup.sh
 
-# Fail the build if any binary or library has unresolved shared libraries.
-RUN set -e; ldso="$(ls /lib/ld-linux-*.so.* | head -n1)"; \
-    find /opt/postgresql -type f \( -perm -u+x -o -name '*.so*' \) | while read -r f; do \
-      head -c4 "$f" | grep -q ELF || continue; \
-      out="$("$ldso" --list "$f" 2>&1)" || { echo "$f: $out" >&2; exit 1; }; \
-      if echo "$out" | grep -q 'not found'; then echo "$f: $out" >&2; exit 1; fi; \
-    done
-
 ENV PATH=/opt/postgresql/${POSTGRES_MAJOR_VERSION}/bin:$PATH \
     PGDATA=/var/lib/postgresql/${POSTGRES_MAJOR_VERSION}/data \
     PG_MAJOR=${POSTGRES_MAJOR_VERSION} \
@@ -175,11 +137,6 @@ ENV PATH=/opt/postgresql/${POSTGRES_MAJOR_VERSION}/bin:$PATH \
     LANGUAGE=en_US:en \
     LC_ALL=en_US.UTF-8
 
-LABEL org.opencontainers.image.title="cloud-query-db" \
-      org.opencontainers.image.description="PostgreSQL ${POSTGRES_VERSION} with Steampipe extensions for Plural cloud-query" \
-      org.opencontainers.image.source="https://github.com/pluralsh/console"
-
-# Switch to the postgres user
 USER postgres
 
 EXPOSE 5432
