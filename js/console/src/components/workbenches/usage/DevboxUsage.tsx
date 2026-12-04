@@ -181,9 +181,9 @@ export function DevboxUsage({
           a.devboxes,
           a.created,
           a.merged,
-          a.rate == null ? '' : a.rate.toFixed(3),
-          a.tokens.toFixed(2),
-          a.cost.toFixed(2),
+          a.rate == null ? '' : Number(a.rate.toFixed(3)),
+          Number(a.tokens.toFixed(2)),
+          Number(a.cost.toFixed(2)),
         ])
       )
     )
@@ -625,7 +625,7 @@ export function deriveDevboxUsage(
       label: 'Cost / merged PR',
       value: cur.merged ? fmtCost(cpmNow) : '—',
       ...flat(delta(cpmNow, cpmPrev, false)),
-      caption: 'tokens ÷ merged PRs',
+      caption: 'estimated cost ÷ merged PRs',
     },
   ]
 

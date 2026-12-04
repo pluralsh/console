@@ -62,10 +62,10 @@ export function WorkbenchesUsage() {
       { replace: true }
     )
 
-  const scope = [
-    rangeText(range),
-    ...(view === 'devbox' ? devboxScopeParts(filters) : []),
-  ]
+  const scope =
+    view === 'devbox'
+      ? [devboxRangeText(range), ...devboxScopeParts(filters)]
+      : [workbenchRangeText(range)]
 
   return (
     <UsageContainerSC>
@@ -185,7 +185,29 @@ export function WorkbenchesUsage() {
   )
 }
 
-function rangeText(range: UsageRangeOption) {
+// The workbench usage query looks further back than the toggle label and
+// buckets by the period: keep in sync with lookback_window in
+// lib/console/schema/base.ex.
+const WORKBENCH_WINDOWS: Record<
+  UsageRangeOption,
+  { days?: number; months?: number; bucket: string }
+> = {
+  '1D': { days: 14, bucket: 'daily' },
+  '1W': { months: 2, bucket: 'weekly' },
+  '1M': { months: 6, bucket: 'monthly' },
+}
+
+function workbenchRangeText(range: UsageRangeOption) {
+  const { days, months, bucket } = WORKBENCH_WINDOWS[range]
+  const end = new Date()
+  const start = new Date(end)
+  if (days) start.setDate(end.getDate() - days)
+  if (months) start.setMonth(end.getMonth() - months)
+  return `${fmtDay(start)} to ${fmtDay(end)}, ${bucket}`
+}
+
+// Devbox data is mocked over exact 1/7/30-day windows (devboxUsageMock)
+function devboxRangeText(range: UsageRangeOption) {
   const end = new Date()
   if (range === '1D') return fmtDay(end)
   const start = new Date(end)
