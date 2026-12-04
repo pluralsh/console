@@ -73,9 +73,7 @@ export function DevboxSessionsSidebar({
           timeline={timeline}
         />
       ) : (
-        <HintSC>
-          Sessions will show up here once your devbox is running.
-        </HintSC>
+        <HintSC>Sessions will show up here once your devbox is running.</HintSC>
       )}
     </WrapperSC>
   )
