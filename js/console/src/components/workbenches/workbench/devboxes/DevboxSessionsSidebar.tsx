@@ -38,6 +38,7 @@ export const DEVBOX_SESSIONS_SIDEBAR_WIDTH = 280
 export const DEVBOX_HEADER_HEIGHT = PAGE_TOOLBAR_HEIGHT
 
 export const DEVBOX_SWITCHER_PAGE_SIZE = 100
+const DEVBOX_SWITCHER_DROPDOWN_WIDTH = 420
 
 // live instances first, ended ones last
 const rank = (i: DevboxInstanceTinyFragment) =>
@@ -117,6 +118,8 @@ function InstanceSwitcher({
       <Select
         label="Select an instance"
         size="small"
+        // wider than the sidebar, so each instance's summary has room to read
+        width={DEVBOX_SWITCHER_DROPDOWN_WIDTH}
         selectedKey={instanceId ?? null}
         leftContent={
           current && <StatusDotSC $color={statusColor(theme, current)} />
@@ -149,13 +152,20 @@ function InstanceSwitcher({
           <ListBoxItem
             key={i.id}
             label={i.name || i.id.slice(0, 8)}
-            description={[
-              i.devbox?.name,
-              i.status.toLowerCase(),
-              fromNow(i.lastActivityAt ?? i.insertedAt),
-            ]
-              .filter(Boolean)
-              .join(' · ')}
+            description={
+              <>
+                {[
+                  i.devbox?.name,
+                  i.status.toLowerCase(),
+                  fromNow(i.lastActivityAt ?? i.insertedAt),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                {i.summary && (
+                  <SummarySC title={i.summary}>{i.summary}</SummarySC>
+                )}
+              </>
+            }
             leftContent={<StatusDotSC $color={statusColor(theme, i)} />}
           />
         ))}
@@ -299,6 +309,20 @@ const HintSC = styled.p(({ theme }) => ({
   color: theme.colors['text-xlight'],
   margin: 0,
   padding: theme.spacing.medium,
+}))
+
+// the instance's AI summary, clamped so the list stays scannable
+const SummarySC = styled.span(({ theme }) => ({
+  ...theme.partials.text.caption,
+  display: '-webkit-box',
+  WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: 3,
+  overflow: 'hidden',
+  // the item's content sizes to max-content, so the summary needs a cap to wrap
+  maxWidth: DEVBOX_SWITCHER_DROPDOWN_WIDTH - 80,
+  marginTop: theme.spacing.xxsmall,
+  color: theme.colors['text-light'],
+  whiteSpace: 'normal',
 }))
 
 const StatusDotSC = styled.span<{ $color: string }>(({ $color }) => ({

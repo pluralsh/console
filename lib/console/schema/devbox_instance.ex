@@ -137,6 +137,8 @@ defmodule Console.Schema.DevboxInstance do
     field :completed_at,           :utc_datetime_usec
     field :last_activity_at,       :utc_datetime_usec
     field :credentials_revoked_at, :utc_datetime_usec
+    field :summary,                :string
+    field :summarized_at,          :utc_datetime_usec
 
     embeds_many :agent_connections, AgentConnection, on_replace: :delete do
       field :agent,            Devbox.AgentType
@@ -217,6 +219,17 @@ defmodule Console.Schema.DevboxInstance do
     from(i in query, where: i.status not in ^@terminal)
   end
 
+  @doc """
+  Instances with activity their summary hasn't caught up with, that last saw it before `settled` (so a summary
+  isn't rewritten while every turn is still landing).
+  """
+  def unsummarized(query \\ __MODULE__, settled) do
+    from(i in query,
+      where: not is_nil(i.last_activity_at) and i.last_activity_at < ^settled and
+             (is_nil(i.summarized_at) or i.summarized_at < i.last_activity_at)
+    )
+  end
+
   def names(query \\ __MODULE__) do
     from(i in query, select: i.name)
   end
@@ -248,7 +261,7 @@ defmodule Console.Schema.DevboxInstance do
             status_reason actor_ref template_revision image_digest restore_fidelity foreground_state viewers
             viewer_lease_until keep_awake_until keep_awake_by_id awake_since index_revision status_generation
             lease_generation running_threads waiting_threads started_at suspended_at resume_requested_at completed_at last_activity_at
-            credentials_revoked_at workbench_id devbox_id snapshot_id user_id)a
+            credentials_revoked_at summary summarized_at workbench_id devbox_id snapshot_id user_id)a
 
   def changeset(model, attrs \\ %{}) do
     model

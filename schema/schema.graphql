@@ -1890,6 +1890,9 @@ type RootMutationType {
 
   suspendDevboxInstance(id: ID!): DevboxInstance
 
+  "Rewrites an instance's AI summary now; one already covering its latest activity comes back as is"
+  summarizeDevboxInstance(id: ID!): DevboxInstance
+
   resumeDevboxInstance(id: ID!): DevboxInstance
 
   "Marks you as viewing an instance (call about every 30s while its tab is visible), which keeps it awake and resumes it if suspended"
@@ -3048,6 +3051,11 @@ type DevboxInstance {
   checkouts: [DevboxCheckout]
 
   idleState: DevboxIdleState
+
+  "an AI-written account of what the instance has been doing, from its threads' titles and its pull requests"
+  summary: String
+
+  summarizedAt: DateTime
 
   viewerCount: Int
 

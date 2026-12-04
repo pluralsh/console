@@ -491,6 +491,9 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :agent_connections,   list_of(:devbox_agent_connection)
     field :checkouts,           list_of(:devbox_checkout)
     field :idle_state,          :devbox_idle_state
+    field :summary,             :string,
+      description: "an AI-written account of what the instance has been doing, from its threads' titles and its pull requests"
+    field :summarized_at,       :datetime
 
     field :viewer_count, :integer, resolve: &Deployments.devbox_viewer_count/3
     field :leases, list_of(:devbox_lease), resolve: &Deployments.devbox_leases/3
@@ -1273,6 +1276,15 @@ defmodule Console.GraphQl.Deployments.Devbox do
       arg :id, non_null(:id)
 
       resolve &Deployments.suspend_devbox_instance/2
+    end
+
+    @desc "Rewrites an instance's AI summary now; one already covering its latest activity comes back as is"
+    field :summarize_devbox_instance, :devbox_instance do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :read
+      arg :id, non_null(:id)
+
+      resolve &Deployments.summarize_devbox_instance/2
     end
 
     field :resume_devbox_instance, :devbox_instance do

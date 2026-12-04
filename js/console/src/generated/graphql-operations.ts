@@ -253,6 +253,7 @@ export { RestoreDevboxSnapshotDocument as RestoreDevboxSnapshot } from './graphq
 export { CancelDevboxInstanceDocument as CancelDevboxInstance } from './graphql-documents'
 export { SuspendDevboxInstanceDocument as SuspendDevboxInstance } from './graphql-documents'
 export { ResumeDevboxInstanceDocument as ResumeDevboxInstance } from './graphql-documents'
+export { SummarizeDevboxInstanceDocument as SummarizeDevboxInstance } from './graphql-documents'
 export { PingDevboxInstanceDocument as PingDevboxInstance } from './graphql-documents'
 export { LeaveDevboxInstanceDocument as LeaveDevboxInstance } from './graphql-documents'
 export { KeepDevboxInstanceAwakeDocument as KeepDevboxInstanceAwake } from './graphql-documents'

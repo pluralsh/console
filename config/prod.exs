@@ -100,6 +100,7 @@ config :console, Console.Cron.Scheduler,
     {"45 * * * *",     {Console.AI.Cron, :autokill_sentinel_runs, []}},
     {"*/15 * * * *",   {Console.Devboxes.Cron, :complete_stale_instances, []}},
     {"0 * * * *",      {Console.Devboxes.Cron, :rotate_workload_identity_keys, []}},
+    {"*/10 * * * *",   {Console.Devboxes.Cron, :summarize_instances, []}},
     {"30 9 * * *",     {Console.Devboxes.Cron, :warn_expiring_credentials, []}},
   ]
 

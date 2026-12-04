@@ -3535,6 +3535,8 @@ export const DevboxInstanceTinyFragmentDoc = /*#__PURE__*/ gql`
   suspendedAt
   lastActivityAt
   viewerCount
+  summary
+  summarizedAt
   devbox {
     id
     name
@@ -10095,6 +10097,13 @@ export const ResumeDevboxInstanceDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxInstanceTinyFragmentDoc}` as unknown as DocumentNode<Types.ResumeDevboxInstanceMutation, Types.ResumeDevboxInstanceMutationVariables>;
+export const SummarizeDevboxInstanceDocument = /*#__PURE__*/ gql`
+    mutation SummarizeDevboxInstance($id: ID!) {
+  summarizeDevboxInstance(id: $id) {
+    ...DevboxInstanceTiny
+  }
+}
+    ${DevboxInstanceTinyFragmentDoc}` as unknown as DocumentNode<Types.SummarizeDevboxInstanceMutation, Types.SummarizeDevboxInstanceMutationVariables>;
 export const PingDevboxInstanceDocument = /*#__PURE__*/ gql`
     mutation PingDevboxInstance($id: ID!) {
   pingDevboxInstance(id: $id) {

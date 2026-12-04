@@ -182,6 +182,22 @@ defmodule Console.GraphQl.Deployments.DevboxMutationsTest do
     end
   end
 
+  describe "summarizeDevboxInstance" do
+    test "it writes the instance's summary" do
+      deployment_settings(ai: %{enabled: true, provider: :openai, openai: %{access_token: "key"}})
+      inst = owned_instance()
+      insert(:devbox_instance_session, instance: inst, title: "Fix the flaky ingest test")
+      expect(Console.AI.OpenAI, :completion, fn _, _, _ -> {:ok, "Fixing a flaky test."} end)
+
+      {:ok, %{data: %{"summarizeDevboxInstance" => summarized}}} = run_query("""
+        mutation Summarize($id: ID!) { summarizeDevboxInstance(id: $id) { summary summarizedAt } }
+      """, %{"id" => inst.id}, %{current_user: inst.user})
+
+      assert summarized["summary"] == "Fixing a flaky test."
+      assert summarized["summarizedAt"]
+    end
+  end
+
   describe "pingDevboxInstance" do
     test "it registers a viewer" do
       inst = owned_instance()

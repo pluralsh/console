@@ -1,7 +1,7 @@
 defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
   use Console.GraphQl.Resolvers.Deployments.Base
   alias Console.Devboxes
-  alias Console.Devboxes.{AgentCredentials, Billing, Ingest, Threads, Workspace}
+  alias Console.Devboxes.{AgentCredentials, Billing, Ingest, Summary, Threads, Workspace}
   alias Console.WorkloadIdentity.Snippets
   alias Console.AI.Workbench.MCP.Toolset
   alias Console.Schema.{
@@ -210,6 +210,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
   def cancel_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.cancel_instance(id, user)
   def suspend_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.suspend_instance(id, user)
   def resume_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.resume_instance(id, user)
+  def summarize_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Summary.summarize_instance(id, user)
   def ping_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.ping_instance(id, user)
   def leave_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.leave_instance(id, user)
 

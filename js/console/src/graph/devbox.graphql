@@ -297,6 +297,8 @@ fragment DevboxInstanceTiny on DevboxInstance {
   suspendedAt
   lastActivityAt
   viewerCount
+  summary
+  summarizedAt
   devbox {
     id
     name
@@ -1054,6 +1056,12 @@ mutation SuspendDevboxInstance($id: ID!) {
 
 mutation ResumeDevboxInstance($id: ID!) {
   resumeDevboxInstance(id: $id) {
+    ...DevboxInstanceTiny
+  }
+}
+
+mutation SummarizeDevboxInstance($id: ID!) {
+  summarizeDevboxInstance(id: $id) {
     ...DevboxInstanceTiny
   }
 }
