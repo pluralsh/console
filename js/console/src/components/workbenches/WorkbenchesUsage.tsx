@@ -21,6 +21,7 @@ import {
 import { EvalResultsPeriod, useWorkbenchesUsageQuery } from 'generated/graphql'
 import { useEffect, useId, useMemo } from 'react'
 import { downloadCsv } from './usage/usageCsv'
+import { UsageChartGridSC, UsageStatGridSC } from './usage/UsageUi'
 import { DefaultTheme, useTheme } from 'styled-components'
 
 type UsageEntry = {
@@ -101,13 +102,7 @@ export function WorkbenchUsageView({
       gap="medium"
       overflowY="auto"
     >
-      <div
-        css={{
-          display: 'grid',
-          gap: theme.spacing.large,
-          gridTemplateColumns: `repeat(auto-fit, minmax(${layout.statCardMinWidth}px, 1fr))`,
-        }}
-      >
+      <UsageStatGridSC $count={2}>
         <WorkbenchStatCard
           label="Total tokens"
           value={formatTokenCount(totals.totalTokens) ?? '0'}
@@ -128,20 +123,14 @@ export function WorkbenchUsageView({
           }
           loading={loading}
         />
-      </div>
+      </UsageStatGridSC>
       <WorkbenchGraphCard
         title="Token & cost usage"
         hint="Aggregated across all workbenches. Cost is estimated from token counts."
         loading={loading}
         minContentHeight={layout.graphMinHeight}
       >
-        <div
-          css={{
-            display: 'grid',
-            gap: theme.spacing.large,
-            gridTemplateColumns: `repeat(auto-fit, minmax(300px, 1fr))`,
-          }}
-        >
+        <UsageChartGridSC $count={3}>
           <UsageLineChart
             title="Input tokens"
             value={formatTokenCount(totals.inputTokens) ?? '0'}
@@ -170,7 +159,7 @@ export function WorkbenchUsageView({
             color={theme.colors['graph-green']}
             formatValue={(value) => formatTokenCost(value) ?? '$0.00'}
           />
-        </div>
+        </UsageChartGridSC>
       </WorkbenchGraphCard>
       <UsageByWorkbenchCard
         entries={entries}
@@ -578,7 +567,6 @@ function getUsageLayout(theme: DefaultTheme) {
     lineChartCardMinHeight: theme.spacingPx.xxxxxlarge * 2,
     lineChartMinHeight: theme.spacingPx.xxxxxlarge + theme.spacingPx.xxlarge,
     progressBarHeight: theme.spacingPx.xxsmall + theme.spacingPx.xxxsmall,
-    statCardMinWidth: theme.spacingPx.xxxxxlarge * 2 + theme.spacingPx.large,
     summaryCardMinHeight: theme.spacingPx.xxxxxxlarge - theme.spacingPx.xsmall,
     workbenchLabelMinWidth:
       theme.spacingPx.xxxxxlarge - theme.spacingPx.xxlarge,

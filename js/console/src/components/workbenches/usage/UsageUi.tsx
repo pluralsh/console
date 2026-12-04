@@ -11,8 +11,63 @@ import { ChartTooltip } from 'components/utils/ChartTooltip'
 import { lineChartAreaProps, useChartTheme } from 'components/utils/charts'
 import { CaptionP } from 'components/utils/typography/Text'
 import { ReactNode, useState } from 'react'
-import { useTheme } from 'styled-components'
+import styled, { useTheme } from 'styled-components'
 import { USAGE_RANGE_OPTIONS, UsageRangeOption } from '../common/workbenchUsage'
+
+/* ---------- Responsive layout ----------
+ * Stacking points use the DS breakpoints, measured against the usage page's
+ * content width (container queries, as on Home) rather than the viewport.
+ * The DS has no mobile breakpoint yet, so below desktopSmall the grids fall
+ * back to as many columns as fit, with min(100%, …) so nothing overflows on a
+ * phone.
+ */
+
+// Page root: establishes the container the grids below measure against
+export const UsageContainerSC = styled.div(({ theme }) => ({
+  containerType: 'inline-size',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: theme.spacing.large,
+  flexShrink: 0,
+}))
+
+// Stat cards: one row → 3 per row below desktop → as many as fit (down to 1)
+// below desktopSmall. Min width matches the workbench stat card.
+export const UsageStatGridSC = styled.div<{ $count: number }>(
+  ({ theme, $count }) => ({
+    display: 'grid',
+    gap: theme.spacing.large,
+    gridTemplateColumns: `repeat(${$count}, minmax(0, 1fr))`,
+    [`@container (max-width: ${theme.breakpoints.desktop}px)`]: {
+      gridTemplateColumns: `repeat(${Math.min($count, 3)}, minmax(0, 1fr))`,
+    },
+    [`@container (max-width: ${theme.breakpoints.desktopSmall}px)`]: {
+      gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${theme.spacingPx.xxxxxlarge * 2 + theme.spacingPx.large}px), 1fr))`,
+    },
+  })
+)
+
+// Chart cards inside a section: side by side → one per row below desktopSmall
+export const UsageChartGridSC = styled.div<{ $count: number }>(
+  ({ theme, $count }) => ({
+    display: 'grid',
+    gap: theme.spacing.large,
+    gridTemplateColumns: `repeat(${$count}, minmax(0, 1fr))`,
+    [`@container (max-width: ${theme.breakpoints.desktopSmall}px)`]: {
+      gridTemplateColumns: 'minmax(0, 1fr)',
+    },
+  })
+)
+
+// Two sections side by side (3:2) → stacked below desktop
+export const UsageSplitRowSC = styled.div(({ theme }) => ({
+  display: 'grid',
+  gap: theme.spacing.large,
+  gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 2fr)',
+  [`@container (max-width: ${theme.breakpoints.desktop}px)`]: {
+    gridTemplateColumns: 'minmax(0, 1fr)',
+  },
+}))
 
 /* ---------- Range toggle ---------- */
 

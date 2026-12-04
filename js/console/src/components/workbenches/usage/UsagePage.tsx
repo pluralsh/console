@@ -17,7 +17,7 @@ import {
   fmtDay,
   useDevboxFilters,
 } from './DevboxUsage'
-import { UsageFilterMenu, UsageRangeToggle } from './UsageUi'
+import { UsageContainerSC, UsageFilterMenu, UsageRangeToggle } from './UsageUi'
 
 type UsageView = 'workbench' | 'devbox'
 
@@ -68,14 +68,7 @@ export function WorkbenchesUsage() {
   ]
 
   return (
-    <div
-      css={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: theme.spacing.large,
-        flexShrink: 0,
-      }}
-    >
+    <UsageContainerSC>
       <PinnedHeaderSC>
         {/* Page header: view switcher */}
         {/* One line when there's room; the subtitle wraps under the switcher when not */}
@@ -188,7 +181,7 @@ export function WorkbenchesUsage() {
           setExporter={setExporter}
         />
       )}
-    </div>
+    </UsageContainerSC>
   )
 }
 
@@ -246,7 +239,7 @@ const PinnedHeaderSC = styled.div(({ theme }) => ({
   flexDirection: 'column',
   gap: theme.spacing.large,
   // below desktopSmall the wrapped filters get tall; let them scroll away
-  [`@media (max-width: ${theme.breakpoints.desktopSmall}px)`]: {
+  [`@container (max-width: ${theme.breakpoints.desktopSmall}px)`]: {
     position: 'static',
   },
 }))

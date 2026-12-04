@@ -28,7 +28,14 @@ import {
   rangeWindows,
   sumCells,
 } from './devboxUsageMock'
-import { UsageChartCard, UsageFilterMenu, UsageMeterList } from './UsageUi'
+import {
+  UsageChartCard,
+  UsageChartGridSC,
+  UsageFilterMenu,
+  UsageMeterList,
+  UsageSplitRowSC,
+  UsageStatGridSC,
+} from './UsageUi'
 import { downloadCsv } from './usageCsv'
 
 const MONTHS = [
@@ -192,13 +199,7 @@ export function DevboxUsage({
       }}
     >
       {/* KPIs: same cards as the Workbench usage view */}
-      <div
-        css={{
-          display: 'grid',
-          gap: theme.spacing.large,
-          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-        }}
-      >
+      <UsageStatGridSC $count={data.kpis.length}>
         {data.kpis.map((k) => (
           <WorkbenchStatCard
             key={k.label}
@@ -207,7 +208,7 @@ export function DevboxUsage({
             helper={<KpiDelta kpi={k} />}
           />
         ))}
-      </div>
+      </UsageStatGridSC>
 
       {/* Over-time charts: same layout as "Token & cost usage" */}
       <WorkbenchGraphCard
@@ -215,13 +216,7 @@ export function DevboxUsage({
         hint={`PRs opened and merged by devbox agents per ${range === '1D' ? 'hour' : 'day'}, and cumulative hours saved.`}
         minContentHeight={0}
       >
-        <div
-          css={{
-            display: 'grid',
-            gap: theme.spacing.large,
-            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          }}
-        >
+        <UsageChartGridSC $count={3}>
           <UsageChartCard
             title="PRs created"
             value={data.cur.created}
@@ -261,7 +256,7 @@ export function DevboxUsage({
               },
             ]}
           />
-        </div>
+        </UsageChartGridSC>
       </WorkbenchGraphCard>
 
       {/* By agent variant */}
@@ -284,63 +279,56 @@ export function DevboxUsage({
       </WorkbenchGraphCard>
 
       {/* Users + integrations */}
-      <div
-        css={{ display: 'flex', flexWrap: 'wrap', gap: theme.spacing.large }}
-      >
-        <div css={{ flex: '3 1 560px', minWidth: 0, display: 'grid' }}>
-          <WorkbenchGraphCard
-            title="Top users"
-            hint={`Ranked by PRs created. ${data.activeUsers} ${data.activeUsers === 1 ? 'person' : 'people'} used devboxes in this range.`}
-            minContentHeight={0}
-            rightContent={
-              <UsageFilterMenu
-                width={140}
-                placement="right"
-                selectedKey={`${topN}`}
-                onChange={(k) => setTopN(Number(k))}
-                options={[5, 10].map((n) => ({
-                  key: `${n}`,
-                  label: `Top ${n}`,
-                }))}
-              />
-            }
-          >
-            <Table
-              fillLevel={1}
-              data={data.userRows}
-              columns={userColumns}
-              emptyStateProps={{
-                message: 'No devbox activity for these filters in this range.',
-              }}
-            />
-          </WorkbenchGraphCard>
-        </div>
-
-        <div css={{ flex: '2 1 360px', minWidth: 0, display: 'grid' }}>
-          <WorkbenchGraphCard
-            title="Tool calls by integration"
-            hint={
-              <CaptionP $color="text-input-disabled">
-                Total calls&nbsp;
-                <span css={{ color: theme.colors['text-light'] }}>
-                  {data.toolTotal.toLocaleString('en-US')}
-                </span>
-              </CaptionP>
-            }
-            minContentHeight={0}
-          >
-            <UsageMeterList
-              rows={data.toolRows.map((t, i) => ({
-                key: t.name,
-                label: t.name,
-                value: `${t.calls.toLocaleString('en-US')} · ${t.share}`,
-                share: t.barShare,
-                color: TOOL_COLORS[i % TOOL_COLORS.length](theme),
+      <UsageSplitRowSC>
+        <WorkbenchGraphCard
+          title="Top users"
+          hint={`Ranked by PRs created. ${data.activeUsers} ${data.activeUsers === 1 ? 'person' : 'people'} used devboxes in this range.`}
+          minContentHeight={0}
+          rightContent={
+            <UsageFilterMenu
+              width={140}
+              placement="right"
+              selectedKey={`${topN}`}
+              onChange={(k) => setTopN(Number(k))}
+              options={[5, 10].map((n) => ({
+                key: `${n}`,
+                label: `Top ${n}`,
               }))}
             />
-          </WorkbenchGraphCard>
-        </div>
-      </div>
+          }
+        >
+          <Table
+            fillLevel={1}
+            data={data.userRows}
+            columns={userColumns}
+            emptyStateProps={{
+              message: 'No devbox activity for these filters in this range.',
+            }}
+          />
+        </WorkbenchGraphCard>
+        <WorkbenchGraphCard
+          title="Tool calls by integration"
+          hint={
+            <CaptionP $color="text-input-disabled">
+              Total calls&nbsp;
+              <span css={{ color: theme.colors['text-light'] }}>
+                {data.toolTotal.toLocaleString('en-US')}
+              </span>
+            </CaptionP>
+          }
+          minContentHeight={0}
+        >
+          <UsageMeterList
+            rows={data.toolRows.map((t, i) => ({
+              key: t.name,
+              label: t.name,
+              value: `${t.calls.toLocaleString('en-US')} · ${t.share}`,
+              share: t.barShare,
+              color: TOOL_COLORS[i % TOOL_COLORS.length](theme),
+            }))}
+          />
+        </WorkbenchGraphCard>
+      </UsageSplitRowSC>
     </div>
   )
 }
