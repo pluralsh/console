@@ -1,10 +1,29 @@
 #!/usr/bin/env bash
-set -e
+#
+# Entrypoint for the cloud-query-db image.
+#
+# The database is initialized against a temporary server that only listens on
+# a private Unix socket. Once roles, the database and all extensions exist, the
+# temporary server is stopped and the real server is exec'd in the foreground.
+# This means:
+#   * clients (and pg_isready-based probes) can only connect after the
+#     extensions are ready, and
+#   * postgres runs as PID 1 and receives SIGTERM/SIGINT for clean shutdown.
+set -euo pipefail
+
+# Allow running other commands (e.g. `psql --version`) without initialization.
+if [ "${1:-postgres}" != "postgres" ]; then
+    exec "$@"
+fi
+if [ "$#" -eq 0 ]; then
+    set -- postgres
+fi
 
 # Set default values if not provided
 POSTGRES_USER=${POSTGRES_USER:-postgres}
 POSTGRES_DB=${POSTGRES_DB:-postgres}
 POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}
+: "${PGDATA:?PGDATA must be set}"
 
 configure_pg_hba() {
     local pg_hba="${PGDATA}/pg_hba.conf"
@@ -13,6 +32,7 @@ configure_pg_hba() {
 
     # Allow container-to-container TCP connections.
     while IFS= read -r line; do
+        # shellcheck disable=SC2086
         set -- $line
         if [ "$#" -lt 5 ]; then
             continue
@@ -33,30 +53,36 @@ configure_pg_hba() {
     fi
 }
 
-# Initialize database if not already done (PGDATA is set by the base image)
+psql_init() {
+    psql -v ON_ERROR_STOP=1 --no-psqlrc --username "$POSTGRES_USER" "$@"
+}
+
+# Initialize database if not already done
 if [ ! -s "${PGDATA}/PG_VERSION" ]; then
     echo "ENTRYPOINT: Initializing database..."
     initdb --username="$POSTGRES_USER"
 fi
 configure_pg_hba
 
-# Start PostgreSQL in background (uses PGDATA from env)
-postgres &
-PG_PID=$!
+# Start a temporary server reachable only through a private socket directory.
+INIT_SOCKET_DIR="$(mktemp -d)"
+export PGHOST="$INIT_SOCKET_DIR"
+unset PGPORT PGDATABASE
 
-# Wait for PostgreSQL to be ready
-until pg_isready -U "$POSTGRES_USER"; do
-    echo "Waiting for PostgreSQL to be ready..."
-    sleep 2
-done
+stop_init_server() {
+    pg_ctl -D "$PGDATA" -m fast -w stop >/dev/null 2>&1 || true
+    rm -rf "$INIT_SOCKET_DIR"
+}
+trap 'echo "ENTRYPOINT: initialization failed" >&2; stop_init_server' ERR
 
-echo "PostgreSQL is ready. Creating extensions..."
+echo "ENTRYPOINT: Starting temporary server for initialization..."
+pg_ctl -D "$PGDATA" -w -t "${POSTGRES_INIT_TIMEOUT:-120}" start \
+    -o "-c listen_addresses='' -c unix_socket_directories='$INIT_SOCKET_DIR'"
 
 if [ -n "$POSTGRES_PASSWORD" ]; then
-    psql -v ON_ERROR_STOP=1 \
+    psql_init \
       --set=postgres_user="$POSTGRES_USER" \
       --set=postgres_password="$POSTGRES_PASSWORD" \
-      --username "$POSTGRES_USER" \
       --dbname postgres <<-'EOSQL'
       SELECT format('ALTER USER %I WITH PASSWORD %L', :'postgres_user', :'postgres_password') \gexec
 EOSQL
@@ -64,19 +90,15 @@ fi
 
 # Create database if it doesn't exist (connect to postgres to avoid PGDATABASE override)
 DB_EXISTS=$(
-    psql -v ON_ERROR_STOP=1 \
-      --set=postgres_db="$POSTGRES_DB" \
-      -U "$POSTGRES_USER" \
-      -d postgres \
-      -tA <<-'EOSQL'
+    psql_init --set=postgres_db="$POSTGRES_DB" --dbname postgres -tA <<-'EOSQL'
       SELECT 1 FROM pg_database WHERE datname = :'postgres_db';
 EOSQL
 )
 if [ "$DB_EXISTS" != "1" ]; then
-  createdb -U "$POSTGRES_USER" "$POSTGRES_DB"
-  echo "Database '$POSTGRES_DB' created successfully."
+    createdb --username "$POSTGRES_USER" "$POSTGRES_DB"
+    echo "Database '$POSTGRES_DB' created successfully."
 else
-  echo "Database '$POSTGRES_DB' already exists."
+    echo "Database '$POSTGRES_DB' already exists."
 fi
 
 # Each Steampipe FDW embeds a Go runtime. Loading three or more of these shared
@@ -88,30 +110,20 @@ for extension in \
     steampipe_postgres_gcp \
     steampipe_postgres_vsphere
 do
-    if psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
-        -c "CREATE EXTENSION IF NOT EXISTS ${extension};"
-    then
-        continue
-    else
-        PSQL_EXIT_CODE=$?
-        echo "ERROR: failed to create extension ${extension} with exit code $PSQL_EXIT_CODE"
-        kill "$PG_PID" 2>/dev/null || true
-        exit "$PSQL_EXIT_CODE"
-    fi
+    psql_init --dbname "$POSTGRES_DB" -c "CREATE EXTENSION IF NOT EXISTS ${extension};"
 done
 
-if psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
+psql_init --dbname "$POSTGRES_DB" <<-EOSQL
   CREATE SCHEMA IF NOT EXISTS extensions;
   CREATE EXTENSION IF NOT EXISTS ltree WITH SCHEMA extensions;
 EOSQL
-then
-    echo "Extensions created successfully."
-else
-    PSQL_EXIT_CODE=$?
-    echo "ERROR: failed to create PostgreSQL extensions with exit code $PSQL_EXIT_CODE"
-    kill "$PG_PID" 2>/dev/null || true
-    exit "$PSQL_EXIT_CODE"
-fi
+echo "Extensions created successfully."
 
-# Keep PostgreSQL running in foreground
-wait $PG_PID
+trap - ERR
+echo "ENTRYPOINT: Stopping temporary server..."
+pg_ctl -D "$PGDATA" -m fast -w stop
+rm -rf "$INIT_SOCKET_DIR"
+unset PGHOST
+
+echo "ENTRYPOINT: Initialization complete, starting PostgreSQL."
+exec "$@"
