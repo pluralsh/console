@@ -451,9 +451,10 @@ defmodule Console.Devboxes do
     with {:ok, %{instance: inst, previous: previous, requested: requested}} <- staged do
       launch = Map.put(Billing.for_agent(inst, agent), :principal, user)
       case Control.set_agent_billing(inst, launch) do
-        {:error, reason} = err when reason in @uncertain_switch_errors ->
-          # Delivery is uncertain. Leave the committed target for the recovery job.
-          Error.control(err)
+        {:error, reason} when reason in @uncertain_switch_errors ->
+          # Delivery is uncertain (a lost reply, or an instance that isn't running yet). Leave the committed target
+          # for the recovery job, and say so rather than reporting a transport failure.
+          {:error, "the billing switch will finish once the devbox can take it; prompts to this agent wait until then"}
         {:error, _} = err ->
           with {:ok, _} <- finish_agent_billing(id, to_string(agent), previous), do: Error.control(err)
         ok ->

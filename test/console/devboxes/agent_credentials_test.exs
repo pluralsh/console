@@ -317,7 +317,7 @@ defmodule Console.Devboxes.AgentCredentialsTest do
     test "a lost reply leaves prompts gated until recovery confirms the requested billing" do
       %{inst: inst} = subscribed(:claude)
       expect(Control.Test, :set_agent_billing, fn _, _ -> {:error, :timeout} end)
-      assert {:error, %{extensions: %{code: "TIMEOUT"}}} =
+      assert {:error, "the billing switch will finish once the devbox can take it" <> _} =
         Devboxes.set_agent_billing(inst.id, %{agent: :claude, billing: :proxy}, inst.user)
       assert {:error, "agent billing is changing" <> _} = Billing.check(refetch(inst), :claude, inst.user)
 
