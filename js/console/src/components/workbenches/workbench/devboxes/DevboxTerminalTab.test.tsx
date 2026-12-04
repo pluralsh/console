@@ -52,11 +52,11 @@ class FakeSocket {
 
 const INSTANCE = 'inst-1'
 
-const renderTab = (openStream = vi.fn()) =>
+const renderTab = (openStream = vi.fn(), instanceId = INSTANCE) =>
   render(
     <ThemeProvider theme={styledThemeDark}>
       <DevboxTerminalTab
-        instanceId={INSTANCE}
+        instanceId={instanceId}
         api={{ openStream }}
         live
         headerActions={null}
@@ -128,6 +128,82 @@ describe('DevboxTerminalTab sessions', () => {
       kind: 'terminal',
       terminalId: 'term-1',
     })
+  })
+
+  it('connects a remembered session only once it is shown', async () => {
+    sessionStorage.setItem(
+      `plural-devbox-terminals-${INSTANCE}`,
+      JSON.stringify({
+        sessions: [
+          { key: '1', label: 'Terminal 1', terminalId: 'term-a' },
+          { key: '2', label: 'Terminal 2', terminalId: 'term-b' },
+        ],
+        active: '1',
+        next: 3,
+      })
+    )
+    renderTab(openStream)
+    await act(async () => {})
+    expect(openStream).toHaveBeenCalledTimes(1)
+    expect(openStream).toHaveBeenLastCalledWith({
+      kind: 'terminal',
+      terminalId: 'term-a',
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: /Terminal 2/ }))
+    await act(async () => {})
+    expect(openStream).toHaveBeenCalledTimes(2)
+    expect(openStream).toHaveBeenLastCalledWith({
+      kind: 'terminal',
+      terminalId: 'term-b',
+    })
+  })
+
+  it('keeps the shell it created when unmounted before the box answered', async () => {
+    let answer: (ticket: unknown) => void = () => {}
+    const slow = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve
+        })
+    )
+    // its own instance: shells are remembered per instance for the page's life
+    const { unmount } = renderTab(slow as never, 'inst-unmounted')
+    await act(async () => {})
+    unmount()
+    await act(async () =>
+      answer({ url: 'https://x/stream', token: 't', terminalId: 'created' })
+    )
+    // nothing attached to it, but the session remembers it
+    expect(FakeSocket.instances).toHaveLength(0)
+
+    renderTab(openStream, 'inst-unmounted')
+    await act(async () => {})
+    expect(openStream).toHaveBeenLastCalledWith({
+      kind: 'terminal',
+      terminalId: 'created',
+    })
+  })
+
+  it('stays connected while hidden behind another panel tab', async () => {
+    const view = (visible: boolean) => (
+      <ThemeProvider theme={styledThemeDark}>
+        <DevboxTerminalTab
+          instanceId={INSTANCE}
+          api={{ openStream }}
+          live
+          headerActions={null}
+          visible={visible}
+        />
+      </ThemeProvider>
+    )
+    const { rerender } = render(view(true))
+    await act(async () => {})
+    rerender(view(false))
+    rerender(view(true))
+    await act(async () => {})
+    expect(openStream).toHaveBeenCalledTimes(1)
+    expect(FakeSocket.instances[0].closed).toBe(false)
   })
 })
 

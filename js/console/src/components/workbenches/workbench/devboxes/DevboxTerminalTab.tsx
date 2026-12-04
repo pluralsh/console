@@ -15,12 +15,20 @@ import TerminalThemeContext from 'components/terminal/TerminalThemeContext'
 import { normalizedThemes } from 'components/terminal/themes'
 import { loadWebglRenderer } from 'components/terminal/webgl'
 import { debounce } from 'lodash'
-import { use, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  use,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { createPortal } from 'react-dom'
 import styled from 'styled-components'
 import { DevboxUnavailable } from './DevboxUnavailable'
 import {
   devboxStreamSocketUrl,
+  DevboxStreamTicket,
   DevboxWorkspaceApi,
   ticketSubprotocols,
 } from './devboxWorkspaceApi'
@@ -82,17 +90,22 @@ export function terminalTitle(
 }
 
 // headerActions is the panel header slot the connection status renders into
+// `visible` is false while another panel tab shows: the panel keeps the
+// terminals mounted then, so coming back doesn't reconnect them
 export function DevboxTerminalTab({
   instanceId,
   api,
   live,
   headerActions,
+  visible = true,
 }: {
   instanceId: string
   api: DevboxWorkspaceApi
   live: boolean
   headerActions: Nullable<HTMLElement>
+  visible?: boolean
 }) {
+  if (!visible && (!api.openStream || !live)) return null
   if (!api.openStream)
     return (
       <DevboxUnavailable
@@ -112,6 +125,7 @@ export function DevboxTerminalTab({
       instanceId={instanceId}
       openStream={api.openStream}
       headerActions={headerActions}
+      visible={visible}
     />
   )
 }
@@ -120,10 +134,12 @@ function DevboxTerminalSessions({
   instanceId,
   openStream,
   headerActions,
+  visible,
 }: {
   instanceId: string
   openStream: NonNullable<DevboxWorkspaceApi['openStream']>
   headerActions: Nullable<HTMLElement>
+  visible: boolean
 }) {
   const [{ sessions, active }, setSessions] =
     usePersistedSessionState<TerminalSessions>(
@@ -173,7 +189,7 @@ function DevboxTerminalSessions({
     : sessions[0]?.key
 
   return (
-    <SessionsSC>
+    <SessionsSC $visible={visible}>
       <SessionStripSC role="tablist">
         {sessions.map((t) => (
           <SessionTabSC
@@ -225,7 +241,8 @@ function DevboxTerminalSessions({
       {sessions.map((t) => (
         <DevboxTerminal
           key={t.key}
-          active={t.key === activeKey}
+          shellKey={`${instanceId}/${t.key}`}
+          active={visible && t.key === activeKey}
           terminalId={t.terminalId}
           openStream={openStream}
           headerActions={headerActions}
@@ -241,7 +258,16 @@ function DevboxTerminalSessions({
   )
 }
 
+// Shells created for a session, by `${instance}/${session}`: in flight, and
+// once the box answered. A terminal unmounted before the box answered (the
+// panel closed, StrictMode remounting) can't record the shell in its session
+// any more, so a later mount finds it here and reattaches rather than creating
+// another that nothing would ever attach or close.
+const creatingShells = new Map<string, Promise<DevboxStreamTicket>>()
+const createdShells = new Map<string, string>()
+
 function DevboxTerminal({
+  shellKey,
   active,
   terminalId,
   openStream,
@@ -257,23 +283,48 @@ function DevboxTerminal({
   onTerminalId: (terminalId: Nullable<string>) => void
   onTitle: (title: TerminalTitle) => void
   onControl: (control: Nullable<TerminalControl>) => void
+  shellKey: string
 }) {
   const [terminalTheme] = use(TerminalThemeContext)
   const elRef = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<ConnectionState>('connecting')
   const [exit, setExit] = useState<Nullable<string>>(null)
   const [attempt, setAttempt] = useState(0)
+  // a session connects once it's first shown, so opening the panel doesn't
+  // connect every terminal it remembers at once
+  const [started, setStarted] = useState(active)
+  if (active && !started) setStarted(true)
   // read when (re)connecting, so learning the id doesn't restart the stream
-  const terminalIdRef = useRef(terminalId)
+  const terminalIdRef = useRef<Nullable<string>>(
+    terminalId ?? createdShells.get(shellKey)
+  )
+  const open = useCallback<typeof openStream>(
+    (opts) => {
+      if (opts.kind !== 'terminal' || opts.terminalId) return openStream(opts)
+      let creating = creatingShells.get(shellKey)
+      if (!creating) {
+        creating = openStream(opts)
+        creatingShells.set(shellKey, creating)
+        creating
+          .then(({ terminalId }) => {
+            if (terminalId) createdShells.set(shellKey, terminalId)
+          })
+          .catch(() => {})
+          .finally(() => creatingShells.delete(shellKey))
+      }
+      return creating
+    },
+    [openStream, shellKey]
+  )
   const callbacks = useRef({ onTerminalId, onTitle, onControl })
   useLayoutEffect(() => {
     callbacks.current = { onTerminalId, onTitle, onControl }
   })
 
   useEffect(() => {
-    if (!elRef.current) return
+    if (!elRef.current || !started) return
     const { dispose, close } = startDevboxTerminal(elRef.current, {
-      openStream,
+      openStream: open,
       terminalId: terminalIdRef.current,
       theme: terminalTheme,
       onState: setState,
@@ -285,18 +336,24 @@ function DevboxTerminal({
       },
       onTitle: (title) => callbacks.current.onTitle(title),
     })
-    callbacks.current.onControl({ close })
+    callbacks.current.onControl({
+      close: () => {
+        createdShells.delete(shellKey)
+        close()
+      },
+    })
     return () => {
       callbacks.current.onControl(null)
       dispose()
     }
     // attempt forces a fresh connection after a manual reconnect
-  }, [openStream, terminalTheme, attempt])
+  }, [open, terminalTheme, attempt, started, shellKey])
 
   const reconnect = () => {
     // an exited shell can't be reattached, so start a new one in its place
     if (state === 'exited') {
       terminalIdRef.current = null
+      createdShells.delete(shellKey)
       onTerminalId(null)
     }
     setExit(null)
@@ -493,12 +550,12 @@ function parseFrame(data: string): Nullable<Record<string, any>> {
   }
 }
 
-const SessionsSC = styled.div({
-  display: 'flex',
+const SessionsSC = styled.div<{ $visible: boolean }>(({ $visible }) => ({
+  display: $visible ? 'flex' : 'none',
   flexDirection: 'column',
   flex: 1,
   minHeight: 0,
-})
+}))
 
 const SessionStripSC = styled.div(({ theme }) => ({
   display: 'flex',
