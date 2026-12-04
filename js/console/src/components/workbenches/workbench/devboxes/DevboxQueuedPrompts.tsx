@@ -8,6 +8,7 @@ import {
   TrashCanIcon,
 } from '@pluralsh/design-system'
 import { ComposerShelf } from 'components/workbenches/common/ComposerShelf'
+import { statusTint } from 'components/workbenches/common/WorkbenchGroupedList'
 import { GqlError } from 'components/utils/Alert'
 import { TRUNCATE } from 'components/utils/truncate'
 import { CaptionP } from 'components/utils/typography/Text'
@@ -246,8 +247,14 @@ const QueueItemSC = styled.div(({ theme }) => ({
   gap: theme.spacing.medium,
   borderRadius: theme.borderRadiuses.medium,
   padding: `${theme.spacing.xxsmall} ${theme.spacing.xsmall}`,
+  // the running group's tint: a queued prompt runs next
   '&:hover, &:focus-within': {
-    backgroundColor: theme.colors['fill-two-hover'],
+    backgroundColor: statusTint(
+      theme.colors[
+        theme.mode === 'light' ? 'fill-two-hover' : 'fill-zero-hover'
+      ],
+      theme.colors['icon-info']
+    ),
   },
   [`&:hover ${ActionsSC}, &:focus-within ${ActionsSC}`]: {
     opacity: 1,
