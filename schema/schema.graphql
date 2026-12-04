@@ -3055,6 +3055,9 @@ type DevboxInstance {
   "an AI-written account of what the instance has been doing, from its threads' titles and its pull requests"
   summary: String
 
+  "the summary in one short sentence, for lists of instances"
+  shortSummary: String
+
   summarizedAt: DateTime
 
   viewerCount: Int

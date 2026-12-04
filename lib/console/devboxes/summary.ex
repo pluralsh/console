@@ -13,6 +13,7 @@ defmodule Console.Devboxes.Summary do
   use Console.Services.Base
   alias Console.Devboxes
   alias Console.AI.Provider
+  alias Console.AI.Tools.DevboxSummary
   alias Console.Schema.{DevboxInstance, DevboxInstanceSession, PullRequest, User}
 
   @preface """
@@ -20,10 +21,12 @@ defmodule Console.Devboxes.Summary do
   box's status, its repositories and branches, its pull requests, and its agent sessions: each with a title the
   agent wrote summarizing that session, where the session stands, and when it was last active.
 
-  Write two to four plain sentences telling a teammate what this box has been working on, what came of it (pull
-  requests, finished work) and what's still in flight or waiting on someone.  Lead with the overall goal, mention
-  specifics (repositories, pull requests) by name, and favor recent activity.  No preamble, headings, lists or
-  markdown: just the sentences.
+  Record two summaries with the tool.  The summary is two to four plain sentences telling a teammate what this box
+  has been working on, what came of it (pull requests, finished work) and what's still in flight or waiting on
+  someone: lead with the overall goal, mention specifics (repositories, pull requests) by name, and favor recent
+  activity.  The short summary is one short sentence, under 100 characters, naming what the box is working on, to
+  tell it apart in a list of boxes: no "this box", just the work (e.g. "Fixing the flaky ingest tests in console").
+  Plain text for both: no preamble, headings, lists or markdown.
   """
 
   # on-demand rewrites of a summary that still covers every thread are refused within this window
@@ -79,14 +82,15 @@ defmodule Console.Devboxes.Summary do
   def summarize(%DevboxInstance{} = inst) do
     inst = Repo.preload(inst, [:devbox, :threads, :pull_requests], force: true)
     started = DateTime.utc_now()
-    with {:ok, text} <- write(inst, visible_threads(inst)),
-      do: save(inst.id, text, started)
+    with {:ok, summaries} <- write(inst, visible_threads(inst)),
+      do: save(inst.id, summaries, started)
   end
 
   defp write(_, []), do: {:ok, nil}
   defp write(inst, threads) do
-    case Provider.completion([{:user, prompt(inst, threads)}], preface: @preface) do
-      {:ok, text} when is_binary(text) and text != "" -> {:ok, String.trim(text)}
+    case Provider.simple_tool_call([{:user, prompt(inst, threads)}], DevboxSummary, preface: @preface, client: :default) do
+      {:ok, %DevboxSummary{summary: long, short_summary: short}} when is_binary(long) and is_binary(short) ->
+        {:ok, %{summary: String.trim(long), short_summary: short |> String.trim() |> String.trim_trailing(".")}}
       {:ok, _} -> {:error, "the summarizer returned nothing"}
       err -> err
     end
@@ -120,7 +124,7 @@ defmodule Console.Devboxes.Summary do
   # Stamped with when summarizing started, under the instance's lock: a summary started before the one already saved
   # is dropped rather than replacing it, and a thread that changed while the completion ran schedules the next one
   # (a change committed after this sees the cleared schedule and sets its own).
-  defp save(id, text, started) do
+  defp save(id, summaries, started) do
     start_transaction()
     |> add_operation(:instance, fn _ -> {:ok, Repo.get!(DevboxInstance.with_lock(), id)} end)
     |> add_operation(:save, fn %{instance: inst} ->
@@ -128,7 +132,7 @@ defmodule Console.Devboxes.Summary do
         true -> {:ok, inst}
         false ->
           inst
-          |> DevboxInstance.changeset(Map.merge(summary_attrs(text), %{summarized_at: started, next_summary_at: next(id, started)}))
+          |> DevboxInstance.changeset(Map.merge(summary_attrs(summaries), %{summarized_at: started, next_summary_at: next(id, started)}))
           |> Repo.update()
       end
     end)
@@ -140,7 +144,7 @@ defmodule Console.Devboxes.Summary do
   defp superseded?(_, _), do: false
 
   defp summary_attrs(nil), do: %{}
-  defp summary_attrs(text), do: %{summary: text}
+  defp summary_attrs(%{} = summaries), do: summaries
 
   defp next(id, started) do
     case changed_since?(id, started) do

@@ -3536,6 +3536,7 @@ export const DevboxInstanceTinyFragmentDoc = /*#__PURE__*/ gql`
   lastActivityAt
   viewerCount
   summary
+  shortSummary
   summarizedAt
   devbox {
     id

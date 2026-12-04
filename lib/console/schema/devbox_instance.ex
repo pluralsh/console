@@ -138,6 +138,7 @@ defmodule Console.Schema.DevboxInstance do
     field :last_activity_at,       :utc_datetime_usec
     field :credentials_revoked_at, :utc_datetime_usec
     field :summary,                :string
+    field :short_summary,          :string
     field :summarized_at,          :utc_datetime_usec
     field :next_summary_at,        :utc_datetime_usec
 
@@ -286,7 +287,7 @@ defmodule Console.Schema.DevboxInstance do
             status_reason actor_ref template_revision image_digest restore_fidelity foreground_state viewers
             viewer_lease_until keep_awake_until keep_awake_by_id awake_since index_revision status_generation
             lease_generation running_threads waiting_threads started_at suspended_at resume_requested_at completed_at last_activity_at
-            credentials_revoked_at summary summarized_at next_summary_at workbench_id devbox_id snapshot_id user_id)a
+            credentials_revoked_at summary short_summary summarized_at next_summary_at workbench_id devbox_id snapshot_id user_id)a
 
   def changeset(model, attrs \\ %{}) do
     model

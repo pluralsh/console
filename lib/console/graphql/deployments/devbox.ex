@@ -493,6 +493,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :idle_state,          :devbox_idle_state
     field :summary,             :string,
       description: "an AI-written account of what the instance has been doing, from its threads' titles and its pull requests"
+    field :short_summary,       :string, description: "the summary in one short sentence, for lists of instances"
     field :summarized_at,       :datetime
 
     field :viewer_count, :integer, resolve: &Deployments.devbox_viewer_count/3

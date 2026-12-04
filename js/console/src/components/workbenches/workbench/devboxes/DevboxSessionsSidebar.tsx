@@ -38,7 +38,7 @@ export const DEVBOX_SESSIONS_SIDEBAR_WIDTH = 280
 export const DEVBOX_HEADER_HEIGHT = PAGE_TOOLBAR_HEIGHT
 
 export const DEVBOX_SWITCHER_PAGE_SIZE = 100
-const DEVBOX_SWITCHER_DROPDOWN_WIDTH = 420
+const DEVBOX_SWITCHER_DROPDOWN_WIDTH = 360
 
 // live instances first, ended ones last
 const rank = (i: DevboxInstanceTinyFragment) =>
@@ -118,7 +118,7 @@ function InstanceSwitcher({
       <Select
         label="Select an instance"
         size="small"
-        // wider than the sidebar, so each instance's summary has room to read
+        // wider than the sidebar, so each instance's short summary has room to read
         width={DEVBOX_SWITCHER_DROPDOWN_WIDTH}
         selectedKey={instanceId ?? null}
         leftContent={
@@ -161,8 +161,8 @@ function InstanceSwitcher({
                 ]
                   .filter(Boolean)
                   .join(' · ')}
-                {i.summary && (
-                  <SummarySC title={i.summary}>{i.summary}</SummarySC>
+                {i.shortSummary && (
+                  <SummarySC title={i.shortSummary}>{i.shortSummary}</SummarySC>
                 )}
               </>
             }
@@ -311,12 +311,13 @@ const HintSC = styled.p(({ theme }) => ({
   padding: theme.spacing.medium,
 }))
 
-// the instance's AI summary, clamped so the list stays scannable
+// the instance's one-sentence AI summary (the long one is in the header's
+// shelf), clamped in case the model runs long
 const SummarySC = styled.span(({ theme }) => ({
   ...theme.partials.text.caption,
   display: '-webkit-box',
   WebkitBoxOrient: 'vertical',
-  WebkitLineClamp: 3,
+  WebkitLineClamp: 2,
   overflow: 'hidden',
   // the item's content sizes to max-content, so the summary needs a cap to wrap
   maxWidth: DEVBOX_SWITCHER_DROPDOWN_WIDTH - 80,

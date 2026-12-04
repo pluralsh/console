@@ -17,19 +17,20 @@ defmodule Console.Devboxes.SummaryTest do
       insert(:devbox_instance_session, instance: inst, title: "A deleted thread", status: :deleted)
       insert(:pull_request, devbox_instance: inst, title: "fix: ingest race", url: "https://github.com/pluralsh/console/pull/1")
 
-      expect(Console.AI.OpenAI, :completion, fn _, messages, _ ->
+      summarizes(fn messages ->
         prompt = inspect(messages)
         assert prompt =~ "Fix the flaky ingest test"
         assert prompt =~ "Bump the chart"
         assert prompt =~ "fix: ingest race"
         refute prompt =~ "Old title"
         refute prompt =~ "A deleted thread"
-        {:ok, " Fixing the ingest race; a pull request is open. \n"}
+        {" Fixing the ingest race; a pull request is open. \n", "Fixing the ingest race."}
       end)
 
       {:ok, summarized} = Summary.summarize_instance(inst.id, inst.user)
 
       assert summarized.summary == "Fixing the ingest race; a pull request is open."
+      assert summarized.short_summary == "Fixing the ingest race"
       assert summarized.summarized_at
       assert_receive {:event, %Console.PubSub.DevboxInstanceUpdated{item: %{id: id}}}
       assert id == inst.id
@@ -38,7 +39,7 @@ defmodule Console.Devboxes.SummaryTest do
     test "a summary still covering every thread isn't rewritten within a minute" do
       inst = owned_instance(summary: "already written", summarized_at: Timex.now())
       insert(:devbox_instance_session, instance: inst, title: "a thread", summary_changed_at: Timex.shift(Timex.now(), minutes: -5))
-      reject(Console.AI.OpenAI, :completion, 3)
+      reject(Console.AI.OpenAI, :tool_call, 4)
 
       {:ok, same} = Summary.summarize_instance(inst.id, inst.user)
 
@@ -48,7 +49,7 @@ defmodule Console.Devboxes.SummaryTest do
     test "a thread that changed since the summary gets it rewritten" do
       inst = owned_instance(summary: "already written", summarized_at: Timex.shift(Timex.now(), seconds: -10))
       insert(:devbox_instance_session, instance: inst, title: "a new title", summary_changed_at: Timex.now())
-      expect(Console.AI.OpenAI, :completion, fn _, _, _ -> {:ok, "rewritten"} end)
+      summarizes(fn _ -> {"rewritten", "short"} end)
 
       {:ok, rewritten} = Summary.summarize_instance(inst.id, inst.user)
 
@@ -58,7 +59,7 @@ defmodule Console.Devboxes.SummaryTest do
     test "an instance without titled threads is marked summarized, and left without a summary" do
       inst = owned_instance(next_summary_at: Timex.now())
       insert(:devbox_instance_session, instance: inst, title: nil, summary_changed_at: Timex.now())
-      reject(Console.AI.OpenAI, :completion, 3)
+      reject(Console.AI.OpenAI, :tool_call, 4)
 
       {:ok, same} = Summary.summarize_instance(inst.id, inst.user)
 
@@ -139,17 +140,17 @@ defmodule Console.Devboxes.SummaryTest do
       busy = owned_instance(next_summary_at: Timex.now())
       thread = insert(:devbox_instance_session, instance: busy, title: "t", summary_changed_at: Timex.shift(Timex.now(), minutes: -1))
 
-      expect(Console.AI.OpenAI, :completion, fn _, _, _ -> {:ok, "quiet"} end)
+      summarizes(fn _ -> {"quiet", "short"} end)
       {:ok, summarized} = Summary.summarize_due(quiet)
       assert summarized.summary == "quiet"
       refute summarized.next_summary_at
 
-      expect(Console.AI.OpenAI, :completion, fn _, _, _ ->
+      summarizes(fn _ ->
         # the agent retitles its thread while the summary is being written
         thread
         |> DevboxInstanceSession.changeset(%{title: "a new title"})
         |> Repo.update!()
-        {:ok, "busy"}
+        {"busy", "short"}
       end)
       {:ok, summarized} = Summary.summarize_due(busy)
       assert summarized.summary == "busy"
@@ -161,18 +162,25 @@ defmodule Console.Devboxes.SummaryTest do
       inst = owned_instance()
       insert(:devbox_instance_session, instance: inst, title: "t", summary_changed_at: Timex.now())
 
-      expect(Console.AI.OpenAI, :completion, fn _, _, _ ->
+      summarizes(fn _ ->
         # a refresh that started later finishes first
         refetch(inst)
         |> DevboxInstance.changeset(%{summary: "newer", summarized_at: Timex.shift(Timex.now(), seconds: 5)})
         |> Repo.update!()
-        {:ok, "older"}
+        {"older", "short"}
       end)
 
       {:ok, kept} = Summary.summarize(inst)
 
       assert kept.summary == "newer"
     end
+  end
+
+  defp summarizes(n \\ 1, fun) do
+    expect(Console.AI.OpenAI, :tool_call, n, fn _, messages, [Console.AI.Tools.DevboxSummary], _ ->
+      {long, short} = fun.(messages)
+      {:ok, [%Console.AI.Tool{name: "plural_devbox_summary", arguments: %{"summary" => long, "short_summary" => short}}]}
+    end)
   end
 
   defp owned_instance(attrs \\ []) do

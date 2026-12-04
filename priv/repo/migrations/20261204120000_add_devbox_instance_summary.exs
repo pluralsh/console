@@ -4,6 +4,7 @@ defmodule Console.Repo.Migrations.AddDevboxInstanceSummary do
   def change do
     alter table(:devbox_instances) do
       add :summary,         :text
+      add :short_summary,   :string
       add :summarized_at,   :utc_datetime_usec
       add :next_summary_at, :utc_datetime_usec
     end

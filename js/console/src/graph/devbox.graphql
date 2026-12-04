@@ -298,6 +298,7 @@ fragment DevboxInstanceTiny on DevboxInstance {
   lastActivityAt
   viewerCount
   summary
+  shortSummary
   summarizedAt
   devbox {
     id
