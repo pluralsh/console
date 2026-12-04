@@ -145,7 +145,7 @@ defmodule Console.Devboxes.SummaryTest do
     test "it polls instances due a summary with a thread changed since their last one" do
       past = Timex.shift(Timex.now(), minutes: -1)
       due = owned_instance(next_summary_at: past)
-      covered = owned_instance(next_summary_at: past, summarized_at: Timex.now())
+      covered = owned_instance(next_summary_at: past, summarized_at: Timex.now(), short_summary: "covered")
       later = owned_instance(next_summary_at: Timex.shift(Timex.now(), minutes: 5))
       for inst <- [due, covered, later],
         do: insert(:devbox_instance_session, instance: inst, title: "t", summary_changed_at: Timex.shift(past, minutes: -1))
@@ -160,13 +160,17 @@ defmodule Console.Devboxes.SummaryTest do
       insert(:devbox_instance_session, instance: ended, title: "t")
       untitled = owned_instance()
       insert(:devbox_instance_session, instance: untitled, title: nil)
-      summarized = owned_instance(summarized_at: Timex.now(), summary: "done")
+      summarized = owned_instance(summarized_at: Timex.now(), summary: "done", short_summary: "done")
       insert(:devbox_instance_session, instance: summarized, title: "t")
+      # summarized before short summaries existed
+      long_only = owned_instance(summarized_at: Timex.now(), summary: "a long one")
+      insert(:devbox_instance_session, instance: long_only, title: "t")
 
-      assert ids_equal(Summary.pollable(10), [unscheduled])
+      assert ids_equal(Summary.pollable(10), [unscheduled, long_only])
 
-      summarizes(fn _ -> {"long", "short"} end)
+      summarizes(2, fn _ -> {"long", "short"} end)
       {:ok, _} = Summary.summarize_due(unscheduled)
+      {:ok, %{short_summary: "short"}} = Summary.summarize_due(long_only)
       assert Summary.pollable(10) == []
     end
 

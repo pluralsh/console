@@ -243,8 +243,8 @@ defmodule Console.Schema.DevboxInstance do
 
   @doc """
   Instances due a summary: scheduled ones with a thread whose summary changed since their last summary, and live
-  ones that have never been summarized but have a titled thread, so a box whose threads predate scheduling (or a
-  missed schedule) is still picked up once.  Summarizing stamps `summarized_at` even when there's nothing to say, so
+  ones with a titled thread but no short summary (never summarized, or summarized before short summaries existed),
+  so a box whose threads predate scheduling (or a missed schedule) is still picked up once.  Summarizing stamps `summarized_at` even when there's nothing to say, so
   neither selects an instance twice for the same changes.
   """
   def summarizable(query \\ __MODULE__) do
@@ -261,7 +261,7 @@ defmodule Console.Schema.DevboxInstance do
     )
     from(i in query, as: :instance,
       where: (not is_nil(i.next_summary_at) and i.next_summary_at <= ^now and exists(changed)) or
-             (is_nil(i.summarized_at) and i.status not in ^@terminal and
+             ((is_nil(i.summarized_at) or is_nil(i.short_summary)) and i.status not in ^@terminal and
               (is_nil(i.next_summary_at) or i.next_summary_at <= ^now) and exists(titled)),
       order_by: [asc_nulls_first: i.next_summary_at]
     )
