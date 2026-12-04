@@ -67,7 +67,6 @@ import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
 import { DevboxResource, devboxResources } from './devboxSizing'
 import { useKeepAwakeActions } from './DevboxKeepAwakeMenu'
 import { DevboxSlideMenu, MenuAction } from './DevboxSlideMenu'
-import { DevboxInstanceStatusIcon } from './DevboxInstanceStatusIcon'
 
 type InstanceDetail = { label: string; value: string; tooltip?: string }
 
@@ -374,10 +373,6 @@ export function DevboxInstanceHeader({
       css={{ minWidth: 0 }}
     >
       <TitleSC>
-        <DevboxInstanceStatusIcon
-          instance={instance}
-          resuming={resuming}
-        />
         <TitleNameSC>
           {box?.name && (
             <>
@@ -429,7 +424,7 @@ export function DevboxInstanceHeader({
       >
         {live && <ChangesButton instanceId={instance.id} />}
         {live && <CreatePrButton instance={instance} />}
-        {/* only while it needs a manual resume: a wake in flight shows as resuming instead */}
+        {/* only while it needs a manual resume: the switcher's icon shows a wake in flight */}
         {suspended && !resuming && (
           <Button
             small
