@@ -107,7 +107,7 @@ defmodule Console.Devboxes.Control.GrpcTest do
     thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
     data = :binary.copy("x", 6 * 1024 * 1024)
 
-    {:ok, _} = Grpc.send_prompt(inst, thread, [%{"type" => "text", "text" => "hi"}], [%{name: "big.log", mime_type: "text/plain", data: data}])
+    {:ok, _} = Grpc.send_prompt(inst, thread, [%{"type" => "text", "text" => "hi"}], [%{name: "big.log", mime_type: "text/plain", data: data}], [])
 
     assert_receive {:prompt, %V1.PromptRequest{attachments: [%V1.PromptAttachment{name: "big.log", mime_type: "text/plain", data: ^data}]}}
   end
@@ -151,7 +151,7 @@ defmodule Console.Devboxes.Control.GrpcTest do
     test "isn't retried for calls that aren't safe to repeat", %{inst: inst} do
       :persistent_term.put({FakeControl, :drops}, 1)
       thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
-      assert Grpc.send_prompt(inst, thread, [%{"type" => "text", "text" => "hi"}], []) == {:error, :interrupted}
+      assert Grpc.send_prompt(inst, thread, [%{"type" => "text", "text" => "hi"}], [], []) == {:error, :interrupted}
       assert_receive {:prompt, _}
       refute_receive {:prompt, _}, 200
     end

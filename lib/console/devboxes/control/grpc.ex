@@ -153,7 +153,7 @@ defmodule Console.Devboxes.Control.Grpc do
   end
 
   defp first_prompt(inst, thread, %{prompt: [_ | _] = prompt}) do
-    case send_prompt(inst, thread, prompt, []) do
+    case send_prompt(inst, thread, prompt, [], []) do
       {:ok, _} -> :ok
       err -> err
     end
@@ -210,10 +210,10 @@ defmodule Console.Devboxes.Control.Grpc do
   end
 
   @impl true
-  def send_prompt(inst, thread, prompt, attachments) do
+  def send_prompt(inst, thread, prompt, attachments, opts) do
     req = %V1.PromptRequest{
       thread: thread_ref(inst, thread),
-      prompt_id: Ecto.UUID.generate(),
+      prompt_id: opts[:prompt_id] || Ecto.UUID.generate(),
       content: Enum.map(prompt, &content_block/1),
       attachments: Enum.map(attachments, &%V1.PromptAttachment{name: &1.name, mime_type: &1.mime_type, data: &1.data}),
       resume_if_suspended: true

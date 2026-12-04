@@ -35,7 +35,7 @@ defmodule Console.Devboxes.Control.Test do
   @impl true
   def fork_thread(_, _, _), do: {:ok, %{session_id: "sess-#{Console.rand_alphanum(8)}"}}
   @impl true
-  def send_prompt(_, _, _, _), do: :ok
+  def send_prompt(_, _, _, _, _), do: :ok
   @impl true
   def cancel_prompt(_, _), do: :ok
   @impl true

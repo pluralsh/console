@@ -21,6 +21,7 @@ defmodule Console.Schema.DevboxInstanceInteraction do
     field :response,         :map
     field :expires_at,       :utc_datetime_usec
     field :revision,         :integer, default: 0
+    field :late_answer_pending_at, :utc_datetime_usec
     # Set instead of answered_by when the daemon answered by policy, e.g. "autonomy:full".
     field :answered_by_policy, :string
 
@@ -61,12 +62,17 @@ defmodule Console.Schema.DevboxInstanceInteraction do
     from(i in query, where: i.state == ^:pending)
   end
 
+  @doc "Late answers claimed before `before` whose prompt the box hasn't taken"
+  def late_answer_pending(query \\ __MODULE__, before) do
+    from(i in query, where: not is_nil(i.late_answer_pending_at) and i.late_answer_pending_at < ^before)
+  end
+
   def ordered(query \\ __MODULE__, order \\ [desc: :inserted_at]) do
     from(i in query, order_by: ^order)
   end
 
   @valid ~w(instance_id session_id external_id jsonrpc_id tool_call_id tool_call kind title message requested_schema url state
-            answered_by_id answered_by_policy answered_at response expires_at revision)a
+            answered_by_id answered_by_policy answered_at response expires_at revision late_answer_pending_at)a
 
   def changeset(model, attrs \\ %{}) do
     model

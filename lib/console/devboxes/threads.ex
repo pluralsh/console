@@ -8,6 +8,7 @@ defmodule Console.Devboxes.Threads do
   import Console.Deployments.Policies
   import Console.Devboxes, only: [control_result: 2, ensure_live: 1, resolve_config_options: 2]
   alias Console.PubSub
+  require Logger
   alias Console.Devboxes
   alias Console.Devboxes.{Billing, Control, Error, Acp, Ingest}
   alias Console.Schema.{
@@ -227,17 +228,18 @@ defmodule Console.Devboxes.Threads do
 
   @doc """
   Sends a prompt to a thread (`session/prompt`).  Gated on the workbench budget for AI-proxy billed agents.
-  `attachments` are uploaded files; the daemon writes them into the box and links them from the prompt.
+  `attachments` are uploaded files; the daemon writes them into the box and links them from the prompt.  A
+  `prompt_id` in `opts` makes sending it again idempotent.
   """
-  @spec send_prompt(binary, [map] | binary, User.t, [Plug.Upload.t] | nil) :: thread_resp
-  def send_prompt(id, prompt, %User{} = user, uploads \\ []) do
+  @spec send_prompt(binary, [map] | binary, User.t, [Plug.Upload.t] | nil, keyword) :: thread_resp
+  def send_prompt(id, prompt, %User{} = user, uploads \\ [], opts \\ []) do
     with {:ok, thread} <- allow(get_thread!(id), user, :prompt),
          {:ok, thread} <- active(thread),
          {:ok, attachments} <- attachments(uploads),
          {:ok, content} <- prompt_content(prompt, attachments),
          {:ok, inst} <- live_instance(thread.instance_id),
          {:ok, _} <- Billing.check(inst, thread.agent, user),
-      do: Control.send_prompt(inst, thread, content, attachments) |> prompt_result(thread, content, attachments)
+      do: Control.send_prompt(inst, thread, content, attachments, opts) |> prompt_result(thread, content, attachments)
   end
 
   # A prompt the box held behind the running turn goes on the thread's queue at once, so whoever sent it sees it on
@@ -421,17 +423,14 @@ defmodule Console.Devboxes.Threads do
   # The answer is claimed first, durably, in a transaction of its own: two people answering the same expired request
   # still send one prompt (the second finds it answered), but no lock is held while the prompt waits for the box to
   # wake. Holding the row's lock across it deadlocked a wake with an index reset pending, since applying the reset
-  # updates every interaction row, this one included, and the gateway only finishes the wake once it's applied. If
-  # the prompt fails, the claim is given back so the request can be answered again.
+  # updates every interaction row, this one included, and the gateway only finishes the wake once it's applied.
+  #
+  # The claim marks the answer's prompt pending, and the prompt's id is the interaction's, so the box takes it once
+  # however often it's sent: if console restarts before the prompt is delivered, `deliver_late_answers/0` sends it
+  # again. If the prompt fails, the claim is given back so the request can be answered again.
   defp do_respond(%DevboxInstanceInteraction{state: :expired, id: id}, response, %User{} = user) do
-    with {:ok, %{claim: claimed, thread: thread, response: response}} <- claim_late_answer(id, response, user) do
-      case send_prompt(thread.id, late_answer(claimed, response), user) do
-        {:ok, _} -> notify({:ok, claimed}, :update)
-        err ->
-          release_late_answer(claimed)
-          err
-      end
-    end
+    with {:ok, %{claim: claimed, thread: thread}} <- claim_late_answer(id, response, user),
+      do: deliver_late_answer(claimed, thread, user)
   end
   defp do_respond(%DevboxInstanceInteraction{} = interaction, response, %User{id: user_id} = user) do
     start_transaction()
@@ -464,10 +463,55 @@ defmodule Console.Devboxes.Threads do
     |> add_operation(:thread, fn %{interaction: interaction} -> prompt_thread(interaction) end)
     |> add_operation(:claim, fn %{interaction: interaction, response: response} ->
       interaction
-      |> DevboxInstanceInteraction.changeset(%{state: :answered, response: response, answered_by_id: user.id, answered_at: DateTime.utc_now()})
+      |> DevboxInstanceInteraction.changeset(%{
+        state: :answered,
+        response: response,
+        answered_by_id: user.id,
+        answered_at: DateTime.utc_now(),
+        late_answer_pending_at: DateTime.utc_now()
+      })
       |> Repo.update()
     end)
     |> execute()
+  end
+
+  defp deliver_late_answer(%DevboxInstanceInteraction{} = claimed, thread, %User{} = user) do
+    case send_prompt(thread.id, late_answer(claimed, stored_response(claimed.response)), user, [], prompt_id: claimed.id) do
+      {:ok, _} ->
+        claimed
+        |> DevboxInstanceInteraction.changeset(%{late_answer_pending_at: nil})
+        |> Repo.update()
+        |> notify(:update)
+      err ->
+        release_late_answer(claimed)
+        err
+    end
+  end
+
+  # how long a late answer's prompt can be pending before it's taken to be lost: longer than a wake takes
+  @late_answer_grace 300
+
+  @doc """
+  Sends the prompts of late answers whose delivery was cut off (console restarted after claiming the answer, before
+  the box took the prompt), as whoever answered.  Each goes with the interaction's id as its prompt id, so one the box
+  did take isn't taken twice, and one that can't be sent is given back to be answered again.
+  """
+  @spec deliver_late_answers() :: :ok
+  def deliver_late_answers() do
+    DevboxInstanceInteraction.late_answer_pending(DateTime.add(DateTime.utc_now(), -@late_answer_grace, :second))
+    |> Repo.all()
+    |> Repo.preload([:answered_by])
+    |> Enum.each(fn %DevboxInstanceInteraction{answered_by: user} = claimed ->
+      with %User{} <- user,
+           {:ok, thread} <- prompt_thread(claimed),
+           {:ok, _} <- deliver_late_answer(claimed, thread, user) do
+        :ok
+      else
+        err ->
+          release_late_answer(claimed)
+          Logger.warning("couldn't deliver the late answer to devbox interaction #{claimed.id}: #{inspect(err)}")
+      end
+    end)
   end
 
   # gives back a claim whose prompt failed, unless something has answered the request since
@@ -477,7 +521,7 @@ defmodule Console.Devboxes.Threads do
     |> add_operation(:release, fn
       %{interaction: %DevboxInstanceInteraction{state: :answered, answered_by_id: ^by, answered_at: ^at} = interaction} ->
         interaction
-        |> DevboxInstanceInteraction.changeset(%{state: :expired, response: nil, answered_by_id: nil, answered_at: nil})
+        |> DevboxInstanceInteraction.changeset(%{state: :expired, response: nil, answered_by_id: nil, answered_at: nil, late_answer_pending_at: nil})
         |> Repo.update()
       %{interaction: interaction} -> {:ok, interaction}
     end)
@@ -534,6 +578,15 @@ defmodule Console.Devboxes.Threads do
 
   defp format_value(values) when is_list(values), do: Enum.map_join(values, ", ", &to_string/1)
   defp format_value(value), do: to_string(value)
+
+  # a response read back from the database has string keys; the ones `answer/2` reads, as `validate_response/2` left them
+  defp stored_response(%{} = resp) do
+    Map.new(resp, fn
+      {k, v} when k in ~w(option_id cancelled action content) -> {String.to_existing_atom(k), v}
+      pair -> pair
+    end)
+  end
+  defp stored_response(resp), do: resp
 
   defp expired(%DevboxInstanceInteraction{state: :expired} = i), do: {:ok, i}
   defp expired(%DevboxInstanceInteraction{state: state}), do: {:error, "this request was already #{state}"}

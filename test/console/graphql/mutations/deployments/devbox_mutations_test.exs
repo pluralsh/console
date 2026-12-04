@@ -248,7 +248,7 @@ defmodule Console.GraphQl.Deployments.DevboxMutationsTest do
     test "it sends content blocks" do
       inst = owned_instance()
       thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
-      expect(Control.Test, :send_prompt, fn _, _, [%{"type" => "text", "text" => "a"}, %{"type" => "resource_link", "uri" => "file:///x"}], [] -> :ok end)
+      expect(Control.Test, :send_prompt, fn _, _, [%{"type" => "text", "text" => "a"}, %{"type" => "resource_link", "uri" => "file:///x"}], [], _ -> :ok end)
 
       {:ok, %{data: %{"promptDevboxThread" => %{"id" => id}}}} = run_query("""
         mutation Prompt($id: ID!, $content: [DevboxPromptBlockAttributes]) {
@@ -269,7 +269,7 @@ defmodule Console.GraphQl.Deployments.DevboxMutationsTest do
       path = Path.join(dir, "screen.png")
       File.write!(path, "png-bytes")
       upload = %Plug.Upload{path: path, filename: "screen.png", content_type: "image/png"}
-      expect(Control.Test, :send_prompt, fn _, _, [%{"type" => "text", "text" => "see"}], [att] ->
+      expect(Control.Test, :send_prompt, fn _, _, [%{"type" => "text", "text" => "see"}], [att], _ ->
         assert att == %{name: "screen.png", mime_type: "image/png", data: "png-bytes"}
         :ok
       end)
