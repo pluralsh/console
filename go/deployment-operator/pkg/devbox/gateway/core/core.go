@@ -335,6 +335,8 @@ type statusUpdate struct {
 // setStatus records a status, persists the instance record and reports to console.
 func (g *Gateway) setStatus(ctx context.Context, inst *Instance, u statusUpdate) {
 	now := g.now()
+	// held until the report is sent, so a reset report in flight is never overtaken (see reportOrdered)
+	inst.resetting.Lock()
 	inst.mu.Lock()
 	// idleness is the awake daemon's: it doesn't outlive a suspend, and a resumed daemon reports its own
 	if !awake(inst.rec.status()) || !awake(u.status) {
@@ -374,9 +376,21 @@ func (g *Gateway) setStatus(ctx context.Context, inst *Instance, u statusUpdate)
 		g.log.Error(err, "persisting instance record", "instance", inst.ID)
 	}
 	g.report(ctx, req)
+	inst.resetting.Unlock()
 	if rec.IndexReset {
 		g.resetIndex(ctx, inst)
 	}
+}
+
+// reportOrdered sends a status report of inst under inst.resetting, the lock reset reports are sent under, taking its
+// generation there if it has none. Console answers a report older than one it has applied without applying it,
+// index_reset included, and the gateway takes that answer as the reset applied: so no status report may get a newer
+// generation while a reset report is in flight, or the box's restored events would be forwarded to an index that
+// was never reset, and dropped. A report console treats as stale is then only ever a copy of one already applied.
+func (g *Gateway) reportOrdered(ctx context.Context, inst *Instance, req *devboxv1.ReportInstanceStatusRequest) bool {
+	inst.resetting.Lock()
+	defer inst.resetting.Unlock()
+	return g.report(ctx, req)
 }
 
 // report sends a status report, retrying briefly; false means console never acknowledged it.

@@ -295,6 +295,9 @@ type fakeIngest struct {
 	refuseResets bool
 	// refuseReport, when set, fails the status reports it returns true for, as an unreachable console would.
 	refuseReport func(*devboxv1.ReportInstanceStatusRequest) bool
+	// holdResets, when set, holds each report that resets the index until it's closed, after sending on resetHeld.
+	holdResets chan struct{}
+	resetHeld  chan struct{}
 }
 
 func (f *fakeIngest) record(s string) {
@@ -319,6 +322,13 @@ func (f *fakeIngest) Heartbeat(_ context.Context, req *devboxv1.HeartbeatRequest
 }
 
 func (f *fakeIngest) ReportInstanceStatus(_ context.Context, req *devboxv1.ReportInstanceStatusRequest, _ ...grpc.CallOption) (*devboxv1.ReportInstanceStatusResponse, error) {
+	f.mu.Lock()
+	hold, held := f.holdResets, f.resetHeld
+	f.mu.Unlock()
+	if hold != nil && req.GetIndexReset() {
+		held <- struct{}{}
+		<-hold
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.refuseResets && req.GetIndexReset() {

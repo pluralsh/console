@@ -284,3 +284,68 @@ func TestHealthLeavesAnAdoptingInstanceToAdoption(t *testing.T) {
 		t.Fatal("the health loop skipped an adopted instance")
 	}
 }
+
+// Console answers a report older than one it has applied without applying it, index_reset included, and the gateway
+// takes that answer as the reset applied. A status report sent while a reset report is in flight would get a newer
+// generation and could land first, so the reset would be skipped and the restored box's events dropped: status
+// reports wait for the reset report instead, and land after it with a newer generation.
+func TestStatusReportsWaitForAResetInFlight(t *testing.T) {
+	h := newHarness(t, nil)
+	inst := h.running("inst-1")
+	inst.mu.Lock()
+	inst.rec.IndexReset = true
+	inst.mu.Unlock()
+	h.ingest.mu.Lock()
+	h.ingest.holdResets, h.ingest.resetHeld = make(chan struct{}), make(chan struct{}, 1)
+	release := h.ingest.holdResets
+	h.ingest.mu.Unlock()
+
+	resetDone := make(chan bool, 1)
+	go func() { resetDone <- h.g.resetIndex(context.Background(), inst) }()
+	<-h.ingest.resetHeld
+
+	statusDone := make(chan struct{})
+	go func() {
+		h.g.setStatus(context.Background(), inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING, message: "after the reset"})
+		close(statusDone)
+	}()
+	resumingDone := make(chan struct{})
+	go func() {
+		h.g.reportResuming(context.Background(), inst)
+		close(resumingDone)
+	}()
+	select {
+	case <-statusDone:
+		t.Fatal("a status report went out while a reset report was in flight")
+	case <-resumingDone:
+		t.Fatal("a resuming report went out while a reset report was in flight")
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	h.ingest.mu.Lock()
+	h.ingest.holdResets = nil
+	h.ingest.mu.Unlock()
+	close(release)
+	if !<-resetDone {
+		t.Fatal("the reset wasn't acknowledged")
+	}
+	<-statusDone
+	<-resumingDone
+
+	h.ingest.mu.Lock()
+	defer h.ingest.mu.Unlock()
+	var reset uint64
+	for _, s := range h.ingest.statuses {
+		switch {
+		case s.GetIndexReset():
+			reset = s.GetGeneration()
+		case s.GetMessage() == "after the reset" || s.GetMessage() == resumingMessage:
+			if reset == 0 || s.GetGeneration() <= reset {
+				t.Fatalf("a status report (generation %d) landed before or below the reset (generation %d)", s.GetGeneration(), reset)
+			}
+		}
+	}
+	if reset == 0 {
+		t.Fatal("no reset report reached console")
+	}
+}

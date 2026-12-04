@@ -605,7 +605,7 @@ func (g *Gateway) resumeLocked(ctx context.Context, inst *Instance) (devboxv1.In
 // per open tab every ping through KAS. The wake ends with RUNNING or, on failure, reportSuspended.
 func (g *Gateway) reportResuming(ctx context.Context, inst *Instance) {
 	rec := inst.record()
-	g.report(ctx, &devboxv1.ReportInstanceStatusRequest{
+	g.reportOrdered(ctx, inst, &devboxv1.ReportInstanceStatusRequest{
 		InstanceId:       inst.ID,
 		Status:           devboxv1.InstanceStatus_INSTANCE_STATUS_PROVISIONING,
 		Message:          resumingMessage,
@@ -637,7 +637,7 @@ func (g *Gateway) reportSuspended(ctx context.Context, inst *Instance, message s
 		ImageDigest:      rec.ImageDigest,
 		TemplateRevision: rec.TemplateRevision,
 	}
-	if !g.report(ctx, req) {
+	if !g.reportOrdered(ctx, inst, req) {
 		inst.mu.Lock()
 		inst.pendingReport = req
 		inst.mu.Unlock()
