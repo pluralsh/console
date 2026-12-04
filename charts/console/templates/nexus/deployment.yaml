@@ -62,7 +62,7 @@ spec:
         {{- end }}
         ports:
         - name: http
-          containerPort: 8080
+          containerPort: {{ .Values.aiProxy.containerPort }}
           protocol: TCP
         {{- $livenessProbe := deepCopy .Values.aiProxy.livenessProbe }}
         {{- $readinessProbe := deepCopy .Values.aiProxy.readinessProbe }}
