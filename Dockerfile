@@ -122,7 +122,11 @@ COPY --from=tools /usr/local/bin/plural /usr/local/bin/plural
 
 WORKDIR /opt/app
 
-RUN [ "$OS_VARIANT" = "alpine" ] && apk update && apk upgrade --no-cache libexpat zlib=1.3.2-r1 musl musl-utils || true
+# Explicitly upgrade all scanner-affected Alpine runtime packages. Do not pin an
+# obsolete revision: apk resolves the current fixed revision from the v3.23 repo.
+RUN [ "$OS_VARIANT" = "alpine" ] && apk update && \
+    apk upgrade --no-cache libcrypto3 libssl3 openssl openssl-dev libexpat zlib \
+      musl musl-utils gnutls git git-init-template || true
 
 COPY bin/setup/${OS_VARIANT}.sh /opt/app/bin/setup.sh
 RUN /bin/sh /opt/app/bin/setup.sh && rm /opt/app/bin/setup.sh
