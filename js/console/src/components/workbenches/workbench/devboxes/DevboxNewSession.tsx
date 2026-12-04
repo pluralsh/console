@@ -24,6 +24,7 @@ import { DevboxComposer, persistComposerDraft } from './DevboxComposer'
 import { DevboxLaunching } from './DevboxLaunchCard'
 import { launchStage } from './devboxLaunch'
 import {
+  DevboxHydrationProgress,
   hydrationProgress,
   isInstanceLive,
   isInstanceTerminal,
@@ -90,12 +91,18 @@ export function DevboxNewSession({
   const terminal = isInstanceTerminal(instance.status)
   const hydrating = live ? hydrationProgress(instance.idleState) : null
   // a suspended box is waiting to be resumed, not launching
-  const launching =
+  const starting =
     instance.status === DevboxInstanceStatus.Pending ||
     instance.status === DevboxInstanceStatus.Provisioning ||
     (live && !!hydrating)
-  const ready = live && !hydrating
-  const justLaunched = useJustLaunched(launching, ready)
+  const [sawLaunch, setSawLaunch] = useState(starting)
+  if (starting && !sawLaunch) setSawLaunch(true)
+  const settled = useWorkspaceSettled(instance, live, hydrating)
+  // a box this page watched start keeps launching until its repositories are
+  // confirmed in place, as Running arrives before the first setup report
+  const launching = starting || (sawLaunch && live && !settled)
+  const justLaunched = sawLaunch && live && !launching
+  const ready = live && !hydrating && !launching
   const name = instance.name ?? instance.devbox?.name ?? 'your devbox'
   const { listFiles, searchFiles } = useDevboxWorkspaceApi(
     live && !simulateSend ? instance.id : null
@@ -127,23 +134,36 @@ export function DevboxNewSession({
   // remounting the composer is how a cancelled prompt goes back into it
   const [composerKey, setComposerKey] = useState(0)
   const draftKey = `new:${instance.id}`
-  const cancelQueued = () => {
-    if (queued) persistComposerDraft(draftKey, queued)
-    setQueued(null)
+  // puts a prompt back in the composer, so no instructions are lost
+  const restoreToComposer = (prompt: QueuedPrompt) => {
+    persistComposerDraft(draftKey, prompt)
     setComposerKey((k) => k + 1)
   }
-  const sendingQueued = useRef(false)
+  const cancelQueued = () => {
+    if (queued) restoreToComposer(queued)
+    setQueued(null)
+  }
+  // once the box is ready the queued prompt is on its way and can't be called
+  // back, so Cancel goes and the composer stays locked until it lands
+  const sendingQueued = !!queued && ready
+  const sendingRef = useRef(false)
   // the latest picks, so the queued prompt runs with the agent shown now
   const sendRef = useRef(send)
   useEffect(() => {
     sendRef.current = send
   })
+  const restoreRef = useRef(restoreToComposer)
   useEffect(() => {
-    if (!ready || !queued || sendingQueued.current) return
-    sendingQueued.current = true
-    void Promise.resolve(sendRef.current(queued.text, queued.files)).finally(
-      () => {
-        sendingQueued.current = false
+    restoreRef.current = restoreToComposer
+  })
+  useEffect(() => {
+    if (!ready || !queued || sendingRef.current) return
+    sendingRef.current = true
+    void Promise.resolve(sendRef.current(queued.text, queued.files)).then(
+      (ok) => {
+        sendingRef.current = false
+        // a failed send keeps the prompt, back in the composer to retry
+        if (!ok) restoreRef.current(queued)
         setQueued(null)
       }
     )
@@ -164,8 +184,11 @@ export function DevboxNewSession({
               stage={launchStage(instance.status, hydrating)}
               ready={!launching}
               readyHint={`Give ${agentLabel(agent)} its first task below`}
-              queued={queued?.text}
-              onCancelQueued={cancelQueued}
+              queued={queued && queuedSummary(queued)}
+              queuedLabel={
+                sendingQueued ? 'Starting the session' : 'Starts when ready'
+              }
+              onCancelQueued={sendingQueued ? undefined : cancelQueued}
             />
           )}
           <DevboxComposer
@@ -265,11 +288,42 @@ export function DevboxNewSession({
 
 type QueuedPrompt = { text: string; files: File[] }
 
-// whether this page watched the instance launch and it has since come up
-function useJustLaunched(launching: boolean, ready: boolean) {
-  const [sawLaunch, setSawLaunch] = useState(launching)
-  if (launching && !sawLaunch) setSawLaunch(true)
-  return sawLaunch && ready
+// what a queued prompt shows on the launch card; attachments count, as a
+// prompt can be files alone
+function queuedSummary({ text, files }: QueuedPrompt) {
+  const attached = files.length
+    ? `${files.length} attachment${files.length === 1 ? '' : 's'}`
+    : ''
+  return [text.trim(), attached].filter(Boolean).join(' · ')
+}
+
+// how long a box that came up waits for its repositories to be confirmed
+// before the page stops waiting, so a missed report can't hang the launch
+const SETTLE_TIMEOUT = 45_000
+
+// whether a box that came up has its requested repositories in place: it ran
+// its first-boot setup (seen in progress), or the repositories are checked
+// out, as with a snapshot restore. The box doesn't report setup finishing, so
+// this is the closest confirmation the page gets.
+function useWorkspaceSettled(
+  instance: Pick<DevboxInstanceFragment, 'repositories' | 'checkouts'>,
+  live: boolean,
+  hydrating: Nullable<DevboxHydrationProgress>
+) {
+  const requested = (instance.repositories ?? []).filter(Boolean).length
+  const checkedOut = (instance.checkouts ?? []).filter(Boolean).length
+  const [sawSetup, setSawSetup] = useState(!!hydrating)
+  if (hydrating && !sawSetup) setSawSetup(true)
+  const confirmed = !requested || sawSetup || checkedOut >= requested
+  const [gaveUp, setGaveUp] = useState(false)
+
+  useEffect(() => {
+    if (!live || hydrating || confirmed) return
+    const timer = setTimeout(() => setGaveUp(true), SETTLE_TIMEOUT)
+    return () => clearTimeout(timer)
+  }, [live, hydrating, confirmed])
+
+  return live && !hydrating && (confirmed || gaveUp)
 }
 
 // between the launch form's column and the old composer width

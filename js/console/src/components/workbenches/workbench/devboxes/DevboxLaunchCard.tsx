@@ -29,6 +29,7 @@ export function DevboxLaunching({
   ready = false,
   readyHint,
   queued,
+  queuedLabel = 'Starts when ready',
   onCancelQueued,
 }: {
   name: string
@@ -36,6 +37,7 @@ export function DevboxLaunching({
   ready?: boolean
   readyHint?: string
   queued?: Nullable<string>
+  queuedLabel?: string
   onCancelQueued?: () => void
 }) {
   const progress = useLaunchProgress(stage)
@@ -107,7 +109,7 @@ export function DevboxLaunching({
       </FooterSC>
       {queued && (
         <FooterSC>
-          <CaptionP $color="text-xlight">Starts when ready</CaptionP>
+          <CaptionP $color="text-xlight">{queuedLabel}</CaptionP>
           <QueuedSC $color="text-light">{queued}</QueuedSC>
           {onCancelQueued && (
             <Button
