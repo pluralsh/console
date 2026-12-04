@@ -30,13 +30,22 @@ Use design-system components as they are, with their defaults and documented pro
 
 Empty, zero-data and unavailable states use the same component and wording as their neighbours. Don't write a bare line of caption text.
 
+Only show an empty state that tells the user something the screen doesn't already show, or gives them an action. Otherwise show nothing. Leave it out when it:
+
+- points at a control that's right next to it ("Select an instance…" under the instance picker);
+- repeats what the main view already says or does (for example, "No sessions yet" while the main view shows the new-session composer);
+- describes something the user can't change (a backend feature that isn't available: hide the tab instead);
+- is always visible, whatever the state.
+
 - Pick the component by where the state appears:
   - Devbox side-panel tabs (Files, Changes, Pull requests, Terminal, Browser) use `DevboxUnavailable` (DS `EmptyState`). The Files tab is the reference.
-  - Whole pages and main views in workbenches use `WorkbenchEmptyState`.
+  - Whole pages and main views in workbenches use `WorkbenchEmptyState`. Render it as the direct content of the tab, with its default `inset`, so the card fills the view the same way on every tab (Monitoring is the reference). Don't put it inside a narrower wrapper, such as a form's max-width column. The card stretches to fill its parent, so it turns into a tall, narrow strip.
   - Narrow sidebars and lists use `WorkbenchEmptyText`.
 - Heading: name the state in sentence case with no full stop, for example "Instance isn't running", "No pull requests yet" or "No changes yet".
 - Description: one sentence that says what will appear here or what to do next, ending with a full stop. For example: "Resume the instance to browse its files."
 - Action: if there is a next step, put a button for it inside the empty state. Don't point the user to a control elsewhere on the page.
+- Button style follows placement: primary in the main view, where it's the page's one action, and secondary in side panels, where it sits beside the main content. The same action uses the same icon everywhere (for example, every Resume button gets the play icon).
+- Word the state for the actual status, and never tell the user to do something they can't do from there. For example, an instance that is starting up, suspended or ended each gets its own copy, and only the suspended one gets a Resume button.
 - Don't show internal or API names (query names, CRD fields, status codes). Don't show a "0" count next to the empty state, and don't show a header or group with nothing under it.
 - Loading is not an empty state. Use `RectangleSkeleton` or the existing loading components instead of "Loading…" text.
 
