@@ -18,6 +18,14 @@ When building or changing UI in `js/console`, pull every visual value from the d
 - Components: reuse design-system components (`Card`, `Table`, `Button`, `Select`, `ProgressBar`, `AppIcon`, `Chip`, …) and existing console patterns before writing custom markup. Find the closest existing page (e.g. the workbench views under `components/workbenches/common`) and match it.
 - Fill levels: a `Card` raises the fill level by one; selected states use `<level>-selected`, so check the selection is visible against its background.
 
+### Nothing custom without sign-off
+
+Use design-system components as they are, with their defaults and documented props. Do not add custom wrappers, alignment, sizing or styling overrides on top of them, and do not hand-roll a component the design system already provides.
+
+- If a design seems to need something the design system doesn't support (for example right-aligned table headers, which the DS `Table` header cells don't offer), stop and ask the user before building anything custom. Explain what the design needs, what the DS supports, and the options. Don't decide on your own.
+- Before styling anything, find how existing console pages do the same thing (tables: `components/cd/clusters/ClustersColumns.tsx`; usage cards and charts: `components/workbenches/WorkbenchesUsage.tsx`) and copy that approach.
+- If a custom piece is approved, keep it as small as possible, build it from DS tokens, and leave a comment saying why the DS couldn't cover it.
+
 When implementing a Figma design, call `get_design_context` with a screenshot and compare the result against that screenshot. Treat the returned Tailwind code as a reference: map its values to the tokens above rather than copying pixel values.
 
 `yarn lint:tokens` (run from `js/`, also part of `yarn lint` and CI) fails when a file gains hardcoded typography or colour values. Fix the code rather than raising the baseline. For a deliberate exception (e.g. a third-party brand colour), add a `design-token-ignore` comment on or above the line. After removing violations, run `yarn lint:tokens --update` to lock in the lower baseline.
