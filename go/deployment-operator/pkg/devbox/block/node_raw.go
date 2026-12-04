@@ -61,16 +61,20 @@ func readRawStage(staging string) (*rawStage, error) {
 	return s, nil
 }
 
-// stageRaw maps a slot onto the disk and readies the home on it. A staged volume isn't touched again: the guest may
-// have its filesystem mounted.
+// stageRaw maps a slot onto the disk and readies the home on it. A volume whose slot still maps its disk isn't
+// touched again: the guest may have its filesystem mounted.
+//
+// A stage record alone doesn't prove that: it lives under /var/lib/ate and survives a node restart, while slots are
+// recreated with error tables, and its slot may since map another volume's disk. So the slot that maps the disk now
+// (dm.Map takes it, or a free one) has to be the one recorded; otherwise the volume is staged afresh onto it, which
+// nothing can have open, and publishing binds the slot that maps it rather than a failing or foreign one.
 func (n *Node) stageRaw(ctx context.Context, id, staging, rel string, origin DiskOrigin, owner Owner) (*csi.NodeStageVolumeResponse, error) {
 	if n.Raw == nil {
 		return nil, status.Error(codes.FailedPrecondition, "this node plugin doesn't serve block volumes")
 	}
-	if staged, err := readRawStage(staging); err != nil {
+	staged, err := readRawStage(staging)
+	if err != nil {
 		return nil, status.Errorf(codes.Internal, "reading the stage of volume %s: %v", id, err)
-	} else if staged != nil {
-		return &csi.NodeStageVolumeResponse{}, nil
 	}
 	source, err := n.deviceSource(rel)
 	if err != nil {
@@ -89,6 +93,13 @@ func (n *Node) stageRaw(ctx context.Context, id, staging, rel string, origin Dis
 	}
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "mapping volume %s onto a slot: %v", id, err)
+	}
+	if staged != nil {
+		if recorded := staged.device(); recorded.Name == slot.Name && recorded.Major == slot.Major && recorded.Minor == slot.Minor {
+			return &csi.NodeStageVolumeResponse{}, nil
+		}
+		n.Log.Info("the stage of a block volume outlived its slot mapping (node restarted?); staging it again",
+			"volume", id, "recordedSlot", staged.Slot, "slot", slot.Name)
 	}
 	if slot.OpenCount > 0 {
 		return nil, status.Errorf(codes.FailedPrecondition, "volume %s is already in use through slot %s", id, slot.Name)

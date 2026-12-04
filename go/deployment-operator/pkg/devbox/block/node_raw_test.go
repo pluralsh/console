@@ -103,6 +103,11 @@ func TestNodeMapsBlockVolumesOntoSlots(t *testing.T) {
 	if _, err := n.NodeStageVolume(ctx, stage); err != nil || len(raw.prepared) != 1 {
 		t.Fatalf("staging again should leave the home alone: %v, prepared %v", err, raw.prepared)
 	}
+	raw.open[dm.SlotName(0)] = 1
+	if _, err := n.NodeStageVolume(ctx, stage); err != nil || len(raw.prepared) != 1 {
+		t.Fatalf("staging again while the guest holds the slot should leave the home alone: %v, prepared %v", err, raw.prepared)
+	}
+	raw.open[dm.SlotName(0)] = 0
 
 	publish := &csi.NodePublishVolumeRequest{
 		VolumeId: "substrate-a1-home", StagingTargetPath: staging, TargetPath: target, VolumeCapability: blockCapability(),
@@ -197,5 +202,54 @@ func TestFormatHome(t *testing.T) {
 		if format != tc.format || (err != nil) != tc.err {
 			t.Errorf("%s: formatHome() = %v, %v; want %v, error %v", tc.name, format, err, tc.format, tc.err)
 		}
+	}
+}
+
+// A stage record survives a node restart, but the slot mappings don't: slots come back with error tables and are
+// handed out again, so the recorded slot may fail every read or map another volume's disk. Staging checks the live
+// mapping instead of trusting the record, and publishing binds the slot that maps the disk now.
+func TestNodeRestagesABlockVolumeWhoseSlotMappingIsGone(t *testing.T) {
+	ctx := context.Background()
+	n, m, root := newTestNode(t)
+	n.DevRoot = "/host/dev"
+	n.MountWait = time.Minute
+	source := "pods/0b9f/volumeDevices/kubernetes.io~csi/pvc-1"
+	raw := &fakeRaw{devices: map[string]uint32{filepath.Join(n.KubeletRoot, source): 3}, mapped: map[uint32]string{}, open: map[string]int{}}
+	n.Raw = raw
+	staging := filepath.Join(root, "ate/volumes/a1/staging")
+	stage := &csi.NodeStageVolumeRequest{
+		VolumeId: "substrate-a1-home", StagingTargetPath: staging, VolumeCapability: blockCapability(),
+		PublishContext: map[string]string{PublishContextSource: source},
+	}
+	if _, err := n.NodeStageVolume(ctx, stage); err != nil {
+		t.Fatal(err)
+	}
+	if recorded, _ := readRawStage(staging); recorded == nil || recorded.Slot != dm.SlotName(0) {
+		t.Fatalf("the stage should record slot 0, got %+v", recorded)
+	}
+
+	// the node restarts: its slots come back free, and another volume is staged onto slot 0 first
+	raw.mapped = map[uint32]string{9: dm.SlotName(0)}
+
+	if _, err := n.NodeStageVolume(ctx, stage); err != nil {
+		t.Fatal(err)
+	}
+	if len(raw.prepared) != 2 {
+		t.Fatalf("a volume whose slot mapping is gone should be staged again, prepared %v", raw.prepared)
+	}
+	recorded, err := readRawStage(staging)
+	if err != nil || recorded == nil || recorded.Slot != dm.SlotName(1) {
+		t.Fatalf("the stage should now record the slot that maps the disk, got %+v (%v)", recorded, err)
+	}
+
+	target := filepath.Join(root, "ate/actors/a1/volumes/home")
+	publish := &csi.NodePublishVolumeRequest{
+		VolumeId: "substrate-a1-home", StagingTargetPath: staging, TargetPath: target, VolumeCapability: blockCapability(),
+	}
+	if _, err := n.NodePublishVolume(ctx, publish); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := m.mounts[target].source, n.slotNode(recorded.device()); got != want {
+		t.Fatalf("publish should bind the slot that maps the disk now: got %q, want %q", got, want)
 	}
 }
