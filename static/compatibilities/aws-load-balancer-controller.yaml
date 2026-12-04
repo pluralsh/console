@@ -5,6 +5,35 @@ helm_repository_url: https://aws.github.io/eks-charts
 helm_values: clusterName=example
 chart_name: aws-load-balancer-controller
 versions:
+- version: 3.7.1
+  kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29', '1.28',
+    '1.27', '1.26', '1.25', '1.24', '1.23', '1.22', '1.21', '1.20', '1.19']
+  requirements: []
+  incompatibilities: []
+  summary:
+    helm_changes: "- **v3.7.0**: Update your IAM policy to include the new permission\
+      \ `ec2:ValidateSecurityGroupQuotasForInterface` (required for LB creation and\
+      \ security group modifications that now validate SG quota limits).\n- **v3.7.0**:\
+      \ Helm adds new certificate-related values: `certManager.privateKey` and a configurable\
+      \ root CA `commonName` (only relevant if you use cert-manager integration).\n\
+      - **v3.7.0**: **CRDs updated** in that release; you were instructed to re-apply\
+      \ both AWS-vended CRDs and the Gateway API CRDs:\n  - `kubectl apply -k \"github.com/aws/eks-charts/stable/aws-load-balancer-controller/crds?ref=master\"\
+      `\n  - `kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/refs/heads/main/config/crd/gateway/gateway-crds.yaml`\n\
+      - **v3.7.1**: No additional Helm values or CRD changes vs v3.7.0 (`config/crd/`\
+      \ and chart `crds/` unchanged)."
+    chart_updates: [Helm chart gained certificate configuration options (`certManager.privateKey`
+        and configurable root CA commonName).]
+    features: [NLB mutual TLS (mTLS) support plus client certificate identity filtering
+        for X.509 client certs., Dual-stack routing for NLBs via a new annotation
+        to route to different target groups based on source IP address type., TargetGroupBinding
+        now supports GENEVE as an accepted protocol (for Gateway Load Balancer / GENEVE
+        target groups).]
+    breaking_changes: ['IAM policy change required: add `ec2:ValidateSecurityGroupQuotasForInterface`
+        or you may see failures creating/updating load balancers and security groups.',
+      CRDs must be updated in v3.7.0 (AWS-vended controller CRDs and Gateway API CRDs);
+        skipping can cause reconciliation/validation issues.]
+  chart_version: 3.7.1
+  images: ['public.ecr.aws/eks/aws-load-balancer-controller:v3.7.1']
 - version: 3.7.0
   kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29', '1.28',
     '1.27', '1.26', '1.25', '1.24', '1.23', '1.22', '1.21', '1.20', '1.19']
