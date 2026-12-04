@@ -62,7 +62,20 @@ describe('DevboxInstanceStatusIcon', () => {
     const { container: suspended } = renderIcon(
       instance(DevboxInstanceStatus.Suspended)
     )
+    // asleep: a dashed ring alone
     expect(suspended.querySelectorAll('path, circle')).toHaveLength(1)
+    expect(
+      suspended.querySelector('circle')?.getAttribute('stroke-dasharray')
+    ).toBeTruthy()
+
+    // ended, stopped or completed: filled
+    for (const status of [
+      DevboxInstanceStatus.Cancelled,
+      DevboxInstanceStatus.Completed,
+    ]) {
+      const { container } = renderIcon(instance(status))
+      expect(container.querySelectorAll('circle')).toHaveLength(2)
+    }
 
     const { container: running } = renderIcon(
       instance(DevboxInstanceStatus.Running)

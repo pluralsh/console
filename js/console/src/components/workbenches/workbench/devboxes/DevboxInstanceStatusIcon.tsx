@@ -73,15 +73,18 @@ const GLYPH: Record<
   DevboxInstanceCondition,
   { fill: number; spin?: boolean; dashed?: boolean }
 > = {
-  suspended: { fill: 0 },
+  // asleep: a dashed ring, resumable
+  suspended: { fill: 0, dashed: true },
   starting: { fill: 0.25, spin: true },
   resuming: { fill: 0.25, spin: true },
   snapshotting: { fill: 0.5 },
   needsYou: { fill: 0.75 },
   running: { fill: 1 },
-  completed: { fill: 1 },
   failed: { fill: 1 },
-  stopped: { fill: 0, dashed: true },
+  // ended, whether stopped by someone or completed after sitting suspended past
+  // its box's completeAfter: the same filled grey, told apart by the tooltip
+  completed: { fill: 1 },
+  stopped: { fill: 1 },
 }
 
 export function conditionColor(
@@ -100,6 +103,7 @@ export function conditionColor(
     case 'failed':
       return theme.colors['icon-danger']
     case 'completed':
+    case 'stopped':
       return theme.colors['icon-light']
     default:
       return theme.colors['icon-xlight']
