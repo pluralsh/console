@@ -26,6 +26,20 @@ Use design-system components as they are, with their defaults and documented pro
 - Before styling anything, find how existing console pages do the same thing (tables: `components/cd/clusters/ClustersColumns.tsx`; usage cards and charts: `components/workbenches/WorkbenchesUsage.tsx`) and copy that approach.
 - If a custom piece is approved, keep it as small as possible, build it from DS tokens, and leave a comment saying why the DS couldn't cover it.
 
+### Empty states
+
+Empty, zero-data and unavailable states use the same component and wording as their neighbours. Don't write a bare line of caption text.
+
+- Pick the component by where the state appears:
+  - Devbox side-panel tabs (Files, Changes, Pull requests, Terminal, Browser) use `DevboxUnavailable` (DS `EmptyState`). The Files tab is the reference.
+  - Whole pages and main views in workbenches use `WorkbenchEmptyState`.
+  - Narrow sidebars and lists use `WorkbenchEmptyText`.
+- Heading: name the state in sentence case with no full stop, for example "Instance isn't running", "No pull requests yet" or "No changes yet".
+- Description: one sentence that says what will appear here or what to do next, ending with a full stop. For example: "Resume the instance to browse its files."
+- Action: if there is a next step, put a button for it inside the empty state. Don't point the user to a control elsewhere on the page.
+- Don't show internal or API names (query names, CRD fields, status codes). Don't show a "0" count next to the empty state, and don't show a header or group with nothing under it.
+- Loading is not an empty state. Use `RectangleSkeleton` or the existing loading components instead of "Loading…" text.
+
 When implementing a Figma design, call `get_design_context` with a screenshot and compare the result against that screenshot. Treat the returned Tailwind code as a reference: map its values to the tokens above rather than copying pixel values.
 
 `yarn lint:tokens` (run from `js/`, also part of `yarn lint` and CI) fails when a file gains hardcoded typography or colour values. Fix the code rather than raising the baseline. For a deliberate exception (e.g. a third-party brand colour), add a `design-token-ignore` comment on or above the line. After removing violations, run `yarn lint:tokens --update` to lock in the lower baseline.
