@@ -390,6 +390,30 @@ defmodule Console.Devboxes.ThreadsTest do
       {:error, _} = Threads.respond(interaction.id, %{action: :accept, content: %{"question_0" => "again"}}, thread.user)
     end
 
+    test "a late answer is claimed before its prompt waits on the box, and given back if the prompt fails" do
+      thread = owned_thread()
+      interaction = insert(:devbox_instance_interaction, instance: thread.instance, session: thread, state: :expired)
+      # the box can't take the prompt (say its wake failed): the request stays answerable
+      expect(Control.Test, :send_prompt, fn _, _, _, _ ->
+        # claimed already, so nothing has to hold the row's lock while the prompt waits for the box to wake
+        claimed = refetch(interaction)
+        assert claimed.state == :answered
+        assert claimed.answered_by_id == thread.user_id
+        {:error, "the box couldn't wake"}
+      end)
+
+      {:error, _} = Threads.respond(interaction.id, %{option_id: "allow"}, thread.user)
+
+      released = refetch(interaction)
+      assert released.state == :expired
+      refute released.answered_by_id
+      refute released.response
+
+      expect(Control.Test, :send_prompt, fn _, _, _, _ -> :ok end)
+      {:ok, answered} = Threads.respond(interaction.id, %{option_id: "allow"}, thread.user)
+      assert answered.state == :answered
+    end
+
     test "a subagent's expired approval is answered in the thread that started the subagent" do
       thread = owned_thread()
       subagent = insert(:devbox_instance_session, instance: thread.instance, kind: :subagent, parent: thread)

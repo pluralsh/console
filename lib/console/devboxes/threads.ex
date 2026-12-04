@@ -418,22 +418,20 @@ defmodule Console.Devboxes.Threads do
       do: do_respond(interaction, response, user)
   end
 
-  # under the row's lock, so two people answering the same expired request send one prompt
+  # The answer is claimed first, durably, in a transaction of its own: two people answering the same expired request
+  # still send one prompt (the second finds it answered), but no lock is held while the prompt waits for the box to
+  # wake. Holding the row's lock across it deadlocked a wake with an index reset pending, since applying the reset
+  # updates every interaction row, this one included, and the gateway only finishes the wake once it's applied. If
+  # the prompt fails, the claim is given back so the request can be answered again.
   defp do_respond(%DevboxInstanceInteraction{state: :expired, id: id}, response, %User{} = user) do
-    start_transaction()
-    |> add_operation(:interaction, fn _ -> DevboxInstanceInteraction.with_lock() |> Repo.get!(id) |> expired() end)
-    |> add_operation(:response, fn %{interaction: interaction} -> validate_response(interaction, response) end)
-    |> add_operation(:thread, fn %{interaction: interaction} -> prompt_thread(interaction) end)
-    |> add_operation(:prompt, fn %{thread: thread, interaction: interaction, response: response} ->
-      send_prompt(thread.id, late_answer(interaction, response), user)
-    end)
-    |> add_operation(:update, fn %{interaction: interaction, response: response} ->
-      interaction
-      |> DevboxInstanceInteraction.changeset(%{state: :answered, response: response, answered_by_id: user.id, answered_at: DateTime.utc_now()})
-      |> Repo.update()
-    end)
-    |> execute(extract: :update)
-    |> notify(:update)
+    with {:ok, %{claim: claimed, thread: thread, response: response}} <- claim_late_answer(id, response, user) do
+      case send_prompt(thread.id, late_answer(claimed, response), user) do
+        {:ok, _} -> notify({:ok, claimed}, :update)
+        err ->
+          release_late_answer(claimed)
+          err
+      end
+    end
   end
   defp do_respond(%DevboxInstanceInteraction{} = interaction, response, %User{id: user_id} = user) do
     start_transaction()
@@ -457,6 +455,33 @@ defmodule Console.Devboxes.Threads do
     end)
     |> execute(extract: :update)
     |> notify(:update)
+  end
+
+  defp claim_late_answer(id, response, %User{} = user) do
+    start_transaction()
+    |> add_operation(:interaction, fn _ -> DevboxInstanceInteraction.with_lock() |> Repo.get!(id) |> expired() end)
+    |> add_operation(:response, fn %{interaction: interaction} -> validate_response(interaction, response) end)
+    |> add_operation(:thread, fn %{interaction: interaction} -> prompt_thread(interaction) end)
+    |> add_operation(:claim, fn %{interaction: interaction, response: response} ->
+      interaction
+      |> DevboxInstanceInteraction.changeset(%{state: :answered, response: response, answered_by_id: user.id, answered_at: DateTime.utc_now()})
+      |> Repo.update()
+    end)
+    |> execute()
+  end
+
+  # gives back a claim whose prompt failed, unless something has answered the request since
+  defp release_late_answer(%DevboxInstanceInteraction{id: id, answered_by_id: by, answered_at: at}) do
+    start_transaction()
+    |> add_operation(:interaction, fn _ -> {:ok, DevboxInstanceInteraction.with_lock() |> Repo.get!(id)} end)
+    |> add_operation(:release, fn
+      %{interaction: %DevboxInstanceInteraction{state: :answered, answered_by_id: ^by, answered_at: ^at} = interaction} ->
+        interaction
+        |> DevboxInstanceInteraction.changeset(%{state: :expired, response: nil, answered_by_id: nil, answered_at: nil})
+        |> Repo.update()
+      %{interaction: interaction} -> {:ok, interaction}
+    end)
+    |> execute()
   end
 
   # the thread a late answer goes to: a subagent's question goes to the thread that started the subagent, which is
