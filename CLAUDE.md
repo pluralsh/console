@@ -7,3 +7,17 @@ Elixir test image from `dockerfiles/Dockerfile.test`, compiles the console app,
 runs the full test suite, then shuts everything down.
 
 When running type checks on the front end code, always use `yarn tsc --build` (or `yarn typecheck`) not just `tsc` or `tsc --noEmit` to get actual typecheck results.
+
+## Front-end design system
+
+When building or changing UI in `js/console`, pull every visual value from the design system (`@pluralsh/design-system`) instead of hardcoding it:
+
+- Typography: use `theme.partials.text.*` (`body1`, `body2`, `body2Bold`, `caption`, `overline`, `subtitle2`, …) or the components in `components/utils/typography/Text` (`CaptionP`, `Body1P`, `Body2P`, …). No numeric `fontSize`, `lineHeight`, `fontWeight` or `letterSpacing`.
+- Colour: use semantic tokens via `theme.colors['…']` (`text`, `text-light`, `text-xlight`, `text-input-disabled`, `border`, `fill-zero`/`fill-one`/`fill-accent`, `graph-blue`/`graph-lilac`/`graph-green`/`graph-red`, …). No hex/rgb literals and no palette shades like `theme.colors.grey[800]`.
+- Spacing, radii and borders: `theme.spacing.*` / `theme.spacingPx.*`, `theme.borderRadiuses.*`, `theme.borders.*`.
+- Components: reuse design-system components (`Card`, `Table`, `Button`, `Select`, `ProgressBar`, `AppIcon`, `Chip`, …) and existing console patterns before writing custom markup. Find the closest existing page (e.g. the workbench views under `components/workbenches/common`) and match it.
+- Fill levels: a `Card` raises the fill level by one; selected states use `<level>-selected`, so check the selection is visible against its background.
+
+When implementing a Figma design, call `get_design_context` with a screenshot and compare the result against that screenshot. Treat the returned Tailwind code as a reference: map its values to the tokens above rather than copying pixel values.
+
+`yarn lint:tokens` (run from `js/`, also part of `yarn lint` and CI) fails when a file gains hardcoded typography or colour values. Fix the code rather than raising the baseline. For a deliberate exception (e.g. a third-party brand colour), add a `design-token-ignore` comment on or above the line. After removing violations, run `yarn lint:tokens --update` to lock in the lower baseline.
