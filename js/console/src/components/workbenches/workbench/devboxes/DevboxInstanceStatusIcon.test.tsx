@@ -92,7 +92,7 @@ describe('DevboxInstanceStatusIcon', () => {
     expect(needsYou.querySelector('path')).toBeTruthy()
   })
 
-  it('spins while resuming, including a resume the server has not reported yet', () => {
+  it('shows a spinner while resuming, including a resume the server has not reported yet', () => {
     renderIcon(instance(DevboxInstanceStatus.Provisioning, 'resuming'))
     expect(screen.getByLabelText('Resuming')).toBeTruthy()
 
@@ -100,8 +100,9 @@ describe('DevboxInstanceStatusIcon', () => {
       instance(DevboxInstanceStatus.Suspended),
       true
     )
-    expect(
-      container.querySelector('[data-condition="resuming"] path')
-    ).toBeTruthy()
+    // waking states use the standard spinner rather than a glyph
+    const resumingIcon = container.querySelector('[data-condition="resuming"]')
+    expect(resumingIcon).toBeTruthy()
+    expect(resumingIcon?.querySelector('svg')).toBeNull()
   })
 })
