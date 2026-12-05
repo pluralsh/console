@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -21,6 +22,10 @@ import (
 const (
 	stopTimeout = 5 * time.Second
 	stripeBits  = 8
+	// defaultRefreshRetryPeriod is the first retry after a failed refresh, doubling up to the refresh period. A failed
+	// refresh can leave registrations to expire while their tunnels stay connected, so it's retried well before the
+	// regular period comes around.
+	defaultRefreshRetryPeriod = 5 * time.Second
 
 	traceTunnelFoundAttr    attribute.Key = "found"
 	traceStoppedTunnelsAttr attribute.Key = "stoppedTunnels"
@@ -60,7 +65,16 @@ type Registry struct {
 	api           modshared.Api
 	tracer        trace.Tracer
 	refreshPeriod time.Duration
-	stripes       syncz.StripedValue[registryStripe]
+	// refreshRetryPeriod is the first retry after a failed refresh.
+	refreshRetryPeriod time.Duration
+	stripes            syncz.StripedValue[registryStripe]
+	// ownPrivateApiUrl is this kas's URL in the tracker, when the tracker exposes it (see ownUrlTracker).
+	ownPrivateApiUrl string
+}
+
+// ownUrlTracker is implemented by trackers that register tunnels under this kas's private API URL.
+type ownUrlTracker interface {
+	OwnPrivateApiUrl() string
 }
 
 func NewRegistry(log *zap.Logger, api modshared.Api, tracer trace.Tracer, refreshPeriod, ttl time.Duration,
@@ -69,11 +83,17 @@ func NewRegistry(log *zap.Logger, api modshared.Api, tracer trace.Tracer, refres
 	if err != nil {
 		return nil, err
 	}
+	var ownPrivateApiUrl string
+	if t, ok := tunnelTracker.(ownUrlTracker); ok {
+		ownPrivateApiUrl = t.OwnPrivateApiUrl()
+	}
 	return &Registry{
-		log:           log,
-		api:           api,
-		tracer:        tracer,
-		refreshPeriod: refreshPeriod,
+		log:                log,
+		api:                api,
+		tracer:             tracer,
+		refreshPeriod:      refreshPeriod,
+		refreshRetryPeriod: min(defaultRefreshRetryPeriod, refreshPeriod),
+		ownPrivateApiUrl:   ownPrivateApiUrl,
 		stripes: syncz.NewStripedValueInit(stripeBits, func() registryStripe {
 			return registryStripe{
 				log:                   log,
@@ -104,20 +124,34 @@ func (r *Registry) KasUrlsByAgentId(ctx context.Context, agentId int64) ([]strin
 	defer span.End()
 
 	// Use GetPointer() to avoid copying the embedded mutex.
-	return r.stripes.GetPointer(agentId).tunnelTracker.KasUrlsByAgentId(ctx, agentId)
+	stripe := r.stripes.GetPointer(agentId)
+	urls, err := stripe.tunnelTracker.KasUrlsByAgentId(ctx, agentId)
+	// The tracker can lose a registration while its tunnel stays connected (eg Redis restarting past the TTL), and
+	// it's only rewritten on the next refresh, so tunnels held by this kas are reported whatever the tracker says.
+	if r.ownPrivateApiUrl != "" && !slices.Contains(urls, r.ownPrivateApiUrl) && stripe.hasTunnel(agentId) {
+		urls = append(urls, r.ownPrivateApiUrl)
+	}
+	return urls, err
 }
 
 func (r *Registry) Run(ctx context.Context) error {
 	defer r.stopInternal(ctx) // nolint: contextcheck
-	refreshTicker := time.NewTicker(r.refreshPeriod)
-	defer refreshTicker.Stop()
+	refreshTimer := time.NewTimer(r.refreshPeriod)
+	defer refreshTimer.Stop()
+	retryAfter := r.refreshRetryPeriod
 	done := ctx.Done()
 	for {
 		select {
 		case <-done:
 			return nil
-		case <-refreshTicker.C:
-			r.refreshRegistrations(ctx)
+		case <-refreshTimer.C:
+			if r.refreshRegistrations(ctx) {
+				retryAfter = r.refreshRetryPeriod
+				refreshTimer.Reset(r.refreshPeriod)
+			} else {
+				refreshTimer.Reset(retryAfter)
+				retryAfter = min(2*retryAfter, r.refreshPeriod)
+			}
 		}
 	}
 }
@@ -154,10 +188,12 @@ func (r *Registry) stopInternal(ctx context.Context) (int /*stoppedTun*/, int /*
 	return v1, v2
 }
 
-func (r *Registry) refreshRegistrations(ctx context.Context) {
+// refreshRegistrations reports whether every stripe refreshed.
+func (r *Registry) refreshRegistrations(ctx context.Context) bool {
 	ctx, span := r.tracer.Start(ctx, "Registry.refreshRegistrations", trace.WithSpanKind(trace.SpanKindInternal))
 	defer span.End()
 
+	ok := true
 	for s := range r.stripes.Stripes { // use index var to avoid copying embedded mutex
 		func() {
 			refreshCtx, refreshSpan := r.tracer.Start(ctx, "registryStripe.Refresh", trace.WithSpanKind(trace.SpanKindInternal))
@@ -165,6 +201,7 @@ func (r *Registry) refreshRegistrations(ctx context.Context) {
 
 			err := r.stripes.Stripes[s].Refresh(refreshCtx)
 			if err != nil {
+				ok = false
 				r.api.HandleProcessingError(refreshCtx, r.log, modshared.NoAgentId, "Failed to refresh data", err)
 				refreshSpan.SetStatus(otelcodes.Error, "Failed to refresh data")
 				refreshSpan.RecordError(err)
@@ -174,4 +211,5 @@ func (r *Registry) refreshRegistrations(ctx context.Context) {
 			}
 		}()
 	}
+	return ok
 }
