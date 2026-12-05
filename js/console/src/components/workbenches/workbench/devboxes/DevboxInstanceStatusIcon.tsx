@@ -76,8 +76,9 @@ const GLYPH: Record<
 > = {
   // asleep: a dashed ring, resumable
   suspended: { fill: 0, dashed: true },
-  starting: { fill: 0.25, chase: true },
-  resuming: { fill: 0.25, chase: true },
+  // waking: no fill yet, just the dash chasing around the outline
+  starting: { fill: 0, chase: true },
+  resuming: { fill: 0, chase: true },
   snapshotting: { fill: 0.5 },
   needsYou: { fill: 0.75 },
   running: { fill: 1 },

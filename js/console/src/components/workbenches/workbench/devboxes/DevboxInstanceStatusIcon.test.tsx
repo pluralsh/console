@@ -103,9 +103,10 @@ describe('DevboxInstanceStatusIcon', () => {
       instance(DevboxInstanceStatus.Suspended),
       true
     )
+    // nothing filled while it wakes
     expect(
       container.querySelector('[data-condition="resuming"] path')
-    ).toBeTruthy()
+    ).toBeNull()
     // waking chases a dash around the outline
     expect(
       container.querySelector('[data-condition="resuming"] [data-chase]')
