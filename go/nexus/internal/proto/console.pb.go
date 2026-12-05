@@ -1559,8 +1559,11 @@ func (x *AiUsage) GetReasoningTokens() int64 {
 }
 
 type MeterAiUsageRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Usages        []*AiUsage             `protobuf:"bytes,1,rep,name=usages,proto3" json:"usages,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Usages []*AiUsage             `protobuf:"bytes,1,rep,name=usages,proto3" json:"usages,omitempty"`
+	// Stable id of this report.  Nexus resends a report with the same id until Console acknowledges
+	// it, and Console ignores ids it has already recorded, so a lost acknowledgement can't double bill.
+	Id            string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1600,6 +1603,13 @@ func (x *MeterAiUsageRequest) GetUsages() []*AiUsage {
 		return x.Usages
 	}
 	return nil
+}
+
+func (x *MeterAiUsageRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
 }
 
 type MeterAiUsageResponse struct {
@@ -1847,9 +1857,10 @@ const file_console_proto_rawDesc = "" +
 	"\vinputTokens\x18\x03 \x01(\x03R\vinputTokens\x12\"\n" +
 	"\foutputTokens\x18\x04 \x01(\x03R\foutputTokens\x12\"\n" +
 	"\fcachedTokens\x18\x05 \x01(\x03R\fcachedTokens\x12(\n" +
-	"\x0freasoningTokens\x18\x06 \x01(\x03R\x0freasoningTokens\"<\n" +
+	"\x0freasoningTokens\x18\x06 \x01(\x03R\x0freasoningTokens\"L\n" +
 	"\x13MeterAiUsageRequest\x12%\n" +
-	"\x06usages\x18\x01 \x03(\v2\r.plrl.AiUsageR\x06usages\"0\n" +
+	"\x06usages\x18\x01 \x03(\v2\r.plrl.AiUsageR\x06usages\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\"0\n" +
 	"\x14MeterAiUsageResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess*Q\n" +
 	"\fOpenAiMethod\x12\x1e\n" +

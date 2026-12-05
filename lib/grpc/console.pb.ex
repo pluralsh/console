@@ -336,6 +336,7 @@ defmodule Plrl.MeterAiUsageRequest do
     syntax: :proto3
 
   field :usages, 1, repeated: true, type: Plrl.AiUsage
+  field :id, 2, type: :string
 end
 
 defmodule Plrl.MeterAiUsageResponse do

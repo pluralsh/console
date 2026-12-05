@@ -162,11 +162,11 @@ func (c *client) ProxyAuthentication(ctx context.Context, token string) (bool, e
 }
 
 // MeterAiUsage reports aggregated token usage to Console for billing
-func (c *client) MeterAiUsage(ctx context.Context, usages []*pb.AiUsage) error {
+func (c *client) MeterAiUsage(ctx context.Context, id string, usages []*pb.AiUsage) error {
 	ctx, cancel := context.WithTimeout(ctx, c.config.RequestTimeout)
 	defer cancel()
 
-	if _, err := c.grpcClient.MeterAiUsage(ctx, &pb.MeterAiUsageRequest{Usages: usages}); err != nil {
+	if _, err := c.grpcClient.MeterAiUsage(ctx, &pb.MeterAiUsageRequest{Id: id, Usages: usages}); err != nil {
 		return fmt.Errorf("MeterAiUsage failed: %w", err)
 	}
 

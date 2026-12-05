@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/pluralsh/console/go/nexus/internal/console"
@@ -35,11 +36,23 @@ type key struct {
 	model    string
 }
 
+// report is a batch of usage sent to Console under a stable id
+type report struct {
+	id     string
+	usages []*pb.AiUsage
+}
+
 // Meter aggregates token usage per provider and model, and periodically reports it to Console.
-// Usage that fails to report is kept and retried on the next flush.
+//
+// A report that fails is retried as-is, with the same id, before any newer usage is sent.  A failure
+// doesn't prove Console didn't record it (eg the reply was lost or arrived after the deadline), and
+// Console ignores ids it has already recorded, so retries can never bill the same tokens twice.
 type Meter struct {
 	mu       sync.Mutex
 	pending  map[key]*pb.AiUsage
+	inflight *report
+	// flushMu serializes flushes, so a report is never sent concurrently with its own retry
+	flushMu  sync.Mutex
 	reporter console.UsageReporter
 	interval time.Duration
 	logger   *zap.Logger
@@ -92,32 +105,51 @@ func (m *Meter) add(usage *pb.AiUsage) {
 	existing.ReasoningTokens += usage.ReasoningTokens
 }
 
-// Flush reports all pending usage to Console, restoring it if the report fails
+// Flush reports all pending usage to Console.  A report that fails is kept, with its id, and retried
+// on the next flush before newer usage is sent.
 func (m *Meter) Flush(ctx context.Context) error {
-	m.mu.Lock()
-	pending := m.pending
-	m.pending = map[key]*pb.AiUsage{}
-	m.mu.Unlock()
+	m.flushMu.Lock()
+	defer m.flushMu.Unlock()
 
-	if len(pending) == 0 {
+	// keep going until nothing is left, so a successful retry is followed by the usage recorded since
+	for {
+		batch := m.next()
+		if batch == nil {
+			return nil
+		}
+
+		if err := m.reporter.MeterAiUsage(ctx, batch.id, batch.usages); err != nil {
+			return err
+		}
+
+		m.mu.Lock()
+		m.inflight = nil
+		m.mu.Unlock()
+	}
+}
+
+// next returns the report to send: the unacknowledged in-flight report if any, otherwise a new one
+// built from the pending usage
+func (m *Meter) next() *report {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.inflight != nil {
+		return m.inflight
+	}
+
+	if len(m.pending) == 0 {
 		return nil
 	}
 
-	usages := make([]*pb.AiUsage, 0, len(pending))
-	for _, usage := range pending {
+	usages := make([]*pb.AiUsage, 0, len(m.pending))
+	for _, usage := range m.pending {
 		usages = append(usages, usage)
 	}
 
-	if err := m.reporter.MeterAiUsage(ctx, usages); err != nil {
-		m.mu.Lock()
-		for _, usage := range usages {
-			m.add(usage)
-		}
-		m.mu.Unlock()
-		return err
-	}
-
-	return nil
+	m.pending = map[key]*pb.AiUsage{}
+	m.inflight = &report{id: uuid.NewString(), usages: usages}
+	return m.inflight
 }
 
 // Start reports usage every interval until Stop is called

@@ -12,15 +12,15 @@ defmodule Console.GRPC.Server do
     %Plrl.MeterMetricsResponse{success: true}
   end
 
-  def meter_ai_usage(%Plrl.MeterAiUsageRequest{usages: usages}, _) do
-    Enum.each(usages, fn %Plrl.AiUsage{} = usage ->
-      Console.AI.Billing.record(%{
+  def meter_ai_usage(%Plrl.MeterAiUsageRequest{id: id, usages: usages}, _) do
+    Console.AI.Billing.record_report(id, Enum.map(usages, fn %Plrl.AiUsage{} = usage ->
+      {%{
         input_tokens: usage.inputTokens,
         output_tokens: usage.outputTokens,
         cached_tokens: usage.cachedTokens,
         reasoning_tokens: usage.reasoningTokens
-      }, usage.provider, usage.model)
-    end)
+      }, usage.provider, usage.model}
+    end))
     %Plrl.MeterAiUsageResponse{success: true}
   end
 

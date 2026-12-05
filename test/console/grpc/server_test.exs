@@ -38,12 +38,15 @@ defmodule Console.GRPC.ServerTest do
 
   describe "meter_ai_usage/2" do
     test "it records each model's usage for billing" do
-      expect(Console.AI.Billing, :record, 2, fn
-        %{input_tokens: 10, output_tokens: 5, cached_tokens: 2, reasoning_tokens: 1}, "openai", "gpt-5.6-terra" -> :ok
-        %{input_tokens: 3, output_tokens: 1}, "anthropic", "claude-sonnet-5-5" -> :ok
+      expect(Console.AI.Billing, :record_report, fn "report-id", usages ->
+        assert [
+          {%{input_tokens: 10, output_tokens: 5, cached_tokens: 2, reasoning_tokens: 1}, "openai", "gpt-5.6-terra"},
+          {%{input_tokens: 3, output_tokens: 1}, "anthropic", "claude-sonnet-5-5"}
+        ] = usages
+        :ok
       end)
 
-      %Plrl.MeterAiUsageResponse{success: true} = Server.meter_ai_usage(%Plrl.MeterAiUsageRequest{usages: [
+      %Plrl.MeterAiUsageResponse{success: true} = Server.meter_ai_usage(%Plrl.MeterAiUsageRequest{id: "report-id", usages: [
         %Plrl.AiUsage{provider: "openai", model: "gpt-5.6-terra", inputTokens: 10, outputTokens: 5, cachedTokens: 2, reasoningTokens: 1},
         %Plrl.AiUsage{provider: "anthropic", model: "claude-sonnet-5-5", inputTokens: 3, outputTokens: 1}
       ]}, nil)

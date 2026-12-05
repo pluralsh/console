@@ -7,9 +7,10 @@ import (
 )
 
 // UsageReporter reports llm token usage to Console, which bills it when this is a Plural Cloud
-// instance still routed through Plural's ai proxy.
+// instance still routed through Plural's ai proxy.  The id identifies the report: resending a
+// report with the same id is safe, as Console ignores ids it has already recorded.
 type UsageReporter interface {
-	MeterAiUsage(ctx context.Context, usages []*pb.AiUsage) error
+	MeterAiUsage(ctx context.Context, id string, usages []*pb.AiUsage) error
 }
 
 // PaymentRequiredError is returned by ProxyAuthentication when the token is valid but Console has

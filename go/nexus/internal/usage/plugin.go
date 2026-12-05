@@ -64,7 +64,10 @@ func (p *Plugin) PostLLMHook(ctx *schemas.BifrostContext, resp *schemas.BifrostR
 		state.provider, state.model = ModelOf(resp)
 	}
 
-	if !isStream(resp) || streamEnded(ctx) {
+	// only mark the request recorded once it had usage to record: an attempt that errored without any
+	// (eg before bifrost retries it or falls back to another provider on the same context) must not
+	// stop the attempt that succeeds from being metered
+	if (!isStream(resp) || streamEnded(ctx)) && !state.tokens.empty() {
 		state.recorded = true
 		p.meter.Record(state.provider, state.model, state.tokens)
 	}

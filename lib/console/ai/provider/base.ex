@@ -60,7 +60,7 @@ defmodule Console.AI.Provider.Base do
          {:ok, stream} <- stream_retrier(model, messages, opts),
          {:ok, result} <- StreamResponse.process_stream(stream, Stream.stream_options(s)) do
       Stream.offset(1)
-      usage_callback(result, callback)
+      usage_callback(result, callback, billing_target(model, opts))
       {:ok, result}
     end
   end
@@ -69,7 +69,7 @@ defmodule Console.AI.Provider.Base do
     {callback, opts} = Keyword.pop(opts, :usage_callback)
     with {:ok, model} <- model(model),
          {:ok, result} <- ReqLLM.generate_text(model, messages, opts) do
-      usage_callback(result, callback)
+      usage_callback(result, callback, billing_target(model, opts))
       {:ok, result}
     end
   end
@@ -92,22 +92,28 @@ defmodule Console.AI.Provider.Base do
     |> Context.new()
   end
 
-  defp usage_callback(result, callback) when is_function(callback, 1) do
-    meter(result)
+  defp usage_callback(result, callback, target) when is_function(callback, 1) do
+    meter(result, target)
 
     case Response.usage(result) do
       %{} = usage -> callback.(usage)
       _ -> :ok
     end
   end
-  defp usage_callback(result, _), do: meter(result)
+  defp usage_callback(result, _, target), do: meter(result, target)
 
-  defp meter(%Response{model: model} = result) do
+  defp meter(%Response{model: model} = result, {provider, base_url}) do
     Meter.incr_tokens(result)
     usage = Response.usage(result)
     Tokens.record(usage, %{source: "console", model: model})
-    Console.AI.Billing.record(usage, model)
+    Console.AI.Billing.record_request(usage, provider, model, base_url)
   end
+
+  # the provider and base url this request was actually sent to, so billing only charges requests that went to
+  # Plural's ai proxy, rather than guessing from the default provider
+  defp billing_target(%LLMDB.Model{provider: provider} = model, opts),
+    do: {provider, opts[:base_url] || Map.get(model, :base_url)}
+  defp billing_target(_, opts), do: {nil, opts[:base_url]}
 
   defp tid(id) when is_binary(id), do: id
   defp tid(_id), do: Ecto.UUID.generate()

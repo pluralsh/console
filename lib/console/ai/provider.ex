@@ -192,10 +192,12 @@ defmodule Console.AI.Provider do
     do: client(put_in(settings.ai.provider, p))
   defp tool_client(settings), do: client(settings)
 
-  # every llm call resolves its client here, so it's where Plural Cloud trial usage cutoffs are enforced
+  # every llm call resolves its client here, so it's where Plural Cloud usage cutoffs are enforced.  Only clients
+  # spending Plural's tokens are refused, so a customer's own credentials keep working while cut off.
   defp client(settings, which) do
-    with :ok <- Billing.allowed(),
-      do: select_client(settings, which)
+    with {:ok, client} <- select_client(settings, which),
+         :ok <- Billing.allowed(client),
+      do: {:ok, client}
   end
 
   defp select_client(settings, :tool), do: tool_client(settings)

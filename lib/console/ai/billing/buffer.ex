@@ -2,8 +2,8 @@ defmodule Console.AI.Billing.Buffer do
   @moduledoc """
   Per-node buffer of billable llm usage, in benchmark-normalized tokens per line item (input, output and reasoning).
   On every flush interval it carves whole units of 1m tokens off each line item and reports them to Plural, keeping
-  the remainder for the next flush.  A report keeps its
-  idempotency key until Plural accepts it, so a failed flush is retried as-is without double billing.
+  the remainder for the next flush.  A report keeps its idempotency key until Plural accepts it, so a failed flush is
+  retried as-is without double billing.
   """
   use GenServer
   require Logger
@@ -50,11 +50,13 @@ defmodule Console.AI.Billing.Buffer do
 
   def terminate(_, state), do: do_flush(state)
 
+  # a retried report only carries the units carved off when it first failed, so once it's accepted, flush again to
+  # report any whole units buffered since.  Otherwise shutdown, which only flushes once, would drop them.
   defp do_flush(state) do
     case take(state) do
       %State{pending: %{} = report} = state ->
         case Billing.record_ai_usage(report) do
-          {:ok, _} -> %{state | pending: nil}
+          {:ok, _} -> do_flush(%{state | pending: nil})
           err ->
             Logger.error "failed to report ai usage #{inspect(report)}: #{inspect(err)}"
             state

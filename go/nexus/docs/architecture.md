@@ -38,8 +38,10 @@ on the authentication response, eg a Plural Cloud trial that has exhausted its A
 `internal/usage` registers a Bifrost LLM plugin that meters the token usage of every response
 (input, output, cached and reasoning tokens, per provider and model). Streams are metered once, from
 the last usage snapshot, when they end. Usage is aggregated in memory and reported to Console's
-`MeterAiUsage` gRPC every 15 seconds; failed reports are retried on the next tick, and pending usage
-is flushed on shutdown. Console decides whether the usage is billable (Plural Cloud, routed through
+`MeterAiUsage` gRPC every 15 seconds. Each report carries a stable id: a failed report is retried
+as-is, with the same id, before newer usage is sent, and Console ignores ids it has already
+recorded, so a lost acknowledgement can't double bill. Pending usage is flushed on shutdown. Console
+decides whether the usage is billable (Plural Cloud, and the reporting provider is routed through
 Plural's AI proxy) and normalizes it per model into billing credits.
 
 ### Configuration Fetching

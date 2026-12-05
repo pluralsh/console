@@ -25,15 +25,20 @@ func TestMain(m *testing.M) {
 type fakeReporter struct {
 	mu      sync.Mutex
 	err     error
+	ids     []string
 	reports [][]*pb.AiUsage
+	// attempts records the id of every call, including failed ones
+	attempts []string
 }
 
-func (f *fakeReporter) MeterAiUsage(_ context.Context, usages []*pb.AiUsage) error {
+func (f *fakeReporter) MeterAiUsage(_ context.Context, id string, usages []*pb.AiUsage) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.attempts = append(f.attempts, id)
 	if f.err != nil {
 		return f.err
 	}
+	f.ids = append(f.ids, id)
 	f.reports = append(f.reports, usages)
 	return nil
 }
@@ -67,21 +72,49 @@ func TestMeter_AggregatesPerModel(t *testing.T) {
 	assert.Len(t, reporter.reports, 1)
 }
 
-func TestMeter_RetainsUsageOnFailure(t *testing.T) {
-	reporter := &fakeReporter{err: errors.New("unavailable")}
+func TestMeter_RetriesFailedReportWithSameID(t *testing.T) {
+	reporter := &fakeReporter{err: errors.New("deadline exceeded")}
 	meter := NewMeter(reporter, DefaultInterval)
 
 	meter.Record("openai", "gpt-5.6-terra", Tokens{Input: 100, Output: 50})
 	require.Error(t, meter.Flush(context.Background()))
+	require.Error(t, meter.Flush(context.Background()))
+	require.Len(t, reporter.attempts, 2)
+	require.NotEmpty(t, reporter.attempts[0])
+	assert.Equal(t, reporter.attempts[0], reporter.attempts[1], "a failed report is retried under the same id")
 
+	// usage recorded while a report is unacknowledged isn't merged into it, it goes in the next report
 	meter.Record("openai", "gpt-5.6-terra", Tokens{Input: 1, Output: 1})
 	reporter.err = nil
 	require.NoError(t, meter.Flush(context.Background()))
 
-	require.Len(t, reporter.reports, 1)
-	require.Len(t, reporter.reports[0], 1)
-	assert.Equal(t, int64(101), reporter.reports[0][0].InputTokens)
-	assert.Equal(t, int64(51), reporter.reports[0][0].OutputTokens)
+	require.Len(t, reporter.reports, 2)
+	assert.Equal(t, reporter.attempts[0], reporter.ids[0])
+	assert.NotEqual(t, reporter.ids[0], reporter.ids[1])
+	assert.Equal(t, int64(100), reporter.reports[0][0].InputTokens)
+	assert.Equal(t, int64(50), reporter.reports[0][0].OutputTokens)
+	assert.Equal(t, int64(1), reporter.reports[1][0].InputTokens)
+
+	// nothing left
+	require.NoError(t, meter.Flush(context.Background()))
+	assert.Len(t, reporter.reports, 2)
+}
+
+func TestMeter_StopReportsEverythingPending(t *testing.T) {
+	reporter := &fakeReporter{err: errors.New("unavailable")}
+	meter := NewMeter(reporter, DefaultInterval)
+	meter.Start()
+
+	meter.Record("openai", "gpt-5.6-terra", Tokens{Input: 10, Output: 5})
+	require.Error(t, meter.Flush(context.Background()))
+	meter.Record("anthropic", "claude-sonnet-5-5", Tokens{Input: 3, Output: 1})
+
+	reporter.mu.Lock()
+	reporter.err = nil
+	reporter.mu.Unlock()
+	meter.Stop()
+
+	require.Len(t, reporter.reports, 2, "the retried report and the newer usage are both sent on shutdown")
 }
 
 func chatResponse(requestType schemas.RequestType, usage *schemas.BifrostLLMUsage) *schemas.BifrostResponse {
@@ -126,6 +159,24 @@ func TestPlugin_MetersCompletions(t *testing.T) {
 	assert.Equal(t, int64(40), usages[0].OutputTokens)
 	assert.Equal(t, int64(30), usages[0].CachedTokens)
 	assert.Equal(t, int64(10), usages[0].ReasoningTokens)
+}
+
+func TestPlugin_MetersSuccessfulAttemptAfterFailedOne(t *testing.T) {
+	meter := NewMeter(&fakeReporter{}, DefaultInterval)
+	plugin := NewPlugin(meter)
+	ctx := schemas.NewBifrostContext(context.Background(), schemas.NoDeadline)
+
+	// bifrost runs the post hooks for a failed attempt, then retries or falls back on the same context
+	_, _, err := plugin.PostLLMHook(ctx, nil, &schemas.BifrostError{})
+	require.NoError(t, err)
+	assert.Empty(t, pending(meter))
+
+	_, _, err = plugin.PostLLMHook(ctx, chatResponse(schemas.ChatCompletionRequest, &schemas.BifrostLLMUsage{PromptTokens: 10, CompletionTokens: 4}), nil)
+	require.NoError(t, err)
+
+	usages := pending(meter)
+	require.Len(t, usages, 1)
+	assert.Equal(t, int64(10), usages[0].InputTokens)
 }
 
 func TestPlugin_MetersStreamsOnceAtTheEnd(t *testing.T) {

@@ -24,6 +24,7 @@ defmodule Console.AI.Billing.Pricing do
   @specs %{
     "openai" => ~w(openai azure),
     "openai_compatible" => ~w(openai),
+    "openai-compatible" => ~w(openai),
     "azure" => ~w(azure openai),
     "anthropic" => ~w(anthropic),
     "bedrock" => ~w(amazon-bedrock anthropic),

@@ -20,6 +20,16 @@ defmodule Console.AI.BillingTest do
     openai: %{base_url: "https://api.openai.com/v1"}
   }}
 
+  # proxied openai, with the customer's own anthropic and bedrock credentials alongside
+  @mixed %DeploymentSettings{ai: %{
+    enabled: true,
+    provider: :openai,
+    tool_provider: :anthropic,
+    openai: %{base_url: "http://ai-proxy.ai-proxy:8000/openai/v1"},
+    anthropic: %{base_url: "https://api.anthropic.com", access_token: "sk-ant"},
+    bedrock: %{model_id: "anthropic.claude-sonnet-4-5-20250929-v1:0"}
+  }}
+
   describe "#billable?/0" do
     test "cloud consoles routed through the plural ai proxy are billable" do
       stub(Console, :cloud?, fn -> true end)
@@ -63,18 +73,72 @@ defmodule Console.AI.BillingTest do
 
       :ok = Billing.record(%{input_tokens: 150, output_tokens: 60}, "openai", "gpt-5.6-terra")
     end
+
+    test "it ignores usage from a provider using the customer's own credentials" do
+      stub(Console, :cloud?, fn -> true end)
+      stub(Settings, :cached, fn -> @mixed end)
+      reject(Buffer, :add, 3)
+
+      :ok = Billing.record(%{input_tokens: 150, output_tokens: 60}, "anthropic", "claude-sonnet-5-5")
+      :ok = Billing.record(%{input_tokens: 150, output_tokens: 60}, "bedrock", "anthropic.claude-sonnet-4-5-20250929-v1:0")
+    end
+
+    test "it bills a proxied provider even when it isn't the default" do
+      stub(Console, :cloud?, fn -> true end)
+      stub(Settings, :cached, fn -> %{@mixed | ai: %{@mixed.ai | provider: :anthropic}} end)
+      expect(Buffer, :add, fn _, _, _ -> :ok end)
+
+      :ok = Billing.record(%{input_tokens: 150, output_tokens: 60}, "openai", "gpt-5.6-terra")
+    end
   end
 
-  describe "#record/2" do
-    test "it uses the configured provider for console's own calls" do
+  describe "#record_request/4" do
+    test "it bills console's own calls sent to the plural ai proxy" do
       stub(Console, :cloud?, fn -> true end)
-      stub(Settings, :cached, fn -> @proxied end)
       expect(Buffer, :add, fn i, _, _ ->
         assert_in_delta i, 100, 0.001
         :ok
       end)
 
-      :ok = Billing.record(%{input_tokens: 100, output_tokens: 0}, "gpt-5.6-terra")
+      :ok = Billing.record_request(%{input_tokens: 100, output_tokens: 0}, :openai, "gpt-5.6-terra", "http://ai-proxy.ai-proxy:8000/openai/v1")
+    end
+
+    test "it ignores console's own calls sent with the customer's own credentials" do
+      stub(Console, :cloud?, fn -> true end)
+      reject(Buffer, :add, 3)
+
+      :ok = Billing.record_request(%{input_tokens: 100, output_tokens: 10}, :anthropic, "claude-sonnet-5-5", "https://api.anthropic.com")
+      :ok = Billing.record_request(%{input_tokens: 100, output_tokens: 10}, :anthropic, "claude-sonnet-5-5", nil)
+    end
+
+    test "it ignores self-hosted consoles" do
+      stub(Console, :cloud?, fn -> false end)
+      reject(Buffer, :add, 3)
+
+      :ok = Billing.record_request(%{input_tokens: 100, output_tokens: 10}, :openai, "gpt-5.6-terra", "http://ai-proxy.ai-proxy:8000/openai/v1")
+    end
+  end
+
+  describe "#record_report/2" do
+    test "it ignores a report id it has already recorded" do
+      stub(Console, :cloud?, fn -> true end)
+      stub(Settings, :cached, fn -> @proxied end)
+      expect(Buffer, :add, 1, fn _, _, _ -> :ok end)
+
+      id = Ecto.UUID.generate()
+      usages = [{%{input_tokens: 100, output_tokens: 10}, "openai", "gpt-5.6-terra"}]
+      :ok = Billing.record_report(id, usages)
+      :ok = Billing.record_report(id, usages)
+    end
+
+    test "reports without an id are always recorded" do
+      stub(Console, :cloud?, fn -> true end)
+      stub(Settings, :cached, fn -> @proxied end)
+      expect(Buffer, :add, 2, fn _, _, _ -> :ok end)
+
+      usages = [{%{input_tokens: 100, output_tokens: 10}, "openai", "gpt-5.6-terra"}]
+      :ok = Billing.record_report("", usages)
+      :ok = Billing.record_report("", usages)
     end
   end
 
@@ -108,12 +172,42 @@ defmodule Console.AI.BillingTest do
       :ok = Billing.allowed()
     end
 
+    test "it fails open if the account poll is unavailable" do
+      stub(Console, :cloud?, fn -> true end)
+      stub(Settings, :cached, fn -> @proxied end)
+      stub(Console.Features, :account, fn -> exit(:timeout) end)
+
+      :ok = Billing.allowed()
+    end
+
     test "cutoffs are ignored when not billable" do
       stub(Console, :cloud?, fn -> true end)
       stub(Settings, :cached, fn -> @byok end)
       stub(Console.Features, :account, fn -> %Console.Plural.Account{cutoffAt: "2026-11-30T00:00:00Z"} end)
 
       :ok = Billing.allowed()
+    end
+  end
+
+  describe "#allowed/1" do
+    setup do
+      stub(Console, :cloud?, fn -> true end)
+      stub(Settings, :cached, fn -> @mixed end)
+      stub(Console.Features, :account, fn -> %Console.Plural.Account{cutoffAt: "2026-11-30T00:00:00Z"} end)
+      :ok
+    end
+
+    test "it refuses clients sent to the plural ai proxy when cut off" do
+      {:error, _} = Billing.allowed(%Console.AI.OpenAI{base_url: "http://ai-proxy.ai-proxy:8000/openai/v1"})
+    end
+
+    test "it refuses nexus when cut off, since it may route to the proxy" do
+      {:error, _} = Billing.allowed(%Console.AI.Nexus{})
+    end
+
+    test "it allows clients using the customer's own credentials when cut off" do
+      :ok = Billing.allowed(%Console.AI.Anthropic{base_url: "https://api.anthropic.com"})
+      :ok = Billing.allowed(%Console.AI.OpenAI{access_key: "sk"})
     end
   end
 
@@ -153,10 +247,28 @@ defmodule Console.AI.BillingTest do
 
       Buffer.add(pid, 3_000_000, 0, 0)
       expect(Console.Plural.Billing, :record_ai_usage, fn %{id: ^id, input: 1} -> {:ok, 1} end)
+      expect(Console.Plural.Billing, :record_ai_usage, fn %{id: new_id, input: 3} when new_id != id -> {:ok, 3} end)
 
+      # the retry goes out as-is, then the units buffered since are reported under a new key
       state = Buffer.flush(pid)
       refute state.pending
-      assert_in_delta state.input, 3_000_000, 0.001
+      assert_in_delta state.input, 0, 0.001
+    end
+
+    test "it flushes units buffered after a failed report once the retry succeeds" do
+      pid = start_supervised!({Buffer, name: :billing_test_buffer})
+      Buffer.add(pid, 1_000_000, 0, 0)
+      expect(Console.Plural.Billing, :record_ai_usage, fn %{input: 1} -> {:error, "network error"} end)
+
+      %{pending: %{id: id}} = Buffer.flush(pid)
+
+      Buffer.add(pid, 3_000_000, 0, 0)
+      expect(Console.Plural.Billing, :record_ai_usage, fn %{id: ^id, input: 1} -> {:ok, 1} end)
+      expect(Console.Plural.Billing, :record_ai_usage, fn %{id: new_id, input: 3} when new_id != id -> {:ok, 3} end)
+
+      # terminate flushes once, which must also report the 3 units buffered since the failure
+      :ok = stop_supervised(Buffer)
+      verify!()
     end
 
     test "it does nothing with less than a unit buffered" do

@@ -179,6 +179,9 @@ message AiUsage {
 
 message MeterAiUsageRequest {
   repeated AiUsage usages = 1;
+  // Stable id of this report.  Nexus resends a report with the same id until Console acknowledges
+  // it, and Console ignores ids it has already recorded, so a lost acknowledgement can't double bill.
+  string id = 2;
 }
 
 message MeterAiUsageResponse {
