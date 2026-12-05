@@ -1,6 +1,6 @@
 defmodule Console.AI.Provider.Base do
   alias ReqLLM.{Context, Response, ToolCall, StreamResponse}
-  alias Console.AI.{Tool, Stream}
+  alias Console.AI.{Tool, Stream, RateLimit}
   alias Console.Prom.{Meter, Tokens}
 
   def select_model(_, model, _) when is_binary(model), do: model
@@ -57,8 +57,7 @@ defmodule Console.AI.Provider.Base do
   def generate_text(messages, model, %Stream{} = s, opts) do
     {callback, opts} = Keyword.pop(opts, :usage_callback)
     with {:ok, model} <- model(model),
-         {:ok, stream} <- stream_retrier(model, messages, opts),
-         {:ok, result} <- StreamResponse.process_stream(stream, Stream.stream_options(s)) do
+         {:ok, result} <- RateLimit.retry(fn -> stream_result(model, messages, s, opts) end) do
       Stream.offset(1)
       usage_callback(result, callback)
       {:ok, result}
@@ -68,10 +67,15 @@ defmodule Console.AI.Provider.Base do
   def generate_text(messages, model, _, opts) do
     {callback, opts} = Keyword.pop(opts, :usage_callback)
     with {:ok, model} <- model(model),
-         {:ok, result} <- ReqLLM.generate_text(model, messages, opts) do
+         {:ok, result} <- RateLimit.retry(fn -> ReqLLM.generate_text(model, messages, opts) end) do
       usage_callback(result, callback)
       {:ok, result}
     end
+  end
+
+  defp stream_result(model, messages, s, opts) do
+    with {:ok, stream} <- stream_retrier(model, messages, opts),
+      do: StreamResponse.process_stream(stream, Stream.stream_options(s))
   end
 
   def reqllm_messages(%Context{} = context), do: context

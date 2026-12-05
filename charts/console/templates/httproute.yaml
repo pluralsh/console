@@ -41,7 +41,7 @@ spec:
         value: {{ .Values.aiProxy.config.server.path }}
     backendRefs:
     - name: console-nexus
-      port: 8080
+      port: {{ .Values.aiProxy.service.port }}
   {{- end }}
   {{- if .Values.observabilityProxy.enabled }}
   - matches:
