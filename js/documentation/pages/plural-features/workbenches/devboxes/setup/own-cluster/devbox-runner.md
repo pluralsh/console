@@ -32,15 +32,16 @@ spec:
     max: full
   browser:
     enabled: true
-  # each instance's /home/dev is a cloud disk of its own, in one zone
+  # each instance's /home/dev is a cloud disk of its own, in one zone,
+  # attached to its VM as a block device
   home:
     storage: Block
+    volumeMode: Block
   resources:
     cpu: "2"
     memory: 4Gi
     disk: 20Gi
   workerPool:
-    sandboxClass: microvm
     autoscaling:
       minReplicas: 1
       maxReplicas: 10
@@ -71,7 +72,13 @@ The top half describes the devbox itself, and has pages of its own:
 * `scmConnections` and `allowedRepositories`: see [Repositories and setup scripts](/plural-features/workbenches/devboxes/repositories).
 * `autonomy`: see [Autonomy levels](/plural-features/workbenches/devboxes/autonomy).
 * `browser`: see [Integrations](/plural-features/workbenches/devboxes/integrations).
-* `resources` sizes each instance. `home` sets where its home directory lives: `Block`, the default, a cloud disk per instance; or `Snapshot`, part of the instance's snapshot, for clusters without VolumeSnapshot support.
+* `resources` sizes each instance, and `home` its home directory: see [Home storage](#home-storage).
+
+## Home storage
+
+Each instance's home directory, `/home/dev`, is a cloud disk of its own (`home.storage: Block`), created from the cluster's disk CSI driver and sized by `resources.disk`. The disk reaches the instance's VM as a raw block device through a device-mapper slot on the node (`home.volumeMode: Block`), with no filesystem layer on the host in between. Both are the defaults on a `microvm` runner, so the example above only spells them out.
+
+Block devices need the node's device-mapper slots, which the disk preparation DaemonSet creates with `--block-slots=auto` (see [Node setup](/plural-features/workbenches/devboxes/setup/own-cluster/node-setup)), and Agent Substrate's block driver (see [Agent Substrate](/plural-features/workbenches/devboxes/setup/own-cluster/agent-substrate#block-homes)). A disk lives in one zone, so the operator keeps each instance in its disk's zone.
 
 ## The worker pool
 
@@ -79,15 +86,15 @@ Agent Substrate runs instances on workers, and `spec.workerPool` places and size
 
 | Field | What it does |
 |---|---|
-| `sandboxClass` | `gvisor` (the default) or `microvm`, which runs each instance in its own VM on nodes with nested virtualization. Docker inside an instance works only with `microvm`. It can't be changed once set. |
+| `sandboxClass` | `microvm`, the default, runs each instance in its own VM on nodes with nested virtualization. It can't be changed once set. |
 | `nodeSelector`, `tolerations` | Put workers on the devbox pool. Select the pool's `plural.sh/devbox-pool` label, and tolerate the `plural.sh/devbox-disk` startup taint. The `ate.dev/sandboxClass` taint is tolerated for you. |
 | `podAnnotations` | `karpenter.sh/do-not-disrupt: "true"` keeps Karpenter from moving workers, and the instances on them, off a node. |
 | `resources` | A worker's CPU and memory, close to the node's allocatable: 14 CPUs and 56 GiB on a 16 CPU, 64 GiB node, for example. |
 | `diskSize` | The size of the disk backing `/var/lib/ate` on each worker's node (the data disk from [node setup](/plural-features/workbenches/devboxes/setup/own-cluster/node-setup)). A share of it, `diskReservePercent`, is kept for the image cache and snapshot staging; the rest is budgeted to instances. Unset, disk is left out of instance sizing. |
 | `replicas` or `autoscaling` | A fixed number of workers, or `autoscaling` with `minReplicas`, `maxReplicas` (required), and `spareInstances`: free instance slots the operator keeps, removing only workers that host no instance. |
 | `maxInstances` | A cap on the devbox's running instances, enforced by Console. |
-| `zones` | Runs one worker pool per zone, each pinned to its zone's nodes, at most six. Replica counts are totals across the zones. With `Block` homes, the operator keeps each instance in its disk's zone. |
-| `additionalPools` | Existing Substrate worker pools this devbox's instances may also run on. They should run the same sandbox class, and their free capacity counts toward `spareInstances`. |
+| `zones` | Runs one worker pool per zone, each pinned to its zone's nodes, at most six. Replica counts are totals across the zones. The operator keeps each instance in its home disk's zone. |
+| `additionalPools` | Existing Substrate worker pools this devbox's instances may also run on. They should run the `microvm` sandbox class, and their free capacity counts toward `spareInstances`. |
 
 See the [Agent API reference](/api-reference/kubernetes/agent-api-reference#devboxrunner) for every field.
 

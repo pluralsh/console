@@ -372,11 +372,12 @@ spec:
                     type: string
                   volumeMode:
                     description: |-
-                      VolumeMode is how a Block home reaches a microvm instance. Filesystem, the default, mounts the disk on the
-                      node and shares it into the instance. Block attaches the disk to the microVM as its own virtio-blk disk, whose
-                      ext4 the guest mounts, so the home's data stays out of the node's page cache and virtio-fs. Block needs a
-                      microvm WorkerPool and block volume slots on its nodes (devbox-disk-prep --block-slots=auto). Changing it
-                      rolls a new revision; existing instances keep their revision and home, and new ones start with fresh homes.
+                      VolumeMode is how a Block home reaches a microvm instance. Block, the default on a microvm WorkerPool,
+                      attaches the disk to the microVM as its own virtio-blk disk (through a device-mapper slot on the node), whose
+                      ext4 the guest mounts, so the home's data stays out of the node's page cache and virtio-fs. It needs block
+                      volume slots on the nodes (devbox-disk-prep --block-slots=auto). Filesystem mounts the disk on the node and
+                      shares it into the instance; it's what gvisor WorkerPools always use. Changing it rolls a new revision;
+                      existing instances keep their revision and home, and new ones start with fresh homes.
                     enum:
                     - Filesystem
                     - Block
@@ -752,8 +753,10 @@ spec:
                     type: string
                 type: object
               workerPool:
-                description: WorkerPool sizes the Substrate WorkerPool backing this
-                  runner.
+                default: {}
+                description: |-
+                  WorkerPool sizes the Substrate WorkerPool backing this runner. Defaults to an empty pool, so its own defaults
+                  (one microvm worker) apply.
                 properties:
                   additionalPools:
                     description: |-
@@ -1123,10 +1126,12 @@ spec:
                         type: object
                     type: object
                   sandboxClass:
-                    default: gvisor
+                    default: microvm
                     description: |-
-                      SandboxClass is the isolation technology. Immutable once the WorkerPool exists. Docker in the devbox-fat
-                      image only runs on microvm, and only where Agent Substrate allows privileged actors.
+                      SandboxClass is the isolation technology. Immutable once the WorkerPool exists. Defaults to microvm, which
+                      runs each instance in its own VM and needs nodes with nested virtualization (ate.dev/kvm); gvisor runs where
+                      that isn't available. Docker in the devbox-fat image only runs on microvm, and only where Agent Substrate
+                      allows privileged actors.
                     enum:
                     - gvisor
                     - microvm

@@ -77,7 +77,7 @@ atelet:
 
 ### Block homes
 
-By default, each devbox instance's home is a cloud disk of its own (`spec.home.storage: Block` on the runner), created from the cluster's disk CSI driver and moved between zones through VolumeSnapshots. Turn it on with the cluster's provisioner:
+Each devbox instance's home is a cloud disk of its own, created from the cluster's disk CSI driver, attached to the instance's VM as a block device, and moved between zones through VolumeSnapshots (see [Home storage](/plural-features/workbenches/devboxes/setup/own-cluster/devbox-runner#home-storage)). Turn on the block driver with the cluster's provisioner:
 
 ```yaml
 block:
@@ -93,7 +93,7 @@ block:
   # Azure: provider disk.csi.azure.com, parameters {skuName: Premium_LRS}
 ```
 
-The operator runs one worker pool per zone of the devbox nodes and keeps each instance in its disk's zone. Without block homes (no VolumeSnapshot support, say), set `spec.home.storage: Snapshot` on the runner instead.
+The operator runs one worker pool per zone of the devbox nodes and keeps each instance in its disk's zone.
 
 ### Object store
 
@@ -139,7 +139,7 @@ objectStore:
 
 ### The microVM sandbox
 
-The `gvisor` sandbox class is installed by default. For the `microvm` class, install its sandbox configuration and stage its assets (the VM kernel and binaries) into the snapshot bucket:
+Devboxes run in the `microvm` sandbox class. Install its sandbox configuration and stage its assets (the VM kernel and binaries) into the snapshot bucket:
 
 ```yaml
 sandboxConfigs:
@@ -158,7 +158,7 @@ Some runner fields use Substrate preview features. The chart turns on the gates 
 | Runner fields | Preview gate | Turned on |
 |---|---|---|
 | `spec.bootstrapScript`, `spec.mise`, `spec.repositories` | `GoldenEgressPolicy`: the golden boot reaches the network to clone repositories and install tools | Always |
-| `spec.home.storage: Block` (the default) | `ExternalVolumes`: the home is a volume of its own | With `block.enabled` |
+| `spec.home` (Block homes) | `ExternalVolumes`: the home is a volume of its own | With `block.enabled` |
 
 To add gates of your own, list them in the chart's `previewGates`. Gate names must match exactly: Substrate doesn't start with a gate it doesn't know. With `GoldenEgressPolicy` off (an older chart, say), a runner that sets any of its fields gets no new revision: its `TemplateReady` condition reports `actor_template.golden_egress_policy: Forbidden`, and instances keep using the previous revision.
 

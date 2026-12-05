@@ -1,6 +1,6 @@
 ---
 title: Devbox node setup
-description: The disk preparation DaemonSet that readies each devbox node's data disks before sandboxes run on it
+description: The disk preparation DaemonSet that readies each devbox node's data disk and block slots before sandboxes run on it
 ---
 
 ## Overview
@@ -9,9 +9,10 @@ Sandboxes keep their data under `/var/lib/ate` on each devbox node, which should
 
 1. finds the unpartitioned, unformatted disks whose model matches the cloud's local NVMe (or on AWS with network disks, the extra EBS volume),
 2. builds an mdadm RAID0 when there are several, formats it XFS (label `ate-data`, mounted with `prjquota` so per-instance project quotas are possible) and mounts it at `/var/lib/ate`,
-3. removes the node's `plural.sh/devbox-disk` taint and labels it `plural.sh/devbox-disk-ready=true`.
+3. creates the node's device-mapper block slots, which instances' home disks are mapped onto (`--block-slots=auto`: as many as the node's CSI driver can attach, up to 128),
+4. removes the node's `plural.sh/devbox-disk` taint and labels it `plural.sh/devbox-disk-ready=true`.
 
-After a reboot it only reassembles and remounts the disk. Disks are claimed on a node's first boot only, so CSI volumes attached later (devbox homes, for example) are never touched.
+After a reboot it only reassembles and remounts the disk, and recreates the block slots. Disks are claimed on a node's first boot only, so CSI volumes attached later (devbox homes, for example) are never touched.
 
 Agent Substrate's node agent doesn't tolerate the `plural.sh/devbox-disk` taint, so it never writes to the boot disk before the data disk is mounted. Substrate's workers do tolerate it, so the autoscaler can size the pool from its template. A pod that started before the mount would keep writing to the boot disk directory the mount hides, so after each mount the DaemonSet deletes the node's pods that mount `/var/lib/ate` from the host and started before it, and their controllers recreate them on the data disk.
 
@@ -39,6 +40,10 @@ rules:
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["list", "delete"]
+  # sizes the block slots from the node's CSI attach limit
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["csinodes"]
+    verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -82,7 +87,7 @@ spec:
       containers:
         - name: disk-prep
           image: ghcr.io/pluralsh/agent-harness-base:<operator version>
-          command: ["/devbox-disk-prep"]
+          command: ["/devbox-disk-prep", "--block-slots=auto"]
           env:
             - name: NODE_NAME
               valueFrom:
@@ -121,6 +126,7 @@ spec:
 
 * `devbox-disk-prep` ships in the `agent-harness-base` image; use the tag of your deployment operator's release.
 * It tolerates every taint, so it runs on devbox nodes before their disk taint is lifted, and it's privileged with the host's root and `/dev` mounted, to find, format and mount disks. `mountPropagation: Bidirectional` makes its mount visible to the host.
+* `--block-slots=auto` waits up to two minutes for the node's CSI driver to report its attach limit, reading the node's `CSINode`. Without that permission, or without a report, it creates 16 slots, and instances past that can't attach their homes. A number (`--block-slots=32`) sets the count instead.
 * Give each pool its own DaemonSet, named after the pool and selecting its `plural.sh/devbox-pool` label.
 
 ## DISK_MODEL

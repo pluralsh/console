@@ -7,7 +7,7 @@ description: A devbox node pool on AKS with node auto-provisioning (managed Karp
 
 On AKS, devbox nodes come from **node auto-provisioning** (NAP), AKS's managed Karpenter, which creates nodes as Agent Substrate's workers need them. Fixed AKS node pools are the alternative, scaled by the cluster autoscaler.
 
-Azure has no nested virtualization switch: the VM size brings it, and Trusted Launch takes it away. With a nested virtualization size and Trusted Launch off, a pool can run the `microvm` sandbox class as well as `gvisor`.
+Azure has no nested virtualization switch: the VM size brings it, and Trusted Launch takes it away. Devboxes run in the `microvm` sandbox, so a pool needs a nested virtualization size with Trusted Launch off.
 
 ## Prerequisites
 
@@ -56,7 +56,7 @@ spec:
         name: devbox
       taints:
         - key: ate.dev/sandboxClass
-          value: gvisor                # or microvm
+          value: microvm
           effect: NoSchedule
       startupTaints:
         - key: plural.sh/devbox-disk
@@ -135,7 +135,7 @@ resource "azurerm_kubernetes_cluster_node_pool" "devbox" {
     "plural.sh/devbox-pool" = "devbox"
   }
   node_taints = [
-    "ate.dev/sandboxClass=gvisor:NoSchedule",
+    "ate.dev/sandboxClass=microvm:NoSchedule",
     "plural.sh/devbox-disk=pending:NoSchedule",
   ]
 }

@@ -142,10 +142,7 @@ func (r *DevboxRunnerReconciler) sandboxClass(runner *v1alpha1.DevboxRunner) v1a
 }
 
 func devboxSandboxClass(runner *v1alpha1.DevboxRunner) v1alpha1.DevboxSandboxClass {
-	if wp := runner.Spec.WorkerPool; wp != nil && wp.SandboxClass != nil {
-		return *wp.SandboxClass
-	}
-	return v1alpha1.DevboxSandboxGVisor
+	return runner.Spec.SandboxClass()
 }
 
 // reconcileWorkerPool creates or updates the runner's WorkerPool and labels its AdditionalPools. The

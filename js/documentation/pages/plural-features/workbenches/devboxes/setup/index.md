@@ -14,7 +14,7 @@ If you set up Plural with `plural up` on AWS, GCP or Azure, devboxes are already
 | Agent Substrate | `bootstrap/devbox/agent-substrate.yaml` | The sandbox runtime, released as `ate` in the `ate-system` namespace |
 | Node setup and a runner | `bootstrap/devbox/devbox-nodes.yaml`, `services/devbox` | The devbox `NodePool` (AWS and Azure), a disk preparation DaemonSet, and a `DevboxRunner` named `devbox` |
 
-The `devbox` runner offers Claude Code, Codex, OpenCode, Gemini CLI and pi, starts threads at `manual` autonomy with `full` allowed, turns on the browser, and gives each instance 2 CPUs, 4 GiB of memory and a 20 GiB home. It clones repositories through the SCM connection named `plural`, which you create in Plural Console (see [Set up an SCM connection](/getting-started/how-to-use/scm-connection)).
+The `devbox` runner offers Claude Code, Codex, OpenCode, Gemini CLI and pi, starts threads at `manual` autonomy with `full` allowed, turns on the browser, and gives each instance 2 CPUs, 4 GiB of memory and a 20 GiB home. Instances run in the `microvm` sandbox, each with its home on a cloud disk of its own. It clones repositories through the SCM connection named `plural`, which you create in Plural Console (see [Set up an SCM connection](/getting-started/how-to-use/scm-connection)).
 
 `plural up` doesn't attach the devbox to a workbench, and sets no `spec.bindings` on the runner, so Console's global create policy decides who can attach it and start instances (admins always can). See [Next step](#next-step) below.
 

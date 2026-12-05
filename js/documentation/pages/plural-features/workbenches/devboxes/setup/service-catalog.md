@@ -5,20 +5,15 @@ description: Render devbox node pools, Agent Substrate and a DevboxRunner for an
 
 ## Overview
 
-The **devbox** catalog in Plural's service catalog sets up devboxes on a cluster you choose, as a pull request against your infrastructure repository. It comes from Plural's [scaffolds](https://github.com/pluralsh/scaffolds) and offers two PR automations:
+The **devbox** catalog in Plural's service catalog sets up devboxes on a cluster you choose, as a pull request against your infrastructure repository. It comes from Plural's [scaffolds](https://github.com/pluralsh/scaffolds) and has one PR automation, **devbox**, which sets up everything: a devbox node pool, the node setup that prepares its disks, Agent Substrate and a `DevboxRunner`.
 
-| PR automation | What it sets up |
-|---|---|
-| **devbox** | Everything: a devbox node pool, Agent Substrate and a `DevboxRunner`. Start here. |
-| **devbox-nodes** | A devbox node pool only, for a cluster that already runs Agent Substrate and where you write the runner yourself, or for a second pool beside an existing one |
-
-Both work on AWS, Azure and GCP. Open **Self service → Catalogs**, pick **devbox**, and choose the automation.
+It works on AWS, Azure and GCP. Devboxes run in the `microvm` sandbox, each instance in its own VM, with its home on a cloud disk of its own (see [Block homes](/plural-features/workbenches/devboxes/setup/own-cluster/devbox-runner#home-storage)). Open **Self service → Catalogs**, pick **devbox**, and run the automation.
 
 ## Before you start
 
 * The target cluster must be registered in Plural, run the deployment operator, and allow agent workloads. The management cluster allows them by default; for any other cluster, a Console admin turns on agent workloads for the cluster or its project.
-* Kubernetes 1.37 or newer, which serves the `ClusterTrustBundle` and `PodCertificateRequest` APIs Agent Substrate uses. Kubernetes 1.34 to 1.36 works only with the `ClusterTrustBundle`, `ClusterTrustBundleProjection` and `PodCertificateRequest` feature gates and the `certificates.k8s.io/v1beta1` API turned on.
-* The cloud's disk CSI driver and the VolumeSnapshot API, for devbox homes. On EKS the rendered stack adds the `snapshot-controller` add-on and warns if `aws-ebs-csi-driver` is missing; EKS Pod Identity needs the `eks-pod-identity-agent` add-on.
+* Kubernetes 1.37 or newer. Agent Substrate uses the `ClusterTrustBundle` and `PodCertificateRequest` APIs, which EKS, GKE and AKS serve from 1.37.
+* The cloud's disk CSI driver and the VolumeSnapshot API, for devbox homes. On EKS the rendered stack adds the `snapshot-controller` add-on, and warns if the `aws-ebs-csi-driver` add-on is missing or doesn't set `node.tolerateAllTaints`, which its node plugin needs to mount homes on the tainted devbox nodes. EKS Pod Identity needs the `eks-pod-identity-agent` add-on.
 * Any SCM connection the runner should use for git credentials, created in Console first (see [Set up an SCM connection](/getting-started/how-to-use/scm-connection)). The runner fails to register if a connection it names doesn't exist.
 
 ## Inputs
@@ -30,7 +25,6 @@ Both work on AWS, Azure and GCP. Open **Self service → Catalogs**, pick **devb
 | `cluster` | | The cluster to set up devboxes on |
 | `cloud` | | `aws`, `azure` or `gcp` |
 | `pool` | `devbox` | The pool's name, used in node labels and resource names |
-| `sandboxClass` | | `gvisor` or `microvm`. `microvm` runs each instance in its own VM, needs nested virtualization, and is the only class where Docker works inside an instance |
 | `instanceTypes` | | The node types. They must support nested virtualization: on AWS the 7th and 8th generation Intel families (`*7i`, `*8i`, `i7i`, `x8i`, for example `c8id.4xlarge`); on Azure Dv5, Ev5 or Lsv3 (for example `Standard_L16s_v3`); on GCP Intel types (n2, c3, c4, n4) |
 | `diskMode` | | `local` uses the nodes' local NVMe disks for sandbox data; `network` attaches a cloud disk to each node |
 | `minNodes`, `maxNodes` | `1`, `10` | The pool's size, where the provisioner takes it |
@@ -39,20 +33,20 @@ Both work on AWS, Azure and GCP. Open **Self service → Catalogs**, pick **devb
 | `dataDiskSize` | `200` | AWS, `diskMode: network`: the data disk in GB |
 | `localSsdCount` | `2` | GCP, `diskMode: local`: the number of local SSDs |
 | `region` | | AWS: the cluster's region |
-| `awsProvisioner` | `karpenter` | AWS: `karpenter` or `managed-node-group`. Managed node groups drop the nested virtualization CPU option, so `microvm` needs Karpenter |
 | `installKarpenter`, `karpenterVersion` | `true`, `1.13.0` | AWS: install Karpenter with the pool. Turn it off when the cluster already runs Karpenter (see [Karpenter on EKS](/plural-features/workbenches/devboxes/setup/own-cluster/karpenter-eks)) |
 | `azureProvisioner`, `enableNap` | `nap`, `true` | Azure: node auto-provisioning (NAP), or `node-pools` for fixed AKS node pools |
 | `resourceGroup` | | Azure: the cluster's resource group |
 
-### Agent Substrate (devbox automation only)
+### Agent Substrate
 
 | Input | Default | What it does |
 |---|---|---|
 | `substrate` | `true` | Install Agent Substrate. Turn it off for a second pool on a cluster that already runs it |
 | `substrateVersion` | `0.1.1` | The `agent-substrate` chart version |
 | `existingCnpg` | | Reuse a CloudNativePG operator the cluster already runs |
+| `azureBlobPluginTag` | | Azure: the `objectstore-azure-blob` image tag for Substrate's snapshot storage, which the chart requires pinned |
 
-### The runner (devbox automation only)
+### The runner
 
 | Input | Default | What it does |
 |---|---|---|
@@ -73,8 +67,8 @@ Both work on AWS, Azure and GCP. Open **Self service → Catalogs**, pick **devb
 The pull request adds, for each cluster and pool:
 
 * `bootstrap/apps/devbox-nodes/<cluster>/<pool>.yaml`: an `InfrastructureStack` for the pool's Terraform (it needs approval before it applies), and `ServiceDeployment`s for Karpenter and Agent Substrate when the automation installs them, and for the pool's Kubernetes resources.
-* `terraform/apps/devbox-nodes/<cluster>/<pool>`: the node pool and its IAM. On AWS that's the Karpenter node role, or managed node groups; on Azure, NAP or AKS node pools; on GCP, a GKE node pool.
-* `services/devbox-nodes/<cluster>/<pool>`: the Karpenter `NodePool` and node class (AWS, Azure NAP), the disk preparation DaemonSet, and with the **devbox** automation, the `DevboxRunner`.
+* `terraform/apps/devbox-nodes/<cluster>/<pool>`: the node pool and its IAM, and Agent Substrate's snapshot bucket and identities when it installs Substrate. On AWS that's the Karpenter node role; on Azure, NAP or AKS node pools; on GCP, a GKE node pool with nested virtualization.
+* `services/devbox-nodes/<cluster>/<pool>`: the Karpenter `NodePool` and node class (AWS, Azure NAP), the disk preparation DaemonSet, and the `DevboxRunner`.
 * `helm/karpenter/<cluster>` and `helm/agent-substrate/<cluster>`: the charts' values, when installed.
 * `documentation/devbox-nodes/<cluster>/<pool>/README.md`: what was rendered and how to operate it.
 
@@ -82,7 +76,7 @@ Merge it, approve the stack's Terraform run, and the services deploy once the po
 
 ## A second pool
 
-To add a pool beside an existing one (a bigger node type for heavier work, or a different sandbox class), run the automation again with a new `pool` name, and with `substrate` and `installKarpenter` turned off so it reuses what's installed. The **devbox** automation gives the pool its own runner, which appears as a separate devbox in Console.
+To add a pool beside an existing one (a bigger node type for heavier work, say), run the automation again with a new `pool` name, and with `substrate` and `installKarpenter` turned off so it reuses what's installed. The pool gets its own runner, which appears as a separate devbox in Console.
 
 ## Next step
 

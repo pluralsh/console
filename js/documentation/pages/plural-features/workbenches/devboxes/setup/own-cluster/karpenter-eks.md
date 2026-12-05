@@ -5,7 +5,7 @@ description: The Karpenter EC2NodeClass, NodePool and NodeOverlay for a devbox n
 
 ## Overview
 
-On EKS, Karpenter provisions devbox nodes. It's the only way to run the `microvm` sandbox class there: EKS managed node groups drop the launch template's nested virtualization CPU option, so they can only run `gvisor`.
+On EKS, Karpenter provisions devbox nodes. It's the only way to run devboxes' `microvm` sandbox there: EKS managed node groups drop the launch template's nested virtualization CPU option.
 
 This page walks through the three Karpenter resources a devbox pool needs. Apply them to the cluster as a Plural service, beside the [node setup](/plural-features/workbenches/devboxes/setup/own-cluster/node-setup) DaemonSet.
 
@@ -20,8 +20,6 @@ This page walks through the three Karpenter resources a devbox pool needs. Apply
 ## Instance types
 
 Pick one or more instance types that support nested virtualization: the 7th and 8th generation Intel families (`*7i`, `*8i`, `i7i`, `x8i`). Types with local NVMe (the `d` variants, such as `c8id.4xlarge` or `m8id.4xlarge`) give sandboxes fast local disks; others (such as `c8i.4xlarge`) need an EBS data disk on each node. `plural up` uses `m7i.2xlarge`.
-
-The `gvisor` sandbox class snapshots instances for one CPU model, so give a gVisor pool a single instance type.
 
 ## EC2NodeClass
 
@@ -91,7 +89,7 @@ spec:
         name: devbox
       taints:
         - key: ate.dev/sandboxClass
-          value: microvm               # or gvisor
+          value: microvm
           effect: NoSchedule
       startupTaints:
         - key: plural.sh/devbox-disk
