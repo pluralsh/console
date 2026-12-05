@@ -153,8 +153,17 @@ defmodule Console.AI.Workbench.MCP.Server do
     end
   end
 
+  # Tools that persist a structured result for the UI (the observability tools' logs, series and traces) return it
+  # beside `content`, the text meant for the model, which is all an MCP caller should get, as the chat engines do.
+  # Any other structured result goes out as JSON rather than an Elixir term.
+  defp stringify(%{content: content}) when is_binary(content), do: content
   defp stringify(result) when is_binary(result), do: result
-  defp stringify(result), do: inspect(result)
+  defp stringify(result) do
+    case Jason.encode(result) do
+      {:ok, json} -> json
+      _ -> inspect(result)
+    end
+  end
 
   defp changeset_message(%Ecto.Changeset{} = cs) do
     Ecto.Changeset.traverse_errors(cs, fn {msg, opts} ->

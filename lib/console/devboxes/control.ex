@@ -39,8 +39,11 @@ defmodule Console.Devboxes.Control do
   @callback delete_thread(instance, thread) :: result
   @doc "`session/fork`; resolves to `{:ok, %{session_id: binary}}`"
   @callback fork_thread(instance, source :: thread, target :: thread) :: result
-  @doc "`session/prompt`; `attachments` are `%{name, mime_type, data}` files the daemon writes into the box"
-  @callback send_prompt(instance, thread, prompt :: [map], attachments :: [map]) :: result
+  @doc """
+  `session/prompt`; `attachments` are `%{name, mime_type, data}` files the daemon writes into the box.  A `prompt_id`
+  in `opts` makes a resend idempotent (the daemon drops a prompt id it already took); one is generated otherwise.
+  """
+  @callback send_prompt(instance, thread, prompt :: [map], attachments :: [map], opts :: keyword) :: result
   @callback cancel_prompt(instance, thread) :: result
   @doc "Edits (`:edit`, with `text`), drops (`:cancel`) or promotes (`:send_now`) a held prompt; resolves to `{:ok, %{updated, queued_prompts}}`"
   @callback update_queued_prompt(instance, thread, prompt_id :: binary, action :: :edit | :cancel | :send_now, text :: binary | nil) :: result
@@ -101,7 +104,7 @@ defmodule Console.Devboxes.Control do
     close_thread: 2,
     delete_thread: 2,
     fork_thread: 3,
-    send_prompt: 4,
+    send_prompt: 5,
     cancel_prompt: 2,
     update_queued_prompt: 5,
     set_config_option: 4,

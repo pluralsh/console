@@ -32,6 +32,11 @@ defmodule Console.Devboxes.Control.GrpcTest do
       %V1.PromptResponse{prompt_id: req.prompt_id, disposition: :PROMPT_DISPOSITION_SENT}
     end
 
+    def open_stream(%V1.OpenStreamRequest{} = req, _) do
+      send(:persistent_term.get({__MODULE__, :test}), {:open_stream, req})
+      %V1.OpenStreamResponse{stream_id: "s1", kind: req.kind}
+    end
+
     def get_sessions(%V1.GetSessionsRequest{}, stream) do
       send(:persistent_term.get({__MODULE__, :test}), :get_sessions)
       maybe_drop(stream)
@@ -107,9 +112,22 @@ defmodule Console.Devboxes.Control.GrpcTest do
     thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
     data = :binary.copy("x", 6 * 1024 * 1024)
 
-    {:ok, _} = Grpc.send_prompt(inst, thread, [%{"type" => "text", "text" => "hi"}], [%{name: "big.log", mime_type: "text/plain", data: data}])
+    {:ok, _} = Grpc.send_prompt(inst, thread, [%{"type" => "text", "text" => "hi"}], [%{name: "big.log", mime_type: "text/plain", data: data}], [])
 
     assert_receive {:prompt, %V1.PromptRequest{attachments: [%V1.PromptAttachment{name: "big.log", mime_type: "text/plain", data: ^data}]}}
+  end
+
+  test "a new terminal is created at the client's size", %{inst: inst} do
+    {:ok, _} = Grpc.open_stream(inst, :terminal, %{cols: 97, rows: 41})
+    assert_receive {:open_stream, %V1.OpenStreamRequest{create_terminal: %V1.CreateTerminalRequest{cols: 97, rows: 41}}}
+
+    # a nonsense size leaves the daemon's default
+    {:ok, _} = Grpc.open_stream(inst, :terminal, %{cols: -1})
+    assert_receive {:open_stream, %V1.OpenStreamRequest{create_terminal: %V1.CreateTerminalRequest{cols: 0, rows: 0}}}
+
+    # reattaching doesn't create, so it carries no size
+    {:ok, _} = Grpc.open_stream(inst, :terminal, %{terminal_id: "t1", cols: 97, rows: 41})
+    assert_receive {:open_stream, %V1.OpenStreamRequest{terminal_id: "t1", create_terminal: nil}}
   end
 
   test "timelines resume a suspended box and carry their cursor", %{inst: inst} do
@@ -151,7 +169,7 @@ defmodule Console.Devboxes.Control.GrpcTest do
     test "isn't retried for calls that aren't safe to repeat", %{inst: inst} do
       :persistent_term.put({FakeControl, :drops}, 1)
       thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
-      assert Grpc.send_prompt(inst, thread, [%{"type" => "text", "text" => "hi"}], []) == {:error, :interrupted}
+      assert Grpc.send_prompt(inst, thread, [%{"type" => "text", "text" => "hi"}], [], []) == {:error, :interrupted}
       assert_receive {:prompt, _}
       refute_receive {:prompt, _}, 200
     end

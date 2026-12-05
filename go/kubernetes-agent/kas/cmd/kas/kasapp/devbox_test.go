@@ -2,6 +2,7 @@ package kasapp
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -103,6 +104,27 @@ func TestDevbox_ControlRoutesToClusterGatewayAcrossReplicas(t *testing.T) {
 		require.Len(t, st.Details(), 1)
 		assert.Equal(t, devboxv1.ErrorReason_ERROR_REASON_UNSUPPORTED, st.Details()[0].(*devboxv1.ErrorDetail).Reason)
 	})
+}
+
+// A Control response past grpc-go's 4 MiB default (a transcript page of screenshots) gets back to console through
+// every kas hop, whichever replica holds the gateway's tunnel.
+func TestDevbox_ControlCarriesLargeResponses(t *testing.T) {
+	h := newDevboxHarness(t)
+	kas1 := h.startReplica("kas-1")
+	kas2 := h.startReplica("kas-2")
+	h.startGateway(kas1, devboxTokenA, "gateway-a", nil)
+	h.waitForTunnel(kas1, devboxClusterA)
+
+	const size = 12 << 20
+	for _, kas := range []*devboxReplica{kas1, kas2} {
+		t.Run(kas.name, func(t *testing.T) {
+			resp, err := devboxv1.NewControlClient(kas.controlConn).GetTimeline(controlCtx(t, devboxClusterA),
+				&devboxv1.GetTimelineRequest{SessionId: "s1", Limit: size}, grpc.MaxCallRecvMsgSize(64<<20))
+			require.NoError(t, err)
+			require.Len(t, resp.GetEntities(), 1)
+			assert.Len(t, resp.GetEntities()[0].GetAcpJson(), size)
+		})
+	}
 }
 
 func TestDevbox_ControlClusterOffline(t *testing.T) {
@@ -513,7 +535,7 @@ func (h *devboxHarness) startReplica(name string) *devboxReplica {
 	privateApiSrv, err := newPrivateApiServer(log, errRep, cfg, tp, mp, p, csh, ssh, rpcApiFactory, probeRegistry,
 		passStream, passUnary, passStreamClient, passUnaryClient, errReporter)
 	require.NoError(t, err)
-	internalSrv, err := newInternalServer(tp, mp, p, rpcApiFactory, probeRegistry, errReporter)
+	internalSrv, err := newInternalServer(tp, mp, p, rpcApiFactory, probeRegistry, errReporter, devboxMaxMessage(cfg))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = internalSrv.inMemConn.Close() })
 	apiSrv, err := newApiServer(log, cfg, tp, mp, p, ssh, rpcApiFactory, probeRegistry, passStream, passUnary, errReporter)
@@ -623,7 +645,8 @@ func (h *devboxHarness) gatewayConn(kas *devboxReplica, token api.AgentToken) *g
 func (h *devboxHarness) startGateway(kas *devboxReplica, token api.AgentToken, name string, desc *grpc.ServiceDesc) *fakeDevboxGateway {
 	t := h.t
 	gw := &fakeDevboxGateway{t: t, name: name}
-	server := grpc.NewServer()
+	// sized like the real gateway's in-process server (deployment-operator's tunnel.maxMessageSize)
+	server := grpc.NewServer(grpc.MaxRecvMsgSize(64<<20), grpc.MaxSendMsgSize(64<<20))
 	if desc != nil {
 		server.RegisterService(desc, nil)
 	} else {
@@ -637,7 +660,7 @@ func (h *devboxHarness) startGateway(kas *devboxReplica, token api.AgentToken, n
 	internalConn, err := grpc.NewClient("passthrough:pipe",
 		grpc.WithContextDialer(lis.DialContext),
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithDefaultCallOptions(grpc.ForceCodec(grpctool2.RawCodec{})),
+		grpc.WithDefaultCallOptions(grpc.ForceCodec(grpctool2.RawCodec{}), grpc.MaxCallRecvMsgSize(64<<20), grpc.MaxCallSendMsgSize(64<<20)),
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = internalConn.Close() })
@@ -741,6 +764,11 @@ func (g *fakeDevboxGateway) CreateInstance(ctx context.Context, req *devboxv1.Cr
 	g.md = md
 	g.mu.Unlock()
 	return &devboxv1.CreateInstanceResponse{InstanceId: req.InstanceId, ActorId: g.name}, nil
+}
+
+// GetTimeline answers with a page of size bytes of entity content, as a transcript of screenshots would be.
+func (g *fakeDevboxGateway) GetTimeline(ctx context.Context, req *devboxv1.GetTimelineRequest) (*devboxv1.GetTimelineResponse, error) {
+	return &devboxv1.GetTimelineResponse{Entities: []*devboxv1.AcpEntity{{AcpJson: bytes.Repeat([]byte("x"), int(req.GetLimit()))}}}, nil
 }
 
 func (g *fakeDevboxGateway) SuspendInstance(ctx context.Context, req *devboxv1.InstanceActionRequest) (*devboxv1.InstanceActionResponse, error) {

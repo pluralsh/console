@@ -30,7 +30,14 @@ defmodule Console.Devboxes do
   @type snapshot_resp :: {:ok, DevboxSnapshot.t} | error
 
   @viewer_ttl 90
+  # how long a viewer who hid the tab or left the page still holds the box awake: they're often off reading a pull
+  # request or another tab and coming back, and the box's idle grace period only starts once this runs out
+  @viewer_linger 600
   @lease_resync 45
+  # how long after a resume was asked for a viewer ping won't ask again (see maybe_resume/1)
+  @resume_debounce 120
+  # the status reason of a suspended instance the gateway reported waking (the gateway's reportResuming)
+  @resuming "resuming"
 
   def get_devbox!(id), do: Repo.get!(Devbox, id)
   def get_devbox(id), do: Repo.get(Devbox, id)
@@ -526,37 +533,54 @@ defmodule Console.Devboxes do
   end
 
   @doc """
-  Asks the gateway to resume a suspended instance.
+  Asks the gateway to resume a suspended instance.  An instance the gateway is already waking answers as is.
   """
   @spec resume_instance(binary, User.t) :: instance_resp
   def resume_instance(id, %User{} = user) do
-    with {:ok, inst} <- allow(get_instance!(id), user, :keep_awake),
-         {:ok, inst} <- claim_resume(inst.id) do
-      # the gateway keeps waking it past a :starting (or a call that timed out on the way) and reports running
-      # when it's up
-      res = case Control.resume_instance(inst) do
-        {:error, reason} when reason in [:starting, :timeout] -> :ok
-        res -> res
+    with {:ok, inst} <- allow(get_instance!(id), user, :keep_awake) do
+      case claim_resume(inst.id) do
+        {:ok, inst} -> request_resume(inst)
+        {:error, {:resuming, inst}} -> {:ok, inst}
+        err -> err
       end
-      # re-read: the gateway reports running before ResumeInstance returns, and answering with the suspended copy
-      # would overwrite that status in the client's cache
-      with {:ok, _} <- control_result(res, inst),
-        do: {:ok, Repo.get!(DevboxInstance, inst.id)}
     end
+  end
+
+  defp request_resume(%DevboxInstance{} = inst) do
+    # the gateway keeps waking it past a :starting (or a call that timed out on the way) and reports running
+    # when it's up
+    res = case Control.resume_instance(inst) do
+      {:error, reason} when reason in [:starting, :timeout] -> :ok
+      res -> res
+    end
+    # re-read: the gateway reports running before ResumeInstance returns, and answering with the suspended copy
+    # would overwrite that status in the client's cache
+    with {:ok, _} <- control_result(res, inst),
+      do: {:ok, Repo.get!(DevboxInstance, inst.id)}
   end
 
   # Restarts a suspended instance's completeAfter clock under its lock, so `complete_stale_instances` can't end it
   # while the resume is in flight.  The lock can't be held across the resume: the gateway reports `running`
   # (which locks the instance) before ResumeInstance returns.
-  defp claim_resume(id) do
+  #
+  # It also stamps `resume_requested_at`, which debounces the resumes viewer pings ask for (see `maybe_resume/1`).
+  #
+  # The gateway reports a wake it started as `provisioning` ("resuming") while its own record stays suspended, so
+  # that's `{:error, {:resuming, inst}}`: a resume is already under way, and asking again would only join it.
+  defp claim_resume(id, check \\ fn inst -> {:ok, inst} end) do
     start_transaction()
-    |> add_operation(:instance, fn _ -> DevboxInstance.with_lock() |> Repo.get!(id) |> ensure_status([:suspended]) end)
+    |> add_operation(:instance, fn _ -> DevboxInstance.with_lock() |> Repo.get!(id) |> resumable() end)
+    |> add_operation(:check, fn %{instance: inst} -> check.(inst) end)
     |> add_operation(:claim, fn %{instance: inst} ->
-      DevboxInstance.changeset(inst, %{suspended_at: DateTime.utc_now()})
+      now = DateTime.utc_now()
+      DevboxInstance.changeset(inst, %{suspended_at: now, resume_requested_at: now})
       |> Repo.update()
     end)
     |> execute(extract: :claim)
   end
+
+  defp resumable(%DevboxInstance{status: :provisioning, status_reason: @resuming} = inst), do: {:error, {:resuming, inst}}
+  defp resumable(inst), do: ensure_status(inst, [:suspended])
 
   @doc """
   Moves an instance to a terminal state and revokes its credentials.
@@ -718,12 +742,16 @@ defmodule Console.Devboxes do
   end
 
   @doc """
-  Drops a user's viewer lease (the tab was closed or hidden).
+  Drops a user's viewer lease (the tab was closed or hidden), leaving the box awake for `@viewer_linger` in case they
+  come back.  They no longer count as viewing it.
   """
   @spec leave_instance(binary, User.t) :: instance_resp
-  def leave_instance(id, %User{id: user_id} = user), do: update_viewers(id, user, &Map.delete(&1, user_id))
+  def leave_instance(id, %User{id: user_id} = user) do
+    linger = DateTime.add(DateTime.utc_now(), @viewer_linger, :second)
+    update_viewers(id, user, &Map.delete(&1, user_id), linger)
+  end
 
-  defp update_viewers(id, user, fun) do
+  defp update_viewers(id, user, fun, linger \\ nil) do
     start_transaction()
     |> add_operation(:instance, fn _ ->
       DevboxInstance.with_lock()
@@ -733,8 +761,9 @@ defmodule Console.Devboxes do
     |> add_operation(:live, fn %{instance: inst} -> ensure_live(inst) end)
     |> add_operation(:update, fn %{instance: inst} ->
       viewers = fun.(active_viewers(inst.viewers))
+      linger = latest([inst.viewer_linger_until, linger])
       inst
-      |> DevboxInstance.changeset(%{viewers: viewers, viewer_lease_until: viewer_lease(viewers)})
+      |> DevboxInstance.changeset(%{viewers: viewers, viewer_linger_until: linger, viewer_lease_until: viewer_lease(viewers, linger)})
       |> Repo.update()
     end)
     |> add_operation(:leases, fn %{instance: old, update: new} -> maybe_push_leases(old, new) end)
@@ -748,11 +777,23 @@ defmodule Console.Devboxes do
     |> Map.new()
   end
 
-  defp viewer_lease(viewers) when map_size(viewers) == 0, do: nil
-  defp viewer_lease(viewers) do
+  # the latest of the viewers' leases and a left viewer's linger, if any is still ahead
+  defp viewer_lease(viewers, linger) do
     Map.values(viewers)
     |> Enum.map(&parse_ts/1)
-    |> Enum.max(DateTime)
+    |> Enum.concat([linger])
+    |> latest()
+    |> then(fn
+      %DateTime{} = at -> if(DateTime.after?(at, DateTime.utc_now()), do: at)
+      nil -> nil
+    end)
+  end
+
+  defp latest(times) do
+    case Enum.reject(times, &is_nil/1) do
+      [] -> nil
+      times -> Enum.max(times, DateTime)
+    end
   end
 
   defp maybe_push_leases(%DevboxInstance{viewer_lease_until: old}, %DevboxInstance{viewer_lease_until: new} = inst) do
@@ -775,12 +816,27 @@ defmodule Console.Devboxes do
 
   # only an idle suspend: a visible tab's viewer lease should have vetoed it, so it lost a race with the lease (e.g.
   # the tab opened mid-suspend); a user's suspend or the awake ceiling must stick while the tab stays open
+  #
+  # Every visible tab pings about every 30s, so it's debounced: no ping asks again within @resume_debounce of the
+  # last resume anyone asked for (checked under the instance lock, so concurrent pings from several tabs make one
+  # call).  The gateway reports a wake it started as `provisioning` ("resuming"), which ends this too, but a slow
+  # cluster can take a while to say so, and a failed wake reports its error as the status reason, so pings stop
+  # retrying it and the user resumes explicitly.
   defp maybe_resume(%DevboxInstance{status: :suspended, status_reason: "suspended: idle"} = inst) do
-    with {:ok, claimed} <- claim_resume(inst.id),
+    with {:ok, claimed} <- claim_resume(inst.id, &resume_due/1),
       do: Control.resume_instance(claimed)
     {:ok, inst}
   end
   defp maybe_resume(inst), do: {:ok, inst}
+
+  @doc false
+  def resume_due(%DevboxInstance{resume_requested_at: %DateTime{} = at} = inst) do
+    case DateTime.diff(DateTime.utc_now(), at, :second) < @resume_debounce do
+      true -> {:error, :resume_requested}
+      false -> {:ok, inst}
+    end
+  end
+  def resume_due(inst), do: {:ok, inst}
 
   @doc """
   Keeps an instance awake until `until`, clamped to the effective `maxDeferral` and to the box's

@@ -67,12 +67,13 @@ func New(cfg Config, deps Deps) (*Service, error) {
 	s.prs = newPRRegistry()
 	s.provider = &credentialProvider{actors: s.actors, creds: s.creds, log: log.WithName("credprovider")}
 	s.authz = &authzServer{
-		actors:   s.actors,
-		gitlab:   newGitLabResolver(s.creds),
-		ingest:   deps.Ingest,
-		log:      log.WithName("authz"),
-		now:      time.Now,
-		onReport: func(info *InstanceInfo, url string) { s.prs.record(info, url, "", "", 0) },
+		actors:         s.actors,
+		gitlab:         newGitLabResolver(s.creds),
+		ingest:         deps.Ingest,
+		log:            log.WithName("authz"),
+		now:            time.Now,
+		onReport:       func(info *InstanceInfo, url string) { s.prs.record(info, url, "", "", 0) },
+		allowDirectPRs: cfg.AllowDirectPullRequests,
 	}
 
 	if cfg.MCPAddr != "" && cfg.ActorJWTIssuer == "" {

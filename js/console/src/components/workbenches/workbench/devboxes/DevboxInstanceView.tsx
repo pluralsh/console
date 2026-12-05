@@ -29,6 +29,8 @@ import { mergePendingInteractions } from './devboxInteractions'
 import { mergeNewThreads } from './devboxThreadsCache'
 import { DevboxChangesViewer } from './DevboxChangesViewer'
 import { DevboxFileViewer } from './DevboxFileViewer'
+import { DevboxInstanceSummary } from './DevboxInstanceSummary'
+import { DevboxCrashNotice } from './DevboxCrashNotice'
 import { effectiveMaxDeferral, isInstanceLive } from './devboxIdle'
 import { DevboxInstanceHeader } from './DevboxInstanceHeader'
 import { DevboxNewSession } from './DevboxNewSession'
@@ -56,6 +58,7 @@ export function DevboxInstanceView({
   const positionParam = params.get(WORKBENCH_DEVBOX_POSITION_QUERY_PARAM)
   const position = positionParam ? Number(positionParam) : null
   const [importOpen, setImportOpen] = useState(false)
+  const [summaryOpen, setSummaryOpen] = useState(false)
 
   const query = useDevboxInstanceQuery({
     variables: { id: instanceId },
@@ -243,8 +246,20 @@ export function DevboxInstanceView({
             resuming={resuming}
             onResume={() => resume({ variables: { id: instance.id } })}
             onImportSession={() => setImportOpen(true)}
+            summaryOpen={summaryOpen}
+            onToggleSummary={() => setSummaryOpen((open) => !open)}
           />
         </HeaderBarSC>
+        {summaryOpen && (
+          <DevboxInstanceSummary
+            instance={instance}
+            onClose={() => setSummaryOpen(false)}
+          />
+        )}
+        <DevboxCrashNotice
+          key={instance.id}
+          instance={instance}
+        />
         {live && browserInMain && instance.devbox?.browser ? (
           <DevboxBrowserView
             api={api}

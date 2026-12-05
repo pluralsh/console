@@ -81,6 +81,8 @@ type Config struct {
 	MaxDeltaBatch       int
 	BackstopInterval    time.Duration
 	EvictionInterval    time.Duration
+	HealthInterval      time.Duration
+	StuckAfter          time.Duration
 	UnresponsiveAfter   time.Duration
 	StreamTokenTTL      time.Duration
 	RegistrationBackoff time.Duration
@@ -103,9 +105,12 @@ func (c *Config) defaults() {
 	set(&c.DrainTimeout, 30*time.Second)
 	set(&c.SnapshotTimeout, 30*time.Minute)
 	set(&c.FlushInterval, 250*time.Millisecond)
-	set(&c.DeltaInterval, 50*time.Millisecond)
+	// one PushInstanceDeltas per interval for the whole gateway (see pushDeltas), not per instance
+	set(&c.DeltaInterval, 200*time.Millisecond)
 	set(&c.BackstopInterval, 30*time.Second)
 	set(&c.EvictionInterval, 15*time.Second)
+	set(&c.HealthInterval, 10*time.Second)
+	set(&c.StuckAfter, 10*time.Minute)
 	set(&c.UnresponsiveAfter, 5*time.Minute)
 	set(&c.StreamTokenTTL, time.Minute)
 	set(&c.RegistrationBackoff, 2*time.Second)
@@ -115,7 +120,7 @@ func (c *Config) defaults() {
 		c.MaxBatch = 256
 	}
 	if c.MaxDeltaBatch <= 0 {
-		c.MaxDeltaBatch = 128
+		c.MaxDeltaBatch = 512
 	}
 	if c.GatewayID == "" {
 		c.GatewayID = "devbox-gateway"
@@ -166,6 +171,9 @@ type Gateway struct {
 
 	streams *streamRegistry
 
+	// deltaOnce starts the gateway's delta pusher with its first forwarder.
+	deltaOnce sync.Once
+
 	evictionDisabled bool
 }
 
@@ -207,11 +215,11 @@ func (g *Gateway) Register(s grpc.ServiceRegistrar) {
 	devboxv1.RegisterGatewayServer(s, g)
 }
 
-// Run runs registration, heartbeats, backstops and eviction polling until ctx is done, then stops event
-// forwarders and waits for background operations.
+// Run runs registration, heartbeats, backstops, eviction polling and the actor health loop until ctx is done,
+// then stops event forwarders and waits for background operations.
 func (g *Gateway) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
-	loops := []func(context.Context){g.runIngest, g.runBackstops, g.runEvictionWatch}
+	loops := []func(context.Context){g.runIngest, g.runBackstops, g.runEvictionWatch, g.runHealth}
 	for _, loop := range loops {
 		wg.Add(1)
 		go func() {
@@ -322,17 +330,23 @@ type statusUpdate struct {
 	reason  devboxv1.SuspendReason
 	message string
 	err     *devboxv1.ErrorDetail
+	// crash is why the box crashed, set only on the report of its revert (see recoverCrashLocked)
+	crash string
 }
 
 // setStatus records a status, persists the instance record and reports to console.
 func (g *Gateway) setStatus(ctx context.Context, inst *Instance, u statusUpdate) {
 	now := g.now()
+	// held until the report is sent, so a reset report in flight is never overtaken (see reportOrdered)
+	inst.resetting.Lock()
 	inst.mu.Lock()
 	// idleness is the awake daemon's: it doesn't outlive a suspend, and a resumed daemon reports its own
 	if !awake(inst.rec.status()) || !awake(u.status) {
 		inst.idle = nil
 	}
 	inst.rec.Status = u.status.String()
+	// a newer status supersedes a report still pending (reportSuspended)
+	inst.pendingReport = nil
 	inst.rec.SuspendReason = ""
 	if u.status == devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED {
 		inst.rec.SuspendReason = u.reason.String()
@@ -345,13 +359,8 @@ func (g *Gateway) setStatus(ctx context.Context, inst *Instance, u statusUpdate)
 	inst.rec.Message = u.message
 	inst.rec.UpdatedAt = now
 	rec := inst.rec
-	idle := inst.idle
-	inst.mu.Unlock()
-
-	if err := g.persist(ctx, &rec); err != nil {
-		g.log.Error(err, "persisting instance record", "instance", inst.ID)
-	}
-	g.report(ctx, &devboxv1.ReportInstanceStatusRequest{
+	// taken under inst.mu, so reports of this record order the same way its changes did (see resetIndex)
+	req := &devboxv1.ReportInstanceStatusRequest{
 		InstanceId:       inst.ID,
 		Status:           u.status,
 		SuspendReason:    u.reason,
@@ -360,23 +369,50 @@ func (g *Gateway) setStatus(ctx context.Context, inst *Instance, u statusUpdate)
 		ActorId:          rec.ActorID(),
 		ImageDigest:      rec.ImageDigest,
 		TemplateRevision: rec.TemplateRevision,
-		Idle:             idle,
-	})
+		Idle:             inst.idle,
+		Generation:       g.nextGeneration(),
+		Crash:            u.crash,
+	}
+	inst.mu.Unlock()
+
+	if err := g.persist(ctx, &rec); err != nil {
+		g.log.Error(err, "persisting instance record", "instance", inst.ID)
+	}
+	g.report(ctx, req)
+	inst.resetting.Unlock()
+	if rec.IndexReset {
+		g.resetIndex(ctx, inst)
+	}
 }
 
-func (g *Gateway) report(ctx context.Context, req *devboxv1.ReportInstanceStatusRequest) {
+// reportOrdered sends a status report of inst under inst.resetting, the lock reset reports are sent under, taking its
+// generation there if it has none. Console answers a report older than one it has applied without applying it,
+// index_reset included, and the gateway takes that answer as the reset applied: so no status report may get a newer
+// generation while a reset report is in flight, or the box's restored events would be forwarded to an index that
+// was never reset, and dropped. A report console treats as stale is then only ever a copy of one already applied.
+func (g *Gateway) reportOrdered(ctx context.Context, inst *Instance, req *devboxv1.ReportInstanceStatusRequest) bool {
+	inst.resetting.Lock()
+	defer inst.resetting.Unlock()
+	return g.report(ctx, req)
+}
+
+// report sends a status report, retrying briefly; false means console never acknowledged it.
+func (g *Gateway) report(ctx context.Context, req *devboxv1.ReportInstanceStatusRequest) bool {
 	req.ObservedAt = timestamppb.New(g.now())
-	req.Generation = g.nextGeneration()
+	if req.Generation == 0 {
+		req.Generation = g.nextGeneration()
+	}
 	for attempt := range 3 {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		_, err := g.deps.Ingest.ReportInstanceStatus(rctx, req)
 		cancel()
 		if err == nil {
-			return
+			return true
 		}
 		g.log.Error(err, "reporting instance status", "instance", req.GetInstanceId(), "status", req.GetStatus(), "attempt", attempt+1)
 		time.Sleep(time.Duration(attempt+1) * 200 * time.Millisecond)
 	}
+	return false
 }
 
 func (g *Gateway) persist(ctx context.Context, rec *Record) error {

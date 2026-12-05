@@ -17,7 +17,6 @@ import {
   DevboxInstanceFragment,
   DevboxInteractionFragment,
   DevboxInteractionKind,
-  DevboxInteractionState,
   DevboxThreadFragment,
   DevboxThreadKind,
   DevboxThreadStatus,
@@ -55,6 +54,8 @@ import {
 import {
   DevboxInlineApproval,
   DevboxInteraction,
+  isAnswerable,
+  isExpired,
   isInlineApproval,
 } from './DevboxInteractionCard'
 import { PillSelect } from './DevboxPromptPills'
@@ -156,10 +157,11 @@ export function DevboxThreadPane({
     interactions.filter((i) =>
       ownThread(i)
         ? !(i.toolCallId && approvals.has(i.toolCallId)) &&
-          (i.kind !== DevboxInteractionKind.Permission ||
-            i.state === DevboxInteractionState.Pending)
-        : i.state === DevboxInteractionState.Pending &&
-          !subagents.has(i.thread?.id ?? '')
+          (i.kind !== DevboxInteractionKind.Permission || isAnswerable(i))
+        : // a subagent's card lists its pending requests; an expired one is answered here, its late answer going
+          // to this thread
+          isAnswerable(i) &&
+          (isExpired(i) || !subagents.has(i.thread?.id ?? ''))
     )
   const toolCall = (id: Nullable<string>) => findToolCall(timeline.store, id)
   const [, setParams] = useSearchParams()

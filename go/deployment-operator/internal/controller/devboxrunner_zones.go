@@ -217,7 +217,8 @@ func (r *DevboxRunnerReconciler) devboxPoolTargets(ctx context.Context, api subs
 	}
 	pools.zones = runnerZones
 	var waiting map[string]int64
-	if zonal && atespace != "" {
+	// instances waiting for a worker: per zone, or under "" for the single pool of a runner without zones
+	if (zonal || lo.FromPtr(runner.Spec.WorkerPool).Autoscaling != nil) && atespace != "" {
 		entries, err := r.zoneDemand().Waiting(ctx, atespace)
 		if err != nil {
 			return nil, err
@@ -405,7 +406,8 @@ func planZonalWorkers(as *v1alpha1.DevboxWorkerAutoscaling, perWorker, additiona
 		index[l.zone] = i
 		homes[l.zone] = l.homes
 	}
-	spare := max(int64(lo.FromPtrOr(as.SpareInstances, 1))-additionalFree, 0)
+	used := lo.SumBy(loads, func(l devboxZoneLoad) int64 { return l.used })
+	spare := max(spareDevboxInstances(as, used)-additionalFree, 0)
 	place := devboxPlacementZone(targets)
 	minimum := zones.Spread(int64(lo.FromPtrOr(as.MinReplicas, 1)), devboxZoneOrder(targets))
 

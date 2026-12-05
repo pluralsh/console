@@ -27,6 +27,8 @@ defimpl Console.AI.Evidence, for: Console.Schema.Service do
                  |> Enum.map(fn {c, t} -> {c, Worker.await(t)} end)
                  |> Enum.map(fn
                    {c, {:ok, %AiInsight{} = insight}} -> {c, insight}
+                   # nothing to analyze (no evidence, no earlier insight): not a failure
+                   {_, {:ok, nil}} -> nil
                    {_, err} ->
                     Logger.error("failed to generate component insight, reason: #{inspect(err)}")
                     nil
@@ -46,7 +48,10 @@ defimpl Console.AI.Evidence, for: Console.Schema.Service do
 
   def preload(comp), do: Console.Repo.preload(comp, [:cluster, :errors, :repository, :flow, insight: :evidence])
 
-  defp changed?(%Service{errors: [], component_status: status}) do
+  # A service that has never synced has no component status yet: the AI cron picks up stale services once they've
+  # been stale for a while (Service.stable/1), and one whose cluster never synced it is worth explaining, so it
+  # counts as changed, as does any status that isn't a "<ready> / <total>" count.
+  defp changed?(%Service{errors: [], component_status: status}) when is_binary(status) do
     String.split(status, "/")
     |> Enum.map(&String.trim/1)
     |> case do

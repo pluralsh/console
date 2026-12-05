@@ -227,6 +227,46 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
       assert opts[:body] =~ "postgres"
     end
 
+    test "it returns a structured result's content, not the persisted rows beside it" do
+      user = admin()
+      bench = insert(:workbench)
+      tool = http_tool(bench, :get)
+      # what the observability tools return: content for the model, rows the UI persists
+      content = ~s({"logs":[{"message":"poll success"}]})
+      expect(Console.AI.Tool, :implement, fn _, _ ->
+        {:ok, %{content: content, logs: [%{message: "poll success", labels: %{"pod" => "console-0"}}]}}
+      end)
+
+      {user, bench, session} = handshake(user, bench)
+
+      %{"result" => result} =
+        call(user, bench, session, "tools/call", %{
+          "name" => "http_integration_#{tool.name}",
+          "arguments" => %{"input" => %{"query" => "postgres"}}
+        })
+
+      refute result["isError"]
+      assert [%{"type" => "text", "text" => ^content}] = result["content"]
+    end
+
+    test "other structured results come back as JSON" do
+      user = admin()
+      bench = insert(:workbench)
+      tool = http_tool(bench, :get)
+      expect(Console.AI.Tool, :implement, fn _, _ -> {:ok, %{series: [%{name: "cpu", values: [1, 2]}]}} end)
+
+      {user, bench, session} = handshake(user, bench)
+
+      %{"result" => result} =
+        call(user, bench, session, "tools/call", %{
+          "name" => "http_integration_#{tool.name}",
+          "arguments" => %{"input" => %{"query" => "postgres"}}
+        })
+
+      [%{"text" => text}] = result["content"]
+      assert Jason.decode!(text) == %{"series" => [%{"name" => "cpu", "values" => [1, 2]}]}
+    end
+
     test "it rejects arguments that fail the tool's changeset" do
       user = admin()
       bench = insert(:workbench)

@@ -293,12 +293,48 @@ func TestVetoesAnIdleSuspendOnceBusy(t *testing.T) {
 	if why := f.d.Veto(devboxv1.SuspendReason_SUSPEND_REASON_USER); why != "" {
 		t.Fatalf("user suspend vetoed: %s", why)
 	}
-	// The turn ends: a fresh grace period, then a new request.
+	// The turn ends: the box lingers for whoever comes back to read it, then a fresh grace period and a new request.
 	f.agent = nil
 	f.d.Evaluate()
+	f.step(TurnLinger)
 	f.step(5 * time.Minute)
 	if len(f.ev.requests) != 2 {
 		t.Fatalf("requests after the turn %v", f.ev.requests)
+	}
+}
+
+// Someone who prompts a thread often looks elsewhere while it works: the box stays awake TurnLinger after the turn
+// ends, then takes its grace period, so it isn't asleep when they come back to read the result.
+func TestTheBoxLingersAfterAnAgentTurn(t *testing.T) {
+	f := newFixture()
+	f.agent = []*devboxv1.BusyReason{{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_AGENT_TURN, Detail: "fix the build"}}
+	f.d.Evaluate()
+	f.step(3 * time.Minute)
+	f.agent = nil
+
+	st := f.step(time.Second)
+	if st.GetIdle() || len(st.GetBusyReasons()) != 1 ||
+		st.GetBusyReasons()[0].GetKind() != devboxv1.BusyReasonKind_BUSY_REASON_KIND_PROCESS_ACTIVITY {
+		t.Fatalf("a box whose turn just ended should linger: %v", st)
+	}
+	if st := f.step(TurnLinger - 2*time.Second); st.GetIdle() {
+		t.Fatalf("idle before the linger ran out: %v", st)
+	}
+	if st := f.step(2 * time.Second); !st.GetIdle() {
+		t.Fatalf("still busy once the linger ran out: %v", st)
+	}
+	f.step(5 * time.Minute)
+	if len(f.ev.requests) != 1 || f.ev.requests[0].GetReason() != devboxv1.SuspendReason_SUSPEND_REASON_IDLE {
+		t.Fatalf("requests %v", f.ev.requests)
+	}
+
+	// a reset (a restore) forgets the turn
+	f.agent = []*devboxv1.BusyReason{{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_AGENT_TURN}}
+	f.step(time.Second)
+	f.agent = nil
+	f.d.Reset()
+	if st := f.step(time.Second); !st.GetIdle() {
+		t.Fatalf("a reset box lingered for a turn from before it: %v", st)
 	}
 }
 

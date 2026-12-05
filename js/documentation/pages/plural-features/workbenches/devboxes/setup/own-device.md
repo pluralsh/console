@@ -142,3 +142,7 @@ A machine runs one devbox cluster, which belongs to the user who set it up: anot
 * **WSL.** Enable systemd (`[boot]` `systemd=true` in `/etc/wsl.conf`, then `wsl --shutdown`). Docker Desktop's WSL integration mounts `/Docker/host` with options the kubelet can't parse; `up` detects it and asks you to run `sudo umount /Docker/host`. WSL's disk is a virtual disk on a Windows drive, so the free space Linux reports is misleading, and WSL crashes when that drive fills up: keep 20 GB or more free on the drive itself.
 * **Network exposure.** The cluster's API server (6443) and kubelet (10250) listen on every interface, and both require authentication. On a shared network, firewall them from other machines.
 * **Another Kubernetes on the machine.** A running k3s, RKE2 or kubelet uses the ports and network setup the device cluster needs. Stop it, or use it with `--existing-cluster`.
+
+## Next step
+
+Once `up` finishes, the device's runner registers in Plural Console as a devbox under **Settings → AI → Devboxes**. Attach it to a workbench so its members and coding agents can start instances: edit the workbench, open the **Coding agent** step, then the **Devboxes** tab, click **Attach devbox** and save. See [Attaching a devbox to a workbench](/plural-features/workbenches/devboxes#attaching-a-devbox-to-a-workbench) for the access it needs.

@@ -21,6 +21,7 @@ import (
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/acp"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/cgroup"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/harness"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/internal/clock"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/proc"
@@ -70,6 +71,8 @@ type Options struct {
 	Launcher   Launcher
 	// Supervisor runs the harness processes.
 	Supervisor *proc.Supervisor
+	// Workload is the capped cgroup harness processes start in, with every command they run (nil: uncapped).
+	Workload   *cgroup.Placement
 	Clock      clock.Clock
 	Log        *slog.Logger
 	MaxRunning int

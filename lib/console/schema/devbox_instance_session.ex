@@ -95,6 +95,7 @@ defmodule Console.Schema.DevboxInstanceSession do
     field :billing,               :string
     field :revision,              :integer, default: 0
     field :parent_tool_call_id,   :string
+    field :summary_changed_at,    :utc_datetime_usec
 
     embeds_many :config_options,     ConfigOption, on_replace: :delete
     embeds_many :available_commands, Command, on_replace: :delete
@@ -231,6 +232,41 @@ defmodule Console.Schema.DevboxInstanceSession do
     |> validate_length(:user_title, max: 255)
     |> validate_cwd()
     |> validate_required([:instance_id, :kind, :status])
+    |> summary_changed()
+  end
+
+  @doc """
+  Threads whose summary changed after `at` (all of them for a nil `at`): see `summary_changed/1`.
+  """
+  def summary_changed_since(query \\ __MODULE__, at)
+  def summary_changed_since(query, nil), do: from(s in query, where: not is_nil(s.summary_changed_at))
+  def summary_changed_since(query, at), do: from(s in query, where: s.summary_changed_at > ^at)
+
+  # A thread's title is the agent's summary of it, and its instance's summary is written from those: a new title, a
+  # rename, or the thread starting, closing or being deleted stamps summary_changed_at and schedules its instance's
+  # summary (`DevboxInstance.schedule_summary/2`, which keeps a time already set, so steady activity can't keep
+  # pushing it out).  Per-turn changes (activity, foreground, waiting) don't, or every turn would cost a completion.
+  defp summary_changed(%Ecto.Changeset{valid?: true} = cs) do
+    case get_field(cs, :kind) == :thread and summary_change?(cs) do
+      true ->
+        now = DateTime.utc_now()
+        cs
+        |> put_change(:summary_changed_at, now)
+        |> prepare_changes(fn cs ->
+          DevboxInstance.schedule_summary(get_field(cs, :instance_id), now)
+          |> cs.repo.update_all([])
+          cs
+        end)
+      false -> cs
+    end
+  end
+  defp summary_changed(cs), do: cs
+
+  defp summary_change?(%Ecto.Changeset{data: %{__meta__: %{state: :built}}} = cs),
+    do: is_binary(get_field(cs, :title)) or is_binary(get_field(cs, :user_title))
+  defp summary_change?(cs) do
+    Enum.any?([:title, :user_title], &changed?(cs, &1)) or
+      (changed?(cs, :status) and (get_field(cs, :status) in ~w(closed deleted)a or cs.data.status in ~w(closed deleted)a))
   end
 
   defp validate_cwd(cs) do

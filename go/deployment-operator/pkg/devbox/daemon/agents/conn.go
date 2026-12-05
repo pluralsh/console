@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -236,6 +237,9 @@ func (m *Manager) startConn(ctx context.Context, launch *devboxv1.AgentLaunch, b
 	}
 	cmd.Stderr = &logWriter{log: m.log.With("agent", harness.AgentName(c.agent)), prefix: "stderr"}
 	name := "agent-" + harness.AgentName(c.agent)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// the harness and every command it runs start under the workload's memory cap
+	m.opts.Workload.Apply(cmd)
 	p, err := m.opts.Supervisor.Spawn(name, cmd, cmd.Start, false)
 	if err != nil {
 		return nil, fmt.Errorf("start %s: %w", spec.Path, err)

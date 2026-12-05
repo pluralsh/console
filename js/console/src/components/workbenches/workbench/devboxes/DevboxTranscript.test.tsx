@@ -11,7 +11,9 @@ import { ReactNode } from 'react'
 import { ThemeProvider } from 'styled-components'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { DevboxFileOpenContext } from 'components/ai/chatbot/DevboxFileChip'
 import {
+  ContentBlockView,
   DevboxTranscript,
   thoughtDuration,
   TranscriptPlacement,
@@ -664,5 +666,30 @@ describe('DevboxTranscript', () => {
     )
     expect(screen.getByText('Loading transcript…')).toBeTruthy()
     expect(screen.getByText('unplaced 0/0')).toBeTruthy()
+  })
+})
+
+describe('linked images', () => {
+  it('opens an image the box saved out of the transcript', () => {
+    const openFile = vi.fn()
+    // what the daemon leaves in place of an inline screenshot
+    const block = acpContentBlock({
+      type: 'resource_link',
+      uri: 'file:///home/devbox/.devbox/images/ab12.png',
+      name: 'ab12.png',
+      mimeType: 'image/png',
+      size: 120000,
+    })
+    render(
+      <ThemeProvider theme={styledThemeDark}>
+        <DevboxFileOpenContext value={{ openFile }}>
+          <ContentBlockView block={block} />
+        </DevboxFileOpenContext>
+      </ThemeProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: /ab12\.png/ }))
+    expect(openFile).toHaveBeenCalledWith(
+      '/home/devbox/.devbox/images/ab12.png'
+    )
   })
 })
