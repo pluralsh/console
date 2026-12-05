@@ -141,6 +141,31 @@ export function DevboxMarkdownLink({
   )
 }
 
+// an image in the box (a screenshot the transcript links rather than carries) as
+// a chip that opens it in the files panel; plain text outside a devbox
+export function DevboxImageLink({
+  path,
+  label,
+}: {
+  path: string
+  label?: ReactNode
+}) {
+  const openFile = useContext(DevboxFileOpenContext)?.openFile
+  if (!openFile)
+    return (
+      <ChipBody icon={<CameraIcon size={12} />}>
+        {label || path.split('/').pop() || path}
+      </ChipBody>
+    )
+  return (
+    <DevboxImageChip
+      path={path}
+      label={label}
+      onOpen={() => openFile(path)}
+    />
+  )
+}
+
 function DevboxImageChip({
   path,
   label,
