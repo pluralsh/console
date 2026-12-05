@@ -10,12 +10,14 @@ import {
 import { PAGE_TOOLBAR_HEIGHT } from 'components/layout/PageToolbar'
 import { GqlError } from 'components/utils/Alert'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
+import { WorkbenchEmptyAddButton } from 'components/workbenches/common/WorkbenchEmptyState'
 import {
   DevboxForegroundState,
   DevboxInstanceStatus,
   DevboxInstanceTinyFragment,
   useDevboxInstanceQuery,
   useWorkbenchDevboxInstancesQuery,
+  useWorkbenchDevboxesQuery,
 } from 'generated/graphql'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -59,23 +61,56 @@ export function DevboxSessionsSidebar({
   instanceId: Nullable<string>
   timeline?: DevboxTimelineStoreApi
 }) {
+  const navigate = useNavigate()
+  // with no instances yet the main view is the new instance form (or, with no
+  // devbox attached, the way to attach one), so the picker and the add button
+  // grey out rather than lead back to it
+  const { data: devboxData } = useWorkbenchDevboxesQuery({
+    variables: { id: workbenchId },
+    skip: !workbenchId,
+    fetchPolicy: 'cache-and-network',
+  })
+  const { data: instancesData } = useWorkbenchDevboxInstancesQuery({
+    variables: { id: workbenchId, first: DEVBOX_SWITCHER_PAGE_SIZE },
+    skip: !workbenchId,
+    fetchPolicy: 'cache-and-network',
+  })
+  const noDevboxes =
+    !!devboxData && !devboxData.workbench?.devboxes?.some(Boolean)
+  const noInstances =
+    !instanceId &&
+    !!instancesData &&
+    !mapExistingNodes(instancesData.workbench?.devboxInstances).length
   return (
     <WrapperSC>
-      <HeaderSC>
-        <InstanceSwitcher
-          workbenchId={workbenchId}
-          instanceId={instanceId}
-        />
-      </HeaderSC>
+      <InstanceSwitcher
+        workbenchId={workbenchId}
+        instanceId={instanceId}
+        disabled={noInstances}
+      />
       {instanceId ? (
         <InstanceSessions
           instanceId={instanceId}
           timeline={timeline}
         />
       ) : (
-        <HintSC>
-          Pick a devbox to start an instance, then open sessions in it.
-        </HintSC>
+        // like monitoring's empty sections: the next step, not a hint
+        <PaddedSC>
+          <WorkbenchEmptyAddButton
+            onClick={() =>
+              navigate(getWorkbenchDevboxStartAbsPath({ workbenchId }))
+            }
+            disabledReason={
+              noDevboxes
+                ? 'Attach a devbox to this workbench to start instances'
+                : noInstances
+                  ? 'Start your first instance with the form'
+                  : undefined
+            }
+          >
+            New instance
+          </WorkbenchEmptyAddButton>
+        </PaddedSC>
       )}
     </WrapperSC>
   )
@@ -84,9 +119,11 @@ export function DevboxSessionsSidebar({
 function InstanceSwitcher({
   workbenchId,
   instanceId,
+  disabled,
 }: {
   workbenchId: string
   instanceId: Nullable<string>
+  disabled: boolean
 }) {
   const theme = useTheme()
   const navigate = useNavigate()
@@ -111,55 +148,63 @@ function InstanceSwitcher({
   )
   const current = instances.find((i) => i.id === instanceId)
 
+  // the error sits under the fixed-height header, which would clip it
   return (
     <>
-      {error && <GqlError error={error} />}
-      <Select
-        label="Select an instance"
-        size="small"
-        selectedKey={instanceId ?? null}
-        leftContent={
-          current && <StatusDotSC $color={statusColor(theme, current)} />
-        }
-        onSelectionChange={(key) =>
-          navigate(
-            getWorkbenchDevboxInstanceAbsPath({
-              workbenchId,
-              instanceId: `${key}`,
-            })
-          )
-        }
-        dropdownFooterFixed={
-          <ListBoxFooterPlus
-            leftContent={
-              <AddIcon
-                size={16}
-                color="text-primary-accent"
-              />
-            }
-            onClick={() =>
-              navigate(getWorkbenchDevboxStartAbsPath({ workbenchId }))
-            }
-          >
-            New instance
-          </ListBoxFooterPlus>
-        }
-      >
-        {instances.map((i) => (
-          <ListBoxItem
-            key={i.id}
-            label={i.name || i.id.slice(0, 8)}
-            description={[
-              i.devbox?.name,
-              i.status.toLowerCase(),
-              fromNow(i.lastActivityAt ?? i.insertedAt),
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-            leftContent={<StatusDotSC $color={statusColor(theme, i)} />}
-          />
-        ))}
-      </Select>
+      <HeaderSC>
+        <Select
+          label="Select an instance"
+          size="small"
+          isDisabled={disabled}
+          selectedKey={instanceId ?? null}
+          leftContent={
+            current && <StatusDotSC $color={statusColor(theme, current)} />
+          }
+          onSelectionChange={(key) =>
+            navigate(
+              getWorkbenchDevboxInstanceAbsPath({
+                workbenchId,
+                instanceId: `${key}`,
+              })
+            )
+          }
+          dropdownFooterFixed={
+            <ListBoxFooterPlus
+              leftContent={
+                <AddIcon
+                  size={16}
+                  color="text-primary-accent"
+                />
+              }
+              onClick={() =>
+                navigate(getWorkbenchDevboxStartAbsPath({ workbenchId }))
+              }
+            >
+              New instance
+            </ListBoxFooterPlus>
+          }
+        >
+          {instances.map((i) => (
+            <ListBoxItem
+              key={i.id}
+              label={i.name || i.id.slice(0, 8)}
+              description={[
+                i.devbox?.name,
+                i.status.toLowerCase(),
+                fromNow(i.lastActivityAt ?? i.insertedAt),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              leftContent={<StatusDotSC $color={statusColor(theme, i)} />}
+            />
+          ))}
+        </Select>
+      </HeaderSC>
+      {error && (
+        <PaddedSC>
+          <GqlError error={error} />
+        </PaddedSC>
+      )}
     </>
   )
 }
@@ -207,12 +252,12 @@ function InstanceSessions({
     <>
       <SessionsHeaderSC>
         <span>Sessions</span>
-        {hasThreads && (
+        {/* an ended instance can't start sessions */}
+        {hasThreads && !isInstanceTerminal(instance.status) && (
           <Button
             small
             tertiary
             startIcon={<PlusIcon size={ICON_FRAME_ICON_SIZE.small} />}
-            disabled={isInstanceTerminal(instance.status)}
             onClick={() => select(NEW_SESSION)}
           >
             New session
@@ -293,13 +338,6 @@ const ScrollSC = styled.div(({ theme }) => ({
 }))
 
 const PaddedSC = styled.div(({ theme }) => ({ padding: theme.spacing.medium }))
-
-const HintSC = styled.p(({ theme }) => ({
-  ...theme.partials.text.caption,
-  color: theme.colors['text-xlight'],
-  margin: 0,
-  padding: theme.spacing.medium,
-}))
 
 const StatusDotSC = styled.span<{ $color: string }>(({ $color }) => ({
   display: 'inline-block',

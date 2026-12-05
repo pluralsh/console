@@ -30,7 +30,7 @@ import {
   changeTreeDirIds,
   useDevboxChanges,
 } from './devboxChanges'
-import { DevboxUnavailable } from './DevboxUnavailable'
+import { DevboxNotRunning, DevboxUnavailable } from './DevboxUnavailable'
 import { DevboxChangedFile } from './devboxWorkspaceApi'
 
 // the changes tab lists what changed; picking a file shows its diff in the main view
@@ -57,9 +57,9 @@ export function DevboxDiffTab({
   if (!live)
     return (
       <PaddedSC>
-        <DevboxUnavailable
-          title="Instance isn't running"
-          message="Resume the instance to see its changes."
+        <DevboxNotRunning
+          instanceId={instanceId}
+          action="see its changes"
         />
       </PaddedSC>
     )
@@ -89,50 +89,54 @@ export function DevboxDiffTab({
           </CaptionP>
         </PaddedSC>
       )}
-      <MuiThemeProvider theme={fileTreeMuiTheme}>
-        <StyledTreeView
-          itemChildrenIndentation={12}
-          expandedItems={dirIds.filter((id) => !collapsed.includes(id))}
-          onExpandedItemsChange={(_, ids) =>
-            setCollapsed(dirIds.filter((id) => !ids.includes(id)))
-          }
-          selectedItems={selected ?? null}
-          onItemSelectionToggle={(_, id, isSelected) => {
-            if (isSelected && !dirIds.includes(id)) onSelect(id)
-          }}
-        >
-          <TreeItem
-            itemId={ALL_CHANGES}
-            label={
-              <RowSC>
-                <TreeItemIcon>
-                  <GitCompareIcon size={FILE_TREE_GLYPH_SIZE} />
-                </TreeItemIcon>
-                <TreeItemText>All changes</TreeItemText>
-                <MetaSC>
-                  {groups ? (
-                    <CaptionP $color="text-xlight">{fileCount}</CaptionP>
-                  ) : (
-                    <Spinner size={12} />
-                  )}
-                </MetaSC>
-              </RowSC>
-            }
-          />
-          {tree.map((node) => (
-            <ChangeTreeItem
-              key={node.id}
-              node={node}
-              selected={selected}
-              collapsed={collapsed}
-            />
-          ))}
-        </StyledTreeView>
-      </MuiThemeProvider>
-      {groups && !fileCount && (
+      {groups && !fileCount ? (
         <PaddedSC>
-          <CaptionP $color="text-xlight">No uncommitted changes.</CaptionP>
+          <DevboxUnavailable
+            title="No changes yet"
+            message="Edits made by agents or in the terminal show up here."
+          />
         </PaddedSC>
+      ) : (
+        <MuiThemeProvider theme={fileTreeMuiTheme}>
+          <StyledTreeView
+            itemChildrenIndentation={12}
+            expandedItems={dirIds.filter((id) => !collapsed.includes(id))}
+            onExpandedItemsChange={(_, ids) =>
+              setCollapsed(dirIds.filter((id) => !ids.includes(id)))
+            }
+            selectedItems={selected ?? null}
+            onItemSelectionToggle={(_, id, isSelected) => {
+              if (isSelected && !dirIds.includes(id)) onSelect(id)
+            }}
+          >
+            <TreeItem
+              itemId={ALL_CHANGES}
+              label={
+                <RowSC>
+                  <TreeItemIcon>
+                    <GitCompareIcon size={FILE_TREE_GLYPH_SIZE} />
+                  </TreeItemIcon>
+                  <TreeItemText>All changes</TreeItemText>
+                  <MetaSC>
+                    {groups ? (
+                      <CaptionP $color="text-xlight">{fileCount}</CaptionP>
+                    ) : (
+                      <Spinner size={12} />
+                    )}
+                  </MetaSC>
+                </RowSC>
+              }
+            />
+            {tree.map((node) => (
+              <ChangeTreeItem
+                key={node.id}
+                node={node}
+                selected={selected}
+                collapsed={collapsed}
+              />
+            ))}
+          </StyledTreeView>
+        </MuiThemeProvider>
       )}
     </TreeSC>
   )

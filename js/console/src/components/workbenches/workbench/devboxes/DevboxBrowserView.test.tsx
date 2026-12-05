@@ -8,6 +8,20 @@ import { act } from 'react'
 import { DevboxBrowserView, rfbConstructor } from './DevboxBrowserTab'
 import { DevboxWorkspaceApi } from './devboxWorkspaceApi'
 
+const resume = vi.hoisted(() => vi.fn())
+vi.mock('generated/graphql', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('generated/graphql')>()
+  return {
+    ...actual,
+    useDevboxInstanceQuery: () => ({
+      data: {
+        devboxInstance: { status: actual.DevboxInstanceStatus.Suspended },
+      },
+    }),
+    useResumeDevboxInstanceMutation: () => [resume, { loading: false }],
+  }
+})
+
 const rfb = vi.hoisted(() => ({
   connects: true,
   instances: [] as {
@@ -114,6 +128,7 @@ function renderView({
     <ThemeProvider theme={styledThemeDark}>
       <SimpleToastProvider>
         <DevboxBrowserView
+          instanceId="inst"
           api={view}
           live={live}
           placement={placement}
@@ -372,9 +387,11 @@ describe('DevboxBrowserView', () => {
     ).toBeNull()
   })
 
-  it('asks to resume a suspended box', () => {
+  it('offers to resume a suspended box', () => {
     renderView({ live: false })
-    expect(screen.getByText("Instance isn't running")).toBeTruthy()
+    expect(screen.getByText('Instance is suspended')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+    expect(resume).toHaveBeenCalled()
     expect(openStream).not.toHaveBeenCalled()
   })
 

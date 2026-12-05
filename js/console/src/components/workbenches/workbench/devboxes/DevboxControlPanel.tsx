@@ -1,8 +1,6 @@
 import {
-  Button,
   CliIcon,
   CloseIcon,
-  EmptyState,
   MonitorIcon,
   GitCompareIcon,
   FolderIcon,
@@ -85,10 +83,19 @@ export const isPanelTab = (tab: Nullable<string>): tab is DevboxPanelTab =>
   PANEL_TABS.some((t) => t.key === tab)
 
 // the browser tab is only for boxes that run one
-function usePanelTabs(instance: Nullable<DevboxInstanceFragment>) {
-  return PANEL_TABS.filter(
-    (t) => t.key !== 'browser' || instance?.devbox?.browser
-  )
+// and a tab the instance's api can't serve is hidden rather than shown empty
+function usePanelTabs(
+  instanceId: Nullable<string>,
+  instance: Nullable<DevboxInstanceFragment>
+) {
+  const api = useDevboxWorkspaceApi(instanceId || null)
+  return PANEL_TABS.filter((t) => {
+    if (t.key === 'files') return !!api.listFiles
+    if (t.key === 'terminal') return !!api.openStream
+    if (t.key === 'browser')
+      return !!instance?.devbox?.browser && !!api.openStream
+    return true
+  })
 }
 
 const readOpen = () => localStorage.getItem(OPEN_KEY) !== 'false'
@@ -228,13 +235,14 @@ export function DevboxPanelRail({
 }: {
   instance: DevboxInstanceFragment
 }) {
-  const { isOpen, setOpen, setTab } = useDevboxPanel()
+  const { isOpen, setOpen, setTab, browserInMain, browserToPanel } =
+    useDevboxPanel()
   const changes = useDevboxChangeStat(
     isOpen ? null : instance.id,
     isInstanceLive(instance.status)
   )
   const { pullRequests, open } = useDevboxPullRequests(instance.id)
-  const tabs = usePanelTabs(instance)
+  const tabs = usePanelTabs(instance.id, instance)
   if (isOpen) return null
   return (
     <PanelRail
@@ -254,6 +262,7 @@ export function DevboxPanelRail({
         return t
       })}
       onOpen={(tab) => {
+        if (tab === 'browser' && browserInMain) return browserToPanel()
         setTab(tab)
         setOpen(true)
       }}
@@ -295,8 +304,13 @@ export function DevboxPanelContent() {
 
   const changes = useDevboxChangeStat(instanceId || null, live)
   const { pullRequests } = useDevboxPullRequests(instanceId || null)
-  const tabs = usePanelTabs(instance)
-  const active = tabs.find((t) => t.key === tab) ?? tabs[0]
+  const tabs = usePanelTabs(instanceId, instance)
+  // with the browser in the main view the panel keeps to its other tabs, and
+  // the browser tab moves it back
+  const active =
+    tabs.find(
+      (t) => t.key === tab && !(t.key === 'browser' && browserInMain)
+    ) ?? tabs[0]
 
   return (
     <SidePanelContent>
@@ -312,7 +326,11 @@ export function DevboxPanelContent() {
                 aria-selected={selected}
                 aria-label={t.label}
                 $selected={selected}
-                onClick={() => setTab(t.key)}
+                onClick={() =>
+                  t.key === 'browser' && browserInMain
+                    ? browserToPanel()
+                    : setTab(t.key)
+                }
               >
                 {t.key === 'prs' ? prTabIcon(pullRequests, t.icon) : t.icon}
                 {selected && <span>{t.label}</span>}
@@ -324,7 +342,11 @@ export function DevboxPanelContent() {
             ) : (
               <Tooltip
                 key={t.key}
-                label={t.label}
+                label={
+                  t.key === 'browser' && browserInMain
+                    ? 'Move the browser here'
+                    : t.label
+                }
                 placement="bottom"
               >
                 {button}
@@ -352,6 +374,7 @@ export function DevboxPanelContent() {
         >
           {active.key === 'files' && (
             <DevboxFilesTab
+              instanceId={instanceId}
               api={api}
               live={live}
               selected={filePath}
@@ -370,6 +393,7 @@ export function DevboxPanelContent() {
           {active.key === 'prs' && (
             <DevboxPullRequestsTab
               instance={instance}
+              live={live}
               highlighted={highlightedPr}
             />
           )}
@@ -382,31 +406,18 @@ export function DevboxPanelContent() {
               headerActions={headerActions}
             />
           )}
-          {active.key === 'browser' &&
-            (browserInMain ? (
-              <EmptyState
-                message="The browser is in the main view"
-                description="Move it back here to keep it beside the session."
-              >
-                <Button
-                  small
-                  secondary
-                  onClick={browserToPanel}
-                >
-                  Move to sidebar
-                </Button>
-              </EmptyState>
-            ) : (
-              <DevboxBrowserView
-                api={api}
-                live={live}
-                placement="panel"
-                onMove={browserToMain}
-                onPick={(element) =>
-                  instanceId && addToPrompt(instanceId, element)
-                }
-              />
-            ))}
+          {active.key === 'browser' && (
+            <DevboxBrowserView
+              instanceId={instanceId}
+              api={api}
+              live={live}
+              placement="panel"
+              onMove={browserToMain}
+              onPick={(element) =>
+                instanceId && addToPrompt(instanceId, element)
+              }
+            />
+          )}
         </PanelBodySC>
       )}
     </SidePanelContent>
