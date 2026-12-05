@@ -239,98 +239,90 @@ versions:
 - version: 4.0.0
   kube: ['1.36']
   requirements:
-  - name: Alloy
+  - name: updated
     version: 4.5.5-bb.0
-  - name: Anchore Enterprise
+  - name: updated
     version: 4.4.1-bb.1
-  - name: Argocd
+  - name: updated
     version: 10.11.6-bb.0
-  - name: Authservice
+  - name: updated
     version: 1.1.8-bb.6
-  - name: Cert Manager
+  - name: updated
     version: v1.21.3-bb.2
-  - name: Eck Operator
+  - name: updated
     version: 3.5.0-bb.3
-  - name: Elasticsearch Kibana
+  - name: updated
     version: 1.44.0-bb.5
-  - name: External Secrets Operator
+  - name: updated
     version: 2.14.0-bb.0
-  - name: Fluentbit
+  - name: updated
     version: 0.58.3-bb.2
-  - name: Fortify
+  - name: updated
     version: 26.2.0-bb.7
-  - name: Gatekeeper
+  - name: updated
     version: 3.23.1-bb.4
-  - name: Gateway Api
+  - name: updated
     version: 1.6.3-bb.0
-  - name: Gitlab
+  - name: updated
     version: 10.5.1-bb.0
-  - name: Gitlab Runner
+  - name: updated
     version: 0.91.2-bb.4
-  - name: Grafana
+  - name: updated
     version: 14.2.0-bb.1
-  - name: Harbor
+  - name: updated
     version: 1.19.4-bb.2
-  - name: Headlamp
+  - name: updated
     version: 0.46.0-bb.0
-  - name: Istio Cni
-    version: 1.31.3-bb.0
-  - name: Istio Crds
+  - name: updated
     version: 1.31.3-bb.0
   - name: Istio Egress Gateway
     version: 0.1.5-bb.0
-  - name: Istio Gateway
-    version: 1.31.3-bb.0
-  - name: Istiod
-    version: 1.31.3-bb.0
-  - name: Keycloak
+  - name: updated
     version: 7.3.2-bb.2
-  - name: Kiali
+  - name: updated
     version: 2.33.0-bb.1
-  - name: Kyverno
+  - name: updated
     version: 3.9.2-bb.0
-  - name: Kyverno Policies
+  - name: updated
     version: 3.3.4-bb.91
-  - name: Kyverno Reporter
+  - name: updated
     version: 3.11.2-bb.0
-  - name: Loki
+  - name: updated
     version: 6.55.0-bb.11
-  - name: Mattermost
+  - name: updated
     version: 12.0.1-bb.0
-  - name: Mattermost Operator
+  - name: updated
     version: 1.25.9-bb.4
-  - name: Metrics Server
+  - name: updated
     version: 3.14.0-bb.2
-  - name: Mimir
+  - name: updated
     version: 6.2.2-bb.0
-  - name: Minio
+  - name: updated
     version: 7.1.1-bb.26
-  - name: Minio Operator
+  - name: updated
     version: 7.1.1-bb.13
-  - name: Monitoring
+  - name: updated
     version: 92.13.1-bb.0
-  - name: Neuvector
+  - name: updated
     version: 2.11.4-bb.0
-  - name: Prometheus Operator Crds
+  - name: updated
     version: 32.0.2-bb.1
-  - name: Renovate
+  - name: updated
     version: 46.388.0-bb.0
-  - name: Sonarqube
+  - name: updated
     version: 2026.5.1002-bb.1
-  - name: Tempo
+  - name: updated
     version: 3.2.1-bb.1
-  - name: Thanos
+  - name: updated
     version: 17.6.0-bb.7
-  - name: Twistlock
+  - name: updated
     version: 0.32.0-bb.1
-  - name: Vault
+  - name: updated
     version: 0.34.1-bb.7
-  - name: Velero
+  - name: updated
     version: 12.2.1-bb.3
   - name: Wrapper
     version: 0.4.15
-  - name: Ztunnel
-    version: 1.31.3-bb.0
   incompatibilities: []
   summary:
     helm_changes: ''

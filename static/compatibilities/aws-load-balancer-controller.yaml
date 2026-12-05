@@ -5,6 +5,41 @@ helm_repository_url: https://aws.github.io/eks-charts
 helm_values: clusterName=example
 chart_name: aws-load-balancer-controller
 versions:
+- version: 3.7.1
+  kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29', '1.28',
+    '1.27', '1.26', '1.25', '1.24', '1.23', '1.22', '1.21', '1.20', '1.19']
+  requirements: []
+  incompatibilities: []
+  summary:
+    helm_changes: '## Helm values / install notes
+
+      - No chart/CRD changes in **v3.7.1** (patch): `config/crd/` and `helm/.../crds/`
+      are unchanged from v3.7.0.
+
+      - If you are currently on **v3.7.0**, you should already have applied the **v3.7.0**
+      CRD updates (AWS-vended CRDs + Gateway API CRDs v1.6.0). v3.7.1 does not add
+      additional CRD steps.
+
+      - Ensure your controller image/tag is updated to `v3.7.1`.
+
+
+      ## IAM policy
+
+      - No new IAM permissions introduced in **v3.7.1**. (The new permission `ec2:ValidateSecurityGroupQuotasForInterface`
+      was added in **v3.7.0**.)'
+    chart_updates: [Patch release contains no Helm chart or CRD changes; primary change
+        is controller behavior around ALB mTLS listener reconciliation when EnhancedDefaultBehavior
+        is enabled., Includes an e2e testing improvement for optionally detecting
+        cluster zones from EKS Auto Mode NodeClass (does not affect runtime behavior).]
+    features: [v3.7.1 does not add new user-facing features; it is a patch focused
+        on fixing ALB mTLS listener reconciliation., '(From v3.7.0, if not already
+        adopted) Adds support for NLB mutual TLS and client certificate identity filters;
+        dualstack routing via source IP listener rules; and GENEVE protocol for TargetGroupBinding.']
+    breaking_changes: [No breaking changes called out in v3.7.1; it is a safe patch
+        upgrade from v3.7.0., 'If upgrading from pre-3.7.0 to 3.7.x, note that v3.7.0
+        required applying updated CRDs and adding the IAM permission `ec2:ValidateSecurityGroupQuotasForInterface`.']
+  chart_version: 3.7.1
+  images: ['public.ecr.aws/eks/aws-load-balancer-controller:v3.7.1']
 - version: 3.7.0
   kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29', '1.28',
     '1.27', '1.26', '1.25', '1.24', '1.23', '1.22', '1.21', '1.20', '1.19']
