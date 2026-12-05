@@ -69,7 +69,7 @@ func (m *matches) offerPath(abs string, typ devboxv1.FileType, repository string
 	}
 	rel = strings.ToLower(filepath.ToSlash(rel))
 	// A checkout's dot paths git doesn't ignore, like .github, are part of the project.
-	if !m.hidden && repository == "" && (strings.HasPrefix(rel, ".") || strings.Contains(rel, "/.")) {
+	if !m.hidden && repository == "" && concealedPath(rel) {
 		return
 	}
 	score := matchScore([]byte(rel), strings.LastIndex(rel, "/")+1, m.q)

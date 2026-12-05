@@ -1197,10 +1197,10 @@
          "name": "DevboxFiles",
          "body": "query DevboxFiles($instanceId: ID!, $path: String, $query: String, $brief: Boolean) {\n  devboxFiles(instanceId: $instanceId, path: $path, query: $query, brief: $brief) {\n    ...DevboxFileEntry\n    __typename\n  }\n}\n\nfragment DevboxFileEntry on DevboxFileEntry {\n  path\n  name\n  type\n  size\n  modifiedAt\n  symlinkTarget\n  repository\n  gitStatus\n  __typename\n}"
       },
-      "sha256:ea51d23000d95c17226afaf25aa208bb53e5bca37eff8839493877c8ecb96b70": {
+      "sha256:7653beed9858533e5ed383f1fea03f4e59bdb40e756462eaf68a9c478e4c1f29": {
          "type": "query",
          "name": "DevboxFile",
-         "body": "query DevboxFile($instanceId: ID!, $path: String!) {\n  devboxFile(instanceId: $instanceId, path: $path) {\n    ...DevboxFile\n    __typename\n  }\n}\n\nfragment DevboxFile on DevboxFile {\n  entry {\n    ...DevboxFileEntry\n    __typename\n  }\n  content\n  sha256\n  truncated\n  mimeType\n  binary\n  __typename\n}\n\nfragment DevboxFileEntry on DevboxFileEntry {\n  path\n  name\n  type\n  size\n  modifiedAt\n  symlinkTarget\n  repository\n  gitStatus\n  __typename\n}"
+         "body": "query DevboxFile($instanceId: ID!, $path: String!) {\n  devboxFile(instanceId: $instanceId, path: $path) {\n    ...DevboxFile\n    __typename\n  }\n}\n\nfragment DevboxFile on DevboxFile {\n  entry {\n    ...DevboxFileEntry\n    __typename\n  }\n  content\n  sha256\n  truncated\n  mimeType\n  binary\n  dataUrl\n  __typename\n}\n\nfragment DevboxFileEntry on DevboxFileEntry {\n  path\n  name\n  type\n  size\n  modifiedAt\n  symlinkTarget\n  repository\n  gitStatus\n  __typename\n}"
       },
       "sha256:a4d69857dab4e0a776cb8617f1a4a28013fd97379796de9845d0f36aebae70aa": {
          "type": "query",

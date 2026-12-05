@@ -404,6 +404,7 @@ fragment DevboxFile on DevboxFile {
   truncated
   mimeType
   binary
+  dataUrl
 }
 
 fragment DevboxFileChange on DevboxFileChange {

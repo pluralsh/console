@@ -5206,6 +5206,8 @@ export type DevboxFile = {
   binary?: Maybe<Scalars['Boolean']['output']>;
   /** the text content, null for binary files */
   content?: Maybe<Scalars['String']['output']>;
+  /** a whole png, jpeg, gif or webp image as a data url, for showing it */
+  dataUrl?: Maybe<Scalars['String']['output']>;
   entry?: Maybe<DevboxFileEntry>;
   mimeType?: Maybe<Scalars['String']['output']>;
   /** pass back as expectedSha256 when writing */
@@ -24265,7 +24267,7 @@ export type DevboxAgentBillingFragment = { __typename?: 'DevboxAgentBilling', ag
 
 export type DevboxFileEntryFragment = { __typename?: 'DevboxFileEntry', path: string, name?: string | null, type?: string | null, size?: any | null, modifiedAt?: string | null, symlinkTarget?: string | null, repository?: string | null, gitStatus?: string | null };
 
-export type DevboxFileFragment = { __typename?: 'DevboxFile', content?: string | null, sha256?: string | null, truncated?: boolean | null, mimeType?: string | null, binary?: boolean | null, entry?: { __typename?: 'DevboxFileEntry', path: string, name?: string | null, type?: string | null, size?: any | null, modifiedAt?: string | null, symlinkTarget?: string | null, repository?: string | null, gitStatus?: string | null } | null };
+export type DevboxFileFragment = { __typename?: 'DevboxFile', content?: string | null, sha256?: string | null, truncated?: boolean | null, mimeType?: string | null, binary?: boolean | null, dataUrl?: string | null, entry?: { __typename?: 'DevboxFileEntry', path: string, name?: string | null, type?: string | null, size?: any | null, modifiedAt?: string | null, symlinkTarget?: string | null, repository?: string | null, gitStatus?: string | null } | null };
 
 export type DevboxFileChangeFragment = { __typename?: 'DevboxFileChange', path: string, oldPath?: string | null, status?: string | null, staged?: boolean | null, additions?: number | null, deletions?: number | null, binary?: boolean | null, diff?: string | null, diffTruncated?: boolean | null };
 
@@ -24604,7 +24606,7 @@ export type DevboxFileQueryVariables = Exact<{
 }>;
 
 
-export type DevboxFileQuery = { __typename?: 'RootQueryType', devboxFile?: { __typename?: 'DevboxFile', content?: string | null, sha256?: string | null, truncated?: boolean | null, mimeType?: string | null, binary?: boolean | null, entry?: { __typename?: 'DevboxFileEntry', path: string, name?: string | null, type?: string | null, size?: any | null, modifiedAt?: string | null, symlinkTarget?: string | null, repository?: string | null, gitStatus?: string | null } | null } | null };
+export type DevboxFileQuery = { __typename?: 'RootQueryType', devboxFile?: { __typename?: 'DevboxFile', content?: string | null, sha256?: string | null, truncated?: boolean | null, mimeType?: string | null, binary?: boolean | null, dataUrl?: string | null, entry?: { __typename?: 'DevboxFileEntry', path: string, name?: string | null, type?: string | null, size?: any | null, modifiedAt?: string | null, symlinkTarget?: string | null, repository?: string | null, gitStatus?: string | null } | null } | null };
 
 export type DevboxChangesQueryVariables = Exact<{
   instanceId: Scalars['ID']['input'];

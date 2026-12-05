@@ -576,6 +576,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :truncated, :boolean
     field :mime_type, :string
     field :binary,    :boolean
+    field :data_url,  :string, description: "a whole png, jpeg, gif or webp image as a data url, for showing it"
   end
 
   object :devbox_file_write do

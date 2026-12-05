@@ -615,13 +615,22 @@ func (t *tail) String() string {
 	return strings.TrimSpace(string(t.buf))
 }
 
+// PlaywrightOutputDir is where playwright-mcp writes screenshots, snapshots and traces, under the home: one place
+// for every session, rather than a .playwright-mcp under each session's working directory. The file tree shows it
+// though it's a dot directory (see files.VisibleDotDirs).
+const PlaywrightOutputDir = ".playwright-mcp"
+
 // PlaywrightMCP is the stdio MCP server entry that drives this browser, added to every session when the image
-// ships playwright-mcp.
-func (b *Browser) PlaywrightMCP(command string) map[string]any {
+// ships playwright-mcp. Its output goes to PlaywrightOutputDir under home, when there is one.
+func (b *Browser) PlaywrightMCP(command, home string) map[string]any {
+	args := []any{"--cdp-endpoint", fmt.Sprintf("http://127.0.0.1:%d", b.opts.CDPPort)}
+	if home != "" {
+		args = append(args, "--output-dir", filepath.Join(home, PlaywrightOutputDir))
+	}
 	return map[string]any{
 		"name":    "playwright",
 		"command": command,
-		"args":    []any{"--cdp-endpoint", fmt.Sprintf("http://127.0.0.1:%d", b.opts.CDPPort)},
+		"args":    args,
 		"env":     []any{},
 	}
 }

@@ -3193,6 +3193,9 @@ type DevboxFile {
   mimeType: String
 
   binary: Boolean
+
+  "a whole png, jpeg, gif or webp image as a data url, for showing it"
+  dataUrl: String
 }
 
 type DevboxFileWrite {

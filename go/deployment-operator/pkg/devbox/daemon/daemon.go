@@ -492,7 +492,7 @@ func (d *Daemon) extraMCPServers() []any {
 	if _, err := exec.LookPath(strings.Fields(cmd)[0]); err != nil {
 		return nil
 	}
-	return []any{d.browser.PlaywrightMCP(cmd)}
+	return []any{d.browser.PlaywrightMCP(cmd, d.cfg.Home)}
 }
 
 // launcher fetches subscription credentials before a harness starts.

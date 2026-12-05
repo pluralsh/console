@@ -354,6 +354,11 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
       do: {:ok, text_file(file)}
   end
 
+  # a whole raster image comes back as a data url the viewer can show; other binaries carry no content
+  @image_mime_types ~w(image/png image/jpeg image/gif image/webp)
+  defp text_file(%{binary: true, truncated: false, mime_type: mime, content: data} = file)
+       when mime in @image_mime_types and is_binary(data),
+    do: Map.merge(file, %{content: nil, data_url: "data:#{mime};base64,#{Base.encode64(data)}"})
   defp text_file(%{binary: true} = file), do: %{file | content: nil}
   defp text_file(%{content: content} = file) when is_binary(content) do
     case String.valid?(content) do

@@ -58,6 +58,8 @@ export type DevboxFileContent = {
   sha256?: Nullable<string>
   binary?: Nullable<boolean>
   truncated?: Nullable<boolean>
+  // a whole png, jpeg, gif or webp image, to show
+  dataUrl?: Nullable<string>
 }
 
 export type DevboxChangedFile = {
@@ -193,6 +195,7 @@ export function createWorkspaceApi(
         sha256: file.sha256,
         binary: file.binary,
         truncated: file.truncated,
+        dataUrl: file.dataUrl,
       }
     },
     writeFile: async (path, content, expectedSha256) => {

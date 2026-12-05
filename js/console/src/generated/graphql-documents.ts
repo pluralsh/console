@@ -4016,6 +4016,7 @@ export const DevboxFileFragmentDoc = /*#__PURE__*/ gql`
   truncated
   mimeType
   binary
+  dataUrl
 }
     ${DevboxFileEntryFragmentDoc}` as unknown as DocumentNode<Types.DevboxFileFragment, unknown>;
 export const DevboxFileChangeFragmentDoc = /*#__PURE__*/ gql`
