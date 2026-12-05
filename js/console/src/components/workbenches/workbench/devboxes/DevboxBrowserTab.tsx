@@ -14,7 +14,7 @@ import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { Body2P, CaptionP } from 'components/utils/typography/Text'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import styled, { ThemeProvider } from 'styled-components'
-import { DevboxUnavailable } from './DevboxUnavailable'
+import { DevboxNotRunning, DevboxUnavailable } from './DevboxUnavailable'
 import {
   devboxStreamSocketUrl,
   DevboxWorkspaceApi,
@@ -171,12 +171,14 @@ function ChromiumMark() {
 
 // the box's browser lives in the side panel, and can move to the main view and back
 export function DevboxBrowserView({
+  instanceId,
   api,
   live,
   placement,
   onMove,
   onPick,
 }: {
+  instanceId: string
   api: DevboxWorkspaceApi
   live: boolean
   placement: DevboxBrowserPlacement
@@ -188,14 +190,17 @@ export function DevboxBrowserView({
   if (!stream || !live)
     return (
       <DesktopChrome>
-        <DevboxUnavailable
-          title={stream ? "Instance isn't running" : 'Browser unavailable'}
-          message={
-            stream
-              ? 'Resume the instance to view its browser.'
-              : "Console doesn't serve devbox streams yet (openDevboxStream)."
-          }
-        />
+        {stream ? (
+          <DevboxNotRunning
+            instanceId={instanceId}
+            action="view its browser"
+          />
+        ) : (
+          <DevboxUnavailable
+            title="Browser unavailable"
+            message="The browser isn't available for this devbox yet."
+          />
+        )}
       </DesktopChrome>
     )
 
