@@ -289,17 +289,31 @@ defmodule Console.Plural.Queries do
     #{@incident_fragment}
   """
 
+  # licensing hinges on this query, so it must only ever use fields every deployed Plural api serves. Newer fields go
+  # in @account_q, which falls back to this whenever the api rejects it (see Console.Plural.Accounts.account/0)
+  @account_core_fields """
+    grandfatheredUntil
+    delinquentAt
+    availableFeatures { cd vpn userManagement audit databaseManagement }
+    subscription {
+      id
+      plan { id name period maximumClusters }
+    }
+  """
+
+  @account_core_q """
+    query {
+      account {
+        #{@account_core_fields}
+      }
+    }
+  """
+
   @account_q """
     query {
       account {
-        grandfatheredUntil
-        delinquentAt
+        #{@account_core_fields}
         cutoffAt
-        availableFeatures { cd vpn userManagement audit databaseManagement }
-        subscription {
-          id
-          plan { id name period maximumClusters }
-        }
       }
     }
   """
@@ -373,6 +387,8 @@ defmodule Console.Plural.Queries do
   def install_stack_mutation(), do: @install_stack
 
   def account_query(), do: @account_q
+
+  def account_core_query(), do: @account_core_q
 
   def repository_query(), do: @repo_q
 end

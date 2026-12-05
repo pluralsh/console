@@ -57,7 +57,9 @@ defmodule Console.Features do
     with :ignore <- check_license() do
       case Accounts.account() do
         {:ok, %Account{availableFeatures: %Features{} = feats} = account} -> {feats, account}
-        _ -> state
+        err ->
+          Logger.error "Failed to fetch Plural account, keeping last known features: #{inspect(err)}"
+          state
       end
     end
   end
