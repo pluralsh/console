@@ -13,6 +13,7 @@ on:
       - "js/documentation/**"
       - "js/biome.json"
       - "js/.oxlintrc.json"
+      - "js/scripts/**"
       - "js/package.json"
       - "js/yarn.lock"
   pull_request:
@@ -27,6 +28,7 @@ on:
       - "js/documentation/**"
       - "js/biome.json"
       - "js/.oxlintrc.json"
+      - "js/scripts/**"
       - "js/package.json"
       - "js/yarn.lock"
 
@@ -65,6 +67,7 @@ jobs:
       - run: yarn dedupe --check
       - run: yarn lint:biome --reporter=github
       - run: yarn lint:oxlint --format=github
+      - run: yarn lint:tokens
 
   test:
     needs: [vouch]

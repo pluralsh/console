@@ -1,0 +1,332 @@
+{
+  "console/src/GlobalStyle.test.tsx": {
+    "raw-color": 3
+  },
+  "console/src/components/ai/AINavIcon.tsx": {
+    "palette-color": 1
+  },
+  "console/src/components/ai/agent-runs/details/AgentRunDiff.tsx": {
+    "raw-typography": 6
+  },
+  "console/src/components/ai/agent-runs/details/AgentRunPanel.tsx": {
+    "palette-color": 2
+  },
+  "console/src/components/ai/agent-runs/details/AgentRunPatchView.tsx": {
+    "palette-color": 6,
+    "raw-typography": 6
+  },
+  "console/src/components/ai/chatbot/ChatMarkdown.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/ai/chatbot/ToolCallContent.tsx": {
+    "raw-typography": 4
+  },
+  "console/src/components/ai/chatbot/input/ChatInputClusterSelect.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/ai/chatbot/input/ChatInputSelectButton.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/ai/chatbot/input/autocomplete/MentionResults.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/ai/chatbot/input/autocomplete/PlrlChipMdRenderers.tsx": {
+    "raw-typography": 2
+  },
+  "console/src/components/ai/chatbot/input/autocomplete/SentinelChipTooltipLabel.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/ai/chatbot/multithread/MultiThreadViewerMessage.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/ai/common/AgentTodosTimeline.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/awaiting-review/StacksNavIcon.tsx": {
+    "palette-color": 1
+  },
+  "console/src/components/billing/BillingFeatureBlockBanner.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/cd/cluster/upgrade-plan/UpgradesConsolidatedTable.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/cd/logs/ChartRangeTooltip.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/cd/logs/LogLine.tsx": {
+    "raw-typography": 3
+  },
+  "console/src/components/cd/logs/LogsMetricsChart.tsx": {
+    "raw-color": 2,
+    "raw-typography": 4
+  },
+  "console/src/components/cd/pipelines/context/PipelineContextDetails.tsx": {
+    "raw-typography": 3
+  },
+  "console/src/components/cd/pipelines/nodes/PipelineBaseNode.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/cd/services/service/monitors/create-edit/ServiceMonitorPreview.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/cloud-setup/CloudSetupChecklist.tsx": {
+    "raw-color": 2
+  },
+  "console/src/components/cluster/ContainerStatuses.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/commandpalette/CommandPaletteDialog.tsx": {
+    "palette-color": 1
+  },
+  "console/src/components/component/info/common.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/cost-management/ProjectCostUsageSeries.tsx": {
+    "raw-color": 1
+  },
+  "console/src/components/cost-management/details/CostTimeSeriesGraph.tsx": {
+    "raw-color": 1
+  },
+  "console/src/components/help/DocSearchStyles.tsx": {
+    "raw-color": 13
+  },
+  "console/src/components/home/HomeFilterOptionCard.tsx": {
+    "raw-color": 6
+  },
+  "console/src/components/home/clusteroverview/ClusterHealthScoresHeatmapEmpty.tsx": {
+    "raw-typography": 2
+  },
+  "console/src/components/layout/PageSidebarNav.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/layout/PageToolbar.tsx": {
+    "raw-typography": 2
+  },
+  "console/src/components/layout/PanelRail.tsx": {
+    "palette-color": 1
+  },
+  "console/src/components/layout/Sidebar.tsx": {
+    "raw-typography": 2
+  },
+  "console/src/components/login/LoginFooter.tsx": {
+    "raw-typography": 2
+  },
+  "console/src/components/login/MobiusHero.tsx": {
+    "raw-color": 13,
+    "raw-typography": 2
+  },
+  "console/src/components/profile/SecurityAccess.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/profile/SecurityPassword.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/security/policies/AttachmentRuleCreateOrEdit.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/security/policies/PolicyCreateOrEdit.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/security/policies/policy/PolicyDetails.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/security/policies/policy/PolicyPanelHeader.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/settings/ai/AISettingsConfiguredProviders.tsx": {
+    "raw-color": 1
+  },
+  "console/src/components/stacks/StackActions.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/utils/AnsiText.tsx": {
+    "raw-color": 2
+  },
+  "console/src/components/utils/Chloropleth.tsx": {
+    "palette-color": 5,
+    "raw-color": 1
+  },
+  "console/src/components/utils/CountBadge.tsx": {
+    "palette-color": 2
+  },
+  "console/src/components/utils/EditableDiv.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/utils/GraphLegend.tsx": {
+    "raw-color": 1,
+    "raw-typography": 2
+  },
+  "console/src/components/utils/NivoLineForecastingLayer.tsx": {
+    "raw-color": 3
+  },
+  "console/src/components/utils/RadialBarChart.tsx": {
+    "raw-color": 27,
+    "raw-typography": 3
+  },
+  "console/src/components/utils/SkeletonLoaders.tsx": {
+    "raw-color": 6,
+    "raw-typography": 1
+  },
+  "console/src/components/utils/TooltipTime.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/utils/TreeMap.tsx": {
+    "raw-color": 15
+  },
+  "console/src/components/utils/UtilizationHeatmap.tsx": {
+    "raw-color": 1
+  },
+  "console/src/components/utils/charts.tsx": {
+    "raw-color": 1,
+    "raw-typography": 1
+  },
+  "console/src/components/utils/fileTree.tsx": {
+    "raw-typography": 4
+  },
+  "console/src/components/utils/reactflow/ReactFlowGraph.tsx": {
+    "palette-color": 1
+  },
+  "console/src/components/utils/sidebar/SidebarItem.tsx": {
+    "raw-color": 1
+  },
+  "console/src/components/utils/timerange/ChartRangeSelect.tsx": {
+    "raw-color": 2
+  },
+  "console/src/components/workbenches/WorkbenchesList.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/workbenches/common/TabLabelWithIndicatorDot.tsx": {
+    "palette-color": 1
+  },
+  "console/src/components/workbenches/common/WorkbenchBoard.tsx": {
+    "raw-typography": 3
+  },
+  "console/src/components/workbenches/common/WorkbenchDetailsView.tsx": {
+    "palette-color": 2
+  },
+  "console/src/components/workbenches/common/WorkbenchEvalGradeBadge.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/workbenches/common/WorkbenchLinkHoverCard.tsx": {
+    "palette-color": 1
+  },
+  "console/src/components/workbenches/common/WorkbenchStatCard.tsx": {
+    "raw-typography": 4
+  },
+  "console/src/components/workbenches/common/WorkbenchUsageChips.tsx": {
+    "raw-color": 2
+  },
+  "console/src/components/workbenches/common/evalGrade.ts": {
+    "raw-color": 10
+  },
+  "console/src/components/workbenches/tools/WorkbenchToolFormFields.tsx": {
+    "raw-typography": 3
+  },
+  "console/src/components/workbenches/workbench/WorkbenchAlertFlyover.tsx": {
+    "raw-typography": 3
+  },
+  "console/src/components/workbenches/workbench/WorkbenchModelSelector.tsx": {
+    "raw-typography": 3
+  },
+  "console/src/components/workbenches/workbench/WorkbenchPromptModeSelector/WorkbenchBudgetSpendCapWarning.tsx": {
+    "palette-color": 3
+  },
+  "console/src/components/workbenches/workbench/chatbots/ChatbotForm.tsx": {
+    "raw-typography": 2
+  },
+  "console/src/components/workbenches/workbench/create-edit/PluralSkillsSubStep.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/workbenches/workbench/create-edit/WorkbenchFormSteps.tsx": {
+    "raw-typography": 2
+  },
+  "console/src/components/workbenches/workbench/crons/CronScheduleForm.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/workbenches/workbench/devboxes/DevboxBrowserTab.tsx": {
+    "raw-color": 6
+  },
+  "console/src/components/workbenches/workbench/devboxes/DevboxChangesViewer.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/workbenches/workbench/devboxes/DevboxControlPanel.tsx": {
+    "palette-color": 1
+  },
+  "console/src/components/workbenches/workbench/devboxes/DevboxDiffTab.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/workbenches/workbench/devboxes/DevboxPromptPills.tsx": {
+    "palette-color": 1
+  },
+  "console/src/components/workbenches/workbench/devboxes/DevboxSuggestionMenu.tsx": {
+    "raw-typography": 2
+  },
+  "console/src/components/workbenches/workbench/devboxes/DevboxTerminalTab.tsx": {
+    "palette-color": 1
+  },
+  "console/src/components/workbenches/workbench/evals/WorkbenchEvals.tsx": {
+    "raw-typography": 2
+  },
+  "console/src/components/workbenches/workbench/job/WorkbenchJobActionDetails.tsx": {
+    "raw-typography": 3
+  },
+  "console/src/components/workbenches/workbench/job/WorkbenchJobActions.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/workbenches/workbench/job/WorkbenchJobActivityResults.tsx": {
+    "raw-typography": 2
+  },
+  "console/src/components/workbenches/workbench/job/WorkbenchJobEvalPromptCard.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/workbenches/workbench/job/WorkbenchJobKubeUpdateDiff.tsx": {
+    "palette-color": 2
+  },
+  "console/src/components/workbenches/workbench/job/WorkbenchJobPanel.tsx": {
+    "palette-color": 2
+  },
+  "console/src/components/workbenches/workbench/job/WorkbenchJobPromptQueue.tsx": {
+    "raw-typography": 2
+  },
+  "console/src/components/workbenches/workbench/job/WorkbenchJobResult.tsx": {
+    "raw-typography": 2
+  },
+  "console/src/components/workbenches/workbench/job/WorkbenchJobTraceTopology.tsx": {
+    "palette-color": 1
+  },
+  "console/src/components/workbenches/workbench/job/WorkbenchJobTraces.tsx": {
+    "raw-typography": 8
+  },
+  "console/src/components/workbenches/workbench/job/WorkbenchJobUsage.tsx": {
+    "palette-color": 1
+  },
+  "console/src/components/workbenches/workbench/job/workbenchJobTraceColors.ts": {
+    "raw-color": 5
+  },
+  "console/src/components/workbenches/workbench/job/workbenchJobTraceUtils.ts": {
+    "raw-color": 3
+  },
+  "console/src/components/workbenches/workbench/monitoring/DashboardTitleMenu.tsx": {
+    "raw-typography": 3
+  },
+  "console/src/components/workbenches/workbench/monitoring/WorkbenchDashboardPanels.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/workbenches/workbench/monitoring/WorkbenchMonitorDetail.tsx": {
+    "palette-color": 2,
+    "raw-typography": 11
+  },
+  "console/src/components/workbenches/workbench/monitoring/WorkbenchMonitoringSharePopover.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/workbenches/workbench/monitoring/WorkbenchMonitoringUpdatePanel.tsx": {
+    "raw-typography": 1
+  },
+  "console/src/components/workbenches/workbench/webhooks/WebhookTriggerForm.tsx": {
+    "raw-typography": 2
+  },
+  "console/src/utils/color.ts": {
+    "raw-color": 25
+  }
+}
