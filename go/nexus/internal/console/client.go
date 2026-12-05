@@ -152,8 +152,18 @@ func (c *client) ProxyAuthentication(ctx context.Context, token string) (bool, e
 	}
 
 	if reason := resp.GetPaymentRequired(); reason != "" {
-		c.logger.Debug("ProxyAuthentication denied, payment required", zap.String("reason", reason))
-		return false, &PaymentRequiredError{Reason: reason}
+		paymentRequired := &PaymentRequiredError{Reason: reason, Providers: resp.GetPaymentRequiredProviders()}
+		c.logger.Debug("ProxyAuthentication payment required",
+			zap.String("reason", reason),
+			zap.Strings("providers", paymentRequired.Providers),
+		)
+
+		// a per-provider cutoff still authenticates the token: it's enforced once the provider
+		// serving the request is known
+		if paymentRequired.PerProvider() {
+			return resp.Authenticated, paymentRequired
+		}
+		return false, paymentRequired
 	}
 
 	c.logger.Debug("ProxyAuthentication succeeded", zap.Bool("authenticated", resp.Authenticated))

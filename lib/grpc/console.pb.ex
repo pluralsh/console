@@ -240,6 +240,7 @@ defmodule Plrl.ProxyAuthenticationResponse do
 
   field :authenticated, 1, type: :bool
   field :paymentRequired, 2, proto3_optional: true, type: :string
+  field :paymentRequiredProviders, 3, repeated: true, type: :string
 end
 
 defmodule Plrl.VerifyClusterRequest do

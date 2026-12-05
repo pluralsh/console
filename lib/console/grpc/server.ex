@@ -49,10 +49,11 @@ defmodule Console.GRPC.Server do
       else: user_authentication(token)
   end
 
-  # nexus answers valid tokens with a 402 while Plural has cut off this cloud console's ai usage
+  # while Plural has cut off this cloud console's ai usage, tell nexus which providers spend Plural's tokens, so it can
+  # answer requests they'd serve with a 402, while requests using the customer's own credentials keep working
   defp billing_cutoff(%Plrl.ProxyAuthenticationResponse{authenticated: true} = resp) do
-    case Console.AI.Billing.allowed() do
-      {:error, reason} -> %{resp | authenticated: false, paymentRequired: reason}
+    case Console.AI.Billing.cutoff() do
+      {:error, reason, providers} -> %{resp | paymentRequired: reason, paymentRequiredProviders: providers}
       :ok -> resp
     end
   end

@@ -46,26 +46,11 @@ defmodule Console.AI.Billing do
   def cutoff_error(_), do: @trial_error
 
   @doc """
-  Whether any llm usage on this console is billed through Plural, ie it's a cloud console with at least one ai
-  provider still routed through Plural's ai proxy
-  """
-  @spec billable?() :: boolean
-  def billable?(), do: Console.cloud?() && proxied?(Settings.cached())
-
-  @doc """
   Whether usage served by the given provider (a console provider atom or a nexus/bifrost provider name) is billed
   through Plural, ie that provider's config is routed through Plural's ai proxy
   """
   @spec billable?(atom | binary | nil) :: boolean
   def billable?(provider), do: Console.cloud?() && proxied?(Settings.cached(), provider)
-
-  @doc """
-  Whether the ai settings route any provider's llm requests through Plural's ai proxy
-  """
-  @spec proxied?(DeploymentSettings.t | nil) :: boolean
-  def proxied?(%DeploymentSettings{ai: %{enabled: true}} = settings),
-    do: Enum.any?(@proxiable, &proxied?(settings, &1))
-  def proxied?(_), do: false
 
   @doc """
   Whether the given provider's config routes its llm requests through Plural's ai proxy
@@ -143,30 +128,29 @@ defmodule Console.AI.Billing do
   defp first_delivery?(_), do: true
 
   @doc """
-  Whether Plural has cut off this console's ai usage for exhausting its trial
+  Which providers nexus must refuse while Plural has cut off this console's ai usage: the (bifrost-named) providers
+  routed through Plural's ai proxy, with the reason.  Nexus only learns which provider serves a request after
+  authenticating it, so it enforces this per request, and requests served with the customer's own credentials keep
+  working.  Plural cuts off an account when it exhausts its trial usage without enabling billing, or stays delinquent
+  past its grace period.
   """
-  @spec cutoff?() :: boolean
-  def cutoff?(), do: match?({:error, _}, allowed())
-
-  @doc """
-  Whether ai usage is allowed, or why it's refused.  Plural cuts off an account's ai usage when it exhausts its trial
-  usage without enabling billing, or when it stays delinquent past its grace period.
-  """
-  @spec allowed() :: :ok | Console.error
-  def allowed() do
-    case billable?() do
-      true -> check_cutoff()
+  @spec cutoff() :: :ok | {:error, binary, [binary]}
+  def cutoff() do
+    with true <- Console.cloud?(),
+         [_ | _] = providers <- proxied_providers(Settings.cached()),
+         {:error, reason} <- check_cutoff() do
+      {:error, reason, providers}
+    else
       _ -> :ok
     end
   end
 
   @doc """
-  Whether a call through the given provider client is allowed.  Only clients that spend Plural's tokens are refused
-  on cutoff: those sent straight to Plural's ai proxy, and nexus, which may route to it.  Clients using a customer's
-  own credentials keep working.
+  Whether a call through the given provider client is allowed.  Only clients sent straight to Plural's ai proxy are
+  refused on cutoff, so clients using a customer's own credentials keep working.  Calls through nexus aren't refused
+  here, since nexus enforces the cutoff itself once it knows which provider serves the request.
   """
   @spec allowed(struct) :: :ok | Console.error
-  def allowed(%Console.AI.Nexus{}), do: allowed()
   def allowed(%{base_url: url}) do
     case Console.cloud?() && proxy_url?(url) do
       true -> check_cutoff()
@@ -174,6 +158,15 @@ defmodule Console.AI.Billing do
     end
   end
   def allowed(_), do: :ok
+
+  # bifrost names for the providers routed through Plural's ai proxy
+  defp proxied_providers(%DeploymentSettings{ai: %{enabled: true}} = settings) do
+    @bifrost_providers
+    |> Enum.filter(fn {name, key} -> name != "openai_compatible" && proxied?(settings, key) end)
+    |> Enum.map(&elem(&1, 0))
+    |> Enum.sort()
+  end
+  defp proxied_providers(_), do: []
 
   defp check_cutoff() do
     case account() do

@@ -1099,8 +1099,12 @@ type ProxyAuthenticationResponse struct {
 	// Set when the token is valid but ai usage is blocked, eg a Plural Cloud trial that has
 	// exhausted its usage.  Nexus answers these with a 402 and this reason.
 	PaymentRequired *string `protobuf:"bytes,2,opt,name=paymentRequired,proto3,oneof" json:"paymentRequired,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The providers (bifrost names) paymentRequired applies to: nexus only refuses requests those
+	// providers would serve, so requests using the customer's own credentials keep working.  When
+	// empty, paymentRequired refuses the token outright.
+	PaymentRequiredProviders []string `protobuf:"bytes,3,rep,name=paymentRequiredProviders,proto3" json:"paymentRequiredProviders,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *ProxyAuthenticationResponse) Reset() {
@@ -1145,6 +1149,13 @@ func (x *ProxyAuthenticationResponse) GetPaymentRequired() string {
 		return *x.PaymentRequired
 	}
 	return ""
+}
+
+func (x *ProxyAuthenticationResponse) GetPaymentRequiredProviders() []string {
+	if x != nil {
+		return x.PaymentRequiredProviders
+	}
+	return nil
 }
 
 // Fetches the cluster associated with a cluster deploy token.
@@ -1819,10 +1830,11 @@ const file_console_proto_rawDesc = "" +
 	"\x06_proxyB\x10\n" +
 	"\x0e_decisionModel\"2\n" +
 	"\x1aProxyAuthenticationRequest\x12\x14\n" +
-	"\x05token\x18\x01 \x01(\tR\x05token\"\x86\x01\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\"\xc2\x01\n" +
 	"\x1bProxyAuthenticationResponse\x12$\n" +
 	"\rauthenticated\x18\x01 \x01(\bR\rauthenticated\x12-\n" +
-	"\x0fpaymentRequired\x18\x02 \x01(\tH\x00R\x0fpaymentRequired\x88\x01\x01B\x12\n" +
+	"\x0fpaymentRequired\x18\x02 \x01(\tH\x00R\x0fpaymentRequired\x88\x01\x01\x12:\n" +
+	"\x18paymentRequiredProviders\x18\x03 \x03(\tR\x18paymentRequiredProvidersB\x12\n" +
 	"\x10_paymentRequired\",\n" +
 	"\x14VerifyClusterRequest\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\";\n" +

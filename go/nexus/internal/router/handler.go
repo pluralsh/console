@@ -33,9 +33,11 @@ func NewHandler(consoleClient console.Client) (*Handler, error) {
 	tokenCache := tokenexchange.NewCacheWithHTTPClient(tokenHTTP)
 	account := NewAccount(consoleClient, tokenCache)
 
+	// refuse calls to providers spending Plural's tokens while Console reports a billing cutoff
+	plugins := []schemas.LLMPlugin{usage.NewCutoffPlugin()}
+
 	// meter every proxied llm call, so Console can bill it when it's spending Plural's tokens
 	var meter *usage.Meter
-	var plugins []schemas.LLMPlugin
 	if reporter, ok := consoleClient.(console.UsageReporter); ok {
 		meter = usage.NewMeter(reporter, usage.DefaultInterval)
 		plugins = append(plugins, usage.NewPlugin(meter))

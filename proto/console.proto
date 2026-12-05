@@ -129,6 +129,10 @@ message ProxyAuthenticationResponse {
   // Set when the token is valid but ai usage is blocked, eg a Plural Cloud trial that has
   // exhausted its usage.  Nexus answers these with a 402 and this reason.
   optional string paymentRequired = 2;
+  // The providers (bifrost names) paymentRequired applies to: nexus only refuses requests those
+  // providers would serve, so requests using the customer's own credentials keep working.  When
+  // empty, paymentRequired refuses the token outright.
+  repeated string paymentRequiredProviders = 3;
 }
 
 // Fetches the cluster associated with a cluster deploy token.

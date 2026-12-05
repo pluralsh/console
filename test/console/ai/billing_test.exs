@@ -30,26 +30,26 @@ defmodule Console.AI.BillingTest do
     bedrock: %{model_id: "anthropic.claude-sonnet-4-5-20250929-v1:0"}
   }}
 
-  describe "#billable?/0" do
+  describe "#billable?/1" do
     test "cloud consoles routed through the plural ai proxy are billable" do
       stub(Console, :cloud?, fn -> true end)
       stub(Settings, :cached, fn -> @proxied end)
 
-      assert Billing.billable?()
+      assert Billing.billable?("openai")
     end
 
     test "cloud consoles with their own ai provider are not billable" do
       stub(Console, :cloud?, fn -> true end)
       stub(Settings, :cached, fn -> @byok end)
 
-      refute Billing.billable?()
+      refute Billing.billable?("openai")
     end
 
     test "self-hosted consoles are not billable" do
       stub(Console, :cloud?, fn -> false end)
       stub(Settings, :cached, fn -> @proxied end)
 
-      refute Billing.billable?()
+      refute Billing.billable?("openai")
     end
   end
 
@@ -142,26 +142,26 @@ defmodule Console.AI.BillingTest do
     end
   end
 
-  describe "#allowed/0" do
-    test "it refuses ai usage when plural has cut off the account" do
+  describe "#cutoff/0" do
+    test "it lists the proxied providers when plural has cut off the account" do
       stub(Console, :cloud?, fn -> true end)
-      stub(Settings, :cached, fn -> @proxied end)
+      stub(Settings, :cached, fn -> @mixed end)
       stub(Console.Features, :account, fn -> %Console.Plural.Account{cutoffAt: "2026-11-30T00:00:00Z"} end)
 
-      {:error, msg} = Billing.allowed()
+      # only proxied openai, not the customer's own anthropic or bedrock
+      {:error, msg, ["openai"]} = Billing.cutoff()
       assert msg =~ "trial ai usage"
     end
 
-    test "it refuses ai usage for delinquent accounts" do
+    test "it explains delinquent cutoffs" do
       stub(Console, :cloud?, fn -> true end)
       stub(Settings, :cached, fn -> @proxied end)
       stub(Console.Features, :account, fn ->
         %Console.Plural.Account{cutoffAt: "2026-11-30T00:00:00Z", delinquentAt: "2026-11-16T00:00:00Z"}
       end)
 
-      {:error, msg} = Billing.allowed()
+      {:error, msg, _} = Billing.cutoff()
       assert msg =~ "unpaid invoices"
-      assert Billing.cutoff?()
     end
 
     test "it allows ai usage for accounts that are not cut off" do
@@ -169,7 +169,7 @@ defmodule Console.AI.BillingTest do
       stub(Settings, :cached, fn -> @proxied end)
       stub(Console.Features, :account, fn -> %Console.Plural.Account{} end)
 
-      :ok = Billing.allowed()
+      :ok = Billing.cutoff()
     end
 
     test "it fails open if the account poll is unavailable" do
@@ -177,15 +177,23 @@ defmodule Console.AI.BillingTest do
       stub(Settings, :cached, fn -> @proxied end)
       stub(Console.Features, :account, fn -> exit(:timeout) end)
 
-      :ok = Billing.allowed()
+      :ok = Billing.cutoff()
     end
 
-    test "cutoffs are ignored when not billable" do
+    test "cutoffs are ignored when no provider is proxied" do
       stub(Console, :cloud?, fn -> true end)
       stub(Settings, :cached, fn -> @byok end)
       stub(Console.Features, :account, fn -> %Console.Plural.Account{cutoffAt: "2026-11-30T00:00:00Z"} end)
 
-      :ok = Billing.allowed()
+      :ok = Billing.cutoff()
+    end
+
+    test "cutoffs are ignored on self-hosted consoles" do
+      stub(Console, :cloud?, fn -> false end)
+      stub(Settings, :cached, fn -> @proxied end)
+      stub(Console.Features, :account, fn -> %Console.Plural.Account{cutoffAt: "2026-11-30T00:00:00Z"} end)
+
+      :ok = Billing.cutoff()
     end
   end
 
@@ -201,8 +209,8 @@ defmodule Console.AI.BillingTest do
       {:error, _} = Billing.allowed(%Console.AI.OpenAI{base_url: "http://ai-proxy.ai-proxy:8000/openai/v1"})
     end
 
-    test "it refuses nexus when cut off, since it may route to the proxy" do
-      {:error, _} = Billing.allowed(%Console.AI.Nexus{})
+    test "it leaves nexus to enforce the cutoff per provider" do
+      :ok = Billing.allowed(%Console.AI.Nexus{url: "http://nexus:8080"})
     end
 
     test "it allows clients using the customer's own credentials when cut off" do

@@ -100,12 +100,10 @@ defmodule ConsoleWeb.AIController do
 
   def verify(conn, _) do
     with [token | _] <- get_req_header(conn, "authorization"),
-         :ok <- verify_token(extract(token)),
-         {:billing, :ok} <- {:billing, Console.AI.Billing.allowed()} do
+         :ok <- verify_token(extract(token)) do
       conn
     else
       {:error, "workbench budget is exhausted" = msg} -> send_resp(conn, 402, msg) |> halt()
-      {:billing, {:error, msg}} -> send_resp(conn, 402, msg) |> halt()
       _ -> send_resp(conn, 401, "unauthenticated") |> halt()
     end
   end

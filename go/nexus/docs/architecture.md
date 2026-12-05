@@ -30,8 +30,12 @@ Client
 Every AI request requires an `Authorization: Bearer <token>` header. Tokens are validated on
 request by Console gRPC (`ProxyAuthentication`) with no local cache.
 
-A valid token can still be refused with `402 Payment Required` when Console reports `paymentRequired`
-on the authentication response, eg a Plural Cloud trial that has exhausted its AI usage.
+Console reports `paymentRequired` on the authentication response while Plural has cut off a Plural
+Cloud console's AI usage (eg a trial that has exhausted its usage), along with
+`paymentRequiredProviders`: the providers spending Plural's tokens. The token still authenticates,
+and the `plural-billing-cutoff` Bifrost plugin answers attempts those providers would serve with
+`402 Payment Required`, so requests (and fallbacks) using the customer's own credentials keep
+working. If no providers are listed, the token itself is refused with a 402.
 
 ### Usage Metering
 

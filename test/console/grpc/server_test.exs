@@ -24,15 +24,26 @@ defmodule Console.GRPC.ServerTest do
       refute Server.proxy_authentication(%Plrl.ProxyAuthenticationRequest{token: token}, nil).authenticated
     end
 
-    test "it requires payment for valid tokens while plural has cut off ai usage" do
-      expect(Console.AI.Billing, :allowed, fn -> {:error, "enable billing"} end)
+    test "it lists the cut off providers for valid tokens while plural has cut off ai usage" do
+      expect(Console.AI.Billing, :cutoff, fn -> {:error, "enable billing", ["openai"]} end)
       inst = insert(:devbox_instance)
       {:ok, token, _} = Console.Devboxes.Credentials.mint_ai_proxy_token(inst)
 
       resp = Server.proxy_authentication(%Plrl.ProxyAuthenticationRequest{token: token}, nil)
 
-      refute resp.authenticated
+      # the token still authenticates: nexus refuses only requests the cut off providers would serve
+      assert resp.authenticated
       assert resp.paymentRequired == "enable billing"
+      assert resp.paymentRequiredProviders == ["openai"]
+    end
+
+    test "it doesn't report cutoffs for invalid tokens" do
+      reject(Console.AI.Billing, :cutoff, 0)
+
+      resp = Server.proxy_authentication(%Plrl.ProxyAuthenticationRequest{token: "bogus"}, nil)
+
+      refute resp.authenticated
+      refute resp.paymentRequired
     end
   end
 

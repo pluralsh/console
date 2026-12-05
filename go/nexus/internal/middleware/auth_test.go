@@ -306,3 +306,52 @@ func TestAuth_PaymentRequired(t *testing.T) {
 	assert.Equal(t, http.StatusPaymentRequired, rec.Code)
 	assert.Contains(t, rec.Body.String(), "enable billing to continue using ai")
 }
+
+// TestAuth_PerProviderPaymentRequired tests that a cutoff scoped to some providers still authenticates
+// the token, leaving enforcement to the bifrost cutoff plugin via the request context
+func TestAuth_PerProviderPaymentRequired(t *testing.T) {
+	authenticator := &mockAuthenticator{
+		authenticated: true,
+		err:           &console.PaymentRequiredError{Reason: "enable billing", Providers: []string{"openai"}},
+	}
+
+	called := false
+	handler := Auth(authenticator)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		paymentRequired := console.PaymentRequiredFrom(r.Context())
+		require.NotNil(t, paymentRequired)
+		assert.True(t, paymentRequired.Blocks("openai"))
+		assert.False(t, paymentRequired.Blocks("anthropic"))
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest("POST", "/v1/chat/completions", nil)
+	req.Header.Set("Authorization", "Bearer test-token")
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	assert.True(t, called)
+	assert.Equal(t, http.StatusOK, rec.Code)
+}
+
+// TestAuth_PerProviderPaymentRequiredInvalidToken tests that a per-provider cutoff doesn't
+// authenticate an otherwise invalid token
+func TestAuth_PerProviderPaymentRequiredInvalidToken(t *testing.T) {
+	authenticator := &mockAuthenticator{
+		authenticated: false,
+		err:           &console.PaymentRequiredError{Reason: "enable billing", Providers: []string{"openai"}},
+	}
+
+	handler := Auth(authenticator)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("handler should not be called for an invalid token")
+	}))
+
+	req := httptest.NewRequest("POST", "/v1/chat/completions", nil)
+	req.Header.Set("Authorization", "Bearer test-token")
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+}
