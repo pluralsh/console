@@ -282,7 +282,7 @@ func (idx *FileIndex) search(root, q string, hidden bool, limit int) ([]match, b
 	var walk func(n *indexNode, pm uint64, inRepo bool)
 	walk = func(n *indexNode, pm uint64, inRepo bool) {
 		for _, c := range n.children {
-			if !hidden && !inRepo && strings.HasPrefix(c.name, ".") {
+			if !hidden && !inRepo && concealed(c.name) {
 				continue
 			}
 			cm := pm | c.own
@@ -336,7 +336,7 @@ func (idx *FileIndex) children(dir string, hidden bool, limit int) (entries []*d
 	hidden = hidden || n.inRepo()
 	prefix := n.path()
 	for _, c := range n.children {
-		if !c.entry || c.name == gitDir || (!hidden && strings.HasPrefix(c.name, ".")) {
+		if !c.entry || c.name == gitDir || (!hidden && concealed(c.name)) {
 			continue
 		}
 		if len(entries) >= limit {

@@ -2,9 +2,9 @@
 
 Installs [Agent Substrate](https://github.com/agent-substrate/substrate) from the
 `ghcr.io/pluralsh/substrate/<image>:<tag>` images of Plural's fork
-([pluralsh/substrate](https://github.com/pluralsh/substrate), upstream's release branch plus privileged
-actors), rendering what `ate-setup` applies from `manifests/ate-install` plus the secrets and config it
-generates imperatively. The default `appVersion` is **v1.0.1-plural.4**.
+([pluralsh/substrate](https://github.com/pluralsh/substrate), upstream's main branch plus privileged
+actors and virtio-blk volumes, on its `plural/main` branch), rendering what `ate-setup` applies from `manifests/ate-install` plus the secrets and config it
+generates imperatively. The default `appVersion` is **v1.1.0-0.plural.1**.
 
 It installs:
 

@@ -7,6 +7,7 @@ package main
 import (
 	"bufio"
 	"context"
+	_ "embed"
 	"fmt"
 	"io"
 	iofs "io/fs"
@@ -34,6 +35,12 @@ const (
 	maxAssetBytes int64 = 8 << 30
 )
 
+// upperDiskImage is Substrate's cmd/ate-setup/internal/steps/upper-disk.ext4.zst, the empty ext4 image the
+// RootfsUpperDisks preview gate copies for each container. It is the same for every arch.
+//
+//go:embed upper-disk.ext4.zst
+var upperDiskImage []byte
+
 func cloudHypervisorAssetName(arch string) (string, error) {
 	switch arch {
 	case "arm64":
@@ -45,8 +52,8 @@ func cloudHypervisorAssetName(arch string) (string, error) {
 	}
 }
 
-// assemble downloads the Kata static release and Cloud Hypervisor for arch into outDir, leaving the four files of
-// assetFiles there.
+// assemble downloads the Kata static release and Cloud Hypervisor for arch into outDir and writes the upper disk image
+// beside them, leaving the files of assetFiles there.
 func assemble(ctx context.Context, releaseBaseURL, outDir, arch, kataVer, chVer string) error {
 	chAsset, err := cloudHypervisorAssetName(arch)
 	if err != nil {
@@ -73,6 +80,9 @@ func assemble(ctx context.Context, releaseBaseURL, outDir, arch, kataVer, chVer 
 		return err
 	}
 	if err := os.Rename(chTmp, filepath.Join(outDir, "cloud-hypervisor")); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(outDir, upperDiskFile), upperDiskImage, 0o644); err != nil {
 		return err
 	}
 

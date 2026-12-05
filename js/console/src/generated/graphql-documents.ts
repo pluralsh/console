@@ -3535,6 +3535,9 @@ export const DevboxInstanceTinyFragmentDoc = /*#__PURE__*/ gql`
   suspendedAt
   lastActivityAt
   viewerCount
+  summary
+  shortSummary
+  summarizedAt
   devbox {
     id
     name
@@ -3925,6 +3928,8 @@ export const DevboxInteractionFragmentDoc = /*#__PURE__*/ gql`
 export const DevboxInstanceFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxInstance on DevboxInstance {
   ...DevboxInstanceTiny
+  crashedAt
+  crashReason
   configOptions
   maxRunningThreads
   templateRevision
@@ -4013,6 +4018,7 @@ export const DevboxFileFragmentDoc = /*#__PURE__*/ gql`
   truncated
   mimeType
   binary
+  dataUrl
 }
     ${DevboxFileEntryFragmentDoc}` as unknown as DocumentNode<Types.DevboxFileFragment, unknown>;
 export const DevboxFileChangeFragmentDoc = /*#__PURE__*/ gql`
@@ -9984,13 +9990,15 @@ export const AgentCredentialsDocument = /*#__PURE__*/ gql`
 }
     ${AgentCredentialFragmentDoc}` as unknown as DocumentNode<Types.AgentCredentialsQuery, Types.AgentCredentialsQueryVariables>;
 export const OpenDevboxStreamDocument = /*#__PURE__*/ gql`
-    mutation OpenDevboxStream($instanceId: ID!, $kind: DevboxStreamKind!, $terminalId: String, $port: Int, $url: String) {
+    mutation OpenDevboxStream($instanceId: ID!, $kind: DevboxStreamKind!, $terminalId: String, $port: Int, $url: String, $cols: Int, $rows: Int) {
   openDevboxStream(
     instanceId: $instanceId
     kind: $kind
     terminalId: $terminalId
     port: $port
     url: $url
+    cols: $cols
+    rows: $rows
   ) {
     ...DevboxStream
   }
@@ -10095,6 +10103,13 @@ export const ResumeDevboxInstanceDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxInstanceTinyFragmentDoc}` as unknown as DocumentNode<Types.ResumeDevboxInstanceMutation, Types.ResumeDevboxInstanceMutationVariables>;
+export const SummarizeDevboxInstanceDocument = /*#__PURE__*/ gql`
+    mutation SummarizeDevboxInstance($id: ID!) {
+  summarizeDevboxInstance(id: $id) {
+    ...DevboxInstanceTiny
+  }
+}
+    ${DevboxInstanceTinyFragmentDoc}` as unknown as DocumentNode<Types.SummarizeDevboxInstanceMutation, Types.SummarizeDevboxInstanceMutationVariables>;
 export const PingDevboxInstanceDocument = /*#__PURE__*/ gql`
     mutation PingDevboxInstance($id: ID!) {
   pingDevboxInstance(id: $id) {

@@ -5,6 +5,7 @@ import (
 
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -69,10 +70,76 @@ func TestDevboxHomeVolumeSource(t *testing.T) {
 		g.Expect(devboxTemplateNeedsPreview(&ateapi.ActorTemplate{Volumes: []*ateapi.Volume{vol}})).To(BeTrue())
 	})
 
+	t.Run("a Block home attaches as a block device by default, on the default microvm pool", func(t *testing.T) {
+		g := NewWithT(t)
+		vol := devboxHomeVolumeSource(&v1alpha1.DevboxRunner{})
+		g.Expect(vol.External.GetTemplate().GetVolumeMode()).To(Equal(ateapi.ExternalVolumeMode_EXTERNAL_VOLUME_MODE_BLOCK))
+	})
+
+	t.Run("volumeMode Filesystem keeps a microvm Block home on the node's filesystem", func(t *testing.T) {
+		g := NewWithT(t)
+		runner := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{
+			Home: &v1alpha1.DevboxHome{VolumeMode: lo.ToPtr(v1alpha1.DevboxHomeVolumeFilesystem)},
+		}}
+		vol := devboxHomeVolumeSource(runner)
+		g.Expect(vol.External.GetTemplate().GetVolumeMode()).To(Equal(ateapi.ExternalVolumeMode_EXTERNAL_VOLUME_MODE_UNSPECIFIED))
+	})
+
+	t.Run("a gvisor pool's Block home is always a filesystem", func(t *testing.T) {
+		g := NewWithT(t)
+		runner := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{
+			WorkerPool: &v1alpha1.DevboxWorkerPool{SandboxClass: lo.ToPtr(v1alpha1.DevboxSandboxGVisor)},
+		}}
+		vol := devboxHomeVolumeSource(runner)
+		g.Expect(vol.External.GetTemplate().GetVolumeMode()).To(Equal(ateapi.ExternalVolumeMode_EXTERNAL_VOLUME_MODE_UNSPECIFIED))
+	})
+
+	t.Run("volumeMode Block attaches a Block home as a block device", func(t *testing.T) {
+		g := NewWithT(t)
+		vol := devboxHomeVolumeSource(blockDeviceHomeRunner())
+		g.Expect(vol.External.GetTemplate().GetVolumeMode()).To(Equal(ateapi.ExternalVolumeMode_EXTERNAL_VOLUME_MODE_BLOCK))
+		g.Expect(vol.External.GetTemplate().GetStorageClassName()).To(Equal(v1alpha1.DevboxDefaultBlockStorageClass))
+	})
+
+	t.Run("volumeMode Block is ignored on other storage", func(t *testing.T) {
+		g := NewWithT(t)
+		runner := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{Home: &v1alpha1.DevboxHome{
+			Storage:    lo.ToPtr(v1alpha1.DevboxHomeZeroFS),
+			VolumeMode: lo.ToPtr(v1alpha1.DevboxHomeVolumeBlock),
+		}}}
+		vol := devboxHomeVolumeSource(runner)
+		g.Expect(vol.External.GetTemplate().GetVolumeMode()).To(Equal(ateapi.ExternalVolumeMode_EXTERNAL_VOLUME_MODE_UNSPECIFIED))
+	})
+
 	t.Run("a durable dir home needs no preview", func(t *testing.T) {
 		g := NewWithT(t)
 		g.Expect(devboxTemplateNeedsPreview(&ateapi.ActorTemplate{Volumes: []*ateapi.Volume{devboxHomeVolumeSource(snapshotHomeRunner())}})).To(BeFalse())
 	})
+}
+
+func blockDeviceHomeRunner() *v1alpha1.DevboxRunner {
+	return &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{
+		Home:       &v1alpha1.DevboxHome{VolumeMode: lo.ToPtr(v1alpha1.DevboxHomeVolumeBlock)},
+		WorkerPool: &v1alpha1.DevboxWorkerPool{SandboxClass: lo.ToPtr(v1alpha1.DevboxSandboxMicroVM)},
+	}}
+}
+
+// Substrate grants microVM workers the block volume slots with /dev/kvm, so switching a runner's homes between
+// filesystem and block mode never rolls its workers.
+func TestDevboxWorkerPoolTemplateIgnoresHomeVolumeMode(t *testing.T) {
+	g := NewWithT(t)
+	resources := &corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2Gi")}}
+	filesystem := blockDeviceHomeRunner()
+	filesystem.Spec.Home.VolumeMode = lo.ToPtr(v1alpha1.DevboxHomeVolumeFilesystem)
+	filesystem.Spec.WorkerPool.Resources = resources
+	block := blockDeviceHomeRunner()
+	block.Spec.WorkerPool.Resources = resources
+
+	want, err := devboxWorkerPoolTemplate(filesystem, "")
+	g.Expect(err).NotTo(HaveOccurred())
+	got, err := devboxWorkerPoolTemplate(block, "")
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(got).To(Equal(want))
 }
 
 func TestDevboxSystemEnv(t *testing.T) {
@@ -128,7 +195,10 @@ func TestDevboxSystemEnv(t *testing.T) {
 	t.Run("leaves Docker's image alone on gVisor boxes and where spec.env places it", func(t *testing.T) {
 		g := NewWithT(t)
 		snapshot := &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeSnapshot)}
-		gvisor := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{Home: snapshot}}
+		gvisor := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{
+			Home:       snapshot,
+			WorkerPool: &v1alpha1.DevboxWorkerPool{SandboxClass: lo.ToPtr(v1alpha1.DevboxSandboxGVisor)},
+		}}
 		g.Expect(devboxSystemEnv(gvisor, "{}", substrateFeatures{})).NotTo(ContainElement(HaveField("Name", devboxDockerDiskGBEnv)))
 		placed := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{
 			Home:       snapshot,
@@ -144,11 +214,12 @@ func TestDevboxSystemEnv(t *testing.T) {
 			env, _ := lo.Find(devboxSystemEnv(runner, "{}", substrateFeatures{}), func(e *ateapi.EnvVar) bool { return e.GetName() == devboxSandboxClassEnv })
 			return env
 		}
-		g.Expect(classEnv(&v1alpha1.DevboxRunner{}).GetValue()).To(Equal("gvisor"))
-		microvm := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{WorkerPool: &v1alpha1.DevboxWorkerPool{
-			SandboxClass: lo.ToPtr(v1alpha1.DevboxSandboxMicroVM),
+		// microvm when the runner doesn't say
+		g.Expect(classEnv(&v1alpha1.DevboxRunner{}).GetValue()).To(Equal("microvm"))
+		gvisor := &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{WorkerPool: &v1alpha1.DevboxWorkerPool{
+			SandboxClass: lo.ToPtr(v1alpha1.DevboxSandboxGVisor),
 		}}}
-		g.Expect(classEnv(microvm).GetValue()).To(Equal("microvm"))
+		g.Expect(classEnv(gvisor).GetValue()).To(Equal("gvisor"))
 	})
 
 	t.Run("tells the docker wrapper the box is privileged", func(t *testing.T) {

@@ -231,6 +231,24 @@ defmodule Console.GraphQl.Deployments.GitMutationsTest do
       assert pr["url"] == "https://github.com/pr/url"
       assert pr["title"] == pra.title
     end
+
+    test "an invalid input validation regex is reported, not \"unknown error\"" do
+      user = insert(:user)
+      # saved before Configuration rejected invalid regexes (insert skips the changeset), as a user's was
+      pra = insert(:pr_automation,
+        create_bindings: [%{user_id: user.id}],
+        configuration: [%{name: "image", type: :string, validation: %{regex: "(image: (.*)"}}]
+      )
+
+      {:ok, %{errors: [%{message: message}]}} = run_query("""
+        mutation Create($id: ID!, $ctx: Json!, $branch: String!) {
+          createPullRequest(id: $id, branch: $branch, context: $ctx) { id }
+        }
+      """, %{"id" => pra.id, "branch" => "pr-test", "ctx" => Jason.encode!(%{"image" => "nginx"})}, %{current_user: user})
+
+      refute message =~ "unknown error"
+      assert message =~ ~s|field "image" has an invalid validation regex (image: (.*)|
+    end
   end
 
   describe "createPullRequestPointer" do

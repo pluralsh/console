@@ -70,6 +70,7 @@ spec:
       labels:
         app: rustfs
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -141,6 +142,7 @@ metadata:
   labels:
     app: rustfs-bucket-init
 spec:
+  automountServiceAccountToken: false
   restartPolicy: OnFailure
   securityContext:
     runAsNonRoot: true

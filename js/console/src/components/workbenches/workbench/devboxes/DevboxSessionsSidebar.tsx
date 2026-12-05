@@ -12,7 +12,6 @@ import { GqlError } from 'components/utils/Alert'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import {
   DevboxForegroundState,
-  DevboxInstanceStatus,
   DevboxInstanceTinyFragment,
   useDevboxInstanceQuery,
   useWorkbenchDevboxInstancesQuery,
@@ -24,10 +23,11 @@ import {
   WORKBENCH_DEVBOX_POSITION_QUERY_PARAM,
   WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
-import styled, { DefaultTheme, useTheme } from 'styled-components'
+import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
 import { mapExistingNodes } from 'utils/graphql'
 import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
+import { DevboxInstanceStatusIcon } from './DevboxInstanceStatusIcon'
 import { DevboxThreadList } from './DevboxThreadList'
 import { buildThreadTree, NEW_SESSION, selectedThread } from './devboxThreads'
 import { DevboxTimelineStoreApi } from './useDevboxTimeline'
@@ -38,6 +38,7 @@ export const DEVBOX_SESSIONS_SIDEBAR_WIDTH = 280
 export const DEVBOX_HEADER_HEIGHT = PAGE_TOOLBAR_HEIGHT
 
 export const DEVBOX_SWITCHER_PAGE_SIZE = 100
+const DEVBOX_SWITCHER_DROPDOWN_WIDTH = 360
 
 // live instances first, ended ones last
 const rank = (i: DevboxInstanceTinyFragment) =>
@@ -88,7 +89,6 @@ function InstanceSwitcher({
   workbenchId: string
   instanceId: Nullable<string>
 }) {
-  const theme = useTheme()
   const navigate = useNavigate()
   const { data, error, refetch } = useWorkbenchDevboxInstancesQuery({
     variables: { id: workbenchId, first: DEVBOX_SWITCHER_PAGE_SIZE },
@@ -117,10 +117,10 @@ function InstanceSwitcher({
       <Select
         label="Select an instance"
         size="small"
+        // wider than the sidebar, so each instance's short summary has room to read
+        width={DEVBOX_SWITCHER_DROPDOWN_WIDTH}
         selectedKey={instanceId ?? null}
-        leftContent={
-          current && <StatusDotSC $color={statusColor(theme, current)} />
-        }
+        leftContent={current && <DevboxInstanceStatusIcon instance={current} />}
         onSelectionChange={(key) =>
           navigate(
             getWorkbenchDevboxInstanceAbsPath({
@@ -149,14 +149,18 @@ function InstanceSwitcher({
           <ListBoxItem
             key={i.id}
             label={i.name || i.id.slice(0, 8)}
-            description={[
-              i.devbox?.name,
-              i.status.toLowerCase(),
-              fromNow(i.lastActivityAt ?? i.insertedAt),
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-            leftContent={<StatusDotSC $color={statusColor(theme, i)} />}
+            // the status is the icon's; the summary says what the box is doing
+            description={
+              <>
+                {i.shortSummary && (
+                  <SummarySC title={i.shortSummary}>{i.shortSummary}</SummarySC>
+                )}
+                {[i.devbox?.name, fromNow(i.lastActivityAt ?? i.insertedAt)]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </>
+            }
+            leftContent={<DevboxInstanceStatusIcon instance={i} />}
           />
         ))}
       </Select>
@@ -232,26 +236,6 @@ function InstanceSessions({
   )
 }
 
-function statusColor(
-  theme: DefaultTheme,
-  instance: DevboxInstanceTinyFragment
-) {
-  if (instance.foregroundState === DevboxForegroundState.RequiresAction)
-    return theme.colors['icon-warning']
-  switch (instance.status) {
-    case DevboxInstanceStatus.Running:
-    case DevboxInstanceStatus.Snapshotting:
-      return theme.colors['icon-success']
-    case DevboxInstanceStatus.Pending:
-    case DevboxInstanceStatus.Provisioning:
-      return theme.colors['icon-info']
-    case DevboxInstanceStatus.Failed:
-      return theme.colors['icon-danger']
-    default:
-      return theme.colors['icon-xlight']
-  }
-}
-
 const WrapperSC = styled.div(({ theme }) => ({
   alignSelf: 'stretch',
   backgroundColor: theme.colors['fill-accent'],
@@ -301,11 +285,17 @@ const HintSC = styled.p(({ theme }) => ({
   padding: theme.spacing.medium,
 }))
 
-const StatusDotSC = styled.span<{ $color: string }>(({ $color }) => ({
-  display: 'inline-block',
-  width: 8,
-  height: 8,
-  borderRadius: '50%',
-  flexShrink: 0,
-  backgroundColor: $color,
+// the instance's one-sentence AI summary (the long one is in the header's
+// shelf), clamped in case the model runs long
+const SummarySC = styled.span(({ theme }) => ({
+  ...theme.partials.text.caption,
+  display: '-webkit-box',
+  WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: 2,
+  overflow: 'hidden',
+  // the item's content sizes to max-content, so the summary needs a cap to wrap
+  maxWidth: DEVBOX_SWITCHER_DROPDOWN_WIDTH - 80,
+  marginBottom: theme.spacing.xxxsmall,
+  color: theme.colors['text-light'],
+  whiteSpace: 'normal',
 }))

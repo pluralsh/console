@@ -182,6 +182,9 @@ type AwakeInput = Pick<
     keepAwakeBy?: DevboxInstanceFragment['keepAwakeBy']
   }
 
+// the status reason of a suspended instance the gateway is waking (see the gateway's reportResuming)
+export const RESUMING_REASON = 'resuming'
+
 export function getDevboxAwakeStatus(
   instance: AwakeInput,
   { now = new Date(), resuming = false } = {}
@@ -189,8 +192,12 @@ export function getDevboxAwakeStatus(
   if (resuming) return { label: 'Resuming…', tone: 'info' }
 
   switch (instance.status) {
-    case DevboxInstanceStatus.Pending:
     case DevboxInstanceStatus.Provisioning:
+      // the gateway reports a suspended box it's waking as provisioning
+      if (instance.statusReason === RESUMING_REASON)
+        return { label: 'Resuming…', tone: 'info' }
+      return { label: 'Starting…', tone: 'info' }
+    case DevboxInstanceStatus.Pending:
       return { label: 'Starting…', tone: 'info' }
     case DevboxInstanceStatus.Snapshotting:
       return { label: 'Snapshotting…', tone: 'info' }

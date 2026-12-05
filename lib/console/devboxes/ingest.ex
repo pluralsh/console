@@ -108,7 +108,8 @@ defmodule Console.Devboxes.Ingest do
   @doc """
   `Ingest.ReportInstanceStatus`: applies a state machine transition reported by the gateway.  Reports with an older
   generation are ignored, ended instances stay ended (cancelled wins over a late running) and invalid transitions
-  only update the idle state.  Returns console's view of the instance.
+  only update the idle state.  A report with `index_reset` (the box was reverted to an earlier snapshot) also resets
+  the instance's index, see `reset_index/1`.  Returns console's view of the instance.
   """
   @spec report_instance_status(map, Cluster.t) :: {:ok, DevboxInstance.t} | error
   def report_instance_status(%{instance_id: id} = attrs, %Cluster{} = cluster) do
@@ -116,13 +117,80 @@ defmodule Console.Devboxes.Ingest do
     |> add_operation(:owned, fn _ -> owned(id, cluster) end)
     |> add_operation(:instance, fn _ -> {:ok, Repo.get!(DevboxInstance.with_lock(), id)} end)
     |> add_operation(:update, fn %{instance: inst} -> apply_status(inst, attrs) end)
-    |> execute(extract: :update)
+    |> add_operation(:reset, fn %{update: update} -> maybe_reset_index(update, attrs) end)
+    |> execute()
     |> case do
-      {:ok, {:changed, inst}} -> Devboxes.notify({:ok, inst}, :update)
-      {:ok, {_, inst}} -> {:ok, inst}
+      {:ok, %{update: update, reset: reset}} ->
+        publish_reset(reset)
+        case {update, reset} do
+          {_, {inst, _}} -> Devboxes.notify({:ok, inst}, :update)
+          {{:changed, inst}, _} -> Devboxes.notify({:ok, inst}, :update)
+          {{_, inst}, _} -> {:ok, inst}
+        end
       err -> err
     end
   end
+
+  defp maybe_reset_index({change, %DevboxInstance{} = inst}, %{index_reset: true}) when change in ~w(changed unchanged)a,
+    do: reset_index(inst)
+  defp maybe_reset_index(_, _), do: {:ok, nil}
+
+  @doc """
+  Resets an instance's index after its box was reverted to an earlier snapshot, which kills its agents and restarts
+  its revisions from what its home last persisted: threads go idle with nothing queued, pending interactions expire,
+  the aggregate clears, and every revision drops to zero so the box's next index applies whatever it reports.
+  Returns the updated instance and the threads and interactions whose state changed.
+  """
+  @spec reset_index(DevboxInstance.t) :: {:ok, {DevboxInstance.t, %{sessions: list, interactions: list}}} | error
+  def reset_index(%DevboxInstance{id: id} = inst) do
+    now = DateTime.utc_now()
+    stuck =
+      DevboxInstanceSession.for_instance(id)
+      |> Repo.all()
+      |> Enum.filter(&stuck?/1)
+
+    pending =
+      DevboxInstanceInteraction.for_instance(id)
+      |> DevboxInstanceInteraction.pending()
+      |> Repo.all()
+
+    with {:ok, sessions} <- upsert_rows(stuck, &unstick/1) do
+      Repo.update_all(DevboxInstanceSession.for_instance(id), set: [revision: 0])
+      Repo.update_all(DevboxInstanceInteraction.pending(DevboxInstanceInteraction.for_instance(id)), set: [state: :expired, answered_at: now])
+      Repo.update_all(DevboxInstanceInteraction.for_instance(id), set: [revision: 0])
+      sessions = Enum.map(sessions, &%{&1 | revision: 0})
+      interactions = Enum.map(pending, &%{&1 | state: :expired, answered_at: now, revision: 0})
+      reset_aggregate(inst)
+      |> when_ok(& {&1, %{sessions: sessions, interactions: interactions}})
+    end
+  end
+
+  defp unstick(%DevboxInstanceSession{} = session) do
+    session
+    |> DevboxInstanceSession.changeset(%{foreground_state: :idle, status: unstuck_status(session), queued_prompts: [], background_work: nil})
+    |> Repo.update()
+  end
+
+  defp reset_aggregate(inst) do
+    inst
+    |> DevboxInstance.changeset(%{index_revision: 0, foreground_state: :idle, running_threads: 0, waiting_threads: 0})
+    |> Repo.update()
+  end
+
+  defp stuck?(%DevboxInstanceSession{foreground_state: fg}) when fg in ~w(running requires_action)a, do: true
+  defp stuck?(%DevboxInstanceSession{status: :waiting}), do: true
+  defp stuck?(%DevboxInstanceSession{queued_prompts: [_ | _]}), do: true
+  defp stuck?(%DevboxInstanceSession{background_work: %{} = work}) when map_size(work) > 0, do: true
+  defp stuck?(_), do: false
+
+  defp unstuck_status(%DevboxInstanceSession{status: :waiting}), do: :active
+  defp unstuck_status(%DevboxInstanceSession{status: status}), do: status
+
+  defp publish_reset({%DevboxInstance{} = inst, %{sessions: sessions} = rows}) do
+    Enum.each(sessions, &handle_notify(PubSub.DevboxThreadUpdated, &1))
+    publish_index(inst.id, Map.merge(aggregate_changes(inst), rows))
+  end
+  defp publish_reset(_), do: :ok
 
   defp apply_status(%DevboxInstance{status_generation: gen} = inst, %{generation: new}) when is_integer(new) and new > 0 and new <= gen,
     do: {:ok, {:stale, inst}}
@@ -137,6 +205,7 @@ defmodule Console.Devboxes.Ingest do
       template_revision: attrs[:template_revision] && to_string(attrs[:template_revision]),
       idle_state: attrs[:idle] && this_run?(inst, attrs[:idle]) && idle_state(attrs[:idle]) || nil
     })
+    |> Map.merge(crash(attrs))
 
     case status && DevboxInstance.can_transition?(inst.status, status) do
       true ->
@@ -155,6 +224,12 @@ defmodule Console.Devboxes.Ingest do
         |> when_ok(& {:unchanged, &1})
     end
   end
+
+  # The box crashed and was reverted to its last snapshot: recorded so the people working in it are told why their work
+  # since then is gone. Only the revert's report carries it, and nothing clears it; clients show it while it's recent.
+  defp crash(%{crash: reason} = attrs) when is_binary(reason) and byte_size(reason) > 0,
+    do: %{crashed_at: Acp.timestamp(attrs[:observed_at]) || DateTime.utc_now(), crash_reason: String.slice(reason, 0, 255)}
+  defp crash(_), do: %{}
 
   # clients show idleness and the busy reasons (an agent's background commands, clone progress), so a heartbeat
   # changing either is broadcast; a busy reason's moving `until` alone isn't
@@ -441,11 +516,21 @@ defmodule Console.Devboxes.Ingest do
     revision = attrs[:revision] || 0
     case existing do
       %DevboxInstanceInteraction{revision: rev} when is_integer(rev) and rev >= revision and revision > 0 -> {:ok, nil}
-      _ ->
-        (existing || %DevboxInstanceInteraction{instance_id: instance_id})
-        |> DevboxInstanceInteraction.changeset(interaction_attrs(instance_id, attrs))
-        |> Repo.insert_or_update()
+      # answered is final: an expired request answered late (see Threads.respond/3) stays answered when the box's
+      # log replays its expiry, e.g. after a revert reset the revisions
+      %DevboxInstanceInteraction{state: :answered} = answered ->
+        case enum(attrs[:state], "interaction_state_") do
+          state when state in ~w(expired cancelled)a -> {:ok, nil}
+          _ -> write_new_interaction(answered, instance_id, attrs)
+        end
+      _ -> write_new_interaction(existing, instance_id, attrs)
     end
+  end
+
+  defp write_new_interaction(existing, instance_id, attrs) do
+    (existing || %DevboxInstanceInteraction{instance_id: instance_id})
+    |> DevboxInstanceInteraction.changeset(interaction_attrs(instance_id, attrs))
+    |> Repo.insert_or_update()
   end
 
   defp interaction_attrs(instance_id, attrs) do

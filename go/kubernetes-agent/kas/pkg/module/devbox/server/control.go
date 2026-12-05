@@ -1,7 +1,10 @@
 package server
 
 import (
+	"context"
 	"strconv"
+	"sync"
+	"time"
 
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -25,6 +28,71 @@ type controlServer struct {
 	// tunnelQuerier, when set, lets a call for a cluster without any registered tunnel fail immediately rather
 	// than after the routing timeout.
 	tunnelQuerier tunnel.Querier
+	// online caches clusters found with a registered tunnel, so the lookup is one Redis scan per cluster every
+	// onlineTTL rather than one per call. Only positive answers are cached: a cluster just come online isn't
+	// reported offline for the TTL, while one gone offline in it falls through to the router's own lookup and timeout.
+	online onlineCache
+}
+
+// onlineTTL is how long a cluster found with a registered tunnel isn't looked up again.
+const onlineTTL = 5 * time.Second
+
+type onlineCache struct {
+	mu    sync.Mutex
+	until map[int64]time.Time
+	now   func() time.Time
+}
+
+func (c *onlineCache) clock() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
+}
+
+func (c *onlineCache) fresh(agentId int64) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	until, ok := c.until[agentId]
+	if ok && !c.clock().Before(until) {
+		delete(c.until, agentId)
+		return false
+	}
+	return ok
+}
+
+func (c *onlineCache) mark(agentId int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.clock()
+	if c.until == nil {
+		c.until = map[int64]time.Time{}
+	}
+	// drop expired entries as new ones arrive, so clusters that went away don't accumulate
+	for id, until := range c.until {
+		if !now.Before(until) {
+			delete(c.until, id)
+		}
+	}
+	c.until[agentId] = now.Add(onlineTTL)
+}
+
+// offline reports whether the cluster has no registered gateway tunnel on any KAS replica. Lookup errors aren't
+// offline: the router has its own lookup and timeout.
+func (s *controlServer) offline(ctx context.Context, agentId int64, log *zap.Logger) bool {
+	if s.tunnelQuerier == nil || s.online.fresh(agentId) {
+		return false
+	}
+	urls, err := s.tunnelQuerier.KasUrlsByAgentId(ctx, agentId)
+	switch {
+	case err != nil:
+		log.Debug("Devbox tunnel lookup failed", logz.Error(err))
+		return false
+	case len(urls) == 0:
+		return true
+	}
+	s.online.mark(agentId)
+	return false
 }
 
 func (s *controlServer) handle(_ any, stream grpc.ServerStream) error {
@@ -48,16 +116,9 @@ func (s *controlServer) handle(_ any, stream grpc.ServerStream) error {
 	}
 	log = log.With(zap.String("cluster_id", clusterId), logz.AgentId(agentId))
 
-	if s.tunnelQuerier != nil {
-		urls, qErr := s.tunnelQuerier.KasUrlsByAgentId(ctx, agentId)
-		switch {
-		case qErr != nil:
-			// Redis trouble: let the router decide, it has its own lookup and timeout.
-			log.Debug("Devbox tunnel lookup failed", logz.Error(qErr))
-		case len(urls) == 0:
-			log.Debug("No devbox gateway tunnel registered for cluster")
-			return devbox.ClusterOfflineError()
-		}
+	if s.offline(ctx, agentId, log) {
+		log.Debug("No devbox gateway tunnel registered for cluster")
+		return devbox.ClusterOfflineError()
 	}
 
 	outMD := outgoingMetadata(ctx)

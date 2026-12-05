@@ -150,7 +150,7 @@ defmodule Console.Devboxes.ThreadsTest do
   describe "#send_prompt/4" do
     test "it sends ACP content blocks" do
       thread = owned_thread()
-      expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => "do it"}], [] ->
+      expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => "do it"}], [], _ ->
         assert id == thread.id
         :ok
       end)
@@ -160,7 +160,7 @@ defmodule Console.Devboxes.ThreadsTest do
 
     test "a prompt the box queues is on the thread's queue at once" do
       thread = owned_thread()
-      expect(Control.Test, :send_prompt, fn _, _, _, _ ->
+      expect(Control.Test, :send_prompt, fn _, _, _, _, _ ->
         {:ok, %{prompt_id: "p-1", disposition: :PROMPT_DISPOSITION_QUEUED, message_id: "prompt-p-1"}}
       end)
 
@@ -171,7 +171,7 @@ defmodule Console.Devboxes.ThreadsTest do
 
     test "a prompt the box sends right away isn't queued" do
       thread = owned_thread()
-      expect(Control.Test, :send_prompt, fn _, _, _, _ ->
+      expect(Control.Test, :send_prompt, fn _, _, _, _, _ ->
         {:ok, %{prompt_id: "p-2", disposition: :PROMPT_DISPOSITION_SENT, message_id: "prompt-p-2"}}
       end)
 
@@ -184,7 +184,7 @@ defmodule Console.Devboxes.ThreadsTest do
       thread = owned_thread()
       path = Path.join(dir, "notes.md")
       File.write!(path, "# notes")
-      expect(Control.Test, :send_prompt, fn _, _, [], [%{name: "notes.md", mime_type: "text/markdown", data: "# notes"}] -> :ok end)
+      expect(Control.Test, :send_prompt, fn _, _, [], [%{name: "notes.md", mime_type: "text/markdown", data: "# notes"}], _ -> :ok end)
 
       {:ok, _} = Threads.send_prompt(thread.id, "", thread.user, [%Plug.Upload{path: path, filename: "notes.md"}])
     end
@@ -360,6 +360,139 @@ defmodule Console.Devboxes.ThreadsTest do
       interaction = insert(:devbox_instance_interaction, instance: thread.instance, kind: :form_elicitation, options: [])
 
       {:ok, answered} = Threads.respond(interaction.id, %{action: :accept, content: %{"name" => "x"}}, thread.user)
+      assert answered.state == :answered
+    end
+
+    test "a question that expired in a restart is answered as a prompt to its thread" do
+      thread = owned_thread()
+      interaction = insert(:devbox_instance_interaction,
+        instance: thread.instance,
+        session: thread,
+        kind: :form_elicitation,
+        state: :expired,
+        options: [],
+        message: "Rewrite the PR description?",
+        requested_schema: %{"properties" => %{"question_0" => %{"title" => "PR body", "oneOf" => []}}}
+      )
+      reject(Control.Test, :respond, 3)
+      expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => text}], [], opts ->
+        assert id == thread.id
+        # the claim's own prompt id, so a resend after a restart isn't taken twice
+        assert opts[:prompt_id] == refetch(interaction).late_answer_prompt_id
+        assert opts[:prompt_id]
+        assert text =~ ~s(Earlier you asked: "Rewrite the PR description?")
+        assert text =~ "restarted"
+        assert text =~ "My answer: PR body: Append a section"
+        :ok
+      end)
+
+      {:ok, answered} = Threads.respond(interaction.id, %{action: :accept, content: %{"question_0" => "Append a section"}}, thread.user)
+
+      assert answered.state == :answered
+      assert answered.answered_by_id == thread.user_id
+      refute answered.late_answer_pending_at
+      {:error, _} = Threads.respond(interaction.id, %{action: :accept, content: %{"question_0" => "again"}}, thread.user)
+    end
+
+    test "a late answer whose prompt a restart cut off is sent again, with the same prompt id" do
+      thread = owned_thread()
+      claimed_at = Timex.shift(Timex.now(), minutes: -10)
+      interaction = insert(:devbox_instance_interaction,
+        instance: thread.instance,
+        session: thread,
+        kind: :form_elicitation,
+        state: :answered,
+        options: [],
+        message: "Rewrite the PR description?",
+        requested_schema: %{"properties" => %{"question_0" => %{"title" => "PR body", "oneOf" => []}}},
+        response: %{"action" => "accept", "content" => %{"question_0" => "Append a section"}},
+        answered_by: thread.user,
+        answered_at: claimed_at,
+        late_answer_pending_at: claimed_at,
+        late_answer_prompt_id: "prompt-a"
+      )
+      # claimed just now: its request may still be delivering it
+      in_flight = insert(:devbox_instance_interaction, instance: thread.instance, session: thread, state: :answered,
+        answered_by: thread.user, answered_at: Timex.now(), late_answer_pending_at: Timex.now())
+      expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => text}], [], opts ->
+        assert id == thread.id
+        assert opts[:prompt_id] == "prompt-a"
+        assert text =~ "My answer: PR body: Append a section"
+        :ok
+      end)
+
+      :ok = Threads.deliver_late_answers()
+
+      delivered = refetch(interaction)
+      assert delivered.state == :answered
+      refute delivered.late_answer_pending_at
+      assert refetch(in_flight).late_answer_pending_at
+    end
+
+    test "a cut-off late answer that still can't be sent is given back to be answered again" do
+      thread = owned_thread()
+      claimed_at = Timex.shift(Timex.now(), minutes: -10)
+      interaction = insert(:devbox_instance_interaction, instance: thread.instance, session: thread, state: :answered,
+        response: %{"option_id" => "allow"}, answered_by: thread.user, answered_at: claimed_at, late_answer_pending_at: claimed_at,
+        late_answer_prompt_id: "prompt-a")
+      expect(Control.Test, :send_prompt, fn _, _, _, _, _ -> {:error, "the box couldn't wake"} end)
+
+      :ok = Threads.deliver_late_answers()
+
+      released = refetch(interaction)
+      assert released.state == :expired
+      refute released.late_answer_pending_at
+      refute released.late_answer_prompt_id
+      refute released.answered_by_id
+
+      # the box may have taken the first answer after all: a new one must not reuse its prompt id, or the box would
+      # drop it as a duplicate
+      expect(Control.Test, :send_prompt, fn _, _, _, _, opts ->
+        assert opts[:prompt_id]
+        refute opts[:prompt_id] == "prompt-a"
+        :ok
+      end)
+      {:ok, answered} = Threads.respond(interaction.id, %{option_id: "allow"}, thread.user)
+      assert answered.state == :answered
+    end
+
+    test "a late answer is claimed before its prompt waits on the box, and given back if the prompt fails" do
+      thread = owned_thread()
+      interaction = insert(:devbox_instance_interaction, instance: thread.instance, session: thread, state: :expired)
+      # the box can't take the prompt (say its wake failed): the request stays answerable
+      expect(Control.Test, :send_prompt, fn _, _, _, _, _ ->
+        # claimed already, so nothing has to hold the row's lock while the prompt waits for the box to wake
+        claimed = refetch(interaction)
+        assert claimed.state == :answered
+        assert claimed.answered_by_id == thread.user_id
+        {:error, "the box couldn't wake"}
+      end)
+
+      {:error, _} = Threads.respond(interaction.id, %{option_id: "allow"}, thread.user)
+
+      released = refetch(interaction)
+      assert released.state == :expired
+      refute released.answered_by_id
+      refute released.response
+
+      expect(Control.Test, :send_prompt, fn _, _, _, _, _ -> :ok end)
+      {:ok, answered} = Threads.respond(interaction.id, %{option_id: "allow"}, thread.user)
+      assert answered.state == :answered
+    end
+
+    test "a subagent's expired approval is answered in the thread that started the subagent" do
+      thread = owned_thread()
+      subagent = insert(:devbox_instance_session, instance: thread.instance, kind: :subagent, parent: thread)
+      interaction = insert(:devbox_instance_interaction, instance: thread.instance, session: subagent, state: :expired,
+        title: "run `make test`")
+      expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => text}], [], _ ->
+        assert id == thread.id
+        assert text =~ "may I run `make test`?"
+        assert text =~ "My answer: Allow"
+        :ok
+      end)
+
+      {:ok, answered} = Threads.respond(interaction.id, %{option_id: "allow"}, thread.user)
       assert answered.state == :answered
     end
   end

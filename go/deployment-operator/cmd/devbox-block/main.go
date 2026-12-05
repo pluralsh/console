@@ -62,6 +62,7 @@ type options struct {
 	nodeID      string
 	targetRoot  string
 	kubeletRoot string
+	devRoot     string
 }
 
 func main() {
@@ -88,6 +89,7 @@ func main() {
 	flag.StringVar(&o.nodeID, "node-id", os.Getenv("NODE_NAME"), "node: this node's name (NODE_NAME)")
 	flag.StringVar(&o.targetRoot, "target-root", "/var/lib/ate", "node: the directory staging and publish paths must be under")
 	flag.StringVar(&o.kubeletRoot, "kubelet-root", "/var/lib/kubelet", "node: the kubelet's root directory, where it mounts pods' volumes")
+	flag.StringVar(&o.devRoot, "dev-root", "/dev", "node: where the node's /dev is mounted, for the device-mapper slots block volumes are mapped onto")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -244,6 +246,8 @@ func runNode(ctx context.Context, o *options, log logr.Logger) error {
 		KubeletRoot: o.kubeletRoot,
 		Mounter:     block.BindMounter{},
 		MountWait:   o.diskWait,
+		Raw:         &block.SlotDevices{DevRoot: o.devRoot, TempDir: os.TempDir()},
+		DevRoot:     o.devRoot,
 		Log:         log,
 	}
 	identity := &block.Identity{Version: version}

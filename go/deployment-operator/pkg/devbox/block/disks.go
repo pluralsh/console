@@ -34,8 +34,9 @@ type Disks interface {
 	Create(ctx context.Context, name string, spec DiskSpec) (int64, error)
 	// Reachable reports whether node can attach the disk.
 	Reachable(ctx context.Context, disk, node string) (bool, error)
-	// Attach attaches the disk to node and returns where its filesystem is mounted there, relative to the
-	// kubelet's root directory on the node. The mount may follow the attach by a moment.
+	// Attach attaches the disk to node and returns where its filesystem is mounted there, or for a Block mode
+	// disk where its device is linked, relative to the kubelet's root directory on the node. The mount may follow
+	// the attach by a moment.
 	Attach(ctx context.Context, disk, node string) (string, error)
 	// Detach unmounts the disk and detaches it from node, or from wherever it is when node is empty.
 	Detach(ctx context.Context, disk, node string) error
@@ -60,6 +61,8 @@ type DiskSpec struct {
 	Node string
 	// Snapshot is the snapshot the disk starts from.
 	Snapshot string
+	// RawDevice makes the claim a Block mode one, which the provider attaches without a filesystem.
+	RawDevice bool
 }
 
 const (
@@ -128,6 +131,10 @@ func (k *KubeDisks) Create(ctx context.Context, name string, spec DiskSpec) (int
 		if err != nil {
 			return 0, err
 		}
+		mode := corev1.PersistentVolumeFilesystem
+		if spec.RawDevice {
+			mode = corev1.PersistentVolumeBlock
+		}
 		pvc = &corev1.PersistentVolumeClaim{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: name, Namespace: k.Namespace,
@@ -137,7 +144,7 @@ func (k *KubeDisks) Create(ctx context.Context, name string, spec DiskSpec) (int
 			Spec: corev1.PersistentVolumeClaimSpec{
 				AccessModes:      []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
 				StorageClassName: ptr.To(class),
-				VolumeMode:       ptr.To(corev1.PersistentVolumeFilesystem),
+				VolumeMode:       ptr.To(mode),
 				Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{
 					corev1.ResourceStorage: *resource.NewQuantity(spec.CapacityBytes, resource.BinarySI),
 				}},
@@ -258,6 +265,7 @@ func (k *KubeDisks) Attach(ctx context.Context, disk, node string) (string, erro
 	if err != nil {
 		return "", err
 	}
+	raw := ptr.Deref(pv.Spec.VolumeMode, corev1.PersistentVolumeFilesystem) == corev1.PersistentVolumeBlock
 	name := anchorName(disk)
 	pod := &corev1.Pod{}
 	err = k.Client.Get(ctx, client.ObjectKey{Namespace: k.Namespace, Name: name}, pod)
@@ -272,7 +280,7 @@ func (k *KubeDisks) Attach(ctx context.Context, disk, node string) (string, erro
 		}
 		fallthrough
 	case apierrors.IsNotFound(err):
-		if pod, err = anchorPod(k.AnchorTemplate, k.AnchorImage, disk, node, k.Namespace); err != nil {
+		if pod, err = anchorPod(k.AnchorTemplate, k.AnchorImage, disk, node, k.Namespace, raw); err != nil {
 			return "", status.Errorf(codes.Internal, "building the anchor of disk %s: %v", disk, err)
 		}
 		if err := k.Client.Create(ctx, pod); err != nil && !apierrors.IsAlreadyExists(err) {
@@ -309,6 +317,10 @@ func (k *KubeDisks) Attach(ctx context.Context, disk, node string) (string, erro
 	})
 	if err != nil {
 		return "", err
+	}
+	if raw {
+		// Where the kubelet links a CSI block volume's device for a pod.
+		return fmt.Sprintf("pods/%s/volumeDevices/kubernetes.io~csi/%s", pod.UID, pv.Name), nil
 	}
 	// Where the kubelet mounts a CSI volume for a pod.
 	return fmt.Sprintf("pods/%s/volumes/kubernetes.io~csi/%s/mount", pod.UID, pv.Name), nil

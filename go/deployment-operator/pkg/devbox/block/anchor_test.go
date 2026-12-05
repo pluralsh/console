@@ -8,7 +8,7 @@ import (
 )
 
 func TestAnchorDefaultsPassCommonPolicies(t *testing.T) {
-	pod, err := anchorPod(nil, "devbox-block:test", "devbox-d1", "node-a", "ate-system")
+	pod, err := anchorPod(nil, "devbox-block:test", "devbox-d1", "node-a", "ate-system", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ spec:
 	if err != nil {
 		t.Fatal(err)
 	}
-	pod, err := anchorPod(template, "devbox-block:test", "devbox-d1", "node-a", "ate-system")
+	pod, err := anchorPod(template, "devbox-block:test", "devbox-d1", "node-a", "ate-system", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,5 +92,16 @@ spec:
 	}
 	if _, err := ParseAnchorTemplate([]byte("spec:\n  containers: 3\n")); err == nil {
 		t.Fatal("a template that doesn't apply to a pod should be refused")
+	}
+}
+
+func TestRawAnchorUsesTheClaimAsADevice(t *testing.T) {
+	pod, err := anchorPod(nil, "devbox-block:test", "devbox-d1", "node-a", "ate-system", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := pod.Spec.Containers[0]
+	if len(c.VolumeMounts) != 0 || len(c.VolumeDevices) != 1 || c.VolumeDevices[0].Name != "home" {
+		t.Fatalf("the anchor should only use the claim as a device, got mounts %v and devices %v", c.VolumeMounts, c.VolumeDevices)
 	}
 }

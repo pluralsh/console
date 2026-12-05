@@ -491,6 +491,13 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :agent_connections,   list_of(:devbox_agent_connection)
     field :checkouts,           list_of(:devbox_checkout)
     field :idle_state,          :devbox_idle_state
+    field :summary,             :string,
+      description: "an AI-written account of what the instance has been doing, from its threads' titles and its pull requests"
+    field :short_summary,       :string, description: "the summary in one short sentence, for lists of instances"
+    field :crashed_at,          :datetime,
+      description: "when the box last crashed (killed for running out of memory, say) and was restored to its last snapshot"
+    field :crash_reason,        :string, description: "why the box last crashed"
+    field :summarized_at,       :datetime
 
     field :viewer_count, :integer, resolve: &Deployments.devbox_viewer_count/3
     field :leases, list_of(:devbox_lease), resolve: &Deployments.devbox_leases/3
@@ -572,6 +579,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :truncated, :boolean
     field :mime_type, :string
     field :binary,    :boolean
+    field :data_url,  :string, description: "a whole png, jpeg, gif or webp image as a data url, for showing it"
   end
 
   object :devbox_file_write do
@@ -1283,6 +1291,15 @@ defmodule Console.GraphQl.Deployments.Devbox do
       resolve &Deployments.suspend_devbox_instance/2
     end
 
+    @desc "Rewrites an instance's AI summary now; one already covering its latest activity comes back as is"
+    field :summarize_devbox_instance, :devbox_instance do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :read
+      arg :id, non_null(:id)
+
+      resolve &Deployments.summarize_devbox_instance/2
+    end
+
     field :resume_devbox_instance, :devbox_instance do
       middleware Authenticated
       middleware Scope, resource: :workbench, action: :write
@@ -1491,6 +1508,8 @@ defmodule Console.GraphQl.Deployments.Devbox do
       arg :terminal_id, :string, description: "reattach to a terminal, a new one is created if unset"
       arg :port,        :integer, description: "the port to preview"
       arg :url,         :string, description: "for vnc streams, an http(s) url to open in the instance's browser"
+      arg :cols,        :integer, description: "a new terminal's width, so its shell draws its first prompt at the client's size"
+      arg :rows,        :integer, description: "a new terminal's height"
 
       resolve &Deployments.open_devbox_stream/2
     end

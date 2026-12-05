@@ -90,6 +90,12 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].args
           content: --bucket-url=s3://ate-assets
+      - matchRegex:
+          path: metadata.name
+          pattern: ^agent-substrate-microvm-assets-[0-9a-f]{8}$
+      - equal:
+          path: spec.template.metadata.labels.app
+          value: agent-substrate-microvm-assets
 
   - it: assetStaging stages the specOverrides-merged SandboxConfig
     template: templates/microvm-assets-job.yaml

@@ -142,10 +142,7 @@ func (r *DevboxRunnerReconciler) sandboxClass(runner *v1alpha1.DevboxRunner) v1a
 }
 
 func devboxSandboxClass(runner *v1alpha1.DevboxRunner) v1alpha1.DevboxSandboxClass {
-	if wp := runner.Spec.WorkerPool; wp != nil && wp.SandboxClass != nil {
-		return *wp.SandboxClass
-	}
-	return v1alpha1.DevboxSandboxGVisor
+	return runner.Spec.SandboxClass()
 }
 
 // reconcileWorkerPool creates or updates the runner's WorkerPool and labels its AdditionalPools. The
@@ -656,10 +653,14 @@ func devboxHomeVolumeSource(runner *v1alpha1.DevboxRunner) *ateapi.Volume {
 		return &ateapi.Volume{Name: devboxHomeVolume, DurableDir: &ateapi.DurableDirVolumeSource{}}
 	}
 	size := runner.Spec.HomeSize()
-	return &ateapi.Volume{Name: devboxHomeVolume, External: &ateapi.ExternalVolumeSource{Template: &ateapi.ExternalVolumeTemplate{
+	template := &ateapi.ExternalVolumeTemplate{
 		CapacityBytes:    size.Value(),
 		StorageClassName: runner.Spec.HomeStorageClass(),
-	}}}
+	}
+	if runner.Spec.HomeBlockDevice() {
+		template.VolumeMode = ateapi.ExternalVolumeMode_EXTERNAL_VOLUME_MODE_BLOCK
+	}
+	return &ateapi.Volume{Name: devboxHomeVolume, External: &ateapi.ExternalVolumeSource{Template: template}}
 }
 
 // devboxTemplateNeedsPreview reports whether creating the template uses Substrate preview features.

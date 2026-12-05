@@ -12,6 +12,8 @@ import {
   Flex,
   GitCompareIcon,
   ICON_FRAME_ICON_SIZE,
+  IconFrame,
+  InfoOutlineIcon,
   Input,
   Modal,
   MoonIcon,
@@ -172,6 +174,8 @@ export function DevboxInstanceHeader({
   onResume,
   resuming,
   onImportSession,
+  summaryOpen,
+  onToggleSummary,
 }: {
   instance: DevboxInstanceFragment
   maxDeferralSeconds: number
@@ -179,6 +183,8 @@ export function DevboxInstanceHeader({
   onResume: () => void
   resuming: boolean
   onImportSession?: () => void
+  summaryOpen?: boolean
+  onToggleSummary?: () => void
 }) {
   const { popToast } = useSimpleToast()
   const [stopOpen, setStopOpen] = useState(false)
@@ -378,6 +384,20 @@ export function DevboxInstanceHeader({
           )}
           {instance.name || instance.id.slice(0, 8)}
         </TitleNameSC>
+        {onToggleSummary && (
+          <IconFrame
+            clickable
+            size="small"
+            type={summaryOpen ? 'secondary' : 'tertiary'}
+            aria-label="What this instance has been doing"
+            aria-expanded={!!summaryOpen}
+            tooltip={
+              summaryOpen ? 'Hide summary' : 'What this instance has been doing'
+            }
+            icon={<InfoOutlineIcon />}
+            onClick={onToggleSummary}
+          />
+        )}
         {uptime &&
           withTooltip(
             'uptime',
@@ -404,11 +424,11 @@ export function DevboxInstanceHeader({
       >
         {live && <ChangesButton instanceId={instance.id} />}
         {live && <CreatePrButton instance={instance} />}
-        {suspended && (
+        {/* only while it needs a manual resume: the switcher's icon shows a wake in flight */}
+        {suspended && !resuming && (
           <Button
             small
             startIcon={<PlayIcon />}
-            loading={resuming}
             onClick={onResume}
           >
             Resume

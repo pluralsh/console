@@ -11,7 +11,11 @@ import {
 } from 'components/ai/agent-runs/details/AIAgentRunMessages'
 import { AgentTodosTimeline } from 'components/ai/common/AgentTodosTimeline'
 import { ChatMarkdown } from 'components/ai/chatbot/ChatMarkdown'
-import { withSlashCommandChip } from 'components/ai/chatbot/DevboxFileChip'
+import {
+  DevboxImageLink,
+  devboxLinkPath,
+  withSlashCommandChip,
+} from 'components/ai/chatbot/DevboxFileChip'
 import { ChatMessage } from 'components/ai/chatbot/ChatMessage'
 import {
   SimpleAccordion,
@@ -513,7 +517,19 @@ export function ContentBlockView({ block }: { block: DevboxContentBlock }) {
           {block.mimeType ? ` · ${block.mimeType}` : ''}
         </Chip>
       )
-    case 'DevboxResourceLinkContent':
+    case 'DevboxResourceLinkContent': {
+      // an image the box saved out of the transcript (a screenshot, say)
+      const imagePath =
+        block.uri?.startsWith('file://') && block.mimeType?.startsWith('image/')
+          ? devboxLinkPath(block.uri, null)
+          : null
+      if (imagePath)
+        return (
+          <DevboxImageLink
+            path={imagePath}
+            label={block.title || 'Image'}
+          />
+        )
       return (
         <Chip
           size="small"
@@ -528,6 +544,7 @@ export function ContentBlockView({ block }: { block: DevboxContentBlock }) {
           {block.title || block.name || block.uri}
         </Chip>
       )
+    }
     case 'DevboxUnknownContent':
       return (
         <GenericCard

@@ -153,7 +153,7 @@ defmodule Console.Devboxes.Control.Grpc do
   end
 
   defp first_prompt(inst, thread, %{prompt: [_ | _] = prompt}) do
-    case send_prompt(inst, thread, prompt, []) do
+    case send_prompt(inst, thread, prompt, [], []) do
       {:ok, _} -> :ok
       err -> err
     end
@@ -222,10 +222,10 @@ defmodule Console.Devboxes.Control.Grpc do
   end
 
   @impl true
-  def send_prompt(inst, thread, prompt, attachments) do
+  def send_prompt(inst, thread, prompt, attachments, opts) do
     req = %V1.PromptRequest{
       thread: thread_ref(inst, thread),
-      prompt_id: Ecto.UUID.generate(),
+      prompt_id: opts[:prompt_id] || Ecto.UUID.generate(),
       content: Enum.map(prompt, &content_block/1),
       attachments: Enum.map(attachments, &%V1.PromptAttachment{name: &1.name, mime_type: &1.mime_type, data: &1.data}),
       resume_if_suspended: true
@@ -429,11 +429,22 @@ defmodule Console.Devboxes.Control.Grpc do
 
   defp create_terminal(inst, :terminal, opts) do
     case opts[:terminal_id] do
-      nil -> %V1.CreateTerminalRequest{instance_id: inst.id, created_by: principal(opts[:principal])}
+      # sized like the client's terminal: a shell started at another size draws its first prompt for the wrong width
+      # (zsh's partial-line `%` marker wraps onto a line of its own)
+      nil -> %V1.CreateTerminalRequest{
+        instance_id: inst.id,
+        created_by: principal(opts[:principal]),
+        cols: terminal_dimension(opts[:cols]),
+        rows: terminal_dimension(opts[:rows])
+      }
       _ -> nil
     end
   end
   defp create_terminal(_, _, _), do: nil
+
+  # 0 leaves the daemon's default size
+  defp terminal_dimension(n) when is_integer(n) and n > 0 and n <= 1000, do: n
+  defp terminal_dimension(_), do: 0
 
   ## transport
 

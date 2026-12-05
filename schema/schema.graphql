@@ -1892,6 +1892,9 @@ type RootMutationType {
 
   suspendDevboxInstance(id: ID!): DevboxInstance
 
+  "Rewrites an instance's AI summary now; one already covering its latest activity comes back as is"
+  summarizeDevboxInstance(id: ID!): DevboxInstance
+
   resumeDevboxInstance(id: ID!): DevboxInstance
 
   "Marks you as viewing an instance (call about every 30s while its tab is visible), which keeps it awake and resumes it if suspended"
@@ -1980,6 +1983,12 @@ type RootMutationType {
 
     "for vnc streams, an http(s) url to open in the instance's browser"
     url: String
+
+    "a new terminal's width, so its shell draws its first prompt at the client's size"
+    cols: Int
+
+    "a new terminal's height"
+    rows: Int
   ): DevboxStream
 
   writeDevboxFile(
@@ -3053,6 +3062,20 @@ type DevboxInstance {
 
   idleState: DevboxIdleState
 
+  "an AI-written account of what the instance has been doing, from its threads' titles and its pull requests"
+  summary: String
+
+  "the summary in one short sentence, for lists of instances"
+  shortSummary: String
+
+  "when the box last crashed (killed for running out of memory, say) and was restored to its last snapshot"
+  crashedAt: DateTime
+
+  "why the box last crashed"
+  crashReason: String
+
+  summarizedAt: DateTime
+
   viewerCount: Int
 
   leases: [DevboxLease]
@@ -3180,6 +3203,9 @@ type DevboxFile {
   mimeType: String
 
   binary: Boolean
+
+  "a whole png, jpeg, gif or webp image as a data url, for showing it"
+  dataUrl: String
 }
 
 type DevboxFileWrite {

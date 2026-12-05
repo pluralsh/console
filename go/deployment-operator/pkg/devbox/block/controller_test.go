@@ -229,6 +229,9 @@ func TestDiskIsCreatedWhereTheFirstAttachCanReachIt(t *testing.T) {
 	if src := pub.GetPublishContext()[PublishContextSource]; src != "pods/uid/volumes/kubernetes.io~csi/pv-"+disk+"/mount" {
 		t.Fatalf("publish context should say where the disk is mounted, got %v", pub.GetPublishContext())
 	}
+	if b := pub.GetPublishContext()[PublishContextBlank]; b != "true" {
+		t.Fatalf("publish context should say the disk was created blank, got %q", b)
+	}
 	unpublish(t, c, "substrate-a1-home", "node-b")
 	if _, ok := d.attached[disk]; ok {
 		t.Fatal("unpublish should detach the disk")
@@ -324,6 +327,8 @@ func TestAttachToAnotherZoneMovesTheDiskThroughASnapshot(t *testing.T) {
 		t.Fatal("the moved disk keeps the volume's parameters")
 	case d.attached[moved] != "node-a" || pub.GetPublishContext()[PublishContextSource] == "":
 		t.Fatalf("the moved disk should be attached, got %v", d.attached)
+	case pub.GetPublishContext()[PublishContextBlank] != "false":
+		t.Fatal("a moved disk starts from a snapshot, so isn't blank")
 	}
 	rec, _ := c.Store.GetVolume(ctx, "substrate-m-home")
 	if rec.Move != nil || rec.Generation != 1 || len(rec.Garbage) != 1 || rec.Garbage[0].Disk != old {
@@ -661,11 +666,15 @@ func TestSeedIsCapturedFromTheGoldenVolumeAndSeedsLaterDisks(t *testing.T) {
 	if _, err := create(t, c, "substrate-b1-home", seed); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := publish(c, "substrate-b1-home", "node-b"); err != nil {
+	pub, err := publish(c, "substrate-b1-home", "node-b")
+	if err != nil {
 		t.Fatal(err)
 	}
 	if src := d.creates[1].spec.Snapshot; src != snapshotName("ns.tmpl-1") {
 		t.Fatalf("a later disk should start from the seed's snapshot, got %q", src)
+	}
+	if b := pub.GetPublishContext()[PublishContextBlank]; b != "false" {
+		t.Fatalf("a seeded disk isn't blank, got %q", b)
 	}
 }
 
@@ -736,6 +745,50 @@ func TestCollectSeedsDeletesSeedsNoClassNames(t *testing.T) {
 	for name, want := range map[string]bool{"ns.live": true, "ns.dead": false, "ns.pending": true} {
 		if s, _ := c.Store.GetSeed(ctx, name); (s != nil) != want {
 			t.Fatalf("seed %s kept = %v, want %v", name, s != nil, want)
+		}
+	}
+}
+
+func TestBlockVolumesGetBlockModeDisks(t *testing.T) {
+	d := newFakeDisks()
+	c := newController(d)
+	ctx := context.Background()
+	block := &csi.VolumeCapability{
+		AccessType: &csi.VolumeCapability_Block{Block: &csi.VolumeCapability_BlockVolume{}},
+		AccessMode: &csi.VolumeCapability_AccessMode{Mode: csi.VolumeCapability_AccessMode_SINGLE_NODE_WRITER},
+	}
+	for name, caps := range map[string][]*csi.VolumeCapability{
+		"substrate-a1-home": {block},
+		"substrate-a2-home": mountCaps(),
+	} {
+		if _, err := c.CreateVolume(ctx, &csi.CreateVolumeRequest{
+			Name: name, CapacityRange: &csi.CapacityRange{RequiredBytes: 10 << 30}, VolumeCapabilities: caps,
+			Parameters: map[string]string{ParamSeed: "ns.tmpl-" + name[10:12]},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := c.CreateVolume(ctx, &csi.CreateVolumeRequest{
+		Name: "substrate-a3-home", CapacityRange: &csi.CapacityRange{RequiredBytes: 10 << 30}, VolumeCapabilities: mountCaps(),
+		Parameters: map[string]string{ParamSeed: "ns.tmpl-a1"},
+	}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("a filesystem volume of a block volume's seed = %v, want FailedPrecondition", err)
+	}
+
+	if _, err := publish(c, "substrate-a1-home", "node-b"); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("publishing a block volume as a filesystem = %v, want FailedPrecondition", err)
+	}
+	if _, err := c.ControllerPublishVolume(ctx, &csi.ControllerPublishVolumeRequest{
+		VolumeId: "substrate-a1-home", NodeId: "node-b", VolumeCapability: block,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := publish(c, "substrate-a2-home", "node-b"); err != nil {
+		t.Fatal(err)
+	}
+	for disk, raw := range map[string]bool{"substrate-a1-home": true, "substrate-a2-home": false} {
+		if got := d.disks[disk].RawDevice; got != raw {
+			t.Errorf("disk %s RawDevice = %v, want %v", disk, got, raw)
 		}
 	}
 }

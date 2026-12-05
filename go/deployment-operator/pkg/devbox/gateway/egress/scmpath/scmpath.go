@@ -58,6 +58,8 @@ type Result struct {
 	Reason string
 	// PullRequest is set when the request creates a pull request.
 	PullRequest *PullRequestCreate
+	// GraphQL marks a GraphQL endpoint, whose operation is only in the body.
+	GraphQL bool
 }
 
 // Attributable reports whether the request names a repository (possibly pending GitLab ID resolution).
@@ -123,6 +125,8 @@ func trailingNumber(location string) (int64, bool) {
 }
 
 func deny(reason string) Result { return Result{Reason: reason} }
+
+func graphQL() Result { return Result{Reason: graphQLReason, GraphQL: true} }
 
 // Parse ties a request to a repository. host must be lowercased without a port; rawPath is the request's :path,
 // still percent-encoded, with any query.
@@ -252,7 +256,7 @@ func parseGitHub(host, method string, segs []string) Result {
 	case len(segs) >= 2 && segs[0] == "api" && segs[1] == "uploads":
 		return parseGitHubRepos(host, segs[2:])
 	case len(segs) >= 2 && segs[0] == "api" && segs[1] == "graphql":
-		return deny(graphQLReason)
+		return graphQL()
 	case len(segs) >= 1 && segs[0] == "raw":
 		return parseOwnerRepo(host, segs[1:])
 	}
@@ -284,7 +288,7 @@ func parseGitHubAPI(webHost, method string, segs []string) Result {
 	}
 	switch {
 	case segs[0] == "graphql":
-		return deny(graphQLReason)
+		return graphQL()
 	case githubSafeAPI[segs[0]] && len(segs) == 1:
 		return Result{Safe: true}
 	case segs[0] == "repos" && releaseRead(method, segs[1:]):
@@ -331,7 +335,7 @@ var gitMarkers = map[string]bool{"info": true, "git-upload-pack": true, "git-rec
 func parseGitLab(host, method string, segs []string) Result {
 	if len(segs) >= 2 && segs[0] == "api" {
 		if segs[1] == "graphql" {
-			return deny(graphQLReason)
+			return graphQL()
 		}
 		if segs[1] != "v4" {
 			return deny("unsupported GitLab API version")

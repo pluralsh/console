@@ -14,6 +14,8 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   DevboxInteractionCard,
   elicitationContent,
+  multiChoices,
+  recommendedFirst,
   validateElicitation,
 } from './DevboxInteractionCard'
 import { McpToolIndexContext, mcpToolIndex } from './devboxIntegrations'
@@ -56,6 +58,35 @@ const schema = {
 }
 
 describe('DevboxInteractionCard', () => {
+  it('keeps a question that expired in a restart answerable, and says the answer goes to the thread', () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        state: DevboxInteractionState.Expired,
+        title: 'Rewrite the PR description?',
+        requestedSchema: {
+          properties: { note: { type: 'string', title: 'Note' } },
+        },
+      })
+    )
+    expect(screen.getByText(/restarted before this was answered/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'go' } })
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).toHaveBeenCalled()
+  })
+
+  it('shows an answered request without a form', () => {
+    renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        state: DevboxInteractionState.Answered,
+        title: 'Rewrite the PR description?',
+      })
+    )
+    expect(screen.queryByText('Submit')).toBeNull()
+    expect(screen.queryByText(/restarted before this was answered/)).toBeNull()
+  })
+
   it('names the integration a workbench MCP permission request would reach', () => {
     const call: DevboxToolCallFragment = {
       toolCallId: 'tc-mcp',
@@ -252,5 +283,88 @@ describe('validateElicitation', () => {
     expect(
       elicitationContent(schema, { name: 'Ada', count: '2', email: '' })
     ).toEqual({ name: 'Ada', count: 2 })
+  })
+})
+
+describe('recommendedFirst', () => {
+  it('moves the recommended option to the top and keeps the rest in order', () => {
+    const labels = recommendedFirst([
+      { label: 'Commit only' },
+      { label: 'Leave it' },
+      { label: 'Append a section (Recommended)' },
+    ])?.map((c) => c.label)
+    expect(labels).toEqual([
+      'Append a section (Recommended)',
+      'Commit only',
+      'Leave it',
+    ])
+  })
+
+  it('leaves options without a recommendation alone', () => {
+    const choices = [{ label: 'b' }, { label: 'a' }]
+    expect(recommendedFirst(choices)).toEqual(choices)
+    expect(recommendedFirst(undefined)).toBeUndefined()
+  })
+})
+
+describe('multi-select questions', () => {
+  // what claude-agent-acp sends for an AskUserQuestion with multiSelect
+  const multiSchema = {
+    properties: {
+      question_0: {
+        type: 'array',
+        title: 'Areas',
+        items: {
+          anyOf: [
+            { const: 'UI', title: 'UI' },
+            { const: 'API (Recommended)', title: 'API (Recommended)' },
+            { const: 'Docs', title: 'Docs' },
+          ],
+        },
+      },
+    },
+    required: ['question_0'],
+  }
+
+  it('offers the choices as checkboxes, recommended first', () => {
+    expect(
+      multiChoices(multiSchema.properties.question_0)?.map((c) => c.value)
+    ).toEqual(['API (Recommended)', 'UI', 'Docs'])
+    renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: multiSchema,
+      })
+    )
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3)
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('submits the picked choices as a list, and requires one', () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: multiSchema,
+      })
+    )
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByLabelText('Docs'))
+    fireEvent.click(screen.getByLabelText('UI'))
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).toHaveBeenCalledWith({
+      action: DevboxElicitationAction.Accept,
+      content: JSON.stringify({ question_0: ['UI', 'Docs'] }),
+    })
+  })
+
+  it('validates and encodes lists', () => {
+    expect(validateElicitation(multiSchema, { question_0: [] })).toEqual({
+      question_0: 'Pick at least one',
+    })
+    expect(elicitationContent(multiSchema, { question_0: ['UI'] })).toEqual({
+      question_0: ['UI'],
+    })
+    expect(elicitationContent(multiSchema, { question_0: [] })).toEqual({})
   })
 })

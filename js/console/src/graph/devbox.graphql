@@ -297,6 +297,9 @@ fragment DevboxInstanceTiny on DevboxInstance {
   suspendedAt
   lastActivityAt
   viewerCount
+  summary
+  shortSummary
+  summarizedAt
   devbox {
     id
     name
@@ -313,6 +316,8 @@ fragment DevboxInstanceTiny on DevboxInstance {
 
 fragment DevboxInstance on DevboxInstance {
   ...DevboxInstanceTiny
+  crashedAt
+  crashReason
   configOptions
   maxRunningThreads
   templateRevision
@@ -401,6 +406,7 @@ fragment DevboxFile on DevboxFile {
   truncated
   mimeType
   binary
+  dataUrl
 }
 
 fragment DevboxFileChange on DevboxFileChange {
@@ -942,6 +948,8 @@ mutation OpenDevboxStream(
   $terminalId: String
   $port: Int
   $url: String
+  $cols: Int
+  $rows: Int
 ) {
   openDevboxStream(
     instanceId: $instanceId
@@ -949,6 +957,8 @@ mutation OpenDevboxStream(
     terminalId: $terminalId
     port: $port
     url: $url
+    cols: $cols
+    rows: $rows
   ) {
     ...DevboxStream
   }
@@ -1054,6 +1064,12 @@ mutation SuspendDevboxInstance($id: ID!) {
 
 mutation ResumeDevboxInstance($id: ID!) {
   resumeDevboxInstance(id: $id) {
+    ...DevboxInstanceTiny
+  }
+}
+
+mutation SummarizeDevboxInstance($id: ID!) {
+  summarizeDevboxInstance(id: $id) {
     ...DevboxInstanceTiny
   }
 }

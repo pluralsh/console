@@ -1481,6 +1481,60 @@ defmodule Console.Deployments.ServicesSyncTest do
       assert content["docs/basics.md"]
     end
 
+    test "a chart from a helm repository gets its post-render overlay from the service's repository" do
+      # the user's setup: values files and a kustomize-postrender folder in git, the chart from a helm repository.
+      # Only the values files used to be spliced in, so the agent failed with "error preparing kustomize overlay:
+      # lstat .../kustomize-postrender: no such file or directory"
+      svc = helm_repo_service(%{values_files: ["values-qualys.yaml"], kustomize_postrender: "kustomize-postrender"})
+      stub_fetches(svc)
+
+      content = tarstream!(svc)
+
+      assert content["Chart.yaml"] =~ "qualys"
+      assert content["values-qualys.yaml"] == "replicas: 2"
+      assert content["kustomize-postrender/kustomization.yaml"] =~ "patches"
+      assert content["kustomize-postrender/patches/tolerations.yaml"]
+      refute content["unrelated/README.md"]
+      refute content["kustomize-postrender-old/kustomization.yaml"], "only the named folder, not one sharing its prefix"
+    end
+
+    test "a post-render overlay is spliced in without values files too" do
+      svc = helm_repo_service(%{kustomize_postrender: "./kustomize-postrender/", values: "image: x"})
+      stub_fetches(svc)
+
+      content = tarstream!(svc)
+
+      assert content["Chart.yaml"] =~ "qualys"
+      assert content["kustomize-postrender/kustomization.yaml"]
+      assert content["values.yaml.static"] == "image: x"
+      refute content["values-qualys.yaml"]
+    end
+
+    test "lua files and folders from the service's repository are spliced in with a chart from a helm repository" do
+      svc = helm_repo_service(%{lua_file: "lua/values.lua", lua_folder: "lua/lib"})
+      stub_fetches(svc)
+
+      content = tarstream!(svc)
+
+      assert content["lua/values.lua"] == "return {}"
+      assert content["lua/lib/util.lua"] == "return 1"
+      refute content["kustomize-postrender/kustomization.yaml"]
+    end
+
+    test "git_paths/2 names folders however they're written" do
+      contents = Map.new(git_contents())
+      helm = fn attrs -> struct(Console.Schema.Service.Helm, attrs) end
+
+      for kp <- ["kustomize-postrender", "kustomize-postrender/", "./kustomize-postrender", " ./kustomize-postrender/ "] do
+        assert Services.git_paths(contents, helm.(kustomize_postrender: kp)) |> Map.keys() |> Enum.sort() ==
+                 ["kustomize-postrender/kustomization.yaml", "kustomize-postrender/patches/tolerations.yaml"]
+      end
+
+      assert map_size(Services.git_paths(contents, helm.(kustomize_postrender: "."))) == map_size(contents)
+      assert Services.git_paths(contents, helm.(kustomize_postrender: "")) == %{}
+      assert Services.git_paths(contents, helm.([])) == %{}
+    end
+
     @tag :skip
     test "it can support dod repos" do
       git = insert(:git_repository, url: "https://repo1.dso.mil/big-bang/bigbang.git")
@@ -1504,6 +1558,55 @@ defmodule Console.Deployments.ServicesSyncTest do
       assert content["templates/istiod/values.yaml"]
       assert content["values.yaml.liquid"]
     end
+  end
+
+  describe "#digest/1 with a post-render overlay" do
+    test "it changes when the overlay's repository does, for a chart from a helm repository" do
+      svc = helm_repo_service(%{kustomize_postrender: "kustomize-postrender"})
+      expect(Console.Deployments.Helm.Discovery, :digest, 2, fn _, _, _ -> {:ok, "chart-sha"} end)
+      expect(Console.Deployments.Git.Discovery, :digest, fn _, _ -> {:ok, "git-sha-1"} end)
+      {:ok, before} = Services.digest(svc)
+
+      expect(Console.Deployments.Git.Discovery, :digest, fn _, _ -> {:ok, "git-sha-2"} end)
+      {:ok, aft} = Services.digest(svc)
+
+      assert before != aft
+    end
+  end
+
+  defp helm_repo_service(helm_attrs) do
+    git = insert(:git_repository, url: "https://github.com/acme/infra.git")
+    insert(:service,
+      repository: git,
+      git: %{ref: "main", folder: "services/qualys"},
+      helm: Map.merge(%{url: "https://charts.example.com", chart: "qualys", version: "1.0.0"}, helm_attrs)
+    )
+  end
+
+  defp git_contents() do
+    [
+      {"values-qualys.yaml", "replicas: 2"},
+      {"kustomize-postrender/kustomization.yaml", "patches:\n- path: patches/tolerations.yaml\n"},
+      {"kustomize-postrender/patches/tolerations.yaml", "kind: DaemonSet\n"},
+      {"kustomize-postrender-old/kustomization.yaml", "patches: []\n"},
+      {"lua/values.lua", "return {}"},
+      {"lua/lib/util.lua", "return 1"},
+      {"unrelated/README.md", "# infra"}
+    ]
+  end
+
+  # the service's repository and the chart, without fetching either
+  defp stub_fetches(svc) do
+    {:ok, repo} = Tar.tarball(git_contents())
+    {:ok, chart} = Tar.tarball([{"Chart.yaml", "name: qualys\nversion: 1.0.0\n"}, {"values.yaml", "replicas: 1"}])
+    expect(Console.Deployments.Git.Discovery, :fetch, fn %{id: id} when id == svc.id -> {:ok, repo} end)
+    expect(Console.Deployments.Helm.Discovery, :fetch, fn "https://charts.example.com", "qualys", "1.0.0" -> {:ok, chart, "chart-sha"} end)
+  end
+
+  defp tarstream!(svc) do
+    {:ok, f} = Services.tarstream(svc)
+    {:ok, content} = Tar.tar_stream(f)
+    Map.new(content)
   end
 
   describe "#digest/1" do

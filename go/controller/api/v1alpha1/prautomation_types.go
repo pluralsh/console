@@ -331,9 +331,19 @@ func (in *PrAutomationTemplate) Attributes() *console.PrAutomationTemplateAttrib
 }
 
 // PrAutomationUpdateConfiguration defines how to modify existing files in the target repository.
+//
+// Its regexes are compiled with Go's RE2 when a pull request is created (`plural pr template`). CEL has no "is this a
+// valid regex" function, but its matches compiles its pattern with RE2 as well and errors on an invalid one, which
+// rejects the resource; so each rule below asks whether matching with the pattern yields a bool, which is only false
+// when the pattern doesn't compile. Files are templated before they're compiled, so one with template markers ({{ or
+// {%) can only be checked once rendered, at pull request time; regexes aren't templated.
+// +kubebuilder:validation:XValidation:rule="!has(self.regexes) || self.regexes.all(r, type('a'.matches(r)) == bool)",message="regexes must be valid Go (RE2) regular expressions"
+// +kubebuilder:validation:XValidation:rule="!has(self.files) || self.files.all(f, f.contains('{{') || f.contains('{%') || type('a'.matches(f)) == bool)",message="files must be valid Go (RE2) regular expressions"
 type PrAutomationUpdateConfiguration struct {
-	// Files to update.
+	// Files to update, as regular expressions matched against file paths.
 	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=256
+	// +kubebuilder:validation:items:MaxLength=4096
 	Files []*string `json:"files,omitempty"`
 
 	// MatchStrategy, see enum for behavior.
@@ -342,6 +352,7 @@ type PrAutomationUpdateConfiguration struct {
 
 	// Full regex + replacement structs in case there is different behavior per regex
 	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=256
 	RegexReplacements []RegexReplacement `json:"regexReplacements,omitempty"`
 
 	// Replacement via overlaying a yaml structure on an existing yaml file
@@ -350,6 +361,8 @@ type PrAutomationUpdateConfiguration struct {
 
 	// Regexes to apply on each file.
 	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=256
+	// +kubebuilder:validation:items:MaxLength=4096
 	Regexes []*string `json:"regexes,omitempty"`
 
 	// ReplaceTemplate is a template to use when replacing a regex.
@@ -382,9 +395,15 @@ func (in *PrAutomationUpdateConfiguration) Attributes() *console.PrAutomationUpd
 }
 
 // RegexReplacement defines a specific find-and-replace operation using regular expressions.
+//
+// The regex must be a valid Go (RE2) regular expression; see PrAutomationUpdateConfiguration for how that's checked.
+// Pull requests template it before compiling it (whatever templated says), so one with template markers ({{ or {%)
+// is only checked once rendered.
+// +kubebuilder:validation:XValidation:rule="self.regex.contains('{{') || self.regex.contains('{%') || type('a'.matches(self.regex)) == bool",message="regex must be a valid Go (RE2) regular expression"
 type RegexReplacement struct {
 	// Regex to match a substring on.
 	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=4096
 	Regex string `json:"regex"`
 
 	// File this replacement will work on.

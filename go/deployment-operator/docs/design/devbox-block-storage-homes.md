@@ -314,6 +314,41 @@ golden boot pulls ship in the seed. The costs:
 - ZeroFS and JuiceFS homes keep the root filesystem, because every fsync there is an object-storage round trip. A
   Snapshot home is snapshotted with the root filesystem anyway.
 
+### Block device homes
+
+By default the node mounts a home's ext4 and microVMs reach it over virtio-fs, so the home's data sits in the
+node's page cache and virtiofsd's buffers, which count against the worker's memory. With `spec.home.volumeMode:
+Block` (microvm pools only), a microVM attaches the disk as its own virtio-blk disk and the guest mounts the ext4,
+so the guest caches the home and the node caches none of it. It needs Substrate's BLOCK external volumes (the
+`csi-blk-dm-slots-v0.2` tag on top of RootfsUpperDisks), which aren't upstream yet.
+
+A worker can only open device nodes kubelet granted it when it started, but a home's disk attaches to a node long
+after that. So `devbox-disk-prep --block-slots=auto` creates device-mapper devices (`ate-blk-<n>`) with an `error`
+table before it untaints the node, and atelet grants every slot along with `/dev/kvm` to each microVM worker.
+Workers already request `ate.dev/kvm`, so the WorkerPool doesn't change with the home's volume mode, switching it
+never rolls workers, and node autoscalers need nothing beyond the `ate.dev/kvm` setup they already have (the
+Karpenter `NodeOverlay`). disk-prep restarts the microVM workers that started before the slots existed, so turning
+slots on for a node that runs workers drains them once.
+
+`auto` makes as many slots as the node can attach disks: the largest `allocatable.count` in the node's CSINode,
+capped at 128, waiting up to `--block-slots-wait` (2 minutes) for the drivers to register and falling back to 16.
+A slot only ever holds an attached disk, so a node runs out of attachments before it runs out of slots, and slots
+add no placement constraint beyond the attach limit (see "Anchor admission"). The count is decided once per boot
+and kept in `/run/plural-devbox-block-slots`, since workers are only granted the slots that exist when they start.
+A number instead of `auto` fixes the count. Reading CSINodes needs `get` on `storage.k8s.io/csinodes`; without it
+`auto` falls back at once.
+
+The block driver claims the disk in Block mode, so the anchor pod takes it as a device instead of mounting it. At
+stage, the node plugin points a free slot at the disk (a `linear` table), formats it if it's blank, grows the ext4
+to the disk and sets the home's owner, all from a temporary mount it drops again, then publishes the slot's device
+node. A table reload keeps the slot's device number, so the worker's grant stays valid. Unstage resets the slot to
+`error`, and refuses while the slot is still open. Stage fails with ResourceExhausted when no slot is free, which
+crashes the actor's resume; the gateway reverts it to its last snapshot. Seeds keep their volume mode, since a
+claim can't change mode through a snapshot.
+
+Substrate keeps a BLOCK volume out of every snapshot, so it resumes a snapshot whose memory predates the disk's
+latest writes without memory (`blockUsedAfterGeneration`).
+
 ### Backups
 
 A cloud disk is replicated within its zone, not across zones. A scheduled snapshot policy (EBS Data Lifecycle

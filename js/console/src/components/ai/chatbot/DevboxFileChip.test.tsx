@@ -52,6 +52,22 @@ describe('DevboxFileChip', () => {
     expect(openFile).toHaveBeenLastCalledWith('/home/devbox/main.go')
   })
 
+  it('chips a playwright screenshot link, opening it in the files panel', () => {
+    const openFile = vi.fn()
+    // what playwright-mcp reports after a screenshot
+    renderMarkdown(
+      '- [Screenshot of element](/home/devbox/.playwright-mcp/element-2026.png)\n- [docs](README.md)',
+      openFile
+    )
+    fireEvent.click(screen.getByRole('button', { name: /element-2026\.png/ }))
+    expect(openFile).toHaveBeenCalledWith(
+      '/home/devbox/.playwright-mcp/element-2026.png'
+    )
+    expect(screen.getByText('Screenshot of element')).toBeTruthy()
+    // other links stay links
+    expect(screen.getByText('docs').closest('a')).toBeTruthy()
+  })
+
   it('renders a plain chip outside a devbox', () => {
     renderMarkdown(
       'see <plrl-devbox-file path="/home/devbox/main.go"></plrl-devbox-file>'

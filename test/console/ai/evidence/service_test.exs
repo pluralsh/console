@@ -35,6 +35,31 @@ defmodule Console.AI.Evidence.ServiceTest do
              end)
     end
 
+    test "generates history for a stale service that has never synced (no component_status)" do
+      # what the AI cron selects once a new service has been stale for 10 minutes without its cluster syncing it
+      for svc <- [
+        insert(:service, status: :stale, component_status: nil, errors: []),
+        insert(:service, status: :stale, component_status: nil, errors: [], git: nil, repository: nil,
+          helm: %Console.Schema.Service.Helm{chart: "csi-secrets-store-provider-azure", version: "1.6.1", url: "https://azure.github.io/charts"})
+      ] do
+        service = Evidence.preload(svc)
+
+        assert {:ok, [_ | _] = history, %{evidence: _}} = Evidence.generate(service)
+        assert Enum.any?(history, fn
+                 {:user, msg} when is_binary(msg) -> String.contains?(msg, service.name)
+                 _ -> false
+               end)
+      end
+    end
+
+    test "treats an unparseable component_status as changed" do
+      service =
+        insert(:service, status: :stale, component_status: "syncing", errors: [])
+        |> Evidence.preload()
+
+      assert {:ok, [_ | _], %{evidence: _}} = Evidence.generate(service)
+    end
+
     test "generates history when the service has errors even with matching component_status" do
       service = insert(:service, status: :failed, component_status: "3 / 3")
 

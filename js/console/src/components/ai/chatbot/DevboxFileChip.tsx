@@ -1,4 +1,4 @@
-import { FolderIcon, Tooltip } from '@pluralsh/design-system'
+import { CameraIcon, FolderIcon, Tooltip } from '@pluralsh/design-system'
 import { FileTypeIcon } from 'components/utils/fileTree'
 import { SelectElementIcon } from 'components/utils/icons/SelectElementIcon'
 import { InlineA } from 'components/utils/typography/Text'
@@ -88,8 +88,15 @@ export function devboxLocalUrl(href: Nullable<string>): Nullable<string> {
   return url.toString()
 }
 
+const IMAGE_PATH = /\.(png|jpe?g|gif|webp)$/i
+
+// whether a workspace path is an image the files panel shows
+export const isDevboxImagePath = (path: Nullable<string>) =>
+  !!path && IMAGE_PATH.test(path)
+
 // a markdown link that opens workspace paths in the devbox files panel, and
-// the box's own servers in its browser
+// the box's own servers in its browser. A link to an image (a browser
+// screenshot, which playwright reports as one) is a chip that opens it.
 export function DevboxMarkdownLink({
   href,
   children,
@@ -97,6 +104,15 @@ export function DevboxMarkdownLink({
   const opener = useContext(DevboxFileOpenContext)
   const local = opener?.openUrl && devboxLocalUrl(href)
   const path = !local && opener && devboxLinkPath(href, opener.cwd)
+
+  if (path && isDevboxImagePath(path))
+    return (
+      <DevboxImageChip
+        path={path}
+        label={children}
+        onOpen={() => opener.openFile(path)}
+      />
+    )
 
   return (
     <InlineA
@@ -125,6 +141,61 @@ export function DevboxMarkdownLink({
   )
 }
 
+// an image in the box (a screenshot the transcript links rather than carries) as
+// a chip that opens it in the files panel; plain text outside a devbox
+export function DevboxImageLink({
+  path,
+  label,
+}: {
+  path: string
+  label?: ReactNode
+}) {
+  const openFile = useContext(DevboxFileOpenContext)?.openFile
+  if (!openFile)
+    return (
+      <ChipBody icon={<CameraIcon size={12} />}>
+        {label || path.split('/').pop() || path}
+      </ChipBody>
+    )
+  return (
+    <DevboxImageChip
+      path={path}
+      label={label}
+      onOpen={() => openFile(path)}
+    />
+  )
+}
+
+function DevboxImageChip({
+  path,
+  label,
+  onOpen,
+}: {
+  path: string
+  label?: ReactNode
+  onOpen: () => void
+}) {
+  const name = path.split('/').pop() || path
+  return (
+    <Tooltip
+      label={path}
+      placement="top"
+    >
+      <ChipButtonSC
+        type="button"
+        aria-label={`Open ${name}`}
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          onOpen()
+        }}
+      >
+        <ChipBody icon={<CameraIcon size={12} />}>{label || name}</ChipBody>
+      </ChipButtonSC>
+    </Tooltip>
+  )
+}
+
 export function DevboxFileChip({
   path,
 }: { path?: string; children?: ReactNode } & ExtraProps) {
@@ -138,6 +209,8 @@ export function DevboxFileChip({
       icon={
         directory ? (
           <FolderIcon size={12} />
+        ) : isDevboxImagePath(path) ? (
+          <CameraIcon size={12} />
         ) : (
           <FileTypeIcon
             fileName={name}
