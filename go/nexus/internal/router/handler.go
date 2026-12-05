@@ -12,6 +12,7 @@ import (
 	"github.com/pluralsh/console/go/nexus/internal/console"
 	"github.com/pluralsh/console/go/nexus/internal/log"
 	"github.com/pluralsh/console/go/nexus/internal/tokenexchange"
+	"github.com/pluralsh/console/go/nexus/internal/usage"
 	"go.uber.org/zap"
 )
 
@@ -19,6 +20,7 @@ import (
 type Handler struct {
 	consoleClient console.Client
 	bifrostClient *bifrostcore.Bifrost
+	meter         *usage.Meter
 	logger        *zap.Logger
 	router        chi.Router
 }
@@ -30,19 +32,38 @@ func NewHandler(consoleClient console.Client) (*Handler, error) {
 	tokenHTTP := &http.Client{Timeout: 90 * time.Second}
 	tokenCache := tokenexchange.NewCacheWithHTTPClient(tokenHTTP)
 	account := NewAccount(consoleClient, tokenCache)
+
+	// refuse calls to providers spending Plural's tokens while Console reports a billing cutoff
+	plugins := []schemas.LLMPlugin{usage.NewCutoffPlugin()}
+
+	// meter every proxied llm call, so Console can bill it when it's spending Plural's tokens
+	var meter *usage.Meter
+	if reporter, ok := consoleClient.(console.UsageReporter); ok {
+		meter = usage.NewMeter(reporter, usage.DefaultInterval)
+		plugins = append(plugins, usage.NewPlugin(meter))
+	} else {
+		logger.Warn("console client cannot report usage, ai usage will not be metered")
+	}
+
 	bifrostClient, err := bifrostcore.Init(context.Background(), schemas.BifrostConfig{
 		Account:            account,
 		InitialPoolSize:    1000,
 		DropExcessRequests: false,
+		LLMPlugins:         plugins,
 		Logger:             bifrostcore.NewDefaultLogger(schemas.LogLevelInfo),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize Bifrost client: %w", err)
 	}
 
+	if meter != nil {
+		meter.Start()
+	}
+
 	h := &Handler{
 		consoleClient: consoleClient,
 		bifrostClient: bifrostClient,
+		meter:         meter,
 		logger:        logger,
 		router:        chi.NewRouter(),
 	}
@@ -68,5 +89,10 @@ func (h *Handler) Shutdown() {
 	if h.bifrostClient != nil {
 		h.logger.Info("shutting down Bifrost client")
 		h.bifrostClient.Shutdown()
+	}
+
+	if h.meter != nil {
+		h.logger.Info("reporting pending ai usage")
+		h.meter.Stop()
 	}
 }

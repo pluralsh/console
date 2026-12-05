@@ -33,6 +33,8 @@ binfile = fn p ->
 end
 
 config :console,
+  # never flush buffered ai usage to the real plural api from tests
+  ai_billing_interval: :timer.hours(24),
   workspace_root: secrets_path,
   service_account_domain: "srv.plural.sh",
   git_url: "git@github.com:michaeljguarino/forge-installations.git",
