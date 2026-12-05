@@ -81,6 +81,7 @@ describe('DevboxInstanceStatusIcon', () => {
       instance(DevboxInstanceStatus.Running)
     )
     expect(running.querySelectorAll('svg > rect')).toHaveLength(2)
+    expect(running.querySelector('[data-chase]')).toBeNull()
     // squared like the workbench's buttons
     expect(running.querySelector('svg > rect')?.getAttribute('rx')).toBe('3')
 
@@ -104,6 +105,10 @@ describe('DevboxInstanceStatusIcon', () => {
     )
     expect(
       container.querySelector('[data-condition="resuming"] path')
+    ).toBeTruthy()
+    // waking chases a dash around the outline
+    expect(
+      container.querySelector('[data-condition="resuming"] [data-chase]')
     ).toBeTruthy()
   })
 })
