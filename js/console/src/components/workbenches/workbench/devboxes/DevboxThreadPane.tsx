@@ -74,7 +74,11 @@ import {
   subagentSummary,
   subtreeIds,
 } from './devboxSubagentState'
-import { threadTitle } from './devboxThreads'
+import {
+  availableThreadActions,
+  capabilitiesFor,
+  threadTitle,
+} from './devboxThreads'
 import {
   agentLabel,
   findAgent,
@@ -349,7 +353,13 @@ export function DevboxThreadPane({
       {!subagent && instance.status === DevboxInstanceStatus.Suspended ? (
         <ResumeInstance instanceId={instance.id} />
       ) : !subagent && live && thread.status === DevboxThreadStatus.Closed ? (
-        <ResumeSession threadId={thread.id} />
+        <ResumeSession
+          threadId={thread.id}
+          canResume={availableThreadActions(
+            thread,
+            capabilitiesFor(instance.devbox?.agents, thread.agent)
+          ).includes('resume')}
+        />
       ) : (
         !subagent && (
           <ComposerStackSC>
@@ -598,8 +608,15 @@ function ResumeInstance({ instanceId }: { instanceId: string }) {
   )
 }
 
-// takes the composer's place in a closed session of a running instance
-function ResumeSession({ threadId }: { threadId: string }) {
+// takes the composer's place in a closed session of a running instance; agents
+// that can neither resume nor load a session get the message without the button
+function ResumeSession({
+  threadId,
+  canResume,
+}: {
+  threadId: string
+  canResume: boolean
+}) {
   const { popToast } = useSimpleToast()
   const [resume, { loading }] = useResumeDevboxThreadMutation({
     variables: { id: threadId },
@@ -609,16 +626,22 @@ function ResumeSession({ threadId }: { threadId: string }) {
     <WorkbenchEmptyState
       inset={false}
       message="This session is closed"
-      description="Resume it to keep working with the agent."
+      description={
+        canResume
+          ? 'Resume it to keep working with the agent.'
+          : "This agent can't reopen closed sessions. Start a new session to keep working."
+      }
     >
-      <Button
-        small
-        startIcon={<PlayIcon />}
-        loading={loading}
-        onClick={() => resume()}
-      >
-        Resume session
-      </Button>
+      {canResume && (
+        <Button
+          small
+          startIcon={<PlayIcon />}
+          loading={loading}
+          onClick={() => resume()}
+        >
+          Resume session
+        </Button>
+      )}
     </WorkbenchEmptyState>
   )
 }

@@ -230,6 +230,10 @@ export function DevboxThreadList({
       capabilitiesFor(agents, thread.agent),
       thread.agent ? unsupported[thread.agent] : undefined
     )
+    // only renaming works without a running instance
+    const blocked: DevboxThreadAction[] = disabled
+      ? actions.filter((a) => a !== 'rename')
+      : []
     return (
       <div key={thread.id}>
         <ThreadRow
@@ -243,22 +247,24 @@ export function DevboxThreadList({
             actions.length ? (
               <MoreMenu
                 triggerProps={{ size: 'small' }}
-                onSelectionChange={(key) =>
-                  run(thread, key as DevboxThreadAction)
-                }
+                // ListBoxItem's disabled only greys it out; this blocks selecting it
+                disabledKeys={blocked}
+                onSelectionChange={(key) => {
+                  const action = key as DevboxThreadAction
+                  if (!blocked.includes(action)) run(thread, action)
+                }}
               >
                 {actions.map((action) => {
-                  // only renaming works without a running instance
-                  const blocked = disabled && action !== 'rename'
+                  const isBlocked = blocked.includes(action)
                   return (
                     <ListBoxItem
                       key={action}
                       label={ACTION_LABELS[action]}
                       leftContent={ACTION_ICONS[action]}
                       destructive={action === 'delete'}
-                      disabled={blocked}
+                      disabled={isBlocked}
                       description={
-                        blocked ? blockedReason(instance.status) : undefined
+                        isBlocked ? blockedReason(instance.status) : undefined
                       }
                     />
                   )
