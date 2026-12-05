@@ -30,7 +30,7 @@ func newInternalServer(tp trace.TracerProvider, mp otelmetric.MeterProvider, p p
 	listener := grpctool2.NewDialListener()
 
 	// Construct connection to internal gRPC server
-	opts := []grpc.DialOption{
+	opts := append([]grpc.DialOption{
 		grpc.WithStatsHandler(otelgrpc.NewServerHandler(
 			otelgrpc.WithTracerProvider(tp),
 			otelgrpc.WithMeterProvider(mp),
@@ -45,9 +45,8 @@ func newInternalServer(tp trace.TracerProvider, mp otelmetric.MeterProvider, p p
 		grpc.WithChainUnaryInterceptor(
 			grpctool2.UnaryClientValidatingInterceptor,
 		),
-	}
-	// devbox Control calls are routed to gateway tunnels through this connection
-	opts = append(opts, devboxCallMessageSize(devboxMaxMsg)...)
+	}, devboxCallMessageSize(devboxMaxMsg)...)
+	// sized for devbox Control calls, which are routed to gateway tunnels through this connection
 	conn, err := grpc.NewClient("passthrough:pipe", opts...) // nolint: contextcheck
 	if err != nil {
 		return nil, err
