@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -51,6 +52,17 @@ type authzServer struct {
 	reported func(*devboxv1.ReportPullRequestRequest, error)
 	// onReport lets the MCP's PR registry learn about observed PRs.
 	onReport func(info *InstanceInfo, url string)
+	// allowDirectPRs lets PR creations through the SCM's API pass, observed; otherwise they're refused in favour
+	// of the devbox MCP.
+	allowDirectPRs bool
+}
+
+// followUp is what a request's later messages need from its headers.
+type followUp struct {
+	// pr is a PR-creation request waiting for its response headers.
+	pr *pendingPR
+	// graphQL is a GraphQL request whose body is checked for a PR-creating mutation.
+	graphQL *InstanceInfo
 }
 
 // pendingPR is a PR-creation request waiting for its response headers.
@@ -62,7 +74,7 @@ type pendingPR struct {
 
 func (s *authzServer) Process(stream extprocv3.ExternalProcessor_ProcessServer) error {
 	ctx := stream.Context()
-	var pending *pendingPR
+	var pending followUp
 	for {
 		req, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
@@ -77,15 +89,20 @@ func (s *authzServer) Process(stream extprocv3.ExternalProcessor_ProcessServer) 
 		case *extprocv3.ProcessingRequest_RequestHeaders:
 			resp, pending = s.onRequestHeaders(ctx, req, r.RequestHeaders)
 		case *extprocv3.ProcessingRequest_ResponseHeaders:
-			if pending != nil {
-				s.onResponseHeaders(pending, r.ResponseHeaders)
-				pending = nil
+			if pending.pr != nil {
+				s.onResponseHeaders(pending.pr, r.ResponseHeaders)
+				pending.pr = nil
 			}
 			resp = &extprocv3.ProcessingResponse{Response: &extprocv3.ProcessingResponse_ResponseHeaders{
 				ResponseHeaders: &extprocv3.HeadersResponse{},
 			}}
 		case *extprocv3.ProcessingRequest_RequestBody:
 			resp = &extprocv3.ProcessingResponse{Response: &extprocv3.ProcessingResponse_RequestBody{RequestBody: &extprocv3.BodyResponse{}}}
+			if info := pending.graphQL; info != nil && createsPullRequest(r.RequestBody.GetBody()) {
+				s.log.Info("refused a pull request opened through the SCM's GraphQL API", "instance", info.InstanceID)
+				resp = directPullRequestRefused()
+			}
+			pending.graphQL = nil
 		case *extprocv3.ProcessingRequest_ResponseBody:
 			resp = &extprocv3.ProcessingResponse{Response: &extprocv3.ProcessingResponse_ResponseBody{ResponseBody: &extprocv3.BodyResponse{}}}
 		case *extprocv3.ProcessingRequest_RequestTrailers:
@@ -120,7 +137,7 @@ func immediate(code typev3.StatusCode, msg string) *extprocv3.ProcessingResponse
 	}}
 }
 
-func (s *authzServer) onRequestHeaders(ctx context.Context, req *extprocv3.ProcessingRequest, h *extprocv3.HttpHeaders) (*extprocv3.ProcessingResponse, *pendingPR) {
+func (s *authzServer) onRequestHeaders(ctx context.Context, req *extprocv3.ProcessingRequest, h *extprocv3.HttpHeaders) (*extprocv3.ProcessingResponse, followUp) {
 	headers := flattenHeaders(h.GetHeaders())
 	identity := attribute(req.GetAttributes(), ActorIdentityAttribute)
 	if identity == "" {
@@ -128,15 +145,15 @@ func (s *authzServer) onRequestHeaders(ctx context.Context, req *extprocv3.Proce
 	}
 	if identity == "" {
 		// Not an actor request (or not one Substrate attributed): not ours to judge.
-		return continueRequest(), nil
+		return continueRequest(), followUp{}
 	}
 	actor, err := ActorIDFromSPIFFEID(identity)
 	if err != nil {
-		return continueRequest(), nil
+		return continueRequest(), followUp{}
 	}
 	info, err := s.actors.resolve(ctx, actor)
 	if errors.Is(err, ErrUnknownActor) {
-		return continueRequest(), nil
+		return continueRequest(), followUp{}
 	}
 	host := normalizeHost(headers[":authority"])
 	if host == "" {
@@ -146,14 +163,14 @@ func (s *authzServer) onRequestHeaders(ctx context.Context, req *extprocv3.Proce
 		// Fail closed for devbox SCM traffic only; we can't tell which it is without the instance, so deny SCM
 		// lookalikes and let everything else through.
 		if scmpath.ProviderForHost(host, nil) != scmpath.Unknown {
-			return immediate(typev3.StatusCode_ServiceUnavailable, "can't resolve this devbox instance right now; retry shortly"), nil
+			return immediate(typev3.StatusCode_ServiceUnavailable, "can't resolve this devbox instance right now; retry shortly"), followUp{}
 		}
-		return continueRequest(), nil
+		return continueRequest(), followUp{}
 	}
 
 	provider, ok := scmProviderFor(info, host)
 	if !ok {
-		return continueRequest(), nil
+		return continueRequest(), followUp{}
 	}
 	method, rawPath := headers[":method"], headers[":path"]
 	res := scmpath.Parse(provider, host, method, rawPath)
@@ -162,11 +179,11 @@ func (s *authzServer) onRequestHeaders(ctx context.Context, req *extprocv3.Proce
 	if res.GitLabProjectID != "" {
 		path, err := s.gitlab.resolve(ctx, info, host, res.GitLabProjectID)
 		if errors.Is(err, errGitLabProjectNotFound) {
-			return immediate(typev3.StatusCode_Forbidden, fmt.Sprintf("GitLab project %s isn't visible to this devbox", res.GitLabProjectID)), nil
+			return immediate(typev3.StatusCode_Forbidden, fmt.Sprintf("GitLab project %s isn't visible to this devbox", res.GitLabProjectID)), followUp{}
 		}
 		if err != nil {
 			s.log.Info("couldn't resolve GitLab project ID", "instance", info.InstanceID, "host", host, "project", res.GitLabProjectID, "error", err.Error())
-			return immediate(typev3.StatusCode_ServiceUnavailable, fmt.Sprintf("couldn't resolve GitLab project %s to check it against this devbox's allowlist; retry shortly", res.GitLabProjectID)), nil
+			return immediate(typev3.StatusCode_ServiceUnavailable, fmt.Sprintf("couldn't resolve GitLab project %s to check it against this devbox's allowlist; retry shortly", res.GitLabProjectID)), followUp{}
 		}
 		res.Repos = []string{strings.ToLower(host + "/" + path)}
 		if res.PullRequest != nil {
@@ -180,20 +197,91 @@ func (s *authzServer) onRequestHeaders(ctx context.Context, req *extprocv3.Proce
 	case res.Safe:
 	case !res.Attributable():
 		s.log.V(1).Info("denied unattributable SCM request", "instance", info.InstanceID, "method", method, "request", display, "reason", res.Reason)
-		return immediate(typev3.StatusCode_Forbidden, fmt.Sprintf("%s %s can't be tied to a repository this devbox may use (%s)", method, display, res.Reason)), nil
+		return immediate(typev3.StatusCode_Forbidden, fmt.Sprintf("%s %s can't be tied to a repository this devbox may use (%s)", method, display, res.Reason)), followUp{}
 	case !anyAllowed(res.Repos, allowed):
 		s.log.Info("denied request for a repository outside the allowlist", "instance", info.InstanceID, "method", method, "repository", res.Repos[0])
-		return immediate(typev3.StatusCode_Forbidden, fmt.Sprintf("repository %s is not on this devbox's allowlist (allowed: %s)", res.Repos[0], listRepos(info.AllowedRepositories))), nil
+		return immediate(typev3.StatusCode_Forbidden, fmt.Sprintf("repository %s is not on this devbox's allowlist (allowed: %s)", res.Repos[0], listRepos(info.AllowedRepositories))), followUp{}
 	}
 
-	if res.PullRequest == nil || info.Golden {
-		return continueRequest(), nil
+	if info.Golden {
+		return continueRequest(), followUp{}
+	}
+	if !s.allowDirectPRs {
+		switch {
+		case res.PullRequest != nil:
+			s.log.Info("refused a pull request opened through the SCM's API", "instance", info.InstanceID, "repository", res.PullRequest.RepositoryURL())
+			return directPullRequestRefused(), followUp{}
+		case res.GraphQL && method == http.MethodPost:
+			// The operation is in the body: ask for it. Partially buffered, so a body past Envoy's buffer limit
+			// arrives cut short instead of being refused with a 413. Honoured when the filter allows mode
+			// overrides; otherwise the body never comes and the request passes.
+			resp := continueRequest()
+			resp.ModeOverride = &extprocfilterv3.ProcessingMode{
+				RequestBodyMode:    extprocfilterv3.ProcessingMode_BUFFERED_PARTIAL,
+				ResponseHeaderMode: extprocfilterv3.ProcessingMode_SKIP,
+			}
+			return resp, followUp{graphQL: info}
+		}
+	}
+	if res.PullRequest == nil {
+		return continueRequest(), followUp{}
 	}
 	resp := continueRequest()
 	// Ask for this response's headers. Honoured when the filter allows mode overrides; installs that send every
 	// response's headers need nothing.
 	resp.ModeOverride = &extprocfilterv3.ProcessingMode{ResponseHeaderMode: extprocfilterv3.ProcessingMode_SEND}
-	return resp, &pendingPR{info: info, actor: identity, pc: res.PullRequest}
+	return resp, followUp{pr: &pendingPR{info: info, actor: identity, pc: res.PullRequest}}
+}
+
+// directPullRequestMessage corrects an agent that opened a PR through the SCM's API or CLI. Agents read it from
+// the tool output, so it says what to do instead.
+const directPullRequestMessage = "Pull requests from a devbox are opened with the devbox MCP server, not the SCM's API or CLI " +
+	"(gh pr create, glab mr create, curl), so Plural can track them. Push your branch with git, then call the devbox " +
+	"MCP tool create_pull_request, or create_linked_pull_requests for changes across several repositories."
+
+// directPullRequestRefused is a 403 shaped like GitHub's and GitLab's REST and GraphQL errors, so CLIs print the
+// message.
+func directPullRequestRefused() *extprocv3.ProcessingResponse {
+	body, _ := json.Marshal(map[string]any{
+		"message": directPullRequestMessage,
+		"errors":  []map[string]string{{"message": directPullRequestMessage}},
+	})
+	return &extprocv3.ProcessingResponse{Response: &extprocv3.ProcessingResponse_ImmediateResponse{
+		ImmediateResponse: &extprocv3.ImmediateResponse{
+			Status: &typev3.HttpStatus{Code: typev3.StatusCode_Forbidden},
+			Headers: &extprocv3.HeaderMutation{SetHeaders: []*corev3.HeaderValueOption{{
+				Header: &corev3.HeaderValue{Key: "content-type", RawValue: []byte("application/json; charset=utf-8")},
+			}}},
+			Body:    body,
+			Details: "devbox_egress_direct_pull_request",
+		},
+	}}
+}
+
+// prMutations are the GraphQL fields that open a pull or merge request: GitHub's and GitLab's.
+var prMutations = regexp.MustCompile(`\b(createPullRequest|mergeRequestCreate)\s*\(`)
+
+// createsPullRequest reports whether a GraphQL request body (one operation or a batch) runs a mutation opening a
+// pull request. A body cut short at Envoy's buffer limit isn't JSON, so its text is matched as it is.
+func createsPullRequest(body []byte) bool {
+	type op struct {
+		Query string `json:"query"`
+	}
+	var ops []op
+	if err := json.Unmarshal(body, &ops); err != nil {
+		var one op
+		if json.Unmarshal(body, &one) != nil {
+			ops = []op{{Query: string(body)}}
+		} else {
+			ops = []op{one}
+		}
+	}
+	for _, o := range ops {
+		if strings.Contains(o.Query, "mutation") && prMutations.MatchString(o.Query) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *authzServer) onResponseHeaders(p *pendingPR, h *extprocv3.HttpHeaders) {

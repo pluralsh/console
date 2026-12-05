@@ -15,6 +15,12 @@ Every coding agent session in a devbox gets a set of MCP servers, so agents can 
 
 The `plural-workbench` and `devbox` servers are HTTP MCP servers; an agent that doesn't support HTTP MCP runs without them. The runner has no field for other MCP servers.
 
+## Pull requests
+
+Agents open pull requests with the `devbox` server's `create_pull_request` tool, or `create_linked_pull_requests` for a change across repositories, which ties each one to the thread and instance that made it. The egress gateway refuses pull requests opened any other way, through the SCM's API or CLI (`gh pr create`, `glab mr create`, curl): it answers with a 403 whose message tells the agent to push its branch and call the tool, and the box's default `AGENTS.md` says the same. Reading pull requests, CI and reviews through the API is unaffected.
+
+To let agents open pull requests through the API instead (one whose agent lacks HTTP MCP, say), set `DEVBOX_ALLOW_DIRECT_PULL_REQUESTS=true` on the `devbox-gateway`. Plural then records those pull requests against the instance, but not the thread.
+
 ## The Plural MCP server
 
 The `plural-workbench` MCP server gives agents the tools of the workbench the instance belongs to. Configure them on the workbench, not the runner: Plural-native capabilities (services, stacks, Kubernetes, pod logs and so on) and your integrations (observability, ticketing, chat). See [Setting up a workbench](/plural-features/workbenches/configuration) and [Workbench tools](/plural-features/workbenches/integrations/tools).
