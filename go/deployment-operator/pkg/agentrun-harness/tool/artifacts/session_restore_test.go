@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -93,6 +94,68 @@ func TestDownloadAndExtractSession(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(restored.ExtractDir, "projects", "demo", "session.json")); err != nil {
 		t.Fatalf("extracted session missing: %v", err)
+	}
+}
+
+func TestDownloadSessionArchive(t *testing.T) {
+	workDir := t.TempDir()
+	archivePath := filepath.Join(workDir, "session.tar.gz")
+	if err := writeTestSessionArchive(archivePath); err != nil {
+		t.Fatalf("write archive: %v", err)
+	}
+	want, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Fatalf("read archive: %v", err)
+	}
+
+	server := fileServer(t, archivePath)
+	defer server.Close()
+
+	got, err := DownloadSessionArchive(context.Background(), server.URL)
+	if err != nil {
+		t.Fatalf("DownloadSessionArchive() error = %v", err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("archive bytes mismatch: got %d want %d", len(got), len(want))
+	}
+}
+
+func TestDownloadSessionArchiveRejectsEmptyURL(t *testing.T) {
+	_, err := DownloadSessionArchive(context.Background(), "  ")
+	if err == nil || !strings.Contains(err.Error(), "session url is empty") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestExtractSessionArchive(t *testing.T) {
+	workDir := t.TempDir()
+	archivePath := filepath.Join(workDir, "session.tar.gz")
+	if err := writeTestSessionArchive(archivePath); err != nil {
+		t.Fatalf("write archive: %v", err)
+	}
+	data, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Fatalf("read archive: %v", err)
+	}
+
+	restored, err := ExtractSessionArchive(workDir, data)
+	if err != nil {
+		t.Fatalf("ExtractSessionArchive() error = %v", err)
+	}
+	defer os.RemoveAll(restored.ExtractDir)
+
+	if restored.Manifest.Session.ID != "session-abc" {
+		t.Fatalf("session id = %q", restored.Manifest.Session.ID)
+	}
+	if _, err := os.Stat(filepath.Join(restored.ExtractDir, "projects", "demo", "session.json")); err != nil {
+		t.Fatalf("extracted session missing: %v", err)
+	}
+}
+
+func TestExtractSessionArchiveRejectsEmpty(t *testing.T) {
+	_, err := ExtractSessionArchive(t.TempDir(), nil)
+	if err == nil || !strings.Contains(err.Error(), "session archive is empty") {
+		t.Fatalf("error = %v", err)
 	}
 }
 

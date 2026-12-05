@@ -156,4 +156,69 @@ defmodule Console.Deployments.Pr.Impl.GithubTest do
 
     assert {:ok, "10"} = Github.agent_review(connection, pr, review)
   end
+
+  describe "create/4" do
+    setup do
+      pr = %Console.Schema.PrAutomation{
+        ignore_templates: true,
+        title: "a title",
+        message: "a body",
+        branch: "main",
+        identifier: "pluralsh/console",
+        connection: %ScmConnection{type: :github, token: "token"}
+      }
+      {:ok, pr: pr}
+    end
+
+    test "it creates a pull request with extended http timeouts", %{pr: pr} do
+      expect(Tentacat.Pulls, :create, fn client, "pluralsh", "console", %{head: "feature", base: "main"} ->
+        assert client.request_options[:recv_timeout] == :timer.seconds(60)
+        {201, %{"html_url" => "https://github.com/pluralsh/console/pull/1", "number" => 1}, nil}
+      end)
+
+      {:ok, %{url: "https://github.com/pluralsh/console/pull/1"}} = Github.create(pr, "feature", %{})
+    end
+
+    test "it retries transient connection errors", %{pr: pr} do
+      expect(Tentacat.Pulls, :create, fn _, _, _, _ -> raise HTTPoison.Error, reason: :closed end)
+      expect(Tentacat.Pulls, :create, fn _, _, _, _ ->
+        {201, %{"html_url" => "https://github.com/pluralsh/console/pull/2", "number" => 2}, nil}
+      end)
+
+      {:ok, %{url: "https://github.com/pluralsh/console/pull/2"}} = Github.create(pr, "feature", %{})
+    end
+
+    test "a retry adopts the pull request a dropped connection already created", %{pr: pr} do
+      expect(Tentacat.Pulls, :create, fn _, _, _, _ -> raise HTTPoison.Error, reason: :closed end)
+      expect(Tentacat.Pulls, :create, fn _, _, _, _ ->
+        {422, %{"message" => "Validation Failed", "errors" => [%{"message" => "A pull request already exists for pluralsh:feature."}]}, nil}
+      end)
+      expect(Tentacat.Pulls, :filter, fn _, "pluralsh", "console", %{head: "pluralsh:feature", base: "main", state: "open"} ->
+        {200, [%{"html_url" => "https://github.com/pluralsh/console/pull/3", "number" => 3}], nil}
+      end)
+
+      {:ok, %{url: "https://github.com/pluralsh/console/pull/3"}} = Github.create(pr, "feature", %{})
+    end
+
+    test "it doesn't adopt existing pull requests on a first attempt", %{pr: pr} do
+      expect(Tentacat.Pulls, :create, fn _, _, _, _ ->
+        {422, %{"message" => "Validation Failed"}, nil}
+      end)
+      reject(Tentacat.Pulls, :filter, 4)
+
+      {:error, "failed to create pull request: " <> _} = Github.create(pr, "feature", %{})
+    end
+
+    test "it gives up on persistent transient errors without raising", %{pr: pr} do
+      expect(Tentacat.Pulls, :create, 3, fn _, _, _, _ -> raise HTTPoison.Error, reason: :timeout end)
+
+      {:error, "failed to create pull request: :timeout"} = Github.create(pr, "feature", %{})
+    end
+
+    test "it doesn't retry non-transient errors", %{pr: pr} do
+      expect(Tentacat.Pulls, :create, fn _, _, _, _ -> raise HTTPoison.Error, reason: :nxdomain end)
+
+      {:error, "failed to create pull request: :nxdomain"} = Github.create(pr, "feature", %{})
+    end
+  end
 end

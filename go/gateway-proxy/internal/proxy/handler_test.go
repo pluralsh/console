@@ -209,6 +209,44 @@ func TestGatewayErrorsAreTranslated(t *testing.T) {
 	assert.Equal(t, "7", resp.Header.Get("Retry-After"))
 }
 
+// kongRateLimitHeaders are the headers a Kong AI gateway sends with a token rate limit 429.
+var kongRateLimitHeaders = http.Header{
+	"Ratelimit-Limit":                             {"99"},
+	"Ratelimit-Remaining":                         {"89"},
+	"Ratelimit-Reset":                             {"1"},
+	"X-Ai-Ratelimit-Limit-Minute-Anthropic":       {"40000"},
+	"X-Ai-Ratelimit-Remaining-Minute-Anthropic":   {"0"},
+	"X-Ai-Ratelimit-Reset":                        {"9"},
+	"X-Ai-Ratelimit-Reset-Minute-Anthropic":       {"9"},
+	"X-Ai-Ratelimit-Retry-After":                  {"9"},
+	"X-Ai-Ratelimit-Retry-After-Minute-Anthropic": {"9"},
+	"X-Ratelimit-Limit-Second":                    {"99"},
+	"X-Ratelimit-Remaining-Second":                {"89"},
+	"X-Kong-Request-Id":                           {"eed4a8062b607f54559ef902588e4702"},
+}
+
+func TestKongRateLimitHeadersAreForwarded(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		gw := newGateway(t)
+		gw.Responder = func(fakegateway.Request) fakegateway.Reply {
+			return fakegateway.Reply{Status: 429, Message: "AI token rate limit exceeded for provider(s): anthropic", Header: kongRateLimitHeaders}
+		}
+		srv := newTestProxy(t, gw)
+
+		body := simpleRequest
+		if stream {
+			body = streamRequest()
+		}
+		resp := post(t, srv, "/v1/messages", body)
+		assertAnthropicError(t, resp, 429, "rate_limit_error")
+		assert.Equal(t, "9", resp.Header.Get("Retry-After"), "derived from X-Ai-Ratelimit-Retry-After")
+		assert.Equal(t, "0", resp.Header.Get("X-Ai-Ratelimit-Remaining-Minute-Anthropic"))
+		assert.Equal(t, "9", resp.Header.Get("X-Ai-Ratelimit-Reset"))
+		assert.Equal(t, "89", resp.Header.Get("Ratelimit-Remaining"))
+		assert.Empty(t, resp.Header.Get("X-Kong-Request-Id"), "only rate limit headers are forwarded")
+	}
+}
+
 func TestInvalidRequestIsRejectedLocally(t *testing.T) {
 	gw := newGateway(t)
 	srv := newTestProxy(t, gw)

@@ -857,6 +857,8 @@ type RootQueryType {
 
   devboxImportableSessions(instanceId: ID!): [DevboxImportableSession]
 
+  compatibleDevboxInstances(agent: DevboxAgentType!): [DevboxInstance]
+
   "One directory level of an instance's workspace, or with a query the best fuzzy matches anywhere beneath it"
   devboxFiles(
     instanceId: ID!
@@ -1622,6 +1624,15 @@ type RootMutationType {
 
   updateWorkbench(id: ID!, attributes: WorkbenchAttributes): Workbench
 
+  "Deep clones a workbench and its tools, skills, prompts, policies, webhooks, crons and devboxes under a new name"
+  forkWorkbench(
+    "the id of the workbench to fork"
+    id: ID!
+
+    "the name of the new workbench"
+    name: String!
+  ): Workbench
+
   deleteWorkbench(id: ID!): Workbench
 
   createWorkbenchPolicy(
@@ -1911,6 +1922,8 @@ type RootMutationType {
   createDevboxThread(instanceId: ID!, attributes: DevboxThreadAttributes): DevboxThread
 
   importDevboxThread(instanceId: ID!, attributes: DevboxImportAttributes!): DevboxThread
+
+  importAgentRunToDevbox(runId: ID!, instanceId: ID!): DevboxThread
 
   resumeDevboxThread(id: ID!): DevboxThread
 
@@ -4932,6 +4945,7 @@ enum WorkbenchToolCategory {
   CODING
   VERIFICATION
   OBSERVABILITY
+  FILESYSTEM
 }
 
 enum WorkbenchToolHttpMethod {
@@ -5202,6 +5216,14 @@ input WorkbenchConfigurationAttributes {
 
   "limits for devbox instances started from this workbench"
   devbox: WorkbenchDevboxConfigAttributes
+
+  "resource limits for the python sandbox used by this workbench's agents"
+  sandbox: WorkbenchSandboxConfigAttributes
+}
+
+input WorkbenchSandboxConfigAttributes {
+  "memory limit for each sandbox execution as a kubernetes quantity, eg 512Mi (default 250Mi, max 1Gi)"
+  memory: String
 }
 
 input WorkbenchDevboxConfigAttributes {
@@ -7047,6 +7069,14 @@ type WorkbenchConfiguration {
 
   "limits for devbox instances"
   devbox: WorkbenchDevboxConfig
+
+  "resource limits for the python sandbox"
+  sandbox: WorkbenchSandboxConfig
+}
+
+type WorkbenchSandboxConfig {
+  "memory limit for each sandbox execution, the default is used if unset"
+  memory: String
 }
 
 type WorkbenchDevboxConfig {

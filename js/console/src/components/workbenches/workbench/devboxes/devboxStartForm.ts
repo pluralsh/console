@@ -199,7 +199,12 @@ export function defaultStartValues(
       (workbenchRepositories ?? []).filter(isNonNullable)
     ),
     configOptions: {},
-    billing,
+    // console rejects billing for an agent the box doesn't offer
+    billing: Object.fromEntries(
+      Object.entries(billing).filter(([a]) =>
+        findAgent(box, a as DevboxAgentType)
+      )
+    ),
   }
 }
 

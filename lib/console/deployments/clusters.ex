@@ -961,8 +961,16 @@ defmodule Console.Deployments.Clusters do
       |> stabilize_node_statistics(cluster)
     )
     |> Repo.update()
+    |> evict_installed(cluster)
     |> notify(:ping)
   end
+
+  # `installed?/0` caches a `false` result, so drop it when the first cluster reports in.
+  defp evict_installed({:ok, _} = res, %Cluster{pinged_at: nil}) do
+    @cache_adapter.delete(:installed)
+    res
+  end
+  defp evict_installed(res, _), do: res
 
   defp stabilize_insight_components(%{insight_components: [_ | _] = new} = attrs, %Cluster{insight_components: existing}) do
     key = fn %{group: g, version: v, kind: k, name: n} = attrs -> {g, v, k, Map.get(attrs, :namespace), n} end
@@ -1311,11 +1319,22 @@ defmodule Console.Deployments.Clusters do
   end
 
   def create_agent_migration(attrs, %User{} = user) do
+    insert_agent_migration(attrs, user)
+    |> notify(:create, user)
+  end
+
+  @doc """
+  Inserts an agent migration without announcing it, for callers inside a transaction. Broadcast
+  `Console.PubSub.AgentMigrationCreated` once the transaction commits: `apply_migration/1` runs in another
+  process and reads the deployment settings from the database, so it would otherwise see the settings from
+  before the transaction (e.g. a stale `agent_helm_values_templateable`).
+  """
+  @spec insert_agent_migration(map, User.t) :: {:ok, AgentMigration.t} | Console.error
+  def insert_agent_migration(attrs, %User{} = user) do
     %AgentMigration{}
     |> AgentMigration.changeset(attrs)
     |> allow(user, :create)
     |> when_ok(:insert)
-    |> notify(:create, user)
   end
 
   def create_agent_migration(attrs) do

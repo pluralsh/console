@@ -58,7 +58,7 @@ defmodule Console.AI.Workbench.Subagents.Monitoring do
         [
           Scratchpad,
           Result,
-          %Codemode{tools: [], workbench_id: job.workbench_id},
+          Codemode.new(job),
           %History{job: job, activities: environment.activities}
         ]
     )

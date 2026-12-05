@@ -8,6 +8,10 @@ const STEPS = {
     label: 'Cloning repositories',
     hint: "You can start a session once they're in place.",
   },
+  reading: {
+    label: 'Reading repositories',
+    hint: "You can start a session once they're in place.",
+  },
   worktrees: {
     label: 'Preparing worktrees',
     hint: 'Each session works in its own worktrees; these let your first one start right away.',

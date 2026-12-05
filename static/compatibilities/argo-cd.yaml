@@ -4,28 +4,31 @@ release_url: https://github.com/argoproj/argo-cd/releases/tag/v{vsn}
 helm_repository_url: https://argoproj.github.io/argo-helm
 eolApiSlug: argocd
 versions:
-- version: 3.6.3
+- version: 3.6.4
   kube: ['1.37', '1.36', '1.35']
   requirements: []
   incompatibilities: []
   summary:
     helm_changes: ''
     chart_updates: []
-    features: ['v3.6.x includes a large batch of 3.6.0 features (ApplicationSet progressive
-        sync metrics/controls, new built-in health checks, Dex TLS hardening options,
-        repo-server/perf improvements, OTEL spans, and multiple UI enhancements like
-        virtual scrolling and resource explorer).', 'v3.6.3 is primarily a security/bugfix
-        release with no major new end-user features; it focuses on stability and fixes
-        (GitHub App installation discovery performance, Kyverno health reporting,
-        OCI fallback behavior, and various cleanup fixes).']
-    breaking_changes: ["v3.6.3 changes Helm releaseName handling: release names are\
-        \ no longer treated as templates and must be valid Helm release names (lowercase\
-        \ alphanumerics plus '-' and '.', 1\u201353 chars, start/end alphanumeric).\
-        \ Apps relying on templated releaseName or invalid names will fail manifest\
-        \ generation after upgrade."]
-  chart_version: 10.20.0
+    features: ['In Argo CD 3.6.x (starting at 3.6.0), ApplicationSet adds progressive
+        sync metrics, annotations to force reconciliation, and tunable workqueue rate-limiter
+        flags to help you observe and control progressive rollouts.', 'Dex TLS hardening/configurability
+        was expanded (min TLS version, cipher suites/curves, and storage type/config
+        driven from argocd-cm), improving security and making SSO behavior more configurable.',
+      'Performance improvements reduce controller refresh overhead and add configurable
+        cached-manifest serialization/compression, which can lower CPU/memory usage
+        in large environments.', 'UI usability improvements include virtual scrolling/lazy
+        loading, richer app/appset search and filtering, and a new resources explorer
+        view.', 'Repo/webhook enhancements add more webhook sources (Harbor, DockerHub)
+        and ApplicationSet generators (OCI generator), plus better Helm OCI handling.']
+    breaking_changes: ['In 3.6.4, the controller now excludes target resources that
+        are filtered out by `resource.selectors`, which can change which resources
+        are considered for sync/health/prune in apps relying on resource selection
+        filters.']
+  chart_version: 10.20.4
   images: ['ecr-public.aws.com/docker/library/redis:8.6.4-alpine', 'ghcr.io/dexidp/dex:v2.46.1',
-    'quay.io/argoproj/argocd:v3.6.3']
+    'quay.io/argoproj/argocd:v3.6.4']
 - version: 3.6.0
   kube: ['1.37', '1.36', '1.35']
   requirements: []

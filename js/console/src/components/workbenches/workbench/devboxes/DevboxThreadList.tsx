@@ -369,7 +369,7 @@ function useUnreadThreads(
   )
 }
 
-function ThreadRow({
+export function ThreadRow({
   thread,
   state,
   selected,
@@ -432,18 +432,26 @@ function ThreadRow({
           </MetaTextSC>
         </ThreadMetaSC>
       </ThreadButtonSC>
-      {!!openPrs?.length && (
+      {openPrs?.map((pr) => (
         <Tooltip
-          label={`Open ${openPrs.length === 1 ? 'pull request' : 'pull requests'}: ${openPrs.map((pr) => pr.title).join(', ')}`}
+          key={pr.id}
+          label={`Open pull request: ${pr.title}`}
         >
-          <PrBadgeSC aria-label={`${openPrs.length} open pull requests`}>
+          <PrBadgeSC
+            href={pr.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Open pull request: ${pr.title}`}
+            // the badge sits on the thread's row: opening the PR shouldn't also select the thread
+            onClick={(e) => e.stopPropagation()}
+          >
             <PrStatusIcon
               status={PrStatus.Open}
               size={12}
             />
           </PrBadgeSC>
         </Tooltip>
-      )}
+      ))}
       {actions}
     </ThreadRowSC>
   )
@@ -651,7 +659,14 @@ const AgentIconSC = styled.span({ display: 'flex', flexShrink: 0 })
 
 const MetaTextSC = styled.span({ ...TRUNCATE, minWidth: 0 })
 
-const PrBadgeSC = styled.span({ display: 'flex', flexShrink: 0 })
+const PrBadgeSC = styled.a(({ theme }) => ({
+  display: 'flex',
+  flexShrink: 0,
+  padding: theme.spacing.xxsmall,
+  borderRadius: theme.borderRadiuses.medium,
+  '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
+  '&:focus-visible': { outline: theme.borders['outline-focused'] },
+}))
 
 const UnreadDotSC = styled.span(({ theme }) => ({
   width: 6,

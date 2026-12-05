@@ -247,6 +247,12 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
   def import_devbox_thread(%{instance_id: id, attributes: attrs}, %{context: %{current_user: user}}),
     do: Threads.import_thread(attrs, id, user)
 
+  def import_agent_run_to_devbox(%{run_id: run_id, instance_id: instance_id}, %{context: %{current_user: user}}),
+    do: Threads.import_agent_run(run_id, instance_id, user)
+
+  def compatible_devbox_instances(%{agent: agent}, %{context: %{current_user: user}}),
+    do: Threads.compatible_instances(agent, user)
+
   def resume_devbox_thread(%{id: id}, %{context: %{current_user: user}}), do: Threads.resume_thread(id, user)
   def close_devbox_thread(%{id: id}, %{context: %{current_user: user}}), do: Threads.close_thread(id, user)
   def delete_devbox_thread(%{id: id}, %{context: %{current_user: user}}), do: Threads.delete_thread(id, user)

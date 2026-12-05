@@ -8,6 +8,7 @@ defmodule Console.Deployments.Settings do
   alias Console.Deployments.{AvailableModels, Clusters, Services}
 
   alias Console.Schema.{
+    AgentMigration,
     DeploymentSettings,
     User,
     Project,
@@ -334,15 +335,27 @@ defmodule Console.Deployments.Settings do
       |> DeploymentSettings.changeset(attrs)
       |> Repo.update()
     end)
-    |> add_operation(:migrations, fn
+    |> add_operation(:migration, fn
       %{update: %{helm_changed: h, version_changed: v} = settings} when h == true or v == true ->
         migration_attrs(%{}, settings)
-        |> Clusters.create_agent_migration(user)
+        |> Clusters.insert_agent_migration(user)
 
-      %{update: up} ->
-        {:ok, up}
+      _ ->
+        {:ok, nil}
     end)
-    |> execute(extract: :update)
+    |> execute()
+    |> case do
+      # announced only after the commit, so applying the migration reads the new settings
+      {:ok, %{update: settings, migration: %AgentMigration{} = migration}} ->
+        handle_notify(PubSub.AgentMigrationCreated, migration, actor: user)
+        {:ok, settings}
+
+      {:ok, %{update: settings}} ->
+        {:ok, settings}
+
+      err ->
+        err
+    end
     |> notify(:update, user)
   end
 
@@ -567,9 +580,18 @@ defmodule Console.Deployments.Settings do
       |> Repo.update()
     end)
     |> add_operation(:migration, fn _ ->
-      Clusters.create_agent_migration(%{name: vsn, ref: vsn}, bot)
+      Clusters.insert_agent_migration(%{name: vsn, ref: vsn}, bot)
     end)
-    |> execute(extract: :settings)
+    |> execute()
+    |> case do
+      # announced only after the commit, so applying the migration reads the new agent version
+      {:ok, %{settings: settings, migration: migration}} ->
+        handle_notify(PubSub.AgentMigrationCreated, migration, actor: bot)
+        {:ok, settings}
+
+      err ->
+        err
+    end
   end
 
   defp migration_attrs(

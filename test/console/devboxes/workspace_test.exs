@@ -38,13 +38,15 @@ defmodule Console.Devboxes.WorkspaceTest do
       {:ok, %{kind: :preview}} = Workspace.open_stream(inst.id, :preview, %{port: 3000}, inst.user)
     end
 
-    test "vnc streams can open an http(s) url in the instance's browser" do
+    test "vnc streams can open an http(s) url or a blank page in the instance's browser" do
       inst = instance()
-      expect(Control.Test, :open_stream, fn _, :vnc, %{url: "http://localhost:3000"} ->
+      expect(Control.Test, :open_stream, 2, fn _, :vnc, %{url: url} when url in ["http://localhost:3000", "about:blank"] ->
         {:ok, %{stream_id: "s-1", kind: :vnc, expires_at: Timex.now() |> Timex.shift(minutes: 5)}}
       end)
 
       {:ok, %{kind: :vnc}} = Workspace.open_stream(inst.id, :vnc, %{url: "http://localhost:3000"}, inst.user)
+      {:ok, %{kind: :vnc}} = Workspace.open_stream(inst.id, :vnc, %{url: "about:blank"}, inst.user)
+      {:error, _} = Workspace.open_stream(inst.id, :vnc, %{url: "about:srcdoc"}, inst.user)
       {:error, _} = Workspace.open_stream(inst.id, :vnc, %{url: "file:///etc/passwd"}, inst.user)
       {:error, _} = Workspace.open_stream(inst.id, :vnc, %{url: "javascript:alert(1)"}, inst.user)
     end

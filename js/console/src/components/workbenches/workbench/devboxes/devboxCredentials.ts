@@ -17,6 +17,12 @@ import { AgentCredentialsDocument } from 'generated/graphql-documents'
 import dayjs from 'dayjs'
 import { useCallback } from 'react'
 import { isNonNullable } from 'utils/isNonNullable'
+import {
+  agentsOf,
+  DevboxBilling,
+  DevboxStartBox,
+  instanceBilling,
+} from './devboxStartForm'
 export const AI_SUBSCRIPTIONS_REL_PATH = 'ai-subscriptions'
 export const AI_SUBSCRIPTIONS_ABS_PATH = `/profile/${AI_SUBSCRIPTIONS_REL_PATH}`
 
@@ -92,20 +98,51 @@ export function useWorkbenchAllowsSubscriptions(
   return !!data?.workbench?.configuration?.devbox?.allowSubscriptionCredentials
 }
 
-// restarts one agent's ACP process on the AI proxy and resumes its threads
-export function useSwitchToProxy() {
+// restarts one agent's ACP process on the AI proxy or the owner's subscription and resumes its threads
+export function useSwitchBilling() {
   const [mutation] = useSetDevboxAgentBillingMutation()
   return useCallback(
-    async (instanceId: string, agent: DevboxAgentType) => {
+    async (
+      instanceId: string,
+      agent: DevboxAgentType,
+      billing: DevboxBilling = 'proxy'
+    ) => {
       await mutation({
         variables: {
           instanceId,
-          attributes: { agent, billing: DevboxBillingMode.Proxy },
+          attributes: {
+            agent,
+            billing:
+              billing === 'subscription'
+                ? DevboxBillingMode.Subscription
+                : DevboxBillingMode.Proxy,
+          },
         },
       })
     },
     [mutation]
   )
+}
+
+// the billing switches an instance's owner can make: subscription-billed agents back to the proxy, and the box's
+// proxy-billed agents onto a linked plan when the workbench allows it
+export function billingSwitches(
+  instance: Parameters<typeof instanceBilling>[0] & {
+    devbox?: Nullable<DevboxStartBox>
+  },
+  linked: DevboxAgentType[],
+  allowed: boolean
+): { agent: DevboxAgentType; to: DevboxBilling }[] {
+  return agentsOf(instance.devbox).flatMap(({ type }) => {
+    const to: Nullable<DevboxBilling> = !AGENT_PROVIDER[type]
+      ? null
+      : instanceBilling(instance, type) === 'subscription'
+        ? 'proxy'
+        : allowed && linked.includes(type)
+          ? 'subscription'
+          : null
+    return to ? [{ agent: type, to }] : []
+  })
 }
 
 export const isUsableCredential = (

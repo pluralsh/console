@@ -144,24 +144,28 @@ defmodule Console.Schema.DevboxInstanceSession do
 
   @doc """
   Where a thread sits in its lifecycle: `:needs_review` only while an interaction (a permission or question) is
-  pending, `:running` while a turn is in flight or queued, otherwise `:completed` (its last turn finished or
-  failed, or it was closed).  `for_stages/2` is the same rule as a query.
+  pending, `:running` while a turn is in flight or queued or a command the agent left running (background work)
+  is still going, otherwise `:completed` (its last turn finished or failed, or it was closed).  `for_stages/2`
+  is the same rule as a query.
   """
   @spec stage(map) :: :running | :needs_review | :completed
   def stage(%{status: s}) when s in [:closed, :deleted], do: :completed
   def stage(%{foreground_state: :requires_action}), do: :needs_review
   def stage(%{status: :waiting}), do: :running
   def stage(%{foreground_state: :running}), do: :running
+  def stage(%{background_work: %{} = work}) when map_size(work) > 0, do: :running
   def stage(_), do: :completed
 
   def for_stages(query \\ __MODULE__, stages) do
     conditions = Enum.reduce(stages, dynamic(false), fn
       :completed, acc ->
         dynamic([s], ^acc or s.status in ^[:closed, :deleted] or
-                              (s.foreground_state not in ^[:requires_action, :running] and s.status != ^:waiting))
+                              (s.foreground_state not in ^[:requires_action, :running] and s.status != ^:waiting and
+                               is_nil(s.background_work)))
       :running, acc ->
         dynamic([s], ^acc or (s.status not in ^[:closed, :deleted] and s.foreground_state != ^:requires_action and
-                              (s.status == ^:waiting or s.foreground_state == ^:running)))
+                              (s.status == ^:waiting or s.foreground_state == ^:running or
+                               not is_nil(s.background_work))))
       :needs_review, acc ->
         dynamic([s], ^acc or (s.status not in ^[:closed, :deleted] and s.foreground_state == ^:requires_action))
       _, acc -> acc

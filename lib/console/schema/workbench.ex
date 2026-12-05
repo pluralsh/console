@@ -136,6 +136,10 @@ defmodule Console.Schema.Workbench do
         field :max_deferral,  :integer
         field :allow_subscription_credentials, :boolean, default: false
       end
+
+      embeds_one :sandbox, Sandbox, on_replace: :update do
+        field :memory, :string
+      end
     end
 
     embeds_one :modes, WorkbenchJob.Modes, on_replace: :update
@@ -245,6 +249,20 @@ defmodule Console.Schema.Workbench do
   end
   def for_user(query, _), do: from(w in query, where: false)
 
+  def for_writer(query \\ __MODULE__, user)
+  def for_writer(query, %User{} = user) do
+    Rbac.globally_writable(query, user, fn query, id, groups ->
+      from(w in query,
+        join: p in assoc(w, :project),
+        left_join: b in PolicyBinding,
+          on: b.policy_id == w.write_policy_id or b.policy_id == p.write_policy_id,
+        where: b.user_id == ^id or b.group_id in ^groups,
+        distinct: true
+      )
+    end)
+  end
+  def for_writer(query, _), do: from(w in query, where: false)
+
   @valid ~w(name description system_prompt project_id repository_id agent_runtime_id bot_user_id)a
 
   def changeset(model, attrs \\ %{}) do
@@ -303,6 +321,56 @@ defmodule Console.Schema.Workbench do
     |> cast_embed(:coding, with: &coding_changeset/2)
     |> cast_embed(:observability, with: &observability_changeset/2)
     |> cast_embed(:devbox, with: &devbox_changeset/2)
+    |> cast_embed(:sandbox, with: &sandbox_changeset/2)
+  end
+
+  @default_sandbox_memory "250Mi"
+  @max_sandbox_memory "1Gi"
+  @min_sandbox_memory "16Mi"
+
+  @doc "The memory limit applied to python sandboxes when a workbench doesn't override it"
+  def default_sandbox_memory(), do: @default_sandbox_memory
+
+  @doc "The python sandbox memory limit for a workbench, in bytes"
+  @spec sandbox_memory(t | nil) :: integer
+  def sandbox_memory(%__MODULE__{configuration: %{sandbox: %{memory: mem}}}) when is_binary(mem) do
+    case parse_sandbox_memory(mem) do
+      {:ok, bytes} -> bytes
+      _ -> sandbox_memory(nil)
+    end
+  end
+  def sandbox_memory(_) do
+    {:ok, bytes} = parse_sandbox_memory(@default_sandbox_memory)
+    bytes
+  end
+
+  # parsed as an integer, since float parsing (eg Kube.Resource.memory/1) overflows on very long inputs
+  defp parse_sandbox_memory(mem) do
+    case Regex.run(~r/^([1-9][0-9]*)(Ki|Mi|Gi|k|M|G)$/, mem) do
+      [_, num, unit] -> {:ok, String.to_integer(num) * memory_multiplier(unit)}
+      _ -> {:error, :format}
+    end
+  end
+
+  defp memory_multiplier("k"), do: 1000
+  defp memory_multiplier("M"), do: 1000 * 1000
+  defp memory_multiplier("G"), do: 1000 * 1000 * 1000
+  defp memory_multiplier("Ki"), do: 1024
+  defp memory_multiplier("Mi"), do: 1024 * 1024
+  defp memory_multiplier("Gi"), do: 1024 * 1024 * 1024
+
+  def sandbox_changeset(model, attrs \\ %{}) do
+    model
+    |> cast(attrs, ~w(memory)a)
+    |> validate_change(:memory, fn :memory, mem ->
+      {:ok, min} = parse_sandbox_memory(@min_sandbox_memory)
+      {:ok, max} = parse_sandbox_memory(@max_sandbox_memory)
+      case parse_sandbox_memory(mem) do
+        {:ok, bytes} when bytes >= min and bytes <= max -> []
+        {:ok, _} -> [memory: "must be between #{@min_sandbox_memory} and #{@max_sandbox_memory}"]
+        _ -> [memory: "must be a kubernetes memory quantity like #{@default_sandbox_memory} or 1Gi"]
+      end
+    end)
   end
 
   def devbox_changeset(model, attrs \\ %{}) do

@@ -44,6 +44,7 @@ type fakeDaemon struct {
 	acks        []uint64
 	leases      []*devboxv1.SetInstanceLeasesRequest
 	prepares    []*devboxv1.PrepareSuspendRequest
+	seeds       []*devboxv1.SeedAgentSessionRequest
 	tokens      []string
 	targets     []string
 	timelines   []*devboxv1.GetTimelineRequest
@@ -62,6 +63,8 @@ type fakeDaemon struct {
 	events   chan *devboxv1.DaemonEvent
 	breakSub chan struct{}
 	settled  uint64
+	// prepareErr, when set, is what PrepareSuspend fails with (a box too loaded to answer, say).
+	prepareErr error
 	// onPrepare runs inside PrepareSuspend, before it returns settled.
 	onPrepare func()
 	onAck     func(offset uint64)
@@ -145,10 +148,13 @@ func (d *fakeDaemon) StartBrowser(_ context.Context, req *devboxv1.StartBrowserR
 func (d *fakeDaemon) PrepareSuspend(_ context.Context, req *devboxv1.PrepareSuspendRequest) (*devboxv1.PrepareSuspendResponse, error) {
 	d.mu.Lock()
 	d.prepares = append(d.prepares, req)
-	hook, settled, busy := d.onPrepare, d.settled, d.busy
+	hook, settled, busy, prepareErr := d.onPrepare, d.settled, d.busy, d.prepareErr
 	d.mu.Unlock()
 	if hook != nil {
 		hook()
+	}
+	if prepareErr != nil {
+		return nil, prepareErr
 	}
 	if busy && req.GetReason() != devboxv1.SuspendReason_SUSPEND_REASON_USER {
 		return nil, status.Error(codes.FailedPrecondition, "agent running: agent_turn fix the build")
@@ -211,6 +217,13 @@ func (d *fakeDaemon) SetLeases(_ context.Context, req *devboxv1.SetInstanceLease
 	defer d.mu.Unlock()
 	d.leases = append(d.leases, req)
 	return &devboxv1.SetInstanceLeasesResponse{Leases: req.GetLeases(), Idle: &devboxv1.IdleState{Idle: false}}, nil
+}
+
+func (d *fakeDaemon) SeedAgentSession(_ context.Context, req *devboxv1.SeedAgentSessionRequest) (*devboxv1.SeedAgentSessionResponse, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.seeds = append(d.seeds, req)
+	return &devboxv1.SeedAgentSessionResponse{SessionId: "seeded-1", Provider: "claude"}, nil
 }
 
 func (d *fakeDaemon) snapshot() (inits, prompts int, subs, acks []uint64) {

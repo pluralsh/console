@@ -21,8 +21,10 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/harness"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/internal/clock"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/internal/fsutil"
 )
@@ -67,7 +69,11 @@ func Dial(rawURL, caBundle string) (devboxv1.SandboxCredentialsClient, *grpc.Cli
 		}
 		tc = insecure.NewCredentials()
 	}
-	conn, err := grpc.NewClient(host, grpc.WithTransportCredentials(tc))
+	// egress only swaps the actor JWT into an Authorization header the request already carries
+	auth := func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		return invoker(metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+harness.PlaceholderKey), method, req, reply, cc, opts...)
+	}
+	conn, err := grpc.NewClient(host, grpc.WithTransportCredentials(tc), grpc.WithUnaryInterceptor(auth))
 	if err != nil {
 		return nil, nil, err
 	}

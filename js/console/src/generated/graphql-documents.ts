@@ -6524,6 +6524,9 @@ export const WorkbenchFragmentDoc = /*#__PURE__*/ gql`
       maxDeferral
       allowSubscriptionCredentials
     }
+    sandbox {
+      memory
+    }
   }
   modes {
     ...WorkbenchJobModesFields
@@ -10180,6 +10183,35 @@ export const ImportDevboxThreadDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxThreadFragmentDoc}` as unknown as DocumentNode<Types.ImportDevboxThreadMutation, Types.ImportDevboxThreadMutationVariables>;
+export const ImportAgentRunToDevboxDocument = /*#__PURE__*/ gql`
+    mutation ImportAgentRunToDevbox($runId: ID!, $instanceId: ID!) {
+  importAgentRunToDevbox(runId: $runId, instanceId: $instanceId) {
+    id
+    instance {
+      id
+      workbench {
+        id
+      }
+    }
+  }
+}
+    ` as unknown as DocumentNode<Types.ImportAgentRunToDevboxMutation, Types.ImportAgentRunToDevboxMutationVariables>;
+export const CompatibleDevboxInstancesDocument = /*#__PURE__*/ gql`
+    query CompatibleDevboxInstances($agent: DevboxAgentType!) {
+  compatibleDevboxInstances(agent: $agent) {
+    id
+    name
+    workbench {
+      id
+      name
+    }
+    devbox {
+      id
+      name
+    }
+  }
+}
+    ` as unknown as DocumentNode<Types.CompatibleDevboxInstancesQuery, Types.CompatibleDevboxInstancesQueryVariables>;
 export const ResumeDevboxThreadDocument = /*#__PURE__*/ gql`
     mutation ResumeDevboxThread($id: ID!) {
   resumeDevboxThread(id: $id) {
@@ -13310,6 +13342,13 @@ export const WorkbenchEvalSkillDocument = /*#__PURE__*/ gql`
   }
 }
     ${WorkbenchJobFragmentDoc}` as unknown as DocumentNode<Types.WorkbenchEvalSkillMutation, Types.WorkbenchEvalSkillMutationVariables>;
+export const ForkWorkbenchDocument = /*#__PURE__*/ gql`
+    mutation ForkWorkbench($id: ID!, $name: String!) {
+  forkWorkbench(id: $id, name: $name) {
+    ...WorkbenchTiny
+  }
+}
+    ${WorkbenchTinyFragmentDoc}` as unknown as DocumentNode<Types.ForkWorkbenchMutation, Types.ForkWorkbenchMutationVariables>;
 export const DeleteWorkbenchDocument = /*#__PURE__*/ gql`
     mutation DeleteWorkbench($id: ID!) {
   deleteWorkbench(id: $id) {

@@ -11,7 +11,7 @@ import {
 function renderGated(featureFlags: FeatureFlags) {
   render(
     <FeatureFlagContext value={{ featureFlags, setFeatureFlag: () => {} }}>
-      <MemoryRouter initialEntries={['/workbenches/wb/devboxes/boxes/box']}>
+      <MemoryRouter initialEntries={['/workbenches/wb/edge']}>
         <Routes>
           <Route
             path="/workbenches/:workbenchId"
@@ -22,10 +22,10 @@ function renderGated(featureFlags: FeatureFlags) {
               element={<span>workbench</span>}
             />
             <Route
-              path="devboxes/boxes/:devboxId"
+              path="edge"
               element={
-                <FeatureFlagGate flag="Devboxes">
-                  <span>devboxes</span>
+                <FeatureFlagGate flag="Edge">
+                  <span>edge page</span>
                 </FeatureFlagGate>
               }
             />
@@ -38,13 +38,13 @@ function renderGated(featureFlags: FeatureFlags) {
 
 describe('FeatureFlagGate', () => {
   it('renders the page when the flag is on', () => {
-    renderGated({ Edge: false, Devboxes: true })
-    expect(screen.getByText('devboxes')).toBeTruthy()
+    renderGated({ Edge: true })
+    expect(screen.getByText('edge page')).toBeTruthy()
   })
 
   it('redirects to the parent route when the flag is off', () => {
-    renderGated({ Edge: false, Devboxes: false })
-    expect(screen.queryByText('devboxes')).toBeNull()
+    renderGated({ Edge: false })
+    expect(screen.queryByText('edge page')).toBeNull()
     expect(screen.getByText('workbench')).toBeTruthy()
   })
 })

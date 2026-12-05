@@ -21,6 +21,11 @@
             "type": "string",
             "description": "A longer-form description body for this PR, should allow users to understand the context and implications of the change.  The expected format should include a Summary section, a Changes Made section and a Rationale section to explain the PR to reviewers."
         },
+        "labels": {
+            "type": "array",
+            "description": "Optional labels to apply to the PR.  Only applied on GitHub and GitLab, and the labels generally need to already exist in the repository.",
+            "items": {"type": "string"}
+        },
         "file_updates": {
             "type": "array",
             "description": "A list of files to update in this PR",

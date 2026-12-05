@@ -7,6 +7,7 @@ import {
   EventScheduleIcon,
   Flex,
   GearTrainIcon,
+  GitForkIcon,
   ListBoxItem,
   ReturnIcon,
   SemanticColorKey,
@@ -41,12 +42,10 @@ import {
 import { PageToolbar } from 'components/layout/PageToolbar'
 import { useWorkbenchOptions } from 'components/workbenches/useWorkbenchOptions'
 import { getTabCrumb } from 'utils/getTabCrumb'
-import { FeatureFlagContext } from 'components/flows/FeatureFlagContext'
 import {
   createContext,
   Key,
   ReactNode,
-  use,
   useCallback,
   useContext,
   useLayoutEffect,
@@ -88,6 +87,7 @@ import {
   WORKBENCH_SIDEBAR_WIDTH,
   WorkbenchSidePanel,
 } from './WorkbenchSidePanel'
+import { WorkbenchForkModal } from './WorkbenchForkModal'
 import { WorkbenchToolsEditModal } from './WorkbenchToolsEditModal'
 import {
   useWorkbenchJobDeltaListener,
@@ -146,6 +146,7 @@ export type WorkbenchOutletContext = {
   workbench: WorkbenchQuery['workbench'] | null | undefined
   openToolsEdit: () => void
   openDelete: () => void
+  openFork: () => void
 }
 
 export enum WorkbenchMoreMenuKey {
@@ -156,6 +157,7 @@ export enum WorkbenchMoreMenuKey {
   Tools = 'tools',
   SavedPrompts = 'saved-prompts',
   EvalSettings = 'eval-settings',
+  Fork = 'fork',
   Delete = 'delete',
 }
 
@@ -269,7 +271,8 @@ export function WorkbenchTabs() {
   const theme = useTheme()
   const navigate = useNavigate()
   const outletContext = useOutletContext<WorkbenchOutletContext>()
-  const { workbenchId, workbench, openToolsEdit, openDelete } = outletContext
+  const { workbenchId, workbench, openToolsEdit, openDelete, openFork } =
+    outletContext
   const [layout, setLayout] = useState(EMPTY_TABS_LAYOUT)
   const [sidebarEl, setSidebarEl] = useState<HTMLDivElement | null>(null)
   const [sidecarEl, setSidecarEl] = useState<HTMLDivElement | null>(null)
@@ -305,7 +308,6 @@ export function WorkbenchTabs() {
   const workbenchBasePath = getWorkbenchAbsPath(workbenchId)
   const jobsTabPath = `${workbenchBasePath}/${WORKBENCH_JOBS_REL_PATH}`
   const hasInProgressJobs = useWorkbenchHasInProgressJobs(workbenchId)
-  const { featureFlags } = use(FeatureFlagContext)
 
   const subTabDirectory = useMemo(
     () => [
@@ -322,14 +324,10 @@ export function WorkbenchTabs() {
         ),
         path: jobsTabPath,
       },
-      ...(featureFlags.Devboxes
-        ? [
-            {
-              label: 'Devboxes',
-              path: `${workbenchBasePath}/${WORKBENCH_DEVBOXES_REL_PATH}`,
-            },
-          ]
-        : []),
+      {
+        label: 'Devboxes',
+        path: `${workbenchBasePath}/${WORKBENCH_DEVBOXES_REL_PATH}`,
+      },
       {
         label: 'Monitoring',
         path: `${workbenchBasePath}/${WORKBENCHES_MONITORING_REL_PATH}`,
@@ -360,7 +358,6 @@ export function WorkbenchTabs() {
       jobsTabPath,
       hasInProgressJobs,
       workbench?.filesystemEnabled,
-      featureFlags.Devboxes,
     ]
   )
 
@@ -388,6 +385,9 @@ export function WorkbenchTabs() {
         case WorkbenchMoreMenuKey.EvalSettings:
           navigate(getWorkbenchEvalSettingsAbsPath(workbenchId))
           return
+        case WorkbenchMoreMenuKey.Fork:
+          openFork()
+          break
         case WorkbenchMoreMenuKey.Delete:
           openDelete()
           return
@@ -395,7 +395,14 @@ export function WorkbenchTabs() {
           return
       }
     },
-    [navigate, workbenchBasePath, workbenchId, openToolsEdit, openDelete]
+    [
+      navigate,
+      workbenchBasePath,
+      workbenchId,
+      openToolsEdit,
+      openDelete,
+      openFork,
+    ]
   )
 
   return (
@@ -495,6 +502,11 @@ export function WorkbenchTabs() {
                 key={WorkbenchMoreMenuKey.EvalSettings}
                 leftContent={<TuningIcon size={ICON_FRAME_ICON_SIZE.small} />}
                 label="Eval settings"
+              />
+              <ListBoxItem
+                key={WorkbenchMoreMenuKey.Fork}
+                leftContent={<GitForkIcon size={ICON_FRAME_ICON_SIZE.small} />}
+                label="Fork workbench"
               />
               <ListBoxItem
                 key={WorkbenchMoreMenuKey.Delete}
@@ -598,6 +610,7 @@ export function Workbench() {
   const navigate = useNavigate()
   const { popToast } = useSimpleToast()
   const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [forkModalOpen, setForkModalOpen] = useState(false)
   const [toolsEditOpen, setToolsEditOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   // set by the tool create page when returning here with a newly created tool
@@ -614,6 +627,7 @@ export function Workbench() {
 
   const openToolsEdit = useCallback(() => setToolsEditOpen(true), [])
   const openDelete = useCallback(() => setDeleteModalOpen(true), [])
+  const openFork = useCallback(() => setForkModalOpen(true), [])
 
   const [deleteWorkbench, { loading: deleteLoading, error: deleteError }] =
     useDeleteWorkbenchMutation({
@@ -646,8 +660,9 @@ export function Workbench() {
       workbench,
       openToolsEdit,
       openDelete,
+      openFork,
     }),
-    [id, isLoading, workbench, openToolsEdit, openDelete]
+    [id, isLoading, workbench, openToolsEdit, openDelete, openFork]
   )
 
   if (notFound)
@@ -698,6 +713,11 @@ export function Workbench() {
             <strong>{workbench?.name ?? 'this workbench'}</strong>?
           </span>
         }
+      />
+      <WorkbenchForkModal
+        workbench={workbench}
+        open={forkModalOpen}
+        onClose={() => setForkModalOpen(false)}
       />
       <WorkbenchToolsEditModal
         workbench={workbench}

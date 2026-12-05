@@ -14,8 +14,8 @@ import { GqlError, GqlErrorType } from 'components/utils/Alert'
 import { GenerateAccessToken } from 'components/utils/GenerateAccessToken'
 import LoadingIndicator from 'components/utils/LoadingIndicator'
 import { SidebarBtnSC } from 'components/workbenches/workbench/create-edit/WorkbenchCreateOrEdit'
-import { useScmConnectionQuery } from 'generated/graphql'
-import { ReactNode, Suspense, useState } from 'react'
+import { useMeQuery, useScmConnectionQuery } from 'generated/graphql'
+import { ReactNode, Suspense, useState, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import styled from 'styled-components'
 import {
@@ -36,12 +36,49 @@ const PREVIEW_CLOUD_SETUP =
 
 export function useCloudSetupState() {
   const { configuration } = useLogin()
+  const [markedConnected, setMarkedConnected] = useCloudConnectedFlag()
+  const isCloud = PREVIEW_CLOUD_SETUP || !!configuration?.cloud
+  const installed = !PREVIEW_CLOUD_SETUP && !!configuration?.installed
 
-  if (PREVIEW_CLOUD_SETUP) return { isCloud: true, cloudConnected: false }
+  // The login query only refreshes every few minutes; poll faster until the
+  // management cluster checks in so the step completes on its own.
+  useMeQuery({
+    pollInterval: 15 * 1000,
+    skip: !isCloud || installed || markedConnected,
+  })
+
   return {
-    isCloud: !!configuration?.cloud,
-    cloudConnected: !!configuration?.installed,
+    isCloud,
+    cloudConnected: installed || markedConnected,
+    markCloudConnected: () => setMarkedConnected(true),
   }
+}
+
+// The "I've connected" flag is read by several mounted components (Home, the
+// checklist, ...), so it lives in a shared store rather than per-hook state.
+const CONNECTED_KEY = 'plural-cloud-setup-cloud-connected'
+const connectedListeners = new Set<() => void>()
+let previewConnected = false
+
+const readConnected = () =>
+  PREVIEW_CLOUD_SETUP
+    ? previewConnected
+    : localStorage.getItem(CONNECTED_KEY) === 'true'
+
+function useCloudConnectedFlag(): [boolean, (value: boolean) => void] {
+  const value = useSyncExternalStore((cb) => {
+    connectedListeners.add(cb)
+    return () => connectedListeners.delete(cb)
+  }, readConnected)
+
+  return [
+    value,
+    (next) => {
+      if (PREVIEW_CLOUD_SETUP) previewConnected = next
+      else localStorage.setItem(CONNECTED_KEY, String(next))
+      connectedListeners.forEach((cb) => cb())
+    },
+  ]
 }
 
 // in preview mode, keep flags in memory so a reload resets them
@@ -62,7 +99,7 @@ export type SetupStep = { key: SetupStepKey; label: string; done: boolean }
 // Step state for the Home setup card. Steps complete themselves from backend state; "Learn" is
 // optional reading, so opening it counts as done.
 export function useCloudSetupSteps() {
-  const { isCloud, cloudConnected } = useCloudSetupState()
+  const { isCloud, cloudConnected, markCloudConnected } = useCloudSetupState()
   const [params] = useSearchParams()
   const returningFromGitHub = !!params.get(INSTALLATION_ID_PARAM)
   const [learnDone, setLearnDone] = useCloudSetupFlag('cloud-setup-learn-done')
@@ -110,6 +147,7 @@ export function useCloudSetupSteps() {
     steps,
     activeStep,
     selectStep,
+    markCloudConnected,
   }
 }
 
@@ -157,18 +195,23 @@ export function CloudSetupStepContent({
   activeStep,
   cloudConnected,
   scmConnected,
+  onCloudConnected,
   showVideo = true,
 }: {
   activeStep: SetupStepKey
   cloudConnected: boolean
   scmConnected: boolean
+  onCloudConnected?: () => void
   // set false where a guide panel already shows the video
   showVideo?: boolean
 }) {
   return (
     <StepContentSC>
       {activeStep === SetupStepKey.ConnectCloud && (
-        <ConnectCloudPanel done={cloudConnected} />
+        <ConnectCloudPanel
+          done={cloudConnected}
+          onConnected={onCloudConnected}
+        />
       )}
       {activeStep === SetupStepKey.SourceControl && (
         <SourceControlPanel done={scmConnected} />
@@ -224,7 +267,13 @@ function DoneChip({ children }: { children: ReactNode }) {
   )
 }
 
-function ConnectCloudPanel({ done }: { done: boolean }) {
+function ConnectCloudPanel({
+  done,
+  onConnected,
+}: {
+  done: boolean
+  onConnected?: () => void
+}) {
   const [error, setError] = useState<GqlErrorType | undefined>(undefined)
 
   if (done)
@@ -254,6 +303,16 @@ function ConnectCloudPanel({ done }: { done: boolean }) {
           step checks itself off when your cluster checks in.
         </p>
       </SubStepSC>
+      {onConnected && (
+        <div>
+          <Button
+            secondary
+            onClick={onConnected}
+          >
+            I've connected to my cloud
+          </Button>
+        </div>
+      )}
     </>
   )
 }

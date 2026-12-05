@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/tool/artifacts"
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/actors"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate"
@@ -46,6 +47,10 @@ func (g *Gateway) SuspendInstance(ctx context.Context, req *devboxv1.InstanceAct
 	if inst == nil {
 		return nil, errNotFound(req.GetInstanceId())
 	}
+	// Its record may not match its actor until adoption has run: acting on it now could be lost or undone.
+	if inst.isAdopting() {
+		return nil, errStarting(inst.ID)
+	}
 	reason := req.GetReason()
 	if reason == devboxv1.SuspendReason_SUSPEND_REASON_UNSPECIFIED {
 		reason = devboxv1.SuspendReason_SUSPEND_REASON_USER
@@ -61,6 +66,10 @@ func (g *Gateway) ResumeInstance(ctx context.Context, req *devboxv1.InstanceActi
 	inst := g.get(req.GetInstanceId())
 	if inst == nil {
 		return nil, errNotFound(req.GetInstanceId())
+	}
+	// Its record may not match its actor until adoption has run: acting on it now could be lost or undone.
+	if inst.isAdopting() {
+		return nil, errStarting(inst.ID)
 	}
 	st, err := g.resume(ctx, inst)
 	if err != nil {
@@ -157,6 +166,26 @@ func (g *Gateway) ImportThread(ctx context.Context, req *devboxv1.ImportThreadRe
 		return nil, err
 	}
 	return d.ImportThread(ctx, req)
+}
+
+func (g *Gateway) SeedAgentSession(ctx context.Context, req *devboxv1.SeedAgentSessionRequest) (*devboxv1.SeedAgentSessionResponse, error) {
+	_, d, err := g.running(ctx, req.GetInstanceId(), false)
+	if err != nil {
+		return nil, err
+	}
+	archive := req.GetSessionArchive()
+	if len(archive) == 0 {
+		archive, err = artifacts.DownloadSessionArchive(ctx, req.GetSessionUrl())
+		if err != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "download session archive: %v", err)
+		}
+	}
+	return d.SeedAgentSession(ctx, &devboxv1.SeedAgentSessionRequest{
+		InstanceId:     req.GetInstanceId(),
+		Agent:          req.GetAgent(),
+		Cwd:            req.GetCwd(),
+		SessionArchive: archive,
+	})
 }
 
 func (g *Gateway) ResumeThread(ctx context.Context, req *devboxv1.ResumeThreadRequest) (*devboxv1.ThreadResponse, error) {

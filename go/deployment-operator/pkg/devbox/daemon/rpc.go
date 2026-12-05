@@ -344,6 +344,14 @@ func (d *Daemon) ImportThread(ctx context.Context, req *devboxv1.ImportThreadReq
 	return &devboxv1.ThreadResponse{Session: s}, err
 }
 
+func (d *Daemon) SeedAgentSession(ctx context.Context, req *devboxv1.SeedAgentSessionRequest) (*devboxv1.SeedAgentSessionResponse, error) {
+	sessionID, provider, err := d.agents.SeedAgentSession(ctx, req)
+	if err != nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "seeding agent session: %v", err)
+	}
+	return &devboxv1.SeedAgentSessionResponse{SessionId: sessionID, Provider: provider}, nil
+}
+
 func (d *Daemon) ResumeThread(ctx context.Context, req *devboxv1.ResumeThreadRequest) (*devboxv1.ThreadResponse, error) {
 	s, err := d.agents.ResumeThread(ctx, req.GetThread(), req.GetReplay())
 	return &devboxv1.ThreadResponse{Session: s}, err

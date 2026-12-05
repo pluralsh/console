@@ -1,15 +1,129 @@
 #!/bin/sh
-# Starts the box's Docker daemon as root unless it is already running; /usr/local/bin/docker runs this through sudo.
+# Starts the box's Docker daemon as root, under a supervisor that keeps it running for the box's lifetime;
+# /usr/local/bin/docker runs this through sudo. PID 1 is devbox-daemon, not an init system, so the supervisor is a
+# loop that holds /run/devbox-dockerd.lock while it lives: whoever takes the lock is the only one that may start
+# dockerd, and everyone else only waits for its socket. A daemon that is alive but slow to answer is waited on, never
+# replaced: a second dockerd would take over the socket of the first.
+#
+# The root filesystem's snapshots keep regular files but not sockets, so after a resume every socket on it is gone while
+# the processes that listened on them still run. dockerd's and containerd's sockets live on tmpfs mounts, which are in
+# the guest's memory and so are restored with it: /run/docker (dockerd's exec root, which also holds containerd's
+# socket) and /run/containerd (the shims'). /var/run/docker.sock, where clients look, is a symlink the supervisor
+# puts back if it goes missing.
+#
 # The guest's filesystems are virtio-fs, which overlayfs can't use, so /var/lib/docker is an ext4 image mounted over a
 # loop device: DEVBOX_DOCKER_DISK, which the operator points at the home for Block homes, or the root filesystem.
 set -eu
 
 disk="${DEVBOX_DOCKER_DISK:-/var/lib/devbox/docker.ext4}"
 log=/var/log/dockerd.log
+pidfile=/var/run/docker.pid
+sock=/run/docker/docker.sock
+link=/var/run/docker.sock
+lock=/run/devbox-dockerd.lock
+wait_secs="${DEVBOX_DOCKERD_WAIT:-60}"
 
-exec 9> /run/devbox-dockerd.lock
-flock 9
-if /usr/bin/docker version > /dev/null 2>&1; then
+answers() { timeout 5 /usr/bin/docker version > /dev/null 2>&1; }
+
+# running_pid prints the PID in dockerd's pidfile if that process is a dockerd. /run is on the root filesystem, which
+# outlives the box's processes, so after a cold boot the pidfile can name a PID something else now has.
+running_pid() {
+  pid="$(cat "$pidfile" 2> /dev/null)" || return 1
+  [ -n "$pid" ] && [ "$(cat "/proc/$pid/comm" 2> /dev/null)" = dockerd ] && echo "$pid"
+}
+
+# wait_ready waits up to DEVBOX_DOCKERD_WAIT seconds for the socket to answer.
+wait_ready() {
+  deadline=$(($(date +%s) + wait_secs))
+  until answers; do
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+# runtime_mounts puts dockerd's and containerd's runtime directories on tmpfs; only called with no dockerd running.
+runtime_mounts() {
+  for d in /run/docker /run/containerd; do
+    mkdir -p "$d"
+    mountpoint -q "$d" || mount -t tmpfs -o mode=0711 tmpfs "$d"
+  done
+}
+
+# watch keeps the symlink to dockerd's socket in place while dockerd lives. A dockerd whose socket is gone can't be
+# reached again, so it's stopped for the supervisor to replace once its socket has been seen, or when it hasn't made
+# one in the grace period ($2 seconds): long for a dockerd starting up, short for one adopted, which has been running a
+# while.
+watch() {
+  seen=0
+  since="$(date +%s)"
+  while kill -0 "$1" 2> /dev/null; do
+    if [ -S "$sock" ]; then
+      seen=1
+      [ "$(readlink "$link" 2> /dev/null)" = docker/docker.sock ] || ln -sfn docker/docker.sock "$link"
+    elif [ "$seen" = 1 ] || [ $(($(date +%s) - since)) -ge "$2" ]; then
+      echo "devbox: dockerd $1 lost its socket at $(date -u +%FT%TZ); restarting it" >> "$log"
+      kill "$1" 2> /dev/null || :
+      for _ in $(seq 30); do kill -0 "$1" 2> /dev/null || return 0; sleep 1 9>&-; done
+      kill -9 "$1" 2> /dev/null || :
+      return 0
+    fi
+    sleep 2 9>&-
+  done
+}
+
+# supervise runs dockerd until the box stops, restarting it with backoff when it exits. A dockerd it didn't start (one
+# left by a supervisor that was killed) is adopted: watched like its own, then replaced once it exits.
+supervise() {
+  backoff=1
+  while :; do
+    if pid="$(running_pid)"; then
+      echo "devbox: adopting dockerd $pid" >> "$log"
+      watch "$pid" 10
+      while kill -0 "$pid" 2> /dev/null; do sleep 1 9>&-; done
+      continue
+    fi
+    rm -f "$pidfile"
+    runtime_mounts
+    echo "devbox: starting dockerd at $(date -u +%FT%TZ)" >> "$log"
+    started="$(date +%s)"
+    dockerd --host "unix://$sock" >> "$log" 2>&1 < /dev/null 9>&- &
+    pid=$!
+    watch "$pid" 120
+    status=0
+    wait "$pid" || status=$?
+    echo "devbox: dockerd exited with status $status at $(date -u +%FT%TZ)" >> "$log"
+    # A daemon that ran for a while gets restarted at once; one that keeps failing backs off up to a minute.
+    if [ $(($(date +%s) - started)) -ge 60 ]; then backoff=1; fi
+    sleep "$backoff" 9>&-
+    backoff=$((backoff * 2)); [ "$backoff" -le 60 ] || backoff=60
+  done
+}
+
+fail() {
+  echo "$1; the end of $log:" >&2
+  tail -n 20 "$log" >&2
+  exit 1
+}
+
+if [ "${1:-}" = --supervise ]; then
+  supervise
+fi
+
+exec 9> "$lock"
+# Without the lock, a supervisor (or another first start) holds it: dockerd is running or about to. The lock is
+# retried while waiting, so a supervisor that died is replaced rather than waited on.
+deadline=$(($(date +%s) + wait_secs))
+until flock -n 9; do
+  answers && exit 0
+  [ "$(date +%s)" -lt "$deadline" ] || fail "dockerd is running but hasn't answered in ${wait_secs}s; not starting another"
+  sleep 1
+done
+if running_pid > /dev/null; then
+  # A dockerd whose supervisor was killed: a new supervisor adopts it rather than starting another.
+  setsid "$0" --supervise > /dev/null 2>&1 < /dev/null &
+  wait_ready || fail "dockerd is running but hasn't answered in ${wait_secs}s; not starting another"
   exit 0
 fi
 
@@ -27,7 +141,8 @@ if ! mountpoint -q /var/lib/docker; then
   esac
   if [ ! -e "$disk" ]; then
     # Sparse, so blocks are only allocated as Docker writes them: 90% of the filesystem holding it, capped at
-    # DEVBOX_DOCKER_DISK_GB (100 by default) since the root filesystem reports the node's disk.
+    # DEVBOX_DOCKER_DISK_GB (100 by default) since the root filesystem reports the node's disk. The operator sets it
+    # to the runner's disk when the image is on the root filesystem: a microVM restore writes it back in full.
     size="$(df -P -k "$dir" | awk -v cap="${DEVBOX_DOCKER_DISK_GB:-100}" 'NR == 2 { s = int($2 * 0.9); c = cap * 1048576; print (s < c ? s : c) }')"
     truncate -s "${size}K" "$disk.new"
     mkfs.ext4 -q -m 0 -E lazy_itable_init=1,lazy_journal_init=1,nodiscard "$disk.new"
@@ -51,16 +166,6 @@ if [ -e /sys/fs/cgroup/cgroup.type ]; then
 fi
 sed -e 's/ / +/g' -e 's/^/+/' < /sys/fs/cgroup/cgroup.controllers > /sys/fs/cgroup/cgroup.subtree_control
 
-rm -f /var/run/docker.pid /var/run/docker.sock
-setsid dockerd > "$log" 2>&1 < /dev/null 9>&- &
-pid=$!
-tries=0
-until /usr/bin/docker version > /dev/null 2>&1; do
-  tries=$((tries + 1))
-  if [ "$tries" -gt 60 ] || ! kill -0 "$pid" 2> /dev/null; then
-    echo "dockerd did not start; the end of $log:" >&2
-    tail -n 20 "$log" >&2
-    exit 1
-  fi
-  sleep 1
-done
+# The supervisor inherits fd 9, so the lock stays held after this script exits, for as long as the supervisor lives.
+setsid "$0" --supervise > /dev/null 2>&1 < /dev/null &
+wait_ready || fail "dockerd did not start in ${wait_secs}s"

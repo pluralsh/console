@@ -158,6 +158,27 @@ defmodule Console.Devboxes.ThreadsTest do
       {:ok, _} = Threads.send_prompt(thread.id, "do it", thread.user)
     end
 
+    test "a prompt the box queues is on the thread's queue at once" do
+      thread = owned_thread()
+      expect(Control.Test, :send_prompt, fn _, _, _, _ ->
+        {:ok, %{prompt_id: "p-1", disposition: :PROMPT_DISPOSITION_QUEUED, message_id: "prompt-p-1"}}
+      end)
+
+      {:ok, updated} = Threads.send_prompt(thread.id, "after this", thread.user)
+      assert [%{prompt_id: "p-1", text: "after this"}] = updated.queued_prompts
+      assert [%{prompt_id: "p-1"}] = refetch(thread).queued_prompts
+    end
+
+    test "a prompt the box sends right away isn't queued" do
+      thread = owned_thread()
+      expect(Control.Test, :send_prompt, fn _, _, _, _ ->
+        {:ok, %{prompt_id: "p-2", disposition: :PROMPT_DISPOSITION_SENT, message_id: "prompt-p-2"}}
+      end)
+
+      {:ok, updated} = Threads.send_prompt(thread.id, "now", thread.user)
+      assert updated.queued_prompts in [nil, []]
+    end
+
     @tag :tmp_dir
     test "it sends attachments, and a prompt can be attachments alone", %{tmp_dir: dir} do
       thread = owned_thread()
@@ -374,13 +395,155 @@ defmodule Console.Devboxes.ThreadsTest do
     end
   end
 
+  describe "#import_agent_run/3" do
+    test "it rejects a repository the devbox does not allow" do
+      inst = owned_instance(writer: true, devbox_attrs: [allowed_repositories: ["https://github.com/other/repo"]])
+      run = insert(:agent_run, user: inst.user, repository: "https://github.com/pluralsh/console.git")
+      insert(:agent_run_upload, agent_run: run)
+      stub_session("claude", "sess-imported")
+
+      {:error, message} = Threads.import_agent_run(run.id, inst.id, inst.user)
+
+      assert message =~ "not allowed"
+    end
+
+    test "it rejects a session recorded by a different agent" do
+      inst = owned_instance(writer: true)
+      run = insert(:agent_run, user: inst.user)
+      insert(:agent_run_upload, agent_run: run)
+      stub_session("codex", "sess-imported")
+
+      {:error, message} = Threads.import_agent_run(run.id, inst.id, inst.user)
+
+      assert message =~ "codex"
+    end
+
+    test "it checks out the repository and imports the manifest session" do
+      inst = owned_instance(writer: true)
+      run = insert(:agent_run, user: inst.user, prompt: "fix the login", repository: "https://github.com/pluralsh/console.git")
+      insert(:agent_run_upload, agent_run: run)
+      stub_session("claude", "sess-imported")
+      expect(Control.Test, :list_repositories, fn _ ->
+        {:ok, [%{path: "/home/dev/console", remote: "https://github.com/pluralsh/console.git"}]}
+      end)
+      expect(Control.Test, :seed_agent_session, fn %{id: id}, %{agent: :claude, cwd: cwd, session_url: url} ->
+        assert id == inst.id
+        assert cwd == "~/console"
+        assert url == "https://uploads.test/session.tar.gz"
+        :ok
+      end)
+      expect(Control.Test, :import_thread, fn _, thread ->
+        assert thread.acp_session_id == "sess-imported"
+        assert thread.cwd == "~/console"
+        assert thread.title == "fix the login"
+        :ok
+      end)
+
+      {:ok, thread} = Threads.import_agent_run(run.id, inst.id, inst.user)
+
+      assert thread.imported
+      assert thread.acp_session_id == "sess-imported"
+      assert thread.cwd == "~/console"
+      assert thread.title == "fix the login"
+    end
+
+    test "it clones a repository that is not checked out yet" do
+      inst = owned_instance(writer: true)
+      run = insert(:agent_run, user: inst.user, repository: "https://github.com/pluralsh/console.git")
+      insert(:agent_run_upload, agent_run: run)
+      stub_session("claude", "sess-cloned")
+      expect(Control.Test, :list_repositories, fn _ -> {:ok, []} end)
+      expect(Control.Test, :add_repository, fn %{id: id}, repo ->
+        assert id == inst.id
+        assert repo == "https://github.com/pluralsh/console.git"
+        :ok
+      end)
+      expect(Control.Test, :list_repositories, fn _ ->
+        {:ok, [%{path: "/home/dev/console", remote: "https://github.com/pluralsh/console.git"}]}
+      end)
+      expect(Control.Test, :seed_agent_session, fn _, %{cwd: "~/console"} -> :ok end)
+      expect(Control.Test, :import_thread, fn _, thread ->
+        assert thread.acp_session_id == "sess-cloned"
+        assert thread.cwd == "~/console"
+        :ok
+      end)
+
+      {:ok, thread} = Threads.import_agent_run(run.id, inst.id, inst.user)
+
+      assert thread.cwd == "~/console"
+      assert thread.acp_session_id == "sess-cloned"
+    end
+
+    test "it does not seed a session that is already a thread" do
+      inst = owned_instance(writer: true)
+      run = insert(:agent_run, user: inst.user, repository: "https://github.com/pluralsh/console.git")
+      insert(:agent_run_upload, agent_run: run)
+      insert(:devbox_instance_session, instance: inst, user: inst.user, acp_session_id: "sess-imported", agent: :claude)
+      stub_session("claude", "sess-imported")
+
+      {:error, message} = Threads.import_agent_run(run.id, inst.id, inst.user)
+
+      assert message =~ "already imported"
+    end
+  end
+
+  describe "#compatible_instances/2" do
+    test "it lists running writable instances whose agent can import" do
+      inst = owned_instance(writer: true)
+      _ended = owned_instance(workbench_attrs: [write_bindings: []], status: :suspended, user: inst.user)
+      other = insert(:user)
+      _readable = insert(:devbox_instance, user: other, status: :running, workbench: insert(:workbench, read_bindings: [%{user_id: inst.user_id}]))
+
+      {:ok, [listed]} = Threads.compatible_instances(:claude, inst.user)
+
+      assert listed.id == inst.id
+    end
+
+    test "global read access does not list instances the user cannot write" do
+      user = insert(:user)
+      deployment_settings(read_bindings: [%{user_id: user.id}])
+      writable = owned_instance(writer: true, user: user)
+      _readable = insert(:devbox_instance, status: :running, user: insert(:user), workbench: insert(:workbench, read_bindings: [%{user_id: user.id}]))
+
+      {:ok, [listed]} = Threads.compatible_instances(:claude, user)
+
+      assert listed.id == writable.id
+    end
+  end
+
   defp owned_instance(attrs \\ []) do
-    user = insert(:user)
+    {writer, attrs} = Keyword.pop(attrs, :writer, false)
+    user = attrs[:user] || insert(:user)
     {wb_attrs, attrs} = Keyword.pop(attrs, :workbench_attrs, [])
     {devbox_attrs, attrs} = Keyword.pop(attrs, :devbox_attrs, [])
-    wb = insert(:workbench, Keyword.put(wb_attrs, :read_bindings, [%{user_id: user.id}]))
+    wb_attrs = Keyword.put(wb_attrs, :read_bindings, [%{user_id: user.id}])
+    wb_attrs = if writer, do: Keyword.put_new(wb_attrs, :write_bindings, [%{user_id: user.id}]), else: wb_attrs
+    wb = insert(:workbench, wb_attrs)
     insert(:devbox_instance, Keyword.merge(attrs, user: user, workbench: wb, devbox: insert(:devbox, devbox_attrs)))
     |> Console.Repo.preload([:user])
+  end
+
+  defp stub_session(provider, session_id) do
+    expect(Console.Uploads, :url, fn _, _, _ -> "https://uploads.test/session.tar.gz" end)
+    expect(Req, :get, fn "https://uploads.test/session.tar.gz", _ ->
+      {:ok, %Req.Response{status: 200, body: session_tar(provider, session_id)}}
+    end)
+  end
+
+  defp session_tar(provider, session_id) do
+    manifest = Jason.encode!(%{
+      "version" => 1,
+      "provider" => provider,
+      "session" => %{"id" => session_id, "archivePath" => "projects"}
+    })
+    path = Path.join(System.tmp_dir!(), "session-#{System.unique_integer([:positive])}.tar.gz")
+    :ok = :erl_tar.create(String.to_charlist(path), [
+      {~c"projects/extra.jsonl", "{}"},
+      {~c"manifest.json", manifest}
+    ], [:compressed])
+    body = File.read!(path)
+    File.rm!(path)
+    body
   end
 
   defp owned_thread(attrs \\ []) do
