@@ -63,9 +63,9 @@ describe('DevboxInstanceStatusIcon', () => {
       instance(DevboxInstanceStatus.Suspended)
     )
     // asleep: a dashed ring alone
-    expect(suspended.querySelectorAll('svg > rect, path')).toHaveLength(1)
+    expect(suspended.querySelectorAll('path, circle')).toHaveLength(1)
     expect(
-      suspended.querySelector('svg > rect')?.getAttribute('stroke-dasharray')
+      suspended.querySelector('circle')?.getAttribute('stroke-dasharray')
     ).toBeTruthy()
 
     // ended, stopped or completed: filled
@@ -74,20 +74,13 @@ describe('DevboxInstanceStatusIcon', () => {
       DevboxInstanceStatus.Completed,
     ]) {
       const { container } = renderIcon(instance(status))
-      expect(container.querySelectorAll('svg > rect')).toHaveLength(2)
+      expect(container.querySelectorAll('circle')).toHaveLength(2)
     }
 
     const { container: running } = renderIcon(
       instance(DevboxInstanceStatus.Running)
     )
-    expect(running.querySelectorAll('svg > rect')).toHaveLength(2)
-    expect(running.querySelector('[data-chase]')).toBeNull()
-    // the fill's softened, the outline isn't
-    const [outline, inner] = running.querySelectorAll('svg > rect')
-    expect(outline.getAttribute('fill-opacity')).toBeNull()
-    expect(inner.getAttribute('fill-opacity')).toBe('0.6')
-    // squared like the workbench's buttons
-    expect(running.querySelector('svg > rect')?.getAttribute('rx')).toBe('3')
+    expect(running.querySelectorAll('circle')).toHaveLength(2)
 
     const { container: needsYou } = renderIcon(
       instance(
@@ -107,13 +100,8 @@ describe('DevboxInstanceStatusIcon', () => {
       instance(DevboxInstanceStatus.Suspended),
       true
     )
-    // nothing filled while it wakes
     expect(
       container.querySelector('[data-condition="resuming"] path')
-    ).toBeNull()
-    // waking chases a dash around the outline
-    expect(
-      container.querySelector('[data-condition="resuming"] [data-chase]')
     ).toBeTruthy()
   })
 })

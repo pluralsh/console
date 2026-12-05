@@ -4,7 +4,6 @@ import {
   DevboxInstanceStatus,
   DevboxInstanceTinyFragment,
 } from 'generated/graphql'
-import { useId } from 'react'
 import styled, {
   css,
   DefaultTheme,
@@ -67,18 +66,17 @@ export const CONDITION_LABEL: Record<DevboxInstanceCondition, string> = {
   failed: 'Failed',
 }
 
-// Linear-style: an outline with its inner square filled in to show how far
-// along the box is toward running, its color saying what kind of state it's
-// in. Waking states chase a dash around a dimmed outline.
+// Linear-style: a ring with a pie filled in to show how far along the box is
+// toward running, its color saying what kind of state it's in. Waking states
+// spin their wedge.
 const GLYPH: Record<
   DevboxInstanceCondition,
-  { fill: number; chase?: boolean; dashed?: boolean }
+  { fill: number; spin?: boolean; dashed?: boolean }
 > = {
   // asleep: a dashed ring, resumable
   suspended: { fill: 0, dashed: true },
-  // waking: no fill yet, just the dash chasing around the outline
-  starting: { fill: 0, chase: true },
-  resuming: { fill: 0, chase: true },
+  starting: { fill: 0.25, spin: true },
+  resuming: { fill: 0.25, spin: true },
   snapshotting: { fill: 0.5 },
   needsYou: { fill: 0.75 },
   running: { fill: 1 },
@@ -112,31 +110,17 @@ export function conditionColor(
   }
 }
 
-// Squared like the workbench's buttons: a rounded-square outline with a
-// rounded square inside it, filled as far as the pie would be (a wedge clipped
-// to the inner square).
 const VIEWBOX = 14
 const CENTER = VIEWBOX / 2
-const STROKE = 1.5
-// the outline, inset half its stroke so it isn't clipped
-const OUTER = STROKE / 2
-const OUTER_SIZE = VIEWBOX - STROKE
-// the fill, leaving a hairline gap inside the outline
-const INNER = 3.5
-const INNER_SIZE = VIEWBOX - 2 * INNER
-// the fill's softened against the full-colour outline, so a filled icon carries
-// about as much colour as the line icons beside it (a check's antialiased
-// strokes) rather than reading brighter for the same color
-const INNER_OPACITY = 0.6
-// past the inner square's corners, so a wedge covers them
-const WEDGE = 6
+const RING = 6 // ring radius, drawn with a 1.5 stroke
+const PIE = 4 // the fill's radius, leaving a hairline gap inside the ring
 
 // the wedge from 12 o'clock clockwise through `fill` of a turn
 function wedge(fill: number) {
   const angle = fill * 2 * Math.PI
-  const x = CENTER + WEDGE * Math.sin(angle)
-  const y = CENTER - WEDGE * Math.cos(angle)
-  return `M ${CENTER} ${CENTER} L ${CENTER} ${CENTER - WEDGE} A ${WEDGE} ${WEDGE} 0 ${fill > 0.5 ? 1 : 0} 1 ${x} ${y} Z`
+  const x = CENTER + PIE * Math.sin(angle)
+  const y = CENTER - PIE * Math.cos(angle)
+  return `M ${CENTER} ${CENTER} L ${CENTER} ${CENTER - PIE} A ${PIE} ${PIE} 0 ${fill > 0.5 ? 1 : 0} 1 ${x} ${y} Z`
 }
 
 export function DevboxInstanceStatusIcon({
@@ -155,12 +139,7 @@ export function DevboxInstanceStatusIcon({
       ? 'resuming'
       : instanceCondition(instance)
   const color = conditionColor(theme, condition)
-  const { fill, chase, dashed } = GLYPH[condition]
-  // react's ids carry characters url(#…) references choke on
-  const clipId = `devbox-status-${useId().replace(/[^\w-]/g, '')}`
-  // the buttons' radius, in the icon's own units; the fill's scaled to match
-  const outerRadius = (theme.borderRadiuses.medium * VIEWBOX) / size
-  const innerRadius = outerRadius * (INNER_SIZE / OUTER_SIZE)
+  const { fill, spin, dashed } = GLYPH[condition]
   const label = CONDITION_LABEL[condition]
 
   return (
@@ -177,93 +156,49 @@ export function DevboxInstanceStatusIcon({
         viewBox={`0 0 ${VIEWBOX} ${VIEWBOX}`}
         fill="none"
       >
-        <defs>
-          <clipPath id={clipId}>
-            <rect
-              x={INNER}
-              y={INNER}
-              width={INNER_SIZE}
-              height={INNER_SIZE}
-              rx={innerRadius}
-            />
-          </clipPath>
-        </defs>
-        <OutlineSC
-          x={OUTER}
-          y={OUTER}
-          width={OUTER_SIZE}
-          height={OUTER_SIZE}
-          rx={outerRadius}
+        <circle
+          cx={CENTER}
+          cy={CENTER}
+          r={RING}
           stroke={color}
-          strokeWidth={STROKE}
+          strokeWidth={1.5}
           strokeDasharray={dashed ? '1.4 1.6' : undefined}
-          $dimmed={!!chase}
         />
-        {chase && (
-          <ChaseSC
-            x={OUTER}
-            y={OUTER}
-            width={OUTER_SIZE}
-            height={OUTER_SIZE}
-            rx={outerRadius}
-            stroke={color}
-            strokeWidth={STROKE}
-            strokeLinecap="round"
-            pathLength={CHASE_LENGTH}
-            data-chase
-          />
-        )}
         {fill >= 1 ? (
-          <rect
-            x={INNER}
-            y={INNER}
-            width={INNER_SIZE}
-            height={INNER_SIZE}
-            rx={innerRadius}
+          <circle
+            cx={CENTER}
+            cy={CENTER}
+            r={PIE}
             fill={color}
-            fillOpacity={INNER_OPACITY}
           />
         ) : fill > 0 ? (
-          <g clipPath={`url(#${clipId})`}>
-            <path
-              d={wedge(fill)}
-              fill={color}
-              fillOpacity={INNER_OPACITY}
-            />
-          </g>
+          <WedgeSC
+            d={wedge(fill)}
+            fill={color}
+            $spin={!!spin}
+          />
         ) : null}
       </SvgSC>
     </Tooltip>
   )
 }
 
-// the chase runs a dash a quarter of the outline long around it, once a second
-const CHASE_LENGTH = 100
-const CHASE_DASH = CHASE_LENGTH / 4
-
-const chaseAround = keyframes`
-  from { stroke-dashoffset: ${CHASE_LENGTH}; }
-  to { stroke-dashoffset: 0; }
+const rotate = keyframes`
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 `
 
 const SvgSC = styled.svg({ display: 'block', flexShrink: 0 })
 
-// dimmed under a chase, except without motion, where the outline shows whole
-const OutlineSC = styled.rect<{ $dimmed: boolean }>`
-  ${({ $dimmed }) =>
-    $dimmed &&
-    css`
-      opacity: 0.35;
-      @media (prefers-reduced-motion: reduce) {
-        opacity: 1;
-      }
-    `}
+const spinning = css`
+  animation: ${rotate} 1s linear infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 `
 
-const ChaseSC = styled.rect`
-  stroke-dasharray: ${CHASE_DASH} ${CHASE_LENGTH - CHASE_DASH};
-  animation: ${chaseAround} 1s linear infinite;
-  @media (prefers-reduced-motion: reduce) {
-    display: none;
-  }
+const WedgeSC = styled.path<{ $spin: boolean }>`
+  transform-origin: ${CENTER}px ${CENTER}px;
+  transform-box: view-box;
+  ${({ $spin }) => $spin && spinning}
 `
