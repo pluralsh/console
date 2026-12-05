@@ -3064,6 +3064,12 @@ type DevboxInstance {
   "the summary in one short sentence, for lists of instances"
   shortSummary: String
 
+  "when the box last crashed (killed for running out of memory, say) and was restored to its last snapshot"
+  crashedAt: DateTime
+
+  "why the box last crashed"
+  crashReason: String
+
   summarizedAt: DateTime
 
   viewerCount: Int

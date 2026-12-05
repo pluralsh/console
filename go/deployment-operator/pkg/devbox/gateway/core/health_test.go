@@ -31,6 +31,18 @@ func TestHealthLoopRevertsACrashedBoxAndResetsTheIndex(t *testing.T) {
 	if !last.GetIndexReset() || !strings.Contains(last.GetMessage(), "work since then was lost") {
 		t.Fatalf("status = %v", last)
 	}
+	// console records the crash, so the people in the box can be told why their work is gone
+	h.ingest.mu.Lock()
+	crashes := 0
+	for _, s := range h.ingest.statuses {
+		if s.GetCrash() != "" {
+			crashes++
+		}
+	}
+	h.ingest.mu.Unlock()
+	if crashes != 1 {
+		t.Fatalf("%d reports carry the crash, want the revert's alone", crashes)
+	}
 	if inst.forwarder() != nil {
 		t.Fatal("forwarder still running for a crashed box")
 	}
@@ -44,6 +56,9 @@ func TestHealthLoopRevertsACrashedBoxAndResetsTheIndex(t *testing.T) {
 	}
 	if h.ingest.lastStatus().GetIndexReset() {
 		t.Fatal("index reset sent twice")
+	}
+	if crash := h.ingest.lastStatus().GetCrash(); crash != "" {
+		t.Fatalf("a later report repeats the crash: %q", crash)
 	}
 }
 

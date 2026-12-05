@@ -330,6 +330,8 @@ type statusUpdate struct {
 	reason  devboxv1.SuspendReason
 	message string
 	err     *devboxv1.ErrorDetail
+	// crash is why the box crashed, set only on the report of its revert (see recoverCrashLocked)
+	crash string
 }
 
 // setStatus records a status, persists the instance record and reports to console.
@@ -369,6 +371,7 @@ func (g *Gateway) setStatus(ctx context.Context, inst *Instance, u statusUpdate)
 		TemplateRevision: rec.TemplateRevision,
 		Idle:             inst.idle,
 		Generation:       g.nextGeneration(),
+		Crash:            u.crash,
 	}
 	inst.mu.Unlock()
 

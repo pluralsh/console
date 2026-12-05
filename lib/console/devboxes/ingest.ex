@@ -205,6 +205,7 @@ defmodule Console.Devboxes.Ingest do
       template_revision: attrs[:template_revision] && to_string(attrs[:template_revision]),
       idle_state: attrs[:idle] && this_run?(inst, attrs[:idle]) && idle_state(attrs[:idle]) || nil
     })
+    |> Map.merge(crash(attrs))
 
     case status && DevboxInstance.can_transition?(inst.status, status) do
       true ->
@@ -223,6 +224,12 @@ defmodule Console.Devboxes.Ingest do
         |> when_ok(& {:unchanged, &1})
     end
   end
+
+  # The box crashed and was reverted to its last snapshot: recorded so the people working in it are told why their work
+  # since then is gone. Only the revert's report carries it, and nothing clears it; clients show it while it's recent.
+  defp crash(%{crash: reason} = attrs) when is_binary(reason) and byte_size(reason) > 0,
+    do: %{crashed_at: Acp.timestamp(attrs[:observed_at]) || DateTime.utc_now(), crash_reason: String.slice(reason, 0, 255)}
+  defp crash(_), do: %{}
 
   # clients show idleness and the busy reasons (an agent's background commands, clone progress), so a heartbeat
   # changing either is broadcast; a busy reason's moving `until` alone isn't

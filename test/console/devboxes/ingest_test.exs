@@ -206,6 +206,28 @@ defmodule Console.Devboxes.IngestTest do
       assert failed.credentials_revoked_at
     end
 
+    test "a crash is recorded, and later reports leave it" do
+      inst = insert(:devbox_instance, status: :running)
+
+      {:ok, crashed} = Ingest.report_instance_status(%{
+        instance_id: inst.id,
+        status: :INSTANCE_STATUS_SUSPENDED,
+        suspend_reason: :SUSPEND_REASON_DAEMON_UNRESPONSIVE,
+        message: "the box crashed and was restored to its last suspend",
+        crash: "killed for exceeding its memory limit",
+        generation: 1
+      }, inst.devbox.cluster)
+
+      assert crashed.crash_reason == "killed for exceeding its memory limit"
+      assert crashed.crashed_at
+
+      {:ok, resumed} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_RUNNING, generation: 2}, inst.devbox.cluster)
+
+      assert resumed.status == :running
+      assert resumed.crash_reason == "killed for exceeding its memory limit"
+      assert resumed.crashed_at == crashed.crashed_at
+    end
+
     test "clusters can't report on other clusters' instances" do
       inst = insert(:devbox_instance)
 

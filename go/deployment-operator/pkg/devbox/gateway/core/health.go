@@ -235,7 +235,17 @@ func (g *Gateway) recoverCrashLocked(ctx context.Context, inst *Instance, a *ate
 		status:  devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED,
 		reason:  devboxv1.SuspendReason_SUSPEND_REASON_DAEMON_UNRESPONSIVE,
 		message: crashedMessage(crash),
+		crash:   crashReason(crash),
 	})
+}
+
+// crashReason is what console records about a crash: Substrate's message, or a generic one, never empty, so console
+// can tell a crash's report from the others.
+func crashReason(crash string) string {
+	if crash == "" {
+		return "the box crashed"
+	}
+	return crash
 }
 
 // markReverted records, before a revert is attempted, that the actor goes back to an earlier snapshot, so console

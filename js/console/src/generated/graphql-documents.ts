@@ -3928,6 +3928,8 @@ export const DevboxInteractionFragmentDoc = /*#__PURE__*/ gql`
 export const DevboxInstanceFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxInstance on DevboxInstance {
   ...DevboxInstanceTiny
+  crashedAt
+  crashReason
   configOptions
   maxRunningThreads
   templateRevision

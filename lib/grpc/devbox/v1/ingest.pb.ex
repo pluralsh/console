@@ -215,6 +215,7 @@ defmodule Devbox.V1.ReportInstanceStatusRequest do
   field :observed_at, 10, type: Google.Protobuf.Timestamp, json_name: "observedAt"
   field :generation, 11, type: :uint64
   field :index_reset, 12, type: :bool, json_name: "indexReset"
+  field :crash, 13, type: :string
 end
 
 defmodule Devbox.V1.ReportInstanceStatusResponse do

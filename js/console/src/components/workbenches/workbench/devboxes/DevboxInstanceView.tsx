@@ -30,6 +30,7 @@ import { mergeNewThreads } from './devboxThreadsCache'
 import { DevboxChangesViewer } from './DevboxChangesViewer'
 import { DevboxFileViewer } from './DevboxFileViewer'
 import { DevboxInstanceSummary } from './DevboxInstanceSummary'
+import { DevboxCrashNotice } from './DevboxCrashNotice'
 import { effectiveMaxDeferral, isInstanceLive } from './devboxIdle'
 import { DevboxInstanceHeader } from './DevboxInstanceHeader'
 import { DevboxNewSession } from './DevboxNewSession'
@@ -255,6 +256,10 @@ export function DevboxInstanceView({
             onClose={() => setSummaryOpen(false)}
           />
         )}
+        <DevboxCrashNotice
+          key={instance.id}
+          instance={instance}
+        />
         {live && browserInMain && instance.devbox?.browser ? (
           <DevboxBrowserView
             api={api}

@@ -494,6 +494,9 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :summary,             :string,
       description: "an AI-written account of what the instance has been doing, from its threads' titles and its pull requests"
     field :short_summary,       :string, description: "the summary in one short sentence, for lists of instances"
+    field :crashed_at,          :datetime,
+      description: "when the box last crashed (killed for running out of memory, say) and was restored to its last snapshot"
+    field :crash_reason,        :string, description: "why the box last crashed"
     field :summarized_at,       :datetime
 
     field :viewer_count, :integer, resolve: &Deployments.devbox_viewer_count/3
