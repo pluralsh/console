@@ -124,6 +124,10 @@ const OUTER_SIZE = VIEWBOX - STROKE
 // the fill, leaving a hairline gap inside the outline
 const INNER = 3.5
 const INNER_SIZE = VIEWBOX - 2 * INNER
+// the fill's softened against the full-colour outline, so a filled icon carries
+// about as much colour as the line icons beside it (a check's antialiased
+// strokes) rather than reading brighter for the same color
+const INNER_OPACITY = 0.6
 // past the inner square's corners, so a wedge covers them
 const WEDGE = 6
 
@@ -217,12 +221,14 @@ export function DevboxInstanceStatusIcon({
             height={INNER_SIZE}
             rx={innerRadius}
             fill={color}
+            fillOpacity={INNER_OPACITY}
           />
         ) : fill > 0 ? (
           <g clipPath={`url(#${clipId})`}>
             <path
               d={wedge(fill)}
               fill={color}
+              fillOpacity={INNER_OPACITY}
             />
           </g>
         ) : null}

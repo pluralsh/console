@@ -82,6 +82,10 @@ describe('DevboxInstanceStatusIcon', () => {
     )
     expect(running.querySelectorAll('svg > rect')).toHaveLength(2)
     expect(running.querySelector('[data-chase]')).toBeNull()
+    // the fill's softened, the outline isn't
+    const [outline, inner] = running.querySelectorAll('svg > rect')
+    expect(outline.getAttribute('fill-opacity')).toBeNull()
+    expect(inner.getAttribute('fill-opacity')).toBe('0.6')
     // squared like the workbench's buttons
     expect(running.querySelector('svg > rect')?.getAttribute('rx')).toBe('3')
 
