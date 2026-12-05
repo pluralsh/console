@@ -36,4 +36,80 @@ defmodule Console.AI.RateLimitTest do
     assert RateLimit.retry_after(%{headers: []}) == nil
     assert RateLimit.pause(%{headers: [{"retry-after", "30"}]}, 0) >= 30_000
   end
+
+  # headers as forwarded from a Kong AI gateway rate limiting a request, in Req's header format
+  @kong %{
+    "ratelimit-limit" => ["99"],
+    "ratelimit-remaining" => ["89"],
+    "ratelimit-reset" => ["1"],
+    "x-ai-ratelimit-limit-minute-anthropic" => ["40000"],
+    "x-ai-ratelimit-remaining-minute-anthropic" => ["0"],
+    "x-ai-ratelimit-reset" => ["9"],
+    "x-ai-ratelimit-reset-minute-anthropic" => ["9"],
+    "x-ai-ratelimit-retry-after" => ["9"],
+    "x-ai-ratelimit-retry-after-minute-anthropic" => ["9"],
+    "x-ratelimit-limit-second" => ["99"],
+    "x-ratelimit-remaining-second" => ["89"]
+  }
+
+  describe "gateway rate limit headers" do
+    test "kong 429s are rate limited and honor x-ai-ratelimit-retry-after" do
+      err = %ReqLLM.Error.API.Request{
+        status: 429,
+        reason: "AI token rate limit exceeded for provider(s): anthropic",
+        headers: @kong
+      }
+      assert RateLimit.rate_limited?(err)
+      assert RateLimit.retry_after(err) == 9_000
+      assert RateLimit.pause(err, 5) in 9_001..10_000
+    end
+
+    test "exhausted rate limit headers signal a rate limit regardless of status" do
+      assert RateLimit.rate_limited?(%{status: 403, headers: @kong})
+      assert RateLimit.rate_limited?(%{status: 503, headers: %{"x-ai-ratelimit-retry-after" => ["3"]}})
+      assert RateLimit.rate_limited?(%{status: 500, headers: [{"X-RateLimit-Remaining-Tokens", "0"}]})
+    end
+
+    test "limits with headroom and plain retry-after do not signal a rate limit" do
+      refute RateLimit.rate_limited?(%{status: 500, headers: %{"ratelimit-remaining" => ["89"], "ratelimit-reset" => ["1"]}})
+      refute RateLimit.rate_limited?(%{status: 503, headers: %{"retry-after" => ["5"]}})
+    end
+
+    test "only exhausted limits' resets are used when there is no explicit retry-after" do
+      headers = %{
+        "ratelimit-remaining" => ["89"],
+        "ratelimit-reset" => ["1"],
+        "x-ai-ratelimit-remaining-minute-anthropic" => ["0"],
+        "x-ai-ratelimit-reset-minute-anthropic" => ["9"]
+      }
+      assert RateLimit.retry_after(%{headers: headers}) == 9_000
+      assert RateLimit.retry_after(%{headers: Map.take(headers, ~w(ratelimit-remaining ratelimit-reset))}) == nil
+    end
+
+    test "parses provider specific formats" do
+      assert RateLimit.retry_after(%{headers: %{"retry-after-ms" => ["1500"]}}) == 1500
+      assert RateLimit.retry_after(%{headers: %{"retry-after" => ["2"], "x-ai-ratelimit-reset" => ["60"]}}) == 2_000
+      assert RateLimit.retry_after(%{headers: %{
+        "x-ratelimit-remaining-requests" => ["10"],
+        "x-ratelimit-reset-requests" => ["6m0s"],
+        "x-ratelimit-remaining-tokens" => ["0"],
+        "x-ratelimit-reset-tokens" => ["1.5s"]
+      }}) == 1_500
+
+      reset = DateTime.utc_now() |> DateTime.add(60, :second) |> DateTime.to_iso8601()
+      ms = RateLimit.retry_after(%{headers: %{"anthropic-ratelimit-tokens-remaining" => ["0"], "anthropic-ratelimit-tokens-reset" => [reset]}})
+      assert ms in 58_000..60_000
+    end
+
+    test "finds headers on a wrapped cause" do
+      assert RateLimit.retry_after(%{status: 429, cause: %{headers: [{"x-ai-ratelimit-retry-after", "4"}]}}) == 4_000
+    end
+  end
+
+  test "message text only counts when there is no status" do
+    refute RateLimit.rate_limited?(%{status: 403, reason: "Access denied by rate limiting policy"})
+    assert RateLimit.rate_limited?(%{status: nil, reason: "Too many requests"})
+    assert RateLimit.rate_limited?(%{reason: %{reason: "throttled"}})
+    refute RateLimit.rate_limited?(%{status: 500, reason: %{status: 429}})
+  end
 end
