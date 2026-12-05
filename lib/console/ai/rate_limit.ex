@@ -174,9 +174,16 @@ defmodule Console.AI.RateLimit do
     end
   end
 
-  # delta seconds ("9", "1.5"), go durations ("6m0s", sent by openai), or HTTP/ISO 8601 dates (sent by anthropic)
+  # numbers this large can't be delays (1e9s is ~31 years), so they are unix timestamps (eg GitHub's X-RateLimit-Reset)
+  @epoch_secs 1.0e9
+  @epoch_ms 1.0e12
+
+  # delta seconds ("9", "1.5"), unix timestamps in s or ms, go durations ("6m0s", sent by openai),
+  # or HTTP/ISO 8601 dates (sent by anthropic)
   defp parse(v) when is_binary(v) do
     case Float.parse(v) do
+      {ms, ""} when ms >= @epoch_ms -> max(ceil(ms) - System.os_time(:millisecond), 0)
+      {secs, ""} when secs >= @epoch_secs -> max(ceil(secs * 1000) - System.os_time(:millisecond), 0)
       {secs, ""} when secs >= 0 -> ceil(secs * 1000)
       {_, ""} -> nil
       _ -> parse_duration(v) || parse_date(v)

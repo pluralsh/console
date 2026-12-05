@@ -101,6 +101,19 @@ defmodule Console.AI.RateLimitTest do
       assert ms in 58_000..60_000
     end
 
+    test "large numeric resets are unix timestamps, not delays" do
+      secs = System.os_time(:second) + 60
+      ms = RateLimit.retry_after(%{headers: %{"x-ratelimit-remaining" => ["0"], "x-ratelimit-reset" => ["#{secs}"]}})
+      assert ms in 58_000..60_000
+
+      millis = System.os_time(:millisecond) + 5_000
+      ms = RateLimit.retry_after(%{headers: %{"x-ratelimit-remaining" => ["0"], "x-ratelimit-reset" => ["#{millis}"]}})
+      assert ms in 4_000..5_000
+
+      past = System.os_time(:second) - 60
+      assert RateLimit.retry_after(%{headers: %{"x-ratelimit-remaining" => ["0"], "x-ratelimit-reset" => ["#{past}"]}}) == 0
+    end
+
     test "finds headers on a wrapped cause" do
       assert RateLimit.retry_after(%{status: 429, cause: %{headers: [{"x-ai-ratelimit-retry-after", "4"}]}}) == 4_000
     end

@@ -61,14 +61,34 @@ func retryAfter(h http.Header, now time.Time) (time.Duration, bool) {
 	return 0, false
 }
 
-// parseRateLimitDelay understands delta seconds ("9", "1.5"), Go style durations ("6m0s", as sent by
-// OpenAI), and absolute times in HTTP-date or RFC 3339 format (as sent by Anthropic).
+// Numbers this large can't be delays (1e9s is ~31 years), so they are Unix timestamps in seconds or
+// milliseconds (e.g. GitHub style X-RateLimit-Reset).
+const (
+	epochSeconds = 1e9
+	epochMillis  = 1e12
+	// maxDelaySeconds rejects values that would overflow a time.Duration.
+	maxDelaySeconds = float64(math.MaxInt64 / int64(time.Second))
+)
+
+// parseRateLimitDelay understands delta seconds ("9", "1.5"), Unix timestamps in seconds or
+// milliseconds, Go style durations ("6m0s", as sent by OpenAI), and absolute times in HTTP-date or
+// RFC 3339 format (as sent by Anthropic).
 func parseRateLimitDelay(v string, now time.Time) (time.Duration, bool) {
-	if secs, err := strconv.ParseFloat(v, 64); err == nil {
-		if secs < 0 || math.IsInf(secs, 0) || math.IsNaN(secs) {
+	if n, err := strconv.ParseFloat(v, 64); err == nil {
+		if n < 0 || math.IsInf(n, 0) || math.IsNaN(n) {
 			return 0, false
 		}
-		return time.Duration(secs * float64(time.Second)), true
+		secs := n
+		switch {
+		case n >= epochMillis:
+			secs = n/1000 - float64(now.UnixMilli())/1000
+		case n >= epochSeconds:
+			secs = n - float64(now.UnixMilli())/1000
+		}
+		if secs > maxDelaySeconds {
+			return 0, false
+		}
+		return time.Duration(max(secs, 0) * float64(time.Second)), true
 	}
 	if d, err := time.ParseDuration(v); err == nil && d >= 0 {
 		return d, true

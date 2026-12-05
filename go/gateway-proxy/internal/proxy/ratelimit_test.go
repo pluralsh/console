@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -39,6 +40,10 @@ func TestRetryAfter(t *testing.T) {
 			"Anthropic-Ratelimit-Tokens-Remaining": {"0"},
 			"Anthropic-Ratelimit-Tokens-Reset":     {"2026-12-01T17:24:09Z"},
 		}, 10 * time.Second, true},
+		{"unix timestamp reset", http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {strconv.FormatInt(now.Unix()+60, 10)}}, time.Minute, true},
+		{"unix millis reset", http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {strconv.FormatInt(now.UnixMilli()+1500, 10)}}, 1500 * time.Millisecond, true},
+		{"past unix timestamp", http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {strconv.FormatInt(now.Unix()-60, 10)}}, 0, true},
+		{"overflowing number", http.Header{"Retry-After": {"1e300"}}, 0, false},
 		{"garbage", http.Header{"Retry-After": {"soon"}}, 0, false},
 	}
 	for _, tc := range cases {
