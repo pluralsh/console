@@ -75,7 +75,7 @@ defmodule Console.AI.Bedrock do
     provider_options(bedrock)
     |> maybe_inference_profile(bedrock, bedrock.embedding_model)
     |> maybe_dims(bedrock.embedding_model)
-    |> then(&ReqLLM.embed("amazon-bedrock:#{bedrock.embedding_model}", chunked, &1))
+    |> then(&embed("amazon-bedrock:#{bedrock.embedding_model}", chunked, &1))
     |> case do
       {:ok, embeddings} ->
         maybe_truncate(embeddings, bedrock.embedding_model)

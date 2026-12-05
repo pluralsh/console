@@ -73,6 +73,31 @@ defmodule Console.AI.Provider.Base do
     end
   end
 
+  @doc """
+  Generates embeddings like `ReqLLM.embed/3`, metering their token usage for billing against the provider, model and
+  base url the request was actually sent to, the same as completions.
+  """
+  def embed(model, input, opts) do
+    with {:ok, model} <- model(model) do
+      case ReqLLM.embed(model, input, Keyword.put(opts, :return_usage, true)) do
+        {:ok, %{embedding: embeddings} = result} ->
+          meter_embedding(model, Map.get(result, :usage), opts)
+          {:ok, embeddings}
+        {:ok, embeddings} when is_list(embeddings) -> {:ok, embeddings}
+        error -> error
+      end
+    end
+  end
+
+  defp meter_embedding(%LLMDB.Model{} = model, %{} = usage, opts) do
+    {provider, base_url} = billing_target(model, opts)
+    %{input_tokens: input} = ReqLLM.Usage.normalize(usage)
+    Console.AI.Billing.record_request(%{input_tokens: input, output_tokens: 0}, provider, embedding_model_id(model), base_url)
+  end
+  defp meter_embedding(_, _, _), do: :ok
+
+  defp embedding_model_id(%LLMDB.Model{} = model), do: Map.get(model, :id) || Map.get(model, :model)
+
   defp stream_result(model, messages, s, opts) do
     with {:ok, stream} <- stream_retrier(model, messages, opts),
       do: StreamResponse.process_stream(stream, Stream.stream_options(s))

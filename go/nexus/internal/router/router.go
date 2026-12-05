@@ -304,6 +304,13 @@ func (in *GenericRouter) sendStreamingInitError(w http.ResponseWriter, bifrostCt
 		bifrostErr = in.toBifrostError(nil, "internal server error")
 	}
 
+	// streaming init errors are otherwise sent as an error event on a 200, but a billing cutoff (the
+	// plural-billing-cutoff plugin's 402) must keep its status, so clients can show their usual billing
+	// error.  It has to be written before the first event.
+	if bifrostErr.StatusCode != nil && *bifrostErr.StatusCode == http.StatusPaymentRequired {
+		w.WriteHeader(http.StatusPaymentRequired)
+	}
+
 	var errorResponse any
 	fallbackError := map[string]any{
 		"error": map[string]any{

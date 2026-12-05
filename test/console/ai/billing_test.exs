@@ -119,6 +119,28 @@ defmodule Console.AI.BillingTest do
     end
   end
 
+  describe "embedding usage" do
+    test "embeddings sent to the plural ai proxy are billed by their input tokens" do
+      stub(Console, :cloud?, fn -> true end)
+      expect(ReqLLM, :embed, fn _, ["some text"], opts ->
+        assert opts[:return_usage]
+        {:ok, %{embedding: [[0.1, 0.2]], usage: %{input_tokens: 1_000, output_tokens: 0}}}
+      end)
+      expect(Billing, :record_request, fn %{input_tokens: 1_000, output_tokens: 0}, :openai, _, "http://ai-proxy.ai-proxy:8000/openai/v1" -> :ok end)
+
+      {:ok, [{"some text", [0.1, 0.2]}]} =
+        Console.AI.OpenAI.embeddings(Console.AI.OpenAI.new(%{base_url: "http://ai-proxy.ai-proxy:8000/openai/v1"}), "some text")
+    end
+
+    test "embeddings using the customer's own credentials are not billed" do
+      stub(Console, :cloud?, fn -> true end)
+      expect(ReqLLM, :embed, fn _, _, _ -> {:ok, %{embedding: [[0.1]], usage: %{input_tokens: 1_000}}} end)
+      reject(Buffer, :add, 3)
+
+      {:ok, [_]} = Console.AI.OpenAI.embeddings(Console.AI.OpenAI.new(%{access_token: "sk"}), "some text")
+    end
+  end
+
   describe "#record_report/2" do
     test "it ignores a report id it has already recorded" do
       stub(Console, :cloud?, fn -> true end)
