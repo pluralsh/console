@@ -1,15 +1,10 @@
-import { Tooltip } from '@pluralsh/design-system'
+import { Spinner, Tooltip } from '@pluralsh/design-system'
 import {
   DevboxForegroundState,
   DevboxInstanceStatus,
   DevboxInstanceTinyFragment,
 } from 'generated/graphql'
-import styled, {
-  css,
-  DefaultTheme,
-  keyframes,
-  useTheme,
-} from 'styled-components'
+import styled, { DefaultTheme, useTheme } from 'styled-components'
 import { RESUMING_REASON } from './devboxIdle'
 
 type StatusInput = Pick<
@@ -68,7 +63,7 @@ export const CONDITION_LABEL: Record<DevboxInstanceCondition, string> = {
 
 // Linear-style: a soft halo (a dashed ring when suspended) with a pie filled
 // in to show how far along the box is toward running, its color saying what
-// kind of state it's in. Waking states spin their wedge.
+// kind of state it's in. Waking states show the standard spinner instead.
 const GLYPH: Record<
   DevboxInstanceCondition,
   { fill: number; spin?: boolean; dashed?: boolean }
@@ -146,6 +141,26 @@ export function DevboxInstanceStatusIcon({
   const { fill, spin, dashed } = GLYPH[condition]
   const label = CONDITION_LABEL[condition]
 
+  if (spin)
+    return (
+      <Tooltip
+        label={label}
+        placement="top"
+      >
+        <SpinnerFrameSC
+          role="img"
+          aria-label={label}
+          data-condition={condition}
+          $size={size}
+        >
+          <Spinner
+            color={color}
+            size={size - 2}
+          />
+        </SpinnerFrameSC>
+      </Tooltip>
+    )
+
   return (
     <Tooltip
       label={label}
@@ -186,10 +201,9 @@ export function DevboxInstanceStatusIcon({
             fill={color}
           />
         ) : fill > 0 ? (
-          <WedgeSC
+          <path
             d={wedge(fill)}
             fill={color}
-            $spin={!!spin}
           />
         ) : null}
       </SvgSC>
@@ -197,22 +211,14 @@ export function DevboxInstanceStatusIcon({
   )
 }
 
-const rotate = keyframes`
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-`
-
 const SvgSC = styled.svg({ display: 'block', flexShrink: 0 })
 
-const spinning = css`
-  animation: ${rotate} 1s linear infinite;
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-  }
-`
-
-const WedgeSC = styled.path<{ $spin: boolean }>`
-  transform-origin: ${CENTER}px ${CENTER}px;
-  transform-box: view-box;
-  ${({ $spin }) => $spin && spinning}
-`
+// keeps the spinner on the same footprint as the glyphs so rows don't shift
+const SpinnerFrameSC = styled.span<{ $size: number }>(({ $size }) => ({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  flexShrink: 0,
+  width: $size,
+  height: $size,
+}))
