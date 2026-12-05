@@ -6517,6 +6517,32 @@ entries:
     version: 0.1.1
   console-rapid:
   - apiVersion: v2
+    appVersion: 0.12.58
+    created: "2026-12-05T23:50:53.902452934Z"
+    dependencies:
+    - condition: controller.enabled
+      name: controller
+      repository: file://../controller
+      version: 0.0.225
+    - condition: flux2.enabled
+      name: flux2
+      repository: https://fluxcd-community.github.io/helm-charts
+      version: 2.14.1
+    - condition: dex.enabled
+      name: dex
+      repository: https://charts.dexidp.io
+      version: 0.24.0
+    - name: common
+      repository: https://charts.bitnami.com/bitnami
+      version: 2.34.0
+    description: rapid channel chart for the plural console (used for testing)
+    digest: e41716069a32f8746e6571a6b0e7c9e644b0612757358e20571e831d7a0032e7
+    name: console-rapid
+    type: application
+    urls:
+    - https://github.com/pluralsh/console/releases/download/console-rapid-chart-v0.4.62/console-rapid-0.4.62.tgz
+    version: 0.4.62
+  - apiVersion: v2
     appVersion: 0.12.57
     created: "2026-11-30T03:52:39.873365269Z"
     dependencies:
@@ -11659,6 +11685,16 @@ entries:
     version: 0.3.40
   controller:
   - apiVersion: v2
+    appVersion: 0.12.58
+    created: "2026-12-05T23:50:54.08508622Z"
+    description: deploys the deployment operator for plural cd
+    digest: 60b075cee2bc84534e6fcee66d83f218802c9905d11e7d614e350272923aad0c
+    name: controller
+    type: application
+    urls:
+    - https://github.com/pluralsh/console/releases/download/controller-chart-v0.0.225/controller-0.0.225.tgz
+    version: 0.0.225
+  - apiVersion: v2
     appVersion: 0.12.57
     created: "2026-11-30T03:52:40.094539953Z"
     description: deploys the deployment operator for plural cd
@@ -15229,4 +15265,4 @@ entries:
     urls:
     - https://github.com/pluralsh/console/releases/download/webhook-proxy-chart-v0.1.0/webhook-proxy-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-05T19:36:34.290322615Z"
+generated: "2026-12-05T23:50:54.086046182Z"
