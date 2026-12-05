@@ -94,6 +94,26 @@ func TestMultiRepoChanges(t *testing.T) {
 	}
 }
 
+// A path dropped from the index but left on disk is a deletion to git's diff and untracked to its status; it's one
+// change, or the console's change tree gets two items with one id.
+func TestChangesNameAPathOnce(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	home := t.TempDir()
+	repo := gittest.Repo(t, filepath.Join(home, "api"), map[string]string{"gen.tf": "a\n"})
+	gittest.Write(t, repo, map[string]string{"gen.tf": "b\n"})
+	gittest.Git(t, repo, "rm", "-q", "--cached", "gen.tf")
+
+	s := &Service{Home: home, Checkouts: checkouts{repo}}
+	resp, err := s.Changes(context.Background(), &devboxv1.GetChangesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := resp.GetRepositories()[0].GetFiles()
+	if len(files) != 1 || files[0].GetPath() != "gen.tf" || files[0].GetStatus() != devboxv1.ChangeStatus_CHANGE_STATUS_DELETED {
+		t.Fatalf("changes %v", files)
+	}
+}
+
 func TestListingTheHomeSkipsCheckoutStatus(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	home := t.TempDir()
