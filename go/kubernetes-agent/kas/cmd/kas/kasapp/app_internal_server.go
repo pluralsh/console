@@ -25,12 +25,12 @@ type internalServer struct {
 
 func newInternalServer(tp trace.TracerProvider, mp otelmetric.MeterProvider, p propagation.TextMapPropagator,
 	factory modserver.RpcApiFactory, probeRegistry *observability.ProbeRegistry,
-	grpcServerErrorReporter grpctool2.ServerErrorReporter) (*internalServer, error) {
+	grpcServerErrorReporter grpctool2.ServerErrorReporter, devboxMaxMsg int) (*internalServer, error) {
 	// In-memory gRPC client->listener pipe
 	listener := grpctool2.NewDialListener()
 
 	// Construct connection to internal gRPC server
-	conn, err := grpc.NewClient("passthrough:pipe", // nolint: contextcheck
+	opts := []grpc.DialOption{
 		grpc.WithStatsHandler(otelgrpc.NewServerHandler(
 			otelgrpc.WithTracerProvider(tp),
 			otelgrpc.WithMeterProvider(mp),
@@ -45,12 +45,15 @@ func newInternalServer(tp trace.TracerProvider, mp otelmetric.MeterProvider, p p
 		grpc.WithChainUnaryInterceptor(
 			grpctool2.UnaryClientValidatingInterceptor,
 		),
-	)
+	}
+	// devbox Control calls are routed to gateway tunnels through this connection
+	opts = append(opts, devboxCallMessageSize(devboxMaxMsg)...)
+	conn, err := grpc.NewClient("passthrough:pipe", opts...) // nolint: contextcheck
 	if err != nil {
 		return nil, err
 	}
 	return &internalServer{
-		server: grpc.NewServer(
+		server: grpc.NewServer(append([]grpc.ServerOption{
 			grpc.StatsHandler(otelgrpc.NewServerHandler(
 				otelgrpc.WithTracerProvider(tp),
 				otelgrpc.WithMeterProvider(mp),
@@ -67,7 +70,7 @@ func newInternalServer(tp trace.TracerProvider, mp otelmetric.MeterProvider, p p
 				grpctool2.UnaryServerErrorReporterInterceptor(grpcServerErrorReporter),
 			),
 			grpc.ForceServerCodec(grpctool2.RawCodec{}),
-		),
+		}, devboxServerMessageSize(devboxMaxMsg)...)...),
 		inMemConn:     conn,
 		inMemListener: listener,
 		ready:         probeRegistry.RegisterReadinessToggle("internalServer"),

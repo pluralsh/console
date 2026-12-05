@@ -90,7 +90,7 @@ func newPrivateApiServer(log *zap.Logger, errRep errz.ErrReporter, cfg *kascfg.C
 
 	// Client pool
 	kasPool, err := newKasPool(log, errRep, tp, mp, p, csh, jwtSecret, ownUrl, ownHost,
-		listenCfg.CaCertificateFile, listener.DialContext, streamClientProm, unaryClientProm)
+		listenCfg.CaCertificateFile, listener.DialContext, streamClientProm, unaryClientProm, devboxMaxMessage(cfg))
 	if err != nil {
 		return nil, fmt.Errorf("kas pool: %w", err)
 	}
@@ -194,6 +194,8 @@ func newPrivateApiServerImpl(auxCtx context.Context, cfg *kascfg.ConfigurationFi
 		}),
 		grpc.ForceServerCodec(grpctool2.RawCodecWithProtoFallback{}),
 	}
+	// kas replicas route devbox Control calls to the one holding the gateway's tunnel
+	sharedOpts = append(sharedOpts, devboxServerMessageSize(devboxMaxMessage(cfg))...)
 	server := grpc.NewServer(append(credsOpt, sharedOpts...)...)
 	inMemServer := grpc.NewServer(sharedOpts...)
 	return server, inMemServer, nil
@@ -202,7 +204,7 @@ func newPrivateApiServerImpl(auxCtx context.Context, cfg *kascfg.ConfigurationFi
 func newKasPool(log *zap.Logger, errRep errz.ErrReporter, tp trace.TracerProvider, mp otelmetric.MeterProvider,
 	p propagation.TextMapPropagator, csh stats.Handler, jwtSecret []byte, ownPrivateApiUrl, ownPrivateApiHost, caCertificateFile string,
 	dialer func(context.Context, string) (net.Conn, error),
-	streamClientProm grpc.StreamClientInterceptor, unaryClientProm grpc.UnaryClientInterceptor) (grpctool2.PoolInterface, error) {
+	streamClientProm grpc.StreamClientInterceptor, unaryClientProm grpc.UnaryClientInterceptor, devboxMaxMsg int) (grpctool2.PoolInterface, error) {
 	sharedPoolOpts := []grpc.DialOption{
 		// Default gRPC parameters are good, no need to change them at the moment.
 		// Specify them explicitly for discoverability.
@@ -238,6 +240,8 @@ func newKasPool(log *zap.Logger, errRep errz.ErrReporter, tp trace.TracerProvide
 			grpctool2.UnaryClientValidatingInterceptor,
 		),
 	}
+
+	sharedPoolOpts = append(sharedPoolOpts, devboxCallMessageSize(devboxMaxMsg)...)
 
 	// Construct in-memory connection to private API gRPC server
 	inMemConn, err := grpc.NewClient("passthrough:pipe", // nolint: contextcheck
