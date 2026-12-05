@@ -81,10 +81,6 @@ describe('DevboxInstanceStatusIcon', () => {
       instance(DevboxInstanceStatus.Running)
     )
     expect(running.querySelectorAll('circle')).toHaveLength(2)
-    // awake: a soft halo in the state's color rather than a stroked ring
-    const halo = running.querySelector('circle')
-    expect(halo?.getAttribute('fill-opacity')).toBe('0.2')
-    expect(halo?.getAttribute('stroke')).toBeNull()
 
     const { container: needsYou } = renderIcon(
       instance(

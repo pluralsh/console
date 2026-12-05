@@ -61,9 +61,9 @@ export const CONDITION_LABEL: Record<DevboxInstanceCondition, string> = {
   failed: 'Failed',
 }
 
-// Linear-style: a soft halo (a dashed ring when suspended) with a pie filled
-// in to show how far along the box is toward running, its color saying what
-// kind of state it's in. Waking states show the standard spinner instead.
+// Linear-style: a ring with a pie filled in to show how far along the box is
+// toward running, its color saying what kind of state it's in. Waking states
+// show the standard spinner instead.
 const GLYPH: Record<
   DevboxInstanceCondition,
   { fill: number; spin?: boolean; dashed?: boolean }
@@ -109,10 +109,6 @@ const VIEWBOX = 14
 const CENTER = VIEWBOX / 2
 const RING = 6 // ring radius, drawn with a 1.5 stroke
 const PIE = 4 // the fill's radius, leaving a hairline gap inside the ring
-// every state but suspended sits on a soft disc of its own color in place of a
-// stroked ring, so the pie reads as progress over a track
-const HALO = 7
-const HALO_OPACITY = 0.2
 
 // the wedge from 12 o'clock clockwise through `fill` of a turn
 function wedge(fill: number) {
@@ -175,24 +171,14 @@ export function DevboxInstanceStatusIcon({
         viewBox={`0 0 ${VIEWBOX} ${VIEWBOX}`}
         fill="none"
       >
-        {dashed ? (
-          <circle
-            cx={CENTER}
-            cy={CENTER}
-            r={RING}
-            stroke={color}
-            strokeWidth={1.5}
-            strokeDasharray="1.4 1.6"
-          />
-        ) : (
-          <circle
-            cx={CENTER}
-            cy={CENTER}
-            r={HALO}
-            fill={color}
-            fillOpacity={HALO_OPACITY}
-          />
-        )}
+        <circle
+          cx={CENTER}
+          cy={CENTER}
+          r={RING}
+          stroke={color}
+          strokeWidth={1.5}
+          strokeDasharray={dashed ? '1.4 1.6' : undefined}
+        />
         {fill >= 1 ? (
           <circle
             cx={CENTER}
