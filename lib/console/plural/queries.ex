@@ -294,6 +294,7 @@ defmodule Console.Plural.Queries do
       account {
         grandfatheredUntil
         delinquentAt
+        cutoffAt
         availableFeatures { cd vpn userManagement audit databaseManagement }
         subscription {
           id
@@ -332,6 +333,14 @@ defmodule Console.Plural.Queries do
   def create_message_mutation(), do: @create_message
 
   def create_queue_mutation(), do: @create_queue
+
+  @record_ai_usage """
+    mutation Record($attributes: AiUsageAttributes!) {
+      recordAiUsage(attributes: $attributes)
+    }
+  """
+
+  def record_ai_usage_mutation(), do: @record_ai_usage
 
   def ping_cluster_mutation(), do: @ping_cluster
 

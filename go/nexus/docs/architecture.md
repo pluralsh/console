@@ -30,6 +30,18 @@ Client
 Every AI request requires an `Authorization: Bearer <token>` header. Tokens are validated on
 request by Console gRPC (`ProxyAuthentication`) with no local cache.
 
+A valid token can still be refused with `402 Payment Required` when Console reports `paymentRequired`
+on the authentication response, eg a Plural Cloud trial that has exhausted its AI usage.
+
+### Usage Metering
+
+`internal/usage` registers a Bifrost LLM plugin that meters the token usage of every response
+(input, output, cached and reasoning tokens, per provider and model). Streams are metered once, from
+the last usage snapshot, when they end. Usage is aggregated in memory and reported to Console's
+`MeterAiUsage` gRPC every 15 seconds; failed reports are retried on the next tick, and pending usage
+is flushed on shutdown. Console decides whether the usage is billable (Plural Cloud, routed through
+Plural's AI proxy) and normalizes it per model into billing credits.
+
 ### Configuration Fetching
 
 AI provider configuration is fetched from Console (`GetAiConfig`) and cached for a configurable

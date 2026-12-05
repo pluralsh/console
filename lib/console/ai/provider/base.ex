@@ -104,7 +104,9 @@ defmodule Console.AI.Provider.Base do
 
   defp meter(%Response{model: model} = result) do
     Meter.incr_tokens(result)
-    Tokens.record(Response.usage(result), %{source: "console", model: model})
+    usage = Response.usage(result)
+    Tokens.record(usage, %{source: "console", model: model})
+    Console.AI.Billing.record(usage, model)
   end
 
   defp tid(id) when is_binary(id), do: id

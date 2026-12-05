@@ -239,6 +239,7 @@ defmodule Plrl.ProxyAuthenticationResponse do
     syntax: :proto3
 
   field :authenticated, 1, type: :bool
+  field :paymentRequired, 2, proto3_optional: true, type: :string
 end
 
 defmodule Plrl.VerifyClusterRequest do
@@ -313,12 +314,49 @@ defmodule Plrl.ObservabilityConfigRequest do
     syntax: :proto3
 end
 
+defmodule Plrl.AiUsage do
+  @moduledoc false
+
+  use Protobuf, full_name: "plrl.AiUsage", protoc_gen_elixir_version: "0.16.0", syntax: :proto3
+
+  field :provider, 1, type: :string
+  field :model, 2, type: :string
+  field :inputTokens, 3, type: :int64
+  field :outputTokens, 4, type: :int64
+  field :cachedTokens, 5, type: :int64
+  field :reasoningTokens, 6, type: :int64
+end
+
+defmodule Plrl.MeterAiUsageRequest do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "plrl.MeterAiUsageRequest",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :usages, 1, repeated: true, type: Plrl.AiUsage
+end
+
+defmodule Plrl.MeterAiUsageResponse do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "plrl.MeterAiUsageResponse",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :success, 1, type: :bool
+end
+
 defmodule Plrl.PluralServer.Service do
   @moduledoc false
 
   use GRPC.Service, name: "plrl.PluralServer", protoc_gen_elixir_version: "0.16.0"
 
   rpc :MeterMetrics, Plrl.MeterMetricsRequest, Plrl.MeterMetricsResponse
+
+  rpc :MeterAiUsage, Plrl.MeterAiUsageRequest, Plrl.MeterAiUsageResponse
 
   rpc :GetAiConfig, Plrl.AiConfigRequest, Plrl.AiConfig
 

@@ -198,7 +198,7 @@ defmodule Console.Plural.Account do
 
   @dummy_id Ecto.UUID.generate()
 
-  defstruct [:availableFeatures, :grandfatheredUntil, :delinquentAt, :subscription]
+  defstruct [:availableFeatures, :grandfatheredUntil, :delinquentAt, :cutoffAt, :subscription]
 
   def enterprise() do
     %__MODULE__{
