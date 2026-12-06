@@ -8,6 +8,7 @@ import {
 import { describe, expect, it } from 'vitest'
 
 import {
+  appendToEntity,
   DevboxTimelineStore,
   EMPTY_DEVBOX_TIMELINE,
   devboxTimelineReducer,
@@ -444,5 +445,34 @@ describe('devboxTimelineReducer', () => {
       key: store.notices[0].key,
     })
     expect(dismissed.notices).toHaveLength(0)
+  })
+})
+
+describe('appendToEntity', () => {
+  it("appends a v2 tool_call_content_chunk to the tool call's content", () => {
+    const toolCall = {
+      id: 'c',
+      sessionId: SESSION,
+      type: DevboxEntityType.ToolCall,
+      toolCall: { toolCallId: 'c', content: [] },
+    } as unknown as DevboxEntityFragment
+    const updated = appendToEntity(toolCall, {
+      sessionUpdate: 'tool_call_content_chunk',
+      toolCallId: 'c',
+      content: { type: 'content', content: { type: 'text', text: 'hello' } },
+    })
+    expect(updated.toolCall?.content).toHaveLength(1)
+  })
+
+  it('appends a terminal_output_chunk to the terminal output', () => {
+    const terminal = {
+      id: 't',
+      sessionId: SESSION,
+      type: DevboxEntityType.Terminal,
+      terminal: { terminalId: 't', output: 'a' },
+    } as unknown as DevboxEntityFragment
+    expect(
+      appendToEntity(terminal, { terminalId: 't', data: 'b' }).terminal?.output
+    ).toBe('ab')
   })
 })

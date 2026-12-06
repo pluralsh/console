@@ -532,6 +532,21 @@ export function appendToEntity(
     }
   }
 
+  // one piece of a tool call's content (v2 tool_call_content_chunk)
+  if (entity.type === DevboxEntityType.ToolCall) {
+    if (!chunk.content) return entity
+    return {
+      ...entity,
+      toolCall: {
+        ...entity.toolCall,
+        content: [
+          ...(entity.toolCall?.content ?? []),
+          acpToolCallContent(chunk.content),
+        ],
+      },
+    }
+  }
+
   const blocks = asArray(chunk.content ?? (chunk.text ? chunk : null)).map(
     acpContentBlock
   )
