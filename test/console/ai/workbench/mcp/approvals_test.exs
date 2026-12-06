@@ -239,6 +239,25 @@ defmodule Console.AI.Workbench.MCP.ApprovalsTest do
     end
   end
 
+  describe "thread stage with concurrent approvals" do
+    test "settling several approvals at once leaves the thread out of review" do
+      thread = owned_thread()
+      approvals = for _ <- 1..4 do
+        approval = approval(thread.instance.workbench, session_id: thread.id, instance_id: thread.instance_id, user: thread.user)
+        {:ok, _} = Threads.raise_mcp_approval(approval, "exec ls")
+        approval
+      end
+      assert Console.Repo.get!(Console.Schema.DevboxInstanceSession, thread.id).mcp_approval_pending
+
+      admin = admin_user()
+      approvals
+      |> Enum.map(fn a -> Task.async(fn -> Approvals.deny(a.id, admin) end) end)
+      |> Enum.each(&({:ok, _} = Task.await(&1)))
+
+      refute Console.Repo.get!(Console.Schema.DevboxInstanceSession, thread.id).mcp_approval_pending
+    end
+  end
+
   describe "Executor" do
     alias Console.AI.Workbench.MCP.Approvals.Executor
 

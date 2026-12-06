@@ -572,23 +572,33 @@ defmodule Console.Devboxes.Threads do
     :ok
   end
 
-  # the thread needs review while any approval console raised on it is pending: the daemon's own state can't say so
+  # the thread needs review while any approval console raised on it is pending: the daemon's own state can't say so.
+  # recomputed under the thread's row lock, so two approvals settling at once can't leave a stale flag behind
   defp mark_mcp_approval_pending(session_id) do
-    pending? =
-      DevboxInstanceInteraction
-      |> DevboxInstanceInteraction.for_session(session_id)
-      |> DevboxInstanceInteraction.for_kind(:mcp_approval)
-      |> DevboxInstanceInteraction.pending()
-      |> Repo.exists?()
+    start_transaction()
+    |> add_operation(:thread, fn _ ->
+      case DevboxInstanceSession.with_lock() |> Repo.get(session_id) do
+        %DevboxInstanceSession{} = thread -> {:ok, thread}
+        nil -> {:error, :not_found}
+      end
+    end)
+    |> add_operation(:update, fn %{thread: thread} ->
+      pending? =
+        DevboxInstanceInteraction
+        |> DevboxInstanceInteraction.for_session(session_id)
+        |> DevboxInstanceInteraction.for_kind(:mcp_approval)
+        |> DevboxInstanceInteraction.pending()
+        |> Repo.exists?()
 
-    case Repo.get(DevboxInstanceSession, session_id) do
-      %DevboxInstanceSession{mcp_approval_pending: ^pending?} -> :ok
-      %DevboxInstanceSession{} = thread ->
-        thread
-        |> Ecto.Changeset.change(mcp_approval_pending: pending?)
-        |> Repo.update()
-        |> notify(:update)
-      nil -> :ok
+      case thread do
+        %DevboxInstanceSession{mcp_approval_pending: ^pending?} -> {:ok, :unchanged}
+        thread -> thread |> Ecto.Changeset.change(mcp_approval_pending: pending?) |> Repo.update()
+      end
+    end)
+    |> execute(extract: :update)
+    |> case do
+      {:ok, %DevboxInstanceSession{} = thread} -> notify({:ok, thread}, :update)
+      _ -> :ok
     end
   end
 

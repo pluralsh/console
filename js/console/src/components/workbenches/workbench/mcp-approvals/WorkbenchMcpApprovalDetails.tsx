@@ -38,22 +38,32 @@ export const isMcpApprovalRunning = (
   approval?.status === WorkbenchMcpApprovalStatus.Approved &&
   !approval.executedAt
 
-// keeps polling until the approval is settled: decided and, if approved, run
-export const mcpApprovalPollInterval = (
-  approval: Nullable<
-    Pick<WorkbenchMcpApprovalFragment, 'status' | 'executedAt'>
-  >
-) =>
-  !approval || isMcpApprovalPending(approval) || isMcpApprovalRunning(approval)
+type PolledApproval = Pick<
+  WorkbenchMcpApprovalFragment,
+  'status' | 'executedAt' | 'deliveredAt' | 'thread'
+>
+
+// a thread-backed approval's outcome reaches the thread after it's decided or run (the handoff waits on the MCP call
+// first), so it isn't settled until it's delivered
+const isMcpApprovalDelivering = (approval: Nullable<PolledApproval>) =>
+  !!approval?.thread &&
+  !approval.deliveredAt &&
+  !isMcpApprovalPending(approval) &&
+  !isMcpApprovalRunning(approval)
+
+// keeps polling until the approval is settled: decided, run if approved, and delivered to its thread if it has one
+export const mcpApprovalPollInterval = (approval: Nullable<PolledApproval>) =>
+  !approval ||
+  isMcpApprovalPending(approval) ||
+  isMcpApprovalRunning(approval) ||
+  isMcpApprovalDelivering(approval)
     ? MCP_APPROVAL_POLL_INTERVAL
     : 0
 
-// polls an approval while it can still change: until it's decided and, if approved, run, since console records the
-// outcome after the decision
+// polls an approval while it can still change: until it's decided, run, and delivered, since console records the
+// outcome and hands it to the thread after the decision
 export function useMcpApprovalPolling(
-  approval: Nullable<
-    Pick<WorkbenchMcpApprovalFragment, 'status' | 'executedAt'>
-  >,
+  approval: Nullable<PolledApproval>,
   startPolling: (interval: number) => void,
   stopPolling: () => void
 ) {
