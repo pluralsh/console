@@ -18,6 +18,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/acp"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/derr"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/harness"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/workspace"
 )
 
 // listPagesMax bounds session/list pagination.
@@ -198,15 +199,52 @@ func (m *Manager) KnowsThread(id string) bool {
 	return ok || m.creating[id] > 0
 }
 
+// startSpec is how a thread opens its session. A thread starting in the background keeps it, so a start that
+// failed can run again.
+type startSpec struct {
+	cwd      string
+	repos    []string
+	model    string
+	settings []*devboxv1.ConfigOptionSetting
+	autonomy devboxv1.Autonomy
+}
+
+// openedSession is a session/new that succeeded, before the thread records it.
+type openedSession struct {
+	cwd   string
+	c     *agentConn
+	sid   string
+	res   acp.Object
+	start time.Time
+	// worktrees, connect and session/new phases, for the timing log
+	worktreesAt, connectedAt, sessionAt time.Time
+}
+
 // CreateThread starts a thread: `session/new` with the thread's cwd and MCP servers, then the requested model and
-// config options. Idempotent on thread_id.
+// config options. Idempotent on thread_id. With `background`, it answers once the thread is recorded (with its
+// first prompt queued) and starts it afterwards; see startInBackground.
 func (m *Manager) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRequest) (*devboxv1.Session, error) {
 	id := req.GetThreadId()
 	if id == "" {
 		id = uuid.NewString()
 	}
+	background := req.GetBackground()
+	if background && len(req.GetPrompt()) > 0 {
+		if _, err := acp.ContentBlocksJSON(req.GetPrompt()); err != nil {
+			return nil, derr.New(codes.InvalidArgument, devboxv1.ErrorReason_ERROR_REASON_UNSPECIFIED, err.Error(), nil)
+		}
+	}
+	// the checkouts come from the workspace, whose change hook flushes the manager: never under mu
+	spec := &startSpec{cwd: m.resolveCwd(req.GetCwd()), repos: req.GetWorktreeRepos()}
+	if len(spec.repos) == 0 && spec.cwd == m.opts.Home {
+		spec.repos = m.defaultWorktreeRepos()
+	}
+
 	m.mu.Lock()
-	if t, ok := m.threads[id]; ok && !t.deleted && t.session != nil {
+	if t, ok := m.threads[id]; ok && !t.deleted && (t.session != nil || t.starting) {
+		if background {
+			m.takeFirstPromptLocked(t, req)
+		}
 		row := m.threadRowLocked(t)
 		m.mu.Unlock()
 		return row, nil
@@ -232,18 +270,41 @@ func (m *Manager) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRe
 		m.mu.Unlock()
 		return nil, err
 	}
-	autonomy := m.autonomyDefaultLocked()
-	var rest []*devboxv1.ConfigOptionSetting
+	spec.autonomy = m.autonomyDefaultLocked()
 	for _, st := range settings {
 		if st.GetConfigId() == autonomyCategory {
 			if lvl := autonomyOfValue(st.GetValue()); lvl != devboxv1.Autonomy_AUTONOMY_UNSPECIFIED {
-				autonomy = lvl
+				spec.autonomy = lvl
 			}
 			continue
 		}
-		rest = append(rest, st)
+		spec.settings = append(spec.settings, st)
 	}
-	settings = rest
+	spec.model = model
+	newThread := func(cwd string) *thread {
+		t := &thread{
+			id: id, agent: agent, cwd: cwd, worktrees: spec.repos, createdBy: req.GetCreatedBy(),
+			createdAt: m.clock.Now(), title: req.GetTitle(), model: model, dirty: true,
+		}
+		if old, ok := m.threads[id]; ok {
+			t.prompts, t.promptIDs, t.rev = old.prompts, old.promptIDs, old.rev
+		}
+		return t
+	}
+
+	if background {
+		t := newThread(m.plannedCwd(id, spec))
+		t.start = spec
+		m.threads[id] = t
+		m.dirty = true
+		m.takeFirstPromptLocked(t, req)
+		m.beginStartLocked(t)
+		m.flushLocked()
+		row := m.threadRowLocked(t)
+		m.mu.Unlock()
+		return row, nil
+	}
+
 	m.creating[id]++
 	m.mu.Unlock()
 	defer func() {
@@ -254,70 +315,163 @@ func (m *Manager) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRe
 		m.mu.Unlock()
 	}()
 
-	start := time.Now()
-	cwd := m.resolveCwd(req.GetCwd())
-	repos := req.GetWorktreeRepos()
-	if len(repos) == 0 && cwd == m.opts.Home {
-		repos = m.defaultWorktreeRepos()
-	}
-	if len(repos) > 0 {
-		if m.opts.Worktrees == nil {
-			return nil, derr.Unsupported("worktrees")
-		}
-		wt, err := m.opts.Worktrees(id, repos)
-		if err != nil {
-			return nil, err
-		}
-		cwd = wt
-	}
-	worktreesAt := time.Now()
-	c, err := m.connection(ctx, agent)
+	op, err := m.openSession(ctx, id, agent, spec)
 	if err != nil {
-		return nil, ToStatus(err)
+		return nil, err
 	}
-	connectedAt := time.Now()
-	res, err := c.call(ctx, acp.MethodSessionNew, map[string]any{"cwd": cwd, "mcpServers": m.mcpServers(c, id)})
-	if err != nil {
-		return nil, ToStatus(agentFailure(err, "session/new"))
-	}
-	sessionAt := time.Now()
-	sid := acp.Str(res, "sessionId")
-	if sid == "" {
-		return nil, ToStatus(agentFailure(errors.New("agent returned no sessionId"), "session/new"))
-	}
-
 	m.mu.Lock()
-	t := &thread{
-		id: id, agent: agent, cwd: cwd, worktrees: repos, createdBy: req.GetCreatedBy(),
-		createdAt: m.clock.Now(), title: req.GetTitle(), model: model, dirty: true,
-	}
-	if old, ok := m.threads[id]; ok {
-		t.prompts, t.promptIDs, t.rev = old.prompts, old.promptIDs, old.rev
-	}
+	t := newThread(op.cwd)
 	m.threads[id] = t
-	s := m.newSessionLocked(t, sid)
-	sessionResult(s, res)
+	s := m.newSessionLocked(t, op.sid)
+	sessionResult(s, op.res)
 	m.dirty = true
 	m.mu.Unlock()
 
-	err = m.applyInitialConfig(ctx, c, t, model, settings)
-	m.mu.Lock()
-	autonomy = clampAutonomy(min(autonomy, m.autonomyMaxLocked()), m.supportedLevelsLocked(agent, s))
-	m.mu.Unlock()
-	err = errors.Join(err, m.applyAutonomy(ctx, c, t, autonomy))
-	if err != nil {
-		m.log.Warn("initial thread config failed", "thread", id, "err", err)
-		m.mu.Lock()
-		m.emitConditionLocked("thread_config_failed", "warning", fmt.Sprintf("thread %s: %v", id, err), true)
-		m.mu.Unlock()
-	}
-	m.log.Info("thread started", "thread", id, "agent", harness.AgentName(agent), "total", time.Since(start),
-		"worktrees", worktreesAt.Sub(start), "connect", connectedAt.Sub(worktreesAt),
-		"session_new", sessionAt.Sub(connectedAt), "config", time.Since(sessionAt))
+	m.configure(ctx, op.c, t, spec)
+	m.logStarted(t, op)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.flushLocked()
 	return m.threadRowLocked(t), nil
+}
+
+// plannedCwd is the cwd openSession will give a thread, so a thread starting in the background reports it at once.
+func (m *Manager) plannedCwd(id string, spec *startSpec) string {
+	switch len(spec.repos) {
+	case 0:
+		return spec.cwd
+	case 1:
+		return filepath.Join(m.opts.Home, workspace.ThreadsDir, id, spec.repos[0])
+	default:
+		return filepath.Join(m.opts.Home, workspace.ThreadsDir, id)
+	}
+}
+
+// openSession makes the thread's worktrees and runs `session/new` in them.
+func (m *Manager) openSession(ctx context.Context, id string, agent devboxv1.AgentType, spec *startSpec) (*openedSession, error) {
+	op := &openedSession{cwd: spec.cwd, start: time.Now()}
+	if len(spec.repos) > 0 {
+		if m.opts.Worktrees == nil {
+			return nil, derr.Unsupported("worktrees")
+		}
+		wt, err := m.opts.Worktrees(id, spec.repos)
+		if err != nil {
+			return nil, err
+		}
+		op.cwd = wt
+	}
+	op.worktreesAt = time.Now()
+	c, err := m.connection(ctx, agent)
+	if err != nil {
+		return nil, ToStatus(err)
+	}
+	op.c, op.connectedAt = c, time.Now()
+	res, err := c.call(ctx, acp.MethodSessionNew, map[string]any{"cwd": op.cwd, "mcpServers": m.mcpServers(c, id)})
+	if err != nil {
+		return nil, ToStatus(agentFailure(err, "session/new"))
+	}
+	op.sessionAt = time.Now()
+	if op.sid = acp.Str(res, "sessionId"); op.sid == "" {
+		return nil, ToStatus(agentFailure(errors.New("agent returned no sessionId"), "session/new"))
+	}
+	op.res = res
+	return op, nil
+}
+
+// configure applies a new session's model, config options and autonomy. Failures are warnings: the thread runs
+// with the agent's defaults.
+func (m *Manager) configure(ctx context.Context, c *agentConn, t *thread, spec *startSpec) {
+	err := m.applyInitialConfig(ctx, c, t, spec.model, spec.settings)
+	m.mu.Lock()
+	autonomy := clampAutonomy(min(spec.autonomy, m.autonomyMaxLocked()), m.supportedLevelsLocked(t.agent, t.session))
+	m.mu.Unlock()
+	if err = errors.Join(err, m.applyAutonomy(ctx, c, t, autonomy)); err != nil {
+		m.log.Warn("initial thread config failed", "thread", t.id, "err", err)
+		m.mu.Lock()
+		m.emitConditionLocked("thread_config_failed", "warning", fmt.Sprintf("thread %s: %v", t.id, err), true)
+		m.mu.Unlock()
+	}
+}
+
+func (m *Manager) logStarted(t *thread, op *openedSession) {
+	m.log.Info("thread started", "thread", t.id, "agent", harness.AgentName(t.agent), "total", time.Since(op.start),
+		"worktrees", op.worktreesAt.Sub(op.start), "connect", op.connectedAt.Sub(op.worktreesAt),
+		"session_new", op.sessionAt.Sub(op.connectedAt), "config", time.Since(op.sessionAt))
+}
+
+// takeFirstPromptLocked queues CreateThreadRequest.prompt on the thread, once per prompt id.
+func (m *Manager) takeFirstPromptLocked(t *thread, req *devboxv1.CreateThreadRequest) {
+	if len(req.GetPrompt()) == 0 {
+		return
+	}
+	id := req.GetPromptId()
+	if id == "" {
+		id = uuid.NewString()
+	}
+	if _, dup := t.prompts[id]; dup {
+		return
+	}
+	qp := &queuedPrompt{promptID: id, messageID: promptMessageID(id), content: req.GetPrompt(), sentBy: req.GetCreatedBy(), queuedAt: m.clock.Now()}
+	t.rememberPrompt(qp.promptID, qp.messageID)
+	t.notePromptText(req.GetPrompt())
+	t.queue = append(t.queue, qp)
+	t.dirty, m.dirty = true, true
+}
+
+// beginStartLocked starts a thread's session in the background, from its start spec.
+func (m *Manager) beginStartLocked(t *thread) {
+	if t.starting || t.session != nil || t.start == nil {
+		return
+	}
+	t.starting, t.startErr = true, nil
+	t.dirty, m.dirty = true, true
+	go m.startInBackground(t, t.start)
+}
+
+// startInBackground opens a thread's session, applies its initial config and then runs its queued prompts. Prompts
+// sent meanwhile queue behind the first. A failed start is reported as the thread's foreground error and keeps
+// the queue; the next prompt or resume retries it.
+func (m *Manager) startInBackground(t *thread, spec *startSpec) {
+	ctx := m.ctx
+	op, err := m.openSession(ctx, t.id, t.agent, spec)
+	m.mu.Lock()
+	if err != nil {
+		t.starting, t.startErr = false, err
+		t.dirty, m.dirty = true, true
+		m.emitConditionLocked("thread_start_failed", "warning", fmt.Sprintf("thread %s: %v", t.id, err), true)
+		m.flushLocked()
+		m.mu.Unlock()
+		m.log.Warn("thread start failed", "thread", t.id, "err", err)
+		return
+	}
+	if t.deleted || m.threads[t.id] != t {
+		t.starting = false
+		m.mu.Unlock()
+		if op.c.caps.close {
+			_, _ = op.c.call(ctx, acp.MethodSessionClose, map[string]any{"sessionId": op.sid})
+		}
+		return
+	}
+	t.cwd = op.cwd
+	s := m.newSessionLocked(t, op.sid)
+	sessionResult(s, op.res)
+	m.dirty = true
+	m.mu.Unlock()
+
+	m.configure(ctx, op.c, t, spec)
+	m.logStarted(t, op)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t.starting, t.start = false, nil
+	t.dirty, m.dirty = true, true
+	if t.open() && len(t.queue) > 0 && !t.running && !t.waiting {
+		if m.running < m.opts.MaxRunning && len(m.waitQ) == 0 {
+			m.startTurnLocked(t)
+		} else {
+			m.waitLocked(t)
+		}
+	}
+	m.flushLocked()
 }
 
 // applyInitialConfig sets the thread's model and config options after the session exists. The model goes through
@@ -600,7 +754,11 @@ func (m *Manager) ensureAttached(ctx context.Context, c *agentConn, t *thread, r
 	s := t.session
 	if s == nil {
 		m.mu.Unlock()
-		return derr.New(codes.FailedPrecondition, devboxv1.ErrorReason_ERROR_REASON_UNSPECIFIED, "thread has no agent session", nil)
+		msg := "thread has no agent session"
+		if t.starting {
+			msg = "thread is still starting"
+		}
+		return derr.New(codes.FailedPrecondition, devboxv1.ErrorReason_ERROR_REASON_UNSPECIFIED, msg, nil)
 	}
 	if s.attached && m.conns[t.agent] == c {
 		m.mu.Unlock()
@@ -832,6 +990,14 @@ func (m *Manager) ResumeThread(ctx context.Context, ref *devboxv1.ThreadRef, rep
 	if err != nil {
 		m.mu.Unlock()
 		return nil, err
+	}
+	if t.session == nil && t.start != nil {
+		// a background start that failed (or never ran) starts again
+		t.closed = false
+		m.beginStartLocked(t)
+		m.flushLocked()
+		defer m.mu.Unlock()
+		return m.threadRowLocked(t), nil
 	}
 	agent := t.agent
 	m.mu.Unlock()

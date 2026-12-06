@@ -25,6 +25,21 @@ defmodule Console.Devboxes.ThreadsTest do
       assert id == thread.id
     end
 
+    test "a thread the box starts in the background shows its first prompt queued until the box reports it" do
+      inst = owned_instance()
+      expect(Control.Test, :create_thread, fn _, _, %{prompt: [%{"type" => "text", "text" => "hi"}], prompt_id: pid} ->
+        send(self(), {:prompt_id, pid})
+        {:ok, %{session_id: nil, background: true, prompt_accepted: true}}
+      end)
+
+      {:ok, thread} = Threads.create_thread(%{prompt: "hi"}, inst.id, inst.user)
+
+      assert_receive {:prompt_id, pid}
+      assert thread.status == :active
+      refute thread.acp_session_id
+      assert [%{prompt_id: ^pid, text: "hi"}] = thread.queued_prompts
+    end
+
     test "a thread waits for its session id if the agent hasn't returned one" do
       inst = owned_instance()
       expect(Control.Test, :create_thread, fn _, _, _ -> {:ok, %{}} end)

@@ -7,6 +7,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -214,8 +215,34 @@ func (m *Manager) Start() error {
 	if err := m.load(); err != nil {
 		return err
 	}
+	m.recoverStarts()
 	go m.background()
 	return nil
+}
+
+// recoverStarts picks up threads whose background start a restart interrupted: one with prompts queued starts
+// again, others report the interruption and start on their next prompt or resume.
+func (m *Manager) recoverStarts() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.threads {
+		if t.session != nil || !t.open() {
+			continue
+		}
+		t.start = &startSpec{cwd: m.resolveCwd(t.cwd), repos: t.worktrees, model: t.model, autonomy: t.autonomy}
+		if t.autonomy == devboxv1.Autonomy_AUTONOMY_UNSPECIFIED {
+			t.start.autonomy = m.autonomyDefaultLocked()
+		}
+		if len(t.worktrees) > 0 {
+			t.start.cwd = m.opts.Home
+		}
+		if len(t.queue) > 0 {
+			m.beginStartLocked(t)
+		} else {
+			t.startErr = errors.New("the box restarted before this thread's session started; send a prompt to start it")
+			t.dirty, m.dirty = true, true
+		}
+	}
 }
 
 // Stop stops every agent connection.
@@ -490,8 +517,23 @@ func (m *Manager) threadRowLocked(t *thread) *devboxv1.Session {
 	}
 	if s := t.session; s != nil {
 		fillSessionRow(row, s)
+	} else {
+		row.Foreground = startingForeground(t, m.clock.Now())
 	}
 	return row
+}
+
+// startingForeground is the foreground of a thread with no session yet: running while it starts with prompts
+// queued, idle otherwise, with the error of a start that failed.
+func startingForeground(t *thread, now time.Time) *devboxv1.ForegroundState {
+	fg := &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, UpdatedAt: timestamppb.New(now)}
+	switch {
+	case t.starting && len(t.queue) > 0:
+		fg.State = devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING
+	case t.startErr != nil:
+		fg.StopReason, fg.Error = "error", agentErrorOf(t.startErr)
+	}
+	return fg
 }
 
 func (m *Manager) subagentRowLocked(s *session) *devboxv1.Session {

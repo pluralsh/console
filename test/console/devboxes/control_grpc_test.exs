@@ -26,6 +26,15 @@ defmodule Console.Devboxes.Control.GrpcTest do
       %V1.CreateInstanceResponse{}
     end
 
+    # a thread titled "old" is created by a daemon that predates background starts: it ignores them and the prompt
+    def create_thread(%V1.CreateThreadRequest{} = req, _) do
+      send(:persistent_term.get({__MODULE__, :test}), {:create_thread, req})
+      case req.title do
+        "old" -> %V1.ThreadResponse{session: %V1.Session{thread_id: req.thread_id, session_id: "sess-old"}}
+        _ -> %V1.ThreadResponse{session: %V1.Session{thread_id: req.thread_id}, background: true, prompt_accepted: req.prompt != []}
+      end
+    end
+
     def prompt(%V1.PromptRequest{} = req, stream) do
       send(:persistent_term.get({__MODULE__, :test}), {:prompt, req})
       maybe_drop(stream)
@@ -115,6 +124,28 @@ defmodule Console.Devboxes.Control.GrpcTest do
     {:ok, _} = Grpc.send_prompt(inst, thread, [%{"type" => "text", "text" => "hi"}], [%{name: "big.log", mime_type: "text/plain", data: data}], [])
 
     assert_receive {:prompt, %V1.PromptRequest{attachments: [%V1.PromptAttachment{name: "big.log", mime_type: "text/plain", data: ^data}]}}
+  end
+
+  describe "create_thread/3" do
+    test "starts the thread in the background with its first prompt", %{inst: inst} do
+      thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
+
+      {:ok, %{session_id: nil, background: true, prompt_accepted: true}} =
+        Grpc.create_thread(inst, thread, %{prompt: [%{"type" => "text", "text" => "hi"}], prompt_id: "p1"})
+
+      assert_receive {:create_thread, %V1.CreateThreadRequest{background: true, prompt_id: "p1", prompt: [prompt]}}
+      assert %V1.ContentBlock{block: {:text, %V1.TextContent{text: "hi"}}} = prompt
+      refute_receive {:prompt, _}
+    end
+
+    test "sends the first prompt itself to a daemon that didn't take it", %{inst: inst} do
+      thread = insert(:devbox_instance_session, instance: inst, user: inst.user, user_title: "old")
+
+      {:ok, %{session_id: "sess-old", prompt_accepted: false}} =
+        Grpc.create_thread(inst, thread, %{prompt: [%{"type" => "text", "text" => "hi"}], prompt_id: "p1"})
+
+      assert_receive {:prompt, %V1.PromptRequest{prompt_id: "p1", thread: %V1.ThreadRef{session_id: "sess-old"}}}
+    end
   end
 
   test "a new terminal is created at the client's size", %{inst: inst} do

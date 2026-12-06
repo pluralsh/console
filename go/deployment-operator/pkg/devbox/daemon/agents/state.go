@@ -66,6 +66,11 @@ type thread struct {
 	autonomy  devboxv1.Autonomy
 	// lowering is set while the thread's mode is being reset to the runner's autonomy cap.
 	lowering bool
+	// starting is set while a thread created in the background opens its session and applies its initial config;
+	// start is how, kept until it has, and startErr is why the last start failed.
+	starting bool
+	start    *startSpec
+	startErr error
 
 	queue      []*queuedPrompt
 	running    bool
@@ -81,6 +86,9 @@ type thread struct {
 }
 
 func (t *thread) open() bool { return !t.closed && !t.deleted }
+
+// ready is whether the thread's session exists and is configured, so a turn can start.
+func (t *thread) ready() bool { return t.session != nil && !t.starting }
 
 func (t *thread) status() devboxv1.ThreadStatus {
 	switch {

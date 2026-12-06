@@ -139,21 +139,27 @@ defmodule Console.Devboxes.Control.Grpc do
       cwd: Proto.str(thread.cwd),
       worktree_repos: thread.worktree_repos || [],
       created_by: principal(opts[:principal]),
-      resume_if_suspended: true
+      resume_if_suspended: true,
+      background: true,
+      prompt: Enum.map(opts[:prompt] || [], &content_block/1),
+      prompt_id: Proto.str(opts[:prompt_id])
     }
 
-    with {:ok, %V1.ThreadResponse{session: session}} <- call(cluster_id(inst), :create_thread, req, @thread_timeout) do
+    # a daemon that predates `background` answers once the session exists, and leaves the first prompt to us
+    with {:ok, %V1.ThreadResponse{session: session} = resp} <- call(cluster_id(inst), :create_thread, req, @thread_timeout) do
       session_id = session && Proto.to_map(session.session_id)
-      case first_prompt(inst, %{thread | acp_session_id: session_id}, opts) do
-        :ok -> {:ok, %{session_id: session_id}}
+      result = %{session_id: session_id, background: resp.background, prompt_accepted: resp.prompt_accepted}
+      case resp.prompt_accepted || first_prompt(inst, %{thread | acp_session_id: session_id}, opts) do
+        true -> {:ok, result}
+        :ok -> {:ok, result}
         # the session exists either way, so the thread must keep it
-        err -> {:ok, %{session_id: session_id, prompt_error: err}}
+        err -> {:ok, Map.put(result, :prompt_error, err)}
       end
     end
   end
 
-  defp first_prompt(inst, thread, %{prompt: [_ | _] = prompt}) do
-    case send_prompt(inst, thread, prompt, [], []) do
+  defp first_prompt(inst, thread, %{prompt: [_ | _] = prompt} = opts) do
+    case send_prompt(inst, thread, prompt, [], Enum.filter([prompt_id: opts[:prompt_id]], &elem(&1, 1))) do
       {:ok, _} -> :ok
       err -> err
     end

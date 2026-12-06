@@ -79,7 +79,9 @@ func (m *Manager) Prompt(ctx context.Context, req *devboxv1.PromptRequest) (*dev
 func (m *Manager) enqueueLocked(t *thread, qp *queuedPrompt) bool {
 	t.queue = append(t.queue, qp)
 	t.dirty = true
-	if t.running || t.waiting {
+	if t.running || t.waiting || !t.ready() {
+		// a thread still starting runs its queue once it's ready; one whose start failed starts again
+		m.beginStartLocked(t)
 		return false
 	}
 	if m.running < m.opts.MaxRunning && len(m.waitQ) == 0 {
@@ -120,7 +122,7 @@ func (m *Manager) pumpLocked() {
 		m.waitQ = m.waitQ[1:]
 		t.waiting = false
 		t.dirty = true
-		if t.open() && !t.running && len(t.queue) > 0 {
+		if t.open() && t.ready() && !t.running && len(t.queue) > 0 {
 			m.startTurnLocked(t)
 		}
 	}

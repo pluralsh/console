@@ -217,6 +217,11 @@ export function DevboxThreadPane({
   const mcpTools = useMcpToolIndex(instance.id)
 
   const sessionError = sessionId ? timeline.errors[sessionId] : undefined
+  // the box starts a new thread's session in the background, with the first prompt queued on it
+  const starting =
+    !sessionId &&
+    !subagent &&
+    thread.foregroundState === DevboxForegroundState.Running
   const { openFile, isOpen, tab, browserToMain } = useDevboxPanel()
   // a vnc ticket with a url opens it in the box's browser, which is then shown
   // where it already is, or in the main view
@@ -299,9 +304,11 @@ export function DevboxThreadPane({
                   <CaptionP $color="text-xlight">
                     {ended
                       ? "This instance has ended, so its transcript isn't available anymore."
-                      : session?.loaded || !sessionId
-                        ? 'Nothing here yet. Send a prompt to get started.'
-                        : 'Loading transcript…'}
+                      : starting
+                        ? 'Starting the session, your prompt runs as soon as it is ready…'
+                        : session?.loaded || !sessionId
+                          ? 'Nothing here yet. Send a prompt to get started.'
+                          : 'Loading transcript…'}
                   </CaptionP>
                 }
                 renderUnplaced={(placed) =>
