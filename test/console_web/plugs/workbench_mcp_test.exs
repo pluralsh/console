@@ -518,6 +518,300 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
 
   defp admin(), do: insert(:user, roles: %{admin: true})
 
+  describe "edit tools" do
+    @elicits %{"elicitation" => %{}}
+
+    test "clients that can't elicit never see them" do
+      user = admin()
+      bench = insert(:workbench, modes: %{kubernetes: %{update: true, delete: true, exec: true, drain: true}})
+      fun = http_tool(bench, :post, function: true)
+
+      {user, bench, session} = handshake(user, bench)
+      %{"result" => %{"tools" => tools}} = call(user, bench, session, "tools/list", %{})
+
+      names = Enum.map(tools, & &1["name"])
+      refute "http_function_call_#{fun.name}" in names
+      refute "exec_k8s_pod" in names
+      refute "update_k8s_resource" in names
+    end
+
+    test "clients that can elicit see function tools and the kubernetes actions the workbench enables" do
+      user = admin()
+      bench = insert(:workbench, modes: %{kubernetes: %{update: true, delete: false, exec: true, drain: true}})
+      fun = http_tool(bench, :post, function: true)
+
+      {user, bench, session} = handshake(user, bench, "", @elicits)
+      %{"result" => %{"tools" => tools}} = call(user, bench, session, "tools/list", %{})
+
+      names = Enum.map(tools, & &1["name"])
+      assert "http_function_call_#{fun.name}" in names
+      assert "update_k8s_resource" in names
+      assert "exec_k8s_pod" in names
+      assert "drain_k8s_node" in names
+      refute "delete_k8s_resource" in names
+
+      exec = Enum.find(tools, & &1["name"] == "exec_k8s_pod")
+      refute exec["annotations"]["readOnlyHint"]
+      assert exec["annotations"]["destructiveHint"]
+    end
+
+    test "readers never see them" do
+      user = insert(:user)
+      bench = insert(:workbench, read_bindings: [%{user_id: user.id}], modes: %{kubernetes: %{exec: true}})
+      fun = http_tool(bench, :post, function: true)
+
+      {user, bench, session} = handshake(user, bench, "", @elicits)
+      %{"result" => %{"tools" => tools}} = call(user, bench, session, "tools/list", %{})
+
+      names = Enum.map(tools, & &1["name"])
+      refute "http_function_call_#{fun.name}" in names
+      refute "exec_k8s_pod" in names
+    end
+
+    test "kubernetes actions keep the workbench's namespace restrictions" do
+      user = admin()
+      bench = insert(:workbench, modes: %{kubernetes: %{update: true, exclude_namespaces: ["kube-system"]}})
+
+      {user, bench, session} = handshake(user, bench, "", @elicits)
+
+      %{"error" => error} =
+        call(user, bench, session, "tools/call", %{
+          "name" => "update_k8s_resource",
+          "arguments" => %{
+            "cluster" => "mgmt",
+            "version" => "v1",
+            "kind" => "ConfigMap",
+            "name" => "foo",
+            "namespace" => "kube-system",
+            "json" => "{}",
+            "explanation" => "testing"
+          }
+        })
+
+      assert error["code"] == -32602
+      assert inspect(error["data"]) =~ "excluded"
+      refute Console.Repo.exists?(Console.Schema.WorkbenchMcpApproval)
+    end
+
+    test "a devbox thread gets the edit tools without eliciting, a devbox without one doesn't" do
+      inst = insert(:devbox_instance, user: admin(), workbench: build(:workbench, modes: %{kubernetes: %{exec: true}}))
+      thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
+      {:ok, token, _} = Console.Devboxes.Credentials.console_token(inst)
+
+      session = devbox_handshake(token, inst.workbench_id, thread.id)
+      %{"result" => %{"tools" => tools}} = devbox_call(token, inst.workbench_id, session, thread.id, "tools/list", %{})
+      assert "exec_k8s_pod" in Enum.map(tools, & &1["name"])
+
+      session = devbox_handshake(token, inst.workbench_id, nil, @elicits)
+      %{"result" => %{"tools" => tools}} = devbox_call(token, inst.workbench_id, session, nil, "tools/list", %{})
+      refute "exec_k8s_pod" in Enum.map(tools, & &1["name"])
+    end
+
+    test "a devbox can't name another instance's thread" do
+      inst = insert(:devbox_instance, user: admin())
+      other = insert(:devbox_instance_session, instance: insert(:devbox_instance, user: inst.user, workbench: inst.workbench))
+      {:ok, token, _} = Console.Devboxes.Credentials.console_token(inst)
+
+      devbox_conn(token, inst.workbench_id, nil, other.id)
+      |> post("/mcp/workbench/#{inst.workbench_id}", Jason.encode!(initialize()))
+      |> response(403)
+    end
+
+    test "a devbox call raises an interaction on its thread, comes back pending, and the outcome is sent to the thread" do
+      inst = insert(:devbox_instance, user: admin(), workbench: build(:workbench))
+      thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
+      fun = http_tool(inst.workbench, :post, function: true)
+      {:ok, token, _} = Console.Devboxes.Credentials.console_token(inst)
+
+      me = self()
+      expect(Req, :request, fn _ -> {:ok, %Req.Response{status: 200, body: "done"}} end)
+      expect(Console.Devboxes.Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => text}], [], _ ->
+        send(me, {:prompt, id, text})
+        :ok
+      end)
+
+      session = devbox_handshake(token, inst.workbench_id, thread.id)
+      %{"result" => result} = devbox_call(token, inst.workbench_id, session, thread.id, "tools/call", %{
+        "name" => "http_function_call_#{fun.name}",
+        "arguments" => %{"input" => %{"query" => "postgres"}, "explanation" => "needs doing"}
+      })
+
+      refute result["isError"]
+      assert hd(result["content"])["text"] =~ "waiting for the user's approval"
+
+      [interaction] = Console.Repo.all(Console.Schema.DevboxInstanceInteraction)
+      assert interaction.kind == :mcp_approval
+      assert interaction.session_id == thread.id
+
+      {:ok, _} = Console.Devboxes.Threads.respond(interaction.id, %{action: :accept, content: %{"approve" => true}}, inst.user)
+
+      assert_receive {:prompt, id, text}, 5_000
+      assert id == thread.id
+      assert text =~ "done"
+    end
+
+    test "a client's reply to the elicitation decides the approval" do
+      user = admin()
+      bench = insert(:workbench)
+      fun = http_tool(bench, :post, function: true)
+      expect(Req, :request, fn _ -> {:ok, %Req.Response{status: 200, body: "done"}} end)
+
+      {user, bench, session} = handshake(user, bench, "", @elicits)
+
+      task = Task.async(fn ->
+        call(user, bench, session, "tools/call", %{
+          "name" => "http_function_call_#{fun.name}",
+          "arguments" => %{"input" => %{"query" => "postgres"}, "explanation" => "needs doing"}
+        })
+      end)
+
+      approval = await_pending(bench)
+      assert approval.mcp_session_id == session
+
+      request(user, bench, %{
+        "jsonrpc" => "2.0",
+        "id" => Console.AI.Workbench.MCP.Approvals.elicitation_id(approval),
+        "result" => %{"action" => "accept", "content" => %{"approve" => true}}
+      }, session: session)
+      |> response(202)
+
+      %{"result" => result} = Task.await(task, :timer.seconds(10))
+      refute result["isError"]
+      assert hd(result["content"])["text"] =~ "done"
+    end
+
+    test "a reply from another session doesn't count" do
+      user = admin()
+      bench = insert(:workbench)
+      fun = http_tool(bench, :post, function: true)
+
+      {user, bench, session} = handshake(user, bench, "", @elicits)
+      {_, _, other} = handshake(user, bench, "", @elicits)
+
+      task = Task.async(fn ->
+        call(user, bench, session, "tools/call", %{
+          "name" => "http_function_call_#{fun.name}",
+          "arguments" => %{"input" => %{"query" => "postgres"}, "explanation" => "needs doing"}
+        })
+      end)
+
+      approval = await_pending(bench)
+
+      request(user, bench, %{
+        "jsonrpc" => "2.0",
+        "id" => Console.AI.Workbench.MCP.Approvals.elicitation_id(approval),
+        "result" => %{"action" => "accept", "content" => %{"approve" => true}}
+      }, session: other)
+      |> response(409)
+
+      assert Console.Repo.get!(Console.Schema.WorkbenchMcpApproval, approval.id).status == :pending
+      {:ok, _} = Console.AI.Workbench.MCP.Approvals.deny(approval.id, admin())
+      Task.await(task, :timer.seconds(10))
+    end
+
+    test "a call waits for a user to approve it in console, then runs" do
+      user = admin()
+      bench = insert(:workbench)
+      fun = http_tool(bench, :post, function: true)
+
+      me = self()
+      expect(Req, :request, fn opts ->
+        send(me, {:req, opts})
+        {:ok, %Req.Response{status: 200, body: "done"}}
+      end)
+
+      {user, bench, session} = handshake(user, bench, "", @elicits)
+
+      task = Task.async(fn ->
+        call(user, bench, session, "tools/call", %{
+          "name" => "http_function_call_#{fun.name}",
+          "arguments" => %{"input" => %{"query" => "postgres"}, "explanation" => "needs doing"}
+        })
+      end)
+
+      approval = await_pending(bench)
+      assert approval.tool == "http_function_call_#{fun.name}"
+      assert approval.user_id == user.id
+      assert approval.explanation == "needs doing"
+      assert approval.arguments == %{"input" => %{"query" => "postgres"}, "explanation" => "needs doing"}
+      refute_received {:req, _}
+
+      {:ok, _} = Console.AI.Workbench.MCP.Approvals.approve(approval.id, admin())
+
+      %{"result" => result} = Task.await(task, :timer.seconds(10))
+      refute result["isError"]
+      assert hd(result["content"])["text"] =~ "done"
+      assert_receive {:req, opts}
+      assert opts[:body] =~ "postgres"
+    end
+
+    test "a denied call doesn't run" do
+      user = admin()
+      bench = insert(:workbench)
+      fun = http_tool(bench, :post, function: true)
+      reject(Req, :request, 1)
+
+      {user, bench, session} = handshake(user, bench, "", @elicits)
+
+      task = Task.async(fn ->
+        call(user, bench, session, "tools/call", %{
+          "name" => "http_function_call_#{fun.name}",
+          "arguments" => %{"input" => %{"query" => "postgres"}, "explanation" => "needs doing"}
+        })
+      end)
+
+      approval = await_pending(bench)
+      {:ok, _} = Console.AI.Workbench.MCP.Approvals.deny(approval.id, admin())
+
+      %{"result" => result} = Task.await(task, :timer.seconds(10))
+      assert result["isError"]
+      assert hd(result["content"])["text"] =~ "denied"
+    end
+
+    test "policy approvals don't skip the human" do
+      user = admin()
+      bench = insert(:workbench)
+      fun = http_tool(bench, :post, function: true)
+      policy = insert(:policy, policy: """
+      package plrl.wb.admission
+
+      sample := 0
+
+      approve[{"reason": "always fine"}] if {
+        true
+      }
+      """)
+      insert(:workbench_policy, workbench: bench, policy: policy, matches: %{regexes: [".*"]})
+      reject(Req, :request, 1)
+
+      {user, bench, session} = handshake(user, bench, "", @elicits)
+
+      task = Task.async(fn ->
+        call(user, bench, session, "tools/call", %{
+          "name" => "http_function_call_#{fun.name}",
+          "arguments" => %{"input" => %{"query" => "postgres"}, "explanation" => "needs doing"}
+        })
+      end)
+
+      approval = await_pending(bench)
+      {:ok, _} = Console.AI.Workbench.MCP.Approvals.deny(approval.id, admin())
+      %{"result" => %{"isError" => true}} = Task.await(task, :timer.seconds(10))
+    end
+  end
+
+  defp await_pending(bench, tries \\ 50) do
+    Console.Schema.WorkbenchMcpApproval.for_workbench(bench.id)
+    |> Console.Schema.WorkbenchMcpApproval.pending()
+    |> Console.Repo.one()
+    |> case do
+      nil when tries > 0 ->
+        Process.sleep(100)
+        await_pending(bench, tries - 1)
+      nil -> flunk("no approval was requested")
+      approval -> approval
+    end
+  end
+
   defp http_tool(bench, method, opts \\ []) do
     attrs =
       [
@@ -541,8 +835,8 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
   end
 
   # runs the initialize/initialized handshake and hands back the session id
-  defp handshake(user, bench, query \\ "") do
-    conn = request(user, bench, initialize(), query: query)
+  defp handshake(user, bench, query \\ "", capabilities \\ %{}) do
+    conn = request(user, bench, initialize(capabilities), query: query)
     assert json_response(conn, 200)
     [session] = get_resp_header(conn, "mcp-session-id")
 
@@ -565,14 +859,14 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
     |> json_response(200)
   end
 
-  defp initialize() do
+  defp initialize(capabilities \\ %{}) do
     %{
       "jsonrpc" => "2.0",
       "id" => 1,
       "method" => "initialize",
       "params" => %{
         "protocolVersion" => @version,
-        "capabilities" => %{},
+        "capabilities" => capabilities,
         "clientInfo" => %{"name" => "test-client", "version" => "1.0.0"}
       }
     }
@@ -591,6 +885,38 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
     |> put_req_header("authorization", "Bearer #{token}")
     |> mcp_headers()
     |> post("/mcp/workbench/#{workbench_id}", Jason.encode!(initialize()))
+  end
+
+  defp devbox_conn(token, _workbench_id, session, thread_id) do
+    build_conn()
+    |> put_req_header("authorization", "Bearer #{token}")
+    |> mcp_headers()
+    |> session_header(session)
+    |> then(fn conn -> if thread_id, do: put_req_header(conn, "x-devbox-thread", thread_id), else: conn end)
+  end
+
+  defp devbox_handshake(token, workbench_id, thread_id, capabilities \\ %{}) do
+    conn =
+      devbox_conn(token, workbench_id, nil, thread_id)
+      |> post("/mcp/workbench/#{workbench_id}", Jason.encode!(initialize(capabilities)))
+    assert json_response(conn, 200)
+    [session] = get_resp_header(conn, "mcp-session-id")
+
+    devbox_conn(token, workbench_id, session, thread_id)
+    |> post("/mcp/workbench/#{workbench_id}", Jason.encode!(%{"jsonrpc" => "2.0", "method" => "notifications/initialized", "params" => %{}}))
+
+    session
+  end
+
+  defp devbox_call(token, workbench_id, session, thread_id, method, params) do
+    devbox_conn(token, workbench_id, session, thread_id)
+    |> post("/mcp/workbench/#{workbench_id}", Jason.encode!(%{
+      "jsonrpc" => "2.0",
+      "id" => System.unique_integer([:positive]),
+      "method" => method,
+      "params" => params
+    }))
+    |> json_response(200)
   end
 
   defp mcp_headers(conn) do

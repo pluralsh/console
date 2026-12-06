@@ -13,6 +13,8 @@ defmodule Console.GraphQl.Deployments.Workbench do
   ecto_enum :workbench_canvas_block_type, Console.Schema.WorkbenchJobResult.CanvasBlock.Type
   ecto_enum :workbench_skill_subagent, Console.Schema.WorkbenchSkill.Subagent
   ecto_enum :workbench_chatbot_message_behavior, Console.Schema.WorkbenchChatbot.MessageBehavior
+  ecto_enum :workbench_mcp_approval_status, Console.Schema.WorkbenchMcpApproval.Status
+  ecto_enum :workbench_mcp_approval_delivery, Console.Schema.WorkbenchMcpApproval.Delivery
   ecto_enum :workbench_budget_unit, Console.Schema.Workbench.BudgetUnit
 
   enum :workbench_job_pr_state do
@@ -1006,6 +1008,30 @@ defmodule Console.GraphQl.Deployments.Workbench do
     timestamps()
   end
 
+  @desc "A user's approval for one edit tool call made through the workbench MCP server"
+  object :workbench_mcp_approval do
+    field :id,          non_null(:id), description: "the id of the approval"
+    field :tool,        non_null(:string), description: "the MCP tool that was called"
+    field :arguments,   :map, description: "the validated arguments the tool would run with"
+    field :explanation, :string, description: "the caller's explanation of why it needs this action"
+    field :status,      non_null(:workbench_mcp_approval_status), description: "whether the call is pending, approved, denied or expired"
+    field :delivery,    non_null(:workbench_mcp_approval_delivery), description: "whether the outcome goes back on the MCP call (inline) or to the devbox thread (async)"
+    field :result,      :string, description: "the approved call's output, once it ran"
+    field :error,       :string, description: "why the approved call failed, if it did"
+    field :executed_at, :datetime, description: "when console finished running the approved call"
+    field :delivered_at, :datetime, description: "when the outcome reached the caller"
+    field :decided_at,  :datetime, description: "when the approval was decided"
+    field :expires_at,  :datetime, description: "when a pending approval expires"
+
+    field :workbench, :workbench, resolve: dataloader(Deployments), description: "the workbench the tool was called on"
+    field :user,      :user, resolve: dataloader(User), description: "the user the MCP session acts as"
+    field :approver,  :user, resolve: dataloader(User), description: "the user who approved or denied the call"
+    field :instance,  :devbox_instance, resolve: dataloader(Deployments), description: "the devbox instance that made the call, if any"
+    field :thread,    :devbox_thread, resolve: dataloader(Deployments, :session), description: "the devbox thread the approval was raised on, if any"
+
+    timestamps()
+  end
+
   object :workbench_job_activity_tool_call do
     field :call_id, :string, description: "the id of the tool call"
     field :name,    :string, description: "the name of the tool that was called, eg workbench_coding_agent for coding agent runs"
@@ -1796,6 +1822,17 @@ defmodule Console.GraphQl.Deployments.Workbench do
   delta :queued_prompt
 
   object :workbench_queries do
+    @desc "Fetches an approval for a workbench MCP edit tool call. Requires write access to its workbench."
+    field :workbench_mcp_approval, :workbench_mcp_approval do
+      middleware Authenticated
+      middleware Scope,
+        resource: :workbench,
+        action: :read
+      arg :id, non_null(:id)
+
+      resolve &Deployments.workbench_mcp_approval/2
+    end
+
     field :workbench, :workbench do
       middleware Authenticated
       middleware Scope,
@@ -2014,6 +2051,28 @@ defmodule Console.GraphQl.Deployments.Workbench do
   end
 
   object :workbench_mutations do
+    @desc "Approves a pending workbench MCP edit tool call, letting it run. Requires write access to its workbench."
+    field :approve_workbench_mcp_approval, :workbench_mcp_approval do
+      middleware Authenticated
+      middleware Scope,
+        resource: :workbench,
+        action: :write
+      arg :id, non_null(:id), description: "the approval to approve"
+
+      resolve &Deployments.approve_workbench_mcp_approval/2
+    end
+
+    @desc "Denies a pending workbench MCP edit tool call. Requires write access to its workbench."
+    field :deny_workbench_mcp_approval, :workbench_mcp_approval do
+      middleware Authenticated
+      middleware Scope,
+        resource: :workbench,
+        action: :write
+      arg :id, non_null(:id), description: "the approval to deny"
+
+      resolve &Deployments.deny_workbench_mcp_approval/2
+    end
+
     field :write_workbench_file, :workbench_file do
       middleware Authenticated
       middleware Scope,

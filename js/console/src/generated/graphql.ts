@@ -5480,6 +5480,8 @@ export type DevboxInteraction = {
   insertedAt?: Maybe<Scalars['DateTime']['output']>;
   instance?: Maybe<DevboxInstance>;
   kind: DevboxInteractionKind;
+  /** the workbench MCP approval a console-owned mcp_approval interaction asks for */
+  mcpApproval?: Maybe<WorkbenchMcpApproval>;
   message?: Maybe<Scalars['String']['output']>;
   options?: Maybe<Array<Maybe<DevboxPermissionOption>>>;
   /** json schema for a form elicitation */
@@ -5501,6 +5503,7 @@ export type DevboxInteraction = {
 
 export enum DevboxInteractionKind {
   FormElicitation = 'FORM_ELICITATION',
+  McpApproval = 'MCP_APPROVAL',
   Permission = 'PERMISSION',
   UrlElicitation = 'URL_ELICITATION'
 }
@@ -11678,6 +11681,8 @@ export type RootMutationType = {
   approveStackRun?: Maybe<StackRun>;
   /** Approves and invokes a pending workbench function activity. Requires read access to the job's workbench. */
   approveWorkbenchJobActivity?: Maybe<WorkbenchJobActivity>;
+  /** Approves a pending workbench MCP edit tool call, letting it run. Requires write access to its workbench. */
+  approveWorkbenchMcpApproval?: Maybe<WorkbenchMcpApproval>;
   attachDevbox?: Maybe<Devbox>;
   cancelAgentRun?: Maybe<AgentRun>;
   /** Cancels a chat message, if the user has access to the thread, by just deleting the chat record */
@@ -11876,6 +11881,8 @@ export type RootMutationType = {
   deleteWorkbenchTool?: Maybe<WorkbenchTool>;
   deleteWorkbenchWebhook?: Maybe<WorkbenchWebhook>;
   delinkBackups?: Maybe<Cluster>;
+  /** Denies a pending workbench MCP edit tool call. Requires write access to its workbench. */
+  denyWorkbenchMcpApproval?: Maybe<WorkbenchMcpApproval>;
   /** soft deletes a cluster, by deregistering it in our system but not disturbing any kubernetes objects */
   detachCluster?: Maybe<Cluster>;
   detachDevbox?: Maybe<Devbox>;
@@ -12165,6 +12172,11 @@ export type RootMutationTypeApproveStackRunArgs = {
 
 
 export type RootMutationTypeApproveWorkbenchJobActivityArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type RootMutationTypeApproveWorkbenchMcpApprovalArgs = {
   id: Scalars['ID']['input'];
 };
 
@@ -13055,6 +13067,11 @@ export type RootMutationTypeDeleteWorkbenchWebhookArgs = {
 
 export type RootMutationTypeDelinkBackupsArgs = {
   clusterId: Scalars['ID']['input'];
+};
+
+
+export type RootMutationTypeDenyWorkbenchMcpApprovalArgs = {
+  id: Scalars['ID']['input'];
 };
 
 
@@ -14282,6 +14299,8 @@ export type RootQueryType = {
   workbenchJobActivity?: Maybe<WorkbenchJobActivity>;
   /** Case-insensitive substring search over a workbench's job prompts, newest first */
   workbenchJobSearch?: Maybe<Array<Maybe<WorkbenchJob>>>;
+  /** Fetches an approval for a workbench MCP edit tool call. Requires write access to its workbench. */
+  workbenchMcpApproval?: Maybe<WorkbenchMcpApproval>;
   workbenchPrMergeRates?: Maybe<Array<Maybe<WorkbenchPrMergeRateEntry>>>;
   workbenchPrMergeRatesByWorkbench?: Maybe<Array<Maybe<WorkbenchPrMergeRateByWorkbenchEntry>>>;
   workbenchPrompt?: Maybe<WorkbenchPrompt>;
@@ -15891,6 +15910,11 @@ export type RootQueryTypeWorkbenchJobSearchArgs = {
   statuses?: InputMaybe<Array<InputMaybe<WorkbenchJobStatus>>>;
   userIds?: InputMaybe<Array<InputMaybe<Scalars['ID']['input']>>>;
   workbenchId: Scalars['ID']['input'];
+};
+
+
+export type RootQueryTypeWorkbenchMcpApprovalArgs = {
+  id: Scalars['ID']['input'];
 };
 
 
@@ -20736,6 +20760,59 @@ export type WorkbenchKnowledgeEdge = {
   node?: Maybe<WorkbenchKnowledge>;
 };
 
+/** A user's approval for one edit tool call made through the workbench MCP server */
+export type WorkbenchMcpApproval = {
+  __typename?: 'WorkbenchMcpApproval';
+  /** the user who approved or denied the call */
+  approver?: Maybe<User>;
+  /** the validated arguments the tool would run with */
+  arguments?: Maybe<Scalars['Map']['output']>;
+  /** when the approval was decided */
+  decidedAt?: Maybe<Scalars['DateTime']['output']>;
+  /** when the outcome reached the caller */
+  deliveredAt?: Maybe<Scalars['DateTime']['output']>;
+  /** whether the outcome goes back on the MCP call (inline) or to the devbox thread (async) */
+  delivery: WorkbenchMcpApprovalDelivery;
+  /** why the approved call failed, if it did */
+  error?: Maybe<Scalars['String']['output']>;
+  /** when console finished running the approved call */
+  executedAt?: Maybe<Scalars['DateTime']['output']>;
+  /** when a pending approval expires */
+  expiresAt?: Maybe<Scalars['DateTime']['output']>;
+  /** the caller's explanation of why it needs this action */
+  explanation?: Maybe<Scalars['String']['output']>;
+  /** the id of the approval */
+  id: Scalars['ID']['output'];
+  insertedAt?: Maybe<Scalars['DateTime']['output']>;
+  /** the devbox instance that made the call, if any */
+  instance?: Maybe<DevboxInstance>;
+  /** the approved call's output, once it ran */
+  result?: Maybe<Scalars['String']['output']>;
+  /** whether the call is pending, approved, denied or expired */
+  status: WorkbenchMcpApprovalStatus;
+  /** the devbox thread the approval was raised on, if any */
+  thread?: Maybe<DevboxThread>;
+  /** the MCP tool that was called */
+  tool: Scalars['String']['output'];
+  updatedAt?: Maybe<Scalars['DateTime']['output']>;
+  /** the user the MCP session acts as */
+  user?: Maybe<User>;
+  /** the workbench the tool was called on */
+  workbench?: Maybe<Workbench>;
+};
+
+export enum WorkbenchMcpApprovalDelivery {
+  Async = 'ASYNC',
+  Inline = 'INLINE'
+}
+
+export enum WorkbenchMcpApprovalStatus {
+  Approved = 'APPROVED',
+  Denied = 'DENIED',
+  Expired = 'EXPIRED',
+  Pending = 'PENDING'
+}
+
 export type WorkbenchMessageAttributes = {
   /** files to attach to the prompt, which are uploaded to the workbench filesystem */
   attachments?: InputMaybe<Array<InputMaybe<Scalars['Upload']['input']>>>;
@@ -24263,7 +24340,7 @@ export type DevboxInteractionFragment = { __typename?: 'DevboxInteraction', id: 
       | { __typename?: 'DevboxToolCallDiff', type: DevboxToolCallContentType, path?: string | null, oldText?: string | null, newText?: string | null }
       | { __typename?: 'DevboxToolCallTerminal', type: DevboxToolCallContentType, terminalId?: string | null }
       | { __typename?: 'DevboxToolCallUnknown', type: DevboxToolCallContentType, variant?: string | null, raw?: Record<string, unknown> | null }
-     | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null };
+     | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, mcpApproval?: { __typename?: 'WorkbenchMcpApproval', id: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null };
 
 export type DevboxSnapshotFragment = { __typename?: 'DevboxSnapshot', id: string, name?: string | null, status: DevboxSnapshotStatus, fidelity?: DevboxSnapshotFidelity | null, sizeBytes?: any | null, error?: string | null, templateRevision?: string | null, insertedAt?: string | null, updatedAt?: string | null, devbox?: { __typename?: 'Devbox', id: string, name: string, templateRevision?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null };
 
@@ -24281,7 +24358,7 @@ export type DevboxInstanceFragment = { __typename?: 'DevboxInstance', crashedAt?
         | { __typename?: 'DevboxToolCallDiff', type: DevboxToolCallContentType, path?: string | null, oldText?: string | null, newText?: string | null }
         | { __typename?: 'DevboxToolCallTerminal', type: DevboxToolCallContentType, terminalId?: string | null }
         | { __typename?: 'DevboxToolCallUnknown', type: DevboxToolCallContentType, variant?: string | null, raw?: Record<string, unknown> | null }
-       | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null };
+       | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, mcpApproval?: { __typename?: 'WorkbenchMcpApproval', id: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null };
 
 export type DevboxAgentBillingFragment = { __typename?: 'DevboxAgentBilling', agent?: DevboxAgentType | null, billing?: DevboxBillingMode | null, credentialKind?: string | null, allowCollaborators?: boolean | null };
 
@@ -24479,7 +24556,7 @@ export type WorkbenchDevboxInboxQuery = { __typename?: 'RootQueryType', workbenc
           | { __typename?: 'DevboxToolCallDiff', type: DevboxToolCallContentType, path?: string | null, oldText?: string | null, newText?: string | null }
           | { __typename?: 'DevboxToolCallTerminal', type: DevboxToolCallContentType, terminalId?: string | null }
           | { __typename?: 'DevboxToolCallUnknown', type: DevboxToolCallContentType, variant?: string | null, raw?: Record<string, unknown> | null }
-         | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null } | null };
+         | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, mcpApproval?: { __typename?: 'WorkbenchMcpApproval', id: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null } | null };
 
 export type DevboxInstanceQueryVariables = Exact<{
   id: Scalars['ID']['input'];
@@ -24498,7 +24575,7 @@ export type DevboxInstanceQuery = { __typename?: 'RootQueryType', devboxInstance
           | { __typename?: 'DevboxToolCallDiff', type: DevboxToolCallContentType, path?: string | null, oldText?: string | null, newText?: string | null }
           | { __typename?: 'DevboxToolCallTerminal', type: DevboxToolCallContentType, terminalId?: string | null }
           | { __typename?: 'DevboxToolCallUnknown', type: DevboxToolCallContentType, variant?: string | null, raw?: Record<string, unknown> | null }
-         | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null };
+         | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, mcpApproval?: { __typename?: 'WorkbenchMcpApproval', id: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null };
 
 export type DevboxMcpToolFragment = { __typename?: 'DevboxMcpTool', name: string, toolType: WorkbenchToolType, provider?: Provider | null, workbenchToolId: string, workbenchToolName: string };
 
@@ -24526,7 +24603,7 @@ export type DevboxThreadQuery = { __typename?: 'RootQueryType', devboxThread?: {
           | { __typename?: 'DevboxToolCallDiff', type: DevboxToolCallContentType, path?: string | null, oldText?: string | null, newText?: string | null }
           | { __typename?: 'DevboxToolCallTerminal', type: DevboxToolCallContentType, terminalId?: string | null }
           | { __typename?: 'DevboxToolCallUnknown', type: DevboxToolCallContentType, variant?: string | null, raw?: Record<string, unknown> | null }
-         | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null, configOptions?: Array<{ __typename?: 'DevboxConfigOption', configId: string, name?: string | null, description?: string | null, category?: string | null, type?: string | null, currentValue?: string | null, options?: Array<{ __typename?: 'DevboxConfigOptionValue', value: string, name?: string | null, description?: string | null, group?: string | null } | null> | null } | null> | null, availableCommands?: Array<{ __typename?: 'DevboxCommand', name: string, description?: string | null, inputHint?: string | null } | null> | null, usage?: { __typename?: 'DevboxUsage', inputTokens?: number | null, outputTokens?: number | null, cachedTokens?: number | null, reasoningTokens?: number | null, totalTokens?: number | null, contextSize?: number | null, contextUsed?: number | null, totalCost?: number | null, currency?: string | null } | null, queuedPrompts?: Array<{ __typename?: 'DevboxQueuedPrompt', promptId: string, text?: string | null, attachments?: Array<string | null> | null, queuedAt?: string | null } | null> | null, parent?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null };
+         | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, mcpApproval?: { __typename?: 'WorkbenchMcpApproval', id: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null, configOptions?: Array<{ __typename?: 'DevboxConfigOption', configId: string, name?: string | null, description?: string | null, category?: string | null, type?: string | null, currentValue?: string | null, options?: Array<{ __typename?: 'DevboxConfigOptionValue', value: string, name?: string | null, description?: string | null, group?: string | null } | null> | null } | null> | null, availableCommands?: Array<{ __typename?: 'DevboxCommand', name: string, description?: string | null, inputHint?: string | null } | null> | null, usage?: { __typename?: 'DevboxUsage', inputTokens?: number | null, outputTokens?: number | null, cachedTokens?: number | null, reasoningTokens?: number | null, totalTokens?: number | null, contextSize?: number | null, contextUsed?: number | null, totalCost?: number | null, currency?: string | null } | null, queuedPrompts?: Array<{ __typename?: 'DevboxQueuedPrompt', promptId: string, text?: string | null, attachments?: Array<string | null> | null, queuedAt?: string | null } | null> | null, parent?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null };
 
 export type DevboxInstanceCommandsQueryVariables = Exact<{
   threadId: Scalars['ID']['input'];
@@ -24922,7 +24999,7 @@ export type RespondDevboxInteractionMutation = { __typename?: 'RootMutationType'
         | { __typename?: 'DevboxToolCallDiff', type: DevboxToolCallContentType, path?: string | null, oldText?: string | null, newText?: string | null }
         | { __typename?: 'DevboxToolCallTerminal', type: DevboxToolCallContentType, terminalId?: string | null }
         | { __typename?: 'DevboxToolCallUnknown', type: DevboxToolCallContentType, variant?: string | null, raw?: Record<string, unknown> | null }
-       | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null };
+       | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, mcpApproval?: { __typename?: 'WorkbenchMcpApproval', id: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null };
 
 export type AddDevboxRepositoryMutationVariables = Exact<{
   instanceId: Scalars['ID']['input'];
@@ -25029,7 +25106,7 @@ export type DevboxInstanceIndexDeltaSubscription = { __typename?: 'RootSubscript
             | { __typename?: 'DevboxToolCallDiff', type: DevboxToolCallContentType, path?: string | null, oldText?: string | null, newText?: string | null }
             | { __typename?: 'DevboxToolCallTerminal', type: DevboxToolCallContentType, terminalId?: string | null }
             | { __typename?: 'DevboxToolCallUnknown', type: DevboxToolCallContentType, variant?: string | null, raw?: Record<string, unknown> | null }
-           | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null } | null } | null };
+           | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, mcpApproval?: { __typename?: 'WorkbenchMcpApproval', id: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null } | null } | null };
 
 export type ClusterRegistrationFragment = { __typename?: 'ClusterRegistration', id: string, insertedAt?: string | null, updatedAt?: string | null, machineId: string, name?: string | null, handle?: string | null, metadata?: Record<string, unknown> | null, tags?: Array<{ __typename?: 'Tag', name: string, value: string } | null> | null, creator?: { __typename?: 'User', name: string, email: string, profile?: string | null } | null, project?: { __typename?: 'Project', id: string, name: string, default?: boolean | null, description?: string | null } | null };
 
@@ -27728,6 +27805,29 @@ export type DeleteWorkbenchFileMutationVariables = Exact<{
 
 
 export type DeleteWorkbenchFileMutation = { __typename?: 'RootMutationType', deleteWorkbenchFile?: { __typename?: 'WorkbenchFile', path: string, name: string, kind: WorkbenchFileKind, size?: number | null, modifiedAt?: string | null, sandboxPath: string } | null };
+
+export type WorkbenchMcpApprovalFragment = { __typename?: 'WorkbenchMcpApproval', id: string, tool: string, arguments?: Record<string, unknown> | null, explanation?: string | null, status: WorkbenchMcpApprovalStatus, delivery: WorkbenchMcpApprovalDelivery, result?: string | null, error?: string | null, decidedAt?: string | null, expiresAt?: string | null, executedAt?: string | null, deliveredAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, workbench?: { __typename?: 'Workbench', id: string, name: string } | null, thread?: { __typename?: 'DevboxThread', id: string, title?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, approver?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, status: DevboxInstanceStatus } | null };
+
+export type WorkbenchMcpApprovalQueryVariables = Exact<{
+  id: Scalars['ID']['input'];
+}>;
+
+
+export type WorkbenchMcpApprovalQuery = { __typename?: 'RootQueryType', workbenchMcpApproval?: { __typename?: 'WorkbenchMcpApproval', id: string, tool: string, arguments?: Record<string, unknown> | null, explanation?: string | null, status: WorkbenchMcpApprovalStatus, delivery: WorkbenchMcpApprovalDelivery, result?: string | null, error?: string | null, decidedAt?: string | null, expiresAt?: string | null, executedAt?: string | null, deliveredAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, workbench?: { __typename?: 'Workbench', id: string, name: string } | null, thread?: { __typename?: 'DevboxThread', id: string, title?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, approver?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, status: DevboxInstanceStatus } | null } | null };
+
+export type ApproveWorkbenchMcpApprovalMutationVariables = Exact<{
+  id: Scalars['ID']['input'];
+}>;
+
+
+export type ApproveWorkbenchMcpApprovalMutation = { __typename?: 'RootMutationType', approveWorkbenchMcpApproval?: { __typename?: 'WorkbenchMcpApproval', id: string, tool: string, arguments?: Record<string, unknown> | null, explanation?: string | null, status: WorkbenchMcpApprovalStatus, delivery: WorkbenchMcpApprovalDelivery, result?: string | null, error?: string | null, decidedAt?: string | null, expiresAt?: string | null, executedAt?: string | null, deliveredAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, workbench?: { __typename?: 'Workbench', id: string, name: string } | null, thread?: { __typename?: 'DevboxThread', id: string, title?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, approver?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, status: DevboxInstanceStatus } | null } | null };
+
+export type DenyWorkbenchMcpApprovalMutationVariables = Exact<{
+  id: Scalars['ID']['input'];
+}>;
+
+
+export type DenyWorkbenchMcpApprovalMutation = { __typename?: 'RootMutationType', denyWorkbenchMcpApproval?: { __typename?: 'WorkbenchMcpApproval', id: string, tool: string, arguments?: Record<string, unknown> | null, explanation?: string | null, status: WorkbenchMcpApprovalStatus, delivery: WorkbenchMcpApprovalDelivery, result?: string | null, error?: string | null, decidedAt?: string | null, expiresAt?: string | null, executedAt?: string | null, deliveredAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, workbench?: { __typename?: 'Workbench', id: string, name: string } | null, thread?: { __typename?: 'DevboxThread', id: string, title?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, approver?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, status: DevboxInstanceStatus } | null } | null };
 
 export type WorkbenchLinkCardFragment = { __typename?: 'Workbench', id: string, name: string, repository?: { __typename?: 'GitRepository', url: string, httpsPath?: string | null } | null, botUser?: { __typename?: 'User', name: string } | null, agentRuntime?: { __typename?: 'AgentRuntime', id: string, cluster?: { __typename?: 'Cluster', id: string, name: string, handle?: string | null } | null } | null };
 
@@ -46405,6 +46505,94 @@ export type DeleteWorkbenchFileMutationResult = Apollo.MutationResult<DeleteWork
 export type DeleteWorkbenchFileMutationOptions = Apollo.BaseMutationOptions<DeleteWorkbenchFileMutation, DeleteWorkbenchFileMutationVariables>;
 
 /**
+ * __useWorkbenchMcpApprovalQuery__
+ *
+ * To run a query within a React component, call `useWorkbenchMcpApprovalQuery` and pass it any options that fit your needs.
+ * When your component renders, `useWorkbenchMcpApprovalQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useWorkbenchMcpApprovalQuery({
+ *   variables: {
+ *      id: // value for 'id'
+ *   },
+ * });
+ */
+export function useWorkbenchMcpApprovalQuery(baseOptions: Apollo.QueryHookOptions<WorkbenchMcpApprovalQuery, WorkbenchMcpApprovalQueryVariables> & ({ variables: WorkbenchMcpApprovalQueryVariables; skip?: boolean; } | { skip: boolean; }) ) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useQuery<WorkbenchMcpApprovalQuery, WorkbenchMcpApprovalQueryVariables>(Operations.WorkbenchMcpApproval, options);
+      }
+export function useWorkbenchMcpApprovalLazyQuery(baseOptions?: Apollo.LazyQueryHookOptions<WorkbenchMcpApprovalQuery, WorkbenchMcpApprovalQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return Apollo.useLazyQuery<WorkbenchMcpApprovalQuery, WorkbenchMcpApprovalQueryVariables>(Operations.WorkbenchMcpApproval, options);
+        }
+// @ts-ignore
+export function useWorkbenchMcpApprovalSuspenseQuery(baseOptions?: Apollo.SuspenseQueryHookOptions<WorkbenchMcpApprovalQuery, WorkbenchMcpApprovalQueryVariables>): Apollo.UseSuspenseQueryResult<WorkbenchMcpApprovalQuery, WorkbenchMcpApprovalQueryVariables>;
+export function useWorkbenchMcpApprovalSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<WorkbenchMcpApprovalQuery, WorkbenchMcpApprovalQueryVariables>): Apollo.UseSuspenseQueryResult<WorkbenchMcpApprovalQuery | undefined, WorkbenchMcpApprovalQueryVariables>;
+export function useWorkbenchMcpApprovalSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<WorkbenchMcpApprovalQuery, WorkbenchMcpApprovalQueryVariables>) {
+          const options = baseOptions === Apollo.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return Apollo.useSuspenseQuery<WorkbenchMcpApprovalQuery, WorkbenchMcpApprovalQueryVariables>(Operations.WorkbenchMcpApproval, options);
+        }
+export type WorkbenchMcpApprovalQueryHookResult = ReturnType<typeof useWorkbenchMcpApprovalQuery>;
+export type WorkbenchMcpApprovalLazyQueryHookResult = ReturnType<typeof useWorkbenchMcpApprovalLazyQuery>;
+export type WorkbenchMcpApprovalSuspenseQueryHookResult = ReturnType<typeof useWorkbenchMcpApprovalSuspenseQuery>;
+export type WorkbenchMcpApprovalQueryResult = Apollo.QueryResult<WorkbenchMcpApprovalQuery, WorkbenchMcpApprovalQueryVariables>;
+export type ApproveWorkbenchMcpApprovalMutationFn = Apollo.MutationFunction<ApproveWorkbenchMcpApprovalMutation, ApproveWorkbenchMcpApprovalMutationVariables>;
+
+/**
+ * __useApproveWorkbenchMcpApprovalMutation__
+ *
+ * To run a mutation, you first call `useApproveWorkbenchMcpApprovalMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `useApproveWorkbenchMcpApprovalMutation` returns a tuple that includes:
+ * - A mutate function that you can call at any time to execute the mutation
+ * - An object with fields that represent the current status of the mutation's execution
+ *
+ * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
+ *
+ * @example
+ * const [approveWorkbenchMcpApprovalMutation, { data, loading, error }] = useApproveWorkbenchMcpApprovalMutation({
+ *   variables: {
+ *      id: // value for 'id'
+ *   },
+ * });
+ */
+export function useApproveWorkbenchMcpApprovalMutation(baseOptions?: Apollo.MutationHookOptions<ApproveWorkbenchMcpApprovalMutation, ApproveWorkbenchMcpApprovalMutationVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useMutation<ApproveWorkbenchMcpApprovalMutation, ApproveWorkbenchMcpApprovalMutationVariables>(Operations.ApproveWorkbenchMcpApproval, options);
+      }
+export type ApproveWorkbenchMcpApprovalMutationHookResult = ReturnType<typeof useApproveWorkbenchMcpApprovalMutation>;
+export type ApproveWorkbenchMcpApprovalMutationResult = Apollo.MutationResult<ApproveWorkbenchMcpApprovalMutation>;
+export type ApproveWorkbenchMcpApprovalMutationOptions = Apollo.BaseMutationOptions<ApproveWorkbenchMcpApprovalMutation, ApproveWorkbenchMcpApprovalMutationVariables>;
+export type DenyWorkbenchMcpApprovalMutationFn = Apollo.MutationFunction<DenyWorkbenchMcpApprovalMutation, DenyWorkbenchMcpApprovalMutationVariables>;
+
+/**
+ * __useDenyWorkbenchMcpApprovalMutation__
+ *
+ * To run a mutation, you first call `useDenyWorkbenchMcpApprovalMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `useDenyWorkbenchMcpApprovalMutation` returns a tuple that includes:
+ * - A mutate function that you can call at any time to execute the mutation
+ * - An object with fields that represent the current status of the mutation's execution
+ *
+ * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
+ *
+ * @example
+ * const [denyWorkbenchMcpApprovalMutation, { data, loading, error }] = useDenyWorkbenchMcpApprovalMutation({
+ *   variables: {
+ *      id: // value for 'id'
+ *   },
+ * });
+ */
+export function useDenyWorkbenchMcpApprovalMutation(baseOptions?: Apollo.MutationHookOptions<DenyWorkbenchMcpApprovalMutation, DenyWorkbenchMcpApprovalMutationVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useMutation<DenyWorkbenchMcpApprovalMutation, DenyWorkbenchMcpApprovalMutationVariables>(Operations.DenyWorkbenchMcpApproval, options);
+      }
+export type DenyWorkbenchMcpApprovalMutationHookResult = ReturnType<typeof useDenyWorkbenchMcpApprovalMutation>;
+export type DenyWorkbenchMcpApprovalMutationResult = Apollo.MutationResult<DenyWorkbenchMcpApprovalMutation>;
+export type DenyWorkbenchMcpApprovalMutationOptions = Apollo.BaseMutationOptions<DenyWorkbenchMcpApprovalMutation, DenyWorkbenchMcpApprovalMutationVariables>;
+
+/**
  * __useWorkbenchLinkCardQuery__
  *
  * To run a query within a React component, call `useWorkbenchLinkCardQuery` and pass it any options that fit your needs.
@@ -47213,6 +47401,7 @@ export const namedOperations = {
     WorkbenchFiles: 'WorkbenchFiles',
     WorkbenchFile: 'WorkbenchFile',
     WorkbenchFileContents: 'WorkbenchFileContents',
+    WorkbenchMcpApproval: 'WorkbenchMcpApproval',
     WorkbenchLinkCard: 'WorkbenchLinkCard',
     WorkbenchLinkCardPendingAgentRuns: 'WorkbenchLinkCardPendingAgentRuns',
     WorkbenchDashboards: 'WorkbenchDashboards',
@@ -47464,6 +47653,8 @@ export const namedOperations = {
     UpdateIssueWebhook: 'UpdateIssueWebhook',
     DeleteIssueWebhook: 'DeleteIssueWebhook',
     DeleteWorkbenchFile: 'DeleteWorkbenchFile',
+    ApproveWorkbenchMcpApproval: 'ApproveWorkbenchMcpApproval',
+    DenyWorkbenchMcpApproval: 'DenyWorkbenchMcpApproval',
     DeleteWorkbenchDashboard: 'DeleteWorkbenchDashboard',
     ShareWorkbenchDashboard: 'ShareWorkbenchDashboard',
     UpdateWorkbenchMonitor: 'UpdateWorkbenchMonitor'
@@ -47865,6 +48056,7 @@ export const namedOperations = {
     WorkbenchJobAction: 'WorkbenchJobAction',
     Attachment: 'Attachment',
     WorkbenchFile: 'WorkbenchFile',
+    WorkbenchMcpApproval: 'WorkbenchMcpApproval',
     WorkbenchLinkCard: 'WorkbenchLinkCard',
     WorkbenchDashboardSummary: 'WorkbenchDashboardSummary',
     WorkbenchDashboardDatasource: 'WorkbenchDashboardDatasource',

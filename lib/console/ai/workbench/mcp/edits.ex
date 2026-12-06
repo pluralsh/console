@@ -1,0 +1,209 @@
+defmodule Console.AI.Workbench.MCP.Edits do
+  @moduledoc """
+  The workbench MCP server's edit tools: kubernetes updates, deletes, node drains and pod execs, and the workbench's
+  function tools.  In the agent loop each of these parks a `WorkbenchJobActivity` for approval; an MCP session has no
+  job, so every call here is gated on a console-owned `Console.AI.Workbench.MCP.Approvals` record instead, raised as
+  an interaction on the caller's devbox thread or as an MCP elicitation, and run by console once it's approved.
+
+  Policy approvals (a workbench policy returning `approve`) don't skip the human here, and neither does a devbox's
+  autonomy level: the approval is decided in console by a user, whatever the calling agent is allowed to do on its
+  own.  Policy denials still apply.
+  """
+  alias Console.AI.Tool
+  alias Console.AI.Workbench.Tools
+  alias Console.Repo
+  alias Console.AI.Workbench.MCP.{Approvals, Toolset}
+  alias Console.AI.Tools.Workbench.{FunctionCall, KubeDrain, KubeRequest, KubeShell}
+  alias Console.AI.Tools.Workbench.Infrastructure.{KubeDelete, KubeExec, KubeUpdate}
+  alias Console.AI.Tools.Workbench.Infrastructure.KubeDrain, as: KubeDrainTool
+  alias Console.Deployments.Policies
+  alias Console.Schema.{User, Workbench, WorkbenchJob, WorkbenchMcpApproval}
+  alias Kube.Utils, as: KUtils
+
+  @kube [KubeUpdate, KubeDelete, KubeExec, KubeDrainTool]
+
+  @type ctx :: %{
+    required(:workbench) => Workbench.t,
+    required(:user) => User.t,
+    required(:arguments) => map,
+    optional(:instance_id) => binary | nil,
+    optional(:session_id) => binary | nil,
+    optional(:mcp_session_id) => binary | nil,
+    optional(:elicit) => (WorkbenchMcpApproval.t, binary, map -> :ok | {:error, term}) | nil,
+    optional(:on_output) => (binary, non_neg_integer -> term) | nil
+  }
+
+  # how long a devbox call waits inline for its approval before handing the outcome to the thread: under the ingress
+  # and agents' own tool call timeouts
+  @devbox_window :timer.seconds(45)
+
+  @doc """
+  The edit tools `user` may call on `bench`: none unless they can write the workbench, then the kubernetes actions
+  its default modes enable, and its function tools.
+  """
+  @spec tools(Workbench.t, User.t) :: [struct]
+  def tools(%Workbench{} = bench, %User{} = user) do
+    case Policies.allow(bench, user, :write) do
+      {:ok, _} ->
+        %{tools: tools} = bench = Repo.preload(bench, [tools: [:cloud_connection]])
+        kube_tools(bench, user) ++ Tools.function_tools(tools || [])
+      _ -> []
+    end
+  end
+
+  @doc "Whether a tool is one of the edit tools, which only run once a human approves them."
+  @spec edit?(term) :: boolean
+  def edit?(%mod{}) when mod in @kube, do: true
+  def edit?(%FunctionCall{}), do: true
+  def edit?(_), do: false
+
+  @doc "The modules of the kubernetes edit tools."
+  @spec kube_modules() :: [module]
+  def kube_modules(), do: @kube
+
+  @doc """
+  Asks for a validated edit tool call: resolves what it would do, raises an approval for it with a human, and waits
+  a while for the outcome.  Console runs the call once it's approved (see `Console.AI.Workbench.MCP.Approvals`), so
+  a devbox call that stops waiting gets back a pending message, and the outcome goes to its thread later.
+  """
+  @spec run(struct, ctx) :: {:ok, binary} | {:error, binary}
+  def run(tool, %{workbench: bench, user: user, arguments: args} = ctx) do
+    with {:ok, :approvable} <- resolve(tool),
+         {:ok, approval} <- Approvals.create(approval_attrs(tool, args, ctx), bench, user) do
+      Approvals.request(approval, summary(tool), ctx[:elicit])
+      case Approvals.await_outcome(approval, window(approval), ctx[:on_output]) do
+        {:pending, msg} -> {:ok, msg}
+        res -> res
+      end
+    else
+      # nothing to approve: the tool resolved to an answer, eg the cluster doesn't exist
+      {:ok, message} when is_binary(message) -> {:ok, message}
+      {:error, %Ecto.Changeset{} = cs} -> {:error, "couldn't request approval: #{inspect(cs.errors)}"}
+      {:error, err} -> {:error, stringify(err)}
+    end
+  end
+
+  defp window(%WorkbenchMcpApproval{session_id: sid}) when is_binary(sid), do: Console.conf(:mcp_approval_window, @devbox_window)
+  defp window(approval), do: Approvals.ttl(approval)
+
+  defp approval_attrs(tool, args, ctx) do
+    %{
+      tool: Toolset.mcp_name(tool),
+      arguments: args,
+      explanation: Map.get(tool, :explanation),
+      instance_id: ctx[:instance_id],
+      session_id: ctx[:session_id],
+      mcp_session_id: ctx[:mcp_session_id]
+    }
+  end
+
+  # implementing a tool only resolves it into a request, which is what the user approves; it runs nothing
+  defp resolve(tool) do
+    case Tool.implement(tool, tool) do
+      {:ok, %KubeRequest{}} -> {:ok, :approvable}
+      {:ok, %KubeDrain{}} -> {:ok, :approvable}
+      {:ok, %KubeShell{}} -> {:ok, :approvable}
+      {:ok, %FunctionCall{}} -> {:ok, :approvable}
+      {:ok, message} when is_binary(message) -> {:ok, message}
+      {:error, err} -> {:error, err}
+      other -> {:error, "unexpected result from #{Tool.name(tool)}: #{inspect(other)}"}
+    end
+  end
+
+  @doc """
+  Runs an approved, validated edit tool as `user`, returning its output.  Supported options:
+
+    * `:on_output` - `fun(chunk, seq)` called with a pod exec's output as it arrives
+  """
+  @spec perform(struct, User.t, keyword) :: {:ok, binary} | {:error, binary}
+  def perform(tool, %User{} = user, opts \\ []) do
+    case Tool.implement(tool, tool) do
+      {:ok, %KubeRequest{} = req} -> kube_request(req, user)
+      {:ok, %KubeDrain{} = drain} -> kube_drain(drain, user)
+      {:ok, %KubeShell{} = shell} -> kube_exec(shell, user, opts[:on_output])
+      {:ok, %FunctionCall{tool: wt, input: input}} -> function_call(wt, input)
+      {:ok, message} when is_binary(message) -> {:ok, message}
+      {:error, err} -> {:error, stringify(err)}
+      other -> {:error, "unexpected result from #{Tool.name(tool)}: #{inspect(other)}"}
+    end
+  end
+
+  defp kube_request(%KubeRequest{} = req, user) do
+    case KubeRequest.invoke(req, user) do
+      {:ok, %{} = output} ->
+        output
+        |> KUtils.sanitize_kube_resource()
+        |> KUtils.redact_secret()
+        |> Jason.encode()
+      {:ok, output} -> {:ok, stringify(output)}
+      {:error, {:http_error, _, %{"message" => msg}}} -> {:error, "kubernetes request failed: #{msg}"}
+      {:error, err} -> {:error, "kubernetes request failed: #{stringify(err)}"}
+    end
+  end
+
+  defp kube_drain(%KubeDrain{node: node} = drain, user) do
+    case KubeDrain.invoke(drain, user) do
+      {:ok, _} -> {:ok, "Node #{node} drained successfully"}
+      {:error, {:http_error, _, %{"message" => msg}}} -> {:error, "kubernetes node drain failed: #{msg}"}
+      {:error, err} -> {:error, "kubernetes node drain failed: #{stringify(err)}"}
+    end
+  end
+
+  defp kube_exec(%KubeShell{} = shell, user, on_output) do
+    case KubeShell.invoke(shell, user, on_output: on_output) do
+      {:ok, output} -> {:ok, output}
+      {:error, err} -> {:error, "kubernetes exec failed: #{stringify(err)}"}
+    end
+  end
+
+  defp function_call(wt, input) do
+    case FunctionCall.call_function(wt, input) do
+      {:ok, output} -> {:ok, stringify(output)}
+      {:error, err} -> {:error, "function call failed: #{stringify(err)}"}
+    end
+  end
+
+  defp kube_tools(%Workbench{modes: %{kubernetes: %{} = k8s} = modes}, %User{} = user) do
+    # a stand-in job carrying the workbench's default modes, so the tools' namespace restrictions apply as they do
+    # for a job started from it
+    job = %WorkbenchJob{modes: modes, user: user}
+
+    [
+      {k8s.update, %KubeUpdate{job: job, user: user}},
+      {k8s.delete, %KubeDelete{job: job, user: user}},
+      {k8s.exec, %KubeExec{job: job, user: user}},
+      {k8s.drain, %KubeDrainTool{job: job, user: user}}
+    ]
+    |> Enum.filter(fn {enabled, _} -> enabled end)
+    |> Enum.map(&elem(&1, 1))
+  end
+  defp kube_tools(_, _), do: []
+
+  # what the user is approving, from the validated input rather than anything the box said about it
+  defp summary(%KubeUpdate{} = t),
+    do: lines(["#{t.operation} #{t.kind} #{ns(t.namespace)}#{t.name} on cluster #{t.cluster}", "```json\n#{t.json}\n```", reason(t)])
+  defp summary(%KubeDelete{} = t),
+    do: lines(["delete #{t.kind} #{ns(t.namespace)}#{t.name} on cluster #{t.cluster}", reason(t)])
+  defp summary(%KubeExec{} = t),
+    do: lines(["exec in #{t.namespace}/#{t.pod} (container #{t.container}) on cluster #{t.cluster}:", "```\n#{t.command}\n```", reason(t)])
+  defp summary(%KubeDrainTool{} = t),
+    do: lines(["cordon and drain node #{t.node} on cluster #{t.cluster}", reason(t)])
+  defp summary(%FunctionCall{tool: wt, input: input} = t),
+    do: lines(["call function #{wt.name} with input:", "```json\n#{Jason.encode!(input, pretty: true)}\n```", reason(t)])
+
+  defp ns(ns) when is_binary(ns) and byte_size(ns) > 0, do: "#{ns}/"
+  defp ns(_), do: ""
+
+  defp reason(%{explanation: e}) when is_binary(e) and byte_size(e) > 0, do: "Reason: #{e}"
+  defp reason(_), do: nil
+
+  defp lines(lines), do: Enum.reject(lines, &is_nil/1) |> Enum.join("\n\n")
+
+  defp stringify(s) when is_binary(s), do: s
+  defp stringify(s) do
+    case Jason.encode(s) do
+      {:ok, json} -> json
+      _ -> inspect(s)
+    end
+  end
+end

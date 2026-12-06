@@ -6,6 +6,12 @@ defmodule Console.AI.Workbench.MCP.Server do
   The workbench and acting user are bound by `ConsoleWeb.Plugs.WorkbenchMCP`, which authorizes
   the request before it ever reaches this module.  Tools are registered per session from that
   workbench and dispatched back through the standard `Console.AI.Tool` contract.
+
+  Users who can write the workbench also get the edit tools in `Console.AI.Workbench.MCP.Edits` (kubernetes actions
+  and function tools) when there's a way to ask them for approval: a devbox thread, which gets a console-owned
+  interaction, or, for any other client, the `elicitation` capability.  Console runs an approved call itself; see
+  `Console.AI.Workbench.MCP.Approvals`.  A pod exec streams its output back as progress notifications while the call
+  waits, when it carries a progress token.
   """
   use Anubis.Server,
     name: "plural-workbench",
@@ -13,17 +19,18 @@ defmodule Console.AI.Workbench.MCP.Server do
     capabilities: [:tools]
 
   alias Anubis.MCP.Error
-  alias Anubis.Server.{Frame, Handlers, Response}
+  alias Anubis.Server.{Frame, Handlers, Notifier, Registry, Response}
+  alias Anubis.Server.Transport.StreamableHTTP
   alias Anubis.Server.Component.Tool, as: MCPTool
   alias Console.AI.Tool
   alias Console.AI.Workbench.Environment
-  alias Console.AI.Workbench.MCP.Toolset
+  alias Console.AI.Workbench.MCP.{Approvals, Edits, Toolset}
   alias Console.AI.Workbench.MCP.Toolset.Classify
   alias Console.Schema.{AgentRuntime, User, Workbench}
 
   @impl true
   def init(_client_info, %Frame{assigns: %{mcp: %{workbench: %Workbench{} = bench, user: %User{} = user} = mcp}} = frame) do
-    Toolset.tools(bench, user)
+    Toolset.tools(bench, user, edits: approvable?(mcp, frame))
     |> Toolset.filter(mcp[:filter] || :all)
     |> Toolset.mcp_index()
     |> bind(frame, bench, user)
@@ -51,7 +58,7 @@ defmodule Console.AI.Workbench.MCP.Server do
          :ok <- put_context(assigns),
          {:ok, tool} <- Tool.policy(tool, args, policies(assigns)),
          {:ok, validated} <- Tool.validate(tool, args) do
-      Tool.implement(tool, validated)
+      call(validated, args, assigns, frame)
       |> respond(frame)
     else
       {:error, %Ecto.Changeset{} = cs} ->
@@ -60,6 +67,54 @@ defmodule Console.AI.Workbench.MCP.Server do
         {:error, Error.protocol(:invalid_params, %{message: "tool not found: #{name}"}), frame}
       {:error, message} ->
         {:error, Error.execution(stringify(message)), frame}
+    end
+  end
+
+  # a devbox thread can always be asked, through console's own interaction.  any other caller needs to elicit, and a
+  # devbox without a thread can't be asked at all: its elicitation replies would come from the agent
+  defp approvable?(%{session_id: sid}, _) when is_binary(sid), do: true
+  defp approvable?(%{instance_id: iid}, _) when is_binary(iid), do: false
+  defp approvable?(_, frame), do: Frame.client_supports?(frame, "elicitation")
+
+  defp call(tool, args, %{mcp: %{workbench: bench, user: user} = mcp}, frame) do
+    case Edits.edit?(tool) do
+      true -> Edits.run(tool, %{
+        workbench: bench,
+        user: user,
+        arguments: args,
+        instance_id: mcp[:instance_id],
+        session_id: mcp[:session_id],
+        mcp_session_id: frame.context.session_id,
+        elicit: &elicit(frame, &1, &2, &3),
+        on_output: progress(frame)
+      })
+      false -> Tool.implement(tool, tool)
+    end
+  end
+
+  # sent by hand rather than through anubis, which would hold the reply until this call returns: the reply comes back
+  # under our own id, and ConsoleWeb.Plugs.WorkbenchMCP routes it to the approval
+  defp elicit(%Frame{context: %{session_id: session_id}}, approval, message, schema) when is_binary(session_id) do
+    %{
+      "jsonrpc" => "2.0",
+      "id" => Approvals.elicitation_id(approval),
+      "method" => "elicitation/create",
+      "params" => %{"message" => message, "requestedSchema" => schema}
+    }
+    |> Jason.encode!()
+    |> then(&StreamableHTTP.route_to_session(Registry.transport_name(__MODULE__, :streamable_http), session_id, &1))
+    |> case do
+      :ok -> :ok
+      {:ok, _} -> :ok
+      err -> err
+    end
+  end
+  defp elicit(_, _, _, _), do: {:error, "no session to send an elicitation to"}
+
+  defp progress(frame) do
+    case Frame.progress_token(frame) do
+      nil -> nil
+      token -> fn chunk, seq -> Notifier.progress(frame, token, seq + 1, message: chunk) end
     end
   end
 
@@ -139,11 +194,18 @@ defmodule Console.AI.Workbench.MCP.Server do
       title: name,
       description: Tool.description(tool),
       input_schema: input_schema(tool),
-      annotations: %{"readOnlyHint" => Classify.readonly?(tool)},
+      annotations: annotations(tool),
       validate_input: &{:ok, &1}
     }
 
     %{frame | tools: Map.put(frame.tools, name, mcp)}
+  end
+
+  defp annotations(tool) do
+    case Edits.edit?(tool) do
+      true -> %{"readOnlyHint" => false, "destructiveHint" => true}
+      false -> %{"readOnlyHint" => Classify.readonly?(tool)}
+    end
   end
 
   defp input_schema(tool) do

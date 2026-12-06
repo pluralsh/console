@@ -102,8 +102,9 @@ func (m *Manager) threadLocked(ref *devboxv1.ThreadRef) (*thread, error) {
 	return nil, derr.ThreadNotFound(ref.GetSessionId())
 }
 
-// mcpServers builds a session's MCP servers: the workbench's tools, the gateway's devbox MCP with the thread's
-// `X-Devbox-Thread` header, and daemon-local servers (Playwright).
+// mcpServers builds a session's MCP servers: the workbench's tools and the gateway's devbox MCP, both with the
+// thread's `X-Devbox-Thread` header, and daemon-local servers (Playwright). Console raises workbench edit tool
+// approvals on the thread the header names.
 func (m *Manager) mcpServers(c *agentConn, threadID string) []any {
 	ep := m.opts.Endpoints()
 	out := []any{}
@@ -111,7 +112,9 @@ func (m *Manager) mcpServers(c *agentConn, threadID string) []any {
 	auth := map[string]any{"name": "Authorization", "value": "Bearer " + harness.PlaceholderKey}
 	if c.caps.mcpHTTP {
 		if u := ep.GetWorkbenchMcpUrl(); u != "" {
-			out = append(out, map[string]any{"type": "http", "name": "plural-workbench", "url": u, "headers": []any{auth}})
+			out = append(out, map[string]any{"type": "http", "name": "plural-workbench", "url": u, "headers": []any{
+				auth, map[string]any{"name": devboxv1.ThreadHeader, "value": threadID},
+			}})
 		}
 		if u := ep.GetDevboxMcpUrl(); u != "" {
 			out = append(out, map[string]any{"type": "http", "name": "devbox", "url": u, "headers": []any{

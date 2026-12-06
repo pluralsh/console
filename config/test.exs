@@ -569,3 +569,8 @@ config :opensearch,
   aws_region: "us-east-1"
 
 config :console, public_dashboard_rate_limit: 3
+
+# workbench MCP approvals: keep a devbox call's inline wait and the outcome handoff short
+config :console,
+  mcp_approval_window: 1_000,
+  mcp_approval_handoff: 200
