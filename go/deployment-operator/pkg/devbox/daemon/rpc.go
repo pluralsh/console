@@ -332,7 +332,7 @@ func (d *Daemon) GetSessions(context.Context, *devboxv1.GetSessionsRequest) (*de
 
 func (d *Daemon) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRequest) (*devboxv1.ThreadResponse, error) {
 	s, err := d.agents.CreateThread(ctx, req)
-	return &devboxv1.ThreadResponse{Session: s}, err
+	return &devboxv1.ThreadResponse{Session: s, Background: req.GetBackground(), PromptAccepted: req.GetBackground() && len(req.GetPrompt()) > 0}, err
 }
 
 func (d *Daemon) ListThreads(ctx context.Context, req *devboxv1.ListThreadsRequest) (*devboxv1.ListThreadsResponse, error) {

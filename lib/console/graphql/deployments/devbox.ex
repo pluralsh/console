@@ -76,6 +76,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     value :state, description: "session state: config options, available commands, session info or usage"
     value :settle, description: "the entity settled, `entity` holds its final revision"
     value :pull_request, description: "a pull request was created from the thread"
+    value :resync, description: "live deltas of the session were dropped: reload its newest page"
   end
 
   enum :devbox_content_block_type do

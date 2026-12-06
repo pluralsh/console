@@ -245,6 +245,19 @@ function applyDelta(
         ],
       }
     }
+    case DevboxDeltaOp.Resync: {
+      // console dropped some of the session's live deltas: a loaded session
+      // reloads its newest page (an unloaded one loads fresh anyway)
+      const session = change.sessionId && store.sessions[change.sessionId]
+      if (!session || !session.loaded || session.stale) return store
+      return {
+        ...store,
+        sessions: {
+          ...store.sessions,
+          [change.sessionId as string]: { ...session, stale: true },
+        },
+      }
+    }
     default:
       break
   }

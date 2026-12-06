@@ -263,6 +263,9 @@ defmodule Devbox.V1.CreateThreadRequest do
   field :worktree_repos, 8, repeated: true, type: :string, json_name: "worktreeRepos"
   field :created_by, 9, type: Devbox.V1.Principal, json_name: "createdBy"
   field :resume_if_suspended, 10, type: :bool, json_name: "resumeIfSuspended"
+  field :background, 11, type: :bool
+  field :prompt, 12, repeated: true, type: Devbox.V1.ContentBlock
+  field :prompt_id, 13, type: :string, json_name: "promptId"
 end
 
 defmodule Devbox.V1.ThreadResponse do
@@ -274,6 +277,8 @@ defmodule Devbox.V1.ThreadResponse do
     syntax: :proto3
 
   field :session, 1, type: Devbox.V1.Session
+  field :background, 2, type: :bool
+  field :prompt_accepted, 3, type: :bool, json_name: "promptAccepted"
 end
 
 defmodule Devbox.V1.ListThreadsRequest do

@@ -260,10 +260,23 @@ message CreateThreadRequest {
   repeated string worktree_repos = 8;
   Principal created_by = 9;
   bool resume_if_suspended = 10;
+  // Answer once the thread is recorded and start it (worktrees, session/new, initial config) afterwards: the
+  // thread's row reports the session once it exists, and a start that failed as its foreground error. Daemons that
+  // predate it ignore it and answer once the session exists, leaving ThreadResponse.background unset.
+  bool background = 11;
+  // A first prompt, run as soon as the session exists. A daemon that takes it sets ThreadResponse.prompt_accepted;
+  // console sends it with Prompt otherwise.
+  repeated ContentBlock prompt = 12;
+  // Makes the first prompt idempotent like PromptRequest.prompt_id; generated when empty.
+  string prompt_id = 13;
 }
 
 message ThreadResponse {
   Session session = 1;
+  // CreateThread: the thread is starting in the background; its session arrives with its row.
+  bool background = 2;
+  // CreateThread: the daemon took CreateThreadRequest.prompt.
+  bool prompt_accepted = 3;
 }
 
 message ListThreadsRequest {

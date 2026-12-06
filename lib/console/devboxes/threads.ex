@@ -68,31 +68,43 @@ defmodule Console.Devboxes.Threads do
       |> when_ok(:insert)
     end)
     |> execute()
-    |> start_thread(fn %{instance: inst, thread: thread, catalog: catalog} ->
+    |> start_thread(first_prompt(attrs[:prompt]), fn %{instance: inst, thread: thread, catalog: catalog}, first ->
       Control.create_thread(inst, thread, %{
         model: catalog.model,
         config_options: catalog.config_options,
-        prompt: attrs[:prompt] && Acp.prompt(attrs[:prompt]),
+        prompt: first && first.content,
+        prompt_id: first && first.prompt_id,
         principal: principal(user)
       })
     end)
     |> notify(:update)
   end
 
-  # The gateway checks out every repository for the thread before answering, which can outlast the repo's
-  # transaction timeout, so the thread is committed first and dropped again if the gateway refuses it.
-  defp start_thread({:ok, %{thread: thread} = res}, control) do
-    case Error.control_ok(control.(res)) do
+  defp first_prompt(prompt) when is_binary(prompt) or is_list(prompt) do
+    case Acp.prompt(prompt) do
+      [_ | _] = content -> %{content: content, prompt_id: Ecto.UUID.generate()}
+      _ -> nil
+    end
+  end
+  defp first_prompt(_), do: nil
+
+  # A daemon that predates background starts checks out every repository and opens the session before answering,
+  # which can outlast the repo's transaction timeout, so the thread is committed first and dropped again if the
+  # gateway refuses it.
+  defp start_thread({:ok, %{thread: thread} = res}, first, control) do
+    case Error.control_ok(control.(res, first)) do
       {:ok, %{prompt_error: err} = result} ->
-        with {:ok, _} <- attach_session(thread, result),
+        with {:ok, _} <- attach_session(thread, result, first),
           do: Error.control_ok(err)
-      {:ok, result} -> attach_session(thread, result)
+      {:ok, result} -> attach_session(thread, result, first)
       err ->
         drop_unstarted(thread)
         err
     end
   end
-  defp start_thread(err, _), do: err
+  defp start_thread(err, _, _), do: err
+
+  defp start_thread(res, control), do: start_thread(res, nil, fn res, _ -> control.(res) end)
 
   # Ingest may already have attached the session while the gateway was answering (a timeout isn't a refusal),
   # and a thread with a session must survive.
@@ -102,16 +114,27 @@ defmodule Console.Devboxes.Threads do
     |> Repo.update_all(set: [status: :deleted, updated_at: DateTime.utc_now()])
   end
 
-  defp attach_session(thread, %{session_id: id}) when is_binary(id) and byte_size(id) > 0 do
+  defp attach_session(thread, %{session_id: id}, _) when is_binary(id) and byte_size(id) > 0 do
     thread
     |> DevboxInstanceSession.changeset(%{acp_session_id: id})
     |> Repo.update()
   end
-  defp attach_session(thread, _) do
+  # the box is still starting the thread, with the first prompt queued on it: show it there until the box's report
+  # of the thread replaces the queue
+  defp attach_session(thread, %{background: true} = result, first) do
+    thread
+    |> DevboxInstanceSession.changeset(%{queued_prompts: first_queued(result, first)})
+    |> Repo.update()
+  end
+  defp attach_session(thread, _, _) do
     thread
     |> DevboxInstanceSession.changeset(%{status: :waiting})
     |> Repo.update()
   end
+
+  defp first_queued(%{prompt_accepted: true}, %{content: content, prompt_id: id}),
+    do: [%{prompt_id: id, text: prompt_text(content), attachments: [], queued_at: DateTime.utc_now()}]
+  defp first_queued(_, _), do: []
 
   @doc """
   Sessions the instance's agents list (`session/list`) that console has no thread for yet.
@@ -334,7 +357,7 @@ defmodule Console.Devboxes.Threads do
       false ->
         entry = %{
           prompt_id: id,
-          text: content |> Enum.filter(&match?(%{"type" => "text"}, &1)) |> Enum.map_join("\n\n", & &1["text"]),
+          text: prompt_text(content),
           attachments: Enum.map(attachments, & &1.name),
           queued_at: DateTime.utc_now()
         }
@@ -345,6 +368,8 @@ defmodule Console.Devboxes.Threads do
     end
   end
   defp prompt_result(res, thread, _, _), do: control_result(res, thread)
+
+  defp prompt_text(content), do: content |> Enum.filter(&match?(%{"type" => "text"}, &1)) |> Enum.map_join("\n\n", & &1["text"])
 
   defp prompt_content(prompt, attachments) do
     content = Acp.prompt(prompt) |> Enum.reject(&match?(%{"type" => "text", "text" => t} when t in [nil, ""], &1))

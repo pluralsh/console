@@ -12,6 +12,7 @@ import { Confirm } from 'components/utils/Confirm'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { CaptionP } from 'components/utils/typography/Text'
 import {
+  DevboxContentBlockType,
   DevboxEntityFragment,
   DevboxEntityType,
   DevboxInstanceFragment,
@@ -110,7 +111,11 @@ export function DevboxThreadPane({
     if (!ended) ensureSession(sessionId)
   }, [ended, ensureSession, sessionId])
 
-  const entities = selectOrderedEntities(session)
+  const { opening, entities } = openingTranscript(
+    thread,
+    session,
+    selectOrderedEntities(session)
+  )
   const threads = (instance.threads ?? []).filter(isNonNullable)
   const subagents = threads.filter(
     (t) => t.kind === DevboxThreadKind.Subagent && t.parent?.id === thread.id
@@ -165,16 +170,14 @@ export function DevboxThreadPane({
     )
   const toolCall = (id: Nullable<string>) => findToolCall(timeline.store, id)
   const [, setParams] = useSearchParams()
+  // a history entry, so back returns to the thread it was opened from
   const openThread = (id: string) =>
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        next.set(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM, id)
-        next.delete(WORKBENCH_DEVBOX_POSITION_QUERY_PARAM)
-        return next
-      },
-      { replace: true }
-    )
+    setParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.set(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM, id)
+      next.delete(WORKBENCH_DEVBOX_POSITION_QUERY_PARAM)
+      return next
+    })
   useEffect(() => {
     const el = scrollRef.current
     if (!el || !session?.loaded || position == null || scrolledTo === position)
@@ -217,6 +220,11 @@ export function DevboxThreadPane({
   const mcpTools = useMcpToolIndex(instance.id)
 
   const sessionError = sessionId ? timeline.errors[sessionId] : undefined
+  // the box starts a new thread's session in the background, with the first prompt queued on it
+  const starting =
+    !sessionId &&
+    !subagent &&
+    thread.foregroundState === DevboxForegroundState.Running
   const { openFile, isOpen, tab, browserToMain } = useDevboxPanel()
   // a vnc ticket with a url opens it in the box's browser, which is then shown
   // where it already is, or in the main view
@@ -299,9 +307,11 @@ export function DevboxThreadPane({
                   <CaptionP $color="text-xlight">
                     {ended
                       ? "This instance has ended, so its transcript isn't available anymore."
-                      : session?.loaded || !sessionId
-                        ? 'Nothing here yet. Send a prompt to get started.'
-                        : 'Loading transcript…'}
+                      : starting
+                        ? 'Starting the session, your prompt runs as soon as it is ready…'
+                        : session?.loaded || !sessionId
+                          ? 'Nothing here yet. Send a prompt to get started.'
+                          : 'Loading transcript…'}
                   </CaptionP>
                 }
                 renderUnplaced={(placed) =>
@@ -330,10 +340,12 @@ export function DevboxThreadPane({
           <DevboxBackgroundCommands
             commands={threadCommands(instance.idleState, thread.id)}
           />
-          <DevboxQueuedPrompts
-            thread={thread}
-            running={thread.foregroundState === DevboxForegroundState.Running}
-          />
+          {!opening && (
+            <DevboxQueuedPrompts
+              thread={thread}
+              running={thread.foregroundState === DevboxForegroundState.Running}
+            />
+          )}
           <DevboxComposer
             draftKey={thread.id}
             insertsFor={live ? instance.id : null}
@@ -565,3 +577,49 @@ const ContentSC = styled.div(({ theme }) => ({
   paddingTop: theme.spacing.large,
   paddingBottom: theme.spacing.medium,
 }))
+
+// A thread with nothing in it yet opens with its queued prompts: the box holds
+// the first one while it starts the session, so they're the start of the
+// conversation, shown as the user messages they'll become, not prompts waiting
+// behind a turn on the queue.
+export function openingTranscript(
+  thread: Pick<
+    DevboxThreadFragment,
+    'id' | 'kind' | 'sessionId' | 'queuedPrompts'
+  >,
+  session: Nullable<{ loaded: boolean; hasMore: boolean }>,
+  transcript: DevboxEntityFragment[]
+): { opening: boolean; entities: DevboxEntityFragment[] } {
+  const opening =
+    thread.kind !== DevboxThreadKind.Subagent &&
+    (!thread.sessionId ||
+      (!!session?.loaded && !session.hasMore && transcript.length === 0))
+  if (!opening) return { opening, entities: transcript }
+  const queued = (thread.queuedPrompts ?? []).filter(isNonNullable)
+  return {
+    opening,
+    entities: [
+      ...transcript,
+      ...queued.map((prompt) => ({
+        id: `queued-${prompt.promptId}`,
+        sessionId: thread.sessionId ?? thread.id,
+        type: DevboxEntityType.UserMessage,
+        position: '0',
+        revision: '0',
+        settled: false,
+        message: {
+          messageId: `prompt-${prompt.promptId}`,
+          promptId: prompt.promptId,
+          content: [
+            { type: DevboxContentBlockType.Text, text: prompt.text ?? '' },
+            ...(prompt.attachments ?? []).filter(isNonNullable).map((name) => ({
+              type: DevboxContentBlockType.ResourceLink,
+              uri: name,
+              name,
+            })),
+          ],
+        },
+      })),
+    ],
+  }
+}

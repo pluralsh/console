@@ -156,6 +156,27 @@ describe('devboxTimelineReducer ordering', () => {
     expect(textOf(reloaded, 'a')).toBe('a new!')
   })
 
+  it('reloads a loaded session when console says it dropped its deltas', () => {
+    const resync = {
+      type: 'delta',
+      change: change({ op: DevboxDeltaOp.Resync }),
+    } as const
+    // nothing to reload before the first page
+    expect(reduce([resync]).sessions[SESSION]).toBeUndefined()
+
+    const loaded = reduce([numberedPage([agentMessage('a', 'a')], 7)])
+    const dropped = reduce([resync], loaded)
+    expect(dropped.sessions[SESSION].stale).toBe(true)
+    expect(textOf(dropped, 'a')).toBe('a')
+
+    const reloaded = reduce(
+      [numberedPage([agentMessage('a', 'a, the end')], 12)],
+      dropped
+    )
+    expect(reloaded.sessions[SESSION].stale).toBe(false)
+    expect(textOf(reloaded, 'a')).toBe('a, the end')
+  })
+
   it('keeps older pages from moving where deltas resume', () => {
     const loaded = reduce([
       numberedPage([agentMessage('a', 'a')], 4),

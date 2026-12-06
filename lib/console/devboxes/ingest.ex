@@ -13,7 +13,7 @@ defmodule Console.Devboxes.Ingest do
   alias Console.PubSub
   alias Console.Devboxes
   alias Console.Prom.Tokens
-  alias Console.Devboxes.{Acp, AgentCredentials, Credentials}
+  alias Console.Devboxes.{Acp, AgentCredentials, Credentials, DeltaPublisher}
   alias Console.Deployments.Pr.Dispatcher
   alias Console.Deployments.{Clusters, Workbenches}
   alias Console.Schema.{
@@ -688,21 +688,27 @@ defmodule Console.Devboxes.Ingest do
 
   @doc """
   `Ingest.PushInstanceDeltas`: wraps each live delta in a `DevboxInstance.Delta` and broadcasts it on
-  `devbox_instances:<id>:deltas`, in the order given.  Delivery across nodes isn't ordered, so clients reorder each
-  session's deltas by `seq`.  Nothing is stored.  Deltas for instances outside the cluster are dropped.
+  `devbox_instances:<id>:deltas`, in the order given per instance.  Publishing runs on a `DeltaPublisher` worker,
+  so the call returns before subscribers get the deltas.  Delivery across nodes isn't ordered, so clients reorder
+  each session's deltas by `seq`.  Nothing is stored.  Deltas for instances outside the cluster are dropped.
   """
   @spec publish_instance_deltas([map], Cluster.t) :: :ok
   def publish_instance_deltas(deltas, %Cluster{} = cluster) do
-    owned = deltas |> Enum.map(& &1.instance_id) |> Enum.uniq() |> Map.new(&{&1, match?({:ok, _}, owned(&1, cluster))})
-    Enum.each(deltas, fn %{instance_id: id} = delta ->
-      case owned do
-        %{^id => true} -> publish_delta(delta, cluster)
-        _ -> Logger.info("dropping devbox delta for instance #{id} not owned by cluster #{cluster.id}")
+    source = self()
+    deltas
+    |> Enum.group_by(& &1.instance_id)
+    |> Enum.each(fn {id, deltas} ->
+      case owned(id, cluster) do
+        {:ok, _} ->
+          DeltaPublisher.publish(id, deltas, &publish_delta(&1, cluster, source),
+                                 &publish_delta(%{instance_id: id, session_id: &1, op: :resync}, cluster, source))
+        _ -> Logger.info("dropping #{length(deltas)} devbox deltas for instance #{id} not owned by cluster #{cluster.id}")
       end
     end)
   end
 
-  defp publish_delta(delta, cluster) do
+  # `source` is the process the event comes from: the ingest call's, even when this runs on a `DeltaPublisher` worker
+  defp publish_delta(delta, cluster, source) do
     %{
       instance_id: delta.instance_id,
       session_id: blank(delta[:session_id]),
@@ -722,7 +728,7 @@ defmodule Console.Devboxes.Ingest do
     |> DevboxInstance.Delta.new(cluster)
     |> then(fn delta ->
       Console.PubSub.Consumers.Rtc.handle_event(%PubSub.DevboxInstanceDeltaCreated{item: delta})
-      handle_notify(PubSub.DevboxInstanceDeltaCreated, delta)
+      handle_notify(PubSub.DevboxInstanceDeltaCreated, delta, source_pid: source)
     end)
   end
 
@@ -942,7 +948,7 @@ defmodule Console.Devboxes.Ingest do
       thread_id: pr.devbox_instance_session_id,
       op: :pull_request,
       payload: %{"id" => pr.id, "url" => pr.url, "title" => pr.title, "source" => to_string(pr.source)}
-    }, nil)
+    }, nil, self())
     {:ok, pr}
   end
   defp notify_pr(pass), do: pass

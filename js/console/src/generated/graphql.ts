@@ -5120,6 +5120,8 @@ export enum DevboxDeltaOp {
   Patch = 'PATCH',
   /** a pull request was created from the thread */
   PullRequest = 'PULL_REQUEST',
+  /** live deltas of the session were dropped: reload its newest page */
+  Resync = 'RESYNC',
   /** the entity settled, `entity` holds its final revision */
   Settle = 'SETTLE',
   /** session state: config options, available commands, session info or usage */

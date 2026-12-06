@@ -2442,6 +2442,9 @@ enum DevboxDeltaOp {
 
   "a pull request was created from the thread"
   PULL_REQUEST
+
+  "live deltas of the session were dropped: reload its newest page"
+  RESYNC
 }
 
 enum DevboxContentBlockType {

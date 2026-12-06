@@ -183,16 +183,14 @@ function InstanceSessions({
     fetchPolicy: 'cache-first',
   })
   const instance = data?.devboxInstance
+  // a history entry per thread opened, so back walks back through them
   const select = (id: string) =>
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        next.set(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM, id)
-        next.delete(WORKBENCH_DEVBOX_POSITION_QUERY_PARAM)
-        return next
-      },
-      { replace: true }
-    )
+    setParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.set(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM, id)
+      next.delete(WORKBENCH_DEVBOX_POSITION_QUERY_PARAM)
+      return next
+    })
 
   if (!instance)
     return loading ? (
