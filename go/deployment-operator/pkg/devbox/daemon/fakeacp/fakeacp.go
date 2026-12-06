@@ -278,21 +278,6 @@ func (f *fakeAgent) prompt(sid string, params acp.Object) (any, *acp.RequestErro
 		}
 		out := acp.Obj(acp.RawObject(res), "outcome")
 		msg(fmt.Sprintf("outcome:%s:%s", acp.Str(out, "outcome"), acp.Str(out, "optionId")))
-	case text == "meta-terminal":
-		// a command reported the way codex-acp does: a terminal named in the tool call's content, its output in the
-		// tool call's _meta (Zed's terminal extension) rather than through terminal/create
-		const tc = "call-cmd"
-		f.update(sid, map[string]any{"sessionUpdate": "tool_call", "toolCallId": tc, "title": "ls -a", "kind": "execute",
-			"status": "in_progress", "rawInput": map[string]any{"command": "/bin/bash -lc 'ls -a'"},
-			"content": []any{map[string]any{"type": "terminal", "terminalId": tc}},
-			"_meta":   map[string]any{"terminal_info": map[string]any{"cwd": "/work", "terminal_id": tc}}})
-		f.update(sid, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": tc,
-			"_meta": map[string]any{"terminal_output_delta": map[string]any{"data": "AGENTS.md\n", "terminal_id": tc}}})
-		f.update(sid, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": tc,
-			"_meta": map[string]any{"terminal_output_delta": map[string]any{"data": "README.md\n", "terminal_id": tc}}})
-		f.update(sid, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": tc, "status": "completed",
-			"_meta": map[string]any{"terminal_exit": map[string]any{"exit_code": 0, "signal": nil, "terminal_id": tc}}})
-		msg("ran")
 	case text == "subagent":
 		f.update(sid, map[string]any{"sessionUpdate": "tool_call", "toolCallId": "task-1", "title": "Explore the repo",
 			"kind": "think", "status": "in_progress", "_meta": map[string]any{"claudeCode": map[string]any{"toolName": "Task"}}})
@@ -410,7 +395,39 @@ func (f *fakeAgent) prompt(sid string, params acp.Object) (any, *acp.RequestErro
 	case text == "authfail":
 		return nil, &acp.RequestError{Code: -32000, Message: "Authentication required"}
 	default:
-		msg("echo:" + text)
+		msg(f.scripted(sid, text))
 	}
 	return done, nil
+}
+
+// metaTerminalScripts are commands reported the way codex-acp does: a terminal named in the tool call's content, its
+// output in the tool call's _meta (Zed's terminal extension) rather than through terminal/create. meta-terminal
+// streams terminal_output_delta chunks; meta-terminal-full sends terminal_output, the whole output so far.
+var metaTerminalScripts = map[string]struct {
+	id, key string
+	chunks  []string
+}{
+	"meta-terminal":      {id: "call-cmd", key: "terminal_output_delta", chunks: []string{"AGENTS.md\n", "README.md\n"}},
+	"meta-terminal-full": {id: "call-full", key: "terminal_output", chunks: []string{"one\n", "one\ntwo\n"}},
+}
+
+// scripted runs a scripted command the prompt switch leaves to the default, returning the reply: "ran", or an echo of
+// the prompt.
+func (f *fakeAgent) scripted(sid, text string) string {
+	script, ok := metaTerminalScripts[text]
+	if !ok {
+		return "echo:" + text
+	}
+	tc := script.id
+	f.update(sid, map[string]any{"sessionUpdate": "tool_call", "toolCallId": tc, "title": "ls -a", "kind": "execute",
+		"status": "in_progress", "rawInput": map[string]any{"command": "/bin/bash -lc 'ls -a'"},
+		"content": []any{map[string]any{"type": "terminal", "terminalId": tc}},
+		"_meta":   map[string]any{"terminal_info": map[string]any{"cwd": "/work", "terminal_id": tc}}})
+	for _, chunk := range script.chunks {
+		f.update(sid, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": tc,
+			"_meta": map[string]any{script.key: map[string]any{"data": chunk, "terminal_id": tc}}})
+	}
+	f.update(sid, map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": tc, "status": "completed",
+		"_meta": map[string]any{"terminal_exit": map[string]any{"exit_code": 0, "signal": nil, "terminal_id": tc}}})
+	return "ran"
 }

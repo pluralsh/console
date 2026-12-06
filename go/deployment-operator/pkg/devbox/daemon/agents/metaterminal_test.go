@@ -46,3 +46,18 @@ func TestAppendTerminalOutputKeepsTheTail(t *testing.T) {
 		t.Fatalf("got %q %v", out, trunc)
 	}
 }
+
+// terminal_output is the whole output so far, so it replaces what streamed rather than repeating it
+func TestMetaTerminalFullOutputReplaces(t *testing.T) {
+	h := newManagerBilling(t, 2, subscription)
+	s := h.create(t, "t1")
+
+	h.prompt(t, s, "p1", "meta-terminal-full")
+	eventually(t, "terminal entity", func() bool {
+		e := h.entities(s.GetSessionId())["ENTITY_TYPE_TERMINAL/call-full"]
+		return e != nil && e.GetTerminal().GetExitStatus() != nil
+	})
+	if out := h.entities(s.GetSessionId())["ENTITY_TYPE_TERMINAL/call-full"].GetTerminal().GetOutput(); out != "one\ntwo\n" {
+		t.Fatalf("output = %q", out)
+	}
+}

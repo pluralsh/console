@@ -10,17 +10,19 @@ import (
 // metaTerminalLocked turns Zed's ACP terminal extension into a TERMINAL entity. codex-acp reports a command's output
 // through it rather than the client terminal API (terminal/create): the tool call's content names a terminal
 // ({"type": "terminal", "terminalId": ...}), and the tool call's own updates carry it in _meta, terminal_info
-// opening it, terminal_output_delta (or Zed's terminal_output) chunks streaming its output, and terminal_exit
-// ending it. Without the entity the transcript has a terminal with no output.
+// opening it, terminal_output_delta chunks (or Zed's terminal_output, the whole output so far) streaming its output,
+// and terminal_exit ending it. Without the entity the transcript has a terminal with no output.
 func (m *Manager) metaTerminalLocked(s *session, toolCallID string, update acp.Object) {
 	meta := acp.Obj(update, "_meta")
 	if meta == nil {
 		return
 	}
 	info := acp.Obj(meta, "terminal_info")
-	out := acp.Obj(meta, "terminal_output_delta")
+	// terminal_output_delta is a chunk; Zed's terminal_output is the whole output so far (as the agent-run harness
+	// reads them, tool/acp's terminalOutput)
+	out, delta := acp.Obj(meta, "terminal_output_delta"), true
 	if out == nil {
-		out = acp.Obj(meta, "terminal_output")
+		out, delta = acp.Obj(meta, "terminal_output"), false
 	}
 	exit := acp.Obj(meta, "terminal_exit")
 	if info == nil && out == nil && exit == nil {
@@ -47,10 +49,18 @@ func (m *Manager) metaTerminalLocked(s *session, toolCallID string, update acp.O
 			patch["command"] = cmd
 		}
 	}
-	if out != nil || prev == nil {
+	switch {
+	case out != nil && delta:
 		output, truncated := appendTerminalOutput(acp.Str(prev, "output"), acp.Str(out, "data"), defaultTerminalOutputLimit)
 		patch["output"] = output
 		patch["truncated"] = truncated || acp.Bool(prev, "truncated")
+	case out != nil:
+		output, truncated := appendTerminalOutput("", acp.Str(out, "data"), defaultTerminalOutputLimit)
+		patch["output"] = output
+		patch["truncated"] = truncated
+	case prev == nil:
+		patch["output"] = ""
+		patch["truncated"] = false
 	}
 	if exit != nil {
 		status := acp.Object{}
