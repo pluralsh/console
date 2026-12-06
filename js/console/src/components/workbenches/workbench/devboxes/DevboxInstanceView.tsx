@@ -185,6 +185,8 @@ export function DevboxInstanceView({
     if (announcedPrs) refetchPullRequests()
   }, [announcedPrs, refetchPullRequests])
 
+  // replaces: a thread just started or imported takes the place of the new-session view, which back shouldn't
+  // return to
   const setParam = (key: string, value: Nullable<string>) =>
     setParams(
       (prev) => {

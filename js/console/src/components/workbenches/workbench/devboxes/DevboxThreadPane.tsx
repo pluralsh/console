@@ -170,16 +170,14 @@ export function DevboxThreadPane({
     )
   const toolCall = (id: Nullable<string>) => findToolCall(timeline.store, id)
   const [, setParams] = useSearchParams()
+  // a history entry, so back returns to the thread it was opened from
   const openThread = (id: string) =>
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        next.set(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM, id)
-        next.delete(WORKBENCH_DEVBOX_POSITION_QUERY_PARAM)
-        return next
-      },
-      { replace: true }
-    )
+    setParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.set(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM, id)
+      next.delete(WORKBENCH_DEVBOX_POSITION_QUERY_PARAM)
+      return next
+    })
   useEffect(() => {
     const el = scrollRef.current
     if (!el || !session?.loaded || position == null || scrolledTo === position)
