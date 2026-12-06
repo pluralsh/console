@@ -70,11 +70,10 @@ Call with (dict "ctx" $ "mode" "control").
     capabilities:
       drop:
         - ALL
-  {{- if eq $mode "node" }}
-  {{- with $ctx.Values.atelet.objectstorePlugin.resources }}
+  {{- $resources := ternary $ctx.Values.atelet.objectstorePlugin.resources $ctx.Values.apiServer.objectstorePlugin.resources (eq $mode "node") }}
+  {{- with $resources }}
   resources:
     {{- toYaml . | nindent 4 }}
-  {{- end }}
   {{- end }}
   env:
     {{- if not $azure }}

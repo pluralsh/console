@@ -1,0 +1,182 @@
+suite: resource requests
+release:
+  name: ate
+  namespace: ate-system
+capabilities:
+  majorVersion: 1
+  minorVersion: 34
+  apiVersions:
+    - postgresql.cnpg.io/v1/Cluster
+templates:
+  - templates/*.yaml
+set:
+  rustfs.enabled: true
+tests:
+  - it: the control plane requests CPU and memory by default
+    template: templates/api-server.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests
+          value:
+            cpu: 100m
+            memory: 128Mi
+      # the control sidecar has its own value, apart from the node one atelet runs
+      - equal:
+          path: spec.template.spec.initContainers[?(@.name == "objectstore-plugin")].resources.requests
+          value:
+            cpu: 25m
+            memory: 64Mi
+
+  - it: the object store plugin's control and node sidecars are sized separately
+    template: templates/atelet.yaml
+    set:
+      apiServer.objectstorePlugin.resources.requests.memory: 1Gi
+    documentSelector:
+      path: kind
+      value: DaemonSet
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[?(@.name == "objectstore-plugin")].resources.requests.memory
+          value: 128Mi
+
+  - it: the dataplane and the other controllers request CPU and memory by default
+    template: templates/atenet-router.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "atenet-router")].resources.requests
+          value:
+            cpu: 50m
+            memory: 64Mi
+      - equal:
+          path: spec.template.spec.containers[?(@.name == "envoy")].resources.requests
+          value:
+            cpu: 100m
+            memory: 128Mi
+
+  - it: overrides merge into the defaults, so limits can be added without restating requests
+    template: templates/api-server.yaml
+    set:
+      apiServer.resources.limits.memory: 1Gi
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 1Gi
+
+  - it: requests can be raised, and dropped with null
+    template: templates/controller.yaml
+    documentSelector:
+      path: kind
+      value: Deployment
+    set:
+      controller.resources.requests: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].resources
+
+  - it: Postgres requests a baseline at the default size
+    template: templates/custom-resources.yaml
+    documentSelector:
+      path: kind
+      value: Cluster
+    asserts:
+      - equal:
+          path: spec.resources
+          value:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+
+  - it: the size10 preset's resources win over the baseline
+    template: templates/custom-resources.yaml
+    documentSelector:
+      path: kind
+      value: Cluster
+    set:
+      clusterSize: size10
+    asserts:
+      - equal:
+          path: spec.resources.requests.cpu
+          value: "80"
+      - equal:
+          path: spec.resources.requests.memory
+          value: 140Gi
+
+  - it: postgres.cnpg.resources wins over both
+    template: templates/custom-resources.yaml
+    documentSelector:
+      path: kind
+      value: Cluster
+    set:
+      clusterSize: size10
+      postgres.cnpg.resources:
+        requests:
+          cpu: "4"
+          memory: 16Gi
+    asserts:
+      - equal:
+          path: spec.resources
+          value:
+            requests:
+              cpu: "4"
+              memory: 16Gi
+
+  - it: the first install's bootstrap Job requests CPU and memory
+    template: templates/bootstrap-job.yaml
+    capabilities:
+      apiVersions: []
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests
+          value:
+            cpu: 50m
+            memory: 64Mi
+
+  - it: the secrets hook's containers request CPU and memory
+    template: templates/secrets-hook.yaml
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].resources.requests.cpu
+          value: 50m
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.memory
+          value: 64Mi
+
+  - it: embedded RustFS and its bucket Job request CPU and memory
+    template: templates/rustfs.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests
+          value:
+            cpu: 100m
+            memory: 256Mi
+        documentSelector:
+          path: kind
+          value: Deployment
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests
+          value:
+            cpu: 25m
+            memory: 64Mi
+        documentSelector:
+          path: kind
+          value: Job
