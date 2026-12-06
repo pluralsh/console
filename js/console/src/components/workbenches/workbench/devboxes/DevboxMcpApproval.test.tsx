@@ -78,10 +78,7 @@ const renderCard = (
               state: DevboxInteractionState.Pending,
               title: 'Approve kubernetes_delete',
               message: 'delete pod prod/api (it is harmless)',
-              mcpApproval: {
-                __typename: 'WorkbenchMcpApproval',
-                id: APPROVAL_ID,
-              },
+              mcpApprovalId: APPROVAL_ID,
             }}
             onRespond={onRespond}
           />

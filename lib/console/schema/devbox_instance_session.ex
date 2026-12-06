@@ -92,6 +92,8 @@ defmodule Console.Schema.DevboxInstanceSession do
     field :stop_reason,           :string
     field :error,                 :map
     field :background_work,       :map
+    # console's own, never the daemon's: see Console.Devboxes.Threads.raise_mcp_approval/2
+    field :mcp_approval_pending,  :boolean, default: false
     field :billing,               :string
     field :revision,              :integer, default: 0
     field :parent_tool_call_id,   :string
@@ -144,14 +146,16 @@ defmodule Console.Schema.DevboxInstanceSession do
   def model(_), do: nil
 
   @doc """
-  Where a thread sits in its lifecycle: `:needs_review` only while an interaction (a permission or question) is
-  pending, `:running` while a turn is in flight or queued or a command the agent left running (background work)
+  Where a thread sits in its lifecycle: `:needs_review` only while an interaction (a permission or question, or a
+  workbench MCP approval console raised on it) is pending, `:running` while a turn is in flight or queued or a command the agent left running (background work)
   is still going, otherwise `:completed` (its last turn finished or failed, or it was closed).  `for_stages/2`
   is the same rule as a query.
   """
   @spec stage(map) :: :running | :needs_review | :completed
   def stage(%{status: s}) when s in [:closed, :deleted], do: :completed
   def stage(%{foreground_state: :requires_action}), do: :needs_review
+  # a workbench MCP approval console raised on the thread: the daemon doesn't know of it, so it can't say so itself
+  def stage(%{mcp_approval_pending: true}), do: :needs_review
   def stage(%{status: :waiting}), do: :running
   def stage(%{foreground_state: :running}), do: :running
   def stage(%{background_work: %{} = work}) when map_size(work) > 0, do: :running
@@ -161,14 +165,16 @@ defmodule Console.Schema.DevboxInstanceSession do
     conditions = Enum.reduce(stages, dynamic(false), fn
       :completed, acc ->
         dynamic([s], ^acc or s.status in ^[:closed, :deleted] or
-                              (s.foreground_state not in ^[:requires_action, :running] and s.status != ^:waiting and
-                               is_nil(s.background_work)))
+                              (s.foreground_state not in ^[:requires_action, :running] and not s.mcp_approval_pending and
+                               s.status != ^:waiting and is_nil(s.background_work)))
       :running, acc ->
         dynamic([s], ^acc or (s.status not in ^[:closed, :deleted] and s.foreground_state != ^:requires_action and
+                              not s.mcp_approval_pending and
                               (s.status == ^:waiting or s.foreground_state == ^:running or
                                not is_nil(s.background_work))))
       :needs_review, acc ->
-        dynamic([s], ^acc or (s.status not in ^[:closed, :deleted] and s.foreground_state == ^:requires_action))
+        dynamic([s], ^acc or (s.status not in ^[:closed, :deleted] and
+                              (s.foreground_state == ^:requires_action or s.mcp_approval_pending)))
       _, acc -> acc
     end)
     from(s in query, where: ^conditions)

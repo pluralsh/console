@@ -22,7 +22,7 @@ import type { DevboxRespond } from './DevboxInteractionCard'
 // server rather than by the box
 export const mcpApprovalId = (interaction: DevboxInteractionFragment) =>
   interaction.kind === DevboxInteractionKind.McpApproval
-    ? (interaction.mcpApproval?.id ?? null)
+    ? (interaction.mcpApprovalId ?? null)
     : null
 
 // Shows what's being approved from console's record of the call, and answers it: console decides the approval from

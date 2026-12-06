@@ -11,7 +11,7 @@ defmodule Console.Schema.WorkbenchMcpApproval do
   up waiting (`async`).  `delivered_at` is claimed by whichever does, so it's delivered once.
   """
   use Console.Schema.Base
-  alias Console.Schema.{DevboxInstance, DevboxInstanceSession, User, Workbench}
+  alias Console.Schema.{DevboxInstance, DevboxInstanceSession, User, Workbench, WorkbenchTool}
 
   defenum Status, pending: 0, approved: 1, denied: 2, expired: 3
   defenum Delivery, inline: 0, async: 1
@@ -35,6 +35,8 @@ defmodule Console.Schema.WorkbenchMcpApproval do
     belongs_to :instance,  DevboxInstance
     belongs_to :session,   DevboxInstanceSession
     belongs_to :approver,  User
+    # the function a function tool call was approved for, so a replacement under the same name can't inherit it
+    belongs_to :workbench_tool, WorkbenchTool
 
     timestamps()
   end
@@ -56,7 +58,7 @@ defmodule Console.Schema.WorkbenchMcpApproval do
     from(a in query, order_by: ^order)
   end
 
-  @valid ~w(workbench_id user_id instance_id session_id mcp_session_id tool arguments explanation expires_at)a
+  @valid ~w(workbench_id user_id instance_id session_id mcp_session_id workbench_tool_id tool arguments explanation expires_at)a
 
   def changeset(model, attrs \\ %{}) do
     model

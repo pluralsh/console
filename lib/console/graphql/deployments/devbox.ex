@@ -761,7 +761,9 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :instance,    :devbox_instance, resolve: dataloader(Deployments)
     field :thread,      :devbox_thread, resolve: dataloader(Deployments, :session)
     field :answered_by, :user, resolve: dataloader(User)
-    field :mcp_approval, :workbench_mcp_approval, resolve: dataloader(Deployments),
+    # only the id: the approval itself (arguments, output) needs workbench write access, so it's fetched through the
+    # guarded workbenchMcpApproval query rather than resolved here for anyone who can read the instance
+    field :mcp_approval_id, :id,
       description: "the workbench MCP approval a console-owned mcp_approval interaction asks for"
     field :answered_by_policy, :string, description: "set when the devbox answered by policy, e.g. autonomy:full"
     field :review,             :devbox_interaction_review, description: "the devbox reviewer's verdict at autonomy auto"

@@ -3914,9 +3914,7 @@ export const DevboxInteractionFragmentDoc = /*#__PURE__*/ gql`
     email
   }
   answeredByPolicy
-  mcpApproval {
-    id
-  }
+  mcpApprovalId
   review {
     verdict
     confidence

@@ -9,6 +9,7 @@ defmodule Console.Repo.Migrations.AddWorkbenchMcpApprovals do
       add :instance_id,    references(:devbox_instances, type: :uuid, on_delete: :nilify_all)
       add :session_id,     references(:devbox_instance_sessions, type: :uuid, on_delete: :nilify_all)
       add :approver_id,    references(:watchman_users, type: :uuid, on_delete: :nilify_all)
+      add :workbench_tool_id, references(:workbench_tools, type: :uuid, on_delete: :nilify_all)
       add :mcp_session_id, :string
       add :tool,           :string
       add :arguments,      :map
@@ -34,5 +35,10 @@ defmodule Console.Repo.Migrations.AddWorkbenchMcpApprovals do
     end
 
     create index(:devbox_instance_interactions, [:mcp_approval_id])
+
+    # set while a console-owned mcp approval waits on the thread, so it reads as needing review
+    alter table(:devbox_instance_sessions) do
+      add :mcp_approval_pending, :boolean, default: false, null: false
+    end
   end
 end

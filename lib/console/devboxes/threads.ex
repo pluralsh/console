@@ -552,6 +552,7 @@ defmodule Console.Devboxes.Threads do
     })
     |> Repo.insert()
     |> notify(:update)
+    |> tap(fn _ -> mark_mcp_approval_pending(session_id) end)
   end
 
   @doc "Closes the interaction an MCP approval raised, once the approval is decided, however it was."
@@ -566,6 +567,29 @@ defmodule Console.Devboxes.Threads do
       |> Repo.update()
       |> notify(:update)
     end)
+
+    if approval.session_id, do: mark_mcp_approval_pending(approval.session_id)
+    :ok
+  end
+
+  # the thread needs review while any approval console raised on it is pending: the daemon's own state can't say so
+  defp mark_mcp_approval_pending(session_id) do
+    pending? =
+      DevboxInstanceInteraction
+      |> DevboxInstanceInteraction.for_session(session_id)
+      |> DevboxInstanceInteraction.for_kind(:mcp_approval)
+      |> DevboxInstanceInteraction.pending()
+      |> Repo.exists?()
+
+    case Repo.get(DevboxInstanceSession, session_id) do
+      %DevboxInstanceSession{mcp_approval_pending: ^pending?} -> :ok
+      %DevboxInstanceSession{} = thread ->
+        thread
+        |> Ecto.Changeset.change(mcp_approval_pending: pending?)
+        |> Repo.update()
+        |> notify(:update)
+      nil -> :ok
+    end
   end
 
   defp settled(%WorkbenchMcpApproval{approver_id: by, decided_at: at}, :approved),

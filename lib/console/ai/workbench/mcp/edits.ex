@@ -93,9 +93,14 @@ defmodule Console.AI.Workbench.MCP.Edits do
       explanation: Map.get(tool, :explanation),
       instance_id: ctx[:instance_id],
       session_id: ctx[:session_id],
-      mcp_session_id: ctx[:mcp_session_id]
+      mcp_session_id: ctx[:mcp_session_id],
+      workbench_tool_id: workbench_tool_id(tool)
     }
   end
+
+  # a function call is approved for the function it named, not whatever has that name when it runs
+  defp workbench_tool_id(%FunctionCall{tool: %{id: id}}), do: id
+  defp workbench_tool_id(_), do: nil
 
   # implementing a tool only resolves it into a request, which is what the user approves; it runs nothing
   defp resolve(tool) do

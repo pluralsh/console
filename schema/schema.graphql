@@ -3465,7 +3465,7 @@ type DevboxInteraction {
   answeredBy: User
 
   "the workbench MCP approval a console-owned mcp_approval interaction asks for"
-  mcpApproval: WorkbenchMcpApproval
+  mcpApprovalId: ID
 
   "set when the devbox answered by policy, e.g. autonomy:full"
   answeredByPolicy: String

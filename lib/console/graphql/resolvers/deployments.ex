@@ -263,7 +263,6 @@ defmodule Console.GraphQl.Resolvers.Deployments do
   def query(Console.Schema.DevboxInstance, _), do: Console.Schema.DevboxInstance
   def query(Console.Schema.DevboxSnapshot, _), do: Console.Schema.DevboxSnapshot
   def query(Console.Schema.DevboxInstanceSession, _), do: Console.Schema.DevboxInstanceSession.ordered()
-  def query(Console.Schema.WorkbenchMcpApproval, _), do: Console.Schema.WorkbenchMcpApproval
   def query(Console.Schema.DevboxInstanceInteraction, _), do: Console.Schema.DevboxInstanceInteraction.ordered()
   def query(_, _), do: Cluster
 

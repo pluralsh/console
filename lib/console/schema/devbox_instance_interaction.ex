@@ -76,6 +76,14 @@ defmodule Console.Schema.DevboxInstanceInteraction do
     from(i in query, where: i.kind != ^:mcp_approval)
   end
 
+  def for_session(query \\ __MODULE__, session_id) do
+    from(i in query, where: i.session_id == ^session_id)
+  end
+
+  def for_kind(query \\ __MODULE__, kind) do
+    from(i in query, where: i.kind == ^kind)
+  end
+
   def for_mcp_approval(query \\ __MODULE__, approval_id) do
     from(i in query, where: i.mcp_approval_id == ^approval_id)
   end

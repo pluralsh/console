@@ -218,6 +218,82 @@ defmodule Console.AI.Workbench.MCP.ApprovalsTest do
     end
   end
 
+  describe "thread stage" do
+    test "a thread with a pending approval needs review until it's decided" do
+      thread = owned_thread()
+      approval = approval(thread.instance.workbench, session_id: thread.id, instance_id: thread.instance_id, user: thread.user)
+
+      {:ok, _} = Threads.raise_mcp_approval(approval, "exec ls")
+
+      thread = Console.Repo.get!(Console.Schema.DevboxInstanceSession, thread.id)
+      assert thread.mcp_approval_pending
+      assert Console.Schema.DevboxInstanceSession.stage(thread) == :needs_review
+      assert Console.Schema.DevboxInstanceSession.for_stages([:needs_review]) |> Console.Repo.all() |> Enum.map(& &1.id) == [thread.id]
+      assert Console.Schema.DevboxInstanceSession.for_stages([:completed]) |> Console.Repo.all() == []
+
+      {:ok, _} = Approvals.deny(approval.id, admin_user())
+
+      thread = Console.Repo.get!(Console.Schema.DevboxInstanceSession, thread.id)
+      refute thread.mcp_approval_pending
+      assert Console.Schema.DevboxInstanceSession.stage(thread) == :completed
+    end
+  end
+
+  describe "Executor" do
+    alias Console.AI.Workbench.MCP.Approvals.Executor
+
+    test "a function replaced under the same name doesn't inherit the approval" do
+      user = admin_user()
+      bench = insert(:workbench)
+      original = function_tool(bench, "deploy")
+      {:ok, approval} = Approvals.create(%{
+        tool: "http_function_call_deploy",
+        arguments: %{"input" => %{"query" => "x"}, "explanation" => "ship it"},
+        workbench_tool_id: original.id
+      }, bench, user)
+
+      Console.Repo.delete_all(Console.Schema.WorkbenchToolAssociation)
+      Console.Repo.delete!(original)
+      function_tool(bench, "deploy")
+      reject(Req, :request, 1)
+
+      {:ok, approval} = Executor.run(%{approval | status: :approved})
+      assert approval.error =~ "replaced"
+    end
+
+    test "a function reconfigured after the approval was asked for doesn't run" do
+      user = admin_user()
+      bench = insert(:workbench)
+      tool = function_tool(bench, "deploy")
+      {:ok, approval} = Approvals.create(%{
+        tool: "http_function_call_deploy",
+        arguments: %{"input" => %{"query" => "x"}, "explanation" => "ship it"},
+        workbench_tool_id: tool.id
+      }, bench, user)
+
+      tool |> Ecto.Changeset.change(updated_at: Timex.now() |> Timex.shift(minutes: 5)) |> Console.Repo.update!()
+      reject(Req, :request, 1)
+
+      {:ok, approval} = Executor.run(%{approval | status: :approved})
+      assert approval.error =~ "changed"
+    end
+
+    test "the approved function runs" do
+      user = admin_user()
+      bench = insert(:workbench)
+      tool = function_tool(bench, "deploy")
+      {:ok, approval} = Approvals.create(%{
+        tool: "http_function_call_deploy",
+        arguments: %{"input" => %{"query" => "x"}, "explanation" => "ship it"},
+        workbench_tool_id: tool.id
+      }, bench, user)
+      expect(Req, :request, fn _ -> {:ok, %Req.Response{status: 200, body: "shipped"}} end)
+
+      {:ok, approval} = Executor.run(%{approval | status: :approved})
+      assert approval.result =~ "shipped"
+    end
+  end
+
   describe "#sweep/0" do
     test "it expires approvals past their deadline" do
       approval = approval(insert(:workbench), expires_at: Timex.now() |> Timex.shift(seconds: -1))
@@ -265,6 +341,24 @@ defmodule Console.AI.Workbench.MCP.ApprovalsTest do
       nil -> approval
       at -> approval |> Ecto.Changeset.change(expires_at: at) |> Console.Repo.update!()
     end
+  end
+
+  defp function_tool(bench, name) do
+    tool = insert(:workbench_tool,
+      tool: :http,
+      name: name,
+      configuration: %Console.Schema.WorkbenchTool.Configuration{
+        http: %Console.Schema.WorkbenchTool.Configuration.HttpConfiguration{
+          url: "https://example.com/deploy",
+          method: :post,
+          function: true,
+          body: ~s({"q": "{{ input.query }}"}),
+          input_schema: %{"type" => "object", "properties" => %{"query" => %{"type" => "string"}}, "required" => ["query"]}
+        }
+      }
+    )
+    insert(:workbench_tool_association, workbench: bench, tool: tool)
+    tool
   end
 
   defp reply(action, content \\ nil) do
