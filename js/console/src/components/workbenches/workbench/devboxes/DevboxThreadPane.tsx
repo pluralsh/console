@@ -611,8 +611,15 @@ export function openingTranscript(
           messageId: `prompt-${prompt.promptId}`,
           promptId: prompt.promptId,
           content: [
-            { type: DevboxContentBlockType.Text, text: prompt.text ?? '' },
+            // typed like the box's own blocks, which the transcript renders by __typename: without it the prompt
+            // showed as a raw JSON card until the real message arrived
+            {
+              __typename: 'DevboxTextContent' as const,
+              type: DevboxContentBlockType.Text,
+              text: prompt.text ?? '',
+            },
             ...(prompt.attachments ?? []).filter(isNonNullable).map((name) => ({
+              __typename: 'DevboxResourceLinkContent' as const,
               type: DevboxContentBlockType.ResourceLink,
               uri: name,
               name,

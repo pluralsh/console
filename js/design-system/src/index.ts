@@ -108,6 +108,11 @@ export {
 } from './components/Mermaid'
 export { default as Modal } from './components/Modal'
 export { ModalWrapper } from './components/ModalWrapper'
+export {
+  ExpandableImage,
+  ImageLightbox,
+} from './components/ImageLightbox'
+export type { ImageLightboxProps } from './components/ImageLightbox'
 export { default as PageCard } from './components/PageCard'
 export type { PageCardProps } from './components/PageCard'
 export { default as PageTitle } from './components/PageTitle'

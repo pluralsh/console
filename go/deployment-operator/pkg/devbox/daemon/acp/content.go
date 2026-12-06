@@ -13,6 +13,9 @@ import (
 // TextType is the type of ACP text content blocks and of text command inputs.
 const TextType = "text"
 
+// ContentType is the type of tool call content that wraps a content block.
+const ContentType = "content"
+
 // ---------------------------------------------------------------------------------------------------------------
 // ACP JSON -> proto. These build the typed, best-effort `body` views; the verbatim JSON is always kept alongside.
 // ---------------------------------------------------------------------------------------------------------------
@@ -140,7 +143,7 @@ func ToolCallContentOf(v any) *devboxv1.ToolCallContent {
 		return &devboxv1.ToolCallContent{Content: &devboxv1.ToolCallContent_Unknown{Unknown: &devboxv1.UnknownVariant{RawJson: MustJSON(v)}}}
 	}
 	switch Str(o, "type") {
-	case "content":
+	case ContentType:
 		return &devboxv1.ToolCallContent{Content: &devboxv1.ToolCallContent_Block{Block: ContentBlockOf(o["content"])}}
 	case "diff":
 		d := &devboxv1.Diff{Path: Str(o, "path"), NewText: Str(o, "newText"), Meta: MetaStruct(o)}

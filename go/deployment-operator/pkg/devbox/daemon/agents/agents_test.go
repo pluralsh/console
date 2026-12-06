@@ -230,7 +230,8 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatalf("session/new called %d times", n)
 	}
 
-	// Per-thread MCP servers: the devbox MCP carries X-Devbox-Thread.
+	// Per-thread MCP servers: the devbox and workbench MCPs carry X-Devbox-Thread (console raises workbench edit
+	// approvals on that thread).
 	news := h.calls(t, acp.MethodSessionNew)
 	headers := map[string]map[string]string{}
 	for _, srv := range acp.Arr(news[0], "mcpServers") {
@@ -242,10 +243,10 @@ func TestSessionLifecycle(t *testing.T) {
 		}
 		headers[acp.Str(o, "name")] = hs
 	}
-	if headers["devbox"][devboxv1.ThreadHeader] != "t1" {
-		t.Fatalf("devbox MCP server without thread header: %v", news[0]["mcpServers"])
-	}
 	for _, name := range []string{"devbox", "plural-workbench"} {
+		if headers[name][devboxv1.ThreadHeader] != "t1" {
+			t.Fatalf("%s MCP server without thread header: %v", name, news[0]["mcpServers"])
+		}
 		if headers[name]["Authorization"] != "Bearer "+harness.PlaceholderKey {
 			t.Fatalf("%s MCP server without an Authorization placeholder: %v", name, headers[name])
 		}

@@ -1,4 +1,5 @@
 import {
+  ExpandableImage,
   Chip,
   Code,
   FailedFilledIcon,
@@ -492,7 +493,7 @@ export function ContentBlockView({ block }: { block: DevboxContentBlock }) {
           src={
             block.data
               ? `data:${block.mimeType ?? 'image/png'};base64,${block.data}`
-              : (block.uri ?? undefined)
+              : (block.uri ?? null)
           }
         />
       )
@@ -1025,7 +1026,10 @@ const TranscriptSC = styled.div(({ theme }) => ({
   gap: theme.spacing.small,
 }))
 
-const ImageSC = styled.img(({ theme }) => ({
+// a prompt's screenshot or an agent's image, opened full size on click
+const ImageSC = styled(ExpandableImage)(({ theme }) => ({
+  display: 'block',
   maxWidth: '100%',
+  maxHeight: 480,
   borderRadius: theme.borderRadiuses.medium,
 }))

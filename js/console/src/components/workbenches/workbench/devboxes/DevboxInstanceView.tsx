@@ -4,6 +4,7 @@ import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import {
   Delta,
+  DevboxAgentType,
   DevboxInstanceStatus,
   useDevboxInstanceIndexDeltaSubscription,
   useDevboxInstanceQuery,
@@ -59,6 +60,8 @@ export function DevboxInstanceView({
   const position = positionParam ? Number(positionParam) : null
   const [importOpen, setImportOpen] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
+  const [newSessionAgent, setNewSessionAgent] =
+    useState<Nullable<DevboxAgentType>>(null)
 
   const query = useDevboxInstanceQuery({
     variables: { id: instanceId },
@@ -230,6 +233,8 @@ export function DevboxInstanceView({
   }
 
   const selected = selectedThread(instance.threads, threadParam)
+  // the agent being worked with: the open thread's, or the one picked for a new session
+  const currentAgent = selected ? selected.agent : newSessionAgent
   const maxDeferral = effectiveMaxDeferral(
     instance.devbox?.idlePolicy?.maxDeferral,
     workbenchData?.workbench?.configuration?.devbox?.maxDeferral
@@ -243,6 +248,7 @@ export function DevboxInstanceView({
         <HeaderBarSC>
           <DevboxInstanceHeader
             instance={instance}
+            agent={currentAgent}
             maxDeferralSeconds={maxDeferral}
             now={now}
             resuming={resuming}
@@ -350,6 +356,7 @@ export function DevboxInstanceView({
                 <DevboxNewSession
                   instance={instance}
                   onStarted={selectThread}
+                  onAgentChange={setNewSessionAgent}
                 />
               )}
             </ConversationSC>

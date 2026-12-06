@@ -1,8 +1,15 @@
-import { CloseIcon, PaperclipIcon, Tooltip } from '@pluralsh/design-system'
+import {
+  Button,
+  CloseIcon,
+  ImageLightbox,
+  LinkoutIcon,
+  PaperclipIcon,
+  Tooltip,
+} from '@pluralsh/design-system'
 import { FileTypeIcon } from 'components/utils/fileTree'
 import { AttachmentFragment } from 'generated/graphql'
 import { uniqBy } from 'lodash'
-import { ReactNode, useCallback, useEffect, useMemo } from 'react'
+import { ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getWorkbenchFilesAbsPath } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
@@ -117,24 +124,57 @@ export function AttachmentShelf({
   )
 }
 
+// a click opens the image full size; the file itself (the workbench file viewer or the download) is linked from there
 function ImageAttachment({ item }: { item: AttachmentShelfItem }) {
-  const image = (
-    <ImageThumbSC
-      src={item.imageUrl ?? undefined}
-      alt={item.name}
-    />
-  )
+  const [open, setOpen] = useState(false)
+  const linked = !!(item.to || item.href)
 
   return (
-    <Tooltip
-      label={item.name}
-      placement="top"
-    >
-      <AttachmentItemSC>
-        <AttachmentLink item={item}>{image}</AttachmentLink>
-        {item.onRemove && <RemoveButton onClick={item.onRemove} />}
-      </AttachmentItemSC>
-    </Tooltip>
+    <>
+      <Tooltip
+        label={item.name}
+        placement="top"
+      >
+        <AttachmentItemSC>
+          <ExpandButtonSC
+            type="button"
+            aria-label={`Expand ${item.name}`}
+            onClick={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              setOpen(true)
+            }}
+          >
+            <ImageThumbSC
+              src={item.imageUrl ?? undefined}
+              alt={item.name}
+            />
+          </ExpandButtonSC>
+          {item.onRemove && <RemoveButton onClick={item.onRemove} />}
+        </AttachmentItemSC>
+      </Tooltip>
+      <ImageLightbox
+        open={open}
+        onClose={() => setOpen(false)}
+        src={item.imageUrl}
+        alt={item.name}
+        caption={item.name}
+        actions={
+          linked && (
+            <AttachmentLink item={item}>
+              <Button
+                small
+                floating
+                as="span"
+                endIcon={<LinkoutIcon />}
+              >
+                Open file
+              </Button>
+            </AttachmentLink>
+          )
+        }
+      />
+    </>
   )
 }
 
@@ -243,6 +283,16 @@ const AttachmentItemSC = styled.div(({ theme }) => ({
   borderRadius: theme.borderRadiuses.medium,
   '&:hover .remove, &:focus-within .remove': { opacity: 1 },
 }))
+
+const ExpandButtonSC = styled.button({
+  appearance: 'none',
+  background: 'none',
+  border: 'none',
+  padding: 0,
+  margin: 0,
+  display: 'flex',
+  cursor: 'zoom-in',
+})
 
 const ImageThumbSC = styled.img(({ theme }) => ({
   display: 'block',

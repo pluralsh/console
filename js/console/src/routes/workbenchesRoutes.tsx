@@ -41,6 +41,7 @@ import {
   WORKBENCH_EVAL_RESULT_PARAM_ID,
   WORKBENCH_JOBS_PARAM_JOB,
   WORKBENCH_JOBS_REL_PATH,
+  WORKBENCH_MCP_APPROVAL_REL_PATH,
   WORKBENCH_MONITORING_DASHBOARD_PARAM_ID,
   WORKBENCH_MONITORING_DASHBOARDS_REL_PATH,
   WORKBENCH_MONITORING_MONITOR_PARAM_ID,
@@ -74,6 +75,7 @@ import {
   WORKBENCHES_WEBHOOK_TRIGGERS_REL_PATH,
 } from './workbenchesRoutesConsts'
 import { WorkbenchJob } from 'components/workbenches/workbench/job/WorkbenchJob'
+import { WorkbenchMcpApproval } from 'components/workbenches/workbench/mcp-approvals/WorkbenchMcpApproval'
 import {
   DevboxInstancePage,
   DevboxWorkspace,
@@ -190,6 +192,10 @@ export const workbenchesRoutes = [
     <Route
       path={WORKBENCH_DEVBOX_INSTANCE_REL_PATH}
       element={<DevboxInstancePage />}
+    />
+    <Route
+      path={WORKBENCH_MCP_APPROVAL_REL_PATH}
+      element={<WorkbenchMcpApproval />}
     />
   </Route>,
   <Route

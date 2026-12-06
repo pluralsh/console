@@ -6,7 +6,7 @@ import {
   DevboxInstanceFragment,
   DevboxProbeStatus,
 } from 'generated/graphql'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import styled from 'styled-components'
 import {
   autonomyChoices,
@@ -45,9 +45,12 @@ import { useStartDevboxThread } from './useStartDevboxThread'
 export function DevboxNewSession({
   instance,
   onStarted,
+  onAgentChange,
 }: {
   instance: DevboxInstanceFragment
   onStarted: (threadId: string) => void
+  /** the agent picked for the new session, so the header can show that agent's plan and switches */
+  onAgentChange?: (agent: Nullable<DevboxAgentType>) => void
 }) {
   const box = instance.devbox
   const agents = agentsOf(box)
@@ -58,6 +61,7 @@ export function DevboxNewSession({
     autonomy?: Nullable<string>
   }>(() => ({ agent: instance.agent ?? defaultAgentOf(box)?.type ?? null }))
   const { agent } = picks
+  useEffect(() => onAgentChange?.(agent), [agent, onAgentChange])
   const agentEntry = findAgent(box, agent)
   const billing = instanceBilling(instance, agent)
   const models = modelsOf(agentEntry, billing)

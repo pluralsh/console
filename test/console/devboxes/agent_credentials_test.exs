@@ -20,6 +20,15 @@ defmodule Console.Devboxes.AgentCredentialsTest do
       assert refetch(cred).secret == @claude
     end
 
+    test "it drops whitespace a terminal wrapped into a pasted token" do
+      user = insert(:user)
+      {first, rest} = String.split_at(@claude, 30)
+
+      {:ok, cred} = AgentCredentials.link(%{kind: :claude_oauth_token, secret: "#{first}\n  #{rest} \r\n"}, user)
+
+      assert refetch(cred).secret == @claude
+    end
+
     test "it rejects malformed and vendor-rejected secrets" do
       user = insert(:user)
 

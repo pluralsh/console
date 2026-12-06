@@ -3914,6 +3914,7 @@ export const DevboxInteractionFragmentDoc = /*#__PURE__*/ gql`
     email
   }
   answeredByPolicy
+  mcpApprovalId
   review {
     verdict
     confidence
@@ -7288,6 +7289,46 @@ export const WorkbenchFileFragmentDoc = /*#__PURE__*/ gql`
   sandboxPath
 }
     ` as unknown as DocumentNode<Types.WorkbenchFileFragment, unknown>;
+export const WorkbenchMcpApprovalFragmentDoc = /*#__PURE__*/ gql`
+    fragment WorkbenchMcpApproval on WorkbenchMcpApproval {
+  id
+  tool
+  arguments
+  explanation
+  status
+  delivery
+  result
+  error
+  decidedAt
+  expiresAt
+  executedAt
+  deliveredAt
+  deliveryError
+  insertedAt
+  updatedAt
+  workbench {
+    id
+    name
+  }
+  thread {
+    id
+    title
+  }
+  user {
+    id
+    ...UserTiny
+  }
+  approver {
+    id
+    ...UserTiny
+  }
+  instance {
+    id
+    name
+    status
+  }
+}
+    ${UserTinyFragmentDoc}` as unknown as DocumentNode<Types.WorkbenchMcpApprovalFragment, unknown>;
 export const WorkbenchLinkCardFragmentDoc = /*#__PURE__*/ gql`
     fragment WorkbenchLinkCard on Workbench {
   id
@@ -13661,6 +13702,27 @@ export const DeleteWorkbenchFileDocument = /*#__PURE__*/ gql`
   }
 }
     ${WorkbenchFileFragmentDoc}` as unknown as DocumentNode<Types.DeleteWorkbenchFileMutation, Types.DeleteWorkbenchFileMutationVariables>;
+export const WorkbenchMcpApprovalDocument = /*#__PURE__*/ gql`
+    query WorkbenchMcpApproval($id: ID!) {
+  workbenchMcpApproval(id: $id) {
+    ...WorkbenchMcpApproval
+  }
+}
+    ${WorkbenchMcpApprovalFragmentDoc}` as unknown as DocumentNode<Types.WorkbenchMcpApprovalQuery, Types.WorkbenchMcpApprovalQueryVariables>;
+export const ApproveWorkbenchMcpApprovalDocument = /*#__PURE__*/ gql`
+    mutation ApproveWorkbenchMcpApproval($id: ID!) {
+  approveWorkbenchMcpApproval(id: $id) {
+    ...WorkbenchMcpApproval
+  }
+}
+    ${WorkbenchMcpApprovalFragmentDoc}` as unknown as DocumentNode<Types.ApproveWorkbenchMcpApprovalMutation, Types.ApproveWorkbenchMcpApprovalMutationVariables>;
+export const DenyWorkbenchMcpApprovalDocument = /*#__PURE__*/ gql`
+    mutation DenyWorkbenchMcpApproval($id: ID!) {
+  denyWorkbenchMcpApproval(id: $id) {
+    ...WorkbenchMcpApproval
+  }
+}
+    ${WorkbenchMcpApprovalFragmentDoc}` as unknown as DocumentNode<Types.DenyWorkbenchMcpApprovalMutation, Types.DenyWorkbenchMcpApprovalMutationVariables>;
 export const WorkbenchLinkCardDocument = /*#__PURE__*/ gql`
     query WorkbenchLinkCard($id: ID!) {
   workbench(id: $id) {

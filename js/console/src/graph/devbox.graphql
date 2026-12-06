@@ -243,6 +243,7 @@ fragment DevboxInteraction on DevboxInteraction {
     email
   }
   answeredByPolicy
+  mcpApprovalId
   review {
     verdict
     confidence

@@ -1,4 +1,6 @@
 defmodule Console.Devboxes.Ingest do
+  @console_interaction_prefix Console.Schema.DevboxInstanceInteraction.console_prefix()
+
   @moduledoc """
   Everything the devbox gateway reports through `devbox.v1.Ingest` (relayed by KAS, which stamps the cluster it
   verified).  Every function takes that cluster and checks the named instance, snapshot or box belongs to it.
@@ -149,14 +151,19 @@ defmodule Console.Devboxes.Ingest do
       |> Repo.all()
       |> Enum.filter(&stuck?/1)
 
+    # console's own interactions (mcp approvals) don't live on the box, so a revert has nothing to expire of them
     pending =
       DevboxInstanceInteraction.for_instance(id)
+      |> DevboxInstanceInteraction.from_daemon()
       |> DevboxInstanceInteraction.pending()
       |> Repo.all()
 
     with {:ok, sessions} <- upsert_rows(stuck, &unstick/1) do
       Repo.update_all(DevboxInstanceSession.for_instance(id), set: [revision: 0])
-      Repo.update_all(DevboxInstanceInteraction.pending(DevboxInstanceInteraction.for_instance(id)), set: [state: :expired, answered_at: now])
+      DevboxInstanceInteraction.for_instance(id)
+      |> DevboxInstanceInteraction.from_daemon()
+      |> DevboxInstanceInteraction.pending()
+      |> Repo.update_all(set: [state: :expired, answered_at: now])
       Repo.update_all(DevboxInstanceInteraction.for_instance(id), set: [revision: 0])
       sessions = Enum.map(sessions, &%{&1 | revision: 0})
       interactions = Enum.map(pending, &%{&1 | state: :expired, answered_at: now, revision: 0})
@@ -505,10 +512,16 @@ defmodule Console.Devboxes.Ingest do
   end
   defp session_cost(_), do: %{total_cost: 0, total_tokens: 0}
 
+  # console's own interactions share the table but never come from the box: one claiming their id is ignored, so a
+  # box can't rewrite or answer them
+  defp upsert_interaction(_, %{interaction_id: @console_interaction_prefix <> _}), do: {:ok, nil}
   defp upsert_interaction(instance_id, %{interaction_id: ext_id} = attrs) when is_binary(ext_id) and byte_size(ext_id) > 0 do
     DevboxInstanceInteraction.with_lock()
     |> Repo.get_by(instance_id: instance_id, external_id: ext_id)
-    |> write_interaction(instance_id, attrs)
+    |> case do
+      %DevboxInstanceInteraction{kind: :mcp_approval} -> {:ok, nil}
+      existing -> write_interaction(existing, instance_id, attrs)
+    end
   end
   defp upsert_interaction(_, _), do: {:ok, nil}
 

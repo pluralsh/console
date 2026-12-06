@@ -1,7 +1,16 @@
-import { DevboxInstanceFragment, DevboxInstanceStatus } from 'generated/graphql'
+import {
+  DevboxAgentType,
+  DevboxBillingMode,
+  DevboxInstanceFragment,
+  DevboxInstanceStatus,
+} from 'generated/graphql'
 import { describe, expect, it } from 'vitest'
 
-import { instanceDetails, instanceUptime } from './DevboxInstanceHeader'
+import {
+  billingBadges,
+  instanceDetails,
+  instanceUptime,
+} from './DevboxInstanceHeader'
 
 const now = new Date('2026-11-20T12:00:00Z')
 
@@ -58,5 +67,29 @@ describe('instanceUptime', () => {
         now
       )?.label
     ).toBe('Suspended')
+  })
+})
+
+describe('billingBadges', () => {
+  const billed = {
+    user: { name: 'Sam' },
+    agentBilling: [
+      {
+        agent: DevboxAgentType.Claude,
+        billing: DevboxBillingMode.Subscription,
+      },
+      { agent: DevboxAgentType.Codex, billing: DevboxBillingMode.Proxy },
+    ],
+  } as unknown as DevboxInstanceFragment
+
+  it("shows only the current agent's plan", () => {
+    expect(billingBadges(billed, DevboxAgentType.Codex)).toEqual([])
+    expect(billingBadges(billed, DevboxAgentType.Claude)).toEqual([
+      "On Sam's Claude plan",
+    ])
+  })
+
+  it('shows every agent when none is current', () => {
+    expect(billingBadges(billed)).toEqual(["On Sam's Claude plan"])
   })
 })

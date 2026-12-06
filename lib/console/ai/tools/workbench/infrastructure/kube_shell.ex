@@ -6,7 +6,7 @@ defmodule Console.AI.Tools.KubeShellCollector do
   defmodule State do
     @hint "consider reducing output via pipes or other techniques to avoid truncation"
 
-    defstruct [:activity, :callback_pid, :monitor_ref, :exec_status, seq: 0, stdo: []]
+    defstruct [:activity, :callback_pid, :monitor_ref, :exec_status, :on_output, seq: 0, stdo: []]
 
     def result(%__MODULE__{stdo: stdo}) do
       Enum.reverse(stdo)
@@ -24,7 +24,8 @@ defmodule Console.AI.Tools.KubeShellCollector do
     Process.send_after(self(), :seppuku, :timer.minutes(70))
     {:ok, %State{
       callback_pid: opts[:callback_pid],
-      activity: opts[:activity]
+      activity: opts[:activity],
+      on_output: opts[:on_output]
     }}
   end
 
@@ -79,15 +80,28 @@ defmodule Console.AI.Tools.KubeShellCollector do
   end
   def handle_info(_, s), do: {:noreply, s}
 
-  defp emit(frame, %State{activity: %{id: id}, seq: seq, stdo: stdo} = state)
-       when is_binary(frame) and is_binary(id) do
+  defp emit(frame, %State{seq: seq, stdo: stdo} = state) when is_binary(frame) do
+    publish(frame, state)
+    stream(frame, state)
+    %{state | seq: seq + 1, stdo: [frame | stdo]}
+  end
+  defp emit(_, state), do: state
+
+  defp publish(frame, %State{activity: %{id: id}, seq: seq}) when is_binary(id) do
     publish_absinthe(
       %{activity_id: id, text: frame, seq: seq},
       workbench_exec_stream: "workbench_jobs:#{id}:exec_stream"
     )
-    %{state | seq: seq + 1, stdo: [frame | stdo]}
   end
-  defp emit(frame, %State{stdo: stdo} = state), do: %{state | stdo: [frame | stdo]}
+  defp publish(_, _), do: :ok
+
+  # streaming is best effort: a failing callback must not cost the command's output
+  defp stream(frame, %State{on_output: on_output, seq: seq}) when is_function(on_output, 2) do
+    on_output.(frame, seq)
+  rescue
+    _ -> :ok
+  end
+  defp stream(_, _), do: :ok
 end
 
 defmodule Console.AI.Tools.Workbench.KubeShell do
@@ -120,6 +134,13 @@ defmodule Console.AI.Tools.Workbench.KubeShell do
     |> validate_required([:handle, :command])
   end
 
+  @doc """
+  Runs the command, returning its (truncated) output once it exits.
+
+  Supported options:
+
+    * `:on_output` - `fun(chunk, seq)` called with each chunk of stdout/stderr as it arrives, from another process
+  """
   def invoke(%__MODULE__{
         handle: handle,
         namespace: ns,
@@ -127,11 +148,11 @@ defmodule Console.AI.Tools.Workbench.KubeShell do
         container: ct,
         command: command,
         activity: activity
-      }, user) do
+      }, user, opts \\ []) do
     cluster = Clusters.get_cluster_by_handle(handle)
     server = Clusters.control_plane(cluster, user)
     url = PodExec.exec_url(ns, p, ct, command: command, stdin: false, tty: false)
-    with {:ok, pid} <- KubeShellCollector.start(callback_pid: self(), activity: activity),
+    with {:ok, pid} <- KubeShellCollector.start(callback_pid: self(), activity: activity, on_output: opts[:on_output]),
          {:ok, shell_pid} <- PodExec.start(url, pid, server) do
       KubeShellCollector.monitor(pid, shell_pid)
       try do

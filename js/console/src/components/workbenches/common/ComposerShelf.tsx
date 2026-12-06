@@ -4,9 +4,11 @@ import { ReactNode } from 'react'
 import styled, { useTheme } from 'styled-components'
 
 // A panel docked on top of a composer, in caption-size text so it reads as secondary to the composer's, drawn as
-// just a border on the thread's own background. It runs on under the composer's rounded top corners, so the composer
-// has to be positioned to paint over it. Stacked shelves keep the composer's width: only the top one rounds its
-// corners, and each one below draws its top border as the divider from the one above.
+// just a border on the thread's own background. It runs on under the composer's top edge, so the composer has to be
+// positioned to paint over it, and the composer's top corners are squared off (mark its bordered surface with
+// `data-composer-surface` when it's nested) so the two read as one control instead of the shelf's border showing
+// outside a rounded corner. Stacked shelves keep the composer's width: only the top one rounds its corners, and each
+// one below draws its top border as the divider from the one above.
 export const ComposerShelfSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
@@ -22,6 +24,10 @@ export const ComposerShelfSC = styled.div(({ theme }) => ({
     paddingBottom: theme.spacing.xsmall,
   },
   '& + &': { borderRadius: 0 },
+  '& + :not(&), & + :not(&) [data-composer-surface]': {
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+  },
 }))
 
 export function ComposerShelf({

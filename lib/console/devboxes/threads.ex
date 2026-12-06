@@ -13,6 +13,7 @@ defmodule Console.Devboxes.Threads do
   alias Console.Deployments.Agents
   alias Console.Deployments.Pr.Git
   alias Console.Devboxes.{Billing, Control, Error, Acp, Ingest, SessionArchive}
+  alias Console.AI.Workbench.MCP.Approvals
   alias Console.Schema.{
     AgentRun,
     AgentRuntime,
@@ -20,7 +21,8 @@ defmodule Console.Devboxes.Threads do
     DevboxInstance,
     DevboxInstanceSession,
     DevboxInstanceInteraction,
-    User
+    User,
+    WorkbenchMcpApproval
   }
   alias Console.Schema.DevboxInstanceSession.ConfigOption
 
@@ -519,6 +521,8 @@ defmodule Console.Devboxes.Threads do
   anyone answered, and nothing waits for the reply any more.  It's still answerable: the answer goes to its thread as
   a new prompt, which wakes the box if it's suspended, so the agent picks up where it was cut off rather than the
   question being lost.
+
+  A workbench MCP approval (`mcp_approval`, console's own) never reaches the box: answering it decides the approval.
   """
   @spec respond(binary, map, User.t) :: {:ok, DevboxInstanceInteraction.t} | error
   def respond(id, response, %User{} = user) do
@@ -526,6 +530,83 @@ defmodule Console.Devboxes.Threads do
     with {:ok, interaction} <- allow(interaction, user, :respond),
       do: do_respond(interaction, response, user)
   end
+
+  @doc """
+  Raises a workbench MCP approval on its thread, as a console-owned `mcp_approval` interaction: it never goes
+  through the box, so the agent can't answer it, and answering it decides the approval
+  (see `Console.AI.Workbench.MCP.Approvals`).
+  """
+  @spec raise_mcp_approval(WorkbenchMcpApproval.t, binary) :: {:ok, DevboxInstanceInteraction.t} | error
+  def raise_mcp_approval(%WorkbenchMcpApproval{id: id, session_id: session_id} = approval, summary) when is_binary(session_id) do
+    %DevboxInstanceInteraction{}
+    |> DevboxInstanceInteraction.changeset(%{
+      instance_id: approval.instance_id,
+      session_id: session_id,
+      external_id: DevboxInstanceInteraction.console_prefix() <> "mcp-approval:" <> id,
+      kind: :mcp_approval,
+      state: :pending,
+      title: "Approve #{approval.tool}",
+      message: summary,
+      expires_at: approval.expires_at,
+      mcp_approval_id: id
+    })
+    |> Repo.insert()
+    |> notify(:update)
+    |> tap(fn _ -> mark_mcp_approval_pending(session_id) end)
+  end
+
+  @doc "Closes the interaction an MCP approval raised, once the approval is decided, however it was."
+  @spec settle_mcp_approval(WorkbenchMcpApproval.t) :: :ok
+  def settle_mcp_approval(%WorkbenchMcpApproval{id: id, status: status} = approval) do
+    DevboxInstanceInteraction.for_mcp_approval(id)
+    |> DevboxInstanceInteraction.pending()
+    |> Repo.all()
+    |> Enum.each(fn interaction ->
+      interaction
+      |> DevboxInstanceInteraction.changeset(settled(approval, status))
+      |> Repo.update()
+      |> notify(:update)
+    end)
+
+    if approval.session_id, do: mark_mcp_approval_pending(approval.session_id)
+    :ok
+  end
+
+  # the thread needs review while any approval console raised on it is pending: the daemon's own state can't say so.
+  # recomputed under the thread's row lock, so two approvals settling at once can't leave a stale flag behind
+  defp mark_mcp_approval_pending(session_id) do
+    start_transaction()
+    |> add_operation(:thread, fn _ ->
+      case DevboxInstanceSession.with_lock() |> Repo.get(session_id) do
+        %DevboxInstanceSession{} = thread -> {:ok, thread}
+        nil -> {:error, :not_found}
+      end
+    end)
+    |> add_operation(:update, fn %{thread: thread} ->
+      pending? =
+        DevboxInstanceInteraction
+        |> DevboxInstanceInteraction.for_session(session_id)
+        |> DevboxInstanceInteraction.for_kind(:mcp_approval)
+        |> DevboxInstanceInteraction.pending()
+        |> Repo.exists?()
+
+      case thread do
+        %DevboxInstanceSession{mcp_approval_pending: ^pending?} -> {:ok, :unchanged}
+        thread -> thread |> Ecto.Changeset.change(mcp_approval_pending: pending?) |> Repo.update()
+      end
+    end)
+    |> execute(extract: :update)
+    |> case do
+      {:ok, %DevboxInstanceSession{} = thread} -> notify({:ok, thread}, :update)
+      _ -> :ok
+    end
+  end
+
+  defp settled(%WorkbenchMcpApproval{approver_id: by, decided_at: at}, :approved),
+    do: %{state: :answered, response: %{action: "accept", content: %{"approve" => true}}, answered_by_id: by, answered_at: at}
+  defp settled(%WorkbenchMcpApproval{approver_id: by, decided_at: at}, :denied),
+    do: %{state: :answered, response: %{action: "decline"}, answered_by_id: by, answered_at: at}
+  defp settled(%WorkbenchMcpApproval{decided_at: at}, _), do: %{state: :expired, answered_at: at}
 
   # The answer is claimed first, durably, in a transaction of its own: two people answering the same expired request
   # still send one prompt (the second finds it answered), but no lock is held while the prompt waits for the box to
@@ -536,6 +617,19 @@ defmodule Console.Devboxes.Threads do
   # it's sent: if console restarts before the prompt is delivered, `deliver_late_answers/0` sends it again. If the
   # prompt fails, the claim is given back so the request can be answered again, and a new answer gets a new prompt
   # id: reusing one would have the box drop the new answer as a duplicate of an earlier one it did take.
+  # console's own: deciding the approval settles the interaction, and the box never hears of either
+  defp do_respond(%DevboxInstanceInteraction{kind: :mcp_approval, state: :pending, mcp_approval_id: approval_id} = interaction, response, %User{} = user)
+      when is_binary(approval_id) do
+    decision = case response do
+      %{action: action, content: %{"approve" => true}} when action in [:accept, "accept"] -> :approved
+      _ -> :denied
+    end
+
+    with {:ok, _} <- Approvals.decide(approval_id, decision, user),
+      do: {:ok, get_interaction!(interaction.id)}
+  end
+  defp do_respond(%DevboxInstanceInteraction{kind: :mcp_approval, state: state}, _, _),
+    do: {:error, "this approval was already #{state}"}
   defp do_respond(%DevboxInstanceInteraction{state: :expired, id: id}, response, %User{} = user) do
     with {:ok, %{claim: claimed, thread: thread}} <- claim_late_answer(id, response, user),
       do: deliver_late_answer(claimed, thread, user)

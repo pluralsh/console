@@ -6,6 +6,9 @@ import {
 
 export const CLAUDE_TOKEN_PREFIX = 'sk-ant-oat01-'
 
+// tokens never contain whitespace, but a terminal wraps a long one across lines, so a pasted copy picks some up
+export const stripWhitespace = (value: string) => value.replace(/\s+/g, '')
+
 export function validateClaudeToken(token: string): Nullable<string> {
   const t = token.trim()
   if (!t) return 'Paste the token from `claude setup-token`'
