@@ -82,6 +82,10 @@ spec:
       containers:
         - name: rustfs
           image: {{ $r.image }}
+          {{- with $r.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -154,6 +158,10 @@ spec:
   containers:
     - name: create-bucket
       image: {{ $r.bucketInitImage }}
+      {{- with $r.bucketInitResources }}
+      resources:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Static checks for the chart: helm lint and helm template for every ci/ values
-# file, kubeconform on the rendered manifests, the helm-unittest suites and the
-# secrets hook scripts against a fake kubectl.
+# file, kubeconform on the rendered manifests, that every container requests CPU
+# and memory (check-resources.sh), the helm-unittest suites and the secrets hook
+# scripts against a fake kubectl.
 #
 # Needs helm (with the helm-unittest plugin), kubeconform, and sh + openssl
 # for the hook script test. KUBE_VERSION picks the Kubernetes version to
@@ -57,6 +58,10 @@ for values in ci/*-values.yaml; do
     -schema-location "$OUT/schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
     -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
     "$OUT/$name-first.yaml" "$OUT/$name.yaml"; then
+    status=1
+  fi
+  # Every container requests CPU and memory by default (first install and steady state).
+  if ! "$CHART_DIR/hack/check-resources.sh" "$OUT/$name-first.yaml" "$OUT/$name.yaml"; then
     status=1
   fi
   # With the devboxes preset, repeat the deployment-operator's
