@@ -229,6 +229,31 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
       assert opts[:body] =~ "postgres"
     end
 
+    test "a tool's upstream error comes back as its message, not a crash" do
+      user = admin()
+      bench = insert(:workbench)
+      tool = http_tool(bench, :get)
+
+      # the shape kazan returns for a kube 404, which Jason can't encode
+      expect(Console.AI.Tools.Workbench.Http, :implement, fn _ ->
+        {:error, {:http_error, 404, %{
+          "apiVersion" => "v1", "code" => 404, "kind" => "Status", "reason" => "NotFound",
+          "message" => "pods \"devbox-gateway-6994f9f967-2q2qv\" not found"
+        }}}
+      end)
+
+      {user, bench, session} = handshake(user, bench)
+
+      %{"result" => result} =
+        call(user, bench, session, "tools/call", %{
+          "name" => "http_integration_#{tool.name}",
+          "arguments" => %{"input" => %{"query" => "postgres"}}
+        })
+
+      assert result["isError"]
+      assert hd(result["content"])["text"] == ~s(pods "devbox-gateway-6994f9f967-2q2qv" not found)
+    end
+
     test "it returns a structured result's content, not the persisted rows beside it" do
       user = admin()
       bench = insert(:workbench)

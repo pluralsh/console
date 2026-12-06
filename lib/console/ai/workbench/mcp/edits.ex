@@ -206,8 +206,9 @@ defmodule Console.AI.Workbench.MCP.Edits do
 
   defp stringify(s) when is_binary(s), do: s
   defp stringify(s) do
-    case Jason.encode(s) do
-      {:ok, json} -> json
+    case Console.Middleware.ErrorHandler.message(s) do
+      msg when is_binary(msg) -> msg
+      msg when is_atom(msg) -> Atom.to_string(msg)
       _ -> inspect(s)
     end
   end

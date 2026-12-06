@@ -24,6 +24,7 @@ defmodule Console.AI.Workbench.MCP.Server do
   alias Anubis.Server.Component.Tool, as: MCPTool
   alias Console.AI.Tool
   alias Console.AI.Workbench.Environment
+  alias Console.Middleware.ErrorHandler
   alias Console.AI.Workbench.MCP.{Approvals, Edits, Toolset}
   alias Console.AI.Workbench.MCP.Toolset.Classify
   alias Console.Schema.{AgentRuntime, User, Workbench}
@@ -46,7 +47,7 @@ defmodule Console.AI.Workbench.MCP.Server do
          :ok <- indexed(assigns) do
       Handlers.handle(request, __MODULE__, frame)
     else
-      {:error, message} -> {:error, Error.execution(stringify(message)), frame}
+      {:error, message} -> {:error, Error.execution(error_message(message)), frame}
     end
   end
 
@@ -66,7 +67,7 @@ defmodule Console.AI.Workbench.MCP.Server do
       {:error, :not_found} ->
         {:error, Error.protocol(:invalid_params, %{message: "tool not found: #{name}"}), frame}
       {:error, message} ->
-        {:error, Error.execution(stringify(message)), frame}
+        {:error, Error.execution(error_message(message)), frame}
     end
   end
 
@@ -121,7 +122,7 @@ defmodule Console.AI.Workbench.MCP.Server do
   # tool failures come back as isError tool results rather than protocol errors, so the
   # calling model can see what went wrong and adapt
   defp respond({:ok, result}, frame), do: {:reply, Response.text(Response.tool(), stringify(result)), frame}
-  defp respond({:error, error}, frame), do: {:reply, Response.error(Response.tool(), stringify(error)), frame}
+  defp respond({:error, error}, frame), do: {:reply, Response.error(Response.tool(), error_message(error)), frame}
   defp respond(result, frame), do: {:reply, Response.text(Response.tool(), stringify(result)), frame}
 
   # session ids aren't scoped to a url or a user.  the plug re-authenticates and
@@ -224,6 +225,20 @@ defmodule Console.AI.Workbench.MCP.Server do
     case Jason.encode(result) do
       {:ok, json} -> json
       _ -> inspect(result)
+    end
+  rescue
+    # some encoders raise rather than return an error, eg tentacat's for tuples
+    _ -> inspect(result)
+  end
+
+  # errors read as they do over graphql: {:http_error, 404, %{"message" => ...}} is its message, changesets their
+  # field errors, exceptions their message, rather than a term (which Jason can't encode)
+  defp error_message(error) do
+    case ErrorHandler.message(error) do
+      msg when is_binary(msg) -> msg
+      msg when is_atom(msg) -> Atom.to_string(msg)
+      %{message: msg} when is_binary(msg) -> msg
+      other -> stringify(other)
     end
   end
 
