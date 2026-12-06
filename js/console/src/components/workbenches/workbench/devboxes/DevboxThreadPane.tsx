@@ -12,6 +12,7 @@ import { Confirm } from 'components/utils/Confirm'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { CaptionP } from 'components/utils/typography/Text'
 import {
+  DevboxContentBlockType,
   DevboxEntityFragment,
   DevboxEntityType,
   DevboxInstanceFragment,
@@ -110,7 +111,11 @@ export function DevboxThreadPane({
     if (!ended) ensureSession(sessionId)
   }, [ended, ensureSession, sessionId])
 
-  const entities = selectOrderedEntities(session)
+  const { opening, entities } = openingTranscript(
+    thread,
+    session,
+    selectOrderedEntities(session)
+  )
   const threads = (instance.threads ?? []).filter(isNonNullable)
   const subagents = threads.filter(
     (t) => t.kind === DevboxThreadKind.Subagent && t.parent?.id === thread.id
@@ -337,10 +342,12 @@ export function DevboxThreadPane({
           <DevboxBackgroundCommands
             commands={threadCommands(instance.idleState, thread.id)}
           />
-          <DevboxQueuedPrompts
-            thread={thread}
-            running={thread.foregroundState === DevboxForegroundState.Running}
-          />
+          {!opening && (
+            <DevboxQueuedPrompts
+              thread={thread}
+              running={thread.foregroundState === DevboxForegroundState.Running}
+            />
+          )}
           <DevboxComposer
             draftKey={thread.id}
             insertsFor={live ? instance.id : null}
@@ -572,3 +579,49 @@ const ContentSC = styled.div(({ theme }) => ({
   paddingTop: theme.spacing.large,
   paddingBottom: theme.spacing.medium,
 }))
+
+// A thread with nothing in it yet opens with its queued prompts: the box holds
+// the first one while it starts the session, so they're the start of the
+// conversation, shown as the user messages they'll become, not prompts waiting
+// behind a turn on the queue.
+export function openingTranscript(
+  thread: Pick<
+    DevboxThreadFragment,
+    'id' | 'kind' | 'sessionId' | 'queuedPrompts'
+  >,
+  session: Nullable<{ loaded: boolean; hasMore: boolean }>,
+  transcript: DevboxEntityFragment[]
+): { opening: boolean; entities: DevboxEntityFragment[] } {
+  const opening =
+    thread.kind !== DevboxThreadKind.Subagent &&
+    (!thread.sessionId ||
+      (!!session?.loaded && !session.hasMore && transcript.length === 0))
+  if (!opening) return { opening, entities: transcript }
+  const queued = (thread.queuedPrompts ?? []).filter(isNonNullable)
+  return {
+    opening,
+    entities: [
+      ...transcript,
+      ...queued.map((prompt) => ({
+        id: `queued-${prompt.promptId}`,
+        sessionId: thread.sessionId ?? thread.id,
+        type: DevboxEntityType.UserMessage,
+        position: '0',
+        revision: '0',
+        settled: false,
+        message: {
+          messageId: `prompt-${prompt.promptId}`,
+          promptId: prompt.promptId,
+          content: [
+            { type: DevboxContentBlockType.Text, text: prompt.text ?? '' },
+            ...(prompt.attachments ?? []).filter(isNonNullable).map((name) => ({
+              type: DevboxContentBlockType.ResourceLink,
+              uri: name,
+              name,
+            })),
+          ],
+        },
+      })),
+    ],
+  }
+}
