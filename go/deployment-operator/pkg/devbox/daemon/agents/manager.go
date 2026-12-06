@@ -531,7 +531,7 @@ func startingForeground(t *thread, now time.Time) *devboxv1.ForegroundState {
 	case t.starting && len(t.queue) > 0:
 		fg.State = devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING
 	case t.startErr != nil:
-		fg.StopReason, fg.Error = "error", agentErrorOf(t.startErr)
+		fg.StopReason, fg.Error = stopReasonError, agentErrorOf(t.startErr)
 	}
 	return fg
 }

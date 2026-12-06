@@ -389,7 +389,7 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 			stop := "end_turn"
 			switch state {
 			case acp.StatusFailed:
-				stop = "error"
+				stop = stopReasonError
 			case "stopped":
 				stop = "cancelled"
 			}
