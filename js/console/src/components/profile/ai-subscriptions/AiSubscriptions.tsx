@@ -6,14 +6,16 @@ import {
   Code,
   Flex,
   FormField,
-  Input,
   ListBoxItem,
   Select,
   Switch,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
 import { ApolloError } from '@apollo/client'
+import { InputRevealer } from 'components/cd/providers/InputRevealer'
 import { GqlError } from 'components/utils/Alert'
+import { FileDrop, FileDropFile } from 'components/utils/FileDrop'
+import { FillLevelDiv } from 'components/utils/FillLevelDiv'
 import { Confirm } from 'components/utils/Confirm'
 import LoadingIndicator from 'components/utils/LoadingIndicator'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
@@ -41,6 +43,7 @@ import { PROFILE_BREADCRUMBS } from '../MyProfile'
 import {
   ACCESS_TOKEN_EXPIRY_DAYS,
   credentialWarning,
+  stripWhitespace,
   validateClaudeToken,
   validateCodexAccessToken,
   validateCodexAuthJson,
@@ -252,12 +255,13 @@ function LinkClaude({ api }: { api: AgentCredentialsApi }) {
           error={touched && !!invalid}
           hint={touched ? (invalid ?? undefined) : undefined}
         >
-          <Input
-            type="password"
-            autoComplete="off"
+          {/* a terminal wraps the long token across lines, so a copy of it picks up newlines and spaces: they're
+              dropped as it's pasted, since tokens never contain whitespace */}
+          <InputRevealer
+            inputProps={{ autoComplete: 'off', spellCheck: false }}
             placeholder="sk-ant-oat01-…"
             value={token}
-            onChange={(e) => setToken(e.currentTarget.value)}
+            onChange={(e) => setToken(stripWhitespace(e.currentTarget.value))}
             onBlur={() => setTouched(true)}
           />
         </FormField>
@@ -271,7 +275,7 @@ function LinkClaude({ api }: { api: AgentCredentialsApi }) {
             link(
               {
                 kind: AgentCredentialKind.ClaudeOauthToken,
-                secret: token.trim(),
+                secret: token,
               },
               () => {
                 setToken('')
@@ -342,19 +346,33 @@ codex login   # or: codex login --device-auth
             <FormField
               label="auth.json"
               error={!!authJson && !!invalid}
-              hint={authJson ? (invalid ?? authJson.name) : undefined}
+              hint={authJson ? (invalid ?? undefined) : undefined}
             >
-              <input
-                type="file"
-                accept="application/json,.json"
-                aria-label="auth.json"
-                onChange={async (e) => {
-                  const file = e.currentTarget.files?.[0]
-                  setAuthJson(
-                    file ? { name: file.name, text: await file.text() } : null
-                  )
-                }}
-              />
+              <FillLevelDiv fillLevel={1}>
+                <FileDrop
+                  accept={{ 'application/json': ['.json'] }}
+                  multiple={false}
+                  onDrop={async ([file]) =>
+                    setAuthJson(
+                      file ? { name: file.name, text: await file.text() } : null
+                    )
+                  }
+                  messages={{
+                    default: 'Drop auth.json here, or click to choose it',
+                    reject: 'Upload the auth.json file Codex wrote',
+                  }}
+                  error={!!authJson && !!invalid}
+                  files={
+                    !!authJson && [
+                      <FileDropFile
+                        key="file"
+                        label={authJson.name}
+                        onClear={() => setAuthJson(null)}
+                      />,
+                    ]
+                  }
+                />
+              </FillLevelDiv>
             </FormField>
           </>
         ) : (
@@ -369,11 +387,12 @@ codex login   # or: codex login --device-auth
                 label="Access token"
                 css={{ flex: 1 }}
               >
-                <Input
-                  type="password"
-                  autoComplete="off"
+                <InputRevealer
+                  inputProps={{ autoComplete: 'off', spellCheck: false }}
                   value={token}
-                  onChange={(e) => setToken(e.currentTarget.value)}
+                  onChange={(e) =>
+                    setToken(stripWhitespace(e.currentTarget.value))
+                  }
                 />
               </FormField>
               <FormField label="Expires in">
@@ -407,7 +426,7 @@ codex login   # or: codex login --device-auth
                   }
                 : {
                     kind: AgentCredentialKind.CodexAccessToken,
-                    secret: token.trim(),
+                    secret: token,
                     expiresAt: dayjs().add(expiryDays, 'day').toISOString(),
                   },
               () => {

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   credentialWarning,
+  stripWhitespace,
   validateClaudeToken,
   validateCodexAuthJson,
 } from './aiSubscriptionValidation'
@@ -14,6 +15,12 @@ describe('aiSubscriptionValidation', () => {
     expect(validateClaudeToken('')).toMatch(/claude setup-token/)
     expect(validateClaudeToken('sk-ant-api03-x')).toMatch(/start with/)
     expect(validateClaudeToken(' sk-ant-oat01-abc ')).toBeNull()
+  })
+
+  it('drops whitespace a terminal wrapped into a pasted token', () => {
+    const token = stripWhitespace('  sk-ant-oat01-abc\n  def\r\n\tghi  ')
+    expect(token).toBe('sk-ant-oat01-abcdefghi')
+    expect(validateClaudeToken(token)).toBeNull()
   })
 
   it('only accepts ChatGPT-mode Codex auth.json with a refresh token', () => {
