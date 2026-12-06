@@ -145,6 +145,23 @@ export function billingSwitches(
   })
 }
 
+// agents the owner could run on their own plan but hasn't linked one for: the workbench allows it, and the agent runs
+// on the proxy now.  (Ones they have linked get a plain switch, see billingSwitches.)
+export function attachablePlans(
+  instance: Parameters<typeof billingSwitches>[0],
+  linked: DevboxAgentType[],
+  allowed: boolean
+): DevboxAgentType[] {
+  if (!allowed) return []
+  return agentsOf(instance.devbox).flatMap(({ type }) =>
+    AGENT_PROVIDER[type] &&
+    instanceBilling(instance, type) !== 'subscription' &&
+    !linked.includes(type)
+      ? [type]
+      : []
+  )
+}
+
 export const isUsableCredential = (
   c: Pick<AgentCredential, 'status' | 'expiresAt'>,
   now: Date = new Date()
