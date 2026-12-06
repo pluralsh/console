@@ -1,10 +1,17 @@
 import {
+  AgentCredentialProvider,
+  AgentCredentialStatus,
   DevboxAgentFragment,
   DevboxAgentType,
   DevboxBillingMode,
 } from 'generated/graphql'
 import { describe, expect, it } from 'vitest'
-import { attachablePlans, billingSwitches } from './devboxCredentials'
+import {
+  AgentCredential,
+  attachablePlans,
+  billingSwitches,
+  personalPlans,
+} from './devboxCredentials'
 
 const agent = (type: DevboxAgentType) => ({ type }) as DevboxAgentFragment
 const devbox = {
@@ -69,5 +76,45 @@ describe('attachablePlans', () => {
       ],
     }
     expect(attachablePlans(instance, [], true)).toEqual([DevboxAgentType.Codex])
+  })
+})
+
+describe('personalPlans', () => {
+  const credential = (
+    provider: AgentCredentialProvider,
+    defaultBilling = false
+  ) =>
+    ({
+      id: provider,
+      provider,
+      status: AgentCredentialStatus.Valid,
+      defaultBilling,
+    }) as AgentCredential
+
+  it('covers the agents with a linked plan, and leaves the rest on the proxy', () => {
+    expect(
+      personalPlans(devbox, [credential(AgentCredentialProvider.Claude)])
+    ).toEqual({
+      covered: [DevboxAgentType.Claude],
+      uncovered: [DevboxAgentType.Codex],
+      defaultOn: false,
+    })
+  })
+
+  it('starts on when a linked plan is the default', () => {
+    expect(
+      personalPlans(devbox, [
+        credential(AgentCredentialProvider.Claude),
+        credential(AgentCredentialProvider.Codex, true),
+      ])
+    ).toEqual({
+      covered: [DevboxAgentType.Claude, DevboxAgentType.Codex],
+      uncovered: [],
+      defaultOn: true,
+    })
+  })
+
+  it('covers nothing without a linked plan', () => {
+    expect(personalPlans(devbox, []).covered).toEqual([])
   })
 })
