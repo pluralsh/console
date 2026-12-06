@@ -15,6 +15,7 @@ import {
   IconFrame,
   InfoOutlineIcon,
   Input,
+  PlusIcon,
   Modal,
   MoonIcon,
   PlayIcon,
@@ -47,6 +48,7 @@ import { formatDateTime, fromNow } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
 import {
   AGENT_PROVIDER,
+  attachablePlans,
   billingBadgeLabel,
   billingSwitches,
   linkedAgentsFrom,
@@ -57,6 +59,7 @@ import {
   useWorkbenchAllowsSubscriptions,
 } from './devboxCredentials'
 import { agentLabel, DevboxBilling } from './devboxStartForm'
+import { DevboxAttachPlanModal } from './DevboxAttachPlanModal'
 import { useDevboxChangeStat } from './devboxChanges'
 import { useDevboxPanel } from './DevboxControlPanel'
 import { DevboxCreatePrButton } from './DevboxCreatePrButton'
@@ -132,12 +135,18 @@ function elapsed(from: string, now: Date) {
 const AWAKE_MENU_KEY = 'awake-menu'
 const AWAKE_BACK_KEY = 'awake-back'
 const BILLING_KEY = 'billing-'
+const ATTACH_KEY = 'attach-plan-'
 
 const billingSwitchLabel = (agent: DevboxAgentType, to: DevboxBilling) => {
   const provider = AGENT_PROVIDER[agent]
   return to === 'subscription' && provider
     ? `Run ${agentLabel(agent)} on my ${PROVIDER_PLAN[provider]}`
     : `Run ${agentLabel(agent)} on the Plural AI proxy`
+}
+
+const attachPlanLabel = (agent: DevboxAgentType) => {
+  const provider = AGENT_PROVIDER[agent]
+  return `Attach ${provider ? PROVIDER_PLAN[provider] : `${agentLabel(agent)} plan`}`
 }
 
 const RESOURCE_ICONS = {
@@ -195,7 +204,9 @@ export function DevboxInstanceHeader({
   const switchBilling = useSwitchBilling()
   const { me } = useLogin()
   const owner = !!me?.id && me.id === instance.user?.id
-  const { credentials } = useAgentCredentials()
+  const credentialsApi = useAgentCredentials()
+  const { credentials } = credentialsApi
+  const [attaching, setAttaching] = useState<Nullable<DevboxAgentType>>(null)
   const allowsSubscriptions = useWorkbenchAllowsSubscriptions(
     owner ? instance.workbench?.id : null
   )
@@ -322,12 +333,26 @@ export function DevboxInstanceHeader({
           allowsSubscriptions
         )
       : []
+  // the workbench allows a plan the owner hasn't linked yet: set it up from here rather than hunting for the profile
+  const attachable =
+    owner && live && !credentialsApi.loading
+      ? attachablePlans(
+          instance,
+          linkedAgentsFrom(credentials),
+          allowsSubscriptions
+        )
+      : []
   const mainActions = (
     [
       ...switches.map(({ agent, to }) => ({
         key: `${BILLING_KEY}${agent}`,
         label: billingSwitchLabel(agent, to),
         icon: <ArrowRightIcon size={ICON_FRAME_ICON_SIZE.small} />,
+      })),
+      ...attachable.map((agent) => ({
+        key: `${ATTACH_KEY}${agent}`,
+        label: attachPlanLabel(agent),
+        icon: <PlusIcon size={ICON_FRAME_ICON_SIZE.small} />,
       })),
       live && {
         key: AWAKE_MENU_KEY,
@@ -455,6 +480,10 @@ export function DevboxInstanceHeader({
                 (s) => `${BILLING_KEY}${s.agent}` === key
               )
               if (sw) setSwitching(sw)
+              const attach = attachable.find(
+                (agent) => `${ATTACH_KEY}${agent}` === key
+              )
+              if (attach) setAttaching(attach)
             }}
           />
         )}
@@ -491,6 +520,12 @@ export function DevboxInstanceHeader({
             .catch(onError)
             .then(() => setSwitchLoading(false))
         }}
+      />
+      <DevboxAttachPlanModal
+        instanceId={instance.id}
+        agent={attaching}
+        api={credentialsApi}
+        onClose={() => setAttaching(null)}
       />
       {keepAwakeActions.modal}
       {snapshotOpen && (

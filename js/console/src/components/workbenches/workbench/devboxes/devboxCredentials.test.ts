@@ -4,7 +4,7 @@ import {
   DevboxBillingMode,
 } from 'generated/graphql'
 import { describe, expect, it } from 'vitest'
-import { billingSwitches } from './devboxCredentials'
+import { attachablePlans, billingSwitches } from './devboxCredentials'
 
 const agent = (type: DevboxAgentType) => ({ type }) as DevboxAgentFragment
 const devbox = {
@@ -43,5 +43,31 @@ describe('billingSwitches', () => {
     expect(billingSwitches(instance, [], false)).toEqual([
       { agent: DevboxAgentType.Codex, to: 'proxy' },
     ])
+  })
+})
+
+describe('attachablePlans', () => {
+  it('offers to attach a plan the workbench allows but the owner has not linked', () => {
+    expect(attachablePlans({ devbox }, [], true)).toEqual([
+      DevboxAgentType.Claude,
+      DevboxAgentType.Codex,
+    ])
+    expect(attachablePlans({ devbox }, [DevboxAgentType.Claude], true)).toEqual(
+      [DevboxAgentType.Codex]
+    )
+  })
+
+  it('offers nothing when the workbench disallows plans, or the agent is already on one', () => {
+    expect(attachablePlans({ devbox }, [], false)).toEqual([])
+    const instance = {
+      devbox,
+      agentBilling: [
+        {
+          agent: DevboxAgentType.Claude,
+          billing: DevboxBillingMode.Subscription,
+        },
+      ],
+    }
+    expect(attachablePlans(instance, [], true)).toEqual([DevboxAgentType.Codex])
   })
 })
