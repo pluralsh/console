@@ -5824,6 +5824,14 @@
   publisher: eks
 - name: chainguard_aws-ebs-csi-driver-fips
   versions:
+  - version: v2.69.10000020261203-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
   - version: v2.68.10001020261130-eksbuild.1
     compatibilities:
     - '1.37'
@@ -6087,6 +6095,15 @@
   publisher: Chainguard
 - name: chainguard_aws-efs-csi-driver-fips
   versions:
+  - version: v5.0.10000020261203-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
   - version: v4.6.10000020261129-eksbuild.1
     compatibilities:
     - '1.37'
@@ -6733,6 +6750,11 @@
   publisher: Chainguard
 - name: chainguard_coredns-fips
   versions:
+  - version: v1.50.10008020261204-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
   - version: v1.50.10008020261201-eksbuild.1
     compatibilities:
     - '1.37'
