@@ -256,6 +256,10 @@ func (m *Manager) startConn(ctx context.Context, launch *devboxv1.AgentLaunch, b
 		"fs":          map[string]any{"readTextFile": true, "writeTextFile": true},
 		"terminal":    true,
 		"elicitation": map[string]any{"form": map[string]any{}, "url": map[string]any{}},
+		// Zed's terminal extension: a command's output streams as _meta.terminal_output_delta on its tool call
+		// (metaTerminalLocked). codex-acp needs it said outright: it takes the native subagent advertisement as
+		// JetBrains AIR, which gets no command output at all unless the client declares a channel for it.
+		"_meta": map[string]any{acp.TerminalOutputDeltaCap: true},
 	}
 	if spec.NativeSubagents {
 		acp.AdvertiseNativeSubagents(clientCaps)

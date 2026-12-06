@@ -9,15 +9,25 @@ const (
 	SubagentStateUpdate = "subagent_state_update"
 )
 
+// TerminalOutputDeltaCap is the client capability (in _meta) asking agents to stream a command's output as
+// terminal_output_delta chunks in its tool call's _meta.
+const TerminalOutputDeltaCap = "terminal_output_delta"
+
 // AdvertiseNativeSubagents adds the client capabilities that switch native subagent sessions on: the draft
 // `subagents` capability, and the JetBrains AIR `_meta` extension. claude-agent-acp and codex-acp check either, but
 // their ACP SDK drops capability fields it doesn't know (`subagents` among them) before they look. The AIR extension
 // also asks for `asyncTasks`, the lifecycle of background commands (see AsyncTaskSpawned).
 func AdvertiseNativeSubagents(caps map[string]any) {
 	caps["subagents"] = map[string]any{}
-	caps["_meta"] = map[string]any{"jetbrains": map[string]any{"air": map[string]any{
+	// merged into _meta, which carries other client capabilities (terminal_output_delta)
+	meta, _ := caps["_meta"].(map[string]any)
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta["jetbrains"] = map[string]any{"air": map[string]any{
 		"version": 1, "capabilities": []any{"nativeSubagentSessions", "asyncTasks"},
-	}}}
+	}}
+	caps["_meta"] = meta
 }
 
 // SubagentSpawnPrefix prefixes the ID of the parent's session message that marks where a native subagent started.
