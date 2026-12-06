@@ -12,15 +12,20 @@ set -euo pipefail
 
 [ "$#" -gt 0 ] || { echo "usage: $0 rendered.yaml [more.yaml ...]" >&2; exit 2; }
 
-# Each offender prints as "<file> <Kind>/<name> <container>".
+# Each offender prints as "<Kind>/<name> <container>". The filter avoids `if`/`elif`, which older yq releases (the
+# runner's, not ours to pin) can't parse, and `+` on arrays, which drops operands there: every source of containers (a
+# pod template's, a CronJob's, the Cluster's single one) is its own stream, and `//` and `select` stand in for the
+# conditionals.
 FILTER='
   select(.kind == "Deployment" or .kind == "DaemonSet" or .kind == "StatefulSet" or .kind == "Job" or .kind == "CronJob" or .kind == "Cluster") |
   (.kind + "/" + .metadata.name) as $object |
   (
-    if .kind == "Cluster" then [{"name": "postgres", "resources": .spec.resources}]
-    elif .kind == "CronJob" then ((.spec.jobTemplate.spec.template.spec.initContainers // []) + .spec.jobTemplate.spec.template.spec.containers)
-    else ((.spec.template.spec.initContainers // []) + .spec.template.spec.containers) end
-  )[] |
+    (.spec.template.spec.initContainers // [])[],
+    (.spec.template.spec.containers // [])[],
+    (.spec.jobTemplate.spec.template.spec.initContainers // [])[],
+    (.spec.jobTemplate.spec.template.spec.containers // [])[],
+    (select(.kind == "Cluster") | {"name": "postgres", "resources": .spec.resources})
+  ) |
   select((.resources.requests.cpu // "") == "" or (.resources.requests.memory // "") == "") |
   $object + " " + .name
 '
