@@ -1,3 +1,4 @@
+import { isEmpty } from 'lodash'
 import {
   DevboxContentBlockFragment,
   DevboxContentBlockType,
@@ -516,6 +517,38 @@ export function patchEntity(
   }
 }
 
+// the daemon's acp.TerminalOutputLimit
+export const TERMINAL_OUTPUT_LIMIT = 1 << 20
+
+const toolCallText = (c: Nullable<ToolCallContentList[number]>) =>
+  c?.__typename === 'DevboxToolCallBlock' &&
+  c.content?.__typename === 'DevboxTextContent' &&
+  isEmpty(c.content.annotations)
+    ? c.content
+    : null
+
+// appends a piece of tool call content, merging streamed text into the text before it as the daemon does, so the
+// live view reads the same as the settled copy instead of a line per chunk
+type ToolCallContentList = NonNullable<
+  NonNullable<DevboxEntityFragment['toolCall']>['content']
+>
+
+function appendToolCallContent(
+  content: ToolCallContentList,
+  item: DevboxToolCallContent
+): ToolCallContentList {
+  const last = toolCallText(content[content.length - 1])
+  const next = toolCallText(item)
+  if (!last || !next) return [...content, item]
+  return [
+    ...content.slice(0, -1),
+    {
+      ...(content[content.length - 1] as DevboxToolCallContent),
+      content: { ...last, text: `${last.text ?? ''}${next.text ?? ''}` },
+    } as ToolCallContentList[number],
+  ]
+}
+
 // a chunk: message content (one block or several), or terminal output
 export function appendToEntity(
   entity: DevboxEntityFragment,
@@ -523,11 +556,16 @@ export function appendToEntity(
 ): DevboxEntityFragment {
   if (entity.type === DevboxEntityType.Terminal) {
     const text = (chunk.output ?? chunk.data ?? chunk.text ?? '') as string
+    const output = `${entity.terminal?.output ?? ''}${text}`
+    // the daemon keeps a terminal's last TERMINAL_OUTPUT_LIMIT bytes; so does the live view, or a command that never
+    // pauses grows it without bound until it settles
+    const capped = output.length > TERMINAL_OUTPUT_LIMIT
     return {
       ...entity,
       terminal: {
         ...entity.terminal,
-        output: `${entity.terminal?.output ?? ''}${text}`,
+        output: capped ? output.slice(-TERMINAL_OUTPUT_LIMIT) : output,
+        ...(capped ? { truncated: true } : {}),
       },
     }
   }
@@ -539,10 +577,10 @@ export function appendToEntity(
       ...entity,
       toolCall: {
         ...entity.toolCall,
-        content: [
-          ...(entity.toolCall?.content ?? []),
-          acpToolCallContent(chunk.content),
-        ],
+        content: appendToolCallContent(
+          entity.toolCall?.content ?? [],
+          acpToolCallContent(chunk.content)
+        ),
       },
     }
   }

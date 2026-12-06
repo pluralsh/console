@@ -135,11 +135,16 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
     ...defaultStartValues(
       box,
       data?.workbench?.configuration?.coding?.repositories,
-      usePlans
-        ? Object.fromEntries(
-            plans.covered.map((a) => [a, 'subscription' as const])
-          )
-        : {}
+      // explicit either way: with no entry the server falls back to the plan marked default, so switching it off
+      // has to say proxy
+      Object.fromEntries(
+        allowsSubscriptions
+          ? plans.covered.map((a) => [
+              a,
+              usePlans ? ('subscription' as const) : ('proxy' as const),
+            ])
+          : []
+      )
     ),
     snapshotId: snapshot?.id,
   }
