@@ -364,11 +364,17 @@ export function LinkChatGpt({ api, onLinked, bare }: LinkFormProps) {
             so a shared login signs one side out.
           </Callout>
           <Code language="sh">
-            {`export CODEX_HOME="$(mktemp -d)"
+            {`# a throwaway login folder in your home directory, so this login isn't your laptop's
+export CODEX_HOME="$HOME/codex-plural-login"
+mkdir -p "$CODEX_HOME"
 printf 'cli_auth_credentials_store = "file"\\n' > "$CODEX_HOME/config.toml"
-codex login   # or: codex login --device-auth
-# upload $CODEX_HOME/auth.json, then: rm -rf "$CODEX_HOME"`}
+codex login   # or: codex login --device-auth`}
           </Code>
+          <CaptionP $color="text-light">
+            Then drop <b>codex-plural-login/auth.json</b> from your home folder
+            below (in Finder, ⌘⇧H opens your home folder). Once it's linked,
+            delete the folder: <code>rm -rf ~/codex-plural-login</code>
+          </CaptionP>
           <FormField
             label="auth.json"
             error={!!authJson && !!invalid}

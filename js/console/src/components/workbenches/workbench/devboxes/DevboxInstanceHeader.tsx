@@ -176,8 +176,31 @@ const withTooltip = (
     node
   )
 
+// the plan badges to show: a box with several agents shows only the current one's billing (when it's known), so a
+// Codex session never shows a Claude plan
+export function billingBadges(
+  instance: Pick<
+    DevboxInstanceFragment,
+    'agentBilling' | 'agentConnections' | 'user'
+  >,
+  agent?: Nullable<DevboxAgentType>
+): string[] {
+  const billing = (instance.agentBilling ?? []).filter(isNonNullable)
+  return (
+    billing.length
+      ? billing
+      : (instance.agentConnections ?? [])
+          .filter(isNonNullable)
+          .map((c) => ({ agent: c.agent, billing: toBillingMode(c.billing) }))
+  )
+    .filter((b) => !agent || b.agent === agent)
+    .map((b) => billingBadgeLabel(b, instance.user?.name))
+    .filter(isNonNullable)
+}
+
 export function DevboxInstanceHeader({
   instance,
+  agent,
   maxDeferralSeconds,
   now,
   onResume,
@@ -187,6 +210,8 @@ export function DevboxInstanceHeader({
   onToggleSummary,
 }: {
   instance: DevboxInstanceFragment
+  /** the agent being worked with (the open thread's, or the new session's): its plan and switches are the ones shown */
+  agent?: Nullable<DevboxAgentType>
   maxDeferralSeconds: number
   now: Date
   onResume: () => void
@@ -226,16 +251,8 @@ export function DevboxInstanceHeader({
     onCompleted: () => setStopOpen(false),
   })
 
-  const billing = (instance.agentBilling ?? []).filter(isNonNullable)
-  const badges = (
-    billing.length
-      ? billing
-      : (instance.agentConnections ?? [])
-          .filter(isNonNullable)
-          .map((c) => ({ agent: c.agent, billing: toBillingMode(c.billing) }))
-  )
-    .map((b) => billingBadgeLabel(b, instance.user?.name))
-    .filter(isNonNullable)
+  const forAgent = (a: Nullable<DevboxAgentType>) => !agent || a === agent
+  const badges = billingBadges(instance, agent)
 
   const box = instance.devbox
   const cluster = box?.cluster
@@ -331,7 +348,7 @@ export function DevboxInstanceHeader({
           instance,
           linkedAgentsFrom(credentials),
           allowsSubscriptions
-        )
+        ).filter((sw) => forAgent(sw.agent))
       : []
   // the workbench allows a plan the owner hasn't linked yet: set it up from here rather than hunting for the profile
   const attachable =
@@ -340,7 +357,7 @@ export function DevboxInstanceHeader({
           instance,
           linkedAgentsFrom(credentials),
           allowsSubscriptions
-        )
+        ).filter(forAgent)
       : []
   const mainActions = (
     [
