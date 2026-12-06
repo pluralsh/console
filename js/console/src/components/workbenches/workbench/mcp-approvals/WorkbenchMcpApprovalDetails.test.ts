@@ -32,6 +32,22 @@ describe('mcpApprovalPollInterval', () => {
     ).toBeGreaterThan(0)
   })
 
+  it('stops for a thread-backed approval that expired or failed to deliver', () => {
+    expect(
+      mcpApprovalPollInterval({
+        status: WorkbenchMcpApprovalStatus.Expired,
+        thread,
+      })
+    ).toBe(0)
+    expect(
+      mcpApprovalPollInterval({
+        status: WorkbenchMcpApprovalStatus.Denied,
+        thread,
+        deliveryError: 'the thread is closed',
+      })
+    ).toBe(0)
+  })
+
   it('stops once an approval without a thread is settled', () => {
     expect(
       mcpApprovalPollInterval({

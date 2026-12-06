@@ -1020,6 +1020,7 @@ defmodule Console.GraphQl.Deployments.Workbench do
     field :error,       :string, description: "why the approved call failed, if it did"
     field :executed_at, :datetime, description: "when console finished running the approved call"
     field :delivered_at, :datetime, description: "when the outcome reached the caller"
+    field :delivery_error, :string, description: "why the outcome couldn't be delivered to the devbox thread, if it couldn't"
     field :decided_at,  :datetime, description: "when the approval was decided"
     field :expires_at,  :datetime, description: "when a pending approval expires"
 

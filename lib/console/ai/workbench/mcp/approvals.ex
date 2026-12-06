@@ -25,7 +25,7 @@ defmodule Console.AI.Workbench.MCP.Approvals do
   alias Console.Deployments.Policies
   alias Console.Devboxes.Threads
   alias Console.AI.Workbench.MCP.Approvals.Executor
-  alias Console.Schema.{DevboxInstanceSession, User, Workbench, WorkbenchMcpApproval}
+  alias Console.Schema.{DevboxInstance, DevboxInstanceSession, User, Workbench, WorkbenchMcpApproval}
 
   # an MCP client with no thread to wake can only be answered while it waits
   @ttl :timer.minutes(10)
@@ -36,6 +36,8 @@ defmodule Console.AI.Workbench.MCP.Approvals do
   defp handoff_delay(), do: Console.conf(:mcp_approval_handoff, @handoff)
   # an approved call that hasn't recorded an outcome by now was cut off (a pod exec runs for up to 30 minutes)
   @interrupted :timer.minutes(45)
+  # thread deliveries the sweep retries, once a minute, before giving up
+  @max_delivery_attempts 30
 
   @url_pattern ~r"/workbenches/[0-9a-fA-F-]{36}/mcp-approvals/([0-9a-fA-F-]{36})"
   @elicitation_prefix "plural-approval:"
@@ -230,6 +232,8 @@ defmodule Console.AI.Workbench.MCP.Approvals do
 
   # the waiting MCP call takes the outcome if it's still there; otherwise the thread gets it.  without a thread the
   # outcome just stays on the approval
+  # an expiry isn't worth waking a box for: the agent was told up front that an expired approval sends nothing
+  defp outcome_ready(%WorkbenchMcpApproval{status: :expired} = approval), do: publish(approval, :outcome)
   defp outcome_ready(%WorkbenchMcpApproval{session_id: sid} = approval) when is_binary(sid) do
     publish(approval, :outcome)
     Task.Supervisor.start_child(Console.AI.TaskSupervisor, fn ->
@@ -333,23 +337,50 @@ defmodule Console.AI.Workbench.MCP.Approvals do
     |> execute(extract: :async)
     |> case do
       {:ok, %WorkbenchMcpApproval{delivery: :async, delivered_at: nil} = approval} ->
-        if outcome?(approval), do: deliver(approval), else: {:ok, approval}
+        if deliverable?(approval), do: deliver(approval), else: {:ok, approval}
       res -> res
     end
   end
 
-  # the box dedupes prompts by id, so a delivery retried after a crash isn't taken twice
+  # the box dedupes prompts by id, so a delivery retried after a crash isn't taken twice.  a thread that's closed or a
+  # box that's ended will never take it, so those stop the retries at once; anything else is retried by the sweep up
+  # to @max_delivery_attempts times
   defp deliver(%WorkbenchMcpApproval{} = approval) do
     %{user: user} = approval = Repo.preload(approval, [:user, :approver])
-    with {:ok, thread} <- root_thread(approval.session_id),
+    with {:ok, thread} <- reachable_thread(approval.session_id),
          {:ok, _} <- Threads.send_prompt(thread.id, outcome_prompt(approval), user, [], prompt_id: approval.id) do
       approval
-      |> WorkbenchMcpApproval.delivery_changeset(%{delivered_at: DateTime.utc_now()})
+      |> WorkbenchMcpApproval.delivery_changeset(%{delivered_at: DateTime.utc_now(), delivery_error: nil})
       |> Repo.update()
     else
-      err ->
-        Logger.warning("couldn't deliver mcp approval #{approval.id} to its thread: #{inspect(err)}")
-        err
+      {:gone, reason} -> delivery_failed(approval, reason, @max_delivery_attempts)
+      err -> delivery_failed(approval, error_message(err), approval.delivery_attempts + 1)
+    end
+  end
+
+  defp delivery_failed(%WorkbenchMcpApproval{id: id}, reason, attempts) do
+    Logger.warning("couldn't deliver mcp approval #{id} to its thread (attempt #{attempts}): #{reason}")
+    get!(id)
+    |> WorkbenchMcpApproval.delivery_changeset(%{delivery_attempts: min(attempts, @max_delivery_attempts), delivery_error: reason})
+    |> Repo.update()
+    {:error, reason}
+  end
+
+  defp error_message({:error, msg}) when is_binary(msg), do: msg
+  defp error_message({:error, err}), do: inspect(err)
+  defp error_message(err), do: inspect(err)
+
+  # the root thread a prompt can reach, unless it or its box is gone for good
+  defp reachable_thread(id) do
+    with {:ok, %DevboxInstanceSession{status: status} = thread} when status in ~w(active waiting)a <- root_thread(id),
+         %DevboxInstanceSession{instance: %DevboxInstance{status: inst_status}} <- Repo.preload(thread, [:instance]),
+         false <- DevboxInstance.terminal?(inst_status) do
+      {:ok, thread}
+    else
+      {:ok, %DevboxInstanceSession{status: status}} -> {:gone, "the thread is #{status}"}
+      true -> {:gone, "the devbox instance has ended"}
+      {:error, msg} -> {:gone, msg}
+      _ -> {:gone, "the thread's devbox instance is gone"}
     end
   end
 
@@ -362,8 +393,8 @@ defmodule Console.AI.Workbench.MCP.Approvals do
   end
 
   @doc """
-  Expires approvals past their deadline, records approved calls that never finished as failed, and retries outcomes
-  that haven't reached their thread.
+  Expires approvals past their deadline (silently: an expiry isn't delivered), records approved calls that never
+  finished as failed, and retries outcomes that haven't reached their thread, a bounded number of times.
   """
   @spec sweep() :: :ok
   def sweep() do
@@ -380,7 +411,8 @@ defmodule Console.AI.Workbench.MCP.Approvals do
     stale = DateTime.add(DateTime.utc_now(), -handoff_delay() * 3, :millisecond)
     WorkbenchMcpApproval
     |> where([a], is_nil(a.delivered_at) and not is_nil(a.session_id) and a.updated_at < ^stale)
-    |> where([a], a.status in ^[:denied, :expired] or not is_nil(a.executed_at))
+    |> where([a], a.delivery_attempts < ^@max_delivery_attempts)
+    |> where([a], a.status == ^:denied or (a.status == ^:approved and not is_nil(a.executed_at)))
     |> Repo.all()
     |> Enum.each(&handoff(&1.id))
   end
@@ -414,6 +446,10 @@ defmodule Console.AI.Workbench.MCP.Approvals do
   end
   defp pending(%WorkbenchMcpApproval{status: status}), do: {:error, "this approval was already #{status}"}
 
+  # an outcome the thread should hear about: anything but an expiry
+  defp deliverable?(%WorkbenchMcpApproval{status: :expired}), do: false
+  defp deliverable?(approval), do: outcome?(approval)
+
   defp outcome?(%WorkbenchMcpApproval{status: status}) when status in ~w(denied expired)a, do: true
   defp outcome?(%WorkbenchMcpApproval{executed_at: %DateTime{}}), do: true
   defp outcome?(_), do: false
@@ -427,7 +463,8 @@ defmodule Console.AI.Workbench.MCP.Approvals do
     """
     This action is waiting for the user's approval in Plural (#{url(approval)}) and hasn't run yet.  Once the user \
     decides, Plural runs it and sends the outcome to this thread as a new message, so don't call it again: end your \
-    turn or carry on with other work.
+    turn or carry on with other work.  If nobody decides within #{div(ttl(approval), :timer.hours(1))} hours it \
+    expires without running, and no message is sent.
     """
     |> String.trim()
   end

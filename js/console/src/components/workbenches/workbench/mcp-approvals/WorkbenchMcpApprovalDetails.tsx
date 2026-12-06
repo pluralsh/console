@@ -41,13 +41,17 @@ export const isMcpApprovalRunning = (
 type PolledApproval = Pick<
   WorkbenchMcpApprovalFragment,
   'status' | 'executedAt' | 'deliveredAt' | 'thread'
->
+> &
+  Partial<Pick<WorkbenchMcpApprovalFragment, 'deliveryError'>>
 
 // a thread-backed approval's outcome reaches the thread after it's decided or run (the handoff waits on the MCP call
-// first), so it isn't settled until it's delivered
+// first), so it isn't settled until it's delivered.  an expiry is never delivered, and once delivery has failed the
+// card shows why rather than waiting on the retries
 const isMcpApprovalDelivering = (approval: Nullable<PolledApproval>) =>
   !!approval?.thread &&
   !approval.deliveredAt &&
+  !approval.deliveryError &&
+  approval.status !== WorkbenchMcpApprovalStatus.Expired &&
   !isMcpApprovalPending(approval) &&
   !isMcpApprovalRunning(approval)
 
@@ -125,7 +129,13 @@ export function McpApprovalOutcome({
 }: {
   approval: Pick<
     WorkbenchMcpApprovalFragment,
-    'status' | 'executedAt' | 'result' | 'error' | 'delivery' | 'deliveredAt'
+    | 'status'
+    | 'executedAt'
+    | 'result'
+    | 'error'
+    | 'delivery'
+    | 'deliveredAt'
+    | 'deliveryError'
   >
   maxHeight?: number
 }) {
@@ -156,6 +166,14 @@ export function McpApprovalOutcome({
       ) : (
         <CaptionP $color="text-xlight">The call returned no output</CaptionP>
       )}
+      {approval.delivery === WorkbenchMcpApprovalDelivery.Async &&
+        !approval.deliveredAt &&
+        approval.deliveryError && (
+          <CaptionP $color="text-warning-light">
+            Couldn't send the outcome to the devbox thread:{' '}
+            {approval.deliveryError}
+          </CaptionP>
+        )}
       {approval.delivery === WorkbenchMcpApprovalDelivery.Async &&
         approval.deliveredAt && (
           <CaptionP $color="text-xlight">

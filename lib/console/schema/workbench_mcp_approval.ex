@@ -8,7 +8,9 @@ defmodule Console.Schema.WorkbenchMcpApproval do
 
   Once approved, console runs the call itself and records its `result` or `error`.  `delivery` says who hands that
   outcome back: the MCP call still waiting on it (`inline`), or a prompt to the devbox thread once that call has given
-  up waiting (`async`).  `delivered_at` is claimed by whichever does, so it's delivered once.
+  up waiting (`async`).  `delivered_at` is claimed by whichever does, so it's delivered once.  A thread delivery that
+  fails is retried a bounded number of times (`delivery_attempts`), and not at all once the thread or its box is
+  gone; `delivery_error` says why it didn't land.  An expired approval is never delivered.
   """
   use Console.Schema.Base
   alias Console.Schema.{DevboxInstance, DevboxInstanceSession, User, Workbench, WorkbenchTool}
@@ -29,6 +31,8 @@ defmodule Console.Schema.WorkbenchMcpApproval do
     field :expires_at,     :utc_datetime_usec
     field :executed_at,    :utc_datetime_usec
     field :delivered_at,   :utc_datetime_usec
+    field :delivery_attempts, :integer, default: 0
+    field :delivery_error, :string
 
     belongs_to :workbench, Workbench
     belongs_to :user,      User
@@ -84,6 +88,6 @@ defmodule Console.Schema.WorkbenchMcpApproval do
   end
 
   def delivery_changeset(model, attrs \\ %{}) do
-    cast(model, attrs, ~w(delivery delivered_at)a)
+    cast(model, attrs, ~w(delivery delivered_at delivery_attempts delivery_error)a)
   end
 end

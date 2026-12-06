@@ -6815,6 +6815,9 @@ type WorkbenchMcpApproval {
   "when the outcome reached the caller"
   deliveredAt: DateTime
 
+  "why the outcome couldn't be delivered to the devbox thread, if it couldn't"
+  deliveryError: String
+
   "when the approval was decided"
   decidedAt: DateTime
 

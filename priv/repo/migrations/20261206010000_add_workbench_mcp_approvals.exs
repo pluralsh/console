@@ -22,6 +22,8 @@ defmodule Console.Repo.Migrations.AddWorkbenchMcpApprovals do
       add :expires_at,     :utc_datetime_usec
       add :executed_at,    :utc_datetime_usec
       add :delivered_at,   :utc_datetime_usec
+      add :delivery_attempts, :integer, default: 0, null: false
+      add :delivery_error, :text
 
       timestamps()
     end

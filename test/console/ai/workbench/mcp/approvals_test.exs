@@ -130,6 +130,78 @@ defmodule Console.AI.Workbench.MCP.ApprovalsTest do
     end
   end
 
+  describe "thread delivery" do
+    test "an expired approval isn't sent to its thread" do
+      thread = owned_thread()
+      approval = approval(thread.instance.workbench, session_id: thread.id, instance_id: thread.instance_id, user: thread.user)
+      {:pending, msg} = Approvals.await_outcome(approval, 50)
+      assert msg =~ "expires without running, and no message is sent"
+      approval |> Ecto.Changeset.change(expires_at: Timex.now() |> Timex.shift(seconds: -1)) |> Console.Repo.update!()
+      reject(Control.Test, :send_prompt, 5)
+
+      Approvals.sweep()
+      Process.sleep(300)
+      Approvals.sweep()
+
+      approval = reload(approval)
+      assert approval.status == :expired
+      refute approval.delivered_at
+    end
+
+    test "it stops at once when the thread is closed" do
+      thread = owned_thread()
+      approval = approval(thread.instance.workbench, session_id: thread.id, instance_id: thread.instance_id, user: thread.user)
+      {:pending, _} = Approvals.await_outcome(approval, 50)
+      thread |> Ecto.Changeset.change(status: :closed) |> Console.Repo.update!()
+      reject(Control.Test, :send_prompt, 5)
+
+      {:ok, _} = Approvals.deny(approval.id, admin_user())
+
+      approval = eventually(fn -> reload(approval) |> then(& &1.delivery_error && &1) end)
+      assert approval.delivery_error =~ "closed"
+      assert approval.delivery_attempts == 30
+      refute approval.delivered_at
+
+      # the sweep doesn't pick it up again
+      approval |> Ecto.Changeset.change(updated_at: Timex.now() |> Timex.shift(minutes: -10)) |> Console.Repo.update!()
+      Approvals.sweep()
+      assert reload(approval).delivery_attempts == 30
+    end
+
+    test "it stops when the instance has ended" do
+      thread = owned_thread()
+      approval = approval(thread.instance.workbench, session_id: thread.id, instance_id: thread.instance_id, user: thread.user)
+      {:pending, _} = Approvals.await_outcome(approval, 50)
+      thread.instance |> Ecto.Changeset.change(status: :completed) |> Console.Repo.update!()
+      reject(Control.Test, :send_prompt, 5)
+
+      {:ok, _} = Approvals.deny(approval.id, admin_user())
+
+      approval = eventually(fn -> reload(approval) |> then(& &1.delivery_error && &1) end)
+      assert approval.delivery_error =~ "ended"
+      assert approval.delivery_attempts == 30
+    end
+
+    test "a failed delivery is retried by the sweep, a bounded number of times" do
+      thread = owned_thread()
+      approval = approval(thread.instance.workbench, session_id: thread.id, instance_id: thread.instance_id, user: thread.user)
+      {:pending, _} = Approvals.await_outcome(approval, 50)
+      stub(Control.Test, :send_prompt, fn _, _, _, _, _ -> {:error, "box unreachable"} end)
+
+      {:ok, _} = Approvals.deny(approval.id, admin_user())
+      approval = eventually(fn -> reload(approval) |> then(& &1.delivery_attempts == 1 && &1) end)
+      assert approval.delivery_error =~ "unreachable"
+
+      approval |> Ecto.Changeset.change(updated_at: Timex.now() |> Timex.shift(minutes: -10)) |> Console.Repo.update!()
+      Approvals.sweep()
+      assert reload(approval).delivery_attempts == 2
+
+      approval |> Ecto.Changeset.change(delivery_attempts: 30, updated_at: Timex.now() |> Timex.shift(minutes: -10)) |> Console.Repo.update!()
+      Approvals.sweep()
+      assert reload(approval).delivery_attempts == 30
+    end
+  end
+
   describe "#elicitation_reply/4" do
     test "an accepted approve from the session that asked approves it as that user" do
       user = insert(:user)

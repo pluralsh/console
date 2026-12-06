@@ -2268,6 +2268,7 @@ fragment WorkbenchMcpApproval on WorkbenchMcpApproval {
   expiresAt
   executedAt
   deliveredAt
+  deliveryError
   insertedAt
   updatedAt
   workbench {

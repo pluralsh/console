@@ -7303,6 +7303,7 @@ export const WorkbenchMcpApprovalFragmentDoc = /*#__PURE__*/ gql`
   expiresAt
   executedAt
   deliveredAt
+  deliveryError
   insertedAt
   updatedAt
   workbench {
