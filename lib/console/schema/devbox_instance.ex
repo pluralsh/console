@@ -79,7 +79,7 @@ defmodule Console.Schema.DevboxInstance do
       :cluster
     ]
 
-    @ops ~w(append patch notice state settle pull_request)a
+    @ops ~w(append patch notice state settle pull_request resync)a
 
     @spec new(map, Console.Schema.Cluster.t | nil) :: t
     def new(attrs, cluster) do

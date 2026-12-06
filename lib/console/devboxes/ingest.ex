@@ -699,7 +699,9 @@ defmodule Console.Devboxes.Ingest do
     |> Enum.group_by(& &1.instance_id)
     |> Enum.each(fn {id, deltas} ->
       case owned(id, cluster) do
-        {:ok, _} -> DeltaPublisher.publish(id, deltas, &publish_delta(&1, cluster, source))
+        {:ok, _} ->
+          DeltaPublisher.publish(id, deltas, &publish_delta(&1, cluster, source),
+                                 &publish_delta(%{instance_id: id, session_id: &1, op: :resync}, cluster, source))
         _ -> Logger.info("dropping #{length(deltas)} devbox deltas for instance #{id} not owned by cluster #{cluster.id}")
       end
     end)
