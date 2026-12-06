@@ -78,6 +78,7 @@ defmodule Console.Application do
       Console.Deployments.Compatibilities.CloudAddOns,
       Console.Buffers.Supervisor,
       {Absinthe.Subscription, ConsoleWeb.Endpoint},
+      Console.Devboxes.DeltaPublisher,
       Console.Cached.Supervisor,
       Console.Plural.Pinger,
       Console.Otel.MetricsExporter,

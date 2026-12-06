@@ -13,11 +13,17 @@ const maxTimelinePage = 1000
 
 // writeTranscriptLocked writes the settled revisions buffered since the last flush. On failure they stay buffered
 // (and in timelines) for the next flush.
+// writeTranscriptLocked writes every revision not yet in the transcript, including what a concurrent Flush is
+// writing (the transcript keeps the newest revision of an entity, so the two may land in either order), for a
+// caller that needs the transcript complete now.
 func (m *Manager) writeTranscriptLocked() {
-	if len(m.unwritten) == 0 {
+	if len(m.unwritten) == 0 && len(m.inflight) == 0 {
 		return
 	}
-	batch := make([]*devboxv1.AcpEntity, 0, len(m.unwritten))
+	batch := make([]*devboxv1.AcpEntity, 0, len(m.unwritten)+len(m.inflight))
+	for _, e := range m.inflight {
+		batch = append(batch, e)
+	}
 	for _, e := range m.unwritten {
 		batch = append(batch, e)
 	}
@@ -42,9 +48,11 @@ func (m *Manager) Timeline(ctx context.Context, req *devboxv1.GetTimelineRequest
 
 	m.mu.Lock()
 	var overlay []*devboxv1.AcpEntity
-	for k, e := range m.unwritten {
-		if k.session == sessionID {
-			overlay = append(overlay, e)
+	for _, pending := range []map[entityRef]*devboxv1.AcpEntity{m.inflight, m.unwritten} {
+		for k, e := range pending {
+			if k.session == sessionID {
+				overlay = append(overlay, e)
+			}
 		}
 	}
 	if s := m.sessions[sessionID]; s != nil {

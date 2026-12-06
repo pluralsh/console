@@ -1086,6 +1086,9 @@ func (m *Manager) StopAgents(match func(devboxv1.AgentType, devboxv1.BillingMode
 // as a new instance, whose console has none of the old instance's threads. Agent-side sessions stay importable.
 func (m *Manager) Forget() {
 	m.StopAgents(func(devboxv1.AgentType, devboxv1.BillingMode) bool { return true })
+	// no Flush may write the old instance's entities or state after the reset below
+	m.ioMu.Lock()
+	defer m.ioMu.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, t := range m.threads {
@@ -1101,6 +1104,7 @@ func (m *Manager) Forget() {
 	m.running = 0
 	m.lastAgg = ""
 	m.unwritten = map[entityRef]*devboxv1.AcpEntity{}
+	m.inflight = nil
 	if err := m.opts.Transcript.Reset(m.ctx); err != nil {
 		m.log.Error("resetting transcript", "err", err)
 	}
