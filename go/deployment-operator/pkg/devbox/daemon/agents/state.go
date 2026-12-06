@@ -262,6 +262,7 @@ type persistedSession struct {
 	Options      []acp.Object    `json:"options,omitempty"`
 	Synthetic    []string        `json:"synthetic,omitempty"`
 	Commands     json.RawMessage `json:"commands,omitempty"`
+	Usage        json.RawMessage `json:"usage,omitempty"`
 	CreatedAt    time.Time       `json:"createdAt"`
 	LastActivity time.Time       `json:"lastActivity"`
 }
@@ -351,6 +352,9 @@ func persistSession(s *session) *persistedSession {
 		}
 		ps.Commands, _ = json.Marshal(arr)
 	}
+	if s.usage != nil {
+		ps.Usage, _ = protojson.Marshal(s.usage)
+	}
 	return ps
 }
 
@@ -377,6 +381,12 @@ func restoreSession(ps *persistedSession) *session {
 					s.commands = append(s.commands, c)
 				}
 			}
+		}
+	}
+	if len(ps.Usage) > 0 {
+		u := &devboxv1.Usage{}
+		if protojson.Unmarshal(ps.Usage, u) == nil {
+			s.usage = u
 		}
 	}
 	return s
