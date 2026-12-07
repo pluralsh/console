@@ -35,9 +35,10 @@ export function CloudSetupChecklist() {
     markCloudConnected,
     onScmCreated,
     onWebhookDone,
+    dismissed,
+    dismiss,
   } = useCloudSetupSteps()
   const [collapsed, setCollapsed] = useCloudSetupFlag('cloud-setup-collapsed')
-  const [dismissed, setDismissed] = useCloudSetupFlag('cloud-setup-dismissed')
 
   if (!isCloud) return null
   if (cloudConnected && scmConnected && webhookDone) return null
@@ -67,7 +68,7 @@ export function CloudSetupChecklist() {
             <Button
               small
               tertiary
-              onClick={() => setDismissed(true)}
+              onClick={dismiss}
             >
               Dismiss
             </Button>

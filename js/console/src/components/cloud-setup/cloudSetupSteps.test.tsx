@@ -80,4 +80,20 @@ describe('useCloudSetupSteps', () => {
     act(() => result.current.onWebhookDone())
     expect(result.current.webhookDone).toBe(true)
   })
+
+  it('ends a pending webhook step when the card is dismissed', async () => {
+    localStorage.setItem('plural-cloud-setup-webhook-pending', 'true')
+    const { result } = renderHook(() => useCloudSetupSteps(), {
+      wrapper: wrapper([scmQuery(connection)]),
+    })
+    await waitFor(() => expect(result.current.scmConnected).toBe(true))
+    expect(result.current.webhookDone).toBe(false)
+
+    act(() => result.current.dismiss())
+
+    expect(result.current.dismissed).toBe(true)
+    expect(localStorage.getItem('plural-cloud-setup-webhook-pending')).toBe(
+      'false'
+    )
+  })
 })

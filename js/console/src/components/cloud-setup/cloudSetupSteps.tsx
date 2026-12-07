@@ -112,6 +112,7 @@ export function useCloudSetupSteps() {
   const { isCloud, cloudConnected, markCloudConnected } = useCloudSetupState()
   const [learnDone, setLearnDone] = useCloudSetupFlag('cloud-setup-learn-done')
   const [webhookPending, setWebhookPending] = useWebhookPendingFlag()
+  const [dismissed, setDismissed] = useCloudSetupFlag('cloud-setup-dismissed')
 
   const { data: scmData } = useScmConnectionQuery({
     variables: { name: PLURAL_SCM_CONNECTION },
@@ -167,6 +168,13 @@ export function useCloudSetupSteps() {
       setActiveStep(SetupStepKey.Webhook)
     },
     onWebhookDone: () => setWebhookPending(false),
+    dismissed,
+    // dismissing the card also ends a pending webhook step: with the card gone there'd be nothing left to
+    // finish it, and Home would keep showing the setup view for it
+    dismiss: () => {
+      setDismissed(true)
+      setWebhookPending(false)
+    },
   }
 }
 
