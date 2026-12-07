@@ -112,7 +112,7 @@ describe('WebhookSetupStep', () => {
         variableMatcher: ({ attributes }) =>
           attributes.type === ScmType.Github &&
           attributes.owner === 'acme' &&
-          attributes.hmac.length === 32,
+          attributes.hmac === 'my-secret',
         result: pointer,
       },
     ])
@@ -124,9 +124,17 @@ describe('WebhookSetupStep', () => {
     expect(onDone).not.toHaveBeenCalled()
     expect(screen.getByDisplayValue('acme')).toBeTruthy()
 
+    // a secret edited with stray spaces is saved, and shown, trimmed
+    fireEvent.change(screen.getByDisplayValue(/^[A-Za-z0-9]{32}$/), {
+      target: { value: '  my-secret  ' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
 
     expect(await screen.findByText(hook.url)).toBeTruthy()
+    // getByText normalizes whitespace, so compare the raw text
+    expect(
+      screen.getAllByText('my-secret', { normalizer: (text) => text })
+    ).toHaveLength(1)
     expect(pointer).toHaveBeenCalled()
     fireEvent.click(
       screen.getByRole('button', { name: "I've added the webhook" })

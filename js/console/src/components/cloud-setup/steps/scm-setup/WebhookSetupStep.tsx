@@ -189,7 +189,7 @@ function ManualWebhook({
         </Body1P>
         <ScmWebhookPointerDetails
           url={hook.url}
-          hmac={hmac}
+          hmac={hmac?.trim()}
         />
         <Flex justify="flex-end">
           <Button onClick={onDone}>I've added the webhook</Button>

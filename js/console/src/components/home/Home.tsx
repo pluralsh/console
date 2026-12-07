@@ -45,22 +45,38 @@ import {
 } from './GettingStarted.tsx'
 import { Body1BoldP } from 'components/utils/typography/Text.tsx'
 import { CloudSetupChecklist } from 'components/cloud-setup/CloudSetupChecklist.tsx'
-import { useCloudSetupState } from 'components/cloud-setup/cloudSetupSteps.tsx'
+import {
+  useCloudSetupState,
+  useWebhookPendingFlag,
+} from 'components/cloud-setup/cloudSetupSteps.tsx'
 
 const breadcrumbs: Breadcrumb[] = [{ label: 'home', url: '/' }]
+
+// Plural Cloud setup lives in a card on the clusters Home, so that view shows until the cloud is connected
+// (whatever the user's homepage), and while the webhook step that follows connecting source control is
+// unfinished, so a Flows or Workbenches homepage doesn't redirect it away.
+export const showsCloudSetup = ({
+  isCloud,
+  cloudConnected,
+  webhookPending,
+}: {
+  isCloud: boolean
+  cloudConnected: boolean
+  webhookPending: boolean
+}) => isCloud && (!cloudConnected || webhookPending)
 
 export function Home() {
   const { me } = useLogin()
   const isDeveloperPersona = useIsDeveloperPersona()
   const { isCloud, cloudConnected } = useCloudSetupState()
+  const [webhookPending] = useWebhookPendingFlag()
   const homepage =
     isDeveloperPersona || me?.homepage === Homepage.Flows
       ? Homepage.Flows
       : me?.homepage
 
-  // Plural Cloud setup lives in a card on the clusters Home, so show that view
-  // until the cloud is connected (whatever the user's homepage).
-  if (isCloud && !cloudConnected) return <HomeClusters />
+  if (showsCloudSetup({ isCloud, cloudConnected, webhookPending }))
+    return <HomeClusters />
   if (homepage === Homepage.Flows)
     return (
       <Navigate

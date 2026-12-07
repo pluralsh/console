@@ -52,32 +52,39 @@ export function useCloudSetupState() {
   }
 }
 
-// The "I've connected" flag is read by several mounted components (Home, the
-// checklist, ...), so it lives in a shared store rather than per-hook state.
-const CONNECTED_KEY = 'plural-cloud-setup-cloud-connected'
-const connectedListeners = new Set<() => void>()
-let previewConnected = false
+// Flags read by several mounted components (Home, the checklist, ...) live in a shared store rather than
+// per-hook state, so setting one updates them all.
+function createSharedFlag(key: string) {
+  const listeners = new Set<() => void>()
+  let preview = false
+  const read = () =>
+    PREVIEW_CLOUD_SETUP ? preview : localStorage.getItem(key) === 'true'
 
-const readConnected = () =>
-  PREVIEW_CLOUD_SETUP
-    ? previewConnected
-    : localStorage.getItem(CONNECTED_KEY) === 'true'
+  return function useSharedFlag(): [boolean, (value: boolean) => void] {
+    const value = useSyncExternalStore((cb) => {
+      listeners.add(cb)
+      return () => listeners.delete(cb)
+    }, read)
 
-function useCloudConnectedFlag(): [boolean, (value: boolean) => void] {
-  const value = useSyncExternalStore((cb) => {
-    connectedListeners.add(cb)
-    return () => connectedListeners.delete(cb)
-  }, readConnected)
-
-  return [
-    value,
-    (next) => {
-      if (PREVIEW_CLOUD_SETUP) previewConnected = next
-      else localStorage.setItem(CONNECTED_KEY, String(next))
-      connectedListeners.forEach((cb) => cb())
-    },
-  ]
+    return [
+      value,
+      (next) => {
+        if (PREVIEW_CLOUD_SETUP) preview = next
+        else localStorage.setItem(key, String(next))
+        listeners.forEach((cb) => cb())
+      },
+    ]
+  }
 }
+
+// "I've connected my cloud"
+const useCloudConnectedFlag = createSharedFlag(
+  'plural-cloud-setup-cloud-connected'
+)
+// set from creating the source control connection here until its webhook is made or skipped
+export const useWebhookPendingFlag = createSharedFlag(
+  'plural-cloud-setup-webhook-pending'
+)
 
 // in preview mode, keep flags in memory so a reload resets them
 export function useCloudSetupFlag(key: string, defaultValue = false) {
@@ -104,9 +111,7 @@ export type SetupStep = { key: SetupStepKey; label: string; done: boolean }
 export function useCloudSetupSteps() {
   const { isCloud, cloudConnected, markCloudConnected } = useCloudSetupState()
   const [learnDone, setLearnDone] = useCloudSetupFlag('cloud-setup-learn-done')
-  const [webhookPending, setWebhookPending] = useCloudSetupFlag(
-    'cloud-setup-webhook-pending'
-  )
+  const [webhookPending, setWebhookPending] = useWebhookPendingFlag()
 
   const { data: scmData } = useScmConnectionQuery({
     variables: { name: PLURAL_SCM_CONNECTION },
