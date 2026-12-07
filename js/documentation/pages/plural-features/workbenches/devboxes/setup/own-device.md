@@ -40,14 +40,14 @@ See the [k3s installation docs](https://docs.k3s.io/installation) for other ways
 
 ## Set up the project
 
-In Console's service catalog, open the `devbox-device` entry (category `ai`) and fill in the project's name, the default coding agent (devboxes offer all of `claude`, `codex`, `opencode`, `gemini` and `pi`), Chart versions come from the catalog. Devboxes use Console's default SCM connection for git credentials and pull requests. Under the advanced settings you can set a custom devbox image, and the SCM connections to use instead, one per git host or identity. All of these can be changed later in the files. It opens a PR on your management repository with:
+In Console's service catalog, open the `devbox` catalog's `devbox-device` entry and fill in the project's name and the default coding agent (devboxes offer all of `claude`, `codex`, `opencode`, `gemini` and `pi`). Chart versions come from the catalog. Devboxes use Console's default SCM connection for git credentials and pull requests. Under the advanced settings you can set a custom devbox image, and the SCM connections to use instead, one per git host or identity. All of these can be changed later in the files. It opens a PR on your management repository with:
 
 | File | What |
 |---|---|
-| `bootstrap/apps/devbox/<project>/project.yaml` | The project, with agent workloads allowed, which devbox runners are. |
-| `bootstrap/apps/devbox/<project>/substrate.yaml` | The `devbox-substrate-<project>` global service, which deploys Agent Substrate to every device in the project. |
-| `bootstrap/apps/devbox/<project>/runner.yaml` | The `devbox-runner-<project>` global service, which deploys each device's default runner. |
-| `helm/devbox/<project>/` | Their Helm values. `runner-device.yaml.liquid` takes each device's sizes from its cluster metadata, which `up` writes. |
+| `bootstrap/apps/devbox-device/<project>/project.yaml` | The project, with agent workloads allowed, which devbox runners are. |
+| `bootstrap/apps/devbox-device/<project>/substrate.yaml` | The `devbox-substrate-<project>` global service, which deploys Agent Substrate to every device in the project. |
+| `bootstrap/apps/devbox-device/<project>/runner.yaml` | The `devbox-runner-<project>` global service, which deploys each device's default runner. |
+| `helm/devbox-device/<project>/` | Their Helm values. `runner-device.yaml.liquid` takes each device's sizes from its cluster metadata, which `up` writes. |
 
 Merge it, and once the controller has created the project, devices can join it. Later changes, such as chart upgrades, other agents or images, or Agent Substrate's values, are PRs to these files, and reach every device in the project.
 
