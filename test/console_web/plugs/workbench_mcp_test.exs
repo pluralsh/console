@@ -27,6 +27,27 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
       |> response(401)
     end
 
+    test "it is served under /ext too, for agents that only reach the external host" do
+      bench = insert(:workbench)
+      user = admin()
+
+      for path <- ["/mcp/workbench", "/ext/mcp/workbench"] do
+        conn =
+          build_conn()
+          |> add_auth_headers(user)
+          |> mcp_headers()
+          |> post("#{path}/#{bench.id}", Jason.encode!(initialize()))
+
+        assert conn.status == 200
+        assert %{"result" => %{"serverInfo" => _}} = json_response(conn, 200)
+      end
+
+      build_conn()
+      |> mcp_headers()
+      |> post("/ext/mcp/workbench/#{bench.id}", Jason.encode!(initialize()))
+      |> response(401)
+    end
+
     test "it will 403 for a user without read access" do
       bench = insert(:workbench)
 

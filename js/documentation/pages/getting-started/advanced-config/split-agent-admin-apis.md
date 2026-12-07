@@ -17,6 +17,7 @@ The agent host exposes only what's under `/ext`:
 - service and stack tarballs, and Terraform state for stacks
 - KAS agent tunnels (`/ext/kas`) and devbox gateway tunnels (`/ext/devbox`)
 - the AI proxy (`/ext/ai`) and observability ingest and query (`/ext/v1/ingest`, `/ext/v1/query`), when they're enabled
+- the workbench MCP (`/ext/mcp/workbench`) that workbench coding agents and devboxes call. It's also still served at `/mcp/workbench` on the admin host, so URLs already handed out keep working.
 - incoming webhooks, such as those from your source control provider
 
 ## Why split them
@@ -26,7 +27,7 @@ The agent host exposes only what's under `/ext`:
 - **Separate network controls.** Each host has its own ingress, so you can firewall the agent host to the NAT gateway CIDRs of your clusters, or put it behind a WAF, without affecting how admins reach the console.
 
 {% callout severity="info" %}
-The split routes every agent-facing path onto the agent host, including devbox gateways, the AI proxy and observability ingest. That needs a console chart release after `0.4.57`. Older charts only routed the core agent API there.
+The split routes every agent-facing path onto the agent host, including devbox gateways, the AI proxy and observability ingest. That needs a console chart release after `0.4.57`, and a console version that serves the workbench MCP under `/ext`. Older charts only routed the core agent API there.
 {% /callout %}
 
 ## Prerequisites
@@ -122,7 +123,7 @@ Clusters already running an agent were installed with your admin host's URL. The
 1. Add `externalIngress` (and its DNS record) while the admin host is still public, then wait a day for the agents to pick up the new URL. You can check the `url` in each cluster's `deploy-operator` service configuration.
 2. Move `ingress.ingressClass` to the internal class.
 
-Webhooks you created in your source control provider before the switch still point at the admin host. Recreate them, or update their URLs to the agent host.
+Webhooks you created in your source control provider before the switch still point at the admin host. Recreate them, or update their URLs to the agent host. Likewise, a workbench job or devbox that was started before the switch holds a workbench MCP URL on the admin host, so restart those once the admin host is private.
 
 ## Optional: reaching the admin host over Tailscale
 
