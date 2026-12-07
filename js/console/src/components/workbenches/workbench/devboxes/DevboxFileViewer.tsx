@@ -56,6 +56,15 @@ export function DevboxFileViewer({
         $width="100%"
       />
     )
+  else if (file.dataUrl)
+    body = (
+      <ImageSC>
+        <img
+          src={file.dataUrl}
+          alt={path}
+        />
+      </ImageSC>
+    )
   else if (file.binary)
     body = (
       <PaddedSC>
@@ -194,3 +203,19 @@ const ViewerBodySC = styled.div({
 })
 
 const PaddedSC = styled.div(({ theme }) => ({ padding: theme.spacing.medium }))
+
+// an image (a browser screenshot, say) shown whole, scaled down to fit
+const ImageSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  alignItems: 'flex-start',
+  justifyContent: 'center',
+  height: '100%',
+  overflow: 'auto',
+  padding: theme.spacing.medium,
+  img: {
+    maxWidth: '100%',
+    height: 'auto',
+    borderRadius: theme.borderRadiuses.medium,
+    border: theme.borders['fill-two'],
+  },
+}))

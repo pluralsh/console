@@ -263,6 +263,7 @@ export function ChatInputSimple({
 
   return (
     <EditableContentWrapperSC
+      data-composer-surface
       $bgColor={resolvedBgColor}
       css={{ position: 'relative', minHeight: 130, ...wrapperStyles }}
       {...(attachEnabled ? getRootProps() : {})}

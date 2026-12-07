@@ -90,6 +90,18 @@ defmodule Console.Devboxes.IngestTest do
     end
   end
 
+  describe "late answers" do
+    test "a replayed expiry doesn't undo a late answer" do
+      inst = insert(:devbox_instance, status: :running)
+      interaction = insert(:devbox_instance_interaction, instance: inst, state: :answered, revision: 0, external_id: "int-late")
+
+      {:ok, _} = Ingest.upsert_instance_index(%{instance_id: inst.id, offset: 1,
+        interactions: [%{interaction_id: "int-late", state: :INTERACTION_STATE_EXPIRED, revision: 3}]}, inst.devbox.cluster)
+
+      assert refetch(interaction).state == :answered
+    end
+  end
+
   describe "#report_instance_status/2" do
     test "it applies valid transitions and notifies" do
       inst = insert(:devbox_instance, status: :pending)
@@ -129,6 +141,20 @@ defmodule Console.Devboxes.IngestTest do
 
       assert updated.status == :suspended
       assert updated.status_reason == "suspended: home unavailable"
+    end
+
+    test "a wake the gateway reports as resuming, then failing, ends suspended with why" do
+      inst = insert(:devbox_instance, status: :suspended, status_reason: "suspended: idle", status_generation: 1)
+
+      {:ok, resuming} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_PROVISIONING,
+        message: "resuming", generation: 2}, inst.devbox.cluster)
+      assert resuming.status == :provisioning
+      assert resuming.status_reason == "resuming"
+
+      {:ok, failed} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_SUSPENDED,
+        suspend_reason: :SUSPEND_REASON_IDLE, message: "resume failed: no worker has room", generation: 3}, inst.devbox.cluster)
+      assert failed.status == :suspended
+      assert failed.status_reason == "resume failed: no worker has room"
     end
 
     test "resuming clears the idle state from before the suspend" do
@@ -180,10 +206,98 @@ defmodule Console.Devboxes.IngestTest do
       assert failed.credentials_revoked_at
     end
 
+    test "a crash is recorded, and later reports leave it" do
+      inst = insert(:devbox_instance, status: :running)
+
+      {:ok, crashed} = Ingest.report_instance_status(%{
+        instance_id: inst.id,
+        status: :INSTANCE_STATUS_SUSPENDED,
+        suspend_reason: :SUSPEND_REASON_DAEMON_UNRESPONSIVE,
+        message: "the box crashed and was restored to its last suspend",
+        crash: "killed for exceeding its memory limit",
+        generation: 1
+      }, inst.devbox.cluster)
+
+      assert crashed.crash_reason == "killed for exceeding its memory limit"
+      assert crashed.crashed_at
+
+      {:ok, resumed} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_RUNNING, generation: 2}, inst.devbox.cluster)
+
+      assert resumed.status == :running
+      assert resumed.crash_reason == "killed for exceeding its memory limit"
+      assert resumed.crashed_at == crashed.crashed_at
+    end
+
     test "clusters can't report on other clusters' instances" do
       inst = insert(:devbox_instance)
 
       {:error, _} = Ingest.report_instance_status(%{instance_id: inst.id, status: :failed}, insert(:cluster))
+    end
+
+    test "an index reset unsticks threads and lets the reverted box's lower revisions apply" do
+      inst = insert(:devbox_instance, status: :running, foreground_state: :running, running_threads: 1, waiting_threads: 1, index_revision: 40)
+      running = insert(:devbox_instance_session,
+        instance: inst,
+        acp_session_id: "s1",
+        foreground_state: :running,
+        revision: 30,
+        queued_prompts: [%Console.Schema.DevboxInstanceSession.QueuedPrompt{prompt_id: "p1", text: "next"}]
+      )
+      waiting = insert(:devbox_instance_session, instance: inst, acp_session_id: "s2", status: :waiting, foreground_state: :requires_action, revision: 12)
+      idle = insert(:devbox_instance_session, instance: inst, acp_session_id: "s3", revision: 9, title: "untouched")
+      background = insert(:devbox_instance_session, instance: inst, acp_session_id: "s4", revision: 5, background_work: %{"bg-1" => %{"command" => "npm run dev"}})
+      pending = insert(:devbox_instance_interaction, instance: inst, external_id: "int-1", state: :pending, revision: 4)
+
+      {:ok, updated} = Ingest.report_instance_status(%{
+        instance_id: inst.id,
+        status: :INSTANCE_STATUS_SUSPENDED,
+        suspend_reason: :SUSPEND_REASON_DAEMON_UNRESPONSIVE,
+        message: "the box crashed and was restored to its last suspend",
+        generation: 1,
+        index_reset: true
+      }, inst.devbox.cluster)
+
+      assert updated.status == :suspended
+      assert updated.foreground_state == :idle
+      assert updated.running_threads == 0
+      assert updated.waiting_threads == 0
+      assert updated.index_revision == 0
+
+      running = refetch(running)
+      assert running.foreground_state == :idle
+      assert running.queued_prompts == []
+      assert running.revision == 0
+
+      waiting = refetch(waiting)
+      assert waiting.status == :active
+      assert waiting.foreground_state == :idle
+
+      assert refetch(idle).revision == 0
+      assert refetch(idle).title == "untouched"
+      assert DevboxInstanceSession.stage(refetch(background)) == :completed
+      assert refetch(pending).state == :expired
+      assert refetch(pending).revision == 0
+      assert_receive {:event, %PubSub.DevboxThreadUpdated{item: %{id: id}}}
+      assert id in [running.id, waiting.id]
+
+      {:ok, %{sessions_applied: 1}} = Ingest.upsert_instance_index(%{
+        instance_id: inst.id,
+        sessions: [%{thread_id: running.id, session_id: "s1", revision: 3, foreground: %{state: :FOREGROUND_STATE_KIND_RUNNING}}],
+        aggregate: %{revision: 2, foreground: :FOREGROUND_STATE_KIND_RUNNING, running_threads: 1}
+      }, inst.devbox.cluster)
+
+      assert refetch(running).foreground_state == :running
+      assert refetch(inst).running_threads == 1
+    end
+
+    test "a stale report doesn't reset the index" do
+      inst = insert(:devbox_instance, status: :running, status_generation: 5, index_revision: 40)
+      thread = insert(:devbox_instance_session, instance: inst, foreground_state: :running, revision: 30)
+
+      {:ok, _} = Ingest.report_instance_status(%{instance_id: inst.id, status: :suspended, generation: 4, index_reset: true}, inst.devbox.cluster)
+
+      assert refetch(thread).foreground_state == :running
+      assert refetch(inst).index_revision == 40
     end
   end
 

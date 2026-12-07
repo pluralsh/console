@@ -23,6 +23,45 @@ defmodule Console.GRPC.ServerTest do
 
       refute Server.proxy_authentication(%Plrl.ProxyAuthenticationRequest{token: token}, nil).authenticated
     end
+
+    test "it lists the cut off providers for valid tokens while plural has cut off ai usage" do
+      expect(Console.AI.Billing, :cutoff, fn -> {:error, "enable billing", ["openai"]} end)
+      inst = insert(:devbox_instance)
+      {:ok, token, _} = Console.Devboxes.Credentials.mint_ai_proxy_token(inst)
+
+      resp = Server.proxy_authentication(%Plrl.ProxyAuthenticationRequest{token: token}, nil)
+
+      # the token still authenticates: nexus refuses only requests the cut off providers would serve
+      assert resp.authenticated
+      assert resp.paymentRequired == "enable billing"
+      assert resp.paymentRequiredProviders == ["openai"]
+    end
+
+    test "it doesn't report cutoffs for invalid tokens" do
+      reject(Console.AI.Billing, :cutoff, 0)
+
+      resp = Server.proxy_authentication(%Plrl.ProxyAuthenticationRequest{token: "bogus"}, nil)
+
+      refute resp.authenticated
+      refute resp.paymentRequired
+    end
+  end
+
+  describe "meter_ai_usage/2" do
+    test "it records each model's usage for billing" do
+      expect(Console.AI.Billing, :record_report, fn "report-id", usages ->
+        assert [
+          {%{input_tokens: 10, output_tokens: 5, cached_tokens: 2, reasoning_tokens: 1}, "openai", "gpt-5.6-terra"},
+          {%{input_tokens: 3, output_tokens: 1}, "anthropic", "claude-sonnet-5-5"}
+        ] = usages
+        :ok
+      end)
+
+      %Plrl.MeterAiUsageResponse{success: true} = Server.meter_ai_usage(%Plrl.MeterAiUsageRequest{id: "report-id", usages: [
+        %Plrl.AiUsage{provider: "openai", model: "gpt-5.6-terra", inputTokens: 10, outputTokens: 5, cachedTokens: 2, reasoningTokens: 1},
+        %Plrl.AiUsage{provider: "anthropic", model: "claude-sonnet-5-5", inputTokens: 3, outputTokens: 1}
+      ]}, nil)
+    end
   end
 
   describe "get_ai_config/2" do

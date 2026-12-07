@@ -37,6 +37,7 @@ defmodule Console.Devboxes.Workspace do
 
   defp validate_stream(:preview, %{port: port}) when is_integer(port) and port > 0 and port < 65_536, do: :ok
   defp validate_stream(:preview, _), do: {:error, "a preview stream needs a port between 1 and 65535"}
+  defp validate_stream(:vnc, %{url: "about:blank"}), do: :ok
   defp validate_stream(:vnc, %{url: url}) when is_binary(url) do
     case URI.new(url) do
       {:ok, %URI{scheme: scheme, host: host}} when scheme in ~w(http https) and is_binary(host) and host != "" -> :ok
@@ -64,7 +65,22 @@ defmodule Console.Devboxes.Workspace do
   @spec read_file(binary, binary, User.t) :: {:ok, map} | error
   def read_file(instance_id, path, %User{} = user) do
     with {:ok, inst} <- readable(instance_id, user),
-      do: Control.read_file(inst, path, %{}) |> Error.control_ok()
+      do: Control.read_file(inst, path, read_opts(path)) |> Error.control_ok()
+  end
+
+  # images (a browser screenshot, say) are shown whole, so they're read past the daemon's 1 MiB default
+  @image_read_limit 8 * 1024 * 1024
+  @image_extensions ~w(.png .jpg .jpeg .gif .webp)
+
+  @doc false
+  def image_path?(path) when is_binary(path), do: String.downcase(Path.extname(path)) in @image_extensions
+  def image_path?(_), do: false
+
+  defp read_opts(path) do
+    case image_path?(path) do
+      true -> %{limit: @image_read_limit}
+      false -> %{}
+    end
   end
 
   @doc """

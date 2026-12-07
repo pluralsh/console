@@ -56,7 +56,7 @@ defmodule Console.AI.Azure do
     chunked = Utils.chunk(text, 8000)
     provider_options(az, az.embedding_model)
     |> Keyword.put(:dimensions, Utils.embedding_dims())
-    |> then(&ReqLLM.embed("azure:#{az.embedding_model}", chunked, &1))
+    |> then(&embed("azure:#{az.embedding_model}", chunked, &1))
     |> case do
       {:ok, embeddings} -> {:ok, Enum.zip(chunked, embeddings)}
       error -> error

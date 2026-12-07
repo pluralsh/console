@@ -3535,6 +3535,9 @@ export const DevboxInstanceTinyFragmentDoc = /*#__PURE__*/ gql`
   suspendedAt
   lastActivityAt
   viewerCount
+  summary
+  shortSummary
+  summarizedAt
   devbox {
     id
     name
@@ -3911,6 +3914,7 @@ export const DevboxInteractionFragmentDoc = /*#__PURE__*/ gql`
     email
   }
   answeredByPolicy
+  mcpApprovalId
   review {
     verdict
     confidence
@@ -3925,6 +3929,8 @@ export const DevboxInteractionFragmentDoc = /*#__PURE__*/ gql`
 export const DevboxInstanceFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxInstance on DevboxInstance {
   ...DevboxInstanceTiny
+  crashedAt
+  crashReason
   configOptions
   maxRunningThreads
   templateRevision
@@ -4013,6 +4019,7 @@ export const DevboxFileFragmentDoc = /*#__PURE__*/ gql`
   truncated
   mimeType
   binary
+  dataUrl
 }
     ${DevboxFileEntryFragmentDoc}` as unknown as DocumentNode<Types.DevboxFileFragment, unknown>;
 export const DevboxFileChangeFragmentDoc = /*#__PURE__*/ gql`
@@ -7282,6 +7289,46 @@ export const WorkbenchFileFragmentDoc = /*#__PURE__*/ gql`
   sandboxPath
 }
     ` as unknown as DocumentNode<Types.WorkbenchFileFragment, unknown>;
+export const WorkbenchMcpApprovalFragmentDoc = /*#__PURE__*/ gql`
+    fragment WorkbenchMcpApproval on WorkbenchMcpApproval {
+  id
+  tool
+  arguments
+  explanation
+  status
+  delivery
+  result
+  error
+  decidedAt
+  expiresAt
+  executedAt
+  deliveredAt
+  deliveryError
+  insertedAt
+  updatedAt
+  workbench {
+    id
+    name
+  }
+  thread {
+    id
+    title
+  }
+  user {
+    id
+    ...UserTiny
+  }
+  approver {
+    id
+    ...UserTiny
+  }
+  instance {
+    id
+    name
+    status
+  }
+}
+    ${UserTinyFragmentDoc}` as unknown as DocumentNode<Types.WorkbenchMcpApprovalFragment, unknown>;
 export const WorkbenchLinkCardFragmentDoc = /*#__PURE__*/ gql`
     fragment WorkbenchLinkCard on Workbench {
   id
@@ -9984,13 +10031,15 @@ export const AgentCredentialsDocument = /*#__PURE__*/ gql`
 }
     ${AgentCredentialFragmentDoc}` as unknown as DocumentNode<Types.AgentCredentialsQuery, Types.AgentCredentialsQueryVariables>;
 export const OpenDevboxStreamDocument = /*#__PURE__*/ gql`
-    mutation OpenDevboxStream($instanceId: ID!, $kind: DevboxStreamKind!, $terminalId: String, $port: Int, $url: String) {
+    mutation OpenDevboxStream($instanceId: ID!, $kind: DevboxStreamKind!, $terminalId: String, $port: Int, $url: String, $cols: Int, $rows: Int) {
   openDevboxStream(
     instanceId: $instanceId
     kind: $kind
     terminalId: $terminalId
     port: $port
     url: $url
+    cols: $cols
+    rows: $rows
   ) {
     ...DevboxStream
   }
@@ -10095,6 +10144,13 @@ export const ResumeDevboxInstanceDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxInstanceTinyFragmentDoc}` as unknown as DocumentNode<Types.ResumeDevboxInstanceMutation, Types.ResumeDevboxInstanceMutationVariables>;
+export const SummarizeDevboxInstanceDocument = /*#__PURE__*/ gql`
+    mutation SummarizeDevboxInstance($id: ID!) {
+  summarizeDevboxInstance(id: $id) {
+    ...DevboxInstanceTiny
+  }
+}
+    ${DevboxInstanceTinyFragmentDoc}` as unknown as DocumentNode<Types.SummarizeDevboxInstanceMutation, Types.SummarizeDevboxInstanceMutationVariables>;
 export const PingDevboxInstanceDocument = /*#__PURE__*/ gql`
     mutation PingDevboxInstance($id: ID!) {
   pingDevboxInstance(id: $id) {
@@ -10183,6 +10239,35 @@ export const ImportDevboxThreadDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxThreadFragmentDoc}` as unknown as DocumentNode<Types.ImportDevboxThreadMutation, Types.ImportDevboxThreadMutationVariables>;
+export const ImportAgentRunToDevboxDocument = /*#__PURE__*/ gql`
+    mutation ImportAgentRunToDevbox($runId: ID!, $instanceId: ID!) {
+  importAgentRunToDevbox(runId: $runId, instanceId: $instanceId) {
+    id
+    instance {
+      id
+      workbench {
+        id
+      }
+    }
+  }
+}
+    ` as unknown as DocumentNode<Types.ImportAgentRunToDevboxMutation, Types.ImportAgentRunToDevboxMutationVariables>;
+export const CompatibleDevboxInstancesDocument = /*#__PURE__*/ gql`
+    query CompatibleDevboxInstances($agent: DevboxAgentType!) {
+  compatibleDevboxInstances(agent: $agent) {
+    id
+    name
+    workbench {
+      id
+      name
+    }
+    devbox {
+      id
+      name
+    }
+  }
+}
+    ` as unknown as DocumentNode<Types.CompatibleDevboxInstancesQuery, Types.CompatibleDevboxInstancesQueryVariables>;
 export const ResumeDevboxThreadDocument = /*#__PURE__*/ gql`
     mutation ResumeDevboxThread($id: ID!) {
   resumeDevboxThread(id: $id) {
@@ -13617,6 +13702,27 @@ export const DeleteWorkbenchFileDocument = /*#__PURE__*/ gql`
   }
 }
     ${WorkbenchFileFragmentDoc}` as unknown as DocumentNode<Types.DeleteWorkbenchFileMutation, Types.DeleteWorkbenchFileMutationVariables>;
+export const WorkbenchMcpApprovalDocument = /*#__PURE__*/ gql`
+    query WorkbenchMcpApproval($id: ID!) {
+  workbenchMcpApproval(id: $id) {
+    ...WorkbenchMcpApproval
+  }
+}
+    ${WorkbenchMcpApprovalFragmentDoc}` as unknown as DocumentNode<Types.WorkbenchMcpApprovalQuery, Types.WorkbenchMcpApprovalQueryVariables>;
+export const ApproveWorkbenchMcpApprovalDocument = /*#__PURE__*/ gql`
+    mutation ApproveWorkbenchMcpApproval($id: ID!) {
+  approveWorkbenchMcpApproval(id: $id) {
+    ...WorkbenchMcpApproval
+  }
+}
+    ${WorkbenchMcpApprovalFragmentDoc}` as unknown as DocumentNode<Types.ApproveWorkbenchMcpApprovalMutation, Types.ApproveWorkbenchMcpApprovalMutationVariables>;
+export const DenyWorkbenchMcpApprovalDocument = /*#__PURE__*/ gql`
+    mutation DenyWorkbenchMcpApproval($id: ID!) {
+  denyWorkbenchMcpApproval(id: $id) {
+    ...WorkbenchMcpApproval
+  }
+}
+    ${WorkbenchMcpApprovalFragmentDoc}` as unknown as DocumentNode<Types.DenyWorkbenchMcpApprovalMutation, Types.DenyWorkbenchMcpApprovalMutationVariables>;
 export const WorkbenchLinkCardDocument = /*#__PURE__*/ gql`
     query WorkbenchLinkCard($id: ID!) {
   workbench(id: $id) {

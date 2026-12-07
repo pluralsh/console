@@ -73,6 +73,13 @@ watch() {
   done
 }
 
+# cgroup_parent puts containers under the workload's memory cap when devbox-daemon has built its cgroup (package
+# cgroup): a runaway container is then killed on its own rather than taking the whole box down. Without that tree
+# containers go where dockerd puts them by default.
+cgroup_parent() {
+  [ -d /sys/fs/cgroup/devbox/workload/docker ] && echo "--cgroup-parent=/devbox/workload/docker"
+}
+
 # supervise runs dockerd until the box stops, restarting it with backoff when it exits. A dockerd it didn't start (one
 # left by a supervisor that was killed) is adopted: watched like its own, then replaced once it exits.
 supervise() {
@@ -88,7 +95,8 @@ supervise() {
     runtime_mounts
     echo "devbox: starting dockerd at $(date -u +%FT%TZ)" >> "$log"
     started="$(date +%s)"
-    dockerd --host "unix://$sock" >> "$log" 2>&1 < /dev/null 9>&- &
+    # shellcheck disable=SC2046 # empty, or one word
+    dockerd --host "unix://$sock" $(cgroup_parent) >> "$log" 2>&1 < /dev/null 9>&- &
     pid=$!
     watch "$pid" 120
     status=0

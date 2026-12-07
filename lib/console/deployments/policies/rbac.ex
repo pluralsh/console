@@ -80,10 +80,23 @@ defmodule Console.Deployments.Policies.Rbac do
 
   def globally_readable(query, %User{roles: %{admin: true}}, _), do: query
   def globally_readable(query, %User{} = user, fallback) when is_function(fallback) do
+    global_access(query, user, :read, fallback)
+  end
+
+  @doc """
+  Same as `globally_readable/3`, but only users who can write the global settings skip the query.
+  Global read access stays on the fallback.
+  """
+  def globally_writable(query, %User{roles: %{admin: true}}, _), do: query
+  def globally_writable(query, %User{} = user, fallback) when is_function(fallback) do
+    global_access(query, user, :write, fallback)
+  end
+
+  defp global_access(query, user, action, fallback) do
     user = Console.Services.Rbac.preload(user)
 
     Settings.fetch()
-    |> evaluate(user, :read)
+    |> evaluate(user, action)
     |> case do
       true -> query
       _ -> fallback.(query, user.id, Enum.map(user.groups, & &1.id))

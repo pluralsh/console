@@ -8,7 +8,7 @@
   extended: false
   extended_from: '2027-03-27'
 - version: '1.34'
-  extended: false
+  extended: true
   extended_from: '2026-12-02'
 - version: '1.33'
   extended: true

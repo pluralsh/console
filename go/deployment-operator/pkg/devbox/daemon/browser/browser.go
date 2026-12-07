@@ -28,6 +28,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/cgroup"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/internal/clock"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/proc"
 )
@@ -67,6 +68,8 @@ type Options struct {
 	VoxlPort   int
 	ProfileDir string
 	ExtraFlags []string
+	// Workload is the capped cgroup the browser's processes start in (nil: uncapped).
+	Workload *cgroup.Placement
 	// Prepare runs before each Chromium start, e.g. to trust the egress CA; a failure is logged, not fatal.
 	Prepare     func(ctx context.Context) error
 	IdleTimeout time.Duration
@@ -285,6 +288,7 @@ func (b *Browser) spawnEnv(name string, env []string, args ...string) (started, 
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Env = append(append(b.opts.Env(), "DISPLAY="+b.opts.Display), env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	b.opts.Workload.Apply(cmd)
 	out := &tail{max: outputTail}
 	cmd.Stdout, cmd.Stderr = out, out
 	// Browser processes don't count as user activity on their own; stream bytes do.
@@ -611,13 +615,22 @@ func (t *tail) String() string {
 	return strings.TrimSpace(string(t.buf))
 }
 
+// PlaywrightOutputDir is where playwright-mcp writes screenshots, snapshots and traces, under the home: one place
+// for every session, rather than a .playwright-mcp under each session's working directory. The file tree shows it
+// though it's a dot directory (see files.VisibleDotDirs).
+const PlaywrightOutputDir = ".playwright-mcp"
+
 // PlaywrightMCP is the stdio MCP server entry that drives this browser, added to every session when the image
-// ships playwright-mcp.
-func (b *Browser) PlaywrightMCP(command string) map[string]any {
+// ships playwright-mcp. Its output goes to PlaywrightOutputDir under home, when there is one.
+func (b *Browser) PlaywrightMCP(command, home string) map[string]any {
+	args := []any{"--cdp-endpoint", fmt.Sprintf("http://127.0.0.1:%d", b.opts.CDPPort)}
+	if home != "" {
+		args = append(args, "--output-dir", filepath.Join(home, PlaywrightOutputDir))
+	}
 	return map[string]any{
 		"name":    "playwright",
 		"command": command,
-		"args":    []any{"--cdp-endpoint", fmt.Sprintf("http://127.0.0.1:%d", b.opts.CDPPort)},
+		"args":    args,
 		"env":     []any{},
 	}
 }

@@ -246,8 +246,9 @@ const QueueItemSC = styled.div(({ theme }) => ({
   gap: theme.spacing.medium,
   borderRadius: theme.borderRadiuses.medium,
   padding: `${theme.spacing.xxsmall} ${theme.spacing.xsmall}`,
+  // the same highlight as a file tree row (components/utils/fileTree)
   '&:hover, &:focus-within': {
-    backgroundColor: theme.colors['fill-two-hover'],
+    backgroundColor: theme.colors['fill-zero-hover'],
   },
   [`&:hover ${ActionsSC}, &:focus-within ${ActionsSC}`]: {
     opacity: 1,

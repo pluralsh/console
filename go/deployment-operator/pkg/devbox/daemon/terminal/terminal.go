@@ -24,6 +24,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/cgroup"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/derr"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/internal/clock"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/proc"
@@ -46,9 +47,11 @@ type Options struct {
 	// InfoInterval is how often an attached terminal is checked for a new cwd or foreground command.
 	InfoInterval time.Duration
 	// Cwd returns a process's working directory (default: read from /proc).
-	Cwd   func(pid int) string
-	Clock clock.Clock
-	Log   *slog.Logger
+	Cwd func(pid int) string
+	// Workload is the capped cgroup terminals start in (nil: uncapped).
+	Workload *cgroup.Placement
+	Clock    clock.Clock
+	Log      *slog.Logger
 }
 
 // Manager owns the instance's terminals.
@@ -150,6 +153,7 @@ func (m *Manager) Create(req *devboxv1.CreateTerminalRequest) (*devboxv1.Termina
 	if rows <= 0 {
 		rows = 32
 	}
+	m.opts.Workload.Apply(cmd)
 	var ptmx *os.File
 	err := proc.Start(cmd, func() error {
 		var err error

@@ -94,6 +94,26 @@ func TestMultiRepoChanges(t *testing.T) {
 	}
 }
 
+// A path dropped from the index but left on disk is a deletion to git's diff and untracked to its status; it's one
+// change, or the console's change tree gets two items with one id.
+func TestChangesNameAPathOnce(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	home := t.TempDir()
+	repo := gittest.Repo(t, filepath.Join(home, "api"), map[string]string{"gen.tf": "a\n"})
+	gittest.Write(t, repo, map[string]string{"gen.tf": "b\n"})
+	gittest.Git(t, repo, "rm", "-q", "--cached", "gen.tf")
+
+	s := &Service{Home: home, Checkouts: checkouts{repo}}
+	resp, err := s.Changes(context.Background(), &devboxv1.GetChangesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := resp.GetRepositories()[0].GetFiles()
+	if len(files) != 1 || files[0].GetPath() != "gen.tf" || files[0].GetStatus() != devboxv1.ChangeStatus_CHANGE_STATUS_DELETED {
+		t.Fatalf("changes %v", files)
+	}
+}
+
 func TestListingTheHomeSkipsCheckoutStatus(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	home := t.TempDir()
@@ -121,7 +141,7 @@ func TestListingShowsDotEntriesOnlyInCheckouts(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	home := t.TempDir()
 	api := gittest.Repo(t, filepath.Join(home, "api"), map[string]string{"README.md": "one\n", ".github/workflows/ci.yaml": "on: push\n"})
-	gittest.Write(t, home, map[string]string{".config/app.toml": "x\n"})
+	gittest.Write(t, home, map[string]string{".config/app.toml": "x\n", ".playwright-mcp/page.png": "png"})
 	s := &Service{Home: home, Checkouts: checkouts{api}}
 
 	names := func(path string) []string {
@@ -135,7 +155,8 @@ func TestListingShowsDotEntriesOnlyInCheckouts(t *testing.T) {
 		}
 		return out
 	}
-	if got := strings.Join(names("~"), ","); got != "api" {
+	// the browser's screenshots show, though they're under a dot directory
+	if got := strings.Join(names("~"), ","); got != ".playwright-mcp,api" {
 		t.Fatalf("home listing %s", got)
 	}
 	if got := strings.Join(names("~/api"), ","); got != ".github,README.md" {
@@ -210,5 +231,18 @@ func TestBranchDiffStatSizesTheBranchAgainstItsMergeBase(t *testing.T) {
 	}
 	if _, err := s.BranchDiffStat(context.Background(), &devboxv1.BranchDiffStatRequest{Repository: "web", Base: base, Head: "feat/x"}); err == nil {
 		t.Fatal("an unknown repository should fail")
+	}
+}
+
+func TestConcealedPaths(t *testing.T) {
+	for rel, want := range map[string]bool{
+		".config/app.toml":         true,
+		"notes/.cache/x":           true,
+		".playwright-mcp/page.png": false,
+		"notes/plan.md":            false,
+	} {
+		if got := concealedPath(rel); got != want {
+			t.Errorf("concealedPath(%q) = %v, want %v", rel, got, want)
+		}
 	}
 }

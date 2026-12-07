@@ -662,6 +662,9 @@ type RootQueryType {
 
   sentinelStatistics(q: String): [SentinelStatistic]
 
+  "Fetches an approval for a workbench MCP edit tool call. Requires write access to its workbench."
+  workbenchMcpApproval(id: ID!): WorkbenchMcpApproval
+
   workbench(id: ID, name: String): Workbench
 
   workbenchTool(id: ID, name: String): WorkbenchTool
@@ -856,6 +859,8 @@ type RootQueryType {
   devboxSessions(instanceId: ID!): [DevboxSessionSummary]
 
   devboxImportableSessions(instanceId: ID!): [DevboxImportableSession]
+
+  compatibleDevboxInstances(agent: DevboxAgentType!): [DevboxInstance]
 
   "One directory level of an instance's workspace, or with a query the best fuzzy matches anywhere beneath it"
   devboxFiles(
@@ -1594,6 +1599,18 @@ type RootMutationType {
 
   runSentinel(id: ID, name: String, overrides: SentinelRunOverrides): SentinelRun
 
+  "Approves a pending workbench MCP edit tool call, letting it run. Requires write access to its workbench."
+  approveWorkbenchMcpApproval(
+    "the approval to approve"
+    id: ID!
+  ): WorkbenchMcpApproval
+
+  "Denies a pending workbench MCP edit tool call. Requires write access to its workbench."
+  denyWorkbenchMcpApproval(
+    "the approval to deny"
+    id: ID!
+  ): WorkbenchMcpApproval
+
   writeWorkbenchFile(
     workbenchId: ID!
 
@@ -1890,6 +1907,9 @@ type RootMutationType {
 
   suspendDevboxInstance(id: ID!): DevboxInstance
 
+  "Rewrites an instance's AI summary now; one already covering its latest activity comes back as is"
+  summarizeDevboxInstance(id: ID!): DevboxInstance
+
   resumeDevboxInstance(id: ID!): DevboxInstance
 
   "Marks you as viewing an instance (call about every 30s while its tab is visible), which keeps it awake and resumes it if suspended"
@@ -1920,6 +1940,8 @@ type RootMutationType {
   createDevboxThread(instanceId: ID!, attributes: DevboxThreadAttributes): DevboxThread
 
   importDevboxThread(instanceId: ID!, attributes: DevboxImportAttributes!): DevboxThread
+
+  importAgentRunToDevbox(runId: ID!, instanceId: ID!): DevboxThread
 
   resumeDevboxThread(id: ID!): DevboxThread
 
@@ -1976,6 +1998,12 @@ type RootMutationType {
 
     "for vnc streams, an http(s) url to open in the instance's browser"
     url: String
+
+    "a new terminal's width, so its shell draws its first prompt at the client's size"
+    cols: Int
+
+    "a new terminal's height"
+    rows: Int
   ): DevboxStream
 
   writeDevboxFile(
@@ -2307,6 +2335,7 @@ enum DevboxInteractionKind {
   PERMISSION
   FORM_ELICITATION
   URL_ELICITATION
+  MCP_APPROVAL
 }
 
 enum DevboxInteractionState {
@@ -2429,6 +2458,9 @@ enum DevboxDeltaOp {
 
   "a pull request was created from the thread"
   PULL_REQUEST
+
+  "live deltas of the session were dropped: reload its newest page"
+  RESYNC
 }
 
 enum DevboxContentBlockType {
@@ -3049,6 +3081,20 @@ type DevboxInstance {
 
   idleState: DevboxIdleState
 
+  "an AI-written account of what the instance has been doing, from its threads' titles and its pull requests"
+  summary: String
+
+  "the summary in one short sentence, for lists of instances"
+  shortSummary: String
+
+  "when the box last crashed (killed for running out of memory, say) and was restored to its last snapshot"
+  crashedAt: DateTime
+
+  "why the box last crashed"
+  crashReason: String
+
+  summarizedAt: DateTime
+
   viewerCount: Int
 
   leases: [DevboxLease]
@@ -3176,6 +3222,9 @@ type DevboxFile {
   mimeType: String
 
   binary: Boolean
+
+  "a whole png, jpeg, gif or webp image as a data url, for showing it"
+  dataUrl: String
 }
 
 type DevboxFileWrite {
@@ -3414,6 +3463,9 @@ type DevboxInteraction {
   thread: DevboxThread
 
   answeredBy: User
+
+  "the workbench MCP approval a console-owned mcp_approval interaction asks for"
+  mcpApprovalId: ID
 
   "set when the devbox answered by policy, e.g. autonomy:full"
   answeredByPolicy: String
@@ -4941,6 +4993,7 @@ enum WorkbenchToolCategory {
   CODING
   VERIFICATION
   OBSERVABILITY
+  FILESYSTEM
 }
 
 enum WorkbenchToolHttpMethod {
@@ -5025,6 +5078,18 @@ enum WorkbenchSkillSubagent {
 enum WorkbenchChatbotMessageBehavior {
   REPLY
   MESSAGE
+}
+
+enum WorkbenchMcpApprovalStatus {
+  PENDING
+  APPROVED
+  DENIED
+  EXPIRED
+}
+
+enum WorkbenchMcpApprovalDelivery {
+  INLINE
+  ASYNC
 }
 
 enum WorkbenchBudgetUnit {
@@ -6712,6 +6777,67 @@ type WorkbenchJobActivity {
 
   "the user who created, approved, or denied this activity"
   user: User
+
+  insertedAt: DateTime
+
+  updatedAt: DateTime
+}
+
+"A user's approval for one edit tool call made through the workbench MCP server"
+type WorkbenchMcpApproval {
+  "the id of the approval"
+  id: ID!
+
+  "the MCP tool that was called"
+  tool: String!
+
+  "the validated arguments the tool would run with"
+  arguments: Map
+
+  "the caller's explanation of why it needs this action"
+  explanation: String
+
+  "whether the call is pending, approved, denied or expired"
+  status: WorkbenchMcpApprovalStatus!
+
+  "whether the outcome goes back on the MCP call (inline) or to the devbox thread (async)"
+  delivery: WorkbenchMcpApprovalDelivery!
+
+  "the approved call's output, once it ran"
+  result: String
+
+  "why the approved call failed, if it did"
+  error: String
+
+  "when console finished running the approved call"
+  executedAt: DateTime
+
+  "when the outcome reached the caller"
+  deliveredAt: DateTime
+
+  "why the outcome couldn't be delivered to the devbox thread, if it couldn't"
+  deliveryError: String
+
+  "when the approval was decided"
+  decidedAt: DateTime
+
+  "when a pending approval expires"
+  expiresAt: DateTime
+
+  "the workbench the tool was called on"
+  workbench: Workbench
+
+  "the user the MCP session acts as"
+  user: User
+
+  "the user who approved or denied the call"
+  approver: User
+
+  "the devbox instance that made the call, if any"
+  instance: DevboxInstance
+
+  "the devbox thread the approval was raised on, if any"
+  thread: DevboxThread
 
   insertedAt: DateTime
 

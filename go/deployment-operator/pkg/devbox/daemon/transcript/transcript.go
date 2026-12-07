@@ -205,6 +205,10 @@ func (s *Store) Timeline(ctx context.Context, session string, after uint64, limi
 		out = out[:limit]
 		page.HasMore = true
 	}
+	if n := withinBudget(out, false); n < len(out) {
+		out = out[:n]
+		page.HasMore = true
+	}
 	page.Entities = out
 	if len(out) > 0 {
 		page.NextPosition = out[len(out)-1].GetPosition()
@@ -250,11 +254,38 @@ func (s *Store) TimelineBefore(ctx context.Context, session string, before uint6
 		out = out[len(out)-limit:]
 		page.HasMore = true
 	}
+	if n := withinBudget(out, true); n < len(out) {
+		out = out[len(out)-n:]
+		page.HasMore = true
+	}
 	page.Entities = out
 	if len(out) > 0 {
 		page.NextPosition = out[0].GetPosition()
 	}
 	return page, nil
+}
+
+// PageBudget bounds a timeline page's encoded size. Entities carry tool output whole, a browser screenshot's
+// base64 image among it, so a page of a few could pass the gRPC message limit of a hop between console and the box
+// (grpc-go's 4 MiB default, unless raised) and fail the transcript outright; past the budget a page ends early and
+// HasMore says to fetch the rest.
+const PageBudget = 3 << 20
+
+// withinBudget is how many of entities fit PageBudget, counted from the newest end when fromEnd. The first always
+// fits, so paging advances past an entity that alone is over budget.
+func withinBudget(entities []*devboxv1.AcpEntity, fromEnd bool) int {
+	total := 0
+	for i := range entities {
+		e := entities[i]
+		if fromEnd {
+			e = entities[len(entities)-1-i]
+		}
+		total += proto.Size(e)
+		if total > PageBudget && i > 0 {
+			return i
+		}
+	}
+	return len(entities)
 }
 
 // LastPosition is the highest position stored for a session, 0 when it has none.

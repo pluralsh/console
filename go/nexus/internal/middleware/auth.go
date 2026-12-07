@@ -2,11 +2,13 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
 	"go.uber.org/zap"
 
+	"github.com/pluralsh/console/go/nexus/internal/console"
 	"github.com/pluralsh/console/go/nexus/internal/log"
 )
 
@@ -46,7 +48,25 @@ func Auth(authenticator ConsoleAuthenticator) func(http.Handler) http.Handler {
 				return
 			}
 
-			authenticated, err := authenticator.ProxyAuthentication(r.Context(), token)
+			ctx := r.Context()
+			authenticated, err := authenticator.ProxyAuthentication(ctx, token)
+			var paymentRequired *console.PaymentRequiredError
+			if errors.As(err, &paymentRequired) {
+				if !paymentRequired.PerProvider() {
+					logger.Info("ai usage blocked until billing is enabled",
+						zap.String("path", r.URL.Path),
+						zap.String("method", r.Method),
+					)
+					writeJSONError(w, http.StatusPaymentRequired, paymentRequired.Reason)
+					return
+				}
+
+				// only the providers spending Plural's tokens are cut off, and which one serves this
+				// request isn't known yet, so leave it to the bifrost cutoff plugin
+				ctx = console.WithPaymentRequired(ctx, paymentRequired)
+				err = nil
+			}
+
 			if err != nil {
 				logger.Error("authentication check failed",
 					zap.Error(err),
@@ -73,7 +93,7 @@ func Auth(authenticator ConsoleAuthenticator) func(http.Handler) http.Handler {
 			)
 
 			// Continue to next handler with authenticated context
-			next.ServeHTTP(w, r.WithContext(r.Context()))
+			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }

@@ -1,6 +1,6 @@
 defmodule Console.AI.Provider.Base do
   alias ReqLLM.{Context, Response, ToolCall, StreamResponse}
-  alias Console.AI.{Tool, Stream}
+  alias Console.AI.{Tool, Stream, RateLimit}
   alias Console.Prom.{Meter, Tokens}
 
   def select_model(_, model, _) when is_binary(model), do: model
@@ -57,10 +57,9 @@ defmodule Console.AI.Provider.Base do
   def generate_text(messages, model, %Stream{} = s, opts) do
     {callback, opts} = Keyword.pop(opts, :usage_callback)
     with {:ok, model} <- model(model),
-         {:ok, stream} <- stream_retrier(model, messages, opts),
-         {:ok, result} <- StreamResponse.process_stream(stream, Stream.stream_options(s)) do
+         {:ok, result} <- RateLimit.retry(fn -> stream_result(model, messages, s, opts) end) do
       Stream.offset(1)
-      usage_callback(result, callback)
+      usage_callback(result, callback, billing_target(model, opts))
       {:ok, result}
     end
   end
@@ -68,10 +67,40 @@ defmodule Console.AI.Provider.Base do
   def generate_text(messages, model, _, opts) do
     {callback, opts} = Keyword.pop(opts, :usage_callback)
     with {:ok, model} <- model(model),
-         {:ok, result} <- ReqLLM.generate_text(model, messages, opts) do
-      usage_callback(result, callback)
+         {:ok, result} <- RateLimit.retry(fn -> ReqLLM.generate_text(model, messages, opts) end) do
+      usage_callback(result, callback, billing_target(model, opts))
       {:ok, result}
     end
+  end
+
+  @doc """
+  Generates embeddings like `ReqLLM.embed/3`, metering their token usage for billing against the provider, model and
+  base url the request was actually sent to, the same as completions.
+  """
+  def embed(model, input, opts) do
+    with {:ok, model} <- model(model) do
+      case ReqLLM.embed(model, input, Keyword.put(opts, :return_usage, true)) do
+        {:ok, %{embedding: embeddings} = result} ->
+          meter_embedding(model, Map.get(result, :usage), opts)
+          {:ok, embeddings}
+        {:ok, embeddings} when is_list(embeddings) -> {:ok, embeddings}
+        error -> error
+      end
+    end
+  end
+
+  defp meter_embedding(%LLMDB.Model{} = model, %{} = usage, opts) do
+    {provider, base_url} = billing_target(model, opts)
+    %{input_tokens: input} = ReqLLM.Usage.normalize(usage)
+    Console.AI.Billing.record_request(%{input_tokens: input, output_tokens: 0}, provider, embedding_model_id(model), base_url)
+  end
+  defp meter_embedding(_, _, _), do: :ok
+
+  defp embedding_model_id(%LLMDB.Model{} = model), do: Map.get(model, :id) || Map.get(model, :model)
+
+  defp stream_result(model, messages, s, opts) do
+    with {:ok, stream} <- stream_retrier(model, messages, opts),
+      do: StreamResponse.process_stream(stream, Stream.stream_options(s))
   end
 
   def reqllm_messages(%Context{} = context), do: context
@@ -92,20 +121,28 @@ defmodule Console.AI.Provider.Base do
     |> Context.new()
   end
 
-  defp usage_callback(result, callback) when is_function(callback, 1) do
-    meter(result)
+  defp usage_callback(result, callback, target) when is_function(callback, 1) do
+    meter(result, target)
 
     case Response.usage(result) do
       %{} = usage -> callback.(usage)
       _ -> :ok
     end
   end
-  defp usage_callback(result, _), do: meter(result)
+  defp usage_callback(result, _, target), do: meter(result, target)
 
-  defp meter(%Response{model: model} = result) do
+  defp meter(%Response{model: model} = result, {provider, base_url}) do
     Meter.incr_tokens(result)
-    Tokens.record(Response.usage(result), %{source: "console", model: model})
+    usage = Response.usage(result)
+    Tokens.record(usage, %{source: "console", model: model})
+    Console.AI.Billing.record_request(usage, provider, model, base_url)
   end
+
+  # the provider and base url this request was actually sent to, so billing only charges requests that went to
+  # Plural's ai proxy, rather than guessing from the default provider
+  defp billing_target(%LLMDB.Model{provider: provider} = model, opts),
+    do: {provider, opts[:base_url] || Map.get(model, :base_url)}
+  defp billing_target(_, opts), do: {nil, opts[:base_url]}
 
   defp tid(id) when is_binary(id), do: id
   defp tid(_id), do: Ecto.UUID.generate()

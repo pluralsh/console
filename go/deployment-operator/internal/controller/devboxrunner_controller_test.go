@@ -226,6 +226,13 @@ func (e *devboxEnv) newRunner(t *testing.T, runnerName, image string, mutators .
 	for _, m := range mutators {
 		m(runner)
 	}
+	// gVisor unless a test picks, so the reconcile tests run without block homes; microvm is the default
+	if runner.Spec.WorkerPool == nil {
+		runner.Spec.WorkerPool = &v1alpha1.DevboxWorkerPool{}
+	}
+	if runner.Spec.WorkerPool.SandboxClass == nil {
+		runner.Spec.WorkerPool.SandboxClass = lo.ToPtr(v1alpha1.DevboxSandboxGVisor)
+	}
 	if err := e.client.Create(context.Background(), runner); err != nil {
 		t.Fatalf("creating runner: %v", err)
 	}
@@ -352,6 +359,14 @@ func TestDevboxRunnerCRDValidation(t *testing.T) {
 			{Name: "b", Default: lo.ToPtr(true), Azure: &v1alpha1.DevboxAzureIdentity{TenantID: "t", ClientID: "c"}},
 		}}, err: "at most one cloud identity can be marked default"},
 		"bad cpu threshold": {spec: v1alpha1.DevboxRunnerSpec{Agents: agents(true), IdlePolicy: &v1alpha1.DevboxIdlePolicy{CPUThreshold: lo.ToPtr("five")}}, err: "cpuThreshold"},
+		"block device home on gvisor": {spec: v1alpha1.DevboxRunnerSpec{Agents: agents(true),
+			Home:       &v1alpha1.DevboxHome{VolumeMode: lo.ToPtr(v1alpha1.DevboxHomeVolumeBlock)},
+			WorkerPool: &v1alpha1.DevboxWorkerPool{SandboxClass: lo.ToPtr(v1alpha1.DevboxSandboxGVisor)},
+		}, err: "home.volumeMode Block needs workerPool.sandboxClass microvm"},
+		"block device home on a snapshot home": {spec: v1alpha1.DevboxRunnerSpec{Agents: agents(true),
+			Home:       &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeSnapshot), VolumeMode: lo.ToPtr(v1alpha1.DevboxHomeVolumeBlock)},
+			WorkerPool: &v1alpha1.DevboxWorkerPool{SandboxClass: lo.ToPtr(v1alpha1.DevboxSandboxMicroVM)},
+		}, err: "volumeMode Block needs Block storage"},
 	}
 	i := 0
 	for desc, tc := range cases {
@@ -380,12 +395,19 @@ func TestDevboxRunnerCRDValidation(t *testing.T) {
 	g.Expect(created.Spec.IdlePolicy.CompleteAfter.Duration).To(Equal(14 * 24 * time.Hour))
 	g.Expect(created.Spec.Resources.Memory.String()).To(Equal("4Gi"))
 	g.Expect(*created.Spec.WorkerPool.Replicas).To(Equal(int32(1)))
-	g.Expect(*created.Spec.WorkerPool.SandboxClass).To(Equal(v1alpha1.DevboxSandboxGVisor))
+	g.Expect(*created.Spec.WorkerPool.SandboxClass).To(Equal(v1alpha1.DevboxSandboxMicroVM))
 
-	created.Spec.WorkerPool.SandboxClass = lo.ToPtr(v1alpha1.DevboxSandboxMicroVM)
+	created.Spec.WorkerPool.SandboxClass = lo.ToPtr(v1alpha1.DevboxSandboxGVisor)
 	err := env.client.Update(ctx, created)
 	g.Expect(err).To(HaveOccurred())
 	g.Expect(err.Error()).To(ContainSubstring("sandboxClass is immutable"))
+
+	blockDevice := &v1alpha1.DevboxRunner{ObjectMeta: metav1.ObjectMeta{Name: "block-device-home"}, Spec: v1alpha1.DevboxRunnerSpec{
+		Agents:     agents(true),
+		Home:       &v1alpha1.DevboxHome{VolumeMode: lo.ToPtr(v1alpha1.DevboxHomeVolumeBlock)},
+		WorkerPool: &v1alpha1.DevboxWorkerPool{SandboxClass: lo.ToPtr(v1alpha1.DevboxSandboxMicroVM)},
+	}}
+	g.Expect(env.client.Create(ctx, blockDevice)).To(Succeed())
 }
 
 func TestDevboxRunnerController(t *testing.T) {
@@ -796,8 +818,9 @@ func TestDevboxRunnerController(t *testing.T) {
 				Resources: &corev1.ResourceRequirements{Limits: corev1.ResourceList{
 					corev1.ResourceCPU: resource.MustParse("6"), corev1.ResourceMemory: resource.MustParse("32Gi"),
 				}},
-				DiskSize:        lo.ToPtr(resource.MustParse("110Gi")),
-				Autoscaling:     &v1alpha1.DevboxWorkerAutoscaling{MaxReplicas: 5},
+				DiskSize: lo.ToPtr(resource.MustParse("110Gi")),
+				// one spare slot, not the default floor and percentage, which this scenario's arithmetic predates
+				Autoscaling:     &v1alpha1.DevboxWorkerAutoscaling{MaxReplicas: 5, SpareInstances: lo.ToPtr(int32(1)), SpareInstancesPercent: lo.ToPtr(int32(0))},
 				AdditionalPools: []v1alpha1.DevboxWorkerPoolRef{{Name: "shared"}},
 			}
 		})

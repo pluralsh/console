@@ -1936,6 +1936,14 @@
   publisher: AppViewX
 - name: aws-ebs-csi-driver
   versions:
+  - version: v1.69.0-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
   - version: v1.68.1-eksbuild.1
     compatibilities:
     - '1.37'
@@ -5208,6 +5216,14 @@
   publisher: Catalogic Software
 - name: cert-manager
   versions:
+  - version: v1.21.3-eksbuild.2
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
   - version: v1.21.3-eksbuild.1
     compatibilities:
     - '1.37'
@@ -5808,6 +5824,15 @@
   publisher: eks
 - name: chainguard_aws-ebs-csi-driver-fips
   versions:
+  - version: v2.68.10001020261130-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
   - version: v2.68.10001020261128-eksbuild.1
     compatibilities:
     - '1.37'
@@ -6390,6 +6415,15 @@
   publisher: Chainguard
 - name: chainguard_aws-vpc-cni-fips
   versions:
+  - version: v1.23.10003020261203-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
   - version: v1.23.10003020261130-eksbuild.1
     compatibilities:
     - '1.37'
@@ -6699,6 +6733,11 @@
   publisher: Chainguard
 - name: chainguard_coredns-fips
   versions:
+  - version: v1.50.10008020261201-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
   - version: v1.50.10008020261128-eksbuild.1
     compatibilities:
     - '1.37'

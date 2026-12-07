@@ -37,7 +37,7 @@ jobs:
 
   test:
     needs: [vouch]
-    name: Test and verify CRD docs
+    name: Test
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -53,14 +53,32 @@ jobs:
       - name: Download dependencies
         run: go mod download
       - run: make test
-      - name: Check docs
+  # Not a dependency of build-image, so a stale doc fails the PR without holding up its image.
+  crd-docs:
+    needs: [vouch]
+    name: Verify CRD docs
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
         working-directory: go/deployment-operator
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.work
+          cache-dependency-path: go/deployment-operator/go.sum
+          cache: true
+      - name: Generate docs
         run: make crd-docs
       - name: Verify CRD docs
-        working-directory: go/deployment-operator
         run: |
           git diff --exit-code -- docs/api.md || {
             echo "::error::docs were not generated. Please run 'make crd-docs' and commit the changes."
+            exit 1
+          }
+          diff -u docs/api.md ../../js/documentation/pages/api-reference/kubernetes/agent-api-reference.md || {
+            echo "::error::the docs site's CRD reference is stale. Copy docs/api.md to js/documentation/pages/api-reference/kubernetes/agent-api-reference.md."
             exit 1
           }
   build-image:

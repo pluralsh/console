@@ -23,7 +23,7 @@ func ParseAnchorTemplate(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading the anchor template: %w", err)
 	}
-	if _, err := anchorPod(patch, "image", "disk", "node", "ns"); err != nil {
+	if _, err := anchorPod(patch, "image", "disk", "node", "ns", false); err != nil {
 		return nil, err
 	}
 	return patch, nil
@@ -32,8 +32,9 @@ func ParseAnchorTemplate(data []byte) ([]byte, error) {
 // anchorPod is the pod that keeps a disk attached to and mounted on a node. Its defaults pass the Pod Security
 // Standards' restricted profile and the policies policy engines commonly ship (resource requests and limits,
 // probes, a non-root user, a read-only root filesystem, no host namespaces, standard labels). template, a strategic
-// merge patch, overrides any of them; the fields the controller relies on are set again after it.
-func anchorPod(template []byte, image, disk, node, namespace string) (*corev1.Pod, error) {
+// merge patch, overrides any of them; the fields the controller relies on are set again after it. A raw anchor uses
+// a Block mode claim as a device, so the kubelet attaches and links the disk without mounting it.
+func anchorPod(template []byte, image, disk, node, namespace string, raw bool) (*corev1.Pod, error) {
 	probe := func(period int32) *corev1.Probe {
 		return &corev1.Probe{
 			ProbeHandler:     corev1.ProbeHandler{Exec: &corev1.ExecAction{Command: []string{"/devbox-block", "--version"}}},
@@ -114,8 +115,24 @@ func anchorPod(template []byte, image, disk, node, namespace string) (*corev1.Po
 	}
 	c := &pod.Spec.Containers[i]
 	c.Image, c.Command, c.Args = image, nil, []string{"--mode=anchor"}
-	c.VolumeMounts = append(removeMount(c.VolumeMounts, "home"), corev1.VolumeMount{Name: "home", MountPath: "/home"})
+	c.VolumeMounts = removeMount(c.VolumeMounts, "home")
+	c.VolumeDevices = removeDevice(c.VolumeDevices, "home")
+	if raw {
+		c.VolumeDevices = append(c.VolumeDevices, corev1.VolumeDevice{Name: "home", DevicePath: "/dev/home"})
+	} else {
+		c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: "home", MountPath: "/home"})
+	}
 	return pod, nil
+}
+
+func removeDevice(ds []corev1.VolumeDevice, name string) []corev1.VolumeDevice {
+	out := ds[:0:0]
+	for _, d := range ds {
+		if d.Name != name {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 func removeVolume(vs []corev1.Volume, name string) []corev1.Volume {

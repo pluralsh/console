@@ -154,6 +154,37 @@ func TestClaudeSubscriptionIgnoresProxyModels(t *testing.T) {
 	envIs(t, spec.Env, "ANTHROPIC_MODEL", "opus")
 }
 
+// A box started on the proxy names its model as the proxy does, which a Claude plan rejects; it keeps its tier.
+func TestClaudeSubscriptionMapsProxyBootModel(t *testing.T) {
+	launch := &devboxv1.AgentLaunch{Agent: devboxv1.AgentType_AGENT_TYPE_CLAUDE, Billing: devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION}
+	for boot, want := range map[string]string{
+		"anthropic/claude-sonnet-5-5": "sonnet",
+		"anthropic/claude-opus-5-5":   "opus",
+		"claude-haiku-5-5":            "haiku",
+		"vertex/some-other-model":     "",
+	} {
+		spec, err := testConfig(t).Spec(launch, proxyEndpoints, boot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		envIs(t, spec.Env, "ANTHROPIC_MODEL", want)
+		if spec.BootModel != want {
+			t.Errorf("BootModel for %q = %q, want %q", boot, spec.BootModel, want)
+		}
+	}
+}
+
+func TestCodexSubscriptionMapsProxyBootModel(t *testing.T) {
+	launch := &devboxv1.AgentLaunch{Agent: devboxv1.AgentType_AGENT_TYPE_CODEX, Billing: devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION}
+	c := testConfig(t)
+	if _, err := c.Spec(launch, proxyEndpoints, "openai/gpt-5"); err != nil {
+		t.Fatal(err)
+	}
+	if got := codexConfig(t, c)["model"]; got != "gpt-5" {
+		t.Errorf("model = %v, want the bare model a ChatGPT plan knows", got)
+	}
+}
+
 // "default" is Claude Code's ACP alias for the account's own default model, not a model id the API knows
 func TestClaudeDefaultAliasLeavesModelUnset(t *testing.T) {
 	launch := &devboxv1.AgentLaunch{Agent: devboxv1.AgentType_AGENT_TYPE_CLAUDE, Billing: devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION}

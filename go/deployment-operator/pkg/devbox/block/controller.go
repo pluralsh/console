@@ -133,6 +133,7 @@ func (c *Controller) CreateVolume(ctx context.Context, req *csi.CreateVolumeRequ
 			Params:        upstreamParams(req.GetParameters()),
 			Seed:          seed,
 			Group:         req.GetParameters()[ParamGroup],
+			RawDevice:     rawDevice(req.GetVolumeCapabilities()),
 		}
 		if seed != "" {
 			if err := c.seedVolume(ctx, rec); err != nil {
@@ -161,13 +162,15 @@ func (c *Controller) seedVolume(ctx context.Context, rec *VolumeRecord) error {
 		return status.Errorf(codes.Internal, "reading seed %s: %v", rec.Seed, err)
 	}
 	switch {
+	case s != nil && s.Claim != "" && s.RawDevice != rec.RawDevice:
+		return status.Errorf(codes.FailedPrecondition, "seed %s is claimed by volume %s, whose volume mode differs", rec.Seed, s.Claim)
 	case s.captured():
 		rec.SnapshotID = s.SnapshotID
 		return nil
 	case s != nil && s.Claim != "" && s.Claim != rec.Name:
 		return status.Errorf(codes.FailedPrecondition, "seed %s isn't captured from volume %s yet", rec.Seed, s.Claim)
 	}
-	if err := c.Store.PutSeed(ctx, &SeedRecord{Name: rec.Seed, Claim: rec.Name}); err != nil {
+	if err := c.Store.PutSeed(ctx, &SeedRecord{Name: rec.Seed, Claim: rec.Name, RawDevice: rec.RawDevice}); err != nil {
 		return status.Errorf(codes.Internal, "claiming seed %s: %v", rec.Seed, err)
 	}
 	rec.Golden = true
@@ -263,7 +266,7 @@ func (c *Controller) captureSeed(ctx context.Context, rec *VolumeRecord) error {
 	if err := c.snapshot(ctx, snapshot, rec.DiskID); err != nil {
 		return err
 	}
-	if err := c.Store.PutSeed(ctx, &SeedRecord{Name: rec.Seed, Claim: rec.Name, SnapshotID: snapshot}); err != nil {
+	if err := c.Store.PutSeed(ctx, &SeedRecord{Name: rec.Seed, Claim: rec.Name, SnapshotID: snapshot, RawDevice: rec.RawDevice}); err != nil {
 		return status.Errorf(codes.Internal, "marking seed %s as captured: %v", rec.Seed, err)
 	}
 	c.Log.Info("captured seed", "seed", rec.Seed, "volume", rec.Name, "snapshot", snapshot)
@@ -314,13 +317,23 @@ func mountCapability() *csi.VolumeCapability {
 	}
 }
 
+// rawDevice reports whether Substrate asks for the volume as a block device, which a microVM attaches as a disk
+// whose ext4 its guest mounts, rather than a filesystem the node mounts.
+func rawDevice(caps []*csi.VolumeCapability) bool {
+	return len(caps) > 0 && caps[0].GetBlock() != nil
+}
+
 func validateCapabilities(caps []*csi.VolumeCapability) error {
 	if len(caps) == 0 {
 		return status.Error(codes.InvalidArgument, "volume capabilities are required")
 	}
+	raw := rawDevice(caps)
 	for _, c := range caps {
-		if c.GetMount() == nil {
-			return status.Error(codes.InvalidArgument, "only filesystem volumes are supported")
+		if c.GetMount() == nil && c.GetBlock() == nil {
+			return status.Error(codes.InvalidArgument, "only filesystem and block volumes are supported")
+		}
+		if (c.GetBlock() != nil) != raw {
+			return status.Error(codes.InvalidArgument, "a volume can't be both a filesystem and a block device")
 		}
 		if fsType := c.GetMount().GetFsType(); fsType != "" && fsType != "ext4" {
 			return status.Errorf(codes.InvalidArgument, "filesystem %s isn't supported, only ext4", fsType)

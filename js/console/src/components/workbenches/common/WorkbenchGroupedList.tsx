@@ -327,7 +327,8 @@ const GroupHeaderSC = styled.button<{ $color: IconColor }>(
   }
 )
 
-function statusTint(fill: string, color: string) {
+// a fill mixed with a little of a status color, as the group headers use
+export function statusTint(fill: string, color: string) {
   try {
     return chroma.mix(fill, color, 0.07, 'rgb').hex()
   } catch {

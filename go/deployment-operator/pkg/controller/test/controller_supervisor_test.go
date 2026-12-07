@@ -63,8 +63,7 @@ func (f *supervisorReconciler) Shutdown() {
 }
 
 func TestManagerSupervisor(t *testing.T) {
-	// wait 3sec because DeQueueJitter is set to 1sec
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	// Create manager
@@ -84,8 +83,8 @@ func TestManagerSupervisor(t *testing.T) {
 	err = mgr.Start(ctx)
 	assert.NoError(t, err)
 
-	// Allow some time for polling/reconciliation
-	<-ctx.Done()
-
-	assert.True(t, reconciler.reconcileCount.Load() >= 2)
+	// Reconciles are spaced by DeQueueJitter (1s), so two take a couple of seconds; waiting a fixed 3s and checking
+	// once failed on loaded CI runners, so wait for them with room to spare instead.
+	assert.Eventually(t, func() bool { return reconciler.reconcileCount.Load() >= 2 }, 15*time.Second, 50*time.Millisecond,
+		"the supervised controller should reconcile at least twice")
 }

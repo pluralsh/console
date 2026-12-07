@@ -11,7 +11,8 @@ services:
       - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
   es:
     image: elasticsearch:8.11.4
-    restart: always
+    # give up after a few failed starts, so a broken node shows as exited instead of crash-looping behind "Up"
+    restart: on-failure:3
     ports:
       - 9200:9200
     environment:
@@ -37,6 +38,8 @@ services:
       - bootstrap.memory_lock=true
       - "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m"
       - "DISABLE_SECURITY_PLUGIN=true"
+    # cap the container, not just the heap, so off-heap growth can't take memory from the rest of the stack
+    mem_limit: 1g
     ulimits:
       memlock:
         soft: -1

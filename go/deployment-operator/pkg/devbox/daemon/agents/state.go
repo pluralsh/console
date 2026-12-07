@@ -66,6 +66,11 @@ type thread struct {
 	autonomy  devboxv1.Autonomy
 	// lowering is set while the thread's mode is being reset to the runner's autonomy cap.
 	lowering bool
+	// starting is set while a thread created in the background opens its session and applies its initial config;
+	// start is how, kept until it has, and startErr is why the last start failed.
+	starting bool
+	start    *startSpec
+	startErr error
 
 	queue      []*queuedPrompt
 	running    bool
@@ -81,6 +86,9 @@ type thread struct {
 }
 
 func (t *thread) open() bool { return !t.closed && !t.deleted }
+
+// ready is whether the thread's session exists and is configured, so a turn can start.
+func (t *thread) ready() bool { return t.session != nil && !t.starting }
 
 func (t *thread) status() devboxv1.ThreadStatus {
 	switch {
@@ -378,6 +386,15 @@ func (m *Manager) saveLocked() error {
 	if m.opts.StateDir == "" {
 		return nil
 	}
+	data, err := m.encodeStateLocked()
+	if err != nil {
+		return err
+	}
+	return fsutil.WriteFileAtomic(m.statePath(), data, 0o600)
+}
+
+// encodeStateLocked snapshots thread state as the state file's contents, so it can be written outside mu.
+func (m *Manager) encodeStateLocked() ([]byte, error) {
 	st := persistedState{AggRevision: m.aggRevision}
 	for _, t := range m.threads {
 		pt := persistedThread{
@@ -410,7 +427,11 @@ func (m *Manager) saveLocked() error {
 			st.Interactions = append(st.Interactions, persistedInteraction{Proto: raw})
 		}
 	}
-	return fsutil.WriteJSON(m.statePath(), st, 0o600)
+	data, err := json.Marshal(st)
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
 }
 
 // load restores threads after a daemon (re)start. Sessions are detached until re-resumed. Interactions that were

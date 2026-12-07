@@ -409,6 +409,16 @@ defmodule Console.DevboxesTest do
       expect(Control.Test, :resume_instance, fn _ -> {:error, "resuming instance: actor crashed"} end)
       {:error, "resuming instance: actor crashed"} = Devboxes.resume_instance(inst.id, inst.user)
     end
+
+    test "resuming an instance the gateway is already waking answers with it, without asking again" do
+      inst = owned_instance(status: :provisioning, status_reason: "resuming")
+      reject(Control.Test, :resume_instance, 1)
+
+      {:ok, %{status: :provisioning, status_reason: "resuming"}} = Devboxes.resume_instance(inst.id, inst.user)
+
+      starting = owned_instance(status: :provisioning)
+      {:error, _} = Devboxes.resume_instance(starting.id, starting.user)
+    end
   end
 
   describe "#complete_stale_instances/0" do
@@ -526,6 +536,27 @@ defmodule Console.DevboxesTest do
       assert left.viewers == %{}
     end
 
+    test "a viewer who leaves still holds the box awake for a while, without counting as viewing it" do
+      inst = owned_instance()
+      {:ok, _} = Devboxes.ping_instance(inst.id, inst.user)
+
+      # hiding the tab to read a pull request
+      expect(Control.Test, :set_instance_leases, fn _, %{leases: [%{kind: :viewer, expires_at: at}]} ->
+        assert DateTime.diff(at, DateTime.utc_now()) > 500
+        :ok
+      end)
+      {:ok, left} = Devboxes.leave_instance(inst.id, inst.user)
+
+      assert left.viewers == %{}
+      assert DateTime.diff(left.viewer_lease_until, DateTime.utc_now()) > 500
+      assert DateTime.diff(left.viewer_linger_until, DateTime.utc_now()) > 500
+
+      # someone else's ping, with a shorter lease, doesn't cut the linger short
+      {:ok, pinged} = Devboxes.ping_instance(inst.id, admin_user())
+      assert pinged.viewer_lease_until == left.viewer_lease_until
+      assert map_size(pinged.viewers) == 1
+    end
+
     test "a viewer pinging every 30s keeps the gateway's lease from running out" do
       start = ~U[2026-11-26 12:00:07Z]
 
@@ -544,6 +575,39 @@ defmodule Console.DevboxesTest do
       expect(Control.Test, :resume_instance, fn _ -> :ok end)
 
       {:ok, _} = Devboxes.ping_instance(inst.id, inst.user)
+    end
+
+    test "pings from several tabs ask for one resume until the debounce passes" do
+      inst = owned_instance(status: :suspended, status_reason: "suspended: idle")
+      expect(Control.Test, :resume_instance, fn _ -> :ok end)
+
+      {:ok, _} = Devboxes.ping_instance(inst.id, inst.user)
+      {:ok, _} = Devboxes.ping_instance(inst.id, inst.user)
+      {:ok, _} = Devboxes.ping_instance(inst.id, inst.user)
+
+      assert refetch(inst).resume_requested_at
+    end
+
+    test "a ping asks for another resume once the debounce passed" do
+      long_ago = Timex.now() |> Timex.shift(minutes: -5)
+      inst = owned_instance(status: :suspended, status_reason: "suspended: idle", resume_requested_at: long_ago)
+      expect(Control.Test, :resume_instance, fn _ -> :ok end)
+
+      {:ok, _} = Devboxes.ping_instance(inst.id, inst.user)
+    end
+
+    test "pinging doesn't retry a resume the gateway reported failed" do
+      inst = owned_instance(status: :suspended, status_reason: "resume failed: no worker has room")
+      reject(Control.Test, :resume_instance, 1)
+
+      {:ok, _} = Devboxes.ping_instance(inst.id, inst.user)
+    end
+
+    test "an explicit resume isn't debounced" do
+      inst = owned_instance(status: :suspended, status_reason: "suspended: idle", resume_requested_at: Timex.now())
+      expect(Control.Test, :resume_instance, fn _ -> :ok end)
+
+      {:ok, _} = Devboxes.resume_instance(inst.id, inst.user)
     end
 
     test "pinging leaves a user's suspend alone" do

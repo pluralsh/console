@@ -11,6 +11,13 @@ const BIN_VIDEO = 0x01
 const BIN_CURSOR = 0x03
 const VIDEO_HEADER_BYTES = 16
 const RESIZE_DEBOUNCE_MS = 250
+// how often the screen is checked for Chromium's last window having closed
+const BLANK_PROBE_MS = 1000
+// the screen, scaled down this far, is blank when no channel tops this
+const BLANK_PROBE_SIZE = [16, 10] as const
+const BLANK_MAX_CHANNEL = 12
+// how long the box gets to apply the first of refit's two screen sizes
+const REFIT_MS = 600
 
 type Stripe = [y: number, h: number]
 type ServerMessage =
@@ -73,6 +80,8 @@ export type VoxlClient = {
   focus: () => void
   // starts or stops picking an element; the result comes to onPick
   pick: (on: boolean) => void
+  // fits the box's browser windows to the view again, e.g. a reopened one
+  refit: () => void
 }
 
 // The pixel ratio to render the box's browser at: the display's, at most max
@@ -94,10 +103,13 @@ export function connectVoxl(
     onConnect,
     onDisconnect,
     onPick,
+    onBlank,
   }: {
     onConnect: (features: { pick: boolean }) => void
     onDisconnect: () => void
     onPick?: (result: VoxlPickResult) => void
+    // the screen went black (Chromium's last window closed), or came back
+    onBlank?: (blank: boolean) => void
   }
 ): VoxlClient {
   if (!webCodecsSupported())
@@ -151,8 +163,50 @@ export function connectVoxl(
   const sendInput = (s: string) => {
     if (desk.w) send(s)
   }
-  const video = createVideo(() => ctx, send)
+  // a frame was painted since the canvas was last cleared, so black on it is
+  // the box's screen
+  let painted = false
+  const video = createVideo(
+    () => ctx,
+    send,
+    () => {
+      painted = true
+    }
+  )
+
+  // The box has no desktop behind Chromium, so once its last window closes the
+  // screen is pure black. Sampled small, a dark page with any content isn't.
   const cursor = createCursor(surface, () => scale)
+  let probe: Nullable<CanvasRenderingContext2D> = null
+  let blank = false
+  let blankRuns = 0
+  const checkBlank = () => {
+    if (!painted || !wantVideo || !desk.w) return
+    const [w, h] = BLANK_PROBE_SIZE
+    if (!probe) {
+      const c = document.createElement('canvas')
+      c.width = w
+      c.height = h
+      probe = c.getContext('2d', { willReadFrequently: true })
+      if (!probe) return
+    }
+    probe.drawImage(canvas, 0, 0, w, h)
+    const px = probe.getImageData(0, 0, w, h).data
+    let max = 0
+    for (let i = 0; i < px.length; i += 4)
+      max = Math.max(max, px[i], px[i + 1], px[i + 2])
+    // two in a row, so a page flashing black between loads doesn't count
+    blankRuns = max <= BLANK_MAX_CHANNEL ? blankRuns + 1 : 0
+    const next = blankRuns >= 2
+    if (next !== blank) {
+      blank = next
+      // before the backdrop covers the stream: the browser keeps the last
+      // cursor it painted until the pointer moves
+      cursor.hold(blank)
+      onBlank?.(blank)
+    }
+  }
+  const blankTimer = setInterval(checkBlank, BLANK_PROBE_MS)
 
   function layout() {
     if (!desk.w) return
@@ -171,10 +225,14 @@ export function connectVoxl(
   let ratio = 1
   let lastRatio = 0
   let lastSize = ''
+  // the last screen asked for; a reopened window is fitted from this, because
+  // the view is hidden then and measures as nothing
+  let view = { w: 0, h: 0 }
   let resizeTimer: ReturnType<typeof setTimeout> | undefined
-  const requestSize = () => {
+  let refitTimer: ReturnType<typeof setTimeout> | undefined
+  const rememberView = () => {
     const { width, height } = target.getBoundingClientRect()
-    if (!resizeScale || !width || !height) return
+    if (!resizeScale || !width || !height) return view
     let k = resizeScale
     if (hidpi) {
       ratio = pixelRatio(
@@ -187,10 +245,33 @@ export function connectVoxl(
         send(cmd.pixelRatio(ratio))
       }
     }
-    const size = cmd.resize(Math.round(width * k), Math.round(height * k))
+    view = { w: Math.round(width * k), h: Math.round(height * k) }
+    return view
+  }
+  const requestSize = () => {
+    const { w, h } = rememberView()
+    if (!w || !h) return
+    const size = cmd.resize(w, h)
     if (size === lastSize) return
+    clearTimeout(refitTimer)
     lastSize = size
     send(size)
+  }
+  // The box only fits Chromium's windows to the screen when the screen's size
+  // changes, so a new window is fitted by way of a screen a little shorter.
+  const refit = () => {
+    const { w, h } = rememberView()
+    if (!resizeScale || !w || !h) return
+    send(cmd.resize(w, Math.max(1, h - 2)))
+    lastSize = ''
+    send(cmd.keyframe)
+    clearTimeout(refitTimer)
+    refitTimer = setTimeout(() => {
+      const now = rememberView()
+      lastSize = cmd.resize(now.w, now.h)
+      send(lastSize)
+      send(cmd.keyframe)
+    }, REFIT_MS)
   }
   // a window dragged to a display with another pixel ratio
   let ratioQuery: Nullable<MediaQueryList> = null
@@ -265,6 +346,7 @@ export function connectVoxl(
         if (canvas.width !== m.w || canvas.height !== m.h) {
           canvas.width = m.w
           canvas.height = m.h
+          painted = false
         }
         ctx = canvas.getContext('2d', { alpha: false, desynchronized: true })
         video.build(m.stripes?.length ? m.stripes : [[0, m.h]])
@@ -477,6 +559,8 @@ export function connectVoxl(
       releaseAll()
       clearTimeout(pendingPaste?.timer)
       clearTimeout(resizeTimer)
+      clearInterval(blankTimer)
+      clearTimeout(refitTimer)
       document.removeEventListener('visibilitychange', onVisibility)
       ratioQuery?.removeEventListener('change', onRatioChange)
       observer.disconnect()
@@ -486,6 +570,7 @@ export function connectVoxl(
     },
     focus: () => kbd.focus({ preventScroll: true }),
     pick: setPicking,
+    refit,
   }
 }
 
@@ -494,7 +579,8 @@ export function connectVoxl(
 // and acked so the server paces itself to the viewer.
 function createVideo(
   context: () => CanvasRenderingContext2D | null,
-  send: (s: string) => void
+  send: (s: string) => void,
+  onPaint: () => void
 ) {
   type StripeState = {
     dec: VideoDecoder | null
@@ -551,6 +637,7 @@ function createVideo(
         ctx?.drawImage(g.frame, 0, g.y)
         g.frame.close()
       }
+      if (ctx && f.got.length) onPaint()
       send(cmd.ack(id))
     }
   }
@@ -669,7 +756,14 @@ function createCursor(surface: HTMLElement, scale: () => number) {
   let msg: Nullable<ArrayBuffer> = null
   const scaled = document.createElement('canvas')
 
+  // while held, the stream's cursor (X's cross once the last window closes) is
+  // dropped for the browser's own arrow
+  let held = false
   const apply = () => {
+    if (held) {
+      surface.style.cursor = 'default'
+      return
+    }
     if (!msg) return
     const v = new DataView(msg)
     const w = v.getUint16(2)
@@ -707,6 +801,11 @@ function createCursor(surface: HTMLElement, scale: () => number) {
       apply()
     },
     apply,
+    // hold keeps the viewer's own cursor and ignores the stream's until released
+    hold: (on: boolean) => {
+      held = on
+      apply()
+    },
   }
 }
 

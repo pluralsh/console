@@ -5,6 +5,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.Workbench do
   alias Kube.Utils, as: KUtils
   alias Console.Deployments.{Clusters, Workbenches, WorkbenchFiles}
   alias Console.AI.Workbench.{Toolchain, Skills}
+  alias Console.AI.Workbench.MCP.Approvals
   alias Console.AI.Tools.Workbench.Infrastructure.KubeGet
   alias Console.AI.Tools.Workbench.Observability.Metrics
   alias Console.Schema.{
@@ -587,6 +588,19 @@ defmodule Console.GraphQl.Resolvers.Deployments.Workbench do
 
   def approve_workbench_job_activity(%{id: id}, %{context: %{current_user: user}}),
     do: Workbenches.approve_job_activity(id, user)
+
+  def workbench_mcp_approval(%{id: id}, %{context: %{current_user: user}}) do
+    case Approvals.get(id) do
+      nil -> {:error, "not found"}
+      approval -> Approvals.allow(approval, user)
+    end
+  end
+
+  def approve_workbench_mcp_approval(%{id: id}, %{context: %{current_user: user}}),
+    do: Approvals.approve(id, user)
+
+  def deny_workbench_mcp_approval(%{id: id}, %{context: %{current_user: user}}),
+    do: Approvals.deny(id, user)
 
   def reject_workbench_job_activity(%{id: id} = args, %{context: %{current_user: user}}),
     do: Workbenches.reject_job_activity(args[:reason], id, user)

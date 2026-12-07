@@ -99,11 +99,28 @@ auth:
   # a credential provider. devboxes.enabled defaults it to that ID.
   egressGatewayExtraSPIFFEIDs: []
 
+# Resource requests. Every container the chart runs has CPU and memory requests by default, so the scheduler
+# reserves room for the control plane and the kubelet evicts it last when a node is under pressure: without them
+# the API server and Postgres share a node as best-effort pods and starve behind anything that bursts (image scans,
+# builds, other workloads), which shows up as failing health checks and stalled instance starts. They're sized from
+# a production install's observed usage with headroom (CPU about 3x its 95th percentile, memory about 2x its
+# peak), and are requests only: CPU limits throttle latency-sensitive control paths, and a memory limit turns a
+# spike into an OOM kill. Overrides merge into these, so `limits` can be added without restating `requests`; set
+# `requests: null` to drop them. hack/check-resources.sh keeps new containers from shipping without any.
 apiServer:
   replicas: 2
   # -- ate-api-server log level. Defaults to logLevel.
   logLevel: ""
-  resources: {}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  objectstorePlugin:
+    # -- The plugin sidecar's resources (atelet.objectstorePlugin.resources is the node one's).
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
   # -- ATE_API_SNAPSHOT_TRANSFER_SERVICE_ACCOUNT, the identity the object store
   # plugin's credential exchange hands out (a GCP service account on GKE).
   snapshotTransferServiceAccount: ""
@@ -122,7 +139,10 @@ apiServer:
 controller:
   replicas: 1
   logLevel: ""
-  resources: {}
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
   # -- --dns-egress-policy propagated to worker pods.
   dnsEgressPolicy: enforce-in-atunnel
   extraArgs: []
@@ -130,7 +150,10 @@ controller:
 idpServer:
   replicas: 2
   logLevel: ""
-  resources: {}
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
   extraArgs: []
   pdb:
     enabled: true
@@ -220,8 +243,15 @@ atenet:
     # devboxes.enabled defaults it to the devbox-gateway's SPIFFE ID.
     ingressAllowedSPIFFEIDs: []
     terminationGracePeriodSeconds: 60
-    resources: {}
-    envoyResources: {}
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+    # -- The router's Envoy carries every request to an actor.
+    envoyResources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
     extraArgs: []
     monitoring:
       # -- Render the GMP PodMonitoring for the router's Envoy: auto (only when
@@ -248,8 +278,15 @@ atenet:
     additionalExtprocAllowModeOverride: null
     # -- Envoy worker threads (--concurrency). 0 keeps Envoy's default.
     envoyConcurrency: 0
-    resources: {}
-    envoyResources: {}
+    # -- ext-proc's resources.
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+    envoyResources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
     sdsmintResources:
       requests:
         cpu: 200m
@@ -293,7 +330,7 @@ juicefs:
   image:
     repository: ghcr.io/pluralsh/devbox-juicefs
     # -- The deployment-operator release; each release's agent-substrate PR pins it. Required unless digest is set.
-    tag: "0.6.77"
+    tag: "0.6.79"
     digest: ""
   # -- The filesystem's name; its objects live under <name>/ in the bucket.
   name: devbox-homes
@@ -332,7 +369,10 @@ juicefs:
         name: ""
         key: password
   controller:
-    resources: {}
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
     # -- Extra `juicefs mount` flags for the controller's root mount, which only clones and deletes.
     mountFlags: []
   node:
@@ -366,7 +406,7 @@ zerofs:
   image:
     repository: ghcr.io/pluralsh/devbox-zerofs
     # -- The deployment-operator release; each release's agent-substrate PR pins it. Required unless digest is set.
-    tag: "0.6.77"
+    tag: "0.6.79"
     digest: ""
   # -- The StorageClass DevboxRunners name (provisioner zerofs.devbox.plural.sh).
   storageClassName: devbox-zerofs
@@ -396,7 +436,10 @@ zerofs:
   # -- objectStore.backend=azureBlob: the Entra client ID federated to system:serviceaccount:ate-system:devbox-zerofs.
   azureClientId: ""
   controller:
-    resources: {}
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
   node:
     # -- Each staged home's config, removed when the home is unstaged, and every home's cache, on the node's data
     # disk.
@@ -452,7 +495,7 @@ block:
   image:
     repository: ghcr.io/pluralsh/devbox-block
     # -- The deployment-operator release; each release's agent-substrate PR pins it. Required unless digest is set.
-    tag: "0.6.77"
+    tag: "0.6.79"
     digest: ""
   # -- The provider, by CSI driver name, e.g. ebs.csi.aws.com. Empty: the provisioner of the cluster's default
   # StorageClass (in-tree names map to their CSI driver). The controller checks the provider's CSIDriver, the
@@ -531,14 +574,20 @@ block:
 k8sCredentialProvider:
   # -- Atespace allow-list (namespace-policy.yaml `policies`).
   namespacePolicies: []
-  resources: {}
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
 
 podCertificateController:
   # -- Namespace of the pod-certificate controller and its CA pools. The secrets
   # hook creates it; it isn't a release resource, so uninstall keeps it.
   namespace: podcertificate-controller-system
   workersPerSigner: 1
-  resources: {}
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
   # -- --kube-api-qps/--kube-api-burst. Empty: 100/200 for size10, else the
   # binary's defaults.
   kubeAPIQPS: ""
@@ -602,7 +651,8 @@ postgres:
     # -- "" or size10 (ate-setup's postgres-size10 profile). Defaults to
     # clusterSize.
     preset: ""
-    # -- Overrides the preset's resources.
+    # -- Overrides the preset's resources. With no preset, Postgres requests 200m CPU and 512Mi (see
+    # substrate.cnpg.baselineResources); the size10 preset requests its own.
     resources: {}
     # -- Postgres parameters, merged over the preset.
     parameters: {}
@@ -695,6 +745,15 @@ rustfs:
   persistence:
     size: 1Gi
     storageClass: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+  # -- The bucket-creating Job's resources.
+  bucketInitResources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
 
 # The pre-install/pre-upgrade hook that generates CA pools, the JWT pool, the
 # Postgres read-write password and the authentication config. It never
@@ -707,12 +766,20 @@ secretsHook:
   # -- Validity of generated CA roots, in days (ate-setup: 365).
   caValidityDays: 365
   activeDeadlineSeconds: 600
-  resources: {}
+  # -- Each of the hook's containers (key generation, then applying the objects).
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
 
 # Applies the SandboxConfigs and the CNPG Cluster on the first install, when
 # their CRDs (installed by this release) aren't served yet at render time.
 bootstrapJob:
   image: alpine/kubectl:1.37.2
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
 
 # Stages the microvm sandbox binaries into sandboxConfigs.microvm.assetBucket
 # with a post-install/upgrade Job, on any object store (S3, GCS, Azure Blob).
@@ -723,7 +790,7 @@ assetStaging:
   # -- An image that ships /usr/local/bin/microvm-assets. The deployment-operator
   # image does, so installs that already vendor it need nothing extra. Each deployment-operator release's
   # agent-substrate PR pins it; until a release has the binary, it's the master build that added it.
-  image: ghcr.io/pluralsh/deployment-operator:0.6.77
+  image: ghcr.io/pluralsh/deployment-operator:0.6.79
   # -- gocloud.dev blob URL. Defaults to <assetScheme>://<assetBucket> (Azure:
   # azblob://<container>?storage_account=<account from accountUrl>).
   bucketUrl: ""
@@ -731,7 +798,10 @@ assetStaging:
   activeDeadlineSeconds: 1800
   # -- Scratch space for the Kata release (about 1Gi per arch, unpacked).
   workSize: 6Gi
-  resources: {}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
   extraArgs: []
   # -- Extra env for the Job. On S3 it already gets objectStore.s3's region,
   # endpoint and credentials.
@@ -741,3 +811,8 @@ assetStaging:
 # and two copies conflict.
 cloudnative-pg:
   enabled: true
+  # The operator reconciles the Postgres cluster the control plane depends on.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi

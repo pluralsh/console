@@ -25,6 +25,21 @@ defmodule Console.Devboxes.ThreadsTest do
       assert id == thread.id
     end
 
+    test "a thread the box starts in the background shows its first prompt queued until the box reports it" do
+      inst = owned_instance()
+      expect(Control.Test, :create_thread, fn _, _, %{prompt: [%{"type" => "text", "text" => "hi"}], prompt_id: pid} ->
+        send(self(), {:prompt_id, pid})
+        {:ok, %{session_id: nil, background: true, prompt_accepted: true}}
+      end)
+
+      {:ok, thread} = Threads.create_thread(%{prompt: "hi"}, inst.id, inst.user)
+
+      assert_receive {:prompt_id, pid}
+      assert thread.status == :active
+      refute thread.acp_session_id
+      assert [%{prompt_id: ^pid, text: "hi"}] = thread.queued_prompts
+    end
+
     test "a thread waits for its session id if the agent hasn't returned one" do
       inst = owned_instance()
       expect(Control.Test, :create_thread, fn _, _, _ -> {:ok, %{}} end)
@@ -150,7 +165,7 @@ defmodule Console.Devboxes.ThreadsTest do
   describe "#send_prompt/4" do
     test "it sends ACP content blocks" do
       thread = owned_thread()
-      expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => "do it"}], [] ->
+      expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => "do it"}], [], _ ->
         assert id == thread.id
         :ok
       end)
@@ -160,7 +175,7 @@ defmodule Console.Devboxes.ThreadsTest do
 
     test "a prompt the box queues is on the thread's queue at once" do
       thread = owned_thread()
-      expect(Control.Test, :send_prompt, fn _, _, _, _ ->
+      expect(Control.Test, :send_prompt, fn _, _, _, _, _ ->
         {:ok, %{prompt_id: "p-1", disposition: :PROMPT_DISPOSITION_QUEUED, message_id: "prompt-p-1"}}
       end)
 
@@ -171,7 +186,7 @@ defmodule Console.Devboxes.ThreadsTest do
 
     test "a prompt the box sends right away isn't queued" do
       thread = owned_thread()
-      expect(Control.Test, :send_prompt, fn _, _, _, _ ->
+      expect(Control.Test, :send_prompt, fn _, _, _, _, _ ->
         {:ok, %{prompt_id: "p-2", disposition: :PROMPT_DISPOSITION_SENT, message_id: "prompt-p-2"}}
       end)
 
@@ -184,7 +199,7 @@ defmodule Console.Devboxes.ThreadsTest do
       thread = owned_thread()
       path = Path.join(dir, "notes.md")
       File.write!(path, "# notes")
-      expect(Control.Test, :send_prompt, fn _, _, [], [%{name: "notes.md", mime_type: "text/markdown", data: "# notes"}] -> :ok end)
+      expect(Control.Test, :send_prompt, fn _, _, [], [%{name: "notes.md", mime_type: "text/markdown", data: "# notes"}], _ -> :ok end)
 
       {:ok, _} = Threads.send_prompt(thread.id, "", thread.user, [%Plug.Upload{path: path, filename: "notes.md"}])
     end
@@ -362,6 +377,161 @@ defmodule Console.Devboxes.ThreadsTest do
       {:ok, answered} = Threads.respond(interaction.id, %{action: :accept, content: %{"name" => "x"}}, thread.user)
       assert answered.state == :answered
     end
+
+    test "answering a workbench MCP approval decides it, without the box" do
+      thread = owned_thread(instance_attrs: [writer: true])
+      {:ok, approval} = Console.AI.Workbench.MCP.Approvals.create(%{tool: "exec_k8s_pod", session_id: thread.id, instance_id: thread.instance_id}, thread.instance.workbench, thread.user)
+      {:ok, interaction} = Threads.raise_mcp_approval(approval, "exec ls")
+      reject(Control.Test, :respond, 3)
+
+      {:ok, answered} = Threads.respond(interaction.id, %{action: :decline}, thread.user)
+
+      assert answered.state == :answered
+      assert Console.Repo.get!(Console.Schema.WorkbenchMcpApproval, approval.id).status == :denied
+      {:error, _} = Threads.respond(interaction.id, %{action: :accept, content: %{"approve" => true}}, thread.user)
+    end
+
+    test "a devbox owner who can't write the workbench can't approve its MCP edits" do
+      thread = owned_thread()
+      {:ok, approval} = Console.AI.Workbench.MCP.Approvals.create(%{tool: "exec_k8s_pod", session_id: thread.id, instance_id: thread.instance_id}, thread.instance.workbench, thread.user)
+      {:ok, interaction} = Threads.raise_mcp_approval(approval, "exec ls")
+
+      {:error, _} = Threads.respond(interaction.id, %{action: :accept, content: %{"approve" => true}}, thread.user)
+      assert Console.Repo.get!(Console.Schema.WorkbenchMcpApproval, approval.id).status == :pending
+    end
+
+    test "a question that expired in a restart is answered as a prompt to its thread" do
+      thread = owned_thread()
+      interaction = insert(:devbox_instance_interaction,
+        instance: thread.instance,
+        session: thread,
+        kind: :form_elicitation,
+        state: :expired,
+        options: [],
+        message: "Rewrite the PR description?",
+        requested_schema: %{"properties" => %{"question_0" => %{"title" => "PR body", "oneOf" => []}}}
+      )
+      reject(Control.Test, :respond, 3)
+      expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => text}], [], opts ->
+        assert id == thread.id
+        # the claim's own prompt id, so a resend after a restart isn't taken twice
+        assert opts[:prompt_id] == refetch(interaction).late_answer_prompt_id
+        assert opts[:prompt_id]
+        assert text =~ ~s(Earlier you asked: "Rewrite the PR description?")
+        assert text =~ "restarted"
+        assert text =~ "My answer: PR body: Append a section"
+        :ok
+      end)
+
+      {:ok, answered} = Threads.respond(interaction.id, %{action: :accept, content: %{"question_0" => "Append a section"}}, thread.user)
+
+      assert answered.state == :answered
+      assert answered.answered_by_id == thread.user_id
+      refute answered.late_answer_pending_at
+      {:error, _} = Threads.respond(interaction.id, %{action: :accept, content: %{"question_0" => "again"}}, thread.user)
+    end
+
+    test "a late answer whose prompt a restart cut off is sent again, with the same prompt id" do
+      thread = owned_thread()
+      claimed_at = Timex.shift(Timex.now(), minutes: -10)
+      interaction = insert(:devbox_instance_interaction,
+        instance: thread.instance,
+        session: thread,
+        kind: :form_elicitation,
+        state: :answered,
+        options: [],
+        message: "Rewrite the PR description?",
+        requested_schema: %{"properties" => %{"question_0" => %{"title" => "PR body", "oneOf" => []}}},
+        response: %{"action" => "accept", "content" => %{"question_0" => "Append a section"}},
+        answered_by: thread.user,
+        answered_at: claimed_at,
+        late_answer_pending_at: claimed_at,
+        late_answer_prompt_id: "prompt-a"
+      )
+      # claimed just now: its request may still be delivering it
+      in_flight = insert(:devbox_instance_interaction, instance: thread.instance, session: thread, state: :answered,
+        answered_by: thread.user, answered_at: Timex.now(), late_answer_pending_at: Timex.now())
+      expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => text}], [], opts ->
+        assert id == thread.id
+        assert opts[:prompt_id] == "prompt-a"
+        assert text =~ "My answer: PR body: Append a section"
+        :ok
+      end)
+
+      :ok = Threads.deliver_late_answers()
+
+      delivered = refetch(interaction)
+      assert delivered.state == :answered
+      refute delivered.late_answer_pending_at
+      assert refetch(in_flight).late_answer_pending_at
+    end
+
+    test "a cut-off late answer that still can't be sent is given back to be answered again" do
+      thread = owned_thread()
+      claimed_at = Timex.shift(Timex.now(), minutes: -10)
+      interaction = insert(:devbox_instance_interaction, instance: thread.instance, session: thread, state: :answered,
+        response: %{"option_id" => "allow"}, answered_by: thread.user, answered_at: claimed_at, late_answer_pending_at: claimed_at,
+        late_answer_prompt_id: "prompt-a")
+      expect(Control.Test, :send_prompt, fn _, _, _, _, _ -> {:error, "the box couldn't wake"} end)
+
+      :ok = Threads.deliver_late_answers()
+
+      released = refetch(interaction)
+      assert released.state == :expired
+      refute released.late_answer_pending_at
+      refute released.late_answer_prompt_id
+      refute released.answered_by_id
+
+      # the box may have taken the first answer after all: a new one must not reuse its prompt id, or the box would
+      # drop it as a duplicate
+      expect(Control.Test, :send_prompt, fn _, _, _, _, opts ->
+        assert opts[:prompt_id]
+        refute opts[:prompt_id] == "prompt-a"
+        :ok
+      end)
+      {:ok, answered} = Threads.respond(interaction.id, %{option_id: "allow"}, thread.user)
+      assert answered.state == :answered
+    end
+
+    test "a late answer is claimed before its prompt waits on the box, and given back if the prompt fails" do
+      thread = owned_thread()
+      interaction = insert(:devbox_instance_interaction, instance: thread.instance, session: thread, state: :expired)
+      # the box can't take the prompt (say its wake failed): the request stays answerable
+      expect(Control.Test, :send_prompt, fn _, _, _, _, _ ->
+        # claimed already, so nothing has to hold the row's lock while the prompt waits for the box to wake
+        claimed = refetch(interaction)
+        assert claimed.state == :answered
+        assert claimed.answered_by_id == thread.user_id
+        {:error, "the box couldn't wake"}
+      end)
+
+      {:error, _} = Threads.respond(interaction.id, %{option_id: "allow"}, thread.user)
+
+      released = refetch(interaction)
+      assert released.state == :expired
+      refute released.answered_by_id
+      refute released.response
+
+      expect(Control.Test, :send_prompt, fn _, _, _, _, _ -> :ok end)
+      {:ok, answered} = Threads.respond(interaction.id, %{option_id: "allow"}, thread.user)
+      assert answered.state == :answered
+    end
+
+    test "a subagent's expired approval is answered in the thread that started the subagent" do
+      thread = owned_thread()
+      subagent = insert(:devbox_instance_session, instance: thread.instance, kind: :subagent, parent: thread)
+      interaction = insert(:devbox_instance_interaction, instance: thread.instance, session: subagent, state: :expired,
+        title: "run `make test`")
+      expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => text}], [], _ ->
+        assert id == thread.id
+        assert text =~ "may I run `make test`?"
+        assert text =~ "My answer: Allow"
+        :ok
+      end)
+
+      {:ok, answered} = Threads.respond(interaction.id, %{option_id: "allow"}, thread.user)
+      assert answered.state == :answered
+    end
   end
 
   describe "#add_repository/3" do
@@ -395,13 +565,155 @@ defmodule Console.Devboxes.ThreadsTest do
     end
   end
 
+  describe "#import_agent_run/3" do
+    test "it rejects a repository the devbox does not allow" do
+      inst = owned_instance(writer: true, devbox_attrs: [allowed_repositories: ["https://github.com/other/repo"]])
+      run = insert(:agent_run, user: inst.user, repository: "https://github.com/pluralsh/console.git")
+      insert(:agent_run_upload, agent_run: run)
+      stub_session("claude", "sess-imported")
+
+      {:error, message} = Threads.import_agent_run(run.id, inst.id, inst.user)
+
+      assert message =~ "not allowed"
+    end
+
+    test "it rejects a session recorded by a different agent" do
+      inst = owned_instance(writer: true)
+      run = insert(:agent_run, user: inst.user)
+      insert(:agent_run_upload, agent_run: run)
+      stub_session("codex", "sess-imported")
+
+      {:error, message} = Threads.import_agent_run(run.id, inst.id, inst.user)
+
+      assert message =~ "codex"
+    end
+
+    test "it checks out the repository and imports the manifest session" do
+      inst = owned_instance(writer: true)
+      run = insert(:agent_run, user: inst.user, prompt: "fix the login", repository: "https://github.com/pluralsh/console.git")
+      insert(:agent_run_upload, agent_run: run)
+      stub_session("claude", "sess-imported")
+      expect(Control.Test, :list_repositories, fn _ ->
+        {:ok, [%{path: "/home/dev/console", remote: "https://github.com/pluralsh/console.git"}]}
+      end)
+      expect(Control.Test, :seed_agent_session, fn %{id: id}, %{agent: :claude, cwd: cwd, session_url: url} ->
+        assert id == inst.id
+        assert cwd == "~/console"
+        assert url == "https://uploads.test/session.tar.gz"
+        :ok
+      end)
+      expect(Control.Test, :import_thread, fn _, thread ->
+        assert thread.acp_session_id == "sess-imported"
+        assert thread.cwd == "~/console"
+        assert thread.title == "fix the login"
+        :ok
+      end)
+
+      {:ok, thread} = Threads.import_agent_run(run.id, inst.id, inst.user)
+
+      assert thread.imported
+      assert thread.acp_session_id == "sess-imported"
+      assert thread.cwd == "~/console"
+      assert thread.title == "fix the login"
+    end
+
+    test "it clones a repository that is not checked out yet" do
+      inst = owned_instance(writer: true)
+      run = insert(:agent_run, user: inst.user, repository: "https://github.com/pluralsh/console.git")
+      insert(:agent_run_upload, agent_run: run)
+      stub_session("claude", "sess-cloned")
+      expect(Control.Test, :list_repositories, fn _ -> {:ok, []} end)
+      expect(Control.Test, :add_repository, fn %{id: id}, repo ->
+        assert id == inst.id
+        assert repo == "https://github.com/pluralsh/console.git"
+        :ok
+      end)
+      expect(Control.Test, :list_repositories, fn _ ->
+        {:ok, [%{path: "/home/dev/console", remote: "https://github.com/pluralsh/console.git"}]}
+      end)
+      expect(Control.Test, :seed_agent_session, fn _, %{cwd: "~/console"} -> :ok end)
+      expect(Control.Test, :import_thread, fn _, thread ->
+        assert thread.acp_session_id == "sess-cloned"
+        assert thread.cwd == "~/console"
+        :ok
+      end)
+
+      {:ok, thread} = Threads.import_agent_run(run.id, inst.id, inst.user)
+
+      assert thread.cwd == "~/console"
+      assert thread.acp_session_id == "sess-cloned"
+    end
+
+    test "it does not seed a session that is already a thread" do
+      inst = owned_instance(writer: true)
+      run = insert(:agent_run, user: inst.user, repository: "https://github.com/pluralsh/console.git")
+      insert(:agent_run_upload, agent_run: run)
+      insert(:devbox_instance_session, instance: inst, user: inst.user, acp_session_id: "sess-imported", agent: :claude)
+      stub_session("claude", "sess-imported")
+
+      {:error, message} = Threads.import_agent_run(run.id, inst.id, inst.user)
+
+      assert message =~ "already imported"
+    end
+  end
+
+  describe "#compatible_instances/2" do
+    test "it lists running writable instances whose agent can import" do
+      inst = owned_instance(writer: true)
+      _ended = owned_instance(workbench_attrs: [write_bindings: []], status: :suspended, user: inst.user)
+      other = insert(:user)
+      _readable = insert(:devbox_instance, user: other, status: :running, workbench: insert(:workbench, read_bindings: [%{user_id: inst.user_id}]))
+
+      {:ok, [listed]} = Threads.compatible_instances(:claude, inst.user)
+
+      assert listed.id == inst.id
+    end
+
+    test "global read access does not list instances the user cannot write" do
+      user = insert(:user)
+      deployment_settings(read_bindings: [%{user_id: user.id}])
+      writable = owned_instance(writer: true, user: user)
+      _readable = insert(:devbox_instance, status: :running, user: insert(:user), workbench: insert(:workbench, read_bindings: [%{user_id: user.id}]))
+
+      {:ok, [listed]} = Threads.compatible_instances(:claude, user)
+
+      assert listed.id == writable.id
+    end
+  end
+
   defp owned_instance(attrs \\ []) do
-    user = insert(:user)
+    {writer, attrs} = Keyword.pop(attrs, :writer, false)
+    user = attrs[:user] || insert(:user)
     {wb_attrs, attrs} = Keyword.pop(attrs, :workbench_attrs, [])
     {devbox_attrs, attrs} = Keyword.pop(attrs, :devbox_attrs, [])
-    wb = insert(:workbench, Keyword.put(wb_attrs, :read_bindings, [%{user_id: user.id}]))
+    wb_attrs = Keyword.put(wb_attrs, :read_bindings, [%{user_id: user.id}])
+    wb_attrs = if writer, do: Keyword.put_new(wb_attrs, :write_bindings, [%{user_id: user.id}]), else: wb_attrs
+    wb = insert(:workbench, wb_attrs)
     insert(:devbox_instance, Keyword.merge(attrs, user: user, workbench: wb, devbox: insert(:devbox, devbox_attrs)))
     |> Console.Repo.preload([:user])
+  end
+
+  defp stub_session(provider, session_id) do
+    expect(Console.Uploads, :url, fn _, _, _ -> "https://uploads.test/session.tar.gz" end)
+    expect(Req, :get, fn "https://uploads.test/session.tar.gz", _ ->
+      {:ok, %Req.Response{status: 200, body: session_tar(provider, session_id)}}
+    end)
+  end
+
+  defp session_tar(provider, session_id) do
+    manifest = Jason.encode!(%{
+      "version" => 1,
+      "provider" => provider,
+      "session" => %{"id" => session_id, "archivePath" => "projects"}
+    })
+    path = Path.join(System.tmp_dir!(), "session-#{System.unique_integer([:positive])}.tar.gz")
+    :ok = :erl_tar.create(String.to_charlist(path), [
+      {~c"projects/extra.jsonl", "{}"},
+      {~c"manifest.json", manifest}
+    ], [:compressed])
+    body = File.read!(path)
+    File.rm!(path)
+    body
   end
 
   defp owned_thread(attrs \\ []) do

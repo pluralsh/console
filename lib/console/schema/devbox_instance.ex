@@ -27,7 +27,8 @@ defmodule Console.Schema.DevboxInstance do
 
   @transitions %{
     pending:      ~w(provisioning running failed cancelled)a,
-    provisioning: ~w(running failed cancelled)a,
+    # provisioning -> suspended: a suspended box the gateway reported waking ("resuming") whose wake failed
+    provisioning: ~w(running suspended failed cancelled)a,
     running:      ~w(suspended snapshotting provisioning completed failed cancelled)a,
     suspended:    ~w(running provisioning completed failed cancelled)a,
     snapshotting: ~w(running suspended failed cancelled)a,
@@ -78,7 +79,7 @@ defmodule Console.Schema.DevboxInstance do
       :cluster
     ]
 
-    @ops ~w(append patch notice state settle pull_request)a
+    @ops ~w(append patch notice state settle pull_request resync)a
 
     @spec new(map, Console.Schema.Cluster.t | nil) :: t
     def new(attrs, cluster) do
@@ -123,6 +124,9 @@ defmodule Console.Schema.DevboxInstance do
     field :foreground_state,       ForegroundState, default: :idle
     field :viewers,                :map
     field :viewer_lease_until,     :utc_datetime_usec
+    field :viewer_linger_until,    :utc_datetime_usec
+    field :crashed_at,             :utc_datetime_usec
+    field :crash_reason,           :string
     field :keep_awake_until,       :utc_datetime_usec
     field :awake_since,            :utc_datetime_usec
     field :index_revision,         :integer, default: 0
@@ -132,9 +136,14 @@ defmodule Console.Schema.DevboxInstance do
     field :waiting_threads,        :integer, default: 0
     field :started_at,             :utc_datetime_usec
     field :suspended_at,           :utc_datetime_usec
+    field :resume_requested_at,    :utc_datetime_usec
     field :completed_at,           :utc_datetime_usec
     field :last_activity_at,       :utc_datetime_usec
     field :credentials_revoked_at, :utc_datetime_usec
+    field :summary,                :string
+    field :short_summary,          :string
+    field :summarized_at,          :utc_datetime_usec
+    field :next_summary_at,        :utc_datetime_usec
 
     embeds_many :agent_connections, AgentConnection, on_replace: :delete do
       field :agent,            Devbox.AgentType
@@ -215,6 +224,51 @@ defmodule Console.Schema.DevboxInstance do
     from(i in query, where: i.status not in ^@terminal)
   end
 
+  # how long after a thread's summary changes its instance's is rewritten: changes that land meanwhile share it
+  @summary_delay 120
+
+  @doc """
+  Schedules an instance's summary about two minutes (jittered, to spread the pipeline's load) after `now`, unless
+  one is already scheduled, so a busy box's summary is rewritten soon after it changes rather than once it's quiet.
+  """
+  def schedule_summary(query \\ __MODULE__, id, now) do
+    at = next_summary_at(now)
+    from(i in query,
+      where: i.id == ^id,
+      update: [set: [next_summary_at: fragment("coalesce(?, ?)", i.next_summary_at, ^at)]]
+    )
+  end
+
+  @doc "When a summary scheduled at `now` is due: `@summary_delay` seconds later, give or take half that"
+  def next_summary_at(now \\ DateTime.utc_now()),
+    do: DateTime.add(now, @summary_delay + Console.jitter(div(@summary_delay, 2)), :second)
+
+  @doc """
+  Instances due a summary: scheduled ones with a thread whose summary changed since their last summary, and live
+  ones with a titled thread but no short summary (never summarized, or summarized before short summaries existed),
+  so a box whose threads predate scheduling (or a missed schedule) is still picked up once.  Summarizing stamps `summarized_at` even when there's nothing to say, so
+  neither selects an instance twice for the same changes.
+  """
+  def summarizable(query \\ __MODULE__) do
+    now = DateTime.utc_now()
+    changed = from(s in DevboxInstanceSession,
+      where: s.instance_id == parent_as(:instance).id and s.kind == ^:thread and not is_nil(s.summary_changed_at) and
+             (is_nil(parent_as(:instance).summarized_at) or s.summary_changed_at > parent_as(:instance).summarized_at),
+      select: 1
+    )
+    titled = from(s in DevboxInstanceSession,
+      where: s.instance_id == parent_as(:instance).id and s.kind == ^:thread and s.status != ^:deleted and
+             (not is_nil(s.title) or not is_nil(s.user_title)),
+      select: 1
+    )
+    from(i in query, as: :instance,
+      where: (not is_nil(i.next_summary_at) and i.next_summary_at <= ^now and exists(changed)) or
+             ((is_nil(i.summarized_at) or is_nil(i.short_summary)) and i.status not in ^@terminal and
+              (is_nil(i.next_summary_at) or i.next_summary_at <= ^now) and exists(titled)),
+      order_by: [asc_nulls_first: i.next_summary_at]
+    )
+  end
+
   def names(query \\ __MODULE__) do
     from(i in query, select: i.name)
   end
@@ -242,6 +296,10 @@ defmodule Console.Schema.DevboxInstance do
     from(i in query, where: i.user_id == ^user_id)
   end
 
+  def for_writable_workbenches(query \\ __MODULE__, user) do
+    from(i in query, where: i.workbench_id in subquery(Workbench.ids(Workbench.for_writer(user))))
+  end
+
   # Serialize switches without holding a transaction while the daemon calls back for credentials.
   def with_billing_lock(id, fun) do
     key = :erlang.phash2({:devbox_agent_billing, String.downcase(id)})
@@ -260,9 +318,9 @@ defmodule Console.Schema.DevboxInstance do
 
   @valid ~w(name agent requested_model repositories config_options agent_billing max_running_threads status
             status_reason actor_ref template_revision image_digest restore_fidelity foreground_state viewers
-            viewer_lease_until keep_awake_until keep_awake_by_id awake_since index_revision status_generation
-            lease_generation running_threads waiting_threads started_at suspended_at completed_at last_activity_at
-            credentials_revoked_at workbench_id devbox_id snapshot_id user_id)a
+            viewer_lease_until viewer_linger_until crashed_at crash_reason keep_awake_until keep_awake_by_id awake_since index_revision status_generation
+            lease_generation running_threads waiting_threads started_at suspended_at resume_requested_at completed_at last_activity_at
+            credentials_revoked_at summary short_summary summarized_at next_summary_at workbench_id devbox_id snapshot_id user_id)a
 
   def changeset(model, attrs \\ %{}) do
     model

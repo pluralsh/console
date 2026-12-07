@@ -129,9 +129,10 @@ defmodule Console.Deployments.Sentinel.RunnerTest do
       assert status.successful_count == 2
       assert status.failed_count     == 0
 
+      name = sentinel.name
       for status <- ~w(pending success)a, _ <- 1..2,
-        do: assert_receive {:telemetry, ~w(console sentinel run job)a, %{count: 1}, %{status: ^status, cluster: _}}
-      assert_receive {:telemetry, ~w(console sentinel run)a, %{count: 1}, %{status: :success}}
+        do: assert_receive {:telemetry, ~w(console sentinel run job)a, %{count: 1}, %{status: ^status, cluster: _, sentinel: ^name}}
+      assert_receive {:telemetry, ~w(console sentinel run)a, %{count: 1}, %{status: :success, sentinel: ^name}}
       refute_receive {:telemetry, ~w(console sentinel run)a, _, _}
     end
   end

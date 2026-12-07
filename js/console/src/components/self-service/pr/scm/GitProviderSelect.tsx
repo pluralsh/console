@@ -14,11 +14,13 @@ function GitProviderSelect({
   updateSelectedKey,
   ghAppAuth,
   setGhAppAuth,
+  isDisabled,
 }: {
   selectedKey: ScmType | undefined
   updateSelectedKey: (key: ScmType | undefined) => void
   ghAppAuth?: boolean
   setGhAppAuth?: (ghAppAuth: boolean) => void
+  isDisabled?: boolean
 }) {
   return (
     <FormField
@@ -31,6 +33,7 @@ function GitProviderSelect({
       >
         <div css={{ flex: 1 }}>
           <Select
+            isDisabled={isDisabled}
             selectedKey={selectedKey}
             leftContent={
               !selectedKey ? undefined : scmTypeToIcon[selectedKey || '']

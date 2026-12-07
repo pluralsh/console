@@ -490,6 +490,17 @@ message ExternalVolumes {
   // +k8s:listType=map
   // +k8s:listMapKey=name
   repeated ExternalVolumeStatus volumes = 1;
+
+  // block_used_after_generation is the latest snapshot generation after
+  // which a sandbox may have written the actor's BLOCK volumes. A BLOCK
+  // volume lives outside every snapshot, so restoring the memory of a
+  // snapshot at or below it would resume a guest whose page cache disagrees
+  // with the disk. Such a resume restores without memory instead. Set before
+  // each sandbox start; it only grows.
+  //
+  // +k8s:optional
+  // +k8s:minimum=0
+  int32 block_used_after_generation = 2;
 }
 
 // ExternalVolumeStatus is one actor's view of an external volume it mounts.
@@ -1582,6 +1593,30 @@ message ExternalVolumeTemplate {
   // +k8s:required
   // +k8s:format=k8s-long-name
   string storage_class_name = 2;
+
+  // volume_mode is how the volume reaches the sandbox. Unset is FILESYSTEM.
+  //
+  // +k8s:optional
+  // +k8s:minimum=0
+  // +k8s:maximum=2 # keep this in sync with the ExternalVolumeMode enum
+  ExternalVolumeMode volume_mode = 3;
+}
+
+enum ExternalVolumeMode {
+  EXTERNAL_VOLUME_MODE_UNSPECIFIED = 0;
+
+  // The node plugin mounts a filesystem on the host, which the sandbox
+  // shares (virtio-fs on microVMs, a gofer on gVisor). The host page cache
+  // holds the volume's data.
+  EXTERNAL_VOLUME_MODE_FILESYSTEM = 1;
+
+  // The node plugin publishes a raw block device, which a microVM attaches
+  // as a virtio-blk disk and the guest mounts as ext4. The volume must
+  // already hold an ext4 filesystem. The guest caches the disk itself, so
+  // none of its data counts against the actor's memory on the host. Only
+  // microVM sandboxes support it.
+  EXTERNAL_VOLUME_MODE_BLOCK = 2;
+  // Keep this in sync with ExternalVolumeTemplate.volume_mode's maximum.
 }
 
 // SystemInfoVolumeSource is a read-only volume of substrate-generated

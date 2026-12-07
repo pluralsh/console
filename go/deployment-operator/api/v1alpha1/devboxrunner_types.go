@@ -115,6 +115,7 @@ type DevboxRunnerBindings struct {
 }
 
 // DevboxRunnerSpec defines the desired state of DevboxRunner.
+// +kubebuilder:validation:XValidation:rule="!has(self.home) || !has(self.home.volumeMode) || self.home.volumeMode != 'Block' || (has(self.workerPool) && has(self.workerPool.sandboxClass) && self.workerPool.sandboxClass == 'microvm')",message="home.volumeMode Block needs workerPool.sandboxClass microvm"
 type DevboxRunnerSpec struct {
 	// Name of the Devbox in console. Defaults to metadata.name.
 	// +kubebuilder:validation:Optional
@@ -154,8 +155,10 @@ type DevboxRunnerSpec struct {
 	// +kubebuilder:validation:Optional
 	Home *DevboxHome `json:"home,omitempty"`
 
-	// WorkerPool sizes the Substrate WorkerPool backing this runner.
+	// WorkerPool sizes the Substrate WorkerPool backing this runner. Defaults to an empty pool, so its own defaults
+	// (one microvm worker) apply.
 	// +kubebuilder:validation:Optional
+	// +kubebuilder:default={}
 	WorkerPool *DevboxWorkerPool `json:"workerPool,omitempty"`
 
 	// ScmConnections are names of console SCM connections instances may use for git credentials.
@@ -480,6 +483,7 @@ const (
 //
 // With Snapshot, the home stays on the instance's node and rides in every snapshot, which needs no storage beyond
 // the node's, e.g. on machines without cloud disks.
+// +kubebuilder:validation:XValidation:rule="!has(self.volumeMode) || self.volumeMode == 'Filesystem' || !has(self.storage) || self.storage == 'Block'",message="volumeMode Block needs Block storage"
 type DevboxHome struct {
 	// Storage defaults to Block. Changing it rolls a new revision, and instances moved to it start with a fresh home.
 	// +kubebuilder:validation:Optional
@@ -494,6 +498,41 @@ type DevboxHome struct {
 	// devbox-block.
 	// +kubebuilder:validation:Optional
 	StorageClassName *string `json:"storageClassName,omitempty"`
+
+	// VolumeMode is how a Block home reaches a microvm instance. Block, the default on a microvm WorkerPool,
+	// attaches the disk to the microVM as its own virtio-blk disk (through a device-mapper slot on the node), whose
+	// ext4 the guest mounts, so the home's data stays out of the node's page cache and virtio-fs. It needs block
+	// volume slots on the nodes (devbox-disk-prep --block-slots=auto). Filesystem mounts the disk on the node and
+	// shares it into the instance; it's what gvisor WorkerPools always use. Changing it rolls a new revision;
+	// existing instances keep their revision and home, and new ones start with fresh homes.
+	// +kubebuilder:validation:Optional
+	VolumeMode *DevboxHomeVolumeMode `json:"volumeMode,omitempty"`
+}
+
+// DevboxHomeVolumeMode is how a Block home reaches the instance.
+// +kubebuilder:validation:Enum=Filesystem;Block
+type DevboxHomeVolumeMode string
+
+const (
+	DevboxHomeVolumeFilesystem DevboxHomeVolumeMode = "Filesystem"
+	DevboxHomeVolumeBlock      DevboxHomeVolumeMode = "Block"
+)
+
+// HomeBlockDevice reports whether Block homes attach to instances as block devices: on a microvm WorkerPool, unless
+// spec.home.volumeMode is Filesystem.
+func (s *DevboxRunnerSpec) HomeBlockDevice() bool {
+	if s.HomeStorage() != DevboxHomeBlock || s.SandboxClass() != DevboxSandboxMicroVM {
+		return false
+	}
+	return s.Home == nil || s.Home.VolumeMode == nil || *s.Home.VolumeMode == DevboxHomeVolumeBlock
+}
+
+// SandboxClass is the WorkerPool's sandbox class, microvm unless set.
+func (s *DevboxRunnerSpec) SandboxClass() DevboxSandboxClass {
+	if s.WorkerPool != nil && s.WorkerPool.SandboxClass != nil {
+		return *s.WorkerPool.SandboxClass
+	}
+	return DevboxSandboxMicroVM
 }
 
 // HomeStorage is where instances keep /home/dev.
@@ -624,10 +663,12 @@ type DevboxWorkerPool struct {
 	// +kubebuilder:validation:Minimum=1
 	MaxInstances *int32 `json:"maxInstances,omitempty"`
 
-	// SandboxClass is the isolation technology. Immutable once the WorkerPool exists. Docker in the devbox-fat
-	// image only runs on microvm, and only where Agent Substrate allows privileged actors.
+	// SandboxClass is the isolation technology. Immutable once the WorkerPool exists. Defaults to microvm, which
+	// runs each instance in its own VM and needs nodes with nested virtualization (ate.dev/kvm); gvisor runs where
+	// that isn't available. Docker in the devbox-fat image only runs on microvm, and only where Agent Substrate
+	// allows privileged actors.
 	// +kubebuilder:validation:Optional
-	// +kubebuilder:default=gvisor
+	// +kubebuilder:default=microvm
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="sandboxClass is immutable"
 	SandboxClass *DevboxSandboxClass `json:"sandboxClass,omitempty"`
 
@@ -677,8 +718,16 @@ type DevboxWorkerAutoscaling struct {
 	// wait for a new worker (and node) to start.
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Minimum=0
-	// +kubebuilder:default=1
+	// +kubebuilder:default=2
 	SpareInstances *int32 `json:"spareInstances,omitempty"`
+
+	// SpareInstancesPercent keeps this percentage of the running instances free as well, when that is more than
+	// SpareInstances, so headroom grows with the fleet and a burst of resumes doesn't wait on new nodes.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=100
+	// +kubebuilder:default=10
+	SpareInstancesPercent *int32 `json:"spareInstancesPercent,omitempty"`
 
 	// ScaleDownDelay is how long after the last scaling event idle workers are kept before being removed.
 	// +kubebuilder:validation:Optional

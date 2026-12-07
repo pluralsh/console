@@ -141,21 +141,27 @@ defmodule Console.Devboxes.Control.Grpc do
       cwd: Proto.str(thread.cwd),
       worktree_repos: thread.worktree_repos || [],
       created_by: principal(opts[:principal]),
-      resume_if_suspended: true
+      resume_if_suspended: true,
+      background: true,
+      prompt: Enum.map(opts[:prompt] || [], &content_block/1),
+      prompt_id: Proto.str(opts[:prompt_id])
     }
 
-    with {:ok, %V1.ThreadResponse{session: session}} <- call(cluster_id(inst), :create_thread, req, @thread_timeout) do
+    # a daemon that predates `background` answers once the session exists, and leaves the first prompt to us
+    with {:ok, %V1.ThreadResponse{session: session} = resp} <- call(cluster_id(inst), :create_thread, req, @thread_timeout) do
       session_id = session && Proto.to_map(session.session_id)
-      case first_prompt(inst, %{thread | acp_session_id: session_id}, opts) do
-        :ok -> {:ok, %{session_id: session_id}}
+      result = %{session_id: session_id, background: resp.background, prompt_accepted: resp.prompt_accepted}
+      case resp.prompt_accepted || first_prompt(inst, %{thread | acp_session_id: session_id}, opts) do
+        true -> {:ok, result}
+        :ok -> {:ok, result}
         # the session exists either way, so the thread must keep it
-        err -> {:ok, %{session_id: session_id, prompt_error: err}}
+        err -> {:ok, Map.put(result, :prompt_error, err)}
       end
     end
   end
 
-  defp first_prompt(inst, thread, %{prompt: [_ | _] = prompt}) do
-    case send_prompt(inst, thread, prompt, []) do
+  defp first_prompt(inst, thread, %{prompt: [_ | _] = prompt} = opts) do
+    case send_prompt(inst, thread, prompt, [], Enum.filter([prompt_id: opts[:prompt_id]], &elem(&1, 1))) do
       {:ok, _} -> :ok
       err -> err
     end
@@ -180,9 +186,21 @@ defmodule Console.Devboxes.Control.Grpc do
       thread_id: thread.id,
       agent: Proto.enum(thread.agent, V1.AgentType),
       agent_session_id: Proto.str(thread.acp_session_id),
-      resume_if_suspended: true
+      resume_if_suspended: true,
+      cwd: Proto.str(thread.cwd)
     }
     call(cluster_id(inst), :import_thread, req) |> to_map()
+  end
+
+  @impl true
+  def seed_agent_session(inst, %{agent: agent, session_url: url} = attrs) do
+    req = %V1.SeedAgentSessionRequest{
+      instance_id: inst.id,
+      agent: Proto.enum(agent, V1.AgentType),
+      session_url: url,
+      cwd: Proto.str(attrs[:cwd])
+    }
+    call(cluster_id(inst), :seed_agent_session, req, @thread_timeout) |> to_map()
   end
 
   @impl true
@@ -212,10 +230,10 @@ defmodule Console.Devboxes.Control.Grpc do
   end
 
   @impl true
-  def send_prompt(inst, thread, prompt, attachments) do
+  def send_prompt(inst, thread, prompt, attachments, opts) do
     req = %V1.PromptRequest{
       thread: thread_ref(inst, thread),
-      prompt_id: Ecto.UUID.generate(),
+      prompt_id: opts[:prompt_id] || Ecto.UUID.generate(),
       content: Enum.map(prompt, &content_block/1),
       attachments: Enum.map(attachments, &%V1.PromptAttachment{name: &1.name, mime_type: &1.mime_type, data: &1.data}),
       resume_if_suspended: true
@@ -419,11 +437,22 @@ defmodule Console.Devboxes.Control.Grpc do
 
   defp create_terminal(inst, :terminal, opts) do
     case opts[:terminal_id] do
-      nil -> %V1.CreateTerminalRequest{instance_id: inst.id, created_by: principal(opts[:principal])}
+      # sized like the client's terminal: a shell started at another size draws its first prompt for the wrong width
+      # (zsh's partial-line `%` marker wraps onto a line of its own)
+      nil -> %V1.CreateTerminalRequest{
+        instance_id: inst.id,
+        created_by: principal(opts[:principal]),
+        cols: terminal_dimension(opts[:cols]),
+        rows: terminal_dimension(opts[:rows])
+      }
       _ -> nil
     end
   end
   defp create_terminal(_, _, _), do: nil
+
+  # 0 leaves the daemon's default size
+  defp terminal_dimension(n) when is_integer(n) and n > 0 and n <= 1000, do: n
+  defp terminal_dimension(_), do: 0
 
   ## transport
 

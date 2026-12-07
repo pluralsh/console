@@ -332,7 +332,7 @@ func (d *Daemon) GetSessions(context.Context, *devboxv1.GetSessionsRequest) (*de
 
 func (d *Daemon) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRequest) (*devboxv1.ThreadResponse, error) {
 	s, err := d.agents.CreateThread(ctx, req)
-	return &devboxv1.ThreadResponse{Session: s}, err
+	return &devboxv1.ThreadResponse{Session: s, Background: req.GetBackground(), PromptAccepted: req.GetBackground() && len(req.GetPrompt()) > 0}, err
 }
 
 func (d *Daemon) ListThreads(ctx context.Context, req *devboxv1.ListThreadsRequest) (*devboxv1.ListThreadsResponse, error) {
@@ -342,6 +342,14 @@ func (d *Daemon) ListThreads(ctx context.Context, req *devboxv1.ListThreadsReque
 func (d *Daemon) ImportThread(ctx context.Context, req *devboxv1.ImportThreadRequest) (*devboxv1.ThreadResponse, error) {
 	s, err := d.agents.ImportThread(ctx, req)
 	return &devboxv1.ThreadResponse{Session: s}, err
+}
+
+func (d *Daemon) SeedAgentSession(ctx context.Context, req *devboxv1.SeedAgentSessionRequest) (*devboxv1.SeedAgentSessionResponse, error) {
+	sessionID, provider, err := d.agents.SeedAgentSession(ctx, req)
+	if err != nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "seeding agent session: %v", err)
+	}
+	return &devboxv1.SeedAgentSessionResponse{SessionId: sessionID, Provider: provider}, nil
 }
 
 func (d *Daemon) ResumeThread(ctx context.Context, req *devboxv1.ResumeThreadRequest) (*devboxv1.ThreadResponse, error) {

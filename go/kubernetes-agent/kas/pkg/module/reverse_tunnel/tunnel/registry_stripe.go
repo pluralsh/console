@@ -122,6 +122,13 @@ func (r *registryStripe) Refresh(ctx context.Context) error {
 	return r.tunnelTracker.Refresh(ctx, r.ttl, refresh...)
 }
 
+// hasTunnel reports whether an idle tunnel for agentId is connected to this kas.
+func (r *registryStripe) hasTunnel(agentId int64) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.tunsByAgentId[agentId].tuns) > 0
+}
+
 func (r *registryStripe) FindTunnel(ctx context.Context, agentId int64, service, method string) (bool, FindHandle) {
 	ctx, span := r.tracer.Start(ctx, "registryStripe.FindTunnel", trace.WithSpanKind(trace.SpanKindInternal))
 	defer span.End()
