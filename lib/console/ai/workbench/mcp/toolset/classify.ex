@@ -149,6 +149,14 @@ defmodule Console.AI.Workbench.MCP.Toolset.Classify do
     Teams.SearchUsers
   ]
 
+  # mutating, so never in the readonly set, but filterable by category like the rest of the infrastructure tools
+  @infrastructure_edits [
+    Infrastructure.KubeUpdate,
+    Infrastructure.KubeDelete,
+    Infrastructure.KubeExec,
+    Infrastructure.KubeDrain
+  ]
+
   @filesystem_reads [Filesystem.List, Filesystem.Stat, Filesystem.Read, Filesystem.Glob, Filesystem.Grep]
 
   @filesystem @filesystem_reads ++ [Filesystem.Write, Filesystem.Mkdir, Filesystem.Move, Filesystem.Delete]
@@ -173,6 +181,7 @@ defmodule Console.AI.Workbench.MCP.Toolset.Classify do
   @spec bucket(module) :: atom | nil
   def bucket(mod) when mod in @observability, do: :observability
   def bucket(mod) when mod in @infrastructure, do: :infrastructure
+  def bucket(mod) when mod in @infrastructure_edits, do: :infrastructure
   def bucket(mod) when mod in @filesystem, do: :filesystem
   def bucket(_), do: nil
 

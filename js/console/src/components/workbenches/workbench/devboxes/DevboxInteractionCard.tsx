@@ -25,6 +25,7 @@ import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
 import { DevboxApprovalPreview } from './DevboxApprovalPreview'
+import { DevboxMcpApproval, mcpApprovalId } from './DevboxMcpApproval'
 import { approvalPreview } from './devboxApprovals'
 
 export type DevboxRespond = (
@@ -68,6 +69,8 @@ export function DevboxInteractionCard({
 }) {
   const pending = interaction.state === DevboxInteractionState.Pending
   const answerable = isAnswerable(interaction)
+  // a workbench MCP edit approval: console's own interaction, shown and answered from console's record of the call
+  const mcpApproval = mcpApprovalId(interaction)
   // once answered, the transcript's own tool call shows what ran
   const preview =
     answerable && interaction.kind === DevboxInteractionKind.Permission
@@ -104,8 +107,16 @@ export function DevboxInteractionCard({
           </Chip>
         )}
       </Flex>
-      {interaction.message && (
+      {interaction.message && !mcpApproval && (
         <CaptionP $color="text-light">{interaction.message}</CaptionP>
+      )}
+      {mcpApproval && (
+        <DevboxMcpApproval
+          approvalId={mcpApproval}
+          answerable={answerable}
+          onRespond={onRespond}
+          loading={loading}
+        />
       )}
       {preview && (
         <PreviewSC>
@@ -124,6 +135,7 @@ export function DevboxInteractionCard({
         </CaptionP>
       )}
       {answerable &&
+        !mcpApproval &&
         (interaction.kind === DevboxInteractionKind.Permission ? (
           <PermissionForm
             interaction={interaction}
@@ -160,9 +172,11 @@ export function DevboxInteractionCard({
 
 // a pending request, or one that expired because the box restarted before anyone answered: console sends a late
 // answer to the thread as a prompt (Threads.respond)
+// a request (console's own MCP approvals excepted: one that expired was never decided, so there's nothing to send late)
 export const isAnswerable = (interaction: DevboxInteractionFragment) =>
   interaction.state === DevboxInteractionState.Pending ||
-  interaction.state === DevboxInteractionState.Expired
+  (interaction.state === DevboxInteractionState.Expired &&
+    interaction.kind !== DevboxInteractionKind.McpApproval)
 
 export const isExpired = (interaction: DevboxInteractionFragment) =>
   interaction.state === DevboxInteractionState.Expired
@@ -234,7 +248,9 @@ export function reviewSummary(
 const defaultTitle = (kind: Nullable<DevboxInteractionKind>) =>
   kind === DevboxInteractionKind.Permission
     ? 'Permission requested'
-    : 'The agent needs input'
+    : kind === DevboxInteractionKind.McpApproval
+      ? 'Approval requested'
+      : 'The agent needs input'
 
 function PermissionForm({
   interaction,

@@ -58,6 +58,8 @@ defmodule Console.AI.Tools.Workbench.Infrastructure.KubeUpdate do
       _, _ -> []
     end)
   end
+  # no namespace restrictions configured (eg a workbench without kubernetes modes)
+  def check_policy(changeset, _), do: changeset
 
   @json_schema Console.priv_file!("tools/workbench/infrastructure/kube_update.json") |> Jason.decode!()
 

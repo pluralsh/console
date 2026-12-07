@@ -103,6 +103,7 @@
         "replicas": { "type": "integer", "minimum": 0 },
         "logLevel": { "$ref": "#/definitions/logLevel" },
         "resources": { "$ref": "#/definitions/resources" },
+        "objectstorePlugin": { "type": "object", "properties": { "resources": { "$ref": "#/definitions/resources" } } },
         "snapshotTransferServiceAccount": { "type": "string" },
         "postgresPoolMaxConns": { "$ref": "#/definitions/intOrEmpty" },
         "serviceAccount": { "type": "object", "properties": { "annotations": { "type": "object" } } },
@@ -425,6 +426,8 @@
         "enabled": { "type": "boolean" },
         "image": { "type": "string", "minLength": 1 },
         "bucketInitImage": { "type": "string", "minLength": 1 },
+        "resources": { "$ref": "#/definitions/resources" },
+        "bucketInitResources": { "$ref": "#/definitions/resources" },
         "bucket": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$" },
         "accessKey": { "type": "string", "anyOf": [{ "maxLength": 0 }, { "minLength": 3 }] },
         "secretKey": { "type": "string", "anyOf": [{ "maxLength": 0 }, { "minLength": 8 }] },
@@ -446,7 +449,10 @@
     },
     "bootstrapJob": {
       "type": "object",
-      "properties": { "image": { "type": "string", "minLength": 1 } }
+      "properties": {
+        "image": { "type": "string", "minLength": 1 },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
     },
     "assetStaging": {
       "type": "object",
@@ -464,7 +470,7 @@
     },
     "cloudnative-pg": {
       "type": "object",
-      "properties": { "enabled": { "type": "boolean" } }
+      "properties": { "enabled": { "type": "boolean" }, "resources": { "$ref": "#/definitions/resources" } }
     }
   }
 }

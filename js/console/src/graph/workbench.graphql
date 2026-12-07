@@ -2254,3 +2254,60 @@ mutation DeleteWorkbenchFile($workbenchId: ID!, $path: String!) {
     ...WorkbenchFile
   }
 }
+
+fragment WorkbenchMcpApproval on WorkbenchMcpApproval {
+  id
+  tool
+  arguments
+  explanation
+  status
+  delivery
+  result
+  error
+  decidedAt
+  expiresAt
+  executedAt
+  deliveredAt
+  deliveryError
+  insertedAt
+  updatedAt
+  workbench {
+    id
+    name
+  }
+  thread {
+    id
+    title
+  }
+  user {
+    id
+    ...UserTiny
+  }
+  approver {
+    id
+    ...UserTiny
+  }
+  instance {
+    id
+    name
+    status
+  }
+}
+
+query WorkbenchMcpApproval($id: ID!) {
+  workbenchMcpApproval(id: $id) {
+    ...WorkbenchMcpApproval
+  }
+}
+
+mutation ApproveWorkbenchMcpApproval($id: ID!) {
+  approveWorkbenchMcpApproval(id: $id) {
+    ...WorkbenchMcpApproval
+  }
+}
+
+mutation DenyWorkbenchMcpApproval($id: ID!) {
+  denyWorkbenchMcpApproval(id: $id) {
+    ...WorkbenchMcpApproval
+  }
+}

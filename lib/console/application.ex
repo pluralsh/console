@@ -47,7 +47,8 @@ defmodule Console.Application do
       # land on a different console pod than initialize without 404ing.
       {Console.AI.Workbench.MCP.Server,
         transport: {:streamable_http, start: true},
-        registry: {Anubis.Server.Registry.PG, []}},
+        registry: {Anubis.Server.Registry.PG, []},
+        request_timeout: ConsoleWeb.Plugs.WorkbenchMCP.request_timeout()},
       ConsoleWeb.Endpoint,
       Console.Deployments.Git.Supervisor,
       Console.Deployments.Stacks.Supervisor,

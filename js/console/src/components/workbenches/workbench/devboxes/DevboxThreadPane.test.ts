@@ -36,9 +36,15 @@ describe('openingTranscript', () => {
     expect(opening).toBe(true)
     expect(entities).toHaveLength(1)
     expect(entities[0].type).toBe(DevboxEntityType.UserMessage)
+    // typed, so the transcript renders them as text and a link rather than raw JSON
     expect(entities[0].message?.content).toEqual([
-      { type: DevboxContentBlockType.Text, text: 'fix the build' },
       {
+        __typename: 'DevboxTextContent',
+        type: DevboxContentBlockType.Text,
+        text: 'fix the build',
+      },
+      {
+        __typename: 'DevboxResourceLinkContent',
         type: DevboxContentBlockType.ResourceLink,
         uri: 'log.txt',
         name: 'log.txt',

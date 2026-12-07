@@ -460,7 +460,10 @@ export function DevboxComposer({
   const options = composerOptions(configOptions)
 
   return (
-    <ComposerSC {...getRootProps()}>
+    <ComposerSC
+      data-composer-surface
+      {...getRootProps()}
+    >
       <input
         {...getInputProps()}
         aria-label="Attach files"

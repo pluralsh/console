@@ -1,8 +1,10 @@
 defmodule Console.Schema.DevboxInstanceInteraction do
   use Console.Schema.Base
-  alias Console.Schema.{DevboxInstance, DevboxInstanceSession, User}
+  alias Console.Schema.{DevboxInstance, DevboxInstanceSession, User, WorkbenchMcpApproval}
 
-  defenum Kind, permission: 0, form_elicitation: 1, url_elicitation: 2
+  # mcp_approval is console's own: raised by the workbench MCP server for an edit tool call, never by the daemon, and
+  # answered without it (see Console.AI.Workbench.MCP.Approvals)
+  defenum Kind, permission: 0, form_elicitation: 1, url_elicitation: 2, mcp_approval: 3
   defenum State, pending: 0, answered: 1, cancelled: 2, expired: 3
 
   schema "devbox_instance_interactions" do
@@ -44,9 +46,15 @@ defmodule Console.Schema.DevboxInstanceInteraction do
     belongs_to :instance,    DevboxInstance
     belongs_to :session,     DevboxInstanceSession
     belongs_to :answered_by, User
+    belongs_to :mcp_approval, WorkbenchMcpApproval
 
     timestamps()
   end
+
+  @console_prefix "console:"
+
+  @doc "The external id prefix of console's own interactions, which no daemon allocates"
+  def console_prefix(), do: @console_prefix
 
   def for_instance(query \\ __MODULE__, instance_id) do
     from(i in query, where: i.instance_id == ^instance_id)
@@ -63,6 +71,23 @@ defmodule Console.Schema.DevboxInstanceInteraction do
     from(i in query, where: i.state == ^:pending)
   end
 
+  @doc "Interactions the daemon raised, as opposed to console's own (mcp_approval)"
+  def from_daemon(query \\ __MODULE__) do
+    from(i in query, where: i.kind != ^:mcp_approval)
+  end
+
+  def for_session(query \\ __MODULE__, session_id) do
+    from(i in query, where: i.session_id == ^session_id)
+  end
+
+  def for_kind(query \\ __MODULE__, kind) do
+    from(i in query, where: i.kind == ^kind)
+  end
+
+  def for_mcp_approval(query \\ __MODULE__, approval_id) do
+    from(i in query, where: i.mcp_approval_id == ^approval_id)
+  end
+
   @doc "Late answers claimed before `before` whose prompt the box hasn't taken"
   def late_answer_pending(query \\ __MODULE__, before) do
     from(i in query, where: not is_nil(i.late_answer_pending_at) and i.late_answer_pending_at < ^before)
@@ -73,7 +98,8 @@ defmodule Console.Schema.DevboxInstanceInteraction do
   end
 
   @valid ~w(instance_id session_id external_id jsonrpc_id tool_call_id tool_call kind title message requested_schema url state
-            answered_by_id answered_by_policy answered_at response expires_at revision late_answer_pending_at late_answer_prompt_id)a
+            answered_by_id answered_by_policy answered_at response expires_at revision late_answer_pending_at late_answer_prompt_id
+            mcp_approval_id)a
 
   def changeset(model, attrs \\ %{}) do
     model

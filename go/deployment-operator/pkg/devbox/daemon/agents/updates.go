@@ -101,6 +101,9 @@ func (m *Manager) applyUpdateLocked(c *agentConn, sid string, update acp.Object)
 			if m.applyEntityLocked(s, ch) {
 				m.markDirtyLocked(s)
 			}
+			if ch.EntityType == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL {
+				m.metaTerminalLocked(s, ch.EntityID, update)
+			}
 			if ch.EntityType == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL && ch.Complete {
 				m.spawnerDoneLocked(s, ch.EntityID)
 			}

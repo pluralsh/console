@@ -22,4 +22,7 @@ defmodule Console.Devboxes.Cron do
 
   @doc "Warns owners of agent subscription credentials expiring within 30 and 7 days"
   def warn_expiring_credentials(), do: AgentCredentials.warn_expiring()
+
+  @doc "Expires, fails and redelivers workbench MCP approvals, see `Console.AI.Workbench.MCP.Approvals.sweep/0`."
+  def sweep_mcp_approvals(), do: Console.AI.Workbench.MCP.Approvals.sweep()
 end

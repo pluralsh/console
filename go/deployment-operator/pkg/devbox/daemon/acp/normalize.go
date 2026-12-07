@@ -337,10 +337,27 @@ func (n *v2Normalizer) Normalize(sessionID string, update Object) []Change {
 			SubagentAnnouncement: &Lineage{ParentSessionID: parent, ChildSessionID: child, ParentToolCallID: Str(update, "toolCallId"), Title: Str(update, "title"), Meta: Obj(update, "_meta")},
 		}}
 	}
+	switch kind {
+	// not transcript content: an editor cursor, suggested follow-up prompts, the end of a session/load replay
+	case "cursor_update", "prompt_suggestions_update", "replay_complete":
+		return nil
+	case "terminal_output_chunk":
+		return v2Append(sessionID, devboxv1.EntityType_ENTITY_TYPE_TERMINAL, Str(update, "terminalId"), update)
+	case "tool_call_content_chunk":
+		return v2Append(sessionID, devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL, Str(update, "toolCallId"), update)
+	case "compaction_summary_chunk":
+		return v2Append(sessionID, devboxv1.EntityType_ENTITY_TYPE_COMPACTION, Str(update, "compactionId"), update)
+	case "session_message_chunk":
+		return []Change{n.v1.chunk(sessionID, nil, devboxv1.EntityType_ENTITY_TYPE_SESSION_MESSAGE, update)}
+	}
 	if et, ok := v2EntityUpdates[kind]; ok {
 		id := Str(update, EntityIDField(et))
 		if id == "" {
 			return []Change{unknownChange(sessionID, nil, update)}
+		}
+		// a v2 terminal's output is {data}, the whole output so far; entities and viewers keep it as a string
+		if et == devboxv1.EntityType_ENTITY_TYPE_TERMINAL {
+			update = v2TerminalOutput(update)
 		}
 		patch := withoutDiscriminator(update)
 		status := Str(update, "status")
@@ -351,6 +368,28 @@ func (n *v2Normalizer) Normalize(sessionID string, update Object) []Change {
 		}}
 	}
 	return n.v1.Normalize(sessionID, update)
+}
+
+// v2Append is a v2 *_chunk update appended to its entity: terminal output, a tool call's content, a compaction's
+// summary.  The chunk is the payload as-is; Store.Apply appends it by entity type.
+func v2Append(sessionID string, et devboxv1.EntityType, id string, update Object) []Change {
+	if id == "" {
+		return []Change{unknownChange(sessionID, nil, update)}
+	}
+	return []Change{{
+		Kind: ChangeAppend, SessionID: sessionID, EntityType: et, EntityID: id, Patch: copyObject(update), Payload: copyObject(update),
+	}}
+}
+
+// v2TerminalOutput flattens a v2 terminal_update's output ({data}) to the string a TERMINAL entity holds.
+func v2TerminalOutput(update Object) Object {
+	out, ok := update["output"].(map[string]any)
+	if !ok {
+		return update
+	}
+	update = copyObject(update)
+	update["output"] = Str(out, "data")
+	return update
 }
 
 func withoutDiscriminator(o Object) Object {

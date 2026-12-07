@@ -378,6 +378,28 @@ defmodule Console.Devboxes.ThreadsTest do
       assert answered.state == :answered
     end
 
+    test "answering a workbench MCP approval decides it, without the box" do
+      thread = owned_thread(instance_attrs: [writer: true])
+      {:ok, approval} = Console.AI.Workbench.MCP.Approvals.create(%{tool: "exec_k8s_pod", session_id: thread.id, instance_id: thread.instance_id}, thread.instance.workbench, thread.user)
+      {:ok, interaction} = Threads.raise_mcp_approval(approval, "exec ls")
+      reject(Control.Test, :respond, 3)
+
+      {:ok, answered} = Threads.respond(interaction.id, %{action: :decline}, thread.user)
+
+      assert answered.state == :answered
+      assert Console.Repo.get!(Console.Schema.WorkbenchMcpApproval, approval.id).status == :denied
+      {:error, _} = Threads.respond(interaction.id, %{action: :accept, content: %{"approve" => true}}, thread.user)
+    end
+
+    test "a devbox owner who can't write the workbench can't approve its MCP edits" do
+      thread = owned_thread()
+      {:ok, approval} = Console.AI.Workbench.MCP.Approvals.create(%{tool: "exec_k8s_pod", session_id: thread.id, instance_id: thread.instance_id}, thread.instance.workbench, thread.user)
+      {:ok, interaction} = Threads.raise_mcp_approval(approval, "exec ls")
+
+      {:error, _} = Threads.respond(interaction.id, %{action: :accept, content: %{"approve" => true}}, thread.user)
+      assert Console.Repo.get!(Console.Schema.WorkbenchMcpApproval, approval.id).status == :pending
+    end
+
     test "a question that expired in a restart is answered as a prompt to its thread" do
       thread = owned_thread()
       interaction = insert(:devbox_instance_interaction,

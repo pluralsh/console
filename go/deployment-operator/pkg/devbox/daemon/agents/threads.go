@@ -102,8 +102,9 @@ func (m *Manager) threadLocked(ref *devboxv1.ThreadRef) (*thread, error) {
 	return nil, derr.ThreadNotFound(ref.GetSessionId())
 }
 
-// mcpServers builds a session's MCP servers: the workbench's tools, the gateway's devbox MCP with the thread's
-// `X-Devbox-Thread` header, and daemon-local servers (Playwright).
+// mcpServers builds a session's MCP servers: the workbench's tools and the gateway's devbox MCP, both with the
+// thread's `X-Devbox-Thread` header, and daemon-local servers (Playwright). Console raises workbench edit tool
+// approvals on the thread the header names.
 func (m *Manager) mcpServers(c *agentConn, threadID string) []any {
 	ep := m.opts.Endpoints()
 	out := []any{}
@@ -111,7 +112,9 @@ func (m *Manager) mcpServers(c *agentConn, threadID string) []any {
 	auth := map[string]any{"name": "Authorization", "value": "Bearer " + harness.PlaceholderKey}
 	if c.caps.mcpHTTP {
 		if u := ep.GetWorkbenchMcpUrl(); u != "" {
-			out = append(out, map[string]any{"type": "http", "name": "plural-workbench", "url": u, "headers": []any{auth}})
+			out = append(out, map[string]any{"type": "http", "name": "plural-workbench", "url": u, "headers": []any{
+				auth, map[string]any{"name": devboxv1.ThreadHeader, "value": threadID},
+			}})
 		}
 		if u := ep.GetDevboxMcpUrl(); u != "" {
 			out = append(out, map[string]any{"type": "http", "name": "devbox", "url": u, "headers": []any{
@@ -606,6 +609,10 @@ func (m *Manager) resolveOptionLocked(s *session, configID, value string) (*cfgO
 					break
 				}
 			}
+			// a model named as the agent's other billing names it (a proxy model on a box now on its own plan)
+			if alt == "" {
+				alt = equivalentModel(s.agent, value, opt.raw)
+			}
 		}
 		if alt == "" {
 			return nil, "", derr.InvalidAgentOrModel(fmt.Sprintf("%q is not a valid value for %s", value, opt.id()))
@@ -662,7 +669,8 @@ func (m *Manager) emitConfigLocked(s *session) {
 
 // optionAllows checks a value against a select option's values (grouped or flat). Non-select options accept any.
 // keepOfferedModel moves a reattached thread off a model the agent no longer offers, as after a billing switch
-// (Codex's proxy and ChatGPT providers list different models), onto the first one it does.
+// (the proxy and the agent's own plan list different models): onto its equivalent if there is one, else the first
+// offered.
 func (m *Manager) keepOfferedModel(ctx context.Context, c *agentConn, t *thread) error {
 	m.mu.Lock()
 	s := t.session
@@ -671,6 +679,11 @@ func (m *Manager) keepOfferedModel(ctx context.Context, c *agentConn, t *thread)
 		for _, o := range s.options {
 			if o.category() == modelCategory {
 				id, to = o.id(), modelFallback(o.raw)
+				if to != "" {
+					if eq := equivalentModel(t.agent, acp.Str(o.raw, "currentValue"), o.raw); eq != "" {
+						to = eq
+					}
+				}
 				break
 			}
 		}
@@ -681,6 +694,50 @@ func (m *Manager) keepOfferedModel(ctx context.Context, c *agentConn, t *thread)
 	}
 	_, err := m.setConfig(ctx, c, s, id, to)
 	return err
+}
+
+// equivalentModel is the value a select model option offers for want, or "": want itself or another ID for it
+// (harness.ModelIDs), its name on the agent's own plan (harness.SubscriptionModel), else the first offered model of
+// the same Claude tier, so a thread on sonnet stays on sonnet across a billing switch whichever way it goes.
+func equivalentModel(agent devboxv1.AgentType, want string, o acp.Object) string {
+	if want == "" {
+		return ""
+	}
+	offered := offeredValues(o)
+	if len(offered) == 0 {
+		return ""
+	}
+	candidates := append(harness.ModelIDs(agent, want), harness.SubscriptionModel(agent, want))
+	for _, id := range candidates {
+		if id != "" && slices.Contains(offered, id) {
+			return id
+		}
+	}
+	if tier := harness.ModelTier(want); tier != "" {
+		for _, v := range offered {
+			if harness.ModelTier(v) == tier {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
+// offeredValues are a select option's values, flattening groups.
+func offeredValues(o acp.Object) []string {
+	var out []string
+	for _, v := range acp.Arr(o, "options") {
+		vo, _ := v.(map[string]any)
+		if val := acp.Str(vo, "value"); val != "" {
+			out = append(out, val)
+		}
+		for _, g := range acp.Arr(vo, "options") {
+			if gv, ok := g.(map[string]any); ok && acp.Str(gv, "value") != "" {
+				out = append(out, acp.Str(gv, "value"))
+			}
+		}
+	}
+	return out
 }
 
 // modelFallback is the first offered model when a select option's current value isn't offered, otherwise "".
@@ -807,6 +864,11 @@ func (m *Manager) ensureAttached(ctx context.Context, c *agentConn, t *thread, r
 	for _, o := range s.options {
 		if o.category() == modelCategory {
 			cur = acp.Str(o.raw, "currentValue")
+			// the thread's model as the agent now offers it: after a billing switch the same model goes by another
+			// name (anthropic/claude-sonnet-5-5 on the proxy, sonnet on a Claude plan)
+			if eq := equivalentModel(t.agent, model, o.raw); eq != "" {
+				model = eq
+			}
 		}
 	}
 	m.mu.Unlock()

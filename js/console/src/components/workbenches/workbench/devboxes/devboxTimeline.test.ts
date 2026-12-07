@@ -8,6 +8,8 @@ import {
 import { describe, expect, it } from 'vitest'
 
 import {
+  TERMINAL_OUTPUT_LIMIT,
+  appendToEntity,
   DevboxTimelineStore,
   EMPTY_DEVBOX_TIMELINE,
   devboxTimelineReducer,
@@ -444,5 +446,73 @@ describe('devboxTimelineReducer', () => {
       key: store.notices[0].key,
     })
     expect(dismissed.notices).toHaveLength(0)
+  })
+})
+
+describe('appendToEntity', () => {
+  it("appends a v2 tool_call_content_chunk to the tool call's content", () => {
+    const toolCall = {
+      id: 'c',
+      sessionId: SESSION,
+      type: DevboxEntityType.ToolCall,
+      toolCall: { toolCallId: 'c', content: [] },
+    } as unknown as DevboxEntityFragment
+    const updated = appendToEntity(toolCall, {
+      sessionUpdate: 'tool_call_content_chunk',
+      toolCallId: 'c',
+      content: { type: 'content', content: { type: 'text', text: 'hello' } },
+    })
+    expect(updated.toolCall?.content).toHaveLength(1)
+  })
+
+  it('merges streamed tool call text into one block, like the daemon', () => {
+    const toolCall = {
+      id: 'c',
+      sessionId: SESSION,
+      type: DevboxEntityType.ToolCall,
+      toolCall: { toolCallId: 'c', content: [] },
+    } as unknown as DevboxEntityFragment
+    const chunk = (text: string) => ({
+      toolCallId: 'c',
+      content: { type: 'content', content: { type: 'text', text } },
+    })
+    const updated = appendToEntity(
+      appendToEntity(toolCall, chunk('hello ')),
+      chunk('world')
+    )
+    const content = updated.toolCall?.content ?? []
+    expect(content).toHaveLength(1)
+    const block = content[0]
+    expect(
+      block?.__typename === 'DevboxToolCallBlock' &&
+        block.content?.__typename === 'DevboxTextContent'
+        ? block.content.text
+        : null
+    ).toBe('hello world')
+  })
+
+  it("keeps a terminal's last TERMINAL_OUTPUT_LIMIT bytes, like the daemon", () => {
+    const terminal = {
+      id: 't',
+      sessionId: SESSION,
+      type: DevboxEntityType.Terminal,
+      terminal: { terminalId: 't', output: 'a'.repeat(TERMINAL_OUTPUT_LIMIT) },
+    } as unknown as DevboxEntityFragment
+    const updated = appendToEntity(terminal, { terminalId: 't', data: 'tail' })
+    expect(updated.terminal?.output).toHaveLength(TERMINAL_OUTPUT_LIMIT)
+    expect(updated.terminal?.output?.endsWith('tail')).toBe(true)
+    expect(updated.terminal?.truncated).toBe(true)
+  })
+
+  it('appends a terminal_output_chunk to the terminal output', () => {
+    const terminal = {
+      id: 't',
+      sessionId: SESSION,
+      type: DevboxEntityType.Terminal,
+      terminal: { terminalId: 't', output: 'a' },
+    } as unknown as DevboxEntityFragment
+    expect(
+      appendToEntity(terminal, { terminalId: 't', data: 'b' }).terminal?.output
+    ).toBe('ab')
   })
 })
