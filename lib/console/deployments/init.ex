@@ -3,12 +3,16 @@ defmodule Console.Deployments.Init do
   Handles resolving chicken-eggs for setting up plural cd in a cluster
   """
   use Console.Services.Base
+  import Ecto.Query, only: [from: 2]
   alias Console.Services.Users
-  alias Console.Schema.{AccessToken, Cluster, DeploymentSettings, Group, User, Workbench, WorkbenchTool}
+  alias Console.Schema.{AccessToken, Cluster, DeploymentSettings, Group, Service, User, Workbench, WorkbenchTool}
+  alias Console.Utils.Yaml
   alias Kube.Utils
   alias Console.Deployments.{Clusters, Git, Settings, Services, Workbenches}
 
   @secret_name "console-auth-token"
+  @controller_service "console-controller"
+  @token_pod_annotation "plural.sh/console-token-id"
   @context_name "plrl/cloud/observability"
 
   def setup() do
@@ -468,6 +472,86 @@ defmodule Console.Deployments.Init do
       {:ok, %URI{scheme: s, host: h, path: p}} ->
         Path.join("#{s}://#{h}:443", p)
       _ -> url
+    end
+  end
+
+  @doc """
+  Rotates the token of the console@plural.sh bot that the `console-controller` service on the management cluster
+  authenticates with, on cloud instances only. Anywhere else it does nothing.
+
+  In one transaction it mints a new access token, writes it into the service's helm values (`tokenSecretRef.token`,
+  which has to be there already), and deletes the bot's other tokens, so either all of it happens or none of it
+  does. The deployment operator then syncs the service and updates the `console-auth-token` secret.
+
+  The controller reads that secret into an environment variable, which running pods never re-read, and the chart
+  doesn't roll the Deployment when the secret changes. So the same values change stamps the new token's id into
+  `controllerManager.podAnnotations`, which changes the pod template and makes the sync roll the controller onto
+  the new token. Until that finishes the old pods, still holding the deleted token, can't authenticate.
+  """
+  @spec rotate_console_token() :: {:ok, map} | Console.error()
+  def rotate_console_token() do
+    case Console.cloud?() do
+      true -> do_rotate_console_token()
+      _ -> {:ok, %{}}
+    end
+  end
+
+  defp do_rotate_console_token() do
+    with {:bot, %User{} = bot} <- {:bot, Repo.get_by(User, email: "console@plural.sh")},
+         {:cluster, %Cluster{id: cluster_id}} <- {:cluster, Repo.get_by(Cluster, self: true)},
+         {:service, %Service{} = svc} <- {:service, Services.get_service_by_name(cluster_id, @controller_service)},
+         {:values, {:ok, %{"tokenSecretRef" => %{"token" => _}} = values}} <- {:values, controller_values(svc)} do
+      start_transaction()
+      |> add_operation(:token, fn _ -> Users.create_access_token(bot) end)
+      |> add_operation(:service, fn %{token: %AccessToken{id: id, token: token}} ->
+        with {:ok, encoded} <- encode_controller_values(svc, rotated_values(values, id, token)),
+          do: Services.update_service(%{helm: %{values: encoded}}, svc)
+      end)
+      |> add_operation(:wipe, fn %{token: %AccessToken{id: keep}} ->
+        {count, _} =
+          from(t in AccessToken.for_user(bot.id), where: t.id != ^keep)
+          |> Repo.delete_all()
+
+        {:ok, count}
+      end)
+      |> execute()
+      |> case do
+        {:ok, %{wipe: count}} ->
+          # authentication keeps a token's user cached for 30 minutes without rechecking the row
+          Console.Cache.delete_all()
+          {:ok, %{tokens_deleted: count}}
+        {:error, _} = error -> error
+      end
+    else
+      {:bot, _} -> {:error, "there is no console@plural.sh user"}
+      {:cluster, _} -> {:error, "there is no self cluster"}
+      {:service, _} -> {:error, "there is no #{@controller_service} service on the self cluster"}
+      {:values, _} -> {:error, "the #{@controller_service} service's helm values don't carry tokenSecretRef.token"}
+    end
+  end
+
+  defp controller_values(%Service{helm: %{values: values}}) when is_binary(values) and values != "",
+    do: Yaml.decode(values)
+  defp controller_values(_), do: {:ok, %{}}
+
+  defp rotated_values(values, token_id, token) do
+    values
+    |> put_in(["tokenSecretRef", "token"], token)
+    |> Map.update("controllerManager", %{"podAnnotations" => %{@token_pod_annotation => token_id}}, fn
+      %{} = manager ->
+        Map.update(manager, "podAnnotations", %{@token_pod_annotation => token_id}, fn
+          %{} = annotations -> Map.put(annotations, @token_pod_annotation, token_id)
+          _ -> %{@token_pod_annotation => token_id}
+        end)
+      _ -> %{"podAnnotations" => %{@token_pod_annotation => token_id}}
+    end)
+  end
+
+  # written back the way it was stored: JSON stays JSON, anything else becomes YAML
+  defp encode_controller_values(%Service{helm: %{values: original}}, values) do
+    case Jason.decode(original) do
+      {:ok, _} -> Jason.encode(values)
+      _ -> Yaml.format(values)
     end
   end
 
