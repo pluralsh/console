@@ -7,7 +7,8 @@ defmodule Console.ReleaseTasks do
     :hackney,
     :goth,
     :ecto_sql,
-    :ex_aws
+    :ex_aws,
+    :nebulex
   ]
 
   def migrate(_argv) do
@@ -111,7 +112,7 @@ defmodule Console.ReleaseTasks do
     Path.join([priv_dir, repo_underscore, filename])
   end
 
-  defp caches(), do: [Console.LocalCache]
+  defp caches(), do: [Console.conf(:local_cache)]
 
   defp repos(), do: Application.get_env(:piazza_core, :repos)
 end
