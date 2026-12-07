@@ -32,7 +32,7 @@ import {
 import LoadingIndicator from '../../utils/LoadingIndicator'
 import { SubTitle } from '../../utils/SubTitle'
 import { useCluster } from '../Cluster'
-import { useEventsColumns } from '../cluster/Events'
+import { eventColumns } from '../cluster/Events'
 import ResourceDetails, { TabEntry } from '../common/ResourceDetails'
 import { ResourceList } from '../common/ResourceList.tsx'
 
@@ -208,12 +208,11 @@ export function CronJobJobs(): ReactElement<any> {
 
 export function CronJobEvents(): ReactElement<any> {
   const { name = '', namespace = '' } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getCronJobEventsInfiniteOptions}
       pathParams={{ name, namespace }}
       itemsKey="events"

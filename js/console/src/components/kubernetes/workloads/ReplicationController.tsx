@@ -31,7 +31,7 @@ import {
 import LoadingIndicator from '../../utils/LoadingIndicator'
 
 import { useCluster } from '../Cluster'
-import { useEventsColumns } from '../cluster/Events'
+import { eventColumns } from '../cluster/Events'
 import { LabelSelector } from '../common/LabelSelector'
 import { PodInfo } from '../common/PodInfo'
 import ResourceDetails, { TabEntry } from '../common/ResourceDetails'
@@ -164,12 +164,11 @@ export function ReplicationControllerServices(): ReactElement<any> {
 
 export function ReplicationControllerEvents(): ReactElement<any> {
   const { name = '', namespace = '' } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getReplicationControllerEventsInfiniteOptions}
       pathParams={{ replicationController: name, namespace }}
       itemsKey="events"

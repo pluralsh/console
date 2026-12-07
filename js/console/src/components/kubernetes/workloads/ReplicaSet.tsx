@@ -30,7 +30,7 @@ import {
 import LoadingIndicator from '../../utils/LoadingIndicator'
 import { SubTitle } from '../../utils/SubTitle'
 import { useCluster } from '../Cluster'
-import { useEventsColumns } from '../cluster/Events'
+import { eventColumns } from '../cluster/Events'
 import HorizontalPodAutoscalersForResource from '../common/HorizontalPodAutoscalers'
 import { LabelSelector } from '../common/LabelSelector'
 import { PodInfo } from '../common/PodInfo'
@@ -145,12 +145,11 @@ export function ReplicaSetInfo(): ReactElement<any> {
 
 export function ReplicaSetEvents(): ReactElement<any> {
   const { name = '', namespace = '' } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getReplicaSetEventsInfiniteOptions}
       pathParams={{ replicaSet: name, namespace }}
       itemsKey="events"

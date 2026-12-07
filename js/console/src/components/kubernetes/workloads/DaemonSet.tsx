@@ -30,7 +30,7 @@ import {
 import LoadingIndicator from '../../utils/LoadingIndicator'
 import { GqlError } from '../../utils/Alert'
 import { useCluster } from '../Cluster'
-import { useEventsColumns } from '../cluster/Events'
+import { eventColumns } from '../cluster/Events'
 import { LabelSelector } from '../common/LabelSelector'
 import { PodInfo } from '../common/PodInfo'
 import { ResourceList } from '../common/ResourceList.tsx'
@@ -158,12 +158,11 @@ export function DaemonSetServices(): ReactElement<any> {
 
 export function DaemonSetEvents(): ReactElement<any> {
   const { name, namespace } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getDaemonSetEventsInfiniteOptions}
       pathParams={{ daemonSet: name, namespace }}
       itemsKey="events"

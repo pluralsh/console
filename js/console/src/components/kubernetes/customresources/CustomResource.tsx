@@ -10,7 +10,7 @@ import { getResourceDetailsAbsPath } from '../../../routes/kubernetesRoutesConst
 import LoadingIndicator from '../../utils/LoadingIndicator'
 import { GqlError } from '../../utils/Alert'
 import { useCluster } from '../Cluster'
-import { useEventsColumns } from '../cluster/Events'
+import { eventColumns } from '../cluster/Events'
 import ResourceDetails, { TabEntry } from '../common/ResourceDetails'
 import { ResourceList } from '../common/ResourceList.tsx'
 
@@ -94,12 +94,11 @@ export default function CustomResource(): ReactElement<any> {
 
 export function CustomResourceEvents(): ReactElement<any> {
   const { name = '', namespace, crd = '' } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getCustomResourceObjectEventsInfiniteOptions}
       pathParams={{
         object: name,

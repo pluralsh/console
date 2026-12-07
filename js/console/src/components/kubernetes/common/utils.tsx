@@ -9,7 +9,7 @@ import { ColumnHelper, SortingState, TableOptions } from '@tanstack/react-table'
 import { dump } from 'js-yaml'
 import { capitalize } from 'lodash'
 import uniqWith from 'lodash/uniqWith'
-import { ReactNode, useState } from 'react'
+import { ReactNode, useMemo, useState } from 'react'
 import { formatLocalizedDateTime } from 'utils/datetime'
 
 import { KubernetesClusterFragment } from '../../../generated/graphql'
@@ -41,64 +41,63 @@ export function useDefaultColumns<
     typeMeta: TypesTypeMeta
   },
 >(columnHelper: ColumnHelper<T>) {
-  return {
-    colName: columnHelper.accessor((r) => r?.objectMeta.name, {
-      id: 'name',
-      header: 'Name',
-      enableSorting: true,
-      meta: { truncate: true },
-      cell: ({ getValue }) => getValue(),
-    }),
-
-    colNamespace: columnHelper.accessor((r) => r?.objectMeta.namespace, {
-      id: 'namespace',
-      header: 'Namespace',
-      enableSorting: true,
-      cell: ({ getValue }) => getValue(),
-    }),
-
-    colLabels: columnHelper.accessor((r) => r?.objectMeta.labels, {
-      id: 'labels',
-      header: 'Labels',
-      cell: ({ getValue }) => {
-        const labels = getValue()
-
-        return (
-          <ChipList
-            size="small"
-            limit={1}
-            values={Object.entries(labels || {})}
-            transformValue={(label) => label.join(': ')}
-            emptyState={null}
-          />
-        )
-      },
-    }),
-
-    colCreationTimestamp: columnHelper.accessor(
-      (r) => r?.objectMeta.creationTimestamp,
-      {
-        id: 'creationTimestamp',
-        header: 'Creation',
+  return useMemo(
+    () => ({
+      colName: columnHelper.accessor((r) => r?.objectMeta.name, {
+        id: 'name',
+        header: 'Name',
         enableSorting: true,
+        meta: { truncate: true },
+        cell: ({ getValue }) => getValue(),
+      }),
+      colNamespace: columnHelper.accessor((r) => r?.objectMeta.namespace, {
+        id: 'namespace',
+        header: 'Namespace',
+        enableSorting: true,
+        cell: ({ getValue }) => getValue(),
+      }),
+      colLabels: columnHelper.accessor((r) => r?.objectMeta.labels, {
+        id: 'labels',
+        header: 'Labels',
         cell: ({ getValue }) => {
-          return <DateTimeCol date={getValue()} />
-        },
-      }
-    ),
+          const labels = getValue()
 
-    colAction: columnHelper.accessor((r) => r, {
-      id: 'action',
-      header: '',
-      cell: ({ getValue, table }) => (
-        <DeleteResourceButton
-          resource={getValue()}
-          refetch={table?.options?.meta?.refetch}
-          customResource={table?.options?.meta?.customResource}
-        />
+          return (
+            <ChipList
+              size="small"
+              limit={1}
+              values={Object.entries(labels || {})}
+              transformValue={(label) => label.join(': ')}
+              emptyState={null}
+            />
+          )
+        },
+      }),
+      colCreationTimestamp: columnHelper.accessor(
+        (r) => r?.objectMeta.creationTimestamp,
+        {
+          id: 'creationTimestamp',
+          header: 'Creation',
+          enableSorting: true,
+          cell: ({ getValue }) => {
+            return <DateTimeCol date={getValue()} />
+          },
+        }
       ),
+      colAction: columnHelper.accessor((r) => r, {
+        id: 'action',
+        header: '',
+        cell: ({ getValue, table }) => (
+          <DeleteResourceButton
+            resource={getValue()}
+            refetch={table?.options?.meta?.refetch}
+            customResource={table?.options?.meta?.customResource}
+          />
+        ),
+      }),
     }),
-  }
+    [columnHelper]
+  )
 }
 
 const resourceConditionSeverity = {
@@ -202,22 +201,26 @@ type CodeTabData = {
 }
 
 export const useCodeTabs = (obj: Nullable<object>): Array<CodeTabData> =>
-  obj
-    ? [
-        {
-          key: 'yaml',
-          label: 'YAML',
-          language: 'yaml',
-          content: dump(obj),
-        },
-        {
-          key: 'json',
-          label: 'JSON',
-          language: 'json',
-          content: JSON.stringify(obj, null, 2),
-        },
-      ]
-    : []
+  useMemo(
+    () =>
+      obj
+        ? [
+            {
+              key: 'yaml',
+              label: 'YAML',
+              language: 'yaml',
+              content: dump(obj),
+            },
+            {
+              key: 'json',
+              label: 'JSON',
+              language: 'json',
+              content: JSON.stringify(obj, null, 2),
+            },
+          ]
+        : [],
+    [obj]
+  )
 
 export function MetadataSidecar({
   resource,

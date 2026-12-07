@@ -49,7 +49,7 @@ import { ContainerStatuses } from '../../cluster/ContainerStatuses'
 import LoadingIndicator from '../../utils/LoadingIndicator'
 import { SubTitle } from '../../utils/SubTitle'
 import { useCluster } from '../Cluster'
-import { useEventsColumns } from '../cluster/Events'
+import { eventColumns } from '../cluster/Events'
 import Conditions from '../common/Conditions'
 import Containers from '../common/Containers'
 import ImagePullSecrets from '../common/ImagePullSecrets'
@@ -364,12 +364,11 @@ export function PodLogs(): ReactElement<any> {
 
 export function PodEvents(): ReactElement<any> {
   const { name = '', namespace = '' } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getPodEventsInfiniteOptions}
       pathParams={{ pod: name, namespace }}
       itemsKey="events"

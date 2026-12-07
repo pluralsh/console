@@ -28,7 +28,7 @@ import LoadingIndicator from '../../utils/LoadingIndicator'
 import { GqlError } from '../../utils/Alert'
 
 import { useCluster } from '../Cluster'
-import { useEventsColumns } from '../cluster/Events'
+import { eventColumns } from '../cluster/Events'
 import { PodInfo } from '../common/PodInfo'
 import ResourceDetails, { TabEntry } from '../common/ResourceDetails'
 
@@ -139,12 +139,11 @@ export function StatefulSetPods(): ReactElement<any> {
 
 export function StatefulSetEvents(): ReactElement<any> {
   const { name, namespace } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getStatefulSetEventsInfiniteOptions}
       pathParams={{ statefulset: name, namespace }}
       itemsKey="events"

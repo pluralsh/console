@@ -37,7 +37,7 @@ import { Kind } from '../common/types'
 import { GqlError } from 'components/utils/Alert.tsx'
 import { MetadataSidecar, ResourceReadyChip } from '../common/utils'
 import { usePodsColumns } from '../workloads/Pods'
-import { useEventsColumns } from './Events'
+import { eventColumns } from './Events'
 import { getBreadcrumbs } from './Nodes'
 import {
   getNodeOptions,
@@ -387,12 +387,11 @@ export function NodePods() {
 
 export function NodeEvents() {
   const { name } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getNodeEventsInfiniteOptions}
       pathParams={{ name }}
       itemsKey="events"

@@ -33,7 +33,7 @@ import { ResourceList } from '../common/ResourceList.tsx'
 
 import { Kind } from '../common/types'
 import { MetadataSidecar } from '../common/utils'
-import { useEventsColumns } from './Events'
+import { eventColumns } from './Events'
 
 import { getBreadcrumbs } from './Namespaces'
 import { NamespacePhaseChip } from './utils'
@@ -172,12 +172,11 @@ export function NamespaceInfo(): ReactElement<any> {
 
 export function NamespaceEvents(): ReactElement<any> {
   const { name = '' } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getNamespaceEventsInfiniteOptions}
       pathParams={{ name }}
       itemsKey="events"

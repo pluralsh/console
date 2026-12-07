@@ -33,7 +33,7 @@ import LoadingIndicator from '../../utils/LoadingIndicator'
 import { GqlError } from '../../utils/Alert'
 import { SubTitle } from '../../utils/SubTitle'
 import { useCluster } from '../Cluster'
-import { useEventsColumns } from '../cluster/Events'
+import { eventColumns } from '../cluster/Events'
 import Annotations from '../common/Annotations'
 import HorizontalPodAutoscalersForResource from '../common/HorizontalPodAutoscalers'
 import { LabelSelector } from '../common/LabelSelector'
@@ -259,12 +259,11 @@ export function DeploymentHorizontalPodAutoscalers(): ReactElement<any> {
 
 export function DeploymentEvents(): ReactElement<any> {
   const { name, namespace } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getDeploymentEventsInfiniteOptions}
       pathParams={{ deployment: name, namespace }}
       itemsKey="events"

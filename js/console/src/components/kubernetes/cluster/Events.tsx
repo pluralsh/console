@@ -104,30 +104,27 @@ const colLastSeen = columnHelper.accessor((event) => event.lastSeen, {
   cell: ({ getValue }) => <DateTimeCol date={getValue()} />,
 })
 
-export function useEventsColumns(): Array<object> {
-  return [
-    colObjectName,
-    colObjectNamespace,
-    colReason,
-    colType,
-    colMessage,
-    colSource,
-    colCount,
-    colFirstSeen,
-    colLastSeen,
-  ]
-}
+export const eventColumns = [
+  colObjectName,
+  colObjectNamespace,
+  colReason,
+  colType,
+  colMessage,
+  colSource,
+  colCount,
+  colFirstSeen,
+  colLastSeen,
+]
 
 export default function Events() {
   const cluster = useCluster()
-  const columns = useEventsColumns()
 
   useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   return (
     <ResourceList<EventListT, EventT>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getEventsInfiniteOptions}
       itemsKey="events"
       disableOnRowClick

@@ -23,7 +23,7 @@ import { ReadinessT } from '../../../utils/status'
 import { StatusChip } from '../../cluster/TableElements'
 import LoadingIndicator from '../../utils/LoadingIndicator'
 import { useCluster } from '../Cluster'
-import { useEventsColumns } from '../cluster/Events'
+import { eventColumns } from '../cluster/Events'
 import Conditions from '../common/Conditions'
 import ResourceDetails, { TabEntry } from '../common/ResourceDetails'
 import { ResourceList } from '../common/ResourceList'
@@ -135,11 +135,10 @@ export function JobPods(): ReactElement<any> {
 
 export function JobEvents(): ReactElement<any> {
   const { name, namespace } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getJobEventsInfiniteOptions}
       pathParams={{ name, namespace }}
       itemsKey="events"
