@@ -6,6 +6,7 @@ defmodule Console.Schema.DevboxSnapshot do
 
   schema "devbox_snapshots" do
     field :name,              :string
+    field :repository_scope,  :string
     field :tag_ref,           :string
     field :fidelity,          DevboxInstance.Fidelity
     field :size_bytes,        :integer
@@ -45,7 +46,7 @@ defmodule Console.Schema.DevboxSnapshot do
     from(s in query, offset: ^offset)
   end
 
-  @valid ~w(name tag_ref fidelity size_bytes status error template_revision workbench_id devbox_id instance_id user_id)a
+  @valid ~w(name repository_scope tag_ref fidelity size_bytes status error template_revision workbench_id devbox_id instance_id user_id)a
 
   def changeset(model, attrs \\ %{}) do
     model

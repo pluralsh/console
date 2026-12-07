@@ -66,14 +66,14 @@ defmodule Console.Devboxes.PullRequests do
   end
 
   @doc "Checks the bound agent run before a native git push or a devbox MCP pull request."
-  def managed_run(%DevboxInstance{id: id}, thread, actor \\ nil, source \\ :devbox) do
-    case Repo.get_by(AgentRun, runner_type: :devbox, devbox_instance_id: id) do
-      nil -> {:ok, nil}
-      run ->
+  def managed_run(%DevboxInstance{} = inst, thread, actor \\ nil, source \\ :devbox) do
+    case Devboxes.AgentRuns.gateway_binding(inst) do
+      {:ok, %AgentRun{} = run} ->
         with :ok <- authorize_user(run, actor),
              :ok <- authorize_thread(run, thread, source),
              :ok <- writable_run(run),
           do: Agents.ensure_pr_approved(run)
+      result -> result
     end
   end
 
@@ -94,33 +94,17 @@ defmodule Console.Devboxes.PullRequests do
 
   @doc "Checks that the PR assigned to a review or follow-up belongs to the selected checkout."
   def validate_followup_repository(_, _, nil), do: :ok
-  def validate_followup_repository(box, repository, url) do
-    with %URI{scheme: "https", host: host, userinfo: nil, path: path} when is_binary(host) and is_binary(path) <- URI.parse(url),
-         %ScmConnection{} = conn <- Credentials.scm_connection(box, repository),
-         {:ok, _} <- Dispatcher.pr_info(conn, url),
-         [prefix, ""] <- Regex.split(~r{/(?:pull|pull-requests|-/merge_requests|pullrequest)/[1-9]\d*/?$}i, path),
-         expected = Git.normalize_url(repository),
-         true <- expected in pr_repository_paths(conn.type, host, prefix) do
-      :ok
-    else
-      _ -> {:error, "the assigned pull request must belong to the agent run repository"}
-    end
-  end
-
-  defp pr_repository_paths(:bitbucket_datacenter, host, prefix) do
-    case String.split(prefix, "/", trim: true) do
-      ["projects", project, "repos", repo] -> ["#{host}/scm/#{project}/#{repo}", "#{host}/#{project}/#{repo}"]
-      _ -> [host <> prefix]
-    end
-  end
-  defp pr_repository_paths(_, host, prefix), do: [host <> prefix]
+  def validate_followup_repository(box, repository, url),
+    do: Console.Deployments.Pr.Target.validate_repository(Credentials.scm_connection(box, repository), repository, url)
 
   @doc "Authorizes a managed git push against the current run before its gateway forwards it."
   def authorize_push(id, repository, branch, %Console.Schema.Cluster{} = cluster) when is_binary(repository) and is_binary(branch) do
     with {:ok, _} <- Ingest.owned(id, cluster),
-         %AgentRun{mode: :write, status: status, devbox_instance_session_id: tid} = run when is_binary(tid) and status in [:running, :babysitting, :pending_approval] <-
-           Repo.get_by(AgentRun, runner_type: :devbox, devbox_instance_id: id),
-         true <- Git.normalize_url(run.repository) == Git.normalize_url(repository) && push_branch(run) == branch && branch != run.branch,
+         inst = Devboxes.get_instance!(id),
+         {:ok, %AgentRun{mode: :write, status: status, devbox_instance_session_id: tid} = run} when is_binary(tid) and status in [:running, :babysitting, :pending_approval] <-
+           Devboxes.AgentRuns.gateway_binding(inst),
+         true <- Git.repository_key(run.repository) == Git.repository_key(repository) && push_branch(run) == branch && branch != run.branch,
+         :ok <- Devboxes.AgentRuns.verify_followup_target(run),
          {:ok, _} <- Agents.ensure_pr_approved(run) do
       {:ok, %{}}
     else
@@ -132,7 +116,7 @@ defmodule Console.Devboxes.PullRequests do
   def validate_target(nil, _), do: {:ok, nil}
   def validate_target(%AgentRun{} = run, %{repository: repo, head_branch: head, base_branch: base}) do
     cond do
-      Git.normalize_url(run.repository) != Git.normalize_url(repo) -> {:error, "repository differs from the agent run"}
+      Git.repository_key(run.repository) != Git.repository_key(repo) -> {:error, "repository differs from the agent run"}
       run.branch && run.branch != base -> {:error, "base branch differs from the agent run"}
       push_branch(run) != head -> {:error, "head branch differs from the agent run"}
       head == base -> {:error, "the pull request needs a separate head branch"}
@@ -156,7 +140,7 @@ defmodule Console.Devboxes.PullRequests do
 
   defp pr_attributes(prepared) do
     %{
-      repository: "https://" <> Git.normalize_url(prepared.remote_url),
+      repository: "https://" <> Git.repository_key(prepared.remote_url),
       title: prepared.title,
       body: prepared.body,
       head_branch: prepared.head_branch,

@@ -676,6 +676,7 @@ defmodule Console.Devboxes do
   def create_snapshot(attrs, instance_id, %User{id: user_id} = user) do
     start_transaction()
     |> add_operation(:instance, fn _ -> ensure_status(get_instance!(instance_id), [:running, :suspended]) end)
+    |> add_operation(:access, fn %{instance: inst} -> allow(inst, user, :prompt) end)
     |> add_operation(:snapshot, fn %{instance: inst} ->
       %DevboxSnapshot{
         workbench_id: inst.workbench_id,
@@ -794,7 +795,7 @@ defmodule Console.Devboxes do
     |> add_operation(:instance, fn _ ->
       DevboxInstance.with_lock()
       |> Repo.get!(id)
-      |> allow(user, :read)
+      |> allow(user, :keep_awake)
     end)
     |> add_operation(:live, fn %{instance: inst} -> ensure_live(inst) end)
     |> add_operation(:update, fn %{instance: inst} ->

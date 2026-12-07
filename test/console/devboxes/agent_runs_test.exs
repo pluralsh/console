@@ -9,6 +9,7 @@ defmodule Console.Devboxes.AgentRunsTest do
   @repo "https://github.com/pluralsh/console.git"
 
   setup do
+    insert(:scm_connection, default: true)
     user = insert(:user)
     wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
     activity = insert(:workbench_job_activity, workbench_job: insert(:workbench_job, workbench: wb, user: user))
@@ -54,7 +55,6 @@ defmodule Console.Devboxes.AgentRunsTest do
     assert {:error, err} = Agents.create_agent_run(%{prompt: "Run", repository: @repo}, c.runtime.id, c.user)
     assert err =~ "workbench"
     assert {:error, _} = create_run(c, %{repository: "https://github.com/else/repo"})
-    insert(:scm_connection, default: true)
     assert {:error, _} = create_run(c, %{mode: :review, followup_pr_url: "https://github.com/else/repo/pull/42"})
     assert {:error, _} = create_run(%{c | user: insert(:user)})
     other_wb = insert(:workbench)
@@ -65,8 +65,26 @@ defmodule Console.Devboxes.AgentRunsTest do
     assert Repo.aggregate(DevboxInstance.for_workbench(c.wb.id), :count) == 0
   end
 
+  test "a managed run cannot change the HTTPS port of an allowed repository", c do
+    url = "https://github.com:8443/pluralsh/console.git"
+    assert {:error, _} = create_run(c, %{repository: url})
+    c.box |> Ecto.Changeset.change(allowed_repositories: [url]) |> Repo.update!()
+    assert {:error, message} = create_run(c, %{repository: url})
+    assert message =~ "HTTPS origin"
+    assert Repo.aggregate(DevboxInstance.for_workbench(c.wb.id), :count) == 0
+  end
+
+  test "admission rejects snapshots with a different or unknown repository history", c do
+    snap = snapshot(c)
+    c.runtime |> Ecto.Changeset.change(snapshot_id: snap.id) |> Repo.update!()
+    for scope <- [nil, "https://github.com/acme/other"] do
+      refetch(snap) |> Ecto.Changeset.change(repository_scope: scope) |> Repo.update!()
+      assert {:error, message} = create_run(c)
+      assert message =~ "snapshot"
+    end
+  end
+
   test "a managed review accepts a pull request in its assigned repository", c do
-    insert(:scm_connection, default: true)
     target = "https://github.com/pluralsh/console/pull/42"
     assert {:ok, %{followup_pr_url: ^target}} = create_run(c, %{mode: :review, followup_pr_url: target})
   end
@@ -272,7 +290,7 @@ defmodule Console.Devboxes.AgentRunsTest do
 
   defp snapshot(c) do
     %DevboxSnapshot{}
-    |> DevboxSnapshot.changeset(%{name: "saved", devbox_id: c.box.id, workbench_id: c.wb.id, status: :ready})
+    |> DevboxSnapshot.changeset(%{name: "saved", repository_scope: @repo, devbox_id: c.box.id, workbench_id: c.wb.id, status: :ready})
     |> Repo.insert!()
   end
 

@@ -196,6 +196,8 @@ message InitializeResponse {
   DaemonInfo info = 1;
   bool already_initialized = 2;
   bool managed_agent_runs = 3;
+  // The daemon checks existing Git workspaces before accepting a managed identity.
+  bool checked_managed_workspace = 4;
 }
 
 message GetInfoRequest {

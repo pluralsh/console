@@ -513,8 +513,10 @@ type SnapshotRef struct {
 	Tag              string           `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
 	TemplateRevision int64            `protobuf:"varint,3,opt,name=template_revision,json=templateRevision,proto3" json:"template_revision,omitempty"`
 	Fidelity         SnapshotFidelity `protobuf:"varint,4,opt,name=fidelity,proto3,enum=devbox.v1.SnapshotFidelity" json:"fidelity,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Set by the gateway only when the source has been confined to this repository since creation.
+	RepositoryScope string `protobuf:"bytes,5,opt,name=repository_scope,json=repositoryScope,proto3" json:"repository_scope,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SnapshotRef) Reset() {
@@ -573,6 +575,13 @@ func (x *SnapshotRef) GetFidelity() SnapshotFidelity {
 		return x.Fidelity
 	}
 	return SnapshotFidelity_SNAPSHOT_FIDELITY_UNSPECIFIED
+}
+
+func (x *SnapshotRef) GetRepositoryScope() string {
+	if x != nil {
+		return x.RepositoryScope
+	}
+	return ""
 }
 
 type StartFromSnapshotRequest struct {
@@ -3502,13 +3511,14 @@ const file_devbox_v1_control_proto_rawDesc = "" +
 	"\x11template_revision\x18\x04 \x01(\x03R\x10templateRevision\x12!\n" +
 	"\fimage_digest\x18\x05 \x01(\tR\vimageDigest\x12F\n" +
 	"\x10restore_fidelity\x18\x06 \x01(\x0e2\x1b.devbox.v1.SnapshotFidelityR\x0frestoreFidelity\x12\x18\n" +
-	"\amessage\x18\a \x01(\tR\amessage\"\xa6\x01\n" +
+	"\amessage\x18\a \x01(\tR\amessage\"\xd1\x01\n" +
 	"\vSnapshotRef\x12\x1f\n" +
 	"\vsnapshot_id\x18\x01 \x01(\tR\n" +
 	"snapshotId\x12\x10\n" +
 	"\x03tag\x18\x02 \x01(\tR\x03tag\x12+\n" +
 	"\x11template_revision\x18\x03 \x01(\x03R\x10templateRevision\x127\n" +
-	"\bfidelity\x18\x04 \x01(\x0e2\x1b.devbox.v1.SnapshotFidelityR\bfidelity\"\xbd\x01\n" +
+	"\bfidelity\x18\x04 \x01(\x0e2\x1b.devbox.v1.SnapshotFidelityR\bfidelity\x12)\n" +
+	"\x10repository_scope\x18\x05 \x01(\tR\x0frepositoryScope\"\xbd\x01\n" +
 	"\x18StartFromSnapshotRequest\x12<\n" +
 	"\binstance\x18\x01 \x01(\v2 .devbox.v1.CreateInstanceRequestR\binstance\x122\n" +
 	"\bsnapshot\x18\x02 \x01(\v2\x16.devbox.v1.SnapshotRefR\bsnapshotJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05R\x12source_instance_idR\x0fcopy_transcript\"\xbd\x01\n" +

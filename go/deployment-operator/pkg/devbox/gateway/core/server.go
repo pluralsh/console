@@ -6,11 +6,13 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/tool/artifacts"
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/actors"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gitremote"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate"
 )
 
@@ -437,6 +439,27 @@ func (g *Gateway) SetInstanceLeases(ctx context.Context, req *devboxv1.SetInstan
 
 // ---- egress ----
 
+// Persist loss of repository provenance before egress can see a wider policy.
+func (g *Gateway) updateRepositoryAllowlist(ctx context.Context, inst *Instance, allowed []string) error {
+	inst.mu.Lock()
+	defer inst.mu.Unlock()
+	if inst.req.GetAgentRun() {
+		return nil
+	}
+	req := proto.CloneOf(inst.req)
+	req.AllowedRepositories = allowed
+	rec := inst.rec
+	if len(allowed) != 1 || !gitremote.SameRepository(rec.RepositoryScope, allowed[0]) {
+		rec.RepositoryScope = ""
+	}
+	rec.setRequest(req)
+	if err := g.persist(ctx, &rec); err != nil {
+		return err
+	}
+	inst.req, inst.rec = req, rec
+	return nil
+}
+
 func (g *Gateway) InvalidateAllowlist(ctx context.Context, req *devboxv1.InvalidateAllowlistRequest) (*devboxv1.InvalidateAllowlistResponse, error) {
 	var updated int32
 	for _, inst := range g.list() {
@@ -450,10 +473,9 @@ func (g *Gateway) InvalidateAllowlist(ctx context.Context, req *devboxv1.Invalid
 		if req.GetInstanceId() == "" && req.GetDevboxId() == "" {
 			continue
 		}
-		if req.GetAllowedRepositories() != nil && !inst.request().GetAgentRun() {
-			rec = inst.updateRequest(func(r *devboxv1.CreateInstanceRequest) { r.AllowedRepositories = req.GetAllowedRepositories() })
-			if err := g.persist(ctx, &rec); err != nil {
-				g.log.Error(err, "persisting allowlist", "instance", inst.ID)
+		if req.GetAllowedRepositories() != nil {
+			if err := g.updateRepositoryAllowlist(ctx, inst, req.GetAllowedRepositories()); err != nil {
+				return nil, status.Errorf(codes.Unavailable, "persisting repository allowlist: %v", err)
 			}
 		}
 		if rs, ok := g.deps.Runners.(interface{ Invalidate(string) }); ok {

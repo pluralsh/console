@@ -482,8 +482,10 @@ type InitializeResponse struct {
 	Info               *DaemonInfo            `protobuf:"bytes,1,opt,name=info,proto3" json:"info,omitempty"`
 	AlreadyInitialized bool                   `protobuf:"varint,2,opt,name=already_initialized,json=alreadyInitialized,proto3" json:"already_initialized,omitempty"`
 	ManagedAgentRuns   bool                   `protobuf:"varint,3,opt,name=managed_agent_runs,json=managedAgentRuns,proto3" json:"managed_agent_runs,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The daemon checks existing Git workspaces before accepting a managed identity.
+	CheckedManagedWorkspace bool `protobuf:"varint,4,opt,name=checked_managed_workspace,json=checkedManagedWorkspace,proto3" json:"checked_managed_workspace,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *InitializeResponse) Reset() {
@@ -533,6 +535,13 @@ func (x *InitializeResponse) GetAlreadyInitialized() bool {
 func (x *InitializeResponse) GetManagedAgentRuns() bool {
 	if x != nil {
 		return x.ManagedAgentRuns
+	}
+	return false
+}
+
+func (x *InitializeResponse) GetCheckedManagedWorkspace() bool {
+	if x != nil {
+		return x.CheckedManagedWorkspace
 	}
 	return false
 }
@@ -1700,11 +1709,12 @@ const file_devbox_v1_daemon_proto_rawDesc = "" +
 	"\x0fdecision_review\x18\x17 \x01(\bR\x0edecisionReview\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9e\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xda\x01\n" +
 	"\x12InitializeResponse\x12)\n" +
 	"\x04info\x18\x01 \x01(\v2\x15.devbox.v1.DaemonInfoR\x04info\x12/\n" +
 	"\x13already_initialized\x18\x02 \x01(\bR\x12alreadyInitialized\x12,\n" +
-	"\x12managed_agent_runs\x18\x03 \x01(\bR\x10managedAgentRuns\"\x10\n" +
+	"\x12managed_agent_runs\x18\x03 \x01(\bR\x10managedAgentRuns\x12:\n" +
+	"\x19checked_managed_workspace\x18\x04 \x01(\bR\x17checkedManagedWorkspace\"\x10\n" +
 	"\x0eGetInfoRequest\"\xfe\x02\n" +
 	"\n" +
 	"DaemonInfo\x12\x18\n" +

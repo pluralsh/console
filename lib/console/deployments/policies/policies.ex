@@ -101,21 +101,19 @@ defmodule Console.Deployments.Policies do
     end
   end
   def can?(%Cluster{}, %Devbox{}, _), do: {:error, "clusters can only access their own devboxes"}
-  def can?(user, %DevboxInstance{} = inst, action) when action in ~w(create pr prompt keep_awake)a,
-    do: can?(user, inst, :read)
-  def can?(%User{id: id}, %DevboxInstance{user_id: id}, :cancel), do: :pass
-  def can?(user, %DevboxInstance{} = inst, :cancel), do: can?(user, inst, :write)
+  # New instances are authorized against the workbench before a run can bind them.
+  def can?(user, %DevboxInstance{} = inst, :create), do: can?(user, inst, :read)
+  def can?(%User{} = user, %DevboxInstance{} = inst, action) when action in [:pr, :prompt, :keep_awake, :cancel, :write] do
+    with :pass <- ordinary_instance_action(user, inst, action), do: managed_mutation(user, inst.id, inst)
+  end
   def can?(user, %DevboxSnapshot{} = snap, :create), do: can?(user, snap, :read)
   def can?(%User{id: id}, %DevboxSnapshot{user_id: id}, :delete), do: :pass
-  def can?(user, %DevboxInstanceSession{} = thread, :create), do: can?(user, thread, :read)
-  def can?(%User{} = user, %DevboxInstanceSession{} = thread, action) when action in [:prompt, :delete] do
-    case Repo.preload(thread, :agent_run) do
-      %{agent_run: %AgentRun{} = run} ->
-        with :pass <- can?(user, thread, :read), do: can?(user, run, :update)
-      _ -> ordinary_thread_action(user, thread, action)
-    end
+  def can?(%User{} = user, %DevboxInstanceSession{} = thread, action) when action in [:create, :prompt, :delete] do
+    with :pass <- ordinary_thread_action(user, thread, action), do: managed_mutation(user, thread.instance_id, thread)
   end
-  def can?(user, %DevboxInstanceInteraction{} = i, :respond), do: can?(user, i, :read)
+  def can?(%User{} = user, %DevboxInstanceInteraction{} = interaction, :respond) do
+    with :pass <- can?(user, interaction, :read), do: managed_mutation(user, interaction.instance_id, interaction)
+  end
   def can?(user, %struct{} = res, :delete)
     when struct in [Devbox, DevboxInstanceSession, DevboxInstanceInteraction, DevboxSnapshot, WorkbenchDevbox],
     do: can?(user, res, :write)
@@ -236,7 +234,23 @@ defmodule Console.Deployments.Policies do
 
   defp resource(%Ecto.Changeset{} = cs), do: apply_changes(cs)
   defp resource(res), do: res
-  defp ordinary_thread_action(user, thread, :prompt), do: can?(user, thread, :read)
+
+  defp managed_mutation(user, instance_id, resource) do
+    case DevboxInstance.run_binding(instance_id) do
+      {:ok, nil} -> :pass
+      {:ok, run} ->
+        with :pass <- can?(user, run, :update), do: can?(user, resource, :read)
+      err -> err
+    end
+  end
+
+  defp ordinary_instance_action(%User{id: uid}, %{user_id: uid}, :cancel), do: :pass
+  defp ordinary_instance_action(user, inst, :cancel), do: ordinary_instance_action(user, inst, :write)
+  defp ordinary_instance_action(%User{roles: %{admin: true}}, _, :write), do: :pass
+  defp ordinary_instance_action(user, inst, :write), do: rbac(inst, user, :write)
+  defp ordinary_instance_action(user, inst, _), do: can?(user, inst, :read)
+
+  defp ordinary_thread_action(user, thread, action) when action in [:create, :prompt], do: can?(user, thread, :read)
   defp ordinary_thread_action(%User{id: uid}, %{user_id: uid}, :delete), do: :pass
   defp ordinary_thread_action(user, thread, :delete), do: can?(user, thread, :write)
 

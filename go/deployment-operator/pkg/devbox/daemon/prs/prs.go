@@ -27,6 +27,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/harness"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/proc"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/workspace"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gitremote"
 )
 
 const (
@@ -102,7 +103,7 @@ func (p *Preparer) Prepare(ctx context.Context, req *devboxv1.PreparePullRequest
 		}
 		pushURL, err := gitutil.Run(ctx, dir, "remote", "get-url", "--push", "--all", "origin")
 		managedURL := devboxv1.AgentRunGitURL(p.opts.Endpoints())
-		if err != nil || managedURL == "" || !workspace.SameRemote(co.GetRemoteUrl(), expected) || strings.TrimSpace(string(pushURL)) != managedURL {
+		if err != nil || managedURL == "" || !gitremote.SameRepository(co.GetRemoteUrl(), expected) || strings.TrimSpace(string(pushURL)) != managedURL {
 			return nil, precondition("checkout remote does not match the agent run repository")
 		}
 		for _, branch := range []string{req.GetBaseBranch(), req.GetHeadBranch()} {

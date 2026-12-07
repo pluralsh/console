@@ -92,7 +92,16 @@ defmodule Console.Devboxes.Threads do
   end
 
   @doc "Opens a pre-reserved run thread. Reconciliation owns this row across ambiguous gateway responses."
-  def open_run_thread(inst, thread, prompt, prompt_id, user) do
+  def open_run_thread(inst, %{id: tid} = thread, prompt, prompt_id, %User{id: uid} = user) do
+    with {:ok, %AgentRun{user_id: ^uid, devbox_instance_session_id: ^tid}} <- Devboxes.AgentRuns.gateway_binding(inst) do
+      start_run_thread(inst, thread, prompt, prompt_id, user)
+    else
+      {:ok, _} -> {:error, "this devbox thread is not bound to the run"}
+      err -> err
+    end
+  end
+
+  defp start_run_thread(inst, thread, prompt, prompt_id, user) do
     first = case prompt do
       nil -> nil
       text -> %{content: Acp.prompt(text), prompt_id: prompt_id}
@@ -1000,9 +1009,16 @@ defmodule Console.Devboxes.Threads do
   def run_checkout(inst, %AgentRun{repository: repo} = run) do
     with {:ok, repos} <- Control.list_repositories(inst) |> Error.control_ok() do
       root = Enum.reject(repos, &(&1[:worktree_thread_id] not in [nil, ""]))
-      case find_checkout(root, repo) do
+      scope = Git.repository_key(repo)
+      with true <- Enum.all?(repos, fn checkout ->
+             remote = checkout[:remote] || checkout[:remote_url]
+             is_binary(remote) && Git.repository_key(remote) == scope
+           end) || {:error, "the devbox contains a checkout outside the agent run repository"},
+           %{} = checkout <- find_checkout(root, repo) do
+        validate_checkout(checkout, run.head_branch || run.branch || checkout[:default_branch])
+      else
         nil -> {:error, "repository #{repo} was not checked out on this devbox"}
-        checkout -> validate_checkout(checkout, run.head_branch || run.branch || checkout[:default_branch])
+        err -> err
       end
     end
   end
@@ -1053,10 +1069,10 @@ defmodule Console.Devboxes.Threads do
   defp thread_cwd(_), do: "~"
 
   defp find_checkout(repos, repo) do
-    wanted = Git.normalize_url(repo)
+    wanted = Git.repository_key(repo)
     Enum.find(repos, fn checkout ->
       remote = checkout[:remote] || checkout[:remote_url]
-      is_binary(remote) and is_binary(checkout[:path]) and Git.normalize_url(remote) == wanted
+      is_binary(remote) and is_binary(checkout[:path]) and Git.repository_key(remote) == wanted
     end)
   end
 

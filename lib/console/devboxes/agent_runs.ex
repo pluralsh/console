@@ -9,7 +9,7 @@ defmodule Console.Devboxes.AgentRuns do
   alias Console.Devboxes
   alias Console.Devboxes.{Control, Error, Threads}
   alias Console.AI.Workbench.Filesystem
-  alias Console.Deployments.Pr.Git
+  alias Console.Deployments.Pr.{Git, Target}
   alias Console.Deployments.{Agents, Clusters, Workbenches}
   alias Console.Schema.{
     AgentPrompt, AgentRun, AgentRuntime, Cluster, Devbox, DevboxAgentRunTurn, DevboxInstance,
@@ -68,16 +68,19 @@ defmodule Console.Devboxes.AgentRuns do
     end
   end
 
-  def reserve(%AgentRuntime{runner_type: :kubernetes}, _, _), do: {:ok, nil}
+  def reserve(%AgentRuntime{runner_type: :kubernetes}, task, _), do: {:ok, nil, task}
   def reserve(%AgentRuntime{runner_type: :devbox} = runtime, %{activity: %WorkbenchJobActivity{workbench_job_id: jid}, repository: repo} = task, user) when is_binary(repo) do
     attrs = %{devbox_id: runtime.devbox_id, snapshot_id: runtime.snapshot_id, agent: runtime.type,
               model: runtime.model, repositories: [repo]}
     with %WorkbenchJob{workbench_id: wid, workbench: wb} <- Repo.preload(Workbenches.get_workbench_job(jid), :workbench),
          :ok <- allowed_repository(wb, repo),
-         {:ok, %{instance: inst, devbox: box}} <- Devboxes.reserve_instance(attrs, wid, user),
+         {:ok, %{instance: inst, devbox: box, snapshot: snapshot}} <- Devboxes.reserve_instance(attrs, wid, user),
+         :ok <- snapshot_repository(snapshot, repo),
+         %Console.Schema.ScmConnection{} = conn <- Devboxes.Credentials.scm_connection(box, repo) || {:error, "no SCM connection matches the repository HTTPS origin"},
          :ok <- Devboxes.PullRequests.validate_followup_repository(box, repo, task[:followup_pr_url]),
-         :ok <- available_agent(Devbox.agent(box, inst.agent)) do
-      {:ok, inst.id}
+         :ok <- available_agent(Devbox.agent(box, inst.agent)),
+         {:ok, task} <- followup_attrs(runtime, conn, task) do
+      {:ok, inst.id, task}
     else
       nil -> {:error, "workbench job not found"}
       err -> err
@@ -85,11 +88,38 @@ defmodule Console.Devboxes.AgentRuns do
   end
   def reserve(%AgentRuntime{runner_type: :devbox}, _, _), do: {:error, "launch this devbox runtime from a workbench coding activity"}
 
+  defp followup_attrs(runtime, conn, %{followup: true, repository: repo} = task) when not is_map_key(task, :mode) or task.mode == :write do
+    # Check the runtime allowlist before requesting PR details from SCM.
+    with true <- AgentRuntime.allowed_repository?(runtime, repo) || {:error, "repository is not allowed for this runtime"},
+         {:ok, target} <- Target.resolve(conn, repo, task[:followup_pr_url], task[:head_branch], task[:branch]),
+      do: {:ok, Map.merge(task, target)}
+  end
+  defp followup_attrs(_, _, task), do: {:ok, Map.delete(task, :head_branch)}
+
+  def verify_followup_target(%AgentRun{runner_type: :devbox, mode: :write, followup: true, followup_pr_url: url} = run) when is_binary(url) do
+    head = run.head_branch
+    with {:ok, %{head_branch: ^head}} <- Target.resolve(Agents.scm_connection(run), run.repository, url, head, run.branch) do
+      :ok
+    else
+      _ -> {:error, "the assigned pull request no longer matches this run"}
+    end
+  end
+  def verify_followup_target(_), do: :ok
+
+  defp snapshot_repository(nil, _), do: :ok
+  defp snapshot_repository(%DevboxSnapshot{repository_scope: scope}, repo) when is_binary(scope) do
+    case Git.repository_key(scope) == Git.repository_key(repo) do
+      true -> :ok
+      false -> {:error, "the snapshot is scoped to a different repository"}
+    end
+  end
+  defp snapshot_repository(_, _), do: {:error, "the snapshot has no verified repository scope"}
+
   defp available_agent(%Devbox.Agent{type: type, probe_status: :missing}), do: {:error, "the devbox is missing the #{type} agent"}
   defp available_agent(%Devbox.Agent{}), do: :ok
 
   defp allowed_repository(%{configuration: %{coding: %{repositories: [_ | _] = allowed}}}, repo) do
-    if Enum.any?(allowed, &(Git.normalize_url(&1) == Git.normalize_url(repo))),
+    if Enum.any?(allowed, &(Git.repository_key(&1) == Git.repository_key(repo))),
       do: :ok, else: {:error, "repository is not allowed by the workbench"}
   end
   defp allowed_repository(_, _), do: :ok
@@ -120,7 +150,8 @@ defmodule Console.Devboxes.AgentRuns do
   def resumable(%AgentRun{} = run) do
     case Repo.preload(run, [:devbox_instance, :devbox_instance_session]) do
       %{devbox_instance: %DevboxInstance{status: status}, devbox_instance_session: %DevboxInstanceSession{status: thread}}
-        when status in [:running, :suspended, :snapshotting, :provisioning] and thread in [:active, :waiting, :closed] -> {:ok, run}
+        when status in [:running, :suspended, :snapshotting, :provisioning] and thread in [:active, :waiting, :closed] ->
+          with :ok <- verify_followup_target(run), do: {:ok, run}
       _ -> {:error, "the bound devbox or thread has ended; start a new agent run"}
     end
   end
@@ -276,6 +307,16 @@ defmodule Console.Devboxes.AgentRuns do
   end
   defp dispatch(_, thread, id, prompt, uploads, user), do: Threads.send_run_prompt(thread.id, prompt, user, uploads, id)
 
+  # Gateway calls act for the bound run's owner. Only an ordinary devbox has no run.
+  def gateway_binding(%DevboxInstance{id: id, user_id: uid} = inst) do
+    case DevboxInstance.run_binding(id) do
+      {:ok, %AgentRun{user_id: ^uid} = run} ->
+        with {:ok, _} <- allow(inst, Repo.preload(inst, :user).user, :read), do: {:ok, run}
+      {:ok, %AgentRun{}} -> {:error, "the devbox and agent run owners differ"}
+      result -> result
+    end
+  end
+
   def run_for_thread(id) do
     case Ecto.UUID.cast(id) do
       {:ok, id} -> Repo.get_by(AgentRun, runner_type: :devbox, devbox_instance_session_id: id)
@@ -286,7 +327,7 @@ defmodule Console.Devboxes.AgentRuns do
   def user_prompt(id, prompt, %User{} = user, attachments) do
     case run_for_thread(id) do
       %AgentRun{} = run ->
-        with {:ok, _} <- Threads.fetch_thread(id, user),
+        with {:ok, _} <- allow(Threads.get_thread!(id), user, :prompt),
              {:ok, text} <- run_prompt_text(prompt),
              text = attachment_prompt(text, attachments),
              {:ok, _} <- Agents.create_prompt(text, run.id, user, attachments),
@@ -313,7 +354,10 @@ defmodule Console.Devboxes.AgentRuns do
 
   def cancel_prompt(id, user) do
     case run_for_thread(id) do
-      %AgentRun{} = run -> with {:ok, _} <- Agents.cancel_agent_run(run.id, user), do: {:ok, Threads.get_thread!(id)}
+      %AgentRun{} = run ->
+        with {:ok, thread} <- allow(Threads.get_thread!(id), user, :prompt),
+             {:ok, _} <- Agents.cancel_agent_run(run.id, user),
+          do: {:ok, thread}
       nil -> Threads.cancel_prompt(id, user)
     end
   end

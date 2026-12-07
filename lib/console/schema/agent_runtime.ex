@@ -32,6 +32,9 @@ defmodule Console.Schema.AgentRuntime do
     timestamps()
   end
 
+  def allowed_repository?(%__MODULE__{runner_type: :devbox, allowed_repositories: [_ | _] = allowed}, repo) do
+    Enum.any?(allowed, &(Git.repository_key(&1) == Git.repository_key(repo)))
+  end
   def allowed_repository?(%__MODULE__{allowed_repositories: [_ | _] = allowed}, repo) do
     Enum.any?(allowed, &(Git.normalize_url(&1) == Git.normalize_url(repo)))
   end

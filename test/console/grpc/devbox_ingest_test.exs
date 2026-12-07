@@ -187,7 +187,7 @@ defmodule Console.GRPC.DevboxIngestTest do
       assert cred.header_name == "Authorization"
       assert cred.header_format == "Basic %s"
       assert Base.decode64!(cred.token) == "oauth2:#{gitlab.token}"
-      assert Google.Protobuf.to_map(cred.metadata) == %{"scheme" => "basic", "username" => "oauth2"}
+      assert Google.Protobuf.to_map(cred.metadata) == %{"scheme" => "basic", "username" => "oauth2", "https_origin" => "https://gitlab.example.com"}
 
       %V1.GetInstanceCredentialsResponse{credentials: creds} = Ingest.get_instance_credentials(
         %V1.GetInstanceCredentialsRequest{instance_id: inst.id, credentials: [%V1.CredentialSelector{kind: :CREDENTIAL_KIND_SCM}]},

@@ -176,7 +176,7 @@ defmodule Console.Deployments.Pr.Impl.Gitlab do
          {:ok, conn} <- connection(conn),
          {:ok, %{"title" => title} = pr} <-
            get(conn, "/api/v4/projects/#{uri_encode(project)}/merge_requests/#{number}") do
-      {:ok, %{title: title, body: pr["description"] || "", commit_sha: pr["sha"]}}
+      {:ok, %{title: title, target: Console.Deployments.Pr.Target.from_pr(:gitlab, pr), body: pr["description"] || "", commit_sha: pr["sha"]}}
     end
   end
 

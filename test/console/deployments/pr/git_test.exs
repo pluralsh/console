@@ -39,6 +39,22 @@ defmodule Console.Deployments.Pr.GitTest do
     }
   end
 
+  describe "repository HTTPS origins" do
+    test "preserves enterprise ports, IPv6 and path case across clone URL forms" do
+      assert Git.repository_key("https://[::1]:8443/Org/Repo.git/") == "[::1]:8443/Org/Repo"
+      assert Git.repository_key("https://Git.Example:0443/Org/Repo.git") == "git.example/Org/Repo"
+      assert Git.repository_key("ssh://git@git.example:7999/Org/Repo.git") == "git.example/Org/Repo"
+      assert Git.repository_key("git@git.example:Org/Repo.git.git") == "git.example/Org/Repo.git"
+    end
+
+    test "requires a valid registered HTTPS origin" do
+      for base <- ["http://git.example", "https://git.example:65536", "https://user@git.example"] do
+        assert Git.scm_authority(github_conn(base_url: base)) == nil
+      end
+      assert Git.scm_authority(github_conn()) == "github.com"
+    end
+  end
+
   describe "to_http/2" do
     test "GitHub: SCP-style ssh (git@host:org/repo)" do
       conn = github_conn()

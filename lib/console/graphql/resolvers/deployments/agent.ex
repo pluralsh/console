@@ -89,8 +89,19 @@ defmodule Console.GraphQl.Resolvers.Deployments.Agent do
     |> paginate(args)
   end
 
-  def shared_agent_run(%{id: id}, %{context: %{current_user: _}}) do
+  def shared_agent_run(%{id: id}, %{context: %{current_user: user, loader: loader}}) do
     case Agents.get_agent_run!(id) do
+      %AgentRun{shared: true, runner_type: :devbox} = run ->
+        case Console.Devboxes.visible_run_binding(run, user) do
+          %{devbox_instance_id: nil} ->
+            loader
+            |> Dataloader.load(Loader, :pull_requests, run)
+            |> on_load(fn loader ->
+              prs = Dataloader.get(loader, Loader, :pull_requests, run)
+              {:ok, Console.Middleware.SharedRunSummary.new(run, prs)}
+            end)
+          visible -> {:ok, visible}
+        end
       %AgentRun{shared: true} = run -> {:ok, run}
       _ -> {:error, "Agent run is not shared"}
     end

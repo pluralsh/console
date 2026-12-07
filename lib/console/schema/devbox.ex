@@ -193,7 +193,7 @@ defmodule Console.Schema.Devbox do
   """
   @spec allowed_repository?(t, binary) :: boolean
   def allowed_repository?(%__MODULE__{allowed_repositories: [_ | _] = allowed}, repo) when is_binary(repo),
-    do: Enum.any?(allowed, &(Git.normalize_url(&1) == Git.normalize_url(repo)))
+    do: Enum.any?(allowed, &(Git.repository_key(&1) == Git.repository_key(repo)))
   def allowed_repository?(%__MODULE__{allowed_repositories: [_ | _]}, _), do: false
   def allowed_repository?(_, _), do: true
 

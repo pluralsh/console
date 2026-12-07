@@ -87,6 +87,32 @@ defmodule Console.GraphQL.Queries.Deployments.AgentQueriesTest do
         run_query(threads, %{"id" => instance.id}, %{current_user: reader})
     end
 
+    test "shared run PRs expose their summary while devbox attribution follows workbench access" do
+      reader = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: reader.id}])
+      instance = insert(:devbox_instance, workbench: wb)
+      thread = insert(:devbox_instance_session, instance: instance)
+      run = insert(:agent_run, shared: true, runner_type: :devbox, devbox_instance_id: instance.id, devbox_instance_session_id: thread.id)
+      pr = insert(:pull_request, source: :mcp, agent_run: run, workbench: wb, devbox: instance.devbox,
+                  devbox_instance: instance, devbox_instance_session: thread, metadata: %{"position" => 1})
+      query = """
+        query Shared($id: ID!) {
+          sharedAgentRun(id: $id) {
+            repository workbenchMcpUrl
+            pullRequests { __typename url metadata devbox { id } devboxThread { id } devboxInstance { id } }
+          }
+        }
+      """
+      assert {:ok, %{data: %{"sharedAgentRun" => %{"repository" => repo, "pullRequests" => [public]}}}} =
+        run_query(query, %{"id" => run.id}, %{current_user: insert(:user)})
+      assert repo == run.repository
+      assert public == %{"__typename" => "PullRequest", "url" => pr.url, "metadata" => nil, "devbox" => nil, "devboxThread" => nil, "devboxInstance" => nil}
+      assert {:ok, %{data: %{"sharedAgentRun" => %{"pullRequests" => [private]}}}} =
+        run_query(query, %{"id" => run.id}, %{current_user: reader})
+      assert private == %{"__typename" => "PullRequest", "url" => pr.url, "metadata" => pr.metadata, "devbox" => %{"id" => instance.devbox_id},
+                          "devboxThread" => %{"id" => thread.id}, "devboxInstance" => %{"id" => instance.id}}
+    end
+
     test "devbox run usage follows its bound thread without charging it to the job again" do
       wb = insert(:workbench, budget: %Console.Schema.Workbench.Budget{
         enabled: true, maximum: 1000, min_free: 1, unit: :token, last: 1000, last_updated: DateTime.utc_now()

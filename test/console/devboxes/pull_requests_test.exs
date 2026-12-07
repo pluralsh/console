@@ -47,7 +47,7 @@ defmodule Console.Devboxes.PullRequestsTest do
     test "a managed instance can read only its recorded PRs and its active follow-up target" do
       inst = readable_instance()
       target = "https://github.com/pluralsh/console/pull/42"
-      run = insert(:agent_run, runner_type: :devbox, devbox_instance_id: inst.id, followup_pr_url: target)
+      run = insert(:agent_run, user: inst.user, runner_type: :devbox, devbox_instance_id: inst.id, followup_pr_url: target)
       own = insert(:pull_request, devbox_instance_id: inst.id, agent_run_id: run.id)
       other = insert(:pull_request, devbox_instance_id: inst.id, devbox_id: inst.devbox_id)
       ingest = Console.Devboxes.Ingest

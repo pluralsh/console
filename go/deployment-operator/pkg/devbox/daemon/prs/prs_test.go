@@ -126,6 +126,8 @@ func TestPrepareFallsBackToTheTemplate(t *testing.T) {
 
 func TestManagedPrepareUsesBoundRepositoryBranchAndPushEndpoint(t *testing.T) {
 	dir, origin := checkout(t)
+	const repo = "https://git.example/team/checkout.git"
+	git(t, dir, "remote", "set-url", "origin", repo)
 	parent := t.TempDir()
 	endpoints := &devboxv1.HarnessEndpoints{DevboxMcpUrl: parent + "/mcp"}
 	pushURL := devboxv1.AgentRunGitURL(endpoints)
@@ -134,19 +136,20 @@ func TestManagedPrepareUsesBoundRepositoryBranchAndPushEndpoint(t *testing.T) {
 	}
 	p := preparer(dir, "")
 	p.opts.Endpoints = func() *devboxv1.HarnessEndpoints { return endpoints }
-	req := &devboxv1.PreparePullRequestRequest{Repository: dir, ExpectedRemoteUrl: origin, BaseBranch: "main", HeadBranch: "devbox/run-id"}
+	req := &devboxv1.PreparePullRequestRequest{Repository: dir, ExpectedRemoteUrl: repo, BaseBranch: "main", HeadBranch: "devbox/run-id"}
 	if err := os.WriteFile(filepath.Join(dir, "change.go"), []byte("package main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.Prepare(context.Background(), req); err == nil {
 		t.Fatal("managed run accepted an unmediated push remote")
 	}
+	git(t, dir, "config", "url."+pushURL+".insteadOf", repo)
 	git(t, dir, "remote", "set-url", "--push", "origin", pushURL)
 	req.ExpectedRemoteUrl = "https://github.com/other/repo"
 	if _, err := p.Prepare(context.Background(), req); err == nil {
 		t.Fatal("managed run accepted a different checkout")
 	}
-	req.ExpectedRemoteUrl = origin
+	req.ExpectedRemoteUrl = repo
 	resp, err := p.Prepare(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)

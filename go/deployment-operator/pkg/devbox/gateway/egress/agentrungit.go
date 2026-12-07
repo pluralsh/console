@@ -3,6 +3,7 @@ package egress
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -13,35 +14,33 @@ import (
 	"strings"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gitremote"
 )
 
-// AgentRunGitPath is a single-repository smart HTTP remote. The destination
-// comes exclusively from the authenticated instance's original create request.
+// AgentRunGitPath serves one repository using its registered SCM connection.
 const AgentRunGitPath = devboxv1.AgentRunGitPath
 
 func managedRemote(info *InstanceInfo) (*url.URL, error) {
 	if !info.AgentRun || len(info.AllowedRepositories) != 1 {
 		return nil, errors.New("instance has no managed repository")
 	}
-	repo := info.AllowedRepositories[0]
-	if rest, ok := strings.CutPrefix(repo, "git@"); ok {
-		host, path, ok := strings.Cut(rest, ":")
-		if !ok {
-			return nil, errors.New("invalid SCM repository")
-		}
-		repo = "https://" + host + "/" + path
-	} else if !strings.Contains(repo, "://") {
-		repo = "https://" + repo
+	return gitremote.ManagedURL(info.AllowedRepositories[0])
+}
+
+// The cache key includes the effective HTTPS port. Console returns its independently
+// configured SCM origin with the credential. Missing or older metadata fails closed.
+func (m *mcpServer) managedSCM(ctx context.Context, info *InstanceInfo, repo *url.URL) (*credEntry, *url.URL, error) {
+	expected := (&url.URL{Scheme: "https", Host: repo.Host}).String()
+	cred, err := m.creds.get(ctx, credKey{instanceID: info.InstanceID, kind: KindSCM, selector: expected})
+	if err != nil {
+		return nil, nil, err
 	}
-	u, err := url.Parse(repo)
-	if err == nil && u.Scheme == "ssh" && (u.User == nil || u.User.Username() == "git") {
-		// Match the daemon's ssh-to-https rewrite. An SSH transport port is not an HTTPS port.
-		u.Scheme, u.Host, u.User = "https", u.Hostname(), nil
+	configured := scmCredentialOrigin(cred.cred)
+	if configured != expected {
+		return nil, nil, errors.New("SCM credential is not authorized for this HTTPS origin")
 	}
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") == "" {
-		return nil, errors.New("managed git requires an HTTPS repository")
-	}
-	return u, nil
+	upstream, err := url.Parse(configured)
+	return cred, upstream, err
 }
 
 // Only proxy the fixed discovery, upload-pack and receive-pack endpoints. No client
@@ -83,16 +82,17 @@ func (m *mcpServer) serveAgentRunGit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unsupported managed git operation", http.StatusBadRequest)
 		return
 	}
-	repo.Path = strings.TrimSuffix(repo.Path, "/") + path
-	repo.RawPath = ""
-	upstream, err := http.NewRequestWithContext(r.Context(), r.Method, repo.String(), body)
+	cred, target, err := m.managedSCM(r.Context(), caller.Instance, repo)
 	if err != nil {
-		http.Error(w, "invalid upstream", http.StatusBadGateway)
+		http.Error(w, "repository credentials unavailable for this origin", http.StatusForbidden)
 		return
 	}
-	cred, err := m.creds.get(r.Context(), credKey{instanceID: caller.Instance.InstanceID, kind: KindSCM, selector: repo.Hostname()})
+	target.Path = strings.TrimSuffix(repo.Path, "/") + path
+	target.RawPath = strings.TrimSuffix(repo.EscapedPath(), "/") + path
+	target.RawQuery = repo.RawQuery
+	upstream, err := http.NewRequestWithContext(r.Context(), r.Method, target.String(), body)
 	if err != nil {
-		http.Error(w, "repository credentials unavailable", http.StatusBadGateway)
+		http.Error(w, "invalid upstream", http.StatusBadGateway)
 		return
 	}
 	upstream.Header.Set("Authorization", string(cred.value))

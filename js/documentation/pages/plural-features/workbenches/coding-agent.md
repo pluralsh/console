@@ -43,6 +43,8 @@ spec:
 
 Select this runtime as the workbench's coding agent. Each run gets its own instance and root thread. To start from a saved environment, set `spec.runner.snapshot` to the ID of a ready snapshot from that devbox and workbench.
 
+For a reusable snapshot, start its source instance with SCM egress authorization enabled and a devbox allowlist containing only the run’s repository. Keep template preclones and all checkouts on that repository. Widening the source instance’s allowlist permanently disqualifies it as a seed for managed runs. Take a new snapshot from a newly scoped instance when an older snapshot has no recorded repository scope.
+
 The harness pod coordinates the run and monitors its pull request when babysitting is enabled. The devbox provides the coding agent, its credentials and its checkout. Open the run from the workbench to view its native transcript or send a follow-up on the same thread. **Agent run details** opens the run's plan, analysis and controls.
 
 Cancelling a run during provisioning or an active turn ends its dedicated instance and removes its live transcript. Cancelling between turns preserves a resumable thread. The run summary retains analysis and pull requests that were already recorded.

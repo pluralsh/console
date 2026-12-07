@@ -111,6 +111,7 @@ defmodule Devbox.V1.InitializeResponse do
   field :info, 1, type: Devbox.V1.DaemonInfo
   field :already_initialized, 2, type: :bool, json_name: "alreadyInitialized"
   field :managed_agent_runs, 3, type: :bool, json_name: "managedAgentRuns"
+  field :checked_managed_workspace, 4, type: :bool, json_name: "checkedManagedWorkspace"
 end
 
 defmodule Devbox.V1.GetInfoRequest do

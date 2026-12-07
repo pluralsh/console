@@ -7,19 +7,18 @@ import (
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/go-logr/logr"
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func TestManagedSCMRefusesDirectAccess(t *testing.T) {
@@ -118,9 +117,12 @@ func TestManagedGitPush(t *testing.T) {
 	defer upstream.Close()
 	repository := upstream.URL + "/remote.git"
 	info := &InstanceInfo{AgentRun: true, InstanceID: "managed-instance", AllowedRepositories: []string{repository}}
-	cache := newCredentialCache(nil, logr.Discard())
-	u, _ := url.Parse(upstream.URL)
-	cache.setStatic(credKey{instanceID: info.InstanceID, kind: KindSCM, selector: u.Hostname()}, &devboxv1.InstanceCredential{Token: "test"}, time.Now().Add(time.Hour))
+	cache := newCredentialCache(&fakeIngest{creds: func(req *devboxv1.GetInstanceCredentialsRequest) (*devboxv1.GetInstanceCredentialsResponse, error) {
+		if req.GetCredentials()[0].GetHost() != upstream.URL {
+			return nil, fmt.Errorf("expected full configured origin %s", upstream.URL)
+		}
+		return &devboxv1.GetInstanceCredentialsResponse{Credentials: []*devboxv1.InstanceCredential{scopedGitCredential(upstream.URL)}}, nil
+	}}, logr.Discard())
 	m := mcpServer{creds: cache, ingest: pushAuthorizer{repo: repository}, gitClient: upstream.Client()}
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		m.serveAgentRunGit(w, r.WithContext(WithCaller(r.Context(), &Caller{Instance: info})))
@@ -160,5 +162,41 @@ func TestManagedRemoteSSH(t *testing.T) {
 		if err != nil || u.String() != "https://git.example/acme/task.git" {
 			t.Errorf("%s -> %v, %v", raw, u, err)
 		}
+	}
+}
+
+func scopedGitCredential(origin string) *devboxv1.InstanceCredential {
+	metadata, _ := structpb.NewStruct(map[string]any{"https_origin": origin})
+	return &devboxv1.InstanceCredential{Kind: devboxv1.CredentialKind_CREDENTIAL_KIND_SCM, Host: "git.example", Token: "test", Metadata: metadata}
+}
+
+func TestManagedCredentialsRequireTheRegisteredHTTPSOrigin(t *testing.T) {
+	key := credKey{instanceID: "managed", kind: KindSCM, selector: "https://git.example:8443"}
+	for _, origin := range []string{"", "https://git.example", "https://git.example:9443", "https://different.example:8443", "http://git.example:8443"} {
+		if got := pickCredential([]*devboxv1.InstanceCredential{scopedGitCredential(origin)}, key); got != nil {
+			t.Errorf("accepted origin %q", origin)
+		}
+	}
+	correct := scopedGitCredential(key.selector)
+	if got := pickCredential([]*devboxv1.InstanceCredential{scopedGitCredential("https://git.example"), correct}, key); got != correct {
+		t.Fatal("did not select the credential for the configured port")
+	}
+
+	info := &InstanceInfo{InstanceID: "managed", AgentRun: true, AllowedRepositories: []string{"https://git.example:8443/acme/repo.git"}, SCMHosts: []string{"git.example"}}
+	ingest := &fakeIngest{creds: func(*devboxv1.GetInstanceCredentialsRequest) (*devboxv1.GetInstanceCredentialsResponse, error) {
+		return &devboxv1.GetInstanceCredentialsResponse{Credentials: []*devboxv1.InstanceCredential{scopedGitCredential("https://git.example")}}, nil
+	}}
+	m := mcpServer{creds: newCredentialCache(ingest, logr.Discard())}
+	req := httptest.NewRequest(http.MethodGet, AgentRunGitPath+"/info/refs?service=git-upload-pack", nil)
+	w := httptest.NewRecorder()
+	m.serveAgentRunGit(w, req.WithContext(WithCaller(req.Context(), &Caller{Instance: info})))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("mismatched credential returned HTTP %d", w.Code)
+	}
+	if _, err := authorizeRepository(info, "https://git.example/acme/repo.git"); err == nil {
+		t.Fatal("allowed another HTTPS origin")
+	}
+	if _, err := authorizeRepository(info, "https://git.example:8443/acme/repo"); err != nil {
+		t.Fatal(err)
 	}
 }

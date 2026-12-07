@@ -582,6 +582,7 @@ defmodule Console.Devboxes.Control.Grpc do
     %V1.SnapshotRef{
       snapshot_id: snap.id,
       tag: Proto.str(snap.tag_ref),
+      repository_scope: Proto.str(snap.repository_scope),
       template_revision: revision(snap.template_revision),
       fidelity: Proto.enum(snap.fidelity, V1.SnapshotFidelity)
     }

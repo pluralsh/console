@@ -180,6 +180,8 @@ message SnapshotRef {
   string tag = 2;
   int64 template_revision = 3;
   SnapshotFidelity fidelity = 4;
+  // Set by the gateway only when the source has been confined to this repository since creation.
+  string repository_scope = 5;
 }
 
 message StartFromSnapshotRequest {

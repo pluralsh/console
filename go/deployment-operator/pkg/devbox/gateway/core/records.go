@@ -37,21 +37,21 @@ func recordName(id string) string {
 }
 
 func (k *KubeRecords) Put(ctx context.Context, rec *Record) error {
-	data, err := json.Marshal(rec)
-	if err != nil {
+	cm := &corev1.ConfigMap{}
+	err := k.Client.Get(ctx, client.ObjectKey{Namespace: k.Namespace, Name: recordName(rec.InstanceID)}, cm)
+	if err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
-	cm := &corev1.ConfigMap{}
-	err = k.Client.Get(ctx, client.ObjectKey{Namespace: k.Namespace, Name: recordName(rec.InstanceID)}, cm)
+	data, encodeErr := encodeRecord(*rec, []byte(cm.Data[recordKey]))
+	if encodeErr != nil {
+		return encodeErr
+	}
 	if apierrors.IsNotFound(err) {
 		cm = &corev1.ConfigMap{
 			ObjectMeta: metav1.ObjectMeta{Name: recordName(rec.InstanceID), Namespace: k.Namespace, Labels: map[string]string{recordLabel: "true"}},
 			Data:       map[string]string{recordKey: string(data)},
 		}
 		return k.Client.Create(ctx, cm)
-	}
-	if err != nil {
-		return err
 	}
 	cm.Data = map[string]string{recordKey: string(data)}
 	return k.Client.Update(ctx, cm)
@@ -93,6 +93,23 @@ func decodeRecord(cm *corev1.ConfigMap) (*Record, error) {
 	return rec, json.Unmarshal([]byte(cm.Data[recordKey]), rec)
 }
 
+// Status and lease updates can carry an older copy of the record. Only the
+// first write can establish its scope. A later update can only clear it.
+func encodeRecord(rec Record, previous []byte) ([]byte, error) {
+	if len(previous) > 0 && rec.RepositoryScope != "" {
+		var old struct {
+			RepositoryScope string `json:"repositoryScope"`
+		}
+		if err := json.Unmarshal(previous, &old); err != nil {
+			return nil, err
+		}
+		if old.RepositoryScope != rec.RepositoryScope {
+			rec.RepositoryScope = ""
+		}
+	}
+	return json.Marshal(rec)
+}
+
 // MemoryRecords keeps records in memory (tests and local development).
 type MemoryRecords struct {
 	mu   sync.Mutex
@@ -100,12 +117,12 @@ type MemoryRecords struct {
 }
 
 func (m *MemoryRecords) Put(_ context.Context, rec *Record) error {
-	data, err := json.Marshal(rec)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data, err := encodeRecord(*rec, m.recs[rec.InstanceID])
 	if err != nil {
 		return err
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.recs == nil {
 		m.recs = map[string][]byte{}
 	}

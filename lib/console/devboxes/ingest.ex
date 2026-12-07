@@ -297,11 +297,12 @@ defmodule Console.Devboxes.Ingest do
     snapshot
     |> DevboxSnapshot.changeset(drop_nils(%{
       status: status,
-      tag_ref: blank(Acp.get(ref, :tag_ref) || Acp.get(ref, :ref)),
+      tag_ref: blank(Acp.get(ref, :tag) || Acp.get(ref, :tag_ref) || Acp.get(ref, :ref)),
       fidelity: enum(Acp.get(ref, :fidelity), "snapshot_fidelity_"),
       size_bytes: attrs[:size_bytes],
       error: attrs[:error] && Acp.get(attrs[:error], :message)
     }))
+    |> Ecto.Changeset.put_change(:repository_scope, blank(Acp.get(ref, :repository_scope)))
     |> Repo.update()
   end
 
@@ -810,7 +811,8 @@ defmodule Console.Devboxes.Ingest do
   @spec update_agent_credential(map, Cluster.t) :: {:ok, %{applied: boolean, current: map}} | error
   def update_agent_credential(%{instance_id: id} = attrs, %Cluster{} = cluster) do
     with {:ok, _} <- owned(id, cluster),
-         {:ok, inst} <- Devboxes.ensure_live(Devboxes.get_instance!(id)) do
+         {:ok, inst} <- Devboxes.ensure_live(Devboxes.get_instance!(id)),
+         {:ok, _} <- Devboxes.AgentRuns.gateway_binding(inst) do
       AgentCredentials.update(inst, %{
         credential_id: attrs[:credential_id],
         expected_version: attrs[:expected_version],
@@ -850,9 +852,9 @@ defmodule Console.Devboxes.Ingest do
   """
   @spec list_devbox_pull_requests(binary, binary | nil, Cluster.t) :: {:ok, [PullRequest.t]} | error
   def list_devbox_pull_requests(instance_id, url, %Cluster{} = cluster) do
-    with {:ok, _} <- owned(instance_id, cluster) do
-      inst = Devboxes.get_instance!(instance_id)
-      run = Repo.get_by(AgentRun, devbox_instance_id: inst.id, runner_type: :devbox)
+    with {:ok, _} <- owned(instance_id, cluster),
+         inst = Devboxes.get_instance!(instance_id),
+         {:ok, run} <- Devboxes.AgentRuns.gateway_binding(inst) do
       case {run, blank(url)} do
         {%AgentRun{id: id}, nil} ->
           PullRequest.for_agent_run(id) |> PullRequest.ordered(asc: :inserted_at) |> Repo.all()
@@ -956,9 +958,9 @@ defmodule Console.Devboxes.Ingest do
   """
   @spec report_observed_pull_request(map, Cluster.t) :: {:ok, %{pull_request: PullRequest.t, created: boolean}} | error
   def report_observed_pull_request(%{instance_id: id, url: url} = attrs, %Cluster{} = cluster) do
-    with {:ok, _} <- owned(id, cluster) do
-      inst = Devboxes.get_instance!(id)
-      run = Repo.get_by(Console.Schema.AgentRun, devbox_instance_id: id, runner_type: :devbox)
+    with {:ok, _} <- owned(id, cluster),
+         inst = Devboxes.get_instance!(id),
+         {:ok, run} <- Devboxes.AgentRuns.gateway_binding(inst) do
       case Repo.get_by(PullRequest, url: url) do
         %PullRequest{devbox_instance_id: ^id} = pr -> {:ok, %{pull_request: pr, created: false}}
         %PullRequest{} -> {:error, "pull request already belongs to another source"}
@@ -984,8 +986,8 @@ defmodule Console.Devboxes.Ingest do
 
   defp observed_run(nil, _, _), do: nil
   defp observed_run(run, url, attrs) do
-    repo = Console.Deployments.Pr.Git.normalize_url(run.repository)
-    if String.starts_with?(Console.Deployments.Pr.Git.normalize_url(url), repo <> "/") &&
+    repo = Console.Deployments.Pr.Git.repository_key(run.repository)
+    if String.starts_with?(Console.Deployments.Pr.Git.repository_key(url), repo <> "/") &&
         Devboxes.PullRequests.push_branch(run) == attrs[:head_branch], do: run
   end
 

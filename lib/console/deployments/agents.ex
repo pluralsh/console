@@ -156,7 +156,7 @@ defmodule Console.Deployments.Agents do
       |> allow(user, :create)
     end)
     |> add_operation(:run, fn %{runtime: runtime} ->
-      with {:ok, instance_id} <- DevboxRuns.reserve(runtime, attrs, user) do
+      with {:ok, instance_id, attrs} <- DevboxRuns.reserve(runtime, attrs, user) do
         %AgentRun{runtime_id: runtime_id, user_id: user_id, runner_type: runtime.runner_type, devbox_instance_id: instance_id}
         |> AgentRun.changeset(Map.put(attrs, :status, :pending))
         |> Repo.insert()
@@ -215,7 +215,7 @@ defmodule Console.Deployments.Agents do
     |> add_operation(:update, fn %{run: run} ->
       case run do
         %AgentRun{runner_type: :devbox, status: status} when is_terminal(status) -> {:ok, run}
-        %AgentRun{runner_type: :devbox} -> update_devbox_run(run, Map.delete(attrs, :usage))
+        %AgentRun{runner_type: :devbox} -> update_devbox_run(run, Map.drop(attrs, [:usage, :repository, :branch, :head_branch, :followup_pr_url]))
         _ -> AgentRun.changeset(run, attrs) |> Repo.update()
       end
     end)

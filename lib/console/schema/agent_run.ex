@@ -126,7 +126,10 @@ defmodule Console.Schema.AgentRun do
 
   def expired(query \\ __MODULE__) do
     expired = Timex.now() |> Timex.shift(days: -@expiry)
-    from(ar in query, where: ar.inserted_at < ^expired)
+    from(ar in query,
+      left_join: i in assoc(ar, :devbox_instance),
+      where: ar.inserted_at < ^expired and (is_nil(i.id) or i.status in [:completed, :cancelled, :failed])
+    )
   end
 
   def ordered(query \\ __MODULE__, order \\ [desc: :inserted_at]) do
