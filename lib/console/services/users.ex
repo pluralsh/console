@@ -650,6 +650,19 @@ defmodule Console.Services.Users do
 
   @spec login_user(binary, binary) :: user_resp
   def login_user(email, password) do
+    with :ok <- password_login_allowed() do
+      do_login_user(email, password)
+    end
+  end
+
+  defp password_login_allowed() do
+    case Console.conf(:plural_login) || Console.conf(:oidc_login) do
+      true -> {:error, "password login is disabled when plural or oidc login is enabled"}
+      _ -> :ok
+    end
+  end
+
+  defp do_login_user(email, password) do
     start_transaction()
     |> add_operation(:user, fn _ ->
       get_user_by_email!(email)
