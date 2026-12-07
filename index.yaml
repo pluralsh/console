@@ -318,6 +318,33 @@ entries:
     version: 0.0.1
   console:
   - apiVersion: v2
+    appVersion: 0.12.60
+    created: "2026-12-07T21:28:30.964628167Z"
+    dependencies:
+    - condition: controller.enabled
+      name: controller
+      repository: file://../controller
+      version: 0.0.227
+    - condition: flux2.enabled
+      name: flux2
+      repository: https://fluxcd-community.github.io/helm-charts
+      version: 2.14.0
+    - condition: dex.enabled
+      name: dex
+      repository: https://charts.dexidp.io
+      version: 0.24.0
+    - name: common
+      repository: https://charts.bitnami.com/bitnami
+      version: 2.34.0
+    description: deploys the plural console and additional dependencies, for use in
+      bring-your-own-kube setups
+    digest: 31edc77dc81e2f1cbfa4db5189f16667346a2b5b6722f8c0e43d94f683e7ccbd
+    name: console
+    type: application
+    urls:
+    - https://github.com/pluralsh/console/releases/download/console-chart-v0.4.59/console-0.4.59.tgz
+    version: 0.4.59
+  - apiVersion: v2
     appVersion: 0.12.59
     created: "2026-12-07T19:11:07.582477661Z"
     dependencies:
@@ -14058,6 +14085,16 @@ entries:
     version: 0.0.1
   datastore:
   - apiVersion: v2
+    appVersion: 0.12.60
+    created: "2026-12-07T21:28:31.455594083Z"
+    description: deploys the datastore operator for plural cd
+    digest: c2426a7c01e4eae57c2376a4f056c9a90adcc77066b4f48c9d44a48ae64cd03c
+    name: datastore
+    type: application
+    urls:
+    - https://github.com/pluralsh/console/releases/download/datastore-chart-v0.0.103/datastore-0.0.103.tgz
+    version: 0.0.103
+  - apiVersion: v2
     appVersion: 0.12.59
     created: "2026-12-07T19:11:08.428373554Z"
     description: deploys the datastore operator for plural cd
@@ -15459,4 +15496,4 @@ entries:
     urls:
     - https://github.com/pluralsh/console/releases/download/webhook-proxy-chart-v0.1.0/webhook-proxy-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-07T21:01:50.978727001Z"
+generated: "2026-12-07T21:28:31.456933354Z"
