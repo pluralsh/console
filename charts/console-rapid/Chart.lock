@@ -1,7 +1,7 @@
 dependencies:
 - name: controller
   repository: file://../controller
-  version: 0.0.225
+  version: 0.0.226
 - name: flux2
   repository: https://fluxcd-community.github.io/helm-charts
   version: 2.14.1
@@ -11,5 +11,5 @@ dependencies:
 - name: common
   repository: https://charts.bitnami.com/bitnami
   version: 2.34.0
-digest: sha256:faedad07377c8d918a6d464683bdd3ac7e41bbd0766ae553f4d49ce0e4ac9dcf
-generated: "2026-12-05T23:17:26.225357791Z"
+digest: sha256:414729d081ef06150c757bff7a50174608643b4c32808b041bc8ad47a9f43f6a
+generated: "2026-12-07T18:14:13.713937446Z"
