@@ -1,5 +1,5 @@
 defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
-  use Console.DataCase, async: true
+  use Console.DataCase, async: false
   use Mimic
   alias Console.Schema.AccessToken
   alias Console.Deployments.Migrations.RotateConsoleToken
@@ -8,13 +8,14 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
   alias Kazan.Models.Apimachinery.Meta.V1, as: MetaV1
 
   @ns "plrl-console"
+  @opts [poll_interval: 0]
 
   describe "#run/1" do
     test "it rotates the token into the secret, the service and a restart, then wipes the old tokens" do
       %{bot: bot, svc: svc, old: [old1, old2]} = setup_console()
       kube(self())
 
-      {:ok, res} = RotateConsoleToken.run()
+      {:ok, res} = RotateConsoleToken.run(@opts)
 
       assert res.namespace == @ns
       assert res.secret == "console-auth-token"
@@ -39,6 +40,8 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
       assert_receive {:restart, "console-operator-controller", %{"spec" => %{"template" => %{"metadata" => %{"annotations" => annotations}}}}}
       assert Map.has_key?(annotations, "kubectl.kubernetes.io/restartedAt")
 
+      # the 5 calls kube/1 expects include two status reads: the first shows the old generation, so it had to wait
+
       # nothing leaks the token back out
       refute inspect(res) =~ fresh.token
     end
@@ -57,12 +60,12 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
         {:ok, %CoreV1.Secret{}}
       end)
 
-      {:ok, res} = RotateConsoleToken.run()
+      # nothing to restart is a failure, so the old tokens stay; the secret did get written though
+      assert {:error, {:rollout, :no_controller_deployment}} = RotateConsoleToken.run(@opts)
 
-      assert res.restarted == []
-      [fresh] = Console.Repo.all(AccessToken.for_user(bot.id))
       assert_receive {:created, token}
-      assert token == fresh.token
+      assert Console.Repo.get_by(AccessToken, token: token)
+      assert length(Console.Repo.all(AccessToken.for_user(bot.id))) == 3
     end
 
     test "it leaves the old tokens alone when the secret can't be written, and drops the new one" do
@@ -70,7 +73,7 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
 
       expect(Kube.Utils, :run, fn %Kazan.Request{method: "patch"} -> {:error, %MetaV1.Status{code: 403}} end)
 
-      assert {:error, {:secret, _}} = RotateConsoleToken.run()
+      assert {:error, {:secret, _}} = RotateConsoleToken.run(@opts)
 
       assert Console.Repo.all(AccessToken.for_user(bot.id)) |> Enum.map(& &1.id) |> Enum.sort() ==
                Enum.sort([old1.id, old2.id])
@@ -85,7 +88,7 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
         %Kazan.Request{method: "patch"} -> {:error, %MetaV1.Status{code: 500}}
       end)
 
-      assert {:error, {:rollout, "console-operator-controller", _}} = RotateConsoleToken.run()
+      assert {:error, {:rollout, "console-operator-controller", _}} = RotateConsoleToken.run(@opts)
 
       ids = Console.Repo.all(AccessToken.for_user(bot.id)) |> Enum.map(& &1.id)
       assert old1.id in ids
@@ -99,8 +102,50 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
 
       {:ok, res} = RotateConsoleToken.run(rollout: false)
 
+      # nothing restarted means nothing has the new token yet, so the old ones stay
       assert res.restarted == []
+      assert res.tokens_deleted == 0
+      assert length(Console.Repo.all(AccessToken.for_user(bot.id))) == 3
+    end
+
+    test "it can skip the restart and still wipe, when asked" do
+      %{bot: bot} = setup_console()
+
+      expect(Kube.Utils, :run, fn %Kazan.Request{method: "patch", path: "/api/v1" <> _} -> {:ok, %CoreV1.Secret{}} end)
+
+      {:ok, res} = RotateConsoleToken.run(rollout: false, wipe: true)
+
+      assert res.tokens_deleted == 2
       assert length(Console.Repo.all(AccessToken.for_user(bot.id))) == 1
+    end
+
+    test "it keeps the old tokens when the rollout doesn't finish in time" do
+      %{bot: bot, old: [old1, old2]} = setup_console()
+
+      expect(Kube.Utils, :run, 3, fn
+        %Kazan.Request{method: "patch", path: "/api/v1" <> _} -> {:ok, %CoreV1.Secret{}}
+        %Kazan.Request{method: "get", path: "/apis/apps/v1/namespaces/plrl-console/deployments"} -> {:ok, deployments()}
+        %Kazan.Request{method: "patch"} -> {:ok, rolled(2)}
+      end)
+      stub(Kube.Utils, :run, fn %Kazan.Request{method: "get"} -> {:ok, rolled(2, available: 1)} end)
+
+      assert {:error, {:rollout, "console-operator-controller", :timeout}} =
+               RotateConsoleToken.run(poll_interval: 1, rollout_timeout: 20)
+
+      ids = Console.Repo.all(AccessToken.for_user(bot.id)) |> Enum.map(& &1.id)
+      assert old1.id in ids
+      assert old2.id in ids
+    end
+
+    test "a deleted token stops authenticating at once, not after the cache expires" do
+      %{old: [old1, _]} = setup_console()
+      expect(Kube.Utils, :run, fn _ -> {:ok, %CoreV1.Secret{}} end)
+
+      assert Console.Services.Users.get_by_token(old1.token)
+
+      {:ok, _} = RotateConsoleToken.run(rollout: false, wipe: true)
+
+      refute Console.Services.Users.get_by_token(old1.token)
     end
 
     test "it uses the secret the service's values name" do
@@ -154,7 +199,7 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
         {:ok, %CoreV1.Secret{}}
       end)
 
-      {:ok, res} = RotateConsoleToken.run(namespace: "elsewhere", rollout: false)
+      {:ok, res} = RotateConsoleToken.run(namespace: "elsewhere", rollout: false, wipe: true)
 
       assert res.service_updated == false
       assert length(Console.Repo.all(AccessToken.for_user(bot.id))) == 1
@@ -177,12 +222,27 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
     %{bot: bot, svc: svc, old: insert_list(2, :access_token, user: bot)}
   end
 
+  defp rolled(replicas, opts \\ []) do
+    %AppsV1.Deployment{
+      metadata: %MetaV1.ObjectMeta{name: "console-operator-controller", generation: 2},
+      spec: %AppsV1.DeploymentSpec{replicas: replicas},
+      status: %AppsV1.DeploymentStatus{
+        observed_generation: Keyword.get(opts, :observed, 2),
+        replicas: Keyword.get(opts, :replicas, replicas),
+        updated_replicas: Keyword.get(opts, :updated, replicas),
+        available_replicas: Keyword.get(opts, :available, replicas)
+      }
+    }
+  end
+
   defp deployments() do
     %AppsV1.DeploymentList{items: [%AppsV1.Deployment{metadata: %MetaV1.ObjectMeta{name: "console-operator-controller"}}]}
   end
 
   defp kube(pid) do
-    expect(Kube.Utils, :run, 3, fn
+    {:ok, reads} = Agent.start_link(fn -> 0 end)
+
+    expect(Kube.Utils, :run, 5, fn
       %Kazan.Request{method: "patch", path: "/api/v1/namespaces/plrl-console/secrets/console-auth-token", body: body} ->
         send pid, {:secret, Jason.decode!(body)}
         {:ok, %CoreV1.Secret{}}
@@ -192,7 +252,13 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
         {:ok, deployments()}
       %Kazan.Request{method: "patch", path: "/apis/apps/v1/namespaces/plrl-console/deployments/" <> name, body: body} ->
         send pid, {:restart, name, Jason.decode!(body)}
-        {:ok, %AppsV1.Deployment{}}
+        {:ok, %AppsV1.Deployment{metadata: %MetaV1.ObjectMeta{name: name, generation: 2}}}
+      %Kazan.Request{method: "get", path: "/apis/apps/v1/namespaces/plrl-console/deployments/console-operator-controller"} ->
+        # the first read still shows the old generation and a surge pod, the second the finished rollout
+        case Agent.get_and_update(reads, &{&1, &1 + 1}) do
+          0 -> {:ok, rolled(2, observed: 1, updated: 1, replicas: 3)}
+          _ -> {:ok, rolled(2)}
+        end
     end)
   end
 end

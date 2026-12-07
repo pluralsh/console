@@ -17,14 +17,24 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
   4. writes it into the service's Helm values too, when they carry it (`tokenSecretRef.token`). Without that, the
      next sync of the service would put the old token back in the secret
   5. restarts the controller's Deployment (found by its chart's `part-of` label, so a renamed release still works)
-  6. only then deletes the bot's other access tokens
+     and waits for the new generation to finish rolling out. The controller reads the token from its environment,
+     so its running pods keep the old one until they're replaced
+  6. only then deletes the bot's other access tokens, and clears the token cache, which would otherwise keep
+     accepting a deleted token for up to 30 minutes
 
-  Old tokens are deleted last on purpose: if any earlier step fails the old token still works, and the controller
-  keeps authenticating. Running it again is safe. Each run mints a fresh token and ends by deleting all the others,
+  Old tokens are deleted last on purpose: if any earlier step fails, or the rollout doesn't finish, the old token
+  still works and the controller keeps authenticating. Not finding a controller Deployment counts as a failure
+  for the same reason. Running it again is safe. Each run mints a fresh token and ends by deleting all the others,
   including one a failed run left behind.
 
-  Options: `:namespace`, `:secret` and `:key` override what the service says, and `rollout: false` skips the
-  restart. The new token is never returned or logged.
+  Options:
+
+    * `:namespace`, `:secret` and `:key` override what the service says
+    * `:rollout_timeout` (ms, default 5 minutes) and `:poll_interval` (ms, default 5 seconds) bound the wait
+    * `rollout: false` skips the restart. With nothing restarted, nothing has picked the new token up, so the old
+      tokens are kept as well unless you also pass `wipe: true`
+
+  The new token is never returned or logged.
   """
   import Ecto.Query, only: [from: 2]
   alias Console.Repo
@@ -41,6 +51,8 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
   @key "access-token"
   @controller_selector "app.kubernetes.io/part-of=plural-deployment-controller"
   @restarted_at "kubectl.kubernetes.io/restartedAt"
+  @rollout_timeout :timer.minutes(5)
+  @poll_interval :timer.seconds(5)
 
   @type result :: %{
           namespace: binary,
@@ -58,7 +70,7 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
     with {:ok, target} <- target(opts),
          {:ok, %AccessToken{} = fresh} <- Users.create_access_token(bot),
          {:ok, target} <- rotate(fresh, target, opts) do
-      {:ok, Map.put(target, :tokens_deleted, wipe_old(bot, fresh))}
+      {:ok, target |> Map.drop([:service, :values]) |> Map.put(:tokens_deleted, maybe_wipe(bot, fresh, opts))}
     end
   end
 
@@ -152,25 +164,58 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
   defp rollout(target, opts) do
     case Keyword.get(opts, :rollout, true) do
       false -> {:ok, []}
-      _ -> restart(target.namespace)
+      _ -> restart(target.namespace, opts)
     end
   end
 
-  defp restart(ns) do
+  defp restart(ns, opts) do
     list = AppsV1.list_namespaced_deployment!(ns, label_selector: @controller_selector)
 
     case Kube.Utils.run(list) do
-      {:ok, %{items: items}} ->
-        if items == [], do: Logger.warning("no controller deployment found in #{ns} to restart")
-
+      {:ok, %{items: [_ | _] = items}} ->
         Enum.reduce_while(items, {:ok, []}, fn %{metadata: %{name: name}}, {:ok, acc} ->
-          case restart_deployment(ns, name) do
-            {:ok, _} -> {:cont, {:ok, [name | acc]}}
+          case restart_and_wait(ns, name, opts) do
+            :ok -> {:cont, {:ok, [name | acc]}}
             {:error, error} -> {:halt, {:error, {:rollout, name, error}}}
           end
         end)
+      {:ok, _} -> {:error, {:rollout, :no_controller_deployment}}
       {:error, error} -> {:error, {:rollout, error}}
     end
+  end
+
+  defp restart_and_wait(ns, name, opts) do
+    with {:ok, %{metadata: %{generation: generation}}} <- restart_deployment(ns, name) do
+      deadline = System.monotonic_time(:millisecond) + Keyword.get(opts, :rollout_timeout, @rollout_timeout)
+      await_rollout(ns, name, generation, deadline, Keyword.get(opts, :poll_interval, @poll_interval))
+    end
+  end
+
+  # The patch bumped the Deployment's generation. It's rolled out once the controller has seen that generation and
+  # every replica is on the new template and available, with none of the old ones left.
+  defp await_rollout(ns, name, generation, deadline, interval) do
+    case Kube.Utils.run(AppsV1.read_namespaced_deployment!(ns, name)) do
+      {:ok, %AppsV1.Deployment{} = dep} ->
+        cond do
+          rolled_out?(dep, generation) -> :ok
+          System.monotonic_time(:millisecond) >= deadline -> {:error, :timeout}
+          true ->
+            Process.sleep(interval)
+            await_rollout(ns, name, generation, deadline, interval)
+        end
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp rolled_out?(%AppsV1.Deployment{spec: spec, status: status}, generation) do
+    desired = (spec && spec.replicas) || 1
+    status = status || %AppsV1.DeploymentStatus{}
+    observed = status.observed_generation || 0
+
+    observed >= (generation || 0) and
+      (status.replicas || 0) == desired and
+      (status.updated_replicas || 0) == desired and
+      (status.available_replicas || 0) == desired
   end
 
   defp restart_deployment(ns, name) do
@@ -186,10 +231,22 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
     })
   end
 
+  # Without a restart nothing has picked the new token up, so the old ones stay unless asked for.
+  defp maybe_wipe(bot, fresh, opts) do
+    case Keyword.get(opts, :rollout, true) do
+      false -> if opts[:wipe], do: wipe_old(bot, fresh), else: 0
+      _ -> wipe_old(bot, fresh)
+    end
+  end
+
   defp wipe_old(bot, %AccessToken{id: keep}) do
     {count, _} =
       from(t in AccessToken.for_user(bot.id), where: t.id != ^keep)
       |> Repo.delete_all()
+
+    # Authentication keeps a token's user for 30 minutes without checking the row again, and the cache is spread
+    # across nodes, so a deleted token would keep working. Clearing it all costs a few refetches.
+    if count > 0, do: Console.Cache.delete_all()
 
     count
   end
