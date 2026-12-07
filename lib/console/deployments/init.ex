@@ -3,7 +3,6 @@ defmodule Console.Deployments.Init do
   Handles resolving chicken-eggs for setting up plural cd in a cluster
   """
   use Console.Services.Base
-  import Ecto.Query, only: [from: 2]
   alias Console.Services.Users
   alias Console.Schema.{AccessToken, Cluster, DeploymentSettings, Group, Service, User, Workbench, WorkbenchTool}
   alias Console.Utils.Yaml
@@ -509,7 +508,8 @@ defmodule Console.Deployments.Init do
       end)
       |> add_operation(:wipe, fn %{token: %AccessToken{id: keep}} ->
         {count, _} =
-          from(t in AccessToken.for_user(bot.id), where: t.id != ^keep)
+          AccessToken.for_user(bot.id)
+          |> AccessToken.excluding(keep)
           |> Repo.delete_all()
 
         {:ok, count}

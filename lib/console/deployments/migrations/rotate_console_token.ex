@@ -38,7 +38,6 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
 
   The new token is never returned or logged.
   """
-  import Ecto.Query, only: [from: 2]
   alias Console.Repo
   alias Console.Schema.{AccessToken, Service}
   alias Console.Utils.Yaml
@@ -117,10 +116,9 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
   end
 
   defp services(cluster, nil) do
-    from(s in Service,
-      where: s.cluster_id == ^cluster.id and fragment("?->>'chart' = ?", s.helm, ^@chart),
-      order_by: [asc: s.name]
-    )
+    Service.for_cluster(cluster.id)
+    |> Service.for_chart(@chart)
+    |> Service.ordered(asc: :name)
     |> Repo.all()
   end
   defp services(cluster, name), do: List.wrap(Services.get_service_by_name(cluster.id, name))
@@ -262,7 +260,8 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
 
   defp wipe_old(bot, %AccessToken{id: keep}) do
     {count, _} =
-      from(t in AccessToken.for_user(bot.id), where: t.id != ^keep)
+      AccessToken.for_user(bot.id)
+      |> AccessToken.excluding(keep)
       |> Repo.delete_all()
 
     # Authentication keeps a token's user for 30 minutes without checking the row again, and the cache is spread

@@ -23,6 +23,10 @@ defmodule Console.Schema.AccessToken do
     from(t in query, where: t.user_id == ^user_id)
   end
 
+  def excluding(query \\ __MODULE__, id) do
+    from(t in query, where: t.id != ^id)
+  end
+
   def expired(query \\ __MODULE__) do
     from(t in query, where: t.expires_at < ^Timex.now())
   end
