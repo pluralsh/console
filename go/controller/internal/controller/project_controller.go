@@ -208,6 +208,7 @@ func (in *ProjectReconciler) attributes(project *v1alpha1.Project) (*console.Pro
 		Name:            project.ConsoleName(),
 		Description:     project.Spec.Description,
 		DisableInsights: project.Spec.DisableInsights,
+		AllowAgents:     project.Spec.AllowAgents,
 	}
 
 	if project.Spec.Bindings != nil {
