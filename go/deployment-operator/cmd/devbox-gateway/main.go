@@ -88,6 +88,7 @@ type options struct {
 	aiProxyURL     string
 	workbenchMCP   string
 	minIdle        int
+	readyTimeout   time.Duration
 	logLevel       string
 	insecureEgress bool
 	directPRs      bool
@@ -109,6 +110,13 @@ func envBool(k string) bool {
 
 func envBoolOr(k string, def bool) bool {
 	if v, err := strconv.ParseBool(os.Getenv(k)); err == nil {
+		return v
+	}
+	return def
+}
+
+func envDuration(k string, def time.Duration) time.Duration {
+	if v, err := time.ParseDuration(os.Getenv(k)); err == nil && v > 0 {
 		return v
 	}
 	return def
@@ -156,6 +164,7 @@ func register(fs *flag.FlagSet) *options {
 	fs.StringVar(&o.aiProxyURL, "ai-proxy-url", env("DEVBOX_AI_PROXY_URL", ""), "AI proxy base URL (DEVBOX_AI_PROXY_URL; default <console>/ext/ai)")
 	fs.StringVar(&o.workbenchMCP, "workbench-mcp-url", env("DEVBOX_WORKBENCH_MCP_URL", ""), "workbench MCP base URL, each instance gets <base>/<workbench-id> (DEVBOX_WORKBENCH_MCP_URL; default <console>/ext/mcp/workbench)")
 	fs.IntVar(&o.minIdle, "min-idle-tunnels", envInt("DEVBOX_MIN_IDLE_TUNNELS", tunnel.DefaultMinIdle), "idle KAS tunnels to keep open (DEVBOX_MIN_IDLE_TUNNELS)")
+	fs.DurationVar(&o.readyTimeout, "ready-timeout", envDuration("DEVBOX_READY_TIMEOUT", 10*time.Minute), "how long a resume may take, image pull and restore included, before it fails (DEVBOX_READY_TIMEOUT)")
 	fs.StringVar(&o.logLevel, "log-level", env("DEVBOX_LOG_LEVEL", "info"), "debug, info, warn or error (DEVBOX_LOG_LEVEL)")
 	fs.BoolVar(&o.insecureEgress, "insecure-egress-listeners", envBool("DEVBOX_INSECURE_EGRESS_LISTENERS"), "serve the credential provider and ext_proc without mTLS; local development only")
 	fs.BoolVar(&o.directPRs, "allow-direct-pull-requests", envBool("DEVBOX_ALLOW_DIRECT_PULL_REQUESTS"), "let agents open pull requests through the SCM API (gh pr create) instead of refusing them in favour of the devbox MCP (DEVBOX_ALLOW_DIRECT_PULL_REQUESTS)")
@@ -324,6 +333,7 @@ func run(ctx context.Context, o *options, log logr.Logger) error {
 		WorkbenchMCPURL:              o.workbenchMCP,
 		GatewayURL:                   gatewayURL,
 		RequestTokenJWKS:             jwks,
+		ReadyTimeout:                 o.readyTimeout,
 	}, core.Deps{
 		Ingest:  ingest,
 		Actors:  ate,

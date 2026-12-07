@@ -22,6 +22,7 @@ package devbox.v1;
 option go_package = "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1;devboxv1";
 
 import "google/protobuf/any.proto";
+import "google/protobuf/duration.proto";
 import "devbox/v1/control.proto";
 import "devbox/v1/workspace.proto";
 
@@ -150,6 +151,10 @@ message TunnelRequestInfo {
   // Full method, e.g. "/devbox.v1.Gateway/GetTimeline".
   string method_name = 1;
   map<string, MetadataValues> meta = 2;
+  // Time left until Console's deadline for the call when KAS sent it down the tunnel, if it has one: grpc-timeout
+  // doesn't travel in meta. The gateway answers before it, rather than enforcing it: a wake carries on after
+  // reporting INSTANCE_STARTING.
+  google.protobuf.Duration timeout = 3;
 }
 
 message TunnelCloseSend {
