@@ -3,6 +3,32 @@ entries:
   agent-substrate:
   - apiVersion: v2
     appVersion: v1.1.0-0.plural.1
+    created: "2026-12-07T06:29:38.07039606Z"
+    dependencies:
+    - condition: cloudnative-pg.enabled
+      name: cloudnative-pg
+      repository: https://cloudnative-pg.github.io/charts
+      version: 0.29.1
+    description: Installs Agent Substrate (ate-api-server, ate-controller, ate-idp-server,
+      atelet, atenet and the pod-certificate controller) with CloudNativePG or external
+      Postgres and S3, GCS or Azure Blob snapshot storage
+    digest: 1460aa362631425d45b148718139c0924e5b433e7ef7ce389aba1145cd180307
+    home: https://github.com/agent-substrate/substrate
+    kubeVersion: '>=1.34.0-0'
+    maintainers:
+    - email: support@plural.sh
+      name: Plural
+    name: agent-substrate
+    sources:
+    - https://github.com/agent-substrate/substrate
+    - https://github.com/pluralsh/substrate
+    - https://github.com/pluralsh/console/tree/master/charts/agent-substrate
+    type: application
+    urls:
+    - https://github.com/pluralsh/console/releases/download/agent-substrate-chart-v0.2.2/agent-substrate-0.2.2.tgz
+    version: 0.2.2
+  - apiVersion: v2
+    appVersion: v1.1.0-0.plural.1
     created: "2026-12-05T19:36:34.289644297Z"
     dependencies:
     - condition: cloudnative-pg.enabled
@@ -15079,6 +15105,28 @@ entries:
   plural:
   - apiVersion: v2
     appVersion: 0.11.8
+    created: "2026-12-07T06:29:38.587001681Z"
+    dependencies:
+    - name: hydra
+      repository: https://k8s.ory.sh/helm/charts
+      version: 0.26.5
+    - condition: test-base.enabled
+      name: test-base
+      repository: https://pluralsh.github.io/module-library
+      version: 0.1.10
+    description: A helm chart for installing plural
+    digest: 8ea794ef76bd8c46fe102b5ebbbedf813c4e110e96fca6b0b01dc2abf8ff5212
+    maintainers:
+    - email: mjg@plural.sh
+      name: michaeljguarino
+    name: plural
+    sources:
+    - https://github.com/pluralsh/plural
+    urls:
+    - https://github.com/pluralsh/console/releases/download/plural-chart-v0.10.114/plural-0.10.114.tgz
+    version: 0.10.114
+  - apiVersion: v2
+    appVersion: 0.11.8
     created: "2026-12-05T01:22:18.101543981Z"
     dependencies:
     - name: hydra
@@ -15302,4 +15350,4 @@ entries:
     urls:
     - https://github.com/pluralsh/console/releases/download/webhook-proxy-chart-v0.1.0/webhook-proxy-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-06T00:04:53.349640532Z"
+generated: "2026-12-07T06:29:38.588229349Z"
