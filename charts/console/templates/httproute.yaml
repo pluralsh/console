@@ -157,6 +157,12 @@ spec:
     backendRefs:
     - name: console-nexus
       port: {{ .Values.aiProxy.service.port }}
+    {{- /* AI replies can stream for a long time (Nexus allows 30 minutes), so this rule gets the same
+           timeout as the /ext catch-all rather than the gateway's default */}}
+    {{- with .Values.gatewayApi.external.rule.timeouts }}
+    timeouts:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
   {{- end }}
   {{- if .Values.observabilityProxy.enabled }}
   - matches:
