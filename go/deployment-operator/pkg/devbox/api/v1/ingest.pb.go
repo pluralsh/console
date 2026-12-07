@@ -2669,9 +2669,9 @@ const file_devbox_v1_ingest_proto_rawDesc = "" +
 	"\x16GetInstanceCredentials\x12(.devbox.v1.GetInstanceCredentialsRequest\x1a).devbox.v1.GetInstanceCredentialsResponse\x12j\n" +
 	"\x15UpdateAgentCredential\x12'.devbox.v1.UpdateAgentCredentialRequest\x1a(.devbox.v1.UpdateAgentCredentialResponse\x12^\n" +
 	"\x11ReportPullRequest\x12#.devbox.v1.ReportPullRequestRequest\x1a$.devbox.v1.ReportPullRequestResponse\x12^\n" +
-	"\x11DevboxPullRequest\x12#.devbox.v1.DevboxPullRequestRequest\x1a$.devbox.v1.DevboxPullRequestResponse\x12j\n" +
-	"\x15AuthorizeAgentRunPush\x12'.devbox.v1.AuthorizeAgentRunPushRequest\x1a(.devbox.v1.AuthorizeAgentRunPushResponse\x12m\n" +
-	"\x16ListDevboxPullRequests\x12(.devbox.v1.ListDevboxPullRequestsRequest\x1a).devbox.v1.ListDevboxPullRequestsResponseBOZMgithub.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1;devboxv1b\x06proto3"
+	"\x11DevboxPullRequest\x12#.devbox.v1.DevboxPullRequestRequest\x1a$.devbox.v1.DevboxPullRequestResponse\x12m\n" +
+	"\x16ListDevboxPullRequests\x12(.devbox.v1.ListDevboxPullRequestsRequest\x1a).devbox.v1.ListDevboxPullRequestsResponse\x12j\n" +
+	"\x15AuthorizeAgentRunPush\x12'.devbox.v1.AuthorizeAgentRunPushRequest\x1a(.devbox.v1.AuthorizeAgentRunPushResponseBOZMgithub.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1;devboxv1b\x06proto3"
 
 var (
 	file_devbox_v1_ingest_proto_rawDescOnce sync.Once
@@ -2793,8 +2793,8 @@ var file_devbox_v1_ingest_proto_depIdxs = []int32{
 	20, // 48: devbox.v1.Ingest.UpdateAgentCredential:input_type -> devbox.v1.UpdateAgentCredentialRequest
 	22, // 49: devbox.v1.Ingest.ReportPullRequest:input_type -> devbox.v1.ReportPullRequestRequest
 	27, // 50: devbox.v1.Ingest.DevboxPullRequest:input_type -> devbox.v1.DevboxPullRequestRequest
-	32, // 51: devbox.v1.Ingest.AuthorizeAgentRunPush:input_type -> devbox.v1.AuthorizeAgentRunPushRequest
-	29, // 52: devbox.v1.Ingest.ListDevboxPullRequests:input_type -> devbox.v1.ListDevboxPullRequestsRequest
+	29, // 51: devbox.v1.Ingest.ListDevboxPullRequests:input_type -> devbox.v1.ListDevboxPullRequestsRequest
+	32, // 52: devbox.v1.Ingest.AuthorizeAgentRunPush:input_type -> devbox.v1.AuthorizeAgentRunPushRequest
 	3,  // 53: devbox.v1.Ingest.RegisterGateway:output_type -> devbox.v1.RegisterGatewayResponse
 	7,  // 54: devbox.v1.Ingest.Heartbeat:output_type -> devbox.v1.HeartbeatResponse
 	10, // 55: devbox.v1.Ingest.UpsertInstanceIndex:output_type -> devbox.v1.UpsertInstanceIndexResponse
@@ -2805,8 +2805,8 @@ var file_devbox_v1_ingest_proto_depIdxs = []int32{
 	21, // 60: devbox.v1.Ingest.UpdateAgentCredential:output_type -> devbox.v1.UpdateAgentCredentialResponse
 	23, // 61: devbox.v1.Ingest.ReportPullRequest:output_type -> devbox.v1.ReportPullRequestResponse
 	28, // 62: devbox.v1.Ingest.DevboxPullRequest:output_type -> devbox.v1.DevboxPullRequestResponse
-	33, // 63: devbox.v1.Ingest.AuthorizeAgentRunPush:output_type -> devbox.v1.AuthorizeAgentRunPushResponse
-	30, // 64: devbox.v1.Ingest.ListDevboxPullRequests:output_type -> devbox.v1.ListDevboxPullRequestsResponse
+	30, // 63: devbox.v1.Ingest.ListDevboxPullRequests:output_type -> devbox.v1.ListDevboxPullRequestsResponse
+	33, // 64: devbox.v1.Ingest.AuthorizeAgentRunPush:output_type -> devbox.v1.AuthorizeAgentRunPushResponse
 	53, // [53:65] is the sub-list for method output_type
 	41, // [41:53] is the sub-list for method input_type
 	41, // [41:41] is the sub-list for extension type_name

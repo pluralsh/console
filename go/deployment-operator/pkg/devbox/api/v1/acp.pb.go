@@ -3281,76 +3281,6 @@ func (x *Session) GetParentToolCallId() string {
 	return ""
 }
 
-// PromptResult records the end of one Console-originated turn. It is an acknowledged event
-// independent of mutable foreground state, which may already describe a later prompt.
-type PromptResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ThreadId      string                 `protobuf:"bytes,1,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`
-	PromptId      string                 `protobuf:"bytes,2,opt,name=prompt_id,json=promptId,proto3" json:"prompt_id,omitempty"`
-	StopReason    string                 `protobuf:"bytes,3,opt,name=stop_reason,json=stopReason,proto3" json:"stop_reason,omitempty"`
-	Error         string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *PromptResult) Reset() {
-	*x = PromptResult{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[33]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *PromptResult) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*PromptResult) ProtoMessage() {}
-
-func (x *PromptResult) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[33]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use PromptResult.ProtoReflect.Descriptor instead.
-func (*PromptResult) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{33}
-}
-
-func (x *PromptResult) GetThreadId() string {
-	if x != nil {
-		return x.ThreadId
-	}
-	return ""
-}
-
-func (x *PromptResult) GetPromptId() string {
-	if x != nil {
-		return x.PromptId
-	}
-	return ""
-}
-
-func (x *PromptResult) GetStopReason() string {
-	if x != nil {
-		return x.StopReason
-	}
-	return ""
-}
-
-func (x *PromptResult) GetError() string {
-	if x != nil {
-		return x.Error
-	}
-	return ""
-}
-
 // QueuedPrompt is a prompt accepted for a busy thread that hasn't started yet; it becomes a user_message entity
 // when its turn starts.
 type QueuedPrompt struct {
@@ -3365,7 +3295,7 @@ type QueuedPrompt struct {
 
 func (x *QueuedPrompt) Reset() {
 	*x = QueuedPrompt{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[34]
+	mi := &file_devbox_v1_acp_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3377,7 +3307,7 @@ func (x *QueuedPrompt) String() string {
 func (*QueuedPrompt) ProtoMessage() {}
 
 func (x *QueuedPrompt) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[34]
+	mi := &file_devbox_v1_acp_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3390,7 +3320,7 @@ func (x *QueuedPrompt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueuedPrompt.ProtoReflect.Descriptor instead.
 func (*QueuedPrompt) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{34}
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *QueuedPrompt) GetPromptId() string {
@@ -3436,7 +3366,7 @@ type ImportableSession struct {
 
 func (x *ImportableSession) Reset() {
 	*x = ImportableSession{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[35]
+	mi := &file_devbox_v1_acp_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3448,7 +3378,7 @@ func (x *ImportableSession) String() string {
 func (*ImportableSession) ProtoMessage() {}
 
 func (x *ImportableSession) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[35]
+	mi := &file_devbox_v1_acp_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3461,7 +3391,7 @@ func (x *ImportableSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportableSession.ProtoReflect.Descriptor instead.
 func (*ImportableSession) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{35}
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ImportableSession) GetAgent() AgentType {
@@ -3541,7 +3471,7 @@ type Interaction struct {
 
 func (x *Interaction) Reset() {
 	*x = Interaction{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[36]
+	mi := &file_devbox_v1_acp_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3553,7 +3483,7 @@ func (x *Interaction) String() string {
 func (*Interaction) ProtoMessage() {}
 
 func (x *Interaction) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[36]
+	mi := &file_devbox_v1_acp_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3566,7 +3496,7 @@ func (x *Interaction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Interaction.ProtoReflect.Descriptor instead.
 func (*Interaction) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{36}
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *Interaction) GetInteractionId() string {
@@ -3734,7 +3664,7 @@ type Review struct {
 
 func (x *Review) Reset() {
 	*x = Review{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[37]
+	mi := &file_devbox_v1_acp_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3746,7 +3676,7 @@ func (x *Review) String() string {
 func (*Review) ProtoMessage() {}
 
 func (x *Review) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[37]
+	mi := &file_devbox_v1_acp_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3759,7 +3689,7 @@ func (x *Review) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Review.ProtoReflect.Descriptor instead.
 func (*Review) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{37}
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *Review) GetVerdict() string {
@@ -3809,7 +3739,7 @@ type PermissionRequest struct {
 
 func (x *PermissionRequest) Reset() {
 	*x = PermissionRequest{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[38]
+	mi := &file_devbox_v1_acp_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3821,7 +3751,7 @@ func (x *PermissionRequest) String() string {
 func (*PermissionRequest) ProtoMessage() {}
 
 func (x *PermissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[38]
+	mi := &file_devbox_v1_acp_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3834,7 +3764,7 @@ func (x *PermissionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionRequest.ProtoReflect.Descriptor instead.
 func (*PermissionRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{38}
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *PermissionRequest) GetOptions() []*PermissionOption {
@@ -3871,7 +3801,7 @@ type PermissionOption struct {
 
 func (x *PermissionOption) Reset() {
 	*x = PermissionOption{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[39]
+	mi := &file_devbox_v1_acp_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3883,7 +3813,7 @@ func (x *PermissionOption) String() string {
 func (*PermissionOption) ProtoMessage() {}
 
 func (x *PermissionOption) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[39]
+	mi := &file_devbox_v1_acp_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3896,7 +3826,7 @@ func (x *PermissionOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionOption.ProtoReflect.Descriptor instead.
 func (*PermissionOption) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{39}
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *PermissionOption) GetOptionId() string {
@@ -3943,7 +3873,7 @@ type ElicitationRequest struct {
 
 func (x *ElicitationRequest) Reset() {
 	*x = ElicitationRequest{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[40]
+	mi := &file_devbox_v1_acp_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3955,7 +3885,7 @@ func (x *ElicitationRequest) String() string {
 func (*ElicitationRequest) ProtoMessage() {}
 
 func (x *ElicitationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[40]
+	mi := &file_devbox_v1_acp_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3968,7 +3898,7 @@ func (x *ElicitationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ElicitationRequest.ProtoReflect.Descriptor instead.
 func (*ElicitationRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{40}
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ElicitationRequest) GetMessage() string {
@@ -4019,7 +3949,7 @@ type InteractionResponse struct {
 
 func (x *InteractionResponse) Reset() {
 	*x = InteractionResponse{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[41]
+	mi := &file_devbox_v1_acp_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4031,7 +3961,7 @@ func (x *InteractionResponse) String() string {
 func (*InteractionResponse) ProtoMessage() {}
 
 func (x *InteractionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[41]
+	mi := &file_devbox_v1_acp_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4044,7 +3974,7 @@ func (x *InteractionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InteractionResponse.ProtoReflect.Descriptor instead.
 func (*InteractionResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{41}
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *InteractionResponse) GetResponse() isInteractionResponse_Response {
@@ -4101,7 +4031,7 @@ type PermissionOutcome struct {
 
 func (x *PermissionOutcome) Reset() {
 	*x = PermissionOutcome{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[42]
+	mi := &file_devbox_v1_acp_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4113,7 +4043,7 @@ func (x *PermissionOutcome) String() string {
 func (*PermissionOutcome) ProtoMessage() {}
 
 func (x *PermissionOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[42]
+	mi := &file_devbox_v1_acp_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4126,7 +4056,7 @@ func (x *PermissionOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionOutcome.ProtoReflect.Descriptor instead.
 func (*PermissionOutcome) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{42}
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *PermissionOutcome) GetOutcome() isPermissionOutcome_Outcome {
@@ -4183,7 +4113,7 @@ type ElicitationResponse struct {
 
 func (x *ElicitationResponse) Reset() {
 	*x = ElicitationResponse{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[43]
+	mi := &file_devbox_v1_acp_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4195,7 +4125,7 @@ func (x *ElicitationResponse) String() string {
 func (*ElicitationResponse) ProtoMessage() {}
 
 func (x *ElicitationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[43]
+	mi := &file_devbox_v1_acp_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4208,7 +4138,7 @@ func (x *ElicitationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ElicitationResponse.ProtoReflect.Descriptor instead.
 func (*ElicitationResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{43}
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ElicitationResponse) GetAction() string {
@@ -4243,7 +4173,7 @@ type LifecycleSupport struct {
 
 func (x *LifecycleSupport) Reset() {
 	*x = LifecycleSupport{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[44]
+	mi := &file_devbox_v1_acp_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4255,7 +4185,7 @@ func (x *LifecycleSupport) String() string {
 func (*LifecycleSupport) ProtoMessage() {}
 
 func (x *LifecycleSupport) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[44]
+	mi := &file_devbox_v1_acp_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4268,7 +4198,7 @@ func (x *LifecycleSupport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleSupport.ProtoReflect.Descriptor instead.
 func (*LifecycleSupport) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{44}
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *LifecycleSupport) GetList() bool {
@@ -4337,7 +4267,7 @@ type AgentCapabilities struct {
 
 func (x *AgentCapabilities) Reset() {
 	*x = AgentCapabilities{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[45]
+	mi := &file_devbox_v1_acp_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4349,7 +4279,7 @@ func (x *AgentCapabilities) String() string {
 func (*AgentCapabilities) ProtoMessage() {}
 
 func (x *AgentCapabilities) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[45]
+	mi := &file_devbox_v1_acp_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4362,7 +4292,7 @@ func (x *AgentCapabilities) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentCapabilities.ProtoReflect.Descriptor instead.
 func (*AgentCapabilities) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{45}
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *AgentCapabilities) GetLifecycle() *LifecycleSupport {
@@ -4451,7 +4381,7 @@ type AgentCatalogEntry struct {
 
 func (x *AgentCatalogEntry) Reset() {
 	*x = AgentCatalogEntry{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[46]
+	mi := &file_devbox_v1_acp_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4463,7 +4393,7 @@ func (x *AgentCatalogEntry) String() string {
 func (*AgentCatalogEntry) ProtoMessage() {}
 
 func (x *AgentCatalogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[46]
+	mi := &file_devbox_v1_acp_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4476,7 +4406,7 @@ func (x *AgentCatalogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentCatalogEntry.ProtoReflect.Descriptor instead.
 func (*AgentCatalogEntry) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{46}
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *AgentCatalogEntry) GetType() AgentType {
@@ -4609,7 +4539,7 @@ type AgentConnection struct {
 
 func (x *AgentConnection) Reset() {
 	*x = AgentConnection{}
-	mi := &file_devbox_v1_acp_proto_msgTypes[47]
+	mi := &file_devbox_v1_acp_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4621,7 +4551,7 @@ func (x *AgentConnection) String() string {
 func (*AgentConnection) ProtoMessage() {}
 
 func (x *AgentConnection) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_acp_proto_msgTypes[47]
+	mi := &file_devbox_v1_acp_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4634,7 +4564,7 @@ func (x *AgentConnection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentConnection.ProtoReflect.Descriptor instead.
 func (*AgentConnection) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{47}
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *AgentConnection) GetAgent() AgentType {
@@ -4691,6 +4621,76 @@ func (x *AgentConnection) GetError() *AgentError {
 		return x.Error
 	}
 	return nil
+}
+
+// PromptResult records the end of one Console-originated turn. It is an acknowledged event
+// independent of mutable foreground state, which may already describe a later prompt.
+type PromptResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ThreadId      string                 `protobuf:"bytes,1,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`
+	PromptId      string                 `protobuf:"bytes,2,opt,name=prompt_id,json=promptId,proto3" json:"prompt_id,omitempty"`
+	StopReason    string                 `protobuf:"bytes,3,opt,name=stop_reason,json=stopReason,proto3" json:"stop_reason,omitempty"`
+	Error         string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PromptResult) Reset() {
+	*x = PromptResult{}
+	mi := &file_devbox_v1_acp_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PromptResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PromptResult) ProtoMessage() {}
+
+func (x *PromptResult) ProtoReflect() protoreflect.Message {
+	mi := &file_devbox_v1_acp_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PromptResult.ProtoReflect.Descriptor instead.
+func (*PromptResult) Descriptor() ([]byte, []int) {
+	return file_devbox_v1_acp_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *PromptResult) GetThreadId() string {
+	if x != nil {
+		return x.ThreadId
+	}
+	return ""
+}
+
+func (x *PromptResult) GetPromptId() string {
+	if x != nil {
+		return x.PromptId
+	}
+	return ""
+}
+
+func (x *PromptResult) GetStopReason() string {
+	if x != nil {
+		return x.StopReason
+	}
+	return ""
+}
+
+func (x *PromptResult) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
 }
 
 var File_devbox_v1_acp_proto protoreflect.FileDescriptor
@@ -4938,13 +4938,7 @@ const file_devbox_v1_acp_proto_rawDesc = "" +
 	"\brevision\x18\x13 \x01(\x04R\brevision\x12+\n" +
 	"\x04meta\x18\x14 \x01(\v2\x17.google.protobuf.StructR\x04meta\x12>\n" +
 	"\x0equeued_prompts\x18\x15 \x03(\v2\x17.devbox.v1.QueuedPromptR\rqueuedPrompts\x12-\n" +
-	"\x13parent_tool_call_id\x18\x16 \x01(\tR\x10parentToolCallId\"\x7f\n" +
-	"\fPromptResult\x12\x1b\n" +
-	"\tthread_id\x18\x01 \x01(\tR\bthreadId\x12\x1b\n" +
-	"\tprompt_id\x18\x02 \x01(\tR\bpromptId\x12\x1f\n" +
-	"\vstop_reason\x18\x03 \x01(\tR\n" +
-	"stopReason\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\"\xc6\x01\n" +
+	"\x13parent_tool_call_id\x18\x16 \x01(\tR\x10parentToolCallId\"\xc6\x01\n" +
 	"\fQueuedPrompt\x12\x1b\n" +
 	"\tprompt_id\x18\x01 \x01(\tR\bpromptId\x121\n" +
 	"\acontent\x18\x02 \x03(\v2\x17.devbox.v1.ContentBlockR\acontent\x12-\n" +
@@ -5071,7 +5065,13 @@ const file_devbox_v1_acp_proto_rawDesc = "" +
 	"\fcapabilities\x18\x05 \x01(\v2\x1c.devbox.v1.AgentCapabilitiesR\fcapabilities\x120\n" +
 	"\abilling\x18\x06 \x01(\x0e2\x16.devbox.v1.BillingModeR\abilling\x12\x14\n" +
 	"\x05state\x18\a \x01(\tR\x05state\x12+\n" +
-	"\x05error\x18\b \x01(\v2\x15.devbox.v1.AgentErrorR\x05error*\xa6\x02\n" +
+	"\x05error\x18\b \x01(\v2\x15.devbox.v1.AgentErrorR\x05error\"\x7f\n" +
+	"\fPromptResult\x12\x1b\n" +
+	"\tthread_id\x18\x01 \x01(\tR\bthreadId\x12\x1b\n" +
+	"\tprompt_id\x18\x02 \x01(\tR\bpromptId\x12\x1f\n" +
+	"\vstop_reason\x18\x03 \x01(\tR\n" +
+	"stopReason\x12\x14\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error*\xa6\x02\n" +
 	"\n" +
 	"EntityType\x12\x1b\n" +
 	"\x17ENTITY_TYPE_UNSPECIFIED\x10\x00\x12\x1c\n" +
@@ -5171,21 +5171,21 @@ var file_devbox_v1_acp_proto_goTypes = []any{
 	(*Usage)(nil),                 // 37: devbox.v1.Usage
 	(*Cost)(nil),                  // 38: devbox.v1.Cost
 	(*Session)(nil),               // 39: devbox.v1.Session
-	(*PromptResult)(nil),          // 40: devbox.v1.PromptResult
-	(*QueuedPrompt)(nil),          // 41: devbox.v1.QueuedPrompt
-	(*ImportableSession)(nil),     // 42: devbox.v1.ImportableSession
-	(*Interaction)(nil),           // 43: devbox.v1.Interaction
-	(*Review)(nil),                // 44: devbox.v1.Review
-	(*PermissionRequest)(nil),     // 45: devbox.v1.PermissionRequest
-	(*PermissionOption)(nil),      // 46: devbox.v1.PermissionOption
-	(*ElicitationRequest)(nil),    // 47: devbox.v1.ElicitationRequest
-	(*InteractionResponse)(nil),   // 48: devbox.v1.InteractionResponse
-	(*PermissionOutcome)(nil),     // 49: devbox.v1.PermissionOutcome
-	(*ElicitationResponse)(nil),   // 50: devbox.v1.ElicitationResponse
-	(*LifecycleSupport)(nil),      // 51: devbox.v1.LifecycleSupport
-	(*AgentCapabilities)(nil),     // 52: devbox.v1.AgentCapabilities
-	(*AgentCatalogEntry)(nil),     // 53: devbox.v1.AgentCatalogEntry
-	(*AgentConnection)(nil),       // 54: devbox.v1.AgentConnection
+	(*QueuedPrompt)(nil),          // 40: devbox.v1.QueuedPrompt
+	(*ImportableSession)(nil),     // 41: devbox.v1.ImportableSession
+	(*Interaction)(nil),           // 42: devbox.v1.Interaction
+	(*Review)(nil),                // 43: devbox.v1.Review
+	(*PermissionRequest)(nil),     // 44: devbox.v1.PermissionRequest
+	(*PermissionOption)(nil),      // 45: devbox.v1.PermissionOption
+	(*ElicitationRequest)(nil),    // 46: devbox.v1.ElicitationRequest
+	(*InteractionResponse)(nil),   // 47: devbox.v1.InteractionResponse
+	(*PermissionOutcome)(nil),     // 48: devbox.v1.PermissionOutcome
+	(*ElicitationResponse)(nil),   // 49: devbox.v1.ElicitationResponse
+	(*LifecycleSupport)(nil),      // 50: devbox.v1.LifecycleSupport
+	(*AgentCapabilities)(nil),     // 51: devbox.v1.AgentCapabilities
+	(*AgentCatalogEntry)(nil),     // 52: devbox.v1.AgentCatalogEntry
+	(*AgentConnection)(nil),       // 53: devbox.v1.AgentConnection
+	(*PromptResult)(nil),          // 54: devbox.v1.PromptResult
 	(*structpb.Struct)(nil),       // 55: google.protobuf.Struct
 	(*structpb.Value)(nil),        // 56: google.protobuf.Value
 	(*timestamppb.Timestamp)(nil), // 57: google.protobuf.Timestamp
@@ -5278,7 +5278,7 @@ var file_devbox_v1_acp_proto_depIdxs = []int32{
 	35,  // 80: devbox.v1.Session.available_commands:type_name -> devbox.v1.AvailableCommand
 	37,  // 81: devbox.v1.Session.usage:type_name -> devbox.v1.Usage
 	55,  // 82: devbox.v1.Session.meta:type_name -> google.protobuf.Struct
-	41,  // 83: devbox.v1.Session.queued_prompts:type_name -> devbox.v1.QueuedPrompt
+	40,  // 83: devbox.v1.Session.queued_prompts:type_name -> devbox.v1.QueuedPrompt
 	8,   // 84: devbox.v1.QueuedPrompt.content:type_name -> devbox.v1.ContentBlock
 	58,  // 85: devbox.v1.QueuedPrompt.sent_by:type_name -> devbox.v1.Principal
 	57,  // 86: devbox.v1.QueuedPrompt.queued_at:type_name -> google.protobuf.Timestamp
@@ -5287,33 +5287,33 @@ var file_devbox_v1_acp_proto_depIdxs = []int32{
 	55,  // 89: devbox.v1.ImportableSession.meta:type_name -> google.protobuf.Struct
 	4,   // 90: devbox.v1.Interaction.kind:type_name -> devbox.v1.InteractionKind
 	5,   // 91: devbox.v1.Interaction.state:type_name -> devbox.v1.InteractionState
-	45,  // 92: devbox.v1.Interaction.permission:type_name -> devbox.v1.PermissionRequest
-	47,  // 93: devbox.v1.Interaction.elicitation:type_name -> devbox.v1.ElicitationRequest
-	48,  // 94: devbox.v1.Interaction.response:type_name -> devbox.v1.InteractionResponse
+	44,  // 92: devbox.v1.Interaction.permission:type_name -> devbox.v1.PermissionRequest
+	46,  // 93: devbox.v1.Interaction.elicitation:type_name -> devbox.v1.ElicitationRequest
+	47,  // 94: devbox.v1.Interaction.response:type_name -> devbox.v1.InteractionResponse
 	58,  // 95: devbox.v1.Interaction.answered_by:type_name -> devbox.v1.Principal
 	57,  // 96: devbox.v1.Interaction.answered_at:type_name -> google.protobuf.Timestamp
 	57,  // 97: devbox.v1.Interaction.created_at:type_name -> google.protobuf.Timestamp
-	44,  // 98: devbox.v1.Interaction.review:type_name -> devbox.v1.Review
-	46,  // 99: devbox.v1.PermissionRequest.options:type_name -> devbox.v1.PermissionOption
+	43,  // 98: devbox.v1.Interaction.review:type_name -> devbox.v1.Review
+	45,  // 99: devbox.v1.PermissionRequest.options:type_name -> devbox.v1.PermissionOption
 	17,  // 100: devbox.v1.PermissionRequest.tool_call:type_name -> devbox.v1.ToolCall
 	55,  // 101: devbox.v1.PermissionRequest.meta:type_name -> google.protobuf.Struct
 	55,  // 102: devbox.v1.PermissionOption.meta:type_name -> google.protobuf.Struct
 	55,  // 103: devbox.v1.ElicitationRequest.requested_schema:type_name -> google.protobuf.Struct
 	55,  // 104: devbox.v1.ElicitationRequest.meta:type_name -> google.protobuf.Struct
-	49,  // 105: devbox.v1.InteractionResponse.permission:type_name -> devbox.v1.PermissionOutcome
-	50,  // 106: devbox.v1.InteractionResponse.elicitation:type_name -> devbox.v1.ElicitationResponse
+	48,  // 105: devbox.v1.InteractionResponse.permission:type_name -> devbox.v1.PermissionOutcome
+	49,  // 106: devbox.v1.InteractionResponse.elicitation:type_name -> devbox.v1.ElicitationResponse
 	55,  // 107: devbox.v1.ElicitationResponse.content:type_name -> google.protobuf.Struct
-	51,  // 108: devbox.v1.AgentCapabilities.lifecycle:type_name -> devbox.v1.LifecycleSupport
+	50,  // 108: devbox.v1.AgentCapabilities.lifecycle:type_name -> devbox.v1.LifecycleSupport
 	55,  // 109: devbox.v1.AgentCapabilities.raw:type_name -> google.protobuf.Struct
 	61,  // 110: devbox.v1.AgentCatalogEntry.type:type_name -> devbox.v1.AgentType
-	52,  // 111: devbox.v1.AgentCatalogEntry.capabilities:type_name -> devbox.v1.AgentCapabilities
+	51,  // 111: devbox.v1.AgentCatalogEntry.capabilities:type_name -> devbox.v1.AgentCapabilities
 	34,  // 112: devbox.v1.AgentCatalogEntry.models:type_name -> devbox.v1.ConfigOptionValue
 	33,  // 113: devbox.v1.AgentCatalogEntry.config_options:type_name -> devbox.v1.ConfigOption
 	35,  // 114: devbox.v1.AgentCatalogEntry.initial_commands:type_name -> devbox.v1.AvailableCommand
 	6,   // 115: devbox.v1.AgentCatalogEntry.probe_status:type_name -> devbox.v1.ProbeStatus
 	57,  // 116: devbox.v1.AgentCatalogEntry.probed_at:type_name -> google.protobuf.Timestamp
 	61,  // 117: devbox.v1.AgentConnection.agent:type_name -> devbox.v1.AgentType
-	52,  // 118: devbox.v1.AgentConnection.capabilities:type_name -> devbox.v1.AgentCapabilities
+	51,  // 118: devbox.v1.AgentConnection.capabilities:type_name -> devbox.v1.AgentCapabilities
 	60,  // 119: devbox.v1.AgentConnection.billing:type_name -> devbox.v1.BillingMode
 	32,  // 120: devbox.v1.AgentConnection.error:type_name -> devbox.v1.AgentError
 	121, // [121:121] is the sub-list for method output_type
@@ -5362,15 +5362,15 @@ func file_devbox_v1_acp_proto_init() {
 		(*AcpEntity_Unknown)(nil),
 	}
 	file_devbox_v1_acp_proto_msgTypes[22].OneofWrappers = []any{}
-	file_devbox_v1_acp_proto_msgTypes[36].OneofWrappers = []any{
+	file_devbox_v1_acp_proto_msgTypes[35].OneofWrappers = []any{
 		(*Interaction_Permission)(nil),
 		(*Interaction_Elicitation)(nil),
 	}
-	file_devbox_v1_acp_proto_msgTypes[41].OneofWrappers = []any{
+	file_devbox_v1_acp_proto_msgTypes[40].OneofWrappers = []any{
 		(*InteractionResponse_Permission)(nil),
 		(*InteractionResponse_Elicitation)(nil),
 	}
-	file_devbox_v1_acp_proto_msgTypes[42].OneofWrappers = []any{
+	file_devbox_v1_acp_proto_msgTypes[41].OneofWrappers = []any{
 		(*PermissionOutcome_SelectedOptionId)(nil),
 		(*PermissionOutcome_Cancelled)(nil),
 	}

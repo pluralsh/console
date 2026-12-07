@@ -92,11 +92,6 @@ defmodule Console.Devboxes.PullRequests do
   def push_branch(%{head_branch: head}) when is_binary(head), do: head
   def push_branch(run), do: "devbox/run-#{run.id}"
 
-  @doc "Checks that the PR assigned to a review or follow-up belongs to the selected checkout."
-  def validate_followup_repository(_, _, nil), do: :ok
-  def validate_followup_repository(box, repository, url),
-    do: Console.Deployments.Pr.Target.validate_repository(Credentials.scm_connection(box, repository), repository, url)
-
   @doc "Authorizes a managed git push against the current run before its gateway forwards it."
   def authorize_push(id, repository, branch, %Console.Schema.Cluster{} = cluster) when is_binary(repository) and is_binary(branch) do
     with {:ok, _} <- Ingest.owned(id, cluster),

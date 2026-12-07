@@ -38,7 +38,6 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	Gateway_CreateInstance_FullMethodName         = "/devbox.v1.Gateway/CreateInstance"
-	Gateway_CreateAgentRunInstance_FullMethodName = "/devbox.v1.Gateway/CreateAgentRunInstance"
 	Gateway_StartFromSnapshot_FullMethodName      = "/devbox.v1.Gateway/StartFromSnapshot"
 	Gateway_CancelInstance_FullMethodName         = "/devbox.v1.Gateway/CancelInstance"
 	Gateway_SuspendInstance_FullMethodName        = "/devbox.v1.Gateway/SuspendInstance"
@@ -73,6 +72,7 @@ const (
 	Gateway_OpenStream_FullMethodName             = "/devbox.v1.Gateway/OpenStream"
 	Gateway_InvalidateAllowlist_FullMethodName    = "/devbox.v1.Gateway/InvalidateAllowlist"
 	Gateway_ProxyStream_FullMethodName            = "/devbox.v1.Gateway/ProxyStream"
+	Gateway_CreateAgentRunInstance_FullMethodName = "/devbox.v1.Gateway/CreateAgentRunInstance"
 )
 
 // GatewayClient is the client API for Gateway service.
@@ -83,8 +83,6 @@ const (
 // and messages, so KAS forwards by rewriting the method path), plus ProxyStream for interactive byte streams.
 type GatewayClient interface {
 	CreateInstance(ctx context.Context, in *CreateInstanceRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error)
-	// Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
-	CreateAgentRunInstance(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error)
 	StartFromSnapshot(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error)
 	CancelInstance(ctx context.Context, in *InstanceActionRequest, opts ...grpc.CallOption) (*InstanceActionResponse, error)
 	SuspendInstance(ctx context.Context, in *InstanceActionRequest, opts ...grpc.CallOption) (*InstanceActionResponse, error)
@@ -124,6 +122,8 @@ type GatewayClient interface {
 	// daemon's `daemon_path` through atenet-router; the request's own url_path is only used as a suffix for
 	// PREVIEW streams.
 	ProxyStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[HttpRequest, HttpResponse], error)
+	// Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
+	CreateAgentRunInstance(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error)
 }
 
 type gatewayClient struct {
@@ -138,16 +138,6 @@ func (c *gatewayClient) CreateInstance(ctx context.Context, in *CreateInstanceRe
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CreateInstanceResponse)
 	err := c.cc.Invoke(ctx, Gateway_CreateInstance_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *gatewayClient) CreateAgentRunInstance(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(CreateInstanceResponse)
-	err := c.cc.Invoke(ctx, Gateway_CreateAgentRunInstance_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -497,6 +487,16 @@ func (c *gatewayClient) ProxyStream(ctx context.Context, opts ...grpc.CallOption
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Gateway_ProxyStreamClient = grpc.BidiStreamingClient[HttpRequest, HttpResponse]
 
+func (c *gatewayClient) CreateAgentRunInstance(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateInstanceResponse)
+	err := c.cc.Invoke(ctx, Gateway_CreateAgentRunInstance_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // GatewayServer is the server API for Gateway service.
 // All implementations must embed UnimplementedGatewayServer
 // for forward compatibility.
@@ -505,8 +505,6 @@ type Gateway_ProxyStreamClient = grpc.BidiStreamingClient[HttpRequest, HttpRespo
 // and messages, so KAS forwards by rewriting the method path), plus ProxyStream for interactive byte streams.
 type GatewayServer interface {
 	CreateInstance(context.Context, *CreateInstanceRequest) (*CreateInstanceResponse, error)
-	// Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
-	CreateAgentRunInstance(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error)
 	StartFromSnapshot(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error)
 	CancelInstance(context.Context, *InstanceActionRequest) (*InstanceActionResponse, error)
 	SuspendInstance(context.Context, *InstanceActionRequest) (*InstanceActionResponse, error)
@@ -546,6 +544,8 @@ type GatewayServer interface {
 	// daemon's `daemon_path` through atenet-router; the request's own url_path is only used as a suffix for
 	// PREVIEW streams.
 	ProxyStream(grpc.BidiStreamingServer[HttpRequest, HttpResponse]) error
+	// Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
+	CreateAgentRunInstance(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error)
 	mustEmbedUnimplementedGatewayServer()
 }
 
@@ -558,9 +558,6 @@ type UnimplementedGatewayServer struct{}
 
 func (UnimplementedGatewayServer) CreateInstance(context.Context, *CreateInstanceRequest) (*CreateInstanceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateInstance not implemented")
-}
-func (UnimplementedGatewayServer) CreateAgentRunInstance(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method CreateAgentRunInstance not implemented")
 }
 func (UnimplementedGatewayServer) StartFromSnapshot(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method StartFromSnapshot not implemented")
@@ -664,6 +661,9 @@ func (UnimplementedGatewayServer) InvalidateAllowlist(context.Context, *Invalida
 func (UnimplementedGatewayServer) ProxyStream(grpc.BidiStreamingServer[HttpRequest, HttpResponse]) error {
 	return status.Error(codes.Unimplemented, "method ProxyStream not implemented")
 }
+func (UnimplementedGatewayServer) CreateAgentRunInstance(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateAgentRunInstance not implemented")
+}
 func (UnimplementedGatewayServer) mustEmbedUnimplementedGatewayServer() {}
 func (UnimplementedGatewayServer) testEmbeddedByValue()                 {}
 
@@ -699,24 +699,6 @@ func _Gateway_CreateInstance_Handler(srv interface{}, ctx context.Context, dec f
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(GatewayServer).CreateInstance(ctx, req.(*CreateInstanceRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _Gateway_CreateAgentRunInstance_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(StartFromSnapshotRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(GatewayServer).CreateAgentRunInstance(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: Gateway_CreateAgentRunInstance_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(GatewayServer).CreateAgentRunInstance(ctx, req.(*StartFromSnapshotRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1322,6 +1304,24 @@ func _Gateway_ProxyStream_Handler(srv interface{}, stream grpc.ServerStream) err
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Gateway_ProxyStreamServer = grpc.BidiStreamingServer[HttpRequest, HttpResponse]
 
+func _Gateway_CreateAgentRunInstance_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StartFromSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GatewayServer).CreateAgentRunInstance(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Gateway_CreateAgentRunInstance_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GatewayServer).CreateAgentRunInstance(ctx, req.(*StartFromSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Gateway_ServiceDesc is the grpc.ServiceDesc for Gateway service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1332,10 +1332,6 @@ var Gateway_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CreateInstance",
 			Handler:    _Gateway_CreateInstance_Handler,
-		},
-		{
-			MethodName: "CreateAgentRunInstance",
-			Handler:    _Gateway_CreateAgentRunInstance_Handler,
 		},
 		{
 			MethodName: "StartFromSnapshot",
@@ -1468,6 +1464,10 @@ var Gateway_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "InvalidateAllowlist",
 			Handler:    _Gateway_InvalidateAllowlist_Handler,
+		},
+		{
+			MethodName: "CreateAgentRunInstance",
+			Handler:    _Gateway_CreateAgentRunInstance_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

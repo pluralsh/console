@@ -45,9 +45,9 @@ func (ep GatewayEndpoint) URL() string {
 	if ep.Host == "" {
 		return ""
 	}
-	scheme, port := "http", ep.Port
+	scheme, port := SchemeHTTP, ep.Port
 	if ep.TLS {
-		scheme = "https"
+		scheme = SchemeHTTPS
 	}
 	if port == 0 || (ep.TLS && port == 443) || (!ep.TLS && port == 80) {
 		return scheme + "://" + ep.Host

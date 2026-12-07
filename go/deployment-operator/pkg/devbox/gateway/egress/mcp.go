@@ -478,7 +478,7 @@ func (t tenantSCM) client(ctx context.Context, prURL string) (scm.Client, error)
 	var cred *credEntry
 	if caller.Instance.AgentRun {
 		pinned, e := managedRemote(caller.Instance)
-		if e != nil || u.Scheme != "https" || u.User != nil || gitremote.HTTPSAuthority(u.Hostname(), u.Port()) != pinned.Host {
+		if e != nil || u.Scheme != SchemeHTTPS || u.User != nil || gitremote.HTTPSAuthority(u.Hostname(), u.Port()) != pinned.Host {
 			return nil, errors.New("pull request is outside the managed SCM origin")
 		}
 		cred, _, err = t.m.managedSCM(ctx, caller.Instance, pinned)
@@ -533,7 +533,7 @@ func (t tenantSCM) ReactToComment(ctx context.Context, prURL, reactableID string
 // authorizePR allows PR tools only on PRs of the caller's box, in allowlisted repositories.
 func (m *mcpServer) authorizePR(ctx context.Context, info *InstanceInfo, prURL string) error {
 	u, err := url.Parse(strings.TrimSpace(prURL))
-	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+	if err != nil || u.Host == "" || (u.Scheme != SchemeHTTPS && u.Scheme != SchemeHTTP) {
 		return fmt.Errorf("%q isn't a pull request URL", prURL)
 	}
 	host := normalizeHost(u.Host)

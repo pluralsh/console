@@ -29,8 +29,6 @@ import "devbox/v1/workspace.proto";
 // and messages, so KAS forwards by rewriting the method path), plus ProxyStream for interactive byte streams.
 service Gateway {
   rpc CreateInstance(CreateInstanceRequest) returns (CreateInstanceResponse);
-  // Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
-  rpc CreateAgentRunInstance(StartFromSnapshotRequest) returns (CreateInstanceResponse);
   rpc StartFromSnapshot(StartFromSnapshotRequest) returns (CreateInstanceResponse);
   rpc CancelInstance(InstanceActionRequest) returns (InstanceActionResponse);
   rpc SuspendInstance(InstanceActionRequest) returns (InstanceActionResponse);
@@ -78,6 +76,9 @@ service Gateway {
   // daemon's `daemon_path` through atenet-router; the request's own url_path is only used as a suffix for
   // PREVIEW streams.
   rpc ProxyStream(stream HttpRequest) returns (stream HttpResponse);
+
+  // Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
+  rpc CreateAgentRunInstance(StartFromSnapshotRequest) returns (CreateInstanceResponse);
 }
 
 // Tunnel is served by KAS on the devbox listener.

@@ -59,7 +59,7 @@ func (m *Manager) CheckRepositoryScope(ctx context.Context, repo string) error {
 		}
 		rel, err := filepath.Rel(home, common)
 		if err != nil || !filepath.IsLocal(rel) {
-			return fmt.Errorf("Git directory in %s is outside the workspace", dir)
+			return fmt.Errorf("checkout in %s uses a Git directory outside the workspace", dir)
 		}
 		if seen[common] {
 			return nil

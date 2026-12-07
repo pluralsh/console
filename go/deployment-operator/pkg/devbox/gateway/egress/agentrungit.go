@@ -30,7 +30,7 @@ func managedRemote(info *InstanceInfo) (*url.URL, error) {
 // The cache key includes the effective HTTPS port. Console returns its independently
 // configured SCM origin with the credential. Missing or older metadata fails closed.
 func (m *mcpServer) managedSCM(ctx context.Context, info *InstanceInfo, repo *url.URL) (*credEntry, *url.URL, error) {
-	expected := (&url.URL{Scheme: "https", Host: repo.Host}).String()
+	expected := (&url.URL{Scheme: SchemeHTTPS, Host: repo.Host}).String()
 	cred, err := m.creds.get(ctx, credKey{instanceID: info.InstanceID, kind: KindSCM, selector: expected})
 	if err != nil {
 		return nil, nil, err

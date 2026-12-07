@@ -77,7 +77,6 @@ defmodule Console.Devboxes.AgentRuns do
          {:ok, %{instance: inst, devbox: box, snapshot: snapshot}} <- Devboxes.reserve_instance(attrs, wid, user),
          :ok <- snapshot_repository(snapshot, repo),
          %Console.Schema.ScmConnection{} = conn <- Devboxes.Credentials.scm_connection(box, repo) || {:error, "no SCM connection matches the repository HTTPS origin"},
-         :ok <- Devboxes.PullRequests.validate_followup_repository(box, repo, task[:followup_pr_url]),
          :ok <- available_agent(Devbox.agent(box, inst.agent)),
          {:ok, task} <- followup_attrs(runtime, conn, task) do
       {:ok, inst.id, task}
@@ -93,6 +92,9 @@ defmodule Console.Devboxes.AgentRuns do
     with true <- AgentRuntime.allowed_repository?(runtime, repo) || {:error, "repository is not allowed for this runtime"},
          {:ok, target} <- Target.resolve(conn, repo, task[:followup_pr_url], task[:head_branch], task[:branch]),
       do: {:ok, Map.merge(task, target)}
+  end
+  defp followup_attrs(_, conn, %{followup_pr_url: url, repository: repo} = task) when not is_nil(url) do
+    with :ok <- Target.validate_repository(conn, repo, url), do: {:ok, Map.delete(task, :head_branch)}
   end
   defp followup_attrs(_, _, task), do: {:ok, Map.delete(task, :head_branch)}
 

@@ -415,15 +415,6 @@ message Session {
   string parent_tool_call_id = 22;
 }
 
-// PromptResult records the end of one Console-originated turn. It is an acknowledged event
-// independent of mutable foreground state, which may already describe a later prompt.
-message PromptResult {
-  string thread_id = 1;
-  string prompt_id = 2;
-  string stop_reason = 3;
-  string error = 4;
-}
-
 // QueuedPrompt is a prompt accepted for a busy thread that hasn't started yet; it becomes a user_message entity
 // when its turn starts.
 message QueuedPrompt {
@@ -632,4 +623,13 @@ message AgentConnection {
   // running, starting, stopped, failed.
   string state = 7;
   AgentError error = 8;
+}
+
+// PromptResult records the end of one Console-originated turn. It is an acknowledged event
+// independent of mutable foreground state, which may already describe a later prompt.
+message PromptResult {
+  string thread_id = 1;
+  string prompt_id = 2;
+  string stop_reason = 3;
+  string error = 4;
 }

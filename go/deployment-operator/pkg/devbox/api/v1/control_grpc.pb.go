@@ -35,7 +35,6 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	Control_CreateInstance_FullMethodName         = "/devbox.v1.Control/CreateInstance"
-	Control_CreateAgentRunInstance_FullMethodName = "/devbox.v1.Control/CreateAgentRunInstance"
 	Control_StartFromSnapshot_FullMethodName      = "/devbox.v1.Control/StartFromSnapshot"
 	Control_CancelInstance_FullMethodName         = "/devbox.v1.Control/CancelInstance"
 	Control_SuspendInstance_FullMethodName        = "/devbox.v1.Control/SuspendInstance"
@@ -69,6 +68,7 @@ const (
 	Control_PreparePullRequest_FullMethodName     = "/devbox.v1.Control/PreparePullRequest"
 	Control_OpenStream_FullMethodName             = "/devbox.v1.Control/OpenStream"
 	Control_InvalidateAllowlist_FullMethodName    = "/devbox.v1.Control/InvalidateAllowlist"
+	Control_CreateAgentRunInstance_FullMethodName = "/devbox.v1.Control/CreateAgentRunInstance"
 )
 
 // ControlClient is the client API for Control service.
@@ -80,8 +80,6 @@ type ControlClient interface {
 	// gateway has accepted the work; progress arrives through Ingest.ReportInstanceStatus.
 	CreateInstance(ctx context.Context, in *CreateInstanceRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error)
 	// StartFromSnapshot is CreateInstance from a snapshot's tag.
-	// Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
-	CreateAgentRunInstance(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error)
 	StartFromSnapshot(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error)
 	// CancelInstance stops the instance for good: deletes the actor (and with it the transcript on its workspace
 	// volume) and egress policy and revokes cached credentials. Snapshots are kept.
@@ -147,6 +145,8 @@ type ControlClient interface {
 	// InvalidateAllowlist drops the gateway's cached repository allowlist for a box or instance, and re-applies
 	// egress policies, after console changes the runner or workbench repositories.
 	InvalidateAllowlist(ctx context.Context, in *InvalidateAllowlistRequest, opts ...grpc.CallOption) (*InvalidateAllowlistResponse, error)
+	// Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
+	CreateAgentRunInstance(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error)
 }
 
 type controlClient struct {
@@ -161,16 +161,6 @@ func (c *controlClient) CreateInstance(ctx context.Context, in *CreateInstanceRe
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CreateInstanceResponse)
 	err := c.cc.Invoke(ctx, Control_CreateInstance_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *controlClient) CreateAgentRunInstance(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(CreateInstanceResponse)
-	err := c.cc.Invoke(ctx, Control_CreateAgentRunInstance_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -507,6 +497,16 @@ func (c *controlClient) InvalidateAllowlist(ctx context.Context, in *InvalidateA
 	return out, nil
 }
 
+func (c *controlClient) CreateAgentRunInstance(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateInstanceResponse)
+	err := c.cc.Invoke(ctx, Control_CreateAgentRunInstance_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlServer is the server API for Control service.
 // All implementations must embed UnimplementedControlServer
 // for forward compatibility.
@@ -516,8 +516,6 @@ type ControlServer interface {
 	// gateway has accepted the work; progress arrives through Ingest.ReportInstanceStatus.
 	CreateInstance(context.Context, *CreateInstanceRequest) (*CreateInstanceResponse, error)
 	// StartFromSnapshot is CreateInstance from a snapshot's tag.
-	// Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
-	CreateAgentRunInstance(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error)
 	StartFromSnapshot(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error)
 	// CancelInstance stops the instance for good: deletes the actor (and with it the transcript on its workspace
 	// volume) and egress policy and revokes cached credentials. Snapshots are kept.
@@ -583,6 +581,8 @@ type ControlServer interface {
 	// InvalidateAllowlist drops the gateway's cached repository allowlist for a box or instance, and re-applies
 	// egress policies, after console changes the runner or workbench repositories.
 	InvalidateAllowlist(context.Context, *InvalidateAllowlistRequest) (*InvalidateAllowlistResponse, error)
+	// Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
+	CreateAgentRunInstance(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error)
 	mustEmbedUnimplementedControlServer()
 }
 
@@ -595,9 +595,6 @@ type UnimplementedControlServer struct{}
 
 func (UnimplementedControlServer) CreateInstance(context.Context, *CreateInstanceRequest) (*CreateInstanceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateInstance not implemented")
-}
-func (UnimplementedControlServer) CreateAgentRunInstance(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method CreateAgentRunInstance not implemented")
 }
 func (UnimplementedControlServer) StartFromSnapshot(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method StartFromSnapshot not implemented")
@@ -698,6 +695,9 @@ func (UnimplementedControlServer) OpenStream(context.Context, *OpenStreamRequest
 func (UnimplementedControlServer) InvalidateAllowlist(context.Context, *InvalidateAllowlistRequest) (*InvalidateAllowlistResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method InvalidateAllowlist not implemented")
 }
+func (UnimplementedControlServer) CreateAgentRunInstance(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateAgentRunInstance not implemented")
+}
 func (UnimplementedControlServer) mustEmbedUnimplementedControlServer() {}
 func (UnimplementedControlServer) testEmbeddedByValue()                 {}
 
@@ -733,24 +733,6 @@ func _Control_CreateInstance_Handler(srv interface{}, ctx context.Context, dec f
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ControlServer).CreateInstance(ctx, req.(*CreateInstanceRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _Control_CreateAgentRunInstance_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(StartFromSnapshotRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(ControlServer).CreateAgentRunInstance(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: Control_CreateAgentRunInstance_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ControlServer).CreateAgentRunInstance(ctx, req.(*StartFromSnapshotRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1349,6 +1331,24 @@ func _Control_InvalidateAllowlist_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Control_CreateAgentRunInstance_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StartFromSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServer).CreateAgentRunInstance(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Control_CreateAgentRunInstance_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServer).CreateAgentRunInstance(ctx, req.(*StartFromSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Control_ServiceDesc is the grpc.ServiceDesc for Control service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1359,10 +1359,6 @@ var Control_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CreateInstance",
 			Handler:    _Control_CreateInstance_Handler,
-		},
-		{
-			MethodName: "CreateAgentRunInstance",
-			Handler:    _Control_CreateAgentRunInstance_Handler,
 		},
 		{
 			MethodName: "StartFromSnapshot",
@@ -1495,6 +1491,10 @@ var Control_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "InvalidateAllowlist",
 			Handler:    _Control_InvalidateAllowlist_Handler,
+		},
+		{
+			MethodName: "CreateAgentRunInstance",
+			Handler:    _Control_CreateAgentRunInstance_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -49,7 +49,7 @@ func (c *client) DevboxAgentRunTurn(ctx context.Context, id, key, prompt string)
 		return nil, err
 	}
 	if resp == nil || resp.DevboxAgentRunTurn == nil {
-		return nil, fmt.Errorf("Console returned no devbox turn for run %s", id)
+		return nil, fmt.Errorf("no devbox turn returned for run %s", id)
 	}
 	return resp.DevboxAgentRunTurn, nil
 }

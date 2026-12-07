@@ -97,22 +97,8 @@ func (p *Preparer) Prepare(ctx context.Context, req *devboxv1.PreparePullRequest
 	if co.GetRemoteUrl() == "" {
 		return nil, precondition(co.GetName() + " has no origin remote to push to")
 	}
-	if expected := req.GetExpectedRemoteUrl(); expected != "" {
-		if p.opts.Endpoints == nil {
-			return nil, precondition("managed git endpoint is unavailable")
-		}
-		pushURL, err := gitutil.Run(ctx, dir, "remote", "get-url", "--push", "--all", "origin")
-		managedURL := devboxv1.AgentRunGitURL(p.opts.Endpoints())
-		if err != nil || managedURL == "" || !gitremote.SameRepository(co.GetRemoteUrl(), expected) || strings.TrimSpace(string(pushURL)) != managedURL {
-			return nil, precondition("checkout remote does not match the agent run repository")
-		}
-		for _, branch := range []string{req.GetBaseBranch(), req.GetHeadBranch()} {
-			if branch != "" {
-				if _, err := gitutil.Run(ctx, dir, "check-ref-format", "--branch", branch); err != nil {
-					return nil, precondition("invalid agent run branch")
-				}
-			}
-		}
+	if err := p.validateManagedCheckout(ctx, co, req); err != nil {
+		return nil, err
 	}
 	base := co.GetDefaultBranch()
 	if req.GetBaseBranch() != "" {
@@ -189,6 +175,30 @@ func (p *Preparer) Prepare(ctx context.Context, req *devboxv1.PreparePullRequest
 		resp.BaseSha, resp.HeadSha = st.BaseSHA, st.HeadSHA
 	}
 	return resp, nil
+}
+
+func (p *Preparer) validateManagedCheckout(ctx context.Context, co *devboxv1.Checkout, req *devboxv1.PreparePullRequestRequest) error {
+	expected := req.GetExpectedRemoteUrl()
+	if expected == "" {
+		return nil
+	}
+	if p.opts.Endpoints == nil {
+		return precondition("managed git endpoint is unavailable")
+	}
+	pushURL, err := gitutil.Run(ctx, co.GetPath(), "remote", "get-url", "--push", "--all", "origin")
+	managedURL := devboxv1.AgentRunGitURL(p.opts.Endpoints())
+	if err != nil || managedURL == "" || !gitremote.SameRepository(co.GetRemoteUrl(), expected) || strings.TrimSpace(string(pushURL)) != managedURL {
+		return precondition("checkout remote does not match the agent run repository")
+	}
+	for _, branch := range []string{req.GetBaseBranch(), req.GetHeadBranch()} {
+		if branch == "" {
+			continue
+		}
+		if _, err := gitutil.Run(ctx, co.GetPath(), "check-ref-format", "--branch", branch); err != nil {
+			return precondition("invalid agent run branch")
+		}
+	}
+	return nil
 }
 
 func precondition(msg string) error {

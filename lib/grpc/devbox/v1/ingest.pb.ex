@@ -519,13 +519,13 @@ defmodule Devbox.V1.Ingest.Service do
 
   rpc :DevboxPullRequest, Devbox.V1.DevboxPullRequestRequest, Devbox.V1.DevboxPullRequestResponse
 
-  rpc :AuthorizeAgentRunPush,
-      Devbox.V1.AuthorizeAgentRunPushRequest,
-      Devbox.V1.AuthorizeAgentRunPushResponse
-
   rpc :ListDevboxPullRequests,
       Devbox.V1.ListDevboxPullRequestsRequest,
       Devbox.V1.ListDevboxPullRequestsResponse
+
+  rpc :AuthorizeAgentRunPush,
+      Devbox.V1.AuthorizeAgentRunPushRequest,
+      Devbox.V1.AuthorizeAgentRunPushResponse
 end
 
 defmodule Devbox.V1.Ingest.Stub do
