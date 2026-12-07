@@ -1,7 +1,7 @@
 defmodule Console.Deployments.Migrations.RotateConsoleToken do
   @moduledoc """
-  Rotates the access token the console bot gives the `console-controller` (the token in its `console-auth-token`
-  secret).
+  Rotates the access token the console bot gives the console controller (the `controller` chart's Deployment,
+  `console-operator-controller` with the chart's defaults), which is the token in its `console-auth-token` secret.
 
   This is a manual operation and nothing schedules it. Run it from an Elixir terminal on a console pod
   (`/app/bin/console remote`):
@@ -10,8 +10,9 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
 
   It does, in order:
 
-  1. looks up where the token lives, from the `console-controller` service on the self cluster (its namespace and
-     `tokenSecretRef`), falling back to `console-auth-token` / `access-token`
+  1. looks up where the token lives. The service that deploys the `controller` chart on the self cluster gives the
+     namespace and `tokenSecretRef`. Whatever it's named, it's found by its chart. Without one, the secret is the
+     chart's default `console-auth-token` / `access-token` in the console's own namespace
   2. mints a new access token for the console bot
   3. writes it to that secret's key, leaving the rest of the secret alone
   4. writes it into the service's Helm values too, when they carry it (`tokenSecretRef.token`). Without that, the
@@ -29,6 +30,7 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
 
   Options:
 
+    * `:service` names the service to use, if the self cluster has more than one deploying the chart
     * `:namespace`, `:secret` and `:key` override what the service says
     * `:rollout_timeout` (ms, default 5 minutes) and `:poll_interval` (ms, default 5 seconds) bound the wait
     * `rollout: false` skips the restart. With nothing restarted, nothing has picked the new token up, so the old
@@ -39,6 +41,7 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
   import Ecto.Query, only: [from: 2]
   alias Console.Repo
   alias Console.Schema.{AccessToken, Service}
+  alias Console.Utils.Yaml
   alias Console.Deployments.{Clusters, Services}
   alias Console.Services.Users
   alias Kazan.Apis.Apps.V1, as: AppsV1
@@ -46,7 +49,8 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
 
   require Logger
 
-  @service "console-controller"
+  @chart "controller"
+  @default_namespace "plrl-console"
   @secret "console-auth-token"
   @key "access-token"
   @controller_selector "app.kubernetes.io/part-of=plural-deployment-controller"
@@ -84,41 +88,48 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
     end
   end
 
-  # Where the token lives. The service is optional when the caller says where, so a console without one can still
-  # rotate.
+  # Where the token lives. The service is optional: a controller installed some other way still has the chart's
+  # default secret, in the console's namespace unless the caller says otherwise.
   defp target(opts) do
-    case service() do
-      %Service{} = svc ->
-        with {:ok, values} <- values(svc) do
-          ref = values["tokenSecretRef"] || %{}
+    with {:ok, svc} <- service(opts),
+         {:ok, values} <- values(svc) do
+      ref = values["tokenSecretRef"] || %{}
 
-          {:ok, %{
-            service: svc,
-            values: values,
-            namespace: opts[:namespace] || svc.namespace,
-            secret: opts[:secret] || ref["name"] || @secret,
-            key: opts[:key] || ref["key"] || @key
-          }}
-        end
-      nil ->
-        case opts[:namespace] do
-          ns when is_binary(ns) ->
-            {:ok, %{service: nil, values: %{}, namespace: ns, secret: opts[:secret] || @secret, key: opts[:key] || @key}}
-          _ ->
-            {:error, "no #{@service} service on the self cluster, pass a :namespace to say where the secret is"}
-        end
+      {:ok, %{
+        service: svc,
+        values: values,
+        namespace: opts[:namespace] || (svc && svc.namespace) || System.get_env("NAMESPACE") || @default_namespace,
+        secret: opts[:secret] || ref["name"] || @secret,
+        key: opts[:key] || ref["key"] || @key
+      }}
     end
   end
 
-  defp service() do
+  # the service deploying the controller chart on the self cluster, however it's named
+  defp service(opts) do
     cluster = Clusters.local_cluster()
-    Services.get_service_by_name(cluster.id, @service)
+
+    case services(cluster, opts[:service]) do
+      [%Service{} = svc] -> {:ok, svc}
+      [] -> {:ok, nil}
+      svcs -> {:error, "several services deploy the #{@chart} chart (#{Enum.map_join(svcs, ", ", & &1.name)}), pass :service to say which"}
+    end
   end
 
-  defp values(%Service{helm: %{values: values}}) when is_binary(values) and values != "" do
-    case Jason.decode(values) do
+  defp services(cluster, nil) do
+    from(s in Service,
+      where: s.cluster_id == ^cluster.id and fragment("?->>'chart' = ?", s.helm, ^@chart),
+      order_by: [asc: s.name]
+    )
+    |> Repo.all()
+  end
+  defp services(cluster, name), do: List.wrap(Services.get_service_by_name(cluster.id, name))
+
+  # JSON is YAML, so this reads both. The result is a map, which is all that's needed to find the token reference.
+  defp values(%Service{name: name, helm: %{values: values}}) when is_binary(values) and values != "" do
+    case Yaml.decode(values) do
       {:ok, %{} = decoded} -> {:ok, decoded}
-      _ -> {:error, "the #{@service} service's helm values aren't JSON, so the token can't be updated in them safely"}
+      _ -> {:error, "the #{name} service's helm values can't be parsed, so the token can't be updated in them safely"}
     end
   end
   defp values(_), do: {:ok, %{}}
@@ -152,14 +163,24 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
   # Keeps the service in step with the secret. Values that don't carry the token (the secret is managed some other
   # way) are left alone.
   defp update_service(%{service: %Service{} = svc, values: %{"tokenSecretRef" => %{"token" => _} = ref} = values}, token) do
-    attrs = %{helm: %{values: Jason.encode!(Map.put(values, "tokenSecretRef", Map.put(ref, "token", token)))}}
+    updated = Map.put(values, "tokenSecretRef", Map.put(ref, "token", token))
 
-    case Services.update_service(attrs, svc.id, Users.admin_bot()) do
-      {:ok, _} -> {:ok, true}
+    with {:ok, encoded} <- encode_values(svc, updated),
+         {:ok, _} <- Services.update_service(%{helm: %{values: encoded}}, svc.id, Users.admin_bot()) do
+      {:ok, true}
+    else
       {:error, error} -> {:error, {:service, error}}
     end
   end
   defp update_service(_, _), do: {:ok, false}
+
+  # written back the way it was stored: JSON stays JSON, anything else becomes YAML
+  defp encode_values(%Service{helm: %{values: original}}, values) do
+    case Jason.decode(original) do
+      {:ok, _} -> Jason.encode(values)
+      _ -> Yaml.format(values)
+    end
+  end
 
   defp rollout(target, opts) do
     case Keyword.get(opts, :rollout, true) do

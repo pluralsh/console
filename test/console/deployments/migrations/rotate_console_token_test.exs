@@ -180,14 +180,67 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
       assert refetch(svc).helm.values == before
     end
 
-    test "it won't rotate when it doesn't know where the secret is" do
+    test "it falls back to the chart's secret in the console's namespace when there's no service" do
       bot = bot("console")
       insert(:cluster, self: true)
-      old = insert(:access_token, user: bot)
+      insert(:access_token, user: bot)
+      previous = System.get_env("NAMESPACE")
+      System.put_env("NAMESPACE", "console-ns")
+      on_exit(fn -> if previous, do: System.put_env("NAMESPACE", previous), else: System.delete_env("NAMESPACE") end)
 
-      assert {:error, _} = RotateConsoleToken.run()
+      expect(Kube.Utils, :run, 3, fn
+        %Kazan.Request{method: "patch", path: "/api/v1/namespaces/console-ns/secrets/console-auth-token", body: body} ->
+          assert %{"data" => %{"access-token" => _}} = Jason.decode!(body)
+          {:ok, %CoreV1.Secret{}}
+        %Kazan.Request{method: "get", path: "/apis/apps/v1/namespaces/console-ns/deployments"} -> {:ok, deployments()}
+        %Kazan.Request{method: "patch", path: "/apis/apps/v1/namespaces/console-ns/deployments/console-operator-controller"} ->
+          {:ok, rolled(1)}
+      end)
+      stub(Kube.Utils, :run, fn %Kazan.Request{method: "get"} -> {:ok, rolled(1)} end)
 
-      assert Console.Repo.all(AccessToken.for_user(bot.id)) |> Enum.map(& &1.id) == [old.id]
+      {:ok, res} = RotateConsoleToken.run(@opts)
+
+      assert res.namespace == "console-ns"
+      refute res.service_updated
+      assert res.restarted == ["console-operator-controller"]
+      assert length(Console.Repo.all(AccessToken.for_user(bot.id))) == 1
+    end
+
+    test "it asks which service when several deploy the chart, and takes one by name" do
+      %{bot: bot, old: old, svc: svc} = setup_console()
+      other = insert(:service, name: "other-controller", namespace: "elsewhere", cluster: Console.Repo.get!(Console.Schema.Cluster, svc.cluster_id),
+        repository: Console.Repo.get!(Console.Schema.GitRepository, svc.repository_id),
+        helm: %{chart: "controller", values: Jason.encode!(%{tokenSecretRef: %{create: false}})})
+
+      assert {:error, msg} = RotateConsoleToken.run(@opts)
+      assert msg =~ "console-operator"
+      assert msg =~ "other-controller"
+      assert length(Console.Repo.all(AccessToken.for_user(bot.id))) == length(old)
+
+      expect(Kube.Utils, :run, fn %Kazan.Request{method: "patch", path: "/api/v1/namespaces/elsewhere/secrets/console-auth-token"} ->
+        {:ok, %CoreV1.Secret{}}
+      end)
+
+      {:ok, res} = RotateConsoleToken.run(service: other.name, rollout: false)
+      assert res.namespace == "elsewhere"
+    end
+
+    test "it updates yaml helm values too, and writes them back as yaml" do
+      %{svc: svc} = setup_console()
+      {:ok, _} = Console.Deployments.Services.update_service(%{
+        helm: %{values: "consoleUrl: https://console\n# the controller's login\ntokenSecretRef:\n  create: true\n  token: old-token\n"}
+      }, svc.id, Console.Services.Users.admin_bot())
+
+      expect(Kube.Utils, :run, fn _ -> {:ok, %CoreV1.Secret{}} end)
+
+      {:ok, res} = RotateConsoleToken.run(rollout: false)
+
+      assert res.service_updated
+      values = refetch(svc).helm.values
+      refute match?({:ok, _}, Jason.decode(values))
+      assert {:ok, %{"consoleUrl" => "https://console", "tokenSecretRef" => %{"create" => true, "token" => token}}} =
+               Console.Utils.Yaml.decode(values)
+      refute token == "old-token"
     end
 
     test "it takes a namespace when there's no service" do
@@ -211,12 +264,13 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
     cluster = insert(:cluster, self: true)
     git = insert(:git_repository, url: "https://github.com/pluralsh/console.git")
 
+    # named like the chart's own release, not like the Plural Cloud setup's; it's found by its chart
     svc = insert(:service,
-      name: "console-controller",
+      name: "console-operator",
       namespace: @ns,
       cluster: cluster,
       repository: git,
-      helm: %{values: Jason.encode!(%{consoleUrl: "https://console", tokenSecretRef: %{create: true, token: "old-token"}})}
+      helm: %{chart: "controller", values: Jason.encode!(%{consoleUrl: "https://console", tokenSecretRef: %{create: true, token: "old-token"}})}
     )
 
     %{bot: bot, svc: svc, old: insert_list(2, :access_token, user: bot)}
