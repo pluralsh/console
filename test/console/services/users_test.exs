@@ -53,6 +53,30 @@ defmodule Console.Services.UsersTest do
     end
   end
 
+  describe "#create_user/2 with sso enabled" do
+    test "invite signup is blocked when plural login is enabled" do
+      invite = insert(:invite)
+
+      old = Console.conf(:plural_login)
+      Application.put_env(:console, :plural_login, true)
+      on_exit(fn -> Application.put_env(:console, :plural_login, old) end)
+
+      {:error, _} = Users.create_user(%{name: "Some user", password: "bogus password"}, invite)
+      refute Users.get_user_by_email(invite.email)
+    end
+
+    test "invite signup is blocked when oidc login is enabled" do
+      invite = insert(:invite)
+
+      old = Console.conf(:oidc_login)
+      Application.put_env(:console, :oidc_login, true)
+      on_exit(fn -> Application.put_env(:console, :oidc_login, old) end)
+
+      {:error, _} = Users.create_user(%{name: "Some user", password: "bogus password"}, invite)
+      refute Users.get_user_by_email(invite.email)
+    end
+  end
+
   describe "#authorize_refresh/1" do
     test "it rotates the refresh token and returns the user with a new one" do
       user = insert(:user)
