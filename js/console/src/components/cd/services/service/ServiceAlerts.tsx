@@ -3,7 +3,7 @@ import { ServiceAlertsDocument } from 'generated/graphql-documents'
 
 import { AlertsTable } from 'components/utils/alerts/AlertsTable'
 import { useFetchPaginatedData } from 'components/utils/table/useFetchPaginatedData'
-
+import { useMemo } from 'react'
 import { mapExistingNodes } from 'utils/graphql'
 import { useServiceContext } from './ServiceDetailsContext'
 
@@ -22,7 +22,10 @@ export function ServiceAlerts() {
     )
   const isLoading = (!data && loading) || serviceLoading
 
-  const alerts = mapExistingNodes(data?.serviceDeployment?.alerts)
+  const alerts = useMemo(
+    () => mapExistingNodes(data?.serviceDeployment?.alerts),
+    [data?.serviceDeployment?.alerts]
+  )
 
   return (
     <AlertsTable

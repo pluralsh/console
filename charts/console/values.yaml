@@ -303,6 +303,11 @@ aiProxy:
         kind: ClusterIssuer
         group: cert-manager.io
   replicaCount: 2
+  # port the nexus container listens on
+  containerPort: 8080
+  service:
+    # port the console-nexus service exposes
+    port: 8080
   image:
     repository: nexus
     tag: ~
@@ -344,7 +349,7 @@ aiProxy:
     targetMemoryUtilizationPercentage: ~
   config:
     server:
-      address: ":8080"
+      # listen address, defaults to ":<aiProxy.containerPort>" when unset
       path: /ext/ai
       readTimeout: "30s"
       idleTimeout: "120s"
@@ -678,7 +683,7 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-send-timeout: '3600'
     nginx.ingress.kubernetes.io/session-cookie-path: /socket
   # kas-dns is used in secrets.yaml to set data.KAS_HOST
-  kas-dns: ~
+  kas_dns: ~
 
 # gatewayApi is used to configure Gateway API HTTPRoute resources (see templates/httproute.yaml)
 gatewayApi:
@@ -729,7 +734,8 @@ externalIngress:
     enabled: true
   # ingressClass is used to set spec.ingressClass for console-external ingress controller
   ingressClass: nginx
-  # hostname acts as the flag to determine if console-external ingress controller is created
+  # hostname acts as the flag to determine if console-external ingress controller is created.  It only serves /ext routes
+  # (agents, webhooks, kas agent tunnels, devbox, ai proxy, observability ingest), so ingress.console_dns can be kept private.
   hostname: ~
 
   # rewrite is not used in any of the templates

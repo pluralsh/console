@@ -98,7 +98,10 @@ export function WorkbenchAlerts() {
     visibleAlertTypes(typeCounts)
   )
   const totalCount = data?.workbench?.alerts?.totalCount
-  const alerts = mapExistingNodes(data?.workbench?.alerts)
+  const alerts = useMemo(
+    () => mapExistingNodes(data?.workbench?.alerts),
+    [data]
+  )
 
   const columns = useMemo(
     () => [

@@ -32,6 +32,22 @@ func TestOpenAIResponsesStreamingErrors(t *testing.T) {
 		router.sendStreamingInitError(recorder, ctx, config, bifrostErr)
 		assertOpenAIResponsesStreamError(t, recorder.Body.String(), message, code)
 	})
+	t.Run("initialization error keeps the 200 status", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		router.sendStreamingInitError(recorder, ctx, config, bifrostErr)
+		require.Equal(t, http.StatusOK, recorder.Code)
+	})
+	t.Run("billing cutoff keeps its 402 status", func(t *testing.T) {
+		status := http.StatusPaymentRequired
+		cutoffMessage := "enable billing to continue using ai"
+		recorder := httptest.NewRecorder()
+		router.sendStreamingInitError(recorder, ctx, config, &schemas.BifrostError{
+			StatusCode: &status,
+			Error:      &schemas.ErrorField{Message: cutoffMessage, Code: &code},
+		})
+		require.Equal(t, http.StatusPaymentRequired, recorder.Code)
+		assertOpenAIResponsesStreamError(t, recorder.Body.String(), cutoffMessage, code)
+	})
 	t.Run("stream error", func(t *testing.T) {
 		recorder := httptest.NewRecorder()
 		stream := make(chan *schemas.BifrostStreamChunk, 1)

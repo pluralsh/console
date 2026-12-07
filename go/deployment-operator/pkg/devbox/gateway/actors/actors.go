@@ -239,9 +239,9 @@ const (
 	maxRetryBackoff = 15 * time.Second
 )
 
-// retryable is an error another attempt can get past: an operation in flight, or Substrate or the worker briefly
+// Retryable is an error another attempt can get past: an operation in flight, or Substrate or the worker briefly
 // unreachable (it can place a restore on a worker that just went away).
-func retryable(err error) bool {
+func Retryable(err error) bool {
 	switch status.Code(err) {
 	case codes.Aborted, codes.Unavailable:
 		return true
@@ -258,7 +258,7 @@ func (c *Client) converge(ctx context.Context, step func() (bool, error)) error 
 		if done {
 			return nil
 		}
-		if err != nil && !retryable(err) {
+		if err != nil && !Retryable(err) {
 			return err
 		}
 		select {
@@ -316,9 +316,16 @@ func transient(s ateapi.ActorState) bool {
 
 // Resume resumes an actor, first finishing a suspend that was interrupted and reverting a crashed actor to its
 // last snapshot. It returns once Substrate accepted the resume; WaitState waits for RUNNING. When no worker has
-// room it keeps trying for capacityWait, which outlasts a warm actor holding a pool's last slot. An actor pinned to
-// a zone instead waits until ctx ends, recorded as demand so the autoscaler starts a worker in that zone.
+// room, an instance waits until ctx ends, recorded as demand (in its zone, when pinned to one) so the autoscaler
+// starts a worker for it; giving up sooner only left the retry to whoever asked next, a viewer ping or a click,
+// while the autoscaler never saw the shortfall. A warm actor keeps trying for capacityWait, which outlasts another
+// warm actor holding a pool's last slot.
 func (c *Client) Resume(ctx context.Context, ref Ref) error {
+	return c.ResumeReverting(ctx, ref, nil)
+}
+
+// ResumeReverting is Resume calling beforeRevert, when not nil, each time before it reverts the actor.
+func (c *Client) ResumeReverting(ctx context.Context, ref Ref, beforeRevert func()) error {
 	var full time.Time
 	var exhausted error
 	zone, waiting := "", false
@@ -343,17 +350,20 @@ func (c *Client) Resume(ctx context.Context, ref Ref) error {
 					zone = zones.OfActor(a)
 				}
 			}
-			if zone != "" && c.demand != nil {
+			// an instance waiting for room is demand the autoscaler can't see otherwise, zoned or not; a warm actor
+			// isn't (the autoscaler ignores those too), and gives up after capacityWait rather than hold a boot
+			instance := !substrate.IsWarmActor(ref.Name)
+			if instance && c.demand != nil {
 				if derr := c.demand.Want(ctx, ref.Atespace, ref.Name, zone); derr == nil {
 					waiting = true
 				}
 			}
-			if zone != "" || time.Since(full) < c.capacityWait {
+			if instance || time.Since(full) < c.capacityWait {
 				return false, status.Error(codes.Aborted, err.Error())
 			}
 			return false, err
 		}
-		if status.Code(err) != codes.FailedPrecondition && !retryable(err) {
+		if status.Code(err) != codes.FailedPrecondition && !Retryable(err) {
 			return false, err
 		}
 		a, gerr := c.GetActor(ctx, ref)
@@ -367,17 +377,20 @@ func (c *Client) Resume(ctx context.Context, ref Ref) error {
 			return true, nil
 		case st == ateapi.ActorState_ACTOR_STATE_SUSPENDING:
 			// a suspend that didn't finish; re-entering it lands the actor SUSPENDED
-			if serr := c.suspendOnce(ctx, ref, false); serr != nil && !retryable(serr) {
+			if serr := c.suspendOnce(ctx, ref, false); serr != nil && !Retryable(serr) {
 				return false, serr
 			}
 			return false, again
 		case st == ateapi.ActorState_ACTOR_STATE_CRASHED, st == ateapi.ActorState_ACTOR_STATE_REVERTING:
 			// a revert that died midway (its node's atelet unreachable, say) stays REVERTING until it's re-entered
-			if rerr := c.Revert(ctx, ref); rerr != nil && !retryable(rerr) {
+			if beforeRevert != nil {
+				beforeRevert()
+			}
+			if rerr := c.Revert(ctx, ref); rerr != nil && !Retryable(rerr) {
 				return false, rerr
 			}
 			return false, again
-		case transient(st), retryable(err):
+		case transient(st), Retryable(err):
 			return false, again
 		}
 		return false, err

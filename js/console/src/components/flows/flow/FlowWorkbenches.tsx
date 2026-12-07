@@ -13,7 +13,7 @@ import {
 import { WorkbenchJobCreateInput } from 'components/workbenches/workbench/WorkbenchJobCreateInput'
 import { useFlowWorkbenchesQuery } from 'generated/graphql'
 import { FlowWorkbenchJobsDocument } from 'generated/graphql-documents'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import styled from 'styled-components'
 import { mapExistingNodes } from 'utils/graphql'
@@ -59,7 +59,10 @@ export function FlowWorkbenches() {
   const workbenches = (workbenchesData?.flow?.workbenches ?? []).filter(
     isNonNullable
   )
-  const jobs = mapExistingNodes(jobsData?.flow?.workbenchJobs)
+  const jobs = useMemo(
+    () => mapExistingNodes(jobsData?.flow?.workbenchJobs),
+    [jobsData]
+  )
 
   useEffect(() => {
     setSidePanelContent(

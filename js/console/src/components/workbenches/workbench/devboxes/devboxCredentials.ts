@@ -15,8 +15,13 @@ import {
 } from 'generated/graphql'
 import { AgentCredentialsDocument } from 'generated/graphql-documents'
 import dayjs from 'dayjs'
-
 import { isNonNullable } from 'utils/isNonNullable'
+import {
+  agentsOf,
+  DevboxBilling,
+  DevboxStartBox,
+  instanceBilling,
+} from './devboxStartForm'
 export const AI_SUBSCRIPTIONS_REL_PATH = 'ai-subscriptions'
 export const AI_SUBSCRIPTIONS_ABS_PATH = `/profile/${AI_SUBSCRIPTIONS_REL_PATH}`
 
@@ -92,16 +97,88 @@ export function useWorkbenchAllowsSubscriptions(
   return !!data?.workbench?.configuration?.devbox?.allowSubscriptionCredentials
 }
 
-// restarts one agent's ACP process on the AI proxy and resumes its threads
-export function useSwitchToProxy() {
+// restarts one agent's ACP process on the AI proxy or the owner's subscription and resumes its threads
+export function useSwitchBilling() {
   const [mutation] = useSetDevboxAgentBillingMutation()
-  return async (instanceId: string, agent: DevboxAgentType) => {
+  return async (
+    instanceId: string,
+    agent: DevboxAgentType,
+    billing: DevboxBilling = 'proxy'
+  ) => {
     await mutation({
       variables: {
         instanceId,
-        attributes: { agent, billing: DevboxBillingMode.Proxy },
+        attributes: {
+          agent,
+          billing:
+            billing === 'subscription'
+              ? DevboxBillingMode.Subscription
+              : DevboxBillingMode.Proxy,
+        },
       },
     })
+  }
+}
+
+// the billing switches an instance's owner can make: subscription-billed agents back to the proxy, and the box's
+// proxy-billed agents onto a linked plan when the workbench allows it
+export function billingSwitches(
+  instance: Parameters<typeof instanceBilling>[0] & {
+    devbox?: Nullable<DevboxStartBox>
+  },
+  linked: DevboxAgentType[],
+  allowed: boolean
+): { agent: DevboxAgentType; to: DevboxBilling }[] {
+  return agentsOf(instance.devbox).flatMap(({ type }) => {
+    const to: Nullable<DevboxBilling> = !AGENT_PROVIDER[type]
+      ? null
+      : instanceBilling(instance, type) === 'subscription'
+        ? 'proxy'
+        : allowed && linked.includes(type)
+          ? 'subscription'
+          : null
+    return to ? [{ agent: type, to }] : []
+  })
+}
+
+// agents the owner could run on their own plan but hasn't linked one for: the workbench allows it, and the agent runs
+// on the proxy now.  (Ones they have linked get a plain switch, see billingSwitches.)
+export function attachablePlans(
+  instance: Parameters<typeof billingSwitches>[0],
+  linked: DevboxAgentType[],
+  allowed: boolean
+): DevboxAgentType[] {
+  if (!allowed) return []
+  return agentsOf(instance.devbox).flatMap(({ type }) =>
+    AGENT_PROVIDER[type] &&
+    instanceBilling(instance, type) !== 'subscription' &&
+    !linked.includes(type)
+      ? [type]
+      : []
+  )
+}
+
+// The start form's one "use my personal subscriptions" switch: which of the box's agents it puts on the owner's own
+// plans (those with a linked plan), which stay on the AI proxy (no plan linked), and whether it starts on (a linked
+// plan is marked default).
+export function personalPlans(
+  box: Parameters<typeof agentsOf>[0],
+  credentials: AgentCredential[]
+): {
+  covered: DevboxAgentType[]
+  uncovered: DevboxAgentType[]
+  defaultOn: boolean
+} {
+  const linked = linkedAgentsFrom(credentials)
+  const defaults = defaultBillingFrom(credentials)
+  const agents = agentsOf(box)
+    .map(({ type }) => type)
+    .filter((type) => AGENT_PROVIDER[type])
+  const covered = agents.filter((a) => linked.includes(a))
+  return {
+    covered,
+    uncovered: agents.filter((a) => !linked.includes(a)),
+    defaultOn: covered.some((a) => defaults[a] === 'subscription'),
   }
 }
 

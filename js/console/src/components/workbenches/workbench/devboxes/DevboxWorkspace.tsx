@@ -5,7 +5,7 @@ import {
   useDevboxInstanceQuery,
   useWorkbenchDevboxInstancesQuery,
 } from 'generated/graphql'
-
+import { useEffect } from 'react'
 import {
   Navigate,
   useOutletContext,
@@ -17,6 +17,7 @@ import {
   getWorkbenchDevboxStartAbsPath,
   WORKBENCH_DEVBOX_INSTANCE_PARAM_ID,
   WORKBENCH_DEVBOX_NEW_QUERY_PARAM,
+  WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
 import { mapExistingNodes } from 'utils/graphql'
@@ -31,8 +32,12 @@ import {
   useDevboxPanelAutoOpen,
 } from './DevboxControlPanel'
 
-const WIDE_PANEL_TABS = new Set<DevboxPanelTab>(['terminal', 'browser'])
 import { isInstanceTerminal } from './devboxIdle'
+import {
+  forgetDevboxInstance,
+  lastDevboxInstance,
+  rememberDevboxInstance,
+} from './devboxLastInstance'
 import { DevboxInstanceView } from './DevboxInstanceView'
 import { DevboxNewInstance } from './DevboxNewInstance'
 import { useDevboxTimelineStore } from './useDevboxTimeline'
@@ -43,8 +48,11 @@ import {
   sortInstances,
 } from './DevboxSessionsSidebar'
 
-// the devboxes tab: opens the instance the switcher would list first, if any is
-// still live, unless the user asked to start a new one
+const WIDE_PANEL_TABS = new Set<DevboxPanelTab>(['terminal', 'browser'])
+
+// the devboxes tab: reopens the instance (and thread) last open here, else the
+// one the switcher would list first, if still live, unless the user asked to
+// start a new one
 export function DevboxWorkspace() {
   const { workbenchId } = useOutletContext<WorkbenchOutletContext>()
 
@@ -73,6 +81,11 @@ export function DevboxWorkspace() {
 export function DevboxInstancePage() {
   const { workbenchId, workbench } = useOutletContext<WorkbenchOutletContext>()
   const instanceId = useParams()[WORKBENCH_DEVBOX_INSTANCE_PARAM_ID] ?? ''
+  const threadId = useSearchParams()[0].get(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM)
+  useEffect(() => {
+    if (instanceId)
+      rememberDevboxInstance(workbenchId, { instanceId, threadId })
+  }, [workbenchId, instanceId, threadId])
   const { data } = useDevboxInstanceQuery({
     variables: { id: instanceId },
     skip: !instanceId,
@@ -126,17 +139,40 @@ export function DevboxInstancePage() {
   )
 }
 
-function DevboxLanding({ workbenchId }: { workbenchId: string }) {
+export function DevboxLanding({ workbenchId }: { workbenchId: string }) {
   const [params] = useSearchParams()
   const creating = params.has(WORKBENCH_DEVBOX_NEW_QUERY_PARAM)
+  const last = lastDevboxInstance(workbenchId)
   const { data, error } = useWorkbenchDevboxInstancesQuery({
     variables: { id: workbenchId, first: DEVBOX_SWITCHER_PAGE_SIZE },
     skip: !workbenchId || creating,
     fetchPolicy: 'cache-and-network',
   })
+  const instances = sortInstances(
+    mapExistingNodes(data?.workbench?.devboxInstances)
+  )
+  // the last instance may be older than the switcher's first page
+  const listed = last && instances.find((i) => i.id === last.instanceId)
+  const lookup = useDevboxInstanceQuery({
+    variables: { id: last?.instanceId ?? '' },
+    skip: creating || !data || !last || !!listed,
+    fetchPolicy: 'cache-first',
+  })
+  const remembered = listed ?? lookup.data?.devboxInstance
+  const lastLive = !!remembered && !isInstanceTerminal(remembered.status)
+  // ended, or gone (deleted, or no longer readable): forget it
+  const lastGone =
+    !!last &&
+    !!data &&
+    !lastLive &&
+    (!!listed || lookup.called) &&
+    !lookup.loading
+  useEffect(() => {
+    if (lastGone) forgetDevboxInstance(workbenchId)
+  }, [lastGone, workbenchId])
 
   if (creating || error) return <DevboxNewInstance workbenchId={workbenchId} />
-  if (!data)
+  if (!data || (last && !listed && lookup.loading))
     return (
       <PaddedSC>
         <RectangleSkeleton
@@ -146,9 +182,18 @@ function DevboxLanding({ workbenchId }: { workbenchId: string }) {
       </PaddedSC>
     )
 
-  const live = sortInstances(
-    mapExistingNodes(data.workbench?.devboxInstances)
-  ).find((i) => !isInstanceTerminal(i.status))
+  if (last && lastLive)
+    return (
+      <Navigate
+        replace
+        to={getWorkbenchDevboxInstanceAbsPath({
+          workbenchId,
+          instanceId: last.instanceId,
+          threadId: last.threadId,
+        })}
+      />
+    )
+  const live = instances.find((i) => !isInstanceTerminal(i.status))
   return live ? (
     <Navigate
       replace

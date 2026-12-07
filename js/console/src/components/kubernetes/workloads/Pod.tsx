@@ -13,7 +13,7 @@ import { PodMetrics } from 'components/cd/cluster/pod/PodMetrics'
 
 import { GqlError } from 'components/utils/Alert'
 
-import { ReactElement, useState } from 'react'
+import { ReactElement, useMemo, useState } from 'react'
 import {
   Outlet,
   useNavigate,
@@ -296,10 +296,13 @@ export function PodLogs(): ReactElement<any> {
       (query.state.data?.pages?.length ?? 0) > 1 ? false : 30_000,
   })
 
-  const logs =
-    data?.pages.flatMap((page) =>
-      page.logs.map((line) => line.content || '').reverse()
-    ) ?? []
+  const logs = useMemo(
+    () =>
+      data?.pages.flatMap((page) =>
+        page.logs.map((line) => line.content || '').reverse()
+      ) ?? [],
+    [data?.pages]
+  )
   const latestPage = data?.pages.at(-1)
   const isTerminallyTruncated =
     latestPage?.info.truncated && !latestPage.info.hasMore

@@ -2,6 +2,9 @@ package agents
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -97,6 +100,9 @@ func (m *Manager) applyUpdateLocked(c *agentConn, sid string, update acp.Object)
 			}
 			if m.applyEntityLocked(s, ch) {
 				m.markDirtyLocked(s)
+			}
+			if ch.EntityType == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL {
+				m.metaTerminalLocked(s, ch.EntityID, update)
 			}
 			if ch.EntityType == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL && ch.Complete {
 				m.spawnerDoneLocked(s, ch.EntityID)
@@ -221,6 +227,7 @@ func (m *Manager) markDirtyLocked(s *session) {
 // applyEntityLocked applies a chunk or patch and reports whether it started a new entity (which changes the
 // session's entity count).
 func (m *Manager) applyEntityLocked(s *session, ch acp.Change) bool {
+	m.externalizeImagesLocked(&ch)
 	now := m.clock.Now()
 	e, created := s.store.Apply(ch, now)
 	op := devboxv1.DeltaOp_DELTA_OP_PATCH
@@ -385,7 +392,7 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 			stop := "end_turn"
 			switch state {
 			case acp.StatusFailed:
-				stop = "error"
+				stop = stopReasonError
 			case "stopped":
 				stop = "cancelled"
 			}
@@ -537,4 +544,56 @@ func mergeConfigOptions(cur []*cfgOption, reported []any) []*cfgOption {
 		}
 	}
 	return out
+}
+
+// ImagesDir is where inline images in agent updates are saved, under the home: the transcript links them (see
+// acp.ExternalizeImages) rather than carrying their bytes.
+const ImagesDir = ".devbox/images"
+
+// externalizeImagesLocked moves a change's inline images out to files under ImagesDir, from both the entity patch
+// and the live delta's payload, and writes them off the lock: a home that hangs mustn't hold up every session.
+func (m *Manager) externalizeImagesLocked(ch *acp.Change) {
+	if m.opts.Home == "" {
+		return
+	}
+	dir := filepath.Join(m.opts.Home, ImagesDir)
+	saved := acp.ExternalizeImages(ch.Patch, dir)
+	saved = append(saved, acp.ExternalizeImages(ch.Payload, dir)...)
+	if len(saved) == 0 {
+		return
+	}
+	go func() {
+		if err := saveImages(dir, saved); err != nil {
+			m.log.Warn("save transcript images", "err", err)
+		}
+	}()
+}
+
+// saveImages writes images not already there, each named by its content's hash, through a temp file so a reader
+// never sees one half written.
+func saveImages(dir string, images []acp.SavedImage) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for _, img := range images {
+		path := filepath.Join(dir, img.Name)
+		if _, err := os.Stat(path); err == nil {
+			continue
+		}
+		tmp, err := os.CreateTemp(dir, ".tmp-*")
+		if err != nil {
+			return err
+		}
+		_, werr := tmp.Write(img.Data)
+		cerr := tmp.Close()
+		if werr != nil || cerr != nil {
+			_ = os.Remove(tmp.Name())
+			return errors.Join(werr, cerr)
+		}
+		if err := os.Rename(tmp.Name(), path); err != nil {
+			_ = os.Remove(tmp.Name())
+			return err
+		}
+	}
+	return nil
 }

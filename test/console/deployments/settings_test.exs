@@ -185,6 +185,37 @@ defmodule Console.Deployments.SettingsTest do
       assert_receive {:event, %PubSub.AgentMigrationCreated{item: %{id: ^id}}}
     end
 
+    test "it announces the migration only after the settings commit" do
+      admin = admin_user()
+      insert(:deployment_settings)
+      template = "{% if cluster.handle == \"mgmt\" %}\nimage:\n  tag: test\n{% endif %}\n"
+
+      stub(PubSub.Broadcaster, :notify, fn
+        %PubSub.AgentMigrationCreated{} = event ->
+          refute Console.Repo.in_transaction?()
+          assert Settings.fetch_consistent().agent_helm_values_templateable
+          call_original(PubSub.Broadcaster, :notify, [event])
+
+        event ->
+          call_original(PubSub.Broadcaster, :notify, [event])
+      end)
+
+      {:ok, updated} = Settings.update(%{agent_helm_values: template, agent_helm_values_templateable: true}, admin)
+
+      assert updated.agent_helm_values_templateable
+      [%{id: id}] = Console.Repo.all(Console.Schema.AgentMigration)
+      assert_receive {:event, %PubSub.AgentMigrationCreated{item: %{id: ^id}}}
+    end
+
+    test "it doesn't announce a migration if the update fails" do
+      insert(:deployment_settings)
+      reject(PubSub.Broadcaster, :notify, 1)
+
+      {:error, _} = Settings.update(%{agent_helm_values: "bogus: values"}, insert(:user))
+
+      assert Console.Repo.all(Console.Schema.AgentMigration) == []
+    end
+
     test "non admins cannot update" do
       user = insert(:user)
       insert(:deployment_settings)
@@ -204,6 +235,21 @@ defmodule Console.Deployments.SettingsTest do
 
       [migration] = Console.Repo.all(Console.Schema.AgentMigration)
       assert migration.ref == update.agent_version
+    end
+
+    test "it announces the migration only after the agent version commits" do
+      insert(:user, bot_name: "console", roles: %{admin: true})
+      insert(:deployment_settings)
+
+      expect(PubSub.Broadcaster, :notify, fn %PubSub.AgentMigrationCreated{} = event ->
+        refute Console.Repo.in_transaction?()
+        call_original(PubSub.Broadcaster, :notify, [event])
+      end)
+
+      {:ok, update} = Settings.migrate_agents()
+
+      assert_receive {:event, %PubSub.AgentMigrationCreated{item: %{ref: ref}}}
+      assert ref == update.agent_version
     end
 
     test "if the agent has already been migrated, it won't go again" do

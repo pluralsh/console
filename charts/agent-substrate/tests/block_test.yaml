@@ -197,6 +197,12 @@ tests:
             mountPath: /var/lib/kubelet
             mountPropagation: HostToContainer
       - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: dev
+            mountPath: /dev
+            mountPropagation: HostToContainer
+      - contains:
           path: spec.template.spec.containers[0].args
           content: --kubelet-root=/var/lib/kubelet
       - equal:

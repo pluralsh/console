@@ -113,8 +113,8 @@ defmodule Console.Deployments.SentinelTest do
       assert refetch(sentinel).last_run_at
       assert_receive {:event, %PubSub.SentinelRunCreated{item: ^run}}
 
-      run_id = run.id
-      assert_receive {:telemetry, @run_event, %{count: 1}, %{status: :pending, sentinel_run_id: ^run_id}}
+      {run_id, name} = {run.id, sentinel.name}
+      assert_receive {:telemetry, @run_event, %{count: 1}, %{status: :pending, sentinel_run_id: ^run_id, sentinel: ^name}}
     end
 
     test "project readers can run a sentinel" do
@@ -226,9 +226,9 @@ defmodule Console.Deployments.SentinelTest do
       assert MapSet.new(received_ids)
              |> MapSet.equal?(job_ids)
 
-      run_id = run.id
+      {run_id, name} = {run.id, sentinel.name}
       handles = for _ <- 1..3 do
-        assert_receive {:telemetry, @job_event, %{count: 1}, %{status: :pending, sentinel_run_id: ^run_id, cluster: handle}}
+        assert_receive {:telemetry, @job_event, %{count: 1}, %{status: :pending, sentinel_run_id: ^run_id, cluster: handle, sentinel: ^name}}
         handle
       end
 
@@ -272,8 +272,8 @@ defmodule Console.Deployments.SentinelTest do
 
       assert_receive {:event, %PubSub.SentinelRunJobUpdated{item: ^updated}}
 
-      {run_id, handle} = {job.sentinel_run_id, cluster.handle}
-      assert_receive {:telemetry, @job_event, %{count: 1}, %{status: :success, sentinel_run_id: ^run_id, cluster: ^handle}}
+      {run_id, handle, name} = {job.sentinel_run_id, cluster.handle, job.sentinel_run.sentinel.name}
+      assert_receive {:telemetry, @job_event, %{count: 1}, %{status: :success, sentinel_run_id: ^run_id, cluster: ^handle, sentinel: ^name}}
 
       {:error, _} = Sentinels.update_sentinel_job(%{status: :success}, job.id, insert(:cluster))
     end
@@ -302,8 +302,8 @@ defmodule Console.Deployments.SentinelTest do
       assert_receive {:event, %PubSub.SentinelRunUpdated{item: updated}}
       assert updated.id == run.id
 
-      {run_id, fine_id} = {run.id, fine.id}
-      assert_receive {:telemetry, @run_event, %{count: 1}, %{status: :failed, sentinel_run_id: ^run_id}}
+      {run_id, fine_id, name} = {run.id, fine.id, run.sentinel.name}
+      assert_receive {:telemetry, @run_event, %{count: 1}, %{status: :failed, sentinel_run_id: ^run_id, sentinel: ^name}}
       refute_receive {:telemetry, @run_event, _, %{sentinel_run_id: ^fine_id}}
     end
   end

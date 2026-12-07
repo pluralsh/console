@@ -1,0 +1,35 @@
+# Every optional component on at once (the EKS reference values plus the block, ZeroFS and JuiceFS home drivers,
+# embedded RustFS, the microvm SandboxConfig and its asset staging Job), so the static checks, including that every
+# container requests CPU and memory (hack/check-resources.sh), cover what the other sets leave off. Not a deployment.
+clusterSize: size10
+
+otel:
+  endpoint: http://otel-collector.observability.svc:4317
+
+apiServer:
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/ate-api-server
+
+atelet:
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/atelet
+
+devboxes:
+  enabled: true
+
+block:
+  enabled: true
+zerofs:
+  enabled: true
+juicefs:
+  enabled: true
+rustfs:
+  enabled: true
+
+sandboxConfigs:
+  microvm:
+    enabled: true
+assetStaging:
+  enabled: true

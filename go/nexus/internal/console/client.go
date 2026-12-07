@@ -151,9 +151,36 @@ func (c *client) ProxyAuthentication(ctx context.Context, token string) (bool, e
 		return false, fmt.Errorf("ProxyAuthentication failed: %w", err)
 	}
 
+	if reason := resp.GetPaymentRequired(); reason != "" {
+		paymentRequired := &PaymentRequiredError{Reason: reason, Providers: resp.GetPaymentRequiredProviders()}
+		c.logger.Debug("ProxyAuthentication payment required",
+			zap.String("reason", reason),
+			zap.Strings("providers", paymentRequired.Providers),
+		)
+
+		// a per-provider cutoff still authenticates the token: it's enforced once the provider
+		// serving the request is known
+		if paymentRequired.PerProvider() {
+			return resp.Authenticated, paymentRequired
+		}
+		return false, paymentRequired
+	}
+
 	c.logger.Debug("ProxyAuthentication succeeded", zap.Bool("authenticated", resp.Authenticated))
 
 	return resp.Authenticated, nil
+}
+
+// MeterAiUsage reports aggregated token usage to Console for billing
+func (c *client) MeterAiUsage(ctx context.Context, id string, usages []*pb.AiUsage) error {
+	ctx, cancel := context.WithTimeout(ctx, c.config.RequestTimeout)
+	defer cancel()
+
+	if _, err := c.grpcClient.MeterAiUsage(ctx, &pb.MeterAiUsageRequest{Id: id, Usages: usages}); err != nil {
+		return fmt.Errorf("MeterAiUsage failed: %w", err)
+	}
+
+	return nil
 }
 
 // IsConnected checks if the connection is still alive

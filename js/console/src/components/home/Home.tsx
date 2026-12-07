@@ -19,8 +19,8 @@ import {
   VersionCompliance,
 } from 'generated/graphql.ts'
 import { ClustersDocument } from 'generated/graphql-documents'
-import { useMemo, useState } from 'react'
-import { Navigate, useSearchParams } from 'react-router-dom'
+import { useState } from 'react'
+import { Navigate } from 'react-router-dom'
 import { FLOWS_ABS_PATH } from 'routes/flowRoutesConsts'
 import styled, { useTheme } from 'styled-components'
 import { mapExistingNodes } from 'utils/graphql.ts'
@@ -45,26 +45,37 @@ import {
 } from './GettingStarted.tsx'
 import { Body1BoldP } from 'components/utils/typography/Text.tsx'
 import { CloudSetupChecklist } from 'components/cloud-setup/CloudSetupChecklist.tsx'
-import { useCloudSetupState } from 'components/cloud-setup/cloudSetupSteps.tsx'
-import { INSTALLATION_ID_PARAM } from 'components/cloud-setup/steps/scm-setup/GitHubSetupStep.tsx'
+import {
+  useCloudSetupState,
+  useWebhookPendingFlag,
+} from 'components/cloud-setup/cloudSetupSteps.tsx'
 
 const breadcrumbs: Breadcrumb[] = [{ label: 'home', url: '/' }]
+
+// Plural Cloud setup lives in a card on the clusters Home, so that view shows until the cloud is connected
+// (whatever the user's homepage), and while the webhook step that follows connecting source control is
+// unfinished, so a Flows or Workbenches homepage doesn't redirect it away.
+export const showsCloudSetup = ({
+  isCloud,
+  cloudConnected,
+  webhookPending,
+}: {
+  isCloud: boolean
+  cloudConnected: boolean
+  webhookPending: boolean
+}) => isCloud && (!cloudConnected || webhookPending)
 
 export function Home() {
   const { me } = useLogin()
   const isDeveloperPersona = useIsDeveloperPersona()
   const { isCloud, cloudConnected } = useCloudSetupState()
-  const [params] = useSearchParams()
-  const returningFromGitHub = !!params.get(INSTALLATION_ID_PARAM)
+  const [webhookPending] = useWebhookPendingFlag()
   const homepage =
     isDeveloperPersona || me?.homepage === Homepage.Flows
       ? Homepage.Flows
       : me?.homepage
 
-  // Plural Cloud setup lives in a card on the clusters Home, so show that view
-  // until the cloud is connected (whatever the user's homepage), and when the
-  // GitHub app install redirects back to finish registering the app.
-  if (isCloud && (!cloudConnected || returningFromGitHub))
+  if (showsCloudSetup({ isCloud, cloudConnected, webhookPending }))
     return <HomeClusters />
   if (homepage === Homepage.Flows)
     return (
@@ -81,8 +92,6 @@ function HomeClusters() {
   const { borders } = useTheme()
   const { configuration } = useLogin()
   const { isCloud, cloudConnected } = useCloudSetupState()
-  const [params] = useSearchParams()
-  const returningFromGitHub = !!params.get(INSTALLATION_ID_PARAM)
   const projectId = useProjectId()
   useSetBreadcrumbs(breadcrumbs)
   const onboarded = useOnboarded()
@@ -148,17 +157,11 @@ function HomeClusters() {
     fetchPolicy: 'cache-and-network',
   })
 
-  const { aggregatedHealthScores, aggregatedUpgradeStats, heatmapList } =
-    useMemo(() => {
-      const clusters = mapExistingNodes(healthScoresData?.clusters)
-      return {
-        aggregatedHealthScores: aggregateHealthScoreStats(clusters),
-        aggregatedUpgradeStats: aggregateUpgradeStats(
-          upgradeData?.upgradeStatistics ?? {}
-        ),
-        heatmapList: clusters,
-      }
-    }, [healthScoresData?.clusters, upgradeData?.upgradeStatistics])
+  const heatmapList = mapExistingNodes(healthScoresData?.clusters)
+  const aggregatedHealthScores = aggregateHealthScoreStats(heatmapList)
+  const aggregatedUpgradeStats = aggregateUpgradeStats(
+    upgradeData?.upgradeStatistics ?? {}
+  )
 
   const isLoading = !tableData && tableLoading
   const noClustersYet =
@@ -241,11 +244,8 @@ function HomeClusters() {
           )}
         </WidthLimiterSC>
       </TableSectionSC>
-      {/* don't stack the welcome popup on top of unfinished cloud setup,
-          including while finishing a GitHub app install */}
-      {!onboarded && !(isCloud && (!cloudConnected || returningFromGitHub)) && (
-        <GettingStartedPopup />
-      )}
+      {/* don't stack the welcome popup on top of unfinished cloud setup */}
+      {!onboarded && !(isCloud && !cloudConnected) && <GettingStartedPopup />}
     </Flex>
   )
 }

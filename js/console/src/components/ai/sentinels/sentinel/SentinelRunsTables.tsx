@@ -17,7 +17,7 @@ import {
   useSentinelRunsQuery,
 } from 'generated/graphql'
 import { SentinelRunsDocument } from 'generated/graphql-documents'
-
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { AI_SENTINELS_RUNS_REL_PATH } from 'routes/aiRoutesConsts'
 import { fromNow } from 'utils/datetime'
@@ -45,8 +45,12 @@ export function SentinelRunsTables({ id }: { id: string }) {
 
   const historicalRunsLoading = !data && loading
 
-  const historicalRuns = mapExistingNodes(data?.sentinel?.runs).filter(
-    (run) => run.id !== latestRun?.id
+  const historicalRuns = useMemo(
+    () =>
+      mapExistingNodes(data?.sentinel?.runs).filter(
+        (run) => run.id !== latestRun?.id
+      ),
+    [data?.sentinel?.runs, latestRun?.id]
   )
   const numHistoricalRuns = historicalRuns?.length ?? 0
 

@@ -2,6 +2,7 @@ defmodule Console.Deployments.Sentinels do
   use Console.Services.Base
   import Console.Deployments.Policies
   import Console.Prom.Plugin, only: [metric_scope: 1]
+  import Ecto.Query, only: [from: 2]
   alias Console.Schema.{
     User,
     Sentinel,
@@ -147,7 +148,8 @@ defmodule Console.Deployments.Sentinels do
   end
 
   @spec spawn_jobs(SentinelRun.t, binary) :: {:ok, integer} | error
-  def spawn_jobs(%SentinelRun{id: id, checks: [_ | _] = checks}, check_name) do
+  def spawn_jobs(%SentinelRun{id: id, checks: [_ | _] = checks} = run, check_name) do
+    sentinel = sentinel_name(run)
     with %SentinelCheck{
            type: :integration_test,
            configuration: %SentinelCheck.CheckConfiguration{integration_test: test}
@@ -181,7 +183,7 @@ defmodule Console.Deployments.Sentinels do
             :telemetry.execute(
               metric_scope(:sentinel_run_job),
               %{count: 1},
-              %{status: :pending, sentinel_run_id: id, cluster: cluster.handle}
+              %{status: :pending, sentinel_run_id: id, cluster: cluster.handle, sentinel: sentinel}
             )
           end
         end)
@@ -236,7 +238,8 @@ defmodule Console.Deployments.Sentinels do
 
   @doc """
   Increments the sentinel run or run job status counter if `result` moved the record out of the status of `previous`,
-  merging `metadata` into the telemetry event (eg the cluster handle for run jobs)
+  merging `metadata` into the telemetry event (eg the cluster handle for run jobs).  The event is always tagged with
+  the owning sentinel's name.
   """
   @spec record_status({:ok, SentinelRun.t | SentinelRunJob.t} | error, SentinelRun.t | SentinelRunJob.t | nil, map) ::
     {:ok, SentinelRun.t | SentinelRunJob.t} | error
@@ -248,12 +251,25 @@ defmodule Console.Deployments.Sentinels do
         :telemetry.execute(
           status_scope(record),
           %{count: 1},
-          Map.merge(metadata, %{status: status, sentinel_run_id: run_id(record)})
+          metadata
+          |> Map.put_new_lazy(:sentinel, fn -> sentinel_name(record) end)
+          |> Map.merge(%{status: status, sentinel_run_id: run_id(record)})
         )
     end
     result
   end
   def record_status(pass, _, _), do: pass
+
+  defp sentinel_name(%SentinelRun{sentinel: %Sentinel{name: name}}), do: name
+  defp sentinel_name(record) do
+    run_id = run_id(record)
+    Repo.one(
+      from s in Sentinel,
+        join: r in SentinelRun, on: r.sentinel_id == s.id,
+        where: r.id == ^run_id,
+        select: s.name
+    )
+  end
 
   defp status_scope(%SentinelRun{}), do: metric_scope(:sentinel_run)
   defp status_scope(%SentinelRunJob{}), do: metric_scope(:sentinel_run_job)

@@ -66,6 +66,7 @@ service Daemon {
   rpc CreateThread(CreateThreadRequest) returns (ThreadResponse);
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
   rpc ImportThread(ImportThreadRequest) returns (ThreadResponse);
+  rpc SeedAgentSession(SeedAgentSessionRequest) returns (SeedAgentSessionResponse);
   rpc ResumeThread(ResumeThreadRequest) returns (ThreadResponse);
   rpc CloseThread(ThreadActionRequest) returns (ThreadResponse);
   rpc DeleteThread(ThreadActionRequest) returns (DeleteThreadResponse);

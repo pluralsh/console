@@ -27,18 +27,28 @@ defmodule Console.Devboxes.Control do
   @doc "Installs a refreshed subscription credential bundle on a running instance"
   @callback push_credential(instance, credential :: map) :: result
 
-  @doc "`session/new`; resolves to `{:ok, %{session_id: binary}}`"
+  @doc """
+  `session/new`, with an optional first prompt (`opts.prompt`, content blocks, and `opts.prompt_id`).  Resolves to
+  `{:ok, %{session_id, background, prompt_accepted}}`: a box that starts threads in the background answers before
+  the session exists (no `session_id`, `background: true`) with the first prompt queued (`prompt_accepted`); an
+  older one answers with the session, and the first prompt is sent after it (a failure there is `prompt_error`).
+  """
   @callback create_thread(instance, thread, opts :: map) :: result
   @doc "The agents' own `session/list`; resolves to `{:ok, [%{agent, session_id, title, cwd, updated_at}]}`"
   @callback list_sessions(instance) :: result
   @callback import_thread(instance, thread) :: result
+  @doc "Plants an agent-run session archive into the instance's agent store. `attrs` is `%{agent, session_url, cwd}`"
+  @callback seed_agent_session(instance, attrs :: map) :: result
   @callback resume_thread(instance, thread) :: result
   @callback close_thread(instance, thread) :: result
   @callback delete_thread(instance, thread) :: result
   @doc "`session/fork`; resolves to `{:ok, %{session_id: binary}}`"
   @callback fork_thread(instance, source :: thread, target :: thread) :: result
-  @doc "`session/prompt`; `attachments` are `%{name, mime_type, data}` files the daemon writes into the box"
-  @callback send_prompt(instance, thread, prompt :: [map], attachments :: [map]) :: result
+  @doc """
+  `session/prompt`; `attachments` are `%{name, mime_type, data}` files the daemon writes into the box.  A `prompt_id`
+  in `opts` makes a resend idempotent (the daemon drops a prompt id it already took); one is generated otherwise.
+  """
+  @callback send_prompt(instance, thread, prompt :: [map], attachments :: [map], opts :: keyword) :: result
   @callback cancel_prompt(instance, thread) :: result
   @doc "Edits (`:edit`, with `text`), drops (`:cancel`) or promotes (`:send_now`) a held prompt; resolves to `{:ok, %{updated, queued_prompts}}`"
   @callback update_queued_prompt(instance, thread, prompt_id :: binary, action :: :edit | :cancel | :send_now, text :: binary | nil) :: result
@@ -94,11 +104,12 @@ defmodule Console.Devboxes.Control do
     create_thread: 3,
     list_sessions: 1,
     import_thread: 2,
+    seed_agent_session: 2,
     resume_thread: 2,
     close_thread: 2,
     delete_thread: 2,
     fork_thread: 3,
-    send_prompt: 4,
+    send_prompt: 5,
     cancel_prompt: 2,
     update_queued_prompt: 5,
     set_config_option: 4,

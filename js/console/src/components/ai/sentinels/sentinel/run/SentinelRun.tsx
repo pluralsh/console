@@ -17,7 +17,7 @@ import {
   useSentinelRunQuery,
 } from 'generated/graphql'
 import { groupBy } from 'lodash'
-
+import { useMemo } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   AI_SENTINELS_RUNS_PARAM_RUN_ID,
@@ -67,14 +67,16 @@ export function SentinelRun() {
   const sentinelRunLoading = !data && loading
   const run = data?.sentinelRun
 
-  const groupedResults = groupBy(run?.results, 'name')
-
-  const tableData: SentinelCheckWithResult[] =
-    run?.checks?.filter(isNonNullable).map((check) => ({
-      runId: run.id,
-      check,
-      result: groupedResults[check.name]?.[0],
-    })) ?? []
+  const tableData: SentinelCheckWithResult[] = useMemo(() => {
+    const groupedResults = groupBy(run?.results, 'name')
+    return (
+      run?.checks?.filter(isNonNullable).map((check) => ({
+        runId: run.id,
+        check,
+        result: groupedResults[check.name]?.[0],
+      })) ?? []
+    )
+  }, [run])
 
   const numErrors =
     run?.results?.filter(

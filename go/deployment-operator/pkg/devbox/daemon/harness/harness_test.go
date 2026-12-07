@@ -154,6 +154,47 @@ func TestClaudeSubscriptionIgnoresProxyModels(t *testing.T) {
 	envIs(t, spec.Env, "ANTHROPIC_MODEL", "opus")
 }
 
+// A box started on the proxy names its model as the proxy does, which a Claude plan rejects; it keeps its tier.
+func TestClaudeSubscriptionMapsProxyBootModel(t *testing.T) {
+	launch := &devboxv1.AgentLaunch{Agent: devboxv1.AgentType_AGENT_TYPE_CLAUDE, Billing: devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION}
+	for boot, want := range map[string]string{
+		"anthropic/claude-sonnet-5-5": "sonnet",
+		"anthropic/claude-opus-5-5":   "opus",
+		"claude-haiku-5-5":            "haiku",
+		"vertex/some-other-model":     "",
+	} {
+		spec, err := testConfig(t).Spec(launch, proxyEndpoints, boot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		envIs(t, spec.Env, "ANTHROPIC_MODEL", want)
+		if spec.BootModel != want {
+			t.Errorf("BootModel for %q = %q, want %q", boot, spec.BootModel, want)
+		}
+	}
+}
+
+func TestCodexSubscriptionMapsProxyBootModel(t *testing.T) {
+	launch := &devboxv1.AgentLaunch{Agent: devboxv1.AgentType_AGENT_TYPE_CODEX, Billing: devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION}
+	c := testConfig(t)
+	if _, err := c.Spec(launch, proxyEndpoints, "openai/gpt-5"); err != nil {
+		t.Fatal(err)
+	}
+	if got := codexConfig(t, c)["model"]; got != "gpt-5" {
+		t.Errorf("model = %v, want the bare model a ChatGPT plan knows", got)
+	}
+}
+
+// "default" is Claude Code's ACP alias for the account's own default model, not a model id the API knows
+func TestClaudeDefaultAliasLeavesModelUnset(t *testing.T) {
+	launch := &devboxv1.AgentLaunch{Agent: devboxv1.AgentType_AGENT_TYPE_CLAUDE, Billing: devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION}
+	spec, err := testConfig(t).Spec(launch, proxyEndpoints, "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	envIs(t, spec.Env, "ANTHROPIC_MODEL", "")
+}
+
 func TestCodexDefaultsToProxyModel(t *testing.T) {
 	launch := &devboxv1.AgentLaunch{
 		Agent:       devboxv1.AgentType_AGENT_TYPE_CODEX,
@@ -302,17 +343,22 @@ func TestCodexProxyLivesInConfig(t *testing.T) {
 		t.Errorf("user settings dropped: %v", cfg)
 	}
 
-	// the owner's plan takes the provider back out, keeping the user's settings
+	// the owner's plan points the same provider at ChatGPT (Codex threads can't change provider, so they resume
+	// across a billing switch) without WebSockets, which egress refuses; the proxy catalog goes
 	launch.Billing = devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION
 	if _, err := c.Spec(launch, proxyEndpoints, ""); err != nil {
 		t.Fatal(err)
 	}
 	cfg = codexConfig(t, c)
-	if _, ok := cfg["model_provider"]; ok || cfg["cli_auth_credentials_store"] != "file" {
+	providers, _ := cfg["model_providers"].(map[string]any)
+	provider, _ = providers["plural"].(map[string]any)
+	if cfg["model_provider"] != "plural" || cfg["cli_auth_credentials_store"] != "file" ||
+		provider["base_url"] != "https://chatgpt.com/backend-api/codex" || provider["requires_openai_auth"] != true ||
+		provider["supports_websockets"] != false || provider["env_key"] != nil {
 		t.Errorf("subscription config = %v", cfg)
 	}
-	if providers, ok := cfg["model_providers"]; ok {
-		t.Errorf("proxy provider left behind: %v", providers)
+	if _, ok := cfg["model_catalog_json"]; ok {
+		t.Errorf("proxy catalog left behind: %v", cfg)
 	}
 	if cfg["approval_policy"] != "never" {
 		t.Errorf("user settings dropped: %v", cfg)

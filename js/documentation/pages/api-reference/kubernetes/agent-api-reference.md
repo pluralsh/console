@@ -292,7 +292,7 @@ _Appears in:_
 | `scmConnection` _string_ | ScmConnection is the name of an ScmConnection in Console to use for git operations on agent runs using this runtime.<br />This should match the name of an existing ScmConnection resource or connection created in the Plural UI. |  | Optional: \{\} <br /> |
 | `exaConnection` _[ExaConnection](#exaconnection)_ | ExaConnection enables Exa web search and content retrieval tools on the Plural MCP server. |  |  |
 | `mcpServers` _[MCPServer](#mcpserver) array_ | MCPServers are additional remote MCP servers made available to coding agents<br />on this runtime. Servers are expected to already be deployed and reachable<br />at the given URL. Built-in servers named "plural" and "codebase-memory-mcp"<br />are reserved and cannot be overridden. |  | Optional: \{\} <br /> |
-| `workbenchMcp` _[WorkbenchMCPConfig](#workbenchmcpconfig)_ | WorkbenchMCP exposes the originating workbench's read-only tools to coding<br />agents through the credential-isolating MCP sidecar. |  | Optional: \{\} <br /> |
+| `workbenchMcp` _[WorkbenchMCPConfig](#workbenchmcpconfig)_ | WorkbenchMCP exposes the originating workbench's tools to coding agents<br />through the credential-isolating MCP sidecar. Tools are read-only except<br />workbench filesystem writes, which follow the user's write access. |  | Optional: \{\} <br /> |
 
 
 
@@ -977,6 +977,7 @@ _Appears in:_
 | `storage` _[DevboxHomeStorage](#devboxhomestorage)_ | Storage defaults to Block. Changing it rolls a new revision, and instances moved to it start with a fresh home. | Block | Enum: [Block Snapshot] <br />Optional: \{\} <br /> |
 | `size` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#quantity-resource-api)_ | Size is the size of each Block home's cloud disk. Defaults to spec.resources.disk. |  | Optional: \{\} <br /> |
 | `storageClassName` _string_ | StorageClassName is the block driver's StorageClass for Block homes. Defaults to the agent-substrate chart's<br />devbox-block. |  | Optional: \{\} <br /> |
+| `volumeMode` _[DevboxHomeVolumeMode](#devboxhomevolumemode)_ | VolumeMode is how a Block home reaches a microvm instance. Block, the default on a microvm WorkerPool,<br />attaches the disk to the microVM as its own virtio-blk disk (through a device-mapper slot on the node), whose<br />ext4 the guest mounts, so the home's data stays out of the node's page cache and virtio-fs. It needs block<br />volume slots on the nodes (devbox-disk-prep --block-slots=auto). Filesystem mounts the disk on the node and<br />shares it into the instance; it's what gvisor WorkerPools always use. Changing it rolls a new revision;<br />existing instances keep their revision and home, and new ones start with fresh homes. |  | Enum: [Filesystem Block] <br />Optional: \{\} <br /> |
 
 
 #### DevboxHomeStorage
@@ -999,6 +1000,24 @@ _Appears in:_
 | `JuiceFS` | DevboxHomeJuiceFS keeps the home in the agent-substrate chart's JuiceFS filesystem (juicefs.enabled), mounted<br />wherever the instance runs, so snapshots carry only memory and moving node doesn't copy the home.<br /> |
 | `ZeroFS` | DevboxHomeZeroFS keeps each home in its own ZeroFS filesystem in object storage, from the agent-substrate<br />chart's ZeroFS driver (zerofs.enabled): an ext4 block device that follows the instance from node to node, with<br />no metadata database. Snapshots carry only memory.<br /> |
 | `Block` | DevboxHomeBlock keeps each home on its own cloud disk, from the agent-substrate chart's block driver<br />(block.enabled), formatted ext4 and mounted by the node's kernel. A disk lives in one zone, so each instance<br />stays in its home's zone, and the runner runs a WorkerPool per zone (see spec.workerPool.zones). Snapshots<br />carry only memory.<br /> |
+
+
+#### DevboxHomeVolumeMode
+
+_Underlying type:_ _string_
+
+DevboxHomeVolumeMode is how a Block home reaches the instance.
+
+_Validation:_
+- Enum: [Filesystem Block]
+
+_Appears in:_
+- [DevboxHome](#devboxhome)
+
+| Field | Description |
+| --- | --- |
+| `Filesystem` |  |
+| `Block` |  |
 
 
 #### DevboxIdlePolicy
@@ -1161,7 +1180,7 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `cpu` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#quantity-resource-api)_ | CPU limit per instance. When the WorkerPool has limits this is the minimum, and instances get an even share<br />of the worker's CPU. | 2 | Optional: \{\} <br /> |
 | `memory` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#quantity-resource-api)_ | Memory limit per instance, a minimum in the same way as CPU. | 4Gi | Optional: \{\} <br /> |
-| `disk` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#quantity-resource-api)_ | Disk is the size of the durable /home/dev workspace volume. Each instance slot is budgeted Disk plus Memory<br />for its own snapshot and Memory for each of the WorkerPool's SuspendedSnapshotsPerInstance. | 20Gi | Optional: \{\} <br /> |
+| `disk` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#quantity-resource-api)_ | Disk is the size of the durable /home/dev workspace volume. Each instance slot is budgeted Disk plus Memory<br />for its own snapshot and Memory for each of the WorkerPool's SuspendedSnapshotsPerInstance. Unless the home<br />is Block, it also caps the disk image Docker keeps on a microVM box's root filesystem. | 20Gi | Optional: \{\} <br /> |
 
 
 #### DevboxRevision
@@ -1263,7 +1282,7 @@ _Appears in:_
 | `agents` _[DevboxAgent](#devboxagent) array_ | Agents are the coding-agent harnesses this devbox supports. Exactly one must be the default. |  | MaxItems: 5 <br />MinItems: 1 <br />Required: \{\} <br /> |
 | `resources` _[DevboxResources](#devboxresources)_ | Resources are the per-instance limits. |  | Optional: \{\} <br /> |
 | `home` _[DevboxHome](#devboxhome)_ | Home selects where instances keep /home/dev. |  | Optional: \{\} <br /> |
-| `workerPool` _[DevboxWorkerPool](#devboxworkerpool)_ | WorkerPool sizes the Substrate WorkerPool backing this runner. |  | Optional: \{\} <br /> |
+| `workerPool` _[DevboxWorkerPool](#devboxworkerpool)_ | WorkerPool sizes the Substrate WorkerPool backing this runner. Defaults to an empty pool, so its own defaults<br />(one microvm worker) apply. | \{  \} | Optional: \{\} <br /> |
 | `scmConnections` _string array_ | ScmConnections are names of console SCM connections instances may use for git credentials. |  | Optional: \{\} <br /> |
 | `bindings` _[DevboxRunnerBindings](#devboxrunnerbindings)_ | Bindings control who can use this devbox in console. |  | Optional: \{\} <br /> |
 | `allowedRepositories` _string array_ | AllowedRepositories the git repositories allowed to be used with this devbox,<br />with the same semantics as AgentRuntime.spec.allowedRepositories. The golden boot clones each one that<br />repositories doesn't list, from its default branch. |  | Optional: \{\} <br /> |
@@ -1356,7 +1375,8 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `minReplicas` _integer_ |  | 1 | Minimum: 0 <br />Optional: \{\} <br /> |
 | `maxReplicas` _integer_ |  |  | Minimum: 1 <br />Required: \{\} <br /> |
-| `spareInstances` _integer_ | SpareInstances is how many free instance slots are kept across the runner's pools, so a resume doesn't<br />wait for a new worker (and node) to start. | 1 | Minimum: 0 <br />Optional: \{\} <br /> |
+| `spareInstances` _integer_ | SpareInstances is how many free instance slots are kept across the runner's pools, so a resume doesn't<br />wait for a new worker (and node) to start. | 2 | Minimum: 0 <br />Optional: \{\} <br /> |
+| `spareInstancesPercent` _integer_ | SpareInstancesPercent keeps this percentage of the running instances free as well, when that is more than<br />SpareInstances, so headroom grows with the fleet and a burst of resumes doesn't wait on new nodes. | 10 | Maximum: 100 <br />Minimum: 0 <br />Optional: \{\} <br /> |
 | `scaleDownDelay` _[Duration](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#duration-v1-meta)_ | ScaleDownDelay is how long after the last scaling event idle workers are kept before being removed. | 10m | Optional: \{\} <br /> |
 
 
@@ -1387,7 +1407,7 @@ _Appears in:_
 | `additionalPools` _[DevboxWorkerPoolRef](#devboxworkerpoolref) array_ | AdditionalPools are existing Substrate WorkerPools this runner's instances may also run on. The operator<br />labels each with the runner's worker selector and removes the label when the pool leaves this list. They<br />should run the same sandbox class as the runner, and their free capacity counts toward SpareInstances. |  | Optional: \{\} <br /> |
 | `zones` _string array_ | Zones runs one WorkerPool per zone instead of one pool, each pinned to its zone's nodes with<br />topology.kubernetes.io/zone. Block homes run that way without it too, in the zones of the nodes matching<br />NodeSelector (or of every node, before any matches): a home's disk lives in one zone, and the gateway keeps<br />each instance in its home's zone, packing new instances into the zone that already holds the most. Set it<br />to choose the zones instead. Replicas and Autoscaling are totals across the zones: the minimum and the spare<br />instance slots go only to zones holding homes, not to every zone. |  | MaxItems: 6 <br />Optional: \{\} <br />items:Pattern: ^[a-z0-9]([-a-z0-9]\{0,30\}[a-z0-9])?$ <br /> |
 | `maxInstances` _integer_ | MaxInstances caps concurrently running instances in console. Unset means unlimited. |  | Minimum: 1 <br />Optional: \{\} <br /> |
-| `sandboxClass` _[DevboxSandboxClass](#devboxsandboxclass)_ | SandboxClass is the isolation technology. Immutable once the WorkerPool exists. Docker in the devbox-fat<br />image only runs on microvm, and only where Agent Substrate allows privileged actors. | gvisor | Enum: [gvisor microvm] <br />Optional: \{\} <br /> |
+| `sandboxClass` _[DevboxSandboxClass](#devboxsandboxclass)_ | SandboxClass is the isolation technology. Immutable once the WorkerPool exists. Defaults to microvm, which<br />runs each instance in its own VM and needs nodes with nested virtualization (ate.dev/kvm); gvisor runs where<br />that isn't available. Docker in the devbox-fat image only runs on microvm, and only where Agent Substrate<br />allows privileged actors. | microvm | Enum: [gvisor microvm] <br />Optional: \{\} <br /> |
 | `sandboxConfig` _string_ | SandboxConfig names a Substrate sandbox class ConfigMap (WorkerPool sandboxClasses[].configRef). |  | Optional: \{\} <br /> |
 | `workerImage` _string_ | WorkerImage overrides the Substrate worker image configured on the operator for the sandbox class. |  | Optional: \{\} <br /> |
 | `resources` _[ResourceRequirements](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#resourcerequirements-v1-core)_ | Resources of each worker pod. |  | Optional: \{\} <br /> |
@@ -2344,7 +2364,7 @@ _Underlying type:_ _string_
 WorkbenchMCPCategory is a workbench tool category accepted by the Console MCP endpoint.
 
 _Validation:_
-- Enum: [metrics logs integration ticketing traces error_tracking infrastructure search scm chat function coding verification observability]
+- Enum: [metrics logs integration ticketing traces error_tracking infrastructure search scm chat function coding verification observability filesystem]
 
 _Appears in:_
 - [WorkbenchMCPConfig](#workbenchmcpconfig)
@@ -2365,6 +2385,7 @@ _Appears in:_
 | `coding` |  |
 | `verification` |  |
 | `observability` |  |
+| `filesystem` |  |
 
 
 #### WorkbenchMCPConfig
@@ -2381,6 +2402,6 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `enabled` _boolean_ | Enabled controls whether workbench tools are available to coding agents. | false |  |
-| `categories` _[WorkbenchMCPCategory](#workbenchmcpcategory) array_ | Categories limits the exposed workbench tools. When omitted, the default<br />set is metrics, logs, traces, ticketing, search, scm, and infrastructure. |  | Enum: [metrics logs integration ticketing traces error_tracking infrastructure search scm chat function coding verification observability] <br />Optional: \{\} <br /> |
+| `categories` _[WorkbenchMCPCategory](#workbenchmcpcategory) array_ | Categories limits the exposed workbench tools. When omitted, the default<br />set is metrics, logs, traces, ticketing, search, scm, infrastructure, and filesystem. |  | Enum: [metrics logs integration ticketing traces error_tracking infrastructure search scm chat function coding verification observability filesystem] <br />Optional: \{\} <br /> |
 
 

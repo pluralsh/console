@@ -1,4 +1,5 @@
 import {
+  ArrowRightIcon,
   Button,
   CameraIcon,
   CaretLeftIcon,
@@ -11,7 +12,10 @@ import {
   Flex,
   GitCompareIcon,
   ICON_FRAME_ICON_SIZE,
+  IconFrame,
+  InfoOutlineIcon,
   Input,
+  PlusIcon,
   Modal,
   MoonIcon,
   PlayIcon,
@@ -20,11 +24,13 @@ import {
   Tooltip,
 } from '@pluralsh/design-system'
 import dayjs from 'dayjs'
+import { useLogin } from 'components/contexts'
 import { GqlError } from 'components/utils/Alert'
 import { DistroProviderIcon } from 'components/utils/ClusterDistro'
 import { Confirm } from 'components/utils/Confirm'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import {
+  DevboxAgentType,
   DevboxInstanceFragment,
   DevboxInstanceStatus,
   useCancelDevboxInstanceMutation,
@@ -40,7 +46,20 @@ import { WORKBENCH_DEVBOX_THREAD_QUERY_PARAM } from 'routes/workbenchesRoutesCon
 import styled from 'styled-components'
 import { formatDateTime, fromNow } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
-import { billingBadgeLabel, toBillingMode } from './devboxCredentials'
+import {
+  AGENT_PROVIDER,
+  attachablePlans,
+  billingBadgeLabel,
+  billingSwitches,
+  linkedAgentsFrom,
+  PROVIDER_PLAN,
+  toBillingMode,
+  useAgentCredentials,
+  useSwitchBilling,
+  useWorkbenchAllowsSubscriptions,
+} from './devboxCredentials'
+import { agentLabel, DevboxBilling } from './devboxStartForm'
+import { DevboxAttachPlanModal } from './DevboxAttachPlanModal'
 import { useDevboxChangeStat } from './devboxChanges'
 import { useDevboxPanel } from './DevboxControlPanel'
 import { DevboxCreatePrButton } from './DevboxCreatePrButton'
@@ -115,6 +134,20 @@ function elapsed(from: string, now: Date) {
 
 const AWAKE_MENU_KEY = 'awake-menu'
 const AWAKE_BACK_KEY = 'awake-back'
+const BILLING_KEY = 'billing-'
+const ATTACH_KEY = 'attach-plan-'
+
+const billingSwitchLabel = (agent: DevboxAgentType, to: DevboxBilling) => {
+  const provider = AGENT_PROVIDER[agent]
+  return to === 'subscription' && provider
+    ? `Run ${agentLabel(agent)} on my ${PROVIDER_PLAN[provider]}`
+    : `Run ${agentLabel(agent)} on the Plural AI proxy`
+}
+
+const attachPlanLabel = (agent: DevboxAgentType) => {
+  const provider = AGENT_PROVIDER[agent]
+  return `Attach ${provider ? PROVIDER_PLAN[provider] : `${agentLabel(agent)} plan`}`
+}
 
 const RESOURCE_ICONS = {
   cpu: CpuIcon,
@@ -143,24 +176,65 @@ const withTooltip = (
     node
   )
 
+// the plan badges to show: a box with several agents shows only the current one's billing (when it's known), so a
+// Codex session never shows a Claude plan
+export function billingBadges(
+  instance: Pick<
+    DevboxInstanceFragment,
+    'agentBilling' | 'agentConnections' | 'user'
+  >,
+  agent?: Nullable<DevboxAgentType>
+): string[] {
+  const billing = (instance.agentBilling ?? []).filter(isNonNullable)
+  return (
+    billing.length
+      ? billing
+      : (instance.agentConnections ?? [])
+          .filter(isNonNullable)
+          .map((c) => ({ agent: c.agent, billing: toBillingMode(c.billing) }))
+  )
+    .filter((b) => !agent || b.agent === agent)
+    .map((b) => billingBadgeLabel(b, instance.user?.name))
+    .filter(isNonNullable)
+}
+
 export function DevboxInstanceHeader({
   instance,
+  agent,
   maxDeferralSeconds,
   now,
   onResume,
   resuming,
   onImportSession,
+  summaryOpen,
+  onToggleSummary,
 }: {
   instance: DevboxInstanceFragment
+  /** the agent being worked with (the open thread's, or the new session's): its plan and switches are the ones shown */
+  agent?: Nullable<DevboxAgentType>
   maxDeferralSeconds: number
   now: Date
   onResume: () => void
   resuming: boolean
   onImportSession?: () => void
+  summaryOpen?: boolean
+  onToggleSummary?: () => void
 }) {
   const { popToast } = useSimpleToast()
   const [stopOpen, setStopOpen] = useState(false)
   const [snapshotOpen, setSnapshotOpen] = useState(false)
+  const [switching, setSwitching] =
+    useState<Nullable<{ agent: DevboxAgentType; to: DevboxBilling }>>(null)
+  const [switchLoading, setSwitchLoading] = useState(false)
+  const switchBilling = useSwitchBilling()
+  const { me } = useLogin()
+  const owner = !!me?.id && me.id === instance.user?.id
+  const credentialsApi = useAgentCredentials()
+  const { credentials } = credentialsApi
+  const [attaching, setAttaching] = useState<Nullable<DevboxAgentType>>(null)
+  const allowsSubscriptions = useWorkbenchAllowsSubscriptions(
+    owner ? instance.workbench?.id : null
+  )
   const live = isInstanceLive(instance.status)
   const terminal = isInstanceTerminal(instance.status)
   const suspended = instance.status === DevboxInstanceStatus.Suspended
@@ -177,16 +251,8 @@ export function DevboxInstanceHeader({
     onCompleted: () => setStopOpen(false),
   })
 
-  const billing = (instance.agentBilling ?? []).filter(isNonNullable)
-  const badges = (
-    billing.length
-      ? billing
-      : (instance.agentConnections ?? [])
-          .filter(isNonNullable)
-          .map((c) => ({ agent: c.agent, billing: toBillingMode(c.billing) }))
-  )
-    .map((b) => billingBadgeLabel(b, instance.user?.name))
-    .filter(isNonNullable)
+  const forAgent = (a: Nullable<DevboxAgentType>) => !agent || a === agent
+  const badges = billingBadges(instance, agent)
 
   const box = instance.devbox
   const cluster = box?.cluster
@@ -276,8 +342,35 @@ export function DevboxInstanceHeader({
       icon: <CaretLeftIcon size={ICON_FRAME_ICON_SIZE.small} />,
     },
   ]
+  const switches =
+    owner && live
+      ? billingSwitches(
+          instance,
+          linkedAgentsFrom(credentials),
+          allowsSubscriptions
+        ).filter((sw) => forAgent(sw.agent))
+      : []
+  // the workbench allows a plan the owner hasn't linked yet: set it up from here rather than hunting for the profile
+  const attachable =
+    owner && live && !credentialsApi.loading
+      ? attachablePlans(
+          instance,
+          linkedAgentsFrom(credentials),
+          allowsSubscriptions
+        ).filter(forAgent)
+      : []
   const mainActions = (
     [
+      ...switches.map(({ agent, to }) => ({
+        key: `${BILLING_KEY}${agent}`,
+        label: billingSwitchLabel(agent, to),
+        icon: <ArrowRightIcon size={ICON_FRAME_ICON_SIZE.small} />,
+      })),
+      ...attachable.map((agent) => ({
+        key: `${ATTACH_KEY}${agent}`,
+        label: attachPlanLabel(agent),
+        icon: <PlusIcon size={ICON_FRAME_ICON_SIZE.small} />,
+      })),
       live && {
         key: AWAKE_MENU_KEY,
         label: 'Keep awake',
@@ -333,6 +426,20 @@ export function DevboxInstanceHeader({
           )}
           {instance.name || instance.id.slice(0, 8)}
         </TitleNameSC>
+        {onToggleSummary && (
+          <IconFrame
+            clickable
+            size="small"
+            type={summaryOpen ? 'secondary' : 'tertiary'}
+            aria-label="What this instance has been doing"
+            aria-expanded={!!summaryOpen}
+            tooltip={
+              summaryOpen ? 'Hide summary' : 'What this instance has been doing'
+            }
+            icon={<InfoOutlineIcon />}
+            onClick={onToggleSummary}
+          />
+        )}
         {uptime &&
           withTooltip(
             'uptime',
@@ -359,11 +466,11 @@ export function DevboxInstanceHeader({
       >
         {live && <ChangesButton instanceId={instance.id} />}
         {live && <CreatePrButton instance={instance} />}
-        {suspended && (
+        {/* only while it needs a manual resume: the switcher's icon shows a wake in flight */}
+        {suspended && !resuming && (
           <Button
             small
             startIcon={<PlayIcon />}
-            loading={resuming}
             onClick={onResume}
           >
             Resume
@@ -386,6 +493,14 @@ export function DevboxInstanceHeader({
               if (key === 'import') onImportSession?.()
               if (key === 'suspend') suspend({ variables: { id: instance.id } })
               if (key === 'stop') setStopOpen(true)
+              const sw = switches.find(
+                (s) => `${BILLING_KEY}${s.agent}` === key
+              )
+              if (sw) setSwitching(sw)
+              const attach = attachable.find(
+                (agent) => `${ATTACH_KEY}${agent}` === key
+              )
+              if (attach) setAttaching(attach)
             }}
           />
         )}
@@ -400,6 +515,34 @@ export function DevboxInstanceHeader({
         loading={stopState.loading}
         error={stopState.error}
         submit={() => stop({ variables: { id: instance.id } })}
+      />
+      <Confirm
+        open={!!switching}
+        close={() => setSwitching(null)}
+        label="Switch"
+        title={
+          switching ? billingSwitchLabel(switching.agent, switching.to) : ''
+        }
+        text={`Switching restarts this instance's ${agentLabel(switching?.agent)} agent and resumes its open threads. ${
+          switching?.to === 'subscription'
+            ? 'Its usage then counts against your plan instead of the workbench budget.'
+            : 'Its usage then goes through the Plural AI proxy and counts against the workbench budget.'
+        }`}
+        loading={switchLoading}
+        submit={() => {
+          if (!switching) return
+          setSwitchLoading(true)
+          switchBilling(instance.id, switching.agent, switching.to)
+            .then(() => setSwitching(null))
+            .catch(onError)
+            .then(() => setSwitchLoading(false))
+        }}
+      />
+      <DevboxAttachPlanModal
+        instanceId={instance.id}
+        agent={attaching}
+        api={credentialsApi}
+        onClose={() => setAttaching(null)}
       />
       {keepAwakeActions.modal}
       {snapshotOpen && (

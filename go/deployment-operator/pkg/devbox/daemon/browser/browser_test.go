@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -228,5 +229,18 @@ func TestBrowserStartStop(t *testing.T) {
 	}
 	if b.Stop().GetRunning() {
 		t.Fatal("still running after Stop")
+	}
+}
+
+// playwright-mcp writes to one directory under the home for every session, which the file tree shows.
+func TestPlaywrightMCPWritesUnderTheHome(t *testing.T) {
+	b := &Browser{opts: Options{CDPPort: 9222}}
+	args := b.PlaywrightMCP("playwright-mcp", "/home/dev")["args"].([]any)
+	want := []any{"--cdp-endpoint", "http://127.0.0.1:9222", "--output-dir", "/home/dev/.playwright-mcp"}
+	if !reflect.DeepEqual(args, want) {
+		t.Fatalf("args %v, want %v", args, want)
+	}
+	if args := b.PlaywrightMCP("playwright-mcp", "")["args"].([]any); len(args) != 2 {
+		t.Fatalf("without a home it keeps playwright's default: %v", args)
 	}
 }

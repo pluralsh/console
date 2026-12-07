@@ -1,0 +1,95 @@
+suite: devbox runner
+release:
+  name: default
+templates:
+  - templates/devboxrunner.yaml
+tests:
+  - it: renders the single-node defaults
+    asserts:
+      - isKind:
+          of: DevboxRunner
+      - isAPIVersion:
+          of: deployments.plural.sh/v1alpha1
+      - equal:
+          path: metadata.name
+          value: default
+      - equal:
+          path: spec.home.storage
+          value: Snapshot
+      - equal:
+          path: spec.workerPool.sandboxClass
+          value: gvisor
+      # A fixed worker with limits: autoscaling needs limits to size workers, and keeps one up anyway.
+      - equal:
+          path: spec.workerPool.replicas
+          value: 1
+      - equal:
+          path: spec.workerPool.resources.limits
+          value:
+            cpu: "2"
+            memory: 4224Mi
+      - notExists:
+          path: spec.workerPool.autoscaling
+      - equal:
+          path: spec.agents
+          value:
+            - type: claude
+              default: true
+
+  - it: takes its name from values over the release name
+    set:
+      name: gpu-runner
+    asserts:
+      - equal:
+          path: metadata.name
+          value: gpu-runner
+
+  - it: merges spec maps with the defaults and replaces lists
+    set:
+      spec.workerPool.sandboxClass: microvm
+      spec.workerPool.maxInstances: 2
+      spec.agents:
+        - type: codex
+          default: true
+        - type: claude
+      spec.scmConnections: [github]
+    asserts:
+      - equal:
+          path: spec.workerPool.sandboxClass
+          value: microvm
+      - equal:
+          path: spec.workerPool.maxInstances
+          value: 2
+      - equal:
+          path: spec.workerPool.replicas
+          value: 1
+      - equal:
+          path: spec.home.storage
+          value: Snapshot
+      - lengthEqual:
+          path: spec.agents
+          count: 2
+      - equal:
+          path: spec.scmConnections
+          value: [github]
+
+  - it: adds extra labels
+    set:
+      labels:
+        plural.sh/devbox: byod
+    asserts:
+      - equal:
+          path: metadata.labels["plural.sh/devbox"]
+          value: byod
+      - equal:
+          path: metadata.labels["app.kubernetes.io/name"]
+          value: devbox-runner
+
+  - it: lets extra labels override the chart's without duplicating keys
+    set:
+      labels:
+        app.kubernetes.io/name: my-runner
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/name"]
+          value: my-runner

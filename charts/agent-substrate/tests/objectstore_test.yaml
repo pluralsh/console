@@ -22,7 +22,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.initContainers[0].image
-          value: ghcr.io/pluralsh/substrate/objectstore-plugin:v1.0.1-plural.4
+          value: ghcr.io/pluralsh/substrate/objectstore-plugin:v1.1.0-0.plural.1
       - contains:
           path: spec.template.spec.initContainers[0].env
           content:
@@ -116,12 +116,13 @@ tests:
         documentSelector:
           path: metadata.name
           value: ate-api-server-envvars
-      - containsDocument:
-          kind: Job
-          apiVersion: batch/v1
-          name: rustfs-bucket-init
-          any: true
+      - matchRegex:
+          path: metadata.name
+          pattern: ^rustfs-bucket-init-[0-9a-f]{8}$
         template: templates/rustfs.yaml
+        documentSelector:
+          path: kind
+          value: Job
       - notExists:
           path: metadata.annotations["helm.sh/hook"]
         template: templates/rustfs.yaml

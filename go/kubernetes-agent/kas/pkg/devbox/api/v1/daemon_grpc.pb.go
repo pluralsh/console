@@ -47,6 +47,7 @@ const (
 	Daemon_CreateThread_FullMethodName          = "/devbox.v1.Daemon/CreateThread"
 	Daemon_ListThreads_FullMethodName           = "/devbox.v1.Daemon/ListThreads"
 	Daemon_ImportThread_FullMethodName          = "/devbox.v1.Daemon/ImportThread"
+	Daemon_SeedAgentSession_FullMethodName      = "/devbox.v1.Daemon/SeedAgentSession"
 	Daemon_ResumeThread_FullMethodName          = "/devbox.v1.Daemon/ResumeThread"
 	Daemon_CloseThread_FullMethodName           = "/devbox.v1.Daemon/CloseThread"
 	Daemon_DeleteThread_FullMethodName          = "/devbox.v1.Daemon/DeleteThread"
@@ -112,6 +113,7 @@ type DaemonClient interface {
 	CreateThread(ctx context.Context, in *CreateThreadRequest, opts ...grpc.CallOption) (*ThreadResponse, error)
 	ListThreads(ctx context.Context, in *ListThreadsRequest, opts ...grpc.CallOption) (*ListThreadsResponse, error)
 	ImportThread(ctx context.Context, in *ImportThreadRequest, opts ...grpc.CallOption) (*ThreadResponse, error)
+	SeedAgentSession(ctx context.Context, in *SeedAgentSessionRequest, opts ...grpc.CallOption) (*SeedAgentSessionResponse, error)
 	ResumeThread(ctx context.Context, in *ResumeThreadRequest, opts ...grpc.CallOption) (*ThreadResponse, error)
 	CloseThread(ctx context.Context, in *ThreadActionRequest, opts ...grpc.CallOption) (*ThreadResponse, error)
 	DeleteThread(ctx context.Context, in *ThreadActionRequest, opts ...grpc.CallOption) (*DeleteThreadResponse, error)
@@ -284,6 +286,16 @@ func (c *daemonClient) ImportThread(ctx context.Context, in *ImportThreadRequest
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ThreadResponse)
 	err := c.cc.Invoke(ctx, Daemon_ImportThread_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonClient) SeedAgentSession(ctx context.Context, in *SeedAgentSessionRequest, opts ...grpc.CallOption) (*SeedAgentSessionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SeedAgentSessionResponse)
+	err := c.cc.Invoke(ctx, Daemon_SeedAgentSession_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -653,6 +665,7 @@ type DaemonServer interface {
 	CreateThread(context.Context, *CreateThreadRequest) (*ThreadResponse, error)
 	ListThreads(context.Context, *ListThreadsRequest) (*ListThreadsResponse, error)
 	ImportThread(context.Context, *ImportThreadRequest) (*ThreadResponse, error)
+	SeedAgentSession(context.Context, *SeedAgentSessionRequest) (*SeedAgentSessionResponse, error)
 	ResumeThread(context.Context, *ResumeThreadRequest) (*ThreadResponse, error)
 	CloseThread(context.Context, *ThreadActionRequest) (*ThreadResponse, error)
 	DeleteThread(context.Context, *ThreadActionRequest) (*DeleteThreadResponse, error)
@@ -737,6 +750,9 @@ func (UnimplementedDaemonServer) ListThreads(context.Context, *ListThreadsReques
 }
 func (UnimplementedDaemonServer) ImportThread(context.Context, *ImportThreadRequest) (*ThreadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ImportThread not implemented")
+}
+func (UnimplementedDaemonServer) SeedAgentSession(context.Context, *SeedAgentSessionRequest) (*SeedAgentSessionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SeedAgentSession not implemented")
 }
 func (UnimplementedDaemonServer) ResumeThread(context.Context, *ResumeThreadRequest) (*ThreadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResumeThread not implemented")
@@ -1060,6 +1076,24 @@ func _Daemon_ImportThread_Handler(srv interface{}, ctx context.Context, dec func
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DaemonServer).ImportThread(ctx, req.(*ImportThreadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Daemon_SeedAgentSession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SeedAgentSessionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServer).SeedAgentSession(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Daemon_SeedAgentSession_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServer).SeedAgentSession(ctx, req.(*SeedAgentSessionRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1672,6 +1706,10 @@ var Daemon_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ImportThread",
 			Handler:    _Daemon_ImportThread_Handler,
+		},
+		{
+			MethodName: "SeedAgentSession",
+			Handler:    _Daemon_SeedAgentSession_Handler,
 		},
 		{
 			MethodName: "ResumeThread",

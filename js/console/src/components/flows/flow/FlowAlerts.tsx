@@ -30,7 +30,7 @@ export function FlowAlerts() {
       { id: flow?.id ?? '' }
     )
 
-  const alerts = mapExistingNodes(data?.flow?.alerts)
+  const alerts = useMemo(() => mapExistingNodes(data?.flow?.alerts), [data])
   const columns = useMemo(
     () => [
       ColAlertExpander,

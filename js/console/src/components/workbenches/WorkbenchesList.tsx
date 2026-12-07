@@ -95,7 +95,10 @@ export function WorkbenchesList() {
     if (display.view !== 'list') setVirtualSlice(undefined)
   }, [display.view, setVirtualSlice])
 
-  const workbenches = mapExistingNodes(data?.workbenches)
+  const workbenches = useMemo(
+    () => mapExistingNodes(data?.workbenches),
+    [data?.workbenches]
+  )
   const hasActiveSearch = !!debouncedSearchString
   const showSearchEmptyState = hasActiveSearch && workbenches.length === 0
 

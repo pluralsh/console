@@ -1,6 +1,7 @@
 package artifacts
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -24,13 +25,47 @@ type RestoredSession struct {
 	ExtractDir string
 }
 
-// DownloadAndExtractSession downloads a gzipped session tarball from sessionURL
-// and unpacks it into a temporary directory under workDir. The caller owns
-// ExtractDir and should remove it when finished.
-func DownloadAndExtractSession(ctx context.Context, sessionURL, workDir string) (*RestoredSession, error) {
+// DownloadSessionArchive GETs a gzipped session tarball. The gateway uses this
+// so the sandbox daemon never needs object-store egress.
+func DownloadSessionArchive(ctx context.Context, sessionURL string) ([]byte, error) {
 	sessionURL = strings.TrimSpace(sessionURL)
 	if sessionURL == "" {
 		return nil, fmt.Errorf("session url is empty")
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sessionURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create session download request: %w", err)
+	}
+
+	client := &http.Client{Timeout: 5 * time.Minute}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("download session archive: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return nil, fmt.Errorf("download session archive: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 512<<20)) // 512 MiB
+	if err != nil {
+		return nil, fmt.Errorf("read session archive: %w", err)
+	}
+	if len(data) == 0 {
+		return nil, fmt.Errorf("session archive is empty")
+	}
+	return data, nil
+}
+
+// ExtractSessionArchive unpacks a gzipped session tarball into a temporary
+// directory under workDir. The caller owns ExtractDir and should remove it when
+// finished.
+func ExtractSessionArchive(workDir string, archive []byte) (*RestoredSession, error) {
+	if len(archive) == 0 {
+		return nil, fmt.Errorf("session archive is empty")
 	}
 	if workDir == "" {
 		return nil, fmt.Errorf("work directory is empty")
@@ -44,9 +79,9 @@ func DownloadAndExtractSession(ctx context.Context, sessionURL, workDir string) 
 		return nil, fmt.Errorf("create session restore directory: %w", err)
 	}
 
-	if err := downloadAndUntar(ctx, sessionURL, extractDir); err != nil {
+	if err := fs.Untar(extractDir, bytes.NewReader(archive)); err != nil {
 		_ = os.RemoveAll(extractDir)
-		return nil, err
+		return nil, fmt.Errorf("unpack session archive: %w", err)
 	}
 
 	manifest, err := ReadSessionManifest(extractDir)
@@ -65,6 +100,17 @@ func DownloadAndExtractSession(ctx context.Context, sessionURL, workDir string) 
 	)
 
 	return &RestoredSession{Manifest: manifest, ExtractDir: extractDir}, nil
+}
+
+// DownloadAndExtractSession downloads a gzipped session tarball from sessionURL
+// and unpacks it into a temporary directory under workDir. The caller owns
+// ExtractDir and should remove it when finished.
+func DownloadAndExtractSession(ctx context.Context, sessionURL, workDir string) (*RestoredSession, error) {
+	archive, err := DownloadSessionArchive(ctx, sessionURL)
+	if err != nil {
+		return nil, err
+	}
+	return ExtractSessionArchive(workDir, archive)
 }
 
 // ReadSessionManifest loads manifest.json from an extracted session archive.
@@ -102,30 +148,6 @@ func RestoreArchiveTree(ctx context.Context, extractDir, archivePath, destinatio
 	}
 	if !found {
 		return fmt.Errorf("session archive path %q not found in extract dir", archivePath)
-	}
-	return nil
-}
-
-func downloadAndUntar(ctx context.Context, sessionURL, destination string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sessionURL, nil)
-	if err != nil {
-		return fmt.Errorf("create session download request: %w", err)
-	}
-
-	client := &http.Client{Timeout: 5 * time.Minute}
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("download session archive: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return fmt.Errorf("download session archive: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-
-	if err := fs.Untar(destination, resp.Body); err != nil {
-		return fmt.Errorf("unpack session archive: %w", err)
 	}
 	return nil
 }

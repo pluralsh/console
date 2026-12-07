@@ -169,8 +169,19 @@ defmodule Console.Schema.Configuration do
   defp validation_changeset(model, attrs) do
     model
     |> cast(attrs, ~w(regex json)a)
+    |> validate_change(:regex, &validate_regex/2)
     |> cast_embed(:uniq_by, with: &uniq_changeset/2)
   end
+
+  # inputs are matched against this regex when a pull request is created (Pr.Validation); one that doesn't compile
+  # would fail every pull request the automation creates
+  defp validate_regex(field, regex) when is_binary(regex) do
+    case Regex.compile(regex) do
+      {:ok, _} -> []
+      {:error, {reason, at}} -> [{field, "#{inspect(regex)} isn't a valid regular expression: #{reason} at position #{at}"}]
+    end
+  end
+  defp validate_regex(_, _), do: []
 
   defp uniq_changeset(model, attrs) do
     cast(model, attrs, ~w(scope)a)

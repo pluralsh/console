@@ -119,52 +119,91 @@ export function CreateScmWebhookModal({
               Add a new webhook in your source control provider with the
               following url and validation secret
             </Body2P>
-            <FormField label="Webhook URL">
-              <Codeline>{newWebHook.url}</Codeline>
-            </FormField>
-            <FormField label="Secret">
-              <Codeline>{hmac}</Codeline>
-            </FormField>
+            <ScmWebhookPointerDetails
+              url={newWebHook.url}
+              hmac={hmac}
+            />
           </>
         )}
         {!newWebHook && !error && (
-          <>
-            <GitProviderSelect
-              selectedKey={formState.type}
-              updateSelectedKey={(type) => updateFormState({ type })}
-            />
-            <FormField
-              label={formState?.type === ScmType.Gitlab ? `Group` : 'Owner'}
-              hint={
-                formState?.type === ScmType.Github
-                  ? 'should be a GitHub organization or repo slug'
-                  : ''
-              }
-              required
-            >
-              <Input
-                value={formState.owner}
-                onChange={(e) => updateFormState({ owner: e.target.value })}
-              />
-            </FormField>
-            <FormField
-              label="Secret"
-              hint={
-                formState?.type === ScmType.Github
-                  ? 'a secure random string, will be added as the GitHub webhook secret'
-                  : ''
-              }
-              required
-            >
-              <Input
-                value={formState.hmac}
-                onChange={(e) => updateFormState({ hmac: e.target.value })}
-              />
-            </FormField>
-          </>
+          <ScmWebhookPointerFields
+            formState={formState}
+            updateFormState={updateFormState}
+          />
         )}
       </Flex>
     </Modal>
+  )
+}
+
+// The owner and secret for a webhook added by hand in the SCM provider, which Plural then just points at. Pass
+// fixedType to drop the provider select.
+export function ScmWebhookPointerFields({
+  formState,
+  updateFormState,
+  fixedType,
+}: {
+  formState: Partial<ScmWebhookAttributes>
+  updateFormState: (update: Partial<ScmWebhookAttributes>) => void
+  fixedType?: boolean
+}) {
+  return (
+    <>
+      {!fixedType && (
+        <GitProviderSelect
+          selectedKey={formState.type}
+          updateSelectedKey={(type) => updateFormState({ type })}
+        />
+      )}
+      <FormField
+        label={formState?.type === ScmType.Gitlab ? `Group` : 'Owner'}
+        hint={
+          formState?.type === ScmType.Github
+            ? 'should be a GitHub organization or repo slug'
+            : ''
+        }
+        required
+      >
+        <Input
+          value={formState.owner}
+          onChange={(e) => updateFormState({ owner: e.target.value })}
+        />
+      </FormField>
+      <FormField
+        label="Secret"
+        hint={
+          formState?.type === ScmType.Github
+            ? 'a secure random string, will be added as the GitHub webhook secret'
+            : ''
+        }
+        required
+      >
+        <Input
+          value={formState.hmac}
+          onChange={(e) => updateFormState({ hmac: e.target.value })}
+        />
+      </FormField>
+    </>
+  )
+}
+
+// What to paste into the SCM provider for a webhook pointer.
+export function ScmWebhookPointerDetails({
+  url,
+  hmac,
+}: {
+  url: Nullable<string>
+  hmac: Nullable<string>
+}) {
+  return (
+    <>
+      <FormField label="Webhook URL">
+        <Codeline>{url}</Codeline>
+      </FormField>
+      <FormField label="Secret">
+        <Codeline>{hmac}</Codeline>
+      </FormField>
+    </>
   )
 }
 

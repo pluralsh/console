@@ -1,0 +1,14 @@
+{
+    "type": "object",
+    "properties": {
+        "summary": {
+            "type": "string",
+            "description": "Two to four plain sentences for a teammate: what the box has been working on, what came of it (pull requests, finished work), and what's still in flight or waiting on someone. Plain text, no markdown."
+        },
+        "short_summary": {
+            "type": "string",
+            "description": "One short sentence, under 100 characters, naming what the box is working on, for a list of boxes. Plain text, no markdown, no trailing period needed."
+        }
+    },
+    "required": ["summary", "short_summary"]
+}

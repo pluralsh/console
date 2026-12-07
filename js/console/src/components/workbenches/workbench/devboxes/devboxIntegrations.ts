@@ -20,13 +20,17 @@ export type ToolIntegration = {
 export type McpToolIndex = ReadonlyMap<string, DevboxMcpToolFragment>
 
 export const WORKBENCH_MCP_SERVER = 'plural-workbench'
+// the MCP servers the box's daemon gives every agent session
+const DEVBOX_MCP_SERVERS = new Set([WORKBENCH_MCP_SERVER, 'devbox'])
 
 type Input = Record<string, unknown>
 
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
 
-// Claude names MCP tools mcp__<server>__<tool>; Codex titles them <server>.<tool> and puts both in its input
+// Claude names MCP tools mcp__<server>__<tool>, which claude-agent-acp titles <server>: <tool>; Codex titles them
+// <server>.<tool> and puts both in its input
 const CLAUDE_MCP_TOOL = /^mcp__(.+?)__(.+)$/
+const CLAUDE_ACP_MCP_TITLE = /^([\w-]+): ([\w-]+)$/
 const CODEX_MCP_TITLE = /^([\w-]+)\.([\w-]+)$/
 
 // the MCP server and tool a call went to, with the arguments it passed: Claude's input is the arguments (or wraps
@@ -47,7 +51,14 @@ export function mcpCall(
   const server = str(input.server)
   const tool = str(input.tool)
   if (server && tool) return { server, tool, args: input.arguments ?? {} }
-  // a Codex title alone could be any dotted name, so only the workbench server's is trusted
+  // a title alone could be any "x: y" or dotted name, so only the servers the daemon configures are trusted
+  const titled = CLAUDE_ACP_MCP_TITLE.exec(toolCall.title ?? '')
+  if (titled && DEVBOX_MCP_SERVERS.has(titled[1]))
+    return {
+      server: titled[1],
+      tool: titled[2],
+      args: input.tool_input ?? input,
+    }
   const codex = CODEX_MCP_TITLE.exec(toolCall.title ?? '')
   if (codex && codex[1] === WORKBENCH_MCP_SERVER)
     return { server: codex[1], tool: codex[2], args: input }

@@ -316,3 +316,53 @@ func TestOpenImportsTheFileStore(t *testing.T) {
 		t.Fatalf("file store left behind: %v", err)
 	}
 }
+
+// Tool results carry screenshots whole, so a page of a few could pass a gRPC hop's message limit: past PageBudget
+// a page ends early, either way, and says there's more.
+func TestTimelinePagesStayWithinTheBudget(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	big := func(pos uint64) *devboxv1.AcpEntity {
+		e := entity("s1", fmt.Sprint(pos), pos, 1)
+		e.AcpJson = bytes.Repeat([]byte("x"), PageBudget/2+1)
+		return e
+	}
+	for pos := uint64(1); pos <= 5; pos++ {
+		if err := s.Append(ctx, []*devboxv1.AcpEntity{big(pos)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	fwd, err := s.Timeline(ctx, "s1", 0, 200, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := positions(fwd); fmt.Sprint(got) != "[1]" || !fwd.HasMore || fwd.NextPosition != 1 {
+		t.Fatalf("forward page %v, more %v, next %d", got, fwd.HasMore, fwd.NextPosition)
+	}
+
+	back, err := s.TimelineBefore(ctx, "s1", 0, 200, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := positions(back); fmt.Sprint(got) != "[5]" || !back.HasMore || back.NextPosition != 5 {
+		t.Fatalf("newest page %v, more %v, next %d", got, back.HasMore, back.NextPosition)
+	}
+
+	// paging on reads every entity, one over-budget page at a time
+	var seen []uint64
+	for after := uint64(0); ; {
+		p, err := s.Timeline(ctx, "s1", after, 200, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen = append(seen, positions(p)...)
+		if !p.HasMore {
+			break
+		}
+		after = p.NextPosition
+	}
+	if fmt.Sprint(seen) != "[1 2 3 4 5]" {
+		t.Fatalf("paged %v", seen)
+	}
+}

@@ -8,7 +8,7 @@ import {
   AttachmentShelf,
   DropOverlay,
   mergeAttachments,
-  usePendingAttachmentItems,
+  pendingAttachmentItems,
 } from 'components/ai/chatbot/input/ChatAttachments'
 import { ChatInputIconFrame } from 'components/ai/chatbot/input/ChatInputIconFrame'
 import { FileTypeIcon } from 'components/utils/fileTree'
@@ -274,7 +274,7 @@ export function DevboxComposer({
 
   const addFiles = (added: File[]) =>
     added.length > 0 && setFiles((cur) => mergeAttachments(cur, added))
-  const fileItems = usePendingAttachmentItems(files, setFiles)
+  const fileItems = pendingAttachmentItems(files, setFiles)
   const fileError = attachmentError(files)
   const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
     onDrop: addFiles,
@@ -460,7 +460,10 @@ export function DevboxComposer({
   const options = composerOptions(configOptions)
 
   return (
-    <ComposerSC {...getRootProps()}>
+    <ComposerSC
+      data-composer-surface
+      {...getRootProps()}
+    >
       <input
         {...getInputProps()}
         aria-label="Attach files"

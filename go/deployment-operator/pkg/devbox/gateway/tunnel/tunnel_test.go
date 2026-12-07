@@ -127,6 +127,12 @@ func (g *fakeGateway) GetSessions(ctx context.Context, req *devboxv1.GetSessions
 		_ = grpc.SendHeader(ctx, metadata.Pairs("x-served-by", "fake"))
 		return nil, status.Error(codes.FailedPrecondition, "instance is suspended")
 	}
+	if req.GetInstanceId() == "starting" {
+		// long enough that the encoded detail's length prefixes aren't ASCII
+		msg := "instance 43a3e4dc-2503-44b4-b20c-a62b033d3200 is still starting; its actor is being restored from a snapshot"
+		st, _ := status.New(codes.Unavailable, msg).WithDetails(&devboxv1.ErrorDetail{Reason: devboxv1.ErrorReason_ERROR_REASON_INSTANCE_STARTING, Message: msg})
+		return nil, st.Err()
+	}
 	_ = grpc.SetHeader(ctx, metadata.Pairs("x-served-by", "fake"))
 	return &devboxv1.GetSessionsResponse{Sessions: []*devboxv1.Session{{SessionId: "s-" + req.GetInstanceId()}}}, nil
 }
@@ -243,6 +249,14 @@ func TestTunnelReconnectsWithBackoffAndServesCalls(t *testing.T) {
 		t.Fatalf("frames = %v, error = %v", r.frames, r.err)
 	}
 
+	// An error with details, whose grpc-status-details-bin grpc-go leaves in the trailer as raw bytes, still
+	// reaches KAS, details and all.
+	k.calls <- call{method: devboxv1.Gateway_GetSessions_FullMethodName, req: &devboxv1.GetSessionsRequest{InstanceId: "starting"}}
+	r = waitResult(t, k)
+	if r.err == nil || codes.Code(r.err.GetCode()) != codes.Unavailable || len(r.err.GetDetails()) != 1 {
+		t.Fatalf("frames = %v, error = %v", r.frames, r.err)
+	}
+
 	desc := k.descriptor.Load()
 	if desc.GetServices()[0].GetName() != "devbox.v1.Gateway" || len(desc.GetServices()[0].GetMethods()) != len(devboxv1.Gateway_ServiceDesc.Methods)+1 {
 		t.Fatalf("descriptor = %v", desc)
@@ -285,5 +299,18 @@ func TestRawCodecRejectsOtherTypes(t *testing.T) {
 	}
 	if !errors.Is(context.Canceled, context.Canceled) || !canceledOrTimedOut(status.Error(codes.Canceled, "x")) {
 		t.Fatal("canceledOrTimedOut")
+	}
+}
+
+// A call failing with error details carries a binary grpc-status-details-bin trailer; proto strings can't hold it,
+// and marshaling it used to tear the tunnel down instead of returning the error.
+func TestFromMDKeepsTrailersMarshalable(t *testing.T) {
+	md := metadata.Pairs("grpc-status-details-bin", "\x08\x09\xff\xfe", "x-raw-bin", "\xc3\x28", "x-request-id", "abc")
+	trailer := &devboxv1.TunnelTrailer{Meta: fromMD(md)}
+	if _, err := proto.Marshal(trailer); err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if got := trailer.GetMeta(); len(got) != 1 || got["x-request-id"].GetValue()[0] != "abc" {
+		t.Fatalf("meta = %v", got)
 	}
 }

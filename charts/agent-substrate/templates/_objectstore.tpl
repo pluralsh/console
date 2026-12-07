@@ -70,11 +70,10 @@ Call with (dict "ctx" $ "mode" "control").
     capabilities:
       drop:
         - ALL
-  {{- if eq $mode "node" }}
-  {{- with $ctx.Values.atelet.objectstorePlugin.resources }}
+  {{- $resources := ternary $ctx.Values.atelet.objectstorePlugin.resources $ctx.Values.apiServer.objectstorePlugin.resources (eq $mode "node") }}
+  {{- with $resources }}
   resources:
     {{- toYaml . | nindent 4 }}
-  {{- end }}
   {{- end }}
   env:
     {{- if not $azure }}
@@ -176,12 +175,12 @@ Call with (dict "ctx" $ "mode" "control").
 - name: AWS_ACCESS_KEY_ID
   valueFrom:
     secretKeyRef:
-      name: rustfs-credentials
+      name: {{ include "substrate.rustfs.credentialsSecret" . }}
       key: AWS_ACCESS_KEY_ID
 - name: AWS_SECRET_ACCESS_KEY
   valueFrom:
     secretKeyRef:
-      name: rustfs-credentials
+      name: {{ include "substrate.rustfs.credentialsSecret" . }}
       key: AWS_SECRET_ACCESS_KEY
 {{- else }}
 {{- with $os.s3.region }}

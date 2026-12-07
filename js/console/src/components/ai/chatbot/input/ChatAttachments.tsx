@@ -1,8 +1,15 @@
-import { CloseIcon, PaperclipIcon, Tooltip } from '@pluralsh/design-system'
+import {
+  Button,
+  CloseIcon,
+  ImageLightbox,
+  LinkoutIcon,
+  PaperclipIcon,
+  Tooltip,
+} from '@pluralsh/design-system'
 import { FileTypeIcon } from 'components/utils/fileTree'
 import { AttachmentFragment } from 'generated/graphql'
 import { uniqBy } from 'lodash'
-import { ReactNode, useEffect } from 'react'
+import { ReactNode, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getWorkbenchFilesAbsPath } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
@@ -13,6 +20,7 @@ export type AttachmentShelfItem = {
   key: string
   name: string
   size?: Nullable<number>
+  imageFile?: File
   imageUrl?: Nullable<string>
   href?: Nullable<string>
   /** an in-app route, taking precedence over `href` */
@@ -26,28 +34,18 @@ export function mergeAttachments(current: File[], added: File[]): File[] {
   return uniqBy([...current, ...added], fileKey)
 }
 
-// object urls for pending image previews, revoked whenever the file list changes
-export function usePendingAttachmentItems(
+export function pendingAttachmentItems(
   files: File[],
   onChange: (files: File[]) => void
 ): AttachmentShelfItem[] {
-  const previews = files.map((f) =>
-    isImageFile(f) ? URL.createObjectURL(f) : null
-  )
-
-  useEffect(
-    () => () => previews.forEach((url) => url && URL.revokeObjectURL(url)),
-    [previews]
-  )
-
   const remove = (key: string) =>
     onChange(files.filter((f) => fileKey(f) !== key))
 
-  return files.map((file, i) => ({
+  return files.map((file) => ({
     key: fileKey(file),
     name: file.name,
     size: file.size,
-    imageUrl: previews[i],
+    imageFile: isImageFile(file) ? file : undefined,
     onRemove: () => remove(fileKey(file)),
   }))
 }
@@ -97,7 +95,7 @@ export function AttachmentShelf({
       {...props}
     >
       {items.map((item) =>
-        item.imageUrl ? (
+        item.imageUrl || item.imageFile ? (
           <ImageAttachment
             key={item.key}
             item={item}
@@ -114,24 +112,66 @@ export function AttachmentShelf({
   )
 }
 
+// a click opens the image full size; the file itself (the workbench file viewer or the download) is linked from there
 function ImageAttachment({ item }: { item: AttachmentShelfItem }) {
-  const image = (
-    <ImageThumbSC
-      src={item.imageUrl ?? undefined}
-      alt={item.name}
-    />
-  )
+  const [open, setOpen] = useState(false)
+  const [previewUrl, setPreviewUrl] = useState<string>()
+  const { imageFile } = item
+  const src = imageFile ? previewUrl : item.imageUrl
+  const linked = !!(item.to || item.href)
 
   return (
-    <Tooltip
-      label={item.name}
-      placement="top"
-    >
-      <AttachmentItemSC>
-        <AttachmentLink item={item}>{image}</AttachmentLink>
-        {item.onRemove && <RemoveButton onClick={item.onRemove} />}
-      </AttachmentItemSC>
-    </Tooltip>
+    <>
+      <Tooltip
+        label={item.name}
+        placement="top"
+      >
+        <AttachmentItemSC>
+          <ExpandButtonSC
+            type="button"
+            aria-label={`Expand ${item.name}`}
+            onClick={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              setOpen(true)
+            }}
+          >
+            <ImageThumbSC
+              ref={(node) => {
+                if (!node || !imageFile) return
+                const url = URL.createObjectURL(imageFile)
+                setPreviewUrl(url)
+                return () => URL.revokeObjectURL(url)
+              }}
+              src={src ?? undefined}
+              alt={item.name}
+            />
+          </ExpandButtonSC>
+          {item.onRemove && <RemoveButton onClick={item.onRemove} />}
+        </AttachmentItemSC>
+      </Tooltip>
+      <ImageLightbox
+        open={open}
+        onClose={() => setOpen(false)}
+        src={src}
+        alt={item.name}
+        caption={item.name}
+        actions={
+          linked && (
+            <AttachmentLink item={item}>
+              <Button
+                small
+                floating
+                as="span"
+                endIcon={<LinkoutIcon />}
+              >
+                Open file
+              </Button>
+            </AttachmentLink>
+          )
+        }
+      />
+    </>
   )
 }
 
@@ -240,6 +280,16 @@ const AttachmentItemSC = styled.div(({ theme }) => ({
   borderRadius: theme.borderRadiuses.medium,
   '&:hover .remove, &:focus-within .remove': { opacity: 1 },
 }))
+
+const ExpandButtonSC = styled.button({
+  appearance: 'none',
+  background: 'none',
+  border: 'none',
+  padding: 0,
+  margin: 0,
+  display: 'flex',
+  cursor: 'zoom-in',
+})
 
 const ImageThumbSC = styled.img(({ theme }) => ({
   display: 'block',

@@ -5,12 +5,14 @@ import {
   FormField,
   ListBoxItem,
   Select,
+  Switch,
 } from '@pluralsh/design-system'
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { CaptionP, Subtitle1H1 } from 'components/utils/typography/Text'
 import {
+  DevboxAgentType,
   DevboxSnapshotFidelity,
   DevboxSnapshotStatus,
   DevboxTinyFragment,
@@ -34,12 +36,16 @@ import { mapExistingNodes } from 'utils/graphql'
 import { isNonNullable } from 'utils/isNonNullable'
 import { WorkbenchEmptyState } from '../../common/WorkbenchEmptyState'
 import {
-  defaultBillingFrom,
+  AGENT_PROVIDER,
+  AI_SUBSCRIPTIONS_ABS_PATH,
+  PROVIDER_PLAN,
+  personalPlans,
   useAgentCredentials,
   useWorkbenchAllowsSubscriptions,
 } from './devboxCredentials'
 import { devboxSizing } from './devboxSizing'
 import {
+  agentLabel,
   defaultStartValues,
   toInstanceAttributes,
   validateStartValues,
@@ -52,6 +58,8 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [deleting, setDeleting] = useState(false)
+  // the "use my personal subscriptions" switch, once the owner flips it; until then it follows their default plans
+  const [usePlansChoice, setUsePlans] = useState<Nullable<boolean>>(null)
 
   const { data, loading, error } = useWorkbenchDevboxesQuery({
     variables: { id: workbenchId },
@@ -114,11 +122,26 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
     },
   })
 
+  // one switch for every agent with a linked plan, rather than one per agent
+  const plans = personalPlans(box, credentials.credentials)
+  const usePlans =
+    allowsSubscriptions &&
+    !!plans.covered.length &&
+    (usePlansChoice ?? plans.defaultOn)
   const values = {
     ...defaultStartValues(
       box,
       data?.workbench?.configuration?.coding?.repositories,
-      allowsSubscriptions ? defaultBillingFrom(credentials.credentials) : {}
+      // explicit either way: with no entry the server falls back to the plan marked default, so switching it off
+      // has to say proxy
+      Object.fromEntries(
+        allowsSubscriptions
+          ? plans.covered.map((a) => [
+              a,
+              usePlans ? ('subscription' as const) : ('proxy' as const),
+            ])
+          : []
+      )
     ),
     snapshotId: snapshot?.id,
   }
@@ -246,6 +269,27 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
             </Flex>
           </FormField>
         )}
+        {allowsSubscriptions &&
+          !!(plans.covered.length || plans.uncovered.length) && (
+            <Flex
+              direction="column"
+              gap="xxsmall"
+            >
+              <Switch
+                checked={usePlans}
+                disabled={!plans.covered.length}
+                onChange={setUsePlans}
+              >
+                Use my personal subscriptions
+              </Switch>
+              <CaptionP $color="text-xlight">
+                <PersonalPlansCaption
+                  plans={plans}
+                  on={usePlans}
+                />
+              </CaptionP>
+            </Flex>
+          )}
         <Flex justify="flex-end">
           <Button
             loading={createState.loading || restoreState.loading}
@@ -298,3 +342,42 @@ const CenterSC = styled.div(({ theme }) => ({
 }))
 
 const SelectWrapSC = styled.div({ flex: 1 })
+
+// what the switch does on this box: which agents run on which plan, and which stay on the proxy for want of one
+function PersonalPlansCaption({
+  plans,
+  on,
+}: {
+  plans: ReturnType<typeof personalPlans>
+  on: boolean
+}) {
+  const planOf = (agent: DevboxAgentType) => {
+    const provider = AGENT_PROVIDER[agent]
+    return provider ? PROVIDER_PLAN[provider] : 'plan'
+  }
+  const link = (
+    <Link to={AI_SUBSCRIPTIONS_ABS_PATH}>link one in your profile</Link>
+  )
+  if (!plans.covered.length)
+    return (
+      <>
+        To run {plans.uncovered.map(agentLabel).join(' or ')} on your own{' '}
+        {plans.uncovered.map(planOf).join(' or ')}, {link}.
+      </>
+    )
+  return (
+    <>
+      {on
+        ? `Runs ${plans.covered.map((a) => `${agentLabel(a)} on your ${planOf(a)}`).join(' and ')}.`
+        : 'Agents run on the Plural AI proxy.'}
+      {!!plans.uncovered.length && (
+        <>
+          {' '}
+          {plans.uncovered.map(agentLabel).join(' and ')} stay
+          {plans.uncovered.length === 1 ? 's' : ''} on the proxy until you link
+          a {plans.uncovered.map(planOf).join(' or ')}: {link}.
+        </>
+      )}
+    </>
+  )
+}

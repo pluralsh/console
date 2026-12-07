@@ -81,7 +81,7 @@ defmodule Console.AI.OpenAI do
     with {:ok, provider_opts} <- provider_options(openai) do
       provider_opts
       |> Keyword.put(:dimensions, Utils.embedding_dims())
-      |> then(&ReqLLM.embed(openai_model(openai, nil, :embedding_model), chunked, &1))
+      |> then(&embed(openai_model(openai, nil, :embedding_model), chunked, &1))
       |> case do
         {:ok, embeddings} -> {:ok, Enum.zip(chunked, embeddings)}
         error -> error

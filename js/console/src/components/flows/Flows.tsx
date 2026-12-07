@@ -99,7 +99,7 @@ export function Flows() {
     { q: debouncedSearchString, ...filterVars }
   )
 
-  const flows = mapExistingNodes(data?.flows)
+  const flows = useMemo(() => mapExistingNodes(data?.flows), [data])
   const statusCounts = toCounts(
     data?.flowServiceCounts,
     (entry) => entry.status

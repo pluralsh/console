@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -141,10 +142,7 @@ func (r *DevboxRunnerReconciler) sandboxClass(runner *v1alpha1.DevboxRunner) v1a
 }
 
 func devboxSandboxClass(runner *v1alpha1.DevboxRunner) v1alpha1.DevboxSandboxClass {
-	if wp := runner.Spec.WorkerPool; wp != nil && wp.SandboxClass != nil {
-		return *wp.SandboxClass
-	}
-	return v1alpha1.DevboxSandboxGVisor
+	return runner.Spec.SandboxClass()
 }
 
 // reconcileWorkerPool creates or updates the runner's WorkerPool and labels its AdditionalPools. The
@@ -600,6 +598,7 @@ const (
 	devboxSandboxClassEnv = "DEVBOX_SANDBOX_CLASS"
 	devboxPrivilegedEnv   = "DEVBOX_PRIVILEGED"
 	devboxDockerDiskEnv   = "DEVBOX_DOCKER_DISK"
+	devboxDockerDiskGBEnv = "DEVBOX_DOCKER_DISK_GB"
 	// devboxHomeDockerDisk keeps the devbox images' Docker data (images, containers and volumes) on the home rather
 	// than the root filesystem every snapshot carries.
 	devboxHomeDockerDisk = "/home/dev/.local/share/devbox/docker.ext4"
@@ -609,7 +608,8 @@ const (
 // take the first, so names spec.env sets are left out. The devbox images' docker wrapper only runs Docker on a
 // privileged microVM box, which DEVBOX_SANDBOX_CLASS and DEVBOX_PRIVILEGED tell it. Only a Block home takes Docker's
 // data: ZeroFS and JuiceFS make fsyncs object-storage round trips, and a Snapshot home is snapshotted with the root
-// filesystem anyway.
+// filesystem anyway. On a microVM box's root filesystem, Docker's image is capped at the runner's disk: the guest's root reports
+// the node's whole disk, and a microVM snapshot restore writes the sparse image back in full.
 func devboxSystemEnv(runner *v1alpha1.DevboxRunner, guestJSON string, features substrateFeatures) []*ateapi.EnvVar {
 	env := []*ateapi.EnvVar{{Name: guest.EnvVar, Value: guestJSON}}
 	userSet := func(name string) bool {
@@ -621,10 +621,31 @@ func devboxSystemEnv(runner *v1alpha1.DevboxRunner, guestJSON string, features s
 	if features.Privileged && !userSet(devboxPrivilegedEnv) {
 		env = append(env, &ateapi.EnvVar{Name: devboxPrivilegedEnv, Value: stringTrue})
 	}
-	if runner.Spec.HomeStorage() == v1alpha1.DevboxHomeBlock && !userSet(devboxDockerDiskEnv) {
+	switch {
+	case userSet(devboxDockerDiskEnv):
+	case runner.Spec.HomeStorage() == v1alpha1.DevboxHomeBlock:
 		env = append(env, &ateapi.EnvVar{Name: devboxDockerDiskEnv, Value: devboxHomeDockerDisk})
+	// Only microVM boxes run Docker, so gVisor ones are left alone rather than rolling a revision for nothing.
+	case devboxSandboxClass(runner) == v1alpha1.DevboxSandboxMicroVM && !userSet(devboxDockerDiskGBEnv):
+		env = append(env, &ateapi.EnvVar{Name: devboxDockerDiskGBEnv, Value: strconv.FormatInt(devboxDockerDiskGB(runner), 10)})
 	}
 	return env
+}
+
+// devboxDockerDiskGB is spec.resources.disk in whole GiB, rounded up: what the devbox images' dockerd script caps a
+// root-filesystem Docker image at.
+func devboxDockerDiskGB(runner *v1alpha1.DevboxRunner) int64 {
+	// The API's default disk.
+	if r := runner.Spec.Resources; r == nil || r.Disk == nil {
+		return 20
+	}
+	// Divided before rounding, so a huge quantity can't overflow.
+	bytes := runner.Spec.Resources.Disk.Value()
+	gb := bytes >> 30
+	if bytes&(1<<30-1) != 0 {
+		gb++
+	}
+	return max(1, gb)
 }
 
 func devboxHomeVolumeSource(runner *v1alpha1.DevboxRunner) *ateapi.Volume {
@@ -632,10 +653,14 @@ func devboxHomeVolumeSource(runner *v1alpha1.DevboxRunner) *ateapi.Volume {
 		return &ateapi.Volume{Name: devboxHomeVolume, DurableDir: &ateapi.DurableDirVolumeSource{}}
 	}
 	size := runner.Spec.HomeSize()
-	return &ateapi.Volume{Name: devboxHomeVolume, External: &ateapi.ExternalVolumeSource{Template: &ateapi.ExternalVolumeTemplate{
+	template := &ateapi.ExternalVolumeTemplate{
 		CapacityBytes:    size.Value(),
 		StorageClassName: runner.Spec.HomeStorageClass(),
-	}}}
+	}
+	if runner.Spec.HomeBlockDevice() {
+		template.VolumeMode = ateapi.ExternalVolumeMode_EXTERNAL_VOLUME_MODE_BLOCK
+	}
+	return &ateapi.Volume{Name: devboxHomeVolume, External: &ateapi.ExternalVolumeSource{Template: template}}
 }
 
 // devboxTemplateNeedsPreview reports whether creating the template uses Substrate preview features.

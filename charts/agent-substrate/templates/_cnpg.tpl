@@ -1,3 +1,14 @@
+{{/*
+What Postgres requests when neither postgres.cnpg.resources nor a preset sets resources (the default size): the
+reservation that keeps the database from starving behind other pods on its node, from a production install's
+measured use (about 35m CPU, 140Mi). It's a template, not a value, so the size10 preset still applies when selected.
+*/}}
+{{- define "substrate.cnpg.baselineResources" -}}
+requests:
+  cpu: 200m
+  memory: 512Mi
+{{- end -}}
+
 {{/* ate-setup's postgres-size10 profile. */}}
 {{- define "substrate.cnpg.presets" -}}
 size10:
@@ -58,10 +69,10 @@ read-write login comes from managed.roles.
 endpointURL: {{ printf "http://rustfs.%s.svc:9000" (include "substrate.namespace" .) }}
 s3Credentials:
   accessKeyId:
-    name: rustfs-credentials
+    name: {{ include "substrate.rustfs.credentialsSecret" . }}
     key: AWS_ACCESS_KEY_ID
   secretAccessKey:
-    name: rustfs-credentials
+    name: {{ include "substrate.rustfs.credentialsSecret" . }}
     key: AWS_SECRET_ACCESS_KEY
 {{- else if .Values.objectStore.s3.credentialsSecret }}
 s3Credentials:
@@ -95,7 +106,7 @@ azureCredentials:
 {{- $preset = index (include "substrate.cnpg.presets" . | fromYaml) $presetName | default dict -}}
 {{- end -}}
 {{- $parameters := mergeOverwrite (deepCopy ($preset.parameters | default dict)) ($c.parameters | default dict) -}}
-{{- $resources := $c.resources | default $preset.resources -}}
+{{- $resources := $c.resources | default $preset.resources | default (include "substrate.cnpg.baselineResources" . | fromYaml) -}}
 {{- $affinity := deepCopy ($c.affinity | default dict) -}}
 {{- if and (not $c.affinity) .Values.systemInfra.cordon -}}
 {{- $affinity = dict "nodeSelector" (dict "ate.dev/workloadType" "ate-postgres") "tolerations" (list (dict "key" "ate.dev/workloadType" "operator" "Equal" "value" "ate-postgres" "effect" "NoSchedule")) -}}

@@ -1,5 +1,3 @@
-import { useMemo } from 'react'
-
 import { MetricResult } from 'generated/graphql'
 import RadialBarChart from 'components/utils/RadialBarChart'
 
@@ -43,33 +41,27 @@ export const ClusterGauges = ({
     memory?.total > 0
   const hasPodMetrics = !!pods?.used && pods?.total > 0
 
-  const chartData = useMemo(() => {
-    if (!hasCPUMetrics || !hasMemoryMetrics || !hasPodMetrics) {
-      return null
-    }
+  if (!hasCPUMetrics || !hasMemoryMetrics || !hasPodMetrics) return null
 
-    return {
-      cpu: {
-        used: Prometheus.avg(cpu.usage),
-        total: cpu.total,
-        requests: Prometheus.avg(cpu.requests),
-        limits: Prometheus.avg(cpu.limits),
-      },
-      memory: {
-        used: Prometheus.avg(memory.usage),
-        total: memory.total,
-        requests: Prometheus.avg(memory.requests),
-        limits: Prometheus.avg(memory.limits),
-      },
-      pods: {
-        used: Prometheus.pods(pods.used),
-        total: pods.total,
-        remainder: pods.total - Prometheus.pods(pods.used),
-      },
-    }
-  }, [cpu, memory, pods, hasCPUMetrics, hasMemoryMetrics, hasPodMetrics])
-
-  if (!chartData) return null
+  const chartData = {
+    cpu: {
+      used: Prometheus.avg(cpu.usage),
+      total: cpu.total,
+      requests: Prometheus.avg(cpu.requests),
+      limits: Prometheus.avg(cpu.limits),
+    },
+    memory: {
+      used: Prometheus.avg(memory.usage),
+      total: memory.total,
+      requests: Prometheus.avg(memory.requests),
+      limits: Prometheus.avg(memory.limits),
+    },
+    pods: {
+      used: Prometheus.pods(pods.used),
+      total: pods.total,
+      remainder: pods.total - Prometheus.pods(pods.used),
+    },
+  }
 
   return (
     <>

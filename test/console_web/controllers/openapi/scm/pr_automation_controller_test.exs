@@ -181,6 +181,22 @@ defmodule ConsoleWeb.OpenAPI.SCM.PrAutomationControllerTest do
       assert result["title"] == "Test PR"
     end
 
+    test "a failing pr template returns its output rather than \"unknown error\"", %{conn: conn} do
+      user = admin_user()
+      pra = insert(:pr_automation, create_bindings: [%{user_id: user.id}])
+      # what `plural pr template` reports for the regex `(image: (.*)`, colored, as Console.Commands.Command returns it
+      tee = %Console.Commands.Tee{stdo: ["\e[31merror parsing regexp: missing closing ): `(image: (.*)`\e[0m\n"]}
+      expect(Dispatcher, :create, fn _, _, _ -> {:error, tee} end)
+
+      result =
+        conn
+        |> add_auth_headers(user)
+        |> json_post("/v1/api/scm/prautomations/#{pra.id}/invoke", %{branch: "feature-branch", context: %{}})
+        |> json_response(400)
+
+      assert result["error"] == "error parsing regexp: missing closing ): `(image: (.*)`"
+    end
+
     test "it respects create bindings for invoking PR automation", %{conn: conn} do
       user = insert(:user)
       pra = insert(:pr_automation)

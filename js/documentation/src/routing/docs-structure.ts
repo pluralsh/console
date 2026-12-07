@@ -73,6 +73,10 @@ export const docsStructure: DocSection[] = [
             path: 'ingress-migration',
             title: 'Migrating from ingress-nginx to Traefik',
           },
+          {
+            path: 'split-agent-admin-apis',
+            title: 'Split Agent/Admin APIs',
+          },
           { path: 'private-ca', title: 'Handling private CAs' },
         ],
       },
@@ -117,6 +121,42 @@ export const docsStructure: DocSection[] = [
         path: 'workbenches',
         title: 'Workbenches',
         sections: [
+          {
+            path: 'devboxes',
+            title: 'Devboxes',
+            sections: [
+              {
+                path: 'setup',
+                title: 'Setup',
+                sections: [
+                  {
+                    path: 'service-catalog',
+                    title: 'With the service catalog',
+                  },
+                  {
+                    path: 'own-cluster',
+                    title: 'On your own cluster',
+                    sections: [
+                      { path: 'karpenter-eks', title: 'Karpenter on EKS' },
+                      { path: 'aks', title: 'AKS' },
+                      { path: 'node-setup', title: 'Node setup' },
+                      { path: 'agent-substrate', title: 'Agent Substrate' },
+                      { path: 'devbox-runner', title: 'DevboxRunner' },
+                    ],
+                  },
+                  { path: 'own-device', title: 'On your own device' },
+                ],
+              },
+              { path: 'subscriptions', title: 'Bring your own subscriptions' },
+              { path: 'autonomy', title: 'Autonomy levels' },
+              {
+                path: 'repositories',
+                title: 'Repositories and setup scripts',
+              },
+              { path: 'egress', title: 'Egress rules' },
+              { path: 'integrations', title: 'Integrations' },
+            ],
+          },
           { path: 'configuration', title: 'Setting up a workbench' },
           { path: 'coding-agent', title: 'Coding agent' },
           {
@@ -453,6 +493,16 @@ export const docsStructure: DocSection[] = [
  *
  * */
 export const redirects = [
+  {
+    source: '/plural-features/devboxes',
+    destination: '/plural-features/workbenches/devboxes',
+    permanent: true,
+  },
+  {
+    source: '/plural-features/devboxes/own-device',
+    destination: '/plural-features/workbenches/devboxes/setup/own-device',
+    permanent: true,
+  },
   {
     source: '/getting-started/agent-api-reference',
     destination: '/api-reference/kubernetes/agent-api-reference',

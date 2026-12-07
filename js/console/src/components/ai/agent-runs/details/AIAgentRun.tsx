@@ -46,6 +46,7 @@ import {
   ChatInputSimple,
   ChatInputSimpleRef,
 } from '../../chatbot/input/ChatInput.tsx'
+import { AIAgentRunDevboxButton } from './AIAgentRunDevboxButton.tsx'
 import { AIAgentRunLocalButton } from './AIAgentRunLocalButton.tsx'
 import { AIAgentRunMessages } from './AIAgentRunMessages.tsx'
 import { AIAgentRunShareButton } from './AIAgentRunShareButton.tsx'
@@ -207,6 +208,13 @@ export function AIAgentRun() {
                     <AIAgentRunLocalButton
                       runId={run.id}
                       repository={run.repository}
+                    />
+                  )}
+                  {run && (
+                    <AIAgentRunDevboxButton
+                      runId={run.id}
+                      runtimeType={run.runtime?.type}
+                      hasSession={!!run.upload?.session}
                     />
                   )}
                   {run && <AIAgentRunShareButton runId={run?.id} />}

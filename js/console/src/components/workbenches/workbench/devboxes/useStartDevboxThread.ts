@@ -4,6 +4,7 @@ import {
   useCreateDevboxThreadMutation,
   usePromptDevboxThreadMutation,
 } from 'generated/graphql'
+import { mergeNewThreads } from './devboxThreadsCache'
 
 export type DevboxSessionStart = {
   agent: DevboxAgentType
@@ -13,8 +14,9 @@ export type DevboxSessionStart = {
   files?: File[]
 }
 
-// starts a thread, then sends the first prompt with its attachments, which
-// thread creation can't carry; resolves to the new thread's id
+// starts a thread and resolves to its id. A text-only first prompt rides on
+// the create call, so the box queues it right after session/new; attachments,
+// which thread creation can't carry, follow in a separate prompt
 export function useStartDevboxThread(
   instance: Nullable<DevboxInstanceFragment>
 ) {
@@ -33,6 +35,7 @@ export function useStartDevboxThread(
     const options = Object.entries(configOptions)
       .filter((e): e is [string, string] => !!e[1])
       .map(([configId, value]) => ({ configId, value }))
+    const inline = !files.length && !!text
     const { data } = await create({
       variables: {
         instanceId,
@@ -40,15 +43,20 @@ export function useStartDevboxThread(
           agent,
           ...(model ? { model } : {}),
           ...(options.length ? { configOptions: options } : {}),
+          ...(inline ? { prompt: text } : {}),
         },
       },
-      // the view resolves the selected thread from the instance's threads
+      // the view resolves the selected thread from the instance's threads:
+      // add it there at once rather than waiting on a refetch of the instance
+      update: (cache, { data }) => {
+        const thread = data?.createDevboxThread
+        if (thread) mergeNewThreads(cache, instanceId, [thread])
+      },
       refetchQueries: ['DevboxInstance'],
-      awaitRefetchQueries: true,
     })
     const id = data?.createDevboxThread?.id
     if (!id) return null
-    if (text || files.length)
+    if (!inline && (text || files.length))
       await prompt({
         variables: {
           id,

@@ -1,6 +1,6 @@
 import { Button, CodeEditor, FormField, Input } from '@pluralsh/design-system'
 import styled, { useTheme } from 'styled-components'
-import { Dispatch, SetStateAction, useEffect, useMemo, useState } from 'react'
+import { Dispatch, SetStateAction, useEffect, useState } from 'react'
 import { useVisuallyHidden } from 'react-aria'
 import { produce } from 'immer'
 import { DeleteIconButton } from 'components/utils/IconButtons'
@@ -175,33 +175,18 @@ const HelmValuesFilesInput = ({
 }) => {
   const theme = useTheme()
   const { visuallyHiddenProps } = useVisuallyHidden()
-  const { fileItems, errorCount } = useMemo(() => {
-    const filesSet = new Set<string>()
-
-    const items = helmValuesFiles?.map((file) => {
-      const duplicate = !!file && filesSet.has(file)
-
-      if (file) {
-        filesSet.add(file)
-      }
-
-      return {
-        valuesFile: file,
-        errors: {
-          duplicate,
-        },
-      }
-    })
-
-    const errorCount =
-      items?.filter(({ errors }) => errors.duplicate).length ?? 0
-
-    return { fileItems: items, errorCount }
-  }, [helmValuesFiles])
+  const filesSeen = new Set<string>()
+  const fileItems = helmValuesFiles?.map((file) => {
+    const duplicate = !!file && filesSeen.has(file)
+    if (file) filesSeen.add(file)
+    return { valuesFile: file, errors: { duplicate } }
+  })
+  const hasDuplicates =
+    fileItems?.some(({ errors }) => errors.duplicate) ?? false
 
   useEffect(() => {
-    setHelmValuesErrors(errorCount > 0)
-  }, [errorCount, setHelmValuesErrors])
+    setHelmValuesErrors(hasDuplicates)
+  }, [hasDuplicates, setHelmValuesErrors])
 
   const HelmValuesFilesInput = (
     <div

@@ -357,6 +357,143 @@ func TestAdoptedBoxesPickUpAllowlistEditsMadeBeforeTheRestart(t *testing.T) {
 	})
 }
 
+// restartUnadopted starts a second gateway on h's records while Substrate's API doesn't answer, as after a node
+// restart, and returns it once adoption of inst-1 has failed at least once; inst-1's record says it was suspended an
+// hour ago, although its actor runs. adopted receives the instance's ID once adoption is done.
+func restartUnadopted(t *testing.T, h *harness) (g2 *Gateway, adopted chan string) {
+	t.Helper()
+	h.running("inst-1")
+	rec := h.g.get("inst-1").record()
+	rec.Status = devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED.String()
+	rec.SuspendedAt = time.Now().Add(-time.Hour)
+	if err := h.g.deps.Records.Put(context.Background(), &rec); err != nil {
+		t.Fatal(err)
+	}
+	h.ate.SetFailGet(status.Error(codes.Unavailable, "name resolver error: produced zero addresses"), 0)
+
+	cfg := h.g.cfg
+	cfg.AdoptRetry, cfg.AdoptRetryMax = 5*time.Millisecond, 20*time.Millisecond
+	g2, err := New(cfg, h.g.deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adopted = make(chan string, 1)
+	g2.adopted = func(id string) { adopted <- id }
+	t.Cleanup(g2.Shutdown)
+	h.ingest.mu.Lock()
+	h.ingest.register = &devboxv1.RegisterGatewayResponse{ClusterId: "cluster-9", HeartbeatIntervalSeconds: 1, Instances: []*devboxv1.InstanceSummary{
+		{InstanceId: "inst-1", Status: devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED},
+	}}
+	h.ingest.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	failed := h.ate.FailedGets()
+	go g2.runIngest(ctx)
+	h.eventually("a failed adoption", func() bool { return g2.get("inst-1") != nil && h.ate.FailedGets() > failed })
+	return g2, adopted
+}
+
+func waitAdopted(t *testing.T, adopted chan string) {
+	t.Helper()
+	select {
+	case <-adopted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("adoption didn't finish")
+	}
+}
+
+// TestAdoptionWaitsForSubstrate: adoption is tried again until Substrate answers, so a running box isn't left
+// showing its record's status.
+func TestAdoptionWaitsForSubstrate(t *testing.T) {
+	h := newHarness(t, nil)
+	g2, adopted := restartUnadopted(t, h)
+	failed := h.ate.FailedGets()
+	h.eventually("another failed try", func() bool { return h.ate.FailedGets() > failed })
+	if st := g2.get("inst-1").status(); st != devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED {
+		t.Fatalf("status %v while Substrate doesn't answer, want the record's SUSPENDED", st)
+	}
+
+	h.ate.SetFailGet(nil, 0)
+	waitAdopted(t, adopted)
+	if st := g2.get("inst-1").status(); st != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
+		t.Fatalf("status %v once Substrate answers, want RUNNING", st)
+	}
+}
+
+// TestAdoptionStopsForAnEndedInstance: an instance cancelled while adoption waits keeps its final status; adopting
+// it again would find its actor gone and report it FAILED.
+func TestAdoptionStopsForAnEndedInstance(t *testing.T) {
+	h := newHarness(t, nil)
+	g2, adopted := restartUnadopted(t, h)
+	inst := g2.get("inst-1")
+	if _, err := g2.CancelInstance(context.Background(), &devboxv1.InstanceActionRequest{InstanceId: "inst-1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	h.ate.SetFailGet(nil, 0)
+	waitAdopted(t, adopted)
+	if st := inst.status(); st != devboxv1.InstanceStatus_INSTANCE_STATUS_CANCELLED {
+		t.Fatalf("status %v after cancelling during adoption, want CANCELLED", st)
+	}
+}
+
+// TestUnadoptedInstancesAreNotCompleted: the completion backstop leaves an instance alone until adoption has
+// checked its actor, since a record saying suspended for longer than completeAfter may be stale.
+func TestUnadoptedInstancesAreNotCompleted(t *testing.T) {
+	h := newHarness(t, nil)
+	g2, adopted := restartUnadopted(t, h)
+	inst := g2.get("inst-1")
+	if err := g2.completeStale(context.Background(), inst, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if st := inst.status(); terminal(st) {
+		t.Fatalf("completed an instance before adopting it: %v", st)
+	}
+	// Nor do suspend and resume requests act on it meanwhile.
+	for name, call := range map[string]func(context.Context, *devboxv1.InstanceActionRequest) (*devboxv1.InstanceActionResponse, error){
+		"suspend": g2.SuspendInstance, "resume": g2.ResumeInstance,
+	} {
+		if _, err := call(context.Background(), &devboxv1.InstanceActionRequest{InstanceId: "inst-1"}); status.Code(err) != codes.Unavailable {
+			t.Fatalf("%s during adoption: %v, want Unavailable (still starting)", name, err)
+		}
+	}
+	h.ate.SetFailGet(nil, 0)
+	waitAdopted(t, adopted)
+	if st := inst.status(); st != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
+		t.Fatalf("status %v after adoption, want RUNNING", st)
+	}
+}
+
+// TestAdoptionRetriesOtherErrors: an error Substrate gives while it comes up (auth not ready) doesn't end adoption
+// with the record unchecked.
+func TestAdoptionRetriesOtherErrors(t *testing.T) {
+	h := newHarness(t, nil)
+	g2, adopted := restartUnadopted(t, h)
+	h.ate.SetFailGet(status.Error(codes.Unauthenticated, "token not yet valid"), 2)
+	waitAdopted(t, adopted)
+	if st := g2.get("inst-1").status(); st != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
+		t.Fatalf("status %v, want RUNNING", st)
+	}
+}
+
+// TestShutdownStopsAdoption: a gateway shutting down while adoption waits doesn't hang on it.
+func TestShutdownStopsAdoption(t *testing.T) {
+	h := newHarness(t, nil)
+	g2, adopted := restartUnadopted(t, h)
+	done := make(chan struct{})
+	go func() { g2.Shutdown(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown hung on an adoption waiting for Substrate")
+	}
+	select {
+	case <-adopted:
+		t.Fatal("adoption reported done although Substrate never answered")
+	default:
+	}
+}
+
 func TestResumedBoxesPickUpAllowlistEdits(t *testing.T) {
 	h := newHarness(t, nil)
 	h.running("inst-1")

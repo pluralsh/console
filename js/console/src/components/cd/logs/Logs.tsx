@@ -156,7 +156,10 @@ export function Logs({
   })
   const initialLoading = !data && loading
 
-  const logs = data?.logAggregation?.filter(isNonNullable) ?? []
+  const logs = useMemo(
+    () => data?.logAggregation?.filter(isNonNullable) ?? [],
+    [data]
+  )
 
   const addLabel = (key: string, value: string) => {
     const alreadyAdded = labels.some((l) => l.key === key)

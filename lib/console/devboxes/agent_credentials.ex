@@ -50,9 +50,10 @@ defmodule Console.Devboxes.AgentCredentials do
   @spec link(map, User.t) :: credential_resp
   def link(%{kind: kind, secret: secret} = attrs, %User{id: uid}) do
     provider = AgentCredential.provider(kind)
+    secret = normalize(kind, secret)
     start_transaction()
-    |> add_operation(:shape, fn _ -> shape(kind, String.trim(secret)) end)
-    |> add_operation(:verified, fn %{shape: meta} -> Verifier.verify(kind, String.trim(secret), meta) end)
+    |> add_operation(:shape, fn _ -> shape(kind, secret) end)
+    |> add_operation(:verified, fn %{shape: meta} -> Verifier.verify(kind, secret, meta) end)
     |> add_operation(:credential, fn %{verified: meta} ->
       existing = Repo.one(AgentCredential.for_user(uid) |> AgentCredential.for_provider(provider) |> AgentCredential.with_lock())
       now = DateTime.utc_now()
@@ -60,7 +61,7 @@ defmodule Console.Devboxes.AgentCredentials do
       |> AgentCredential.changeset(%{
         provider: provider,
         kind: kind,
-        secret: String.trim(secret),
+        secret: secret,
         label: attrs[:label],
         metadata: meta,
         status: :valid,
@@ -75,6 +76,16 @@ defmodule Console.Devboxes.AgentCredentials do
     |> execute(extract: :credential)
   end
   def link(_, _), do: {:error, "a credential kind and secret are required"}
+
+  @doc """
+  Cleans up a pasted secret.  Tokens never contain whitespace, but a terminal wraps a long one across lines, so a copy
+  of `claude setup-token`'s output picks up newlines and spaces mid-token: all of it is dropped.  An auth.json is JSON,
+  so it's only trimmed.
+  """
+  @spec normalize(atom, binary) :: binary
+  def normalize(kind, secret) when kind in ~w(claude_oauth_token codex_access_token)a and is_binary(secret),
+    do: String.replace(secret, ~r/\s+/u, "")
+  def normalize(_, secret) when is_binary(secret), do: String.trim(secret)
 
   defp relinked(cs, nil), do: cs
   defp relinked(cs, %AgentCredential{version: v}) do
@@ -100,7 +111,8 @@ defmodule Console.Devboxes.AgentCredentials do
   def shape(:codex_chatgpt_auth, json) do
     case Jason.decode(json) do
       {:ok, %{"tokens" => %{"access_token" => at, "refresh_token" => rt} = tokens}} when is_binary(at) and is_binary(rt) ->
-        {:ok, %{"account_id" => tokens["account_id"]} |> Console.drop_nils() |> Map.merge(jwt_meta(tokens["id_token"]))}
+        # the id_token's exp is about an hour off; the refresh token keeps the login alive past it
+        {:ok, %{"account_id" => tokens["account_id"]} |> Console.drop_nils() |> Map.merge(Map.delete(jwt_meta(tokens["id_token"]), "exp"))}
       {:ok, _} -> {:error, "a Codex auth.json needs tokens.access_token and tokens.refresh_token (sign in with `codex login`)"}
       _ -> {:error, "a Codex auth.json must be valid JSON"}
     end
@@ -311,7 +323,8 @@ defmodule Console.Devboxes.AgentCredentials do
     with {:ok, cred} <- AgentCredential.refresh_changeset(cred, %{
                           secret: bundle,
                           metadata: Map.merge(cred.metadata || %{}, meta),
-                          expires_at: meta_expiry(meta) || cred.expires_at,
+                          # auth.json logins carry no expiry of their own (see shape/2)
+                          expires_at: nil,
                           last_refreshed_at: refreshed_at || now
                         }) |> Repo.update(),
          {:ok, cred} <- AgentCredential.lease_changeset(cred, %{lease_expires_at: DateTime.add(now, @lease_ttl, :second)}) |> Repo.update(),

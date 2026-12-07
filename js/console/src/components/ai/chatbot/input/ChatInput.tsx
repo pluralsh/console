@@ -43,7 +43,7 @@ import {
   AttachmentShelf,
   DropOverlay,
   mergeAttachments,
-  usePendingAttachmentItems,
+  pendingAttachmentItems,
 } from './ChatAttachments.tsx'
 
 export function ChatInput({
@@ -225,7 +225,7 @@ export function ChatInputSimple({
   const pendingAttachments = attachments ?? EMPTY_FILES
   const addAttachments = (files: File[]) =>
     onAttachmentsChange?.(mergeAttachments(pendingAttachments, files))
-  const attachmentItems = usePendingAttachmentItems(
+  const attachmentItems = pendingAttachmentItems(
     pendingAttachments,
     onAttachmentsChange ?? noop
   )
@@ -256,6 +256,7 @@ export function ChatInputSimple({
 
   return (
     <EditableContentWrapperSC
+      data-composer-surface
       $bgColor={resolvedBgColor}
       css={{ position: 'relative', minHeight: 130, ...wrapperStyles }}
       {...(attachEnabled ? getRootProps() : {})}

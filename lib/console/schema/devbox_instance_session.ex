@@ -92,9 +92,12 @@ defmodule Console.Schema.DevboxInstanceSession do
     field :stop_reason,           :string
     field :error,                 :map
     field :background_work,       :map
+    # console's own, never the daemon's: see Console.Devboxes.Threads.raise_mcp_approval/2
+    field :mcp_approval_pending,  :boolean, default: false
     field :billing,               :string
     field :revision,              :integer, default: 0
     field :parent_tool_call_id,   :string
+    field :summary_changed_at,    :utc_datetime_usec
 
     embeds_many :config_options,     ConfigOption, on_replace: :delete
     embeds_many :available_commands, Command, on_replace: :delete
@@ -143,14 +146,16 @@ defmodule Console.Schema.DevboxInstanceSession do
   def model(_), do: nil
 
   @doc """
-  Where a thread sits in its lifecycle: `:needs_review` only while an interaction (a permission or question) is
-  pending, `:running` while a turn is in flight or queued or a command the agent left running (background work)
+  Where a thread sits in its lifecycle: `:needs_review` only while an interaction (a permission or question, or a
+  workbench MCP approval console raised on it) is pending, `:running` while a turn is in flight or queued or a command the agent left running (background work)
   is still going, otherwise `:completed` (its last turn finished or failed, or it was closed).  `for_stages/2`
   is the same rule as a query.
   """
   @spec stage(map) :: :running | :needs_review | :completed
   def stage(%{status: s}) when s in [:closed, :deleted], do: :completed
   def stage(%{foreground_state: :requires_action}), do: :needs_review
+  # a workbench MCP approval console raised on the thread: the daemon doesn't know of it, so it can't say so itself
+  def stage(%{mcp_approval_pending: true}), do: :needs_review
   def stage(%{status: :waiting}), do: :running
   def stage(%{foreground_state: :running}), do: :running
   def stage(%{background_work: %{} = work}) when map_size(work) > 0, do: :running
@@ -160,14 +165,16 @@ defmodule Console.Schema.DevboxInstanceSession do
     conditions = Enum.reduce(stages, dynamic(false), fn
       :completed, acc ->
         dynamic([s], ^acc or s.status in ^[:closed, :deleted] or
-                              (s.foreground_state not in ^[:requires_action, :running] and s.status != ^:waiting and
-                               is_nil(s.background_work)))
+                              (s.foreground_state not in ^[:requires_action, :running] and not s.mcp_approval_pending and
+                               s.status != ^:waiting and is_nil(s.background_work)))
       :running, acc ->
         dynamic([s], ^acc or (s.status not in ^[:closed, :deleted] and s.foreground_state != ^:requires_action and
+                              not s.mcp_approval_pending and
                               (s.status == ^:waiting or s.foreground_state == ^:running or
                                not is_nil(s.background_work))))
       :needs_review, acc ->
-        dynamic([s], ^acc or (s.status not in ^[:closed, :deleted] and s.foreground_state == ^:requires_action))
+        dynamic([s], ^acc or (s.status not in ^[:closed, :deleted] and
+                              (s.foreground_state == ^:requires_action or s.mcp_approval_pending)))
       _, acc -> acc
     end)
     from(s in query, where: ^conditions)
@@ -231,6 +238,41 @@ defmodule Console.Schema.DevboxInstanceSession do
     |> validate_length(:user_title, max: 255)
     |> validate_cwd()
     |> validate_required([:instance_id, :kind, :status])
+    |> summary_changed()
+  end
+
+  @doc """
+  Threads whose summary changed after `at` (all of them for a nil `at`): see `summary_changed/1`.
+  """
+  def summary_changed_since(query \\ __MODULE__, at)
+  def summary_changed_since(query, nil), do: from(s in query, where: not is_nil(s.summary_changed_at))
+  def summary_changed_since(query, at), do: from(s in query, where: s.summary_changed_at > ^at)
+
+  # A thread's title is the agent's summary of it, and its instance's summary is written from those: a new title, a
+  # rename, or the thread starting, closing or being deleted stamps summary_changed_at and schedules its instance's
+  # summary (`DevboxInstance.schedule_summary/2`, which keeps a time already set, so steady activity can't keep
+  # pushing it out).  Per-turn changes (activity, foreground, waiting) don't, or every turn would cost a completion.
+  defp summary_changed(%Ecto.Changeset{valid?: true} = cs) do
+    case get_field(cs, :kind) == :thread and summary_change?(cs) do
+      true ->
+        now = DateTime.utc_now()
+        cs
+        |> put_change(:summary_changed_at, now)
+        |> prepare_changes(fn cs ->
+          DevboxInstance.schedule_summary(get_field(cs, :instance_id), now)
+          |> cs.repo.update_all([])
+          cs
+        end)
+      false -> cs
+    end
+  end
+  defp summary_changed(cs), do: cs
+
+  defp summary_change?(%Ecto.Changeset{data: %{__meta__: %{state: :built}}} = cs),
+    do: is_binary(get_field(cs, :title)) or is_binary(get_field(cs, :user_title))
+  defp summary_change?(cs) do
+    Enum.any?([:title, :user_title], &changed?(cs, &1)) or
+      (changed?(cs, :status) and (get_field(cs, :status) in ~w(closed deleted)a or cs.data.status in ~w(closed deleted)a))
   end
 
   defp validate_cwd(cs) do

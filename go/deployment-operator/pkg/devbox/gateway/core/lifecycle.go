@@ -38,7 +38,7 @@ func (g *Gateway) create(ctx context.Context, req *devboxv1.CreateInstanceReques
 		return g.createResponse(inst), nil
 	}
 	if rec, err := g.loadRecord(ctx, req.GetInstanceId()); err == nil && rec != nil && rec.Actor != "" {
-		inst := g.add(newInstance(*rec))
+		inst := g.add(adoptedInstance(*rec))
 		if !terminal(inst.status()) {
 			g.goBackground(func(ctx context.Context) { g.adopt(ctx, inst) })
 		}
@@ -245,7 +245,7 @@ func (g *Gateway) wake(ctx context.Context, inst *Instance) error {
 	ref := inst.ref()
 	ctx, cancel := context.WithTimeout(ctx, g.cfg.ReadyTimeout)
 	defer cancel()
-	if err := g.deps.Actors.Resume(ctx, ref); err != nil {
+	if err := g.deps.Actors.ResumeReverting(ctx, ref, func() { g.markReverted(ctx, inst) }); err != nil {
 		return fmt.Errorf("resuming actor %s: %w", ref, err)
 	}
 	if _, err := g.deps.Actors.WaitState(ctx, ref, ateapi.ActorState_ACTOR_STATE_RUNNING); err != nil {
@@ -490,6 +490,7 @@ func (g *Gateway) recoverSuspend(ctx context.Context, inst *Instance, cause erro
 		return "suspended after: " + cause.Error(), true
 	case ateapi.ActorState_ACTOR_STATE_CRASHED, ateapi.ActorState_ACTOR_STATE_REVERTING:
 		crash := a.GetStatus().GetCrash().GetMessage()
+		g.markReverted(ctx, inst)
 		if err := g.deps.Actors.Revert(ctx, ref); err != nil {
 			g.log.Error(errors.Join(cause, err), "reverting crashed actor; the next resume retries it", "instance", inst.ID)
 			return crashedMessage(crash), true
@@ -572,16 +573,97 @@ func (g *Gateway) resumeLocked(ctx context.Context, inst *Instance) (devboxv1.In
 	if err := g.repin(ctx, inst); err != nil {
 		g.log.Error(err, "moving instance out of a dropped zone; resuming in its old zone", "instance", inst.ID)
 	}
-	if err := g.wake(ctx, inst); err != nil {
+	g.reportResuming(ctx, inst)
+	err := g.wake(ctx, inst)
+	if errors.Is(err, actors.ErrCrashed) {
+		// crashed on the way up: back to the last snapshot, and one more try
+		g.markReverted(ctx, inst)
+		if rerr := g.deps.Actors.Revert(ctx, inst.ref()); rerr == nil {
+			g.log.Error(err, "actor crashed while resuming; reverted it and resuming again", "instance", inst.ID)
+			err = g.wake(ctx, inst)
+		}
 		if errors.Is(err, actors.ErrCrashed) {
 			_ = g.deps.Actors.Revert(ctx, inst.ref())
 		}
+	}
+	if err != nil {
+		// still suspended, but console's index is of a box that no longer exists
+		g.resetIndex(ctx, inst)
+		g.reportSuspended(ctx, inst, "resume failed: "+err.Error())
 		// not Unavailable: console reads that as the cluster being offline, which hides the real failure
 		return devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED, status.Errorf(codes.Internal, "resuming instance %s: %v", inst.ID, err)
 	}
 	g.setStatus(ctx, inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING})
 	g.startForwarder(inst)
 	return devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING, nil
+}
+
+// reportResuming tells console a wake started, as PROVISIONING with a "resuming" message. Only console's copy
+// changes: the gateway's record stays SUSPENDED until the wake ends, so its own state machine is untouched. Console
+// stops treating the instance as suspended, so viewer pings and resume_if_suspended calls no longer ask for
+// another resume while this one runs, which during a capacity shortfall could be minutes of one ResumeInstance
+// per open tab every ping through KAS. The wake ends with RUNNING or, on failure, reportSuspended.
+func (g *Gateway) reportResuming(ctx context.Context, inst *Instance) {
+	rec := inst.record()
+	g.reportOrdered(ctx, inst, &devboxv1.ReportInstanceStatusRequest{
+		InstanceId:       inst.ID,
+		Status:           devboxv1.InstanceStatus_INSTANCE_STATUS_PROVISIONING,
+		Message:          resumingMessage,
+		ActorId:          rec.ActorID(),
+		ImageDigest:      rec.ImageDigest,
+		TemplateRevision: rec.TemplateRevision,
+	})
+}
+
+// resumingMessage is the status reason console shows while a suspended instance wakes.
+const resumingMessage = "resuming"
+
+// reportSuspended re-reports a suspended instance's record to console, with message as its status reason, without
+// touching the record: after a failed wake (console last heard "resuming") and when adopting a suspended instance
+// whose wake a gateway restart cut short. A message other than the suspend reason also stops console from
+// auto-resuming an idle suspend on every viewer ping; the user resumes it explicitly.
+//
+// It's the only thing that brings console back from "resuming", which neither heartbeats nor the health loop repair
+// and an explicit resume answers without asking the gateway, so one console didn't acknowledge is kept pending and
+// the health loop resends it (retryReport) until console accepts it or a newer status supersedes it.
+func (g *Gateway) reportSuspended(ctx context.Context, inst *Instance, message string) {
+	rec := inst.record()
+	req := &devboxv1.ReportInstanceStatusRequest{
+		InstanceId:       inst.ID,
+		Status:           devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED,
+		SuspendReason:    devboxv1.SuspendReason(devboxv1.SuspendReason_value[rec.SuspendReason]),
+		Message:          message,
+		ActorId:          rec.ActorID(),
+		ImageDigest:      rec.ImageDigest,
+		TemplateRevision: rec.TemplateRevision,
+	}
+	if !g.reportOrdered(ctx, inst, req) {
+		inst.mu.Lock()
+		inst.pendingReport = req
+		inst.mu.Unlock()
+	}
+}
+
+// retryReport resends inst's pending status report (reportSuspended) in the background, at most one at a time. The
+// report keeps its generation, so a resend that lands after a newer status can't undo it.
+func (g *Gateway) retryReport(inst *Instance) {
+	inst.mu.Lock()
+	req := inst.pendingReport
+	inst.mu.Unlock()
+	if req == nil || !inst.retryingReport.TryLock() {
+		return
+	}
+	g.goBackground(func(ctx context.Context) {
+		defer inst.retryingReport.Unlock()
+		if !g.report(ctx, req) {
+			return
+		}
+		inst.mu.Lock()
+		if inst.pendingReport == req {
+			inst.pendingReport = nil
+		}
+		inst.mu.Unlock()
+	})
 }
 
 // running returns the daemon of a running instance, resuming it first when resumeIfSuspended is set
@@ -775,9 +857,10 @@ func (g *Gateway) completeStale(ctx context.Context, inst *Instance, completeAft
 	inst.op.Lock()
 	defer inst.op.Unlock()
 	inst.mu.Lock()
-	st, suspendedAt := inst.rec.status(), inst.rec.SuspendedAt
+	st, suspendedAt, adopting := inst.rec.status(), inst.rec.SuspendedAt, inst.adopting
 	inst.mu.Unlock()
-	if st != devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED || suspendedAt.IsZero() || g.now().Sub(suspendedAt) <= completeAfter {
+	// An instance not yet adopted may only be recorded as suspended: its actor can be running.
+	if adopting || st != devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED || suspendedAt.IsZero() || g.now().Sub(suspendedAt) <= completeAfter {
 		return nil
 	}
 	return g.endLocked(ctx, inst, devboxv1.InstanceStatus_INSTANCE_STATUS_COMPLETED, "suspended longer than completeAfter")
@@ -802,31 +885,72 @@ func (g *Gateway) endLocked(ctx context.Context, inst *Instance, final devboxv1.
 
 // ---- adoption after a restart ----
 
-// adopt reconciles an instance loaded from its record with the actor's actual state.
+// adopt reconciles an instance loaded from its record with the actor's actual state. While Substrate's API doesn't
+// answer, as when the gateway starts before it after a node restart, it tries again with backoff until the instance
+// ends or the gateway stops: an instance left unadopted keeps the status its record had, a running box shown as
+// suspended.
 func (g *Gateway) adopt(ctx context.Context, inst *Instance) {
+	wait := g.cfg.AdoptRetry
+	for !g.adoptOnce(ctx, inst) {
+		if !sleep(ctx, wait) {
+			return
+		}
+		wait = min(2*wait, g.cfg.AdoptRetryMax)
+	}
+	inst.mu.Lock()
+	inst.adopting = false
+	inst.mu.Unlock()
+	if g.adopted != nil {
+		g.adopted(inst.ID)
+	}
+}
+
+// adoptLookupTimeout bounds each adoption's actor lookup, which holds the instance's operation lock: a Substrate
+// that takes the call but never answers would otherwise hold up every operation on the instance.
+const adoptLookupTimeout = 30 * time.Second
+
+// adoptOnce adopts inst, reporting false when Substrate's API didn't answer (or was busy) and adoption should be
+// tried again. The operation lock is released between tries, so other operations on the instance aren't held up.
+func (g *Gateway) adoptOnce(ctx context.Context, inst *Instance) bool {
 	inst.op.Lock()
 	defer inst.op.Unlock()
+	// Between tries the instance may have ended (cancelled, completed): its actor is gone on purpose, and adopting it
+	// would report it FAILED over its final status.
+	if terminal(inst.status()) || g.get(inst.ID) != inst {
+		return true
+	}
 	rec := inst.record()
 	if runner, err := g.deps.Runners.Get(ctx, rec.Runner); err == nil {
 		inst.mu.Lock()
 		inst.runner = runner
 		inst.mu.Unlock()
 	}
-	a, err := g.deps.Actors.GetActor(ctx, inst.ref())
+	lookup, cancel := context.WithTimeout(ctx, adoptLookupTimeout)
+	a, err := g.deps.Actors.GetActor(lookup, inst.ref())
+	cancel()
 	if substrate.IsNotFound(err) {
 		if rec.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_PROVISIONING {
 			g.log.Info("re-provisioning instance whose actor was never created", "instance", inst.ID)
 			if err := g.doProvision(ctx, inst, nil); err != nil {
 				g.setStatus(ctx, inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_FAILED, message: err.Error(), err: detailOf(err, 0)})
 			}
-			return
+			return true
 		}
 		g.setStatus(ctx, inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_FAILED, message: "the instance's actor no longer exists"})
-		return
+		return true
+	}
+	if err != nil && ctx.Err() != nil {
+		return false // the gateway is stopping; adopt sees that and returns
+	}
+	// Any other error is tried again too: until adoption sees the actor, the record may be stale, and the instance is
+	// kept from backstops and requests that would act on it.
+	if actors.Retryable(err) || status.Code(err) == codes.DeadlineExceeded {
+		g.log.Info("Substrate isn't answering yet; adopting the instance again later", "instance", inst.ID, "error", err.Error())
+		return false
 	}
 	if err != nil {
-		g.log.Error(err, "adopting instance", "instance", inst.ID)
-		return
+		g.log.Error(err, "adopting instance; trying again later", "instance", inst.ID)
+		return false
 	}
 	switch a.GetStatus().GetState() {
 	case ateapi.ActorState_ACTOR_STATE_RUNNING, ateapi.ActorState_ACTOR_STATE_RESUMING:
@@ -835,17 +959,24 @@ func (g *Gateway) adopt(ctx context.Context, inst *Instance) {
 		}
 		g.setStatus(ctx, inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING})
 		g.startForwarder(inst)
-	case ateapi.ActorState_ACTOR_STATE_CRASHED:
+	case ateapi.ActorState_ACTOR_STATE_CRASHED, ateapi.ActorState_ACTOR_STATE_REVERTING:
+		g.markReverted(ctx, inst)
 		if err := g.deps.Actors.Revert(ctx, inst.ref()); err != nil {
 			g.log.Error(err, "reverting crashed actor", "instance", inst.ID)
 		}
+		inst.stopForwarder()
 		g.setStatus(ctx, inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED, reason: devboxv1.SuspendReason_SUSPEND_REASON_DAEMON_UNRESPONSIVE, message: crashedMessage(a.GetStatus().GetCrash().GetMessage())})
 	default:
 		reason := devboxv1.SuspendReason(devboxv1.SuspendReason_value[rec.SuspendReason])
+		inst.stopForwarder()
 		if rec.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED {
 			g.setStatus(ctx, inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED, reason: reason})
+		} else {
+			// console may still show the "resuming" of a wake the restart cut short
+			g.reportSuspended(ctx, inst, rec.Message)
 		}
 	}
+	return true
 }
 
 // cloneLeases deep-copies leases.
