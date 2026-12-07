@@ -13,7 +13,7 @@ defmodule Console.Devboxes.Ingest do
   alias Console.PubSub
   alias Console.Devboxes
   alias Console.Prom.Tokens
-  alias Console.Devboxes.{Acp, AgentCredentials, Credentials}
+  alias Console.Devboxes.{Acp, AgentCredentials, Billing, Credentials}
   alias Console.Deployments.Pr.Dispatcher
   alias Console.Deployments.{Clusters, Workbenches}
   alias Console.Schema.{
@@ -72,7 +72,9 @@ defmodule Console.Devboxes.Ingest do
 
     Enum.each(beats, fn beat ->
       case Map.get(known, beat.instance_id) do
-        %DevboxInstance{} = inst -> heartbeat_instance(inst, beat)
+        %DevboxInstance{} = inst ->
+          heartbeat_instance(inst, beat)
+          maybe_recover_billing(inst, beat)
         _ -> :ok
       end
     end)
@@ -81,6 +83,14 @@ defmodule Console.Devboxes.Ingest do
     {:ok, %{unknown_instance_ids: unknown}}
   end
   def heartbeat(_, _), do: {:ok, %{unknown_instance_ids: []}}
+
+  # Agent restarts can outlast the heartbeat RPC. A later heartbeat retries if delivery is interrupted.
+  defp maybe_recover_billing(%DevboxInstance{id: id} = inst, %{status: status}) when status in [:running, :INSTANCE_STATUS_RUNNING] do
+    if !DevboxInstance.terminal?(inst) and Billing.pending_switches(inst) != [] do
+      Task.Supervisor.start_child(Console.Devboxes.TaskSupervisor, fn -> Devboxes.recover_billing_switches(id) end)
+    end
+  end
+  defp maybe_recover_billing(_, _), do: :ok
 
   defp heartbeat_instance(%DevboxInstance{status: status} = inst, %{idle: %{} = idle}) do
     case awake?(status) and this_run?(inst, idle) do

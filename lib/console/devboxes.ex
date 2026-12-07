@@ -452,8 +452,7 @@ defmodule Console.Devboxes do
       launch = Map.put(Billing.for_agent(inst, agent), :principal, user)
       case Control.set_agent_billing(inst, launch) do
         {:error, reason} when reason in @uncertain_switch_errors ->
-          # Delivery is uncertain (a lost reply, or an instance that isn't running yet). Leave the committed target
-          # for the recovery job, and say so rather than reporting a transport failure.
+          # The gateway heartbeat retries the committed target once the instance is running.
           {:error, "the billing switch will finish once the devbox can take it; prompts to this agent wait until then"}
         {:error, _} = err ->
           with {:ok, _} <- finish_agent_billing(id, to_string(agent), previous), do: Error.control(err)
@@ -464,36 +463,36 @@ defmodule Console.Devboxes do
     end
   end
 
-  @doc "Reapplies unacknowledged switches after a lost reply or a Console restart."
-  def recover_billing_switches do
-    for id <- Repo.all(DevboxInstance.pending_billing_switches()) do
-      DevboxInstance.with_billing_lock(id, fn ->
-        # A foreground switch or another scheduler may have settled this instance since the scan.
-        with %DevboxInstance{} = inst <- Repo.get(DevboxInstance.live(), id) do
-          for {agent, %{"switching" => true} = pending} <- inst.agent_billing || %{} do
-            launch = Billing.for_agent(inst, agent) |> Map.put(:principal, %{user_id: inst.user_id})
-            case Control.set_agent_billing(inst, launch) do
-              {:error, reason} when reason in @uncertain_switch_errors or reason in [:starting, :suspended] ->
-                :retry
-              {:error, reason} ->
-                Logger.warning("billing recovery rejected for #{id}/#{agent}: #{inspect(reason)}")
-                # Try the prior policy (a pending entry without a fallback of its own), then the proxy. Each stays
-                # pending, keeping prompts gated, until the gateway confirms it; a rejected proxy is just retried.
-                next = cond do
-                  Map.has_key?(pending, "fallback") -> Billing.pending_entry(pending["fallback"])
-                  launch.billing == :subscription -> Billing.pending_entry(nil)
-                  true -> pending
-                end
-                finish_agent_billing(id, agent, next)
-              ok ->
-                with {:ok, _} <- control_result(ok, inst) do
-                  entry = if launch.billing == :subscription, do: Map.drop(pending, ["switching", "fallback"])
-                  finish_agent_billing(id, agent, entry) |> notify(:update)
-                end
-            end
-          end
+  @doc "Retries an instance's unacknowledged billing switches when its gateway reports it running."
+  def recover_billing_switches(id) do
+    DevboxInstance.with_billing_lock(id, fn ->
+      # A switch may have settled or the instance may have ended since the heartbeat.
+      with %DevboxInstance{} = inst <- Repo.get(DevboxInstance.live(), id) do
+        for {agent, pending} <- Billing.pending_switches(inst), do: recover_agent_billing(inst, agent, pending)
+      end
+    end)
+  end
+
+  defp recover_agent_billing(%DevboxInstance{id: id} = inst, agent, pending) do
+    launch = Billing.for_agent(inst, agent) |> Map.put(:principal, %{user_id: inst.user_id})
+    case Control.set_agent_billing(inst, launch) do
+      {:error, reason} when reason in @uncertain_switch_errors or reason in [:starting, :suspended] ->
+        :retry
+      {:error, reason} ->
+        Logger.warning("billing recovery rejected for #{id}/#{agent}: #{inspect(reason)}")
+        # Try the prior policy (a pending entry without a fallback of its own), then the proxy. Each stays
+        # pending, keeping prompts gated, until the gateway confirms it; a rejected proxy is just retried.
+        next = cond do
+          Map.has_key?(pending, "fallback") -> Billing.pending_entry(pending["fallback"])
+          launch.billing == :subscription -> Billing.pending_entry(nil)
+          true -> pending
         end
-      end)
+        finish_agent_billing(id, agent, next)
+      ok ->
+        with {:ok, _} <- control_result(ok, inst) do
+          entry = if launch.billing == :subscription, do: Map.drop(pending, ["switching", "fallback"])
+          finish_agent_billing(id, agent, entry) |> notify(:update)
+        end
     end
   end
 

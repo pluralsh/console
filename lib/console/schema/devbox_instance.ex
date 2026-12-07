@@ -242,12 +242,6 @@ defmodule Console.Schema.DevboxInstance do
     from(i in query, where: i.user_id == ^user_id)
   end
 
-  def pending_billing_switches do
-    from(i in live(),
-      where: fragment("jsonb_path_exists(?, '$.* \\? (@.switching == true)')", i.agent_billing),
-      select: i.id)
-  end
-
   # Serialize switches without holding a transaction while the daemon calls back for credentials.
   def with_billing_lock(id, fun) do
     key = :erlang.phash2({:devbox_agent_billing, String.downcase(id)})

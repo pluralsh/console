@@ -2,7 +2,7 @@ defmodule Console.Devboxes.AgentCredentialsTest do
   use Console.DataCase, async: true
   use Mimic
   alias Console.Devboxes
-  alias Console.Devboxes.{AgentCredentials, Billing, Control, Credentials, Threads}
+  alias Console.Devboxes.{AgentCredentials, Billing, Control, Credentials, Ingest, Threads}
   alias Console.Schema.{AgentCredential, AppNotification, Workbench}
 
   @claude "sk-ant-oat01-" <> String.duplicate("x", 48)
@@ -322,15 +322,15 @@ defmodule Console.Devboxes.AgentCredentialsTest do
       assert {:error, "agent billing is changing" <> _} = Billing.check(refetch(inst), :claude, inst.user)
 
       expect(Control.Test, :set_agent_billing, fn _, %{billing: :proxy} -> {:error, :interrupted} end)
-      Devboxes.recover_billing_switches()
+      Devboxes.recover_billing_switches(inst.id)
       assert refetch(inst).agent_billing["claude"]["switching"]
 
       expect(Control.Test, :set_agent_billing, fn _, %{billing: :proxy} -> :ok end)
-      Devboxes.recover_billing_switches()
+      Devboxes.recover_billing_switches(inst.id)
       settled = refetch(inst)
       refute settled.agent_billing["claude"]
       assert {:ok, _} = Billing.check(settled, :claude, inst.user)
-      Devboxes.recover_billing_switches()
+      Devboxes.recover_billing_switches(inst.id)
     end
 
     test "recovery confirms the previous mode if the requested switch is rejected" do
@@ -339,11 +339,11 @@ defmodule Console.Devboxes.AgentCredentialsTest do
       assert {:error, _} = Devboxes.set_agent_billing(inst.id, %{agent: :claude, billing: :proxy}, inst.user)
 
       expect(Control.Test, :set_agent_billing, fn _, %{billing: :proxy} -> {:error, "rejected"} end)
-      Devboxes.recover_billing_switches()
+      Devboxes.recover_billing_switches(inst.id)
       assert {:error, "agent billing is changing" <> _} = Billing.check(refetch(inst), :claude, inst.user)
 
       expect(Control.Test, :set_agent_billing, fn _, %{billing: :subscription} -> :ok end)
-      Devboxes.recover_billing_switches()
+      Devboxes.recover_billing_switches(inst.id)
       assert refetch(inst).agent_billing == inst.agent_billing
     end
 
@@ -355,33 +355,45 @@ defmodule Console.Devboxes.AgentCredentialsTest do
 
       # the requested proxy switch, then the fallback to the subscription (its credential was unlinked meanwhile)
       expect(Control.Test, :set_agent_billing, fn _, %{billing: :proxy} -> {:error, "rejected"} end)
-      Devboxes.recover_billing_switches()
+      Devboxes.recover_billing_switches(inst.id)
       expect(Control.Test, :set_agent_billing, fn _, %{billing: :subscription} -> {:error, "rejected"} end)
-      Devboxes.recover_billing_switches()
+      Devboxes.recover_billing_switches(inst.id)
       # the daemon may still run on the owner's subscription, so collaborators can't prompt it yet
       assert {:error, "agent billing is changing" <> _} = Billing.check(refetch(inst), :claude, collaborator)
 
       expect(Control.Test, :set_agent_billing, fn _, %{billing: :proxy} -> {:error, "rejected"} end)
-      Devboxes.recover_billing_switches()
+      Devboxes.recover_billing_switches(inst.id)
       assert {:error, "agent billing is changing" <> _} = Billing.check(refetch(inst), :claude, collaborator)
 
       expect(Control.Test, :set_agent_billing, fn _, %{billing: :proxy} -> :ok end)
-      Devboxes.recover_billing_switches()
+      Devboxes.recover_billing_switches(inst.id)
       settled = refetch(inst)
       refute settled.agent_billing["claude"]
       assert {:ok, _} = Billing.check(settled, :claude, collaborator)
     end
 
-    test "recovery completes a subscription switch left behind by a crashed caller" do
+    test "a running gateway heartbeat recovers a switch left behind by a crashed caller" do
       %{inst: inst} = subscribed(:claude)
       previous = inst.agent_billing
       inst |> Ecto.Changeset.change(agent_billing: put_in(previous, ["claude", "switching"], true)) |> Console.Repo.update!()
 
+      heartbeat = fn status ->
+        Ingest.heartbeat(%{instances: [%{instance_id: inst.id, status: status}]}, inst.devbox.cluster)
+      end
+      caller = self()
       expect(Control.Test, :set_agent_billing, fn _, %{billing: :subscription, principal: principal} ->
         assert principal.user_id == inst.user_id
+        send(caller, {:recovering, self()})
+        assert_receive :acknowledge, 2_000
         :ok
       end)
-      Devboxes.recover_billing_switches()
+      assert {:ok, _} = heartbeat.(:INSTANCE_STATUS_SUSPENDED)
+      refute_receive {:recovering, _}
+      assert {:ok, _} = heartbeat.(:INSTANCE_STATUS_RUNNING)
+      assert_receive {:recovering, worker}, 1_000
+      ref = Process.monitor(worker)
+      send(worker, :acknowledge)
+      assert_receive {:DOWN, ^ref, :process, ^worker, :normal}, 1_000
       assert refetch(inst).agent_billing == previous
     end
 

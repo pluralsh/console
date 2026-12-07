@@ -182,6 +182,10 @@ defmodule Console.Devboxes.Billing do
   end
   def stage(_, _, _), do: {:error, "only the instance's owner can change its billing"}
 
+  def pending_switches(%DevboxInstance{agent_billing: billing}) do
+    for {agent, %{"switching" => true} = entry} <- billing || %{}, do: {agent, entry}
+  end
+
   # Historical billing entries can be bare mode strings.
   def pending_entry(nil), do: pending_entry("proxy")
   def pending_entry(mode) when is_binary(mode), do: pending_entry(%{"billing" => mode})
