@@ -1,5 +1,5 @@
 defmodule Console.Services.UsersTest do
-  use Console.DataCase, async: true
+  use Console.DataCase, async: false
   alias Console.PubSub
   alias Console.Schema.User
   alias Console.Services.{Users}
@@ -26,6 +26,28 @@ defmodule Console.Services.UsersTest do
         password: "bogus password",
         deleted_at: Timex.now()
       })
+
+      {:error, _} = Users.login_user("user@example.com", "bogus password")
+    end
+  end
+
+  describe "#login_user/2 with sso enabled" do
+    test "password login is blocked when plural login is enabled" do
+      {:ok, _} = Users.create_user(%{name: "Some user", email: "user@example.com", password: "bogus password"})
+
+      old = Console.conf(:plural_login)
+      Application.put_env(:console, :plural_login, true)
+      on_exit(fn -> Application.put_env(:console, :plural_login, old) end)
+
+      {:error, _} = Users.login_user("user@example.com", "bogus password")
+    end
+
+    test "password login is blocked when oidc login is enabled" do
+      {:ok, _} = Users.create_user(%{name: "Some user", email: "user@example.com", password: "bogus password"})
+
+      old = Console.conf(:oidc_login)
+      Application.put_env(:console, :oidc_login, true)
+      on_exit(fn -> Application.put_env(:console, :oidc_login, old) end)
 
       {:error, _} = Users.login_user("user@example.com", "bogus password")
     end
