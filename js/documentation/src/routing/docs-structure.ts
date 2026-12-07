@@ -73,6 +73,10 @@ export const docsStructure: DocSection[] = [
             path: 'ingress-migration',
             title: 'Migrating from ingress-nginx to Traefik',
           },
+          {
+            path: 'split-agent-admin-apis',
+            title: 'Split Agent/Admin APIs',
+          },
           { path: 'private-ca', title: 'Handling private CAs' },
         ],
       },
