@@ -734,7 +734,8 @@ externalIngress:
     enabled: true
   # ingressClass is used to set spec.ingressClass for console-external ingress controller
   ingressClass: nginx
-  # hostname acts as the flag to determine if console-external ingress controller is created
+  # hostname acts as the flag to determine if console-external ingress controller is created.  It only serves /ext routes
+  # (agents, webhooks, kas agent tunnels, devbox, ai proxy, observability ingest), so ingress.console_dns can be kept private.
   hostname: ~
 
   # rewrite is not used in any of the templates
