@@ -5,10 +5,10 @@ defmodule Console.Seeds.RotateConsoleTokenSeedTest do
 
   @seed "priv/repo/seeds/13_rotate_console_token.exs"
 
-  # the seed's own result, which Botanist wraps and records; its file ends by clearing the token cache
+  # the seed's own result, which Botanist wraps and records
   defp run_seed() do
-    {_, bindings} = Code.eval_file(@seed)
-    bindings[:result]
+    {result, _} = Code.eval_file(@seed)
+    result
   end
 
   test "the seed rotates the controller's token on cloud, once" do

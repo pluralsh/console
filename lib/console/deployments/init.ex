@@ -486,6 +486,9 @@ defmodule Console.Deployments.Init do
   doesn't roll the Deployment when the secret changes. So the same values change stamps the new token's id into
   `controllerManager.podAnnotations`, which changes the pod template and makes the sync roll the controller onto
   the new token. Until that finishes the old pods, still holding the deleted token, can't authenticate.
+
+  It doesn't touch the token cache: this runs from a seed, outside the running cluster, so it couldn't clear the
+  nodes' caches anyway. A deleted token can keep authenticating from a node's cache for up to 30 minutes.
   """
   @spec rotate_console_token() :: {:ok, map} | Console.error()
   def rotate_console_token() do
@@ -516,10 +519,7 @@ defmodule Console.Deployments.Init do
       end)
       |> execute()
       |> case do
-        {:ok, %{wipe: count}} ->
-          # authentication keeps a token's user cached for 30 minutes without rechecking the row
-          Console.Cache.delete_all()
-          {:ok, %{tokens_deleted: count}}
+        {:ok, %{wipe: count}} -> {:ok, %{tokens_deleted: count}}
         {:error, _} = error -> error
       end
     else

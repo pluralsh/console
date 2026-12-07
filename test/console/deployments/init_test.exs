@@ -99,7 +99,6 @@ defmodule Console.Deployments.InitTest do
     test "on cloud, it rotates the controller's token in one go and rolls the controller onto it" do
       %{bot: bot, svc: svc, old: [old1, old2]} = console_controller()
       cloud(true)
-      assert Console.Services.Users.get_by_token(old1.token)
 
       assert {:ok, %{tokens_deleted: 2}} = Init.rotate_console_token()
 
@@ -116,9 +115,6 @@ defmodule Console.Deployments.InitTest do
       } = Jason.decode!(refetch(svc).helm.values)
       assert token == fresh.token
       assert id == fresh.id
-
-      # a deleted token doesn't keep authenticating from the cache
-      refute Console.Services.Users.get_by_token(old1.token)
     end
 
     test "it creates the pod annotations when the values have none" do
