@@ -123,8 +123,15 @@ metadata:
   namespace: {{ $ns }}
   labels:
     {{- include "substrate.labels" . | nindent 4 }}
+  annotations:
+    # Plural's deployment agent deletes the Job once it succeeds and doesn't run it again until its manifest
+    # changes. Helm ignores this.
+    deployment.plural.sh/sync-hook-delete-policy: hook-succeeded
 spec:
   backoffLimit: 3
+  {{- if not (kindIs "invalid" $.Values.jobTTLSecondsAfterFinished) }}
+  ttlSecondsAfterFinished: {{ $.Values.jobTTLSecondsAfterFinished | int }}
+  {{- end }}
   activeDeadlineSeconds: 1200
   template:
     metadata:

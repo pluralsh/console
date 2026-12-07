@@ -11,6 +11,11 @@ set -euo pipefail
 
 CHART_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 KUBE_VERSION="${KUBE_VERSION:-1.34.0}"
+# Schema sources pinned to a commit, so a change upstream can't change what CI accepts. Bump them deliberately.
+K8S_SCHEMAS_REF="${K8S_SCHEMAS_REF:-e62c03bd5a52fd34ff6ac28d083e2a300e0ae7c1}"
+CRD_SCHEMAS_REF="${CRD_SCHEMAS_REF:-a156431e79b70bc42c4a280a90abc1d5f1045e69}"
+K8S_SCHEMAS="https://raw.githubusercontent.com/yannh/kubernetes-json-schema/$K8S_SCHEMAS_REF/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json"
+CRD_SCHEMAS="https://raw.githubusercontent.com/datreeio/CRDs-catalog/$CRD_SCHEMAS_REF/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
@@ -54,9 +59,9 @@ for values in ci/*-values.yaml; do
   # CNPG kinds validate against the CRDs catalog. CRDs themselves have no
   # schema there and are skipped.
   if ! kubeconform -strict -summary -kubernetes-version "$KUBE_VERSION" -ignore-missing-schemas \
-    -schema-location default \
+    -schema-location "$K8S_SCHEMAS" \
     -schema-location "$OUT/schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
-    -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+    -schema-location "$CRD_SCHEMAS" \
     "$OUT/$name-first.yaml" "$OUT/$name.yaml"; then
     status=1
   fi

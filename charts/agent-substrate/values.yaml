@@ -43,6 +43,14 @@ images:
 # ate-idp-server, atenet router/egress/sdsmint and the k8s credential provider.
 logLevel: info
 
+# -- How long a finished Job (secrets hook, bootstrap, RustFS bucket init, asset staging) and its pods stay, in
+# seconds, so a failed run's logs can still be read. Plural's deployment agent deletes Jobs that succeed right away,
+# through their delete policy, and runs a failed Job removed this way again on the next sync. Under plain Helm only
+# the hooks are deleted on success. The bootstrap and bucket-init Jobs stay for this long, and a `helm upgrade` after
+# that recreates and reruns them, which is safe since both are idempotent. null keeps them until the next install or
+# upgrade.
+jobTTLSecondsAfterFinished: 86400
+
 # -- Preview gates passed to every Substrate container as --preview=<a,b>
 # ("ALL" enables all of them). Empty passes `--preview=`.
 previewGates: []

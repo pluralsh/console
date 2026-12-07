@@ -1,0 +1,101 @@
+suite: job cleanup
+release:
+  name: ate
+  namespace: ate-system
+capabilities:
+  majorVersion: 1
+  minorVersion: 34
+templates:
+  - templates/*.yaml
+set:
+  objectStore.snapshotLocation: s3://snapshots/ate/
+  rustfs.enabled: true
+  assetStaging.enabled: true
+  sandboxConfigs.microvm.enabled: true
+tests:
+  - it: keeps every finished Job for a day by default
+    asserts:
+      - equal:
+          path: spec.ttlSecondsAfterFinished
+          value: 86400
+        documentSelector:
+          path: kind
+          value: Job
+        template: templates/secrets-hook.yaml
+      - equal:
+          path: spec.ttlSecondsAfterFinished
+          value: 86400
+        documentSelector:
+          path: kind
+          value: Job
+        template: templates/microvm-assets-job.yaml
+      - equal:
+          path: spec.ttlSecondsAfterFinished
+          value: 86400
+        documentSelector:
+          path: kind
+          value: Job
+        template: templates/rustfs.yaml
+      - equal:
+          path: spec.ttlSecondsAfterFinished
+          value: 86400
+        documentSelector:
+          path: kind
+          value: Job
+        template: templates/bootstrap-job.yaml
+
+  - it: leaves the TTL out when it's null
+    set:
+      jobTTLSecondsAfterFinished: null
+    asserts:
+      - notExists:
+          path: spec.ttlSecondsAfterFinished
+        documentSelector:
+          path: kind
+          value: Job
+        template: templates/rustfs.yaml
+      - notExists:
+          path: spec.ttlSecondsAfterFinished
+        documentSelector:
+          path: kind
+          value: Job
+        template: templates/bootstrap-job.yaml
+
+  - it: keeps a TTL of 0
+    set:
+      jobTTLSecondsAfterFinished: 0
+    asserts:
+      - equal:
+          path: spec.ttlSecondsAfterFinished
+          value: 0
+        documentSelector:
+          path: kind
+          value: Job
+        template: templates/secrets-hook.yaml
+
+  - it: deletes the asset staging Job once it succeeds
+    template: templates/microvm-assets-job.yaml
+    documentSelector:
+      path: kind
+      value: Job
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded
+
+  - it: has the deployment agent delete the non-hook Jobs once they succeed
+    asserts:
+      - equal:
+          path: metadata.annotations["deployment.plural.sh/sync-hook-delete-policy"]
+          value: hook-succeeded
+        documentSelector:
+          path: kind
+          value: Job
+        template: templates/rustfs.yaml
+      - equal:
+          path: metadata.annotations["deployment.plural.sh/sync-hook-delete-policy"]
+          value: hook-succeeded
+        documentSelector:
+          path: kind
+          value: Job
+        template: templates/bootstrap-job.yaml
