@@ -3,6 +3,32 @@ entries:
   agent-substrate:
   - apiVersion: v2
     appVersion: v1.1.0-0.plural.1
+    created: "2026-12-07T06:40:37.378926755Z"
+    dependencies:
+    - condition: cloudnative-pg.enabled
+      name: cloudnative-pg
+      repository: https://cloudnative-pg.github.io/charts
+      version: 0.29.1
+    description: Installs Agent Substrate (ate-api-server, ate-controller, ate-idp-server,
+      atelet, atenet and the pod-certificate controller) with CloudNativePG or external
+      Postgres and S3, GCS or Azure Blob snapshot storage
+    digest: b4c8e65ef0a8bad266c9baf83ec76d7ca5b6c9839df193e9c130d1fc7efef947
+    home: https://github.com/agent-substrate/substrate
+    kubeVersion: '>=1.34.0-0'
+    maintainers:
+    - email: support@plural.sh
+      name: Plural
+    name: agent-substrate
+    sources:
+    - https://github.com/agent-substrate/substrate
+    - https://github.com/pluralsh/substrate
+    - https://github.com/pluralsh/console/tree/master/charts/agent-substrate
+    type: application
+    urls:
+    - https://github.com/pluralsh/console/releases/download/agent-substrate-chart-v0.2.3/agent-substrate-0.2.3.tgz
+    version: 0.2.3
+  - apiVersion: v2
+    appVersion: v1.1.0-0.plural.1
     created: "2026-12-07T06:29:38.07039606Z"
     dependencies:
     - condition: cloudnative-pg.enabled
@@ -15350,4 +15376,4 @@ entries:
     urls:
     - https://github.com/pluralsh/console/releases/download/webhook-proxy-chart-v0.1.0/webhook-proxy-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-07T06:29:38.588229349Z"
+generated: "2026-12-07T06:40:37.379859838Z"
