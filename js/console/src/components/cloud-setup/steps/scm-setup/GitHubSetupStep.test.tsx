@@ -32,12 +32,11 @@ const scmQuery = (scmConnection: typeof connection | null): MockedResponse => ({
 })
 
 describe('GitHubSetupStep', () => {
-  it('creates the canonical GitHub connection from a token, then asks for a webhook', async () => {
+  it('creates the canonical GitHub connection from a token', async () => {
     const created = vi.fn(() => ({
       data: { createScmConnection: connection },
     }))
     const mocks: MockedResponse[] = [
-      scmQuery(null),
       {
         request: {
           query: CreateScmConnectionDocument,
@@ -51,19 +50,18 @@ describe('GitHubSetupStep', () => {
         },
         result: created,
       },
-      // refetched after the create, and again as the step re-renders
-      scmQuery(connection),
+      // refetched after the create
       scmQuery(connection),
     ]
+    const onCreated = vi.fn()
 
-    // the step suspends on its first query, which React only lets settle in an awaited act
     await act(async () => {
       render(
         <MockedProvider mocks={mocks}>
           <MemoryRouter>
             <ThemeProvider theme={styledThemeDark}>
               <Suspense fallback="loading">
-                <GitHubSetupStep />
+                <GitHubSetupStep onCreated={onCreated} />
               </Suspense>
             </ThemeProvider>
           </MemoryRouter>
@@ -85,6 +83,6 @@ describe('GitHubSetupStep', () => {
     fireEvent.click(create)
 
     await waitFor(() => expect(created).toHaveBeenCalled())
-    expect(await screen.findByText(/create a webhook/)).toBeTruthy()
+    await waitFor(() => expect(onCreated).toHaveBeenCalled())
   })
 })

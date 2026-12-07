@@ -21,48 +21,49 @@ const GRADIENT_END = '#494FF2'
 // - Hide collapses it to a one-line gradient banner; the rest of the console
 //   stays usable either way. Once the cloud is connected, the collapsed banner
 //   can be dismissed for good.
-// - It disappears on its own once the cloud and source control are connected.
+// - It disappears on its own once the cloud and source control are connected,
+//   and the webhook that follows connecting source control is made or skipped.
 export function CloudSetupChecklist() {
   const {
     isCloud,
     cloudConnected,
     scmConnected,
-    finishingScmSetup,
+    webhookDone,
     steps,
     activeStep,
     selectStep,
     markCloudConnected,
+    onScmCreated,
+    onWebhookDone,
   } = useCloudSetupSteps()
   const [collapsed, setCollapsed] = useCloudSetupFlag('cloud-setup-collapsed')
   const [dismissed, setDismissed] = useCloudSetupFlag('cloud-setup-dismissed')
 
   if (!isCloud) return null
-  if (!finishingScmSetup) {
-    if (cloudConnected && scmConnected) return null
-    if (cloudConnected && dismissed) return null
-  }
-
-  const isCollapsed = collapsed && !finishingScmSetup
+  if (cloudConnected && scmConnected && webhookDone) return null
+  if (cloudConnected && dismissed) return null
 
   // Open and collapsed share one header, so the title and toggle button keep
   // the same size and position; collapsing only hides the steps.
   return (
     <WizardCardSC
-      $collapsed={isCollapsed}
+      $collapsed={collapsed}
       aria-label="Finish setting up your console"
     >
-      <HeaderSC $collapsed={isCollapsed}>
+      <HeaderSC $collapsed={collapsed}>
         <h2>
-          {cloudConnected
-            ? 'Almost there. Connect your source control.'
-            : "Your console is ready. Let's connect your cloud."}
+          {!cloudConnected
+            ? "Your console is ready. Let's connect your cloud."
+            : scmConnected
+              ? 'Almost there. Set up a webhook for your repositories.'
+              : 'Almost there. Connect your source control.'}
         </h2>
         <Flex
           gap="small"
           align="center"
           flexShrink={0}
         >
-          {isCollapsed && cloudConnected && (
+          {collapsed && cloudConnected && (
             <Button
               small
               tertiary
@@ -71,21 +72,17 @@ export function CloudSetupChecklist() {
               Dismiss
             </Button>
           )}
-          {/* the card stays open while the webhook prompt that follows
-              connecting source control is up, so there's nothing to toggle */}
-          {!finishingScmSetup && (
-            <Button
-              small
-              tertiary
-              endIcon={isCollapsed ? <CaretDownIcon /> : <CaretUpIcon />}
-              onClick={() => setCollapsed(!isCollapsed)}
-            >
-              {isCollapsed ? 'Finish setup' : 'Hide'}
-            </Button>
-          )}
+          <Button
+            small
+            tertiary
+            endIcon={collapsed ? <CaretDownIcon /> : <CaretUpIcon />}
+            onClick={() => setCollapsed(!collapsed)}
+          >
+            {collapsed ? 'Finish setup' : 'Hide'}
+          </Button>
         </Flex>
       </HeaderSC>
-      {!isCollapsed && (
+      {!collapsed && (
         <SplitSC>
           <StepRailSC aria-label="Setup steps">
             <CloudSetupStepNav
@@ -99,7 +96,11 @@ export function CloudSetupChecklist() {
               activeStep={activeStep}
               cloudConnected={cloudConnected}
               scmConnected={scmConnected}
+              webhookDone={webhookDone}
               onCloudConnected={markCloudConnected}
+              onScmCreated={onScmCreated}
+              onWebhookDone={onWebhookDone}
+              onSelectStep={selectStep}
             />
           </StepPanelSC>
         </SplitSC>

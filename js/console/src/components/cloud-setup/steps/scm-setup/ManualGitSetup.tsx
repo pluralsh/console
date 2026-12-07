@@ -56,7 +56,10 @@ export function ManualSetup({ onCreated }: { onCreated?: () => void }) {
         Paste a GitHub personal access token for an account that can read your
         repositories and open pull requests (a fine-grained token with Contents
         and Pull requests read and write, or a classic token with the repo
-        scope).
+        scope). For Plural to also create your organization webhook in the next
+        step, give it organization Webhooks read and write (fine-grained) or the
+        admin:org_hook scope (classic). Otherwise you can add the webhook in
+        GitHub yourself.
       </Body1P>
       <ScmConnectionForm
         readOnlyName
