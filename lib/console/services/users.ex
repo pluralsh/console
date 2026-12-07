@@ -615,8 +615,10 @@ defmodule Console.Services.Users do
   defp add_user_ids_to_new_group(transaction, _), do: transaction
 
   @spec create_user(map, binary | Invite.t) :: user_resp
-  def create_user(attrs, %Invite{email: email}),
-    do: Map.put(attrs, :email, email) |> create_user()
+  def create_user(attrs, %Invite{email: email}) do
+    with :ok <- password_login_allowed(),
+      do: Map.put(attrs, :email, email) |> create_user()
+  end
   def create_user(attrs, invite_id) when is_binary(invite_id),
     do: create_user(attrs, get_invite!(invite_id))
 
