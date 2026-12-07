@@ -20,7 +20,7 @@ import { useSearchParams } from 'react-router-dom'
 import styled from 'styled-components'
 import {
   GitHubSetupStep,
-  INSTALLATION_ID_PARAM,
+  SCM_WEBHOOK_PARAM,
 } from './steps/scm-setup/GitHubSetupStep'
 
 const HOW_TO_USE_DOCS_URL = 'https://docs.plural.sh/getting-started/how-to-use'
@@ -101,14 +101,14 @@ export type SetupStep = { key: SetupStepKey; label: string; done: boolean }
 export function useCloudSetupSteps() {
   const { isCloud, cloudConnected, markCloudConnected } = useCloudSetupState()
   const [params] = useSearchParams()
-  const returningFromGitHub = !!params.get(INSTALLATION_ID_PARAM)
+  const finishingScmSetup = params.has(SCM_WEBHOOK_PARAM)
   const [learnDone, setLearnDone] = useCloudSetupFlag('cloud-setup-learn-done')
 
   const { data: scmData } = useScmConnectionQuery({
     variables: { name: 'plural' },
     fetchPolicy: 'cache-and-network',
   })
-  const scmConnected = !!scmData?.scmConnection && !returningFromGitHub
+  const scmConnected = !!scmData?.scmConnection && !finishingScmSetup
 
   const steps: SetupStep[] = [
     {
@@ -129,7 +129,7 @@ export function useCloudSetupSteps() {
   ]
 
   const [activeStep, setActiveStep] = useState<SetupStepKey>(
-    returningFromGitHub
+    finishingScmSetup
       ? SetupStepKey.SourceControl
       : (steps.find((s) => !s.done)?.key ?? SetupStepKey.ConnectCloud)
   )
@@ -143,7 +143,7 @@ export function useCloudSetupSteps() {
     isCloud,
     cloudConnected,
     scmConnected,
-    returningFromGitHub,
+    finishingScmSetup,
     steps,
     activeStep,
     selectStep,

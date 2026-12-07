@@ -27,7 +27,7 @@ export function CloudSetupChecklist() {
     isCloud,
     cloudConnected,
     scmConnected,
-    returningFromGitHub,
+    finishingScmSetup,
     steps,
     activeStep,
     selectStep,
@@ -37,12 +37,12 @@ export function CloudSetupChecklist() {
   const [dismissed, setDismissed] = useCloudSetupFlag('cloud-setup-dismissed')
 
   if (!isCloud) return null
-  if (!returningFromGitHub) {
+  if (!finishingScmSetup) {
     if (cloudConnected && scmConnected) return null
     if (cloudConnected && dismissed) return null
   }
 
-  const isCollapsed = collapsed && !returningFromGitHub
+  const isCollapsed = collapsed && !finishingScmSetup
 
   // Open and collapsed share one header, so the title and toggle button keep
   // the same size and position; collapsing only hides the steps.
@@ -71,9 +71,9 @@ export function CloudSetupChecklist() {
               Dismiss
             </Button>
           )}
-          {/* the card stays open while finishing a GitHub app install, so
-              there's nothing to toggle until that's done */}
-          {!returningFromGitHub && (
+          {/* the card stays open while the webhook prompt that follows
+              connecting source control is up, so there's nothing to toggle */}
+          {!finishingScmSetup && (
             <Button
               small
               tertiary

@@ -46,7 +46,7 @@ import {
 import { Body1BoldP } from 'components/utils/typography/Text.tsx'
 import { CloudSetupChecklist } from 'components/cloud-setup/CloudSetupChecklist.tsx'
 import { useCloudSetupState } from 'components/cloud-setup/cloudSetupSteps.tsx'
-import { INSTALLATION_ID_PARAM } from 'components/cloud-setup/steps/scm-setup/GitHubSetupStep.tsx'
+import { SCM_WEBHOOK_PARAM } from 'components/cloud-setup/steps/scm-setup/GitHubSetupStep.tsx'
 
 const breadcrumbs: Breadcrumb[] = [{ label: 'home', url: '/' }]
 
@@ -55,17 +55,16 @@ export function Home() {
   const isDeveloperPersona = useIsDeveloperPersona()
   const { isCloud, cloudConnected } = useCloudSetupState()
   const [params] = useSearchParams()
-  const returningFromGitHub = !!params.get(INSTALLATION_ID_PARAM)
+  const finishingScmSetup = params.has(SCM_WEBHOOK_PARAM)
   const homepage =
     isDeveloperPersona || me?.homepage === Homepage.Flows
       ? Homepage.Flows
       : me?.homepage
 
   // Plural Cloud setup lives in a card on the clusters Home, so show that view
-  // until the cloud is connected (whatever the user's homepage), and when the
-  // GitHub app install redirects back to finish registering the app.
-  if (isCloud && (!cloudConnected || returningFromGitHub))
-    return <HomeClusters />
+  // until the cloud is connected (whatever the user's homepage), and while the
+  // webhook prompt that follows connecting source control is up.
+  if (isCloud && (!cloudConnected || finishingScmSetup)) return <HomeClusters />
   if (homepage === Homepage.Flows)
     return (
       <Navigate
@@ -82,7 +81,7 @@ function HomeClusters() {
   const { configuration } = useLogin()
   const { isCloud, cloudConnected } = useCloudSetupState()
   const [params] = useSearchParams()
-  const returningFromGitHub = !!params.get(INSTALLATION_ID_PARAM)
+  const finishingScmSetup = params.has(SCM_WEBHOOK_PARAM)
   const projectId = useProjectId()
   useSetBreadcrumbs(breadcrumbs)
   const onboarded = useOnboarded()
@@ -242,8 +241,8 @@ function HomeClusters() {
         </WidthLimiterSC>
       </TableSectionSC>
       {/* don't stack the welcome popup on top of unfinished cloud setup,
-          including while finishing a GitHub app install */}
-      {!onboarded && !(isCloud && (!cloudConnected || returningFromGitHub)) && (
+          including the webhook prompt after connecting source control */}
+      {!onboarded && !(isCloud && (!cloudConnected || finishingScmSetup)) && (
         <GettingStartedPopup />
       )}
     </Flex>

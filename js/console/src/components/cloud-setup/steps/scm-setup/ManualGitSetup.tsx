@@ -11,29 +11,41 @@ import {
 import { ScmConnectionDocument } from 'generated/graphql-documents'
 import { useTheme } from 'styled-components'
 
-export function ManualSetup() {
+// the canonical SCM connection Plural's own automation uses
+export const PLURAL_SCM_CONNECTION = 'plural'
+
+// Creates the canonical GitHub connection from the user's own access token.
+export function ManualSetup({ onCreated }: { onCreated?: () => void }) {
   const { spacing } = useTheme()
 
   const { state: formState, update: updateFormState } =
     useUpdateState<ScmConnectionAttributes>({
       type: ScmType.Github,
-      name: 'plural',
+      name: PLURAL_SCM_CONNECTION,
     })
 
   const [createScmConnection, { loading, error }] =
     useCreateScmConnectionMutation({
-      variables: { attributes: sanitizeScmAttributes(formState) },
+      // the provider and name are fixed whatever the form holds
+      variables: {
+        attributes: sanitizeScmAttributes({
+          ...formState,
+          type: ScmType.Github,
+          name: PLURAL_SCM_CONNECTION,
+          github: null,
+        }),
+      },
       awaitRefetchQueries: true,
       refetchQueries: [
-        { query: ScmConnectionDocument, variables: { name: 'plural' } },
+        {
+          query: ScmConnectionDocument,
+          variables: { name: PLURAL_SCM_CONNECTION },
+        },
       ],
+      onCompleted: () => onCreated?.(),
     })
 
-  const { token, github } = formState
-  const allowSubmit = !!(
-    token ||
-    (github?.appId && github?.privateKey && github?.installationId)
-  )
+  const allowSubmit = !!formState.token?.trim()
 
   return (
     <Flex
@@ -41,10 +53,14 @@ export function ManualSetup() {
       gap="medium"
     >
       <Body1P>
-        {`If you'd rather configure your own Git provider, you can do so below:`}
+        Paste a GitHub personal access token for an account that can read your
+        repositories and open pull requests (a fine-grained token with Contents
+        and Pull requests read and write, or a classic token with the repo
+        scope).
       </Body1P>
       <ScmConnectionForm
         readOnlyName
+        readOnlyType
         type="create"
         formState={formState}
         updateFormState={updateFormState}
