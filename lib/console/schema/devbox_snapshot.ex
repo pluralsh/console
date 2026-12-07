@@ -53,6 +53,7 @@ defmodule Console.Schema.DevboxSnapshot do
     |> foreign_key_constraint(:workbench_id)
     |> foreign_key_constraint(:devbox_id)
     |> foreign_key_constraint(:instance_id)
+    |> foreign_key_constraint(:id, name: :agent_runtimes_snapshot_id_fkey, message: "an agent runtime uses this snapshot")
     |> foreign_key_constraint(:id, name: :devbox_instances_snapshot_id_fkey, match: :exact)
     |> validate_number(:size_bytes, greater_than_or_equal_to: 0)
     |> validate_length(:name, max: 255)

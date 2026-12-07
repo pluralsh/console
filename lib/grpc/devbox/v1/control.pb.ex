@@ -75,6 +75,7 @@ defmodule Devbox.V1.CreateInstanceRequest do
   field :leases, 17, repeated: true, type: Devbox.V1.Lease
   field :idempotency_key, 18, type: :string, json_name: "idempotencyKey"
   field :decision_review, 19, type: :bool, json_name: "decisionReview"
+  field :agent_run, 20, type: :bool, json_name: "agentRun"
 end
 
 defmodule Devbox.V1.CreateInstanceResponse do
@@ -725,6 +726,10 @@ defmodule Devbox.V1.Control.Service do
   use GRPC.Service, name: "devbox.v1.Control", protoc_gen_elixir_version: "0.16.0"
 
   rpc :CreateInstance, Devbox.V1.CreateInstanceRequest, Devbox.V1.CreateInstanceResponse
+
+  rpc :CreateAgentRunInstance,
+      Devbox.V1.StartFromSnapshotRequest,
+      Devbox.V1.CreateInstanceResponse
 
   rpc :StartFromSnapshot, Devbox.V1.StartFromSnapshotRequest, Devbox.V1.CreateInstanceResponse
 

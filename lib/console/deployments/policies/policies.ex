@@ -107,9 +107,14 @@ defmodule Console.Deployments.Policies do
   def can?(user, %DevboxInstance{} = inst, :cancel), do: can?(user, inst, :write)
   def can?(user, %DevboxSnapshot{} = snap, :create), do: can?(user, snap, :read)
   def can?(%User{id: id}, %DevboxSnapshot{user_id: id}, :delete), do: :pass
-  def can?(user, %DevboxInstanceSession{} = thread, action) when action in ~w(create prompt)a,
-    do: can?(user, thread, :read)
-  def can?(%User{id: id}, %DevboxInstanceSession{user_id: id}, :delete), do: :pass
+  def can?(user, %DevboxInstanceSession{} = thread, :create), do: can?(user, thread, :read)
+  def can?(%User{} = user, %DevboxInstanceSession{} = thread, action) when action in [:prompt, :delete] do
+    case Repo.preload(thread, :agent_run) do
+      %{agent_run: %AgentRun{} = run} ->
+        with :pass <- can?(user, thread, :read), do: can?(user, run, :update)
+      _ -> ordinary_thread_action(user, thread, action)
+    end
+  end
   def can?(user, %DevboxInstanceInteraction{} = i, :respond), do: can?(user, i, :read)
   def can?(user, %struct{} = res, :delete)
     when struct in [Devbox, DevboxInstanceSession, DevboxInstanceInteraction, DevboxSnapshot, WorkbenchDevbox],
@@ -231,4 +236,8 @@ defmodule Console.Deployments.Policies do
 
   defp resource(%Ecto.Changeset{} = cs), do: apply_changes(cs)
   defp resource(res), do: res
+  defp ordinary_thread_action(user, thread, :prompt), do: can?(user, thread, :read)
+  defp ordinary_thread_action(%User{id: uid}, %{user_id: uid}, :delete), do: :pass
+  defp ordinary_thread_action(user, thread, :delete), do: can?(user, thread, :write)
+
 end

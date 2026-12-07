@@ -20,6 +20,16 @@ func (g *Gateway) CreateInstance(ctx context.Context, req *devboxv1.CreateInstan
 	return g.create(ctx, req, nil)
 }
 
+func (g *Gateway) CreateAgentRunInstance(ctx context.Context, req *devboxv1.StartFromSnapshotRequest) (*devboxv1.CreateInstanceResponse, error) {
+	if !req.GetInstance().GetAgentRun() {
+		return nil, status.Error(codes.InvalidArgument, "managed instance required")
+	}
+	if req.GetSnapshot() != nil {
+		return g.StartFromSnapshot(ctx, req)
+	}
+	return g.CreateInstance(ctx, req.GetInstance())
+}
+
 func (g *Gateway) StartFromSnapshot(ctx context.Context, req *devboxv1.StartFromSnapshotRequest) (*devboxv1.CreateInstanceResponse, error) {
 	if req.GetInstance() == nil || req.GetSnapshot().GetTag() == "" {
 		return nil, status.Error(codes.InvalidArgument, "instance and snapshot.tag are required")
@@ -283,9 +293,21 @@ func (g *Gateway) AddRepository(ctx context.Context, req *devboxv1.AddRepository
 }
 
 func (g *Gateway) ListRepositories(ctx context.Context, req *devboxv1.ListRepositoriesRequest) (*devboxv1.ListRepositoriesResponse, error) {
-	_, d, err := g.running(ctx, req.GetInstanceId(), false)
+	inst, d, err := g.running(ctx, req.GetInstanceId(), false)
 	if err != nil {
 		return nil, err
+	}
+	if inst.request().GetAgentRun() {
+		health, err := d.Health(ctx, &devboxv1.HealthRequest{})
+		if err != nil {
+			return nil, err
+		}
+		if !health.GetReady() {
+			return nil, errStarting(req.GetInstanceId())
+		}
+		if health.GetStatus() == "degraded" {
+			return nil, status.Error(codes.FailedPrecondition, "the managed devbox workspace failed to hydrate")
+		}
 	}
 	return d.ListRepositories(ctx, req)
 }
@@ -428,7 +450,7 @@ func (g *Gateway) InvalidateAllowlist(ctx context.Context, req *devboxv1.Invalid
 		if req.GetInstanceId() == "" && req.GetDevboxId() == "" {
 			continue
 		}
-		if req.GetAllowedRepositories() != nil {
+		if req.GetAllowedRepositories() != nil && !inst.request().GetAgentRun() {
 			rec = inst.updateRequest(func(r *devboxv1.CreateInstanceRequest) { r.AllowedRepositories = req.GetAllowedRepositories() })
 			if err := g.persist(ctx, &rec); err != nil {
 				g.log.Error(err, "persisting allowlist", "instance", inst.ID)

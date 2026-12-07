@@ -273,6 +273,21 @@ defmodule Console.Schema.DevboxInstance do
     from(i in query, select: i.name)
   end
 
+  def restoring_snapshot(snapshot_id) do
+    from(i in __MODULE__,
+      join: r in Console.Schema.AgentRun, on: r.devbox_instance_id == i.id,
+      where: i.snapshot_id == ^snapshot_id and i.status in [:pending, :provisioning]
+    )
+  end
+
+  def without_active_run(query) do
+    from(i in query,
+      left_join: r in Console.Schema.AgentRun,
+      on: r.devbox_instance_id == i.id and r.status not in [:successful, :failed, :cancelled],
+      where: is_nil(r.id)
+    )
+  end
+
   def pending_before(query \\ __MODULE__, ts) do
     from(i in query, where: i.status == ^:pending and i.inserted_at < ^ts)
   end

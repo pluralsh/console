@@ -31,6 +31,8 @@ service Control {
   // gateway has accepted the work; progress arrives through Ingest.ReportInstanceStatus.
   rpc CreateInstance(CreateInstanceRequest) returns (CreateInstanceResponse);
   // StartFromSnapshot is CreateInstance from a snapshot's tag.
+  // Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
+  rpc CreateAgentRunInstance(StartFromSnapshotRequest) returns (CreateInstanceResponse);
   rpc StartFromSnapshot(StartFromSnapshotRequest) returns (CreateInstanceResponse);
   // CancelInstance stops the instance for good: deletes the actor (and with it the transcript on its workspace
   // volume) and egress policy and revokes cached credentials. Snapshots are kept.
@@ -155,6 +157,8 @@ message CreateInstanceRequest {
   // Console's AI proxy serves decision models, so threads can run at AUTO with the daemon reviewing permission
   // requests where the agent's own reviewer isn't available.
   bool decision_review = 19;
+  // Route SCM PR creation through Console so AgentRun approval and attribution apply.
+  bool agent_run = 20;
 }
 
 message CreateInstanceResponse {

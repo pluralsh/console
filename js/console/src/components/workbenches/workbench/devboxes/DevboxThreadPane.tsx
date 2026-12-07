@@ -7,6 +7,7 @@ import {
   ReturnIcon,
 } from '@pluralsh/design-system'
 import { DevboxFileOpenContext } from 'components/ai/chatbot/DevboxFileChip'
+import { CancelDevboxRunDialog } from 'components/ai/agent-runs/details/CancelDevboxRunDialog'
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
@@ -16,6 +17,7 @@ import {
   DevboxEntityFragment,
   DevboxEntityType,
   DevboxInstanceFragment,
+  DevboxInstanceStatus,
   DevboxInteractionFragment,
   DevboxInteractionKind,
   DevboxThreadFragment,
@@ -30,6 +32,7 @@ import {
 } from 'generated/graphql'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { getAgentRunAbsPath } from 'routes/aiRoutesConsts'
 import {
   WORKBENCH_DEVBOX_POSITION_QUERY_PARAM,
   WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
@@ -208,11 +211,16 @@ export function DevboxThreadPane({
     agent?.commands
 
   const [prompt, promptState] = usePromptDevboxThreadMutation()
-  const [cancel] = useCancelDevboxPromptMutation()
+  const [cancel, cancelState] = useCancelDevboxPromptMutation()
+  const [confirmCancel, setConfirmCancel] = useState(false)
   const [setOption] = useSetDevboxThreadConfigOptionMutation()
   const closed =
     thread.status === DevboxThreadStatus.Closed ||
     thread.status === DevboxThreadStatus.Deleted
+  const canResumeWithPrompt =
+    !!thread.agentRunId &&
+    thread.status !== DevboxThreadStatus.Deleted &&
+    (live || instance.status === DevboxInstanceStatus.Suspended)
   const subagent = thread.kind === DevboxThreadKind.Subagent
   const { listFiles, searchFiles, openStream } = useDevboxWorkspaceApi(
     live ? instance.id : null
@@ -243,6 +251,17 @@ export function DevboxThreadPane({
 
   return (
     <PaneSC>
+      {thread.agentRunId && (
+        <Button
+          small
+          secondary
+          as={Link}
+          to={`${getAgentRunAbsPath({ agentRunId: thread.agentRunId })}?view=summary`}
+          css={{ alignSelf: 'flex-start' }}
+        >
+          Agent run details
+        </Button>
+      )}
       {subagent && parent && (
         <Flex
           gap="small"
@@ -335,6 +354,14 @@ export function DevboxThreadPane({
         instance={instance}
       />
       {promptState.error && <GqlError error={promptState.error} />}
+      {cancelState.error && <GqlError error={cancelState.error} />}
+      {confirmCancel && thread.agentRunId && (
+        <CancelDevboxRunDialog
+          id={thread.agentRunId}
+          open
+          close={() => setConfirmCancel(false)}
+        />
+      )}
       {!subagent && (
         <ComposerStackSC>
           <DevboxBackgroundCommands
@@ -380,13 +407,15 @@ export function DevboxThreadPane({
             }
             modelSwitchable={agent?.modelSwitchable !== false}
             running={thread.foregroundState === DevboxForegroundState.Running}
-            disabled={closed || !live}
+            disabled={(closed || !live) && !canResumeWithPrompt}
             placeholder={
-              closed
-                ? 'This thread is closed; resume it to continue'
-                : !live
-                  ? 'Resume the instance to continue'
-                  : undefined
+              canResumeWithPrompt && (closed || !live)
+                ? 'Send a follow-up to resume this agent run'
+                : closed
+                  ? 'This thread is closed; resume it to continue'
+                  : !live
+                    ? 'Resume the instance to continue'
+                    : undefined
             }
             onSubmit={(text, attachments) => {
               followBottom()
@@ -401,7 +430,11 @@ export function DevboxThreadPane({
                 () => false
               )
             }}
-            onCancel={() => cancel({ variables: { id: thread.id } })}
+            onCancel={() =>
+              thread.agentRunId
+                ? setConfirmCancel(true)
+                : cancel({ variables: { id: thread.id } })
+            }
             onSetConfigOption={(configId, value) =>
               setOption({ variables: { id: thread.id, configId, value } })
             }

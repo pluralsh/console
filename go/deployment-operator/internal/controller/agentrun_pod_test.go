@@ -1066,3 +1066,47 @@ template:
 	assert.Equal(t, map[string]string{"team": "platform", "app.kubernetes.io/name": "user-override"}, runtime.Spec.Template.Labels)
 	assert.Equal(t, "user-override", runtime.Spec.Template.Annotations[podDefaultContainerAnnotation])
 }
+
+func TestPodUsesFrozenAgentRunRunner(t *testing.T) {
+	runtime := &v1alpha1.AgentRuntime{Spec: v1alpha1.AgentRuntimeSpec{
+		Type:   console.AgentRuntimeTypeCodex,
+		Config: &v1alpha1.AgentRuntimeConfig{Codex: &v1alpha1.CodexConfig{}},
+		Dind:   lo.ToPtr(true), BootstrapScript: lo.ToPtr("echo hello"), RepositoryImage: lo.ToPtr("example/image"),
+		Template:               &corev1.PodTemplateSpec{Spec: corev1.PodSpec{NodeSelector: map[string]string{"pool": "harness"}}},
+		ReadOnlyRootFilesystem: lo.ToPtr(true),
+	}}
+	run := &v1alpha1.AgentRun{ObjectMeta: metav1.ObjectMeta{Name: "run"}}
+	remote := runtimeForAgentRun(runtime, console.AgentRunnerTypeDevbox)
+	assert.Nil(t, remote.Spec.Config)
+	pod := buildAgentRunPod(run, remote)
+	assert.Equal(t, "harness", pod.Spec.NodeSelector["pool"])
+	assert.Len(t, pod.Spec.InitContainers, 1)
+	assert.Equal(t, mcpServerContainerName, pod.Spec.InitContainers[0].Name)
+	assert.Len(t, pod.Spec.Containers, 1)
+	assert.Contains(t, pod.Spec.Containers[0].Image, "agent-harness-base:")
+	assert.Equal(t, true, lo.FromPtr(pod.Spec.Containers[0].SecurityContext.ReadOnlyRootFilesystem))
+	assert.Equal(t, false, lo.FromPtr(pod.Spec.ShareProcessNamespace))
+	assert.Equal(t, false, lo.FromPtr(pod.Spec.AutomountServiceAccountToken))
+	assert.Nil(t, runtime.Spec.Runner)
+
+	runtime.Spec.Runner = &v1alpha1.AgentRuntimeRunner{Type: "devbox"}
+	local := runtimeForAgentRun(runtime, console.AgentRunnerTypeKubernetes)
+	assert.NotNil(t, local.Spec.Config)
+	localPod := buildAgentRunPod(run, local)
+	assert.NotContains(t, localPod.Spec.Containers[0].Image, "agent-harness-base:")
+	assert.True(t, runtime.IsDevboxRunner())
+}
+
+func TestReplaceAgentRunPodOnCoordinatorInterruption(t *testing.T) {
+	run := &console.AgentRunStatusFragment{Status: console.AgentRunStatusRunning, RunnerType: console.AgentRunnerTypeDevbox}
+	pod := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodSucceeded}}
+	assert.True(t, replaceAgentRunPod(run, pod))
+	pod.Status.Phase = corev1.PodFailed
+	assert.False(t, replaceAgentRunPod(run, pod))
+	pod.Status.Reason = "Evicted"
+	assert.True(t, replaceAgentRunPod(run, pod))
+	run.RunnerType = console.AgentRunnerTypeKubernetes
+	assert.False(t, replaceAgentRunPod(run, pod))
+	run.Status = console.AgentRunStatusPending
+	assert.True(t, replaceAgentRunPod(run, pod))
+}

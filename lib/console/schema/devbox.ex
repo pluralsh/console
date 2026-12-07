@@ -268,6 +268,7 @@ defmodule Console.Schema.Devbox do
     |> cast_embed(:cloud_identities, with: &cloud_identity_changeset/2)
     |> cast_assoc(:scm_connection_associations)
     |> unique_constraint(:name, name: :devboxes_cluster_id_name_uniq_index, message: "a devbox with this name already exists for this cluster")
+    |> foreign_key_constraint(:id, name: :agent_runtimes_devbox_id_fkey, message: "an agent runtime uses this devbox")
     |> foreign_key_constraint(:id, name: :devbox_snapshots_devbox_id_fkey, match: :exact, message: "cannot delete a devbox while snapshots of it exist")
     |> validate_number(:max_instances, greater_than: 0)
     |> validate_length(:name, max: 255)

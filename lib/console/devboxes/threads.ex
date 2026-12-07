@@ -47,7 +47,14 @@ defmodule Console.Devboxes.Threads do
   is validated against the box's catalog, as are `model` and `config_options`.
   """
   @spec create_thread(map, binary, User.t) :: thread_resp
-  def create_thread(attrs, instance_id, %User{id: user_id} = user) do
+  def create_thread(attrs, instance_id, %User{} = user) do
+    reserve_thread(attrs, instance_id, user)
+    |> open_thread(first_prompt(attrs[:prompt]), user)
+    |> notify(:update)
+  end
+
+  @doc false
+  def reserve_thread(attrs, instance_id, %User{id: user_id} = user) do
     start_transaction()
     |> add_operation(:instance, fn _ -> live_instance(instance_id) end)
     |> add_operation(:catalog, fn %{instance: inst} ->
@@ -70,7 +77,10 @@ defmodule Console.Devboxes.Threads do
       |> when_ok(:insert)
     end)
     |> execute()
-    |> start_thread(first_prompt(attrs[:prompt]), fn %{instance: inst, thread: thread, catalog: catalog}, first ->
+  end
+
+  defp open_thread(result, first, user) do
+    start_thread(result, first, fn %{instance: inst, thread: thread, catalog: catalog}, first ->
       Control.create_thread(inst, thread, %{
         model: catalog.model,
         config_options: catalog.config_options,
@@ -79,7 +89,22 @@ defmodule Console.Devboxes.Threads do
         principal: principal(user)
       })
     end)
-    |> notify(:update)
+  end
+
+  @doc "Opens a pre-reserved run thread. Reconciliation owns this row across ambiguous gateway responses."
+  def open_run_thread(inst, thread, prompt, prompt_id, user) do
+    first = case prompt do
+      nil -> nil
+      text -> %{content: Acp.prompt(text), prompt_id: prompt_id}
+    end
+    opts = %{model: inst.requested_model, config_options: inst.config_options || %{}, principal: principal(user),
+             prompt: first && first.content, prompt_id: first && first.prompt_id}
+    case Error.control_ok(Control.create_thread(inst, thread, opts)) do
+      {:ok, %{prompt_error: err} = result} ->
+        with {:ok, _} <- attach_session(thread, result, first), do: Error.control_ok(err)
+      {:ok, result} -> attach_session(thread, result, first) |> notify(:update)
+      err -> err
+    end
   end
 
   defp first_prompt(prompt) when is_binary(prompt) or is_list(prompt) do
@@ -340,13 +365,43 @@ defmodule Console.Devboxes.Threads do
   """
   @spec send_prompt(binary, [map] | binary, User.t, [Plug.Upload.t] | nil, keyword) :: thread_resp
   def send_prompt(id, prompt, %User{} = user, uploads \\ [], opts \\ []) do
+    with {:ok, attachments} <- attachments(uploads),
+      do: send_content(id, prompt, user, attachments, opts)
+  end
+
+  @doc "Sends workbench uploads from a managed turn under the same wire limits as the native composer."
+  def send_run_prompt(id, prompt, user, uploads, prompt_id) do
+    with {:ok, attachments} <- run_attachments(uploads),
+      do: send_content(id, prompt, user, attachments, prompt_id: prompt_id)
+  end
+
+  defp send_content(id, prompt, user, attachments, opts) do
     with {:ok, thread} <- allow(get_thread!(id), user, :prompt),
          {:ok, thread} <- active(thread),
-         {:ok, attachments} <- attachments(uploads),
          {:ok, content} <- prompt_content(prompt, attachments),
          {:ok, inst} <- live_instance(thread.instance_id),
          {:ok, _} <- Billing.check(inst, thread.agent, user),
       do: Control.send_prompt(inst, thread, content, attachments, opts) |> prompt_result(thread, content, attachments)
+  end
+
+  defp run_attachments(uploads) when length(uploads) > @max_attachments,
+    do: {:error, "a prompt can have at most #{@max_attachments} attachments"}
+  defp run_attachments(uploads) do
+    Enum.reduce_while(uploads, {:ok, [], 0}, fn att, {:ok, acc, total} ->
+      with :ok <- within_limit(total + (att.size || 0)),
+           {:ok, data} <- Console.PseudoFS.read_bytes(att.workbench_id, att.path),
+           :ok <- within_limit(total + byte_size(data)) do
+        attachment = %{name: att.filename, mime_type: mime_type(att.filetype, att.filename), data: data}
+        {:cont, {:ok, [attachment | acc], total + byte_size(data)}}
+      else
+        {:error, msg} when is_binary(msg) -> {:halt, {:error, msg}}
+        {:error, _} -> {:halt, {:error, "could not read attachment #{att.filename}"}}
+      end
+    end)
+    |> case do
+      {:ok, attachments, _} -> {:ok, Enum.reverse(attachments)}
+      err -> err
+    end
   end
 
   # A prompt the box held behind the running turn goes on the thread's queue at once, so whoever sent it sees it on
@@ -941,6 +996,21 @@ defmodule Console.Devboxes.Threads do
     end
   end
 
+  @doc "Verifies a managed run's restored or provisioned checkout before starting its root session."
+  def run_checkout(inst, %AgentRun{repository: repo} = run) do
+    with {:ok, repos} <- Control.list_repositories(inst) |> Error.control_ok() do
+      root = Enum.reject(repos, &(&1[:worktree_thread_id] not in [nil, ""]))
+      case find_checkout(root, repo) do
+        nil -> {:error, "repository #{repo} was not checked out on this devbox"}
+        checkout -> validate_checkout(checkout, run.head_branch || run.branch || checkout[:default_branch])
+      end
+    end
+  end
+
+  defp validate_checkout(%{path: path}, branch) when branch in [nil, ""], do: {:ok, thread_cwd(path)}
+  defp validate_checkout(%{path: path, branch: branch}, branch), do: {:ok, thread_cwd(path)}
+  defp validate_checkout(checkout, branch), do: {:error, "the devbox checkout is on #{checkout[:branch]}, expected #{branch}"}
+
   defp checkout_cwd(_inst, repo, _user) when not is_binary(repo) or repo == "", do: {:ok, "~"}
   defp checkout_cwd(%DevboxInstance{devbox: devbox} = inst, repo, user) do
     with true <- Devbox.allowed_repository?(devbox, repo) || {:error, "repository #{repo} is not allowed on this devbox"},
@@ -998,14 +1068,14 @@ defmodule Console.Devboxes.Threads do
   end
   defp compatible_agent?(_, _), do: false
 
-  defp run_title(prompt) when is_binary(prompt) do
+  def run_title(prompt) when is_binary(prompt) do
     prompt
     |> String.trim()
     |> String.split("\n", parts: 2)
     |> List.first()
     |> String.slice(0, 120)
   end
-  defp run_title(_), do: nil
+  def run_title(_), do: nil
 
   def notify({:ok, %DevboxInstanceSession{} = thread}, :update),
     do: handle_notify(PubSub.DevboxThreadUpdated, thread)

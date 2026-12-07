@@ -1,8 +1,10 @@
 defmodule Console.GraphQl.Resolvers.Deployments.Agent do
   use Console.GraphQl.Resolvers.Deployments.Base
+  import Absinthe.Resolution.Helpers, only: [on_load: 2]
   import Console.Deployments.Policies, only: [allow: 3]
   alias Console.Deployments.Agents
   alias Console.Deployments.Pr.Review
+  alias Console.GraphQl.Resolvers.Deployments, as: Loader
   alias Console.Schema.{AgentRuntime, AgentRun, Cluster, AgentRunRepository}
 
   def agent_runtimes(args, %{context: %{current_user: user}}) do
@@ -34,6 +36,21 @@ defmodule Console.GraphQl.Resolvers.Deployments.Agent do
     Agents.get_agent_run!(id)
     |> allow(actor(ctx), :read)
   end
+
+  # Ingest already charges the workbench for these tokens. Read its cumulative
+  # counters here so workbench job completion never books the same usage again.
+  def agent_run_usage(%{runner_type: :devbox, devbox_instance_session_id: id} = run, _, %{context: %{loader: loader}})
+      when is_binary(id) do
+    loader
+    |> Dataloader.load(Loader, :devbox_instance_session, run)
+    |> on_load(fn loader ->
+      case Dataloader.get(loader, Loader, :devbox_instance_session, run) do
+        %{usage: %{} = usage} -> {:ok, Map.take(usage, Console.Schema.AIUsage.fields())}
+        _ -> {:ok, nil}
+      end
+    end)
+  end
+  def agent_run_usage(%AgentRun{usage: usage}, _, _), do: {:ok, usage}
 
   def agent_run_repositories(args, _) do
     AgentRunRepository.ordered()
@@ -77,6 +94,40 @@ defmodule Console.GraphQl.Resolvers.Deployments.Agent do
       %AgentRun{shared: true} = run -> {:ok, run}
       _ -> {:error, "Agent run is not shared"}
     end
+  end
+
+  def devbox_agent_run_turn(%{id: id, key: key, prompt: prompt}, %{context: %{cluster: %Cluster{} = cluster}}),
+    do: Console.Devboxes.AgentRuns.turn(id, key, prompt, cluster)
+
+  def devbox_run_binding(%AgentRun{devbox_instance_id: nil}, _, _), do: {:ok, nil}
+  def devbox_run_binding(run, _, %{context: %{loader: loader}, definition: %{schema_node: %{identifier: key}}} = ctx) do
+    loader
+    |> Dataloader.load(Loader, :devbox_instance, run)
+    |> on_load(fn loader ->
+      instance = Dataloader.get(loader, Loader, :devbox_instance, run)
+      binding = Console.Devboxes.visible_run_binding(%{run | devbox_instance: instance}, actor(ctx))
+      case {key, binding.devbox_instance} do
+        {_, nil} -> {:ok, nil}
+        {:devbox_workbench_id, instance} -> {:ok, instance.workbench_id}
+        _ -> {:ok, Map.fetch!(binding, key)}
+      end
+    end)
+  end
+
+  def devbox_thread_run_id(thread, _, %{context: %{loader: loader}} = ctx) do
+    loader
+    |> Dataloader.load(Loader, :agent_run, thread)
+    |> on_load(fn loader ->
+      case {Dataloader.get(loader, Loader, :agent_run, thread), actor(ctx)} do
+        {%AgentRun{shared: true, id: id}, %Console.Schema.User{scopes: scopes}} when scopes in [nil, []] -> {:ok, id}
+        {%AgentRun{} = run, actor} ->
+          case allow(run, actor, :read) do
+            {:ok, _} -> {:ok, run.id}
+            _ -> {:ok, nil}
+          end
+        _ -> {:ok, nil}
+      end
+    end)
   end
 
   def upsert_agent_runtime(%{attributes: attrs}, ctx),

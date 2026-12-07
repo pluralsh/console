@@ -38,6 +38,7 @@ const (
 	Ingest_UpdateAgentCredential_FullMethodName  = "/devbox.v1.Ingest/UpdateAgentCredential"
 	Ingest_ReportPullRequest_FullMethodName      = "/devbox.v1.Ingest/ReportPullRequest"
 	Ingest_DevboxPullRequest_FullMethodName      = "/devbox.v1.Ingest/DevboxPullRequest"
+	Ingest_AuthorizeAgentRunPush_FullMethodName  = "/devbox.v1.Ingest/AuthorizeAgentRunPush"
 	Ingest_ListDevboxPullRequests_FullMethodName = "/devbox.v1.Ingest/ListDevboxPullRequests"
 )
 
@@ -73,6 +74,8 @@ type IngestClient interface {
 	// DevboxPullRequest creates a PR on behalf of the devbox MCP's create_pull_request tool (Dispatcher.pr), with
 	// instance and thread attribution.
 	DevboxPullRequest(ctx context.Context, in *DevboxPullRequestRequest, opts ...grpc.CallOption) (*DevboxPullRequestResponse, error)
+	// Check a live run's authorization for the exact ref the gateway is about to push.
+	AuthorizeAgentRunPush(ctx context.Context, in *AuthorizeAgentRunPushRequest, opts ...grpc.CallOption) (*AuthorizeAgentRunPushResponse, error)
 	// ListDevboxPullRequests reads back the PRs console attributes to an instance's devbox, however they were opened
 	// (the devbox MCP, the Create PR button, or observed at egress), for the MCP's list_pull_requests tool and its PR
 	// ownership checks.
@@ -187,6 +190,16 @@ func (c *ingestClient) DevboxPullRequest(ctx context.Context, in *DevboxPullRequ
 	return out, nil
 }
 
+func (c *ingestClient) AuthorizeAgentRunPush(ctx context.Context, in *AuthorizeAgentRunPushRequest, opts ...grpc.CallOption) (*AuthorizeAgentRunPushResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AuthorizeAgentRunPushResponse)
+	err := c.cc.Invoke(ctx, Ingest_AuthorizeAgentRunPush_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *ingestClient) ListDevboxPullRequests(ctx context.Context, in *ListDevboxPullRequestsRequest, opts ...grpc.CallOption) (*ListDevboxPullRequestsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListDevboxPullRequestsResponse)
@@ -229,6 +242,8 @@ type IngestServer interface {
 	// DevboxPullRequest creates a PR on behalf of the devbox MCP's create_pull_request tool (Dispatcher.pr), with
 	// instance and thread attribution.
 	DevboxPullRequest(context.Context, *DevboxPullRequestRequest) (*DevboxPullRequestResponse, error)
+	// Check a live run's authorization for the exact ref the gateway is about to push.
+	AuthorizeAgentRunPush(context.Context, *AuthorizeAgentRunPushRequest) (*AuthorizeAgentRunPushResponse, error)
 	// ListDevboxPullRequests reads back the PRs console attributes to an instance's devbox, however they were opened
 	// (the devbox MCP, the Create PR button, or observed at egress), for the MCP's list_pull_requests tool and its PR
 	// ownership checks.
@@ -272,6 +287,9 @@ func (UnimplementedIngestServer) ReportPullRequest(context.Context, *ReportPullR
 }
 func (UnimplementedIngestServer) DevboxPullRequest(context.Context, *DevboxPullRequestRequest) (*DevboxPullRequestResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DevboxPullRequest not implemented")
+}
+func (UnimplementedIngestServer) AuthorizeAgentRunPush(context.Context, *AuthorizeAgentRunPushRequest) (*AuthorizeAgentRunPushResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AuthorizeAgentRunPush not implemented")
 }
 func (UnimplementedIngestServer) ListDevboxPullRequests(context.Context, *ListDevboxPullRequestsRequest) (*ListDevboxPullRequestsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListDevboxPullRequests not implemented")
@@ -477,6 +495,24 @@ func _Ingest_DevboxPullRequest_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Ingest_AuthorizeAgentRunPush_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AuthorizeAgentRunPushRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IngestServer).AuthorizeAgentRunPush(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Ingest_AuthorizeAgentRunPush_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IngestServer).AuthorizeAgentRunPush(ctx, req.(*AuthorizeAgentRunPushRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Ingest_ListDevboxPullRequests_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListDevboxPullRequestsRequest)
 	if err := dec(in); err != nil {
@@ -541,6 +577,10 @@ var Ingest_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DevboxPullRequest",
 			Handler:    _Ingest_DevboxPullRequest_Handler,
+		},
+		{
+			MethodName: "AuthorizeAgentRunPush",
+			Handler:    _Ingest_AuthorizeAgentRunPush_Handler,
 		},
 		{
 			MethodName: "ListDevboxPullRequests",

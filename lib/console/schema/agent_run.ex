@@ -25,6 +25,9 @@ defmodule Console.Schema.AgentRun do
   defguard is_terminal(status) when status in ~w(successful failed cancelled)a
 
   schema "agent_runs" do
+    field :runner_type,      AgentRuntime.RunnerType, default: :kubernetes
+    belongs_to :devbox_instance, Console.Schema.DevboxInstance
+    belongs_to :devbox_instance_session, Console.Schema.DevboxInstanceSession
     field :status,           Status
     field :language,         Language
     field :language_version, :string

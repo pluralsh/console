@@ -30,6 +30,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/internal/utils"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/mcp"
 	pluralclient "github.com/pluralsh/console/go/deployment-operator/pkg/client"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/signals"
 )
 
 const (
@@ -212,18 +213,14 @@ func (r *AgentRunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_
 		return jitterRequeue(requeueWaitForResources, jitter), nil
 	}
 
-	pod, err := r.reconcilePod(ctx, run, agentRuntime)
+	pod, err := r.reconcilePod(ctx, run, runtimeForAgentRun(agentRuntime, apiAgentRun.RunnerType))
 	if err != nil {
 		utils.MarkCondition(run.SetCondition, v1alpha1.SynchronizedConditionType, metav1.ConditionFalse, v1alpha1.SynchronizedConditionReasonError, err.Error())
 		return ctrl.Result{}, err
 	}
 
-	// A terminal run can be requeued to pending (follow-up reprompt). Replace any
-	// finished pod so a fresh harness boots instead of treating the old pod as
-	// the run result. Requeue quickly so the next turn starts without waiting
-	// for the long agent-run poll interval.
-	if apiAgentRun.Status == console.AgentRunStatusPending && isAgentRunPodTerminal(pod) {
-		logger.V(2).Info("recreating agent run pod for pending follow-up", "pod", pod.Name)
+	if replaceAgentRunPod(apiAgentRun, pod) {
+		logger.V(2).Info("recreating agent run pod", "pod", pod.Name)
 		if err := r.Delete(ctx, pod); err != nil && !errors.IsNotFound(err) {
 			return ctrl.Result{}, err
 		}
@@ -317,6 +314,30 @@ type agentRunPodCompletion struct {
 	status console.AgentRunStatus
 	phase  v1alpha1.AgentRunPhase
 	reason *string
+}
+
+// Requeued runs restart from a finished pod. For a live devbox run, a
+// coordinator interrupted by Kubernetes or exiting before Console observes
+// completion can safely resume the same durable turns in a new pod.
+func replaceAgentRunPod(run *console.AgentRunStatusFragment, pod *corev1.Pod) bool {
+	if !isAgentRunPodTerminal(pod) {
+		return false
+	}
+	if run.Status == console.AgentRunStatusPending {
+		return true
+	}
+	if run.RunnerType != console.AgentRunnerTypeDevbox {
+		return false
+	}
+	if _, evicted := podEvictionReason(pod); evicted || pod.Status.Phase == corev1.PodSucceeded {
+		return true
+	}
+	for _, container := range pod.Status.ContainerStatuses {
+		if terminated := container.State.Terminated; container.Name == defaultContainer && terminated != nil {
+			return terminated.ExitCode == int32(signals.ExitCodeTerminated)
+		}
+	}
+	return false
 }
 
 func getAgentRunPodCompletion(pod *corev1.Pod, ttl time.Duration) (*agentRunPodCompletion, bool, bool) {

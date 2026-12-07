@@ -51,6 +51,8 @@ service Ingest {
   // DevboxPullRequest creates a PR on behalf of the devbox MCP's create_pull_request tool (Dispatcher.pr), with
   // instance and thread attribution.
   rpc DevboxPullRequest(DevboxPullRequestRequest) returns (DevboxPullRequestResponse);
+  // Check a live run's authorization for the exact ref the gateway is about to push.
+  rpc AuthorizeAgentRunPush(AuthorizeAgentRunPushRequest) returns (AuthorizeAgentRunPushResponse);
   // ListDevboxPullRequests reads back the PRs console attributes to an instance's devbox, however they were opened
   // (the devbox MCP, the Create PR button, or observed at egress), for the MCP's list_pull_requests tool and its PR
   // ownership checks.
@@ -135,6 +137,7 @@ message UpsertInstanceIndexRequest {
   InstanceAggregate aggregate = 4;
   // Daemon event offset this index reflects, for diagnostics.
   uint64 offset = 5;
+  repeated PromptResult prompt_results = 6;
 }
 
 message UpsertInstanceIndexResponse {
@@ -373,3 +376,12 @@ message DevboxPullRequestRecord {
   string thread_id = 9;
   google.protobuf.Timestamp created_at = 10;
 }
+
+
+message AuthorizeAgentRunPushRequest {
+  string instance_id = 1;
+  string repository = 2;
+  string branch = 3;
+}
+
+message AuthorizeAgentRunPushResponse {}

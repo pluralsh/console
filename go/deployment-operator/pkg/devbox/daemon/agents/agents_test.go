@@ -319,6 +319,45 @@ func TestPromptIdempotency(t *testing.T) {
 	}
 }
 
+func TestManagedAcceptanceRecordsInterruptedPromptAndQueue(t *testing.T) {
+	h := newManager(t, 1)
+	h.m.SetManagedRun(true)
+	session := h.create(t, "root")
+	h.prompt(t, session, "active", "block")
+	eventually(t, "active prompt", func() bool {
+		return h.thread("root").GetForeground().GetState() == devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING
+	})
+	h.prompt(t, session, "queued", "later")
+	if err := h.m.PersistAcceptance(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(h.m.statePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := h.m.opts
+	opts.StateDir = t.TempDir()
+	events := &recorder{}
+	opts.Emitter = events
+	restored := New(opts)
+	if err := os.WriteFile(restored.statePath(), before, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := restored.load(); err != nil {
+		t.Fatal(err)
+	}
+	var failed bool
+	for _, e := range events.snapshot() {
+		r := e.GetPromptResult()
+		if r.GetPromptId() == "active" && r.GetThreadId() == "root" && r.GetStopReason() == stopReasonError {
+			failed = true
+		}
+	}
+	if !failed || len(restored.threads["root"].queue) != 1 || restored.threads["root"].queue[0].promptID != "queued" {
+		t.Fatal("restored state did not distinguish interrupted and queued prompts")
+	}
+}
+
 func TestQueueAndCancel(t *testing.T) {
 	h := newManager(t, 4)
 	s := h.create(t, "t1")
@@ -334,6 +373,15 @@ func TestQueueAndCancel(t *testing.T) {
 		t.Fatalf("cancel: %v %v", ok, err)
 	}
 	eventually(t, "queued prompt to run", func() bool { return contains(h.agentText(s.GetSessionId()), "echo:after") })
+	eventually(t, "each submitted prompt reports its own outcome", func() bool {
+		outcomes := map[string]string{}
+		for _, ev := range h.rec.snapshot() {
+			if result := ev.GetPromptResult(); result.GetThreadId() == "t1" {
+				outcomes[result.GetPromptId()] = result.GetStopReason()
+			}
+		}
+		return outcomes["p1"] == "cancelled" && outcomes["p2"] == "end_turn"
+	})
 	if len(h.calls(t, acp.MethodSessionCancel)) == 0 {
 		t.Fatal("session/cancel not sent")
 	}
@@ -1252,7 +1300,7 @@ func TestHistoryIsServedFromTheTranscript(t *testing.T) {
 
 	// Settled entities stop being event log records: they go to the transcript on the next flush.
 	for _, ev := range h.rec.snapshot() {
-		if d := ev.GetDelta(); d == nil && ev.GetSession() == nil && ev.GetAggregate() == nil && ev.GetInteraction() == nil {
+		if d := ev.GetDelta(); d == nil && ev.GetSession() == nil && ev.GetAggregate() == nil && ev.GetInteraction() == nil && ev.GetPromptResult() == nil {
 			t.Fatalf("unexpected event log record %v", ev)
 		}
 	}

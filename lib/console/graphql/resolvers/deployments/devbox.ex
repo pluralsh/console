@@ -265,16 +265,17 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
     do: Threads.rename_thread(id, title, user)
 
   def prompt_devbox_thread(%{id: id} = args, %{context: %{current_user: user}}),
-    do: Threads.send_prompt(id, prompt(args), user, args[:attachments])
+    do: Console.Devboxes.AgentRuns.user_prompt(id, prompt(args), user, args[:attachments])
 
   defp prompt(%{content: [_ | _] = blocks}), do: blocks
   defp prompt(%{prompt: text}) when is_binary(text), do: text
   defp prompt(_), do: ""
 
-  def cancel_devbox_prompt(%{id: id}, %{context: %{current_user: user}}), do: Threads.cancel_prompt(id, user)
+  def cancel_devbox_prompt(%{id: id}, %{context: %{current_user: user}}), do: Console.Devboxes.AgentRuns.cancel_prompt(id, user)
 
-  def update_devbox_queued_prompt(%{id: id, prompt_id: prompt_id, action: action} = args, %{context: %{current_user: user}}),
-    do: Threads.update_queued_prompt(id, prompt_id, action, args[:text], user)
+  def update_devbox_queued_prompt(%{id: id, prompt_id: prompt_id, action: action} = args, %{context: %{current_user: user}}) do
+    Threads.update_queued_prompt(id, prompt_id, action, args[:text], user)
+  end
 
   def set_devbox_thread_config_option(%{id: id, config_id: cid, value: v}, %{context: %{current_user: user}}),
     do: Threads.set_config_option(id, cid, v, user)

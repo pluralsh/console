@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -587,6 +588,44 @@ func TestBusyReasonChangesReachConsoleInOrder(t *testing.T) {
 			t.Fatal("a moved deadline was reported")
 		}
 	}
+}
+
+func TestPromptResultsSurviveBatching(t *testing.T) {
+	h := newHarness(t, nil)
+	h.running("inst-1")
+	for i, reason := range []string{"cancelled", "end_turn"} {
+		h.daemon.events <- &devboxv1.DaemonEvent{Offset: uint64(i + 1), Event: &devboxv1.DaemonEvent_PromptResult{PromptResult: &devboxv1.PromptResult{
+			ThreadId: "same-thread", PromptId: fmt.Sprintf("prompt-%d", i), StopReason: reason,
+		}}}
+	}
+	h.eventually("both prompt results delivered without session rows", func() bool {
+		h.ingest.mu.Lock()
+		defer h.ingest.mu.Unlock()
+		var ids []string
+		for _, req := range h.ingest.indexes {
+			for _, r := range req.GetPromptResults() {
+				ids = append(ids, r.GetPromptId())
+			}
+		}
+		return slices.Equal(ids, []string{"prompt-0", "prompt-1"})
+	})
+}
+
+func TestManagedRunRequiresGatewayPolicyAndCompatibleDaemon(t *testing.T) {
+	h := newHarness(t, nil)
+	repo := "https://github.com/pluralsh/console"
+	req := &devboxv1.StartFromSnapshotRequest{Instance: &devboxv1.CreateInstanceRequest{
+		InstanceId: "managed", AgentRun: true, RunnerName: testRunner, AllowedRepositories: []string{repo},
+		Repositories: []*devboxv1.RepositorySpec{{Url: repo}},
+	}}
+	if _, err := h.g.CreateAgentRunInstance(context.Background(), req); status.Code(err) != codes.FailedPrecondition || h.g.get("managed") != nil {
+		t.Fatalf("provisioned without managed egress: %v", err)
+	}
+	h.g.cfg.EgressAuthzRegistered = true
+	if _, err := h.g.CreateAgentRunInstance(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	h.eventually("older daemon rejected", func() bool { return h.g.get("managed").status() == devboxv1.InstanceStatus_INSTANCE_STATUS_FAILED })
 }
 
 func TestEventForwardingAckOrdering(t *testing.T) {

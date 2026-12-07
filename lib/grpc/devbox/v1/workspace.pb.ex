@@ -331,6 +331,9 @@ defmodule Devbox.V1.PreparePullRequestRequest do
   field :model, 3, type: :string
   field :agent, 4, type: Devbox.V1.AgentType, enum: true
   field :thread_id, 5, type: :string, json_name: "threadId"
+  field :expected_remote_url, 6, type: :string, json_name: "expectedRemoteUrl"
+  field :base_branch, 7, type: :string, json_name: "baseBranch"
+  field :head_branch, 8, type: :string, json_name: "headBranch"
 end
 
 defmodule Devbox.V1.PreparePullRequestResponse do

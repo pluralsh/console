@@ -34,6 +34,9 @@ func (g *Gateway) create(ctx context.Context, req *devboxv1.CreateInstanceReques
 	if req.GetInstanceId() == "" || req.GetRunnerName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "instance_id and runner_name are required")
 	}
+	if req.GetAgentRun() && (!g.cfg.EgressAuthzRegistered || g.cfg.GatewayURL == "" || len(req.GetAllowedRepositories()) != 1 || len(req.GetRepositories()) != 1) {
+		return nil, status.Error(codes.FailedPrecondition, "agent runs require registered SCM egress authorization, a gateway URL, and exactly one repository")
+	}
 	if inst := g.get(req.GetInstanceId()); inst != nil {
 		return g.createResponse(inst), nil
 	}
@@ -257,7 +260,10 @@ func (g *Gateway) wake(ctx context.Context, inst *Instance) error {
 	}
 	g.refreshRunner(ctx, inst)
 	for {
-		_, err := daemon.Initialize(ctx, g.initRequest(inst))
+		resp, err := daemon.Initialize(ctx, g.initRequest(inst))
+		if err == nil && inst.request().GetAgentRun() && !resp.GetManagedAgentRuns() {
+			return errors.New("the devbox daemon does not support managed agent runs; update the runner image or snapshot")
+		}
 		if err == nil {
 			return nil
 		}
@@ -322,6 +328,15 @@ func (g *Gateway) initRequest(inst *Instance) *devboxv1.InitializeRequest {
 	if inst.runner != nil {
 		cloud, env, autonomy = inst.runner.CloudIdentities, inst.runner.Env, inst.runner.Autonomy
 	}
+	repositories := req.GetRepositories()
+	if req.GetAgentRun() {
+		repositories = make([]*devboxv1.RepositorySpec, 0, len(req.GetRepositories()))
+		for _, spec := range req.GetRepositories() {
+			repo := proto.CloneOf(spec)
+			repo.ManagedGitUrl = devboxv1.AgentRunGitURL(g.endpoints(req.GetWorkbenchId()))
+			repositories = append(repositories, repo)
+		}
+	}
 	return &devboxv1.InitializeRequest{
 		InstanceId:           req.GetInstanceId(),
 		DevboxId:             req.GetDevboxId(),
@@ -331,7 +346,7 @@ func (g *Gateway) initRequest(inst *Instance) *devboxv1.InitializeRequest {
 		Model:                req.GetModel(),
 		ConfigOptions:        req.GetConfigOptions(),
 		Agents:               req.GetAgents(),
-		Repositories:         req.GetRepositories(),
+		Repositories:         repositories,
 		FirstThreadId:        req.GetFirstThreadId(),
 		FirstThreadTitle:     req.GetFirstThreadTitle(),
 		IdlePolicy:           req.GetIdlePolicy(),

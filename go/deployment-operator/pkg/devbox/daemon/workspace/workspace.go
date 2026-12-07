@@ -340,8 +340,8 @@ func (m *Manager) DirFor(spec *devboxv1.RepositorySpec) (string, error) {
 			return dir, nil
 		}
 		if gitutil.IsRepo(dir) {
-			remote, _ := gitutil.Run(context.Background(), dir, "remote", "get-url", "origin")
-			if SameRemote(strings.TrimSpace(string(remote)), spec.GetUrl()) {
+			remote, _ := gitutil.OriginURL(context.Background(), dir)
+			if SameRemote(strings.TrimSpace(remote), spec.GetUrl()) {
 				return dir, nil
 			}
 		}
@@ -523,6 +523,21 @@ func (m *Manager) Hydrate(ctx context.Context, repos []*devboxv1.RepositorySpec)
 		}
 		_ = m.saveLocked()
 		m.mu.Unlock()
+	}
+	for _, repo := range repos {
+		if repo.GetManagedGitUrl() == "" {
+			continue
+		}
+		dir, err := m.DirFor(repo)
+		if err == nil {
+			// Pin the repository, replacing any push URLs inherited from a snapshot.
+			// The daemon's git config rewrites this URL to the current run's gateway.
+			// A regular instance restored from this home uses the upstream again.
+			_, err = gitutil.Run(ctx, dir, "config", "--replace-all", "remote.origin.pushurl", repo.GetUrl())
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("configuring managed push for %s: %w", repo.GetUrl(), err))
+		}
 	}
 	if !already {
 		m.setHydration(&hydrationProgress{step: stepReading, total: m.repoDirs()})

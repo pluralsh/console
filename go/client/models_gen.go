@@ -465,7 +465,11 @@ type AgentPullRequestAttributes struct {
 }
 
 type AgentRun struct {
-	ID string `json:"id"`
+	RunnerType              AgentRunnerType `json:"runnerType"`
+	DevboxInstanceID        *string         `json:"devboxInstanceId,omitempty"`
+	DevboxInstanceSessionID *string         `json:"devboxInstanceSessionId,omitempty"`
+	DevboxWorkbenchID       *string         `json:"devboxWorkbenchId,omitempty"`
+	ID                      string          `json:"id"`
 	// the prompt this agent was given
 	Prompt string `json:"prompt"`
 	// the repository the agent will be working in
@@ -673,7 +677,8 @@ type AgentRunUsage struct {
 }
 
 type AgentRuntime struct {
-	ID string `json:"id"`
+	RunnerType AgentRunnerType `json:"runnerType"`
+	ID         string          `json:"id"`
 	// the name of this runtime
 	Name string `json:"name"`
 	// the type of this runtime
@@ -698,6 +703,12 @@ type AgentRuntime struct {
 }
 
 type AgentRuntimeAttributes struct {
+	// where coding agent turns execute
+	RunnerType *AgentRunnerType `json:"runnerType,omitempty"`
+	// name of the devbox registered in the runtime cluster
+	Devbox *string `json:"devbox,omitempty"`
+	// optional snapshot to restore for a devbox run
+	SnapshotID *string `json:"snapshotId,omitempty"`
 	// the name of this runtime
 	Name string `json:"name"`
 	// the type of this runtime
@@ -4018,6 +4029,11 @@ type DevboxAgentConnection struct {
 	Billing *string `json:"billing,omitempty"`
 }
 
+type DevboxAgentRunTurn struct {
+	State string  `json:"state"`
+	Error *string `json:"error,omitempty"`
+}
+
 type DevboxAttributes struct {
 	// the name of the DevboxRunner
 	Name string `json:"name"`
@@ -4263,6 +4279,8 @@ type DevboxFile struct {
 	Truncated *bool   `json:"truncated,omitempty"`
 	MimeType  *string `json:"mimeType,omitempty"`
 	Binary    *bool   `json:"binary,omitempty"`
+	// a whole png, jpeg, gif or webp image as a data url, for showing it
+	DataURL *string `json:"dataUrl,omitempty"`
 }
 
 type DevboxFileChange struct {
@@ -4414,9 +4432,18 @@ type DevboxInstance struct {
 	AgentConnections []*DevboxAgentConnection `json:"agentConnections,omitempty"`
 	Checkouts        []*DevboxCheckout        `json:"checkouts,omitempty"`
 	IdleState        *DevboxIdleState         `json:"idleState,omitempty"`
-	ViewerCount      *int64                   `json:"viewerCount,omitempty"`
-	Leases           []*DevboxLease           `json:"leases,omitempty"`
-	AgentBilling     []*DevboxAgentBilling    `json:"agentBilling,omitempty"`
+	// an AI-written account of what the instance has been doing, from its threads' titles and its pull requests
+	Summary *string `json:"summary,omitempty"`
+	// the summary in one short sentence, for lists of instances
+	ShortSummary *string `json:"shortSummary,omitempty"`
+	// when the box last crashed (killed for running out of memory, say) and was restored to its last snapshot
+	CrashedAt *string `json:"crashedAt,omitempty"`
+	// why the box last crashed
+	CrashReason  *string               `json:"crashReason,omitempty"`
+	SummarizedAt *string               `json:"summarizedAt,omitempty"`
+	ViewerCount  *int64                `json:"viewerCount,omitempty"`
+	Leases       []*DevboxLease        `json:"leases,omitempty"`
+	AgentBilling []*DevboxAgentBilling `json:"agentBilling,omitempty"`
 	// the workbench MCP's integration tools, by the name agents call them
 	McpTools    []*DevboxMcpTool `json:"mcpTools,omitempty"`
 	Workbench   *Workbench       `json:"workbench,omitempty"`
@@ -4489,6 +4516,8 @@ type DevboxInteraction struct {
 	Instance   *DevboxInstance `json:"instance,omitempty"`
 	Thread     *DevboxThread   `json:"thread,omitempty"`
 	AnsweredBy *User           `json:"answeredBy,omitempty"`
+	// the workbench MCP approval a console-owned mcp_approval interaction asks for
+	McpApprovalID *string `json:"mcpApprovalId,omitempty"`
 	// set when the devbox answered by policy, e.g. autonomy:full
 	AnsweredByPolicy *string `json:"answeredByPolicy,omitempty"`
 	// the devbox reviewer's verdict at autonomy auto
@@ -4776,7 +4805,8 @@ func (DevboxTextContent) IsDevboxContentBlock() {}
 
 // A top-level ACP session console knows about, or (as a subagent) one spawned by it
 type DevboxThread struct {
-	ID string `json:"id"`
+	AgentRunID *string `json:"agentRunId,omitempty"`
+	ID         string  `json:"id"`
 	// the ACP session id, unset while a waiting thread hasn't started
 	SessionID *string          `json:"sessionId,omitempty"`
 	Kind      DevboxThreadKind `json:"kind"`
@@ -12435,6 +12465,8 @@ type WorkbenchConfiguration struct {
 	Observability *WorkbenchObservability `json:"observability,omitempty"`
 	// limits for devbox instances
 	Devbox *WorkbenchDevboxConfig `json:"devbox,omitempty"`
+	// resource limits for the python sandbox
+	Sandbox *WorkbenchSandboxConfig `json:"sandbox,omitempty"`
 }
 
 type WorkbenchConfigurationAttributes struct {
@@ -12446,6 +12478,8 @@ type WorkbenchConfigurationAttributes struct {
 	Observability *WorkbenchObservabilityAttributes `json:"observability,omitempty"`
 	// limits for devbox instances started from this workbench
 	Devbox *WorkbenchDevboxConfigAttributes `json:"devbox,omitempty"`
+	// resource limits for the python sandbox used by this workbench's agents
+	Sandbox *WorkbenchSandboxConfigAttributes `json:"sandbox,omitempty"`
 }
 
 type WorkbenchConnection struct {
@@ -13361,6 +13395,48 @@ type WorkbenchKnowledgeEdge struct {
 	Cursor *string             `json:"cursor,omitempty"`
 }
 
+// A user's approval for one edit tool call made through the workbench MCP server
+type WorkbenchMcpApproval struct {
+	// the id of the approval
+	ID string `json:"id"`
+	// the MCP tool that was called
+	Tool string `json:"tool"`
+	// the validated arguments the tool would run with
+	Arguments map[string]any `json:"arguments,omitempty"`
+	// the caller's explanation of why it needs this action
+	Explanation *string `json:"explanation,omitempty"`
+	// whether the call is pending, approved, denied or expired
+	Status WorkbenchMcpApprovalStatus `json:"status"`
+	// whether the outcome goes back on the MCP call (inline) or to the devbox thread (async)
+	Delivery WorkbenchMcpApprovalDelivery `json:"delivery"`
+	// the approved call's output, once it ran
+	Result *string `json:"result,omitempty"`
+	// why the approved call failed, if it did
+	Error *string `json:"error,omitempty"`
+	// when console finished running the approved call
+	ExecutedAt *string `json:"executedAt,omitempty"`
+	// when the outcome reached the caller
+	DeliveredAt *string `json:"deliveredAt,omitempty"`
+	// why the outcome couldn't be delivered to the devbox thread, if it couldn't
+	DeliveryError *string `json:"deliveryError,omitempty"`
+	// when the approval was decided
+	DecidedAt *string `json:"decidedAt,omitempty"`
+	// when a pending approval expires
+	ExpiresAt *string `json:"expiresAt,omitempty"`
+	// the workbench the tool was called on
+	Workbench *Workbench `json:"workbench,omitempty"`
+	// the user the MCP session acts as
+	User *User `json:"user,omitempty"`
+	// the user who approved or denied the call
+	Approver *User `json:"approver,omitempty"`
+	// the devbox instance that made the call, if any
+	Instance *DevboxInstance `json:"instance,omitempty"`
+	// the devbox thread the approval was raised on, if any
+	Thread     *DevboxThread `json:"thread,omitempty"`
+	InsertedAt *string       `json:"insertedAt,omitempty"`
+	UpdatedAt  *string       `json:"updatedAt,omitempty"`
+}
+
 type WorkbenchMessageAttributes struct {
 	// the prompt for the message
 	Prompt string `json:"prompt"`
@@ -13479,6 +13555,16 @@ type WorkbenchPromptEdge struct {
 type WorkbenchResultAttributes struct {
 	// mermaid diagram text for the job result topology (only field clients may set via this mutation)
 	Topology string `json:"topology"`
+}
+
+type WorkbenchSandboxConfig struct {
+	// memory limit for each sandbox execution, the default is used if unset
+	Memory *string `json:"memory,omitempty"`
+}
+
+type WorkbenchSandboxConfigAttributes struct {
+	// memory limit for each sandbox execution as a kubernetes quantity, eg 512Mi (default 250Mi, max 1Gi)
+	Memory *string `json:"memory,omitempty"`
 }
 
 type WorkbenchSkill struct {
@@ -15045,6 +15131,61 @@ func (e *AgentRunStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e AgentRunStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type AgentRunnerType string
+
+const (
+	AgentRunnerTypeKubernetes AgentRunnerType = "KUBERNETES"
+	AgentRunnerTypeDevbox     AgentRunnerType = "DEVBOX"
+)
+
+var AllAgentRunnerType = []AgentRunnerType{
+	AgentRunnerTypeKubernetes,
+	AgentRunnerTypeDevbox,
+}
+
+func (e AgentRunnerType) IsValid() bool {
+	switch e {
+	case AgentRunnerTypeKubernetes, AgentRunnerTypeDevbox:
+		return true
+	}
+	return false
+}
+
+func (e AgentRunnerType) String() string {
+	return string(e)
+}
+
+func (e *AgentRunnerType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = AgentRunnerType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid AgentRunnerType", str)
+	}
+	return nil
+}
+
+func (e AgentRunnerType) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *AgentRunnerType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e AgentRunnerType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -17304,6 +17445,8 @@ const (
 	DevboxDeltaOpSettle DevboxDeltaOp = "SETTLE"
 	// a pull request was created from the thread
 	DevboxDeltaOpPullRequest DevboxDeltaOp = "PULL_REQUEST"
+	// live deltas of the session were dropped: reload its newest page
+	DevboxDeltaOpResync DevboxDeltaOp = "RESYNC"
 )
 
 var AllDevboxDeltaOp = []DevboxDeltaOp{
@@ -17313,11 +17456,12 @@ var AllDevboxDeltaOp = []DevboxDeltaOp{
 	DevboxDeltaOpState,
 	DevboxDeltaOpSettle,
 	DevboxDeltaOpPullRequest,
+	DevboxDeltaOpResync,
 }
 
 func (e DevboxDeltaOp) IsValid() bool {
 	switch e {
-	case DevboxDeltaOpAppend, DevboxDeltaOpPatch, DevboxDeltaOpNotice, DevboxDeltaOpState, DevboxDeltaOpSettle, DevboxDeltaOpPullRequest:
+	case DevboxDeltaOpAppend, DevboxDeltaOpPatch, DevboxDeltaOpNotice, DevboxDeltaOpState, DevboxDeltaOpSettle, DevboxDeltaOpPullRequest, DevboxDeltaOpResync:
 		return true
 	}
 	return false
@@ -17614,17 +17758,19 @@ const (
 	DevboxInteractionKindPermission      DevboxInteractionKind = "PERMISSION"
 	DevboxInteractionKindFormElicitation DevboxInteractionKind = "FORM_ELICITATION"
 	DevboxInteractionKindURLElicitation  DevboxInteractionKind = "URL_ELICITATION"
+	DevboxInteractionKindMcpApproval     DevboxInteractionKind = "MCP_APPROVAL"
 )
 
 var AllDevboxInteractionKind = []DevboxInteractionKind{
 	DevboxInteractionKindPermission,
 	DevboxInteractionKindFormElicitation,
 	DevboxInteractionKindURLElicitation,
+	DevboxInteractionKindMcpApproval,
 }
 
 func (e DevboxInteractionKind) IsValid() bool {
 	switch e {
-	case DevboxInteractionKindPermission, DevboxInteractionKindFormElicitation, DevboxInteractionKindURLElicitation:
+	case DevboxInteractionKindPermission, DevboxInteractionKindFormElicitation, DevboxInteractionKindURLElicitation, DevboxInteractionKindMcpApproval:
 		return true
 	}
 	return false
@@ -23852,6 +23998,120 @@ func (e *WorkbenchJobStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e WorkbenchJobStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type WorkbenchMcpApprovalDelivery string
+
+const (
+	WorkbenchMcpApprovalDeliveryInline WorkbenchMcpApprovalDelivery = "INLINE"
+	WorkbenchMcpApprovalDeliveryAsync  WorkbenchMcpApprovalDelivery = "ASYNC"
+)
+
+var AllWorkbenchMcpApprovalDelivery = []WorkbenchMcpApprovalDelivery{
+	WorkbenchMcpApprovalDeliveryInline,
+	WorkbenchMcpApprovalDeliveryAsync,
+}
+
+func (e WorkbenchMcpApprovalDelivery) IsValid() bool {
+	switch e {
+	case WorkbenchMcpApprovalDeliveryInline, WorkbenchMcpApprovalDeliveryAsync:
+		return true
+	}
+	return false
+}
+
+func (e WorkbenchMcpApprovalDelivery) String() string {
+	return string(e)
+}
+
+func (e *WorkbenchMcpApprovalDelivery) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = WorkbenchMcpApprovalDelivery(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid WorkbenchMcpApprovalDelivery", str)
+	}
+	return nil
+}
+
+func (e WorkbenchMcpApprovalDelivery) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *WorkbenchMcpApprovalDelivery) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e WorkbenchMcpApprovalDelivery) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type WorkbenchMcpApprovalStatus string
+
+const (
+	WorkbenchMcpApprovalStatusPending  WorkbenchMcpApprovalStatus = "PENDING"
+	WorkbenchMcpApprovalStatusApproved WorkbenchMcpApprovalStatus = "APPROVED"
+	WorkbenchMcpApprovalStatusDenied   WorkbenchMcpApprovalStatus = "DENIED"
+	WorkbenchMcpApprovalStatusExpired  WorkbenchMcpApprovalStatus = "EXPIRED"
+)
+
+var AllWorkbenchMcpApprovalStatus = []WorkbenchMcpApprovalStatus{
+	WorkbenchMcpApprovalStatusPending,
+	WorkbenchMcpApprovalStatusApproved,
+	WorkbenchMcpApprovalStatusDenied,
+	WorkbenchMcpApprovalStatusExpired,
+}
+
+func (e WorkbenchMcpApprovalStatus) IsValid() bool {
+	switch e {
+	case WorkbenchMcpApprovalStatusPending, WorkbenchMcpApprovalStatusApproved, WorkbenchMcpApprovalStatusDenied, WorkbenchMcpApprovalStatusExpired:
+		return true
+	}
+	return false
+}
+
+func (e WorkbenchMcpApprovalStatus) String() string {
+	return string(e)
+}
+
+func (e *WorkbenchMcpApprovalStatus) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = WorkbenchMcpApprovalStatus(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid WorkbenchMcpApprovalStatus", str)
+	}
+	return nil
+}
+
+func (e WorkbenchMcpApprovalStatus) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *WorkbenchMcpApprovalStatus) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e WorkbenchMcpApprovalStatus) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

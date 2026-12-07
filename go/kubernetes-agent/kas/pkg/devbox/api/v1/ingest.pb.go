@@ -647,7 +647,8 @@ type UpsertInstanceIndexRequest struct {
 	Interactions []*Interaction         `protobuf:"bytes,3,rep,name=interactions,proto3" json:"interactions,omitempty"`
 	Aggregate    *InstanceAggregate     `protobuf:"bytes,4,opt,name=aggregate,proto3" json:"aggregate,omitempty"`
 	// Daemon event offset this index reflects, for diagnostics.
-	Offset        uint64 `protobuf:"varint,5,opt,name=offset,proto3" json:"offset,omitempty"`
+	Offset        uint64          `protobuf:"varint,5,opt,name=offset,proto3" json:"offset,omitempty"`
+	PromptResults []*PromptResult `protobuf:"bytes,6,rep,name=prompt_results,json=promptResults,proto3" json:"prompt_results,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -715,6 +716,13 @@ func (x *UpsertInstanceIndexRequest) GetOffset() uint64 {
 		return x.Offset
 	}
 	return 0
+}
+
+func (x *UpsertInstanceIndexRequest) GetPromptResults() []*PromptResult {
+	if x != nil {
+		return x.PromptResults
+	}
+	return nil
 }
 
 type UpsertInstanceIndexResponse struct {
@@ -2319,6 +2327,102 @@ func (x *DevboxPullRequestRecord) GetCreatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+type AuthorizeAgentRunPushRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InstanceId    string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	Repository    string                 `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	Branch        string                 `protobuf:"bytes,3,opt,name=branch,proto3" json:"branch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AuthorizeAgentRunPushRequest) Reset() {
+	*x = AuthorizeAgentRunPushRequest{}
+	mi := &file_devbox_v1_ingest_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AuthorizeAgentRunPushRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AuthorizeAgentRunPushRequest) ProtoMessage() {}
+
+func (x *AuthorizeAgentRunPushRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_devbox_v1_ingest_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AuthorizeAgentRunPushRequest.ProtoReflect.Descriptor instead.
+func (*AuthorizeAgentRunPushRequest) Descriptor() ([]byte, []int) {
+	return file_devbox_v1_ingest_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *AuthorizeAgentRunPushRequest) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *AuthorizeAgentRunPushRequest) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *AuthorizeAgentRunPushRequest) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+type AuthorizeAgentRunPushResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AuthorizeAgentRunPushResponse) Reset() {
+	*x = AuthorizeAgentRunPushResponse{}
+	mi := &file_devbox_v1_ingest_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AuthorizeAgentRunPushResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AuthorizeAgentRunPushResponse) ProtoMessage() {}
+
+func (x *AuthorizeAgentRunPushResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_devbox_v1_ingest_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AuthorizeAgentRunPushResponse.ProtoReflect.Descriptor instead.
+func (*AuthorizeAgentRunPushResponse) Descriptor() ([]byte, []int) {
+	return file_devbox_v1_ingest_proto_rawDescGZIP(), []int{31}
+}
+
 var File_devbox_v1_ingest_proto protoreflect.FileDescriptor
 
 const file_devbox_v1_ingest_proto_rawDesc = "" +
@@ -2368,14 +2472,15 @@ const file_devbox_v1_ingest_proto_rawDesc = "" +
 	"\x0fwaiting_threads\x18\x03 \x01(\x05R\x0ewaitingThreads\x12<\n" +
 	"\vconnections\x18\x04 \x03(\v2\x1a.devbox.v1.AgentConnectionR\vconnections\x121\n" +
 	"\tcheckouts\x18\x05 \x03(\v2\x13.devbox.v1.CheckoutR\tcheckouts\x12\x1a\n" +
-	"\brevision\x18\x06 \x01(\x04R\brevision\"\xfd\x01\n" +
+	"\brevision\x18\x06 \x01(\x04R\brevision\"\xbd\x02\n" +
 	"\x1aUpsertInstanceIndexRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12.\n" +
 	"\bsessions\x18\x02 \x03(\v2\x12.devbox.v1.SessionR\bsessions\x12:\n" +
 	"\finteractions\x18\x03 \x03(\v2\x16.devbox.v1.InteractionR\finteractions\x12:\n" +
 	"\taggregate\x18\x04 \x01(\v2\x1c.devbox.v1.InstanceAggregateR\taggregate\x12\x16\n" +
-	"\x06offset\x18\x05 \x01(\x04R\x06offset\"{\n" +
+	"\x06offset\x18\x05 \x01(\x04R\x06offset\x12>\n" +
+	"\x0eprompt_results\x18\x06 \x03(\v2\x17.devbox.v1.PromptResultR\rpromptResults\"{\n" +
 	"\x1bUpsertInstanceIndexResponse\x12)\n" +
 	"\x10sessions_applied\x18\x01 \x01(\x05R\x0fsessionsApplied\x121\n" +
 	"\x14interactions_applied\x18\x02 \x01(\x05R\x13interactionsApplied\"\xc9\x03\n" +
@@ -2534,7 +2639,15 @@ const file_devbox_v1_ingest_proto_rawDesc = "" +
 	"\tthread_id\x18\t \x01(\tR\bthreadId\x129\n" +
 	"\n" +
 	"created_at\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt*\x8a\x01\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"w\n" +
+	"\x1cAuthorizeAgentRunPushRequest\x12\x1f\n" +
+	"\vinstance_id\x18\x01 \x01(\tR\n" +
+	"instanceId\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x02 \x01(\tR\n" +
+	"repository\x12\x16\n" +
+	"\x06branch\x18\x03 \x01(\tR\x06branch\"\x1f\n" +
+	"\x1dAuthorizeAgentRunPushResponse*\x8a\x01\n" +
 	"\aDeltaOp\x12\x18\n" +
 	"\x14DELTA_OP_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fDELTA_OP_APPEND\x10\x01\x12\x12\n" +
@@ -2545,7 +2658,7 @@ const file_devbox_v1_ingest_proto_rawDesc = "" +
 	"\rSnapshotState\x12\x1e\n" +
 	"\x1aSNAPSHOT_STATE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18SNAPSHOT_STATE_SUCCEEDED\x10\x01\x12\x19\n" +
-	"\x15SNAPSHOT_STATE_FAILED\x10\x022\xbd\b\n" +
+	"\x15SNAPSHOT_STATE_FAILED\x10\x022\xa9\t\n" +
 	"\x06Ingest\x12X\n" +
 	"\x0fRegisterGateway\x12!.devbox.v1.RegisterGatewayRequest\x1a\".devbox.v1.RegisterGatewayResponse\x12F\n" +
 	"\tHeartbeat\x12\x1b.devbox.v1.HeartbeatRequest\x1a\x1c.devbox.v1.HeartbeatResponse\x12d\n" +
@@ -2556,7 +2669,8 @@ const file_devbox_v1_ingest_proto_rawDesc = "" +
 	"\x16GetInstanceCredentials\x12(.devbox.v1.GetInstanceCredentialsRequest\x1a).devbox.v1.GetInstanceCredentialsResponse\x12j\n" +
 	"\x15UpdateAgentCredential\x12'.devbox.v1.UpdateAgentCredentialRequest\x1a(.devbox.v1.UpdateAgentCredentialResponse\x12^\n" +
 	"\x11ReportPullRequest\x12#.devbox.v1.ReportPullRequestRequest\x1a$.devbox.v1.ReportPullRequestResponse\x12^\n" +
-	"\x11DevboxPullRequest\x12#.devbox.v1.DevboxPullRequestRequest\x1a$.devbox.v1.DevboxPullRequestResponse\x12m\n" +
+	"\x11DevboxPullRequest\x12#.devbox.v1.DevboxPullRequestRequest\x1a$.devbox.v1.DevboxPullRequestResponse\x12j\n" +
+	"\x15AuthorizeAgentRunPush\x12'.devbox.v1.AuthorizeAgentRunPushRequest\x1a(.devbox.v1.AuthorizeAgentRunPushResponse\x12m\n" +
 	"\x16ListDevboxPullRequests\x12(.devbox.v1.ListDevboxPullRequestsRequest\x1a).devbox.v1.ListDevboxPullRequestsResponseBOZMgithub.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1;devboxv1b\x06proto3"
 
 var (
@@ -2572,7 +2686,7 @@ func file_devbox_v1_ingest_proto_rawDescGZIP() []byte {
 }
 
 var file_devbox_v1_ingest_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_devbox_v1_ingest_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_devbox_v1_ingest_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_devbox_v1_ingest_proto_goTypes = []any{
 	(DeltaOp)(0),                           // 0: devbox.v1.DeltaOp
 	(SnapshotState)(0),                     // 1: devbox.v1.SnapshotState
@@ -2606,92 +2720,98 @@ var file_devbox_v1_ingest_proto_goTypes = []any{
 	(*ListDevboxPullRequestsRequest)(nil),  // 29: devbox.v1.ListDevboxPullRequestsRequest
 	(*ListDevboxPullRequestsResponse)(nil), // 30: devbox.v1.ListDevboxPullRequestsResponse
 	(*DevboxPullRequestRecord)(nil),        // 31: devbox.v1.DevboxPullRequestRecord
-	(InstanceStatus)(0),                    // 32: devbox.v1.InstanceStatus
-	(*Lease)(nil),                          // 33: devbox.v1.Lease
-	(*IdleState)(nil),                      // 34: devbox.v1.IdleState
-	(*timestamppb.Timestamp)(nil),          // 35: google.protobuf.Timestamp
-	(*ErrorDetail)(nil),                    // 36: devbox.v1.ErrorDetail
-	(ForegroundStateKind)(0),               // 37: devbox.v1.ForegroundStateKind
-	(*AgentConnection)(nil),                // 38: devbox.v1.AgentConnection
-	(*Checkout)(nil),                       // 39: devbox.v1.Checkout
-	(*Session)(nil),                        // 40: devbox.v1.Session
-	(*Interaction)(nil),                    // 41: devbox.v1.Interaction
-	(EntityType)(0),                        // 42: devbox.v1.EntityType
-	(*AcpEntity)(nil),                      // 43: devbox.v1.AcpEntity
-	(SuspendReason)(0),                     // 44: devbox.v1.SuspendReason
-	(*SnapshotRef)(nil),                    // 45: devbox.v1.SnapshotRef
-	(*CredentialSelector)(nil),             // 46: devbox.v1.CredentialSelector
-	(*InstanceCredential)(nil),             // 47: devbox.v1.InstanceCredential
-	(*structpb.Struct)(nil),                // 48: google.protobuf.Struct
+	(*AuthorizeAgentRunPushRequest)(nil),   // 32: devbox.v1.AuthorizeAgentRunPushRequest
+	(*AuthorizeAgentRunPushResponse)(nil),  // 33: devbox.v1.AuthorizeAgentRunPushResponse
+	(InstanceStatus)(0),                    // 34: devbox.v1.InstanceStatus
+	(*Lease)(nil),                          // 35: devbox.v1.Lease
+	(*IdleState)(nil),                      // 36: devbox.v1.IdleState
+	(*timestamppb.Timestamp)(nil),          // 37: google.protobuf.Timestamp
+	(*ErrorDetail)(nil),                    // 38: devbox.v1.ErrorDetail
+	(ForegroundStateKind)(0),               // 39: devbox.v1.ForegroundStateKind
+	(*AgentConnection)(nil),                // 40: devbox.v1.AgentConnection
+	(*Checkout)(nil),                       // 41: devbox.v1.Checkout
+	(*Session)(nil),                        // 42: devbox.v1.Session
+	(*Interaction)(nil),                    // 43: devbox.v1.Interaction
+	(*PromptResult)(nil),                   // 44: devbox.v1.PromptResult
+	(EntityType)(0),                        // 45: devbox.v1.EntityType
+	(*AcpEntity)(nil),                      // 46: devbox.v1.AcpEntity
+	(SuspendReason)(0),                     // 47: devbox.v1.SuspendReason
+	(*SnapshotRef)(nil),                    // 48: devbox.v1.SnapshotRef
+	(*CredentialSelector)(nil),             // 49: devbox.v1.CredentialSelector
+	(*InstanceCredential)(nil),             // 50: devbox.v1.InstanceCredential
+	(*structpb.Struct)(nil),                // 51: google.protobuf.Struct
 }
 var file_devbox_v1_ingest_proto_depIdxs = []int32{
 	4,  // 0: devbox.v1.RegisterGatewayResponse.instances:type_name -> devbox.v1.InstanceSummary
-	32, // 1: devbox.v1.InstanceSummary.status:type_name -> devbox.v1.InstanceStatus
-	33, // 2: devbox.v1.InstanceSummary.leases:type_name -> devbox.v1.Lease
+	34, // 1: devbox.v1.InstanceSummary.status:type_name -> devbox.v1.InstanceStatus
+	35, // 2: devbox.v1.InstanceSummary.leases:type_name -> devbox.v1.Lease
 	6,  // 3: devbox.v1.HeartbeatRequest.instances:type_name -> devbox.v1.InstanceHeartbeat
-	32, // 4: devbox.v1.InstanceHeartbeat.status:type_name -> devbox.v1.InstanceStatus
-	34, // 5: devbox.v1.InstanceHeartbeat.idle:type_name -> devbox.v1.IdleState
-	35, // 6: devbox.v1.InstanceHeartbeat.last_daemon_contact:type_name -> google.protobuf.Timestamp
-	36, // 7: devbox.v1.InstanceHeartbeat.conditions:type_name -> devbox.v1.ErrorDetail
-	37, // 8: devbox.v1.InstanceAggregate.foreground:type_name -> devbox.v1.ForegroundStateKind
-	38, // 9: devbox.v1.InstanceAggregate.connections:type_name -> devbox.v1.AgentConnection
-	39, // 10: devbox.v1.InstanceAggregate.checkouts:type_name -> devbox.v1.Checkout
-	40, // 11: devbox.v1.UpsertInstanceIndexRequest.sessions:type_name -> devbox.v1.Session
-	41, // 12: devbox.v1.UpsertInstanceIndexRequest.interactions:type_name -> devbox.v1.Interaction
+	34, // 4: devbox.v1.InstanceHeartbeat.status:type_name -> devbox.v1.InstanceStatus
+	36, // 5: devbox.v1.InstanceHeartbeat.idle:type_name -> devbox.v1.IdleState
+	37, // 6: devbox.v1.InstanceHeartbeat.last_daemon_contact:type_name -> google.protobuf.Timestamp
+	38, // 7: devbox.v1.InstanceHeartbeat.conditions:type_name -> devbox.v1.ErrorDetail
+	39, // 8: devbox.v1.InstanceAggregate.foreground:type_name -> devbox.v1.ForegroundStateKind
+	40, // 9: devbox.v1.InstanceAggregate.connections:type_name -> devbox.v1.AgentConnection
+	41, // 10: devbox.v1.InstanceAggregate.checkouts:type_name -> devbox.v1.Checkout
+	42, // 11: devbox.v1.UpsertInstanceIndexRequest.sessions:type_name -> devbox.v1.Session
+	43, // 12: devbox.v1.UpsertInstanceIndexRequest.interactions:type_name -> devbox.v1.Interaction
 	8,  // 13: devbox.v1.UpsertInstanceIndexRequest.aggregate:type_name -> devbox.v1.InstanceAggregate
-	42, // 14: devbox.v1.Delta.entity_type:type_name -> devbox.v1.EntityType
-	0,  // 15: devbox.v1.Delta.op:type_name -> devbox.v1.DeltaOp
-	43, // 16: devbox.v1.Delta.entity:type_name -> devbox.v1.AcpEntity
-	35, // 17: devbox.v1.Delta.emitted_at:type_name -> google.protobuf.Timestamp
-	11, // 18: devbox.v1.PushInstanceDeltasRequest.deltas:type_name -> devbox.v1.Delta
-	32, // 19: devbox.v1.ReportInstanceStatusRequest.status:type_name -> devbox.v1.InstanceStatus
-	44, // 20: devbox.v1.ReportInstanceStatusRequest.suspend_reason:type_name -> devbox.v1.SuspendReason
-	36, // 21: devbox.v1.ReportInstanceStatusRequest.error:type_name -> devbox.v1.ErrorDetail
-	34, // 22: devbox.v1.ReportInstanceStatusRequest.idle:type_name -> devbox.v1.IdleState
-	35, // 23: devbox.v1.ReportInstanceStatusRequest.observed_at:type_name -> google.protobuf.Timestamp
-	32, // 24: devbox.v1.ReportInstanceStatusResponse.status:type_name -> devbox.v1.InstanceStatus
-	1,  // 25: devbox.v1.ReportSnapshotRequest.state:type_name -> devbox.v1.SnapshotState
-	45, // 26: devbox.v1.ReportSnapshotRequest.snapshot:type_name -> devbox.v1.SnapshotRef
-	36, // 27: devbox.v1.ReportSnapshotRequest.error:type_name -> devbox.v1.ErrorDetail
-	35, // 28: devbox.v1.ReportSnapshotRequest.completed_at:type_name -> google.protobuf.Timestamp
-	46, // 29: devbox.v1.GetInstanceCredentialsRequest.credentials:type_name -> devbox.v1.CredentialSelector
-	47, // 30: devbox.v1.GetInstanceCredentialsResponse.credentials:type_name -> devbox.v1.InstanceCredential
-	35, // 31: devbox.v1.UpdateAgentCredentialRequest.refreshed_at:type_name -> google.protobuf.Timestamp
-	47, // 32: devbox.v1.UpdateAgentCredentialResponse.current:type_name -> devbox.v1.InstanceCredential
-	35, // 33: devbox.v1.ReportPullRequestRequest.observed_at:type_name -> google.protobuf.Timestamp
-	48, // 34: devbox.v1.PullRequestAttributes.extra:type_name -> google.protobuf.Struct
-	25, // 35: devbox.v1.PullRequestAttributes.difficulty:type_name -> devbox.v1.PullRequestDifficulty
-	26, // 36: devbox.v1.PullRequestAttributes.commit_shas:type_name -> devbox.v1.CommitSha
-	24, // 37: devbox.v1.DevboxPullRequestRequest.attributes:type_name -> devbox.v1.PullRequestAttributes
-	31, // 38: devbox.v1.ListDevboxPullRequestsResponse.pull_requests:type_name -> devbox.v1.DevboxPullRequestRecord
-	35, // 39: devbox.v1.DevboxPullRequestRecord.created_at:type_name -> google.protobuf.Timestamp
-	2,  // 40: devbox.v1.Ingest.RegisterGateway:input_type -> devbox.v1.RegisterGatewayRequest
-	5,  // 41: devbox.v1.Ingest.Heartbeat:input_type -> devbox.v1.HeartbeatRequest
-	9,  // 42: devbox.v1.Ingest.UpsertInstanceIndex:input_type -> devbox.v1.UpsertInstanceIndexRequest
-	12, // 43: devbox.v1.Ingest.PushInstanceDeltas:input_type -> devbox.v1.PushInstanceDeltasRequest
-	14, // 44: devbox.v1.Ingest.ReportInstanceStatus:input_type -> devbox.v1.ReportInstanceStatusRequest
-	16, // 45: devbox.v1.Ingest.ReportSnapshot:input_type -> devbox.v1.ReportSnapshotRequest
-	18, // 46: devbox.v1.Ingest.GetInstanceCredentials:input_type -> devbox.v1.GetInstanceCredentialsRequest
-	20, // 47: devbox.v1.Ingest.UpdateAgentCredential:input_type -> devbox.v1.UpdateAgentCredentialRequest
-	22, // 48: devbox.v1.Ingest.ReportPullRequest:input_type -> devbox.v1.ReportPullRequestRequest
-	27, // 49: devbox.v1.Ingest.DevboxPullRequest:input_type -> devbox.v1.DevboxPullRequestRequest
-	29, // 50: devbox.v1.Ingest.ListDevboxPullRequests:input_type -> devbox.v1.ListDevboxPullRequestsRequest
-	3,  // 51: devbox.v1.Ingest.RegisterGateway:output_type -> devbox.v1.RegisterGatewayResponse
-	7,  // 52: devbox.v1.Ingest.Heartbeat:output_type -> devbox.v1.HeartbeatResponse
-	10, // 53: devbox.v1.Ingest.UpsertInstanceIndex:output_type -> devbox.v1.UpsertInstanceIndexResponse
-	13, // 54: devbox.v1.Ingest.PushInstanceDeltas:output_type -> devbox.v1.PushInstanceDeltasResponse
-	15, // 55: devbox.v1.Ingest.ReportInstanceStatus:output_type -> devbox.v1.ReportInstanceStatusResponse
-	17, // 56: devbox.v1.Ingest.ReportSnapshot:output_type -> devbox.v1.ReportSnapshotResponse
-	19, // 57: devbox.v1.Ingest.GetInstanceCredentials:output_type -> devbox.v1.GetInstanceCredentialsResponse
-	21, // 58: devbox.v1.Ingest.UpdateAgentCredential:output_type -> devbox.v1.UpdateAgentCredentialResponse
-	23, // 59: devbox.v1.Ingest.ReportPullRequest:output_type -> devbox.v1.ReportPullRequestResponse
-	28, // 60: devbox.v1.Ingest.DevboxPullRequest:output_type -> devbox.v1.DevboxPullRequestResponse
-	30, // 61: devbox.v1.Ingest.ListDevboxPullRequests:output_type -> devbox.v1.ListDevboxPullRequestsResponse
-	51, // [51:62] is the sub-list for method output_type
-	40, // [40:51] is the sub-list for method input_type
-	40, // [40:40] is the sub-list for extension type_name
-	40, // [40:40] is the sub-list for extension extendee
-	0,  // [0:40] is the sub-list for field type_name
+	44, // 14: devbox.v1.UpsertInstanceIndexRequest.prompt_results:type_name -> devbox.v1.PromptResult
+	45, // 15: devbox.v1.Delta.entity_type:type_name -> devbox.v1.EntityType
+	0,  // 16: devbox.v1.Delta.op:type_name -> devbox.v1.DeltaOp
+	46, // 17: devbox.v1.Delta.entity:type_name -> devbox.v1.AcpEntity
+	37, // 18: devbox.v1.Delta.emitted_at:type_name -> google.protobuf.Timestamp
+	11, // 19: devbox.v1.PushInstanceDeltasRequest.deltas:type_name -> devbox.v1.Delta
+	34, // 20: devbox.v1.ReportInstanceStatusRequest.status:type_name -> devbox.v1.InstanceStatus
+	47, // 21: devbox.v1.ReportInstanceStatusRequest.suspend_reason:type_name -> devbox.v1.SuspendReason
+	38, // 22: devbox.v1.ReportInstanceStatusRequest.error:type_name -> devbox.v1.ErrorDetail
+	36, // 23: devbox.v1.ReportInstanceStatusRequest.idle:type_name -> devbox.v1.IdleState
+	37, // 24: devbox.v1.ReportInstanceStatusRequest.observed_at:type_name -> google.protobuf.Timestamp
+	34, // 25: devbox.v1.ReportInstanceStatusResponse.status:type_name -> devbox.v1.InstanceStatus
+	1,  // 26: devbox.v1.ReportSnapshotRequest.state:type_name -> devbox.v1.SnapshotState
+	48, // 27: devbox.v1.ReportSnapshotRequest.snapshot:type_name -> devbox.v1.SnapshotRef
+	38, // 28: devbox.v1.ReportSnapshotRequest.error:type_name -> devbox.v1.ErrorDetail
+	37, // 29: devbox.v1.ReportSnapshotRequest.completed_at:type_name -> google.protobuf.Timestamp
+	49, // 30: devbox.v1.GetInstanceCredentialsRequest.credentials:type_name -> devbox.v1.CredentialSelector
+	50, // 31: devbox.v1.GetInstanceCredentialsResponse.credentials:type_name -> devbox.v1.InstanceCredential
+	37, // 32: devbox.v1.UpdateAgentCredentialRequest.refreshed_at:type_name -> google.protobuf.Timestamp
+	50, // 33: devbox.v1.UpdateAgentCredentialResponse.current:type_name -> devbox.v1.InstanceCredential
+	37, // 34: devbox.v1.ReportPullRequestRequest.observed_at:type_name -> google.protobuf.Timestamp
+	51, // 35: devbox.v1.PullRequestAttributes.extra:type_name -> google.protobuf.Struct
+	25, // 36: devbox.v1.PullRequestAttributes.difficulty:type_name -> devbox.v1.PullRequestDifficulty
+	26, // 37: devbox.v1.PullRequestAttributes.commit_shas:type_name -> devbox.v1.CommitSha
+	24, // 38: devbox.v1.DevboxPullRequestRequest.attributes:type_name -> devbox.v1.PullRequestAttributes
+	31, // 39: devbox.v1.ListDevboxPullRequestsResponse.pull_requests:type_name -> devbox.v1.DevboxPullRequestRecord
+	37, // 40: devbox.v1.DevboxPullRequestRecord.created_at:type_name -> google.protobuf.Timestamp
+	2,  // 41: devbox.v1.Ingest.RegisterGateway:input_type -> devbox.v1.RegisterGatewayRequest
+	5,  // 42: devbox.v1.Ingest.Heartbeat:input_type -> devbox.v1.HeartbeatRequest
+	9,  // 43: devbox.v1.Ingest.UpsertInstanceIndex:input_type -> devbox.v1.UpsertInstanceIndexRequest
+	12, // 44: devbox.v1.Ingest.PushInstanceDeltas:input_type -> devbox.v1.PushInstanceDeltasRequest
+	14, // 45: devbox.v1.Ingest.ReportInstanceStatus:input_type -> devbox.v1.ReportInstanceStatusRequest
+	16, // 46: devbox.v1.Ingest.ReportSnapshot:input_type -> devbox.v1.ReportSnapshotRequest
+	18, // 47: devbox.v1.Ingest.GetInstanceCredentials:input_type -> devbox.v1.GetInstanceCredentialsRequest
+	20, // 48: devbox.v1.Ingest.UpdateAgentCredential:input_type -> devbox.v1.UpdateAgentCredentialRequest
+	22, // 49: devbox.v1.Ingest.ReportPullRequest:input_type -> devbox.v1.ReportPullRequestRequest
+	27, // 50: devbox.v1.Ingest.DevboxPullRequest:input_type -> devbox.v1.DevboxPullRequestRequest
+	32, // 51: devbox.v1.Ingest.AuthorizeAgentRunPush:input_type -> devbox.v1.AuthorizeAgentRunPushRequest
+	29, // 52: devbox.v1.Ingest.ListDevboxPullRequests:input_type -> devbox.v1.ListDevboxPullRequestsRequest
+	3,  // 53: devbox.v1.Ingest.RegisterGateway:output_type -> devbox.v1.RegisterGatewayResponse
+	7,  // 54: devbox.v1.Ingest.Heartbeat:output_type -> devbox.v1.HeartbeatResponse
+	10, // 55: devbox.v1.Ingest.UpsertInstanceIndex:output_type -> devbox.v1.UpsertInstanceIndexResponse
+	13, // 56: devbox.v1.Ingest.PushInstanceDeltas:output_type -> devbox.v1.PushInstanceDeltasResponse
+	15, // 57: devbox.v1.Ingest.ReportInstanceStatus:output_type -> devbox.v1.ReportInstanceStatusResponse
+	17, // 58: devbox.v1.Ingest.ReportSnapshot:output_type -> devbox.v1.ReportSnapshotResponse
+	19, // 59: devbox.v1.Ingest.GetInstanceCredentials:output_type -> devbox.v1.GetInstanceCredentialsResponse
+	21, // 60: devbox.v1.Ingest.UpdateAgentCredential:output_type -> devbox.v1.UpdateAgentCredentialResponse
+	23, // 61: devbox.v1.Ingest.ReportPullRequest:output_type -> devbox.v1.ReportPullRequestResponse
+	28, // 62: devbox.v1.Ingest.DevboxPullRequest:output_type -> devbox.v1.DevboxPullRequestResponse
+	33, // 63: devbox.v1.Ingest.AuthorizeAgentRunPush:output_type -> devbox.v1.AuthorizeAgentRunPushResponse
+	30, // 64: devbox.v1.Ingest.ListDevboxPullRequests:output_type -> devbox.v1.ListDevboxPullRequestsResponse
+	53, // [53:65] is the sub-list for method output_type
+	41, // [41:53] is the sub-list for method input_type
+	41, // [41:41] is the sub-list for extension type_name
+	41, // [41:41] is the sub-list for extension extendee
+	0,  // [0:41] is the sub-list for field type_name
 }
 
 func init() { file_devbox_v1_ingest_proto_init() }
@@ -2709,7 +2829,7 @@ func file_devbox_v1_ingest_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_devbox_v1_ingest_proto_rawDesc), len(file_devbox_v1_ingest_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   30,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

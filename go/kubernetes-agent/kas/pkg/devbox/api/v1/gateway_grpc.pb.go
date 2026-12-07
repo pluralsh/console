@@ -37,41 +37,42 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Gateway_CreateInstance_FullMethodName        = "/devbox.v1.Gateway/CreateInstance"
-	Gateway_StartFromSnapshot_FullMethodName     = "/devbox.v1.Gateway/StartFromSnapshot"
-	Gateway_CancelInstance_FullMethodName        = "/devbox.v1.Gateway/CancelInstance"
-	Gateway_SuspendInstance_FullMethodName       = "/devbox.v1.Gateway/SuspendInstance"
-	Gateway_ResumeInstance_FullMethodName        = "/devbox.v1.Gateway/ResumeInstance"
-	Gateway_SnapshotInstance_FullMethodName      = "/devbox.v1.Gateway/SnapshotInstance"
-	Gateway_DeleteSnapshot_FullMethodName        = "/devbox.v1.Gateway/DeleteSnapshot"
-	Gateway_SetAgentBilling_FullMethodName       = "/devbox.v1.Gateway/SetAgentBilling"
-	Gateway_CreateThread_FullMethodName          = "/devbox.v1.Gateway/CreateThread"
-	Gateway_ListThreads_FullMethodName           = "/devbox.v1.Gateway/ListThreads"
-	Gateway_ImportThread_FullMethodName          = "/devbox.v1.Gateway/ImportThread"
-	Gateway_SeedAgentSession_FullMethodName      = "/devbox.v1.Gateway/SeedAgentSession"
-	Gateway_ResumeThread_FullMethodName          = "/devbox.v1.Gateway/ResumeThread"
-	Gateway_CloseThread_FullMethodName           = "/devbox.v1.Gateway/CloseThread"
-	Gateway_DeleteThread_FullMethodName          = "/devbox.v1.Gateway/DeleteThread"
-	Gateway_ForkThread_FullMethodName            = "/devbox.v1.Gateway/ForkThread"
-	Gateway_Prompt_FullMethodName                = "/devbox.v1.Gateway/Prompt"
-	Gateway_CancelPrompt_FullMethodName          = "/devbox.v1.Gateway/CancelPrompt"
-	Gateway_UpdateQueuedPrompt_FullMethodName    = "/devbox.v1.Gateway/UpdateQueuedPrompt"
-	Gateway_SetThreadConfigOption_FullMethodName = "/devbox.v1.Gateway/SetThreadConfigOption"
-	Gateway_RespondInteraction_FullMethodName    = "/devbox.v1.Gateway/RespondInteraction"
-	Gateway_ListCommands_FullMethodName          = "/devbox.v1.Gateway/ListCommands"
-	Gateway_GetTimeline_FullMethodName           = "/devbox.v1.Gateway/GetTimeline"
-	Gateway_GetSessions_FullMethodName           = "/devbox.v1.Gateway/GetSessions"
-	Gateway_SetInstanceLeases_FullMethodName     = "/devbox.v1.Gateway/SetInstanceLeases"
-	Gateway_AddRepository_FullMethodName         = "/devbox.v1.Gateway/AddRepository"
-	Gateway_ListRepositories_FullMethodName      = "/devbox.v1.Gateway/ListRepositories"
-	Gateway_ListFiles_FullMethodName             = "/devbox.v1.Gateway/ListFiles"
-	Gateway_ReadFile_FullMethodName              = "/devbox.v1.Gateway/ReadFile"
-	Gateway_WriteFile_FullMethodName             = "/devbox.v1.Gateway/WriteFile"
-	Gateway_GetChanges_FullMethodName            = "/devbox.v1.Gateway/GetChanges"
-	Gateway_PreparePullRequest_FullMethodName    = "/devbox.v1.Gateway/PreparePullRequest"
-	Gateway_OpenStream_FullMethodName            = "/devbox.v1.Gateway/OpenStream"
-	Gateway_InvalidateAllowlist_FullMethodName   = "/devbox.v1.Gateway/InvalidateAllowlist"
-	Gateway_ProxyStream_FullMethodName           = "/devbox.v1.Gateway/ProxyStream"
+	Gateway_CreateInstance_FullMethodName         = "/devbox.v1.Gateway/CreateInstance"
+	Gateway_CreateAgentRunInstance_FullMethodName = "/devbox.v1.Gateway/CreateAgentRunInstance"
+	Gateway_StartFromSnapshot_FullMethodName      = "/devbox.v1.Gateway/StartFromSnapshot"
+	Gateway_CancelInstance_FullMethodName         = "/devbox.v1.Gateway/CancelInstance"
+	Gateway_SuspendInstance_FullMethodName        = "/devbox.v1.Gateway/SuspendInstance"
+	Gateway_ResumeInstance_FullMethodName         = "/devbox.v1.Gateway/ResumeInstance"
+	Gateway_SnapshotInstance_FullMethodName       = "/devbox.v1.Gateway/SnapshotInstance"
+	Gateway_DeleteSnapshot_FullMethodName         = "/devbox.v1.Gateway/DeleteSnapshot"
+	Gateway_SetAgentBilling_FullMethodName        = "/devbox.v1.Gateway/SetAgentBilling"
+	Gateway_CreateThread_FullMethodName           = "/devbox.v1.Gateway/CreateThread"
+	Gateway_ListThreads_FullMethodName            = "/devbox.v1.Gateway/ListThreads"
+	Gateway_ImportThread_FullMethodName           = "/devbox.v1.Gateway/ImportThread"
+	Gateway_SeedAgentSession_FullMethodName       = "/devbox.v1.Gateway/SeedAgentSession"
+	Gateway_ResumeThread_FullMethodName           = "/devbox.v1.Gateway/ResumeThread"
+	Gateway_CloseThread_FullMethodName            = "/devbox.v1.Gateway/CloseThread"
+	Gateway_DeleteThread_FullMethodName           = "/devbox.v1.Gateway/DeleteThread"
+	Gateway_ForkThread_FullMethodName             = "/devbox.v1.Gateway/ForkThread"
+	Gateway_Prompt_FullMethodName                 = "/devbox.v1.Gateway/Prompt"
+	Gateway_CancelPrompt_FullMethodName           = "/devbox.v1.Gateway/CancelPrompt"
+	Gateway_UpdateQueuedPrompt_FullMethodName     = "/devbox.v1.Gateway/UpdateQueuedPrompt"
+	Gateway_SetThreadConfigOption_FullMethodName  = "/devbox.v1.Gateway/SetThreadConfigOption"
+	Gateway_RespondInteraction_FullMethodName     = "/devbox.v1.Gateway/RespondInteraction"
+	Gateway_ListCommands_FullMethodName           = "/devbox.v1.Gateway/ListCommands"
+	Gateway_GetTimeline_FullMethodName            = "/devbox.v1.Gateway/GetTimeline"
+	Gateway_GetSessions_FullMethodName            = "/devbox.v1.Gateway/GetSessions"
+	Gateway_SetInstanceLeases_FullMethodName      = "/devbox.v1.Gateway/SetInstanceLeases"
+	Gateway_AddRepository_FullMethodName          = "/devbox.v1.Gateway/AddRepository"
+	Gateway_ListRepositories_FullMethodName       = "/devbox.v1.Gateway/ListRepositories"
+	Gateway_ListFiles_FullMethodName              = "/devbox.v1.Gateway/ListFiles"
+	Gateway_ReadFile_FullMethodName               = "/devbox.v1.Gateway/ReadFile"
+	Gateway_WriteFile_FullMethodName              = "/devbox.v1.Gateway/WriteFile"
+	Gateway_GetChanges_FullMethodName             = "/devbox.v1.Gateway/GetChanges"
+	Gateway_PreparePullRequest_FullMethodName     = "/devbox.v1.Gateway/PreparePullRequest"
+	Gateway_OpenStream_FullMethodName             = "/devbox.v1.Gateway/OpenStream"
+	Gateway_InvalidateAllowlist_FullMethodName    = "/devbox.v1.Gateway/InvalidateAllowlist"
+	Gateway_ProxyStream_FullMethodName            = "/devbox.v1.Gateway/ProxyStream"
 )
 
 // GatewayClient is the client API for Gateway service.
@@ -82,6 +83,8 @@ const (
 // and messages, so KAS forwards by rewriting the method path), plus ProxyStream for interactive byte streams.
 type GatewayClient interface {
 	CreateInstance(ctx context.Context, in *CreateInstanceRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error)
+	// Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
+	CreateAgentRunInstance(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error)
 	StartFromSnapshot(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error)
 	CancelInstance(ctx context.Context, in *InstanceActionRequest, opts ...grpc.CallOption) (*InstanceActionResponse, error)
 	SuspendInstance(ctx context.Context, in *InstanceActionRequest, opts ...grpc.CallOption) (*InstanceActionResponse, error)
@@ -135,6 +138,16 @@ func (c *gatewayClient) CreateInstance(ctx context.Context, in *CreateInstanceRe
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CreateInstanceResponse)
 	err := c.cc.Invoke(ctx, Gateway_CreateInstance_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gatewayClient) CreateAgentRunInstance(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateInstanceResponse)
+	err := c.cc.Invoke(ctx, Gateway_CreateAgentRunInstance_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -492,6 +505,8 @@ type Gateway_ProxyStreamClient = grpc.BidiStreamingClient[HttpRequest, HttpRespo
 // and messages, so KAS forwards by rewriting the method path), plus ProxyStream for interactive byte streams.
 type GatewayServer interface {
 	CreateInstance(context.Context, *CreateInstanceRequest) (*CreateInstanceResponse, error)
+	// Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
+	CreateAgentRunInstance(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error)
 	StartFromSnapshot(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error)
 	CancelInstance(context.Context, *InstanceActionRequest) (*InstanceActionResponse, error)
 	SuspendInstance(context.Context, *InstanceActionRequest) (*InstanceActionResponse, error)
@@ -543,6 +558,9 @@ type UnimplementedGatewayServer struct{}
 
 func (UnimplementedGatewayServer) CreateInstance(context.Context, *CreateInstanceRequest) (*CreateInstanceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateInstance not implemented")
+}
+func (UnimplementedGatewayServer) CreateAgentRunInstance(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateAgentRunInstance not implemented")
 }
 func (UnimplementedGatewayServer) StartFromSnapshot(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method StartFromSnapshot not implemented")
@@ -681,6 +699,24 @@ func _Gateway_CreateInstance_Handler(srv interface{}, ctx context.Context, dec f
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(GatewayServer).CreateInstance(ctx, req.(*CreateInstanceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Gateway_CreateAgentRunInstance_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StartFromSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GatewayServer).CreateAgentRunInstance(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Gateway_CreateAgentRunInstance_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GatewayServer).CreateAgentRunInstance(ctx, req.(*StartFromSnapshotRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1296,6 +1332,10 @@ var Gateway_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CreateInstance",
 			Handler:    _Gateway_CreateInstance_Handler,
+		},
+		{
+			MethodName: "CreateAgentRunInstance",
+			Handler:    _Gateway_CreateAgentRunInstance_Handler,
 		},
 		{
 			MethodName: "StartFromSnapshot",

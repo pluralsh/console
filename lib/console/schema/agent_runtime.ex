@@ -5,9 +5,14 @@ defmodule Console.Schema.AgentRuntime do
 
   defenum Type, claude: 0, opencode: 1, gemini: 3, custom: 4, codex: 5, pi: 6
 
+  defenum RunnerType, kubernetes: 0, devbox: 1
+
   schema "agent_runtimes" do
     field :name,                 :string
     field :type,                 Type
+    field :runner_type,          RunnerType, default: :kubernetes
+    belongs_to :devbox,          Console.Schema.Devbox
+    belongs_to :snapshot,        Console.Schema.DevboxSnapshot
     field :default,              :boolean, default: false
     field :create_policy_id,     :binary_id
     field :allowed_repositories, {:array, :string}
@@ -63,12 +68,14 @@ defmodule Console.Schema.AgentRuntime do
     from(ar in query, order_by: ^order)
   end
 
-  @valid ~w(name type ai_proxy default allowed_repositories connection_id babysit_interval)a
+  @valid ~w(name type runner_type devbox_id snapshot_id ai_proxy default allowed_repositories connection_id babysit_interval)a
 
   def changeset(model, attrs \\ %{}) do
     model
     |> cast(attrs, @valid)
     |> cast_embed(:model, with: &Modes.model_changeset/2)
+    |> foreign_key_constraint(:devbox_id)
+    |> foreign_key_constraint(:snapshot_id)
     |> unique_constraint(:default, message: "only one default runtime can be set at once")
     |> unique_constraint(:name, name: :agent_runtimes_cluster_id_name_uniq_index, message: "a runtime with this name already exists for this cluster")
     |> foreign_key_constraint(:id, name: :workbenches, match: :prefix, message: "cannot delete due to workbenches referencing this agent runtime")

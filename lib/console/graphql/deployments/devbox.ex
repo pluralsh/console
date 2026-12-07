@@ -678,6 +678,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
 
   @desc "A top-level ACP session console knows about, or (as a subagent) one spawned by it"
   object :devbox_thread do
+    field :agent_run_id, :id, resolve: &Deployments.devbox_thread_run_id/3
     field :id,                non_null(:id)
     field :session_id,        :string, description: "the ACP session id, unset while a waiting thread hasn't started",
       resolve: fn s, _, _ -> {:ok, s.acp_session_id} end

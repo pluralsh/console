@@ -113,6 +113,8 @@ type Client interface {
 	ListAgentRuntimePendingRuns(ctx context.Context, id string, after *string, first *int64) (*console.ListAgentRuntimePendingRuns_AgentRuntime_PendingRuns, error)
 	IsAgentRunExists(ctx context.Context, id string) (bool, error)
 	GetAgentRun(ctx context.Context, id string) (*console.AgentRunFragment, error)
+	DevboxAgentRunTurn(ctx context.Context, id, key, prompt string) (*console.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn, error)
+	GetDevboxAgentRunSCM(ctx context.Context, id string) (*console.ScmCredentialFragment, error)
 	GetAgentRunStatus(ctx context.Context, id string) (*console.AgentRunStatusFragment, error)
 	GetAgentRunPending(ctx context.Context, id string) (*console.AgentRunPendingFragment, error)
 	GetAgentRunCredentials(ctx context.Context, id string) (*console.AgentRunCredentialsFragment, error)

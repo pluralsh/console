@@ -110,6 +110,7 @@ defmodule Devbox.V1.InitializeResponse do
 
   field :info, 1, type: Devbox.V1.DaemonInfo
   field :already_initialized, 2, type: :bool, json_name: "alreadyInitialized"
+  field :managed_agent_runs, 3, type: :bool, json_name: "managedAgentRuns"
 end
 
 defmodule Devbox.V1.GetInfoRequest do
@@ -244,6 +245,7 @@ defmodule Devbox.V1.DaemonEvent do
 
   field :condition, 17, type: Devbox.V1.DaemonCondition, oneof: 0
   field :heartbeat, 18, type: Devbox.V1.DaemonHeartbeat, oneof: 0
+  field :prompt_result, 19, type: Devbox.V1.PromptResult, json_name: "promptResult", oneof: 0
 end
 
 defmodule Devbox.V1.SuspendRequested do

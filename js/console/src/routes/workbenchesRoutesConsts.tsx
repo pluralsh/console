@@ -1,3 +1,4 @@
+import { type AgentRunDevboxFragment, AgentRunStatus } from 'generated/graphql'
 import {
   AI_AGENT_RUN_BACK_LABEL_PARAM,
   AI_AGENT_RUN_BACK_SOURCE_PARAM,
@@ -342,6 +343,28 @@ export const getWorkbenchDevboxInstanceAbsPath = ({
 }
 
 export const WORKBENCH_DEVBOX_INSTANCE_REL_PATH = `${WORKBENCH_DEVBOXES_REL_PATH}/${WORKBENCH_DEVBOX_INSTANCES_REL_PATH}/:${WORKBENCH_DEVBOX_INSTANCE_PARAM_ID}`
+
+export function getAgentRunThreadPath(run: AgentRunDevboxFragment) {
+  const { devboxWorkbenchId, devboxInstanceId, devboxInstanceSessionId } = run
+  if (!devboxWorkbenchId || !devboxInstanceId || !devboxInstanceSessionId)
+    return null
+
+  return getWorkbenchDevboxInstanceAbsPath({
+    workbenchId: devboxWorkbenchId,
+    instanceId: devboxInstanceId,
+    threadId: devboxInstanceSessionId,
+  })
+}
+export function shouldOpenAgentRunThread(
+  status: Nullable<AgentRunStatus>,
+  view: string | null
+) {
+  return (
+    view !== 'summary' &&
+    status !== AgentRunStatus.Failed &&
+    status !== AgentRunStatus.Cancelled
+  )
+}
 export const WORKBENCH_DEVBOX_INSTANCE_ABS_PATH = `${WORKBENCHES_ABS_PATH}/:${WORKBENCH_PARAM_ID}/${WORKBENCH_DEVBOX_INSTANCE_REL_PATH}`
 
 // an edit tool call made through the workbench MCP server, waiting on a user's approval; the server links here

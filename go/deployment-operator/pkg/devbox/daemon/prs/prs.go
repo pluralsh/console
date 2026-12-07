@@ -96,7 +96,27 @@ func (p *Preparer) Prepare(ctx context.Context, req *devboxv1.PreparePullRequest
 	if co.GetRemoteUrl() == "" {
 		return nil, precondition(co.GetName() + " has no origin remote to push to")
 	}
+	if expected := req.GetExpectedRemoteUrl(); expected != "" {
+		if p.opts.Endpoints == nil {
+			return nil, precondition("managed git endpoint is unavailable")
+		}
+		pushURL, err := gitutil.Run(ctx, dir, "remote", "get-url", "--push", "--all", "origin")
+		managedURL := devboxv1.AgentRunGitURL(p.opts.Endpoints())
+		if err != nil || managedURL == "" || !workspace.SameRemote(co.GetRemoteUrl(), expected) || strings.TrimSpace(string(pushURL)) != managedURL {
+			return nil, precondition("checkout remote does not match the agent run repository")
+		}
+		for _, branch := range []string{req.GetBaseBranch(), req.GetHeadBranch()} {
+			if branch != "" {
+				if _, err := gitutil.Run(ctx, dir, "check-ref-format", "--branch", branch); err != nil {
+					return nil, precondition("invalid agent run branch")
+				}
+			}
+		}
+	}
 	base := co.GetDefaultBranch()
+	if req.GetBaseBranch() != "" {
+		base = req.GetBaseBranch()
+	}
 	if base == "" {
 		return nil, precondition("couldn't find the default branch of " + co.GetName())
 	}
@@ -124,6 +144,14 @@ func (p *Preparer) Prepare(ctx context.Context, req *devboxv1.PreparePullRequest
 
 	branch := co.GetBranch()
 	switch {
+	case req.GetHeadBranch() != "" && branch != req.GetHeadBranch():
+		if branch != base && branch != workspace.WorktreeBranch(owner) {
+			return nil, precondition("checkout branch does not match the agent run head branch")
+		}
+		branch = req.GetHeadBranch()
+		if _, err := gitutil.RunEnv(ctx, dir, env, "checkout", "-b", branch); err != nil {
+			return nil, err
+		}
 	case branch == "" || branch == base:
 		branch = p.freeBranch(ctx, dir, slugBranch(text.Branch, text.Title))
 		if _, err := gitutil.RunEnv(ctx, dir, env, "checkout", "-b", branch); err != nil {

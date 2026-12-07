@@ -24,6 +24,8 @@ defmodule Console.Devboxes.ProxyModels do
     azure: "azure"
   }
 
+  def model_id(provider, model), do: "#{@prefixes[provider]}/#{model}"
+
   # providers each harness can drive through the proxy endpoint it's pointed at
   @agent_providers %{
     claude: :all,
@@ -111,7 +113,7 @@ defmodule Console.Devboxes.ProxyModels do
     |> Enum.filter(&(allowed == :all || &1.provider in allowed))
     |> Enum.filter(&(family == nil || String.contains?(String.downcase(&1.model), family)))
     |> Enum.sort_by(&{preferred != nil && !String.contains?(String.downcase(&1.model), preferred), &1.provider != primary, !&1.tool})
-    |> Enum.map(&"#{@prefixes[&1.provider]}/#{&1.model}")
+    |> Enum.map(&model_id(&1.provider, &1.model))
     |> Enum.uniq()
   end
   defp models(_, _), do: []

@@ -195,6 +195,7 @@ message InitializeRequest {
 message InitializeResponse {
   DaemonInfo info = 1;
   bool already_initialized = 2;
+  bool managed_agent_runs = 3;
 }
 
 message GetInfoRequest {
@@ -279,6 +280,7 @@ message DaemonEvent {
     // Daemon-level conditions shown in the instance view.
     DaemonCondition condition = 17;
     DaemonHeartbeat heartbeat = 18;
+    PromptResult prompt_result = 19;
   }
 }
 

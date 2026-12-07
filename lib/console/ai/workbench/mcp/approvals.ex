@@ -23,7 +23,9 @@ defmodule Console.AI.Workbench.MCP.Approvals do
   import Ecto.Query, only: [where: 3]
   require Logger
   alias Console.Deployments.Policies
-  alias Console.Devboxes.Threads
+  alias Console.Devboxes.{AgentRuns, Threads}
+  alias Console.Deployments.Agents
+  alias Console.Schema.AgentRun
   alias Console.AI.Workbench.MCP.Approvals.Executor
   alias Console.Schema.{DevboxInstance, DevboxInstanceSession, User, Workbench, WorkbenchMcpApproval}
 
@@ -348,14 +350,46 @@ defmodule Console.AI.Workbench.MCP.Approvals do
   defp deliver(%WorkbenchMcpApproval{} = approval) do
     %{user: user} = approval = Repo.preload(approval, [:user, :approver])
     with {:ok, thread} <- reachable_thread(approval.session_id),
-         {:ok, _} <- Threads.send_prompt(thread.id, outcome_prompt(approval), user, [], prompt_id: approval.id) do
-      approval
-      |> WorkbenchMcpApproval.delivery_changeset(%{delivered_at: DateTime.utc_now(), delivery_error: nil})
-      |> Repo.update()
+         {:ok, delivered} <- deliver_to_thread(AgentRuns.run_for_thread(thread.id), approval, thread, user) do
+      {:ok, delivered}
     else
       {:gone, reason} -> delivery_failed(approval, reason, @max_delivery_attempts)
       err -> delivery_failed(approval, error_message(err), approval.delivery_attempts + 1)
     end
+  end
+
+  defp deliver_to_thread(nil, approval, thread, user) do
+    with {:ok, _} <- Threads.send_prompt(thread.id, outcome_prompt(approval), user, [], prompt_id: approval.id),
+      do: mark_delivered(approval)
+  end
+
+  # A managed thread has a harness queue. Committing its prompt and acknowledgment together avoids
+  # running outside the harness lifecycle or enqueueing the same tool outcome twice after a crash.
+  defp deliver_to_thread(%AgentRun{id: run_id}, approval, thread, user) do
+    start_transaction()
+    |> add_operation(:approval, fn _ -> {:ok, lock!(approval.id)} end)
+    |> add_operation(:deliver, fn
+      %{approval: %{delivered_at: at} = saved} when not is_nil(at) -> {:ok, saved}
+      %{approval: saved} ->
+        case Repo.get!(AgentRun.with_lock(), run_id) do
+          %AgentRun{status: status} when status in [:cancelled, :failed] -> {:error, {:gone, "the agent run has ended"}}
+          run ->
+            with {:ok, _} <- Threads.fetch_thread(thread.id, user),
+                 {:ok, _} <- Agents.create_prompt(outcome_prompt(approval), run.id, user),
+              do: mark_delivered(saved)
+        end
+    end)
+    |> execute(extract: :deliver)
+    |> case do
+      {:error, {:gone, _} = gone} -> gone
+      res -> res
+    end
+  end
+
+  defp mark_delivered(approval) do
+    approval
+    |> WorkbenchMcpApproval.delivery_changeset(%{delivered_at: DateTime.utc_now(), delivery_error: nil})
+    |> Repo.update()
   end
 
   defp delivery_failed(%WorkbenchMcpApproval{id: id}, reason, attempts) do

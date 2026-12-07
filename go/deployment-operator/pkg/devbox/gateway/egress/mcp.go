@@ -70,10 +70,14 @@ type mcpServer struct {
 	// scmClient builds the client for a token; tests replace it.
 	scmClient func(token string) scm.Client
 
-	handler http.Handler
+	gitClient *http.Client
+	handler   http.Handler
 }
 
 func newMCPServer(m *mcpServer) *mcpServer {
+	if m.gitClient == nil {
+		m.gitClient = &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
 	if m.scmClient == nil {
 		m.scmClient = func(token string) scm.Client { return scm.NewClient(token, m.scmOpts...) }
 	}
@@ -86,6 +90,7 @@ func newMCPServer(m *mcpServer) *mcpServer {
 	}
 
 	mux := http.NewServeMux()
+	mux.Handle(AgentRunGitPath+"/", m.authenticate(http.HandlerFunc(m.serveAgentRunGit)))
 	mux.Handle(MCPPath, m.authenticate(server.NewStreamableHTTPServer(s, server.WithStateLess(true))))
 	m.handler = mux
 	return m
@@ -492,6 +497,9 @@ func (t tenantSCM) GetCILogs(ctx context.Context, prURL string, checkRunID int64
 }
 
 func (t tenantSCM) ReactToComment(ctx context.Context, prURL, reactableID string, state scm.CommentReactState) error {
+	if caller, ok := CallerFromContext(ctx); ok && caller.Instance.AgentRun {
+		return errors.New("comment reactions are not available in a managed agent run")
+	}
 	c, err := t.client(ctx, prURL)
 	if err != nil {
 		return err
@@ -517,7 +525,7 @@ func (m *mcpServer) authorizePR(ctx context.Context, info *InstanceInfo, prURL s
 	}
 
 	key := prKey(prURL)
-	if box, ok := m.prs.boxFor(key); ok {
+	if box, ok := m.prs.boxFor(key); ok && !info.AgentRun {
 		if box == info.BoxID {
 			return nil
 		}
@@ -529,7 +537,11 @@ func (m *mcpServer) authorizePR(ctx context.Context, info *InstanceInfo, prURL s
 		return fmt.Errorf("couldn't check who owns pull request %s: %w", prURL, err)
 	}
 	for _, pr := range resp.GetPullRequests() {
-		if pr.GetDevboxId() == info.BoxID && info.BoxID != "" {
+		if info.AgentRun && prKey(pr.GetUrl()) == key {
+			// Console scopes this lookup to the run and its explicit follow-up/review target.
+			return nil
+		}
+		if !info.AgentRun && pr.GetDevboxId() == info.BoxID && info.BoxID != "" {
 			return nil
 		}
 	}

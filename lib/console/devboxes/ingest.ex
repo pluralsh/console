@@ -19,6 +19,7 @@ defmodule Console.Devboxes.Ingest do
   alias Console.Deployments.Pr.Dispatcher
   alias Console.Deployments.{Clusters, Workbenches}
   alias Console.Schema.{
+    AgentRun,
     Cluster,
     Devbox,
     DevboxInstance,
@@ -321,6 +322,10 @@ defmodule Console.Devboxes.Ingest do
     |> add_operation(:owned, fn _ -> owned(id, cluster) end)
     |> add_operation(:sessions, fn _ -> upsert_rows(attrs[:sessions] || [], &upsert_session(id, &1)) end)
     |> add_operation(:interactions, fn _ -> upsert_rows(attrs[:interactions] || [], &upsert_interaction(id, &1)) end)
+    |> add_operation(:turns, fn _ ->
+      Enum.each(attrs[:prompt_results] || [], &settle_turn(id, &1))
+      {:ok, :settled}
+    end)
     |> add_operation(:budget, fn %{sessions: sessions} -> charge_budget(id, sessions) end)
     |> add_operation(:aggregate, fn _ -> apply_aggregate(id, attrs[:aggregate]) end)
     |> execute()
@@ -341,6 +346,21 @@ defmodule Console.Devboxes.Ingest do
       err -> err
     end
   end
+
+  # Ordinary devbox prompts have no matching AgentRun turn. The update also checks the
+  # instance and thread binding so a gateway can only settle work for its own instance.
+  defp settle_turn(instance_id, %{thread_id: thread, prompt_id: prompt} = result) do
+    with {:ok, thread} <- Ecto.UUID.cast(thread),
+         {:ok, prompt} <- Ecto.UUID.cast(prompt) do
+      {state, error} = case result[:stop_reason] do
+        "end_turn" -> {:successful, nil}
+        "cancelled" -> {:cancelled, nil}
+        reason -> {:failed, result[:error] || reason || "devbox turn ended without a stop reason"}
+      end
+      Console.Schema.DevboxAgentRunTurn.settle(instance_id, thread, prompt, state, error)
+    end
+  end
+  defp settle_turn(_, _), do: :ok
 
   defp upsert_rows(rows, fun) do
     Enum.reduce_while(rows, {:ok, []}, fn row, {:ok, acc} ->
@@ -832,16 +852,20 @@ defmodule Console.Devboxes.Ingest do
   def list_devbox_pull_requests(instance_id, url, %Cluster{} = cluster) do
     with {:ok, _} <- owned(instance_id, cluster) do
       inst = Devboxes.get_instance!(instance_id)
-      case blank(url) do
-        nil ->
+      run = Repo.get_by(AgentRun, devbox_instance_id: inst.id, runner_type: :devbox)
+      case {run, blank(url)} do
+        {%AgentRun{id: id}, nil} ->
+          PullRequest.for_agent_run(id) |> PullRequest.ordered(asc: :inserted_at) |> Repo.all()
+        {%AgentRun{followup_pr_url: url, status: status}, url} when is_binary(url) and status in [:running, :babysitting, :pending_approval] ->
+          # The designated PR can live entirely in the SCM. Answer the gateway's exact-URL read check.
+          [%PullRequest{url: url}]
+        {%AgentRun{id: id}, url} ->
+          List.wrap(Repo.get_by(PullRequest, url: url, agent_run_id: id))
+        {nil, nil} ->
           PullRequest.for_devbox_instance(inst.id)
           |> PullRequest.ordered(asc: :inserted_at)
           |> Repo.all()
-        url ->
-          case Repo.get_by(PullRequest, url: url, devbox_id: inst.devbox_id) do
-            %PullRequest{} = pr -> [pr]
-            nil -> []
-          end
+        {nil, url} -> List.wrap(Repo.get_by(PullRequest, url: url, devbox_id: inst.devbox_id))
       end
       |> ok()
     end
@@ -855,23 +879,22 @@ defmodule Console.Devboxes.Ingest do
   def create_devbox_pr(%DevboxInstance{} = inst, thread, %{repository: repo, title: title, head_branch: head, base_branch: base} = pr, extra) do
     inst = Repo.preload(inst, [:devbox])
     with true <- Devbox.allowed_repository?(inst.devbox, repo) || {:error, "repository #{repo} is not allowed on this devbox"},
+         {:ok, run} <- Devboxes.PullRequests.managed_run(inst, thread, nil, extra[:source]),
+         {:ok, run} <- Devboxes.PullRequests.validate_target(run, pr),
          %ScmConnection{} = conn <- Credentials.scm_connection(inst.devbox, repo),
          {:ok, conn} <- backfill_token(conn),
          conn = %{conn | commit_shas: commit_shas(pr[:commit_shas])},
          {:ok, pr_info} <- Dispatcher.pr(conn, title, pr[:body] || "", to_http(conn, repo), base, head,
                                          draft: !!pr[:draft], labels: pr[:labels] || []) do
-      %PullRequest{fresh: true}
-      |> PullRequest.changeset(
-        pr_info
-        |> Map.merge(attribution(inst, thread))
+      attrs = pr_info
+        |> Map.merge(attribution(inst, thread, run))
         |> Map.merge(drop_nils(%{labels: blank_list(pr[:labels]), difficulty: difficulty(pr[:difficulty])}))
         |> Map.merge(%{
           source: extra[:source],
           metadata: drop_nils(Map.merge(extra[:metadata] || %{}, %{related_urls: pr[:related_urls]}))
         })
-      )
-      |> Repo.insert()
-      |> notify_pr()
+      record_devbox_pr(attrs, true)
+      |> when_ok(& &1.pull_request)
     else
       nil -> {:error, "no scm connection found for this repository"}
       err -> err
@@ -903,17 +926,28 @@ defmodule Console.Devboxes.Ingest do
     end
   end
 
-  defp parent_thread(%DevboxInstanceSession{kind: :subagent, parent_id: pid}) when is_binary(pid),
-    do: {:ok, Repo.get(DevboxInstanceSession, pid)}
-  defp parent_thread(thread), do: {:ok, thread}
+  defp parent_thread(thread, seen \\ MapSet.new())
+  defp parent_thread(%DevboxInstanceSession{id: id, instance_id: iid, kind: :subagent, parent_id: pid}, seen) when is_binary(pid) do
+    with false <- MapSet.member?(seen, id),
+         %DevboxInstanceSession{instance_id: ^iid} = parent <- Repo.get(DevboxInstanceSession, pid),
+      do: parent_thread(parent, MapSet.put(seen, id)),
+      else: (_ -> {:error, "invalid parent thread"})
+  end
+  defp parent_thread(thread, _), do: {:ok, thread}
 
-  defp attribution(%DevboxInstance{} = inst, thread) do
+  defp attribution(%DevboxInstance{} = inst, thread, nil) do
     %{
       devbox_id: inst.devbox_id,
       devbox_instance_id: inst.id,
       devbox_instance_session_id: thread && thread.id,
       workbench_id: inst.workbench_id
     }
+  end
+  defp attribution(inst, thread, run) do
+    run = Repo.preload(run, :workbench_job)
+    attribution(inst, thread, nil)
+    |> Map.merge(%{agent_run_id: run.id, devbox_instance_session_id: run.devbox_instance_session_id,
+                   workbench_job_id: run.workbench_job && run.workbench_job.id, flow_id: run.flow_id, session_id: run.session_id})
   end
 
   @doc """
@@ -923,13 +957,13 @@ defmodule Console.Devboxes.Ingest do
   @spec report_observed_pull_request(map, Cluster.t) :: {:ok, %{pull_request: PullRequest.t, created: boolean}} | error
   def report_observed_pull_request(%{instance_id: id, url: url} = attrs, %Cluster{} = cluster) do
     with {:ok, _} <- owned(id, cluster) do
+      inst = Devboxes.get_instance!(id)
+      run = Repo.get_by(Console.Schema.AgentRun, devbox_instance_id: id, runner_type: :devbox)
       case Repo.get_by(PullRequest, url: url) do
-        %PullRequest{} = pr -> {:ok, %{pull_request: pr, created: false}}
+        %PullRequest{devbox_instance_id: ^id} = pr -> {:ok, %{pull_request: pr, created: false}}
+        %PullRequest{} -> {:error, "pull request already belongs to another source"}
         nil ->
-          inst = Devboxes.get_instance!(id)
-          %PullRequest{}
-          |> PullRequest.changeset(
-            attribution(inst, nil)
+          attribution(inst, nil, observed_run(run, url, attrs))
             |> Map.merge(drop_nils(%{
               url: url,
               title: observed_title(attrs),
@@ -943,10 +977,36 @@ defmodule Console.Devboxes.Ingest do
                 actor_id: blank(attrs[:actor_id])
               })
             }))
-          )
-          |> Repo.insert()
-          |> notify_pr()
-          |> when_ok(& %{pull_request: &1, created: true})
+          |> record_devbox_pr(false)
+      end
+    end
+  end
+
+  defp observed_run(nil, _, _), do: nil
+  defp observed_run(run, url, attrs) do
+    repo = Console.Deployments.Pr.Git.normalize_url(run.repository)
+    if String.starts_with?(Console.Deployments.Pr.Git.normalize_url(url), repo <> "/") &&
+        Devboxes.PullRequests.push_branch(run) == attrs[:head_branch], do: run
+  end
+
+  # A gateway observation can race the SCM tool's response. The unique URL
+  # decides the winner. Only the same instance may enrich the observed row.
+  defp record_devbox_pr(%{url: url, devbox_instance_id: iid} = attrs, fresh) do
+    id = Ecto.UUID.generate()
+    cs = PullRequest.changeset(%PullRequest{id: id, fresh: fresh}, attrs)
+    with {:ok, _} <- Repo.insert(cs, on_conflict: :nothing, conflict_target: :url) do
+      case Repo.get_by!(PullRequest, url: url) do
+        %PullRequest{id: ^id} = pr ->
+          notify_pr({:ok, %{pr | fresh: fresh}}) |> when_ok(& %{pull_request: &1, created: true})
+        %PullRequest{devbox_instance_id: ^iid, source: :egress} = pr when fresh ->
+          PullRequest.changeset(pr, attrs)
+          |> Repo.update()
+          |> when_ok(fn updated ->
+            handle_notify(PubSub.PullRequestUpdated, updated)
+            %{pull_request: updated, created: false}
+          end)
+        %PullRequest{devbox_instance_id: ^iid} = pr -> {:ok, %{pull_request: pr, created: false}}
+        _ -> {:error, "pull request already belongs to another source"}
       end
     end
   end

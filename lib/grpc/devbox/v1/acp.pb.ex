@@ -632,6 +632,20 @@ defmodule Devbox.V1.Session do
   field :parent_tool_call_id, 22, type: :string, json_name: "parentToolCallId"
 end
 
+defmodule Devbox.V1.PromptResult do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.PromptResult",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :thread_id, 1, type: :string, json_name: "threadId"
+  field :prompt_id, 2, type: :string, json_name: "promptId"
+  field :stop_reason, 3, type: :string, json_name: "stopReason"
+  field :error, 4, type: :string
+end
+
 defmodule Devbox.V1.QueuedPrompt do
   @moduledoc false
 

@@ -43,6 +43,12 @@ query GetAgentRun($id: ID!) {
 
 # Credentials are fetched separately so routine agent run reads don't carry them
 # (or mint a Plural token). Only agent-bootstrap and the mcpserver sidecar need them.
+query GetDevboxAgentRunSCM($id: ID!) {
+    agentRun(id: $id) {
+        scmCreds { ...ScmCredentialFragment }
+    }
+}
+
 query GetAgentRunCredentials($id: ID!) {
     agentRun(id: $id) {
         ...AgentRunCredentialsFragment
@@ -128,6 +134,13 @@ mutation CancelAgentRun($id: ID!) {
 mutation CreateAgentRun($runtimeId: ID!, $attributes: AgentRunAttributes!) {
     createAgentRun(runtimeId: $runtimeId, attributes: $attributes) {
         ...AgentRunFragment
+    }
+}
+
+mutation ReconcileDevboxAgentRunTurn($id: ID!, $key: String!, $prompt: String!) {
+    devboxAgentRunTurn(id: $id, key: $key, prompt: $prompt) {
+        state
+        error
     }
 }
 
@@ -287,6 +300,7 @@ fragment AgentRunUploadFragment on AgentRunUpload {
 
 fragment AgentRunFragment on AgentRun {
     id
+    runnerType
     prompt
     repository
     branch
@@ -366,6 +380,7 @@ fragment AgentRunCredentialsFragment on AgentRun {
 
 fragment AgentRunStatusFragment on AgentRun {
     id
+    runnerType
     status
     approvedAt
     headBranch

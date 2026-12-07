@@ -25,13 +25,14 @@ defmodule Console.AI.Workbench.MCP.Server do
   alias Console.AI.Tool
   alias Console.AI.Workbench.Environment
   alias Console.Middleware.ErrorHandler
-  alias Console.AI.Workbench.MCP.{Approvals, Edits, Toolset}
+  alias Console.AI.Workbench.MCP.{AgentRunTool, Approvals, Edits, Toolset}
   alias Console.AI.Workbench.MCP.Toolset.Classify
   alias Console.Schema.{AgentRuntime, User, Workbench}
 
   @impl true
   def init(_client_info, %Frame{assigns: %{mcp: %{workbench: %Workbench{} = bench, user: %User{} = user} = mcp}} = frame) do
     Toolset.tools(bench, user, edits: approvable?(mcp, frame))
+    |> Enum.concat(AgentRunTool.tools(mcp))
     |> Toolset.filter(mcp[:filter] || :all)
     |> Toolset.mcp_index()
     |> bind(frame, bench, user)
@@ -132,8 +133,14 @@ defmodule Console.AI.Workbench.MCP.Server do
   defp verify_binding(%{
     bound_workbench_id: workbench_id,
     bound_user_id: user_id,
-    mcp: %{workbench: %Workbench{id: workbench_id}, user: %User{id: user_id}}
-  }) when is_binary(workbench_id) and is_binary(user_id), do: :ok
+    bound_thread: thread,
+    mcp: %{workbench: %Workbench{id: workbench_id}, user: %User{id: user_id}} = mcp
+  }) when is_binary(workbench_id) and is_binary(user_id) do
+    case {mcp[:instance_id], mcp[:session_id]} do
+      ^thread -> :ok
+      _ -> {:error, "this MCP session belongs to a different devbox thread"}
+    end
+  end
   defp verify_binding(_), do: {:error, "this session is not bound to the requested workbench or user"}
 
   # anubis match-errors a failed init/2 on notifications/initialized, so a colliding
@@ -158,6 +165,7 @@ defmodule Console.AI.Workbench.MCP.Server do
     frame
     |> Frame.assign(:bound_workbench_id, workbench_id)
     |> Frame.assign(:bound_user_id, user_id)
+    |> Frame.assign(:bound_thread, {frame.assigns.mcp[:instance_id], frame.assigns.mcp[:session_id]})
   end
 
   defp fetch_tool(%{bound_tools: %{} = tools}, name) do
@@ -202,6 +210,7 @@ defmodule Console.AI.Workbench.MCP.Server do
     %{frame | tools: Map.put(frame.tools, name, mcp)}
   end
 
+  defp annotations(%AgentRunTool{operation: "fetchAgentRunTodos"}), do: %{"readOnlyHint" => true}
   defp annotations(tool) do
     case Edits.edit?(tool) do
       true -> %{"readOnlyHint" => false, "destructiveHint" => true}

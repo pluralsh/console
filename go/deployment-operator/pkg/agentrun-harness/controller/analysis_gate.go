@@ -65,26 +65,26 @@ func analysisGateEnabled(mode gqlclient.AgentRunMode) bool {
 		mode == gqlclient.AgentRunModeReview
 }
 
-func (in *agentRunController) ensureAnalysisPersistedAfterInitialRun(ctx context.Context) {
+func (in *agentRunController) ensureAnalysisPersistedAfterInitialRun(ctx context.Context) bool {
 	if !analysisGateEnabled(in.agentRun.Mode) {
-		return
+		return true
 	}
 	if ctx.Err() != nil {
-		return
+		return false
 	}
-	if in.requeuePendingInitialRunError() {
+	if !in.isDevbox() && in.requeuePendingInitialRunError() {
 		klog.V(log.LogLevelInfo).InfoS("skipping analysis verification: initial run failed")
-		return
+		return false
 	}
 
 	for i := 0; i <= maxAnalysisFollowUps; i++ {
 		if err := ctx.Err(); err != nil {
-			return
+			return false
 		}
 		if i > 0 {
 			select {
 			case <-ctx.Done():
-				return
+				return false
 			case <-time.After(analysisPersistPollDelay):
 			}
 		}
@@ -92,26 +92,27 @@ func (in *agentRunController) ensureAnalysisPersistedAfterInitialRun(ctx context
 		frag, err := in.consoleClient.GetAgentRun(ctx, in.agentRunID)
 		if err != nil {
 			in.errChan <- fmt.Errorf("get agent run for analysis verification: %w", err)
-			return
+			return false
 		}
 		if analysisPersisted(frag) {
 			klog.V(log.LogLevelInfo).InfoS("analysis verification satisfied", "attempt", i)
-			return
+			return true
 		}
 		if i == maxAnalysisFollowUps {
 			in.errChan <- fmt.Errorf(
 				"agent run finished in %s mode without calling updateAgentRunAnalysis after follow-up reprompts",
 				in.agentRun.Mode,
 			)
-			return
+			return false
 		}
 
 		klog.V(log.LogLevelInfo).InfoS("analysis missing after initial or follow-up run; reprompting", "followUp", i+1)
-		err = in.tool.FollowUpRun(ctx, buildAnalysisFollowUpPrompt(i+1))
+		err = in.followUp(ctx, fmt.Sprintf("analysis:%d", i+1), buildAnalysisFollowUpPrompt(i+1))
 		in.uploadAgentRunArtifacts(context.Background())
 		if err != nil {
 			in.errChan <- err
-			return
+			return false
 		}
 	}
+	return false
 }

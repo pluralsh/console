@@ -8,6 +8,7 @@ defmodule Console.Deployments.Agents do
   alias Console.Deployments.Pr.Review
   alias Console.Services.Users
   alias Console.Deployments.{Clusters, Pr.Dispatcher, Git, Workbenches, Attachments}
+  alias Console.Devboxes.AgentRuns, as: DevboxRuns
   alias Console.AI.Tool
   alias Console.PubSub
   alias Console.Prom.Tokens
@@ -95,7 +96,8 @@ defmodule Console.Deployments.Agents do
 
     with {:ok, _} <- allow(runtime || %AgentRuntime{cluster_id: cid}, actor, :write),
          :ok <- Clusters.agents_allowed(cid),
-         {:ok, attrs} <- resolve_scm_connection(attrs) do
+         {:ok, attrs} <- resolve_scm_connection(attrs),
+         {:ok, attrs} <- DevboxRuns.resolve_runtime(attrs, runtime, cid) do
       case runtime do
         %AgentRuntime{} = runtime -> runtime
         nil -> %AgentRuntime{cluster_id: cid}
@@ -153,10 +155,12 @@ defmodule Console.Deployments.Agents do
       |> Repo.preload([:create_bindings])
       |> allow(user, :create)
     end)
-    |> add_operation(:run, fn _ ->
-      %AgentRun{runtime_id: runtime_id, user_id: user_id}
-      |> AgentRun.changeset(Map.put(attrs, :status, :pending))
-      |> Repo.insert()
+    |> add_operation(:run, fn %{runtime: runtime} ->
+      with {:ok, instance_id} <- DevboxRuns.reserve(runtime, attrs, user) do
+        %AgentRun{runtime_id: runtime_id, user_id: user_id, runner_type: runtime.runner_type, devbox_instance_id: instance_id}
+        |> AgentRun.changeset(Map.put(attrs, :status, :pending))
+        |> Repo.insert()
+      end
     end)
     |> add_operation(:activity, fn %{run: run} ->
       case attrs[:activity] do
@@ -176,6 +180,12 @@ defmodule Console.Deployments.Agents do
       run_attachments(run, %{agent_run_id: run.id}, &Attachments.link(attrs[:attachments], &1, &2), attrs[:attachments])
     end)
     |> execute(extract: :run)
+    |> case do
+      {:ok, %AgentRun{devbox_instance_id: id}} = ok when is_binary(id) ->
+        Console.Devboxes.notify({:ok, Console.Devboxes.get_instance!(id)}, :create)
+        ok
+      result -> result
+    end
     |> notify(:create)
   end
 
@@ -197,12 +207,23 @@ defmodule Console.Deployments.Agents do
   def update_agent_run(attrs, run_id, %Cluster{} = cluster) do
     start_transaction()
     |> add_operation(:run, fn _ -> validate_run(run_id, cluster) end)
+    |> add_operation(:devbox, fn
+      %{run: %AgentRun{runner_type: :devbox, status: prior} = run} when not is_terminal(prior) and attrs.status in [:failed, :cancelled] ->
+        DevboxRuns.stop_instance(run, attrs[:error] || "agent run #{attrs.status}")
+      _ -> {:ok, nil}
+    end)
     |> add_operation(:update, fn %{run: run} ->
-      AgentRun.changeset(run, attrs)
-      |> Repo.update()
+      case run do
+        %AgentRun{runner_type: :devbox, status: status} when is_terminal(status) -> {:ok, run}
+        %AgentRun{runner_type: :devbox} -> update_devbox_run(run, Map.delete(attrs, :usage))
+        _ -> AgentRun.changeset(run, attrs) |> Repo.update()
+      end
     end)
     |> execute()
     |> case do
+      {:ok, %{run: %AgentRun{runner_type: :devbox}, devbox: inst, update: run}} ->
+        Console.Devboxes.notify({:ok, inst}, :end)
+        {:ok, run}
       {:ok, %{run: prior, update: run}} ->
         Tokens.record_delta(run.usage, prior.usage, %{source: "agent_run", agent: prior.runtime.type})
         {:ok, run}
@@ -210,6 +231,17 @@ defmodule Console.Deployments.Agents do
     end
     |> notify(:update)
   end
+
+  # The composer may commit a prompt between the harness's last queue poll and this update.
+  # A pending run with an exited harness pod is scheduled again with the same devbox and turn IDs.
+  defp update_devbox_run(run, %{status: :successful} = attrs) do
+    attrs = case Repo.exists?(AgentPrompt.for_run(run.id) |> AgentPrompt.without_finished_turn()) do
+      true -> Map.merge(attrs, %{status: :pending, pod_reference: nil})
+      false -> attrs
+    end
+    AgentRun.changeset(run, attrs) |> Repo.update()
+  end
+  defp update_devbox_run(run, attrs), do: AgentRun.changeset(run, attrs) |> Repo.update()
 
   def message_output(%{message_id: message_id} = attrs, %Cluster{id: cluster_id} = cluster) do
     with %AgentMessage{agent_run: %{runtime: %{cluster_id: ^cluster_id}} = run} <-
@@ -337,7 +369,8 @@ defmodule Console.Deployments.Agents do
     do: Repo.one(AgentRun.cluster_id(run_id))
 
   defp validate_run(run_id, %Cluster{id: cluster_id}, preloads \\ [:runtime]) do
-    get_agent_run!(run_id)
+    AgentRun.with_lock()
+    |> Repo.get!(run_id)
     |> Repo.preload(preloads)
     |> case do
       %AgentRun{runtime: %AgentRuntime{cluster_id: ^cluster_id}} = run -> {:ok, run}
@@ -349,19 +382,27 @@ defmodule Console.Deployments.Agents do
   Cancels an agent run, can only be performed by the user who initiated it
   """
   @spec cancel_agent_run(binary, User.t) :: agent_run_resp
-  def cancel_agent_run(run_id, %User{id: user_id}) do
+  def cancel_agent_run(run_id, %User{id: user_id} = user) do
     start_transaction()
     |> add_operation(:run, fn _ ->
-      case get_agent_run!(run_id) do
+      case Repo.get!(AgentRun.with_lock(), run_id) do
+        %AgentRun{runner_type: :devbox, user_id: ^user_id, status: status} when is_terminal(status) -> {:error, "agent run has already ended"}
         %AgentRun{user_id: ^user_id} = run -> {:ok, run}
         _ -> {:error, "users can only cancel their own agent runs"}
       end
     end)
+    |> add_operation(:devbox, fn %{run: run} -> DevboxRuns.stop_instance(run, "cancelled by #{user.email}") end)
     |> add_operation(:update, fn %{run: run} ->
       AgentRun.changeset(run, %{status: :cancelled})
       |> Repo.update()
     end)
-    |> execute(extract: :update)
+    |> execute()
+    |> case do
+      {:ok, %{devbox: inst, update: run}} ->
+        Console.Devboxes.notify({:ok, inst}, :end)
+        {:ok, run}
+      err -> err
+    end
     |> notify(:update)
   end
 
@@ -372,7 +413,7 @@ defmodule Console.Deployments.Agents do
   def approve_agent_run(run_id, %User{} = user) do
     start_transaction()
     |> add_operation(:run, fn _ ->
-      get_agent_run!(run_id)
+      Repo.get!(AgentRun.with_lock(), run_id)
       |> allow(user, :update)
     end)
     |> add_operation(:update, fn
@@ -450,6 +491,8 @@ defmodule Console.Deployments.Agents do
 
   defp validate_terminal_reprompt(%AgentRun{status: status, mode: :review}) when is_terminal(status),
     do: {:error, "review mode agent runs cannot be reprompted"}
+  defp validate_terminal_reprompt(%AgentRun{runner_type: :devbox, status: status} = run) when is_terminal(status),
+    do: DevboxRuns.resumable(run)
   defp validate_terminal_reprompt(%AgentRun{status: status} = run) when is_terminal(status) do
     cond do
       Console.conf(:object_store) != true ->
@@ -505,9 +548,23 @@ defmodule Console.Deployments.Agents do
   Creates a pull request for an agent run, can only be performed by the user who initiated it
   """
   @spec agent_pull_request(map, binary, User.t) :: Git.pr_resp
-  def agent_pull_request(%{title: t, body: b, base: ba, head: he} = attrs, run_id, %User{} = user) do
-    run = get_agent_run!(run_id)
-          |> Repo.preload([runtime: :connection, workbench_job_activity_agent_run: [workbench_job_activity: :workbench_job]])
+  def agent_pull_request(%{title: _, body: _, base: _, head: _} = attrs, run_id, %User{} = user) do
+    create_run_pr(get_agent_run!(run_id), attrs, user)
+  end
+
+  defp create_run_pr(%AgentRun{runner_type: :devbox} = run, attrs, user) do
+    with {:ok, _} <- allow(run, user, :pr),
+         %{devbox_instance: %{} = instance, devbox_instance_session: %{id: _} = thread} <-
+           Repo.preload(run, [:devbox_instance, :devbox_instance_session]) do
+      pr = Map.merge(attrs, %{repository: run.repository, base_branch: attrs.base, head_branch: attrs.head})
+      Console.Devboxes.Ingest.create_devbox_pr(instance, thread, pr, %{source: :mcp})
+    else
+      %AgentRun{} -> {:error, "the agent run has no bound devbox thread"}
+      err -> err
+    end
+  end
+  defp create_run_pr(run, %{title: t, body: b, base: ba, head: he} = attrs, user) do
+    run = Repo.preload(run, [runtime: :connection, workbench_job_activity_agent_run: [workbench_job_activity: :workbench_job]])
     shas = Map.new(attrs[:commit_shas] || [], & {&1[:branch], &1[:sha]})
     with {:ok, run} <- allow(run, user, :pr),
          %ScmConnection{} = conn <- scm_connection(run),
@@ -544,6 +601,7 @@ defmodule Console.Deployments.Agents do
       |> Repo.preload([runtime: :connection])
 
     with {:ok, %AgentRun{mode: :review} = run} <- allow(run, user, :update),
+         :ok <- review_target(run, url),
          %ScmConnection{} = conn <- scm_connection(run),
          {:ok, conn} <- backfill_token(conn),
          {:ok, %PullRequest{} = pr} <- find_pull_request(conn, url),
@@ -558,6 +616,10 @@ defmodule Console.Deployments.Agents do
       err -> err
     end
   end
+
+  defp review_target(%AgentRun{runner_type: :devbox, followup_pr_url: url, status: :running}, url), do: :ok
+  defp review_target(%AgentRun{runner_type: :devbox}, _), do: {:error, "review must target the active agent run's pull request"}
+  defp review_target(_, _), do: :ok
 
   @doc """
   Creates or updates the SCM check associated with a review-mode agent run.
@@ -631,7 +693,29 @@ defmodule Console.Deployments.Agents do
     end
   end
 
-  defp ensure_pr_approved(%AgentRun{approval: true, approved_at: nil} = run) do
+  def ensure_pr_approved(%AgentRun{runner_type: :devbox, id: id}) do
+    result = Repo.transact(fn ->
+      case Repo.get!(AgentRun.with_lock(), id) do
+        %AgentRun{status: status} when status not in [:running, :babysitting, :pending_approval] ->
+          {:error, "agent run is no longer active"}
+        %AgentRun{approval: true, approved_at: nil, status: :pending_approval} ->
+          {:ok, :awaiting_approval}
+        %AgentRun{approval: true, approved_at: nil} = run ->
+          with {:ok, updated} <- run |> AgentRun.changeset(%{status: :pending_approval}) |> Repo.update(),
+            do: {:ok, {:awaiting_approval, updated}}
+        run -> {:ok, run}
+      end
+    end)
+
+    case result do
+      {:ok, {:awaiting_approval, updated}} ->
+        notify({:ok, updated}, :update)
+        {:error, "agent run must be approved before creating a pull request"}
+      {:ok, :awaiting_approval} -> {:error, "agent run must be approved before creating a pull request"}
+      other -> other
+    end
+  end
+  def ensure_pr_approved(%AgentRun{approval: true, approved_at: nil} = run) do
     case AgentRun.changeset(run, %{status: :pending_approval})
          |> Repo.update()
          |> notify(:update) do
@@ -639,9 +723,9 @@ defmodule Console.Deployments.Agents do
       err -> err
     end
   end
-  defp ensure_pr_approved(%AgentRun{} = run), do: {:ok, run}
+  def ensure_pr_approved(%AgentRun{} = run), do: {:ok, run}
 
-  defp persist_pr_branches(%AgentRun{} = run, base, head) when is_binary(head) do
+  def persist_pr_branches(%AgentRun{} = run, base, head) when is_binary(head) do
     Console.drop_nils(%{
       head_branch: head,
       branch: base
@@ -650,7 +734,7 @@ defmodule Console.Deployments.Agents do
     |> Repo.update()
     |> notify(:update)
   end
-  defp persist_pr_branches(%AgentRun{} = run, _, _), do: {:ok, run}
+  def persist_pr_branches(%AgentRun{} = run, _, _), do: {:ok, run}
 
   @doc """
   Updates the todos for an agent run, can only be performed by the user who initiated it
@@ -738,6 +822,12 @@ defmodule Console.Deployments.Agents do
   bound connection before falling back to deployment settings / default.
   """
   @spec scm_connection(AgentRuntime.t() | AgentRun.t() | nil) :: ScmConnection.t() | nil
+  def scm_connection(%AgentRun{runner_type: :devbox, repository: repo} = run) do
+    case Repo.preload(run, :devbox_instance) do
+      %{devbox_instance: %Console.Schema.DevboxInstance{} = inst} -> Console.Devboxes.Credentials.scm_connection(inst, repo)
+      _ -> nil
+    end
+  end
   def scm_connection(%AgentRun{} = run) do
     run
     |> Repo.preload([runtime: :connection])

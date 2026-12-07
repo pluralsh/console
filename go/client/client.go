@@ -16,6 +16,7 @@ type ConsoleClient interface {
 	DeleteAgentRuntime(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*DeleteAgentRuntime, error)
 	ListAgentRuntimes(ctx context.Context, after *string, first *int64, before *string, last *int64, q *string, typeArg *AgentRuntimeType, interceptors ...clientv2.RequestInterceptor) (*ListAgentRuntimes, error)
 	GetAgentRun(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetAgentRun, error)
+	GetDevboxAgentRunScm(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetDevboxAgentRunScm, error)
 	GetAgentRunCredentials(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetAgentRunCredentials, error)
 	GetAgentRunStatus(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetAgentRunStatus, error)
 	GetAgentRunPending(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetAgentRunPending, error)
@@ -26,6 +27,7 @@ type ConsoleClient interface {
 	GetAgentRunTodos(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetAgentRunTodos, error)
 	CancelAgentRun(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*CancelAgentRun, error)
 	CreateAgentRun(ctx context.Context, runtimeID string, attributes AgentRunAttributes, interceptors ...clientv2.RequestInterceptor) (*CreateAgentRun, error)
+	ReconcileDevboxAgentRunTurn(ctx context.Context, id string, key string, prompt string, interceptors ...clientv2.RequestInterceptor) (*ReconcileDevboxAgentRunTurn, error)
 	UpdateAgentRun(ctx context.Context, id string, attributes AgentRunStatusAttributes, interceptors ...clientv2.RequestInterceptor) (*UpdateAgentRun, error)
 	UpdateAgentRunAnalysis(ctx context.Context, id string, attributes AgentAnalysisAttributes, interceptors ...clientv2.RequestInterceptor) (*UpdateAgentRunAnalysis, error)
 	UpdateAgentRunTodos(ctx context.Context, id string, todos []*AgentTodoAttributes, interceptors ...clientv2.RequestInterceptor) (*UpdateAgentRunTodos, error)
@@ -770,6 +772,7 @@ func (t *AgentRunUploadFragment) GetPatch() *string {
 
 type AgentRunFragment struct {
 	ID              string                     "json:\"id\" graphql:\"id\""
+	RunnerType      AgentRunnerType            "json:\"runnerType\" graphql:\"runnerType\""
 	Prompt          string                     "json:\"prompt\" graphql:\"prompt\""
 	Repository      string                     "json:\"repository\" graphql:\"repository\""
 	Branch          *string                    "json:\"branch,omitempty\" graphql:\"branch\""
@@ -806,6 +809,12 @@ func (t *AgentRunFragment) GetID() string {
 		t = &AgentRunFragment{}
 	}
 	return t.ID
+}
+func (t *AgentRunFragment) GetRunnerType() *AgentRunnerType {
+	if t == nil {
+		t = &AgentRunFragment{}
+	}
+	return &t.RunnerType
 }
 func (t *AgentRunFragment) GetPrompt() string {
 	if t == nil {
@@ -1002,6 +1011,7 @@ func (t *AgentRunCredentialsFragment) GetPluralCreds() *PluralCredsFragment {
 
 type AgentRunStatusFragment struct {
 	ID         string                            "json:\"id\" graphql:\"id\""
+	RunnerType AgentRunnerType                   "json:\"runnerType\" graphql:\"runnerType\""
 	Status     AgentRunStatus                    "json:\"status\" graphql:\"status\""
 	ApprovedAt *string                           "json:\"approvedAt,omitempty\" graphql:\"approvedAt\""
 	HeadBranch *string                           "json:\"headBranch,omitempty\" graphql:\"headBranch\""
@@ -1013,6 +1023,12 @@ func (t *AgentRunStatusFragment) GetID() string {
 		t = &AgentRunStatusFragment{}
 	}
 	return t.ID
+}
+func (t *AgentRunStatusFragment) GetRunnerType() *AgentRunnerType {
+	if t == nil {
+		t = &AgentRunStatusFragment{}
+	}
+	return &t.RunnerType
 }
 func (t *AgentRunStatusFragment) GetStatus() *AgentRunStatus {
 	if t == nil {
@@ -20223,6 +20239,42 @@ func (t *GetAgentRun_AgentRun_AgentRunFragment_Flow) GetName() string {
 	return t.Name
 }
 
+type GetDevboxAgentRunSCM_AgentRun_ScmCreds_ScmCredentialFragment_Proxy struct {
+	Enabled bool    "json:\"enabled\" graphql:\"enabled\""
+	Noproxy *string "json:\"noproxy,omitempty\" graphql:\"noproxy\""
+	URL     string  "json:\"url\" graphql:\"url\""
+}
+
+func (t *GetDevboxAgentRunSCM_AgentRun_ScmCreds_ScmCredentialFragment_Proxy) GetEnabled() bool {
+	if t == nil {
+		t = &GetDevboxAgentRunSCM_AgentRun_ScmCreds_ScmCredentialFragment_Proxy{}
+	}
+	return t.Enabled
+}
+func (t *GetDevboxAgentRunSCM_AgentRun_ScmCreds_ScmCredentialFragment_Proxy) GetNoproxy() *string {
+	if t == nil {
+		t = &GetDevboxAgentRunSCM_AgentRun_ScmCreds_ScmCredentialFragment_Proxy{}
+	}
+	return t.Noproxy
+}
+func (t *GetDevboxAgentRunSCM_AgentRun_ScmCreds_ScmCredentialFragment_Proxy) GetURL() string {
+	if t == nil {
+		t = &GetDevboxAgentRunSCM_AgentRun_ScmCreds_ScmCredentialFragment_Proxy{}
+	}
+	return t.URL
+}
+
+type GetDevboxAgentRunSCM_AgentRun struct {
+	ScmCreds *ScmCredentialFragment "json:\"scmCreds,omitempty\" graphql:\"scmCreds\""
+}
+
+func (t *GetDevboxAgentRunSCM_AgentRun) GetScmCreds() *ScmCredentialFragment {
+	if t == nil {
+		t = &GetDevboxAgentRunSCM_AgentRun{}
+	}
+	return t.ScmCreds
+}
+
 type GetAgentRunCredentials_AgentRun_AgentRunCredentialsFragment_ScmCreds_ScmCredentialFragment_Proxy struct {
 	Enabled bool    "json:\"enabled\" graphql:\"enabled\""
 	Noproxy *string "json:\"noproxy,omitempty\" graphql:\"noproxy\""
@@ -20834,6 +20886,24 @@ func (t *CreateAgentRun_CreateAgentRun_AgentRunFragment_Flow) GetName() string {
 		t = &CreateAgentRun_CreateAgentRun_AgentRunFragment_Flow{}
 	}
 	return t.Name
+}
+
+type ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn struct {
+	Error *string "json:\"error,omitempty\" graphql:\"error\""
+	State string  "json:\"state\" graphql:\"state\""
+}
+
+func (t *ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn) GetError() *string {
+	if t == nil {
+		t = &ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn{}
+	}
+	return t.Error
+}
+func (t *ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn) GetState() string {
+	if t == nil {
+		t = &ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn{}
+	}
+	return t.State
 }
 
 type UpdateAgentRun_UpdateAgentRun_AgentRunUpdateFragment_PullRequests struct {
@@ -52125,6 +52195,17 @@ func (t *GetAgentRun) GetAgentRun() *AgentRunFragment {
 	return t.AgentRun
 }
 
+type GetDevboxAgentRunScm struct {
+	AgentRun *GetDevboxAgentRunSCM_AgentRun "json:\"agentRun,omitempty\" graphql:\"agentRun\""
+}
+
+func (t *GetDevboxAgentRunScm) GetAgentRun() *GetDevboxAgentRunSCM_AgentRun {
+	if t == nil {
+		t = &GetDevboxAgentRunScm{}
+	}
+	return t.AgentRun
+}
+
 type GetAgentRunCredentials struct {
 	AgentRun *AgentRunCredentialsFragment "json:\"agentRun,omitempty\" graphql:\"agentRun\""
 }
@@ -52233,6 +52314,17 @@ func (t *CreateAgentRun) GetCreateAgentRun() *AgentRunFragment {
 		t = &CreateAgentRun{}
 	}
 	return t.CreateAgentRun
+}
+
+type ReconcileDevboxAgentRunTurn struct {
+	DevboxAgentRunTurn *ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn "json:\"devboxAgentRunTurn,omitempty\" graphql:\"devboxAgentRunTurn\""
+}
+
+func (t *ReconcileDevboxAgentRunTurn) GetDevboxAgentRunTurn() *ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn {
+	if t == nil {
+		t = &ReconcileDevboxAgentRunTurn{}
+	}
+	return t.DevboxAgentRunTurn
 }
 
 type UpdateAgentRun struct {
@@ -56670,6 +56762,7 @@ const GetAgentRunDocument = `query GetAgentRun ($id: ID!) {
 }
 fragment AgentRunFragment on AgentRun {
 	id
+	runnerType
 	prompt
 	repository
 	branch
@@ -56845,6 +56938,43 @@ func (c *Client) GetAgentRun(ctx context.Context, id string, interceptors ...cli
 	return &res, nil
 }
 
+const GetDevboxAgentRunScmDocument = `query GetDevboxAgentRunSCM ($id: ID!) {
+	agentRun(id: $id) {
+		scmCreds {
+			... ScmCredentialFragment
+		}
+	}
+}
+fragment ScmCredentialFragment on ScmCreds {
+	token
+	expiresAt
+	username
+	exaKey
+	proxy {
+		enabled
+		url
+		noproxy
+	}
+}
+`
+
+func (c *Client) GetDevboxAgentRunScm(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetDevboxAgentRunScm, error) {
+	vars := map[string]any{
+		"id": id,
+	}
+
+	var res GetDevboxAgentRunScm
+	if err := c.Client.Post(ctx, "GetDevboxAgentRunSCM", GetDevboxAgentRunScmDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
 const GetAgentRunCredentialsDocument = `query GetAgentRunCredentials ($id: ID!) {
 	agentRun(id: $id) {
 		... AgentRunCredentialsFragment
@@ -56899,6 +57029,7 @@ const GetAgentRunStatusDocument = `query GetAgentRunStatus ($id: ID!) {
 }
 fragment AgentRunStatusFragment on AgentRun {
 	id
+	runnerType
 	status
 	approvedAt
 	headBranch
@@ -57026,6 +57157,7 @@ const ListAgentRunsDocument = `query ListAgentRuns ($after: String, $first: Int,
 }
 fragment AgentRunFragment on AgentRun {
 	id
+	runnerType
 	prompt
 	repository
 	branch
@@ -57387,6 +57519,7 @@ const CreateAgentRunDocument = `mutation CreateAgentRun ($runtimeId: ID!, $attri
 }
 fragment AgentRunFragment on AgentRun {
 	id
+	runnerType
 	prompt
 	repository
 	branch
@@ -57553,6 +57686,33 @@ func (c *Client) CreateAgentRun(ctx context.Context, runtimeID string, attribute
 
 	var res CreateAgentRun
 	if err := c.Client.Post(ctx, "CreateAgentRun", CreateAgentRunDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
+const ReconcileDevboxAgentRunTurnDocument = `mutation ReconcileDevboxAgentRunTurn ($id: ID!, $key: String!, $prompt: String!) {
+	devboxAgentRunTurn(id: $id, key: $key, prompt: $prompt) {
+		state
+		error
+	}
+}
+`
+
+func (c *Client) ReconcileDevboxAgentRunTurn(ctx context.Context, id string, key string, prompt string, interceptors ...clientv2.RequestInterceptor) (*ReconcileDevboxAgentRunTurn, error) {
+	vars := map[string]any{
+		"id":     id,
+		"key":    key,
+		"prompt": prompt,
+	}
+
+	var res ReconcileDevboxAgentRunTurn
+	if err := c.Client.Post(ctx, "ReconcileDevboxAgentRunTurn", ReconcileDevboxAgentRunTurnDocument, &res, vars, interceptors...); err != nil {
 		if c.Client.ParseDataWhenErrors {
 			return &res, err
 		}
@@ -85083,6 +85243,7 @@ var DocumentOperationNames = map[string]string{
 	DeleteAgentRuntimeDocument:                        "DeleteAgentRuntime",
 	ListAgentRuntimesDocument:                         "ListAgentRuntimes",
 	GetAgentRunDocument:                               "GetAgentRun",
+	GetDevboxAgentRunScmDocument:                      "GetDevboxAgentRunSCM",
 	GetAgentRunCredentialsDocument:                    "GetAgentRunCredentials",
 	GetAgentRunStatusDocument:                         "GetAgentRunStatus",
 	GetAgentRunPendingDocument:                        "GetAgentRunPending",
@@ -85093,6 +85254,7 @@ var DocumentOperationNames = map[string]string{
 	GetAgentRunTodosDocument:                          "GetAgentRunTodos",
 	CancelAgentRunDocument:                            "CancelAgentRun",
 	CreateAgentRunDocument:                            "CreateAgentRun",
+	ReconcileDevboxAgentRunTurnDocument:               "ReconcileDevboxAgentRunTurn",
 	UpdateAgentRunDocument:                            "UpdateAgentRun",
 	UpdateAgentRunAnalysisDocument:                    "UpdateAgentRunAnalysis",
 	UpdateAgentRunTodosDocument:                       "UpdateAgentRunTodos",

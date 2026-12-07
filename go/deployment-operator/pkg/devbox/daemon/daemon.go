@@ -822,6 +822,8 @@ func (d *Daemon) apply(req *devboxv1.InitializeRequest) {
 			d.log.Error("request token jwks", "err", err)
 		}
 	}
+	managed := len(req.GetRepositories()) == 1 && req.GetRepositories()[0].GetManagedGitUrl() != ""
+	d.agents.SetManagedRun(managed)
 	d.agents.Configure(req.GetInstanceId(), req.GetAgent(), req.GetModel(), req.GetConfigOptions(), req.GetAgents(),
 		int(req.GetMaxRunningThreads()))
 	d.agents.SetAutonomy(req.GetAutonomy())
