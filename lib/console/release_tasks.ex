@@ -46,6 +46,11 @@ defmodule Console.ReleaseTasks do
 
     # pool_size can be 1 for ecto < 3.0
     Enum.each(repos(), & &1.start_link(pool_size: 2))
+
+    # seeds can call into code that uses the local cache (eg Services.update_service/2), but the
+    # application supervision tree isn't booted here so we need to start it ourselves.
+    IO.puts("Starting caches..")
+    Enum.each(caches(), & &1.start_link())
   end
 
   defp stop_services do
@@ -105,6 +110,8 @@ defmodule Console.ReleaseTasks do
 
     Path.join([priv_dir, repo_underscore, filename])
   end
+
+  defp caches(), do: [Console.LocalCache]
 
   defp repos(), do: Application.get_env(:piazza_core, :repos)
 end
