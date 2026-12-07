@@ -71,12 +71,23 @@ func largestActorMemory(class v1alpha1.DevboxSandboxClass, budget int64) int64 {
 	return budget / mib * mib
 }
 
+// devboxRootDockerDisk is the node disk Docker's image takes per running or suspended instance: on a microVM box
+// without a Block home it sits on the root filesystem, sized to the runner's disk (devboxDockerDiskGB). The running
+// actor's root holds it, and until Substrate archives sparse files sparsely, a suspended one's snapshot holds it in
+// full again. plural devbox's capacity planning counts it the same way.
+func devboxRootDockerDisk(runner *v1alpha1.DevboxRunner, class v1alpha1.DevboxSandboxClass) int64 {
+	if class != v1alpha1.DevboxSandboxMicroVM || runner.Spec.HomeStorage() == v1alpha1.DevboxHomeBlock {
+		return 0
+	}
+	return devboxDockerDiskGB(runner) * gib
+}
+
 // devboxInstanceCapacity sizes instances against the managed WorkerPool. spec.resources are each instance's
 // minimum, and a slot's disk need is the durable home dir (unless it's on JuiceFS) plus memory-sized snapshots: the instance's own and
-// those of SuspendedSnapshotsPerInstance suspended instances still on the node. The instances per worker is
-// the most that fit the worker's CPU and memory limits and its budgeted disk, and each instance is then given
-// an even share of the worker's CPU and memory, so Substrate, which places by limits, never puts more instances
-// on a worker than its disk was budgeted for.
+// those of SuspendedSnapshotsPerInstance suspended instances still on the node, each also holding Docker's image
+// on a microVM box (devboxRootDockerDisk). The instances per worker is the most that fit the worker's CPU and
+// memory limits and its budgeted disk, and each instance is then given an even share of the worker's CPU and
+// memory, so Substrate, which places by limits, never puts more instances on a worker than its disk was budgeted for.
 func devboxInstanceCapacity(runner *v1alpha1.DevboxRunner, class v1alpha1.DevboxSandboxClass) (devboxCapacity, error) {
 	res := lo.FromPtr(runner.Spec.Resources)
 	cpuQ, memoryQ, diskQ := lo.FromPtrOr(res.CPU, resource.MustParse("2")), lo.FromPtrOr(res.Memory, resource.MustParse("4Gi")), lo.FromPtrOr(res.Disk, resource.MustParse("20Gi"))
@@ -125,7 +136,7 @@ func devboxInstanceCapacity(runner *v1alpha1.DevboxRunner, class v1alpha1.Devbox
 		reserve := int64(lo.FromPtrOr(wp.DiskReservePercent, devboxDefaultDiskReservePercent))
 		diskBudget = wp.DiskSize.Value() * (100 - reserve) / 100
 		snapshots := 1 + int64(lo.FromPtrOr(wp.SuspendedSnapshotsPerInstance, devboxDefaultSuspendedSnapshots))
-		bounds = append(bounds, bound{devboxLimitedByDisk, diskBudget / (disk + snapshots*minMemory)})
+		bounds = append(bounds, bound{devboxLimitedByDisk, diskBudget / (disk + snapshots*(minMemory+devboxRootDockerDisk(runner, class)))})
 	}
 	if !hasCPU && !hasMemory {
 		// Without limits the worker's capacity is its node's, which the operator can't see.

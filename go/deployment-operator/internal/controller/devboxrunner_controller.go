@@ -33,9 +33,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
+	internalerrors "github.com/pluralsh/console/go/deployment-operator/internal/errors"
 	"github.com/pluralsh/console/go/deployment-operator/internal/utils"
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate/ateapi"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/zones"
 )
 
@@ -596,12 +598,15 @@ func (r *DevboxRunnerReconciler) handleDelete(ctx context.Context, runner *v1alp
 	}
 	atespace := lo.FromPtr(runner.Status.Atespace)
 
+	// Console answering NotFound means the devbox and its instances are gone there, so nothing is left to drain.
+	consoleGone := false
 	if runner.Status.ID != nil {
 		utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxDrainingConditionType, metav1.ConditionTrue, v1alpha1.DevboxInstancesRunningReason, "DevboxRunner is being deleted")
-		_ = r.Console.HeartbeatDevbox(ctx, *runner.Status.ID, console.DevboxHeartbeatAttributes{
+		err := r.Console.HeartbeatDevbox(ctx, *runner.Status.ID, console.DevboxHeartbeatAttributes{
 			Status:     lo.ToPtr(console.DevboxStatusDegraded),
 			Conditions: devboxConsoleConditions(runner),
 		})
+		consoleGone = internalerrors.IsNotFound(err)
 	}
 
 	var api substrate.API
@@ -614,13 +619,19 @@ func (r *DevboxRunnerReconciler) handleDelete(ctx context.Context, runner *v1alp
 		if err != nil && !substrate.IsNotFound(err) {
 			return r.deleteBlocked(runner, v1alpha1.ErrorConditionReason, "listing instances: "+err.Error())
 		}
-		running := runningActors(actors)
+		var running []*ateapi.Actor
+		if !consoleGone {
+			running = r.drainBlockers(ctx, atespace, actors)
+		}
 		if len(running) > 0 && time.Since(runner.DeletionTimestamp.Time) < r.Config.DrainTimeout {
 			return r.deleteBlocked(runner, v1alpha1.DevboxInstancesRunningReason,
 				fmt.Sprintf("waiting up to %s for %d running instances to suspend", r.Config.DrainTimeout, len(running)))
 		}
 	}
 
+	if runner.Status.ID != nil && consoleGone {
+		runner.Status.ID = nil
+	}
 	if runner.Status.ID != nil {
 		err := r.Console.DeleteDevbox(ctx, *runner.Status.ID)
 		if errors.Is(err, ErrDevboxSnapshotsRemain) {
@@ -708,13 +719,17 @@ func (r *DevboxRunnerReconciler) deleteSubstrateObjects(ctx context.Context, api
 	return nil
 }
 
+// isLastRunner counts runners being deleted too while they still wait for this controller's finalizer: one still
+// draining needs the gateway to suspend its instances. A runner this controller has finished with doesn't count,
+// even while other finalizers hold it. The list is uncached, so a runner whose finalizer just went isn't counted
+// from a stale cache by the runner that finishes after it.
 func (r *DevboxRunnerReconciler) isLastRunner(ctx context.Context, runner *v1alpha1.DevboxRunner) (bool, error) {
 	list := &v1alpha1.DevboxRunnerList{}
-	if err := r.List(ctx, list); err != nil {
+	if err := r.APIReader.List(ctx, list); err != nil {
 		return false, err
 	}
 	return !lo.SomeBy(list.Items, func(other v1alpha1.DevboxRunner) bool {
-		return other.UID != runner.UID && other.DeletionTimestamp.IsZero()
+		return other.UID != runner.UID && (other.DeletionTimestamp.IsZero() || controllerutil.ContainsFinalizer(&other, DevboxRunnerFinalizer))
 	}), nil
 }
 

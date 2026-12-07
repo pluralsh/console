@@ -246,6 +246,7 @@ type fakeDevboxConsole struct {
 	heartbeats      []console.DevboxHeartbeatAttributes
 	deleted         []string
 	snapshotsRemain bool
+	heartbeatErr    error
 	mints           []string
 	tokenTTL        time.Duration
 }
@@ -274,7 +275,7 @@ func (f *fakeDevboxConsole) HeartbeatDevbox(_ context.Context, _ string, attrs c
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.heartbeats = append(f.heartbeats, attrs)
-	return nil
+	return f.heartbeatErr
 }
 
 func (f *fakeDevboxConsole) GetDevboxByName(_ context.Context, name string) (*console.DevboxFragment, error) {
