@@ -147,7 +147,7 @@ commandTests:
   - name: kubectl
     command: kubectl
     args: ["version", "--client"]
-    expectedOutput: ["v1\\.37\\.2"]
+    expectedOutput: ["v1\\.37\\.3"]
   - name: helm
     command: helm
     args: ["version", "--short"]
@@ -159,15 +159,15 @@ commandTests:
   - name: k9s
     command: k9s
     args: ["version", "--short"]
-    expectedOutput: ["0\\.51\\.0"]
+    expectedOutput: ["0\\.60\\.0"]
   - name: terraform
     command: terraform
     args: ["version"]
-    expectedOutput: ["Terraform v1\\.17\\.2"]
+    expectedOutput: ["Terraform v1\\.17\\.3"]
   - name: opentofu
     command: tofu
     args: ["version"]
-    expectedOutput: ["OpenTofu v1\\.13\\.9"]
+    expectedOutput: ["OpenTofu v1\\.13\\.11"]
   - name: terragrunt
     command: terragrunt
     args: ["--version"]
