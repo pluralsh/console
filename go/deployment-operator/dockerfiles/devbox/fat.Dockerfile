@@ -12,7 +12,7 @@
 
 ARG BASE_IMAGE=ghcr.io/pluralsh/devbox-minimal:latest
 # renovate: datasource=docker depName=golang
-ARG GO_VERSION=1.27.2
+ARG GO_VERSION=1.27.4
 # renovate: datasource=docker depName=eclipse-temurin
 ARG TEMURIN_TAG=25.0.5_8-jdk-noble
 # renovate: datasource=docker depName=maven

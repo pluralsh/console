@@ -1,10 +1,10 @@
-FROM golang:1.27.2-alpine3.23 AS builder
+FROM golang:1.27.4-alpine3.23 AS builder
 
 ARG HELM_VERSION=v3.22.2
 ARG TARGETARCH
 
-# Install curl
-RUN apk add --no-cache curl
+# Install git and make, needed to build helm from source
+RUN apk add --no-cache git make
 
 WORKDIR /workspace
 
@@ -33,9 +33,15 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} GO111MODULE=on GOEXPERIMENT=gr
 # microvm sandbox asset stager, run as a Job by the agent-substrate chart
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} GO111MODULE=on go build -trimpath -ldflags="-s -w" -o microvm-assets ./cmd/microvm-assets
 
-# Get helm binary for kustomize helm inflate to work
-RUN curl -L https://get.helm.sh/helm-${HELM_VERSION}-linux-${TARGETARCH}.tar.gz | tar xz && \
-    mv linux-${TARGETARCH}/helm /usr/local/bin/helm && \
+# Build the helm binary for kustomize helm inflate to work.
+# It is built from source, instead of downloading the release binary, so that its Go toolchain and the
+# x/net and x/crypto modules can be patched ahead of upstream releases (CVE-2026-39821 and related).
+# Drop the `go get` once a helm release ships x/net >= v0.63.0 and x/crypto >= v0.60.0.
+RUN git clone --quiet --depth 1 --branch ${HELM_VERSION} https://github.com/helm/helm.git /workspace/helm-src && \
+    cd /workspace/helm-src && \
+    go get golang.org/x/net@v0.63.0 golang.org/x/crypto@v0.60.0 && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} make build VERSION=${HELM_VERSION} VERSION_METADATA= && \
+    mv bin/helm /usr/local/bin/helm && \
     chmod +x /usr/local/bin/helm
 
 FROM alpine:3.22
