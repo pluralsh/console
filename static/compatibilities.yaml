@@ -16300,6 +16300,7 @@ addons:
       breaking_changes: []
     chart_version: 21.1.4
     images: ['docker.io/bitnami/contour:1.32.1-debian-12-r0', 'docker.io/bitnami/envoy:1.34.5-debian-12-r0']
+    eolAt: '2026-05-29'
   - version: 1.32.0
     kube: ['1.33', '1.32', '1.31']
     requirements: []
@@ -16316,6 +16317,7 @@ addons:
       breaking_changes: []
     chart_version: 21.1.2
     images: ['docker.io/bitnami/contour:1.32.0-debian-12-r8', 'docker.io/bitnami/envoy:1.34.4-debian-12-r0']
+    eolAt: '2026-05-29'
   - version: 1.31.0
     kube: ['1.32', '1.31', '1.30']
     requirements: []
@@ -16347,6 +16349,7 @@ addons:
           EndpointSlice mirroring) must be updated; Contour now always uses EndpointSlices.']
     chart_version: 20.0.1
     images: ['docker.io/bitnami/contour:1.31.0-debian-12-r2', 'docker.io/bitnami/envoy:1.34.1-debian-12-r0']
+    eolAt: '2026-05-29'
   - version: 1.30.0
     kube: ['1.30', '1.29', '1.28']
     requirements: []
@@ -29151,7 +29154,7 @@ addons:
     chart_version: 9.5.10
     images: ['ecr-public.aws.com/docker/library/redis:8.2.3-alpine', 'ghcr.io/dexidp/dex:v2.45.1',
       'quay.io/argoproj/argocd:v3.3.8']
-    eolAt: '2026-11-04'
+    eolAt: '2026-11-03'
   - version: 3.3.0
     kube: ['1.35', '1.34', '1.33']
     requirements: []
@@ -29195,7 +29198,7 @@ addons:
     chart_version: 9.4.2
     images: ['ecr-public.aws.com/docker/library/redis:8.2.3-alpine', 'ghcr.io/dexidp/dex:v2.44.0',
       'quay.io/argoproj/argocd:v3.3.0']
-    eolAt: '2026-11-04'
+    eolAt: '2026-11-03'
   - version: 3.2.1
     kube: ['1.35', '1.34', '1.33']
     requirements: []
@@ -33068,13 +33071,13 @@ addons:
   helm_repository_url: https://helm.elastic.co
   readme_url: https://github.com/elastic/elasticsearch/blob/main/README.asciidoc
   versions:
-  - version: 9.5.7
+  - version: 9.6.0
     kube: ['1.37', '1.36', '1.35']
     requirements: []
     incompatibilities: []
     summary: null
-    chart_version: 9.5.7
-    images: ['docker.elastic.co/elastic-agent/elastic-agent:9.5.7', 'registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.16.0']
+    chart_version: 9.6.0
+    images: ['docker.elastic.co/elastic-agent/elastic-agent:9.6.0', 'registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.16.0']
   - version: 9.5.3
     kube: ['1.37', '1.36', '1.35']
     requirements: []
