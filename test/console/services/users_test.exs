@@ -1,5 +1,5 @@
 defmodule Console.Services.UsersTest do
-  use Console.DataCase, async: true
+  use Console.DataCase, async: false
   alias Console.PubSub
   alias Console.Schema.User
   alias Console.Services.{Users}
@@ -28,6 +28,52 @@ defmodule Console.Services.UsersTest do
       })
 
       {:error, _} = Users.login_user("user@example.com", "bogus password")
+    end
+  end
+
+  describe "#login_user/2 with sso enabled" do
+    test "password login is blocked when plural login is enabled" do
+      {:ok, _} = Users.create_user(%{name: "Some user", email: "user@example.com", password: "bogus password"})
+
+      old = Console.conf(:plural_login)
+      Application.put_env(:console, :plural_login, true)
+      on_exit(fn -> Application.put_env(:console, :plural_login, old) end)
+
+      {:error, _} = Users.login_user("user@example.com", "bogus password")
+    end
+
+    test "password login is blocked when oidc login is enabled" do
+      {:ok, _} = Users.create_user(%{name: "Some user", email: "user@example.com", password: "bogus password"})
+
+      old = Console.conf(:oidc_login)
+      Application.put_env(:console, :oidc_login, true)
+      on_exit(fn -> Application.put_env(:console, :oidc_login, old) end)
+
+      {:error, _} = Users.login_user("user@example.com", "bogus password")
+    end
+  end
+
+  describe "#create_user/2 with sso enabled" do
+    test "invite signup is blocked when plural login is enabled" do
+      invite = insert(:invite)
+
+      old = Console.conf(:plural_login)
+      Application.put_env(:console, :plural_login, true)
+      on_exit(fn -> Application.put_env(:console, :plural_login, old) end)
+
+      {:error, _} = Users.create_user(%{name: "Some user", password: "bogus password"}, invite)
+      refute Users.get_user_by_email(invite.email)
+    end
+
+    test "invite signup is blocked when oidc login is enabled" do
+      invite = insert(:invite)
+
+      old = Console.conf(:oidc_login)
+      Application.put_env(:console, :oidc_login, true)
+      on_exit(fn -> Application.put_env(:console, :oidc_login, old) end)
+
+      {:error, _} = Users.create_user(%{name: "Some user", password: "bogus password"}, invite)
+      refute Users.get_user_by_email(invite.email)
     end
   end
 

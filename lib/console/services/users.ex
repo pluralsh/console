@@ -615,8 +615,10 @@ defmodule Console.Services.Users do
   defp add_user_ids_to_new_group(transaction, _), do: transaction
 
   @spec create_user(map, binary | Invite.t) :: user_resp
-  def create_user(attrs, %Invite{email: email}),
-    do: Map.put(attrs, :email, email) |> create_user()
+  def create_user(attrs, %Invite{email: email}) do
+    with :ok <- password_login_allowed(),
+      do: Map.put(attrs, :email, email) |> create_user()
+  end
   def create_user(attrs, invite_id) when is_binary(invite_id),
     do: create_user(attrs, get_invite!(invite_id))
 
@@ -650,6 +652,19 @@ defmodule Console.Services.Users do
 
   @spec login_user(binary, binary) :: user_resp
   def login_user(email, password) do
+    with :ok <- password_login_allowed() do
+      do_login_user(email, password)
+    end
+  end
+
+  defp password_login_allowed() do
+    case Console.conf(:plural_login) || Console.conf(:oidc_login) do
+      true -> {:error, "password login is disabled when plural or oidc login is enabled"}
+      _ -> :ok
+    end
+  end
+
+  defp do_login_user(email, password) do
     start_transaction()
     |> add_operation(:user, fn _ ->
       get_user_by_email!(email)
