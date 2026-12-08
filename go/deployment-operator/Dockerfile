@@ -1,6 +1,6 @@
 FROM golang:1.27.2-alpine3.23 AS builder
 
-ARG HELM_VERSION=v3.21.2
+ARG HELM_VERSION=v3.22.2
 ARG TARGETARCH
 
 # Install curl
