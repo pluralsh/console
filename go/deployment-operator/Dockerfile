@@ -3,8 +3,8 @@ FROM golang:1.27.4-alpine3.23 AS builder
 ARG HELM_VERSION=v3.22.2
 ARG TARGETARCH
 
-# Install git and make, needed to build helm from source
-RUN apk add --no-cache git make
+# Install git, make and bash (helm's Makefile runs under bash), needed to build helm from source
+RUN apk add --no-cache bash git make
 
 WORKDIR /workspace
 

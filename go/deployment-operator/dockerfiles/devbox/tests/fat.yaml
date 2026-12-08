@@ -48,7 +48,7 @@ commandTests:
   - name: go
     command: go
     args: ["version"]
-    expectedOutput: ["go1\\.27\\.2"]
+    expectedOutput: ["go1\\.27\\.4"]
   - name: go caches live in the home directory
     command: go
     args: ["env", "GOMODCACHE", "GOCACHE"]
