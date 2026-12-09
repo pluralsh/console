@@ -45,6 +45,7 @@ Only show an empty state that tells the user something the screen doesn't alread
 - Description: one sentence that says what will appear here or what to do next, ending with a full stop. For example: "Resume the instance to browse its files."
 - Action: if there is a next step, put a button for it inside the empty state. Don't point the user to a control elsewhere on the page.
 - Button style follows placement: primary in the main view, where it's the page's one action, and secondary in side panels, where it sits beside the main content. The same action uses the same icon everywhere (for example, every Resume button gets the play icon).
+- Keep the primary button with the message that explains it. If the same action also sits in the page header (for example, Resume next to the instance's other actions), make that copy secondary so it matches its neighbours and doesn't pull focus from the message.
 - Word the state for the actual status, and never tell the user to do something they can't do from there. For example, an instance that is starting up, suspended or ended each gets its own copy, and only the suspended one gets a Resume button.
 - Don't show internal or API names (query names, CRD fields, status codes). Don't show a "0" count next to the empty state, and don't show a header or group with nothing under it.
 - Loading is not an empty state. Use `RectangleSkeleton` or the existing loading components instead of "Loading…" text.
