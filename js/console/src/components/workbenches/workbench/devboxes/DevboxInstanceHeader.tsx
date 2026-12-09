@@ -408,9 +408,12 @@ export function DevboxInstanceHeader({
       >
         {live && <ChangesButton instanceId={instance.id} />}
         {live && <CreatePrButton instance={instance} />}
+        {/* secondary like its neighbours: the primary Resume sits with the
+            suspended message in the main view */}
         {suspended && (
           <Button
             small
+            secondary
             startIcon={<PlayIcon />}
             loading={resuming}
             onClick={onResume}
