@@ -15,25 +15,30 @@ const REPOS = 5
 
 type Step = { at: number; status: DevboxInstanceStatus; detail?: string }
 
+const WORKTREES = 3
+
+// a step every `gap` ms from `at`, counting `n` items of a setup step
+const counted = (at: number, gap: number, n: number, step: string) =>
+  Array.from({ length: n + 1 }, (_, i) => ({
+    at: at + i * gap,
+    status: DevboxInstanceStatus.Running,
+    detail: `${step} ${i}/${n}`,
+  }))
+
+const CLONE_AT = 8_000
+const READ_AT = CLONE_AT + (REPOS + 1) * 1_800
+const WORKTREES_AT = READ_AT + (REPOS + 1) * 500
+const READY_AT = WORKTREES_AT + (WORKTREES + 1) * 1_200
+
 // roughly the pace of a real first boot, sped up; details are worded as the
 // box reports them
 const STEPS: Step[] = [
   { at: 0, status: DevboxInstanceStatus.Pending },
   { at: 2_500, status: DevboxInstanceStatus.Provisioning },
-  ...Array.from({ length: REPOS + 1 }, (_, i) => ({
-    at: 8_000 + i * 1_800,
-    status: DevboxInstanceStatus.Running,
-    detail: `cloning repositories ${i}/${REPOS}`,
-  })),
-  {
-    at: 8_000 + (REPOS + 1) * 1_800,
-    status: DevboxInstanceStatus.Running,
-    detail: 'preparing worktrees',
-  },
-  {
-    at: 8_000 + (REPOS + 1) * 1_800 + 3_000,
-    status: DevboxInstanceStatus.Running,
-  },
+  ...counted(CLONE_AT, 1_800, REPOS, 'cloning repositories'),
+  ...counted(READ_AT, 500, REPOS, 'reading repositories'),
+  ...counted(WORKTREES_AT, 1_200, WORKTREES, 'preparing worktrees'),
+  { at: READY_AT, status: DevboxInstanceStatus.Running },
 ]
 
 // the real new session screen, fed a stand-in instance that walks through a

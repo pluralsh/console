@@ -34,6 +34,26 @@ describe('launchStage', () => {
       }).label
     ).toBe('Preparing worktrees')
   })
+
+  it('counts and explains the setup steps', () => {
+    const worktrees = launchStage(DevboxInstanceStatus.Running, {
+      step: 'worktrees',
+      done: 1,
+      total: 3,
+    })
+    expect(worktrees.label).toBe('Preparing worktrees · 1 of 3')
+    expect(worktrees.hint).toMatch(/worktrees/)
+    const reading = launchStage(DevboxInstanceStatus.Running, {
+      step: 'reading',
+      done: 2,
+      total: 5,
+    })
+    expect(reading.label).toBe('Reading repositories · 2 of 5')
+    expect(reading.hint).toBeTruthy()
+    expect(
+      launchStage(DevboxInstanceStatus.Provisioning, null).hint
+    ).toBeUndefined()
+  })
 })
 
 describe('pigeonDistance', () => {

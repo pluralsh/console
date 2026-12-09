@@ -8,6 +8,8 @@ export type DevboxLaunchStage = {
   end: number
   // real progress within the stage, when the box reports one
   frac?: number
+  // what the stage is for, for the setup steps a person might not expect
+  hint?: string
 }
 
 const STAGES = {
@@ -27,23 +29,37 @@ export const LAUNCH_STOPS = [
 export const LAUNCH_HOLD = 0.04
 
 // the stage a starting instance is in, from its status and repository setup
+const HINTS = {
+  cloning:
+    "Copying your repositories onto the devbox. Sessions can start once they're in place.",
+  reading: "Checking each cloned repository's branches and changes.",
+  worktrees:
+    'Each session works in its own worktrees. These let your first one start right away.',
+}
+
 export function launchStage(
   status: DevboxInstanceStatus,
   hydrating: Nullable<DevboxHydrationProgress>
 ): DevboxLaunchStage {
   if (status === DevboxInstanceStatus.Pending) return STAGES.scheduling
   if (!hydrating) return STAGES.booting
-  if (hydrating.step === 'worktrees') return STAGES.worktrees
-  const { done, total } = hydrating
+  const { step, done, total } = hydrating
+  // "· 2 of 5", when the box counts the step
+  const count = total > 0 ? ` · ${Math.min(done, total)} of ${total}` : ''
+  const frac = total > 0 ? Math.min(done, total) / total : undefined
+  if (step === 'worktrees')
+    return {
+      ...STAGES.worktrees,
+      label: `${STAGES.worktrees.label}${count}`,
+      frac,
+      hint: HINTS.worktrees,
+    }
+  // reading follows cloning in the same stretch of the walk
   return {
     ...STAGES.cloning,
-    label:
-      hydrating.step === 'reading'
-        ? 'Reading repositories'
-        : total > 0
-          ? `Cloning repositories · ${Math.min(done, total)} of ${total}`
-          : STAGES.cloning.label,
-    frac: total > 0 ? Math.min(done, total) / total : undefined,
+    label: `${step === 'reading' ? 'Reading repositories' : STAGES.cloning.label}${count}`,
+    frac,
+    hint: HINTS[step],
   }
 }
 

@@ -106,6 +106,9 @@ export function DevboxLaunching({
         >
           {ready ? readyHint : stage.label}
         </StatusSC>
+        {!ready && stage.hint && (
+          <HintSC $color="text-xlight">{stage.hint}</HintSC>
+        )}
       </FooterSC>
       {queued && (
         <FooterSC>
@@ -377,6 +380,9 @@ const FooterSC = styled.div(({ theme }) => ({
 const SpacerSC = styled.span({ flex: 1 })
 
 const StatusSC = CaptionP
+
+// what the current step is for, on its own line under the title
+const HintSC = styled(CaptionP)({ flexBasis: '100%' })
 
 const QueuedSC = styled(CaptionP)({
   flex: '1 1 240px',
