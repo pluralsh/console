@@ -130,6 +130,17 @@ var (
 	inferredTurnMax   = 30 * time.Minute
 )
 
+// Backstops for async task ends that never arrive, which otherwise leave a thread running and the box awake for good:
+// claude-agent-acp drops a session's tasks unannounced when it replaces the session's Claude Code process, and Claude
+// Code reports no end for a Monitor that times out. asyncTaskMax is how long a task may go unreported, well past the
+// Claude Code limits on a background command (2h) and a Monitor (1h); a real command still busy past it keeps the box
+// awake through its CPU use. autonomousTurnQuiet is how long a turn the agent started itself may go without an update
+// in its session or subagents before it counts as ended.
+var (
+	asyncTaskMax        = 3 * time.Hour
+	autonomousTurnQuiet = 30 * time.Minute
+)
+
 // agentStartsTurnLocked is whether an update is a v1 agent starting a turn of its own on a thread's session: the
 // agent's output with no prompt running and no announced turn. v2 adapters report their own state_update.
 func (m *Manager) agentStartsTurnLocked(c *agentConn, s *session, update acp.Object) bool {
@@ -287,6 +298,74 @@ func (m *Manager) settleQuiet() {
 			(quiet >= inferredTurnQuiet && len(s.inferredTools) == 0 || quiet >= inferredTurnMax) {
 			m.endInferredTurnLocked(s, "end_turn")
 		}
+		m.expireAgentWorkLocked(s, now)
+	}
+}
+
+// expireAgentWorkLocked drops the async tasks and the autonomous turn of s whose end never came (see asyncTaskMax).
+func (m *Manager) expireAgentWorkLocked(s *session, now time.Time) {
+	expired := false
+	for id, seen := range s.taskSeen {
+		if now.Sub(seen) < asyncTaskMax {
+			continue
+		}
+		m.log.Warn("background task reported no end; dropping it", "session", s.id, "task", id, "label", s.tasks[id])
+		delete(s.tasks, id)
+		delete(s.taskSeen, id)
+		expired = true
+	}
+	if expired {
+		m.markDirtyLocked(s)
+		m.busyChanged()
+	}
+	if s.autonomousTurn != "" && now.Sub(m.lastActivityTreeLocked(s)) >= autonomousTurnQuiet {
+		m.log.Warn("agent-started turn reported no end; ending it", "session", s.id, "task", s.autonomousTurn)
+		s.autonomousTurn = ""
+		m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE,
+			StopReason: "end_turn", UpdatedAt: timestamppb.New(now)})
+	}
+}
+
+// lastActivityTreeLocked is the last activity of s or any of its subagents.
+func (m *Manager) lastActivityTreeLocked(s *session) time.Time {
+	return m.lastActivityBelowLocked(s, len(m.sessions))
+}
+
+func (m *Manager) lastActivityBelowLocked(s *session, depth int) time.Time {
+	last := s.lastActivity
+	if depth <= 0 {
+		return last
+	}
+	for _, child := range m.childrenLocked(s.id) {
+		if t := m.lastActivityBelowLocked(child, depth-1); t.After(last) {
+			last = t
+		}
+	}
+	return last
+}
+
+// dropAgentWorkLocked forgets the work the agent ran for s and its subagents once no agent process runs it any more
+// (the process exited, or the thread closed): background tasks, and turns the agent started on its own or without
+// announcing. The rows go out again so console stops showing the thread running.
+func (m *Manager) dropAgentWorkLocked(s *session, stop string) {
+	if s.autonomousTurn != "" {
+		m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE,
+			StopReason: stop, UpdatedAt: timestamppb.New(m.clock.Now())})
+	}
+	s.tasks, s.taskSeen, s.autonomousTurn = nil, nil, ""
+	m.endInferredTurnLocked(s, stop)
+	m.markDirtyLocked(s)
+	m.busyChanged()
+}
+
+// dropTreeWorkLocked is dropAgentWorkLocked for s and its subagents.
+func (m *Manager) dropTreeWorkLocked(s *session, stop string, depth int) {
+	m.dropAgentWorkLocked(s, stop)
+	if depth <= 0 {
+		return
+	}
+	for _, child := range m.childrenLocked(s.id) {
+		m.dropTreeWorkLocked(child, stop, depth-1)
 	}
 }
 
@@ -402,11 +481,21 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 	}
 	if acp.AsyncTaskEnded(state) {
 		delete(s.tasks, id)
+		delete(s.taskSeen, id)
 		m.markDirtyLocked(s)
 		m.busyChanged()
 		return
 	}
-	if _, ok := s.tasks[id]; ok || !spawned {
+	_, known := s.tasks[id]
+	if !known && !spawned {
+		return
+	}
+	// a running update proves the task alive (see asyncTaskMax)
+	if s.taskSeen == nil {
+		s.taskSeen = map[string]time.Time{}
+	}
+	s.taskSeen[id] = m.clock.Now()
+	if known {
 		return
 	}
 	label := acp.Str(p, "description")

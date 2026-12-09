@@ -29005,7 +29005,7 @@ addons:
           are filtered out by `resource.selectors`, which can change which resources
           are considered for sync/health/prune in apps relying on resource selection
           filters.']
-    chart_version: 10.20.4
+    chart_version: 10.20.6
     images: ['ecr-public.aws.com/docker/library/redis:8.6.4-alpine', 'ghcr.io/dexidp/dex:v2.46.1',
       'quay.io/argoproj/argocd:v3.6.4']
   - version: 3.6.0
@@ -29625,7 +29625,7 @@ addons:
           quick-start manifests, SBOM) are updated to the v4.1.7 tag.']
       breaking_changes: [No breaking changes are called out in the provided notes;
           both versions defer to the upgrading guide/changelog without listing specifics.]
-    chart_version: 2.0.20
+    chart_version: 2.0.21
     images: ['quay.io/argoproj/argo-workflows-crdinstaller:v4.1.7', 'quay.io/argoproj/argocli:v4.1.7',
       'quay.io/argoproj/workflow-controller:v4.1.7']
   - version: 4.1.0

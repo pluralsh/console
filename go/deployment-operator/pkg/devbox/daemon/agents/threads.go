@@ -1118,6 +1118,8 @@ func (m *Manager) closeThread(ctx context.Context, ref *devboxv1.ThreadRef) (*th
 		for _, child := range m.childrenLocked(s.id) {
 			child.attached = false
 		}
+		// the closed session's tasks die with it, so a reopened thread mustn't report them running again
+		m.dropTreeWorkLocked(s, "cancelled", len(m.sessions))
 	}
 	t.dirty, m.dirty = true, true
 	m.mu.Unlock()

@@ -26,7 +26,7 @@ versions:
         are filtered out by `resource.selectors`, which can change which resources
         are considered for sync/health/prune in apps relying on resource selection
         filters.']
-  chart_version: 10.20.4
+  chart_version: 10.20.6
   images: ['ecr-public.aws.com/docker/library/redis:8.6.4-alpine', 'ghcr.io/dexidp/dex:v2.46.1',
     'quay.io/argoproj/argocd:v3.6.4']
 - version: 3.6.0
