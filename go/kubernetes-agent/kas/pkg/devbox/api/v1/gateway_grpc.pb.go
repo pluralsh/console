@@ -48,6 +48,7 @@ const (
 	Gateway_CreateThread_FullMethodName          = "/devbox.v1.Gateway/CreateThread"
 	Gateway_ListThreads_FullMethodName           = "/devbox.v1.Gateway/ListThreads"
 	Gateway_ImportThread_FullMethodName          = "/devbox.v1.Gateway/ImportThread"
+	Gateway_SeedAgentSession_FullMethodName      = "/devbox.v1.Gateway/SeedAgentSession"
 	Gateway_ResumeThread_FullMethodName          = "/devbox.v1.Gateway/ResumeThread"
 	Gateway_CloseThread_FullMethodName           = "/devbox.v1.Gateway/CloseThread"
 	Gateway_DeleteThread_FullMethodName          = "/devbox.v1.Gateway/DeleteThread"
@@ -91,6 +92,7 @@ type GatewayClient interface {
 	CreateThread(ctx context.Context, in *CreateThreadRequest, opts ...grpc.CallOption) (*ThreadResponse, error)
 	ListThreads(ctx context.Context, in *ListThreadsRequest, opts ...grpc.CallOption) (*ListThreadsResponse, error)
 	ImportThread(ctx context.Context, in *ImportThreadRequest, opts ...grpc.CallOption) (*ThreadResponse, error)
+	SeedAgentSession(ctx context.Context, in *SeedAgentSessionRequest, opts ...grpc.CallOption) (*SeedAgentSessionResponse, error)
 	ResumeThread(ctx context.Context, in *ResumeThreadRequest, opts ...grpc.CallOption) (*ThreadResponse, error)
 	CloseThread(ctx context.Context, in *ThreadActionRequest, opts ...grpc.CallOption) (*ThreadResponse, error)
 	DeleteThread(ctx context.Context, in *ThreadActionRequest, opts ...grpc.CallOption) (*DeleteThreadResponse, error)
@@ -233,6 +235,16 @@ func (c *gatewayClient) ImportThread(ctx context.Context, in *ImportThreadReques
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ThreadResponse)
 	err := c.cc.Invoke(ctx, Gateway_ImportThread_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gatewayClient) SeedAgentSession(ctx context.Context, in *SeedAgentSessionRequest, opts ...grpc.CallOption) (*SeedAgentSessionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SeedAgentSessionResponse)
+	err := c.cc.Invoke(ctx, Gateway_SeedAgentSession_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -490,6 +502,7 @@ type GatewayServer interface {
 	CreateThread(context.Context, *CreateThreadRequest) (*ThreadResponse, error)
 	ListThreads(context.Context, *ListThreadsRequest) (*ListThreadsResponse, error)
 	ImportThread(context.Context, *ImportThreadRequest) (*ThreadResponse, error)
+	SeedAgentSession(context.Context, *SeedAgentSessionRequest) (*SeedAgentSessionResponse, error)
 	ResumeThread(context.Context, *ResumeThreadRequest) (*ThreadResponse, error)
 	CloseThread(context.Context, *ThreadActionRequest) (*ThreadResponse, error)
 	DeleteThread(context.Context, *ThreadActionRequest) (*DeleteThreadResponse, error)
@@ -560,6 +573,9 @@ func (UnimplementedGatewayServer) ListThreads(context.Context, *ListThreadsReque
 }
 func (UnimplementedGatewayServer) ImportThread(context.Context, *ImportThreadRequest) (*ThreadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ImportThread not implemented")
+}
+func (UnimplementedGatewayServer) SeedAgentSession(context.Context, *SeedAgentSessionRequest) (*SeedAgentSessionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SeedAgentSession not implemented")
 }
 func (UnimplementedGatewayServer) ResumeThread(context.Context, *ResumeThreadRequest) (*ThreadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResumeThread not implemented")
@@ -845,6 +861,24 @@ func _Gateway_ImportThread_Handler(srv interface{}, ctx context.Context, dec fun
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(GatewayServer).ImportThread(ctx, req.(*ImportThreadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Gateway_SeedAgentSession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SeedAgentSessionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GatewayServer).SeedAgentSession(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Gateway_SeedAgentSession_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GatewayServer).SeedAgentSession(ctx, req.(*SeedAgentSessionRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1302,6 +1336,10 @@ var Gateway_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ImportThread",
 			Handler:    _Gateway_ImportThread_Handler,
+		},
+		{
+			MethodName: "SeedAgentSession",
+			Handler:    _Gateway_SeedAgentSession_Handler,
 		},
 		{
 			MethodName: "ResumeThread",

@@ -13,8 +13,10 @@ const (
 	defaultListenAddress          = "0.0.0.0:8156"
 	defaultListenMaxConnectionAge = 2 * time.Hour
 	defaultListenGracePeriod      = 5 * time.Second
-	// Room for prompt attachments (console caps them at 24 MiB per prompt) inside one Control frame.
-	defaultListenMaxMessageSize = 32 * 1024 * 1024
+	// Matches the gateway's and daemon's limit (64 MiB), so no hop is the narrowest: room for prompt attachments
+	// (console caps them at 24 MiB per prompt) and for a transcript entity's tool output. Agents cap text output far
+	// below this, and the daemon links images out of the transcript rather than carrying them.
+	defaultListenMaxMessageSize = 64 * 1024 * 1024
 	DefaultUrlPathPrefix        = "/ext/devbox"
 	defaultConsoleTimeout       = 30 * time.Second
 	defaultStreamTokenLeeway    = 10 * time.Second

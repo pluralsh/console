@@ -31,6 +31,7 @@ export function InputRevealer({
         <IconFrameStyled
           size="medium"
           tooltip={showInput ? 'Hide' : 'Reveal'}
+          aria-label={showInput ? 'Hide' : 'Reveal'}
           clickable
           icon={showInput ? <EyeIcon /> : <EyeClosedIcon />}
           onClick={() => setShowInput((last) => !last)}

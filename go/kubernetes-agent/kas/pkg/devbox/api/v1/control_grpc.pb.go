@@ -45,6 +45,7 @@ const (
 	Control_CreateThread_FullMethodName          = "/devbox.v1.Control/CreateThread"
 	Control_ListThreads_FullMethodName           = "/devbox.v1.Control/ListThreads"
 	Control_ImportThread_FullMethodName          = "/devbox.v1.Control/ImportThread"
+	Control_SeedAgentSession_FullMethodName      = "/devbox.v1.Control/SeedAgentSession"
 	Control_ResumeThread_FullMethodName          = "/devbox.v1.Control/ResumeThread"
 	Control_CloseThread_FullMethodName           = "/devbox.v1.Control/CloseThread"
 	Control_DeleteThread_FullMethodName          = "/devbox.v1.Control/DeleteThread"
@@ -100,6 +101,8 @@ type ControlClient interface {
 	ListThreads(ctx context.Context, in *ListThreadsRequest, opts ...grpc.CallOption) (*ListThreadsResponse, error)
 	// ImportThread: `session/resume` with `replayFrom: start` (or `session/load` on v1) for a listed session.
 	ImportThread(ctx context.Context, in *ImportThreadRequest, opts ...grpc.CallOption) (*ThreadResponse, error)
+	// SeedAgentSession plants an agent-run session archive into the agent's native store so ImportThread can resume it.
+	SeedAgentSession(ctx context.Context, in *SeedAgentSessionRequest, opts ...grpc.CallOption) (*SeedAgentSessionResponse, error)
 	// ResumeThread: reopen a closed thread, `session/resume` (or `session/load`).
 	ResumeThread(ctx context.Context, in *ResumeThreadRequest, opts ...grpc.CallOption) (*ThreadResponse, error)
 	// CloseThread: `session/close` (or cancel + drop on agents without close).
@@ -255,6 +258,16 @@ func (c *controlClient) ImportThread(ctx context.Context, in *ImportThreadReques
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ThreadResponse)
 	err := c.cc.Invoke(ctx, Control_ImportThread_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *controlClient) SeedAgentSession(ctx context.Context, in *SeedAgentSessionRequest, opts ...grpc.CallOption) (*SeedAgentSessionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SeedAgentSessionResponse)
+	err := c.cc.Invoke(ctx, Control_SeedAgentSession_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -512,6 +525,8 @@ type ControlServer interface {
 	ListThreads(context.Context, *ListThreadsRequest) (*ListThreadsResponse, error)
 	// ImportThread: `session/resume` with `replayFrom: start` (or `session/load` on v1) for a listed session.
 	ImportThread(context.Context, *ImportThreadRequest) (*ThreadResponse, error)
+	// SeedAgentSession plants an agent-run session archive into the agent's native store so ImportThread can resume it.
+	SeedAgentSession(context.Context, *SeedAgentSessionRequest) (*SeedAgentSessionResponse, error)
 	// ResumeThread: reopen a closed thread, `session/resume` (or `session/load`).
 	ResumeThread(context.Context, *ResumeThreadRequest) (*ThreadResponse, error)
 	// CloseThread: `session/close` (or cancel + drop on agents without close).
@@ -595,6 +610,9 @@ func (UnimplementedControlServer) ListThreads(context.Context, *ListThreadsReque
 }
 func (UnimplementedControlServer) ImportThread(context.Context, *ImportThreadRequest) (*ThreadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ImportThread not implemented")
+}
+func (UnimplementedControlServer) SeedAgentSession(context.Context, *SeedAgentSessionRequest) (*SeedAgentSessionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SeedAgentSession not implemented")
 }
 func (UnimplementedControlServer) ResumeThread(context.Context, *ResumeThreadRequest) (*ThreadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResumeThread not implemented")
@@ -877,6 +895,24 @@ func _Control_ImportThread_Handler(srv interface{}, ctx context.Context, dec fun
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ControlServer).ImportThread(ctx, req.(*ImportThreadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Control_SeedAgentSession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SeedAgentSessionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServer).SeedAgentSession(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Control_SeedAgentSession_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServer).SeedAgentSession(ctx, req.(*SeedAgentSessionRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1327,6 +1363,10 @@ var Control_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ImportThread",
 			Handler:    _Control_ImportThread_Handler,
+		},
+		{
+			MethodName: "SeedAgentSession",
+			Handler:    _Control_SeedAgentSession_Handler,
 		},
 		{
 			MethodName: "ResumeThread",

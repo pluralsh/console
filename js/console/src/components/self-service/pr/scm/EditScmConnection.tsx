@@ -134,12 +134,15 @@ export function ScmConnectionForm({
   updateFormState,
   error,
   readOnlyName,
+  readOnlyType,
 }: {
   type: 'update' | 'create'
   formState: ScmConnectionAttributes
   updateFormState: (update: DeepPartial<ScmConnectionAttributes>) => void
   error: ApolloError | undefined
   readOnlyName?: boolean
+  /** fixes the provider and authenticates with a token only, with no GitHub App option */
+  readOnlyType?: boolean
 }) {
   const { colors } = useTheme()
   const authType = authTypeFromFormState(formState)
@@ -168,7 +171,8 @@ export function ScmConnectionForm({
           updateFormState({ type, github: null, azure: null })
         }
         ghAppAuth={authType === 'ghApp'}
-        setGhAppAuth={setGhAppAuth}
+        setGhAppAuth={readOnlyType ? undefined : setGhAppAuth}
+        isDisabled={readOnlyType}
       />
       <StretchedInputRow>
         <FormField

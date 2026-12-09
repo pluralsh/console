@@ -132,4 +132,17 @@ describe('getDevboxAwakeStatus', () => {
     )
     expect(status.label).toBe('Awake')
   })
+
+  it('shows a suspended box the gateway is waking as resuming', () => {
+    const waking = getDevboxAwakeStatus(
+      { status: DevboxInstanceStatus.Provisioning, statusReason: 'resuming' },
+      { now }
+    )
+    expect(waking.label).toBe('Resuming…')
+    const fresh = getDevboxAwakeStatus(
+      { status: DevboxInstanceStatus.Provisioning },
+      { now }
+    )
+    expect(fresh.label).toBe('Starting…')
+  })
 })

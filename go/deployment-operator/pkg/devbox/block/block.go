@@ -19,6 +19,9 @@
 //   - Size. Substrate creates a volume once and never expands it. The controller grows a disk at attach to the
 //     largest size the StorageClasses of its group (the runner) ask for.
 //   - The home's owner. The node plugin hands a freshly formatted home to the dev user, as the ZeroFS driver does.
+//   - Block volumes. When Substrate asks for a block device (a microVM template's BLOCK volume mode), the disk's
+//     claim is in Block mode, and the node plugin maps it onto a device-mapper slot the worker may open instead of
+//     mounting it, formatting a blank disk first (see RawDevices).
 //
 // Substrate only ever sees the volume's name as its ID. The controller keeps each volume's state and each seed's
 // in a ConfigMap. It checks the provider before serving (see KubeDisks.Check).
@@ -55,6 +58,11 @@ const (
 // PublishContextSource carries where the disk is mounted on the node, relative to the kubelet's root directory,
 // from ControllerPublishVolume to the node plugin.
 const PublishContextSource = "block.devbox.plural.sh/source"
+
+// PublishContextBlank tells the node plugin whether the controller created the volume's disk empty ("true"), or
+// from a seed's or a move's snapshot ("false"). Whatever an empty disk holds before its home is formatted isn't the
+// home's, so the node plugin formats over it; a snapshot's disk must already hold the home.
+const PublishContextBlank = "block.devbox.plural.sh/blank"
 
 // contextCapacity carries a volume's size in its volume context.
 const contextCapacity = "capacityBytes"

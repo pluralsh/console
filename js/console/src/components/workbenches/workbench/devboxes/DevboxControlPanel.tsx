@@ -314,6 +314,12 @@ export function DevboxPanelContent() {
     tabs.find(
       (t) => t.key === tab && !(t.key === 'browser' && browserInMain)
     ) ?? tabs[0]
+  // once opened, the terminal stays mounted (hidden) across tab switches: each
+  // remount reconnects every session through console, KAS and the box's router
+  const [terminalFor, setTerminalFor] = useState<Nullable<string>>(null)
+  if (active?.key === 'terminal' && instanceId && terminalFor !== instanceId)
+    setTerminalFor(instanceId)
+  const terminalMounted = !!instanceId && terminalFor === instanceId
 
   return (
     <SidePanelContent>
@@ -400,13 +406,14 @@ export function DevboxPanelContent() {
               highlighted={highlightedPr}
             />
           )}
-          {active.key === 'terminal' && (
+          {(active.key === 'terminal' || terminalMounted) && (
             <DevboxTerminalTab
               key={instanceId}
               instanceId={instanceId}
               api={api}
               live={live}
               headerActions={headerActions}
+              visible={active.key === 'terminal'}
             />
           )}
           {active.key === 'browser' && (

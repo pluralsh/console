@@ -182,6 +182,11 @@ sibling checkouts.
 Network access goes through an egress gateway that injects credentials: don't configure tokens or API keys
 yourself. Cloning a repository that isn't allowlisted fails with HTTP 403; report it instead of working around it.
 
+Open pull requests with the devbox MCP server's create_pull_request tool, or create_linked_pull_requests for changes
+that span repositories: push your branch with git first, then call the tool. Never open them through the SCM's API
+or CLI (` + "`gh pr create`, `glab mr create`" + `, curl): the egress gateway refuses those, and Plural only tracks pull
+requests opened through the tool. Reading pull requests, CI and reviews with gh is fine.
+
 Run long or background commands with your harness's own background-task tools, and wait on them with those tools
 too. In Claude Code, start them with the Bash tool's run_in_background and watch them with the Monitor tool. The
 sandbox only sees commands started that way: it shows them to the user, and it keeps the box from suspending while

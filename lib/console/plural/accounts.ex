@@ -1,13 +1,28 @@
 defmodule Console.Plural.Accounts do
   use Console.Plural.Base
+  require Logger
   alias Console.Plural.{Account, OIDCProvider}
 
   defmodule Query, do: defstruct [:account, :helpQuestion]
 
   defmodule Mutation, do: defstruct [:createOidcProvider, :updateOidcProvider, :deleteOidcProvider]
 
+  @doc """
+  Fetches this console's Plural account, which licensing is derived from.  If the Plural api rejects the full query
+  (eg it hasn't deployed a field we've since started asking for), falls back to a query of only long-standing fields
+  so a schema mismatch can never lock a console out of its licensed features.
+  """
   def account() do
-    account_query()
+    case fetch_account(account_query()) do
+      {:error, [_ | _] = errors} ->
+        Logger.warning "Plural account query failed (#{Enum.join(errors, "; ")}), falling back to core account query"
+        fetch_account(account_core_query())
+      res -> res
+    end
+  end
+
+  defp fetch_account(query) do
+    query
     |> Client.run(%{}, %Query{account: Account.spec()})
     |> when_ok(fn %Query{account: result} -> result end)
   end

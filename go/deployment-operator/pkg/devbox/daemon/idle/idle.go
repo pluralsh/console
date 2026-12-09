@@ -26,6 +26,11 @@ const (
 	DefaultMaxContinuousAwake = 24 * time.Hour
 )
 
+// TurnLinger is how long a box stays awake after an agent last ran a turn or asked something: whoever prompted it
+// often looks elsewhere (a pull request, another tab) while it works and comes back to read the result, and
+// suspending a grace period after the turn ended put the box to sleep under them. The grace period follows it.
+const TurnLinger = 10 * time.Minute
+
 // Policy is the resolved idle policy.
 type Policy struct {
 	ActivityWindow     time.Duration
@@ -113,10 +118,12 @@ type Detector struct {
 	requestedAt  time.Time
 	ceilingFired bool
 	cpuBusyAt    time.Time
-	jobBusyAt    map[int]time.Time
-	lastKey      string
-	state        *devboxv1.IdleState
-	resetAt      time.Time
+	// agentBusyAt is when an agent last ran a turn or had a request pending (see TurnLinger).
+	agentBusyAt time.Time
+	jobBusyAt   map[int]time.Time
+	lastKey     string
+	state       *devboxv1.IdleState
+	resetAt     time.Time
 }
 
 // New returns a Detector.
@@ -227,6 +234,14 @@ func (d *Detector) Evaluate() *devboxv1.IdleState {
 			Detail: fmt.Sprintf("CPU above %.0f%%", p.CPUThresholdPct), Until: timestamppb.New(until)})
 	}
 
+	if agentTurn(agent) || pendingInteraction(agent) {
+		d.agentBusyAt = now
+	} else if until := d.agentBusyAt.Add(TurnLinger); now.Before(until) && d.agentBusyAt.After(d.resetAt) {
+		// not an agent turn: a turn that ended doesn't hold off the awake ceiling
+		reasons = append(reasons, &devboxv1.BusyReason{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_PROCESS_ACTIVITY,
+			Detail: "an agent finished recently", Until: timestamppb.New(until)})
+	}
+
 	reasons = append(reasons, d.jobReasonsLocked(now, jobs, byPgid)...)
 	reasons = append(reasons, d.streamReasonsLocked(now, streams)...)
 	reasons = append(reasons, d.leaseReasonsLocked(now)...)
@@ -326,6 +341,15 @@ func holdsCeiling(agent []*devboxv1.BusyReason, awake time.Duration, p Policy) b
 func agentCommand(reasons []*devboxv1.BusyReason) bool {
 	for _, r := range reasons {
 		if r.GetKind() == devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB && r.GetThreadId() != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func pendingInteraction(reasons []*devboxv1.BusyReason) bool {
+	for _, r := range reasons {
+		if r.GetKind() == devboxv1.BusyReasonKind_BUSY_REASON_KIND_PENDING_INTERACTION {
 			return true
 		}
 	}

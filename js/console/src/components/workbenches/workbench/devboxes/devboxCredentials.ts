@@ -145,6 +145,47 @@ export function billingSwitches(
   })
 }
 
+// agents the owner could run on their own plan but hasn't linked one for: the workbench allows it, and the agent runs
+// on the proxy now.  (Ones they have linked get a plain switch, see billingSwitches.)
+export function attachablePlans(
+  instance: Parameters<typeof billingSwitches>[0],
+  linked: DevboxAgentType[],
+  allowed: boolean
+): DevboxAgentType[] {
+  if (!allowed) return []
+  return agentsOf(instance.devbox).flatMap(({ type }) =>
+    AGENT_PROVIDER[type] &&
+    instanceBilling(instance, type) !== 'subscription' &&
+    !linked.includes(type)
+      ? [type]
+      : []
+  )
+}
+
+// The start form's one "use my personal subscriptions" switch: which of the box's agents it puts on the owner's own
+// plans (those with a linked plan), which stay on the AI proxy (no plan linked), and whether it starts on (a linked
+// plan is marked default).
+export function personalPlans(
+  box: Parameters<typeof agentsOf>[0],
+  credentials: AgentCredential[]
+): {
+  covered: DevboxAgentType[]
+  uncovered: DevboxAgentType[]
+  defaultOn: boolean
+} {
+  const linked = linkedAgentsFrom(credentials)
+  const defaults = defaultBillingFrom(credentials)
+  const agents = agentsOf(box)
+    .map(({ type }) => type)
+    .filter((type) => AGENT_PROVIDER[type])
+  const covered = agents.filter((a) => linked.includes(a))
+  return {
+    covered,
+    uncovered: agents.filter((a) => !linked.includes(a)),
+    defaultOn: covered.some((a) => defaults[a] === 'subscription'),
+  }
+}
+
 export const isUsableCredential = (
   c: Pick<AgentCredential, 'status' | 'expiresAt'>,
   now: Date = new Date()

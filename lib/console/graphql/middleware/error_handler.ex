@@ -10,6 +10,13 @@ defmodule Console.Middleware.ErrorHandler do
   end
   def call(res, _), do: res
 
+  @doc """
+  A readable message for an error a resolver (or a REST controller) returned, e.g. the output of a failed CLI
+  command; "unknown error" only for shapes it can't describe, which it logs.
+  """
+  @spec message(term) :: binary | atom | map
+  def message(err), do: format(err)
+
   defp format(%Ecto.Changeset{} = cs), do: resolve_changeset(cs)
   defp format(%GRPC.RPCError{message: message}) when is_binary(message), do: message
   defp format(%Tee{} = tee), do: Tee.output(tee)

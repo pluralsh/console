@@ -58,6 +58,8 @@ defimpl Console.AI.Evidence, for: Console.Schema.ServiceComponent do
     |> Enum.map(fn {c, t} -> {c, Worker.await(t)} end)
     |> Enum.map(fn
       {c, {:ok, %AiInsight{} = insight}} -> {c, insight}
+      # nothing to analyze (no evidence, no earlier insight): not a failure
+      {_, {:ok, nil}} -> nil
       {_, err} ->
         Logger.error("failed to generate insight for component child, reason: #{inspect(err)}")
         nil

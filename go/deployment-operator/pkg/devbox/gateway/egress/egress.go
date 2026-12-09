@@ -113,6 +113,10 @@ type Config struct {
 	// MCPAddr optionally serves the devbox MCP on its own HTTP listener. devbox-gateway leaves it empty and mounts
 	// Service.MCPHandler on its DefaultMCPPort server instead; the MCP itself is built whenever ActorJWTIssuer is set.
 	MCPAddr string
+	// AllowDirectPullRequests lets actors open pull requests through the SCM's API (gh pr create, curl), which
+	// the egress then only observes. Off, such requests are refused with a pointer to the devbox MCP's
+	// create_pull_request, which ties the PR to its thread.
+	AllowDirectPullRequests bool
 
 	// TLS shared by the credential provider and the ext_proc, both called only by atenet-egress.
 	// ServerCertFile and ServerKeyFile hold the serving certificate; ServerBundleFile may hold both (PEM key and

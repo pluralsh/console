@@ -12,7 +12,7 @@
 
 ARG BASE_IMAGE=ghcr.io/pluralsh/devbox-minimal:latest
 # renovate: datasource=docker depName=golang
-ARG GO_VERSION=1.27.2
+ARG GO_VERSION=1.27.4
 # renovate: datasource=docker depName=eclipse-temurin
 ARG TEMURIN_TAG=25.0.5_8-jdk-noble
 # renovate: datasource=docker depName=maven
@@ -45,17 +45,17 @@ FROM debian:trixie-20261104-slim AS devops
 
 ARG TARGETARCH
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
-ARG KUBECTL_VERSION=1.37.2
+ARG KUBECTL_VERSION=1.37.3
 # renovate: datasource=github-releases depName=helm/helm
 ARG HELM_VERSION=4.3.2
 # renovate: datasource=github-releases depName=kubernetes-sigs/kustomize extractVersion=^kustomize/v(?<version>.*)$
 ARG KUSTOMIZE_VERSION=5.8.3
 # renovate: datasource=github-releases depName=derailed/k9s
-ARG K9S_VERSION=0.51.0
+ARG K9S_VERSION=0.60.0
 # renovate: datasource=github-releases depName=hashicorp/terraform
-ARG TERRAFORM_VERSION=1.17.2
+ARG TERRAFORM_VERSION=1.17.3
 # renovate: datasource=github-releases depName=opentofu/opentofu
-ARG OPENTOFU_VERSION=1.13.9
+ARG OPENTOFU_VERSION=1.13.11
 # renovate: datasource=github-releases depName=gruntwork-io/terragrunt
 ARG TERRAGRUNT_VERSION=1.2.2
 # renovate: datasource=github-releases depName=mikefarah/yq

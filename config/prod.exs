@@ -99,6 +99,8 @@ config :console, Console.Cron.Scheduler,
     {"0 0 * * 0",      {Console.AI.Cron, :chats, []}},
     {"45 * * * *",     {Console.AI.Cron, :autokill_sentinel_runs, []}},
     {"*/15 * * * *",   {Console.Devboxes.Cron, :complete_stale_instances, []}},
+    {"*/5 * * * *",    {Console.Devboxes.Cron, :deliver_late_answers, []}},
+    {"* * * * *",      {Console.Devboxes.Cron, :sweep_mcp_approvals, []}},
     {"0 * * * *",      {Console.Devboxes.Cron, :rotate_workload_identity_keys, []}},
     {"30 9 * * *",     {Console.Devboxes.Cron, :warn_expiring_credentials, []}},
   ]

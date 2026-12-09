@@ -90,6 +90,7 @@ type options struct {
 	minIdle        int
 	logLevel       string
 	insecureEgress bool
+	directPRs      bool
 	warmNodes      bool
 	showVersion    bool
 }
@@ -153,10 +154,11 @@ func register(fs *flag.FlagSet) *options {
 	fs.StringVar(&o.gatewayURL, "gateway-url", env("DEVBOX_GATEWAY_URL", ""), "override the MCP/SandboxCredentials URL handed to daemons (DEVBOX_GATEWAY_URL)")
 	fs.StringVar(&o.jwksFile, "request-token-jwks-file", env("DEVBOX_REQUEST_TOKEN_JWKS_FILE", ""), "JWKS daemons validate devbox-request-token with (DEVBOX_REQUEST_TOKEN_JWKS_FILE; empty disables)")
 	fs.StringVar(&o.aiProxyURL, "ai-proxy-url", env("DEVBOX_AI_PROXY_URL", ""), "AI proxy base URL (DEVBOX_AI_PROXY_URL; default <console>/ext/ai)")
-	fs.StringVar(&o.workbenchMCP, "workbench-mcp-url", env("DEVBOX_WORKBENCH_MCP_URL", ""), "workbench MCP base URL, each instance gets <base>/<workbench-id> (DEVBOX_WORKBENCH_MCP_URL; default <console>/mcp/workbench)")
+	fs.StringVar(&o.workbenchMCP, "workbench-mcp-url", env("DEVBOX_WORKBENCH_MCP_URL", ""), "workbench MCP base URL, each instance gets <base>/<workbench-id> (DEVBOX_WORKBENCH_MCP_URL; default <console>/ext/mcp/workbench)")
 	fs.IntVar(&o.minIdle, "min-idle-tunnels", envInt("DEVBOX_MIN_IDLE_TUNNELS", tunnel.DefaultMinIdle), "idle KAS tunnels to keep open (DEVBOX_MIN_IDLE_TUNNELS)")
 	fs.StringVar(&o.logLevel, "log-level", env("DEVBOX_LOG_LEVEL", "info"), "debug, info, warn or error (DEVBOX_LOG_LEVEL)")
 	fs.BoolVar(&o.insecureEgress, "insecure-egress-listeners", envBool("DEVBOX_INSECURE_EGRESS_LISTENERS"), "serve the credential provider and ext_proc without mTLS; local development only")
+	fs.BoolVar(&o.directPRs, "allow-direct-pull-requests", envBool("DEVBOX_ALLOW_DIRECT_PULL_REQUESTS"), "let agents open pull requests through the SCM API (gh pr create) instead of refusing them in favour of the devbox MCP (DEVBOX_ALLOW_DIRECT_PULL_REQUESTS)")
 	fs.BoolVar(&o.warmNodes, "warm-nodes", envBoolOr("DEVBOX_WARM_NODES", true), "boot a throwaway actor of each template on new nodes so they pull its image before instances resume there (DEVBOX_WARM_NODES)")
 	fs.BoolVar(&o.showVersion, "version", false, "print the version and exit")
 	return o
@@ -212,7 +214,7 @@ func (o *options) resolve() error {
 		o.aiProxyURL = o.consoleURL + "/ext/ai"
 	}
 	if o.workbenchMCP == "" && o.consoleURL != "" {
-		o.workbenchMCP = o.consoleURL + "/mcp/workbench"
+		o.workbenchMCP = o.consoleURL + "/ext/mcp/workbench"
 	}
 	if o.gatewayHost == "" {
 		o.gatewayHost = "devbox-gateway." + o.podNamespace + ".svc"
@@ -357,15 +359,16 @@ func run(ctx context.Context, o *options, log logr.Logger) error {
 	// against the servicedns trust bundle as devbox-gateway.<ns>.svc and devbox-egress-authz.<ns>.svc, and require
 	// atenet-egress's pod-identity client certificate.
 	egressCfg := egress.Config{
-		CredentialProviderAddr: o.credProvider,
-		AuthzAddr:              o.extProc,
-		ServerBundleFile:       serving,
-		ClientCAFile:           filepath.Join(o.podIdentityDir, "trust-bundle.pem"),
-		AllowedClientSANs:      splitList(o.egressIDs),
-		InsecureSkipClientAuth: o.insecureEgress,
-		Gateway:                gatewayEP,
-		ActorJWTIssuer:         o.actorIssuer,
-		ActorJWTIssuerCAFile:   o.actorIssuerCA,
+		CredentialProviderAddr:  o.credProvider,
+		AuthzAddr:               o.extProc,
+		ServerBundleFile:        serving,
+		ClientCAFile:            filepath.Join(o.podIdentityDir, "trust-bundle.pem"),
+		AllowedClientSANs:       splitList(o.egressIDs),
+		InsecureSkipClientAuth:  o.insecureEgress,
+		Gateway:                 gatewayEP,
+		ActorJWTIssuer:          o.actorIssuer,
+		ActorJWTIssuerCAFile:    o.actorIssuerCA,
+		AllowDirectPullRequests: o.directPRs,
 	}
 	egressSvc, err := egress.New(egressCfg, egress.Deps{Ingest: ingest, Actors: resolver, Diffs: gw, Logger: log.WithName("egress")})
 	if err != nil {

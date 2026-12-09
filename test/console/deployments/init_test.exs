@@ -2,7 +2,7 @@ defmodule Console.Deployments.InitTest do
   use Console.DataCase, async: false
   use Mimic
   alias Console.Deployments.{Init, Git, Services, Settings}
-  alias Console.Schema.DeploymentSettings
+  alias Console.Schema.{AccessToken, DeploymentSettings}
 
   describe "#migrate_bedrock/0" do
     @legacy_proxy_ai %{
@@ -93,6 +93,146 @@ defmodule Console.Deployments.InitTest do
       assert unchanged.ai.vector_store.enabled
       assert unchanged.ai.graph.enabled
     end
+  end
+
+  describe "#rotate_console_token/0" do
+    test "on cloud, it rotates the controller's token in one go and rolls the controller onto it" do
+      %{bot: bot, svc: svc, old: [old1, old2]} = console_controller()
+      cloud(true)
+
+      assert {:ok, %{tokens_deleted: 2}} = Init.rotate_console_token()
+
+      [fresh] = Console.Repo.all(AccessToken.for_user(bot.id))
+      refute Enum.any?([old1, old2], & &1.token == fresh.token)
+      refute refetch(old1)
+      refute refetch(old2)
+
+      # the token and the rest of what was in the values, with the pod annotation added next to the existing ones
+      assert %{
+        "consoleUrl" => "https://console",
+        "tokenSecretRef" => %{"create" => true, "token" => token},
+        "controllerManager" => %{"podAnnotations" => %{"keep" => "me", "plural.sh/console-token-id" => id}, "replicas" => 1}
+      } = Jason.decode!(refetch(svc).helm.values)
+      assert token == fresh.token
+      assert id == fresh.id
+    end
+
+    test "it creates the pod annotations when the values have none" do
+      %{svc: svc, bot: bot} = console_controller(values: %{tokenSecretRef: %{create: true, token: "old"}})
+      cloud(true)
+
+      {:ok, _} = Init.rotate_console_token()
+
+      [fresh] = Console.Repo.all(AccessToken.for_user(bot.id))
+      assert %{"controllerManager" => %{"podAnnotations" => %{"plural.sh/console-token-id" => id}}} = Jason.decode!(refetch(svc).helm.values)
+      assert id == fresh.id
+    end
+
+    test "it reads and writes yaml values" do
+      %{svc: svc} = console_controller(values: "consoleUrl: https://console\ntokenSecretRef:\n  create: true\n  token: old\n")
+      cloud(true)
+
+      {:ok, _} = Init.rotate_console_token()
+
+      values = refetch(svc).helm.values
+      refute match?({:ok, _}, Jason.decode(values))
+      assert {:ok, %{"consoleUrl" => "https://console", "tokenSecretRef" => %{"token" => token}}} = Console.Utils.Yaml.decode(values)
+      refute token == "old"
+    end
+
+    test "it does nothing off cloud" do
+      %{bot: bot, svc: svc, old: old} = console_controller()
+      cloud(false)
+      before = refetch(svc).helm.values
+
+      assert {:ok, %{}} = Init.rotate_console_token()
+
+      assert Console.Repo.all(AccessToken.for_user(bot.id)) |> Enum.map(& &1.id) |> Enum.sort() == Enum.sort(Enum.map(old, & &1.id))
+      assert refetch(svc).helm.values == before
+    end
+
+    test "it is all or nothing: when the service can't be updated, no token is minted or deleted" do
+      %{bot: bot, svc: svc, old: old} = console_controller()
+      cloud(true)
+      before = refetch(svc).helm.values
+      expect(Services, :update_service, fn _, _ -> {:error, "boom"} end)
+
+      assert {:error, _} = Init.rotate_console_token()
+
+      assert Console.Repo.all(AccessToken.for_user(bot.id)) |> Enum.map(& &1.id) |> Enum.sort() == Enum.sort(Enum.map(old, & &1.id))
+      assert refetch(svc).helm.values == before
+    end
+
+    test "it errors when there's no console@plural.sh user" do
+      insert(:cluster, self: true)
+      cloud(true)
+
+      assert {:error, msg} = Init.rotate_console_token()
+      assert msg =~ "console@plural.sh"
+    end
+
+    test "it errors on cloud without the console-controller service, changing nothing" do
+      bot = insert(:user, email: "console@plural.sh", bot_name: "console")
+      insert(:cluster, self: true)
+      old = insert(:access_token, user: bot)
+      cloud(true)
+
+      assert {:error, msg} = Init.rotate_console_token()
+      assert msg =~ "console-controller"
+
+      assert Console.Repo.all(AccessToken.for_user(bot.id)) |> Enum.map(& &1.id) == [old.id]
+    end
+
+    test "it errors when the service's values don't carry a token, changing nothing" do
+      %{bot: bot, svc: svc, old: old} = console_controller(values: %{tokenSecretRef: %{create: false}})
+      cloud(true)
+      before = refetch(svc).helm.values
+
+      assert {:error, msg} = Init.rotate_console_token()
+      assert msg =~ "tokenSecretRef.token"
+
+      assert length(Console.Repo.all(AccessToken.for_user(bot.id))) == length(old)
+      assert refetch(svc).helm.values == before
+    end
+
+    test "it only touches the console@plural.sh bot's tokens" do
+      %{old: _} = console_controller()
+      cloud(true)
+      other = insert(:access_token, user: insert(:user))
+
+      {:ok, %{tokens_deleted: 2}} = Init.rotate_console_token()
+
+      assert refetch(other)
+    end
+  end
+
+  defp cloud(value) do
+    stub(Console, :conf, fn
+      :cloud -> value
+      key -> Application.get_env(:console, key, nil)
+    end)
+  end
+
+  defp console_controller(opts \\ []) do
+    bot = insert(:user, email: "console@plural.sh", bot_name: "console", roles: %{admin: true})
+    cluster = insert(:cluster, self: true)
+    git = insert(:git_repository, url: "https://github.com/pluralsh/console.git")
+
+    values = Keyword.get(opts, :values, %{
+      consoleUrl: "https://console",
+      tokenSecretRef: %{create: true, token: "old-token"},
+      controllerManager: %{replicas: 1, podAnnotations: %{keep: "me"}}
+    })
+
+    svc = insert(:service,
+      name: "console-controller",
+      namespace: "plrl-console",
+      cluster: cluster,
+      repository: git,
+      helm: %{chart: "controller", values: (if is_binary(values), do: values, else: Jason.encode!(values))}
+    )
+
+    %{bot: bot, svc: svc, old: insert_list(2, :access_token, user: bot)}
   end
 
   describe "#migrate_openai/0" do

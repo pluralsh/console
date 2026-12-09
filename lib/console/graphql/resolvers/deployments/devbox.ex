@@ -1,7 +1,7 @@
 defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
   use Console.GraphQl.Resolvers.Deployments.Base
   alias Console.Devboxes
-  alias Console.Devboxes.{AgentCredentials, Billing, Ingest, Threads, Workspace}
+  alias Console.Devboxes.{AgentCredentials, Billing, Ingest, Summary, Threads, Workspace}
   alias Console.WorkloadIdentity.Snippets
   alias Console.AI.Workbench.MCP.Toolset
   alias Console.Schema.{
@@ -210,6 +210,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
   def cancel_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.cancel_instance(id, user)
   def suspend_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.suspend_instance(id, user)
   def resume_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.resume_instance(id, user)
+  def summarize_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Summary.summarize_instance(id, user)
   def ping_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.ping_instance(id, user)
   def leave_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.leave_instance(id, user)
 
@@ -246,6 +247,12 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
 
   def import_devbox_thread(%{instance_id: id, attributes: attrs}, %{context: %{current_user: user}}),
     do: Threads.import_thread(attrs, id, user)
+
+  def import_agent_run_to_devbox(%{run_id: run_id, instance_id: instance_id}, %{context: %{current_user: user}}),
+    do: Threads.import_agent_run(run_id, instance_id, user)
+
+  def compatible_devbox_instances(%{agent: agent}, %{context: %{current_user: user}}),
+    do: Threads.compatible_instances(agent, user)
 
   def resume_devbox_thread(%{id: id}, %{context: %{current_user: user}}), do: Threads.resume_thread(id, user)
   def close_devbox_thread(%{id: id}, %{context: %{current_user: user}}), do: Threads.close_thread(id, user)
@@ -343,7 +350,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
   end
 
   def open_devbox_stream(%{instance_id: id, kind: kind} = args, %{context: %{current_user: user}}),
-    do: Workspace.open_stream(id, kind, Map.take(args, [:terminal_id, :port, :url]), user)
+    do: Workspace.open_stream(id, kind, Map.take(args, [:terminal_id, :port, :url, :cols, :rows]), user)
 
   def devbox_files(%{instance_id: id} = args, %{context: %{current_user: user}}),
     do: Workspace.list_files(id, args[:path], args, user)
@@ -353,6 +360,11 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
       do: {:ok, text_file(file)}
   end
 
+  # a whole raster image comes back as a data url the viewer can show; other binaries carry no content
+  @image_mime_types ~w(image/png image/jpeg image/gif image/webp)
+  defp text_file(%{binary: true, truncated: false, mime_type: mime, content: data} = file)
+       when mime in @image_mime_types and is_binary(data),
+    do: Map.merge(file, %{content: nil, data_url: "data:#{mime};base64,#{Base.encode64(data)}"})
   defp text_file(%{binary: true} = file), do: %{file | content: nil}
   defp text_file(%{content: content} = file) when is_binary(content) do
     case String.valid?(content) do

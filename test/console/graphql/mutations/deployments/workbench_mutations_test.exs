@@ -781,6 +781,53 @@ defmodule Console.GraphQl.Deployments.WorkbenchMutationsTest do
     end
   end
 
+  describe "approveWorkbenchMcpApproval" do
+    test "workbench writers can approve a pending MCP edit" do
+      user = insert(:user)
+      workbench = insert(:workbench, write_bindings: [%{user_id: user.id}])
+      {:ok, approval} = Console.AI.Workbench.MCP.Approvals.create(%{tool: "exec_k8s_pod"}, workbench, insert(:user))
+
+      {:ok, %{data: %{"approveWorkbenchMcpApproval" => approved}}} = run_query("""
+        mutation Approve($id: ID!) {
+          approveWorkbenchMcpApproval(id: $id) { id status approver { id } }
+        }
+      """, %{"id" => approval.id}, %{current_user: user})
+
+      assert approved["status"] == "APPROVED"
+      assert approved["approver"]["id"] == user.id
+    end
+
+    test "readers cannot approve" do
+      user = insert(:user)
+      workbench = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      {:ok, approval} = Console.AI.Workbench.MCP.Approvals.create(%{tool: "exec_k8s_pod"}, workbench, insert(:user))
+
+      {:ok, %{errors: [_ | _]}} = run_query("""
+        mutation Approve($id: ID!) {
+          approveWorkbenchMcpApproval(id: $id) { id }
+        }
+      """, %{"id" => approval.id}, %{current_user: user})
+
+      assert refetch(approval).status == :pending
+    end
+  end
+
+  describe "denyWorkbenchMcpApproval" do
+    test "workbench writers can deny a pending MCP edit" do
+      user = insert(:user)
+      workbench = insert(:workbench, write_bindings: [%{user_id: user.id}])
+      {:ok, approval} = Console.AI.Workbench.MCP.Approvals.create(%{tool: "exec_k8s_pod"}, workbench, insert(:user))
+
+      {:ok, %{data: %{"denyWorkbenchMcpApproval" => denied}}} = run_query("""
+        mutation Deny($id: ID!) {
+          denyWorkbenchMcpApproval(id: $id) { id status }
+        }
+      """, %{"id" => approval.id}, %{current_user: user})
+
+      assert denied["status"] == "DENIED"
+    end
+  end
+
   describe "approveWorkbenchJobActivity" do
     test "it approves and invokes a function activity" do
       user = insert(:user)

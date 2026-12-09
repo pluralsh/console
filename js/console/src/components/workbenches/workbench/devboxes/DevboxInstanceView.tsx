@@ -4,6 +4,7 @@ import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import {
   Delta,
+  DevboxAgentType,
   DevboxInstanceStatus,
   useDevboxInstanceIndexDeltaSubscription,
   useDevboxInstanceQuery,
@@ -29,6 +30,8 @@ import { mergePendingInteractions } from './devboxInteractions'
 import { mergeNewThreads } from './devboxThreadsCache'
 import { DevboxChangesViewer } from './DevboxChangesViewer'
 import { DevboxFileViewer } from './DevboxFileViewer'
+import { DevboxInstanceSummary } from './DevboxInstanceSummary'
+import { DevboxCrashNotice } from './DevboxCrashNotice'
 import { effectiveMaxDeferral, isInstanceLive } from './devboxIdle'
 import { DevboxInstanceHeader } from './DevboxInstanceHeader'
 import { DevboxNewSession } from './DevboxNewSession'
@@ -56,6 +59,9 @@ export function DevboxInstanceView({
   const positionParam = params.get(WORKBENCH_DEVBOX_POSITION_QUERY_PARAM)
   const position = positionParam ? Number(positionParam) : null
   const [importOpen, setImportOpen] = useState(false)
+  const [summaryOpen, setSummaryOpen] = useState(false)
+  const [newSessionAgent, setNewSessionAgent] =
+    useState<Nullable<DevboxAgentType>>(null)
 
   const query = useDevboxInstanceQuery({
     variables: { id: instanceId },
@@ -182,6 +188,8 @@ export function DevboxInstanceView({
     if (announcedPrs) refetchPullRequests()
   }, [announcedPrs, refetchPullRequests])
 
+  // replaces: a thread just started or imported takes the place of the new-session view, which back shouldn't
+  // return to
   const setParam = (key: string, value: Nullable<string>) =>
     setParams(
       (prev) => {
@@ -231,6 +239,8 @@ export function DevboxInstanceView({
   }
 
   const selected = selectedThread(instance.threads, threadParam)
+  // the agent being worked with: the open thread's, or the one picked for a new session
+  const currentAgent = selected ? selected.agent : newSessionAgent
   const maxDeferral = effectiveMaxDeferral(
     instance.devbox?.idlePolicy?.maxDeferral,
     workbenchData?.workbench?.configuration?.devbox?.maxDeferral
@@ -244,13 +254,26 @@ export function DevboxInstanceView({
         <HeaderBarSC>
           <DevboxInstanceHeader
             instance={instance}
+            agent={currentAgent}
             maxDeferralSeconds={maxDeferral}
             now={now}
             resuming={resuming}
             onResume={() => resume({ variables: { id: instance.id } })}
             onImportSession={() => setImportOpen(true)}
+            summaryOpen={summaryOpen}
+            onToggleSummary={() => setSummaryOpen((open) => !open)}
           />
         </HeaderBarSC>
+        {summaryOpen && (
+          <DevboxInstanceSummary
+            instance={instance}
+            onClose={() => setSummaryOpen(false)}
+          />
+        )}
+        <DevboxCrashNotice
+          key={instance.id}
+          instance={instance}
+        />
         {live && browserInMain && instance.devbox?.browser ? (
           <DevboxBrowserView
             instanceId={instanceId}
@@ -340,6 +363,7 @@ export function DevboxInstanceView({
                 <DevboxNewSession
                   instance={instance}
                   onStarted={selectThread}
+                  onAgentChange={setNewSessionAgent}
                 />
               )}
             </ConversationSC>

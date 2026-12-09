@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/cgroup"
 )
 
 // Resources is what the box's processes get, as seen from inside it. Zero means unknown.
@@ -17,6 +19,9 @@ type Resources struct {
 	// Memory and Disk are bytes; Disk is the size of the filesystem holding the home directory.
 	Memory uint64
 	Disk   uint64
+	// MemoryCap is the memory.max of the workload cgroup agents, terminals and Docker run in (package cgroup), or 0
+	// when the box has no cap.
+	MemoryCap uint64
 }
 
 // DetectResources reads the box's CPU and memory limits (cgroup v2, else the machine's) and its home disk's size.
@@ -24,14 +29,15 @@ func DetectResources(home string) Resources {
 	return detectResources("/sys/fs/cgroup", "/proc", home)
 }
 
-func detectResources(cgroup, proc, home string) Resources {
+func detectResources(root, proc, home string) Resources {
 	res := Resources{CPUs: float64(runtime.NumCPU()), Memory: memTotal(proc)}
-	if q := cgroupCPUs(cgroup); q > 0 && q < res.CPUs {
+	if q := cgroupCPUs(root); q > 0 && q < res.CPUs {
 		res.CPUs = q
 	}
-	if l := cgroupUint(filepath.Join(cgroup, "memory.max")); l > 0 && (res.Memory == 0 || l < res.Memory) {
+	if l := cgroupUint(filepath.Join(root, "memory.max")); l > 0 && (res.Memory == 0 || l < res.Memory) {
 		res.Memory = l
 	}
+	res.MemoryCap = cgroupUint(cgroup.WorkloadMemoryMax(root))
 	var st syscall.Statfs_t
 	if home != "" && syscall.Statfs(home, &st) == nil {
 		res.Disk = uint64(st.Blocks) * uint64(st.Bsize)
@@ -107,9 +113,24 @@ func resourcesSection(res Resources) string {
 		have = strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
 	}
 	return "\n## Resources\n\nThis box has " + have + `. Fit heavy work to it: cap build and test parallelism at the CPU
-count, don't run several memory-hungry jobs at once, and check free space with ` + "`df -h ~`" + ` before large downloads or
-builds. If a task needs more than the box has, say so instead of letting it run out of memory or disk.
+count, and check free space with ` + "`df -h ~`" + ` before large downloads or builds.
+
+Memory is the limit that bites. Package installs, compilers, test suites with their databases and Docker builds can
+each take several GiB, so run them one at a time, not in parallel or together in the background, and check ` +
+		"`free -g`" + ` before starting another. ` + memoryConsequence(res) + `
+
+If a task needs more than the box has, say so instead of letting it run out of memory or disk.
 `
+}
+
+// memoryConsequence says what running out of memory does, which is what makes agents take the advice above seriously.
+func memoryConsequence(res Resources) string {
+	if res.MemoryCap > 0 {
+		return "Everything you start shares a " + size(res.MemoryCap, 1) + " memory cap: past it the kernel kills the " +
+			"largest process (you'll see `Killed`, or exit code 137). Run it again on its own, with less parallelism."
+	}
+	return "Running out of memory kills the whole box and restores it from its last snapshot: running work, " +
+		"background jobs and unanswered questions are lost."
 }
 
 // size formats bytes in GiB (MiB below 1 GiB) with up to decimals places.
