@@ -591,7 +591,7 @@ function ResumeInstance({ instanceId }: { instanceId: string }) {
     onError: (e) => popToast({ content: e.message, severity: 'danger' }),
   })
   return (
-    <WorkbenchEmptyState
+    <ComposerEmptyStateSC
       inset={false}
       message="Instance is suspended"
       description="Resume it to send a prompt."
@@ -604,7 +604,7 @@ function ResumeInstance({ instanceId }: { instanceId: string }) {
       >
         Resume
       </Button>
-    </WorkbenchEmptyState>
+    </ComposerEmptyStateSC>
   )
 }
 
@@ -623,7 +623,7 @@ function ResumeSession({
     onError: (e) => popToast({ content: e.message, severity: 'danger' }),
   })
   return (
-    <WorkbenchEmptyState
+    <ComposerEmptyStateSC
       inset={false}
       message="This session is closed"
       description={
@@ -642,9 +642,13 @@ function ResumeSession({
           Resume session
         </Button>
       )}
-    </WorkbenchEmptyState>
+    </ComposerEmptyStateSC>
   )
 }
+
+// sits where the composer goes, so it keeps its content height instead of
+// growing into the transcript like a full-view empty state
+const ComposerEmptyStateSC = styled(WorkbenchEmptyState)({ flex: 'none' })
 
 const ComposerStackSC = styled.div({
   display: 'flex',
