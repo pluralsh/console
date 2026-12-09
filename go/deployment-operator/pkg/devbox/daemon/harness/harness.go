@@ -234,6 +234,36 @@ func ProxyModel(t devboxv1.AgentType, model string) string {
 	return model
 }
 
+// ModelTier is the Claude tier a model ID names ("opus", "sonnet" or "haiku"), or "".
+func ModelTier(model string) string {
+	m := strings.ToLower(model)
+	for _, tier := range []string{"opus", "sonnet", "haiku"} {
+		if strings.Contains(m, tier) {
+			return tier
+		}
+	}
+	return ""
+}
+
+// SubscriptionModel is a model as the agent's own plan names it, for a box whose model came from the AI proxy:
+// Claude plans take Claude Code's tier aliases (anthropic/claude-sonnet-5-5 becomes sonnet), Codex plans bare model
+// IDs. "" leaves the plan's default, for a model it has no equivalent of.
+func SubscriptionModel(t devboxv1.AgentType, model string) string {
+	model = strings.TrimSpace(model)
+	switch t {
+	case devboxv1.AgentType_AGENT_TYPE_CLAUDE:
+		if model == "default" {
+			return model
+		}
+		return ModelTier(model)
+	case devboxv1.AgentType_AGENT_TYPE_CODEX:
+		if i := strings.LastIndex(model, "/"); i >= 0 {
+			return model[i+1:]
+		}
+	}
+	return model
+}
+
 // ModelIDs are the IDs an agent's picker may list a console model under, most specific first: the ID itself, a
 // bare model under the agent's proxy provider, the `plural/` provider OpenCode and Pi register the proxy models
 // under, and Gemini CLI's bare names.
@@ -280,6 +310,11 @@ func (c *Config) Spec(launch *devboxv1.AgentLaunch, endpoints *devboxv1.HarnessE
 	var proxyModels *devboxv1.ProxyModels
 	if !subscription && aiProxy != "" {
 		proxyModels = launch.GetProxyModels()
+	}
+	// a box started on the proxy keeps its model as the proxy names it, which the agent's own plan doesn't know
+	if subscription {
+		bootModel = SubscriptionModel(t, bootModel)
+		spec.BootModel = bootModel
 	}
 	// the box's model wins; otherwise the proxy's default, so harnesses never fall back to a model it doesn't serve
 	model := bootModel

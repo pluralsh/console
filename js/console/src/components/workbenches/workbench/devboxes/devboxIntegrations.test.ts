@@ -47,6 +47,29 @@ describe('toolIntegration', () => {
     })
   })
 
+  it('resolves workbench MCP calls as claude-agent-acp titles them', () => {
+    expect(
+      toolIntegration(
+        call({
+          title: 'plural-workbench: workbench_observability_metrics_prod-dd',
+          rawInput: { query: 'up' },
+        }),
+        index
+      )
+    ).toMatchObject({
+      type: WorkbenchToolType.Datadog,
+      workbenchToolId: 'wt-dd',
+      action: 'metrics',
+    })
+    // a title of the same shape from anything but the daemon's servers is just a title
+    expect(
+      toolIntegration(
+        call({ title: 'Task: github_gh_close_pull_request' }),
+        index
+      )
+    ).toBeNull()
+  })
+
   it('tells observability providers apart, which their names cannot', () => {
     expect(
       toolIntegration(

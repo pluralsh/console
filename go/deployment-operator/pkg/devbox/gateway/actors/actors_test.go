@@ -13,6 +13,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/actors"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/actors/actorstest"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/egress"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate/ateapi"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/zones"
 )
@@ -178,7 +179,7 @@ func TestResumeWaitsBrieflyForAWorkerWithRoom(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	c, fake := newClient(t)
-	ref := actors.Ref{Atespace: "rs-1", Name: "i-abc"}
+	ref := actors.Ref{Atespace: "rs-1", Name: substrate.WarmActorPrefix + "abc"}
 	if _, err := c.CreateActor(ctx, actors.Spec{Ref: ref, Template: "t"}); err != nil {
 		t.Fatal(err)
 	}
@@ -194,10 +195,42 @@ func TestResumeWaitsBrieflyForAWorkerWithRoom(t *testing.T) {
 	fake.SetState(ref.Atespace, ref.Name, ateapi.ActorState_ACTOR_STATE_SUSPENDED, "")
 	fake.FailResume, fake.FailResumeTimes = status.Error(codes.ResourceExhausted, "no worker that meets the constraints has room"), 0
 	if err := c.WithCapacityWait(30*time.Millisecond).Resume(ctx, ref); status.Code(err) != codes.ResourceExhausted {
-		t.Fatalf("resume with the pool full past the wait = %v", err)
+		t.Fatalf("resume of a warm actor with the pool full past the wait = %v", err)
 	}
 	if ctx.Err() != nil {
-		t.Fatal("resume kept waiting past the capacity wait")
+		t.Fatal("a warm actor's resume kept waiting past the capacity wait")
+	}
+}
+
+func TestResumeOfAnInstanceWithoutAZoneWaitsAsDemand(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, fake := newClient(t)
+	demand := &recordedDemand{}
+	c.WithDemand(demand).WithCapacityWait(time.Millisecond)
+	ref := actors.Ref{Atespace: "rs-1", Name: "i-abc"}
+	if _, err := c.CreateActor(ctx, actors.Spec{Ref: ref, Template: "t"}); err != nil {
+		t.Fatal(err)
+	}
+
+	fake.FailResume = status.Error(codes.ResourceExhausted, "no worker that meets the constraints has room")
+	fake.FailResumeTimes = 3
+	if err := c.Resume(ctx, ref); err != nil {
+		t.Fatalf("an instance's resume waits past the capacity wait for a worker: %v", err)
+	}
+	if len(demand.wants) == 0 || demand.wants[0] != "rs-1/i-abc@" {
+		t.Fatalf("demand wants = %v, want the instance recorded without a zone", demand.wants)
+	}
+	if !slices.Equal(demand.done, []string{"rs-1/i-abc"}) {
+		t.Fatalf("demand done = %v", demand.done)
+	}
+
+	fake.SetState(ref.Atespace, ref.Name, ateapi.ActorState_ACTOR_STATE_SUSPENDED, "")
+	fake.FailResume, fake.FailResumeTimes = status.Error(codes.ResourceExhausted, "no worker that meets the constraints has room"), 0
+	short, cancelShort := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancelShort()
+	if err := c.Resume(short, ref); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("an instance's resume out of time reports no capacity, got %v", err)
 	}
 }
 

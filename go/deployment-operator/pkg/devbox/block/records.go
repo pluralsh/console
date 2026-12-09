@@ -22,6 +22,9 @@ type VolumeRecord struct {
 	Seed   string            `json:"seed,omitempty"`
 	// Group is the StorageClass group whose largest size the disk grows to.
 	Group string `json:"group,omitempty"`
+	// RawDevice marks a volume Substrate uses as a block device: its disk's claim is in Block mode, and the node
+	// plugin maps it onto a block volume slot instead of mounting it.
+	RawDevice bool `json:"rawDevice,omitempty"`
 	// Golden marks the volume that claimed its seed; its disk becomes the seed when it's deleted.
 	Golden bool `json:"golden,omitempty"`
 	// SnapshotID is the seed snapshot the disk is created from.
@@ -59,6 +62,9 @@ type SeedRecord struct {
 	Name       string `json:"name"`
 	Claim      string `json:"claim,omitempty"`
 	SnapshotID string `json:"snapshotID,omitempty"`
+	// RawDevice is the claiming volume's. Kubernetes doesn't let a snapshot of a claim in one volume mode seed a
+	// claim in the other.
+	RawDevice bool `json:"rawDevice,omitempty"`
 }
 
 func (s *SeedRecord) captured() bool { return s != nil && s.SnapshotID != "" }

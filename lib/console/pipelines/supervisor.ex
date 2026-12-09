@@ -9,7 +9,8 @@ defmodule Console.Pipelines.Supervisor do
     SentinelRun,
     Observer,
     PullRequest,
-    Monitor
+    Monitor,
+    DevboxSummary
   }
 
   def start_link(init_arg) do
@@ -34,6 +35,7 @@ defmodule Console.Pipelines.Supervisor do
       Observer.Producer,
       Monitor.Producer,
       PullRequest.Producer,
+      DevboxSummary.Producer,
       {GlobalService.Pipeline, GlobalService.Producer},
       {BindingPolicy.Pipeline, BindingPolicy.Producer},
       {Stack.Pipeline, Stack.Producer},
@@ -49,6 +51,7 @@ defmodule Console.Pipelines.Supervisor do
       {Observer.Pipeline, Observer.Producer},
       {PullRequest.Pipeline, PullRequest.Producer},
       {Monitor.Pipeline, Monitor.Producer},
+      {DevboxSummary.Pipeline, DevboxSummary.Producer},
     ]
     Supervisor.init(children, strategy: :one_for_one, max_restarts: 15)
   end

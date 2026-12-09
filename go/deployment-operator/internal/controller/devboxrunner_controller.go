@@ -26,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -35,6 +36,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/internal/utils"
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/zones"
 )
 
 const (
@@ -725,7 +727,11 @@ func (r *DevboxRunnerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			return obj.GetLabels()[devboxGatewayManagedLabel] == stringTrue
 		}))).
 		// Nodes coming, going or relabelled can change the zones Block runners find; status heartbeats can't.
-		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.zoneChangedRunners), builder.WithPredicates(predicate.LabelChangedPredicate{}))
+		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.zoneChangedRunners), builder.WithPredicates(predicate.LabelChangedPredicate{})).
+		// An instance starting to wait for a worker scales up now rather than at the next 30s poll. Only a change in
+		// who waits counts: the gateway refreshes each entry's timestamp while it waits. The demand reads already
+		// go through the cached client, so this shares its ConfigMap informer.
+		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.allRunners), builder.WithPredicates(demandChangedPredicate()))
 
 	if r.WatchWorkerPools {
 		pool := &unstructured.Unstructured{}
@@ -733,6 +739,24 @@ func (r *DevboxRunnerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		b = b.Owns(pool)
 	}
 	return b.Complete(r)
+}
+
+// demandChangedPredicate passes zone demand ConfigMaps when they're created or the set of waiting actors changes.
+func demandChangedPredicate() predicate.Predicate {
+	isDemand := func(obj client.Object) bool { return obj.GetLabels()[zones.DemandLabel] == stringTrue }
+	return predicate.Funcs{
+		CreateFunc:  func(e event.CreateEvent) bool { return isDemand(e.Object) },
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			oldCM, ok1 := e.ObjectOld.(*corev1.ConfigMap)
+			newCM, ok2 := e.ObjectNew.(*corev1.ConfigMap)
+			if !ok1 || !ok2 || !isDemand(newCM) {
+				return false
+			}
+			return !lo.ElementsMatch(lo.Keys(oldCM.Data), lo.Keys(newCM.Data))
+		},
+	}
 }
 
 func (r *DevboxRunnerReconciler) allRunners(ctx context.Context, _ client.Object) []reconcile.Request {

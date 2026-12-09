@@ -284,7 +284,13 @@ func Changes(ctx context.Context, dir string, opts ChangesOptions) (*devboxv1.Re
 	if opts.IncludeDiff && len(tracked) > 0 {
 		patches = filePatches(ctx, dir, rev, pathspec, tracked)
 	}
+	seen := make(map[string]bool, len(tracked)+len(untracked))
 	for i, fc := range tracked {
+		// git can name a path twice, eg unmerged during a conflict
+		if seen[fc.GetPath()] {
+			continue
+		}
+		seen[fc.GetPath()] = true
 		if n, ok := counts[fc.GetPath()]; ok {
 			fc.Additions, fc.Deletions, fc.Binary = n.add, n.del, n.binary
 		}
@@ -295,6 +301,11 @@ func Changes(ctx context.Context, dir string, opts ChangesOptions) (*devboxv1.Re
 		rc.Files = append(rc.Files, fc)
 	}
 	for _, p := range untracked {
+		// a path dropped from the index but still on disk is both a deletion and untracked: one change, as git
+		// would commit it
+		if seen[p] {
+			continue
+		}
 		rc.Files = append(rc.Files, untrackedChange(dir, p, opts))
 	}
 	for _, f := range rc.Files {

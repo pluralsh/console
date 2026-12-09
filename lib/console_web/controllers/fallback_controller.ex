@@ -27,9 +27,25 @@ defmodule ConsoleWeb.FallbackController do
     |> json(%{error: err})
   end
 
-  def call(conn, {:error, _}) do
+  # anything else (e.g. a failed `plural pr template`, whose output says what went wrong) is described the way the
+  # GraphQL API describes it, rather than as "unknown error"
+  def call(conn, {:error, err}) do
     conn
     |> put_status(400)
-    |> json(%{error: "unknown error"})
+    |> json(%{error: describe(err)})
+  end
+
+  @ansi ~r/\e\[[0-9;]*[A-Za-z]/
+
+  defp describe(err) do
+    case Console.Middleware.ErrorHandler.message(err) do
+      msg when is_binary(msg) ->
+        case String.trim(Regex.replace(@ansi, msg, "")) do
+          "" -> "unknown error"
+          msg -> msg
+        end
+      %{message: msg} when is_binary(msg) -> msg
+      other -> to_string(other)
+    end
   end
 end

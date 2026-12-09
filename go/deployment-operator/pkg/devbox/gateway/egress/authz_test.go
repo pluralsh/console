@@ -2,6 +2,7 @@ package egress
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -266,6 +267,7 @@ func TestAuthzGitLabProjectIDResolutionWithBasicCredential(t *testing.T) {
 
 func TestAuthzObservesPullRequestCreation(t *testing.T) {
 	f := newAuthzFixture(t, testInstance())
+	f.srv.allowDirectPRs = true
 	var observed string
 	f.srv.onReport = func(_ *InstanceInfo, url string) { observed = url }
 
@@ -300,6 +302,7 @@ func TestAuthzObservesPullRequestCreation(t *testing.T) {
 
 func TestAuthzIgnoresFailedPullRequestCreation(t *testing.T) {
 	f := newAuthzFixture(t, testInstance())
+	f.srv.allowDirectPRs = true
 	f.process(t,
 		requestHeaders(devboxWorker, "POST", "api.github.com", "/repos/pluralsh/console/pulls"),
 		responseHeaders(":status", "422"),
@@ -319,5 +322,92 @@ func TestAuthzDeniedPullRequestIsNotObserved(t *testing.T) {
 	out := f.process(t, requestHeaders(devboxWorker, "POST", "api.github.com", "/repos/pluralsh/secret/pulls"))
 	if status, _ := verdict(out[0]); status != int(typev3.StatusCode_Forbidden) {
 		t.Fatalf("want 403, got %d", status)
+	}
+}
+
+func requestBody(body string) *extprocv3.ProcessingRequest {
+	return &extprocv3.ProcessingRequest{Request: &extprocv3.ProcessingRequest_RequestBody{
+		RequestBody: &extprocv3.HttpBody{Body: []byte(body), EndOfStream: true},
+	}}
+}
+
+// refusal checks a response is the 403 pointing at the devbox MCP, in the JSON CLIs print.
+func refusal(t *testing.T, r *extprocv3.ProcessingResponse) {
+	t.Helper()
+	ir := r.GetImmediateResponse()
+	if ir == nil || ir.GetStatus().GetCode() != typev3.StatusCode_Forbidden {
+		t.Fatalf("want a 403, got %+v", r)
+	}
+	var body struct {
+		Message string `json:"message"`
+		Errors  []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(ir.GetBody(), &body); err != nil {
+		t.Fatalf("body isn't JSON: %v", err)
+	}
+	if !strings.Contains(body.Message, "create_pull_request") || len(body.Errors) != 1 || body.Errors[0].Message != body.Message {
+		t.Fatalf("body doesn't point at the devbox MCP: %s", ir.GetBody())
+	}
+}
+
+func TestAuthzRefusesPullRequestsThroughTheAPI(t *testing.T) {
+	f := newAuthzFixture(t, testInstance())
+	for _, path := range []string{"/repos/pluralsh/console/pulls"} {
+		out := f.process(t, requestHeaders(devboxWorker, "POST", "api.github.com", path))
+		refusal(t, out[0])
+	}
+	out := f.process(t, requestHeaders(devboxWorker, "POST", "gitlab.example.com", "/api/v4/projects/team%2Fsvc/merge_requests"))
+	refusal(t, out[0])
+
+	// reading PRs is fine
+	out = f.process(t, requestHeaders(devboxWorker, "GET", "api.github.com", "/repos/pluralsh/console/pulls"))
+	if status, body := verdict(out[0]); status != 0 {
+		t.Fatalf("listing PRs: %d %q", status, body)
+	}
+
+	// the golden boot isn't an agent at work
+	golden := testInstance()
+	golden.Golden = true
+	out = newAuthzFixture(t, golden).process(t, requestHeaders(devboxWorker, "POST", "api.github.com", "/repos/pluralsh/console/pulls"))
+	if status, body := verdict(out[0]); status != 0 {
+		t.Fatalf("golden boot: %d %q", status, body)
+	}
+}
+
+func TestAuthzRefusesGraphQLPullRequestMutations(t *testing.T) {
+	info := testInstance()
+	// GraphQL is only reachable without an allowlist; with one it's refused outright
+	info.AllowedRepositories = nil
+	f := newAuthzFixture(t, info)
+
+	ghCreate := `{"query":"mutation PullRequestCreate($input:CreatePullRequestInput!){createPullRequest(input: $input){pullRequest{id,url}}}","variables":{"input":{"title":"x"}}}`
+	out := f.process(t, requestHeaders(devboxWorker, "POST", "api.github.com", "/graphql"), requestBody(ghCreate))
+	if mo := out[0].GetModeOverride(); mo.GetRequestBodyMode() != extprocfilterv3.ProcessingMode_BUFFERED_PARTIAL {
+		t.Fatalf("GraphQL should ask for its body, got %+v", mo)
+	}
+	refusal(t, out[1])
+
+	glCreate := `[{"query":"mutation { mergeRequestCreate(input: {projectPath: \"team/svc\", title: \"x\", sourceBranch: \"a\", targetBranch: \"main\"}) { mergeRequest { webUrl } } }"}]`
+	out = f.process(t, requestHeaders(devboxWorker, "POST", "gitlab.example.com", "/api/graphql"), requestBody(glCreate))
+	refusal(t, out[1])
+
+	// a body cut short at the buffer limit is matched as text
+	out = f.process(t, requestHeaders(devboxWorker, "POST", "api.github.com", "/graphql"), requestBody(ghCreate[:120]))
+	refusal(t, out[1])
+
+	// queries, even ones naming the mutation, pass
+	query := `{"query":"query { repository(owner:\"pluralsh\", name:\"console\") { pullRequests(first: 1) { nodes { title } } } }","variables":{"note":"createPullRequest("}}`
+	out = f.process(t, requestHeaders(devboxWorker, "POST", "api.github.com", "/graphql"), requestBody(query))
+	if out[1].GetRequestBody() == nil {
+		t.Fatalf("a query should pass, got %+v", out[1])
+	}
+
+	// with direct PRs allowed, the body isn't asked for
+	f.srv.allowDirectPRs = true
+	out = f.process(t, requestHeaders(devboxWorker, "POST", "api.github.com", "/graphql"))
+	if out[0].GetModeOverride() != nil {
+		t.Fatalf("unexpected mode override %+v", out[0].GetModeOverride())
 	}
 }

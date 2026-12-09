@@ -6,14 +6,16 @@ import {
   Code,
   Flex,
   FormField,
-  Input,
   ListBoxItem,
   Select,
   Switch,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
 import { ApolloError } from '@apollo/client'
+import { InputRevealer } from 'components/cd/providers/InputRevealer'
 import { GqlError } from 'components/utils/Alert'
+import { FileDrop, FileDropFile } from 'components/utils/FileDrop'
+import { FillLevelDiv } from 'components/utils/FillLevelDiv'
 import { Confirm } from 'components/utils/Confirm'
 import LoadingIndicator from 'components/utils/LoadingIndicator'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
@@ -35,12 +37,13 @@ import {
   AgentCredentialProvider,
   AgentCredentialStatus,
 } from 'generated/graphql'
-import { useState } from 'react'
+import { ReactNode, useState } from 'react'
 import { fromNow } from 'utils/datetime'
 import { PROFILE_BREADCRUMBS } from '../MyProfile'
 import {
   ACCESS_TOKEN_EXPIRY_DAYS,
   credentialWarning,
+  stripWhitespace,
   validateClaudeToken,
   validateCodexAccessToken,
   validateCodexAuthJson,
@@ -228,66 +231,95 @@ function useLink(api: AgentCredentialsApi) {
   return { link, saving, error }
 }
 
-function LinkClaude({ api }: { api: AgentCredentialsApi }) {
+type LinkFormProps = {
+  api: AgentCredentialsApi
+  /** called once the credential is linked and verified */
+  onLinked?: () => void
+  /** renders without its card and heading, eg inside a modal */
+  bare?: boolean
+}
+
+// the profile page's cards, or the form alone inside a modal
+function LinkFormFrame({
+  title,
+  bare,
+  children,
+}: {
+  title: string
+  bare?: boolean
+  children: ReactNode
+}) {
+  const body = (
+    <Flex
+      direction="column"
+      gap="medium"
+    >
+      {!bare && <Subtitle2H1>{title}</Subtitle2H1>}
+      {children}
+    </Flex>
+  )
+  return bare ? body : <Card css={{ padding: 24 }}>{body}</Card>
+}
+
+export function LinkClaude({ api, onLinked, bare }: LinkFormProps) {
   const [token, setToken] = useState('')
   const [touched, setTouched] = useState(false)
   const { link, saving, error } = useLink(api)
   const invalid = validateClaudeToken(token)
   return (
-    <Card css={{ padding: 24 }}>
-      <Flex
-        direction="column"
-        gap="medium"
+    <LinkFormFrame
+      title="Link Claude"
+      bare={bare}
+    >
+      <CaptionP $color="text-light">
+        Pro, Max, Team or Enterprise. On a machine with a browser, run this,
+        approve the sign-in, and copy the token it prints (it isn't saved
+        anywhere). It lasts a year and Anthropic can't revoke it. Linking again
+        replaces the stored token.
+      </CaptionP>
+      <Code language="sh">claude setup-token</Code>
+      <FormField
+        label="Token"
+        error={touched && !!invalid}
+        hint={touched ? (invalid ?? undefined) : undefined}
       >
-        <Subtitle2H1>Link Claude</Subtitle2H1>
-        <CaptionP $color="text-light">
-          Pro, Max, Team or Enterprise. On a machine with a browser, run this,
-          approve the sign-in, and copy the token it prints (it isn't saved
-          anywhere). It lasts a year and Anthropic can't revoke it. Linking
-          again replaces the stored token.
-        </CaptionP>
-        <Code language="sh">claude setup-token</Code>
-        <FormField
-          label="Token"
-          error={touched && !!invalid}
-          hint={touched ? (invalid ?? undefined) : undefined}
-        >
-          <Input
-            type="password"
-            autoComplete="off"
-            placeholder="sk-ant-oat01-…"
-            value={token}
-            onChange={(e) => setToken(e.currentTarget.value)}
-            onBlur={() => setTouched(true)}
-          />
-        </FormField>
-        {error && <CaptionP $color="text-danger">{error}</CaptionP>}
-        <Button
-          small
-          css={{ alignSelf: 'flex-start' }}
-          disabled={!!invalid}
-          loading={saving}
-          onClick={() =>
-            link(
-              {
-                kind: AgentCredentialKind.ClaudeOauthToken,
-                secret: token.trim(),
-              },
-              () => {
-                setToken('')
-                setTouched(false)
-              }
-            )
-          }
-        >
-          Save
-        </Button>
-      </Flex>
-    </Card>
+        {/* a terminal wraps the long token across lines, so a copy of it picks up newlines and spaces: they're
+              dropped as it's pasted, since tokens never contain whitespace */}
+        <InputRevealer
+          inputProps={{ autoComplete: 'off', spellCheck: false }}
+          placeholder="sk-ant-oat01-…"
+          value={token}
+          onChange={(e) => setToken(stripWhitespace(e.currentTarget.value))}
+          onBlur={() => setTouched(true)}
+        />
+      </FormField>
+      {error && <CaptionP $color="text-danger">{error}</CaptionP>}
+      <Button
+        small
+        css={{ alignSelf: 'flex-start' }}
+        disabled={!!invalid}
+        loading={saving}
+        onClick={() =>
+          link(
+            {
+              kind: AgentCredentialKind.ClaudeOauthToken,
+              secret: token,
+            },
+            () => {
+              setToken('')
+              setTouched(false)
+              onLinked?.()
+            }
+          )
+        }
+      >
+        Save
+      </Button>
+    </LinkFormFrame>
   )
 }
 
-function LinkChatGpt({ api }: { api: AgentCredentialsApi }) {
+export function LinkChatGpt({ api, onLinked, bare }: LinkFormProps) {
   const [mode, setMode] = useState<'auth_json' | 'access_token'>('auth_json')
   const [authJson, setAuthJson] =
     useState<Nullable<{ name: string; text: string }>>(null)
@@ -302,124 +334,143 @@ function LinkChatGpt({ api }: { api: AgentCredentialsApi }) {
       : validateCodexAccessToken(token)
 
   return (
-    <Card css={{ padding: 24 }}>
-      <Flex
-        direction="column"
-        gap="medium"
-      >
-        <Subtitle2H1>Link ChatGPT for Codex</Subtitle2H1>
-        <Flex gap="xsmall">
-          <Button
-            small
-            secondary={mode !== 'auth_json'}
-            onClick={() => setMode('auth_json')}
+    <LinkFormFrame
+      title="Link ChatGPT for Codex"
+      bare={bare}
+    >
+      <Flex gap="xsmall">
+        <Button
+          small
+          secondary={mode !== 'auth_json'}
+          onClick={() => setMode('auth_json')}
+        >
+          auth.json (Plus, Pro, Business)
+        </Button>
+        <Button
+          small
+          secondary={mode !== 'access_token'}
+          onClick={() => setMode('access_token')}
+        >
+          Access token (Enterprise)
+        </Button>
+      </Flex>
+      {mode === 'auth_json' ? (
+        <>
+          <Callout
+            severity="warning"
+            title="Use a dedicated login"
           >
-            auth.json (Plus, Pro, Business)
-          </Button>
-          <Button
-            small
-            secondary={mode !== 'access_token'}
-            onClick={() => setMode('access_token')}
-          >
-            Access token (Enterprise)
-          </Button>
-        </Flex>
-        {mode === 'auth_json' ? (
-          <>
-            <Callout
-              severity="warning"
-              title="Use a dedicated login"
-            >
-              Don't upload the auth.json your laptop uses. Refresh tokens
-              rotate, so a shared login signs one side out.
-            </Callout>
-            <Code language="sh">
-              {`export CODEX_HOME="$(mktemp -d)"
+            Don't upload the auth.json your laptop uses. Refresh tokens rotate,
+            so a shared login signs one side out.
+          </Callout>
+          <Code language="sh">
+            {`# a throwaway login folder in your home directory, so this login isn't your laptop's
+export CODEX_HOME="$HOME/codex-plural-login"
+mkdir -p "$CODEX_HOME"
 printf 'cli_auth_credentials_store = "file"\\n' > "$CODEX_HOME/config.toml"
-codex login   # or: codex login --device-auth
-# upload $CODEX_HOME/auth.json, then: rm -rf "$CODEX_HOME"`}
-            </Code>
-            <FormField
-              label="auth.json"
-              error={!!authJson && !!invalid}
-              hint={authJson ? (invalid ?? authJson.name) : undefined}
-            >
-              <input
-                type="file"
-                accept="application/json,.json"
-                aria-label="auth.json"
-                onChange={async (e) => {
-                  const file = e.currentTarget.files?.[0]
+codex login   # or: codex login --device-auth`}
+          </Code>
+          <CaptionP $color="text-light">
+            Then drop <b>codex-plural-login/auth.json</b> from your home folder
+            below (in Finder, ⌘⇧H opens your home folder). Once it's linked,
+            delete the folder: <code>rm -rf ~/codex-plural-login</code>
+          </CaptionP>
+          <FormField
+            label="auth.json"
+            error={!!authJson && !!invalid}
+            hint={authJson ? (invalid ?? undefined) : undefined}
+          >
+            <FillLevelDiv fillLevel={1}>
+              <FileDrop
+                accept={{ 'application/json': ['.json'] }}
+                multiple={false}
+                onDrop={async ([file]) =>
                   setAuthJson(
                     file ? { name: file.name, text: await file.text() } : null
                   )
+                }
+                messages={{
+                  default: 'Drop auth.json here, or click to choose it',
+                  reject: 'Upload the auth.json file Codex wrote',
                 }}
+                error={!!authJson && !!invalid}
+                files={
+                  !!authJson && [
+                    <FileDropFile
+                      key="file"
+                      label={authJson.name}
+                      onClear={() => setAuthJson(null)}
+                    />,
+                  ]
+                }
+              />
+            </FillLevelDiv>
+          </FormField>
+        </>
+      ) : (
+        <>
+          <CaptionP $color="text-light">
+            Once a workspace admin enables access tokens, create one at
+            chatgpt.com/admin/access-tokens and paste it with the expiry you
+            chose. Console warns before it expires.
+          </CaptionP>
+          <Flex gap="medium">
+            <FormField
+              label="Access token"
+              css={{ flex: 1 }}
+            >
+              <InputRevealer
+                inputProps={{ autoComplete: 'off', spellCheck: false }}
+                value={token}
+                onChange={(e) =>
+                  setToken(stripWhitespace(e.currentTarget.value))
+                }
               />
             </FormField>
-          </>
-        ) : (
-          <>
-            <CaptionP $color="text-light">
-              Once a workspace admin enables access tokens, create one at
-              chatgpt.com/admin/access-tokens and paste it with the expiry you
-              chose. Console warns before it expires.
-            </CaptionP>
-            <Flex gap="medium">
-              <FormField
-                label="Access token"
-                css={{ flex: 1 }}
+            <FormField label="Expires in">
+              <Select
+                selectedKey={`${expiryDays}`}
+                onSelectionChange={(k) => setExpiryDays(Number(k))}
               >
-                <Input
-                  type="password"
-                  autoComplete="off"
-                  value={token}
-                  onChange={(e) => setToken(e.currentTarget.value)}
-                />
-              </FormField>
-              <FormField label="Expires in">
-                <Select
-                  selectedKey={`${expiryDays}`}
-                  onSelectionChange={(k) => setExpiryDays(Number(k))}
-                >
-                  {ACCESS_TOKEN_EXPIRY_DAYS.map((d) => (
-                    <ListBoxItem
-                      key={`${d}`}
-                      label={`${d} days`}
-                    />
-                  ))}
-                </Select>
-              </FormField>
-            </Flex>
-          </>
-        )}
-        {error && <CaptionP $color="text-danger">{error}</CaptionP>}
-        <Button
-          small
-          css={{ alignSelf: 'flex-start' }}
-          disabled={!!invalid}
-          loading={saving}
-          onClick={() =>
-            link(
-              mode === 'auth_json'
-                ? {
-                    kind: AgentCredentialKind.CodexChatgptAuth,
-                    secret: authJson?.text ?? '',
-                  }
-                : {
-                    kind: AgentCredentialKind.CodexAccessToken,
-                    secret: token.trim(),
-                    expiresAt: dayjs().add(expiryDays, 'day').toISOString(),
-                  },
-              () => {
-                setAuthJson(null)
-                setToken('')
-              }
-            )
-          }
-        >
-          Save
-        </Button>
-      </Flex>
-    </Card>
+                {ACCESS_TOKEN_EXPIRY_DAYS.map((d) => (
+                  <ListBoxItem
+                    key={`${d}`}
+                    label={`${d} days`}
+                  />
+                ))}
+              </Select>
+            </FormField>
+          </Flex>
+        </>
+      )}
+      {error && <CaptionP $color="text-danger">{error}</CaptionP>}
+      <Button
+        small
+        css={{ alignSelf: 'flex-start' }}
+        disabled={!!invalid}
+        loading={saving}
+        onClick={() =>
+          link(
+            mode === 'auth_json'
+              ? {
+                  kind: AgentCredentialKind.CodexChatgptAuth,
+                  secret: authJson?.text ?? '',
+                }
+              : {
+                  kind: AgentCredentialKind.CodexAccessToken,
+                  secret: token,
+                  expiresAt: dayjs().add(expiryDays, 'day').toISOString(),
+                },
+            () => {
+              setAuthJson(null)
+              setToken('')
+              onLinked?.()
+            }
+          )
+        }
+      >
+        Save
+      </Button>
+    </LinkFormFrame>
   )
 }

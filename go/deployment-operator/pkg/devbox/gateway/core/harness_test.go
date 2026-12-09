@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -44,6 +45,7 @@ type fakeDaemon struct {
 	acks        []uint64
 	leases      []*devboxv1.SetInstanceLeasesRequest
 	prepares    []*devboxv1.PrepareSuspendRequest
+	seeds       []*devboxv1.SeedAgentSessionRequest
 	tokens      []string
 	targets     []string
 	timelines   []*devboxv1.GetTimelineRequest
@@ -218,6 +220,13 @@ func (d *fakeDaemon) SetLeases(_ context.Context, req *devboxv1.SetInstanceLease
 	return &devboxv1.SetInstanceLeasesResponse{Leases: req.GetLeases(), Idle: &devboxv1.IdleState{Idle: false}}, nil
 }
 
+func (d *fakeDaemon) SeedAgentSession(_ context.Context, req *devboxv1.SeedAgentSessionRequest) (*devboxv1.SeedAgentSessionResponse, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.seeds = append(d.seeds, req)
+	return &devboxv1.SeedAgentSessionResponse{SessionId: "seeded-1", Provider: "claude"}, nil
+}
+
 func (d *fakeDaemon) snapshot() (inits, prompts int, subs, acks []uint64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -281,6 +290,7 @@ type fakeIngest struct {
 	snapshots []*devboxv1.ReportSnapshotRequest
 	indexes   []*devboxv1.UpsertInstanceIndexRequest
 	deltas    []*devboxv1.Delta
+	pushes    int
 	creds     []*devboxv1.GetInstanceCredentialsRequest
 	updates   []*devboxv1.UpdateAgentCredentialRequest
 	heartbeat []*devboxv1.HeartbeatRequest
@@ -289,6 +299,13 @@ type fakeIngest struct {
 	// scmHosts answer SCM connection lookups (an SCM selector without host), one credential per host.
 	scmHosts   []string
 	scmLookups int
+	// refuseResets fails status reports that reset the index, as an unreachable console would.
+	refuseResets bool
+	// refuseReport, when set, fails the status reports it returns true for, as an unreachable console would.
+	refuseReport func(*devboxv1.ReportInstanceStatusRequest) bool
+	// holdResets, when set, holds each report that resets the index until it's closed, after sending on resetHeld.
+	holdResets chan struct{}
+	resetHeld  chan struct{}
 }
 
 func (f *fakeIngest) record(s string) {
@@ -314,7 +331,20 @@ func (f *fakeIngest) Heartbeat(_ context.Context, req *devboxv1.HeartbeatRequest
 
 func (f *fakeIngest) ReportInstanceStatus(_ context.Context, req *devboxv1.ReportInstanceStatusRequest, _ ...grpc.CallOption) (*devboxv1.ReportInstanceStatusResponse, error) {
 	f.mu.Lock()
+	hold, held := f.holdResets, f.resetHeld
+	f.mu.Unlock()
+	if hold != nil && req.GetIndexReset() {
+		held <- struct{}{}
+		<-hold
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.refuseResets && req.GetIndexReset() {
+		return nil, errors.New("console unavailable")
+	}
+	if f.refuseReport != nil && f.refuseReport(req) {
+		return nil, errors.New("console unavailable")
+	}
 	f.record("status:" + req.GetStatus().String())
 	f.statuses = append(f.statuses, req)
 	return &devboxv1.ReportInstanceStatusResponse{Status: req.GetStatus()}, nil
@@ -339,6 +369,7 @@ func (f *fakeIngest) PushInstanceDeltas(_ context.Context, req *devboxv1.PushIns
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.deltas = append(f.deltas, req.GetDeltas()...)
+	f.pushes++
 	return &devboxv1.PushInstanceDeltasResponse{}, nil
 }
 

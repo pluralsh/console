@@ -53,6 +53,10 @@ func NewRedisTracker(client rueidis.Client, agentKeyPrefix string, ownPrivateApi
 	}
 }
 
+func (t *RedisTracker) OwnPrivateApiUrl() string {
+	return t.ownPrivateApiUrl
+}
+
 func (t *RedisTracker) RegisterTunnel(ctx context.Context, ttl time.Duration, agentId int64) error {
 	b := t.tunnelsByAgentId.SetBuilder()
 	b.Set(agentId, ttl, t.kv(t.clock.Now().Add(ttl)))

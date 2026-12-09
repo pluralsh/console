@@ -182,6 +182,25 @@ defmodule Console.GraphQl.Deployments.DevboxMutationsTest do
     end
   end
 
+  describe "summarizeDevboxInstance" do
+    test "it writes the instance's summary" do
+      deployment_settings(ai: %{enabled: true, provider: :openai, openai: %{access_token: "key"}})
+      inst = owned_instance()
+      insert(:devbox_instance_session, instance: inst, title: "Fix the flaky ingest test")
+      expect(Console.AI.OpenAI, :tool_call, fn _, _, [Console.AI.Tools.DevboxSummary], _ ->
+        {:ok, [%Console.AI.Tool{name: "plural_devbox_summary", arguments: %{"summary" => "Fixing a flaky test.", "short_summary" => "Fixing a flaky test"}}]}
+      end)
+
+      {:ok, %{data: %{"summarizeDevboxInstance" => summarized}}} = run_query("""
+        mutation Summarize($id: ID!) { summarizeDevboxInstance(id: $id) { summary shortSummary summarizedAt } }
+      """, %{"id" => inst.id}, %{current_user: inst.user})
+
+      assert summarized["summary"] == "Fixing a flaky test."
+      assert summarized["shortSummary"] == "Fixing a flaky test"
+      assert summarized["summarizedAt"]
+    end
+  end
+
   describe "pingDevboxInstance" do
     test "it registers a viewer" do
       inst = owned_instance()
@@ -232,7 +251,7 @@ defmodule Console.GraphQl.Deployments.DevboxMutationsTest do
     test "it sends content blocks" do
       inst = owned_instance()
       thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
-      expect(Control.Test, :send_prompt, fn _, _, [%{"type" => "text", "text" => "a"}, %{"type" => "resource_link", "uri" => "file:///x"}], [] -> :ok end)
+      expect(Control.Test, :send_prompt, fn _, _, [%{"type" => "text", "text" => "a"}, %{"type" => "resource_link", "uri" => "file:///x"}], [], _ -> :ok end)
 
       {:ok, %{data: %{"promptDevboxThread" => %{"id" => id}}}} = run_query("""
         mutation Prompt($id: ID!, $content: [DevboxPromptBlockAttributes]) {
@@ -253,7 +272,7 @@ defmodule Console.GraphQl.Deployments.DevboxMutationsTest do
       path = Path.join(dir, "screen.png")
       File.write!(path, "png-bytes")
       upload = %Plug.Upload{path: path, filename: "screen.png", content_type: "image/png"}
-      expect(Control.Test, :send_prompt, fn _, _, [%{"type" => "text", "text" => "see"}], [att] ->
+      expect(Control.Test, :send_prompt, fn _, _, [%{"type" => "text", "text" => "see"}], [att], _ ->
         assert att == %{name: "screen.png", mime_type: "image/png", data: "png-bytes"}
         :ok
       end)

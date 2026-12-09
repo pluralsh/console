@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
@@ -37,6 +38,9 @@ func (c *Controller) ControllerPublishVolume(ctx context.Context, req *csi.Contr
 	}
 	if rec == nil {
 		return nil, status.Errorf(codes.NotFound, "volume %s doesn't exist", name)
+	}
+	if rawDevice([]*csi.VolumeCapability{req.GetVolumeCapability()}) != rec.RawDevice {
+		return nil, status.Errorf(codes.FailedPrecondition, "volume %s was created in the other volume mode", name)
 	}
 
 	if rec.DiskID != "" && rec.Node != "" && rec.Node != node {
@@ -82,7 +86,15 @@ func (c *Controller) ControllerPublishVolume(ctx context.Context, req *csi.Contr
 		}
 	}
 	c.Log.Info("attached volume", "volume", name, "disk", rec.DiskID, "node", node)
-	return &csi.ControllerPublishVolumeResponse{PublishContext: map[string]string{PublishContextSource: source}}, nil
+	return &csi.ControllerPublishVolumeResponse{PublishContext: map[string]string{
+		PublishContextSource: source,
+		PublishContextBlank:  strconv.FormatBool(createdBlank(rec)),
+	}}, nil
+}
+
+// createdBlank is whether the volume's disk was created empty: not from its seed's snapshot, nor moved through one.
+func createdBlank(rec *VolumeRecord) bool {
+	return rec.SnapshotID == "" && rec.Generation == 0
 }
 
 // ControllerUnpublishVolume releases the volume's disk from the node Substrate names or else the one it was last
@@ -277,7 +289,7 @@ func (c *Controller) createDisk(ctx context.Context, rec *VolumeRecord, node str
 		rec.CapacityBytes = max(rec.CapacityBytes, want)
 	}
 	disk := diskName(rec.Name, rec.Generation)
-	size, err := c.Disks.Create(ctx, disk, DiskSpec{CapacityBytes: rec.CapacityBytes, Params: rec.Params, Node: node, Snapshot: rec.SnapshotID})
+	size, err := c.Disks.Create(ctx, disk, DiskSpec{CapacityBytes: rec.CapacityBytes, Params: rec.Params, Node: node, Snapshot: rec.SnapshotID, RawDevice: rec.RawDevice})
 	if err != nil {
 		return err
 	}
@@ -352,7 +364,7 @@ func (c *Controller) move(ctx context.Context, rec *VolumeRecord, node string) e
 	}
 	generation := rec.Generation + 1
 	disk := diskName(rec.Name, generation)
-	size, err := c.Disks.Create(ctx, disk, DiskSpec{CapacityBytes: rec.CapacityBytes, Params: rec.Params, Node: node, Snapshot: rec.Move.Snapshot})
+	size, err := c.Disks.Create(ctx, disk, DiskSpec{CapacityBytes: rec.CapacityBytes, Params: rec.Params, Node: node, Snapshot: rec.Move.Snapshot, RawDevice: rec.RawDevice})
 	if err != nil {
 		return err
 	}

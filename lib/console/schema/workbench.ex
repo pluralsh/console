@@ -249,6 +249,20 @@ defmodule Console.Schema.Workbench do
   end
   def for_user(query, _), do: from(w in query, where: false)
 
+  def for_writer(query \\ __MODULE__, user)
+  def for_writer(query, %User{} = user) do
+    Rbac.globally_writable(query, user, fn query, id, groups ->
+      from(w in query,
+        join: p in assoc(w, :project),
+        left_join: b in PolicyBinding,
+          on: b.policy_id == w.write_policy_id or b.policy_id == p.write_policy_id,
+        where: b.user_id == ^id or b.group_id in ^groups,
+        distinct: true
+      )
+    end)
+  end
+  def for_writer(query, _), do: from(w in query, where: false)
+
   @valid ~w(name description system_prompt project_id repository_id agent_runtime_id bot_user_id)a
 
   def changeset(model, attrs \\ %{}) do

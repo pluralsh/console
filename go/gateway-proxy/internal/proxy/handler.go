@@ -9,8 +9,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,14 +21,6 @@ const (
 	defaultMaxRequestBytes  = 64 << 20
 	defaultMaxResponseBytes = 64 << 20
 )
-
-// passthroughHeaders are gateway response headers forwarded to clients.
-var passthroughHeaders = []string{
-	"X-RateLimit-Limit",
-	"X-RateLimit-Remaining",
-	"X-RateLimit-Reset",
-	"Retry-After",
-}
 
 type Options struct {
 	APIKey  string
@@ -351,15 +345,23 @@ func transportError(ctx context.Context, err error) *APIError {
 
 func writeError(w http.ResponseWriter, e *APIError, upstream http.Header) {
 	copyHeaders(w.Header(), upstream)
+	// Gateways like Kong only report when to retry through their own headers (X-Ai-Ratelimit-*),
+	// so translate those into a standard Retry-After that clients already honor.
+	if isRetryableStatus(e.Status) && w.Header().Get("Retry-After") == "" {
+		if d, ok := retryAfter(upstream, time.Now()); ok {
+			w.Header().Set("Retry-After", strconv.FormatInt(int64(math.Ceil(d.Seconds())), 10))
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(e.Status)
 	_ = json.NewEncoder(w).Encode(e.body())
 }
 
+// copyHeaders forwards the gateway's rate limit headers to the client.
 func copyHeaders(dst, src http.Header) {
-	for _, key := range passthroughHeaders {
-		if v := src.Get(key); v != "" {
-			dst.Set(key, v)
+	for key, values := range src {
+		if isRateLimitHeader(key) && len(values) > 0 {
+			dst[key] = append([]string(nil), values...)
 		}
 	}
 }

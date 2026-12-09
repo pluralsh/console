@@ -33,6 +33,8 @@ binfile = fn p ->
 end
 
 config :console,
+  # never flush buffered ai usage to the real plural api from tests
+  ai_billing_interval: :timer.hours(24),
   workspace_root: secrets_path,
   service_account_domain: "srv.plural.sh",
   git_url: "git@github.com:michaeljguarino/forge-installations.git",
@@ -567,3 +569,8 @@ config :opensearch,
   aws_region: "us-east-1"
 
 config :console, public_dashboard_rate_limit: 3
+
+# workbench MCP approvals: keep a devbox call's inline wait and the outcome handoff short
+config :console,
+  mcp_approval_window: 1_000,
+  mcp_approval_handoff: 200

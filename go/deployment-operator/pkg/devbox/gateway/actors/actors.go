@@ -316,9 +316,16 @@ func transient(s ateapi.ActorState) bool {
 
 // Resume resumes an actor, first finishing a suspend that was interrupted and reverting a crashed actor to its
 // last snapshot. It returns once Substrate accepted the resume; WaitState waits for RUNNING. When no worker has
-// room it keeps trying for capacityWait, which outlasts a warm actor holding a pool's last slot. An actor pinned to
-// a zone instead waits until ctx ends, recorded as demand so the autoscaler starts a worker in that zone.
+// room, an instance waits until ctx ends, recorded as demand (in its zone, when pinned to one) so the autoscaler
+// starts a worker for it; giving up sooner only left the retry to whoever asked next, a viewer ping or a click,
+// while the autoscaler never saw the shortfall. A warm actor keeps trying for capacityWait, which outlasts another
+// warm actor holding a pool's last slot.
 func (c *Client) Resume(ctx context.Context, ref Ref) error {
+	return c.ResumeReverting(ctx, ref, nil)
+}
+
+// ResumeReverting is Resume calling beforeRevert, when not nil, each time before it reverts the actor.
+func (c *Client) ResumeReverting(ctx context.Context, ref Ref, beforeRevert func()) error {
 	var full time.Time
 	var exhausted error
 	zone, waiting := "", false
@@ -343,12 +350,15 @@ func (c *Client) Resume(ctx context.Context, ref Ref) error {
 					zone = zones.OfActor(a)
 				}
 			}
-			if zone != "" && c.demand != nil {
+			// an instance waiting for room is demand the autoscaler can't see otherwise, zoned or not; a warm actor
+			// isn't (the autoscaler ignores those too), and gives up after capacityWait rather than hold a boot
+			instance := !substrate.IsWarmActor(ref.Name)
+			if instance && c.demand != nil {
 				if derr := c.demand.Want(ctx, ref.Atespace, ref.Name, zone); derr == nil {
 					waiting = true
 				}
 			}
-			if zone != "" || time.Since(full) < c.capacityWait {
+			if instance || time.Since(full) < c.capacityWait {
 				return false, status.Error(codes.Aborted, err.Error())
 			}
 			return false, err
@@ -373,6 +383,9 @@ func (c *Client) Resume(ctx context.Context, ref Ref) error {
 			return false, again
 		case st == ateapi.ActorState_ACTOR_STATE_CRASHED, st == ateapi.ActorState_ACTOR_STATE_REVERTING:
 			// a revert that died midway (its node's atelet unreachable, say) stays REVERTING until it's re-entered
+			if beforeRevert != nil {
+				beforeRevert()
+			}
 			if rerr := c.Revert(ctx, ref); rerr != nil && !Retryable(rerr) {
 				return false, rerr
 			}

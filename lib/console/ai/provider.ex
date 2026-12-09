@@ -5,7 +5,7 @@ defmodule Console.AI.Provider do
   alias Console.Deployments.Settings
   alias Console.Schema.{DeploymentSettings, DeploymentSettings.AI}
   alias Console.AI.Provider.Base
-  alias Console.AI.{OpenAI, Anthropic, Ollama, Azure, Bedrock, Vertex, XAI, Nexus, Tool}
+  alias Console.AI.{OpenAI, Anthropic, Ollama, Azure, Bedrock, Vertex, XAI, Nexus, Tool, Billing}
   alias ReqLLM.Context
 
   @type sender :: :system | :user | :assistant
@@ -110,7 +110,7 @@ defmodule Console.AI.Provider do
 
   def proxy() do
     settings = Settings.cached()
-    with {:ok, %mod{} = client} <- client(settings),
+    with {:ok, %mod{} = client} <- client(settings, :default),
       do: mod.proxy(client)
   end
 
@@ -182,7 +182,10 @@ defmodule Console.AI.Provider do
     end
   end
 
-  def external_errors(), do: Process.put({__MODULE__, :simple_errors}, false)
+  def external_errors() do
+    Console.AI.RateLimit.enable()
+    Process.put({__MODULE__, :simple_errors}, false)
+  end
 
   defp embedding_client(%DeploymentSettings{ai: %AI{embedding_provider: p}} = settings) when not is_nil(p),
     do: client(put_in(settings.ai.provider, p))
@@ -192,11 +195,19 @@ defmodule Console.AI.Provider do
     do: client(put_in(settings.ai.provider, p))
   defp tool_client(settings), do: client(settings)
 
-  defp client(settings, :tool), do: tool_client(settings)
-  defp client(settings, :embedding), do: embedding_client(settings)
-  defp client(settings, provider) when provider in @providers,
+  # every llm call resolves its client here, so it's where Plural Cloud usage cutoffs are enforced.  Only clients
+  # spending Plural's tokens are refused, so a customer's own credentials keep working while cut off.
+  defp client(settings, which) do
+    with {:ok, client} <- select_client(settings, which),
+         :ok <- Billing.allowed(client),
+      do: {:ok, client}
+  end
+
+  defp select_client(settings, :tool), do: tool_client(settings)
+  defp select_client(settings, :embedding), do: embedding_client(settings)
+  defp select_client(settings, provider) when provider in @providers,
     do: client(put_in(settings.ai.provider, provider))
-  defp client(settings, _), do: client(settings)
+  defp select_client(settings, _), do: client(settings)
 
   defp client(%DeploymentSettings{ai: %AI{enabled: true, provider: :openai, openai: %{} = openai}}),
     do: {:ok, OpenAI.new(openai)}

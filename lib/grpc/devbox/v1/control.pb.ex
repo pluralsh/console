@@ -263,6 +263,9 @@ defmodule Devbox.V1.CreateThreadRequest do
   field :worktree_repos, 8, repeated: true, type: :string, json_name: "worktreeRepos"
   field :created_by, 9, type: Devbox.V1.Principal, json_name: "createdBy"
   field :resume_if_suspended, 10, type: :bool, json_name: "resumeIfSuspended"
+  field :background, 11, type: :bool
+  field :prompt, 12, repeated: true, type: Devbox.V1.ContentBlock
+  field :prompt_id, 13, type: :string, json_name: "promptId"
 end
 
 defmodule Devbox.V1.ThreadResponse do
@@ -274,6 +277,8 @@ defmodule Devbox.V1.ThreadResponse do
     syntax: :proto3
 
   field :session, 1, type: Devbox.V1.Session
+  field :background, 2, type: :bool
+  field :prompt_accepted, 3, type: :bool, json_name: "promptAccepted"
 end
 
 defmodule Devbox.V1.ListThreadsRequest do
@@ -314,6 +319,34 @@ defmodule Devbox.V1.ImportThreadRequest do
   field :agent_session_id, 4, type: :string, json_name: "agentSessionId"
   field :imported_by, 5, type: Devbox.V1.Principal, json_name: "importedBy"
   field :resume_if_suspended, 6, type: :bool, json_name: "resumeIfSuspended"
+  field :cwd, 7, type: :string
+end
+
+defmodule Devbox.V1.SeedAgentSessionRequest do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.SeedAgentSessionRequest",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :instance_id, 1, type: :string, json_name: "instanceId"
+  field :agent, 2, type: Devbox.V1.AgentType, enum: true
+  field :session_url, 3, type: :string, json_name: "sessionUrl"
+  field :cwd, 4, type: :string
+  field :session_archive, 5, type: :bytes, json_name: "sessionArchive"
+end
+
+defmodule Devbox.V1.SeedAgentSessionResponse do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.SeedAgentSessionResponse",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :session_id, 1, type: :string, json_name: "sessionId"
+  field :provider, 2, type: :string
 end
 
 defmodule Devbox.V1.ResumeThreadRequest do
@@ -712,6 +745,8 @@ defmodule Devbox.V1.Control.Service do
   rpc :ListThreads, Devbox.V1.ListThreadsRequest, Devbox.V1.ListThreadsResponse
 
   rpc :ImportThread, Devbox.V1.ImportThreadRequest, Devbox.V1.ThreadResponse
+
+  rpc :SeedAgentSession, Devbox.V1.SeedAgentSessionRequest, Devbox.V1.SeedAgentSessionResponse
 
   rpc :ResumeThread, Devbox.V1.ResumeThreadRequest, Devbox.V1.ThreadResponse
 

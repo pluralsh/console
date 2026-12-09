@@ -2,7 +2,8 @@
 #
 # ghcr.io/pluralsh/devbox-block: the CSI driver behind block storage devbox
 # homes (cmd/devbox-block): its controller, its node plugin and the anchor pods
-# that keep disks attached, so the image is just the binary. Build context:
+# that keep disks attached, plus blkid, mkfs.ext4 and resize2fs for block-mode
+# homes, which the node plugin checks, formats and grows itself. Build context:
 # ./go (pulling from dhi.io needs `docker login dhi.io`)
 #
 #   docker build -f deployment-operator/dockerfiles/devbox/block.Dockerfile go
@@ -11,7 +12,8 @@
 # formatted home. The controller and anchor pods override the user.
 
 ARG GO_IMAGE=dhi.io/golang:1.27.3-alpine3.23-dev
-ARG RUNTIME_IMAGE=dhi.io/alpine-base:3.23
+# A -dev variant: the runtime needs apk for e2fsprogs.
+ARG RUNTIME_IMAGE=dhi.io/alpine-base:3.23-dev
 
 FROM --platform=${BUILDPLATFORM} ${GO_IMAGE} AS driver-build
 
@@ -41,6 +43,9 @@ RUN --mount=type=cache,target=/root/.cache/go-build,id=devbox-block-${TARGETARCH
 FROM ${RUNTIME_IMAGE}
 
 ARG VERSION=dev
+
+# hadolint ignore=DL3018
+RUN apk add --no-cache blkid e2fsprogs e2fsprogs-extra
 
 COPY --from=driver-build /out/devbox-block /devbox-block
 

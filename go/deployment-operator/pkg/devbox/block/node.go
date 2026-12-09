@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -44,7 +45,13 @@ type Node struct {
 	PollInterval time.Duration
 	// PrepareHome readies a staged home for its owner. Defaults to PrepareHome.
 	PrepareHome func(root string, owner Owner) error
-	Log         logr.Logger
+	// Raw serves block volumes through the node's block volume slots. Nil refuses them.
+	Raw RawDevices
+	// DevRoot is where the node's /dev is mounted, with the slots' device nodes.
+	DevRoot string
+	Log     logr.Logger
+
+	rawMu sync.Mutex
 }
 
 func (n *Node) NodeGetCapabilities(context.Context, *csi.NodeGetCapabilitiesRequest) (*csi.NodeGetCapabilitiesResponse, error) {
@@ -68,13 +75,17 @@ func (n *Node) NodeStageVolume(ctx context.Context, req *csi.NodeStageVolumeRequ
 	if err != nil {
 		return nil, err
 	}
-	source, err := n.source(req.GetPublishContext()[PublishContextSource])
-	if err != nil {
-		return nil, status.Errorf(codes.FailedPrecondition, "volume %s: %v", id, err)
-	}
 	owner, err := parseOwner(req.GetVolumeContext())
 	if err != nil {
 		return nil, err
+	}
+	if req.GetVolumeCapability().GetBlock() != nil {
+		pc := req.GetPublishContext()
+		return n.stageRaw(ctx, id, staging, pc[PublishContextSource], parseOrigin(pc[PublishContextBlank]), owner)
+	}
+	source, err := n.source(req.GetPublishContext()[PublishContextSource])
+	if err != nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "volume %s: %v", id, err)
 	}
 	mounted, err := n.Mounter.IsMounted(staging)
 	if err != nil {
@@ -110,6 +121,11 @@ func (n *Node) NodeUnstageVolume(_ context.Context, req *csi.NodeUnstageVolumeRe
 	if err != nil {
 		return nil, err
 	}
+	if staged, err := readRawStage(staging); err != nil {
+		return nil, status.Errorf(codes.Internal, "reading the stage of volume %s: %v", req.GetVolumeId(), err)
+	} else if staged != nil {
+		return n.unstageRaw(req.GetVolumeId(), staging, staged)
+	}
 	mounted, err := n.Mounter.IsMounted(staging)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "checking staging path %s: %v", staging, err)
@@ -140,6 +156,9 @@ func (n *Node) NodePublishVolume(_ context.Context, req *csi.NodePublishVolumeRe
 		return nil, status.Errorf(codes.Internal, "checking target path %s: %v", target, err)
 	} else if mounted {
 		return &csi.NodePublishVolumeResponse{}, nil
+	}
+	if req.GetVolumeCapability().GetBlock() != nil {
+		return n.publishRaw(req.GetVolumeId(), staging, target)
 	}
 	if ok, err := n.Mounter.IsMounted(staging); err != nil {
 		return nil, status.Errorf(codes.Internal, "checking staging path %s: %v", staging, err)

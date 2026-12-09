@@ -7,6 +7,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -21,8 +22,10 @@ import (
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/acp"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/cgroup"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/harness"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/internal/clock"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/internal/fsutil"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/proc"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/transcript"
 )
@@ -70,6 +73,8 @@ type Options struct {
 	Launcher   Launcher
 	// Supervisor runs the harness processes.
 	Supervisor *proc.Supervisor
+	// Workload is the capped cgroup harness processes start in, with every command they run (nil: uncapped).
+	Workload   *cgroup.Placement
 	Clock      clock.Clock
 	Log        *slog.Logger
 	MaxRunning int
@@ -131,6 +136,13 @@ type Manager struct {
 	dirty        bool
 	// unwritten are settled revisions not yet in the transcript; timelines merge them in until the next flush.
 	unwritten map[entityRef]*devboxv1.AcpEntity
+	// inflight are revisions taken from unwritten that a Flush is writing outside mu; timelines merge them in too.
+	inflight map[entityRef]*devboxv1.AcpEntity
+	// ioMu serializes Flush's writes (transcript and thread state) so they land in order, without holding mu over
+	// disk I/O and state encoding. Lock order: ioMu, then mu; never wait on ioMu while holding mu.
+	ioMu sync.Mutex
+	// flushNow asks the background flusher to write now rather than at its next tick.
+	flushNow chan struct{}
 	// stream names this run's numbering of seqs, each session's last Delta.seq.
 	stream string
 	seqs   map[string]uint64
@@ -171,7 +183,7 @@ func New(opts Options) *Manager {
 		launches: map[devboxv1.AgentType]*devboxv1.AgentLaunch{}, conns: map[devboxv1.AgentType]*agentConn{},
 		starting: map[devboxv1.AgentType]chan struct{}{}, threads: map[string]*thread{}, sessions: map[string]*session{},
 		creating: map[string]int{}, interactions: map[string]*interaction{}, unwritten: map[entityRef]*devboxv1.AcpEntity{},
-		stream: uuid.NewString(), seqs: map[string]uint64{},
+		stream: uuid.NewString(), seqs: map[string]uint64{}, flushNow: make(chan struct{}, 1),
 	}
 }
 
@@ -203,8 +215,34 @@ func (m *Manager) Start() error {
 	if err := m.load(); err != nil {
 		return err
 	}
+	m.recoverStarts()
 	go m.background()
 	return nil
+}
+
+// recoverStarts picks up threads whose background start a restart interrupted: one with prompts queued starts
+// again, others report the interruption and start on their next prompt or resume.
+func (m *Manager) recoverStarts() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.threads {
+		if t.session != nil || !t.open() {
+			continue
+		}
+		t.start = &startSpec{cwd: m.resolveCwd(t.cwd), repos: t.worktrees, model: t.model, autonomy: t.autonomy}
+		if t.autonomy == devboxv1.Autonomy_AUTONOMY_UNSPECIFIED {
+			t.start.autonomy = m.autonomyDefaultLocked()
+		}
+		if len(t.worktrees) > 0 {
+			t.start.cwd = m.opts.Home
+		}
+		if len(t.queue) > 0 {
+			m.beginStartLocked(t)
+		} else {
+			t.startErr = errors.New("the box restarted before this thread's session started; send a prompt to start it")
+			t.dirty, m.dirty = true, true
+		}
+	}
 }
 
 // Stop stops every agent connection.
@@ -235,6 +273,8 @@ func (m *Manager) background() {
 			m.settleQuiet()
 		case <-flush.C():
 			m.Flush()
+		case <-m.flushNow:
+			m.Flush()
 		}
 	}
 }
@@ -263,20 +303,97 @@ func (m *Manager) emitConditionLocked(typ, severity, msg string, active bool) {
 	}}})
 }
 
-// Flush writes settled entities to the transcript, emits dirty session rows and the instance aggregate, and
-// persists thread state.
+// Flush emits dirty session rows and the instance aggregate, then writes settled entities to the transcript and
+// persists thread state. The writes run outside mu, so prompts and agent updates don't wait on the disk.
 func (m *Manager) Flush() {
+	m.ioMu.Lock()
+	defer m.ioMu.Unlock()
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.flushLocked()
+	m.emitRowsLocked()
+	w := m.takeWritesLocked()
+	m.mu.Unlock()
+	m.write(w)
 }
 
+// flushLocked emits dirty rows and the aggregate now, and has the background flusher write them out.
 func (m *Manager) flushLocked() {
-	if m.opts.MemoryCurrent != nil && !m.opts.MemoryCurrent() {
+	m.emitRowsLocked()
+	if len(m.unwritten) > 0 || m.dirty {
+		select {
+		case m.flushNow <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (m *Manager) memoryCurrent() bool {
+	return m.opts.MemoryCurrent == nil || m.opts.MemoryCurrent()
+}
+
+// pendingWrites are what one Flush writes outside mu.
+type pendingWrites struct {
+	entities []*devboxv1.AcpEntity
+	state    []byte
+}
+
+// takeWritesLocked moves unwritten entities to inflight and encodes thread state if it changed. Requires ioMu.
+func (m *Manager) takeWritesLocked() pendingWrites {
+	var w pendingWrites
+	if !m.memoryCurrent() {
+		return w
+	}
+	if len(m.unwritten) > 0 {
+		w.entities = make([]*devboxv1.AcpEntity, 0, len(m.unwritten))
+		for _, e := range m.unwritten {
+			w.entities = append(w.entities, e)
+		}
+		m.inflight, m.unwritten = m.unwritten, map[entityRef]*devboxv1.AcpEntity{}
+	}
+	if m.dirty && m.opts.StateDir != "" {
+		data, err := m.encodeStateLocked()
+		if err != nil {
+			m.log.Error("persist threads", "err", err)
+		} else {
+			m.dirty = false
+			w.state = data
+		}
+	}
+	return w
+}
+
+// write performs a Flush's writes. Requires ioMu, not mu.
+func (m *Manager) write(w pendingWrites) {
+	if len(w.entities) > 0 {
+		// Stop's final flush runs after the manager's context is cancelled.
+		err := m.opts.Transcript.Append(context.WithoutCancel(m.ctx), w.entities)
+		m.mu.Lock()
+		if err != nil {
+			m.log.Error("writing transcript", "entities", len(w.entities), "err", err)
+			// retried next flush; a newer revision taken meanwhile wins
+			for k, e := range m.inflight {
+				if _, ok := m.unwritten[k]; !ok {
+					m.unwritten[k] = e
+				}
+			}
+		}
+		m.inflight = nil
+		m.mu.Unlock()
+	}
+	if w.state != nil {
+		if err := fsutil.WriteFileAtomic(m.statePath(), w.state, 0o600); err != nil {
+			m.log.Error("persist threads", "err", err)
+			m.mu.Lock()
+			m.dirty = true
+			m.mu.Unlock()
+		}
+	}
+}
+
+func (m *Manager) emitRowsLocked() {
+	if !m.memoryCurrent() {
 		return
 	}
 	now := m.clock.Now()
-	m.writeTranscriptLocked()
 	// Revisions and entity positions must stay monotonic across restarts, so a flush that moves them persists.
 	// Rows go dirty whenever their session gains an entity, so this covers positions too.
 	for _, t := range m.threads {
@@ -310,12 +427,6 @@ func (m *Manager) flushLocked() {
 		m.dirty = true
 		agg.Revision = m.aggRevision
 		m.emitLocked(&devboxv1.DaemonEvent{Event: &devboxv1.DaemonEvent_Aggregate{Aggregate: agg}})
-	}
-	if m.dirty {
-		m.dirty = false
-		if err := m.saveLocked(); err != nil {
-			m.log.Error("persist threads", "err", err)
-		}
 	}
 }
 
@@ -406,8 +517,23 @@ func (m *Manager) threadRowLocked(t *thread) *devboxv1.Session {
 	}
 	if s := t.session; s != nil {
 		fillSessionRow(row, s)
+	} else {
+		row.Foreground = startingForeground(t, m.clock.Now())
 	}
 	return row
+}
+
+// startingForeground is the foreground of a thread with no session yet: running while it starts with prompts
+// queued, idle otherwise, with the error of a start that failed.
+func startingForeground(t *thread, now time.Time) *devboxv1.ForegroundState {
+	fg := &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, UpdatedAt: timestamppb.New(now)}
+	switch {
+	case t.starting && len(t.queue) > 0:
+		fg.State = devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING
+	case t.startErr != nil:
+		fg.StopReason, fg.Error = stopReasonError, agentErrorOf(t.startErr)
+	}
+	return fg
 }
 
 func (m *Manager) subagentRowLocked(s *session) *devboxv1.Session {

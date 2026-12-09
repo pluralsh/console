@@ -6,15 +6,16 @@ defmodule Console.AI.Workbench.MCP.Toolset do
   `Console.AI.Workbench.Tools` covers everything derived from a `WorkbenchTool`, and the rest
   are builtins gated on the workbench's configuration and scoped to the acting user.
 
-  Deliberately omits subagent machinery (results, skills, scratchpads, codemode, history),
-  function tools, which are only safe behind `FunctionCall`'s approval flow, MCP-proxied tools,
+  Deliberately omits subagent machinery (results, skills, scratchpads, codemode, history), MCP-proxied tools,
   whose clients are started by the agent loop, and anything whose authorization scope derives from
-  a job's flow.
+  a job's flow.  Function tools and kubernetes actions are only safe behind an approval, so they're left out unless
+  asked for with `:edits`, and then come from `Console.AI.Workbench.MCP.Edits`, which gates every call on one.
   """
   import Console.AI.Workbench.Subagents.Base, only: [if_vector_store_enabled: 1]
   alias Console.Repo
   alias Console.AI.Tool
   alias Console.AI.Workbench.Tools
+  alias Console.AI.Workbench.MCP.Edits
   alias Console.AI.Workbench.MCP.Toolset.Classify
   alias Console.AI.Tools.Agent.{ServiceComponent, Stack}
   alias Console.AI.Tools.Workbench.DescribeComponent
@@ -35,6 +36,8 @@ defmodule Console.AI.Workbench.MCP.Toolset do
   }
   alias Console.AI.Tools.Workbench.Infrastructure.Manifests
   alias Console.AI.Tools.Workbench.Observability.Plrl
+  alias Console.AI.Tools.Workbench.Filesystem, as: FileTools
+  alias Console.Deployments.Policies
   alias Console.Schema.{User, Workbench, WorkbenchTool}
 
   @type filter :: :all | {:names, [binary]} | {:categories, [atom]}
@@ -51,6 +54,7 @@ defmodule Console.AI.Workbench.MCP.Toolset do
   Supported options:
 
     * `:readonly` - drop mutating tools, defaults to `true`
+    * `:edits` - add the approval-gated edit tools from `Console.AI.Workbench.MCP.Edits`, defaults to `false`
   """
   @spec tools(Workbench.t, User.t, keyword) :: [term]
   def tools(%Workbench{} = bench, %User{} = user, opts \\ []) do
@@ -63,6 +67,8 @@ defmodule Console.AI.Workbench.MCP.Toolset do
     |> Enum.concat(builtins(bench, user))
     |> Enum.uniq_by(&Tool.name/1)
     |> readonly(Keyword.get(opts, :readonly, true))
+    |> file_writes(bench, user)
+    |> edits(bench, user, Keyword.get(opts, :edits, false))
   end
 
   @doc """
@@ -141,6 +147,7 @@ defmodule Console.AI.Workbench.MCP.Toolset do
     |> Enum.concat(vuln_tools(bench, user))
     |> Enum.concat(plrl_log_tools(bench, user))
     |> Enum.concat(plrl_metric_tools(bench))
+    |> Enum.concat(file_reads(bench, user))
   end
 
   defp cluster_tools(%Workbench{configuration: %{infrastructure: %{services: true}}}, %User{} = user) do
@@ -193,6 +200,36 @@ defmodule Console.AI.Workbench.MCP.Toolset do
   defp plrl_metric_tools(%Workbench{configuration: %{observability: %{metrics: true}}}),
     do: [Plrl.Metrics, Plrl.MetricsSearch, Plrl.MetricsLabelSearch]
   defp plrl_metric_tools(_), do: []
+
+  defp file_reads(%Workbench{} = bench, %User{} = user) do
+    [
+      %FileTools.List{workbench: bench, user: user},
+      %FileTools.Stat{workbench: bench, user: user},
+      %FileTools.Read{workbench: bench, user: user},
+      %FileTools.Glob{workbench: bench, user: user},
+      %FileTools.Grep{workbench: bench, user: user}
+    ]
+  end
+
+  # writes stay out of the readonly filter so a read-only MCP session does not gain every mutating
+  # tool. they are added back only for a user who can write this workbench, and each tool checks again.
+  defp file_writes(tools, %Workbench{} = bench, %User{} = user) do
+    case Policies.allow(bench, user, :write) do
+      {:ok, _} ->
+        writes = [
+          %FileTools.Write{workbench: bench, user: user},
+          %FileTools.Mkdir{workbench: bench, user: user},
+          %FileTools.Move{workbench: bench, user: user},
+          %FileTools.Delete{workbench: bench, user: user}
+        ]
+        Enum.uniq_by(tools ++ writes, &Tool.name/1)
+      _ -> tools
+    end
+  end
+
+  defp edits(tools, %Workbench{} = bench, %User{} = user, true),
+    do: Enum.uniq_by(tools ++ Edits.tools(bench, user), &Tool.name/1)
+  defp edits(tools, _, _, _), do: tools
 
   defp readonly(tools, true), do: Enum.filter(tools, &Classify.readonly?/1)
   defp readonly(tools, _), do: tools

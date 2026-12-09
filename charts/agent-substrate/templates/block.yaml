@@ -279,7 +279,9 @@ spec:
 # One per devbox node, scheduled like atelet so no other node pays for it. The
 # provider mounts each home's disk for its anchor pod under the kubelet's
 # directory; this plugin bind-mounts that mount to atelet's staging and target
-# paths, and gives a freshly formatted home to its owner.
+# paths, and gives a freshly formatted home to its owner. Block-mode homes are
+# linked as devices instead, mapped onto a device-mapper slot and published as
+# the slot's device node.
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -372,7 +374,21 @@ spec:
               mountPropagation: HostToContainer
             - name: plugin-dir
               mountPath: /csi
+            # Block volumes are mapped onto the node's device-mapper slots,
+            # whose /dev/dm-N nodes appear after the container starts.
+            - name: dev
+              mountPath: /dev
+              mountPropagation: HostToContainer
+            # Where block-mode homes are mounted while they're prepared.
+            - name: tmp
+              mountPath: /tmp
       volumes:
+        - name: dev
+          hostPath:
+            path: /dev
+            type: Directory
+        - name: tmp
+          emptyDir: {}
         - name: ate-base
           hostPath:
             path: /var/lib/ate

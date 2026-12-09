@@ -2,6 +2,9 @@ package agents
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -98,6 +101,9 @@ func (m *Manager) applyUpdateLocked(c *agentConn, sid string, update acp.Object)
 			if m.applyEntityLocked(s, ch) {
 				m.markDirtyLocked(s)
 			}
+			if ch.EntityType == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL {
+				m.metaTerminalLocked(s, ch.EntityID, update)
+			}
 			if ch.EntityType == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL && ch.Complete {
 				m.spawnerDoneLocked(s, ch.EntityID)
 			}
@@ -122,6 +128,17 @@ func (m *Manager) applyUpdateLocked(c *agentConn, sid string, update acp.Object)
 var (
 	inferredTurnQuiet = 30 * time.Second
 	inferredTurnMax   = 30 * time.Minute
+)
+
+// Backstops for async task ends that never arrive, which otherwise leave a thread running and the box awake for good:
+// claude-agent-acp drops a session's tasks unannounced when it replaces the session's Claude Code process, and Claude
+// Code reports no end for a Monitor that times out. asyncTaskMax is how long a task may go unreported, well past the
+// Claude Code limits on a background command (2h) and a Monitor (1h); a real command still busy past it keeps the box
+// awake through its CPU use. autonomousTurnQuiet is how long a turn the agent started itself may go without an update
+// in its session or subagents before it counts as ended.
+var (
+	asyncTaskMax        = 3 * time.Hour
+	autonomousTurnQuiet = 30 * time.Minute
 )
 
 // agentStartsTurnLocked is whether an update is a v1 agent starting a turn of its own on a thread's session: the
@@ -221,6 +238,7 @@ func (m *Manager) markDirtyLocked(s *session) {
 // applyEntityLocked applies a chunk or patch and reports whether it started a new entity (which changes the
 // session's entity count).
 func (m *Manager) applyEntityLocked(s *session, ch acp.Change) bool {
+	m.externalizeImagesLocked(&ch)
 	now := m.clock.Now()
 	e, created := s.store.Apply(ch, now)
 	op := devboxv1.DeltaOp_DELTA_OP_PATCH
@@ -280,6 +298,74 @@ func (m *Manager) settleQuiet() {
 			(quiet >= inferredTurnQuiet && len(s.inferredTools) == 0 || quiet >= inferredTurnMax) {
 			m.endInferredTurnLocked(s, "end_turn")
 		}
+		m.expireAgentWorkLocked(s, now)
+	}
+}
+
+// expireAgentWorkLocked drops the async tasks and the autonomous turn of s whose end never came (see asyncTaskMax).
+func (m *Manager) expireAgentWorkLocked(s *session, now time.Time) {
+	expired := false
+	for id, seen := range s.taskSeen {
+		if now.Sub(seen) < asyncTaskMax {
+			continue
+		}
+		m.log.Warn("background task reported no end; dropping it", "session", s.id, "task", id, "label", s.tasks[id])
+		delete(s.tasks, id)
+		delete(s.taskSeen, id)
+		expired = true
+	}
+	if expired {
+		m.markDirtyLocked(s)
+		m.busyChanged()
+	}
+	if s.autonomousTurn != "" && now.Sub(m.lastActivityTreeLocked(s)) >= autonomousTurnQuiet {
+		m.log.Warn("agent-started turn reported no end; ending it", "session", s.id, "task", s.autonomousTurn)
+		s.autonomousTurn = ""
+		m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE,
+			StopReason: "end_turn", UpdatedAt: timestamppb.New(now)})
+	}
+}
+
+// lastActivityTreeLocked is the last activity of s or any of its subagents.
+func (m *Manager) lastActivityTreeLocked(s *session) time.Time {
+	return m.lastActivityBelowLocked(s, len(m.sessions))
+}
+
+func (m *Manager) lastActivityBelowLocked(s *session, depth int) time.Time {
+	last := s.lastActivity
+	if depth <= 0 {
+		return last
+	}
+	for _, child := range m.childrenLocked(s.id) {
+		if t := m.lastActivityBelowLocked(child, depth-1); t.After(last) {
+			last = t
+		}
+	}
+	return last
+}
+
+// dropAgentWorkLocked forgets the work the agent ran for s and its subagents once no agent process runs it any more
+// (the process exited, or the thread closed): background tasks, and turns the agent started on its own or without
+// announcing. The rows go out again so console stops showing the thread running.
+func (m *Manager) dropAgentWorkLocked(s *session, stop string) {
+	if s.autonomousTurn != "" {
+		m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE,
+			StopReason: stop, UpdatedAt: timestamppb.New(m.clock.Now())})
+	}
+	s.tasks, s.taskSeen, s.autonomousTurn = nil, nil, ""
+	m.endInferredTurnLocked(s, stop)
+	m.markDirtyLocked(s)
+	m.busyChanged()
+}
+
+// dropTreeWorkLocked is dropAgentWorkLocked for s and its subagents.
+func (m *Manager) dropTreeWorkLocked(s *session, stop string, depth int) {
+	m.dropAgentWorkLocked(s, stop)
+	if depth <= 0 {
+		return
+	}
+	for _, child := range m.childrenLocked(s.id) {
+		m.dropTreeWorkLocked(child, stop, depth-1)
 	}
 }
 
@@ -385,7 +471,7 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 			stop := "end_turn"
 			switch state {
 			case acp.StatusFailed:
-				stop = "error"
+				stop = stopReasonError
 			case "stopped":
 				stop = "cancelled"
 			}
@@ -395,11 +481,21 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 	}
 	if acp.AsyncTaskEnded(state) {
 		delete(s.tasks, id)
+		delete(s.taskSeen, id)
 		m.markDirtyLocked(s)
 		m.busyChanged()
 		return
 	}
-	if _, ok := s.tasks[id]; ok || !spawned {
+	_, known := s.tasks[id]
+	if !known && !spawned {
+		return
+	}
+	// a running update proves the task alive (see asyncTaskMax)
+	if s.taskSeen == nil {
+		s.taskSeen = map[string]time.Time{}
+	}
+	s.taskSeen[id] = m.clock.Now()
+	if known {
 		return
 	}
 	label := acp.Str(p, "description")
@@ -537,4 +633,56 @@ func mergeConfigOptions(cur []*cfgOption, reported []any) []*cfgOption {
 		}
 	}
 	return out
+}
+
+// ImagesDir is where inline images in agent updates are saved, under the home: the transcript links them (see
+// acp.ExternalizeImages) rather than carrying their bytes.
+const ImagesDir = ".devbox/images"
+
+// externalizeImagesLocked moves a change's inline images out to files under ImagesDir, from both the entity patch
+// and the live delta's payload, and writes them off the lock: a home that hangs mustn't hold up every session.
+func (m *Manager) externalizeImagesLocked(ch *acp.Change) {
+	if m.opts.Home == "" {
+		return
+	}
+	dir := filepath.Join(m.opts.Home, ImagesDir)
+	saved := acp.ExternalizeImages(ch.Patch, dir)
+	saved = append(saved, acp.ExternalizeImages(ch.Payload, dir)...)
+	if len(saved) == 0 {
+		return
+	}
+	go func() {
+		if err := saveImages(dir, saved); err != nil {
+			m.log.Warn("save transcript images", "err", err)
+		}
+	}()
+}
+
+// saveImages writes images not already there, each named by its content's hash, through a temp file so a reader
+// never sees one half written.
+func saveImages(dir string, images []acp.SavedImage) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for _, img := range images {
+		path := filepath.Join(dir, img.Name)
+		if _, err := os.Stat(path); err == nil {
+			continue
+		}
+		tmp, err := os.CreateTemp(dir, ".tmp-*")
+		if err != nil {
+			return err
+		}
+		_, werr := tmp.Write(img.Data)
+		cerr := tmp.Close()
+		if werr != nil || cerr != nil {
+			_ = os.Remove(tmp.Name())
+			return errors.Join(werr, cerr)
+		}
+		if err := os.Rename(tmp.Name(), path); err != nil {
+			_ = os.Remove(tmp.Name())
+			return err
+		}
+	}
+	return nil
 }

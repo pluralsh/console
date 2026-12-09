@@ -158,9 +158,12 @@ def extract_table_data(compatibility_by_minor, chart_releases):
             continue
 
         minor = _minor_key(app_version)
-        kube_version = compatibility_by_minor.get(minor)
-        if not kube_version and parsed >= MIN_EXACT_MINOR:
+        # Since Kubernetes 1.12 the CA minor version tracks the Kubernetes minor
+        # version exactly, so the README table is only needed for older releases.
+        if parsed >= MIN_EXACT_MINOR:
             kube_version = minor
+        else:
+            kube_version = compatibility_by_minor.get(minor)
         if not kube_version:
             continue
 

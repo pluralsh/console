@@ -94,13 +94,35 @@ func newApiServer(log *zap.Logger, cfg *kascfg.ConfigurationFile, tp trace.Trace
 	}, nil
 }
 
+// devboxMaxMessage is the devbox listener's message limit, 0 without devboxes configured.
+func devboxMaxMessage(cfg *kascfg.ConfigurationFile) int {
+	if cfg.Devbox == nil || cfg.Devbox.Listen == nil {
+		return 0
+	}
+	return int(cfg.Devbox.Listen.MaxMessageSize)
+}
+
 // devboxMessageSize lets Control calls (prompts with attachments) be as large as the devbox listener forwards them.
 func devboxMessageSize(cfg *kascfg.ConfigurationFile) []grpc.ServerOption {
-	if cfg.Devbox == nil || cfg.Devbox.Listen == nil || cfg.Devbox.Listen.MaxMessageSize == 0 {
+	return devboxServerMessageSize(devboxMaxMessage(cfg))
+}
+
+// devboxServerMessageSize sizes a server on a devbox Control call's path to n (none for 0).
+func devboxServerMessageSize(n int) []grpc.ServerOption {
+	if n == 0 {
 		return nil
 	}
-	n := int(cfg.Devbox.Listen.MaxMessageSize)
 	return []grpc.ServerOption{grpc.MaxRecvMsgSize(n), grpc.MaxSendMsgSize(n)}
+}
+
+// devboxCallMessageSize sizes a client connection on a devbox Control call's path to n (none for 0). Every hop
+// between console and a gateway tunnel (the in-memory routing connection, other kas replicas) carries the call and
+// its response, and a hop left at grpc-go's 4 MiB default refused a 12 MiB transcript page.
+func devboxCallMessageSize(n int) []grpc.DialOption {
+	if n == 0 {
+		return nil
+	}
+	return []grpc.DialOption{grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(n), grpc.MaxCallSendMsgSize(n))}
 }
 
 func (s *apiServer) Start(stage stager.Stage) {

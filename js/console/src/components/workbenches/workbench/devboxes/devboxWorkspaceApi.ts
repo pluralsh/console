@@ -39,6 +39,9 @@ export type DevboxOpenStreamOptions = {
   terminalId?: Nullable<string>
   // vnc: open this url in the instance's browser
   url?: string
+  // terminal: a new terminal's size, so its shell starts at the client's width
+  cols?: number
+  rows?: number
 }
 
 export type DevboxFileEntry = {
@@ -55,6 +58,8 @@ export type DevboxFileContent = {
   sha256?: Nullable<string>
   binary?: Nullable<boolean>
   truncated?: Nullable<boolean>
+  // a whole png, jpeg, gif or webp image, to show
+  dataUrl?: Nullable<string>
 }
 
 export type DevboxChangedFile = {
@@ -124,7 +129,7 @@ export function createWorkspaceApi(
     brief: true,
   })
   return {
-    openStream: async ({ kind, port, terminalId, url }) => {
+    openStream: async ({ kind, port, terminalId, url, cols, rows }) => {
       const { data } = await client.mutate<
         OpenDevboxStreamMutation,
         OpenDevboxStreamMutationVariables
@@ -136,6 +141,8 @@ export function createWorkspaceApi(
           port,
           terminalId,
           url,
+          cols,
+          rows,
         },
       })
       const stream = data?.openDevboxStream
@@ -188,6 +195,7 @@ export function createWorkspaceApi(
         sha256: file.sha256,
         binary: file.binary,
         truncated: file.truncated,
+        dataUrl: file.dataUrl,
       }
     },
     writeFile: async (path, content, expectedSha256) => {
