@@ -10,7 +10,7 @@ import {
   Input,
   ListBoxItem,
   Modal,
-  PlayIcon,
+  PlayFilledIcon,
   Tooltip,
   TrashCanIcon,
   WarningIcon,
@@ -126,7 +126,7 @@ const ACTION_ICONS: Record<DevboxThreadAction, ReactNode> = {
   rename: <EditIcon size={ICON_FRAME_ICON_SIZE.small} />,
   fork: <GitForkIcon size={ICON_FRAME_ICON_SIZE.small} />,
   close: <CloseIcon size={ICON_FRAME_ICON_SIZE.small} />,
-  resume: <PlayIcon size={ICON_FRAME_ICON_SIZE.small} />,
+  resume: <PlayFilledIcon size={ICON_FRAME_ICON_SIZE.small} />,
   delete: (
     <TrashCanIcon
       size={ICON_FRAME_ICON_SIZE.small}

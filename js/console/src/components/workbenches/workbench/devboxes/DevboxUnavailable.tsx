@@ -1,4 +1,4 @@
-import { Button, EmptyState, PlayIcon } from '@pluralsh/design-system'
+import { Button, EmptyState, PlayFilledIcon } from '@pluralsh/design-system'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import {
   DevboxInstanceStatus,
@@ -60,7 +60,7 @@ export function DevboxNotRunning({
         <Button
           small
           secondary
-          startIcon={<PlayIcon />}
+          startIcon={<PlayFilledIcon />}
           loading={loading}
           onClick={() => resume()}
         >

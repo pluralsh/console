@@ -15,7 +15,7 @@ import {
   Input,
   Modal,
   MoonIcon,
-  PlayIcon,
+  PlayFilledIcon,
   RamIcon,
   StopIcon,
   Tooltip,
@@ -414,7 +414,7 @@ export function DevboxInstanceHeader({
           <Button
             small
             secondary
-            startIcon={<PlayIcon />}
+            startIcon={<PlayFilledIcon />}
             loading={resuming}
             onClick={onResume}
           >

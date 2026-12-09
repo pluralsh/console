@@ -4,7 +4,7 @@ import {
   Flex,
   IconFrame,
   ListBoxItem,
-  PlayIcon,
+  PlayFilledIcon,
   ReturnIcon,
 } from '@pluralsh/design-system'
 import { DevboxFileOpenContext } from 'components/ai/chatbot/DevboxFileChip'
@@ -598,7 +598,7 @@ function ResumeInstance({ instanceId }: { instanceId: string }) {
     >
       <Button
         small
-        startIcon={<PlayIcon />}
+        startIcon={<PlayFilledIcon />}
         loading={loading}
         onClick={() => resume()}
       >
@@ -635,7 +635,7 @@ function ResumeSession({
       {canResume && (
         <Button
           small
-          startIcon={<PlayIcon />}
+          startIcon={<PlayFilledIcon />}
           loading={loading}
           onClick={() => resume()}
         >
