@@ -12,4 +12,4 @@ dependencies:
   repository: https://charts.bitnami.com/bitnami
   version: 2.34.0
 digest: sha256:6d8998fe9b0aba9fe4f949ee27b14039ca06df3e20d80bd880940f361d496687
-generated: "2026-12-09T07:01:42.850850521Z"
+generated: "2026-12-09T07:01:54.739325002Z"
