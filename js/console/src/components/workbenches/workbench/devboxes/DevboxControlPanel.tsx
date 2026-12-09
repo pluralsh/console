@@ -222,12 +222,15 @@ export function useDevboxPanel() {
 }
 
 // opens the panel on the instance page if it was left open, closing it on leave
-export function useDevboxPanelAutoOpen(instanceId: string) {
+// waits for the instance: one that failed to load or doesn't exist gets no
+// panel, since every tab in it would be empty
+export function useDevboxPanelAutoOpen(instanceId: string, loaded: boolean) {
   const { setSidePanel, closeSidePanel } = useTopLevelSidePanel()
   useEffect(() => {
+    if (!loaded) return
     if (readOpen()) setSidePanel(SIDE_PANEL_TYPE)
     return () => closeSidePanel(SIDE_PANEL_TYPE)
-  }, [instanceId, setSidePanel, closeSidePanel])
+  }, [instanceId, loaded, setSidePanel, closeSidePanel])
 }
 
 export function DevboxPanelRail({

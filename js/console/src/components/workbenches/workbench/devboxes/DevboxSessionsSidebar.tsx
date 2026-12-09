@@ -304,6 +304,8 @@ const WrapperSC = styled.div(({ theme }) => ({
   boxSizing: 'border-box',
   display: 'flex',
   flexDirection: 'column',
+  // fixed width: a full-width main view (eg a load error) can't squeeze it
+  flexShrink: 0,
   height: '100%',
   minHeight: 0,
   overflow: 'hidden',

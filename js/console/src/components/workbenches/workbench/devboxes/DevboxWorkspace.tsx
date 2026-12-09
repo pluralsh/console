@@ -111,7 +111,7 @@ export function DevboxInstancePage() {
       ? { minWidth: 360, maxWidthVw: 70, initialWidthVw: 40 }
       : null
   )
-  useDevboxPanelAutoOpen(instanceId)
+  useDevboxPanelAutoOpen(instanceId, !!instance)
   // shared so the sidebar files each approval under the thread it's for
   const timeline = useDevboxTimelineStore(instanceId)
 
