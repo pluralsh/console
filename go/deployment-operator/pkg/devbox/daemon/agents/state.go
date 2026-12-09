@@ -182,6 +182,9 @@ type session struct {
 	// tasks are the agent's running background tasks (acp.StateAsyncTask, or a v2 state_update's background
 	// items), by ID, with what each runs. They die with the agent process.
 	tasks map[string]string
+	// taskSeen is when each async task (not the v2 background items, which every update lists in full) was last
+	// reported running: one whose end never arrives expires asyncTaskMax after that.
+	taskSeen map[string]time.Time
 	// autonomousTurn is the async task standing for a turn the agent started itself (after a background task
 	// ended), which runs the session's foreground until it ends.
 	autonomousTurn string

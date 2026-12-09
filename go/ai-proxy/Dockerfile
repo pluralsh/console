@@ -1,5 +1,5 @@
 # Build the binary
-FROM golang:1.27.2 as builder
+FROM golang:1.27.4 as builder
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION

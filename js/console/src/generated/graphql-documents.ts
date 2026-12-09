@@ -2566,6 +2566,23 @@ export const DeploymentSettingsFragmentDoc = /*#__PURE__*/ gql`
     enabled
     driver
     levels
+    loki {
+      host
+      user
+    }
+    elastic {
+      host
+      index
+      user
+    }
+    opensearch {
+      host
+      index
+      awsRegion
+    }
+    victoria {
+      ...HttpConnection
+    }
   }
   latestK8sVsn
   lokiConnection {
