@@ -146,9 +146,12 @@ const PR_TABLE_COLUMNS = [ColTitle, ColPrStatus, ColInsertedAt, ColLinkout]
 export function WorkbenchJobPrChip({
   pullRequests,
   fillLevel,
+  status,
 }: {
   pullRequests?: Nullable<ReadonlyArray<Nullable<PullRequestBasicFragment>>>
   fillLevel?: ChipProps['fillLevel']
+  // the status the chip shows, instead of the most advanced of the PRs'
+  status?: Nullable<PrStatus>
 }) {
   const [modalOpen, setModalOpen] = useState(false)
   const prs = pullRequests?.filter(isNonNullable) ?? []
@@ -183,7 +186,7 @@ export function WorkbenchJobPrChip({
           align="center"
         >
           <PrStatusIcon
-            status={jobPrStatus(prs)}
+            status={status ?? jobPrStatus(prs)}
             size={12}
           />
           <span css={{ whiteSpace: 'nowrap' }}>{label}</span>
