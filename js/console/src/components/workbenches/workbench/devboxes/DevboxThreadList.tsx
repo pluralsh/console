@@ -71,6 +71,7 @@ import {
   threadState,
   threadTitle,
 } from './devboxThreads'
+import { useStableOrder } from './useStableOrder'
 
 const COLLAPSED_STAGES_KEY = 'plural-devbox-collapsed-thread-stages'
 
@@ -147,7 +148,8 @@ export function DevboxThreadList({
 }) {
   const { popToast } = useSimpleToast()
   const agents = instance.devbox?.agents
-  const tree = buildThreadTree(instance.threads)
+  // threads sort by last activity, which two busy ones keep trading
+  const tree = useStableOrder(buildThreadTree(instance.threads))
   const interactions = attributeInteractions(
     (instance.interactions ?? []).filter(isNonNullable),
     (instance.threads ?? []).filter(isNonNullable),
