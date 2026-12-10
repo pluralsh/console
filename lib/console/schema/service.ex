@@ -348,6 +348,10 @@ defmodule Console.Schema.Service do
     from(s in query, where: s.cluster_id == ^cluster_id)
   end
 
+  def for_chart(query \\ __MODULE__, chart) do
+    from(s in query, where: fragment("?->>'chart' = ?", s.helm, ^chart))
+  end
+
   def in_k8s_namespace(query \\ __MODULE__, namespace) when is_binary(namespace) do
     from(s in query, where: s.namespace == ^namespace)
   end

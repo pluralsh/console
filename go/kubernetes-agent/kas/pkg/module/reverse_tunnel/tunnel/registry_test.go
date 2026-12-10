@@ -2,7 +2,9 @@ package tunnel
 
 import (
 	"context"
+	"errors"
 	"io"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -528,6 +530,116 @@ func TestRefreshRegistrations(t *testing.T) {
 		Times(len(r.stripes.Stripes))
 
 	r.refreshRegistrations(context.Background())
+}
+
+type ownUrlMockTracker struct {
+	*MockTracker
+	url string
+}
+
+func (t ownUrlMockTracker) OwnPrivateApiUrl() string { return t.url }
+
+func TestKasUrlsByAgentIdReportsLocalTunnelMissingFromTracker(t *testing.T) {
+	t.Parallel()
+	const ownUrl = "grpc://kas-0"
+	ctrl := gomock.NewController(t)
+	mockApi := mock_modserver2.NewMockApi(ctrl)
+	mockApi.EXPECT().
+		HandleProcessingError(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		AnyTimes()
+	connectServer := mock_reverse_tunnel_rpc.NewMockReverseTunnel_ConnectServer[rpc.ConnectRequest, rpc.ConnectResponse](ctrl)
+	connectServer.EXPECT().
+		Context().
+		Return(context.Background()).
+		MinTimes(1)
+	connectServer.EXPECT().
+		Recv().
+		Return(&rpc.ConnectRequest{
+			Msg: &rpc.ConnectRequest_Descriptor_{
+				Descriptor_: descriptor(),
+			},
+		}, nil)
+	mockTracker := NewMockTracker(ctrl)
+	registered := make(chan struct{})
+	mockTracker.EXPECT().
+		RegisterTunnel(gomock.Any(), gomock.Any(), testhelpers.AgentId).
+		Do(func(context.Context, time.Duration, int64) error {
+			close(registered)
+			return nil
+		})
+	mockTracker.EXPECT().
+		UnregisterTunnel(gomock.Any(), testhelpers.AgentId)
+	// the tracker has lost every registration
+	mockTracker.EXPECT().
+		KasUrlsByAgentId(gomock.Any(), testhelpers.AgentId).
+		Return(nil, nil).
+		Times(2)
+
+	r, err := NewRegistry(zaptest.NewLogger(t), mockApi, nt(), time.Minute, time.Minute, ownUrlMockTracker{MockTracker: mockTracker, url: ownUrl})
+	require.NoError(t, err)
+
+	urls, err := r.KasUrlsByAgentId(context.Background(), testhelpers.AgentId)
+	require.NoError(t, err)
+	assert.Empty(t, urls, "no tunnel is connected yet")
+
+	var wg wait.Group
+	defer wg.Wait()
+	wg.Start(func() {
+		_ = r.HandleTunnel(context.Background(), testhelpers.AgentInfoObj(), connectServer)
+	})
+	<-registered
+
+	urls, err = r.KasUrlsByAgentId(context.Background(), testhelpers.AgentId)
+	require.NoError(t, err)
+	assert.Equal(t, []string{ownUrl}, urls)
+
+	r.stopInternal(context.Background())
+}
+
+func TestRunRetriesFailedRefreshBeforeThePeriod(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+	mockApi := mock_modserver2.NewMockApi(ctrl)
+	mockApi.EXPECT().
+		HandleProcessingError(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		AnyTimes()
+	tunnelTracker := NewMockTracker(ctrl)
+	r, err := NewRegistry(zaptest.NewLogger(t), mockApi, nt(), 200*time.Millisecond, time.Minute, tunnelTracker)
+	require.NoError(t, err)
+	r.refreshRetryPeriod = 10 * time.Millisecond
+
+	stripes := len(r.stripes.Stripes)
+	var calls atomic.Int32
+	retried := make(chan struct{})
+	tunnelTracker.EXPECT().
+		Refresh(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(context.Context, time.Duration, ...int64) error {
+			n := int(calls.Add(1))
+			switch {
+			case n <= stripes:
+				return errors.New("redis is down")
+			case n == 2*stripes:
+				close(retried)
+			}
+			return nil
+		}).
+		MinTimes(2 * stripes)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	start := time.Now()
+	var wg wait.Group
+	defer wg.Wait()
+	wg.Start(func() {
+		_ = r.Run(ctx)
+	})
+	select {
+	case <-retried:
+		assert.Less(t, time.Since(start), 2*r.refreshPeriod, "the failed refresh is retried before the next period")
+	case <-time.After(5 * time.Second):
+		t.Fatal("the failed refresh was never retried")
+	}
+	cancel()
 }
 
 func setupStreams(t *testing.T, expectRegisterTunnel bool) (*mock_rpc.MockServerStream, *mock_modserver2.MockAgentRpcApi, *MockDataCallback, *mock_reverse_tunnel_rpc.MockReverseTunnel_ConnectServer[rpc.ConnectRequest, rpc.ConnectResponse], *Registry) {

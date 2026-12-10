@@ -797,9 +797,12 @@ spec:
                   or YAML overlays, enabling precise changes to infrastructure code.
                 properties:
                   files:
-                    description: Files to update.
+                    description: Files to update, as regular expressions matched against
+                      file paths.
                     items:
+                      maxLength: 4096
                       type: string
+                    maxItems: 256
                     type: array
                   matchStrategy:
                     description: MatchStrategy, see enum for behavior.
@@ -808,14 +811,19 @@ spec:
                     description: Full regex + replacement structs in case there is
                       different behavior per regex
                     items:
-                      description: RegexReplacement defines a specific find-and-replace
-                        operation using regular expressions.
+                      description: |-
+                        RegexReplacement defines a specific find-and-replace operation using regular expressions.
+
+                        The regex must be a valid Go (RE2) regular expression; see PrAutomationUpdateConfiguration for how that's checked.
+                        Pull requests template it before compiling it (whatever templated says), so one with template markers ({{ or {%)
+                        is only checked once rendered.
                       properties:
                         file:
                           description: File this replacement will work on.
                           type: string
                         regex:
                           description: Regex to match a substring on.
+                          maxLength: 4096
                           type: string
                         replacement:
                           description: Replacement to be substituted for the match
@@ -830,11 +838,18 @@ spec:
                       - regex
                       - replacement
                       type: object
+                      x-kubernetes-validations:
+                      - message: regex must be a valid Go (RE2) regular expression
+                        rule: self.regex.contains('{{') || self.regex.contains('{%')
+                          || type('a'.matches(self.regex)) == bool
+                    maxItems: 256
                     type: array
                   regexes:
                     description: Regexes to apply on each file.
                     items:
+                      maxLength: 4096
                       type: string
+                    maxItems: 256
                     type: array
                   replaceTemplate:
                     description: ReplaceTemplate is a template to use when replacing
@@ -874,6 +889,13 @@ spec:
                     description: Yq (unused so far)
                     type: string
                 type: object
+                x-kubernetes-validations:
+                - message: regexes must be valid Go (RE2) regular expressions
+                  rule: '!has(self.regexes) || self.regexes.all(r, type(''a''.matches(r))
+                    == bool)'
+                - message: files must be valid Go (RE2) regular expressions
+                  rule: '!has(self.files) || self.files.all(f, f.contains(''{{'')
+                    || f.contains(''{%'') || type(''a''.matches(f)) == bool)'
               vendor:
                 description: Software vendoring logic to perform in this PR
                 properties:

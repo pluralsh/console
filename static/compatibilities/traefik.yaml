@@ -33,7 +33,7 @@ versions:
         required: v3.8.0 explicitly requests reading the migration guide; expect behavior/config
         defaults changes (not fully captured in the provided notes) and plan a staged
         rollout with validation.']
-  chart_version: 43.0.0
+  chart_version: 43.1.0
   images: ['docker.io/traefik:v3.8.0']
 - version: 3.7.4
   kube: ['1.37', '1.36', '1.35', '1.34']

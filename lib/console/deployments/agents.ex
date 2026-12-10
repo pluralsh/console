@@ -727,7 +727,7 @@ defmodule Console.Deployments.Agents do
   def workbench_mcp_url(%AgentRun{} = run) do
     case Repo.preload(run, workbench_job: :workbench) do
       %{workbench_job: %{workbench: %{id: id}}} when is_binary(id) ->
-        {:ok, Console.url("/mcp/workbench/#{id}")}
+        {:ok, Console.Deployments.Services.api_url("mcp/workbench/#{id}")}
       _ ->
         {:ok, nil}
     end

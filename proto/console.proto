@@ -126,6 +126,13 @@ message ProxyAuthenticationRequest {
 
 message ProxyAuthenticationResponse {
   bool authenticated = 1;
+  // Set when the token is valid but ai usage is blocked, eg a Plural Cloud trial that has
+  // exhausted its usage.  Nexus answers these with a 402 and this reason.
+  optional string paymentRequired = 2;
+  // The providers (bifrost names) paymentRequired applies to: nexus only refuses requests those
+  // providers would serve, so requests using the customer's own credentials keep working.  When
+  // empty, paymentRequired refuses the token outright.
+  repeated string paymentRequiredProviders = 3;
 }
 
 // Fetches the cluster associated with a cluster deploy token.
@@ -162,9 +169,33 @@ message MeterMetricsResponse {
 
 message ObservabilityConfigRequest {}
 
+// Token usage for one provider and model, summed across the requests in a reporting window.
+message AiUsage {
+  string provider = 1;
+  string model = 2;
+  // all prompt tokens, including cachedTokens
+  int64 inputTokens = 3;
+  // all completion tokens, including reasoningTokens
+  int64 outputTokens = 4;
+  int64 cachedTokens = 5;
+  int64 reasoningTokens = 6;
+}
+
+message MeterAiUsageRequest {
+  repeated AiUsage usages = 1;
+  // Stable id of this report.  Nexus resends a report with the same id until Console acknowledges
+  // it, and Console ignores ids it has already recorded, so a lost acknowledgement can't double bill.
+  string id = 2;
+}
+
+message MeterAiUsageResponse {
+  bool success = 1;
+}
+
 // The AI configuration service definition.
 service PluralServer {
   rpc MeterMetrics (MeterMetricsRequest) returns (MeterMetricsResponse);
+  rpc MeterAiUsage (MeterAiUsageRequest) returns (MeterAiUsageResponse);
   rpc GetAiConfig (AiConfigRequest) returns (AiConfig);
   rpc GetObservabilityConfig (ObservabilityConfigRequest) returns (ObservabilityConfig);
   rpc ProxyAuthentication (ProxyAuthenticationRequest) returns (ProxyAuthenticationResponse);

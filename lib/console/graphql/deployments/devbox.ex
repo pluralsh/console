@@ -76,6 +76,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     value :state, description: "session state: config options, available commands, session info or usage"
     value :settle, description: "the entity settled, `entity` holds its final revision"
     value :pull_request, description: "a pull request was created from the thread"
+    value :resync, description: "live deltas of the session were dropped: reload its newest page"
   end
 
   enum :devbox_content_block_type do
@@ -491,6 +492,13 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :agent_connections,   list_of(:devbox_agent_connection)
     field :checkouts,           list_of(:devbox_checkout)
     field :idle_state,          :devbox_idle_state
+    field :summary,             :string,
+      description: "an AI-written account of what the instance has been doing, from its threads' titles and its pull requests"
+    field :short_summary,       :string, description: "the summary in one short sentence, for lists of instances"
+    field :crashed_at,          :datetime,
+      description: "when the box last crashed (killed for running out of memory, say) and was restored to its last snapshot"
+    field :crash_reason,        :string, description: "why the box last crashed"
+    field :summarized_at,       :datetime
 
     field :viewer_count, :integer, resolve: &Deployments.devbox_viewer_count/3
     field :leases, list_of(:devbox_lease), resolve: &Deployments.devbox_leases/3
@@ -572,6 +580,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :truncated, :boolean
     field :mime_type, :string
     field :binary,    :boolean
+    field :data_url,  :string, description: "a whole png, jpeg, gif or webp image as a data url, for showing it"
   end
 
   object :devbox_file_write do
@@ -752,6 +761,10 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :instance,    :devbox_instance, resolve: dataloader(Deployments)
     field :thread,      :devbox_thread, resolve: dataloader(Deployments, :session)
     field :answered_by, :user, resolve: dataloader(User)
+    # only the id: the approval itself (arguments, output) needs workbench write access, so it's fetched through the
+    # guarded workbenchMcpApproval query rather than resolved here for anyone who can read the instance
+    field :mcp_approval_id, :id,
+      description: "the workbench MCP approval a console-owned mcp_approval interaction asks for"
     field :answered_by_policy, :string, description: "set when the devbox answered by policy, e.g. autonomy:full"
     field :review,             :devbox_interaction_review, description: "the devbox reviewer's verdict at autonomy auto"
 
@@ -1181,6 +1194,14 @@ defmodule Console.GraphQl.Deployments.Devbox do
       resolve &Deployments.devbox_importable_sessions/2
     end
 
+    field :compatible_devbox_instances, list_of(:devbox_instance) do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :write
+      arg :agent, non_null(:devbox_agent_type)
+
+      resolve &Deployments.compatible_devbox_instances/2
+    end
+
     @desc "One directory level of an instance's workspace, or with a query the best fuzzy matches anywhere beneath it"
     field :devbox_files, list_of(:devbox_file_entry) do
       middleware Authenticated
@@ -1275,6 +1296,15 @@ defmodule Console.GraphQl.Deployments.Devbox do
       resolve &Deployments.suspend_devbox_instance/2
     end
 
+    @desc "Rewrites an instance's AI summary now; one already covering its latest activity comes back as is"
+    field :summarize_devbox_instance, :devbox_instance do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :read
+      arg :id, non_null(:id)
+
+      resolve &Deployments.summarize_devbox_instance/2
+    end
+
     field :resume_devbox_instance, :devbox_instance do
       middleware Authenticated
       middleware Scope, resource: :workbench, action: :write
@@ -1362,6 +1392,15 @@ defmodule Console.GraphQl.Deployments.Devbox do
       arg :attributes,  non_null(:devbox_import_attributes)
 
       resolve &Deployments.import_devbox_thread/2
+    end
+
+    field :import_agent_run_to_devbox, :devbox_thread do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :write
+      arg :run_id, non_null(:id)
+      arg :instance_id, non_null(:id)
+
+      resolve &Deployments.import_agent_run_to_devbox/2
     end
 
     field :resume_devbox_thread, :devbox_thread do
@@ -1474,6 +1513,8 @@ defmodule Console.GraphQl.Deployments.Devbox do
       arg :terminal_id, :string, description: "reattach to a terminal, a new one is created if unset"
       arg :port,        :integer, description: "the port to preview"
       arg :url,         :string, description: "for vnc streams, an http(s) url to open in the instance's browser"
+      arg :cols,        :integer, description: "a new terminal's width, so its shell draws its first prompt at the client's size"
+      arg :rows,        :integer, description: "a new terminal's height"
 
       resolve &Deployments.open_devbox_stream/2
     end

@@ -33,17 +33,43 @@ export function getExtensionFromFileName(fileName: string): string | undefined {
   return fileName.split('.').pop()?.toLowerCase()
 }
 
+const FILE_TYPE_NAMES: Record<string, string> = {
+  'go.mod': 'gomod',
+  'go.sum': 'gomod',
+  'go.work': 'gomod',
+  'package.json': 'npm',
+  'package-lock.json': 'npm',
+  '.npmrc': 'npm',
+  'yarn.lock': 'yarn',
+  '.yarnrc.yml': 'yarn',
+  'cmakelists.txt': 'cmake',
+  'tsconfig.json': 'tsconfig',
+  license: 'license',
+  'license.md': 'license',
+  'license.txt': 'license',
+  '.vimrc': 'vim',
+  '.bashrc': 'sh',
+  '.zshrc': 'sh',
+  '.profile': 'sh',
+}
+
 export function getFileTypeIconKey(fileName: string): string | undefined {
   const lower = fileName.toLowerCase()
 
   if (
     lower === 'dockerfile' ||
+    lower.endsWith('.dockerfile') ||
     lower.startsWith('docker-compose.') ||
     lower === 'compose.yml' ||
     lower === 'compose.yaml'
   ) {
     return 'dockerfile'
   }
+  // files known by name rather than extension
+  const named = FILE_TYPE_NAMES[lower]
+  if (named) return named
+  if (lower === '.env' || lower.startsWith('.env.')) return 'env'
+  if (lower.startsWith('nginx') && lower.endsWith('.conf')) return 'nginx'
 
   return getExtensionFromFileName(fileName)
 }

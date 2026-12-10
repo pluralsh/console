@@ -243,6 +243,7 @@ fragment DevboxInteraction on DevboxInteraction {
     email
   }
   answeredByPolicy
+  mcpApprovalId
   review {
     verdict
     confidence
@@ -297,6 +298,9 @@ fragment DevboxInstanceTiny on DevboxInstance {
   suspendedAt
   lastActivityAt
   viewerCount
+  summary
+  shortSummary
+  summarizedAt
   devbox {
     id
     name
@@ -313,6 +317,8 @@ fragment DevboxInstanceTiny on DevboxInstance {
 
 fragment DevboxInstance on DevboxInstance {
   ...DevboxInstanceTiny
+  crashedAt
+  crashReason
   configOptions
   maxRunningThreads
   templateRevision
@@ -401,6 +407,7 @@ fragment DevboxFile on DevboxFile {
   truncated
   mimeType
   binary
+  dataUrl
 }
 
 fragment DevboxFileChange on DevboxFileChange {
@@ -783,6 +790,30 @@ query DevboxInstance($id: ID!) {
   }
 }
 
+fragment DevboxThreadUsage on DevboxThread {
+  id
+  kind
+  title
+  agentTitle
+  status
+  parent {
+    id
+  }
+  usage {
+    ...DevboxUsage
+  }
+}
+
+# every session's usage, deleted ones included, since their tokens and cost were still spent
+query DevboxInstanceUsage($id: ID!) {
+  devboxInstance(id: $id) {
+    id
+    usageThreads: threads(includeDeleted: true) {
+      ...DevboxThreadUsage
+    }
+  }
+}
+
 fragment DevboxMcpTool on DevboxMcpTool {
   name
   toolType
@@ -942,6 +973,8 @@ mutation OpenDevboxStream(
   $terminalId: String
   $port: Int
   $url: String
+  $cols: Int
+  $rows: Int
 ) {
   openDevboxStream(
     instanceId: $instanceId
@@ -949,6 +982,8 @@ mutation OpenDevboxStream(
     terminalId: $terminalId
     port: $port
     url: $url
+    cols: $cols
+    rows: $rows
   ) {
     ...DevboxStream
   }
@@ -1058,6 +1093,12 @@ mutation ResumeDevboxInstance($id: ID!) {
   }
 }
 
+mutation SummarizeDevboxInstance($id: ID!) {
+  summarizeDevboxInstance(id: $id) {
+    ...DevboxInstanceTiny
+  }
+}
+
 mutation PingDevboxInstance($id: ID!) {
   pingDevboxInstance(id: $id) {
     id
@@ -1144,6 +1185,33 @@ mutation ImportDevboxThread(
 ) {
   importDevboxThread(instanceId: $instanceId, attributes: $attributes) {
     ...DevboxThread
+  }
+}
+
+mutation ImportAgentRunToDevbox($runId: ID!, $instanceId: ID!) {
+  importAgentRunToDevbox(runId: $runId, instanceId: $instanceId) {
+    id
+    instance {
+      id
+      workbench {
+        id
+      }
+    }
+  }
+}
+
+query CompatibleDevboxInstances($agent: DevboxAgentType!) {
+  compatibleDevboxInstances(agent: $agent) {
+    id
+    name
+    workbench {
+      id
+      name
+    }
+    devbox {
+      id
+      name
+    }
   }
 }
 

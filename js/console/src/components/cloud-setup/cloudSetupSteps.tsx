@@ -16,12 +16,10 @@ import LoadingIndicator from 'components/utils/LoadingIndicator'
 import { SidebarBtnSC } from 'components/workbenches/workbench/create-edit/WorkbenchCreateOrEdit'
 import { useMeQuery, useScmConnectionQuery } from 'generated/graphql'
 import { ReactNode, Suspense, useState, useSyncExternalStore } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import styled from 'styled-components'
-import {
-  GitHubSetupStep,
-  INSTALLATION_ID_PARAM,
-} from './steps/scm-setup/GitHubSetupStep'
+import { GitHubSetupStep } from './steps/scm-setup/GitHubSetupStep'
+import { PLURAL_SCM_CONNECTION } from './steps/scm-setup/ManualGitSetup'
+import { WebhookSetupStep } from './steps/scm-setup/WebhookSetupStep'
 
 const HOW_TO_USE_DOCS_URL = 'https://docs.plural.sh/getting-started/how-to-use'
 // same walkthrough video as the Plural Cloud setup guide panel
@@ -54,32 +52,39 @@ export function useCloudSetupState() {
   }
 }
 
-// The "I've connected" flag is read by several mounted components (Home, the
-// checklist, ...), so it lives in a shared store rather than per-hook state.
-const CONNECTED_KEY = 'plural-cloud-setup-cloud-connected'
-const connectedListeners = new Set<() => void>()
-let previewConnected = false
+// Flags read by several mounted components (Home, the checklist, ...) live in a shared store rather than
+// per-hook state, so setting one updates them all.
+function createSharedFlag(key: string) {
+  const listeners = new Set<() => void>()
+  let preview = false
+  const read = () =>
+    PREVIEW_CLOUD_SETUP ? preview : localStorage.getItem(key) === 'true'
 
-const readConnected = () =>
-  PREVIEW_CLOUD_SETUP
-    ? previewConnected
-    : localStorage.getItem(CONNECTED_KEY) === 'true'
+  return function useSharedFlag(): [boolean, (value: boolean) => void] {
+    const value = useSyncExternalStore((cb) => {
+      listeners.add(cb)
+      return () => listeners.delete(cb)
+    }, read)
 
-function useCloudConnectedFlag(): [boolean, (value: boolean) => void] {
-  const value = useSyncExternalStore((cb) => {
-    connectedListeners.add(cb)
-    return () => connectedListeners.delete(cb)
-  }, readConnected)
-
-  return [
-    value,
-    (next) => {
-      if (PREVIEW_CLOUD_SETUP) previewConnected = next
-      else localStorage.setItem(CONNECTED_KEY, String(next))
-      connectedListeners.forEach((cb) => cb())
-    },
-  ]
+    return [
+      value,
+      (next) => {
+        if (PREVIEW_CLOUD_SETUP) preview = next
+        else localStorage.setItem(key, String(next))
+        listeners.forEach((cb) => cb())
+      },
+    ]
+  }
 }
+
+// "I've connected my cloud"
+const useCloudConnectedFlag = createSharedFlag(
+  'plural-cloud-setup-cloud-connected'
+)
+// set from creating the source control connection here until its webhook is made or skipped
+export const useWebhookPendingFlag = createSharedFlag(
+  'plural-cloud-setup-webhook-pending'
+)
 
 // in preview mode, keep flags in memory so a reload resets them
 export function useCloudSetupFlag(key: string, defaultValue = false) {
@@ -91,6 +96,7 @@ export function useCloudSetupFlag(key: string, defaultValue = false) {
 export enum SetupStepKey {
   ConnectCloud = 'connect-cloud',
   SourceControl = 'source-control',
+  Webhook = 'webhook',
   Learn = 'learn',
 }
 
@@ -98,17 +104,22 @@ export type SetupStep = { key: SetupStepKey; label: string; done: boolean }
 
 // Step state for the Home setup card. Steps complete themselves from backend state; "Learn" is
 // optional reading, so opening it counts as done.
+//
+// The webhook step is only outstanding after this card creates the source control connection, until a webhook is
+// made or skipped. A connection made any other way (say the GitHub App this card used to install, which brings its
+// own webhook) never asks for one.
 export function useCloudSetupSteps() {
   const { isCloud, cloudConnected, markCloudConnected } = useCloudSetupState()
-  const [params] = useSearchParams()
-  const returningFromGitHub = !!params.get(INSTALLATION_ID_PARAM)
   const [learnDone, setLearnDone] = useCloudSetupFlag('cloud-setup-learn-done')
+  const [webhookPending, setWebhookPending] = useWebhookPendingFlag()
+  const [dismissed, setDismissed] = useCloudSetupFlag('cloud-setup-dismissed')
 
   const { data: scmData } = useScmConnectionQuery({
-    variables: { name: 'plural' },
+    variables: { name: PLURAL_SCM_CONNECTION },
     fetchPolicy: 'cache-and-network',
   })
-  const scmConnected = !!scmData?.scmConnection && !returningFromGitHub
+  const scmConnected = !!scmData?.scmConnection
+  const webhookDone = scmConnected && !webhookPending
 
   const steps: SetupStep[] = [
     {
@@ -122,6 +133,11 @@ export function useCloudSetupSteps() {
       done: scmConnected,
     },
     {
+      key: SetupStepKey.Webhook,
+      label: 'Listen for repository updates',
+      done: webhookDone,
+    },
+    {
       key: SetupStepKey.Learn,
       label: 'Learn how to use Plural',
       done: learnDone,
@@ -129,9 +145,7 @@ export function useCloudSetupSteps() {
   ]
 
   const [activeStep, setActiveStep] = useState<SetupStepKey>(
-    returningFromGitHub
-      ? SetupStepKey.SourceControl
-      : (steps.find((s) => !s.done)?.key ?? SetupStepKey.ConnectCloud)
+    steps.find((s) => !s.done)?.key ?? SetupStepKey.ConnectCloud
   )
 
   const selectStep = (key: SetupStepKey) => {
@@ -143,11 +157,24 @@ export function useCloudSetupSteps() {
     isCloud,
     cloudConnected,
     scmConnected,
-    returningFromGitHub,
+    webhookDone,
     steps,
     activeStep,
     selectStep,
     markCloudConnected,
+    // connecting source control moves straight on to its webhook
+    onScmCreated: () => {
+      setWebhookPending(true)
+      setActiveStep(SetupStepKey.Webhook)
+    },
+    onWebhookDone: () => setWebhookPending(false),
+    dismissed,
+    // dismissing the card also ends a pending webhook step: with the card gone there'd be nothing left to
+    // finish it, and Home would keep showing the setup view for it
+    dismiss: () => {
+      setDismissed(true)
+      setWebhookPending(false)
+    },
   }
 }
 
@@ -195,13 +222,21 @@ export function CloudSetupStepContent({
   activeStep,
   cloudConnected,
   scmConnected,
+  webhookDone,
   onCloudConnected,
+  onScmCreated,
+  onWebhookDone,
+  onSelectStep,
   showVideo = true,
 }: {
   activeStep: SetupStepKey
   cloudConnected: boolean
   scmConnected: boolean
+  webhookDone: boolean
   onCloudConnected?: () => void
+  onScmCreated: () => void
+  onWebhookDone: () => void
+  onSelectStep: (key: SetupStepKey) => void
   // set false where a guide panel already shows the video
   showVideo?: boolean
 }) {
@@ -214,7 +249,17 @@ export function CloudSetupStepContent({
         />
       )}
       {activeStep === SetupStepKey.SourceControl && (
-        <SourceControlPanel done={scmConnected} />
+        <SourceControlPanel
+          done={scmConnected}
+          onCreated={onScmCreated}
+        />
+      )}
+      {activeStep === SetupStepKey.Webhook && (
+        <WebhookPanel
+          done={webhookDone}
+          onDone={onWebhookDone}
+          onConnectScm={() => onSelectStep(SetupStepKey.SourceControl)}
+        />
       )}
       {activeStep === SetupStepKey.Learn && (
         <LearnPanel showVideo={showVideo} />
@@ -317,12 +362,18 @@ function ConnectCloudPanel({
   )
 }
 
-function SourceControlPanel({ done }: { done: boolean }) {
+function SourceControlPanel({
+  done,
+  onCreated,
+}: {
+  done: boolean
+  onCreated: () => void
+}) {
   if (done)
     return (
       <PanelIntro
         chip={<DoneChip>Connected</DoneChip>}
-        description="Plural can open pull requests and listen for updates from your repositories. You can change this any time in SCM connection settings."
+        description="Plural can open pull requests in your repositories. You can change this any time in SCM connection settings."
       />
     )
 
@@ -330,10 +381,43 @@ function SourceControlPanel({ done }: { done: boolean }) {
     <>
       <PanelIntro
         chip={<Chip severity="neutral">Optional</Chip>}
-        description="Connect GitHub so Plural can open pull requests and listen for updates from your repositories."
+        description="Connect GitHub so Plural can open pull requests in your repositories."
       />
       <Suspense fallback={<LoadingIndicator />}>
-        <GitHubSetupStep />
+        <GitHubSetupStep onCreated={onCreated} />
+      </Suspense>
+    </>
+  )
+}
+
+function WebhookPanel({
+  done,
+  onDone,
+  onConnectScm,
+}: {
+  done: boolean
+  onDone: () => void
+  onConnectScm: () => void
+}) {
+  if (done)
+    return (
+      <PanelIntro
+        chip={<DoneChip>Done</DoneChip>}
+        description="You can add or manage webhooks any time in SCM webhook settings."
+      />
+    )
+
+  return (
+    <>
+      <PanelIntro
+        chip={<Chip severity="neutral">Optional</Chip>}
+        description="A webhook tells Plural about pushes and pull requests in your repositories, so it can react to them as they happen."
+      />
+      <Suspense fallback={<LoadingIndicator />}>
+        <WebhookSetupStep
+          onDone={onDone}
+          onConnectScm={onConnectScm}
+        />
       </Suspense>
     </>
   )

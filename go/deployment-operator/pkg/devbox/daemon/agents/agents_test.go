@@ -230,7 +230,8 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatalf("session/new called %d times", n)
 	}
 
-	// Per-thread MCP servers: the devbox MCP carries X-Devbox-Thread.
+	// Per-thread MCP servers: the devbox and workbench MCPs carry X-Devbox-Thread (console raises workbench edit
+	// approvals on that thread).
 	news := h.calls(t, acp.MethodSessionNew)
 	headers := map[string]map[string]string{}
 	for _, srv := range acp.Arr(news[0], "mcpServers") {
@@ -242,10 +243,10 @@ func TestSessionLifecycle(t *testing.T) {
 		}
 		headers[acp.Str(o, "name")] = hs
 	}
-	if headers["devbox"][devboxv1.ThreadHeader] != "t1" {
-		t.Fatalf("devbox MCP server without thread header: %v", news[0]["mcpServers"])
-	}
 	for _, name := range []string{"devbox", "plural-workbench"} {
+		if headers[name][devboxv1.ThreadHeader] != "t1" {
+			t.Fatalf("%s MCP server without thread header: %v", name, news[0]["mcpServers"])
+		}
 		if headers[name]["Authorization"] != "Bearer "+harness.PlaceholderKey {
 			t.Fatalf("%s MCP server without an Authorization placeholder: %v", name, headers[name])
 		}
@@ -1280,5 +1281,52 @@ func TestHistoryIsServedFromTheTranscript(t *testing.T) {
 	}
 	if got := h.m.Sessions().GetSessions(); len(got) != 0 {
 		t.Fatalf("sessions after Forget: %v", got)
+	}
+}
+
+func TestFlushWritesOutsideTheManagerLock(t *testing.T) {
+	h := newManager(t, 4)
+	s := h.create(t, "t1")
+	stored := func() map[string]bool {
+		page, err := h.m.opts.Transcript.Timeline(context.Background(), s.GetSessionId(), 0, 100, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys := map[string]bool{}
+		for _, e := range page.Entities {
+			keys[e.GetKey().GetType().String()+"/"+e.GetKey().GetId()] = true
+		}
+		return keys
+	}
+
+	// A flush stuck writing holds ioMu, never mu: a prompt still runs its turn meanwhile.
+	h.m.ioMu.Lock()
+	h.prompt(t, s, "p1", "hello")
+	eventually(t, "reply while a flush is held", func() bool { return contains(h.agentText(s.GetSessionId()), "echo:hello") })
+	eventually(t, "idle", func() bool { return h.idle("t1") })
+
+	// Mid-write, the taken entities are on neither unwritten nor the transcript, and timelines still show them.
+	h.m.mu.Lock()
+	w := h.m.takeWritesLocked()
+	h.m.mu.Unlock()
+	if len(w.entities) == 0 {
+		t.Fatal("no entities to write")
+	}
+	if stored()["ENTITY_TYPE_USER_MESSAGE/prompt-p1"] {
+		t.Fatal("prompt reached the transcript before the write")
+	}
+	if !contains(h.agentText(s.GetSessionId()), "echo:hello") {
+		t.Fatal("in-flight entities missing from the timeline")
+	}
+
+	h.m.write(w)
+	h.m.ioMu.Unlock()
+	if !stored()["ENTITY_TYPE_USER_MESSAGE/prompt-p1"] {
+		t.Fatalf("transcript after the write: %v", stored())
+	}
+	h.m.mu.Lock()
+	defer h.m.mu.Unlock()
+	if len(h.m.inflight) != 0 {
+		t.Fatalf("inflight after the write: %v", h.m.inflight)
 	}
 }

@@ -6,6 +6,7 @@ import {
   MonitorIcon,
   GitCompareIcon,
   FolderIcon,
+  GaugeIcon,
   IconFrame,
   PrIcon,
   Tooltip,
@@ -40,6 +41,7 @@ import {
   WORKBENCH_DEVBOX_INSTANCE_PARAM_ID,
   WORKBENCH_DEVBOX_PR_QUERY_PARAM,
   WORKBENCH_DEVBOX_TAB_QUERY_PARAM,
+  WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
   WORKBENCH_DEVBOX_VIEW_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
@@ -56,6 +58,8 @@ import { isInstanceLive } from './devboxIdle'
 import { pullRequestsStatus, useDevboxPullRequests } from './devboxPullRequests'
 import { DevboxPullRequestsTab } from './DevboxPullRequestsTab'
 import { DevboxTerminalTab } from './DevboxTerminalTab'
+import { selectedThread } from './devboxThreads'
+import { DevboxUsageTab } from './DevboxUsageTab'
 import { useDevboxWorkspaceApi } from './devboxWorkspaceApi'
 import { addToPrompt } from './devboxPromptInserts'
 
@@ -68,6 +72,7 @@ export type DevboxPanelTab =
   | 'prs'
   | 'terminal'
   | 'browser'
+  | 'usage'
 
 const PANEL_TABS: {
   key: DevboxPanelTab
@@ -79,6 +84,7 @@ const PANEL_TABS: {
   { key: 'prs', label: 'Pull requests', icon: <PrIcon size={14} /> },
   { key: 'terminal', label: 'Terminal', icon: <CliIcon size={14} /> },
   { key: 'browser', label: 'Browser', icon: <MonitorIcon size={14} /> },
+  { key: 'usage', label: 'Usage', icon: <GaugeIcon size={14} /> },
 ]
 
 export const isPanelTab = (tab: Nullable<string>): tab is DevboxPanelTab =>
@@ -201,6 +207,7 @@ export function useDevboxPanel() {
     tab: isPanelTab(tabParam) ? tabParam : 'files',
     setTab,
     highlightedPr: params.get(WORKBENCH_DEVBOX_PR_QUERY_PARAM),
+    threadId: params.get(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM),
     showPullRequest,
     file,
     viewedFile: file && !file.endsWith('/') ? file : null,
@@ -281,6 +288,7 @@ export function DevboxPanelContent() {
     tab,
     setTab,
     highlightedPr,
+    threadId,
     file: filePath,
     selectFile,
     change,
@@ -297,6 +305,12 @@ export function DevboxPanelContent() {
   const { pullRequests } = useDevboxPullRequests(instanceId || null)
   const tabs = usePanelTabs(instance)
   const active = tabs.find((t) => t.key === tab) ?? tabs[0]
+  // once opened, the terminal stays mounted (hidden) across tab switches: each
+  // remount reconnects every session through console, KAS and the box's router
+  const [terminalFor, setTerminalFor] = useState<Nullable<string>>(null)
+  if (active?.key === 'terminal' && instanceId && terminalFor !== instanceId)
+    setTerminalFor(instanceId)
+  const terminalMounted = !!instanceId && terminalFor === instanceId
 
   return (
     <SidePanelContent>
@@ -373,13 +387,20 @@ export function DevboxPanelContent() {
               highlighted={highlightedPr}
             />
           )}
-          {active.key === 'terminal' && (
+          {(active.key === 'terminal' || terminalMounted) && (
             <DevboxTerminalTab
               key={instanceId}
               instanceId={instanceId}
               api={api}
               live={live}
               headerActions={headerActions}
+              visible={active.key === 'terminal'}
+            />
+          )}
+          {active.key === 'usage' && (
+            <DevboxUsageTab
+              instance={instance}
+              thread={selectedThread(instance.threads, threadId)}
             />
           )}
           {active.key === 'browser' &&

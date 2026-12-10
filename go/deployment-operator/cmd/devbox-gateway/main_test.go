@@ -29,7 +29,7 @@ func TestResolveDefaults(t *testing.T) {
 	if o.consoleURL != "https://console.example.com" {
 		t.Errorf("console = %s", o.consoleURL)
 	}
-	if o.aiProxyURL != "https://console.example.com/ext/ai" || o.workbenchMCP != "https://console.example.com/mcp/workbench" {
+	if o.aiProxyURL != "https://console.example.com/ext/ai" || o.workbenchMCP != "https://console.example.com/ext/mcp/workbench" {
 		t.Errorf("endpoints = %s, %s", o.aiProxyURL, o.workbenchMCP)
 	}
 	if o.gatewayHost != "devbox-gateway.plrl.svc" {

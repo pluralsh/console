@@ -8,12 +8,16 @@ import (
 	"time"
 
 	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/acp"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/derr"
 )
+
+// stopReasonError is the foreground stop reason of a turn (or thread start) that failed; its error says why.
+const stopReasonError = "error"
 
 // cancelGrace is how long a cancelled turn may take to return its `cancelled` stop reason before the daemon
 // abandons the request.
@@ -79,7 +83,9 @@ func (m *Manager) Prompt(ctx context.Context, req *devboxv1.PromptRequest) (*dev
 func (m *Manager) enqueueLocked(t *thread, qp *queuedPrompt) bool {
 	t.queue = append(t.queue, qp)
 	t.dirty = true
-	if t.running || t.waiting {
+	if t.running || t.waiting || !t.ready() {
+		// a thread still starting runs its queue once it's ready; one whose start failed starts again
+		m.beginStartLocked(t)
 		return false
 	}
 	if m.running < m.opts.MaxRunning && len(m.waitQ) == 0 {
@@ -120,7 +126,7 @@ func (m *Manager) pumpLocked() {
 		m.waitQ = m.waitQ[1:]
 		t.waiting = false
 		t.dirty = true
-		if t.open() && !t.running && len(t.queue) > 0 {
+		if t.open() && t.ready() && !t.running && len(t.queue) > 0 {
 			m.startTurnLocked(t)
 		}
 	}
@@ -161,7 +167,7 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 		defer m.mu.Unlock()
 		if t.session != nil {
 			m.setForegroundLocked(t.session, &devboxv1.ForegroundState{
-				State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, StopReason: "error",
+				State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, StopReason: stopReasonError,
 				Error: agentErrorOf(err), UpdatedAt: timestamppb.New(m.clock.Now()),
 			})
 		}
@@ -210,15 +216,21 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 	case err != nil && (errors.Is(err, context.Canceled) || ctx.Err() != nil):
 		fg.StopReason = "cancelled"
 	case err != nil:
-		fg.StopReason = "error"
+		fg.StopReason = stopReasonError
 		fg.Error = agentErrorOf(err)
 	default:
 		fg.StopReason = acp.Str(res, "stopReason")
 		if u := acp.Obj(res, "usage"); u != nil {
-			if s.usage == nil {
-				s.usage = &devboxv1.Usage{}
+			// a new message, never an edit: rows already handed out (Threads, emitted events) share the old one
+			usage := &devboxv1.Usage{}
+			if s.usage != nil {
+				usage = proto.Clone(s.usage).(*devboxv1.Usage)
 			}
-			s.usage.Meta = acp.StructOf(acp.Object{"lastTurn": u})
+			usage.Meta = acp.StructOf(acp.Object{"lastTurn": u})
+			addTurnTokens(usage, u)
+			// an agent may never send a usage_update, and unmarked usage is charged to the workbench budget
+			usage.Billing = c.spec.Billing
+			s.usage = usage
 		}
 		fg.Meta = acp.MetaStruct(res)
 	}

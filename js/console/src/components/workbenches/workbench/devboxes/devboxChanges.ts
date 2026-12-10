@@ -1,3 +1,4 @@
+import { uniqBy } from 'lodash'
 import { useDevboxChangesQuery } from 'generated/graphql'
 import { useMemo } from 'react'
 import {
@@ -90,38 +91,46 @@ export type ChangeTreeNode =
 // in `monolith / src`; the repository row stays even when it's the only one, since a
 // workspace holds many checkouts
 export function buildChangeTree(groups: DevboxChangeGroup[]): ChangeTreeNode[] {
-  const repoTrees = groups.map((group) => {
-    const root: ChangeTreeNode & { kind: 'dir' } = {
-      kind: 'dir',
-      id: `repo:${group.path ?? group.repository}`,
-      name: group.repository,
-      children: [],
-      repository: group,
-    }
-    for (const file of group.files) {
-      const parts = file.path.split('/')
-      let dir = root
-      for (const [i, part] of parts.slice(0, -1).entries()) {
-        const id = `${root.id}/${parts.slice(0, i + 1).join('/')}`
-        let next = dir.children.find(
-          (c): c is ChangeTreeNode & { kind: 'dir' } =>
-            c.kind === 'dir' && c.id === id
-        )
-        if (!next) {
-          next = { kind: 'dir', id, name: part, children: [] }
-          dir.children.push(next)
-        }
-        dir = next
+  // tree item ids must be unique, and older boxes can name a checkout or a file twice (a path dropped from the
+  // index but still on disk is both deleted and untracked), so the first of each wins
+  const seen = new Set<string>()
+  const repoTrees = uniqBy(groups, (g) => g.path ?? g.repository).map(
+    (group) => {
+      const root: ChangeTreeNode & { kind: 'dir' } = {
+        kind: 'dir',
+        id: `repo:${group.path ?? group.repository}`,
+        name: group.repository,
+        children: [],
+        repository: group,
       }
-      dir.children.push({
-        kind: 'file',
-        id: changeKey(group, file),
-        name: parts.at(-1) ?? file.path,
-        file,
-      })
+      for (const file of group.files) {
+        const key = changeKey(group, file)
+        if (seen.has(key)) continue
+        seen.add(key)
+        const parts = file.path.split('/')
+        let dir = root
+        for (const [i, part] of parts.slice(0, -1).entries()) {
+          const id = `${root.id}/${parts.slice(0, i + 1).join('/')}`
+          let next = dir.children.find(
+            (c): c is ChangeTreeNode & { kind: 'dir' } =>
+              c.kind === 'dir' && c.id === id
+          )
+          if (!next) {
+            next = { kind: 'dir', id, name: part, children: [] }
+            dir.children.push(next)
+          }
+          dir = next
+        }
+        dir.children.push({
+          kind: 'file',
+          id: key,
+          name: parts.at(-1) ?? file.path,
+          file,
+        })
+      }
+      return { ...root, children: root.children.map(fold).sort(byKind) }
     }
-    return { ...root, children: root.children.map(fold).sort(byKind) }
-  })
+  )
   return repoTrees
 }
 

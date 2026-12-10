@@ -26,10 +26,24 @@ defmodule Console.Devboxes.Control.GrpcTest do
       %V1.CreateInstanceResponse{}
     end
 
+    # a thread titled "old" is created by a daemon that predates background starts: it ignores them and the prompt
+    def create_thread(%V1.CreateThreadRequest{} = req, _) do
+      send(:persistent_term.get({__MODULE__, :test}), {:create_thread, req})
+      case req.title do
+        "old" -> %V1.ThreadResponse{session: %V1.Session{thread_id: req.thread_id, session_id: "sess-old"}}
+        _ -> %V1.ThreadResponse{session: %V1.Session{thread_id: req.thread_id}, background: true, prompt_accepted: req.prompt != []}
+      end
+    end
+
     def prompt(%V1.PromptRequest{} = req, stream) do
       send(:persistent_term.get({__MODULE__, :test}), {:prompt, req})
       maybe_drop(stream)
       %V1.PromptResponse{prompt_id: req.prompt_id, disposition: :PROMPT_DISPOSITION_SENT}
+    end
+
+    def open_stream(%V1.OpenStreamRequest{} = req, _) do
+      send(:persistent_term.get({__MODULE__, :test}), {:open_stream, req})
+      %V1.OpenStreamResponse{stream_id: "s1", kind: req.kind}
     end
 
     def get_sessions(%V1.GetSessionsRequest{}, stream) do
@@ -107,9 +121,44 @@ defmodule Console.Devboxes.Control.GrpcTest do
     thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
     data = :binary.copy("x", 6 * 1024 * 1024)
 
-    {:ok, _} = Grpc.send_prompt(inst, thread, [%{"type" => "text", "text" => "hi"}], [%{name: "big.log", mime_type: "text/plain", data: data}])
+    {:ok, _} = Grpc.send_prompt(inst, thread, [%{"type" => "text", "text" => "hi"}], [%{name: "big.log", mime_type: "text/plain", data: data}], [])
 
     assert_receive {:prompt, %V1.PromptRequest{attachments: [%V1.PromptAttachment{name: "big.log", mime_type: "text/plain", data: ^data}]}}
+  end
+
+  describe "create_thread/3" do
+    test "starts the thread in the background with its first prompt", %{inst: inst} do
+      thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
+
+      {:ok, %{session_id: nil, background: true, prompt_accepted: true}} =
+        Grpc.create_thread(inst, thread, %{prompt: [%{"type" => "text", "text" => "hi"}], prompt_id: "p1"})
+
+      assert_receive {:create_thread, %V1.CreateThreadRequest{background: true, prompt_id: "p1", prompt: [prompt]}}
+      assert %V1.ContentBlock{block: {:text, %V1.TextContent{text: "hi"}}} = prompt
+      refute_receive {:prompt, _}
+    end
+
+    test "sends the first prompt itself to a daemon that didn't take it", %{inst: inst} do
+      thread = insert(:devbox_instance_session, instance: inst, user: inst.user, user_title: "old")
+
+      {:ok, %{session_id: "sess-old", prompt_accepted: false}} =
+        Grpc.create_thread(inst, thread, %{prompt: [%{"type" => "text", "text" => "hi"}], prompt_id: "p1"})
+
+      assert_receive {:prompt, %V1.PromptRequest{prompt_id: "p1", thread: %V1.ThreadRef{session_id: "sess-old"}}}
+    end
+  end
+
+  test "a new terminal is created at the client's size", %{inst: inst} do
+    {:ok, _} = Grpc.open_stream(inst, :terminal, %{cols: 97, rows: 41})
+    assert_receive {:open_stream, %V1.OpenStreamRequest{create_terminal: %V1.CreateTerminalRequest{cols: 97, rows: 41}}}
+
+    # a nonsense size leaves the daemon's default
+    {:ok, _} = Grpc.open_stream(inst, :terminal, %{cols: -1})
+    assert_receive {:open_stream, %V1.OpenStreamRequest{create_terminal: %V1.CreateTerminalRequest{cols: 0, rows: 0}}}
+
+    # reattaching doesn't create, so it carries no size
+    {:ok, _} = Grpc.open_stream(inst, :terminal, %{terminal_id: "t1", cols: 97, rows: 41})
+    assert_receive {:open_stream, %V1.OpenStreamRequest{terminal_id: "t1", create_terminal: nil}}
   end
 
   test "timelines resume a suspended box and carry their cursor", %{inst: inst} do
@@ -151,7 +200,7 @@ defmodule Console.Devboxes.Control.GrpcTest do
     test "isn't retried for calls that aren't safe to repeat", %{inst: inst} do
       :persistent_term.put({FakeControl, :drops}, 1)
       thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
-      assert Grpc.send_prompt(inst, thread, [%{"type" => "text", "text" => "hi"}], []) == {:error, :interrupted}
+      assert Grpc.send_prompt(inst, thread, [%{"type" => "text", "text" => "hi"}], [], []) == {:error, :interrupted}
       assert_receive {:prompt, _}
       refute_receive {:prompt, _}, 200
     end

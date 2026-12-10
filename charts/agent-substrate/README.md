@@ -2,9 +2,9 @@
 
 Installs [Agent Substrate](https://github.com/agent-substrate/substrate) from the
 `ghcr.io/pluralsh/substrate/<image>:<tag>` images of Plural's fork
-([pluralsh/substrate](https://github.com/pluralsh/substrate), upstream's release branch plus privileged
-actors), rendering what `ate-setup` applies from `manifests/ate-install` plus the secrets and config it
-generates imperatively. The default `appVersion` is **v1.0.1-plural.4**.
+([pluralsh/substrate](https://github.com/pluralsh/substrate), upstream's main branch plus privileged
+actors and virtio-blk volumes, on its `plural/main` branch), rendering what `ate-setup` applies from `manifests/ate-install` plus the secrets and config it
+generates imperatively. The default `appVersion` is **v1.1.0-0.plural.1**.
 
 It installs:
 
@@ -396,6 +396,40 @@ boot's; when Substrate deletes it, the controller snapshots its disk, and every 
 revision is created from that snapshot, in any zone. Snapshots of seeds no StorageClass names any more
 are deleted.
 
+## Resource requests
+
+Every container the chart runs requests CPU and memory by default. Without requests a pod is scheduled as if it
+needed nothing and is the first to be evicted, so on a shared node the API server and Postgres starve behind
+anything that bursts (image vulnerability scans, builds, other workloads); the symptom is failing health checks and
+instance starts that stall. The defaults come from a production install's measured usage, with CPU at about 3x its
+95th percentile and memory at about 2x its peak:
+
+| Component | CPU | Memory | Value |
+| --- | --- | --- | --- |
+| ate-api-server (+ `objectstore-plugin` sidecar) | 100m (25m) | 128Mi (64Mi) | `apiServer.resources` (`apiServer.objectstorePlugin.resources`) |
+| ate-controller, ate-idp-server | 50m, 25m | 64Mi, 32Mi | `controller.resources`, `idpServer.resources` |
+| atenet-router (+ Envoy) | 50m (100m) | 64Mi (128Mi) | `atenet.router.resources` (`.envoyResources`) |
+| atenet-egress: ext-proc, Envoy | 25m, 100m | 64Mi, 128Mi | `atenet.egress.resources`, `.envoyResources` (`.sdsmintResources` was already set) |
+| k8s-credential-provider, pod-certificate controller | 10m, 25m | 32Mi, 64Mi | `k8sCredentialProvider.resources`, `podCertificateController.resources` |
+| Postgres (CNPG) | 200m | 512Mi | the size10 preset's if selected; else the chart's baseline; `postgres.cnpg.resources` overrides both |
+| CNPG operator | 50m | 128Mi | `cloudnative-pg.resources` |
+| ZeroFS and JuiceFS controllers | 25m, 100m | 64Mi, 256Mi | `zerofs.controller.resources`, `juicefs.controller.resources` |
+| secrets hook, bootstrap Job, asset staging, RustFS | 50m, 50m, 100m, 100m | 64Mi, 64Mi, 256Mi, 256Mi | `secretsHook`, `bootstrapJob`, `assetStaging`, `rustfs` `.resources` |
+
+atelet, the block, ZeroFS and JuiceFS node plugins and `sdsmint` already had requests. They're requests only: CPU
+limits throttle latency-sensitive control paths, and a memory limit turns a spike into an OOM kill. Overrides merge
+into the defaults, so add `limits` without restating `requests` (`apiServer.resources.limits.memory: 1Gi`), raise a
+request by setting just that field, or drop them with `requests: null`. Size a larger install up from these; the
+size10 profile already does for Postgres.
+
+Upgrading an install from before these defaults (chart 0.2.2) rolls the control plane's Deployments once, and CNPG
+restarts Postgres to apply its requests, which is a brief outage of the API server's database on a single instance.
+Running actors aren't affected; starts, resumes and suspends pause for the restart.
+
+`hack/check-resources.sh` (run by `hack/test.sh` on every `ci/` render, first install and steady state, including
+the `all-components` set that turns the optional components on) fails when any rendered container lacks CPU and
+memory requests, so a new component gets defaults and a `resources` value before it ships.
+
 ## Values
 
 Every value is documented in [`values.yaml`](values.yaml) and typed in
@@ -416,7 +450,7 @@ Every value is documented in [`values.yaml`](values.yaml) and typed in
 | `auth.bootstrapOwners` | `ate-client` SA | `--authz-bootstrap-owners` (plus the operator's SA with `devboxes.enabled`) |
 | `auth.actorJWTIssuer`, `auth.actorJWTAlgorithm` | `https://idp.ate-system.svc`, `ES256` | actor ID JWTs |
 | `auth.egressGatewayExtraSPIFFEIDs` | `[]` | extra `--egress-gateway-spiffe-id`s |
-| `apiServer.*` | 2 replicas | replicas, resources, service account annotations, `snapshotTransferServiceAccount`, `postgresPoolMaxConns`, extra args/env, PDB |
+| `apiServer.*` | 2 replicas | replicas, [resources](#resource-requests), service account annotations, `snapshotTransferServiceAccount`, `postgresPoolMaxConns`, extra args/env, PDB |
 | `controller.*`, `idpServer.*` | | replicas, resources, log level, extra args |
 | `atelet.*` | | resources, tolerations, scheduling, `objectstorePlugin.assetStagingCapacity` (`8Gi`), `imageCredentialProvider` |
 | `atelet.snapshots.{uploadDelay,detachDelay}`, `atelet.{snapshotCacheMaxBytes,sandboxAssetCacheMaxBytes}` | `5m`, `10m`, 50Gi, 10Gi | how long suspended actors' snapshots stay on the node, and the node file cache budgets (0 is unbounded) |
@@ -433,12 +467,12 @@ Every value is documented in [`values.yaml`](values.yaml) and typed in
 | `postgres.external.{readWrite,owner,serverCA}` | | external DSNs and CA |
 | `objectStore.backend`, `objectStore.snapshotLocation` | `s3`, `""` | snapshot storage |
 | `objectStore.s3.*`, `objectStore.azureBlob.*` | | backend settings |
-| `rustfs.*` | disabled, generated credentials | embedded RustFS: `image`, `bucket`, `accessKey`/`secretKey` (both or neither), `persistence.{size,storageClass}` |
+| `rustfs.*` | disabled, generated credentials | embedded RustFS: `image`, `resources`, `bucket`, `accessKey`/`secretKey` (both or neither), `persistence.{size,storageClass}` |
 | `juicefs.*` | disabled | [JuiceFS homes](#juicefs-homes): image, `name`, `storageClassName`, `bucket`, `postgres`, `home.{uid,gid,mode}`, controller and node `mountFlags`/`resources` |
 | `zerofs.*` | disabled | [ZeroFS homes](#zerofs-homes): image, `storageClassName`, `storageUrl`/`prefix`, `encryption.existingSecret`, `home.{uid,gid,mode}`, node cache sizes, `nbdClientFlags`, `objectStoreOptions` and scheduling |
 | `secretsHook.{opensslImage,kubectlImage,caValidityDays}` | `alpine/openssl:3.5.9`, `alpine/kubectl:1.37.2`, 365 | secrets hook |
-| `bootstrapJob.image` | `alpine/kubectl:1.37.2` | first-install bootstrap Job |
-| `cloudnative-pg.enabled` | `true` | bundle the CNPG operator |
+| `bootstrapJob.{image,resources}` | `alpine/kubectl:1.37.2` | first-install bootstrap Job |
+| `cloudnative-pg.{enabled,resources}` | `true` | bundle the CNPG operator |
 
 ## Differences from `ate-setup`
 

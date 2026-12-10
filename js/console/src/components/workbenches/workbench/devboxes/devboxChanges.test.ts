@@ -63,4 +63,14 @@ describe('buildChangeTree', () => {
     )
     expect(findChange(groups, '/home/dev/web/missing.ts')).toBeNull()
   })
+
+  it('lists a file or checkout a box names twice once', () => {
+    const tree = buildChangeTree([
+      group('scaffolds', ['out/variables.tf', 'out/variables.tf', 'main.tf']),
+      group('scaffolds', ['main.tf']),
+    ])
+    expect(shape(tree)).toEqual([
+      { scaffolds: [{ out: ['variables.tf'] }, 'main.tf'] },
+    ])
+  })
 })

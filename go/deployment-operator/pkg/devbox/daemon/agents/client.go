@@ -206,6 +206,7 @@ func (m *Manager) createClientTerminal(p acp.Object) (any, *acp.RequestError) {
 		}
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	m.opts.Workload.Apply(cmd)
 	t := &clientTerminal{id: "term-" + uuid.NewString(), session: acp.Str(p, "sessionId"), cmd: cmd, limit: limit, done: make(chan struct{})}
 	cmd.Stdout, cmd.Stderr = t, t
 	if err := proc.Start(cmd, cmd.Start); err != nil {

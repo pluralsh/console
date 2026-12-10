@@ -217,7 +217,7 @@ func (s *Service) listDisk(ctx context.Context, req *devboxv1.ListFilesRequest, 
 		names := make([]string, 0, len(des))
 		hidden := req.GetIncludeHidden() || s.repoOf(dir) != ""
 		for _, de := range des {
-			if !hidden && strings.HasPrefix(de.Name(), ".") {
+			if !hidden && concealed(de.Name()) {
 				continue
 			}
 			if de.Name() == gitDir {
@@ -608,4 +608,24 @@ func (s *Service) checkoutFor(ctx context.Context, repository string) string {
 		}
 	}
 	return ""
+}
+
+// VisibleDotDirs are dot directories the tree and search show though they're hidden otherwise outside a checkout:
+// where the browser's playwright-mcp writes its screenshots (browser.PlaywrightOutputDir).
+var VisibleDotDirs = map[string]bool{".playwright-mcp": true}
+
+// concealed is whether a name is hidden outside a checkout unless hidden files are asked for: a dot file or
+// directory, other than VisibleDotDirs.
+func concealed(name string) bool {
+	return strings.HasPrefix(name, ".") && !VisibleDotDirs[name]
+}
+
+// concealedPath is whether any segment of a slash-separated relative path is concealed.
+func concealedPath(rel string) bool {
+	for _, seg := range strings.Split(rel, "/") {
+		if concealed(seg) {
+			return true
+		}
+	}
+	return false
 }

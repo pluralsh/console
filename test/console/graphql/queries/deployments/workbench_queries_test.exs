@@ -3400,4 +3400,43 @@ defmodule Console.GraphQl.Deployments.WorkbenchQueriesTest do
       assert row["timestamp"]
     end
   end
+
+  describe "workbenchMcpApproval" do
+    test "workbench writers can see an approval and what it would run" do
+      user = insert(:user)
+      workbench = insert(:workbench, write_bindings: [%{user_id: user.id}])
+      requester = insert(:user)
+      {:ok, approval} = Console.AI.Workbench.MCP.Approvals.create(%{
+        tool: "exec_k8s_pod",
+        arguments: %{"command" => "ls"},
+        explanation: "look around"
+      }, workbench, requester)
+
+      {:ok, %{data: %{"workbenchMcpApproval" => found}}} = run_query("""
+        query Approval($id: ID!) {
+          workbenchMcpApproval(id: $id) { id tool arguments explanation status user { id } workbench { id } }
+        }
+      """, %{"id" => approval.id}, %{current_user: user})
+
+      assert found["id"] == approval.id
+      assert found["tool"] == "exec_k8s_pod"
+      assert found["arguments"] == %{"command" => "ls"}
+      assert found["explanation"] == "look around"
+      assert found["status"] == "PENDING"
+      assert found["user"]["id"] == requester.id
+      assert found["workbench"]["id"] == workbench.id
+    end
+
+    test "readers can't see it" do
+      user = insert(:user)
+      workbench = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      {:ok, approval} = Console.AI.Workbench.MCP.Approvals.create(%{tool: "exec_k8s_pod"}, workbench, insert(:user))
+
+      {:ok, %{errors: [_ | _]}} = run_query("""
+        query Approval($id: ID!) {
+          workbenchMcpApproval(id: $id) { id }
+        }
+      """, %{"id" => approval.id}, %{current_user: user})
+    end
+  end
 end

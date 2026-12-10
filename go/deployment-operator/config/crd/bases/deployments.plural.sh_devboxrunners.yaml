@@ -370,7 +370,23 @@ spec:
                       StorageClassName is the block driver's StorageClass for Block homes. Defaults to the agent-substrate chart's
                       devbox-block.
                     type: string
+                  volumeMode:
+                    description: |-
+                      VolumeMode is how a Block home reaches a microvm instance. Block, the default on a microvm WorkerPool,
+                      attaches the disk to the microVM as its own virtio-blk disk (through a device-mapper slot on the node), whose
+                      ext4 the guest mounts, so the home's data stays out of the node's page cache and virtio-fs. It needs block
+                      volume slots on the nodes (devbox-disk-prep --block-slots=auto). Filesystem mounts the disk on the node and
+                      shares it into the instance; it's what gvisor WorkerPools always use. Changing it rolls a new revision;
+                      existing instances keep their revision and home, and new ones start with fresh homes.
+                    enum:
+                    - Filesystem
+                    - Block
+                    type: string
                 type: object
+                x-kubernetes-validations:
+                - message: volumeMode Block needs Block storage
+                  rule: '!has(self.volumeMode) || self.volumeMode == ''Filesystem''
+                    || !has(self.storage) || self.storage == ''Block'''
               httpAllowlist:
                 description: HTTPAllowlist are extra hosts instances may reach, on
                   top of the built-in ones.
@@ -737,8 +753,10 @@ spec:
                     type: string
                 type: object
               workerPool:
-                description: WorkerPool sizes the Substrate WorkerPool backing this
-                  runner.
+                default: {}
+                description: |-
+                  WorkerPool sizes the Substrate WorkerPool backing this runner. Defaults to an empty pool, so its own defaults
+                  (one microvm worker) apply.
                 properties:
                   additionalPools:
                     description: |-
@@ -783,11 +801,20 @@ spec:
                           event idle workers are kept before being removed.
                         type: string
                       spareInstances:
-                        default: 1
+                        default: 2
                         description: |-
                           SpareInstances is how many free instance slots are kept across the runner's pools, so a resume doesn't
                           wait for a new worker (and node) to start.
                         format: int32
+                        minimum: 0
+                        type: integer
+                      spareInstancesPercent:
+                        default: 10
+                        description: |-
+                          SpareInstancesPercent keeps this percentage of the running instances free as well, when that is more than
+                          SpareInstances, so headroom grows with the fleet and a burst of resumes doesn't wait on new nodes.
+                        format: int32
+                        maximum: 100
                         minimum: 0
                         type: integer
                     required:
@@ -1099,10 +1126,12 @@ spec:
                         type: object
                     type: object
                   sandboxClass:
-                    default: gvisor
+                    default: microvm
                     description: |-
-                      SandboxClass is the isolation technology. Immutable once the WorkerPool exists. Docker in the devbox-fat
-                      image only runs on microvm, and only where Agent Substrate allows privileged actors.
+                      SandboxClass is the isolation technology. Immutable once the WorkerPool exists. Defaults to microvm, which
+                      runs each instance in its own VM and needs nodes with nested virtualization (ate.dev/kvm); gvisor runs where
+                      that isn't available. Docker in the devbox-fat image only runs on microvm, and only where Agent Substrate
+                      allows privileged actors.
                     enum:
                     - gvisor
                     - microvm
@@ -1189,6 +1218,11 @@ spec:
             required:
             - agents
             type: object
+            x-kubernetes-validations:
+            - message: home.volumeMode Block needs workerPool.sandboxClass microvm
+              rule: '!has(self.home) || !has(self.home.volumeMode) || self.home.volumeMode
+                != ''Block'' || (has(self.workerPool) && has(self.workerPool.sandboxClass)
+                && self.workerPool.sandboxClass == ''microvm'')'
           status:
             description: DevboxRunnerStatus defines the observed state of DevboxRunner.
             properties:

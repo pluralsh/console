@@ -49,6 +49,35 @@ func TestResourcesSection(t *testing.T) {
 	}
 }
 
+func TestResourcesSectionSaysWhatRunningOutOfMemoryDoes(t *testing.T) {
+	uncapped := resourcesSection(Resources{CPUs: 4, Memory: 12 << 30})
+	if !strings.Contains(uncapped, "one at a time") || !strings.Contains(uncapped, "kills the whole box") {
+		t.Fatalf("uncapped section: %q", uncapped)
+	}
+	capped := resourcesSection(Resources{CPUs: 4, Memory: 12 << 30, MemoryCap: 10813 << 20})
+	if !strings.Contains(capped, "shares a 10.6 GiB memory cap") {
+		t.Fatalf("capped section: %q", capped)
+	}
+	if !strings.Contains(capped, "exit code 137") || strings.Contains(capped, "kills the whole box") {
+		t.Fatalf("capped section: %q", capped)
+	}
+}
+
+func TestDetectResourcesReadsTheWorkloadCap(t *testing.T) {
+	root, proc := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(proc, "meminfo"), "MemTotal:       12582912 kB\n")
+	if res := detectResources(root, proc, ""); res.MemoryCap != 0 {
+		t.Fatalf("no workload cgroup, but cap = %d", res.MemoryCap)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "devbox", "workload"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "devbox", "workload", "memory.max"), "11338252288\n")
+	if res := detectResources(root, proc, ""); res.MemoryCap != 11338252288 {
+		t.Fatalf("cap = %d", res.MemoryCap)
+	}
+}
+
 func TestWriteInstructionsIncludesResources(t *testing.T) {
 	home := t.TempDir()
 	res := Resources{CPUs: 2, Memory: 8 << 30, Disk: 50 << 30}

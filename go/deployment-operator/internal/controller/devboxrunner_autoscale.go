@@ -79,7 +79,8 @@ func undurableSnapshotNodes(actors []*ateapi.Actor) map[string]bool {
 }
 
 // suspendedActorNodes counts the suspended actors Substrate resumes on each node: those whose snapshot stays local
-// there (Status.AssignedNode, for about 30 minutes after the suspend). The resume falls back to any worker when the
+// there (Status.AssignedNode, for atelet's --snapshot-detach-delay after the suspend: the agent-substrate chart's
+// atelet.snapshots.detachDelay, 10m by default, where Substrate's own default is 30m). The resume falls back to any worker when the
 // node has none with room, and then also moves the actor's block-storage home off that node, so scaling down keeps
 // the workers on these nodes.
 func suspendedActorNodes(actors []*ateapi.Actor) map[string]int {
@@ -152,10 +153,21 @@ func additionalFreeInstances(workers []*ateapi.Worker, pools map[string]bool, cl
 	return free
 }
 
-// desiredDevboxWorkers is the managed workers needed to host the instances running on it with spare free slots,
-// after the spare capacity of AdditionalPools.
-func desiredDevboxWorkers(as *v1alpha1.DevboxWorkerAutoscaling, perWorker, used, additionalFree int64) int64 {
-	need := used + max(int64(lo.FromPtrOr(as.SpareInstances, 1))-additionalFree, 0)
+// spareDevboxInstances is the free slots to keep for used running instances: SpareInstances, or
+// SpareInstancesPercent of them when that's more, so headroom grows with the fleet and a burst of resumes (everyone
+// opening their tabs at once) finds room rather than waiting on new nodes one worker at a time.
+func spareDevboxInstances(as *v1alpha1.DevboxWorkerAutoscaling, used int64) int64 {
+	spare := int64(lo.FromPtrOr(as.SpareInstances, 1))
+	if pct := int64(lo.FromPtr(as.SpareInstancesPercent)); pct > 0 {
+		spare = max(spare, (used*pct+99)/100)
+	}
+	return spare
+}
+
+// desiredDevboxWorkers is the managed workers needed to host the instances running on it and those waiting for a
+// worker, with spare free slots, after the spare capacity of AdditionalPools.
+func desiredDevboxWorkers(as *v1alpha1.DevboxWorkerAutoscaling, perWorker, used, waiting, additionalFree int64) int64 {
+	need := used + waiting + max(spareDevboxInstances(as, used)-additionalFree, 0)
 	workers := (need + perWorker - 1) / perWorker
 	return min(max(workers, int64(lo.FromPtrOr(as.MinReplicas, 1))), int64(as.MaxReplicas))
 }
@@ -187,7 +199,7 @@ func (r *DevboxRunnerReconciler) autoscaleWorkerPools(ctx context.Context, api s
 		return fmt.Errorf("autoscaling sizes workers by instance slots, so it needs spec.workerPool.resources.limits")
 	}
 	if !pools.zonal() && !pools.targets[0].observable() {
-		pools.targets[0].replicas = desiredDevboxWorkers(as, capacity.PerWorker, 0, 0)
+		pools.targets[0].replicas = desiredDevboxWorkers(as, capacity.PerWorker, 0, 0, 0)
 		return nil
 	}
 
@@ -236,7 +248,7 @@ func (r *DevboxRunnerReconciler) autoscaleWorkerPools(ctx context.Context, api s
 		desired, active = planZonalWorkers(as, capacity.PerWorker, additionalFree, loads)
 	} else {
 		view := pools.targets[0].view
-		d := desiredDevboxWorkers(as, capacity.PerWorker, view.used(), additionalFree)
+		d := desiredDevboxWorkers(as, capacity.PerWorker, view.used(), pools.targets[0].waiting, additionalFree)
 		desired = []int64{d}
 		active = []int64{scaleUpWorkers(d, int64(len(view.schedulable)), int64(len(view.held)+len(view.drainedIdle)), as.MaxReplicas)}
 	}

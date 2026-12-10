@@ -383,4 +383,40 @@ defmodule Console.GraphQl.Deployments.DevboxQueriesTest do
       assert node["devboxInstance"]["id"] == inst.id
     end
   end
+
+  describe "devboxFile" do
+    test "a whole image comes back as a data url, read past the default limit" do
+      user = insert(:user)
+      inst = insert(:devbox_instance, workbench: insert(:workbench, read_bindings: [%{user_id: user.id}]))
+      png = <<137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13>>
+      expect(Control.Test, :read_file, fn _, ".playwright-mcp/page.png", %{limit: limit} ->
+        assert limit > 1024 * 1024
+        {:ok, %{entry: %{path: ".playwright-mcp/page.png"}, content: png, truncated: false, binary: true, mime_type: "image/png"}}
+      end)
+
+      {:ok, %{data: %{"devboxFile" => file}}} = run_query("""
+        query File($id: ID!, $path: String!) { devboxFile(instanceId: $id, path: $path) { content binary dataUrl } }
+      """, %{"id" => inst.id, "path" => ".playwright-mcp/page.png"}, %{current_user: user})
+
+      assert file["binary"]
+      refute file["content"]
+      assert file["dataUrl"] == "data:image/png;base64," <> Base.encode64(png)
+    end
+
+    test "other binaries carry no content" do
+      user = insert(:user)
+      inst = insert(:devbox_instance, workbench: insert(:workbench, read_bindings: [%{user_id: user.id}]))
+      expect(Control.Test, :read_file, fn _, "a.bin", opts ->
+        assert opts == %{}
+        {:ok, %{entry: %{path: "a.bin"}, content: <<0, 1, 2>>, truncated: false, binary: true, mime_type: "application/octet-stream"}}
+      end)
+
+      {:ok, %{data: %{"devboxFile" => file}}} = run_query("""
+        query File($id: ID!, $path: String!) { devboxFile(instanceId: $id, path: $path) { content dataUrl } }
+      """, %{"id" => inst.id, "path" => "a.bin"}, %{current_user: user})
+
+      refute file["content"]
+      refute file["dataUrl"]
+    end
+  end
 end

@@ -343,3 +343,17 @@ export const getWorkbenchDevboxInstanceAbsPath = ({
 
 export const WORKBENCH_DEVBOX_INSTANCE_REL_PATH = `${WORKBENCH_DEVBOXES_REL_PATH}/${WORKBENCH_DEVBOX_INSTANCES_REL_PATH}/:${WORKBENCH_DEVBOX_INSTANCE_PARAM_ID}`
 export const WORKBENCH_DEVBOX_INSTANCE_ABS_PATH = `${WORKBENCHES_ABS_PATH}/:${WORKBENCH_PARAM_ID}/${WORKBENCH_DEVBOX_INSTANCE_REL_PATH}`
+
+// an edit tool call made through the workbench MCP server, waiting on a user's approval; the server links here
+export const WORKBENCH_MCP_APPROVALS_REL_PATH = 'mcp-approvals'
+export const WORKBENCH_MCP_APPROVAL_PARAM_ID = 'mcpApprovalId'
+export const WORKBENCH_MCP_APPROVAL_REL_PATH = `${WORKBENCH_MCP_APPROVALS_REL_PATH}/:${WORKBENCH_MCP_APPROVAL_PARAM_ID}`
+
+export const getWorkbenchMcpApprovalAbsPath = ({
+  workbenchId,
+  approvalId,
+}: {
+  workbenchId: Nullable<string>
+  approvalId: Nullable<string>
+}) =>
+  `${getWorkbenchAbsPath(workbenchId)}/${WORKBENCH_MCP_APPROVALS_REL_PATH}/${approvalId ?? ''}`

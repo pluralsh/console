@@ -3,6 +3,7 @@ package acp
 import (
 	"sort"
 	"time"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -106,7 +107,18 @@ func (s *Store) Apply(c Change, now time.Time) (*Entity, bool) {
 	}
 	switch c.Kind {
 	case ChangeAppend:
-		appendChunk(e.Body, c.Patch)
+		switch c.EntityType {
+		case devboxv1.EntityType_ENTITY_TYPE_TERMINAL:
+			appendTerminalOutput(e.Body, Str(c.Patch, "data"))
+		case devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL:
+			appendToolCallContent(e.Body, c.Patch["content"])
+		case devboxv1.EntityType_ENTITY_TYPE_COMPACTION:
+			if block, ok := c.Patch["content"].(map[string]any); ok {
+				e.Body["summary"] = append(Arr(e.Body, "summary"), CloneJSON(block))
+			}
+		default:
+			appendChunk(e.Body, c.Patch)
+		}
 	case ChangePatch:
 		for key, v := range c.Patch {
 			if v == nil {
@@ -128,6 +140,44 @@ func (s *Store) LastChange() time.Time { return s.lastChange }
 
 // appendChunk appends a chunk's content to a message body. Adjacent plain text chunks are joined into one text
 // block; every other block (and text carrying annotations or _meta) is kept as its own block.
+// TerminalOutputLimit bounds a terminal's kept output, like a client terminal's default outputByteLimit; the oldest
+// bytes go first.
+const TerminalOutputLimit = 1 << 20
+
+// appendTerminalOutput appends a chunk of a terminal's output (v2 terminal_output_chunk), keeping the last
+// TerminalOutputLimit bytes on a rune boundary.
+func appendTerminalOutput(body Object, data string) {
+	out := Str(body, "output") + data
+	if over := len(out) - TerminalOutputLimit; over > 0 {
+		for over < len(out) && !utf8.RuneStart(out[over]) {
+			over++
+		}
+		out = out[over:]
+		body["truncated"] = true
+	}
+	body["output"] = out
+}
+
+// appendToolCallContent appends one piece of a tool call's content (v2 tool_call_content_chunk), merging plain text
+// into the text before it so streamed output stays one block.
+func appendToolCallContent(body Object, item any) {
+	o, ok := item.(map[string]any)
+	if !ok {
+		return
+	}
+	content := Arr(body, "content")
+	if n := len(content); n > 0 && Str(o, "type") == ContentType {
+		block := Obj(o, "content")
+		if last, ok := content[n-1].(map[string]any); ok && Str(last, "type") == ContentType && plainText(block) && plainText(Obj(last, "content")) {
+			lb := Obj(last, "content")
+			lb["text"] = Str(lb, "text") + Str(block, "text")
+			body["content"] = content
+			return
+		}
+	}
+	body["content"] = append(content, CloneJSON(o))
+}
+
 func appendChunk(body Object, chunk Object) {
 	block, _ := chunk["content"].(map[string]any)
 	content := Arr(body, "content")

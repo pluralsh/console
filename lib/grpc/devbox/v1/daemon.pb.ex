@@ -369,6 +369,8 @@ defmodule Devbox.V1.Daemon.Service do
 
   rpc :ImportThread, Devbox.V1.ImportThreadRequest, Devbox.V1.ThreadResponse
 
+  rpc :SeedAgentSession, Devbox.V1.SeedAgentSessionRequest, Devbox.V1.SeedAgentSessionResponse
+
   rpc :ResumeThread, Devbox.V1.ResumeThreadRequest, Devbox.V1.ThreadResponse
 
   rpc :CloseThread, Devbox.V1.ThreadActionRequest, Devbox.V1.ThreadResponse

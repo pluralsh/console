@@ -127,6 +127,12 @@ func (g *fakeGateway) GetSessions(ctx context.Context, req *devboxv1.GetSessions
 		_ = grpc.SendHeader(ctx, metadata.Pairs("x-served-by", "fake"))
 		return nil, status.Error(codes.FailedPrecondition, "instance is suspended")
 	}
+	if req.GetInstanceId() == "starting" {
+		// long enough that the encoded detail's length prefixes aren't ASCII
+		msg := "instance 43a3e4dc-2503-44b4-b20c-a62b033d3200 is still starting; its actor is being restored from a snapshot"
+		st, _ := status.New(codes.Unavailable, msg).WithDetails(&devboxv1.ErrorDetail{Reason: devboxv1.ErrorReason_ERROR_REASON_INSTANCE_STARTING, Message: msg})
+		return nil, st.Err()
+	}
 	_ = grpc.SetHeader(ctx, metadata.Pairs("x-served-by", "fake"))
 	return &devboxv1.GetSessionsResponse{Sessions: []*devboxv1.Session{{SessionId: "s-" + req.GetInstanceId()}}}, nil
 }
@@ -240,6 +246,14 @@ func TestTunnelReconnectsWithBackoffAndServesCalls(t *testing.T) {
 	k.calls <- call{method: devboxv1.Gateway_GetSessions_FullMethodName, req: &devboxv1.GetSessionsRequest{InstanceId: "suspended"}}
 	r = waitResult(t, k)
 	if !slices.Equal(r.frames, []string{"header", "trailer", "error"}) || codes.Code(r.err.GetCode()) != codes.FailedPrecondition {
+		t.Fatalf("frames = %v, error = %v", r.frames, r.err)
+	}
+
+	// An error with details, whose grpc-status-details-bin grpc-go leaves in the trailer as raw bytes, still
+	// reaches KAS, details and all.
+	k.calls <- call{method: devboxv1.Gateway_GetSessions_FullMethodName, req: &devboxv1.GetSessionsRequest{InstanceId: "starting"}}
+	r = waitResult(t, k)
+	if r.err == nil || codes.Code(r.err.GetCode()) != codes.Unavailable || len(r.err.GetDetails()) != 1 {
 		t.Fatalf("frames = %v, error = %v", r.frames, r.err)
 	}
 

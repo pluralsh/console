@@ -48,15 +48,15 @@ defmodule Console.Prom.Plugin do
           plural_metric(~w(sentinel run status count)a),
           event_name: metric_scope(:sentinel_run),
           measurement: :count,
-          description: "The number of sentinel runs that have transitioned into each status.",
-          tags: [:status]
+          description: "The number of sentinel runs that have transitioned into each status, per sentinel.",
+          tags: [:status, :sentinel]
         ),
         sum(
           plural_metric(~w(sentinel run job status count)a),
           event_name: metric_scope(:sentinel_run_job),
           measurement: :count,
-          description: "The number of sentinel run jobs that have transitioned into each status, per cluster.",
-          tags: [:status, :cluster]
+          description: "The number of sentinel run jobs that have transitioned into each status, per cluster and sentinel.",
+          tags: [:status, :cluster, :sentinel]
         ),
         sum(
           plural_metric(~w(ai tokens total)a),

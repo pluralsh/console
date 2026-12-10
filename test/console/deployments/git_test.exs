@@ -265,6 +265,20 @@ defmodule Console.Deployments.GitTest do
       assert_receive {:event, %PubSub.PrAutomationCreated{item: ^pr}}
     end
 
+    test "it rejects an input validation regex that doesn't compile" do
+      conn = insert(:scm_connection)
+
+      {:error, cs} = Git.create_pr_automation(%{
+        name: "bad-validation",
+        message: "m",
+        connection_id: conn.id,
+        configuration: [%{name: "image", type: :string, validation: %{regex: "(image: (.*)"}}]
+      }, admin_user())
+
+      [%{validation: %{regex: [msg]}}] = errors_on(cs)[:configuration]
+      assert msg =~ ~s|"(image: (.*)" isn't a valid regular expression: missing closing parenthesis|
+    end
+
     test "nonadmins cannot create" do
       conn = insert(:scm_connection)
       {:error, _} = Git.create_pr_automation(%{
@@ -437,6 +451,19 @@ defmodule Console.Deployments.GitTest do
       }, pra.id, "pr-test", user)
 
       assert err =~ "does not match regex"
+    end
+
+    test "it reports an invalid input validation regex instead of raising" do
+      user = insert(:user)
+      # saved before Configuration rejected invalid regexes (insert skips the changeset)
+      pra = insert(:pr_automation,
+        create_bindings: [%{user_id: user.id}],
+        configuration: [%{name: "image", type: :string, validation: %{regex: "(image: (.*)"}}]
+      )
+
+      {:error, err} = Git.create_pull_request(%{"image" => "nginx"}, pra.id, "pr-test", user)
+
+      assert err =~ ~s|field "image" has an invalid validation regex (image: (.*): missing closing parenthesis|
     end
 
     test "it will reject a pull request for name duplication" do

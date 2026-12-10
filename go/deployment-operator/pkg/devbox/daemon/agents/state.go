@@ -66,6 +66,11 @@ type thread struct {
 	autonomy  devboxv1.Autonomy
 	// lowering is set while the thread's mode is being reset to the runner's autonomy cap.
 	lowering bool
+	// starting is set while a thread created in the background opens its session and applies its initial config;
+	// start is how, kept until it has, and startErr is why the last start failed.
+	starting bool
+	start    *startSpec
+	startErr error
 
 	queue      []*queuedPrompt
 	running    bool
@@ -81,6 +86,9 @@ type thread struct {
 }
 
 func (t *thread) open() bool { return !t.closed && !t.deleted }
+
+// ready is whether the thread's session exists and is configured, so a turn can start.
+func (t *thread) ready() bool { return t.session != nil && !t.starting }
 
 func (t *thread) status() devboxv1.ThreadStatus {
 	switch {
@@ -174,6 +182,9 @@ type session struct {
 	// tasks are the agent's running background tasks (acp.StateAsyncTask, or a v2 state_update's background
 	// items), by ID, with what each runs. They die with the agent process.
 	tasks map[string]string
+	// taskSeen is when each async task (not the v2 background items, which every update lists in full) was last
+	// reported running: one whose end never arrives expires asyncTaskMax after that.
+	taskSeen map[string]time.Time
 	// autonomousTurn is the async task standing for a turn the agent started itself (after a background task
 	// ended), which runs the session's foreground until it ends.
 	autonomousTurn string
@@ -254,6 +265,7 @@ type persistedSession struct {
 	Options      []acp.Object    `json:"options,omitempty"`
 	Synthetic    []string        `json:"synthetic,omitempty"`
 	Commands     json.RawMessage `json:"commands,omitempty"`
+	Usage        json.RawMessage `json:"usage,omitempty"`
 	CreatedAt    time.Time       `json:"createdAt"`
 	LastActivity time.Time       `json:"lastActivity"`
 }
@@ -343,6 +355,9 @@ func persistSession(s *session) *persistedSession {
 		}
 		ps.Commands, _ = json.Marshal(arr)
 	}
+	if s.usage != nil {
+		ps.Usage, _ = protojson.Marshal(s.usage)
+	}
 	return ps
 }
 
@@ -371,6 +386,12 @@ func restoreSession(ps *persistedSession) *session {
 			}
 		}
 	}
+	if len(ps.Usage) > 0 {
+		u := &devboxv1.Usage{}
+		if protojson.Unmarshal(ps.Usage, u) == nil {
+			s.usage = u
+		}
+	}
 	return s
 }
 
@@ -378,6 +399,15 @@ func (m *Manager) saveLocked() error {
 	if m.opts.StateDir == "" {
 		return nil
 	}
+	data, err := m.encodeStateLocked()
+	if err != nil {
+		return err
+	}
+	return fsutil.WriteFileAtomic(m.statePath(), data, 0o600)
+}
+
+// encodeStateLocked snapshots thread state as the state file's contents, so it can be written outside mu.
+func (m *Manager) encodeStateLocked() ([]byte, error) {
 	st := persistedState{AggRevision: m.aggRevision}
 	for _, t := range m.threads {
 		pt := persistedThread{
@@ -410,7 +440,11 @@ func (m *Manager) saveLocked() error {
 			st.Interactions = append(st.Interactions, persistedInteraction{Proto: raw})
 		}
 	}
-	return fsutil.WriteJSON(m.statePath(), st, 0o600)
+	data, err := json.Marshal(st)
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
 }
 
 // load restores threads after a daemon (re)start. Sessions are detached until re-resumed. Interactions that were

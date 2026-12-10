@@ -9,9 +9,8 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
-
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/acp"
@@ -236,6 +235,9 @@ func (m *Manager) startConn(ctx context.Context, launch *devboxv1.AgentLaunch, b
 	}
 	cmd.Stderr = &logWriter{log: m.log.With("agent", harness.AgentName(c.agent)), prefix: "stderr"}
 	name := "agent-" + harness.AgentName(c.agent)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// the harness and every command it runs start under the workload's memory cap
+	m.opts.Workload.Apply(cmd)
 	p, err := m.opts.Supervisor.Spawn(name, cmd, cmd.Start, false)
 	if err != nil {
 		return nil, fmt.Errorf("start %s: %w", spec.Path, err)
@@ -252,6 +254,10 @@ func (m *Manager) startConn(ctx context.Context, launch *devboxv1.AgentLaunch, b
 		"fs":          map[string]any{"readTextFile": true, "writeTextFile": true},
 		"terminal":    true,
 		"elicitation": map[string]any{"form": map[string]any{}, "url": map[string]any{}},
+		// Zed's terminal extension: a command's output streams as _meta.terminal_output_delta on its tool call
+		// (metaTerminalLocked). codex-acp needs it said outright: it takes the native subagent advertisement as
+		// JetBrains AIR, which gets no command output at all unless the client declares a channel for it.
+		"_meta": map[string]any{acp.TerminalOutputDeltaCap: true},
 	}
 	if spec.NativeSubagents {
 		acp.AdvertiseNativeSubagents(clientCaps)
@@ -335,13 +341,7 @@ func (m *Manager) detachSessionsLocked(t devboxv1.AgentType) {
 	for _, s := range m.sessions {
 		if s.agent == t {
 			s.attached = false
-			if s.autonomousTurn != "" {
-				m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE,
-					StopReason: "error", UpdatedAt: timestamppb.New(m.clock.Now())})
-			}
-			s.tasks, s.autonomousTurn = nil, ""
-			m.busyChanged()
-			m.endInferredTurnLocked(s, "error")
+			m.dropAgentWorkLocked(s, "error")
 		}
 	}
 	for _, in := range m.interactions {
