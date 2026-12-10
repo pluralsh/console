@@ -2930,17 +2930,24 @@ func (x *CommandInput) GetHint() string {
 	return ""
 }
 
-// Usage is the session's latest ACP `usage_update`.
+// Usage is the session's latest ACP `usage_update`, with the tokens its turns have consumed.
 type Usage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Tokens used in the context window and its size.
-	Used          int64            `protobuf:"varint,1,opt,name=used,proto3" json:"used,omitempty"`
-	Size          int64            `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
-	Cost          *Cost            `protobuf:"bytes,3,opt,name=cost,proto3" json:"cost,omitempty"`
-	Billing       BillingMode      `protobuf:"varint,4,opt,name=billing,proto3,enum=devbox.v1.BillingMode" json:"billing,omitempty"`
-	Meta          *structpb.Struct `protobuf:"bytes,5,opt,name=meta,proto3" json:"meta,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Used    int64            `protobuf:"varint,1,opt,name=used,proto3" json:"used,omitempty"`
+	Size    int64            `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
+	Cost    *Cost            `protobuf:"bytes,3,opt,name=cost,proto3" json:"cost,omitempty"`
+	Billing BillingMode      `protobuf:"varint,4,opt,name=billing,proto3,enum=devbox.v1.BillingMode" json:"billing,omitempty"`
+	Meta    *structpb.Struct `protobuf:"bytes,5,opt,name=meta,proto3" json:"meta,omitempty"`
+	// Tokens consumed over the session's life, summed from each prompt response's usage.  Cached tokens are cache
+	// reads and writes together; total is at least input + output + reasoning.
+	InputTokens     int64 `protobuf:"varint,6,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens    int64 `protobuf:"varint,7,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	CachedTokens    int64 `protobuf:"varint,8,opt,name=cached_tokens,json=cachedTokens,proto3" json:"cached_tokens,omitempty"`
+	ReasoningTokens int64 `protobuf:"varint,9,opt,name=reasoning_tokens,json=reasoningTokens,proto3" json:"reasoning_tokens,omitempty"`
+	TotalTokens     int64 `protobuf:"varint,10,opt,name=total_tokens,json=totalTokens,proto3" json:"total_tokens,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Usage) Reset() {
@@ -3006,6 +3013,41 @@ func (x *Usage) GetMeta() *structpb.Struct {
 		return x.Meta
 	}
 	return nil
+}
+
+func (x *Usage) GetInputTokens() int64 {
+	if x != nil {
+		return x.InputTokens
+	}
+	return 0
+}
+
+func (x *Usage) GetOutputTokens() int64 {
+	if x != nil {
+		return x.OutputTokens
+	}
+	return 0
+}
+
+func (x *Usage) GetCachedTokens() int64 {
+	if x != nil {
+		return x.CachedTokens
+	}
+	return 0
+}
+
+func (x *Usage) GetReasoningTokens() int64 {
+	if x != nil {
+		return x.ReasoningTokens
+	}
+	return 0
+}
+
+func (x *Usage) GetTotalTokens() int64 {
+	if x != nil {
+		return x.TotalTokens
+	}
+	return 0
 }
 
 type Cost struct {
@@ -4830,13 +4872,19 @@ const file_devbox_v1_acp_proto_rawDesc = "" +
 	"\x04meta\x18\x04 \x01(\v2\x17.google.protobuf.StructR\x04meta\"6\n" +
 	"\fCommandInput\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x12\n" +
-	"\x04hint\x18\x02 \x01(\tR\x04hint\"\xb3\x01\n" +
+	"\x04hint\x18\x02 \x01(\tR\x04hint\"\xee\x02\n" +
 	"\x05Usage\x12\x12\n" +
 	"\x04used\x18\x01 \x01(\x03R\x04used\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x03R\x04size\x12#\n" +
 	"\x04cost\x18\x03 \x01(\v2\x0f.devbox.v1.CostR\x04cost\x120\n" +
 	"\abilling\x18\x04 \x01(\x0e2\x16.devbox.v1.BillingModeR\abilling\x12+\n" +
-	"\x04meta\x18\x05 \x01(\v2\x17.google.protobuf.StructR\x04meta\":\n" +
+	"\x04meta\x18\x05 \x01(\v2\x17.google.protobuf.StructR\x04meta\x12!\n" +
+	"\finput_tokens\x18\x06 \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\a \x01(\x03R\foutputTokens\x12#\n" +
+	"\rcached_tokens\x18\b \x01(\x03R\fcachedTokens\x12)\n" +
+	"\x10reasoning_tokens\x18\t \x01(\x03R\x0freasoningTokens\x12!\n" +
+	"\ftotal_tokens\x18\n" +
+	" \x01(\x03R\vtotalTokens\":\n" +
 	"\x04Cost\x12\x16\n" +
 	"\x06amount\x18\x01 \x01(\x01R\x06amount\x12\x1a\n" +
 	"\bcurrency\x18\x02 \x01(\tR\bcurrency\"\xe6\a\n" +

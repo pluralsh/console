@@ -575,6 +575,11 @@ defmodule Devbox.V1.Usage do
   field :cost, 3, type: Devbox.V1.Cost
   field :billing, 4, type: Devbox.V1.BillingMode, enum: true
   field :meta, 5, type: Google.Protobuf.Struct
+  field :input_tokens, 6, type: :int64, json_name: "inputTokens"
+  field :output_tokens, 7, type: :int64, json_name: "outputTokens"
+  field :cached_tokens, 8, type: :int64, json_name: "cachedTokens"
+  field :reasoning_tokens, 9, type: :int64, json_name: "reasoningTokens"
+  field :total_tokens, 10, type: :int64, json_name: "totalTokens"
 end
 
 defmodule Devbox.V1.Cost do
