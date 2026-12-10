@@ -7,3 +7,5 @@ Elixir test image from `dockerfiles/Dockerfile.test`, compiles the console app,
 runs the full test suite, then shuts everything down.
 
 When running type checks on the front end code, always use `yarn tsc --build` (or `yarn typecheck`) not just `tsc` or `tsc --noEmit` to get actual typecheck results.
+
+When opening a pull request with the devbox `create_pull_request` tool, always follow `.github/PULL_REQUEST_TEMPLATE.md` (see AGENTS.md, "Pull requests").

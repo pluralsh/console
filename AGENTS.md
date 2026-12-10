@@ -23,3 +23,7 @@ Reusable UI belongs in `js/design-system` (`@pluralsh/design-system`), not `js/c
 * `js/console` composes those primitives and owns page/feature wiring, GraphQL, and routes.
 * Before adding a new component under `js/console`, search the design system and reuse or extend it.
 * Exceptions: one-off page layout, GraphQL-coupled views, and console-only feature screens.
+
+## Pull requests
+
+When opening a pull request with the devbox `create_pull_request` tool, always follow the repo's PR template (`.github/PULL_REQUEST_TEMPLATE.md`): write the body into the template's own sections (description, `## Test Plan`, `## Checklist`, the `Plural Flow:` line) rather than a free-form body, tick only the checklist items that are true, and say what wasn't run. Read the template first, since the tool doesn't apply it for you. This holds in every repo that has one, and for each PR when you open several.
