@@ -33,9 +33,9 @@ export function useStableOrder<T extends { id: string }>(
   const desiredKey = desired.join('\n')
   const staleSince = useRef<number | null>(null)
 
-  useEffect(() => {
-    if (!sameOrder(order, shown)) setOrder(shown)
-  })
+  // keep what's shown as the base for the next render, so an arrival stays
+  // where it landed
+  if (!sameOrder(order, shown)) setOrder(shown)
 
   useEffect(() => {
     if (!stale) {
@@ -43,14 +43,14 @@ export function useStableOrder<T extends { id: string }>(
       return
     }
     const now = Date.now()
-    staleSince.current ??= now
+    if (staleSince.current === null) staleSince.current = now
     const wait = Math.min(
       settleMs,
       Math.max(0, staleSince.current + maxWaitMs - now)
     )
     const timer = setTimeout(() => {
       staleSince.current = null
-      setOrder(desiredKey.split('\n'))
+      setOrder(desiredKey ? desiredKey.split('\n') : [])
     }, wait)
     return () => clearTimeout(timer)
   }, [stale, desiredKey, settleMs, maxWaitMs])

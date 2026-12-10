@@ -12,6 +12,7 @@ vi.mock('@xterm/xterm', () => ({
     loadAddon() {}
     open() {}
     write() {}
+    reset() {}
     onData = () => ({ dispose() {} })
     onResize = () => ({ dispose() {} })
     dispose() {}
