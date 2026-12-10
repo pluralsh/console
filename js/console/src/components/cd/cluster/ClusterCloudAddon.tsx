@@ -1,6 +1,6 @@
 import { Chip, SubTab, TabList } from '@pluralsh/design-system'
 import { CloudAddonFragment } from 'generated/graphql'
-import { useMemo, useRef } from 'react'
+import { useRef } from 'react'
 import { Outlet, useMatch, useParams } from 'react-router-dom'
 import { useTheme } from 'styled-components'
 import {
@@ -45,54 +45,46 @@ export default function ClusterCloudAddon() {
   const tab = pathMatch?.params?.tab || ''
   const currentTab = directory.find(({ path }) => path === tab)
 
-  const context = useMemo(
-    () =>
-      ({
-        cloudAddon,
-        kubeVersion,
-      }) as ClusterCloudAddOnOutletContextT,
-    [cloudAddon, kubeVersion]
-  )
+  const context = {
+    cloudAddon,
+    kubeVersion,
+  } as ClusterCloudAddOnOutletContextT
 
   useSetPageHeaderContent(
-    useMemo(
-      () =>
-        addOnId ? (
-          <div
-            css={{
-              display: 'flex',
-              justifyContent: 'end',
-              gap: theme.spacing.small,
-            }}
-          >
-            <TabList
-              stateRef={tabStateRef}
-              stateProps={{
-                orientation: 'horizontal',
-                selectedKey: currentTab?.path,
-              }}
+    addOnId ? (
+      <div
+        css={{
+          display: 'flex',
+          justifyContent: 'end',
+          gap: theme.spacing.small,
+        }}
+      >
+        <TabList
+          stateRef={tabStateRef}
+          stateProps={{
+            orientation: 'horizontal',
+            selectedKey: currentTab?.path,
+          }}
+        >
+          {directory.map(({ label, path }) => (
+            <LinkTabWrap
+              subTab
+              key={path}
+              textValue={label}
+              to={`${pathPrefix}/${path}`}
             >
-              {directory.map(({ label, path }) => (
-                <LinkTabWrap
-                  subTab
-                  key={path}
-                  textValue={label}
-                  to={`${pathPrefix}/${path}`}
-                >
-                  <SubTab
-                    key={path}
-                    size="small"
-                    textValue={label}
-                  >
-                    {label}
-                  </SubTab>
-                </LinkTabWrap>
-              ))}
-            </TabList>
-          </div>
-        ) : undefined,
-      [addOnId, currentTab?.path, pathPrefix, theme.spacing.small]
-    )
+              <SubTab
+                key={path}
+                size="small"
+                textValue={label}
+              >
+                {label}
+              </SubTab>
+            </LinkTabWrap>
+          ))}
+        </TabList>
+      </div>
+    ) : undefined
   )
 
   if (!cloudAddon) return null // Update once there is a separate query to get a single cloud addon.

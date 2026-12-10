@@ -3,7 +3,7 @@ import {
   SidecarItem,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
-import { ReactElement, useMemo } from 'react'
+import { ReactElement } from 'react'
 import { Outlet, useParams } from 'react-router-dom'
 import { formatLocalizedDateTime } from 'utils/datetime'
 import { useQuery } from '@tanstack/react-query'
@@ -33,7 +33,7 @@ import LoadingIndicator from '../../utils/LoadingIndicator'
 import { GqlError } from '../../utils/Alert'
 import { SubTitle } from '../../utils/SubTitle'
 import { useCluster } from '../Cluster'
-import { useEventsColumns } from '../cluster/Events'
+import { eventColumns } from '../cluster/Events'
 import Annotations from '../common/Annotations'
 import HorizontalPodAutoscalersForResource from '../common/HorizontalPodAutoscalers'
 import { LabelSelector } from '../common/LabelSelector'
@@ -79,29 +79,24 @@ export default function Deployment(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: namespace ?? '',
-          url: `${getWorkloadsAbsPath(
-            clusterId
-          )}/${DEPLOYMENTS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
-        },
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(
-            clusterId,
-            Kind.Deployment,
-            name,
-            namespace
-          ),
-        },
-      ],
-      [cluster, clusterId, name, namespace]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: namespace ?? '',
+      url: `${getWorkloadsAbsPath(
+        clusterId
+      )}/${DEPLOYMENTS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
+    },
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(
+        clusterId,
+        Kind.Deployment,
+        name,
+        namespace
+      ),
+    },
+  ])
 
   if (isLoading) {
     return <LoadingIndicator />
@@ -264,12 +259,11 @@ export function DeploymentHorizontalPodAutoscalers(): ReactElement<any> {
 
 export function DeploymentEvents(): ReactElement<any> {
   const { name, namespace } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getDeploymentEventsInfiniteOptions}
       pathParams={{ deployment: name, namespace }}
       itemsKey="events"

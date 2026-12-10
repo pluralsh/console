@@ -3,7 +3,7 @@ import { PageToolbar } from 'components/layout/PageToolbar'
 import { ResponsivePageFullWidth } from 'components/utils/layout/ResponsivePageFullWidth'
 import { Outlet, useMatch } from 'react-router-dom'
 
-import { ReactNode, Suspense, useMemo, useState } from 'react'
+import { ReactNode, Suspense, useState } from 'react'
 
 import {
   BACKUPS_ABS_PATH,
@@ -26,18 +26,12 @@ export default function Backups() {
   const [headerContent, setHeaderContent] = useState<ReactNode>()
   const [scrollable, setScrollable] = useState(false)
 
-  const pageScrollableContext = useMemo(
-    () => ({
-      setScrollable,
-    }),
-    []
-  )
-  const pageHeaderContext = useMemo(
-    () => ({
-      setHeaderContent,
-    }),
-    []
-  )
+  const pageScrollableContext = {
+    setScrollable,
+  }
+  const pageHeaderContext = {
+    setHeaderContent,
+  }
 
   const pathMatch = useMatch(`${BACKUPS_ABS_PATH}/:tab/*`)
   const tab = pathMatch?.params?.tab || ''

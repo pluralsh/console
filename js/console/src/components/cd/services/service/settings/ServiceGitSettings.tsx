@@ -40,10 +40,7 @@ export function ServiceGitSettings() {
     variables: { first: 500 },
     fetchPolicy: 'cache-and-network',
   })
-  const repos = useMemo(
-    () => mapExistingNodes(reposData?.gitRepositories),
-    [reposData]
-  )
+  const repos = mapExistingNodes(reposData?.gitRepositories)
 
   const {
     state,

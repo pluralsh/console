@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { FormField } from '@pluralsh/design-system'
 import { FileDrop, FileDropFile } from 'components/utils/FileDrop'
 
@@ -20,46 +20,43 @@ function GcpCredentials({
   const [fileName, setFileName] = useState<string | undefined>()
   const [fileError, setFileError] = useState<FileError>()
 
-  const readFile = useCallback<NonNullable<DropzoneOptions['onDrop']>>(
-    async (files) => {
-      if (isEmpty(files)) {
-        return
-      }
-      const file = files?.[0]
+  const readFile: NonNullable<DropzoneOptions['onDrop']> = async (files) => {
+    if (isEmpty(files)) {
+      return
+    }
+    const file = files?.[0]
 
+    setFileName(file.name)
+
+    if (file?.type !== 'application/json') {
+      setFileError(FileError.InvalidFormat)
+      setCreds('')
+
+      return
+    }
+    const content = await file?.text()
+    let credentials: { project_id?: unknown } | undefined
+
+    try {
+      credentials = JSON.parse(content)
+    } catch (_) {
+      setFileError(FileError.InvalidFormat)
+      setCreds('')
+
+      return
+    }
+
+    if (!credentials?.project_id) {
+      setFileError(FileError.InvalidContent)
       setFileName(file.name)
+      setCreds('')
 
-      if (file?.type !== 'application/json') {
-        setFileError(FileError.InvalidFormat)
-        setCreds('')
-
-        return
-      }
-      const content = await file?.text()
-      let credentials: { project_id?: unknown } | undefined
-
-      try {
-        credentials = JSON.parse(content)
-      } catch (_) {
-        setFileError(FileError.InvalidFormat)
-        setCreds('')
-
-        return
-      }
-
-      if (!credentials?.project_id) {
-        setFileError(FileError.InvalidContent)
-        setFileName(file.name)
-        setCreds('')
-
-        return
-      }
-      setFileError(undefined)
-      setCreds(content)
-      setFileName(file.name)
-    },
-    [setCreds]
-  )
+      return
+    }
+    setFileError(undefined)
+    setCreds(content)
+    setFileName(file.name)
+  }
 
   return (
     <FormField

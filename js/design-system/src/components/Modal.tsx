@@ -4,7 +4,6 @@ import {
   type ComponentPropsWithoutRef,
   type DOMAttributes,
   type ReactNode,
-  useCallback,
 } from 'react'
 
 import styled, { useTheme } from 'styled-components'
@@ -156,12 +155,9 @@ function Modal({
   const HeaderIcon = severityToIcon[severity ?? 'default']
   const iconColorKey = severityToIconColorKey[severity ?? 'default']
 
-  const triggerClose = useCallback(
-    (open: boolean) => {
-      if (!open) onClose?.()
-    },
-    [onClose]
-  )
+  const triggerClose = (open: boolean) => {
+    if (!open) onClose?.()
+  }
 
   const maxWidth =
     size === 'auto'

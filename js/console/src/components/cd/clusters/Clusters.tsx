@@ -142,10 +142,7 @@ export default function Clusters() {
   const [searchString, setSearchString] = useState('')
   const debouncedSearchString = useDebounce(searchString, 400) || undefined
 
-  const searchTags = useMemo(
-    () => keySetToTagArray(selectedTagKeys),
-    [selectedTagKeys]
-  )
+  const searchTags = keySetToTagArray(selectedTagKeys)
 
   const [tagOp, setTagOp] = usePersistedState(
     'tag-search-operator',
@@ -196,28 +193,24 @@ export default function Clusters() {
   })
   const { clusterStatuses, upgradeStatistics } = (aggData || aggPrev) ?? {}
 
-  const statusCounts = useMemo<Record<ClusterStatusTabKey, number | undefined>>(
-    () => ({
-      ALL: clusterStatuses?.reduce(
-        (count, status) => count + (status?.count || 0),
-        0
-      ),
-      HEALTHY: clusterStatuses ? 0 : undefined,
-      UNHEALTHY: clusterStatuses ? 0 : undefined,
-      ...Object.fromEntries(
-        clusterStatuses?.map((status) => [
-          status?.healthy ? 'HEALTHY' : 'UNHEALTHY',
-          status?.count,
-        ]) || []
-      ),
-    }),
-    [clusterStatuses]
-  )
+  const statusCounts: Record<ClusterStatusTabKey, number | undefined> = {
+    ALL: clusterStatuses?.reduce(
+      (count, status) => count + (status?.count || 0),
+      0
+    ),
 
-  const clusterEdges = useMemo(
-    () => data?.clusters?.edges?.filter(isNonNullable) ?? [],
-    [data?.clusters?.edges]
-  )
+    HEALTHY: clusterStatuses ? 0 : undefined,
+    UNHEALTHY: clusterStatuses ? 0 : undefined,
+
+    ...Object.fromEntries(
+      clusterStatuses?.map((status) => [
+        status?.healthy ? 'HEALTHY' : 'UNHEALTHY',
+        status?.count,
+      ]) || []
+    ),
+  }
+
+  const clusterEdges = data?.clusters?.edges?.filter(isNonNullable) ?? []
   const hasStatFilters = !!debouncedSearchString || !!projectId || !!tagQuery
   const isDemo = (statusCounts.ALL === 0 && !hasStatFilters) || !cdIsEnabled
   const tableData: Edge<ClustersRowFragment>[] = isDemo
@@ -229,30 +222,26 @@ export default function Clusters() {
 
   useSetPageScrollable(isDemo)
 
-  const headerActions = useMemo(
-    () =>
-      cdIsEnabled ? (
-        <>
-          <ToolbarSearchInput
-            placeholder="Search clusters"
-            value={searchString}
-            onChange={setSearchString}
-          />
-          {canShowCharts && !showingCharts && (
-            <Button
-              secondary
-              small
-              endIcon={<HeatMapIcon />}
-              onClick={() => setShowingCharts(true)}
-            >
-              Show charts
-            </Button>
-          )}
-          <CreateCluster />
-        </>
-      ) : null,
-    [cdIsEnabled, searchString, canShowCharts, showingCharts, setShowingCharts]
-  )
+  const headerActions = cdIsEnabled ? (
+    <>
+      <ToolbarSearchInput
+        placeholder="Search clusters"
+        value={searchString}
+        onChange={setSearchString}
+      />
+      {canShowCharts && !showingCharts && (
+        <Button
+          secondary
+          small
+          endIcon={<HeatMapIcon />}
+          onClick={() => setShowingCharts(true)}
+        >
+          Show charts
+        </Button>
+      )}
+      <CreateCluster />
+    </>
+  ) : null
 
   useSetPageHeaderContent(headerActions)
   useSetBreadcrumbs(CD_CLUSTERS_BASE_CRUMBS)

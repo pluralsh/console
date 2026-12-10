@@ -1,6 +1,6 @@
 import { uniqBy } from 'lodash'
 import { useDevboxChangesQuery } from 'generated/graphql'
-import { useMemo } from 'react'
+
 import {
   DevboxChangedFile,
   DevboxChangeGroup,
@@ -33,13 +33,9 @@ export function useDevboxChanges(
     }
   )
   const current = data ?? previousData
-  const groups = useMemo(
-    () =>
-      current
-        ? toChangeGroups(current).filter((g) => g.files.length)
-        : undefined,
-    [current]
-  )
+  const groups = current
+    ? toChangeGroups(current).filter((g) => g.files.length)
+    : undefined
   return { groups, error, loading, refetch }
 }
 
@@ -55,16 +51,14 @@ export function useDevboxChangeStat(
   live: boolean
 ): DevboxChangeStat {
   const { groups } = useDevboxChanges(instanceId, live, { poll: true })
-  return useMemo(() => {
-    const stat = { files: 0, additions: 0, deletions: 0 }
-    for (const group of groups ?? [])
-      for (const file of group.files) {
-        stat.files += 1
-        stat.additions += file.additions ?? 0
-        stat.deletions += file.deletions ?? 0
-      }
-    return stat
-  }, [groups])
+  const stat = { files: 0, additions: 0, deletions: 0 }
+  for (const group of groups ?? [])
+    for (const file of group.files) {
+      stat.files += 1
+      stat.additions += file.additions ?? 0
+      stat.deletions += file.deletions ?? 0
+    }
+  return stat
 }
 
 export function findChange(

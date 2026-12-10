@@ -17,7 +17,7 @@ import {
   WorkbenchEvalResultsWorkbenchAverage,
   useWorkbenchesEvalsAvgTimelineGraphQuery,
 } from 'generated/graphql'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { DefaultTheme, useTheme } from 'styled-components'
 
 const MAX_GRADE = 10
@@ -32,10 +32,7 @@ export function WorkbenchesEvalsAvgTimelineGraph() {
     fetchPolicy: 'cache-and-network',
   })
 
-  const series = useMemo(
-    () => buildSeries(data?.averageWorkbenchEvalResults ?? [], theme),
-    [data?.averageWorkbenchEvalResults, theme]
-  )
+  const series = buildSeries(data?.averageWorkbenchEvalResults ?? [], theme)
 
   if (error) return <GqlError error={error} />
 

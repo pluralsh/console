@@ -7,7 +7,6 @@ import {
   type ComponentProps,
   type ReactNode,
   type RefObject,
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -195,12 +194,12 @@ function Layer({
   useOutsideClick(finalRef, () => {
     onClickOutside?.()
   })
-  const onDestroyed = useCallback(() => {
+  const onDestroyed = () => {
     if (!open) {
       setCloseComplete(true)
     }
     onCloseComplete?.()
-  }, [onCloseComplete, open])
+  }
 
   if (typeof margin === 'string' || typeof margin === 'number') {
     margin = {

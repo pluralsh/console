@@ -75,22 +75,16 @@ export function ServiceComponents() {
     ServiceDeploymentComponentFragment[]
   >([])
 
-  const view = useMemo(
-    () => searchParams.get('view') || defaultView,
-    [searchParams]
-  )
+  const view = searchParams.get('view') || defaultView
 
   const { selectedKinds, setSelectedKinds, kinds } =
     useComponentKindSelect(components)
 
-  const contextValue = useMemo(
-    () => ({
-      setFiltersHidden,
-      setShowChatButton,
-      setHeadingContent,
-    }),
-    []
-  )
+  const contextValue = {
+    setFiltersHidden,
+    setShowChatButton,
+    setHeadingContent,
+  }
 
   return (
     <ServiceComponentsContext value={contextValue}>
@@ -201,9 +195,8 @@ function ComponentsListView({
     fetchPolicy: 'cache-and-network',
   })
 
-  const deprecationCount = useMemo(
-    () => countDeprecations(data?.serviceDeployment?.components),
-    [data?.serviceDeployment?.components]
+  const deprecationCount = countDeprecations(
+    data?.serviceDeployment?.components
   )
   const components: ServiceDeploymentComponentFragment[] = useMemo(
     () => data?.serviceDeployment?.components?.filter(isNonNullable) ?? [],

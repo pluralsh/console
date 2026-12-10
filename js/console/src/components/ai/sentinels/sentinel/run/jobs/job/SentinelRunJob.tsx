@@ -16,7 +16,7 @@ import {
   SentinelRunJobFragment,
   useSentinelRunJobQuery,
 } from 'generated/graphql'
-import { useMemo } from 'react'
+
 import { Link, Outlet, useParams } from 'react-router-dom'
 import {
   AI_SENTINELS_RUNS_JOBS_K8S_JOB_REL_PATH,
@@ -65,24 +65,17 @@ export function SentinelRunJob() {
   const sentinelId = sentinel?.id ?? ''
   const isLoading = !runJob && loading
 
-  const ctx: SentinelRunJobOutletCtxT = useMemo(
-    () => ({
-      job: runJob,
-      pathPrefix: `${getSentinelRunJobAbsPath({ sentinelId, runId, jobId })}/${AI_SENTINELS_RUNS_JOBS_K8S_JOB_REL_PATH}`,
-      isLoading,
-    }),
-    [runJob, sentinelId, runId, jobId, isLoading]
-  )
+  const ctx: SentinelRunJobOutletCtxT = {
+    job: runJob,
+    pathPrefix: `${getSentinelRunJobAbsPath({ sentinelId, runId, jobId })}/${AI_SENTINELS_RUNS_JOBS_K8S_JOB_REL_PATH}`,
+    isLoading,
+  }
   useSetBreadcrumbs(
-    useMemo(
-      () =>
-        getSentinelRunJobBreadcrumbs({
-          sentinel,
-          runId,
-          jobName: runJob?.reference?.name ?? '',
-        }),
-      [sentinel, runId, runJob?.reference?.name]
-    )
+    getSentinelRunJobBreadcrumbs({
+      sentinel,
+      runId,
+      jobName: runJob?.reference?.name ?? '',
+    })
   )
   return (
     <DetailsPageWithSidecarWrapper

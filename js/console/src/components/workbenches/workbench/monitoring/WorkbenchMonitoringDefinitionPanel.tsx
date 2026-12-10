@@ -10,7 +10,6 @@ import { clamp } from 'lodash'
 import {
   type ReactNode,
   type RefObject,
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -146,21 +145,15 @@ function useDefinitionPanelWidth() {
     1000
   )
 
-  const setPanelWidth = useCallback(
-    (next: number) => {
-      setPanelWidthState(
-        clamp(
-          next,
-          DOCK_MIN_WIDTH,
-          Math.max(
-            DOCK_MIN_WIDTH,
-            window.innerWidth * (DOCK_MAX_WIDTH_VW / 100)
-          )
-        )
+  const setPanelWidth = (next: number) => {
+    setPanelWidthState(
+      clamp(
+        next,
+        DOCK_MIN_WIDTH,
+        Math.max(DOCK_MIN_WIDTH, window.innerWidth * (DOCK_MAX_WIDTH_VW / 100))
       )
-    },
-    [setPanelWidthState]
-  )
+    )
+  }
 
   useResizeObserver({ current: document.body }, () => setPanelWidth(panelWidth))
 

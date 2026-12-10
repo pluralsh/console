@@ -119,7 +119,7 @@ export const colAccessModes = columnHelper.accessor((pv) => pv.accessModes, {
 export default function PersistentVolumes() {
   const cluster = useCluster()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   const { colAction, colName, colLabels, colCreationTimestamp } =
     useDefaultColumns(columnHelper)

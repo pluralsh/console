@@ -1,6 +1,6 @@
 import { type Edge, type Node } from '@xyflow/react'
 import { StackState } from 'generated/graphql'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 
 import { isNonNullable } from '../../../utils/isNonNullable'
 import { NodeType } from '../../cd/pipelines/utils/getNodesAndEdges'
@@ -84,9 +84,9 @@ export function StackStateGraph({ state }: { state: StackState }) {
   const [query, setQuery] = useState('')
   const debouncedQuery = useDebounce(query, 250)
 
-  const { nodes: baseNodes, edges: baseEdges } = useMemo(
-    () => getNodesAndEdges(state, debouncedQuery),
-    [state, debouncedQuery]
+  const { nodes: baseNodes, edges: baseEdges } = getNodesAndEdges(
+    state,
+    debouncedQuery
   )
 
   return (

@@ -67,38 +67,28 @@ export function WorkbenchModelSelector({
         }
       : null
   }, [ai, availableModelDefaults, defaultModelDefault])
-  const availableModels = useMemo(
-    () =>
-      allAvailableModels.filter(
-        (option) => !isSameModelOption(option, defaultModel)
-      ),
-    [allAvailableModels, defaultModel]
+  const availableModels = allAvailableModels.filter(
+    (option) => !isSameModelOption(option, defaultModel)
   )
 
   const shouldShowSearch = availableModels.length > SEARCH_THRESHOLD
   const normalizedQuery = query.trim().toLowerCase()
 
-  const filteredModels = useMemo(
-    () =>
-      !normalizedQuery
-        ? availableModels
-        : availableModels.filter(({ provider, model }) =>
-            `${aiProviderToLabel[provider]} ${model}`
-              .toLowerCase()
-              .includes(normalizedQuery)
-          ),
-    [availableModels, normalizedQuery]
-  )
+  const filteredModels = !normalizedQuery
+    ? availableModels
+    : availableModels.filter(({ provider, model }) =>
+        `${aiProviderToLabel[provider]} ${model}`
+          .toLowerCase()
+          .includes(normalizedQuery)
+      )
 
-  const groupedFilteredModels = useMemo(() => {
-    const grouped = groupBy(filteredModels, ({ provider }) => provider)
-    const order = [...new Set(filteredModels.map(({ provider }) => provider))]
+  const grouped = groupBy(filteredModels, ({ provider }) => provider)
+  const order = [...new Set(filteredModels.map(({ provider }) => provider))]
 
-    return order.map((provider) => ({
-      provider,
-      models: grouped[provider] ?? [],
-    }))
-  }, [filteredModels])
+  const groupedFilteredModels = order.map((provider) => ({
+    provider,
+    models: grouped[provider] ?? [],
+  }))
 
   const hasSelectableModels = !!defaultModel || availableModels.length > 0
   const triggerDisabled = disabled || (!loading && !hasSelectableModels)
@@ -114,66 +104,58 @@ export function WorkbenchModelSelector({
         (count, { models }) => count + models.length,
         0
       )
-  const items = useMemo(() => {
-    const nextItems: ReactElement[] = []
+  const nextItems: ReactElement[] = []
 
-    if (defaultModel) {
+  if (defaultModel) {
+    nextItems.push(
+      <SectionHeader
+        key="section:default-model"
+        label="Default model"
+      />,
+      <ListBoxItem
+        key={DEFAULT_MODEL_KEY}
+        label={<ModelLabel option={defaultModel} />}
+        textValue={defaultModel.model}
+      />
+    )
+  }
+
+  groupedFilteredModels.forEach(({ provider, models }) => {
+    if (!models.length) return
+
+    nextItems.push(
+      <SectionHeader
+        key={`section:${provider}`}
+        label={aiProviderToLabel[provider]}
+      />
+    )
+
+    models.forEach((option) => {
       nextItems.push(
-        <SectionHeader
-          key="section:default-model"
-          label="Default model"
-        />,
         <ListBoxItem
-          key={DEFAULT_MODEL_KEY}
-          label={<ModelLabel option={defaultModel} />}
-          textValue={defaultModel.model}
+          key={modelOptionKey(option)}
+          label={<ModelLabel option={option} />}
+          textValue={`${aiProviderToLabel[option.provider]} ${option.model}`}
         />
       )
-    }
-
-    groupedFilteredModels.forEach(({ provider, models }) => {
-      if (!models.length) return
-
-      nextItems.push(
-        <SectionHeader
-          key={`section:${provider}`}
-          label={aiProviderToLabel[provider]}
-        />
-      )
-
-      models.forEach((option) => {
-        nextItems.push(
-          <ListBoxItem
-            key={modelOptionKey(option)}
-            label={<ModelLabel option={option} />}
-            textValue={`${aiProviderToLabel[option.provider]} ${option.model}`}
-          />
-        )
-      })
     })
+  })
 
-    if (!defaultModel && !shownCount && !loading) {
-      nextItems.push(
-        <ListBoxItem
-          key="empty"
-          label={
-            normalizedQuery
-              ? 'No models match your search'
-              : 'No models available'
-          }
-          disabled
-        />
-      )
-    }
+  if (!defaultModel && !shownCount && !loading) {
+    nextItems.push(
+      <ListBoxItem
+        key="empty"
+        label={
+          normalizedQuery
+            ? 'No models match your search'
+            : 'No models available'
+        }
+        disabled
+      />
+    )
+  }
 
-    return nextItems
-  }, [
-    defaultModel,
-    groupedFilteredModels,
-    loading,
-    normalizedQuery,
-    shownCount,
-  ])
+  const items = nextItems
 
   return (
     <Select

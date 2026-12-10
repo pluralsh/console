@@ -68,26 +68,18 @@ export function ServiceMetrics() {
   const loadingDeploymentSettings = useLoadingDeploymentSettings()
   const { pathname } = useLocation()
 
-  const currentTab = useMemo(
-    () =>
-      METRICS_DIRECTORY.find(({ path }) => pathname.endsWith(path))?.path ??
-      'timeseries',
-    [pathname]
-  )
+  const currentTab =
+    METRICS_DIRECTORY.find(({ path }) => pathname.endsWith(path))?.path ??
+    'timeseries'
 
   useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <ButtonGroup
-          size="small"
-          iconSize={ICON_FRAME_ICON_SIZE.small}
-          directory={METRICS_DIRECTORY}
-          tab={currentTab}
-          toPath={(path) => `metrics/${path}`}
-        />
-      ),
-      [currentTab]
-    )
+    <ButtonGroup
+      size="small"
+      iconSize={ICON_FRAME_ICON_SIZE.small}
+      directory={METRICS_DIRECTORY}
+      tab={currentTab}
+      toPath={(path) => `metrics/${path}`}
+    />
   )
 
   if (!(metricsEnabled || loadingDeploymentSettings))
@@ -244,7 +236,7 @@ function ServiceMetricsTimeseries() {
   const { serviceId } = useParams()
   const timeRange = useTimeRange()
   const [grouping, setGrouping] = useState(ServiceMetricsGrouping.Service)
-  const sections = useMemo(() => serviceMetricSections(grouping), [grouping])
+  const sections = serviceMetricSections(grouping)
 
   return (
     <Flex

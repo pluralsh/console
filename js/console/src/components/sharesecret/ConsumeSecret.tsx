@@ -5,7 +5,7 @@ import {
   ReturnIcon,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
-import { useMemo } from 'react'
+
 import { useNavigate, useParams } from 'react-router-dom'
 import { useTheme } from 'styled-components'
 
@@ -19,7 +19,7 @@ export default function ConsumeSecret() {
   const navigate = useNavigate()
   const { handle = '' } = useParams()
 
-  useSetBreadcrumbs(useMemo(() => [{ label: 'secrets' }], []))
+  useSetBreadcrumbs([{ label: 'secrets' }])
 
   const [mutation, { loading, data, error }] = useConsumeSecretMutation({
     variables: { handle },

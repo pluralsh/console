@@ -1,5 +1,5 @@
 import { FormField, ListBoxItem, Select } from '@pluralsh/design-system'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { useTheme } from 'styled-components'
 import { Pod } from 'generated/graphql'
@@ -35,13 +35,10 @@ export function PodLogs() {
   }
 
   const theme = useTheme()
-  const containers: Array<string> = useMemo(
-    () => [
-      ...(pod.spec?.initContainers?.map((c) => c!.name!) ?? []),
-      ...(pod.spec?.containers?.map((c) => c!.name!) ?? []),
-    ],
-    [pod]
-  )
+  const containers: Array<string> = [
+    ...(pod.spec?.initContainers?.map((c) => c!.name!) ?? []),
+    ...(pod.spec?.containers?.map((c) => c!.name!) ?? []),
+  ]
   const [selected, setSelected] = useState<Nullable<Key>>(
     containers.at(0) as Key
   )

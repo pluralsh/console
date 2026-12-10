@@ -3,7 +3,7 @@ import {
   SidecarItem,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
-import { ReactElement, useMemo } from 'react'
+import { ReactElement } from 'react'
 import { Outlet, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AxiosInstance } from '../../../helpers/axios.ts'
@@ -30,7 +30,7 @@ import {
 import LoadingIndicator from '../../utils/LoadingIndicator'
 import { SubTitle } from '../../utils/SubTitle'
 import { useCluster } from '../Cluster'
-import { useEventsColumns } from '../cluster/Events'
+import { eventColumns } from '../cluster/Events'
 import HorizontalPodAutoscalersForResource from '../common/HorizontalPodAutoscalers'
 import { LabelSelector } from '../common/LabelSelector'
 import { PodInfo } from '../common/PodInfo'
@@ -69,29 +69,24 @@ export default function ReplicaSet(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: namespace ?? '',
-          url: `${getWorkloadsAbsPath(
-            clusterId
-          )}/${REPLICA_SETS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
-        },
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(
-            clusterId,
-            Kind.ReplicaSet,
-            name,
-            namespace
-          ),
-        },
-      ],
-      [cluster, clusterId, name, namespace]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: namespace ?? '',
+      url: `${getWorkloadsAbsPath(
+        clusterId
+      )}/${REPLICA_SETS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
+    },
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(
+        clusterId,
+        Kind.ReplicaSet,
+        name,
+        namespace
+      ),
+    },
+  ])
 
   if (error) {
     return <GqlError error={error} />
@@ -150,12 +145,11 @@ export function ReplicaSetInfo(): ReactElement<any> {
 
 export function ReplicaSetEvents(): ReactElement<any> {
   const { name = '', namespace = '' } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getReplicaSetEventsInfiniteOptions}
       pathParams={{ replicaSet: name, namespace }}
       itemsKey="events"

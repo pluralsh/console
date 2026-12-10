@@ -1,5 +1,5 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
-import { useMemo } from 'react'
+
 import { useOutletContext } from 'react-router-dom'
 import { useTheme } from 'styled-components'
 
@@ -16,12 +16,10 @@ export default function StackOverview() {
   const theme = useTheme()
   const { stack } = useOutletContext() as StackOutletContextT
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getBreadcrumbs(stack.id, stack.name), { label: 'overview' }],
-      [stack]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(stack.id, stack.name),
+    { label: 'overview' },
+  ])
 
   return (
     <ScrollablePage noPadding>

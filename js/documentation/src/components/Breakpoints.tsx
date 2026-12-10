@@ -2,7 +2,6 @@ import {
   createContext,
   type PropsWithChildren,
   useContext,
-  useMemo,
   useSyncExternalStore,
 } from 'react'
 
@@ -44,17 +43,13 @@ export function BreakpointProvider({ children }: PropsWithChildren) {
     () => window.innerWidth,
     () => 0
   )
-  const val = useMemo(() => {
-    let curBreakpoint: Breakpoint = ''
+  let val: Breakpoint = ''
 
-    for (const [name, width] of Object.entries(breakpoints)) {
-      if (windowWidth > width) {
-        curBreakpoint = name as Breakpoint
-      }
+  for (const [name, width] of Object.entries(breakpoints)) {
+    if (windowWidth > width) {
+      val = name as Breakpoint
     }
-
-    return curBreakpoint
-  }, [windowWidth])
+  }
 
   return (
     <BreakpointContext.Provider value={val}>

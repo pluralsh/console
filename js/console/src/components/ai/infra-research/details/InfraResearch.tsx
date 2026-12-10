@@ -35,7 +35,7 @@ import {
   useUpdateInfraResearchMutation,
 } from 'generated/graphql'
 import { capitalize, truncate } from 'lodash'
-import { ReactNode, useMemo, useState } from 'react'
+import { ReactNode, useState } from 'react'
 import { useMatch, useNavigate } from 'react-router-dom'
 import {
   AI_INFRA_RESEARCH_ABS_PATH,
@@ -105,9 +105,7 @@ export function InfraResearch() {
     },
   })
 
-  useSetBreadcrumbs(
-    useMemo(() => getBreadcrumbs(infraResearch), [infraResearch])
-  )
+  useSetBreadcrumbs(getBreadcrumbs(infraResearch))
 
   if (error)
     return (

@@ -1,11 +1,4 @@
-import {
-  ReactElement,
-  createContext,
-  useCallback,
-  useContext,
-  useMemo,
-  useState,
-} from 'react'
+import { ReactElement, createContext, useContext, useState } from 'react'
 
 import { ModalMountTransition } from '../utils/ModalMountTransition'
 
@@ -19,14 +12,10 @@ const ShareSecretContext = createContext<ContextProps>({} as ContextProps)
 
 export function ShareSecretProvider({ children }): ReactElement<any> {
   const [open, setOpen] = useState<boolean>(false)
-  const doOpen = useCallback(() => setOpen(true), [setOpen])
-  const context = useMemo(
-    () =>
-      ({
-        open: doOpen,
-      }) as ContextProps,
-    [doOpen]
-  )
+  const doOpen = () => setOpen(true)
+  const context = {
+    open: doOpen,
+  } as ContextProps
 
   return (
     <ShareSecretContext value={context}>

@@ -8,7 +8,6 @@ import {
   useContext,
   useEffect,
   useImperativeHandle,
-  useMemo,
   useEffectEvent,
 } from 'react'
 import styled from 'styled-components'
@@ -194,7 +193,7 @@ function ContextAwareWizard({
   ...props
 }: WizardContextProps): ReactElement<WizardContextProps> {
   const context = useWizard(defaultSteps, limit)
-  const memo = useMemo(() => context, [context])
+  const memo = context
 
   return (
     <WizardContext.Provider value={memo}>

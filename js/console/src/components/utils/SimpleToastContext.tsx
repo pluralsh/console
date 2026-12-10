@@ -4,7 +4,6 @@ import {
   createContext,
   ReactNode,
   use,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -40,16 +39,14 @@ export function SimpleToastProvider({ children }: { children: ReactNode }) {
     useState<Nullable<{ id: number; payload: SimpleToastPayload }>>(null)
   const idRef = useRef(0)
 
-  const value: SimpleToastContextT = useMemo(
-    () => ({
-      popToast: (payload: SimpleToastPayload) => {
-        idRef.current += 1
-        setToast({ id: idRef.current, payload })
-      },
-      clearToast: () => setToast(null),
-    }),
-    []
-  )
+  const value: SimpleToastContextT = {
+    popToast: (payload: SimpleToastPayload) => {
+      idRef.current += 1
+      setToast({ id: idRef.current, payload })
+    },
+
+    clearToast: () => setToast(null),
+  }
 
   const show = !!toast
   const {

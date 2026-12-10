@@ -23,7 +23,7 @@ import {
   useCreatePolicyMutation,
 } from 'generated/graphql'
 import { isEqual } from 'lodash'
-import { ReactNode, useMemo, useState } from 'react'
+import { ReactNode, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { POLICIES_ABS_PATH } from 'routes/securityRoutesConsts'
 import styled, { useTheme } from 'styled-components'
@@ -70,7 +70,7 @@ export function PolicyCreateOrEdit() {
   const navigate = useNavigate()
   const defaultProjectId = useProjectId() ?? ''
 
-  useSetBreadcrumbs(useMemo(() => getPoliciesBreadcrumbs('create'), []))
+  useSetBreadcrumbs(getPoliciesBreadcrumbs('create'))
 
   return (
     <PolicyForm

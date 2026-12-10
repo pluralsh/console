@@ -56,9 +56,8 @@ export function FlowWorkbenches() {
     { id: flow?.id ?? '' }
   )
 
-  const workbenches = useMemo(
-    () => (workbenchesData?.flow?.workbenches ?? []).filter(isNonNullable),
-    [workbenchesData]
+  const workbenches = (workbenchesData?.flow?.workbenches ?? []).filter(
+    isNonNullable
   )
   const jobs = useMemo(
     () => mapExistingNodes(jobsData?.flow?.workbenchJobs),

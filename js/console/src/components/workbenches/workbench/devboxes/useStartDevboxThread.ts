@@ -4,7 +4,6 @@ import {
   useCreateDevboxThreadMutation,
   usePromptDevboxThreadMutation,
 } from 'generated/graphql'
-import { useCallback } from 'react'
 import { mergeNewThreads } from './devboxThreadsCache'
 
 export type DevboxSessionStart = {
@@ -25,51 +24,48 @@ export function useStartDevboxThread(
   const [prompt, promptState] = usePromptDevboxThreadMutation()
   const instanceId = instance?.id
 
-  const start = useCallback(
-    async ({
-      agent,
-      model,
-      configOptions = {},
-      text = '',
-      files = [],
-    }: DevboxSessionStart) => {
-      if (!instanceId) return null
-      const options = Object.entries(configOptions)
-        .filter((e): e is [string, string] => !!e[1])
-        .map(([configId, value]) => ({ configId, value }))
-      const inline = !files.length && !!text
-      const { data } = await create({
+  const start = async ({
+    agent,
+    model,
+    configOptions = {},
+    text = '',
+    files = [],
+  }: DevboxSessionStart) => {
+    if (!instanceId) return null
+    const options = Object.entries(configOptions)
+      .filter((e): e is [string, string] => !!e[1])
+      .map(([configId, value]) => ({ configId, value }))
+    const inline = !files.length && !!text
+    const { data } = await create({
+      variables: {
+        instanceId,
+        attributes: {
+          agent,
+          ...(model ? { model } : {}),
+          ...(options.length ? { configOptions: options } : {}),
+          ...(inline ? { prompt: text } : {}),
+        },
+      },
+      // the view resolves the selected thread from the instance's threads:
+      // add it there at once rather than waiting on a refetch of the instance
+      update: (cache, { data }) => {
+        const thread = data?.createDevboxThread
+        if (thread) mergeNewThreads(cache, instanceId, [thread])
+      },
+      refetchQueries: ['DevboxInstance'],
+    })
+    const id = data?.createDevboxThread?.id
+    if (!id) return null
+    if (!inline && (text || files.length))
+      await prompt({
         variables: {
-          instanceId,
-          attributes: {
-            agent,
-            ...(model ? { model } : {}),
-            ...(options.length ? { configOptions: options } : {}),
-            ...(inline ? { prompt: text } : {}),
-          },
+          id,
+          prompt: text || null,
+          ...(files.length ? { attachments: files } : {}),
         },
-        // the view resolves the selected thread from the instance's threads:
-        // add it there at once rather than waiting on a refetch of the instance
-        update: (cache, { data }) => {
-          const thread = data?.createDevboxThread
-          if (thread) mergeNewThreads(cache, instanceId, [thread])
-        },
-        refetchQueries: ['DevboxInstance'],
       })
-      const id = data?.createDevboxThread?.id
-      if (!id) return null
-      if (!inline && (text || files.length))
-        await prompt({
-          variables: {
-            id,
-            prompt: text || null,
-            ...(files.length ? { attachments: files } : {}),
-          },
-        })
-      return id
-    },
-    [create, instanceId, prompt]
-  )
+    return id
+  }
 
   return {
     start,

@@ -25,7 +25,6 @@ import {
   ReactNode,
   RefObject,
   SetStateAction,
-  useCallback,
   useImperativeHandle,
   useRef,
   useState,
@@ -44,7 +43,7 @@ import {
   AttachmentShelf,
   DropOverlay,
   mergeAttachments,
-  usePendingAttachmentItems,
+  pendingAttachmentItems,
 } from './ChatAttachments.tsx'
 
 export function ChatInput({
@@ -224,12 +223,9 @@ export function ChatInputSimple({
 
   const attachEnabled = !!onAttachmentsChange
   const pendingAttachments = attachments ?? EMPTY_FILES
-  const addAttachments = useCallback(
-    (files: File[]) =>
-      onAttachmentsChange?.(mergeAttachments(pendingAttachments, files)),
-    [onAttachmentsChange, pendingAttachments]
-  )
-  const attachmentItems = usePendingAttachmentItems(
+  const addAttachments = (files: File[]) =>
+    onAttachmentsChange?.(mergeAttachments(pendingAttachments, files))
+  const attachmentItems = pendingAttachmentItems(
     pendingAttachments,
     onAttachmentsChange ?? noop
   )
@@ -253,13 +249,10 @@ export function ChatInputSimple({
       })
   })
 
-  const onKeyDown = useCallback(
-    (e: KeyboardEvent<HTMLDivElement>) => {
-      if (autocomplete.onKeyDown(e)) return
-      onKeyDownProp?.(e)
-    },
-    [autocomplete, onKeyDownProp]
-  )
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (autocomplete.onKeyDown(e)) return
+    onKeyDownProp?.(e)
+  }
 
   return (
     <EditableContentWrapperSC

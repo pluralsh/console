@@ -41,7 +41,7 @@ import {
 import { PoliciesDocument } from 'generated/graphql-documents'
 import { isEqual, startCase, truncate } from 'lodash'
 import pluralize from 'pluralize'
-import { KeyboardEvent, ReactNode, useMemo, useState } from 'react'
+import { KeyboardEvent, ReactNode, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ATTACHMENT_RULES_PARAM_ID,
@@ -98,22 +98,17 @@ export function AttachmentRuleCreateOrEdit({
   })
   const rule = data?.bindingPolicy
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getPoliciesBreadcrumbs(POLICIES_ATTACHMENT_RULES_REL_PATH),
-        {
-          label:
-            mode === 'create' ? 'create' : (rule?.policy?.name ?? id ?? 'edit'),
-          url:
-            mode === 'create'
-              ? POLICIES_ATTACHMENT_RULES_CREATE_ABS_PATH
-              : getAttachmentRuleEditAbsPath(id ?? ''),
-        },
-      ],
-      [id, mode, rule?.policy?.name]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getPoliciesBreadcrumbs(POLICIES_ATTACHMENT_RULES_REL_PATH),
+    {
+      label:
+        mode === 'create' ? 'create' : (rule?.policy?.name ?? id ?? 'edit'),
+      url:
+        mode === 'create'
+          ? POLICIES_ATTACHMENT_RULES_CREATE_ABS_PATH
+          : getAttachmentRuleEditAbsPath(id ?? ''),
+    },
+  ])
 
   if (error) {
     return (
@@ -497,13 +492,11 @@ function PolicySelect({
     query: PoliciesDocument,
     keyPath: ['policies'],
   })
-  const policies = useMemo(() => {
-    const loaded = mapExistingNodes(data?.policies).filter((policy) =>
-      allowedTypes.includes(policy.type)
-    )
+  const loaded = mapExistingNodes(data?.policies).filter((policy) =>
+    allowedTypes.includes(policy.type)
+  )
 
-    return withSelectedPolicy(loaded, selectedPolicy)
-  }, [allowedTypes, data?.policies, selectedPolicy])
+  const policies = withSelectedPolicy(loaded, selectedPolicy)
 
   return (
     <SelectWrapSC>

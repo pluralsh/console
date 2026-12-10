@@ -15,14 +15,7 @@ import TerminalThemeContext from 'components/terminal/TerminalThemeContext'
 import { normalizedThemes } from 'components/terminal/themes'
 import { loadWebglRenderer } from 'components/terminal/webgl'
 import { debounce } from 'lodash'
-import {
-  use,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react'
+import { use, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import styled from 'styled-components'
 import { DevboxUnavailable } from './DevboxUnavailable'
@@ -298,24 +291,6 @@ function DevboxTerminal({
   const terminalIdRef = useRef<Nullable<string>>(
     terminalId ?? createdShells.get(shellKey)
   )
-  const open = useCallback<typeof openStream>(
-    (opts) => {
-      if (opts.kind !== 'terminal' || opts.terminalId) return openStream(opts)
-      let creating = creatingShells.get(shellKey)
-      if (!creating) {
-        creating = openStream(opts)
-        creatingShells.set(shellKey, creating)
-        creating
-          .then(({ terminalId }) => {
-            if (terminalId) createdShells.set(shellKey, terminalId)
-          })
-          .catch(() => {})
-          .finally(() => creatingShells.delete(shellKey))
-      }
-      return creating
-    },
-    [openStream, shellKey]
-  )
   const callbacks = useRef({ onTerminalId, onTitle, onControl })
   useLayoutEffect(() => {
     callbacks.current = { onTerminalId, onTitle, onControl }
@@ -324,7 +299,21 @@ function DevboxTerminal({
   useEffect(() => {
     if (!elRef.current || !started) return
     const { dispose, close } = startDevboxTerminal(elRef.current, {
-      openStream: open,
+      openStream: (opts) => {
+        if (opts.kind !== 'terminal' || opts.terminalId) return openStream(opts)
+        let creating = creatingShells.get(shellKey)
+        if (!creating) {
+          creating = openStream(opts)
+          creatingShells.set(shellKey, creating)
+          creating
+            .then(({ terminalId }) => {
+              if (terminalId) createdShells.set(shellKey, terminalId)
+            })
+            .catch(() => {})
+            .finally(() => creatingShells.delete(shellKey))
+        }
+        return creating
+      },
       terminalId: terminalIdRef.current,
       theme: terminalTheme,
       onState: setState,
@@ -347,7 +336,7 @@ function DevboxTerminal({
       dispose()
     }
     // attempt forces a fresh connection after a manual reconnect
-  }, [open, terminalTheme, attempt, started, shellKey])
+  }, [openStream, terminalTheme, attempt, started, shellKey])
 
   const reconnect = () => {
     // an exited shell can't be reattached, so start a new one in its place

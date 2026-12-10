@@ -1,4 +1,4 @@
-import { type ComponentProps, useCallback } from 'react'
+import { type ComponentProps } from 'react'
 import { Button, FormField, Modal, Input } from '@pluralsh/design-system'
 import { useTheme } from 'styled-components'
 
@@ -78,22 +78,19 @@ function EditObservabilityProviderModalBase({
 
   const allowSubmit = name && type && hasUpdates && hasCredentials
 
-  const onSubmit = useCallback(
-    (e) => {
-      e.preventDefault()
+  const onSubmit = (e) => {
+    e.preventDefault()
 
-      if (allowSubmit) {
-        const attributes = {
-          name,
-          type,
-          credentials: formState.credentials,
-        }
-
-        mutation({ variables: { attributes } })
+    if (allowSubmit) {
+      const attributes = {
+        name,
+        type,
+        credentials: formState.credentials,
       }
-    },
-    [allowSubmit, mutation, name, type, formState.credentials]
-  )
+
+      mutation({ variables: { attributes } })
+    }
+  }
 
   return (
     <Modal

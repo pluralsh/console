@@ -5,7 +5,7 @@ import {
 } from '@nivo/line'
 import { type PartialTheme as NivoThemeType } from '@nivo/theming'
 import dayjs from 'dayjs'
-import { memo, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTheme } from 'styled-components'
 import { COLORS } from 'utils/color'
 import {
@@ -124,7 +124,7 @@ function dataWindow(series: GraphSeries[]): TimeWindow | null {
     : null
 }
 
-export const Graph = memo(function Graph({
+export function Graph({
   data,
   yFormat,
   timeWindow,
@@ -161,14 +161,10 @@ export const Graph = memo(function Graph({
   }, [graph, markers, yTickBase])
   const [plotRef, { width: chartWidth, height: chartHeight }] =
     useChartSize<HTMLDivElement>()
-  const left = useMemo(
-    () =>
-      yAxisLabelsWidth(
-        yAxis.ticks.map((tick) =>
-          String(typeof yFormat === 'function' ? yFormat(tick) : tick)
-        )
-      ),
-    [yAxis, yFormat]
+  const left = yAxisLabelsWidth(
+    yAxis.ticks.map((tick) =>
+      String(typeof yFormat === 'function' ? yFormat(tick) : tick)
+    )
   )
   const xAxis = useMemo(() => {
     const window = timeWindow ?? dataWindow(graph)
@@ -178,14 +174,11 @@ export const Graph = memo(function Graph({
       overhangPx: { left, right },
     })
   }, [chartWidth, graph, left, timeWindow])
-  const margin = useMemo(
-    () => ({
-      ...GRAPH_MARGIN,
-      left,
-      right: xAxisOverhang(xAxis?.labelChars ?? DEFAULT_X_LABEL_CHARS),
-    }),
-    [left, xAxis]
-  )
+  const margin = {
+    ...GRAPH_MARGIN,
+    left,
+    right: xAxisOverhang(xAxis?.labelChars ?? DEFAULT_X_LABEL_CHARS),
+  }
 
   if (graph.length === 0) return <CaptionP>no data</CaptionP>
 
@@ -312,4 +305,4 @@ export const Graph = memo(function Graph({
       />
     </div>
   )
-})
+}

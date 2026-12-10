@@ -108,31 +108,26 @@ export function WorkbenchesList() {
       : null
 
   useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <>
-          <ToolbarSearchInput
-            placeholder="Search workbenches"
-            value={searchString}
-            onChange={setSearchString}
-          />
-          <DisplayButton
-            showDot={false}
-            expanded={displayOpen}
-            onClick={() => setDisplayOpen((open) => !open)}
-          />
-          <Button
-            small
-            as={Link}
-            to={WORKBENCHES_CREATE_ABS_PATH}
-            startIcon={<AddIcon />}
-          >
-            Create workbench
-          </Button>
-        </>
-      ),
-      [searchString, displayOpen]
-    )
+    <>
+      <ToolbarSearchInput
+        placeholder="Search workbenches"
+        value={searchString}
+        onChange={setSearchString}
+      />
+      <DisplayButton
+        showDot={false}
+        expanded={displayOpen}
+        onClick={() => setDisplayOpen((open) => !open)}
+      />
+      <Button
+        small
+        as={Link}
+        to={WORKBENCHES_CREATE_ABS_PATH}
+        startIcon={<AddIcon />}
+      >
+        Create workbench
+      </Button>
+    </>
   )
 
   const content = () => {

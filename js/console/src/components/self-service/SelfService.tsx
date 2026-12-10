@@ -71,18 +71,16 @@ export function SelfService() {
     return { directory, breadcrumbs: getSelfServiceBreadcrumbs(tabName) }
   }, [prsEnabled, pathname])
 
-  const tabs = useMemo(
-    () =>
-      directory.map((entry) => ({
-        ...entry,
-        path: `${SELF_SERVICE_ABS_PATH}/${entry.path}`,
-      })),
-    [directory]
-  )
+  const tabs = directory.map((entry) => ({
+    ...entry,
+    path: `${SELF_SERVICE_ABS_PATH}/${entry.path}`,
+  }))
   useSetBreadcrumbs(breadcrumbs)
 
   const [headerContent, setHeaderContent] = useState<ReactNode>()
-  const ctx = useMemo(() => ({ setHeaderContent }), [setHeaderContent])
+  const ctx = {
+    setHeaderContent,
+  }
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null)
   const [sidecarSlot, setSidecarSlot] = useState<HTMLDivElement | null>(null)
 

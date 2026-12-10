@@ -3,7 +3,7 @@ import {
   SidecarItem,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
-import { ReactElement, useMemo } from 'react'
+import { ReactElement } from 'react'
 import { Outlet, useOutletContext, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 
@@ -23,7 +23,7 @@ import { ReadinessT } from '../../../utils/status'
 import { StatusChip } from '../../cluster/TableElements'
 import LoadingIndicator from '../../utils/LoadingIndicator'
 import { useCluster } from '../Cluster'
-import { useEventsColumns } from '../cluster/Events'
+import { eventColumns } from '../cluster/Events'
 import Conditions from '../common/Conditions'
 import ResourceDetails, { TabEntry } from '../common/ResourceDetails'
 import { ResourceList } from '../common/ResourceList'
@@ -60,24 +60,19 @@ export default function Job(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: namespace ?? '',
-          url: `${getWorkloadsAbsPath(
-            clusterId
-          )}/${JOBS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
-        },
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(clusterId, Kind.Job, name, namespace),
-        },
-      ],
-      [cluster, clusterId, name, namespace]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: namespace ?? '',
+      url: `${getWorkloadsAbsPath(
+        clusterId
+      )}/${JOBS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
+    },
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(clusterId, Kind.Job, name, namespace),
+    },
+  ])
 
   if (error) {
     return <GqlError error={error} />
@@ -140,11 +135,10 @@ export function JobPods(): ReactElement<any> {
 
 export function JobEvents(): ReactElement<any> {
   const { name, namespace } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getJobEventsInfiniteOptions}
       pathParams={{ name, namespace }}
       itemsKey="events"

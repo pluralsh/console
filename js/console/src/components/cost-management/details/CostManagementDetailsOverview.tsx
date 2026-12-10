@@ -16,7 +16,7 @@ import LoadingIndicator from 'components/utils/LoadingIndicator'
 import { Body1P, Title1H1 } from 'components/utils/typography/Text'
 import dayjs from 'dayjs'
 import { ClusterUsageHistoryFragment } from 'generated/graphql'
-import { ReactNode, useMemo } from 'react'
+import { ReactNode } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { COST_MANAGEMENT_ABS_PATH } from 'routes/costManagementRoutesConsts'
 import styled, { useTheme } from 'styled-components'
@@ -34,9 +34,7 @@ const getBreadcrumbs = (clusterName: string) => [
 
 export function CostManagementDetailsOverview() {
   const { historyQuery, clusterName } = useOutletContext<CMContextType>()
-  useSetBreadcrumbs(
-    useMemo(() => getBreadcrumbs(clusterName ?? ''), [clusterName])
-  )
+  useSetBreadcrumbs(getBreadcrumbs(clusterName ?? ''))
   const { data, loading, error } = historyQuery
   const usageData = data?.clusterUsage
 

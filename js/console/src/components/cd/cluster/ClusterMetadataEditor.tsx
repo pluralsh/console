@@ -6,7 +6,7 @@ import {
   useUpdateClusterMutation,
 } from 'generated/graphql'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { isValidJson } from 'utils/isValidJson'
 
 export function ClusterMetadataEditor({
@@ -20,10 +20,7 @@ export function ClusterMetadataEditor({
   const [isJsonInvalid, setIsJsonInvalid] = useState(false)
   const [showSuccessToast, setShowSuccessToast] = useState(false)
 
-  const fetchedJsonStr = useMemo(
-    () => stringifyJsonWithError(cluster.metadata),
-    [cluster.metadata]
-  )
+  const fetchedJsonStr = stringifyJsonWithError(cluster.metadata)
 
   const [updateCluster, { loading, error }] = useUpdateClusterMutation({
     onCompleted: () => {
@@ -35,19 +32,16 @@ export function ClusterMetadataEditor({
     },
   })
 
-  const onSave = useCallback(
-    (newJsonStr) => {
-      if (!isValidJson(newJsonStr)) {
-        setIsJsonInvalid(true)
-        return
-      }
-      setIsJsonInvalid(false)
-      updateCluster({
-        variables: { id: cluster.id, attributes: { metadata: newJsonStr } },
-      })
-    },
-    [cluster.id, setIsJsonInvalid, updateCluster]
-  )
+  const onSave = (newJsonStr) => {
+    if (!isValidJson(newJsonStr)) {
+      setIsJsonInvalid(true)
+      return
+    }
+    setIsJsonInvalid(false)
+    updateCluster({
+      variables: { id: cluster.id, attributes: { metadata: newJsonStr } },
+    })
+  }
 
   if (fetchedJsonStr === false)
     return (

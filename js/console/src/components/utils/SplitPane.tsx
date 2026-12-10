@@ -4,7 +4,6 @@ import {
   ComponentProps,
   ComponentPropsWithoutRef,
   ReactNode,
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -121,12 +120,9 @@ export function SplitPane({
     (val) => (typeof val === 'number' ? Math.min(1, Math.max(0, val)) : 0.5)
   )
 
-  useResizeObserver(
-    wrapperRef,
-    useCallback((rect) => {
-      setBoxHeight(rect.height)
-    }, [])
-  )
+  useResizeObserver(wrapperRef, (rect) => {
+    setBoxHeight(rect.height)
+  })
   useEffect(() => {
     const updateTop = () => {
       setBoxTop((pT) => wrapperRef.current?.getBoundingClientRect().top || pT)

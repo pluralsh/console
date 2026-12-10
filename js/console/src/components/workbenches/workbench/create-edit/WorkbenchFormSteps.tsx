@@ -33,10 +33,8 @@ import {
   Dispatch,
   ReactNode,
   SetStateAction,
-  useCallback,
   useEffect,
   useId,
-  useMemo,
   useState,
 } from 'react'
 import styled, { useTheme } from 'styled-components'
@@ -452,18 +450,15 @@ function GitSkillsSubStep({ formState, setFormState }: WorkbenchFormStepProps) {
   const theme = useTheme()
   const update = createFormUpdater(setFormState)
   const [subView, setSubView] = useState<'select' | 'import'>('select')
-  const closeImport = useCallback(() => setSubView('select'), [])
-  const handleImported = useCallback(
-    (repositoryId: string) => {
-      setFormState(
-        produce((d) => {
-          d.repositoryId = repositoryId
-        })
-      )
-      setSubView('select')
-    },
-    [setFormState]
-  )
+  const closeImport = () => setSubView('select')
+  const handleImported = (repositoryId: string) => {
+    setFormState(
+      produce((d) => {
+        d.repositoryId = repositoryId
+      })
+    )
+    setSubView('select')
+  }
   const { data: reposData, loading: reposLoading } = useGitRepositoriesQuery({
     variables: { first: 500 },
     fetchPolicy: 'cache-and-network',
@@ -472,10 +467,7 @@ function GitSkillsSubStep({ formState, setFormState }: WorkbenchFormStepProps) {
     variables: { id: formState.repositoryId ?? '' },
     skip: !formState.repositoryId,
   })
-  const repos = useMemo(
-    () => mapExistingNodes(reposData?.gitRepositories),
-    [reposData]
-  )
+  const repos = mapExistingNodes(reposData?.gitRepositories)
   const refs = repoData?.gitRepository?.refs ?? null
   const skillsRef = formState.skills?.ref
   const gitRef = skillsRef?.ref ?? ''
@@ -713,10 +705,7 @@ function WorkbenchAgentRuntimeSubStep({
       isNonNullable
     ) ?? null
   const coding = formState.configuration?.coding
-  const repos = useMemo(
-    () => coding?.repositories?.filter(isNonNullable) ?? [],
-    [coding?.repositories]
-  )
+  const repos = coding?.repositories?.filter(isNonNullable) ?? []
 
   const setCodingRepos = (next: string[]) => {
     update((d) => {

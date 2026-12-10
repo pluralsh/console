@@ -11,7 +11,7 @@ import type { TimeWindow } from 'components/utils/timerange/timeRange'
 import { niceTimeTicks } from 'components/utils/timeTicks'
 import { useChartSize } from 'components/utils/useChartSize'
 import { DashboardGraphUnit } from 'generated/graphql'
-import { type ComponentProps, memo, useMemo } from 'react'
+import { type ComponentProps, useMemo } from 'react'
 import styled from 'styled-components'
 import {
   JobActivityMetricsChart,
@@ -28,7 +28,7 @@ function* seriesValues(series: MetricSeries[]) {
 }
 
 /** Metrics chart pinned to the dashboard window, with drag-to-zoom. */
-export const DashboardTimeseriesChart = memo(function DashboardTimeseriesChart({
+export function DashboardTimeseriesChart({
   series,
   timeWindow,
   unit,
@@ -45,10 +45,8 @@ export const DashboardTimeseriesChart = memo(function DashboardTimeseriesChart({
     const { min, max } = seriesExtent(seriesValues(series))
     return unitAxis(min, max, unit)
   }, [series, unit])
-  const left = useMemo(
-    () =>
-      yAxisLabelsWidth(yAxis.ticks.map((tick) => formatUnitValue(tick, unit))),
-    [yAxis, unit]
+  const left = yAxisLabelsWidth(
+    yAxis.ticks.map((tick) => formatUnitValue(tick, unit))
   )
   // Ticks are spaced by measured plot width so labels never overlap; until
   // the chart is measured, fall back to the window's coarse label format.
@@ -65,15 +63,12 @@ export const DashboardTimeseriesChart = memo(function DashboardTimeseriesChart({
       }
     )
   }, [timeWindow, width, left])
-  const margin = useMemo(
-    () => ({
-      ...METRICS_CHART_MARGIN,
-      bottom: X_AXIS_HEIGHT_PX,
-      left,
-      right: xAxisOverhang(xAxis.labelChars),
-    }),
-    [left, xAxis.labelChars]
-  )
+  const margin = {
+    ...METRICS_CHART_MARGIN,
+    bottom: X_AXIS_HEIGHT_PX,
+    left,
+    right: xAxisOverhang(xAxis.labelChars),
+  }
 
   return (
     <MeasureSC ref={sizeRef}>
@@ -109,7 +104,7 @@ export const DashboardTimeseriesChart = memo(function DashboardTimeseriesChart({
       </ChartRangeSelect>
     </MeasureSC>
   )
-})
+}
 
 const MeasureSC = styled.div({
   height: '100%',

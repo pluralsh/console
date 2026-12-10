@@ -1,5 +1,5 @@
 import { Card, Code, EmptyState, FileIcon } from '@pluralsh/design-system'
-import { ComponentPropsWithRef, useMemo } from 'react'
+import { ComponentPropsWithRef } from 'react'
 import { useOutletContext } from 'react-router-dom'
 
 import { stringify } from 'yaml'
@@ -28,11 +28,9 @@ export function RawYaml({
   raw?: Nullable<object | string>
   loading?: boolean
 } & ComponentPropsWithRef<typeof Code>) {
-  const rawStr = useMemo(
-    () =>
-      raw ? stringify(typeof raw === 'string' ? JSON.parse(raw) : raw) : '',
-    [raw]
-  )
+  const rawStr = raw
+    ? stringify(typeof raw === 'string' ? JSON.parse(raw) : raw)
+    : ''
 
   if (isEmpty(raw))
     return loading ? (
@@ -87,7 +85,7 @@ function formatRawJson(raw: object | string | null | undefined) {
 }
 
 export function RawJson({ raw }: { raw?: object | string | null | undefined }) {
-  const rawStr = useMemo(() => formatRawJson(raw), [raw])
+  const rawStr = formatRawJson(raw)
 
   if (isEmpty(raw)) {
     return <EmptyState message="No data available." />

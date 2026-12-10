@@ -4,7 +4,6 @@ import {
   SetStateAction,
   createContext,
   useContext,
-  useMemo,
   useState,
 } from 'react'
 
@@ -36,10 +35,10 @@ export function useProjectId() {
 export function SelectedProjectProvider({ children }: { children: ReactNode }) {
   const [projectId, setProjectId] = useState('')
 
-  const context: SelectedProjectContextT = useMemo(
-    () => ({ projectId, setProjectId }),
-    [projectId, setProjectId]
-  )
+  const context: SelectedProjectContextT = {
+    projectId,
+    setProjectId,
+  }
 
   return (
     <SelectedProjectContext value={context}>{children}</SelectedProjectContext>

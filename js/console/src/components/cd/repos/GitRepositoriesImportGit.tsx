@@ -17,7 +17,6 @@ import {
   FormEvent,
   RefObject,
   SetStateAction,
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -36,7 +35,7 @@ export type ImportedGitRepository = NonNullable<
 
 export function ImportGit() {
   const [isOpen, setIsOpen] = useState(false)
-  const closeModal = useCallback(() => setIsOpen(false), [])
+  const closeModal = () => setIsOpen(false)
 
   return (
     <>
@@ -170,15 +169,12 @@ export function useGitRepositoryImport({
         ? !privateKey
         : !username && !password
       : false)
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (!disabled && !loading) {
-        mutation()
-      }
-    },
-    [disabled, loading, mutation]
-  )
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!disabled && !loading) {
+      mutation()
+    }
+  }
 
   return {
     authMethod,

@@ -15,7 +15,7 @@ import { StackedText } from 'components/utils/table/StackedText'
 import { OverlineH1, Subtitle1H1 } from 'components/utils/typography/Text'
 import { PolicyEvaluationFragment, PolicyType } from 'generated/graphql'
 import { PolicyEvaluationsDocument } from 'generated/graphql-documents'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import {
   POLICIES_EVAL_PARAM_ID,
@@ -69,10 +69,7 @@ export function PolicyEvaluations() {
       { id: policyId }
     )
 
-  const evals = useMemo(
-    () => mapExistingNodes(data?.policy?.policyEvaluations),
-    [data]
-  )
+  const evals = mapExistingNodes(data?.policy?.policyEvaluations)
   const { item: selectedEvalFromPath, waiting: waitingForEval } =
     useEnsurePagedItem(evals, evalIdFromPath, {
       data,

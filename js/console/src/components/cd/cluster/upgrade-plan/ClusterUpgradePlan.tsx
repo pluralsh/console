@@ -166,10 +166,7 @@ export function ClusterUpgradePlan() {
   )
 
   useSetBreadcrumbs(
-    useMemo(
-      () => getClusterBreadcrumbs({ cluster, tab: CLUSTER_UPGRADES_REL_PATH }),
-      [cluster]
-    )
+    getClusterBreadcrumbs({ cluster, tab: CLUSTER_UPGRADES_REL_PATH })
   )
 
   return (

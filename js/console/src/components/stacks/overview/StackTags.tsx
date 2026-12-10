@@ -1,6 +1,6 @@
 import { Button, Card, FormField } from '@pluralsh/design-system'
 import isEqual from 'lodash/isEqual'
-import { useMemo } from 'react'
+
 import { useOutletContext } from 'react-router-dom'
 import { useTheme } from 'styled-components'
 import { useUpdateStackMutation } from '../../../generated/graphql.ts'
@@ -16,14 +16,10 @@ import { StackOutletContextT } from '../Stacks'
 export default function StackTags() {
   const theme = useTheme()
   const { stack } = useOutletContext() as StackOutletContextT
-  const initialTags: Record<string, string> = useMemo(
-    () =>
-      Object.fromEntries(
-        stack?.tags
-          ?.map((tag) => [tag?.name, tag?.value || ''])
-          .filter((t) => !!t[0]) || []
-      ),
-    [stack?.tags]
+  const initialTags: Record<string, string> = Object.fromEntries(
+    stack?.tags
+      ?.map((tag) => [tag?.name, tag?.value || ''])
+      .filter((t) => !!t[0]) || []
   )
 
   const {

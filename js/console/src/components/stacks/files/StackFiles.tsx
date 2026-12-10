@@ -1,5 +1,5 @@
 import { Table, useSetBreadcrumbs } from '@pluralsh/design-system'
-import { ReactNode, useMemo } from 'react'
+import { ReactNode } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { createColumnHelper } from '@tanstack/react-table'
 
@@ -36,12 +36,10 @@ const columns = [
 export default function StackFiles() {
   const { stack } = useOutletContext() as StackOutletContextT
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getBreadcrumbs(stack.id, stack.name), { label: 'files' }],
-      [stack]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(stack.id, stack.name),
+    { label: 'files' },
+  ])
 
   const { data, loading } = useStackFilesQuery({
     variables: { id: stack.id ?? '' },

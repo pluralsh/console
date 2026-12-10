@@ -1,4 +1,4 @@
-import { ReactElement, ReactNode, useCallback, useMemo, useState } from 'react'
+import { ReactElement, ReactNode, useMemo, useState } from 'react'
 import styled from 'styled-components'
 import { useMatch, useParams, useResolvedPath } from 'react-router-dom'
 import pluralize from 'pluralize'
@@ -36,16 +36,15 @@ export default function ResourceDetails({
   const { pathname: basePath } = useResolvedPath('.')
   const pathMatch = useMatch(`${basePath}/:tab`)
   const tab = pathMatch?.params?.tab || ''
-  const getTabPath = useCallback(
-    (path: string) => (path ? `${basePath}/${path}` : basePath),
-    [basePath]
-  )
-  const toolbarTabs = useMemo(
-    () => tabs.map(({ label, path }) => ({ label, path: getTabPath(path) })),
-    [tabs, getTabPath]
-  )
+  const getTabPath = (path: string) => (path ? `${basePath}/${path}` : basePath)
+  const toolbarTabs = tabs.map(({ label, path }) => ({
+    label,
+    path: getTabPath(path),
+  }))
   const [headerContent, setHeaderContent] = useState<ReactNode>()
-  const pageHeaderContext = useMemo(() => ({ setHeaderContent }), [])
+  const pageHeaderContext = {
+    setHeaderContent,
+  }
   const { clusterId, name = '', namespace, crd } = useParams()
   const kindPathMatch = useMatch(`${getKubernetesAbsPath(clusterId)}/:kind/*`)
   const kind = useMemo(

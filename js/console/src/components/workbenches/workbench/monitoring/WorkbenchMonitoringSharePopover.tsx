@@ -8,7 +8,7 @@ import {
 import { useOutsideClick } from 'components/hooks/useOutsideClick'
 import { SimplePopupMenu } from 'components/layout/HeaderPopupMenu'
 import { CaptionP } from 'components/utils/typography/Text'
-import { ReactNode, useMemo, useRef, useState } from 'react'
+import { ReactNode, useRef, useState } from 'react'
 import styled from 'styled-components'
 import { buildMonitoringShareUrl } from './monitoringShare'
 
@@ -29,10 +29,10 @@ export function WorkbenchMonitoringSharePopover({
   const btnRef = useRef<HTMLDivElement>(null)
   useOutsideClick(btnRef, () => setOpen(false))
 
-  const shareUrl = useMemo(
-    () => buildMonitoringShareUrl({ pathname, includeFiltersAndRange: false }),
-    [pathname]
-  )
+  const shareUrl = buildMonitoringShareUrl({
+    pathname,
+    includeFiltersAndRange: false,
+  })
   const { copied, handleCopy } = useCopyText(shareUrl)
 
   return (

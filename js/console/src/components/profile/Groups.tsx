@@ -7,7 +7,7 @@ import {
   Tooltip,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { stringify } from 'yaml'
 
 import { POLL_INTERVAL } from 'components/cd/ContinuousDeployment'
@@ -28,10 +28,7 @@ export function Groups() {
     fetchPolicy: 'cache-and-network',
     pollInterval: POLL_INTERVAL,
   })
-  const raw = useMemo(
-    () => (selectedGroup ? stringify(sanitize(selectedGroup)) : ''),
-    [selectedGroup]
-  )
+  const raw = selectedGroup ? stringify(sanitize(selectedGroup)) : ''
 
   if (error) return <GqlError error={error} />
   if (!data && loading) return <LoadingIndicator />

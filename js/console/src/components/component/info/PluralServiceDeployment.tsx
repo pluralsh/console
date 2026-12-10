@@ -1,8 +1,6 @@
 import { useOutletContext } from 'react-router-dom'
 import { useTheme } from 'styled-components'
 
-import { useMemo } from 'react'
-
 import { RawYaml } from '../ComponentRaw'
 
 import { ComponentDetailsContext } from '../ComponentDetails'
@@ -26,12 +24,9 @@ export default function PluralServiceDeployment() {
   const { componentDetails: serviceDeployment } =
     useOutletContext<ComponentDetailsContext>()
 
-  const specRaw = useMemo(
-    () =>
-      serviceDeployment?.__typename === 'PluralServiceDeployment' &&
-      getSpecRaw(serviceDeployment?.raw),
-    [serviceDeployment]
-  )
+  const specRaw =
+    serviceDeployment?.__typename === 'PluralServiceDeployment' &&
+    getSpecRaw(serviceDeployment?.raw)
   if (serviceDeployment?.__typename !== 'PluralServiceDeployment') return null
   const status = serviceDeployment?.status
 

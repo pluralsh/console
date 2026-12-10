@@ -17,7 +17,7 @@ import {
 import { ChatInputSelectButton } from './ChatInputSelectButton.tsx'
 import { useTheme } from 'styled-components'
 import { useProjectId } from '../../../contexts/ProjectsContext.tsx'
-import { useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useThrottle } from '../../../hooks/useThrottle.tsx'
 import { useFetchPaginatedData } from '../../../utils/table/useFetchPaginatedData.tsx'
 import { ClusterProviderIcon } from '../../../utils/Provider.tsx'
@@ -53,10 +53,8 @@ export function ChatInputClusterSelect({
     }
   )
 
-  const clusters = useMemo(
-    () => data?.clusters?.edges?.flatMap((e) => (e?.node ? e.node : [])) || [],
-    [data?.clusters?.edges]
-  )
+  const clusters =
+    data?.clusters?.edges?.flatMap((e) => (e?.node ? e.node : [])) || []
 
   const findCluster = (clusterId: Nullable<string>) => {
     if (!clusterId) return null
@@ -67,22 +65,19 @@ export function ChatInputClusterSelect({
 
   const selectedCluster = findCluster(currentClusterId)
 
-  const onClusterChange = useCallback(
-    (clusterId: string | null) => {
-      if (clusterId !== currentClusterId) {
-        updateThread({
-          variables: {
-            id: currentThread.id,
-            attributes: {
-              summary: currentThread.summary,
-              session: { clusterId },
-            },
+  const onClusterChange = (clusterId: string | null) => {
+    if (clusterId !== currentClusterId) {
+      updateThread({
+        variables: {
+          id: currentThread.id,
+          attributes: {
+            summary: currentThread.summary,
+            session: { clusterId },
           },
-        })
-      }
-    },
-    [currentThread.id, currentThread.summary, currentClusterId, updateThread]
-  )
+        },
+      })
+    }
+  }
 
   if (loading && !data) return <Spinner size={12} />
 

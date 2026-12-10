@@ -41,7 +41,7 @@ const colPhase = columnHelper.accessor((namespace) => namespace?.phase, {
 export default function Namespaces() {
   const cluster = useCluster()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   const { colAction, colName, colLabels, colCreationTimestamp } =
     useDefaultColumns(columnHelper)

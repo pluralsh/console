@@ -1,5 +1,5 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
-import { ReactElement, useMemo } from 'react'
+import { ReactElement } from 'react'
 import { Outlet, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AxiosInstance } from '../../../helpers/axios.ts'
@@ -10,7 +10,7 @@ import { getResourceDetailsAbsPath } from '../../../routes/kubernetesRoutesConst
 import LoadingIndicator from '../../utils/LoadingIndicator'
 import { GqlError } from '../../utils/Alert'
 import { useCluster } from '../Cluster'
-import { useEventsColumns } from '../cluster/Events'
+import { eventColumns } from '../cluster/Events'
 import ResourceDetails, { TabEntry } from '../common/ResourceDetails'
 import { ResourceList } from '../common/ResourceList.tsx'
 
@@ -49,35 +49,30 @@ export default function CustomResource(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: crd ?? '',
-          url: getResourceDetailsAbsPath(
-            clusterId,
-            Kind.CustomResourceDefinition,
-            crd
-          ),
-        },
-        ...(namespace
-          ? [
-              {
-                label: namespace,
-                url: `${getResourceDetailsAbsPath(
-                  clusterId,
-                  Kind.CustomResourceDefinition,
-                  crd
-                )}?${NAMESPACE_PARAM}=${namespace}`,
-              },
-            ]
-          : []),
-        { label: name ?? '' },
-      ],
-      [cluster, clusterId, crd, name, namespace]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: crd ?? '',
+      url: getResourceDetailsAbsPath(
+        clusterId,
+        Kind.CustomResourceDefinition,
+        crd
+      ),
+    },
+    ...(namespace
+      ? [
+          {
+            label: namespace,
+            url: `${getResourceDetailsAbsPath(
+              clusterId,
+              Kind.CustomResourceDefinition,
+              crd
+            )}?${NAMESPACE_PARAM}=${namespace}`,
+          },
+        ]
+      : []),
+    { label: name ?? '' },
+  ])
 
   if (error) {
     return <GqlError error={error} />
@@ -99,12 +94,11 @@ export default function CustomResource(): ReactElement<any> {
 
 export function CustomResourceEvents(): ReactElement<any> {
   const { name = '', namespace, crd = '' } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getCustomResourceObjectEventsInfiniteOptions}
       pathParams={{
         object: name,

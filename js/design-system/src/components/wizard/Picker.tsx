@@ -6,7 +6,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useMemo,
   useState,
 } from 'react'
 
@@ -65,27 +64,20 @@ function PickerUnstyled({ items, ...props }: PickerProps): JSX.Element {
   const scrollRef = createRef<HTMLDivElement>()
   const isScrollbarVisible = (el: HTMLDivElement) =>
     el?.scrollHeight > el?.clientHeight
-  const filtered = useMemo(
-    () =>
-      items.filter((item) =>
-        search ? item.label?.toLowerCase().includes(search) : true
-      ),
-    [items, search]
+  const filtered = items.filter((item) =>
+    search ? item.label?.toLowerCase().includes(search) : true
   )
 
   const isSelected = useCallback(
     (item: StepConfig) => !!selected.find((i) => i.key === item.key),
     [selected]
   )
-  const isDisabled = useCallback(
-    (item: StepConfig) => {
-      if (item.isRequired) return true
-      if (isSelected(item)) return false
+  const isDisabled = (item: StepConfig) => {
+    if (item.isRequired) return true
+    if (isSelected(item)) return false
 
-      return selectedCount >= limit
-    },
-    [isSelected, limit, selectedCount]
-  )
+    return selectedCount >= limit
+  }
 
   const select = useCallback(
     (item: StepConfig) => {

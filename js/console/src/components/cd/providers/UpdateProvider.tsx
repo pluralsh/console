@@ -94,15 +94,12 @@ export function UpdateProviderModal({
     },
   })
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (!disabled && !loading) {
-        mutation()
-      }
-    },
-    [disabled, loading, mutation]
-  )
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!disabled && !loading) {
+      mutation()
+    }
+  }
   let settings: ReactNode
 
   const inputRef = useRef<HTMLInputElement>(undefined)

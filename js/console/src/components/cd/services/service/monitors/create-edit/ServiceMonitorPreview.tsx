@@ -59,22 +59,19 @@ export function ServiceMonitorPreview({
     [buckets]
   )
 
-  const markers = useMemo(
-    () => [
-      {
-        axis: 'y' as const,
-        value: threshold.value,
-        legend: `threshold (${threshold.aggregate} = ${threshold.value})`,
-        legendPosition: 'top-left' as const,
-        lineStyle: {
-          stroke: colors['border-danger'],
-          strokeDasharray: '6 4',
-        },
-        textStyle: { fill: colors['border-danger'], fontSize: '0.75rem' },
+  const markers = [
+    {
+      axis: 'y' as const,
+      value: threshold.value,
+      legend: `threshold (${threshold.aggregate} = ${threshold.value})`,
+      legendPosition: 'top-left' as const,
+      lineStyle: {
+        stroke: colors['border-danger'],
+        strokeDasharray: '6 4',
       },
-    ],
-    [colors, threshold.aggregate, threshold.value]
-  )
+      textStyle: { fill: colors['border-danger'], fontSize: '0.75rem' },
+    },
+  ]
 
   if (!data && loading)
     return (

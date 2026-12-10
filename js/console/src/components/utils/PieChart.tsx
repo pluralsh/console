@@ -25,9 +25,9 @@ export function PieChart({
 } & Omit<ComponentProps<typeof ResponsivePie>, 'data'>) {
   const chartTheme = useChartTheme()
   const theme = useTheme()
-  const isEmpty = useMemo(
-    () => !(data || []).reduce((count, elt) => count + elt.value || 0, 0),
-    [data]
+  const isEmpty = !(data || []).reduce(
+    (count, elt) => count + elt.value || 0,
+    0
   )
   const pieData = useMemo(
     () =>

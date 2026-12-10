@@ -9,7 +9,7 @@ import {
 import { FileTypeIcon } from 'components/utils/fileTree'
 import { AttachmentFragment } from 'generated/graphql'
 import { uniqBy } from 'lodash'
-import { ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { ReactNode, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getWorkbenchFilesAbsPath } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
@@ -20,6 +20,7 @@ export type AttachmentShelfItem = {
   key: string
   name: string
   size?: Nullable<number>
+  imageFile?: File
   imageUrl?: Nullable<string>
   href?: Nullable<string>
   /** an in-app route, taking precedence over `href` */
@@ -33,31 +34,18 @@ export function mergeAttachments(current: File[], added: File[]): File[] {
   return uniqBy([...current, ...added], fileKey)
 }
 
-// object urls for pending image previews, revoked whenever the file list changes
-export function usePendingAttachmentItems(
+export function pendingAttachmentItems(
   files: File[],
   onChange: (files: File[]) => void
 ): AttachmentShelfItem[] {
-  const previews = useMemo(
-    () => files.map((f) => (isImageFile(f) ? URL.createObjectURL(f) : null)),
-    [files]
-  )
+  const remove = (key: string) =>
+    onChange(files.filter((f) => fileKey(f) !== key))
 
-  useEffect(
-    () => () => previews.forEach((url) => url && URL.revokeObjectURL(url)),
-    [previews]
-  )
-
-  const remove = useCallback(
-    (key: string) => onChange(files.filter((f) => fileKey(f) !== key)),
-    [files, onChange]
-  )
-
-  return files.map((file, i) => ({
+  return files.map((file) => ({
     key: fileKey(file),
     name: file.name,
     size: file.size,
-    imageUrl: previews[i],
+    imageFile: isImageFile(file) ? file : undefined,
     onRemove: () => remove(fileKey(file)),
   }))
 }
@@ -107,7 +95,7 @@ export function AttachmentShelf({
       {...props}
     >
       {items.map((item) =>
-        item.imageUrl ? (
+        item.imageUrl || item.imageFile ? (
           <ImageAttachment
             key={item.key}
             item={item}
@@ -127,6 +115,9 @@ export function AttachmentShelf({
 // a click opens the image full size; the file itself (the workbench file viewer or the download) is linked from there
 function ImageAttachment({ item }: { item: AttachmentShelfItem }) {
   const [open, setOpen] = useState(false)
+  const [previewUrl, setPreviewUrl] = useState<string>()
+  const { imageFile } = item
+  const src = imageFile ? previewUrl : item.imageUrl
   const linked = !!(item.to || item.href)
 
   return (
@@ -146,7 +137,13 @@ function ImageAttachment({ item }: { item: AttachmentShelfItem }) {
             }}
           >
             <ImageThumbSC
-              src={item.imageUrl ?? undefined}
+              ref={(node) => {
+                if (!node || !imageFile) return
+                const url = URL.createObjectURL(imageFile)
+                setPreviewUrl(url)
+                return () => URL.revokeObjectURL(url)
+              }}
+              src={src ?? undefined}
               alt={item.name}
             />
           </ExpandButtonSC>
@@ -156,7 +153,7 @@ function ImageAttachment({ item }: { item: AttachmentShelfItem }) {
       <ImageLightbox
         open={open}
         onClose={() => setOpen(false)}
-        src={item.imageUrl}
+        src={src}
         alt={item.name}
         caption={item.name}
         actions={

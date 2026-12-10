@@ -13,7 +13,7 @@ import {
   VirtualClusterIcon,
 } from '@pluralsh/design-system'
 import isEmpty from 'lodash/isEmpty'
-import { ReactNode, useCallback, useMemo, useState } from 'react'
+import { ReactNode, useState } from 'react'
 import { useTheme } from 'styled-components'
 import { InputMaybe } from '../../../generated/graphql.ts'
 import {
@@ -75,17 +75,11 @@ function SelectorBase<
     { q: throttledInput || undefined } as TVariables
   )
 
-  const items = useMemo(
-    () =>
-      data?.[queryKey]?.edges?.flatMap((e) => (e?.node ? e.node : [])) || [],
-    [data, queryKey]
-  )
+  const items =
+    data?.[queryKey]?.edges?.flatMap((e) => (e?.node ? e.node : [])) || []
 
-  const find = useCallback(
-    (search: string) =>
-      items?.find((group) => group?.[queryInputProp] === search),
-    [items, queryInputProp]
-  )
+  const find = (search: string) =>
+    items?.find((group) => group?.[queryInputProp] === search)
 
   return (
     <FillLevelDiv fillLevel={1}>

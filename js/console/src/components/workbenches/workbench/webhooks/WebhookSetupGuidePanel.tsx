@@ -16,14 +16,7 @@ import {
   useSidePanelWidth,
   useTopLevelSidePanel,
 } from 'components/layout/TopLevelSidePanel'
-import {
-  ReactNode,
-  createContext,
-  use,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react'
+import { ReactNode, createContext, use, useEffect, useState } from 'react'
 
 const DEFAULT_TITLE = 'Setup guide'
 const SIDE_PANEL_TYPE: SidePanel = 'webhook-setup-guide'
@@ -68,20 +61,19 @@ export function WebhookSetupGuidePanelProvider({
 
   const isOpen = sidePanel === SIDE_PANEL_TYPE
 
-  const ctx = useMemo(
-    () => ({
-      isOpen,
-      documentationUrl,
-      markdownPath,
-      openSetupGuidePanel: (panel: SetupGuidePanelData) => {
-        setDocumentationUrl(panel.documentationUrl)
-        setMarkdownPath(panel.markdownPath)
-        setSidePanel(SIDE_PANEL_TYPE)
-      },
-      closeSetupGuidePanel: () => closeSidePanel(SIDE_PANEL_TYPE),
-    }),
-    [isOpen, documentationUrl, markdownPath, setSidePanel, closeSidePanel]
-  )
+  const ctx = {
+    isOpen,
+    documentationUrl,
+    markdownPath,
+
+    openSetupGuidePanel: (panel: SetupGuidePanelData) => {
+      setDocumentationUrl(panel.documentationUrl)
+      setMarkdownPath(panel.markdownPath)
+      setSidePanel(SIDE_PANEL_TYPE)
+    },
+
+    closeSetupGuidePanel: () => closeSidePanel(SIDE_PANEL_TYPE),
+  }
 
   return (
     <WebhookSetupGuidePanelContext value={ctx}>

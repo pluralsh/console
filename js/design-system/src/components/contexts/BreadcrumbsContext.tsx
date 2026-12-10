@@ -4,7 +4,6 @@ import {
   createContext,
   useContext,
   useEffect,
-  useMemo,
   useState,
 } from 'react'
 
@@ -42,16 +41,14 @@ export function BreadcrumbsProvider({
 }>) {
   const [breadcrumbs, setBreadcrumbs] = useState<Breadcrumb[]>([])
 
-  const contextVal = useMemo(
-    () => ({
-      breadcrumbs:
-        typeof breadcrumbsTransform === 'function'
-          ? breadcrumbsTransform(breadcrumbs)
-          : breadcrumbs,
-      setBreadcrumbs,
-    }),
-    [breadcrumbsTransform, breadcrumbs]
-  )
+  const contextVal = {
+    breadcrumbs:
+      typeof breadcrumbsTransform === 'function'
+        ? breadcrumbsTransform(breadcrumbs)
+        : breadcrumbs,
+
+    setBreadcrumbs,
+  }
 
   return (
     <BreadcrumbsContext.Provider value={contextVal}>

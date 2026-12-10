@@ -1,6 +1,5 @@
 import classNames from 'classnames'
 import {
-  memo,
   type ComponentPropsWithoutRef,
   type FocusEvent,
   type KeyboardEvent,
@@ -12,7 +11,7 @@ import { VisuallyHidden, useCheckbox, useFocusRing } from 'react-aria'
 import { useToggleState } from 'react-stately'
 import styled from 'styled-components'
 
-const CheckedIcon = memo(({ small }: { small: boolean }) => {
+const CheckedIcon = ({ small }: { small: boolean }) => {
   const width = small ? 16 : 24
 
   return (
@@ -31,9 +30,9 @@ const CheckedIcon = memo(({ small }: { small: boolean }) => {
       />
     </svg>
   )
-})
+}
 
-const IndeterminateIcon = memo(({ small }: { small: boolean }) => {
+const IndeterminateIcon = ({ small }: { small: boolean }) => {
   const width = small ? 6 : 8
   const height = small ? 2 : 3
 
@@ -55,7 +54,7 @@ const IndeterminateIcon = memo(({ small }: { small: boolean }) => {
       />
     </svg>
   )
-})
+}
 
 const LabelSC = styled.label<{
   $small: boolean

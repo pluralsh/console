@@ -8,7 +8,6 @@ import {
   SetStateAction,
   Suspense,
   useLayoutEffect,
-  useMemo,
   useState,
 } from 'react'
 import { Outlet, useOutletContext } from 'react-router-dom'
@@ -42,16 +41,13 @@ export function ClusterInsights() {
 
   const [navigationContent, setNavigationContent] = useState<ReactNode>()
   const [actionContent, setActionContent] = useState<ReactNode>()
-  const ctx: ClusterInsightsContextType = useMemo(
-    () => ({
-      cluster: mergeDeep(cluster, data?.cluster),
-      clusterLoading: clusterLoading || insightLoading,
-      refetch,
-      setNavigationContent,
-      setActionContent,
-    }),
-    [cluster, data?.cluster, clusterLoading, insightLoading, refetch]
-  )
+  const ctx: ClusterInsightsContextType = {
+    cluster: mergeDeep(cluster, data?.cluster),
+    clusterLoading: clusterLoading || insightLoading,
+    refetch,
+    setNavigationContent,
+    setActionContent,
+  }
 
   if (error) return <GqlError error={error} />
   if (!(data || insightLoading || clusterLoading))

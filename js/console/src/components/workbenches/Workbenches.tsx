@@ -10,7 +10,7 @@ import {
   PageSidecarSlotSC,
 } from 'components/layout/PageLayout'
 import { PageToolbar } from 'components/layout/PageToolbar'
-import { ReactNode, useMemo, useState } from 'react'
+import { ReactNode, useState } from 'react'
 import { Outlet, useMatch } from 'react-router-dom'
 import {
   WORKBENCHES_ABS_PATH,
@@ -44,12 +44,9 @@ export function Workbenches() {
   const { tab = '' } = useMatch(`${WORKBENCHES_ABS_PATH}/:tab`)?.params ?? {}
   const [headerContent, setHeaderContent] = useState<ReactNode>()
   const [sidecarSlot, setSidecarSlot] = useState<HTMLDivElement | null>(null)
-  const headerContext = useMemo(
-    () => ({ setHeaderContent }) as HeaderContext,
-    []
-  )
+  const headerContext = { setHeaderContent } as HeaderContext
 
-  useSetBreadcrumbs(useMemo(() => getWorkbenchesBreadcrumbs(tab), [tab]))
+  useSetBreadcrumbs(getWorkbenchesBreadcrumbs(tab))
 
   return (
     <PageColumnSC>

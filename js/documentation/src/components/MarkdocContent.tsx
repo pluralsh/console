@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react'
+import React from 'react'
 
 import { renderers } from '@markdoc/markdoc'
 
@@ -9,8 +9,5 @@ export default function MarkdocComponent({
 }: {
   markdoc: MarkdocPage
 }) {
-  return useMemo(
-    () => renderers.react(markdoc?.content ?? null, React, { components }),
-    [markdoc]
-  )
+  return renderers.react(markdoc?.content ?? null, React, { components })
 }

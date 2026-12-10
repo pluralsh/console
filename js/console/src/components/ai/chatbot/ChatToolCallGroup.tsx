@@ -1,7 +1,7 @@
 import { Flex } from '@pluralsh/design-system'
 import { EaseIn } from 'components/utils/EaseIn'
 import { ChatFragment, ChatType } from 'generated/graphql'
-import { ComponentProps, CSSProperties, useMemo, useState } from 'react'
+import { ComponentProps, CSSProperties, useState } from 'react'
 import { useTheme } from 'styled-components'
 import { ChatMessage } from './ChatMessage'
 import { SimpleAccordion } from './multithread/MultiThreadViewerMessage'
@@ -27,7 +27,7 @@ export function ChatToolCallGroup({
   const { spacing } = useTheme()
   const [isExpanded, setIsExpanded] = useState(false)
   const lastMessage = messages.at(-1)
-  const header = useMemo(() => getToolCallGroupHeader(messages), [messages])
+  const header = getToolCallGroupHeader(messages)
 
   const renderMessage = (message: ChatFragment) => (
     <ChatMessage

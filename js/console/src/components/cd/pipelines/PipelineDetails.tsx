@@ -7,7 +7,7 @@ import {
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
 import { ReactFlowProvider } from '@xyflow/react'
-import { ComponentProps, useEffect, useMemo, useState } from 'react'
+import { ComponentProps, useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PageColumnSC } from 'components/layout/PageLayout'
 import { PageToolbar } from 'components/layout/PageToolbar'
@@ -83,10 +83,7 @@ function PipelineSelector({
   })
   const navigate = useNavigate()
 
-  const pipelines = useMemo(
-    () => mapExistingNodes(data?.pipelines),
-    [data?.pipelines]
-  )
+  const pipelines = mapExistingNodes(data?.pipelines)
   const onSelectionChange: ComponentProps<
     typeof ComboBox
   >['onSelectionChange'] = (key) => {
@@ -151,14 +148,10 @@ function PipelineDetailsBase() {
   const pipeline = data?.pipeline
 
   useSetBreadcrumbs(
-    useMemo(
-      () =>
-        getPipelineBreadcrumbs({
-          pipelineName: pipeline?.name,
-          pipelineId,
-        }),
-      [pipeline, pipelineId]
-    )
+    getPipelineBreadcrumbs({
+      pipelineName: pipeline?.name,
+      pipelineId,
+    })
   )
 
   if (error)

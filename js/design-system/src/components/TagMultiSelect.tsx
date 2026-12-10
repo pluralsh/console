@@ -1,4 +1,4 @@
-import { type ComponentProps, type Key, useMemo, useState } from 'react'
+import { type ComponentProps, type Key, useState } from 'react'
 import styled, { useTheme } from 'styled-components'
 
 import { isNonNullable } from '../utils/isNonNullable'
@@ -58,10 +58,7 @@ function TagMultiSelectUnstyled({
   ...props
 }: TagMultiSelectProps & ComponentProps<'div'>) {
   const theme = useTheme()
-  const selectedTagArr = useMemo(
-    () => [...(selectedTagKeys ?? [])],
-    [selectedTagKeys]
-  )
+  const selectedTagArr = [...(selectedTagKeys ?? [])]
   const [isOpen, setIsOpen] = useState(false)
   const [searchLogic, setSearchLogic] = useState<string>(
     selectedMatchType || matchOptions[0].value

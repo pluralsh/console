@@ -19,7 +19,7 @@ import {
   VersionCompliance,
 } from 'generated/graphql.ts'
 import { ClustersDocument } from 'generated/graphql-documents'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { FLOWS_ABS_PATH } from 'routes/flowRoutesConsts'
 import styled, { useTheme } from 'styled-components'
@@ -157,17 +157,11 @@ function HomeClusters() {
     fetchPolicy: 'cache-and-network',
   })
 
-  const { aggregatedHealthScores, aggregatedUpgradeStats, heatmapList } =
-    useMemo(() => {
-      const clusters = mapExistingNodes(healthScoresData?.clusters)
-      return {
-        aggregatedHealthScores: aggregateHealthScoreStats(clusters),
-        aggregatedUpgradeStats: aggregateUpgradeStats(
-          upgradeData?.upgradeStatistics ?? {}
-        ),
-        heatmapList: clusters,
-      }
-    }, [healthScoresData?.clusters, upgradeData?.upgradeStatistics])
+  const heatmapList = mapExistingNodes(healthScoresData?.clusters)
+  const aggregatedHealthScores = aggregateHealthScoreStats(heatmapList)
+  const aggregatedUpgradeStats = aggregateUpgradeStats(
+    upgradeData?.upgradeStatistics ?? {}
+  )
 
   const isLoading = !tableData && tableLoading
   const noClustersYet =

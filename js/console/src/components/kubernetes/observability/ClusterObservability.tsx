@@ -1,5 +1,5 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
-import { useMemo } from 'react'
+
 import styled from 'styled-components'
 
 import { ClusterMetrics as ClusterMetricsView } from '../../cd/cluster/ClusterMetrics'
@@ -14,12 +14,7 @@ import { getBaseBreadcrumbs } from '../common/utils'
 function useObservabilityBreadcrumbs(label: string, url: string) {
   const cluster = useCluster()
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getBaseBreadcrumbs(cluster), { label, url }],
-      [cluster, label, url]
-    )
-  )
+  useSetBreadcrumbs([...getBaseBreadcrumbs(cluster), { label, url }])
 }
 
 export function ClusterMetrics() {

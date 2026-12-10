@@ -85,21 +85,17 @@ export function WorkbenchAlerts() {
     fetchPolicy: 'cache-and-network',
     pollInterval: ALERTS_POLL_INTERVAL,
   })
-  const typeCounts = useMemo(
-    () => toCounts(countsData?.workbench?.alertCounts?.types, (e) => e.type),
-    [countsData]
+  const typeCounts = toCounts(
+    countsData?.workbench?.alertCounts?.types,
+    (e) => e.type
   )
-  const severityCounts = useMemo(
-    () =>
-      toCounts(
-        countsData?.workbench?.alertCounts?.severities,
-        (e) => e.severity
-      ),
-    [countsData]
+  const severityCounts = toCounts(
+    countsData?.workbench?.alertCounts?.severities,
+    (e) => e.severity
   )
-  const filterEmptyKind = useMemo(
-    () => getAlertFilterEmptyKind(display, visibleAlertTypes(typeCounts)),
-    [display, typeCounts]
+  const filterEmptyKind = getAlertFilterEmptyKind(
+    display,
+    visibleAlertTypes(typeCounts)
   )
   const totalCount = data?.workbench?.alerts?.totalCount
   const alerts = useMemo(

@@ -98,16 +98,15 @@ export function CloudConnectionCreateForm({
     ? getCloudConnectionSetupGuideDocumentationUrl(provider)
     : undefined
 
-  const returnParams = useMemo(() => {
-    const params = withReturnWorkbenchParam(
-      new URLSearchParams({
-        [WORKBENCHES_TOOLS_TYPE_PARAM]: WorkbenchToolType.Cloud,
-      }),
-      searchParams
-    )
-    if (provider) params.set(WORKBENCHES_TOOLS_PROVIDER_PARAM, provider)
-    return params
-  }, [provider, searchParams])
+  const params = withReturnWorkbenchParam(
+    new URLSearchParams({
+      [WORKBENCHES_TOOLS_TYPE_PARAM]: WorkbenchToolType.Cloud,
+    }),
+    searchParams
+  )
+  if (provider) params.set(WORKBENCHES_TOOLS_PROVIDER_PARAM, provider)
+
+  const returnParams = params
   const resolvedBackPath =
     backPath ?? `${WORKBENCHES_TOOLS_CREATE_ABS_PATH}?${returnParams}`
 

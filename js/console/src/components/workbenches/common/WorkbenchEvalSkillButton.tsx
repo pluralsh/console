@@ -15,7 +15,7 @@ import {
   useWorkbenchEvalSkillMutation,
   WorkbenchJobFragment,
 } from 'generated/graphql'
-import { ComponentProps, useCallback, useRef, useState } from 'react'
+import { ComponentProps, useRef, useState } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { WorkbenchStartedJobPanel } from 'components/workbenches/common/WorkbenchStartedJobPanel'
 
@@ -50,14 +50,14 @@ export function WorkbenchEvalSkillButton({
     onError: (e) => setMutationError(e),
   })
 
-  const resetState = useCallback(() => {
+  const resetState = () => {
     setOpen(false)
     setCreatedJob(null)
     setMutationError(null)
     setAdditionalInformation('')
-  }, [])
+  }
 
-  const toggle = useCallback(() => {
+  const toggle = () => {
     if (!open && lastEvalResultIdRef.current !== (evalResultId ?? null)) {
       lastEvalResultIdRef.current = evalResultId ?? null
       setCreatedJob(null)
@@ -65,7 +65,7 @@ export function WorkbenchEvalSkillButton({
     }
 
     setOpen((open) => !open)
-  }, [evalResultId, open])
+  }
 
   const transitions = useTransition(open ? [true] : [], {
     from: { opacity: 0, scale: 0.65 },

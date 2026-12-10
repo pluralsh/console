@@ -30,7 +30,7 @@ import {
   useCreateAgentRunPromptMutation,
 } from 'generated/graphql'
 import { truncate } from 'lodash'
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   AI_AGENT_RUNS_ABS_PATH,
@@ -149,12 +149,7 @@ export function AIAgentRun() {
     (run?.status === AgentRunStatus.Running && (run.approval || run.babysit)) ||
     canTerminalReprompt
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => getAgentRunBreadcrumbs(id, run?.prompt ?? ''),
-      [id, run?.prompt]
-    )
-  )
+  useSetBreadcrumbs(getAgentRunBreadcrumbs(id, run?.prompt ?? ''))
 
   if (error)
     return (

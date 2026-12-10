@@ -1,10 +1,4 @@
-import {
-  ComponentProps,
-  ReactElement,
-  useCallback,
-  useRef,
-  useState,
-} from 'react'
+import { ComponentProps, ReactElement, useRef, useState } from 'react'
 import {
   Button,
   Card,
@@ -75,16 +69,10 @@ function NodeGroupContainer({ provider }): ReactElement<any> {
     NewNodeGroup(provider),
   ])
 
-  const onRemove = useCallback(
-    (idx: number) =>
-      setNodeGroups((ngs) => ngs.filter((_, ngIdx) => idx !== ngIdx)),
-    []
-  )
-  const onChange = useCallback(
-    (ng: NodeGroup, idx: number) =>
-      setNodeGroups((ngs) => ngs.fill(ng, idx, idx)),
-    []
-  )
+  const onRemove = (idx: number) =>
+    setNodeGroups((ngs) => ngs.filter((_, ngIdx) => idx !== ngIdx))
+  const onChange = (ng: NodeGroup, idx: number) =>
+    setNodeGroups((ngs) => ngs.fill(ng, idx, idx))
 
   return (
     <div

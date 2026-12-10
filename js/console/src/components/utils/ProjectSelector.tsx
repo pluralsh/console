@@ -7,7 +7,7 @@ import {
 import { useTheme } from 'styled-components'
 
 import { useProjectsTinyQuery } from 'generated/graphql'
-import { useMemo } from 'react'
+
 import { mapExistingNodes } from 'utils/graphql'
 import { RectangleSkeleton } from './SkeletonLoaders'
 import { isEmpty } from 'lodash'
@@ -32,10 +32,7 @@ export function ProjectSelect({
     fetchPolicy: 'cache-and-network',
     pollInterval: 60_000,
   })
-  const projects = useMemo(
-    () => mapExistingNodes(data?.projects || previousData?.projects),
-    [data, previousData]
-  )
+  const projects = mapExistingNodes(data?.projects || previousData?.projects)
   const isLoading = isEmpty(projects) && loading
 
   // can't just render the "all" listbox item conditionally because the Select children type is too restrictive

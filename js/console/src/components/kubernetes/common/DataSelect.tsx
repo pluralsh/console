@@ -1,11 +1,4 @@
-import {
-  createContext,
-  ReactNode,
-  use,
-  useLayoutEffect,
-  useMemo,
-  useState,
-} from 'react'
+import { createContext, ReactNode, use, useLayoutEffect, useState } from 'react'
 
 import { NamespaceIcon, usePrevious } from '@pluralsh/design-system'
 
@@ -41,17 +34,14 @@ export function DataSelectProvider({ children }: { children: ReactNode }) {
   const [params, setParams] = useSearchParams()
   const [namespaced, setNamespaced] = useState<boolean>(true)
 
-  const ctx = useMemo(
-    () => ({
-      namespaced,
-      setNamespaced,
-      namespace: params.get(NAMESPACE_PARAM) ?? '',
-      hasNamespaceFilterActive: !isEmpty(params.get(NAMESPACE_PARAM)),
-      filter: params.get(FILTER_PARAM) ?? '',
-      setParams,
-    }),
-    [namespaced, params, setParams]
-  )
+  const ctx = {
+    namespaced,
+    setNamespaced,
+    namespace: params.get(NAMESPACE_PARAM) ?? '',
+    hasNamespaceFilterActive: !isEmpty(params.get(NAMESPACE_PARAM)),
+    filter: params.get(FILTER_PARAM) ?? '',
+    setParams,
+  }
   return <DataSelectContext value={ctx}>{children}</DataSelectContext>
 }
 

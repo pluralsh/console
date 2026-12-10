@@ -2,7 +2,6 @@ import {
   Fragment,
   type ReactNode,
   type RefObject,
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -84,9 +83,9 @@ function Stepper({
   const [tooNarrow, setTooNarrow] = useState(true)
   const collapseTitles = forceCollapse || tooNarrow
 
-  const attemptCollapse = useCallback(() => {
+  const attemptCollapse = () => {
     setTooNarrow((eltRef.current?.clientWidth ?? 0) < collapseAtWidth)
-  }, [eltRef, collapseAtWidth])
+  }
 
   useEffect(attemptCollapse, [attemptCollapse])
   useResizeObserver(eltRef, attemptCollapse)
