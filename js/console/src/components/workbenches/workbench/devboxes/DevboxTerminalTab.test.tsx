@@ -183,6 +183,47 @@ describe('DevboxTerminalTab sessions', () => {
     )
   })
 
+  it('reattaches to the shell that replaced a lost terminal, without starting another', async () => {
+    const instance = 'inst-lost'
+    sessionStorage.setItem(
+      `plural-devbox-terminals-${instance}`,
+      JSON.stringify({
+        sessions: [{ key: '1', label: 'Terminal 1', terminalId: 'gone' }],
+        active: '1',
+        next: 2,
+      })
+    )
+    let answer: (ticket: unknown) => void = () => {}
+    const slow = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve
+        })
+    )
+    // the box lost 'gone', so asking for it starts a new shell, and the panel
+    // closes before the box answers
+    const first = renderTab(slow as never, instance)
+    await act(async () => {})
+    first.unmount()
+
+    // reopening meanwhile shares that request rather than starting a second shell
+    const second = renderTab(slow as never, instance)
+    await act(async () => {})
+    expect(slow).toHaveBeenCalledTimes(1)
+    second.unmount()
+
+    await act(async () =>
+      answer({ url: 'https://x/stream', token: 't', terminalId: 'replacement' })
+    )
+
+    // the next mount asks for the replacement, not the terminal that was lost
+    renderTab(openStream, instance)
+    await act(async () => {})
+    expect(openStream).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'terminal', terminalId: 'replacement' })
+    )
+  })
+
   it('stays connected while hidden behind another panel tab', async () => {
     const view = (visible: boolean) => (
       <ThemeProvider theme={styledThemeDark}>
