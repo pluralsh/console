@@ -26,4 +26,13 @@ Reusable UI belongs in `js/design-system` (`@pluralsh/design-system`), not `js/c
 
 ## Pull requests
 
-When opening a pull request with the devbox `create_pull_request` tool, always follow the repo's PR template (`.github/PULL_REQUEST_TEMPLATE.md`): write the body into the template's own sections (description, `## Test Plan`, `## Checklist`, the `Plural Flow:` line) rather than a free-form body, tick only the checklist items that are true, and say what wasn't run. Read the template first, since the tool doesn't apply it for you. This holds in every repo that has one, and for each PR when you open several.
+When opening a pull request (or merge request) with the devbox `create_pull_request` tool, always follow the repo's template. The tool doesn't apply it for you, so read it first and write the body into the template's own sections (headings, test plan, checklist, any trailing metadata lines) rather than a free-form body. Tick only the checklist items that are true, and say what wasn't run. This holds in every repo that has a template, and for each PR when you open several.
+
+Where the template lives depends on the SCM:
+
+* GitHub: `.github/PULL_REQUEST_TEMPLATE.md`, or `PULL_REQUEST_TEMPLATE.md` in the repo root or `docs/`. A `PULL_REQUEST_TEMPLATE/` directory holds several; pick the one that fits.
+* GitLab: `.gitlab/merge_request_templates/*.md` (`Default.md` is the default one).
+* Azure DevOps: `pull_request_template.md` in `.azuredevops/`, `.vsts/`, `docs/` or the repo root, or a branch-specific one in `.azuredevops/pull_request_template/branches/<branch>.md`.
+* Bitbucket: there's no standard template file, so look for one in the repo (`.bitbucket/`, `docs/`, the root) and follow its contributing guide. Bitbucket can also set a default description in the repo's settings, which isn't visible from a checkout. Unverified: if the repo has neither, say so in the PR rather than guessing.
+
+If none of these exist, `git ls-files | grep -iE '(pull|merge)_request_template'` finds a template kept elsewhere. With no template at all, write a plain description: what changed and why, how it was tested, and what wasn't.
