@@ -36,3 +36,5 @@ Where the template lives depends on the SCM:
 * Bitbucket: there's no standard template file, so look for one in the repo (`.bitbucket/`, `docs/`, the root) and follow its contributing guide. Bitbucket can also set a default description in the repo's settings, which isn't visible from a checkout. Unverified: if the repo has neither, say so in the PR rather than guessing.
 
 If none of these exist, `git ls-files | grep -iE '(pull|merge)_request_template'` finds a template kept elsewhere. With no template at all, write a plain description: what changed and why, how it was tested, and what wasn't.
+
+In this repo CI also enforces two things the template implies: the body must contain a test environment link matching `https://console.*.onplural.sh` (link the env the change should be verified in, and say if it isn't deployed there yet), and the PR must carry exactly one of the labels `bug-fix`, `enhancement`, `breaking-change`, `dependencies`, `release` or `documentation` (pass it as `labels` to the tool).
