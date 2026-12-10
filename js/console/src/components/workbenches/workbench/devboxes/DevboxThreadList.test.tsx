@@ -45,11 +45,12 @@ describe('ThreadRow', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows a single pull request by its number, opening it without selecting the thread', () => {
+  it('shows a single pull request as just its icon, opening it without selecting the thread', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     const onSelect = renderRow([pr(4762, PrStatus.Merged)])
 
-    fireEvent.click(screen.getByText('#4762'))
+    expect(screen.queryByText('#4762')).toBeNull()
+    fireEvent.click(screen.getByLabelText('Pull request #4762'))
     expect(open).toHaveBeenCalledWith(
       'https://github.com/pluralsh/console/pull/4762',
       '_blank',

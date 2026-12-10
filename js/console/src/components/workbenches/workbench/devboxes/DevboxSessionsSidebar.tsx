@@ -8,6 +8,8 @@ import {
   Select,
 } from '@pluralsh/design-system'
 import { PAGE_TOOLBAR_HEIGHT } from 'components/layout/PageToolbar'
+import { DragHandleSC } from 'components/ai/chatbot/SidePanelShared'
+import { useResizablePane } from 'components/ai/chatbot/useResizeableChatPane'
 import { GqlError } from 'components/utils/Alert'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import {
@@ -34,6 +36,17 @@ import { DevboxTimelineStoreApi } from './useDevboxTimeline'
 import { useDevboxWorkbenchDeltas } from './useDevboxWorkbenchDeltas'
 
 export const DEVBOX_SESSIONS_SIDEBAR_WIDTH = 280
+const DEVBOX_SESSIONS_SIDEBAR_MAX_WIDTH_VW = 50
+
+// owned by the page, which may hand the sidebar's width to its layout; one
+// stored width for every devbox page, so it stays put moving between them
+export const useDevboxSessionsSidebarPane = () =>
+  useResizablePane(
+    DEVBOX_SESSIONS_SIDEBAR_WIDTH,
+    DEVBOX_SESSIONS_SIDEBAR_MAX_WIDTH_VW,
+    undefined,
+    { storageKey: 'devbox-sessions-sidebar-width', handleEdge: 'right' }
+  )
 // shared by the sidebar's switcher and the instance header so their bottom edges line up
 export const DEVBOX_HEADER_HEIGHT = PAGE_TOOLBAR_HEIGHT
 
@@ -55,13 +68,15 @@ export function DevboxSessionsSidebar({
   workbenchId,
   instanceId,
   timeline,
+  pane: { calculatedPanelWidth, dragHandleProps, isDragging },
 }: {
   workbenchId: string
   instanceId: Nullable<string>
   timeline?: DevboxTimelineStoreApi
+  pane: ReturnType<typeof useDevboxSessionsSidebarPane>
 }) {
   return (
-    <WrapperSC>
+    <WrapperSC style={{ width: calculatedPanelWidth }}>
       <HeaderSC>
         <InstanceSwitcher
           workbenchId={workbenchId}
@@ -78,6 +93,15 @@ export function DevboxSessionsSidebar({
           Pick a devbox to start an instance, then open sessions in it.
         </HintSC>
       )}
+      <DragHandleSC
+        tabIndex={0}
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize sessions sidebar"
+        $isDragging={isDragging}
+        css={{ left: 'auto', right: 0 }}
+        {...dragHandleProps}
+      />
     </WrapperSC>
   )
 }
@@ -242,9 +266,11 @@ const WrapperSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   height: '100%',
+  flexShrink: 0,
   minHeight: 0,
   overflow: 'hidden',
-  width: DEVBOX_SESSIONS_SIDEBAR_WIDTH,
+  // the drag handle sits on the right edge
+  position: 'relative',
 }))
 
 const HeaderSC = styled.div(({ theme }) => ({

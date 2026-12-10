@@ -438,6 +438,7 @@ export function ThreadRow({
         pullRequests={prs}
         status={prs && pullRequestsStatus(prs)}
         fillLevel={0}
+        iconOnly
       />
       {actions}
     </ThreadRowSC>
