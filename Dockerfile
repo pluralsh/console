@@ -1,9 +1,9 @@
 ARG ELIXIR_VERSION=1.19.4
 ARG OTP_VERSION=28.5
 ARG OS_VARIANT=alpine
-ARG OS_VERSION=3.23.4
+ARG OS_VERSION=3.23.5
 ARG TOOLS_IMAGE=${OS_VARIANT}:${OS_VERSION}
-ARG RUNNER_IMAGE=alpine:3.23.4 # TODO: change back to ${OS_VARIANT}:${OS_VERSION}
+ARG RUNNER_IMAGE=alpine:3.23.5 # TODO: change back to ${OS_VARIANT}:${OS_VERSION}
 
 FROM node:26.12.0-alpine as node
 
@@ -92,7 +92,7 @@ COPY --from=node /app/console/build ./priv/static
 
 RUN mix do db.certs, agent.chart, sentry.package_source_code, release
 
-FROM alpine:3.21.3 as tools
+FROM alpine:3.23.5 as tools
 
 ARG TARGETARCH=amd64
 ENV CLI_VERSION=v0.12.69
