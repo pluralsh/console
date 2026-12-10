@@ -348,3 +348,37 @@ func TestRunRetriesWithoutPermissionToListWorkers(t *testing.T) {
 		t.Fatal("warmer never completed a pass after the grant")
 	}
 }
+
+func TestYieldsToResumingInstances(t *testing.T) {
+	f := &fakeActors{workers: []*ateapi.Worker{worker("node-a", 0, large)}, selector: large}
+	busy := true
+	w := New(Config{}, Deps{Actors: f, Runners: staticRunners{runner("devbox-large-r2")}, Log: logr.Discard(), Busy: func() bool { return busy }})
+	mustPass(t, w)
+
+	f.workers = append(f.workers, worker("node-b", 0, large))
+	f.place = func(int) string { return "node-b" }
+	mustPass(t, w)
+	if len(f.boots) != 0 {
+		t.Fatalf("booted %d warm actors while an instance was resuming", len(f.boots))
+	}
+
+	busy = false
+	mustPass(t, w)
+	if len(f.boots) != 1 {
+		t.Fatalf("booted %d warm actors once the instance was done, want 1", len(f.boots))
+	}
+}
+
+func TestStopsBootingWhenAnInstanceStartsResuming(t *testing.T) {
+	f := &fakeActors{workers: []*ateapi.Worker{worker("node-a", 0, large)}, selector: large}
+	busy := false
+	w := New(Config{}, Deps{Actors: f, Runners: staticRunners{runner("devbox-large-r2")}, Log: logr.Discard(), Busy: func() bool { return busy }})
+	mustPass(t, w)
+
+	f.workers = append(f.workers, worker("node-b", 0, large))
+	f.place = func(int) string { busy = true; return "node-a" } // misses node-b, and an instance arrives meanwhile
+	mustPass(t, w)
+	if len(f.boots) != 1 {
+		t.Fatalf("booted %d warm actors, want to stop after the first", len(f.boots))
+	}
+}
