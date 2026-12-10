@@ -5,7 +5,9 @@
 // A new node's worker is empty, so it wins whenever it's sampled, and the warmer boots up to Attempts actors per
 // cold node until one lands there. Actors run one at a time and are deleted once running, or on the next pass if
 // that delete fails, so warming holds at most one worker slot; worker autoscaling doesn't count them
-// (substrate.IsWarmActor).
+// (substrate.IsWarmActor). Warming yields to instances: while one is resuming, no warm actor boots, since a warm
+// actor holding a slot makes Substrate turn the instance's resume away. After a node was lost this starved the
+// instances moved to the replacement node for minutes, behind a warm actor of every revision in use.
 package warmer
 
 import (
@@ -62,6 +64,8 @@ type Deps struct {
 	Runners Runners
 	Log     logr.Logger
 	Now     func() time.Time
+	// Busy, when set, reports that an instance is resuming: the warmer then boots nothing until it's done.
+	Busy func() bool
 }
 
 type Warmer struct {
@@ -183,7 +187,7 @@ func (w *Warmer) pass(ctx context.Context) error {
 					cold[n] = true
 				}
 			}
-			if len(cold) > 0 {
+			if len(cold) > 0 && !w.busy() {
 				w.warmRevision(ctx, rev, r.Atespace, tmpl, cold, list)
 			}
 		}
@@ -293,7 +297,7 @@ func (w *Warmer) warmRevision(ctx context.Context, rev revision, atespace string
 		}
 	}
 
-	for len(cold) > 0 && ctx.Err() == nil {
+	for len(cold) > 0 && ctx.Err() == nil && !w.busy() {
 		node, err := w.boot(ctx, rev, atespace)
 		for n := range cold {
 			tmpl.tries[n]++
@@ -377,6 +381,10 @@ func (w *Warmer) sweep(ctx context.Context, atespace string) []*ateapi.Actor {
 		}
 	}
 	return rest
+}
+
+func (w *Warmer) busy() bool {
+	return w.deps.Busy != nil && w.deps.Busy()
 }
 
 func sorted(set map[string]bool) []string {
