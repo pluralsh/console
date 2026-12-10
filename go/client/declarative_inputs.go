@@ -23,7 +23,7 @@ func (in DashboardAttributes) MarshalJSON() ([]byte, error) {
 
 // MarshalJSON keeps omitempty for most helm fields (sending null for nested
 // objects like "set"/"git"/"repository" is rejected by Console), but always
-// includes the lua/python script fields so CR updates can clear them (e.g.
+// includes the lua/python script and kustomizePostrender fields so CR updates can clear them (e.g.
 // dropping luaFile when switching to pythonFile).
 func (in HelmConfigAttributes) MarshalJSON() ([]byte, error) {
 	type alias HelmConfigAttributes
@@ -43,6 +43,7 @@ func (in HelmConfigAttributes) MarshalJSON() ([]byte, error) {
 	fields["pythonScript"] = in.PythonScript
 	fields["pythonFile"] = in.PythonFile
 	fields["pythonFolder"] = in.PythonFolder
+	fields["kustomizePostrender"] = in.KustomizePostrender
 
 	return json.Marshal(fields)
 }
