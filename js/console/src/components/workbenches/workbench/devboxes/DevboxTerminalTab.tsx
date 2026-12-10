@@ -470,6 +470,12 @@ function startDevboxTerminal(
         rows: xterm.rows,
       })
       if (disposed) return
+      // the box lost this shell (it was reverted to a snapshot, say), so the stream is a new one: its output
+      // starts over, and the old screen and offset don't belong to it
+      if (terminalId && ticket.terminalId && ticket.terminalId !== terminalId) {
+        offset = 0
+        xterm.reset()
+      }
       terminalId = ticket.terminalId ?? terminalId
       if (terminalId) onTerminalId(terminalId)
       const socket = new WebSocket(
