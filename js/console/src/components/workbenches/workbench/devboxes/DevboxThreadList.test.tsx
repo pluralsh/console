@@ -1,5 +1,6 @@
 import { styledThemeDark } from '@pluralsh/design-system'
 import { fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { ThemeProvider } from 'styled-components'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -22,16 +23,19 @@ const pr = (n: number, status: PrStatus) =>
 function renderRow(prs: DevboxPullRequestFragment[]) {
   const onSelect = vi.fn()
   render(
-    <ThemeProvider theme={styledThemeDark}>
-      <ThreadRow
-        thread={{ id: 't-1', title: 'Docker daemon' } as DevboxThreadFragment}
-        state={'idle' as never}
-        selected={false}
-        unread={false}
-        prs={prs}
-        onSelect={onSelect}
-      />
-    </ThemeProvider>
+    // the PR list's title column links within the app
+    <MemoryRouter>
+      <ThemeProvider theme={styledThemeDark}>
+        <ThreadRow
+          thread={{ id: 't-1', title: 'Docker daemon' } as DevboxThreadFragment}
+          state={'idle' as never}
+          selected={false}
+          unread={false}
+          prs={prs}
+          onSelect={onSelect}
+        />
+      </ThemeProvider>
+    </MemoryRouter>
   )
   return onSelect
 }
