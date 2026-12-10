@@ -12,7 +12,7 @@ Coding capabilities are optional. Workbenches that are purely operational (query
 
 ## Prerequisites
 
-The coding agent runs inside a sandboxed Kubernetes pod managed by an `AgentRuntime` resource on your management cluster. You must deploy and configure an `AgentRuntime` before enabling coding in a workbench.
+Deploy an `AgentRuntime` on a cluster running the deployment operator before enabling coding in a workbench. By default, the coding agent runs in its harness pod. You can also configure a runtime to run the agent inside a dedicated devbox instance.
 
 See **[Configure an AgentRuntime](/plural-features/plural-ai/ai-agent)** for full setup instructions, including:
 
@@ -22,6 +22,32 @@ See **[Configure an AgentRuntime](/plural-features/plural-ai/ai-agent)** for ful
 
 Once an `AgentRuntime` is deployed and set as `default: true` (or you have at least one runtime available), it will appear in the workbench coding agent step.
 
+### Using a devbox as the runner
+
+Upgrade Console, KAS, the deployment operator and its gateway, the agent harness, and the devbox image before enabling this runner. Existing runtimes continue to use their harness pods by default.
+
+Attach a devbox to the workbench, then set the runtime's `spec.runner.devbox` to its registered name. The devbox and the runtime must be on the same cluster. Choose an agent and repository the devbox supports. [Attach a devbox to a workbench](/plural-features/workbenches/devboxes#attaching-a-devbox-to-a-workbench).
+
+```yaml
+apiVersion: deployments.plural.sh/v1alpha1
+kind: AgentRuntime
+metadata:
+  name: workbench-codex
+spec:
+  type: CODEX
+  targetNamespace: agents
+  runner:
+    type: devbox
+    devbox: engineering
+```
+
+Select this runtime as the workbench's coding agent. Each run gets its own instance and root thread. To start from a saved environment, set `spec.runner.snapshot` to the ID of a ready snapshot from that devbox and workbench.
+
+For a reusable snapshot, start its source instance with SCM egress authorization enabled and a devbox allowlist containing only the run’s repository. Keep template preclones and all checkouts on that repository. Widening the source instance’s allowlist permanently disqualifies it as a seed for managed runs. Take a new snapshot from a newly scoped instance when an older snapshot has no recorded repository scope.
+
+The harness pod coordinates the run and monitors its pull request when babysitting is enabled. The devbox provides the coding agent, its credentials and its checkout. Open the run from the workbench to view its native transcript or send a follow-up on the same thread. **Agent run details** opens the run's plan, analysis and controls.
+
+Cancelling a run during provisioning or an active turn ends its dedicated instance and removes its live transcript. Cancelling between turns preserves a resumable thread. The run summary retains analysis and pull requests that were already recorded.
 
 ## Enabling the coding agent
 

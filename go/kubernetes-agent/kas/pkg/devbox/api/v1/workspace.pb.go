@@ -1528,9 +1528,13 @@ type PreparePullRequestRequest struct {
 	// The subscription agent whose CLI writes the text when model is empty. Unspecified falls back to a template.
 	Agent AgentType `protobuf:"varint,4,opt,name=agent,proto3,enum=devbox.v1.AgentType" json:"agent,omitempty"`
 	// A thread whose recent prompts explain the change. The checkout's worktree thread, if any, wins.
-	ThreadId      string `protobuf:"bytes,5,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ThreadId string `protobuf:"bytes,5,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`
+	// For a managed run, verify the checkout before preparing or pushing changes.
+	ExpectedRemoteUrl string `protobuf:"bytes,6,opt,name=expected_remote_url,json=expectedRemoteUrl,proto3" json:"expected_remote_url,omitempty"`
+	BaseBranch        string `protobuf:"bytes,7,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
+	HeadBranch        string `protobuf:"bytes,8,opt,name=head_branch,json=headBranch,proto3" json:"head_branch,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *PreparePullRequestRequest) Reset() {
@@ -1594,6 +1598,27 @@ func (x *PreparePullRequestRequest) GetAgent() AgentType {
 func (x *PreparePullRequestRequest) GetThreadId() string {
 	if x != nil {
 		return x.ThreadId
+	}
+	return ""
+}
+
+func (x *PreparePullRequestRequest) GetExpectedRemoteUrl() string {
+	if x != nil {
+		return x.ExpectedRemoteUrl
+	}
+	return ""
+}
+
+func (x *PreparePullRequestRequest) GetBaseBranch() string {
+	if x != nil {
+		return x.BaseBranch
+	}
+	return ""
+}
+
+func (x *PreparePullRequestRequest) GetHeadBranch() string {
+	if x != nil {
+		return x.HeadBranch
 	}
 	return ""
 }
@@ -3187,7 +3212,7 @@ const file_devbox_v1_workspace_proto_rawDesc = "" +
 	"\tdeletions\x18\x02 \x01(\x05R\tdeletions\x12\x14\n" +
 	"\x05files\x18\x03 \x01(\x05R\x05files\x12\x19\n" +
 	"\bbase_sha\x18\x04 \x01(\tR\abaseSha\x12\x19\n" +
-	"\bhead_sha\x18\x05 \x01(\tR\aheadSha\"\xbb\x01\n" +
+	"\bhead_sha\x18\x05 \x01(\tR\aheadSha\"\xad\x02\n" +
 	"\x19PreparePullRequestRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12\x1e\n" +
@@ -3196,7 +3221,12 @@ const file_devbox_v1_workspace_proto_rawDesc = "" +
 	"repository\x12\x14\n" +
 	"\x05model\x18\x03 \x01(\tR\x05model\x12*\n" +
 	"\x05agent\x18\x04 \x01(\x0e2\x14.devbox.v1.AgentTypeR\x05agent\x12\x1b\n" +
-	"\tthread_id\x18\x05 \x01(\tR\bthreadId\"\xf4\x02\n" +
+	"\tthread_id\x18\x05 \x01(\tR\bthreadId\x12.\n" +
+	"\x13expected_remote_url\x18\x06 \x01(\tR\x11expectedRemoteUrl\x12\x1f\n" +
+	"\vbase_branch\x18\a \x01(\tR\n" +
+	"baseBranch\x12\x1f\n" +
+	"\vhead_branch\x18\b \x01(\tR\n" +
+	"headBranch\"\xf4\x02\n" +
 	"\x1aPreparePullRequestResponse\x12\x1d\n" +
 	"\n" +
 	"remote_url\x18\x01 \x01(\tR\tremoteUrl\x12#\n" +

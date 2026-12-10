@@ -479,6 +479,10 @@ defmodule Devbox.V1.Gateway.Service do
       Devbox.V1.InvalidateAllowlistResponse
 
   rpc :ProxyStream, stream(Devbox.V1.HttpRequest), stream(Devbox.V1.HttpResponse)
+
+  rpc :CreateAgentRunInstance,
+      Devbox.V1.StartFromSnapshotRequest,
+      Devbox.V1.CreateInstanceResponse
 end
 
 defmodule Devbox.V1.Gateway.Stub do

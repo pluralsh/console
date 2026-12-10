@@ -1864,6 +1864,8 @@ type RootMutationType {
 
   deleteAgentRuntime(id: ID!): AgentRuntime
 
+  devboxAgentRunTurn(id: ID!, key: String!, prompt: String!): DevboxAgentRunTurn
+
   updateAgentRun(id: ID!, attributes: AgentRunStatusAttributes!): AgentRun
 
   updateAgentRunAnalysis(id: ID!, attributes: AgentAnalysisAttributes!): AgentRun
@@ -3327,6 +3329,8 @@ type DevboxSnapshot {
 
 "A top-level ACP session console knows about, or (as a subagent) one spawned by it"
 type DevboxThread {
+  agentRunId: ID
+
   id: ID!
 
   "the ACP session id, unset while a waiting thread hasn't started"
@@ -4073,6 +4077,11 @@ type IssueConnection {
   edges: [IssueEdge]
 }
 
+enum AgentRunnerType {
+  KUBERNETES
+  DEVBOX
+}
+
 enum AgentRuntimeType {
   CLAUDE
   OPENCODE
@@ -4140,6 +4149,15 @@ enum AgentReviewPriority {
 }
 
 input AgentRuntimeAttributes {
+  "where coding agent turns execute"
+  runnerType: AgentRunnerType
+
+  "name of the devbox registered in the runtime cluster"
+  devbox: String
+
+  "optional snapshot to restore for a devbox run"
+  snapshotId: ID
+
   "the name of this runtime"
   name: String!
 
@@ -4500,6 +4518,8 @@ input AgentMessageToolAttributes {
 }
 
 type AgentRuntime {
+  runnerType: AgentRunnerType!
+
   id: ID!
 
   "the name of this runtime"
@@ -4536,7 +4556,20 @@ type AgentRuntime {
   updatedAt: DateTime
 }
 
+type DevboxAgentRunTurn {
+  state: String!
+  error: String
+}
+
 type AgentRun {
+  runnerType: AgentRunnerType!
+
+  devboxInstanceId: ID
+
+  devboxInstanceSessionId: ID
+
+  devboxWorkbenchId: ID
+
   id: ID!
 
   "the prompt this agent was given"

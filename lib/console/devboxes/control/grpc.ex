@@ -62,7 +62,9 @@ defmodule Console.Devboxes.Control.Grpc do
   def create_instance(%DevboxInstance{} = inst, opts) do
     %{devbox: devbox, user: user} = inst = Repo.preload(inst, [:devbox, :user])
     devbox = opts[:devbox] || devbox
+    run = opts[:agent_run]
     req = %V1.CreateInstanceRequest{
+      agent_run: !is_nil(run),
       instance_id: inst.id,
       devbox_id: inst.devbox_id,
       workbench_id: inst.workbench_id,
@@ -72,16 +74,21 @@ defmodule Console.Devboxes.Control.Grpc do
       model: Proto.str(inst.requested_model),
       config_options: config_settings(inst.config_options),
       agents: agent_launches(inst, devbox),
-      repositories: Enum.map(inst.repositories || [], &%V1.RepositorySpec{url: &1}),
-      allowed_repositories: devbox.allowed_repositories || [],
+      repositories: Enum.map(inst.repositories || [], &%V1.RepositorySpec{url: &1, branch: Proto.str(run && (run.head_branch || run.branch))}),
+      allowed_repositories: if(run, do: [run.repository], else: devbox.allowed_repositories || []),
       idle_policy: idle_policy(opts[:idle_policy] || Devbox.idle_policy(devbox)),
       max_running_threads: inst.max_running_threads || 0,
       idempotency_key: inst.id,
       decision_review: Console.Devboxes.decision_review?()
     }
 
-    case opts[:snapshot] do
-      %DevboxSnapshot{} = snap ->
+    case {run, opts[:snapshot]} do
+      {%{}, snap} ->
+        call(devbox.cluster_id, :create_agent_run_instance, %V1.StartFromSnapshotRequest{
+          instance: req,
+          snapshot: snap && snapshot_ref(snap)
+        })
+      {nil, %DevboxSnapshot{} = snap} ->
         call(devbox.cluster_id, :start_from_snapshot, %V1.StartFromSnapshotRequest{
           instance: req,
           snapshot: snapshot_ref(snap)
@@ -405,6 +412,9 @@ defmodule Console.Devboxes.Control.Grpc do
     req = %V1.PreparePullRequestRequest{
       instance_id: inst.id,
       repository: opts[:repository],
+      expected_remote_url: Proto.str(opts[:expected_remote_url]),
+      base_branch: Proto.str(opts[:base_branch]),
+      head_branch: Proto.str(opts[:head_branch]),
       model: Proto.str(opts[:model]),
       agent: opts[:agent] && Proto.enum(opts[:agent], V1.AgentType) || :AGENT_TYPE_UNSPECIFIED,
       thread_id: Proto.str(opts[:thread_id])
@@ -572,6 +582,7 @@ defmodule Console.Devboxes.Control.Grpc do
     %V1.SnapshotRef{
       snapshot_id: snap.id,
       tag: Proto.str(snap.tag_ref),
+      repository_scope: Proto.str(snap.repository_scope),
       template_revision: revision(snap.template_revision),
       fidelity: Proto.enum(snap.fidelity, V1.SnapshotFidelity)
     }

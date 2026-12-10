@@ -308,12 +308,13 @@ defmodule Console.Devboxes.IngestTest do
       {:ok, ready} = Ingest.report_snapshot(%{
         snapshot_id: snapshot.id,
         state: :SNAPSHOT_STATE_SUCCEEDED,
-        snapshot: %{tag_ref: "registry/x@sha256:1", fidelity: :SNAPSHOT_FIDELITY_MEMORY},
+        snapshot: %{tag: "registry/x@sha256:1", repository_scope: "https://git.example/group/app", fidelity: :SNAPSHOT_FIDELITY_MEMORY},
         size_bytes: 1024
       }, snapshot.devbox.cluster)
 
       assert ready.status == :ready
       assert ready.tag_ref == "registry/x@sha256:1"
+      assert ready.repository_scope == "https://git.example/group/app"
       assert ready.fidelity == :memory
       assert ready.size_bytes == 1024
     end

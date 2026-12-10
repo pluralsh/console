@@ -14,10 +14,11 @@ defmodule Console.Devboxes.PullRequests do
   require EEx
   alias Console.PubSub
   alias Console.Repo
+  alias Console.Deployments.Agents
   alias Console.Deployments.Pr.{Dispatcher, Git}
   alias Console.Devboxes
   alias Console.Devboxes.{Billing, Control, Credentials, Error, Ingest, ProxyModels}
-  alias Console.Schema.{DevboxInstance, DevboxInstanceSession, PullRequest, ScmConnection, User}
+  alias Console.Schema.{AgentRun, DevboxInstance, DevboxInstanceSession, PullRequest, ScmConnection, User}
 
   defmodule Job do
     @moduledoc "A pull request being prepared for one checkout.  Never stored."
@@ -34,7 +35,8 @@ defmodule Console.Devboxes.PullRequests do
   def create(instance_id, %{repository: repository} = attrs, %User{} = user) do
     with {:ok, inst} <- allow(Devboxes.get_instance!(instance_id), user, :pr),
          {:ok, inst} <- Devboxes.ensure_live(inst),
-         {:ok, thread} <- thread(inst, attrs[:thread_id]) do
+         {:ok, thread} <- thread(inst, attrs[:thread_id]),
+         {:ok, _} <- managed_run(inst, thread, user) do
       job = %Job{id: Ecto.UUID.generate(), instance_id: inst.id, repository: repository, status: :running}
       __MODULE__.spawn_job(fn -> run(job, inst, thread) end)
       publish(job)
@@ -47,12 +49,73 @@ defmodule Console.Devboxes.PullRequests do
   @doc false
   @spec run(Job.t, DevboxInstance.t, DevboxInstanceSession.t | nil) :: {:ok, Job.t}
   def run(%Job{} = job, %DevboxInstance{} = inst, thread) do
-    opts = Map.merge(writer(inst, thread), %{repository: job.repository, thread_id: thread && thread.id})
-    with {:ok, prepared} <- Control.prepare_pull_request(inst, opts),
+    with {:ok, run} <- managed_run(inst, thread),
+         opts = Map.merge(writer(inst, thread), prepare_options(run, thread, job.repository)),
+         {:ok, prepared} <- Control.prepare_pull_request(inst, opts),
          {:ok, pr} <- Ingest.create_devbox_pr(inst, thread, pr_attributes(prepared), %{source: :devbox, metadata: %{writer: prepared[:writer]}}) do
       publish(%{job | status: :succeeded, url: pr.url, title: pr.title, writer: prepared[:writer]})
     else
       err -> publish(%{job | status: :failed, error: message(err)})
+    end
+  end
+
+  defp prepare_options(nil, thread, repo), do: %{repository: repo, thread_id: thread && thread.id}
+  defp prepare_options(run, _, repo) do
+    %{repository: repo, thread_id: run.devbox_instance_session_id, expected_remote_url: run.repository,
+      base_branch: run.branch, head_branch: push_branch(run)}
+  end
+
+  @doc "Checks the bound agent run before a native git push or a devbox MCP pull request."
+  def managed_run(%DevboxInstance{} = inst, thread, actor \\ nil, source \\ :devbox) do
+    case Devboxes.AgentRuns.gateway_binding(inst) do
+      {:ok, %AgentRun{} = run} ->
+        with :ok <- authorize_user(run, actor),
+             :ok <- authorize_thread(run, thread, source),
+             :ok <- writable_run(run),
+          do: Agents.ensure_pr_approved(run)
+      result -> result
+    end
+  end
+
+  defp authorize_user(_, nil), do: :ok
+  defp authorize_user(run, user), do: with({:ok, _} <- allow(run, user, :pr), do: :ok)
+
+  defp authorize_thread(%AgentRun{devbox_instance_session_id: nil}, _, _), do: {:error, "the agent run has no bound thread"}
+  defp authorize_thread(_, nil, :mcp), do: {:error, "managed pull requests require the bound thread"}
+  defp authorize_thread(_, nil, _), do: :ok
+  defp authorize_thread(%AgentRun{devbox_instance_id: iid, devbox_instance_session_id: tid}, %DevboxInstanceSession{instance_id: iid, id: tid}, _), do: :ok
+  defp authorize_thread(_, _, _), do: {:error, "the thread does not belong to this agent run"}
+
+  defp writable_run(%AgentRun{mode: :write, followup: false, status: status}) when status in [:running, :pending_approval, :babysitting], do: :ok
+  defp writable_run(_), do: {:error, "only an active write-mode agent run can create a new pull request"}
+
+  def push_branch(%{head_branch: head}) when is_binary(head), do: head
+  def push_branch(run), do: "devbox/run-#{run.id}"
+
+  @doc "Authorizes a managed git push against the current run before its gateway forwards it."
+  def authorize_push(id, repository, branch, %Console.Schema.Cluster{} = cluster) when is_binary(repository) and is_binary(branch) do
+    with {:ok, _} <- Ingest.owned(id, cluster),
+         inst = Devboxes.get_instance!(id),
+         {:ok, %AgentRun{mode: :write, status: status, devbox_instance_session_id: tid} = run} when is_binary(tid) and status in [:running, :babysitting, :pending_approval] <-
+           Devboxes.AgentRuns.gateway_binding(inst),
+         true <- Git.repository_key(run.repository) == Git.repository_key(repository) && push_branch(run) == branch && branch != run.branch,
+         :ok <- Devboxes.AgentRuns.verify_followup_target(run),
+         {:ok, _} <- Agents.ensure_pr_approved(run) do
+      {:ok, %{}}
+    else
+      {:error, _} = err -> err
+      _ -> {:error, "this push is outside the agent run's permitted repository, branch or mode"}
+    end
+  end
+
+  def validate_target(nil, _), do: {:ok, nil}
+  def validate_target(%AgentRun{} = run, %{repository: repo, head_branch: head, base_branch: base}) do
+    cond do
+      Git.repository_key(run.repository) != Git.repository_key(repo) -> {:error, "repository differs from the agent run"}
+      run.branch && run.branch != base -> {:error, "base branch differs from the agent run"}
+      push_branch(run) != head -> {:error, "head branch differs from the agent run"}
+      head == base -> {:error, "the pull request needs a separate head branch"}
+      true -> Agents.persist_pr_branches(run, base, head)
     end
   end
 
@@ -72,7 +135,7 @@ defmodule Console.Devboxes.PullRequests do
 
   defp pr_attributes(prepared) do
     %{
-      repository: "https://" <> Git.normalize_url(prepared.remote_url),
+      repository: "https://" <> Git.repository_key(prepared.remote_url),
       title: prepared.title,
       body: prepared.body,
       head_branch: prepared.head_branch,

@@ -141,6 +141,11 @@ defmodule Devbox.V1.UpsertInstanceIndexRequest do
   field :interactions, 3, repeated: true, type: Devbox.V1.Interaction
   field :aggregate, 4, type: Devbox.V1.InstanceAggregate
   field :offset, 5, type: :uint64
+
+  field :prompt_results, 6,
+    repeated: true,
+    type: Devbox.V1.PromptResult,
+    json_name: "promptResults"
 end
 
 defmodule Devbox.V1.UpsertInstanceIndexResponse do
@@ -457,6 +462,28 @@ defmodule Devbox.V1.DevboxPullRequestRecord do
   field :created_at, 10, type: Google.Protobuf.Timestamp, json_name: "createdAt"
 end
 
+defmodule Devbox.V1.AuthorizeAgentRunPushRequest do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.AuthorizeAgentRunPushRequest",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :instance_id, 1, type: :string, json_name: "instanceId"
+  field :repository, 2, type: :string
+  field :branch, 3, type: :string
+end
+
+defmodule Devbox.V1.AuthorizeAgentRunPushResponse do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.AuthorizeAgentRunPushResponse",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+end
+
 defmodule Devbox.V1.Ingest.Service do
   @moduledoc false
 
@@ -495,6 +522,10 @@ defmodule Devbox.V1.Ingest.Service do
   rpc :ListDevboxPullRequests,
       Devbox.V1.ListDevboxPullRequestsRequest,
       Devbox.V1.ListDevboxPullRequestsResponse
+
+  rpc :AuthorizeAgentRunPush,
+      Devbox.V1.AuthorizeAgentRunPushRequest,
+      Devbox.V1.AuthorizeAgentRunPushResponse
 end
 
 defmodule Devbox.V1.Ingest.Stub do

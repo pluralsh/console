@@ -86,6 +86,14 @@
             "description": "The git branch the agent is operating on (uses default branch if not set)",
             "type": "string"
           },
+          "devbox_instance_id": {
+            "description": "Instance allocated to a devbox-backed run",
+            "type": "string"
+          },
+          "devbox_instance_session_id": {
+            "description": "Console thread created for a devbox-backed run",
+            "type": "string"
+          },
           "error": {
             "description": "Error message if the agent run failed",
             "type": "string"
@@ -144,6 +152,14 @@
           },
           "repository": {
             "description": "The git repository URL the agent is working on",
+            "type": "string"
+          },
+          "runner_type": {
+            "description": "Execution backend selected for this run",
+            "enum": [
+              "kubernetes",
+              "devbox"
+            ],
             "type": "string"
           },
           "runtime_id": {
@@ -264,6 +280,14 @@
           },
           "name": {
             "description": "Human-readable name of this runtime",
+            "type": "string"
+          },
+          "runner_type": {
+            "description": "Execution backend for new runs",
+            "enum": [
+              "kubernetes",
+              "devbox"
+            ],
             "type": "string"
           },
           "type": {

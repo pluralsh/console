@@ -131,6 +131,21 @@ defmodule Console.AI.Workbench.MCP.ApprovalsTest do
   end
 
   describe "thread delivery" do
+    test "a managed thread enqueues the edit-tool outcome once without approving the run's PR" do
+      thread = owned_thread()
+      run = insert(:agent_run, user: thread.user, runner_type: :devbox, devbox_instance: thread.instance,
+                   devbox_instance_session: thread, approval: true)
+      approval = approval(thread.instance.workbench, session_id: thread.id, instance_id: thread.instance_id, user: thread.user)
+      reject(Control.Test, :send_prompt, 5)
+      assert {:pending, _} = Approvals.await_outcome(approval, 50)
+      assert {:ok, _} = Approvals.deny(approval.id, admin_user())
+      eventually(fn -> reload(approval).delivered_at end)
+      Approvals.sweep()
+      assert [prompt] = Console.Schema.AgentPrompt.for_run(run.id) |> Console.Repo.all()
+      assert prompt.prompt =~ "denied"
+      refute refetch(run).approved_at
+    end
+
     test "an expired approval isn't sent to its thread" do
       thread = owned_thread()
       approval = approval(thread.instance.workbench, session_id: thread.id, instance_id: thread.instance_id, user: thread.user)

@@ -820,7 +820,9 @@ type RepositorySpec struct {
 	// Branch to check out. Empty means the remote's default branch.
 	Branch string `protobuf:"bytes,3,opt,name=branch,proto3" json:"branch,omitempty"`
 	// Human description from console's repository metadata, used to seed `Project.md`.
-	Description   string `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	Description string `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	// Managed runs clone, fetch and push through this actor-authenticated gateway URL.
+	ManagedGitUrl string `protobuf:"bytes,5,opt,name=managed_git_url,json=managedGitUrl,proto3" json:"managed_git_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -879,6 +881,13 @@ func (x *RepositorySpec) GetBranch() string {
 func (x *RepositorySpec) GetDescription() string {
 	if x != nil {
 		return x.Description
+	}
+	return ""
+}
+
+func (x *RepositorySpec) GetManagedGitUrl() string {
+	if x != nil {
+		return x.ManagedGitUrl
 	}
 	return ""
 }
@@ -1563,12 +1572,13 @@ const file_devbox_v1_common_proto_rawDesc = "" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x16\n" +
-	"\x06policy\x18\x04 \x01(\tR\x06policy\"z\n" +
+	"\x06policy\x18\x04 \x01(\tR\x06policy\"\xa2\x01\n" +
 	"\x0eRepositorySpec\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x1c\n" +
 	"\tdirectory\x18\x02 \x01(\tR\tdirectory\x12\x16\n" +
 	"\x06branch\x18\x03 \x01(\tR\x06branch\x12 \n" +
-	"\vdescription\x18\x04 \x01(\tR\vdescription\"\x9d\x02\n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\x12&\n" +
+	"\x0fmanaged_git_url\x18\x05 \x01(\tR\rmanagedGitUrl\"\x9d\x02\n" +
 	"\bCheckout\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +

@@ -159,6 +159,7 @@ fragment DevboxUsage on DevboxUsage {
 
 fragment DevboxThread on DevboxThread {
   id
+  agentRunId
   sessionId
   kind
   agent

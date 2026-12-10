@@ -225,6 +225,10 @@ message PreparePullRequestRequest {
   AgentType agent = 4;
   // A thread whose recent prompts explain the change. The checkout's worktree thread, if any, wins.
   string thread_id = 5;
+  // For a managed run, verify the checkout before preparing or pushing changes.
+  string expected_remote_url = 6;
+  string base_branch = 7;
+  string head_branch = 8;
 }
 
 message PreparePullRequestResponse {

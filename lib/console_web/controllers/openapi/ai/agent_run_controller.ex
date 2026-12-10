@@ -28,9 +28,10 @@ defmodule ConsoleWeb.OpenAPI.AI.AgentRunController do
     responses: [ok: OpenAPI.AI.AgentRun]
   def show(conn, %{"id" => id}) do
     user = Console.Guardian.Plug.current_resource(conn)
-    Agents.get_agent_run!(id)
-    |> allow(user, :read)
-    |> successful(conn, OpenAPI.AI.AgentRun)
+    with {:ok, run} <- allow(Agents.get_agent_run!(id), user, :read) do
+      Console.Devboxes.visible_run_binding(run, user)
+      |> successful(conn, OpenAPI.AI.AgentRun)
+    end
   end
 
   @doc """
@@ -50,10 +51,13 @@ defmodule ConsoleWeb.OpenAPI.AI.AgentRunController do
     user = Console.Guardian.Plug.current_resource(conn)
     query_params = conn.private.oaskit.query_params
 
-    AgentRun.ordered()
-    |> AgentRun.for_user(user.id)
-    |> apply_filters(query_params)
-    |> paginate(conn, OpenAPI.AI.AgentRun)
+    runs = AgentRun.ordered()
+           |> AgentRun.for_user(user.id)
+           |> apply_filters(query_params)
+           |> Repo.paginate(pagination(conn))
+           |> Repo.preload(:devbox_instance)
+           |> Enum.map(&Console.Devboxes.visible_run_binding(&1, user))
+    json(conn, OpenAPI.AI.AgentRun.wire_format(runs))
   end
 
   @doc """

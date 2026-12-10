@@ -225,3 +225,17 @@ func agentRuntimeWithModel(runtimeType console.AgentRuntimeType, aiProxy bool, c
 		},
 	}
 }
+
+func TestAgentRuntimeRunnerRegistration(t *testing.T) {
+	runtime := agentRuntimeWithModel(console.AgentRuntimeTypeCodex, false, &AgentRuntimeConfig{Codex: &CodexConfig{Model: lo.ToPtr("openai/gpt-5.4")}})
+	runtime.Spec.Runner = &AgentRuntimeRunner{Type: "devbox", Devbox: lo.ToPtr("engineering"), Snapshot: lo.ToPtr("source-id")}
+	attrs := runtime.Attributes()
+	if lo.FromPtr(attrs.RunnerType) != console.AgentRunnerTypeDevbox || lo.FromPtr(attrs.Devbox) != "engineering" || lo.FromPtr(attrs.SnapshotID) != "source-id" || attrs.Model == nil || attrs.Model.Model != "gpt-5.4" {
+		t.Fatalf("devbox registration = %+v", attrs)
+	}
+	runtime.Spec.Runner = nil
+	attrs = runtime.Attributes()
+	if lo.FromPtr(attrs.RunnerType) != console.AgentRunnerTypeKubernetes || attrs.Devbox != nil || attrs.SnapshotID != nil || attrs.Model != nil {
+		t.Fatalf("removing the runner did not reset the registration: %+v", attrs)
+	}
+}

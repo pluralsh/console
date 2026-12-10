@@ -1,6 +1,7 @@
 export { AgentRunsDocument as AgentRuns } from './graphql-documents'
 export { AgentRunTinyDocument as AgentRunTiny } from './graphql-documents'
 export { AgentRunDocument as AgentRun } from './graphql-documents'
+export { SharedDevboxAgentRunDocument as SharedDevboxAgentRun } from './graphql-documents'
 export { AgentRunPodDocument as AgentRunPod } from './graphql-documents'
 export { AgentRuntimesDocument as AgentRuntimes } from './graphql-documents'
 export { AgentRuntimeDocument as AgentRuntime } from './graphql-documents'

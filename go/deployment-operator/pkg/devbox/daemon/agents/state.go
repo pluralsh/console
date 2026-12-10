@@ -72,12 +72,13 @@ type thread struct {
 	start    *startSpec
 	startErr error
 
-	queue      []*queuedPrompt
-	running    bool
-	waiting    bool
-	turnCancel func()
-	prompts    map[string]string
-	promptIDs  []string
+	queue          []*queuedPrompt
+	running        bool
+	activePromptID string
+	waiting        bool
+	turnCancel     func()
+	prompts        map[string]string
+	promptIDs      []string
 	// recentPrompts are the text of the last few prompts, context for the reviewer; not persisted.
 	recentPrompts []string
 
@@ -270,23 +271,24 @@ type persistedSession struct {
 }
 
 type persistedThread struct {
-	ID        string            `json:"id"`
-	Agent     int32             `json:"agent"`
-	Session   *persistedSession `json:"session,omitempty"`
-	Cwd       string            `json:"cwd"`
-	Worktrees []string          `json:"worktrees,omitempty"`
-	CreatedBy json.RawMessage   `json:"createdBy,omitempty"`
-	CreatedAt time.Time         `json:"createdAt"`
-	Title     string            `json:"title,omitempty"`
-	Imported  bool              `json:"imported,omitempty"`
-	Closed    bool              `json:"closed,omitempty"`
-	Deleted   bool              `json:"deleted,omitempty"`
-	Model     string            `json:"model,omitempty"`
-	Autonomy  int32             `json:"autonomy,omitempty"`
-	Revision  uint64            `json:"revision"`
-	PromptIDs []string          `json:"promptIds,omitempty"`
-	Messages  []string          `json:"messages,omitempty"`
-	Queue     []persistedPrompt `json:"queue,omitempty"`
+	ActivePromptID string            `json:"activePromptId,omitempty"`
+	ID             string            `json:"id"`
+	Agent          int32             `json:"agent"`
+	Session        *persistedSession `json:"session,omitempty"`
+	Cwd            string            `json:"cwd"`
+	Worktrees      []string          `json:"worktrees,omitempty"`
+	CreatedBy      json.RawMessage   `json:"createdBy,omitempty"`
+	CreatedAt      time.Time         `json:"createdAt"`
+	Title          string            `json:"title,omitempty"`
+	Imported       bool              `json:"imported,omitempty"`
+	Closed         bool              `json:"closed,omitempty"`
+	Deleted        bool              `json:"deleted,omitempty"`
+	Model          string            `json:"model,omitempty"`
+	Autonomy       int32             `json:"autonomy,omitempty"`
+	Revision       uint64            `json:"revision"`
+	PromptIDs      []string          `json:"promptIds,omitempty"`
+	Messages       []string          `json:"messages,omitempty"`
+	Queue          []persistedPrompt `json:"queue,omitempty"`
 }
 
 type persistedPrompt struct {
@@ -401,7 +403,8 @@ func (m *Manager) encodeStateLocked() ([]byte, error) {
 	st := persistedState{AggRevision: m.aggRevision}
 	for _, t := range m.threads {
 		pt := persistedThread{
-			ID: t.id, Agent: int32(t.agent), Cwd: t.cwd, Worktrees: t.worktrees, CreatedAt: t.createdAt, Title: t.title,
+			ActivePromptID: t.activePromptID,
+			ID:             t.id, Agent: int32(t.agent), Cwd: t.cwd, Worktrees: t.worktrees, CreatedAt: t.createdAt, Title: t.title,
 			Imported: t.imported, Closed: t.closed, Deleted: t.deleted, Model: t.model, Autonomy: int32(t.autonomy), Revision: t.rev,
 		}
 		if t.createdBy != nil {
@@ -480,6 +483,9 @@ func (m *Manager) load() error {
 			m.sessions[s.id] = s
 		}
 		m.threads[t.id] = t
+		if pt.ActivePromptID != "" {
+			m.reportPromptResultLocked(t, pt.ActivePromptID, stopReasonError, "devbox daemon restarted during the prompt")
+		}
 	}
 	for i := range st.Subagents {
 		s := restoreSession(&st.Subagents[i])

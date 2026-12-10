@@ -1,5 +1,7 @@
 defmodule Console.GraphQl.Resolvers.Deployments.Git do
   use Console.GraphQl.Resolvers.Deployments.Base
+  import Absinthe.Resolution.Helpers, only: [on_load: 2]
+  alias Console.GraphQl.Resolvers.Deployments, as: Loader
   alias Console.Deployments.Git
   alias Console.Deployments.Helm.Repository
   alias Console.Schema.{
@@ -90,6 +92,31 @@ defmodule Console.GraphQl.Resolvers.Deployments.Git do
     |> pr_filters(args)
     |> filter_proj(PullRequest, args)
     |> paginate(args)
+  end
+
+  # PR summaries can be visible outside the originating workbench.
+  def pr_devbox_attribution(%PullRequest{devbox_instance_id: nil, workbench_id: nil} = pr, _, %{definition: %{schema_node: %{identifier: key}}}) do
+    case {pr.source, key} do
+      {nil, :metadata} -> {:ok, pr.metadata}
+      _ -> {:ok, nil}
+    end
+  end
+  def pr_devbox_attribution(pr, _, %{context: %{loader: loader}, definition: %{schema_node: %{identifier: key}}} = ctx) do
+    scope = if pr.devbox_instance_id, do: :devbox_instance, else: :workbench
+    assoc = case key do
+      :devbox_thread -> :devbox_instance_session
+      other -> other
+    end
+    loader = Dataloader.load(loader, Loader, scope, pr)
+    loader = if assoc == :metadata, do: loader, else: Dataloader.load(loader, Loader, assoc, pr)
+    on_load(loader, fn loader ->
+      with %{} = resource <- Dataloader.get(loader, Loader, scope, pr),
+           {:ok, _} <- allow(resource, actor(ctx), :read) do
+        {:ok, if(assoc == :metadata, do: pr.metadata, else: Dataloader.get(loader, Loader, assoc, pr))}
+      else
+        _ -> {:ok, nil}
+      end
+    end)
   end
 
   def agent_prs(%AgentSession{agent_id: agent_id}, args, _) do

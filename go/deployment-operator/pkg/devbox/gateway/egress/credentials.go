@@ -230,6 +230,12 @@ func pickCredential(creds []*devboxv1.InstanceCredential, key credKey) *devboxv1
 		}
 		switch key.kind {
 		case KindSCM:
+			if strings.HasPrefix(key.selector, "https://") {
+				if scmCredentialOrigin(cred) == key.selector {
+					return cred
+				}
+				continue
+			}
 			if key.selector == "" || canonicalSCMHost(cred.GetHost()) == key.selector {
 				return cred
 			}
@@ -245,6 +251,10 @@ func pickCredential(creds []*devboxv1.InstanceCredential, key credKey) *devboxv1
 		}
 	}
 	return fallback
+}
+
+func scmCredentialOrigin(cred *devboxv1.InstanceCredential) string {
+	return cred.GetMetadata().GetFields()["https_origin"].GetStringValue()
 }
 
 // headerValue is the complete header value egress writes: console's header_format applied to the token, or

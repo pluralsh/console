@@ -162,11 +162,12 @@ func (f *forwarder) run() {
 
 // eventBatch accumulates records between flushes.
 type eventBatch struct {
-	last         uint64
-	sessions     map[string]*devboxv1.Session
-	interactions map[string]*devboxv1.Interaction
-	aggregate    *devboxv1.InstanceAggregate
-	records      int
+	last          uint64
+	sessions      map[string]*devboxv1.Session
+	interactions  map[string]*devboxv1.Interaction
+	promptResults []*devboxv1.PromptResult
+	aggregate     *devboxv1.InstanceAggregate
+	records       int
 }
 
 func newBatch() *eventBatch {
@@ -295,6 +296,8 @@ func (f *forwarder) handle(ev *devboxv1.DaemonEvent, b *eventBatch) {
 		if cur, ok := b.sessions[k]; !ok || e.Session.GetRevision() >= cur.GetRevision() {
 			b.sessions[k] = e.Session
 		}
+	case *devboxv1.DaemonEvent_PromptResult:
+		b.promptResults = append(b.promptResults, e.PromptResult)
 	case *devboxv1.DaemonEvent_Interaction:
 		k := e.Interaction.GetInteractionId()
 		if cur, ok := b.interactions[k]; !ok || e.Interaction.GetRevision() >= cur.GetRevision() {
@@ -426,8 +429,8 @@ func (f *forwarder) flush(b *eventBatch) error {
 	for _, s := range b.sessions {
 		indexed = append(indexed, s)
 	}
-	if len(indexed) > 0 || len(b.interactions) > 0 || b.aggregate != nil {
-		req := &devboxv1.UpsertInstanceIndexRequest{InstanceId: id, Sessions: indexed, Aggregate: b.aggregate, Offset: b.last}
+	if len(indexed) > 0 || len(b.interactions) > 0 || b.aggregate != nil || len(b.promptResults) > 0 {
+		req := &devboxv1.UpsertInstanceIndexRequest{InstanceId: id, Sessions: indexed, Aggregate: b.aggregate, Offset: b.last, PromptResults: b.promptResults}
 		for _, i := range b.interactions {
 			req.Interactions = append(req.Interactions, i)
 		}

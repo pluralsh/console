@@ -10959,6 +10959,35 @@ spec:
                   When set, an init container copies it into /plural/shared/repos before bootstrap
                   so a matching repo can be copied locally instead of git clone.
                 type: string
+              runner:
+                description: Runner selects the execution environment. Omit to use
+                  Kubernetes.
+                properties:
+                  devbox:
+                    description: Devbox is the registered DevboxRunner name in this
+                      cluster.
+                    minLength: 1
+                    type: string
+                  snapshot:
+                    description: Snapshot optionally seeds the instance from a ready
+                      snapshot of this devbox in the originating workbench.
+                    format: uuid
+                    type: string
+                  type:
+                    description: Type selects the runner. Kubernetes executes the
+                      agent in the harness pod.
+                    enum:
+                    - kubernetes
+                    - devbox
+                    type: string
+                required:
+                - type
+                type: object
+                x-kubernetes-validations:
+                - message: devbox runners require a devbox name
+                  rule: self.type != 'devbox' || has(self.devbox)
+                - message: only devbox runners accept devbox and snapshot
+                  rule: self.type == 'devbox' || (!has(self.devbox) && !has(self.snapshot))
               scmConnection:
                 description: |-
                   ScmConnection is the name of an ScmConnection in Console to use for git operations on agent runs using this runtime.
@@ -19538,6 +19567,9 @@ spec:
                 && self.aiProxy)'
             - message: prewarm requires repositoryImage
               rule: '!has(self.prewarm) || has(self.repositoryImage)'
+            - message: custom coding agents cannot execute in a devbox
+              rule: '!has(self.runner) || self.runner.type != ''devbox'' || self.type
+                != ''CUSTOM'''
           status:
             properties:
               conditions:

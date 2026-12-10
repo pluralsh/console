@@ -59,36 +59,10 @@ func run() error {
 		return fmt.Errorf("could not get agent run: %w", err)
 	}
 
-	runCredentials, err := extClient.GetAgentRunCredentials(ctx, args.AgentRunID())
+	mcpServer, credentials, err := serversForRun(ctx, extClient, agentRun)
 	if err != nil {
-		return fmt.Errorf("could not get agent run credentials: %w", err)
+		return err
 	}
-
-	if err = ensureCredentials(runCredentials); err != nil {
-		return fmt.Errorf("could not get credentials: %w", err)
-	}
-
-	credentials := newCredentialStore(lo.FromPtr(runCredentials.PluralCreds.Token))
-	if err = credentials.updateSCMCredentials(runCredentials); err != nil {
-		return fmt.Errorf("could not configure SCM credentials: %w", err)
-	}
-	client := console.New(args.ConsoleApiURL(), *runCredentials.PluralCreds.Token)
-	mcpServer := agent.NewServer(
-		client,
-		createServerOptions(client, extClient, agentRun, runCredentials.ScmCreds, credentials)...,
-	)
-
-	err = environment.New(
-		environment.WithAgentRun(new(v1.AgentRun).FromAgentRunFragment(agentRun).WithCredentials(runCredentials)),
-		environment.WithWorkingDir(args.WorkingDir()),
-		environment.WithConsoleTokenClient(client),
-	).Setup()
-	if err != nil {
-		return fmt.Errorf("could not setup environment: %w", err)
-	}
-
-	startCredentialsRefresh(ctx, extClient, args.AgentRunID(), scmCredentialsRefreshInterval, credentials)
-
 	grpcServer := scm.NewServer(credentials.SCMClient)
 
 	mcpErrChan := startMcpServer(mcpServer)
@@ -131,6 +105,60 @@ func run() error {
 	}
 
 	return nil
+}
+
+func serversForRun(ctx context.Context, extClient console.Client, run *consoleclient.AgentRunFragment) (*agent.Server, *credentialStore, error) {
+	if run.RunnerType == consoleclient.AgentRunnerTypeDevbox {
+		credentials := newCredentialStore("")
+		if lo.FromPtr(run.Babysit) {
+			refresh := func(ctx context.Context) error {
+				creds, err := extClient.GetDevboxAgentRunSCM(ctx, run.ID)
+				if err != nil {
+					return err
+				}
+				credentials.storeSCMCredentials(&consoleclient.AgentRunCredentialsFragment{ScmCreds: creds})
+				return nil
+			}
+			if err := refresh(ctx); err != nil {
+				return nil, nil, fmt.Errorf("load SCM credentials for PR babysitting: %w", err)
+			}
+			startCredentialsRefresh(ctx, scmCredentialsRefreshInterval, credentials, refresh)
+		}
+		server := agent.NewServer(extClient,
+			agent.WithConsoleExtProxy(args.ConsoleExtApiURL(), args.DeployToken, run.ID),
+			agent.WithRunEvents(args.ConsoleURL(), args.DeployToken, run.ID),
+		)
+		return server, credentials, nil
+	}
+
+	runCredentials, err := extClient.GetAgentRunCredentials(ctx, run.ID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not get agent run credentials: %w", err)
+	}
+	if err = ensureCredentials(runCredentials); err != nil {
+		return nil, nil, fmt.Errorf("could not get credentials: %w", err)
+	}
+
+	credentials := newCredentialStore(lo.FromPtr(runCredentials.PluralCreds.Token))
+	if err = credentials.updateSCMCredentials(runCredentials); err != nil {
+		return nil, nil, fmt.Errorf("could not configure SCM credentials: %w", err)
+	}
+	client := console.New(args.ConsoleApiURL(), *runCredentials.PluralCreds.Token)
+	mcpServer := agent.NewServer(client, createServerOptions(client, extClient, run, runCredentials.ScmCreds, credentials)...)
+
+	err = environment.New(
+		environment.WithAgentRun(new(v1.AgentRun).FromAgentRunFragment(run).WithCredentials(runCredentials)),
+		environment.WithWorkingDir(args.WorkingDir()),
+		environment.WithConsoleTokenClient(client),
+	).Setup()
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not setup environment: %w", err)
+	}
+
+	startCredentialsRefresh(ctx, scmCredentialsRefreshInterval, credentials, func(ctx context.Context) error {
+		return refreshCredentials(ctx, extClient, run.ID, credentials)
+	})
+	return mcpServer, credentials, nil
 }
 
 func ensureCredentials(runCredentials *consoleclient.AgentRunCredentialsFragment) error {

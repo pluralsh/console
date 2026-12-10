@@ -17,11 +17,32 @@ func secretKeySelectorSet(ref *corev1.SecretKeySelector) bool {
 	return ref != nil && ref.Name != "" && ref.Key != ""
 }
 
+// AgentRuntimeRunner selects where the coding agent and its workspace live.
+// +kubebuilder:validation:XValidation:rule="self.type != 'devbox' || has(self.devbox)",message="devbox runners require a devbox name"
+// +kubebuilder:validation:XValidation:rule="self.type == 'devbox' || (!has(self.devbox) && !has(self.snapshot))",message="only devbox runners accept devbox and snapshot"
+type AgentRuntimeRunner struct {
+	// Type selects the runner. Kubernetes executes the agent in the harness pod.
+	// +kubebuilder:validation:Enum=kubernetes;devbox
+	Type string `json:"type"`
+
+	// Devbox is the registered DevboxRunner name in this cluster.
+	// +kubebuilder:validation:MinLength=1
+	Devbox *string `json:"devbox,omitempty"`
+
+	// Snapshot optionally seeds the instance from a ready snapshot of this devbox in the originating workbench.
+	// +kubebuilder:validation:Format=uuid
+	Snapshot *string `json:"snapshot,omitempty"`
+}
+
 // AgentRuntimeSpec defines the desired state of AgentRuntime
 //
 // +kubebuilder:validation:XValidation:rule="!has(self.streamingProxy) || !self.streamingProxy || (has(self.aiProxy) && self.aiProxy)",message="streamingProxy requires aiProxy to be enabled"
 // +kubebuilder:validation:XValidation:rule="!has(self.prewarm) || has(self.repositoryImage)",message="prewarm requires repositoryImage"
+// +kubebuilder:validation:XValidation:rule="!has(self.runner) || self.runner.type != 'devbox' || self.type != 'CUSTOM'",message="custom coding agents cannot execute in a devbox"
 type AgentRuntimeSpec struct {
+	// Runner selects the execution environment. Omit to use Kubernetes.
+	Runner *AgentRuntimeRunner `json:"runner,omitempty"`
+
 	// Name of this AgentRuntime.
 	// If not provided, the name from AgentRuntime.ObjectMeta will be used.
 	// +kubebuilder:validation:Optional
@@ -1016,12 +1037,20 @@ type AgentRuntimeStatus struct {
 }
 
 func (in *AgentRuntime) Diff(hasher Hasher) (changed bool, sha string, err error) {
-	currentSha, err := hasher(in.Attributes())
+	attrs := in.Attributes()
+	if in.IsDevboxRunner() && in.configuredModel() != "" && attrs.Model == nil {
+		return false, "", fmt.Errorf("unsupported devbox runtime model %q", in.configuredModel())
+	}
+	currentSha, err := hasher(attrs)
 	if err != nil {
 		return false, "", err
 	}
 
 	return !in.Status.IsSHAEqual(currentSha), currentSha, nil
+}
+
+func (in *AgentRuntime) IsDevboxRunner() bool {
+	return in != nil && in.Spec.Runner != nil && in.Spec.Runner.Type == "devbox"
 }
 
 func (in *AgentRuntime) IsAiProxyEnabled() bool {
@@ -1065,10 +1094,16 @@ func (in *AgentRuntime) ConsoleID() *string {
 
 func (in *AgentRuntime) Attributes() console.AgentRuntimeAttributes {
 	attrs := console.AgentRuntimeAttributes{
-		Name:    in.ConsoleName(),
-		Default: in.Spec.Default,
-		Type:    in.Spec.Type,
-		AiProxy: in.Spec.AiProxy,
+		RunnerType: lo.ToPtr(console.AgentRunnerTypeKubernetes),
+		Name:       in.ConsoleName(),
+		Default:    in.Spec.Default,
+		Type:       in.Spec.Type,
+		AiProxy:    in.Spec.AiProxy,
+	}
+	if runner := in.Spec.Runner; runner != nil && runner.Type == "devbox" {
+		attrs.RunnerType = lo.ToPtr(console.AgentRunnerTypeDevbox)
+		attrs.Devbox = runner.Devbox
+		attrs.SnapshotID = runner.Snapshot
 	}
 	if in.Spec.Bindings != nil {
 		attrs.CreateBindings = algorithms.Map(in.Spec.Bindings.Create, func(b Binding) *console.AgentBindingAttributes {

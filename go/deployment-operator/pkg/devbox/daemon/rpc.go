@@ -125,6 +125,14 @@ func (d *Daemon) Initialize(ctx context.Context, req *devboxv1.InitializeRequest
 		return nil, status.Error(codes.Unavailable, "the daemon is restarting to load the home's state")
 	}
 
+	// Verify the restored disk before applying this identity, credentials or starting hydration.
+	if repos := req.GetRepositories(); len(repos) == 1 && repos[0].GetManagedGitUrl() != "" && d.checkedWorkspace != req.GetInstanceId() {
+		if err := d.ws.CheckRepositoryScope(ctx, repos[0].GetUrl()); err != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "managed workspace: %v", err)
+		}
+		d.checkedWorkspace = req.GetInstanceId()
+	}
+
 	d.mu.Lock()
 	prev := d.req
 	d.mu.Unlock()
@@ -153,7 +161,7 @@ func (d *Daemon) Initialize(ctx context.Context, req *devboxv1.InitializeRequest
 		if err != nil {
 			return nil, err
 		}
-		return &devboxv1.InitializeResponse{Info: d.info(), AlreadyInitialized: true}, nil
+		return &devboxv1.InitializeResponse{ManagedAgentRuns: true, CheckedManagedWorkspace: d.checkedWorkspace == req.GetInstanceId(), Info: d.info(), AlreadyInitialized: true}, nil
 	}
 
 	if prev != nil {
@@ -186,7 +194,7 @@ func (d *Daemon) Initialize(ctx context.Context, req *devboxv1.InitializeRequest
 		}()
 	}
 	d.bg.Go(func() { d.hydrate(req) })
-	return &devboxv1.InitializeResponse{Info: d.info()}, nil
+	return &devboxv1.InitializeResponse{ManagedAgentRuns: true, CheckedManagedWorkspace: d.checkedWorkspace == req.GetInstanceId(), Info: d.info()}, nil
 }
 
 // checkInitializeToken accepts tokens signed by the current keys or, on key rotation, by the keys in the request.
@@ -332,6 +340,9 @@ func (d *Daemon) GetSessions(context.Context, *devboxv1.GetSessionsRequest) (*de
 
 func (d *Daemon) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRequest) (*devboxv1.ThreadResponse, error) {
 	s, err := d.agents.CreateThread(ctx, req)
+	if err == nil && req.GetPromptId() != "" {
+		err = d.agents.PersistAcceptance()
+	}
 	return &devboxv1.ThreadResponse{Session: s, Background: req.GetBackground(), PromptAccepted: req.GetBackground() && len(req.GetPrompt()) > 0}, err
 }
 
@@ -373,7 +384,11 @@ func (d *Daemon) ForkThread(ctx context.Context, req *devboxv1.ForkThreadRequest
 }
 
 func (d *Daemon) Prompt(ctx context.Context, req *devboxv1.PromptRequest) (*devboxv1.PromptResponse, error) {
-	return d.agents.Prompt(ctx, req)
+	response, err := d.agents.Prompt(ctx, req)
+	if err == nil {
+		err = d.agents.PersistAcceptance()
+	}
+	return response, err
 }
 
 func (d *Daemon) CancelPrompt(ctx context.Context, req *devboxv1.CancelPromptRequest) (*devboxv1.CancelPromptResponse, error) {

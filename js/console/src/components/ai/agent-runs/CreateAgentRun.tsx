@@ -91,6 +91,7 @@ export function CreateAgentRunModal({
         {error && <GqlError error={error} />}
         <FormField label="Runtime">
           <AIAgentRuntimesSelector
+            standalone
             selectedRuntimeId={runtimeId}
             setSelectedRuntimeId={setRuntimeId}
             placeholder="Select a runtime"

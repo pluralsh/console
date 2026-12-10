@@ -51,7 +51,7 @@ func TestRunEventsAnswersWithPushedStatus(t *testing.T) {
 	default:
 	}
 
-	runEvents.publish(&console.AgentRunStatusFragment{ID: "run-id", Status: console.AgentRunStatusCancelled})
+	runEvents.publish(&console.AgentRunStatusFragment{RunnerType: console.AgentRunnerTypeKubernetes, ID: "run-id", Status: console.AgentRunStatusCancelled})
 	select {
 	case got := <-done:
 		require.Equal(t, uint64(1), got.Generation)
@@ -96,7 +96,7 @@ func TestWatcherKicksSubscribersOnPushedStatus(t *testing.T) {
 	go watcher.Run(ctx)
 
 	time.Sleep(50 * time.Millisecond)
-	runEvents.publish(&console.AgentRunStatusFragment{ID: "run-id", Status: console.AgentRunStatusRunning})
+	runEvents.publish(&console.AgentRunStatusFragment{RunnerType: console.AgentRunnerTypeKubernetes, ID: "run-id", Status: console.AgentRunStatusRunning})
 
 	require.Eventually(t, func() bool { return watcher.Latest().Run != nil }, 5*time.Second, 10*time.Millisecond)
 	for _, kicks := range []<-chan struct{}{first, second} {

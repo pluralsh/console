@@ -5,6 +5,7 @@ defmodule Console.GraphQl.Deployments.Agent do
   alias Console.GraphQl.Resolvers.{Deployments, User}
   alias Console.Uploads
 
+  ecto_enum :agent_runner_type, AgentRuntime.RunnerType
   ecto_enum :agent_runtime_type, AgentRuntime.Type
   ecto_enum :agent_run_status, AgentRun.Status
   ecto_enum :agent_run_mode, AgentRun.Mode
@@ -29,6 +30,9 @@ defmodule Console.GraphQl.Deployments.Agent do
   end
 
   input_object :agent_runtime_attributes do
+    field :runner_type, :agent_runner_type, description: "where coding agent turns execute"
+    field :devbox,      :string, description: "name of the devbox registered in the runtime cluster"
+    field :snapshot_id, :id, description: "optional snapshot to restore for a devbox run"
     field :name,                 non_null(:string), description: "the name of this runtime"
     field :type,                 non_null(:agent_runtime_type), description: "the type of this runtime"
     field :cluster_id,           :id,
@@ -206,6 +210,7 @@ defmodule Console.GraphQl.Deployments.Agent do
   end
 
   object :agent_runtime do
+    field :runner_type, non_null(:agent_runner_type)
     field :id,                   non_null(:id)
     field :name,                 non_null(:string), description: "the name of this runtime"
     field :type,                 non_null(:agent_runtime_type), description: "the type of this runtime"
@@ -227,7 +232,16 @@ defmodule Console.GraphQl.Deployments.Agent do
     timestamps()
   end
 
+  object :devbox_agent_run_turn do
+    field :state, non_null(:string)
+    field :error, :string
+  end
+
   object :agent_run do
+    field :runner_type, non_null(:agent_runner_type)
+    field :devbox_instance_id, :id, resolve: &Deployments.devbox_run_binding/3
+    field :devbox_instance_session_id, :id, resolve: &Deployments.devbox_run_binding/3
+    field :devbox_workbench_id, :id, resolve: &Deployments.devbox_run_binding/3
     field :id,               non_null(:id)
     field :prompt,           non_null(:string), description: "the prompt this agent was given"
     field :repository,       non_null(:string), description: "the repository the agent will be working in",
@@ -249,7 +263,8 @@ defmodule Console.GraphQl.Deployments.Agent do
     field :followup_pr_url,  :string, description: "the pull request URL this follow-up run is targeting"
     field :language,         :agent_run_language, description: "the programming language used in the agent run"
     field :language_version, :string, description: "the version of the language to use, if you wish to specify"
-    field :usage,            :agent_run_usage, description: "token and cost usage for this agent run"
+    field :usage, :agent_run_usage, resolve: &Deployments.agent_run_usage/3,
+      description: "token and cost usage for this agent run"
 
     field :analysis, :agent_analysis, description: "the analysis of the agent run"
     field :skills,   list_of(:agent_skill), description: "the skills available to this agent run"
@@ -471,6 +486,14 @@ defmodule Console.GraphQl.Deployments.Agent do
       arg :id, non_null(:id)
 
       resolve &Deployments.delete_agent_runtime/2
+    end
+
+    field :devbox_agent_run_turn, :devbox_agent_run_turn do
+      middleware ClusterAuthenticated
+      arg :id, non_null(:id)
+      arg :key, non_null(:string)
+      arg :prompt, non_null(:string)
+      resolve &Deployments.devbox_agent_run_turn/2
     end
 
     field :update_agent_run, :agent_run do

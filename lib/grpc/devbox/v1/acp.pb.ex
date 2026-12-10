@@ -875,3 +875,17 @@ defmodule Devbox.V1.AgentConnection do
   field :state, 7, type: :string
   field :error, 8, type: Devbox.V1.AgentError
 end
+
+defmodule Devbox.V1.PromptResult do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.PromptResult",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :thread_id, 1, type: :string, json_name: "threadId"
+  field :prompt_id, 2, type: :string, json_name: "promptId"
+  field :stop_reason, 3, type: :string, json_name: "stopReason"
+  field :error, 4, type: :string
+end

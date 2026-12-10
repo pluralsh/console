@@ -171,3 +171,37 @@ func TestGitIdentityEnv(t *testing.T) {
 		t.Fatalf("no owner: %v", got)
 	}
 }
+
+func TestManagedGitURLs(t *testing.T) {
+	cfg := testConfig(t, t.TempDir())
+	d := start(t, cfg).d
+	repo := "ssh://git@git.example/acme/app"
+	endpoint := "http://gateway/agent-run-git"
+	d.mu.Lock()
+	d.req = &devboxv1.InitializeRequest{Repositories: []*devboxv1.RepositorySpec{{Url: repo, ManagedGitUrl: endpoint}}}
+	d.mu.Unlock()
+	d.writeGitAuth()
+	dir := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+filepath.Join(cfg.Home, ".gitconfig"), "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s %v", args, out, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("init")
+	run("remote", "add", "origin", repo+".git")
+	if u := run("remote", "get-url", "origin"); u != endpoint {
+		t.Fatalf("clone/fetch uses %s", u)
+	}
+	if u := run("remote", "get-url", "--push", "--all", "origin"); u != endpoint {
+		t.Fatalf("push uses %s", u)
+	}
+	if u := run("config", "--get", "remote.origin.url"); u != repo+".git" {
+		t.Fatalf("repository identity changed to %s", u)
+	}
+}

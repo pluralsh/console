@@ -30,6 +30,7 @@ const (
 )
 
 type AgentRun struct {
+	RunnerType  console.AgentRunnerType  `json:"runnerType"`
 	ID          string                   `json:"id"`
 	Prompt      string                   `json:"prompt"`
 	Repository  string                   `json:"repository"`
@@ -158,6 +159,7 @@ func (ar *AgentRun) WithCredentials(credentials *console.AgentRunCredentialsFrag
 func (ar *AgentRun) FromAgentRunFragment(fragment *console.AgentRunFragment) *AgentRun {
 	run := &AgentRun{
 		ID:          fragment.ID,
+		RunnerType:  fragment.RunnerType,
 		Prompt:      fragment.Prompt,
 		Repository:  fragment.Repository,
 		Branch:      fragment.Branch,
@@ -194,7 +196,7 @@ func (ar *AgentRun) FromAgentRunFragment(fragment *console.AgentRunFragment) *Ag
 		run.FlowID = &fragment.Flow.ID
 	}
 
-	run.Runtime = ar.fromEnv(fragment.Runtime)
+	run.Runtime = run.fromEnv(fragment.Runtime)
 
 	if helpers.GetPluralEnvBool(controller.EnvDindEnabled, false) {
 		run.DindEnabled = true
@@ -259,6 +261,9 @@ func (ar *AgentRun) fromEnv(runtime *console.AgentRuntimeFragment) *AgentRuntime
 	result.ID = runtime.ID
 	result.Name = runtime.Name
 	result.Type = runtime.Type
+	if ar.RunnerType == console.AgentRunnerTypeDevbox {
+		return result
+	}
 	result.AiProxy = runtime.AiProxy != nil && *runtime.AiProxy
 	result.Memory = helpers.GetPluralEnvBool(controller.EnvMemoryEnabled, false)
 	result.StreamingProxy = helpers.GetPluralEnvBool(controller.EnvStreamingProxy, false)

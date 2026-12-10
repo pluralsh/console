@@ -89,6 +89,28 @@ func TestCreateAgentRunPropagatesWorkbenchMCPURL(t *testing.T) {
 }
 
 var _ = Describe("AgentRuntime Controller", func() {
+	It("validates devbox runner targets at admission", func() {
+		devbox, snapshot := "engineering", "2702e27a-da75-47be-9245-595a19698f48"
+		runtime := &v1alpha1.AgentRuntime{
+			ObjectMeta: metav1.ObjectMeta{Name: "runner-validation"},
+			Spec:       v1alpha1.AgentRuntimeSpec{Type: console.AgentRuntimeTypeCodex, TargetNamespace: "agents"},
+		}
+		validate := func() error { return kClient.Create(context.Background(), runtime.DeepCopy(), client.DryRunAll) }
+		Expect(validate()).To(Succeed())
+		runtime.Spec.Runner = &v1alpha1.AgentRuntimeRunner{Type: "devbox"}
+		Expect(k8serrors.IsInvalid(validate())).To(BeTrue())
+		runtime.Spec.Runner.Devbox = &devbox
+		runtime.Spec.Runner.Snapshot = &snapshot
+		Expect(validate()).To(Succeed())
+		runtime.Spec.Type = console.AgentRuntimeTypeCustom
+		Expect(k8serrors.IsInvalid(validate())).To(BeTrue())
+		runtime.Spec.Type = console.AgentRuntimeTypeCodex
+		runtime.Spec.Runner.Type = "kubernetes"
+		Expect(k8serrors.IsInvalid(validate())).To(BeTrue())
+		runtime.Spec.Runner.Devbox = nil
+		Expect(k8serrors.IsInvalid(validate())).To(BeTrue())
+	})
+
 	It("persists pod template metadata", func() {
 		ctx := context.Background()
 		agentRuntime := &v1alpha1.AgentRuntime{

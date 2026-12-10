@@ -668,6 +668,67 @@ func (_c *ClientMock_DetachCluster_Call) RunAndReturn(run func(string) error) *C
 	return _c
 }
 
+// DevboxAgentRunTurn provides a mock function with given fields: ctx, id, key, prompt
+func (_m *ClientMock) DevboxAgentRunTurn(ctx context.Context, id string, key string, prompt string) (*goclient.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn, error) {
+	ret := _m.Called(ctx, id, key, prompt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DevboxAgentRunTurn")
+	}
+
+	var r0 *goclient.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) (*goclient.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn, error)); ok {
+		return rf(ctx, id, key, prompt)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, string) *goclient.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn); ok {
+		r0 = rf(ctx, id, key, prompt)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*goclient.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, string) error); ok {
+		r1 = rf(ctx, id, key, prompt)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// ClientMock_DevboxAgentRunTurn_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DevboxAgentRunTurn'
+type ClientMock_DevboxAgentRunTurn_Call struct {
+	*mock.Call
+}
+
+// DevboxAgentRunTurn is a helper method to define mock.On call
+//   - ctx context.Context
+//   - id string
+//   - key string
+//   - prompt string
+func (_e *ClientMock_Expecter) DevboxAgentRunTurn(ctx interface{}, id interface{}, key interface{}, prompt interface{}) *ClientMock_DevboxAgentRunTurn_Call {
+	return &ClientMock_DevboxAgentRunTurn_Call{Call: _e.mock.On("DevboxAgentRunTurn", ctx, id, key, prompt)}
+}
+
+func (_c *ClientMock_DevboxAgentRunTurn_Call) Run(run func(ctx context.Context, id string, key string, prompt string)) *ClientMock_DevboxAgentRunTurn_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(string), args[3].(string))
+	})
+	return _c
+}
+
+func (_c *ClientMock_DevboxAgentRunTurn_Call) Return(_a0 *goclient.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn, _a1 error) *ClientMock_DevboxAgentRunTurn_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *ClientMock_DevboxAgentRunTurn_Call) RunAndReturn(run func(context.Context, string, string, string) (*goclient.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn, error)) *ClientMock_DevboxAgentRunTurn_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GateExists provides a mock function with given fields: id
 func (_m *ClientMock) GateExists(id string) bool {
 	ret := _m.Called(id)
@@ -1587,6 +1648,65 @@ func (_c *ClientMock_GetDeployToken_Call) Return(_a0 string, _a1 error) *ClientM
 }
 
 func (_c *ClientMock_GetDeployToken_Call) RunAndReturn(run func(*string, *string) (string, error)) *ClientMock_GetDeployToken_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetDevboxAgentRunSCM provides a mock function with given fields: ctx, id
+func (_m *ClientMock) GetDevboxAgentRunSCM(ctx context.Context, id string) (*goclient.ScmCredentialFragment, error) {
+	ret := _m.Called(ctx, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetDevboxAgentRunSCM")
+	}
+
+	var r0 *goclient.ScmCredentialFragment
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string) (*goclient.ScmCredentialFragment, error)); ok {
+		return rf(ctx, id)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string) *goclient.ScmCredentialFragment); ok {
+		r0 = rf(ctx, id)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*goclient.ScmCredentialFragment)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = rf(ctx, id)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// ClientMock_GetDevboxAgentRunSCM_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetDevboxAgentRunSCM'
+type ClientMock_GetDevboxAgentRunSCM_Call struct {
+	*mock.Call
+}
+
+// GetDevboxAgentRunSCM is a helper method to define mock.On call
+//   - ctx context.Context
+//   - id string
+func (_e *ClientMock_Expecter) GetDevboxAgentRunSCM(ctx interface{}, id interface{}) *ClientMock_GetDevboxAgentRunSCM_Call {
+	return &ClientMock_GetDevboxAgentRunSCM_Call{Call: _e.mock.On("GetDevboxAgentRunSCM", ctx, id)}
+}
+
+func (_c *ClientMock_GetDevboxAgentRunSCM_Call) Run(run func(ctx context.Context, id string)) *ClientMock_GetDevboxAgentRunSCM_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string))
+	})
+	return _c
+}
+
+func (_c *ClientMock_GetDevboxAgentRunSCM_Call) Return(_a0 *goclient.ScmCredentialFragment, _a1 error) *ClientMock_GetDevboxAgentRunSCM_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *ClientMock_GetDevboxAgentRunSCM_Call) RunAndReturn(run func(context.Context, string) (*goclient.ScmCredentialFragment, error)) *ClientMock_GetDevboxAgentRunSCM_Call {
 	_c.Call.Return(run)
 	return _c
 }

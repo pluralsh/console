@@ -60,6 +60,80 @@ defmodule Console.GraphQL.Queries.Deployments.AgentQueriesTest do
   end
 
   describe "agentRun" do
+    test "a shared devbox run exposes the thread destination only to readers of the workbench" do
+      reader = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: reader.id}])
+      instance = insert(:devbox_instance, workbench: wb)
+      thread = insert(:devbox_instance_session, instance: instance)
+      run = insert(:agent_run, shared: true, runner_type: :devbox, devbox_instance_id: instance.id, devbox_instance_session_id: thread.id)
+      query = """
+        query Shared($id: ID!) {
+          sharedAgentRun(id: $id) { id runnerType devboxInstanceId devboxInstanceSessionId devboxWorkbenchId }
+        }
+      """
+      assert {:ok, %{data: %{"sharedAgentRun" => visible}}} = run_query(query, %{"id" => run.id}, %{current_user: reader})
+      assert visible["devboxWorkbenchId"] == wb.id
+      assert visible["devboxInstanceId"] == instance.id
+      assert visible["devboxInstanceSessionId"] == thread.id
+      assert {:ok, %{data: %{"sharedAgentRun" => summary}}} = run_query(query, %{"id" => run.id}, %{current_user: insert(:user)})
+      assert summary == %{"id" => run.id, "runnerType" => "DEVBOX", "devboxWorkbenchId" => nil, "devboxInstanceId" => nil, "devboxInstanceSessionId" => nil}
+
+      threads = "query Threads($id: ID!) { devboxInstance(id: $id) { threads { agentRunId } } }"
+      assert {:ok, %{data: %{"devboxInstance" => %{"threads" => [%{"agentRunId" => link}]}}}} =
+        run_query(threads, %{"id" => instance.id}, %{current_user: reader})
+      assert link == run.id
+      {:ok, _} = Console.Deployments.Agents.share_agent_run(run.id, false, run.user)
+      assert {:ok, %{data: %{"devboxInstance" => %{"threads" => [%{"agentRunId" => nil}]}}}} =
+        run_query(threads, %{"id" => instance.id}, %{current_user: reader})
+    end
+
+    test "shared run PRs expose their summary while devbox attribution follows workbench access" do
+      reader = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: reader.id}])
+      instance = insert(:devbox_instance, workbench: wb)
+      thread = insert(:devbox_instance_session, instance: instance)
+      run = insert(:agent_run, shared: true, runner_type: :devbox, devbox_instance_id: instance.id, devbox_instance_session_id: thread.id)
+      pr = insert(:pull_request, source: :mcp, agent_run: run, workbench: wb, devbox: instance.devbox,
+                  devbox_instance: instance, devbox_instance_session: thread, metadata: %{"position" => 1})
+      query = """
+        query Shared($id: ID!) {
+          sharedAgentRun(id: $id) {
+            repository workbenchMcpUrl
+            pullRequests { __typename url metadata devbox { id } devboxThread { id } devboxInstance { id } }
+          }
+        }
+      """
+      assert {:ok, %{data: %{"sharedAgentRun" => %{"repository" => repo, "pullRequests" => [public]}}}} =
+        run_query(query, %{"id" => run.id}, %{current_user: insert(:user)})
+      assert repo == run.repository
+      assert public == %{"__typename" => "PullRequest", "url" => pr.url, "metadata" => nil, "devbox" => nil, "devboxThread" => nil, "devboxInstance" => nil}
+      assert {:ok, %{data: %{"sharedAgentRun" => %{"pullRequests" => [private]}}}} =
+        run_query(query, %{"id" => run.id}, %{current_user: reader})
+      assert private == %{"__typename" => "PullRequest", "url" => pr.url, "metadata" => pr.metadata, "devbox" => %{"id" => instance.devbox_id},
+                          "devboxThread" => %{"id" => thread.id}, "devboxInstance" => %{"id" => instance.id}}
+    end
+
+    test "devbox run usage follows its bound thread without charging it to the job again" do
+      wb = insert(:workbench, budget: %Console.Schema.Workbench.Budget{
+        enabled: true, maximum: 1000, min_free: 1, unit: :token, last: 1000, last_updated: DateTime.utc_now()
+      })
+      instance = insert(:devbox_instance, workbench: wb)
+      thread = insert(:devbox_instance_session, instance: instance)
+      run = insert(:agent_run, runner_type: :devbox, devbox_instance_id: instance.id, devbox_instance_session_id: thread.id)
+      report = %{instance_id: instance.id, sessions: [
+        %{thread_id: thread.id, revision: 1, usage: %{total_tokens: 80, input_tokens: 60, cost: %{amount: 0.02}}}
+      ]}
+      assert {:ok, %{sessions_applied: 1}} = Console.Devboxes.Ingest.upsert_instance_index(report, instance.devbox.cluster)
+      assert {:ok, %{sessions_applied: 0}} = Console.Devboxes.Ingest.upsert_instance_index(report, instance.devbox.cluster)
+
+      assert {:ok, %{data: %{"agentRun" => %{"usage" => usage}}}} = run_query("""
+        query AgentRun($id: ID!) { agentRun(id: $id) { usage { totalTokens inputTokens totalCost inputCost } } }
+      """, %{"id" => run.id}, %{current_user: run.user})
+      assert usage == %{"totalTokens" => 80, "inputTokens" => 60, "totalCost" => 0.02, "inputCost" => nil}
+      assert refetch(wb).budget.last == 920
+      refute refetch(run).usage
+    end
+
     test "a user can fetch a run they can read" do
       user = insert(:user)
       run = insert(:agent_run, user: user)

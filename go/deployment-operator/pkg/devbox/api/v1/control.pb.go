@@ -235,8 +235,10 @@ type CreateInstanceRequest struct {
 	// Console's AI proxy serves decision models, so threads can run at AUTO with the daemon reviewing permission
 	// requests where the agent's own reviewer isn't available.
 	DecisionReview bool `protobuf:"varint,19,opt,name=decision_review,json=decisionReview,proto3" json:"decision_review,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Route SCM PR creation through Console so AgentRun approval and attribution apply.
+	AgentRun      bool `protobuf:"varint,20,opt,name=agent_run,json=agentRun,proto3" json:"agent_run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateInstanceRequest) Reset() {
@@ -402,6 +404,13 @@ func (x *CreateInstanceRequest) GetDecisionReview() bool {
 	return false
 }
 
+func (x *CreateInstanceRequest) GetAgentRun() bool {
+	if x != nil {
+		return x.AgentRun
+	}
+	return false
+}
+
 type CreateInstanceResponse struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	InstanceId string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
@@ -504,8 +513,10 @@ type SnapshotRef struct {
 	Tag              string           `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
 	TemplateRevision int64            `protobuf:"varint,3,opt,name=template_revision,json=templateRevision,proto3" json:"template_revision,omitempty"`
 	Fidelity         SnapshotFidelity `protobuf:"varint,4,opt,name=fidelity,proto3,enum=devbox.v1.SnapshotFidelity" json:"fidelity,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Set by the gateway only when the source has been confined to this repository since creation.
+	RepositoryScope string `protobuf:"bytes,5,opt,name=repository_scope,json=repositoryScope,proto3" json:"repository_scope,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SnapshotRef) Reset() {
@@ -564,6 +575,13 @@ func (x *SnapshotRef) GetFidelity() SnapshotFidelity {
 		return x.Fidelity
 	}
 	return SnapshotFidelity_SNAPSHOT_FIDELITY_UNSPECIFIED
+}
+
+func (x *SnapshotRef) GetRepositoryScope() string {
+	if x != nil {
+		return x.RepositoryScope
+	}
+	return ""
 }
 
 type StartFromSnapshotRequest struct {
@@ -3459,7 +3477,7 @@ var File_devbox_v1_control_proto protoreflect.FileDescriptor
 
 const file_devbox_v1_control_proto_rawDesc = "" +
 	"\n" +
-	"\x17devbox/v1/control.proto\x12\tdevbox.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16devbox/v1/common.proto\x1a\x13devbox/v1/acp.proto\x1a\x19devbox/v1/workspace.proto\"\xd5\x06\n" +
+	"\x17devbox/v1/control.proto\x12\tdevbox.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16devbox/v1/common.proto\x1a\x13devbox/v1/acp.proto\x1a\x19devbox/v1/workspace.proto\"\xf2\x06\n" +
 	"\x15CreateInstanceRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12\x1b\n" +
@@ -3483,7 +3501,8 @@ const file_devbox_v1_control_proto_rawDesc = "" +
 	"\x13max_running_threads\x18\x10 \x01(\x05R\x11maxRunningThreads\x12(\n" +
 	"\x06leases\x18\x11 \x03(\v2\x10.devbox.v1.LeaseR\x06leases\x12'\n" +
 	"\x0fidempotency_key\x18\x12 \x01(\tR\x0eidempotencyKey\x12'\n" +
-	"\x0fdecision_review\x18\x13 \x01(\bR\x0edecisionReview\"\xb9\x02\n" +
+	"\x0fdecision_review\x18\x13 \x01(\bR\x0edecisionReview\x12\x1b\n" +
+	"\tagent_run\x18\x14 \x01(\bR\bagentRun\"\xb9\x02\n" +
 	"\x16CreateInstanceResponse\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x121\n" +
@@ -3492,13 +3511,14 @@ const file_devbox_v1_control_proto_rawDesc = "" +
 	"\x11template_revision\x18\x04 \x01(\x03R\x10templateRevision\x12!\n" +
 	"\fimage_digest\x18\x05 \x01(\tR\vimageDigest\x12F\n" +
 	"\x10restore_fidelity\x18\x06 \x01(\x0e2\x1b.devbox.v1.SnapshotFidelityR\x0frestoreFidelity\x12\x18\n" +
-	"\amessage\x18\a \x01(\tR\amessage\"\xa6\x01\n" +
+	"\amessage\x18\a \x01(\tR\amessage\"\xd1\x01\n" +
 	"\vSnapshotRef\x12\x1f\n" +
 	"\vsnapshot_id\x18\x01 \x01(\tR\n" +
 	"snapshotId\x12\x10\n" +
 	"\x03tag\x18\x02 \x01(\tR\x03tag\x12+\n" +
 	"\x11template_revision\x18\x03 \x01(\x03R\x10templateRevision\x127\n" +
-	"\bfidelity\x18\x04 \x01(\x0e2\x1b.devbox.v1.SnapshotFidelityR\bfidelity\"\xbd\x01\n" +
+	"\bfidelity\x18\x04 \x01(\x0e2\x1b.devbox.v1.SnapshotFidelityR\bfidelity\x12)\n" +
+	"\x10repository_scope\x18\x05 \x01(\tR\x0frepositoryScope\"\xbd\x01\n" +
 	"\x18StartFromSnapshotRequest\x12<\n" +
 	"\binstance\x18\x01 \x01(\v2 .devbox.v1.CreateInstanceRequestR\binstance\x122\n" +
 	"\bsnapshot\x18\x02 \x01(\v2\x16.devbox.v1.SnapshotRefR\bsnapshotJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05R\x12source_instance_idR\x0fcopy_transcript\"\xbd\x01\n" +
@@ -3755,7 +3775,7 @@ const file_devbox_v1_control_proto_rawDesc = "" +
 	"\x17STREAM_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14STREAM_KIND_TERMINAL\x10\x01\x12\x13\n" +
 	"\x0fSTREAM_KIND_VNC\x10\x02\x12\x17\n" +
-	"\x13STREAM_KIND_PREVIEW\x10\x032\xb3\x16\n" +
+	"\x13STREAM_KIND_PREVIEW\x10\x032\x95\x17\n" +
 	"\aControl\x12U\n" +
 	"\x0eCreateInstance\x12 .devbox.v1.CreateInstanceRequest\x1a!.devbox.v1.CreateInstanceResponse\x12[\n" +
 	"\x11StartFromSnapshot\x12#.devbox.v1.StartFromSnapshotRequest\x1a!.devbox.v1.CreateInstanceResponse\x12U\n" +
@@ -3793,7 +3813,8 @@ const file_devbox_v1_control_proto_rawDesc = "" +
 	"\x12PreparePullRequest\x12$.devbox.v1.PreparePullRequestRequest\x1a%.devbox.v1.PreparePullRequestResponse\x12I\n" +
 	"\n" +
 	"OpenStream\x12\x1c.devbox.v1.OpenStreamRequest\x1a\x1d.devbox.v1.OpenStreamResponse\x12d\n" +
-	"\x13InvalidateAllowlist\x12%.devbox.v1.InvalidateAllowlistRequest\x1a&.devbox.v1.InvalidateAllowlistResponseBOZMgithub.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1;devboxv1b\x06proto3"
+	"\x13InvalidateAllowlist\x12%.devbox.v1.InvalidateAllowlistRequest\x1a&.devbox.v1.InvalidateAllowlistResponse\x12`\n" +
+	"\x16CreateAgentRunInstance\x12#.devbox.v1.StartFromSnapshotRequest\x1a!.devbox.v1.CreateInstanceResponseBOZMgithub.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1;devboxv1b\x06proto3"
 
 var (
 	file_devbox_v1_control_proto_rawDescOnce sync.Once
@@ -4008,42 +4029,44 @@ var file_devbox_v1_control_proto_depIdxs = []int32{
 	82,  // 103: devbox.v1.Control.PreparePullRequest:input_type -> devbox.v1.PreparePullRequestRequest
 	46,  // 104: devbox.v1.Control.OpenStream:input_type -> devbox.v1.OpenStreamRequest
 	48,  // 105: devbox.v1.Control.InvalidateAllowlist:input_type -> devbox.v1.InvalidateAllowlistRequest
-	4,   // 106: devbox.v1.Control.CreateInstance:output_type -> devbox.v1.CreateInstanceResponse
-	4,   // 107: devbox.v1.Control.StartFromSnapshot:output_type -> devbox.v1.CreateInstanceResponse
-	8,   // 108: devbox.v1.Control.CancelInstance:output_type -> devbox.v1.InstanceActionResponse
-	8,   // 109: devbox.v1.Control.SuspendInstance:output_type -> devbox.v1.InstanceActionResponse
-	8,   // 110: devbox.v1.Control.ResumeInstance:output_type -> devbox.v1.InstanceActionResponse
-	10,  // 111: devbox.v1.Control.SnapshotInstance:output_type -> devbox.v1.SnapshotInstanceResponse
-	12,  // 112: devbox.v1.Control.DeleteSnapshot:output_type -> devbox.v1.DeleteSnapshotResponse
-	14,  // 113: devbox.v1.Control.SetAgentBilling:output_type -> devbox.v1.SetAgentBillingResponse
-	17,  // 114: devbox.v1.Control.CreateThread:output_type -> devbox.v1.ThreadResponse
-	19,  // 115: devbox.v1.Control.ListThreads:output_type -> devbox.v1.ListThreadsResponse
-	17,  // 116: devbox.v1.Control.ImportThread:output_type -> devbox.v1.ThreadResponse
-	22,  // 117: devbox.v1.Control.SeedAgentSession:output_type -> devbox.v1.SeedAgentSessionResponse
-	17,  // 118: devbox.v1.Control.ResumeThread:output_type -> devbox.v1.ThreadResponse
-	17,  // 119: devbox.v1.Control.CloseThread:output_type -> devbox.v1.ThreadResponse
-	25,  // 120: devbox.v1.Control.DeleteThread:output_type -> devbox.v1.DeleteThreadResponse
-	17,  // 121: devbox.v1.Control.ForkThread:output_type -> devbox.v1.ThreadResponse
-	29,  // 122: devbox.v1.Control.Prompt:output_type -> devbox.v1.PromptResponse
-	31,  // 123: devbox.v1.Control.CancelPrompt:output_type -> devbox.v1.CancelPromptResponse
-	33,  // 124: devbox.v1.Control.UpdateQueuedPrompt:output_type -> devbox.v1.UpdateQueuedPromptResponse
-	35,  // 125: devbox.v1.Control.SetThreadConfigOption:output_type -> devbox.v1.SetThreadConfigOptionResponse
-	37,  // 126: devbox.v1.Control.RespondInteraction:output_type -> devbox.v1.RespondInteractionResponse
-	39,  // 127: devbox.v1.Control.ListCommands:output_type -> devbox.v1.ListCommandsResponse
-	41,  // 128: devbox.v1.Control.GetTimeline:output_type -> devbox.v1.GetTimelineResponse
-	43,  // 129: devbox.v1.Control.GetSessions:output_type -> devbox.v1.GetSessionsResponse
-	45,  // 130: devbox.v1.Control.SetInstanceLeases:output_type -> devbox.v1.SetInstanceLeasesResponse
-	83,  // 131: devbox.v1.Control.AddRepository:output_type -> devbox.v1.AddRepositoryResponse
-	84,  // 132: devbox.v1.Control.ListRepositories:output_type -> devbox.v1.ListRepositoriesResponse
-	85,  // 133: devbox.v1.Control.ListFiles:output_type -> devbox.v1.ListFilesResponse
-	86,  // 134: devbox.v1.Control.ReadFile:output_type -> devbox.v1.ReadFileResponse
-	87,  // 135: devbox.v1.Control.WriteFile:output_type -> devbox.v1.WriteFileResponse
-	88,  // 136: devbox.v1.Control.GetChanges:output_type -> devbox.v1.GetChangesResponse
-	89,  // 137: devbox.v1.Control.PreparePullRequest:output_type -> devbox.v1.PreparePullRequestResponse
-	47,  // 138: devbox.v1.Control.OpenStream:output_type -> devbox.v1.OpenStreamResponse
-	49,  // 139: devbox.v1.Control.InvalidateAllowlist:output_type -> devbox.v1.InvalidateAllowlistResponse
-	106, // [106:140] is the sub-list for method output_type
-	72,  // [72:106] is the sub-list for method input_type
+	6,   // 106: devbox.v1.Control.CreateAgentRunInstance:input_type -> devbox.v1.StartFromSnapshotRequest
+	4,   // 107: devbox.v1.Control.CreateInstance:output_type -> devbox.v1.CreateInstanceResponse
+	4,   // 108: devbox.v1.Control.StartFromSnapshot:output_type -> devbox.v1.CreateInstanceResponse
+	8,   // 109: devbox.v1.Control.CancelInstance:output_type -> devbox.v1.InstanceActionResponse
+	8,   // 110: devbox.v1.Control.SuspendInstance:output_type -> devbox.v1.InstanceActionResponse
+	8,   // 111: devbox.v1.Control.ResumeInstance:output_type -> devbox.v1.InstanceActionResponse
+	10,  // 112: devbox.v1.Control.SnapshotInstance:output_type -> devbox.v1.SnapshotInstanceResponse
+	12,  // 113: devbox.v1.Control.DeleteSnapshot:output_type -> devbox.v1.DeleteSnapshotResponse
+	14,  // 114: devbox.v1.Control.SetAgentBilling:output_type -> devbox.v1.SetAgentBillingResponse
+	17,  // 115: devbox.v1.Control.CreateThread:output_type -> devbox.v1.ThreadResponse
+	19,  // 116: devbox.v1.Control.ListThreads:output_type -> devbox.v1.ListThreadsResponse
+	17,  // 117: devbox.v1.Control.ImportThread:output_type -> devbox.v1.ThreadResponse
+	22,  // 118: devbox.v1.Control.SeedAgentSession:output_type -> devbox.v1.SeedAgentSessionResponse
+	17,  // 119: devbox.v1.Control.ResumeThread:output_type -> devbox.v1.ThreadResponse
+	17,  // 120: devbox.v1.Control.CloseThread:output_type -> devbox.v1.ThreadResponse
+	25,  // 121: devbox.v1.Control.DeleteThread:output_type -> devbox.v1.DeleteThreadResponse
+	17,  // 122: devbox.v1.Control.ForkThread:output_type -> devbox.v1.ThreadResponse
+	29,  // 123: devbox.v1.Control.Prompt:output_type -> devbox.v1.PromptResponse
+	31,  // 124: devbox.v1.Control.CancelPrompt:output_type -> devbox.v1.CancelPromptResponse
+	33,  // 125: devbox.v1.Control.UpdateQueuedPrompt:output_type -> devbox.v1.UpdateQueuedPromptResponse
+	35,  // 126: devbox.v1.Control.SetThreadConfigOption:output_type -> devbox.v1.SetThreadConfigOptionResponse
+	37,  // 127: devbox.v1.Control.RespondInteraction:output_type -> devbox.v1.RespondInteractionResponse
+	39,  // 128: devbox.v1.Control.ListCommands:output_type -> devbox.v1.ListCommandsResponse
+	41,  // 129: devbox.v1.Control.GetTimeline:output_type -> devbox.v1.GetTimelineResponse
+	43,  // 130: devbox.v1.Control.GetSessions:output_type -> devbox.v1.GetSessionsResponse
+	45,  // 131: devbox.v1.Control.SetInstanceLeases:output_type -> devbox.v1.SetInstanceLeasesResponse
+	83,  // 132: devbox.v1.Control.AddRepository:output_type -> devbox.v1.AddRepositoryResponse
+	84,  // 133: devbox.v1.Control.ListRepositories:output_type -> devbox.v1.ListRepositoriesResponse
+	85,  // 134: devbox.v1.Control.ListFiles:output_type -> devbox.v1.ListFilesResponse
+	86,  // 135: devbox.v1.Control.ReadFile:output_type -> devbox.v1.ReadFileResponse
+	87,  // 136: devbox.v1.Control.WriteFile:output_type -> devbox.v1.WriteFileResponse
+	88,  // 137: devbox.v1.Control.GetChanges:output_type -> devbox.v1.GetChangesResponse
+	89,  // 138: devbox.v1.Control.PreparePullRequest:output_type -> devbox.v1.PreparePullRequestResponse
+	47,  // 139: devbox.v1.Control.OpenStream:output_type -> devbox.v1.OpenStreamResponse
+	49,  // 140: devbox.v1.Control.InvalidateAllowlist:output_type -> devbox.v1.InvalidateAllowlistResponse
+	4,   // 141: devbox.v1.Control.CreateAgentRunInstance:output_type -> devbox.v1.CreateInstanceResponse
+	107, // [107:142] is the sub-list for method output_type
+	72,  // [72:107] is the sub-list for method input_type
 	72,  // [72:72] is the sub-list for extension type_name
 	72,  // [72:72] is the sub-list for extension extendee
 	0,   // [0:72] is the sub-list for field type_name

@@ -624,3 +624,12 @@ message AgentConnection {
   string state = 7;
   AgentError error = 8;
 }
+
+// PromptResult records the end of one Console-originated turn. It is an acknowledged event
+// independent of mutable foreground state, which may already describe a later prompt.
+message PromptResult {
+  string thread_id = 1;
+  string prompt_id = 2;
+  string stop_reason = 3;
+  string error = 4;
+}

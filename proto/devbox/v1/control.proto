@@ -117,6 +117,9 @@ service Control {
   // InvalidateAllowlist drops the gateway's cached repository allowlist for a box or instance, and re-applies
   // egress policies, after console changes the runner or workbench repositories.
   rpc InvalidateAllowlist(InvalidateAllowlistRequest) returns (InvalidateAllowlistResponse);
+
+  // Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
+  rpc CreateAgentRunInstance(StartFromSnapshotRequest) returns (CreateInstanceResponse);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -155,6 +158,8 @@ message CreateInstanceRequest {
   // Console's AI proxy serves decision models, so threads can run at AUTO with the daemon reviewing permission
   // requests where the agent's own reviewer isn't available.
   bool decision_review = 19;
+  // Route SCM PR creation through Console so AgentRun approval and attribution apply.
+  bool agent_run = 20;
 }
 
 message CreateInstanceResponse {
@@ -176,6 +181,8 @@ message SnapshotRef {
   string tag = 2;
   int64 template_revision = 3;
   SnapshotFidelity fidelity = 4;
+  // Set by the gateway only when the source has been confined to this repository since creation.
+  string repository_scope = 5;
 }
 
 message StartFromSnapshotRequest {

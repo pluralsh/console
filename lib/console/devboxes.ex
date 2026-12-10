@@ -46,6 +46,18 @@ defmodule Console.Devboxes do
   def get_instance!(id), do: Repo.get!(DevboxInstance, id)
   def get_instance(id), do: Repo.get(DevboxInstance, id)
 
+  # Sharing an AgentRun grants access to its results. Its instance and native
+  # thread are workbench resources and have an independent read policy.
+  def visible_run_binding(%{devbox_instance_id: nil} = run, _), do: run
+  def visible_run_binding(run, actor) do
+    with %{devbox_instance: %DevboxInstance{} = instance} = loaded <- Repo.preload(run, :devbox_instance),
+         {:ok, _} <- allow(instance, actor, :read) do
+      loaded
+    else
+      _ -> %{run | devbox_instance: nil, devbox_instance_id: nil, devbox_instance_session_id: nil}
+    end
+  end
+
   def get_snapshot!(id), do: Repo.get!(DevboxSnapshot, id)
 
   @doc """
@@ -178,13 +190,21 @@ defmodule Console.Devboxes do
   box's `maxInstances`.
   """
   @spec create_instance(map, binary, User.t) :: instance_resp
-  def create_instance(attrs, workbench_id, %User{id: user_id} = user) do
+  def create_instance(attrs, workbench_id, %User{} = user) do
+    with {:ok, %{instance: inst} = res} <- reserve_instance(attrs, workbench_id, user) do
+      notify({:ok, inst}, :create)
+      start_instance(inst, res)
+    end
+  end
+
+  @doc "Reserves the instance and its capacity without contacting the gateway. The caller must commit before starting it."
+  def reserve_instance(attrs, workbench_id, %User{id: user_id} = user) do
     start_transaction()
     |> add_operation(:workbench, fn _ ->
       Workbenches.get_workbench!(workbench_id)
       |> allow(user, :read)
     end)
-    |> add_operation(:snapshot, fn _ -> instance_snapshot(attrs[:snapshot_id], workbench_id) end)
+    |> add_operation(:snapshot, fn _ -> instance_snapshot(attrs[:snapshot_id], workbench_id, attrs[:devbox_id]) end)
     |> add_operation(:devbox, fn %{snapshot: snapshot} ->
       attached_devbox(workbench_id, attrs[:devbox_id] || (snapshot && snapshot.devbox_id))
     end)
@@ -218,12 +238,6 @@ defmodule Console.Devboxes do
       |> when_ok(:insert)
     end)
     |> execute()
-    |> case do
-      {:ok, %{instance: inst} = res} ->
-        notify({:ok, inst}, :create)
-        start_instance(inst, res)
-      err -> err
-    end
   end
 
   # The gateway reports on (and garbage-collects) an instance as soon as it hears of it, so it may only hear of
@@ -260,9 +274,11 @@ defmodule Console.Devboxes do
     |> Names.generate()
   end
 
-  defp instance_snapshot(nil, _), do: {:ok, nil}
-  defp instance_snapshot(id, workbench_id) do
-    case get_snapshot!(id) do
+  defp instance_snapshot(nil, _, _), do: {:ok, nil}
+  defp instance_snapshot(id, workbench_id, devbox_id) do
+    case Repo.get(DevboxSnapshot.with_lock(), id) do
+      %DevboxSnapshot{workbench_id: ^workbench_id, devbox_id: did} when not is_nil(devbox_id) and did != devbox_id ->
+        {:error, "snapshot does not belong to this devbox"}
       %DevboxSnapshot{workbench_id: ^workbench_id, status: :ready} = snapshot -> {:ok, snapshot}
       %DevboxSnapshot{workbench_id: ^workbench_id} -> {:error, "only ready snapshots can be restored"}
       _ -> {:error, "snapshot does not belong to this workbench"}
@@ -308,6 +324,11 @@ defmodule Console.Devboxes do
     end
   end
 
+  defp resolve_model(agent, %{model: model, provider: provider}, billing) do
+    qualified = ProxyModels.model_id(provider, model)
+    selected = if billing == :proxy and qualified in offered_models(agent, billing), do: qualified, else: model
+    resolve_model(agent, selected, billing)
+  end
   defp resolve_model(agent, nil, billing), do: {:ok, default_model(agent, billing)}
   defp resolve_model(%Devbox.Agent{model_switchable: false} = agent, model, billing) do
     case {default_model(agent, billing), offered_models(agent, billing)} do
@@ -632,6 +653,7 @@ defmodule Console.Devboxes do
   @spec fail_unstarted_instances() :: [DevboxInstance.t]
   def fail_unstarted_instances() do
     DevboxInstance.pending_before(Timex.now() |> Timex.shift(minutes: -10))
+    |> DevboxInstance.without_active_run()
     |> Repo.all()
     |> Enum.map(&fail_start(&1, "never reached its cluster", [:pending]))
     |> Enum.flat_map(fn
@@ -654,6 +676,7 @@ defmodule Console.Devboxes do
   def create_snapshot(attrs, instance_id, %User{id: user_id} = user) do
     start_transaction()
     |> add_operation(:instance, fn _ -> ensure_status(get_instance!(instance_id), [:running, :suspended]) end)
+    |> add_operation(:access, fn %{instance: inst} -> allow(inst, user, :prompt) end)
     |> add_operation(:snapshot, fn %{instance: inst} ->
       %DevboxSnapshot{
         workbench_id: inst.workbench_id,
@@ -700,11 +723,27 @@ defmodule Console.Devboxes do
     |> when_ok(&purge_snapshot/1)
   end
 
-  defp purge_snapshot(%DevboxSnapshot{status: :ready} = snapshot) do
-    with {:ok, snapshot} <- Control.delete_snapshot(snapshot) |> control_result(snapshot),
-      do: Repo.delete(snapshot) |> notify(:update)
+  defp purge_snapshot(%DevboxSnapshot{status: status, id: id}) when status in [:ready, :failed] do
+    start_transaction()
+    |> add_operation(:snapshot, fn _ ->
+      case Repo.get(DevboxSnapshot.with_lock(), id) do
+        %DevboxSnapshot{status: status} = snapshot when status in [:ready, :failed] -> {:ok, snapshot}
+        _ -> {:error, "only ready or failed snapshots can be deleted"}
+      end
+    end)
+    |> add_operation(:delete, fn %{snapshot: snapshot} ->
+      case Repo.exists?(DevboxInstance.restoring_snapshot(id)) do
+        true -> {:error, "an agent run is still restoring this snapshot"}
+        false -> DevboxSnapshot.changeset(snapshot) |> Repo.delete()
+      end
+    end)
+    |> add_operation(:remote, fn
+      %{snapshot: %DevboxSnapshot{status: :ready} = snapshot} -> Control.delete_snapshot(snapshot) |> control_result(snapshot)
+      %{snapshot: snapshot} -> {:ok, snapshot}
+    end)
+    |> execute(extract: :delete)
+    |> notify(:update)
   end
-  defp purge_snapshot(%DevboxSnapshot{status: :failed} = snapshot), do: Repo.delete(snapshot) |> notify(:update)
   defp purge_snapshot(_), do: {:error, "only ready or failed snapshots can be deleted"}
 
   @doc """
@@ -756,7 +795,7 @@ defmodule Console.Devboxes do
     |> add_operation(:instance, fn _ ->
       DevboxInstance.with_lock()
       |> Repo.get!(id)
-      |> allow(user, :read)
+      |> allow(user, :keep_awake)
     end)
     |> add_operation(:live, fn %{instance: inst} -> ensure_live(inst) end)
     |> add_operation(:update, fn %{instance: inst} ->

@@ -21,6 +21,9 @@ defmodule Console.OpenAPI.AI.AgentRun do
     description: "An execution of an AI coding agent processing a prompt against a repository",
     properties: timestamps(%{
       id: string(description: "Unique identifier for the agent run"),
+      runner_type: ecto_enum(Console.Schema.AgentRuntime.RunnerType, description: "Execution backend selected for this run"),
+      devbox_instance_id: string(description: "Instance allocated to a devbox-backed run"),
+      devbox_instance_session_id: string(description: "Console thread created for a devbox-backed run"),
       prompt: string(description: "The prompt given to the AI agent to process"),
       repository: string(description: "The git repository URL the agent is working on"),
       branch: string(description: "The git branch the agent is operating on (uses default branch if not set)"),

@@ -91,6 +91,59 @@ defmodule Console.Deployments.Pr.Git do
     end
   end
 
+  # Devbox repository allowlists compare the git path and the effective HTTPS authority.
+  # An SSH port selects an SSH transport and does not change the HTTPS origin.
+  def repository_key(url) do
+    case repository_uri(url) do
+      %URI{path: path} = uri ->
+        path = path |> String.trim_trailing("/") |> String.replace_suffix(".git", "")
+        https_authority(uri) <> path
+      _ -> String.replace_suffix(url, ".git", "")
+    end
+  end
+
+  def repository_uri("git@" <> rest) do
+    case String.split(rest, ":", parts: 2) do
+      [host, path] -> repository_uri("https://#{host}/#{path}")
+      _ -> nil
+    end
+  end
+  def repository_uri(url) when is_binary(url) do
+    raw = if String.contains?(url, "://"), do: url, else: "https://#{url}"
+    case URI.new(raw) do
+      {:ok, %URI{scheme: "ssh", userinfo: user, path: "/" <> path, query: nil, fragment: nil} = uri}
+          when path != "" and user in [nil, "git"] and is_binary(uri.host) and byte_size(uri.host) > 0 ->
+        %{uri | scheme: "https", userinfo: nil, port: 443}
+      {:ok, %URI{scheme: "https", userinfo: nil, path: "/" <> path, query: nil, fragment: nil} = uri}
+          when path != "" and is_binary(uri.host) and byte_size(uri.host) > 0 and uri.port in 1..65535 -> uri
+      _ -> nil
+    end
+  end
+  def repository_uri(_), do: nil
+
+  def https_authority(%URI{scheme: "https", host: host, port: port})
+      when is_binary(host) and byte_size(host) > 0 and port in 1..65535 do
+    %URI{scheme: "https", host: String.downcase(host), port: port}
+    |> URI.to_string()
+    |> String.trim_leading("https://")
+  end
+  def https_authority(_), do: nil
+
+  # Only the registered connection determines the HTTPS authority of its SCM credential.
+  def scm_authority(%ScmConnection{base_url: url}) when is_binary(url) and byte_size(url) > 0 do
+    case URI.new(url) do
+      {:ok, %URI{userinfo: nil, query: nil, fragment: nil} = uri} -> https_authority(uri)
+      _ -> nil
+    end
+  end
+  def scm_authority(%ScmConnection{type: :bitbucket_datacenter, api_url: url} = conn) when is_binary(url) and byte_size(url) > 0,
+    do: scm_authority(%{conn | base_url: url})
+  def scm_authority(%ScmConnection{type: :github}), do: "github.com"
+  def scm_authority(%ScmConnection{type: :gitlab}), do: "gitlab.com"
+  def scm_authority(%ScmConnection{type: :bitbucket}), do: "bitbucket.org"
+  def scm_authority(%ScmConnection{type: :azure_devops}), do: "dev.azure.com"
+  def scm_authority(_), do: nil
+
   def to_http(%ScmConnection{type: :azure_devops} = conn, url), do: String.trim_trailing(_to_http(conn, url), ".git")
   def to_http(conn, url), do: "#{String.trim_trailing(_to_http(conn, url), ".git")}.git"
 

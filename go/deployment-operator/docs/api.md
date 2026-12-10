@@ -255,6 +255,24 @@ _Appears in:_
 | `name` _string_ |  |  | Required: \{\} <br /> |
 
 
+#### AgentRuntimeRunner
+
+
+
+AgentRuntimeRunner selects where the coding agent and its workspace live.
+
+
+
+_Appears in:_
+- [AgentRuntimeSpec](#agentruntimespec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `type` _string_ | Type selects the runner. Kubernetes executes the agent in the harness pod. |  | Enum: [kubernetes devbox] <br /> |
+| `devbox` _string_ | Devbox is the registered DevboxRunner name in this cluster. |  | MinLength: 1 <br /> |
+| `snapshot` _string_ | Snapshot optionally seeds the instance from a ready snapshot of this devbox in the originating workbench. |  | Format: uuid <br /> |
+
+
 #### AgentRuntimeSpec
 
 
@@ -268,6 +286,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
+| `runner` _[AgentRuntimeRunner](#agentruntimerunner)_ | Runner selects the execution environment. Omit to use Kubernetes. |  |  |
 | `name` _string_ | Name of this AgentRuntime.<br />If not provided, the name from AgentRuntime.ObjectMeta will be used. |  | Optional: \{\} <br /> |
 | `default` _boolean_ | Default indicates whether this is the default agent runtime for coding agents. |  | Optional: \{\} <br /> |
 | `targetNamespace` _string_ |  |  | Required: \{\} <br /> |

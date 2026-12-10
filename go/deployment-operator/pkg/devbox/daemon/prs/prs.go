@@ -27,6 +27,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/harness"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/proc"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/workspace"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gitremote"
 )
 
 const (
@@ -96,7 +97,13 @@ func (p *Preparer) Prepare(ctx context.Context, req *devboxv1.PreparePullRequest
 	if co.GetRemoteUrl() == "" {
 		return nil, precondition(co.GetName() + " has no origin remote to push to")
 	}
+	if err := p.validateManagedCheckout(ctx, co, req); err != nil {
+		return nil, err
+	}
 	base := co.GetDefaultBranch()
+	if req.GetBaseBranch() != "" {
+		base = req.GetBaseBranch()
+	}
 	if base == "" {
 		return nil, precondition("couldn't find the default branch of " + co.GetName())
 	}
@@ -124,6 +131,14 @@ func (p *Preparer) Prepare(ctx context.Context, req *devboxv1.PreparePullRequest
 
 	branch := co.GetBranch()
 	switch {
+	case req.GetHeadBranch() != "" && branch != req.GetHeadBranch():
+		if branch != base && branch != workspace.WorktreeBranch(owner) {
+			return nil, precondition("checkout branch does not match the agent run head branch")
+		}
+		branch = req.GetHeadBranch()
+		if _, err := gitutil.RunEnv(ctx, dir, env, "checkout", "-b", branch); err != nil {
+			return nil, err
+		}
 	case branch == "" || branch == base:
 		branch = p.freeBranch(ctx, dir, slugBranch(text.Branch, text.Title))
 		if _, err := gitutil.RunEnv(ctx, dir, env, "checkout", "-b", branch); err != nil {
@@ -160,6 +175,30 @@ func (p *Preparer) Prepare(ctx context.Context, req *devboxv1.PreparePullRequest
 		resp.BaseSha, resp.HeadSha = st.BaseSHA, st.HeadSHA
 	}
 	return resp, nil
+}
+
+func (p *Preparer) validateManagedCheckout(ctx context.Context, co *devboxv1.Checkout, req *devboxv1.PreparePullRequestRequest) error {
+	expected := req.GetExpectedRemoteUrl()
+	if expected == "" {
+		return nil
+	}
+	if p.opts.Endpoints == nil {
+		return precondition("managed git endpoint is unavailable")
+	}
+	pushURL, err := gitutil.Run(ctx, co.GetPath(), "remote", "get-url", "--push", "--all", "origin")
+	managedURL := devboxv1.AgentRunGitURL(p.opts.Endpoints())
+	if err != nil || managedURL == "" || !gitremote.SameRepository(co.GetRemoteUrl(), expected) || strings.TrimSpace(string(pushURL)) != managedURL {
+		return precondition("checkout remote does not match the agent run repository")
+	}
+	for _, branch := range []string{req.GetBaseBranch(), req.GetHeadBranch()} {
+		if branch == "" {
+			continue
+		}
+		if _, err := gitutil.Run(ctx, co.GetPath(), "check-ref-format", "--branch", branch); err != nil {
+			return precondition("invalid agent run branch")
+		}
+	}
+	return nil
 }
 
 func precondition(msg string) error {

@@ -23,6 +23,7 @@ defmodule Console.OpenAPI.AI.AgentRuntime do
       id: string(description: "Unique identifier for the agent runtime"),
       name: string(description: "Human-readable name of this runtime"),
       type: ecto_enum(Console.Schema.AgentRuntime.Type, description: "Type of agent runtime (claude, opencode, gemini, custom)"),
+      runner_type: ecto_enum(Console.Schema.AgentRuntime.RunnerType, description: "Execution backend for new runs"),
       ai_proxy: boolean(description: "Whether this runtime uses the built-in Plural AI proxy for LLM requests"),
       default: boolean(description: "Whether this is the default runtime for coding agents"),
       cluster_id: string(description: "ID of the cluster this runtime is deployed on"),

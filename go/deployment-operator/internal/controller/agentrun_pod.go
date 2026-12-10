@@ -186,6 +186,24 @@ func init() {
 	}
 }
 
+// The run retains its runner when an administrator edits the runtime. Only the
+// harness pod template is meaningful to a remote run: the devbox supplies its
+// execution environment, SCM credentials and agent configuration.
+func runtimeForAgentRun(runtime *v1alpha1.AgentRuntime, runner console.AgentRunnerType) *v1alpha1.AgentRuntime {
+	copy := *runtime
+	if runner == console.AgentRunnerTypeDevbox {
+		copy.Spec = v1alpha1.AgentRuntimeSpec{
+			Runner:                 &v1alpha1.AgentRuntimeRunner{Type: "devbox"},
+			Template:               runtime.Spec.Template,
+			ReadOnlyRootFilesystem: runtime.Spec.ReadOnlyRootFilesystem,
+			Type:                   runtime.Spec.Type,
+		}
+	} else {
+		copy.Spec.Runner = nil
+	}
+	return &copy
+}
+
 func buildAgentRunPod(run *v1alpha1.AgentRun, runtime *v1alpha1.AgentRuntime) *corev1.Pod {
 	template := &corev1.PodTemplateSpec{}
 	if runtime.Spec.Template != nil {
@@ -209,7 +227,9 @@ func buildAgentRunPod(run *v1alpha1.AgentRun, runtime *v1alpha1.AgentRuntime) *c
 		pod.Spec.TerminationGracePeriodSeconds = lo.ToPtr(defaultPodTerminationGracePeriodSeconds)
 	}
 	pod.Spec.Volumes = ensureDefaultVolumes(pod.Spec.Volumes)
-	enableAgentBootstrap(run, runtime, pod)
+	if !runtime.IsDevboxRunner() {
+		enableAgentBootstrap(run, runtime, pod)
+	}
 	enableMCPServer(run, runtime, pod)
 
 	// Ensure automountServiceAccountToken is disabled by default for security
@@ -276,7 +296,7 @@ func ensureDefaultContainer(containers []corev1.Container, run *v1alpha1.AgentRu
 		containers = append(containers, getDefaultContainer(run, runtime))
 	} else {
 		if containers[index].Image == "" {
-			containers[index].Image = getDefaultContainerImage(containers[index].Image, runtime.Spec.Type)
+			containers[index].Image = getDefaultContainerImage(runtime)
 		}
 
 		containers[index].SecurityContext = ensureDefaultContainerSecurityContext(containers[index].SecurityContext, runtimeReadOnlyRootFilesystem(runtime))
@@ -341,7 +361,7 @@ func ensureDefaultPodSecurityContext(psc *corev1.PodSecurityContext) *corev1.Pod
 func getDefaultContainer(run *v1alpha1.AgentRun, runtime *v1alpha1.AgentRuntime) corev1.Container {
 	return corev1.Container{
 		Name:                     defaultContainer,
-		Image:                    getDefaultContainerImage("", runtime.Spec.Type),
+		Image:                    getDefaultContainerImage(runtime),
 		VolumeMounts:             ensureDefaultVolumeMounts(nil),
 		SecurityContext:          ensureDefaultContainerSecurityContext(nil, runtimeReadOnlyRootFilesystem(runtime)),
 		EnvFrom:                  getDefaultContainerEnvFrom(runSecretName(run.Name)),
@@ -350,12 +370,12 @@ func getDefaultContainer(run *v1alpha1.AgentRun, runtime *v1alpha1.AgentRuntime)
 	}
 }
 
-func getDefaultContainerImage(image string, agentRuntimeType console.AgentRuntimeType) string {
-	if image != "" {
-		return image
+func getDefaultContainerImage(runtime *v1alpha1.AgentRuntime) string {
+	if runtime.IsDevboxRunner() {
+		return common.GetConfigurationManager().SwapBaseRegistry(defaultContainerImage+"-base") + ":" + defaultContainerImageTag
 	}
 
-	tag := fmt.Sprintf(defaultContainerVersions[agentRuntimeType], defaultContainerImageTag)
+	tag := fmt.Sprintf(defaultContainerVersions[runtime.Spec.Type], defaultContainerImageTag)
 	return fmt.Sprintf("%s:%s", common.GetConfigurationManager().SwapBaseRegistry(defaultContainerImage), tag)
 }
 
@@ -598,7 +618,7 @@ func getPodDefaultContainerImage(pod *corev1.Pod, _ *v1alpha1.AgentRun, runtime 
 		}
 	}
 
-	return getDefaultContainerImage("", runtime.Spec.Type)
+	return getDefaultContainerImage(runtime)
 }
 
 func getMCPServerStartupProbe() *corev1.Probe {

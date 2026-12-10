@@ -21,6 +21,69 @@ defmodule Console.Devboxes.PullRequestsTest do
   }
 
   describe "#create/3" do
+    test "an instance-level request checks the agent run before preparing or pushing a checkout" do
+      inst = readable_instance()
+      thread = insert(:devbox_instance_session, instance: inst)
+      run = insert(:agent_run, user: inst.user, runner_type: :devbox, approval: true,
+        devbox_instance_id: inst.id, devbox_instance_session_id: thread.id)
+      reject(&PullRequests.spawn_job/1)
+      assert {:error, "managed pull requests require the bound thread"} = PullRequests.managed_run(inst, nil, nil, :mcp)
+      assert refetch(run).status == :running
+      assert {:error, msg} = PullRequests.create(inst.id, %{repository: "console"}, inst.user)
+      assert msg =~ "must be approved"
+      assert refetch(run).status == :pending_approval
+      head = "devbox/run-#{run.id}"
+      assert {:error, _} = PullRequests.authorize_push(inst.id, run.repository, head, inst.devbox.cluster)
+      assert {:ok, _} = Console.Deployments.Agents.approve_agent_run(run.id, inst.user)
+      assert {:ok, %{}} = PullRequests.authorize_push(inst.id, run.repository, head, inst.devbox.cluster)
+      assert {:error, _} = PullRequests.authorize_push(inst.id, run.repository, "main", inst.devbox.cluster)
+      assert {:error, _} = PullRequests.authorize_push(inst.id, "https://github.com/else/where", head, inst.devbox.cluster)
+      assert {:error, _} = PullRequests.authorize_push(inst.id, run.repository, head, insert(:cluster))
+      assert {:ok, _} = Console.Deployments.Agents.cancel_agent_run(run.id, inst.user)
+      assert {:error, _} = Console.Deployments.Agents.ensure_pr_approved(run)
+      assert refetch(run).status == :cancelled
+    end
+
+    test "a managed instance can read only its recorded PRs and its active follow-up target" do
+      inst = readable_instance()
+      target = "https://github.com/pluralsh/console/pull/42"
+      run = insert(:agent_run, user: inst.user, runner_type: :devbox, devbox_instance_id: inst.id, followup_pr_url: target)
+      own = insert(:pull_request, devbox_instance_id: inst.id, agent_run_id: run.id)
+      other = insert(:pull_request, devbox_instance_id: inst.id, devbox_id: inst.devbox_id)
+      ingest = Console.Devboxes.Ingest
+      assert {:ok, [listed]} = ingest.list_devbox_pull_requests(inst.id, nil, inst.devbox.cluster)
+      assert listed.id == own.id
+      assert {:ok, [%{url: ^target}]} = ingest.list_devbox_pull_requests(inst.id, target, inst.devbox.cluster)
+      assert {:ok, []} = ingest.list_devbox_pull_requests(inst.id, other.url, inst.devbox.cluster)
+    end
+
+    test "managed PR creation binds the run, job and root thread even when egress reports the URL first" do
+      insert(:scm_connection, default: true)
+      inst = readable_instance()
+      thread = insert(:devbox_instance_session, instance: inst)
+      child = insert(:devbox_instance_session, instance: inst, parent: thread, kind: :subagent)
+      run = insert(:agent_run, user: inst.user, runner_type: :devbox, devbox_instance_id: inst.id, devbox_instance_session_id: thread.id)
+      job = insert(:workbench_job, workbench: inst.workbench, user: inst.user)
+      activity = insert(:workbench_job_activity, workbench_job: job)
+      Repo.insert!(%Console.Schema.WorkbenchJobActivityAgentRun{workbench_job_activity_id: activity.id, agent_run_id: run.id})
+      attrs = %{title: "Change", repository: run.repository, base_branch: "main", head_branch: "devbox/run-#{run.id}"}
+      url = "https://github.com/pluralsh/console/pull/42"
+      ingest = Console.Devboxes.Ingest
+      assert {:ok, %{created: true, pull_request: observed}} = ingest.report_observed_pull_request(%{
+        instance_id: inst.id, url: url, head_branch: attrs.head_branch
+      }, inst.devbox.cluster)
+      assert {:error, _} = ingest.devbox_pull_request(%{attrs | head_branch: "main"}, inst.id, child.id, inst.devbox.cluster)
+      assert {:error, _} = ingest.devbox_pull_request(attrs, inst.id, nil, inst.devbox.cluster)
+      expect(Console.Deployments.Pr.Dispatcher, :pr, fn _, _, _, _, _, _, _ -> {:ok, %{url: url, title: "Change"}} end)
+      assert {:ok, pr} = ingest.devbox_pull_request(attrs, inst.id, child.id, inst.devbox.cluster)
+      assert pr.id == observed.id
+      assert pr.source == :mcp
+      assert pr.agent_run_id == run.id
+      assert pr.workbench_job_id == job.id
+      assert pr.devbox_instance_session_id == thread.id
+      assert refetch(run).head_branch == attrs.head_branch
+    end
+
     test "someone with access starts a job for a checkout of a live instance" do
       inst = readable_instance()
       expect(PullRequests, :spawn_job, fn fun when is_function(fun, 0) -> {:ok, self()} end)

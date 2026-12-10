@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -589,6 +590,49 @@ func TestBusyReasonChangesReachConsoleInOrder(t *testing.T) {
 	}
 }
 
+func TestPromptResultsSurviveBatching(t *testing.T) {
+	h := newHarness(t, nil)
+	h.running("inst-1")
+	for i, reason := range []string{"cancelled", "end_turn"} {
+		h.daemon.events <- &devboxv1.DaemonEvent{Offset: uint64(i + 1), Event: &devboxv1.DaemonEvent_PromptResult{PromptResult: &devboxv1.PromptResult{
+			ThreadId: "same-thread", PromptId: fmt.Sprintf("prompt-%d", i), StopReason: reason,
+		}}}
+	}
+	h.eventually("both prompt results delivered without session rows", func() bool {
+		h.ingest.mu.Lock()
+		defer h.ingest.mu.Unlock()
+		var ids []string
+		for _, req := range h.ingest.indexes {
+			for _, r := range req.GetPromptResults() {
+				ids = append(ids, r.GetPromptId())
+			}
+		}
+		return slices.Equal(ids, []string{"prompt-0", "prompt-1"})
+	})
+}
+
+func TestManagedRunRequiresGatewayPolicyAndCompatibleDaemon(t *testing.T) {
+	h := newHarness(t, nil)
+	repo := "https://github.com/pluralsh/console"
+	req := &devboxv1.StartFromSnapshotRequest{Instance: &devboxv1.CreateInstanceRequest{
+		InstanceId: "managed", AgentRun: true, RunnerName: testRunner, AllowedRepositories: []string{repo},
+		Repositories: []*devboxv1.RepositorySpec{{Url: repo}},
+	}}
+	if _, err := h.g.CreateAgentRunInstance(context.Background(), req); status.Code(err) != codes.FailedPrecondition || h.g.get("managed") != nil {
+		t.Fatalf("provisioned without managed egress: %v", err)
+	}
+	h.g.cfg.EgressAuthzRegistered = true
+	req.Snapshot = &devboxv1.SnapshotRef{SnapshotId: "legacy", Tag: "older"}
+	if _, err := h.g.CreateAgentRunInstance(context.Background(), req); status.Code(err) != codes.FailedPrecondition || h.g.get("managed") != nil {
+		t.Fatalf("admitted an unscoped snapshot: %v", err)
+	}
+	req.Snapshot = nil
+	if _, err := h.g.CreateAgentRunInstance(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	h.eventually("older daemon rejected", func() bool { return h.g.get("managed").status() == devboxv1.InstanceStatus_INSTANCE_STATUS_FAILED })
+}
+
 func TestEventForwardingAckOrdering(t *testing.T) {
 	h := newHarness(t, nil)
 	h.daemon.mu.Lock()
@@ -1167,6 +1211,7 @@ func TestSetInstanceLeasesClampsAndRelays(t *testing.T) {
 
 func TestSnapshotAndStartFromSnapshot(t *testing.T) {
 	h := newHarness(t, nil)
+	h.g.cfg.EgressAuthzRegistered = true
 	h.running("inst-1")
 	if _, err := h.g.SnapshotInstance(context.Background(), &devboxv1.SnapshotInstanceRequest{InstanceId: "inst-1", SnapshotId: "snap-1", Shared: true}); err != nil {
 		t.Fatal(err)
@@ -1180,6 +1225,9 @@ func TestSnapshotAndStartFromSnapshot(t *testing.T) {
 		}
 		return report != nil
 	})
+	if report.GetSnapshot().GetRepositoryScope() != "https://github.com/pluralsh/console" {
+		t.Fatalf("snapshot scope = %q", report.GetSnapshot().GetRepositoryScope())
+	}
 	if report.GetState() != devboxv1.SnapshotState_SNAPSHOT_STATE_SUCCEEDED || report.GetSnapshot().GetTag() != testAtespace+"/snap-snap-1" ||
 		report.GetSnapshot().GetFidelity() != devboxv1.SnapshotFidelity_SNAPSHOT_FIDELITY_MEMORY || report.GetSnapshot().GetTemplateRevision() != 2 {
 		t.Fatalf("snapshot report = %v", report)
@@ -1577,5 +1625,50 @@ func TestZeroFSHomes(t *testing.T) {
 	})
 	if status.Code(err) != codes.Unimplemented || !strings.Contains(err.Error(), "ZeroFS") {
 		t.Fatalf("StartFromSnapshot = %v, want Unimplemented for ZeroFS homes", err)
+	}
+}
+
+func TestManagedSnapshotRepositoryScope(t *testing.T) {
+	const repo = "https://git.example/team/task.git"
+	const other = "https://git.example/team/other.git"
+	req := &devboxv1.CreateInstanceRequest{
+		AllowedRepositories: []string{repo},
+		Repositories:        []*devboxv1.RepositorySpec{{Url: repo}},
+	}
+	runner := &Runner{Repositories: []string{repo}}
+	source := &startSource{snapshot: &devboxv1.SnapshotRef{RepositoryScope: "git@git.example:team/task.git"}}
+	if got := repositoryScope(req, runner, source); got != repo {
+		t.Fatalf("matching snapshot scope = %q", got)
+	}
+	for _, scope := range []string{"", other} {
+		source.snapshot.RepositoryScope = scope
+		if got := repositoryScope(req, runner, source); got != "" {
+			t.Fatalf("accepted snapshot scope %q", scope)
+		}
+	}
+	runner.Repositories = append(runner.Repositories, other)
+	if got := repositoryScope(req, runner, nil); got != "" {
+		t.Fatal("accepted out-of-scope template preclone")
+	}
+}
+
+func TestWideningScopePermanentlyDisqualifiesSnapshots(t *testing.T) {
+	h := newHarness(t, nil)
+	const repo = "https://git.example/team/task.git"
+	rec := Record{InstanceID: "scoped", RepositoryScope: repo}
+	rec.setRequest(&devboxv1.CreateInstanceRequest{InstanceId: rec.InstanceID, AllowedRepositories: []string{repo}})
+	inst := newInstance(rec)
+	for _, allowed := range [][]string{{repo, "https://git.example/team/other.git"}, {repo}} {
+		if err := h.g.updateRepositoryAllowlist(context.Background(), inst, allowed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A status report that started before the allowlist change can arrive late.
+	if err := h.g.persist(context.Background(), &rec); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := h.g.loadRecord(context.Background(), inst.ID)
+	if err != nil || saved == nil || saved.RepositoryScope != "" {
+		t.Fatalf("expected durably cleared scope, got %+v, %v", saved, err)
 	}
 }

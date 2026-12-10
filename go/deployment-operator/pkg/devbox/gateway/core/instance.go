@@ -42,6 +42,10 @@ type Record struct {
 	// reset the index it holds for it; until then the forwarder sends console nothing (see resetIndex).
 	IndexReset bool `json:"indexReset,omitempty"`
 
+	// RepositoryScope is set only at birth and cleared if the instance's access widens.
+	// An absent value includes legacy instances with unknown repository history.
+	RepositoryScope string `json:"repositoryScope,omitempty"`
+
 	// Request is the protojson CreateInstanceRequest, kept current with allowlist and billing changes.
 	Request json.RawMessage `json:"request"`
 }

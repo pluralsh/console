@@ -34,40 +34,41 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Control_CreateInstance_FullMethodName        = "/devbox.v1.Control/CreateInstance"
-	Control_StartFromSnapshot_FullMethodName     = "/devbox.v1.Control/StartFromSnapshot"
-	Control_CancelInstance_FullMethodName        = "/devbox.v1.Control/CancelInstance"
-	Control_SuspendInstance_FullMethodName       = "/devbox.v1.Control/SuspendInstance"
-	Control_ResumeInstance_FullMethodName        = "/devbox.v1.Control/ResumeInstance"
-	Control_SnapshotInstance_FullMethodName      = "/devbox.v1.Control/SnapshotInstance"
-	Control_DeleteSnapshot_FullMethodName        = "/devbox.v1.Control/DeleteSnapshot"
-	Control_SetAgentBilling_FullMethodName       = "/devbox.v1.Control/SetAgentBilling"
-	Control_CreateThread_FullMethodName          = "/devbox.v1.Control/CreateThread"
-	Control_ListThreads_FullMethodName           = "/devbox.v1.Control/ListThreads"
-	Control_ImportThread_FullMethodName          = "/devbox.v1.Control/ImportThread"
-	Control_SeedAgentSession_FullMethodName      = "/devbox.v1.Control/SeedAgentSession"
-	Control_ResumeThread_FullMethodName          = "/devbox.v1.Control/ResumeThread"
-	Control_CloseThread_FullMethodName           = "/devbox.v1.Control/CloseThread"
-	Control_DeleteThread_FullMethodName          = "/devbox.v1.Control/DeleteThread"
-	Control_ForkThread_FullMethodName            = "/devbox.v1.Control/ForkThread"
-	Control_Prompt_FullMethodName                = "/devbox.v1.Control/Prompt"
-	Control_CancelPrompt_FullMethodName          = "/devbox.v1.Control/CancelPrompt"
-	Control_UpdateQueuedPrompt_FullMethodName    = "/devbox.v1.Control/UpdateQueuedPrompt"
-	Control_SetThreadConfigOption_FullMethodName = "/devbox.v1.Control/SetThreadConfigOption"
-	Control_RespondInteraction_FullMethodName    = "/devbox.v1.Control/RespondInteraction"
-	Control_ListCommands_FullMethodName          = "/devbox.v1.Control/ListCommands"
-	Control_GetTimeline_FullMethodName           = "/devbox.v1.Control/GetTimeline"
-	Control_GetSessions_FullMethodName           = "/devbox.v1.Control/GetSessions"
-	Control_SetInstanceLeases_FullMethodName     = "/devbox.v1.Control/SetInstanceLeases"
-	Control_AddRepository_FullMethodName         = "/devbox.v1.Control/AddRepository"
-	Control_ListRepositories_FullMethodName      = "/devbox.v1.Control/ListRepositories"
-	Control_ListFiles_FullMethodName             = "/devbox.v1.Control/ListFiles"
-	Control_ReadFile_FullMethodName              = "/devbox.v1.Control/ReadFile"
-	Control_WriteFile_FullMethodName             = "/devbox.v1.Control/WriteFile"
-	Control_GetChanges_FullMethodName            = "/devbox.v1.Control/GetChanges"
-	Control_PreparePullRequest_FullMethodName    = "/devbox.v1.Control/PreparePullRequest"
-	Control_OpenStream_FullMethodName            = "/devbox.v1.Control/OpenStream"
-	Control_InvalidateAllowlist_FullMethodName   = "/devbox.v1.Control/InvalidateAllowlist"
+	Control_CreateInstance_FullMethodName         = "/devbox.v1.Control/CreateInstance"
+	Control_StartFromSnapshot_FullMethodName      = "/devbox.v1.Control/StartFromSnapshot"
+	Control_CancelInstance_FullMethodName         = "/devbox.v1.Control/CancelInstance"
+	Control_SuspendInstance_FullMethodName        = "/devbox.v1.Control/SuspendInstance"
+	Control_ResumeInstance_FullMethodName         = "/devbox.v1.Control/ResumeInstance"
+	Control_SnapshotInstance_FullMethodName       = "/devbox.v1.Control/SnapshotInstance"
+	Control_DeleteSnapshot_FullMethodName         = "/devbox.v1.Control/DeleteSnapshot"
+	Control_SetAgentBilling_FullMethodName        = "/devbox.v1.Control/SetAgentBilling"
+	Control_CreateThread_FullMethodName           = "/devbox.v1.Control/CreateThread"
+	Control_ListThreads_FullMethodName            = "/devbox.v1.Control/ListThreads"
+	Control_ImportThread_FullMethodName           = "/devbox.v1.Control/ImportThread"
+	Control_SeedAgentSession_FullMethodName       = "/devbox.v1.Control/SeedAgentSession"
+	Control_ResumeThread_FullMethodName           = "/devbox.v1.Control/ResumeThread"
+	Control_CloseThread_FullMethodName            = "/devbox.v1.Control/CloseThread"
+	Control_DeleteThread_FullMethodName           = "/devbox.v1.Control/DeleteThread"
+	Control_ForkThread_FullMethodName             = "/devbox.v1.Control/ForkThread"
+	Control_Prompt_FullMethodName                 = "/devbox.v1.Control/Prompt"
+	Control_CancelPrompt_FullMethodName           = "/devbox.v1.Control/CancelPrompt"
+	Control_UpdateQueuedPrompt_FullMethodName     = "/devbox.v1.Control/UpdateQueuedPrompt"
+	Control_SetThreadConfigOption_FullMethodName  = "/devbox.v1.Control/SetThreadConfigOption"
+	Control_RespondInteraction_FullMethodName     = "/devbox.v1.Control/RespondInteraction"
+	Control_ListCommands_FullMethodName           = "/devbox.v1.Control/ListCommands"
+	Control_GetTimeline_FullMethodName            = "/devbox.v1.Control/GetTimeline"
+	Control_GetSessions_FullMethodName            = "/devbox.v1.Control/GetSessions"
+	Control_SetInstanceLeases_FullMethodName      = "/devbox.v1.Control/SetInstanceLeases"
+	Control_AddRepository_FullMethodName          = "/devbox.v1.Control/AddRepository"
+	Control_ListRepositories_FullMethodName       = "/devbox.v1.Control/ListRepositories"
+	Control_ListFiles_FullMethodName              = "/devbox.v1.Control/ListFiles"
+	Control_ReadFile_FullMethodName               = "/devbox.v1.Control/ReadFile"
+	Control_WriteFile_FullMethodName              = "/devbox.v1.Control/WriteFile"
+	Control_GetChanges_FullMethodName             = "/devbox.v1.Control/GetChanges"
+	Control_PreparePullRequest_FullMethodName     = "/devbox.v1.Control/PreparePullRequest"
+	Control_OpenStream_FullMethodName             = "/devbox.v1.Control/OpenStream"
+	Control_InvalidateAllowlist_FullMethodName    = "/devbox.v1.Control/InvalidateAllowlist"
+	Control_CreateAgentRunInstance_FullMethodName = "/devbox.v1.Control/CreateAgentRunInstance"
 )
 
 // ControlClient is the client API for Control service.
@@ -144,6 +145,8 @@ type ControlClient interface {
 	// InvalidateAllowlist drops the gateway's cached repository allowlist for a box or instance, and re-applies
 	// egress policies, after console changes the runner or workbench repositories.
 	InvalidateAllowlist(ctx context.Context, in *InvalidateAllowlistRequest, opts ...grpc.CallOption) (*InvalidateAllowlistResponse, error)
+	// Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
+	CreateAgentRunInstance(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error)
 }
 
 type controlClient struct {
@@ -494,6 +497,16 @@ func (c *controlClient) InvalidateAllowlist(ctx context.Context, in *InvalidateA
 	return out, nil
 }
 
+func (c *controlClient) CreateAgentRunInstance(ctx context.Context, in *StartFromSnapshotRequest, opts ...grpc.CallOption) (*CreateInstanceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateInstanceResponse)
+	err := c.cc.Invoke(ctx, Control_CreateAgentRunInstance_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlServer is the server API for Control service.
 // All implementations must embed UnimplementedControlServer
 // for forward compatibility.
@@ -568,6 +581,8 @@ type ControlServer interface {
 	// InvalidateAllowlist drops the gateway's cached repository allowlist for a box or instance, and re-applies
 	// egress policies, after console changes the runner or workbench repositories.
 	InvalidateAllowlist(context.Context, *InvalidateAllowlistRequest) (*InvalidateAllowlistResponse, error)
+	// Requires an agent-run-capable gateway. Older gateways must fail closed before provisioning.
+	CreateAgentRunInstance(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error)
 	mustEmbedUnimplementedControlServer()
 }
 
@@ -679,6 +694,9 @@ func (UnimplementedControlServer) OpenStream(context.Context, *OpenStreamRequest
 }
 func (UnimplementedControlServer) InvalidateAllowlist(context.Context, *InvalidateAllowlistRequest) (*InvalidateAllowlistResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method InvalidateAllowlist not implemented")
+}
+func (UnimplementedControlServer) CreateAgentRunInstance(context.Context, *StartFromSnapshotRequest) (*CreateInstanceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateAgentRunInstance not implemented")
 }
 func (UnimplementedControlServer) mustEmbedUnimplementedControlServer() {}
 func (UnimplementedControlServer) testEmbeddedByValue()                 {}
@@ -1313,6 +1331,24 @@ func _Control_InvalidateAllowlist_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Control_CreateAgentRunInstance_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StartFromSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServer).CreateAgentRunInstance(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Control_CreateAgentRunInstance_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServer).CreateAgentRunInstance(ctx, req.(*StartFromSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Control_ServiceDesc is the grpc.ServiceDesc for Control service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1455,6 +1491,10 @@ var Control_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "InvalidateAllowlist",
 			Handler:    _Control_InvalidateAllowlist_Handler,
+		},
+		{
+			MethodName: "CreateAgentRunInstance",
+			Handler:    _Control_CreateAgentRunInstance_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

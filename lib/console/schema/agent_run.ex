@@ -25,6 +25,9 @@ defmodule Console.Schema.AgentRun do
   defguard is_terminal(status) when status in ~w(successful failed cancelled)a
 
   schema "agent_runs" do
+    field :runner_type,      AgentRuntime.RunnerType, default: :kubernetes
+    belongs_to :devbox_instance, Console.Schema.DevboxInstance
+    belongs_to :devbox_instance_session, Console.Schema.DevboxInstanceSession
     field :status,           Status
     field :language,         Language
     field :language_version, :string
@@ -123,7 +126,10 @@ defmodule Console.Schema.AgentRun do
 
   def expired(query \\ __MODULE__) do
     expired = Timex.now() |> Timex.shift(days: -@expiry)
-    from(ar in query, where: ar.inserted_at < ^expired)
+    from(ar in query,
+      left_join: i in assoc(ar, :devbox_instance),
+      where: ar.inserted_at < ^expired and (is_nil(i.id) or i.status in [:completed, :cancelled, :failed])
+    )
   end
 
   def ordered(query \\ __MODULE__, order \\ [desc: :inserted_at]) do

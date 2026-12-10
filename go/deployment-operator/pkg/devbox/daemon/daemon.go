@@ -116,11 +116,12 @@ type Daemon struct {
 	// bg tracks Serve's background loops so shutdown can wait for them before closing the event log.
 	bg sync.WaitGroup
 
-	initMu sync.Mutex
-	mu     sync.Mutex
-	req    *devboxv1.InitializeRequest
-	inst   instanceFile
-	status string
+	initMu           sync.Mutex
+	checkedWorkspace string // instance ID verified at admission, guarded by initMu
+	mu               sync.Mutex
+	req              *devboxv1.InitializeRequest
+	inst             instanceFile
+	status           string
 	// restored is set when a memory restore is detected and cleared by the next health probe.
 	restored bool
 	// scrubbed is set when PrepareSuspend removed credentials for a snapshot; the next probe refetches them.
@@ -822,6 +823,8 @@ func (d *Daemon) apply(req *devboxv1.InitializeRequest) {
 			d.log.Error("request token jwks", "err", err)
 		}
 	}
+	managed := len(req.GetRepositories()) == 1 && req.GetRepositories()[0].GetManagedGitUrl() != ""
+	d.agents.SetManagedRun(managed)
 	d.agents.Configure(req.GetInstanceId(), req.GetAgent(), req.GetModel(), req.GetConfigOptions(), req.GetAgents(),
 		int(req.GetMaxRunningThreads()))
 	d.agents.SetAutonomy(req.GetAutonomy())
