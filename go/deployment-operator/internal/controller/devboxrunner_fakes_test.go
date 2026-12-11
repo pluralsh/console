@@ -146,11 +146,15 @@ func (f *fakeSubstrate) ListActorTemplates(_ context.Context, atespace string) (
 	return out, nil
 }
 
+// DeleteActorTemplate also removes the template's golden tag, as Substrate does.
 func (f *fakeSubstrate) DeleteActorTemplate(_ context.Context, atespace, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if t, ok := f.templates[atespace][name]; ok {
 		delete(f.actors[atespace], t.GetMetadata().GetUid())
+		if golden := t.GetStatus().GetGoldenSnapshotStatus().GetGoldenTag(); golden != nil {
+			delete(f.tags[atespace], golden.GetName())
+		}
 	}
 	delete(f.templates[atespace], name)
 	return nil
@@ -183,9 +187,19 @@ func (f *fakeSubstrate) ListTags(_ context.Context, atespace string) ([]*ateapi.
 	return out, nil
 }
 
+// DeleteTag refuses a template's golden tag while the template exists, as Substrate does.
 func (f *fakeSubstrate) DeleteTag(_ context.Context, atespace, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	for _, t := range f.templates[atespace] {
+		if t.GetStatus().GetGoldenSnapshotStatus().GetGoldenTag().GetName() == name {
+			return status.Errorf(codes.FailedPrecondition, "Tag %s/%s is the golden snapshot of ActorTemplate %s/%s; delete the ActorTemplate to remove it",
+				atespace, name, atespace, t.GetMetadata().GetName())
+		}
+	}
+	if _, ok := f.tags[atespace][name]; !ok {
+		return status.Errorf(codes.NotFound, "tag %s/%s not found", atespace, name)
+	}
 	delete(f.tags[atespace], name)
 	return nil
 }

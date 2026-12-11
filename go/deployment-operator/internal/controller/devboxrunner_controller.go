@@ -692,30 +692,52 @@ func (r *DevboxRunnerReconciler) deleteSubstrateObjects(ctx context.Context, api
 		}
 	}
 
-	tags, err := api.ListTags(ctx, atespace)
-	if err != nil && !substrate.IsNotFound(err) {
-		return fmt.Errorf("listing tags: %w", err)
-	}
-	for _, t := range tags {
-		if err := api.DeleteTag(ctx, atespace, t.GetMetadata().GetName()); err != nil {
-			return fmt.Errorf("deleting tag %s: %w", t.GetMetadata().GetName(), err)
-		}
-	}
-
+	// Substrate refuses to delete a golden tag while its template exists, and removes it with the template. So:
+	// snapshot tags first, then templates, then whatever tags are left.
 	templates, err := api.ListActorTemplates(ctx, atespace)
 	if err != nil && !substrate.IsNotFound(err) {
 		return fmt.Errorf("listing ActorTemplates: %w", err)
+	}
+	golden := map[string]bool{}
+	for _, t := range templates {
+		if g := t.GetStatus().GetGoldenSnapshotStatus().GetGoldenTag(); g != nil {
+			golden[g.GetName()] = true
+		}
+	}
+	if err := deleteTags(ctx, api, atespace, func(name string) bool { return !golden[name] }); err != nil {
+		return err
 	}
 	for _, t := range templates {
 		if err := api.DeleteActorTemplate(ctx, atespace, t.GetMetadata().GetName()); err != nil {
 			return fmt.Errorf("deleting ActorTemplate %s: %w", t.GetMetadata().GetName(), err)
 		}
 	}
+	if err := deleteTags(ctx, api, atespace, func(string) bool { return true }); err != nil {
+		return err
+	}
 
 	if err := api.DeleteAtespace(ctx, atespace); err != nil {
 		return fmt.Errorf("deleting atespace %s: %w", atespace, err)
 	}
 	runner.Status.Revisions = nil
+	return nil
+}
+
+// deleteTags deletes the atespace's tags that match, ignoring ones already gone.
+func deleteTags(ctx context.Context, api substrate.API, atespace string, match func(name string) bool) error {
+	tags, err := api.ListTags(ctx, atespace)
+	if err != nil && !substrate.IsNotFound(err) {
+		return fmt.Errorf("listing tags: %w", err)
+	}
+	for _, t := range tags {
+		name := t.GetMetadata().GetName()
+		if !match(name) {
+			continue
+		}
+		if err := api.DeleteTag(ctx, atespace, name); err != nil && !substrate.IsNotFound(err) {
+			return fmt.Errorf("deleting tag %s: %w", name, err)
+		}
+	}
 	return nil
 }
 
