@@ -311,3 +311,24 @@ func metadataValue(h map[string]*devboxv1.MetadataValues, name string) string {
 	}
 	return ""
 }
+
+func TestOpenStreamStartsAFreshShellWhenTheTerminalIsGone(t *testing.T) {
+	h := newHarness(t, sandboxHTTP(t))
+	h.running("inst-1")
+	h.daemon.liveTerminals = []string{"alive"}
+	gc := gatewayClient(t, h.g)
+	open := func(id string) *devboxv1.OpenStreamResponse {
+		t.Helper()
+		resp, err := gc.OpenStream(context.Background(), &devboxv1.OpenStreamRequest{InstanceId: "inst-1", Kind: devboxv1.StreamKind_STREAM_KIND_TERMINAL, TerminalId: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	if resp := open("alive"); resp.GetDaemonPath() != "/terminals/alive/ws" || resp.GetTerminal() != nil {
+		t.Fatalf("a live terminal was replaced: %v", resp)
+	}
+	if resp := open("lost-in-a-revert"); resp.GetDaemonPath() != "/terminals/t1/ws" || resp.GetTerminal().GetTerminalId() != "t1" {
+		t.Fatalf("a terminal the daemon lost wasn't replaced with a new shell: %v", resp)
+	}
+}

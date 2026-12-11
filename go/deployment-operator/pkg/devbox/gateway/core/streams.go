@@ -85,6 +85,12 @@ func (g *Gateway) OpenStream(ctx context.Context, req *devboxv1.OpenStreamReques
 	switch req.GetKind() {
 	case devboxv1.StreamKind_STREAM_KIND_TERMINAL:
 		id := req.GetTerminalId()
+		// Terminals live in the daemon's memory, so the one a client remembers is gone once the box was reverted
+		// to a snapshot or its daemon restarted. Opening its stream would fail at the daemon, and the client would
+		// retry that forever: start a fresh shell instead, whose id the client picks up from the response.
+		if id != "" && !g.terminalExists(ctx, d, id) {
+			id = ""
+		}
 		if id == "" {
 			create := req.GetCreateTerminal()
 			if create == nil {
@@ -136,6 +142,21 @@ func (g *Gateway) OpenStream(ctx context.Context, req *devboxv1.OpenStreamReques
 	resp.StreamId = g.streams.add(streamTarget{instanceID: req.GetInstanceId(), kind: req.GetKind(), path: resp.DaemonPath, expiresAt: expires}, g.now())
 	resp.ExpiresAt = timestamppb.New(expires)
 	return resp, nil
+}
+
+// terminalExists reports whether the daemon still has the terminal. When it can't tell, the terminal is assumed
+// to exist, so a daemon hiccup doesn't replace a shell the user is attached to.
+func (g *Gateway) terminalExists(ctx context.Context, d devboxv1.DaemonClient, id string) bool {
+	resp, err := d.ListTerminals(ctx, &devboxv1.ListTerminalsRequest{})
+	if err != nil {
+		return true
+	}
+	for _, t := range resp.GetTerminals() {
+		if t.GetTerminalId() == id {
+			return true
+		}
+	}
+	return false
 }
 
 // ProxyStream carries one browser WebSocket (or preview HTTP request) to the daemon through atenet-router, as

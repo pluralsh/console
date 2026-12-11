@@ -264,7 +264,20 @@ function DevboxTerminalSessions({
 // any more, so a later mount finds it here and reattaches rather than creating
 // another that nothing would ever attach or close.
 const creatingShells = new Map<string, Promise<DevboxStreamTicket>>()
-const createdShells = new Map<string, string>()
+// the shell a tab got from the box, and the terminal id it asked for (none for a new shell): a lost terminal's
+// replacement is found by the id it replaced
+const createdShells = new Map<
+  string,
+  { terminalId: string; replaces: Nullable<string> }
+>()
+
+// the shell this tab started in place of `terminalId` (or, with none, as its first), if it did
+const replacementShell = (shellKey: string, terminalId: Nullable<string>) => {
+  const shell = createdShells.get(shellKey)
+  return shell && (shell.replaces ?? null) === (terminalId ?? null)
+    ? shell.terminalId
+    : undefined
+}
 
 function DevboxTerminal({
   shellKey,
@@ -294,25 +307,35 @@ function DevboxTerminal({
   // connect every terminal it remembers at once
   const [started, setStarted] = useState(active)
   if (active && !started) setStarted(true)
-  // read when (re)connecting, so learning the id doesn't restart the stream
+  // read when (re)connecting, so learning the id doesn't restart the stream.
+  // A shell this tab already started, or replaced one the box lost, wins over
+  // the id it was given: that one is gone
   const terminalIdRef = useRef<Nullable<string>>(
-    terminalId ?? createdShells.get(shellKey)
+    replacementShell(shellKey, terminalId) ?? terminalId
   )
+  // Every terminal open is shared per tab while it's in flight, and the id it
+  // returns is kept, even when the connection that asked for it is gone by
+  // then: asking for a lost terminal starts a new shell, so a second request
+  // (the panel remounting, Reconnect) would start another
   const open = useCallback<typeof openStream>(
     (opts) => {
-      if (opts.kind !== 'terminal' || opts.terminalId) return openStream(opts)
-      let creating = creatingShells.get(shellKey)
-      if (!creating) {
-        creating = openStream(opts)
-        creatingShells.set(shellKey, creating)
-        creating
+      if (opts.kind !== 'terminal') return openStream(opts)
+      let opening = creatingShells.get(shellKey)
+      if (!opening) {
+        opening = openStream(opts)
+        creatingShells.set(shellKey, opening)
+        opening
           .then(({ terminalId }) => {
-            if (terminalId) createdShells.set(shellKey, terminalId)
+            if (terminalId)
+              createdShells.set(shellKey, {
+                terminalId,
+                replaces: opts.terminalId,
+              })
           })
           .catch(() => {})
           .finally(() => creatingShells.delete(shellKey))
       }
-      return creating
+      return opening
     },
     [openStream, shellKey]
   )
@@ -470,6 +493,12 @@ function startDevboxTerminal(
         rows: xterm.rows,
       })
       if (disposed) return
+      // the box lost this shell (it was reverted to a snapshot, say), so the stream is a new one: its output
+      // starts over, and the old screen and offset don't belong to it
+      if (terminalId && ticket.terminalId && ticket.terminalId !== terminalId) {
+        offset = 0
+        xterm.reset()
+      }
       terminalId = ticket.terminalId ?? terminalId
       if (terminalId) onTerminalId(terminalId)
       const socket = new WebSocket(

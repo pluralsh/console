@@ -156,9 +156,9 @@ defmodule Console.Devboxes.Control.GrpcTest do
     {:ok, _} = Grpc.open_stream(inst, :terminal, %{cols: -1})
     assert_receive {:open_stream, %V1.OpenStreamRequest{create_terminal: %V1.CreateTerminalRequest{cols: 0, rows: 0}}}
 
-    # reattaching doesn't create, so it carries no size
+    # reattaching names the terminal, and still carries the size for the shell that replaces one the box lost
     {:ok, _} = Grpc.open_stream(inst, :terminal, %{terminal_id: "t1", cols: 97, rows: 41})
-    assert_receive {:open_stream, %V1.OpenStreamRequest{terminal_id: "t1", create_terminal: nil}}
+    assert_receive {:open_stream, %V1.OpenStreamRequest{terminal_id: "t1", create_terminal: %V1.CreateTerminalRequest{cols: 97, rows: 41}}}
   end
 
   test "timelines resume a suspended box and carry their cursor", %{inst: inst} do

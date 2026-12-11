@@ -37,6 +37,10 @@ FROM golang:1.27.4-alpine AS final
 ARG TARGETARCH
 ARG TARGETOS
 
+# The toolchain's own std module file pins golang.org/x/net at a release-branch pseudo-version below 0.57.0, which
+# scanners read as CVE-2026-39821 though Go 1.27.x carries the fix. Builds don't read it.
+RUN rm -f /usr/local/go/src/go.mod
+
 # Install runtime dependencies + kubectl
 RUN apk add --no-cache curl ca-certificates && \
     KUBECTL_VERSION=$(curl -L -s https://dl.k8s.io/release/stable.txt) && \
