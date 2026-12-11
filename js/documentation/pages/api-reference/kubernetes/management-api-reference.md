@@ -1703,6 +1703,7 @@ _Appears in:_
 | `lokiConnection` _[HTTPConnection](#httpconnection)_ | LokiConnection connection details for a loki instance to use |  | Optional: \{\} <br /> |
 | `ai` _[AISettings](#aisettings)_ | AI settings specifies a configuration for LLM provider clients |  | Optional: \{\} <br /> |
 | `logging` _[LoggingSettings](#loggingsettings)_ | Logging settings for connections to log aggregation datastores |  | Optional: \{\} <br /> |
+| `siem` _[SiemSettings](#siemsettings)_ | SIEM settings for exporting audit events to external SIEM providers |  | Optional: \{\} <br /> |
 | `cost` _[CostSettings](#costsettings)_ | Cost settings for managing Plural's cost management features |  | Optional: \{\} <br /> |
 | `metrics` _[MetricsSettings](#metricssettings)_ | Metrics settings for OpenTelemetry metrics export |  | Optional: \{\} <br /> |
 | `deploymentRepositoryRef` _[NamespacedName](#namespacedname)_ | DeploymentRepositoryRef is a pointer to the deployment GIT repository to use |  | Optional: \{\} <br /> |
@@ -5646,6 +5647,42 @@ _Appears in:_
 | `renderers` _[Renderer](#renderer) array_ | Renderers specify how manifests should be processed and rendered.<br />This includes options for Helm chart rendering, Kustomize processing,<br />and other manifest transformation workflows. |  | Optional: \{\} <br /> |
 
 
+#### SiemSettings
+
+
+
+SiemSettings configures exporting audit events (api write actions and cluster proxy requests) to SIEM providers.
+
+
+
+_Appears in:_
+- [DeploymentSettingsSpec](#deploymentsettingsspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `enabled` _boolean_ | Enabled defines whether audit events are exported to the configured sinks. |  | Optional: \{\} <br /> |
+| `sinks` _[SiemSink](#siemsink) array_ | Sinks are the destinations audit events are exported to, each delivering to one SIEM provider. |  | Optional: \{\} <br /> |
+
+
+#### SiemSink
+
+
+
+
+
+
+
+_Appears in:_
+- [SiemSettings](#siemsettings)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `name` _string_ | Name uniquely identifies this sink. |  | Pattern: `^[A-Za-z0-9\-_.]\{1,64\}$` <br />Required: \{\} <br /> |
+| `provider` _[SiemProvider](#siemprovider)_ | Provider is the SIEM provider this sink delivers to. |  | Enum: [SPLUNK] <br />Required: \{\} <br /> |
+| `enabled` _boolean_ | Enabled defines whether events are exported to this sink, defaults to true. |  | Optional: \{\} <br /> |
+| `splunk` _[SplunkSink](#splunksink)_ | Splunk configures a Splunk HTTP Event Collector, required for the SPLUNK provider. |  | Optional: \{\} <br /> |
+
+
 #### SinkConfiguration
 
 
@@ -5725,6 +5762,27 @@ _Appears in:_
 | `metadata` _string_ | Refer to Kubernetes API documentation for fields of `metadata`. |  | Optional: \{\} <br /> |
 | `bindings` _[BindingsTemplate](#bindingstemplate)_ | Bindings contain read and write policies of this cluster |  | Optional: \{\} <br /> |
 | `nodePools` _string_ | NodePools contains specs of node pools managed by this cluster. |  | Optional: \{\} <br /> |
+
+
+#### SplunkSink
+
+
+
+
+
+
+
+_Appears in:_
+- [SiemSink](#siemsink)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `endpoint` _string_ | Endpoint is the base url of the HTTP Event Collector, eg https://splunk.example.com:8088. |  | Pattern: `^https?://.+` <br />Required: \{\} <br /> |
+| `tokenSecretRef` _[SecretKeySelector](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretkeyselector-v1-core)_ | TokenSecretRef is a reference to a secret containing the HEC token events are authenticated with. |  | Required: \{\} <br /> |
+| `index` _string_ | Index is the splunk index to write events to, defaults to the token's default index. |  | Optional: \{\} <br /> |
+| `source` _string_ | Source is the event source, defaults to plural. |  | Optional: \{\} <br /> |
+| `sourceType` _string_ | SourceType is the event source type, defaults to plural:audit. |  | Optional: \{\} <br /> |
+| `host` _string_ | Host is the host to attribute events to. |  | Optional: \{\} <br /> |
 
 
 #### StackBindingPolicyMatches
