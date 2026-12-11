@@ -89,6 +89,11 @@ config :console,
   kas_devbox_stream_url: nil,
   devbox_stream_token_key: nil,
   jwt_pub_key: or_nil.(File.read("config/pubkey.pem")),
+  # random per build (see the Dockerfile), mixed into every user jwt, see `Console.JWT.Salt`
+  jwt_salt: (case File.read("config/jwt_salt") do
+    {:ok, salt} -> String.trim(salt)
+    _ -> nil
+  end),
   oidc_sync: :upsert,
   refresh_token_expiry: "7d",
   workbench_default: false,

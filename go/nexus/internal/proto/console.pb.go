@@ -1667,6 +1667,90 @@ func (x *MeterAiUsageResponse) GetSuccess() bool {
 	return false
 }
 
+type JwtSaltRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JwtSaltRequest) Reset() {
+	*x = JwtSaltRequest{}
+	mi := &file_console_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JwtSaltRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JwtSaltRequest) ProtoMessage() {}
+
+func (x *JwtSaltRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_console_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JwtSaltRequest.ProtoReflect.Descriptor instead.
+func (*JwtSaltRequest) Descriptor() ([]byte, []int) {
+	return file_console_proto_rawDescGZIP(), []int{21}
+}
+
+// The secret salt console mixes into the jwts it mints, so a leaked signing secret alone can't forge them.
+// Every user jwt carries a `plrl.salt` claim of lowercase hex `sha256("{user_id}:{salt}")`, where user_id is the
+// subject without its `user:` prefix.  The salt is empty when the console has none configured, in which case the
+// claim is neither minted nor required.  It must only be served over a trusted network.
+type JwtSaltResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Salt          string                 `protobuf:"bytes,1,opt,name=salt,proto3" json:"salt,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JwtSaltResponse) Reset() {
+	*x = JwtSaltResponse{}
+	mi := &file_console_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JwtSaltResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JwtSaltResponse) ProtoMessage() {}
+
+func (x *JwtSaltResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_console_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JwtSaltResponse.ProtoReflect.Descriptor instead.
+func (*JwtSaltResponse) Descriptor() ([]byte, []int) {
+	return file_console_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *JwtSaltResponse) GetSalt() string {
+	if x != nil {
+		return x.Salt
+	}
+	return ""
+}
+
 var File_console_proto protoreflect.FileDescriptor
 
 const file_console_proto_rawDesc = "" +
@@ -1874,7 +1958,10 @@ const file_console_proto_rawDesc = "" +
 	"\x06usages\x18\x01 \x03(\v2\r.plrl.AiUsageR\x06usages\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"0\n" +
 	"\x14MeterAiUsageResponse\x12\x18\n" +
-	"\asuccess\x18\x01 \x01(\bR\asuccess*Q\n" +
+	"\asuccess\x18\x01 \x01(\bR\asuccess\"\x10\n" +
+	"\x0eJwtSaltRequest\"%\n" +
+	"\x0fJwtSaltResponse\x12\x12\n" +
+	"\x04salt\x18\x01 \x01(\tR\x04salt*Q\n" +
 	"\fOpenAiMethod\x12\x1e\n" +
 	"\x1aOPEN_AI_METHOD_UNSPECIFIED\x10\x00\x12\b\n" +
 	"\x04CHAT\x10\x01\x12\r\n" +
@@ -1883,14 +1970,16 @@ const file_console_proto_rawDesc = "" +
 	"\x0fBedrockEndpoint\x12\v\n" +
 	"\aRUNTIME\x10\x00\x12\n" +
 	"\n" +
-	"\x06MANTLE\x10\x012\xcf\x03\n" +
+	"\x06MANTLE\x10\x012\x8a\x04\n" +
 	"\fPluralServer\x12E\n" +
 	"\fMeterMetrics\x12\x19.plrl.MeterMetricsRequest\x1a\x1a.plrl.MeterMetricsResponse\x12E\n" +
 	"\fMeterAiUsage\x12\x19.plrl.MeterAiUsageRequest\x1a\x1a.plrl.MeterAiUsageResponse\x124\n" +
 	"\vGetAiConfig\x12\x15.plrl.AiConfigRequest\x1a\x0e.plrl.AiConfig\x12U\n" +
 	"\x16GetObservabilityConfig\x12 .plrl.ObservabilityConfigRequest\x1a\x19.plrl.ObservabilityConfig\x12Z\n" +
 	"\x13ProxyAuthentication\x12 .plrl.ProxyAuthenticationRequest\x1a!.plrl.ProxyAuthenticationResponse\x12H\n" +
-	"\rVerifyCluster\x12\x1a.plrl.VerifyClusterRequest\x1a\x1b.plrl.VerifyClusterResponseB\x10Z\x0einternal/protob\x06proto3"
+	"\rVerifyCluster\x12\x1a.plrl.VerifyClusterRequest\x1a\x1b.plrl.VerifyClusterResponse\x129\n" +
+	"\n" +
+	"GetJwtSalt\x12\x14.plrl.JwtSaltRequest\x1a\x15.plrl.JwtSaltResponseB\x10Z\x0einternal/protob\x06proto3"
 
 var (
 	file_console_proto_rawDescOnce sync.Once
@@ -1905,7 +1994,7 @@ func file_console_proto_rawDescGZIP() []byte {
 }
 
 var file_console_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_console_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_console_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_console_proto_goTypes = []any{
 	(OpenAiMethod)(0),                   // 0: plrl.OpenAiMethod
 	(BedrockEndpoint)(0),                // 1: plrl.BedrockEndpoint
@@ -1930,8 +2019,10 @@ var file_console_proto_goTypes = []any{
 	(*AiUsage)(nil),                     // 20: plrl.AiUsage
 	(*MeterAiUsageRequest)(nil),         // 21: plrl.MeterAiUsageRequest
 	(*MeterAiUsageResponse)(nil),        // 22: plrl.MeterAiUsageResponse
-	nil,                                 // 23: plrl.BedrockConfig.DeploymentsEntry
-	nil,                                 // 24: plrl.AzureOpenAiConfig.DeploymentsEntry
+	(*JwtSaltRequest)(nil),              // 23: plrl.JwtSaltRequest
+	(*JwtSaltResponse)(nil),             // 24: plrl.JwtSaltResponse
+	nil,                                 // 25: plrl.BedrockConfig.DeploymentsEntry
+	nil,                                 // 26: plrl.AzureOpenAiConfig.DeploymentsEntry
 }
 var file_console_proto_depIdxs = []int32{
 	6,  // 0: plrl.AiConfig.openai:type_name -> plrl.OpenAiConfig
@@ -1946,11 +2037,11 @@ var file_console_proto_depIdxs = []int32{
 	4,  // 9: plrl.OpenAiConfig.proxy:type_name -> plrl.HttpProxyConfig
 	4,  // 10: plrl.AnthropicConfig.proxy:type_name -> plrl.HttpProxyConfig
 	4,  // 11: plrl.VertexAiConfig.proxy:type_name -> plrl.HttpProxyConfig
-	23, // 12: plrl.BedrockConfig.deployments:type_name -> plrl.BedrockConfig.DeploymentsEntry
+	25, // 12: plrl.BedrockConfig.deployments:type_name -> plrl.BedrockConfig.DeploymentsEntry
 	1,  // 13: plrl.BedrockConfig.endpoint:type_name -> plrl.BedrockEndpoint
 	9,  // 14: plrl.BedrockConfig.modelSettings:type_name -> plrl.BedrockModelSettings
 	4,  // 15: plrl.BedrockConfig.proxy:type_name -> plrl.HttpProxyConfig
-	24, // 16: plrl.AzureOpenAiConfig.deployments:type_name -> plrl.AzureOpenAiConfig.DeploymentsEntry
+	26, // 16: plrl.AzureOpenAiConfig.deployments:type_name -> plrl.AzureOpenAiConfig.DeploymentsEntry
 	4,  // 17: plrl.AzureOpenAiConfig.proxy:type_name -> plrl.HttpProxyConfig
 	20, // 18: plrl.MeterAiUsageRequest.usages:type_name -> plrl.AiUsage
 	17, // 19: plrl.PluralServer.MeterMetrics:input_type -> plrl.MeterMetricsRequest
@@ -1959,14 +2050,16 @@ var file_console_proto_depIdxs = []int32{
 	19, // 22: plrl.PluralServer.GetObservabilityConfig:input_type -> plrl.ObservabilityConfigRequest
 	12, // 23: plrl.PluralServer.ProxyAuthentication:input_type -> plrl.ProxyAuthenticationRequest
 	14, // 24: plrl.PluralServer.VerifyCluster:input_type -> plrl.VerifyClusterRequest
-	18, // 25: plrl.PluralServer.MeterMetrics:output_type -> plrl.MeterMetricsResponse
-	22, // 26: plrl.PluralServer.MeterAiUsage:output_type -> plrl.MeterAiUsageResponse
-	3,  // 27: plrl.PluralServer.GetAiConfig:output_type -> plrl.AiConfig
-	16, // 28: plrl.PluralServer.GetObservabilityConfig:output_type -> plrl.ObservabilityConfig
-	13, // 29: plrl.PluralServer.ProxyAuthentication:output_type -> plrl.ProxyAuthenticationResponse
-	15, // 30: plrl.PluralServer.VerifyCluster:output_type -> plrl.VerifyClusterResponse
-	25, // [25:31] is the sub-list for method output_type
-	19, // [19:25] is the sub-list for method input_type
+	23, // 25: plrl.PluralServer.GetJwtSalt:input_type -> plrl.JwtSaltRequest
+	18, // 26: plrl.PluralServer.MeterMetrics:output_type -> plrl.MeterMetricsResponse
+	22, // 27: plrl.PluralServer.MeterAiUsage:output_type -> plrl.MeterAiUsageResponse
+	3,  // 28: plrl.PluralServer.GetAiConfig:output_type -> plrl.AiConfig
+	16, // 29: plrl.PluralServer.GetObservabilityConfig:output_type -> plrl.ObservabilityConfig
+	13, // 30: plrl.PluralServer.ProxyAuthentication:output_type -> plrl.ProxyAuthenticationResponse
+	15, // 31: plrl.PluralServer.VerifyCluster:output_type -> plrl.VerifyClusterResponse
+	24, // 32: plrl.PluralServer.GetJwtSalt:output_type -> plrl.JwtSaltResponse
+	26, // [26:33] is the sub-list for method output_type
+	19, // [19:26] is the sub-list for method input_type
 	19, // [19:19] is the sub-list for extension type_name
 	19, // [19:19] is the sub-list for extension extendee
 	0,  // [0:19] is the sub-list for field type_name
@@ -1993,7 +2086,7 @@ func file_console_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_console_proto_rawDesc), len(file_console_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   23,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

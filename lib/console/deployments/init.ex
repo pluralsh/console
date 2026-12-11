@@ -101,7 +101,7 @@ defmodule Console.Deployments.Init do
     |> add_operation(:token, fn _ ->
       Users.create_access_token(console)
     end)
-    |> add_operation(:secret, fn %{token: %AccessToken{token: token}} ->
+    |> add_operation(:secret, fn %{token: %AccessToken{plain_token: token}} ->
       Utils.create_secret(namespace(), @secret_name, %{"access-token" => token})
     end)
     |> execute(extract: :secret)
@@ -505,7 +505,7 @@ defmodule Console.Deployments.Init do
          {:values, {:ok, %{"tokenSecretRef" => %{"token" => _}} = values}} <- {:values, controller_values(svc)} do
       start_transaction()
       |> add_operation(:token, fn _ -> Users.create_access_token(bot) end)
-      |> add_operation(:service, fn %{token: %AccessToken{id: id, token: token}} ->
+      |> add_operation(:service, fn %{token: %AccessToken{id: id, plain_token: token}} ->
         with {:ok, encoded} <- encode_controller_values(svc, rotated_values(values, id, token)),
           do: Services.update_service(%{helm: %{values: encoded}}, svc)
       end)

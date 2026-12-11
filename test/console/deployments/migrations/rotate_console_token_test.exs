@@ -1,7 +1,7 @@
 defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
   use Console.DataCase, async: false
   use Mimic
-  alias Console.Schema.AccessToken
+  alias Console.Schema.{AccessToken, TokenHash}
   alias Console.Deployments.Migrations.RotateConsoleToken
   alias Kazan.Apis.Apps.V1, as: AppsV1
   alias Kazan.Apis.Core.V1, as: CoreV1
@@ -31,11 +31,13 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
       refute refetch(old2)
 
       assert_receive {:secret, %{"data" => %{"access-token" => encoded}}}
-      assert Base.decode64!(encoded) == fresh.token
+      # tokens are hashed at rest, the secret gets the plaintext
+      plain = Base.decode64!(encoded)
+      assert TokenHash.hash(plain) == fresh.token
 
       assert %{"tokenSecretRef" => %{"token" => token, "create" => true}, "consoleUrl" => "https://console"} =
                Jason.decode!(refetch(svc).helm.values)
-      assert token == fresh.token
+      assert token == plain
 
       assert_receive {:restart, "console-operator-controller", %{"spec" => %{"template" => %{"metadata" => %{"annotations" => annotations}}}}}
       assert Map.has_key?(annotations, "kubectl.kubernetes.io/restartedAt")
@@ -43,7 +45,7 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
       # the 5 calls kube/1 expects include two status reads: the first shows the old generation, so it had to wait
 
       # nothing leaks the token back out
-      refute inspect(res) =~ fresh.token
+      refute inspect(res) =~ plain
     end
 
     test "it creates the secret when it doesn't exist yet" do
@@ -64,7 +66,7 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
       assert {:error, {:rollout, :no_controller_deployment}} = RotateConsoleToken.run(@opts)
 
       assert_receive {:created, token}
-      assert Console.Repo.get_by(AccessToken, token: token)
+      assert Console.Repo.one(AccessToken.by_token(token))
       assert length(Console.Repo.all(AccessToken.for_user(bot.id))) == 3
     end
 

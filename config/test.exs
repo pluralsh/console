@@ -574,3 +574,5 @@ config :console, public_dashboard_rate_limit: 3
 config :console,
   mcp_approval_window: 1_000,
   mcp_approval_handoff: 200
+
+config :console, jwt_salt: "test-jwt-salt"

@@ -192,6 +192,16 @@ message MeterAiUsageResponse {
   bool success = 1;
 }
 
+message JwtSaltRequest {}
+
+// The secret salt console mixes into the jwts it mints, so a leaked signing secret alone can't forge them.
+// Every user jwt carries a `plrl.salt` claim of lowercase hex `sha256("{user_id}:{salt}")`, where user_id is the
+// subject without its `user:` prefix.  The salt is empty when the console has none configured, in which case the
+// claim is neither minted nor required.  It must only be served over a trusted network.
+message JwtSaltResponse {
+  string salt = 1;
+}
+
 // The AI configuration service definition.
 service PluralServer {
   rpc MeterMetrics (MeterMetricsRequest) returns (MeterMetricsResponse);
@@ -200,4 +210,5 @@ service PluralServer {
   rpc GetObservabilityConfig (ObservabilityConfigRequest) returns (ObservabilityConfig);
   rpc ProxyAuthentication (ProxyAuthenticationRequest) returns (ProxyAuthenticationResponse);
   rpc VerifyCluster (VerifyClusterRequest) returns (VerifyClusterResponse);
+  rpc GetJwtSalt (JwtSaltRequest) returns (JwtSaltResponse);
 }

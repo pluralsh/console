@@ -38,7 +38,8 @@ defmodule Console.Deployments.Clusters do
     Workbench,
     CustomCompatibilityMatrix,
     ClusterUpgrade,
-    Project
+    Project,
+    TokenHash
   }
   alias Console.Deployments.Compatibilities
   require Logger
@@ -346,10 +347,11 @@ defmodule Console.Deployments.Clusters do
   Installs the operator on this cluster using the plural cd command
   """
   @spec install(Cluster.t) :: cluster_resp
-  def install(%Cluster{id: id, deploy_token: token, self: true} = cluster) do
+  def install(%Cluster{id: id, self: true} = cluster) do
     url = Console.graphql_endpoint()
     args = with_agent_helm_values(cluster)
-    with {:ok, _} <- Console.Commands.Plural.install_cd(url, token, args) do
+    with {:ok, %Cluster{plain_deploy_token: token}} <- ensure_deploy_token(cluster),
+         {:ok, _} <- Console.Commands.Plural.install_cd(url, token, args) do
       get_cluster(id)
       |> Repo.preload([:service_errors])
       |> Cluster.changeset(%{installed: true, service_errors: []})
@@ -364,12 +366,13 @@ defmodule Console.Deployments.Clusters do
     end
   end
 
-  def install(%Cluster{id: id, deploy_token: token} = cluster) do
+  def install(%Cluster{id: id} = cluster) do
     url = Services.api_url("gql")
     cluster = Repo.preload(cluster, [:provider, :credential])
     with {:ok, %Kube.Cluster{status: %Kube.Cluster.Status{control_plane_ready: true}}} <- cluster_crd(cluster),
          {:ok, kubeconfig} <- kubeconfig(cluster),
          args <- with_agent_helm_values(cluster),
+         {:ok, %Cluster{plain_deploy_token: token}} <- ensure_deploy_token(cluster),
          {:ok, _} <- Console.Commands.Plural.install_cd(url, token, args, kubeconfig) do
       get_cluster(id)
       |> Repo.preload([:service_errors])
@@ -427,9 +430,10 @@ defmodule Console.Deployments.Clusters do
 
   @spec get_by_deploy_token(binary) :: Cluster.t | nil
   def get_by_deploy_token(token) do
-    Console.Cache.fetch_or_store(@multilevel_adapter, {:deploy_token, token}, fn ->
-      with nil <- Repo.get_by(Cluster, deploy_token: token),
-           %DeployToken{cluster: cluster} <- Repo.get_by(DeployToken, token: token) |> Repo.preload([:cluster]),
+    # keyed by hash so the cache never holds a usable credential, and stored hashes are never accepted as tokens
+    Console.Cache.fetch_or_store(@multilevel_adapter, {:deploy_token, TokenHash.cache_key(token)}, fn ->
+      with nil <- Repo.one(Cluster.by_deploy_token(token)),
+           %DeployToken{cluster: cluster} <- Repo.one(DeployToken.by_token(token)) |> Repo.preload([:cluster]),
         do: cluster
     end, ttl: :timer.hours(3), negative_ttl: :timer.minutes(1))
   end
@@ -934,6 +938,14 @@ defmodule Console.Deployments.Clusters do
     end)
     |> execute(extract: :rotate)
   end
+
+  @doc """
+  Deploy tokens are hashed at rest, so the plaintext of an existing one can't be read back.  Returns the cluster with
+  `plain_deploy_token` set, rotating to a fresh token (see `rotate_deploy_token/1`) if it wasn't just minted.
+  """
+  @spec ensure_deploy_token(Cluster.t) :: cluster_resp
+  def ensure_deploy_token(%Cluster{plain_deploy_token: token} = cluster) when is_binary(token), do: {:ok, cluster}
+  def ensure_deploy_token(%Cluster{} = cluster), do: rotate_deploy_token(cluster)
 
   @doc """
   removes all old deploy tokens outside the expiration window (default 7 days)
@@ -1664,7 +1676,7 @@ defmodule Console.Deployments.Clusters do
             consoleUrl: Console.url("/gql"),
             tokenSecretRef: %{
               create: true,
-              token: token.token,
+              token: token.plain_token,
             },
           })
         }
@@ -1708,15 +1720,19 @@ defmodule Console.Deployments.Clusters do
       configuration: [
         %{name: "clusterId", value: cluster.id},
         %{name: "consoleUrl", value: Services.api_url("gql")},
-        %{name: "deployToken", value: cluster.deploy_token},
         %{name: "operatorNamespace", value: "plrl-deploy-operator"},
         %{name: "clusterName", value: cluster.name},
         %{name: "version", value: cluster.version},
         %{name: "nodePools", value: Jason.encode!(node_pools)}
-        | credential_config(cluster) ++ Configuration.conf(cluster)
+        | deploy_token_config(cluster) ++ credential_config(cluster) ++ Configuration.conf(cluster)
       ]
     }
   end
+
+  # the plaintext is only known right after a token is minted, otherwise the service already holds the current one
+  defp deploy_token_config(%Cluster{plain_deploy_token: token}) when is_binary(token),
+    do: [%{name: "deployToken", value: token}]
+  defp deploy_token_config(_), do: []
 
   defp credential_config(%{credential: %ProviderCredential{} = cred}), do: [%{name: "credential", value: Jason.encode!(cred)}]
   defp credential_config(_), do: []

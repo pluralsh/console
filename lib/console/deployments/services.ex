@@ -440,14 +440,19 @@ defmodule Console.Deployments.Services do
     end
   end
 
-  defp operator_configuration(%Cluster{id: cluster_id, deploy_token: deploy_token}) do
+  defp operator_configuration(%Cluster{id: cluster_id} = cluster) do
     [
       %{name: "clusterId", value: cluster_id},
-      %{name: "deployToken", value: deploy_token},
       %{name: "url", value: api_url("gql")},
       %{name: "kasAddress", value: Clusters.kas_url()}
+      | deploy_token_config(cluster)
     ]
   end
+
+  # deploy tokens are hashed at rest, so the token is only included when it was just minted
+  defp deploy_token_config(%Cluster{plain_deploy_token: token}) when is_binary(token),
+    do: [%{name: "deployToken", value: token}]
+  defp deploy_token_config(_), do: []
 
   def write_authorized(%Service{} = svc, %User{} = user), do: allow(svc, user, :write)
   def write_authorized(service_id, actor) when is_binary(service_id) do

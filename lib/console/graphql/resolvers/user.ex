@@ -99,6 +99,9 @@ defmodule Console.GraphQl.Resolvers.User do
     |> paginate(args)
   end
 
+  @doc "Tokens are hashed at rest, so the real value is only available on the struct that just minted it"
+  def reveal_token(token, _, _), do: {:ok, Console.Schema.TokenHash.reveal(token)}
+
   def logout(_, %{context: %{current_user: user}}), do: Users.logout_user(user)
 
   def refresh(%{token: token}, _) do
