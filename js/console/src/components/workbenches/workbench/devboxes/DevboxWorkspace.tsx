@@ -43,9 +43,9 @@ import { DevboxInstanceView } from './DevboxInstanceView'
 import { DevboxNewInstance } from './DevboxNewInstance'
 import { useDevboxTimelineStore } from './useDevboxTimeline'
 import {
-  DEVBOX_SESSIONS_SIDEBAR_WIDTH,
   DEVBOX_SWITCHER_PAGE_SIZE,
   DevboxSessionsSidebar,
+  useDevboxSessionsSidebarPane,
   sortInstances,
 } from './DevboxSessionsSidebar'
 
@@ -54,17 +54,20 @@ import {
 // start a new one
 export function DevboxWorkspace() {
   const { workbenchId } = useOutletContext<WorkbenchOutletContext>()
+  const pane = useDevboxSessionsSidebarPane()
 
   return (
     <WorkbenchPageLayout
       showEditWorkbenchButton={false}
       sidebar={{
         kind: 'custom',
-        width: DEVBOX_SESSIONS_SIDEBAR_WIDTH,
+        width: pane.calculatedPanelWidth,
+        resizing: pane.isDragging,
         content: (
           <DevboxSessionsSidebar
             workbenchId={workbenchId}
             instanceId={null}
+            pane={pane}
           />
         ),
       }}
@@ -126,6 +129,7 @@ export function DevboxInstancePage() {
   useDevboxPanelAutoOpen(instanceId, !!instance)
   // shared so the sidebar files each approval under the thread it's for
   const timeline = useDevboxTimelineStore(instanceId)
+  const sidebarPane = useDevboxSessionsSidebarPane()
 
   return (
     <PageSC>
@@ -133,6 +137,7 @@ export function DevboxInstancePage() {
         workbenchId={workbenchId}
         instanceId={instanceId}
         timeline={timeline}
+        pane={sidebarPane}
       />
       <DevboxInstanceView
         key={instanceId}

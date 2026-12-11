@@ -4329,6 +4329,14 @@
   publisher: eks
 - name: aws-mountpoint-s3-csi-driver
   versions:
+  - version: v2.10.0-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
   - version: v2.9.2-eksbuild.1
     compatibilities:
     - '1.37'
@@ -4456,6 +4464,15 @@
     - '1.29'
     - '1.28'
     - '1.27'
+  - version: v1.16.0-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
   - version: v1.15.0-eksbuild.1
     compatibilities:
     - '1.37'
@@ -10649,6 +10666,9 @@
   publisher: kong
 - name: kube-proxy
   versions:
+  - version: v1.37.0-eksbuild.48
+    compatibilities:
+    - '1.37'
   - version: v1.37.0-eksbuild.45
     compatibilities:
     - '1.37'
@@ -10676,6 +10696,10 @@
   - version: v1.37.0-eksbuild.4
     compatibilities:
     - '1.37'
+  - version: v1.36.0-eksbuild.74
+    compatibilities:
+    - '1.37'
+    - '1.36'
   - version: v1.36.0-eksbuild.71
     compatibilities:
     - '1.37'
@@ -10748,6 +10772,11 @@
     compatibilities:
     - '1.37'
     - '1.36'
+  - version: v1.35.3-eksbuild.78
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
   - version: v1.35.3-eksbuild.75
     compatibilities:
     - '1.37'
@@ -10853,6 +10882,12 @@
     - '1.37'
     - '1.36'
     - '1.35'
+  - version: v1.34.6-eksbuild.78
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
   - version: v1.34.6-eksbuild.75
     compatibilities:
     - '1.37'
@@ -11003,6 +11038,12 @@
     - '1.36'
     - '1.35'
     - '1.34'
+  - version: v1.33.10-eksbuild.78
+    compatibilities:
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
   - version: v1.33.10-eksbuild.75
     compatibilities:
     - '1.36'
@@ -11165,6 +11206,12 @@
     - '1.35'
     - '1.34'
     - '1.33'
+  - version: v1.32.13-eksbuild.81
+    compatibilities:
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
   - version: v1.32.13-eksbuild.78
     compatibilities:
     - '1.35'
@@ -11351,6 +11398,12 @@
     - '1.34'
     - '1.33'
     - '1.32'
+  - version: v1.31.14-eksbuild.85
+    compatibilities:
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
   - version: v1.31.14-eksbuild.82
     compatibilities:
     - '1.34'
@@ -13592,6 +13645,15 @@
   publisher: eks
 - name: netapp_trident-operator
   versions:
+  - version: v26.10.2-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
   - version: v26.6.2-eksbuild.1
     compatibilities:
     - '1.36'
@@ -13812,6 +13874,26 @@
   publisher: Nirmata
 - name: prometheus-node-exporter
   versions:
+  - version: v1.13.1-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
+    - '1.30'
+  - version: v1.13.0-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
+    - '1.30'
   - version: v1.12.1-eksbuild.12
     compatibilities:
     - '1.37'

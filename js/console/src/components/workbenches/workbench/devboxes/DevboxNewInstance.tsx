@@ -1,6 +1,5 @@
 import {
   Button,
-  Card,
   Flex,
   FormField,
   ListBoxItem,
@@ -10,9 +9,10 @@ import {
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
-import { CaptionP, Subtitle1H1 } from 'components/utils/typography/Text'
+import { Body1P, CaptionP, Title2H1 } from 'components/utils/typography/Text'
 import {
   DevboxAgentType,
+  DevboxInstanceFragment,
   DevboxSnapshotFidelity,
   DevboxSnapshotStatus,
   DevboxTinyFragment,
@@ -50,6 +50,7 @@ import {
   validateStartValues,
 } from './devboxStartForm'
 import { NEW_SESSION } from './devboxThreads'
+import { DevboxLaunchPreview, isLaunchPreview } from './DevboxLaunchPreview'
 
 const FRESH_START = 'fresh'
 
@@ -57,6 +58,8 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [deleting, setDeleting] = useState(false)
+  const preview = isLaunchPreview(params)
+  const [previewing, setPreviewing] = useState(false)
   // the "use my personal subscriptions" switch, once the owner flips it; until then it follows their default plans
   const [usePlansChoice, setUsePlans] = useState<Nullable<boolean>>(null)
 
@@ -150,6 +153,7 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
   const invalid = Object.values(validateStartValues(values, box)).find(Boolean)
 
   const start = () => {
+    if (preview) return setPreviewing(true)
     if (invalid) return
     const attributes = toInstanceAttributes(values)
     if (snapshot) {
@@ -157,6 +161,17 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
       restore({ variables: { id: snapshot.id, attributes: rest } })
     } else create({ variables: { workbenchId, attributes } })
   }
+
+  if (previewing)
+    return (
+      <PreviewSC>
+        <DevboxLaunchPreview
+          name="merry-wolf"
+          devbox={box as DevboxInstanceFragment['devbox']}
+          onBack={() => setPreviewing(false)}
+        />
+      </PreviewSC>
+    )
 
   if (!data && loading)
     return (
@@ -192,10 +207,14 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
   const mutationError = createState.error ?? restoreState.error
   return (
     <CenterSC>
-      <Card
-        css={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}
-      >
-        <Subtitle1H1>New instance</Subtitle1H1>
+      <FormSC>
+        <HeadingSC>
+          <Title2H1>Start a devbox</Title2H1>
+          <Body1P $color="text-light">
+            A cloud dev machine with this workbench&apos;s tools, your
+            repositories and a coding agent.
+          </Body1P>
+        </HeadingSC>
         {mutationError && <GqlError error={mutationError} />}
         <FormField
           label="Devbox"
@@ -293,19 +312,14 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
               </CaptionP>
             </Flex>
           )}
-        <Flex justify="flex-end">
-          <Button
-            loading={createState.loading || restoreState.loading}
-            disabled={!!invalid}
-            onClick={start}
-          >
-            Start instance
-          </Button>
-        </Flex>
-      </Card>
-      <CaptionP $color="text-xlight">
-        Sessions with the agents start once you&apos;re in the instance.
-      </CaptionP>
+        <Button
+          loading={createState.loading || restoreState.loading}
+          disabled={!!invalid && !preview}
+          onClick={start}
+        >
+          Launch instance
+        </Button>
+      </FormSC>
       <Confirm
         open={deleting}
         close={() => setDeleting(false)}
@@ -342,6 +356,30 @@ const CenterSC = styled.div(({ theme }) => ({
   margin: '0 auto',
   padding: theme.spacing.large,
   boxSizing: 'border-box',
+}))
+
+// the instance page's room, so the preview's new session screen sizes as it
+// does there rather than in the form's narrow column
+const PreviewSC = styled.div(({ theme }) => ({
+  width: '100%',
+  height: '100%',
+  padding: theme.spacing.large,
+  boxSizing: 'border-box',
+}))
+
+const FormSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: theme.spacing.large,
+  width: '100%',
+  maxWidth: 440,
+  margin: '0 auto',
+}))
+
+const HeadingSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: theme.spacing.xsmall,
 }))
 
 const SelectWrapSC = styled.div({ flex: 1 })

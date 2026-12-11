@@ -127,6 +127,20 @@ jobs:
           build-args: |
             GIT_COMMIT=${{ github.sha }}
             VERSION=${{ steps.meta.outputs.version }}
+      - name: Test database image and scan upstream PostgreSQL
+        env:
+          IMAGE: ${{ env.REGISTRY_IMAGE_DB }}@${{ steps.build.outputs.digest }}
+        run: |
+          docker pull "$IMAGE"
+          hack/test-db-image.sh "$IMAGE"
+          docker run --rm --entrypoint cat "$IMAGE" /opt/postgresql/postgresql.cdx.json |
+            docker run --rm -i anchore/grype:v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c --fail-on high
+      - name: Scan database image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY_IMAGE_DB }}@${{ steps.build.outputs.digest }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
       - name: Export digest
         run: |
           mkdir -p ${{ runner.temp }}/digests

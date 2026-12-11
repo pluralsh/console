@@ -67,6 +67,7 @@ import {
   isInlineApproval,
 } from './DevboxInteractionCard'
 import { PillSelect } from './DevboxPromptPills'
+import { DevboxUsageMeter } from './DevboxUsageMeter'
 import { DevboxBackgroundCommands } from './DevboxBackgroundCommands'
 import { DevboxQueuedPrompts } from './DevboxQueuedPrompts'
 import { DevboxSubagentActivity } from './DevboxSubagents'
@@ -420,6 +421,12 @@ export function DevboxThreadPane({
                     />
                   </PillSelect>
                 )
+              }
+              meter={
+                <DevboxUsageMeter
+                  usage={thread.usage}
+                  billing={thread.billing}
+                />
               }
               modelSwitchable={agent?.modelSwitchable !== false}
               running={thread.foregroundState === DevboxForegroundState.Running}

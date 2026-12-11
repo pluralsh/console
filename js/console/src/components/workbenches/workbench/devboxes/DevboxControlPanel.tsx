@@ -4,6 +4,7 @@ import {
   MonitorIcon,
   GitCompareIcon,
   FolderIcon,
+  GaugeIcon,
   IconFrame,
   PrIcon,
   Tooltip,
@@ -38,6 +39,7 @@ import {
   WORKBENCH_DEVBOX_INSTANCE_PARAM_ID,
   WORKBENCH_DEVBOX_PR_QUERY_PARAM,
   WORKBENCH_DEVBOX_TAB_QUERY_PARAM,
+  WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
   WORKBENCH_DEVBOX_VIEW_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
@@ -54,6 +56,8 @@ import { isInstanceLive } from './devboxIdle'
 import { pullRequestsStatus, useDevboxPullRequests } from './devboxPullRequests'
 import { DevboxPullRequestsTab } from './DevboxPullRequestsTab'
 import { DevboxTerminalTab } from './DevboxTerminalTab'
+import { selectedThread } from './devboxThreads'
+import { DevboxUsageTab } from './DevboxUsageTab'
 import { useDevboxWorkspaceApi } from './devboxWorkspaceApi'
 import { addToPrompt } from './devboxPromptInserts'
 
@@ -66,6 +70,7 @@ export type DevboxPanelTab =
   | 'prs'
   | 'terminal'
   | 'browser'
+  | 'usage'
 
 const PANEL_TABS: {
   key: DevboxPanelTab
@@ -77,6 +82,7 @@ const PANEL_TABS: {
   { key: 'prs', label: 'Pull requests', icon: <PrIcon size={14} /> },
   { key: 'terminal', label: 'Terminal', icon: <CliIcon size={14} /> },
   { key: 'browser', label: 'Browser', icon: <MonitorIcon size={14} /> },
+  { key: 'usage', label: 'Usage', icon: <GaugeIcon size={14} /> },
 ]
 
 export const isPanelTab = (tab: Nullable<string>): tab is DevboxPanelTab =>
@@ -208,6 +214,7 @@ export function useDevboxPanel() {
     tab: isPanelTab(tabParam) ? tabParam : 'files',
     setTab,
     highlightedPr: params.get(WORKBENCH_DEVBOX_PR_QUERY_PARAM),
+    threadId: params.get(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM),
     showPullRequest,
     file,
     viewedFile: file && !file.endsWith('/') ? file : null,
@@ -293,6 +300,7 @@ export function DevboxPanelContent() {
     tab,
     setTab,
     highlightedPr,
+    threadId,
     file: filePath,
     selectFile,
     change,
@@ -416,18 +424,38 @@ export function DevboxPanelContent() {
               visible={active.key === 'terminal'}
             />
           )}
-          {active.key === 'browser' && (
-            <DevboxBrowserView
-              instanceId={instanceId}
-              api={api}
-              live={live}
-              placement="panel"
-              onMove={browserToMain}
-              onPick={(element) =>
-                instanceId && addToPrompt(instanceId, element)
-              }
+          {active.key === 'usage' && (
+            <DevboxUsageTab
+              instance={instance}
+              thread={selectedThread(instance.threads, threadId)}
             />
           )}
+          {active.key === 'browser' &&
+            (browserInMain ? (
+              <EmptyState
+                message="The browser is in the main view"
+                description="Move it back here to keep it beside the session."
+              >
+                <Button
+                  small
+                  secondary
+                  onClick={browserToPanel}
+                >
+                  Move to sidebar
+                </Button>
+              </EmptyState>
+            ) : (
+              <DevboxBrowserView
+                instanceId={instanceId}
+                api={api}
+                live={live}
+                placement="panel"
+                onMove={browserToMain}
+                onPick={(element) =>
+                  instanceId && addToPrompt(instanceId, element)
+                }
+              />
+            ))}
         </PanelBodySC>
       )}
     </SidePanelContent>

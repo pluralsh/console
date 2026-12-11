@@ -636,6 +636,38 @@ defmodule Console.Devboxes.IngestTest do
 
       assert refetch(wb).budget.last == 850
     end
+
+    test "it stores the token breakdown the daemon reports" do
+      inst = insert(:devbox_instance)
+      thread = insert(:devbox_instance_session, instance: inst)
+
+      usage = %Devbox.V1.Usage{
+        used: 2_000,
+        size: 200_000,
+        cost: %Devbox.V1.Cost{amount: 1.5, currency: "USD"},
+        input_tokens: 120,
+        output_tokens: 45,
+        cached_tokens: 750,
+        reasoning_tokens: 10,
+        total_tokens: 925
+      }
+
+      {:ok, %{sessions_applied: 1}} = Ingest.upsert_instance_index(%{
+        instance_id: inst.id,
+        sessions: [%{thread_id: thread.id, revision: 1, usage: usage}]
+      }, inst.devbox.cluster)
+
+      %{usage: stored} = refetch(thread)
+      assert stored.input_tokens == 120
+      assert stored.output_tokens == 45
+      assert stored.cached_tokens == 750
+      assert stored.reasoning_tokens == 10
+      assert stored.total_tokens == 925
+      assert stored.context_used == 2_000
+      assert stored.context_size == 200_000
+      assert stored.total_cost == 1.5
+      assert stored.currency == "USD"
+    end
   end
 
   describe "#publish_instance_deltas/2" do

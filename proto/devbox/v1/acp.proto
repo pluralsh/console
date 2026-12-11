@@ -347,7 +347,7 @@ message CommandInput {
   string hint = 2;
 }
 
-// Usage is the session's latest ACP `usage_update`.
+// Usage is the session's latest ACP `usage_update`, with the tokens its turns have consumed.
 message Usage {
   // Tokens used in the context window and its size.
   int64 used = 1;
@@ -355,6 +355,13 @@ message Usage {
   Cost cost = 3;
   BillingMode billing = 4;
   google.protobuf.Struct meta = 5;
+  // Tokens consumed over the session's life, summed from each prompt response's usage.  Cached tokens are cache
+  // reads and writes together; total is at least input + output + reasoning.
+  int64 input_tokens = 6;
+  int64 output_tokens = 7;
+  int64 cached_tokens = 8;
+  int64 reasoning_tokens = 9;
+  int64 total_tokens = 10;
 }
 
 message Cost {

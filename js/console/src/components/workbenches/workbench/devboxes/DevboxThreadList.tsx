@@ -16,7 +16,7 @@ import {
   WarningIcon,
 } from '@pluralsh/design-system'
 import { WorkbenchEmptyText } from 'components/workbenches/common/WorkbenchEmptyState'
-import { PrStatusIcon } from 'components/workbenches/common/WorkbenchJobPrIcon'
+import { WorkbenchJobPrChip } from 'components/workbenches/common/WorkbenchJobPrIcon'
 import { ApolloError } from '@apollo/client'
 import usePersistedState from 'components/hooks/usePersistedState'
 import { ProgressRingGlyph } from 'components/workbenches/common/IssueStatusGlyph'
@@ -37,7 +37,6 @@ import {
   DevboxPullRequestFragment,
   DevboxThreadFragment,
   DevboxThreadStage,
-  PrStatus,
   useCloseDevboxThreadMutation,
   useDeleteDevboxThreadMutation,
   useDevboxImportableSessionsQuery,
@@ -55,7 +54,8 @@ import { isNonNullable } from 'utils/isNonNullable'
 import { isUnsupportedError } from './devboxErrors'
 import { isInstanceTerminal } from './devboxIdle'
 import {
-  openPullRequestsByThread,
+  pullRequestsByThread,
+  pullRequestsStatus,
   useDevboxPullRequests,
 } from './devboxPullRequests'
 import { attributeInteractions } from './devboxApprovals'
@@ -74,6 +74,7 @@ import {
   threadState,
   threadTitle,
 } from './devboxThreads'
+import { useStableOrder } from './useStableOrder'
 
 const COLLAPSED_STAGES_KEY = 'plural-devbox-collapsed-thread-stages'
 
@@ -150,7 +151,8 @@ export function DevboxThreadList({
 }) {
   const { popToast } = useSimpleToast()
   const agents = instance.devbox?.agents
-  const tree = buildThreadTree(instance.threads)
+  // threads sort by last activity, which two busy ones keep trading
+  const tree = useStableOrder(buildThreadTree(instance.threads))
   const interactions = attributeInteractions(
     (instance.interactions ?? []).filter(isNonNullable),
     (instance.threads ?? []).filter(isNonNullable),
@@ -163,8 +165,8 @@ export function DevboxThreadList({
     selectedThreadId
   )
   const { pullRequests } = useDevboxPullRequests(instance.id)
-  const openPrs = useMemo(
-    () => openPullRequestsByThread(pullRequests),
+  const threadPrs = useMemo(
+    () => pullRequestsByThread(pullRequests),
     [pullRequests]
   )
   const [renaming, setRenaming] = useState<Nullable<DevboxThreadFragment>>(null)
@@ -241,7 +243,7 @@ export function DevboxThreadList({
           state={stateOf(thread)}
           selected={thread.id === selectedThreadId}
           unread={unread.has(thread.id)}
-          openPrs={openPrs.get(thread.id)}
+          prs={threadPrs.get(thread.id)}
           onSelect={() => onSelect(thread.id)}
           actions={
             actions.length ? (
@@ -281,7 +283,7 @@ export function DevboxThreadList({
             state={stateOf(child)}
             selected={child.id === selectedThreadId}
             unread={unread.has(child.id)}
-            openPrs={openPrs.get(child.id)}
+            prs={threadPrs.get(child.id)}
             onSelect={() => onSelect(child.id)}
           />
         ))}
@@ -392,7 +394,7 @@ export function ThreadRow({
   selected,
   unread,
   nested = false,
-  openPrs,
+  prs,
   onSelect,
   actions,
 }: {
@@ -401,7 +403,7 @@ export function ThreadRow({
   selected: boolean
   unread: boolean
   nested?: boolean
-  openPrs?: DevboxPullRequestFragment[]
+  prs?: DevboxPullRequestFragment[]
   onSelect: () => void
   actions?: React.ReactNode
 }) {
@@ -449,26 +451,13 @@ export function ThreadRow({
           </MetaTextSC>
         </ThreadMetaSC>
       </ThreadButtonSC>
-      {openPrs?.map((pr) => (
-        <Tooltip
-          key={pr.id}
-          label={`Open pull request: ${pr.title}`}
-        >
-          <PrBadgeSC
-            href={pr.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`Open pull request: ${pr.title}`}
-            // the badge sits on the thread's row: opening the PR shouldn't also select the thread
-            onClick={(e) => e.stopPropagation()}
-          >
-            <PrStatusIcon
-              status={PrStatus.Open}
-              size={12}
-            />
-          </PrBadgeSC>
-        </Tooltip>
-      ))}
+      {/* beside the thread's button, so opening a PR doesn't also select the thread */}
+      <WorkbenchJobPrChip
+        pullRequests={prs}
+        status={prs && pullRequestsStatus(prs)}
+        fillLevel={0}
+        iconOnly
+      />
       {actions}
     </ThreadRowSC>
   )
@@ -671,15 +660,6 @@ const ThreadMetaSC = styled.span(({ theme }) => ({
 const AgentIconSC = styled.span({ display: 'flex', flexShrink: 0 })
 
 const MetaTextSC = styled.span({ ...TRUNCATE, minWidth: 0 })
-
-const PrBadgeSC = styled.a(({ theme }) => ({
-  display: 'flex',
-  flexShrink: 0,
-  padding: theme.spacing.xxsmall,
-  borderRadius: theme.borderRadiuses.medium,
-  '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
-  '&:focus-visible': { outline: theme.borders['outline-focused'] },
-}))
 
 const UnreadDotSC = styled.span(({ theme }) => ({
   width: 6,
