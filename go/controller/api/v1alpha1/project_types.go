@@ -90,6 +90,11 @@ type ProjectSpec struct {
 	// +kubebuilder:validation:Optional
 	DisableInsights *bool `json:"disableInsights,omitempty"`
 
+	// AllowAgents lets every cluster in this project run agent workloads (AgentRuntimes and DevboxRunners).
+	// Only a Console admin can turn it on, so setting it needs the controller to use an admin's Console token.
+	// +kubebuilder:validation:Optional
+	AllowAgents *bool `json:"allowAgents,omitempty"`
+
 	// Bindings contain read and write policies that control access to all resources
 	// within this project, enabling fine-grained permission management and multi-tenancy.
 	// +kubebuilder:validation:Optional

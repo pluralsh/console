@@ -52,7 +52,7 @@ import { useFollowBottom } from './useFollowBottom'
 import { DevboxAgentIcon, DevboxAgentLabel } from './DevboxChips'
 import { DevboxComposer } from './DevboxComposer'
 import { useDevboxPanel } from './DevboxControlPanel'
-import { describeThreadError } from './devboxErrors'
+import { describeThreadError, isInstanceStartingError } from './devboxErrors'
 import { McpToolIndexContext, useMcpToolIndex } from './devboxIntegrations'
 import {
   isInstanceLive,
@@ -119,9 +119,12 @@ export function DevboxThreadPane({
   })
 
   const { ensureSession } = timeline
+  // `live` is a dependency so a load that failed while the box was waking
+  // (INSTANCE_STARTING) runs again once it's running
   useEffect(() => {
     if (!ended) ensureSession(sessionId)
-  }, [ended, ensureSession, sessionId])
+  }, [ended, live, ensureSession, sessionId])
+  useRetryWhileStarting(timeline, sessionId, ended)
 
   const { opening, entities } = openingTranscript(
     thread,
@@ -277,7 +280,18 @@ export function DevboxThreadPane({
       >
         <ScrollSC ref={scrollRef}>
           <ContentSC ref={contentRef}>
-            {sessionError && <GqlError error={sessionError} />}
+            {sessionError &&
+              (isInstanceStartingError(sessionError) ? (
+                <Callout
+                  severity="info"
+                  title="The box is waking up"
+                >
+                  The transcript loads once it&apos;s running. A cold start can
+                  take a few minutes.
+                </Callout>
+              ) : (
+                <GqlError error={sessionError} />
+              ))}
             {session?.hasMore && sessionId && (
               <Button
                 small
@@ -365,7 +379,18 @@ export function DevboxThreadPane({
         thread={thread}
         instance={instance}
       />
-      {promptState.error && <GqlError error={promptState.error} />}
+      {promptState.error &&
+        (isInstanceStartingError(promptState.error) ? (
+          <Callout
+            severity="info"
+            title="The box is still starting"
+          >
+            Your message wasn&apos;t sent and is still in the composer. Send it
+            again once the box is running.
+          </Callout>
+        ) : (
+          <GqlError error={promptState.error} />
+        ))}
       {!subagent && instance.status === DevboxInstanceStatus.Suspended ? (
         <ResumeInstance instanceId={instance.id} />
       ) : !subagent && live && thread.status === DevboxThreadStatus.Closed ? (
@@ -487,6 +512,26 @@ export function DevboxThreadPane({
   )
 }
 
+const STARTING_RETRY_MS = 5000
+
+// The gateway can answer INSTANCE_STARTING while console already shows the box
+// running (it's adopting the box after a restart, or finishing a snapshot), so
+// nothing the effects above depend on changes: retry on a timer while it lasts.
+function useRetryWhileStarting(
+  timeline: DevboxTimelineStoreApi,
+  sessionId: Nullable<string>,
+  ended: boolean
+) {
+  const error = sessionId ? timeline.errors[sessionId] : undefined
+  const waking = !ended && isInstanceStartingError(error)
+  const { ensureSession } = timeline
+  useEffect(() => {
+    if (!waking) return
+    const timer = setTimeout(() => ensureSession(sessionId), STARTING_RETRY_MS)
+    return () => clearTimeout(timer)
+  }, [waking, error, ensureSession, sessionId])
+}
+
 // loads the subagent's own session, so its card can say what it's doing
 function SubagentCard({
   subagent,
@@ -512,6 +557,7 @@ function SubagentCard({
   useEffect(() => {
     if (!ended) ensureSession(subagent.sessionId)
   }, [ended, ensureSession, subagent.sessionId])
+  useRetryWhileStarting(timeline, subagent.sessionId, ended)
   const entities = selectOrderedEntities(session)
   // its transcript still streaming counts too: async subagents work past the
   // turn that spawned them

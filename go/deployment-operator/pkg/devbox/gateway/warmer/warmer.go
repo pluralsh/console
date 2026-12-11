@@ -34,6 +34,10 @@ const (
 	defaultAttempts       = 3
 	defaultAttemptTimeout = 3 * time.Minute
 	cleanupTimeout        = 30 * time.Second
+	defaultStartRetry     = time.Second
+	// listTimeout bounds each pass's worker list: a Substrate that takes the call but never answers would otherwise
+	// stall warming.
+	listTimeout = 30 * time.Second
 )
 
 // Actors is the Substrate subset the warmer uses (*actors.Client).
@@ -57,6 +61,9 @@ type Config struct {
 	// Attempts is how many warm actors a cold node gets to land one before the warmer gives up on it.
 	Attempts       int
 	AttemptTimeout time.Duration
+	// StartRetry is the first wait before the first pass is tried again when Substrate isn't answering yet. It
+	// doubles up to Interval.
+	StartRetry time.Duration
 }
 
 type Deps struct {
@@ -98,6 +105,9 @@ func New(cfg Config, deps Deps) *Warmer {
 	if cfg.AttemptTimeout == 0 {
 		cfg.AttemptTimeout = defaultAttemptTimeout
 	}
+	if cfg.StartRetry == 0 {
+		cfg.StartRetry = defaultStartRetry
+	}
 	if deps.Now == nil {
 		deps.Now = time.Now
 	}
@@ -108,10 +118,23 @@ func New(cfg Config, deps Deps) *Warmer {
 func (w *Warmer) Run(ctx context.Context) error {
 	t := time.NewTicker(w.cfg.Interval)
 	defer t.Stop()
-	denied := false
+	denied, starting := false, false
+	retry := w.cfg.StartRetry
 	for {
 		err := w.pass(ctx)
-		switch c := status.Code(errors.Unwrap(err)); {
+		switch c := status.Code(err); {
+		case err != nil && ctx.Err() == nil && !w.seeded && (actors.Retryable(err) || c == codes.DeadlineExceeded):
+			// Substrate's API isn't up yet, as after every device start: try again soon rather than a full interval
+			// later, so the first pass records the nodes as soon as it can.
+			if !starting {
+				w.deps.Log.Info("Substrate isn't answering yet; node warming starts once it does", "error", err.Error())
+				starting = true
+			}
+			if !sleep(ctx, retry) {
+				return nil
+			}
+			retry = min(2*retry, w.cfg.Interval)
+			continue
 		case c == codes.Unimplemented:
 			w.deps.Log.Info("can't list Substrate workers; node warming disabled", "error", err.Error())
 			return nil
@@ -128,11 +151,27 @@ func (w *Warmer) Run(ctx context.Context) error {
 			w.deps.Log.Info("can list Substrate workers; node warming enabled")
 			denied = false
 		}
+		if err == nil && starting {
+			w.deps.Log.Info("Substrate answers; node warming started")
+			starting = false
+		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-t.C:
 		}
+	}
+}
+
+// sleep waits d, reporting false when ctx ended first.
+func sleep(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
 	}
 }
 
@@ -147,7 +186,9 @@ type revision struct {
 // a new node would otherwise unpack the old image cold. The first pass only records the nodes that already exist.
 // Every pass first deletes the warm actors left behind, by a previous gateway or by a delete that failed.
 func (w *Warmer) pass(ctx context.Context) error {
-	workers, err := w.deps.Actors.ListWorkers(ctx)
+	listCtx, cancel := context.WithTimeout(ctx, listTimeout)
+	workers, err := w.deps.Actors.ListWorkers(listCtx)
+	cancel()
 	if err != nil {
 		return fmt.Errorf("listing workers: %w", err)
 	}

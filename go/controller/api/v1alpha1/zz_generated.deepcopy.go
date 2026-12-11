@@ -8767,6 +8767,11 @@ func (in *ProjectSpec) DeepCopyInto(out *ProjectSpec) {
 		*out = new(bool)
 		**out = **in
 	}
+	if in.AllowAgents != nil {
+		in, out := &in.AllowAgents, &out.AllowAgents
+		*out = new(bool)
+		**out = **in
+	}
 	if in.Bindings != nil {
 		in, out := &in.Bindings, &out.Bindings
 		*out = new(Bindings)

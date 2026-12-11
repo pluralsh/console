@@ -210,12 +210,7 @@ func (i *Instance) stopForwarder() {
 }
 
 func terminal(s devboxv1.InstanceStatus) bool {
-	switch s {
-	case devboxv1.InstanceStatus_INSTANCE_STATUS_COMPLETED, devboxv1.InstanceStatus_INSTANCE_STATUS_FAILED,
-		devboxv1.InstanceStatus_INSTANCE_STATUS_CANCELLED:
-		return true
-	}
-	return false
+	return devboxv1.TerminalInstanceStatus(s)
 }
 
 // activeLease reports whether a viewer or deferral lease is in force.
