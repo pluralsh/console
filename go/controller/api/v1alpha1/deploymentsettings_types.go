@@ -340,6 +340,29 @@ func (in *SiemSettings) Attributes(ctx context.Context, c client.Client, namespa
 	return attr, nil
 }
 
+// Tokens reads the secrets the sinks reference, keyed by sink name.  The controller only syncs when the spec's hash
+// changes, and rotating a token in its Secret doesn't change the spec, so it hashes these along with the spec for a
+// rotated token to reach Console.
+func (in *SiemSettings) Tokens(ctx context.Context, c client.Client, namespace string) (map[string]string, error) {
+	tokens := map[string]string{}
+	if in == nil {
+		return tokens, nil
+	}
+
+	for _, sink := range in.Sinks {
+		if sink.Splunk == nil {
+			continue
+		}
+		token, err := utils.GetSecretKey(ctx, c, &sink.Splunk.TokenSecretRef, namespace)
+		if err != nil {
+			return nil, err
+		}
+		tokens[sink.Name] = token
+	}
+
+	return tokens, nil
+}
+
 func (in *SiemSink) Attributes(ctx context.Context, c client.Client, namespace string) (*console.SiemSinkAttributes, error) {
 	attr := &console.SiemSinkAttributes{
 		Name:     in.Name,

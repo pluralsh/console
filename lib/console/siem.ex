@@ -6,6 +6,7 @@ defmodule Console.Siem do
   events are published, and collectors are only started lazily when an event is actually submitted for a sink.
   """
   use Nebulex.Caching
+  require Logger
   alias Console.Buffer.Orchestrator
   alias Console.Buffers.Siem, as: Collector
   alias Console.Siem.Event
@@ -36,13 +37,24 @@ defmodule Console.Siem do
     Enum.each(sinks(), fn %{name: name} -> submit(name, event, 1) end)
   end
 
-  # a collector stops itself once idle, so a submit can land on a process that's just exiting.  The next attempt
-  # starts a fresh one.
+  # Exporting is best effort and must never fail (or stall) whatever is being audited, nor stop delivery to the other
+  # sinks.  A collector stops itself once idle, so a submit can land on a process that's just exiting, and only an exit
+  # that proves the event wasn't accepted is retried (the next attempt starts a fresh collector).  A timeout may have
+  # been accepted already, so retrying it could export the event twice.
   defp submit(name, event, retries) do
     Orchestrator.submit(Collector, name, {name, event})
   catch
-    :exit, _ when retries > 0 -> submit(name, event, retries - 1)
+    :exit, reason ->
+      case retries > 0 and not_accepted?(reason) do
+        true -> submit(name, event, retries - 1)
+        false ->
+          Logger.warning "failed to submit an event to siem sink #{name}: #{inspect(reason)}"
+          :ok
+      end
   end
+
+  defp not_accepted?({reason, {GenServer, :call, _}}), do: reason in [:noproc, :normal, :shutdown] or match?({:shutdown, _}, reason)
+  defp not_accepted?(_), do: false
 
   @doc "Records a request proxied to a cluster through KAS"
   @spec kas_request(User.t | nil, map) :: :ok

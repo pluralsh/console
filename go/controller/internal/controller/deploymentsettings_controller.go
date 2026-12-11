@@ -105,9 +105,9 @@ func (r *DeploymentSettingsReconciler) Reconcile(ctx context.Context, req ctrl.R
 		return ctrl.Result{}, err
 	}
 
-	sha, err := utils.HashObject(settings.Spec)
+	sha, err := r.syncSHA(ctx, settings)
 	if err != nil {
-		return ctrl.Result{}, err
+		return common.HandleRequeue(nil, err, settings.SetCondition)
 	}
 	if !settings.Status.IsSHAEqual(sha) {
 		logger.Info("upsert deployment settings", "name", settings.Name)
@@ -127,6 +127,23 @@ func (r *DeploymentSettingsReconciler) Reconcile(ctx context.Context, req ctrl.R
 	utils.MarkCondition(settings.SetCondition, v1alpha1.SynchronizedConditionType, v1.ConditionTrue, v1alpha1.SynchronizedConditionReason, "")
 	utils.MarkCondition(settings.SetCondition, v1alpha1.ReadyConditionType, v1.ConditionTrue, v1alpha1.ReadyConditionReason, "")
 	return settings.Spec.Reconciliation.Requeue(), nil
+}
+
+// syncSHA is what decides whether the settings need syncing to Console: the spec's hash, plus the contents of the
+// secrets the siem sinks reference so a rotated token is picked up on the next reconcile.  Specs without a siem block
+// keep exactly the hash of their spec.
+func (r *DeploymentSettingsReconciler) syncSHA(ctx context.Context, settings *v1alpha1.DeploymentSettings) (string, error) {
+	sha, err := utils.HashObject(settings.Spec)
+	if err != nil {
+		return "", err
+	}
+
+	tokens, err := settings.Spec.Siem.Tokens(ctx, r.Client, settings.Namespace)
+	if err != nil || len(tokens) == 0 {
+		return sha, err
+	}
+
+	return utils.HashObject(map[string]any{"spec": sha, "siemTokens": tokens})
 }
 
 // SetupWithManager sets up the controller with the Manager.

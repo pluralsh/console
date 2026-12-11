@@ -1,9 +1,12 @@
 import importlib.util
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+import yaml
 
 UTILS_DIR = Path(__file__).parents[1]
 sys.path.insert(0, str(UTILS_DIR))
@@ -45,6 +48,34 @@ class ClusterAutoscalerReleaseTests(unittest.TestCase):
             rows[0]["images"],
             ["registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.2"],
         )
+
+
+class ClusterAutoscalerWriterTests(unittest.TestCase):
+    def test_release_only_rows_keep_their_images_when_saved(self):
+        from collections import OrderedDict
+
+        import utils
+
+        charts = {"1.35.0": {"chart_version": "9.59.0", "url": ""}}
+        rows = scraper.extract_release_only_rows({"1.36": "1.36.2"}, charts)
+        rows.append(OrderedDict([
+            ("version", "1.35.0"), ("kube", ["1.35"]), ("requirements", []), ("incompatibilities", []),
+            ("chart_version", "9.59.0"), ("images", ["registry.k8s.io/autoscaling/cluster-autoscaler:v1.35.0"]),
+        ]))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cluster-autoscaler.yaml"
+            path.write_text(yaml.safe_dump({"icon": "x", "versions": []}))
+
+            with patch.object(utils, "summarization_enabled", return_value=False):
+                utils.update_compatibility_info(str(path), rows)
+
+            saved = {v["version"]: v for v in yaml.safe_load(path.read_text())["versions"]}
+
+        assert saved["1.36.2"]["images"] == ["registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.2"]
+        assert "chart_version" not in saved["1.36.2"]
+        assert saved["1.35.0"]["chart_version"] == "9.59.0"
+        assert saved["1.35.0"]["images"] == ["registry.k8s.io/autoscaling/cluster-autoscaler:v1.35.0"]
 
 
 if __name__ == "__main__":

@@ -182,6 +182,17 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
       assert Console.Schema.Service.Helm.values(refetch(svc).helm) == before
     end
 
+    test "a controller with no inline values (an externally managed token secret) isn't an error" do
+      %{svc: svc} = setup_console()
+      {:ok, _} = Console.Deployments.Services.update_service(%{helm: %{values: nil}}, svc.id, Console.Services.Users.admin_bot())
+      assert Console.Schema.Service.Helm.values(refetch(svc).helm) == nil
+
+      expect(Kube.Utils, :run, fn _ -> {:ok, %CoreV1.Secret{}} end)
+
+      assert {:ok, res} = RotateConsoleToken.run(rollout: false)
+      refute res.service_updated
+    end
+
     test "it falls back to the chart's secret in the console's namespace when there's no service" do
       bot = bot("console")
       insert(:cluster, self: true)

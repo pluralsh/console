@@ -131,6 +131,7 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
           {:ok, %{} = decoded} -> {:ok, decoded}
           _ -> {:error, "the #{name} service's helm values can't be parsed, so the token can't be updated in them safely"}
         end
+      _ -> {:ok, %{}}
     end
   end
   defp values(_), do: {:ok, %{}}

@@ -96,6 +96,17 @@ defmodule Console.SiemTest do
     end
   end
 
+  # delivery runs in a task, so tests wait for it to land instead of assuming `:flush` is synchronous
+  defp wait_until(fun, tries \\ 100) do
+    cond do
+      fun.() -> :ok
+      tries == 0 -> flunk("condition never became true")
+      true -> Process.sleep(10); wait_until(fun, tries - 1)
+    end
+  end
+
+  defp settled(pid), do: wait_until(fn -> :sys.get_state(pid).inflight == nil end)
+
   describe "collector" do
     test "it batches events and delivers them on flush" do
       sink = sink()
@@ -111,6 +122,19 @@ defmodule Console.SiemTest do
       assert_receive {:delivered, 2}
     end
 
+    test "events are delivered oldest first" do
+      sink = sink()
+      stub(Siem, :sinks, fn -> [sink] end)
+      test = self()
+      stub(Console.Siem.Sink, :deliver, fn _, events, _ -> send(test, {:order, Enum.map(events, & &1.action)}); :ok end)
+
+      {:ok, pid} = Collector.start()
+      Enum.each([:one, :two, :three], & Collector.submit(pid, {"splunk", Console.Siem.Event.new(category: :api, type: :x, action: &1)}))
+      send(pid, :flush)
+
+      assert_receive {:order, [:one, :two, :three]}
+    end
+
     test "it stays alive after a flush and delivers events submitted afterwards" do
       sink = sink()
       stub(Siem, :sinks, fn -> [sink] end)
@@ -121,6 +145,7 @@ defmodule Console.SiemTest do
       Collector.submit(pid, {"splunk", event()})
       send(pid, :flush)
       assert_receive {:delivered, 1}
+      settled(pid)
 
       assert Process.alive?(pid)
       Collector.submit(pid, {"splunk", event()})
@@ -128,35 +153,34 @@ defmodule Console.SiemTest do
       assert_receive {:delivered, 1}
     end
 
-    test "events submitted while a delivery is in flight are kept for the next flush" do
+    test "a slow delivery never blocks submit, and events arriving meanwhile are kept for the next batch" do
       sink = sink()
       stub(Siem, :sinks, fn -> [sink] end)
       test = self()
       stub(Console.Siem.Sink, :deliver, fn _, events, _ ->
-        send(test, {:delivering, length(events), self()})
+        send(test, {:delivering, Enum.map(events, & &1.action), self()})
         receive do :go -> :ok end
-        send(test, {:delivered, length(events)})
-        :ok
       end)
 
       {:ok, pid} = Collector.start()
-      Collector.submit(pid, {"splunk", event()})
+      Collector.submit(pid, {"splunk", Console.Siem.Event.new(category: :api, type: :x, action: :first)})
       send(pid, :flush)
-      assert_receive {:delivering, 1, deliverer}
+      assert_receive {:delivering, [:first], deliverer}
 
-      # arrives while the collector is busy delivering
-      task = Task.async(fn -> Collector.submit(pid, {"splunk", event()}) end)
+      # the collector is free while the sink is hung, a call well inside its timeout returns right away
+      assert :ok = GenServer.call(pid, {:submit, {"splunk", Console.Siem.Event.new(category: :api, type: :x, action: :second)}}, 200)
+      # and a flush meanwhile doesn't start a second, overlapping delivery
+      send(pid, :flush)
+      refute_receive {:delivering, _, _}, 100
+
       send(deliverer, :go)
-      assert_receive {:delivered, 1}
-      assert :ok = Task.await(task)
-
+      settled(pid)
       send(pid, :flush)
-      assert_receive {:delivering, 1, deliverer2}
+      assert_receive {:delivering, [:second], deliverer2}
       send(deliverer2, :go)
-      assert_receive {:delivered, 1}
     end
 
-    test "it only stops once idle with an empty mailbox" do
+    test "it only stops once idle with nothing pending or in flight" do
       sink = sink()
       stub(Siem, :sinks, fn -> [sink] end)
       stub(Console.Siem.Sink, :deliver, fn _, _, _ -> :ok end)
@@ -169,6 +193,7 @@ defmodule Console.SiemTest do
       assert Process.alive?(pid)
 
       send(pid, :flush)
+      settled(pid)
       ref = Process.monitor(pid)
       send(pid, :idle)
       assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
@@ -185,10 +210,11 @@ defmodule Console.SiemTest do
 
       # the 500th event triggers one attempt, and the rest don't each retry the whole batch
       assert_receive {:attempt, 500}
+      wait_until(fn -> :sys.get_state(pid).retrying end)
       refute_receive {:attempt, _}, 200
 
       state = :sys.get_state(pid)
-      assert state.retrying and state.count == 505
+      assert state.count == 505 and length(state.events) == 505
       assert is_reference(state.timer)
     end
 
@@ -207,22 +233,73 @@ defmodule Console.SiemTest do
       assert_receive {:final, 1, opts}
       assert is_integer(opts[:receive_timeout]) and opts[:receive_timeout] <= 5_000
     end
+
+    test "on shutdown an in flight delivery that lands isn't sent twice" do
+      sink = sink()
+      stub(Siem, :sinks, fn -> [sink] end)
+      test = self()
+      stub(Console.Siem.Sink, :deliver, fn _, events, opts ->
+        send(test, {:deliver, length(events), opts, self()})
+        if opts == [], do: (receive do :go -> :ok end), else: :ok
+      end)
+
+      {:ok, pid} = Collector.start()
+      Collector.submit(pid, {"splunk", event()})
+      send(pid, :flush)
+      assert_receive {:deliver, 1, [], deliverer}
+      Collector.submit(pid, {"splunk", event()})
+
+      stopper = Task.async(fn -> GenServer.stop(pid, :shutdown) end)
+      Process.sleep(50)
+      send(deliverer, :go)
+      Task.await(stopper)
+
+      # only the event that was still pending is in the final delivery
+      assert_receive {:deliver, 1, [receive_timeout: _], _}
+    end
   end
 
   describe "#submit/1" do
+    defp configure(sinks), do: insert(:deployment_settings, siem: %DeploymentSettings.Siem{enabled: true, sinks: sinks})
+
     test "it retries once when the collector exits as the event arrives" do
-      insert(:deployment_settings, siem: %DeploymentSettings.Siem{enabled: true, sinks: [sink()]})
+      configure([sink()])
       test = self()
       calls = :counters.new(1, [])
 
       stub(Console.Buffer.Orchestrator, :submit, fn _, "splunk", _ ->
         :counters.add(calls, 1, 1)
-        if :counters.get(calls, 1) == 1, do: exit(:noproc), else: (send(test, :submitted); :ok)
+        if :counters.get(calls, 1) == 1, do: exit({:noproc, {GenServer, :call, [:collector, :submit, 5000]}}), else: (send(test, :submitted); :ok)
       end)
 
       assert :ok = Siem.submit(event())
       assert_received :submitted
       assert :counters.get(calls, 1) == 2
+    end
+
+    test "a timeout isn't retried, since the event may have been accepted, and it never raises into the caller" do
+      configure([sink()])
+      calls = :counters.new(1, [])
+
+      stub(Console.Buffer.Orchestrator, :submit, fn _, _, _ ->
+        :counters.add(calls, 1, 1)
+        exit({:timeout, {GenServer, :call, [:collector, :submit, 5000]}})
+      end)
+
+      assert :ok = Siem.submit(event())
+      assert :counters.get(calls, 1) == 1
+    end
+
+    test "a failing sink doesn't stop delivery to the others" do
+      configure([sink(), %{sink() | name: "second"}])
+      test = self()
+      stub(Console.Buffer.Orchestrator, :submit, fn _, name, _ ->
+        send(test, {:submitted, name})
+        if name == "splunk", do: exit({:shutdown, {GenServer, :call, []}}), else: :ok
+      end)
+
+      assert :ok = Siem.submit(event())
+      assert_received {:submitted, "second"}
     end
   end
 end
