@@ -232,9 +232,10 @@ defmodule Console.GRPC.ServerTest do
   end
 
   describe "get_jwt_salt/2" do
-    test "it returns the configured jwt salt" do
+    test "it returns the jwt salt" do
       %Plrl.JwtSaltResponse{salt: salt} = Server.get_jwt_salt(%Plrl.JwtSaltRequest{}, nil)
-      assert salt == Console.conf(:jwt_salt)
+      assert salt == Console.JWT.Salt.salt()
+      assert byte_size(salt) > 0
     end
   end
 

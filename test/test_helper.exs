@@ -107,4 +107,8 @@ ExUnit.start(exclude: [:external]
   ++ if(System.get_env("GCS_TEST_URL"), do: [], else: [:gcs]))
 Ecto.Adapters.SQL.Sandbox.mode(Console.Repo, :manual)
 
+# the jwt salt is generated once and cached for the whole node, so create it for real up front instead of letting
+# concurrent tests each generate (and cache) their own inside a sandbox transaction that's later rolled back
+Ecto.Adapters.SQL.Sandbox.unboxed_run(Console.Repo, fn -> Console.JWT.Salt.salt() end)
+
 {:ok, _} = Application.ensure_all_started(:ex_machina)

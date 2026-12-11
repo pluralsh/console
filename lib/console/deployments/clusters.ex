@@ -921,16 +921,25 @@ defmodule Console.Deployments.Clusters do
   Adds a new deploy token and saves the old one in the deploy tokens table for backwards compatibiility until purged
   """
   @spec rotate_deploy_token(Cluster.t) :: cluster_resp
-  def rotate_deploy_token(%Cluster{id: id, deploy_token: token} = cluster) do
+  def rotate_deploy_token(%Cluster{id: id} = cluster) do
     user = Users.get_bot!("console")
     start_transaction()
+    # lock and reread the row, so concurrent rotations serialize and each retires the token that's actually current
+    |> add_operation(:current, fn _ ->
+      Cluster.with_lock()
+      |> Repo.get(id)
+      |> then(fn
+        %Cluster{deploy_token: token} -> {:ok, token}
+        nil -> {:error, "could not find cluster"}
+      end)
+    end)
     |> add_operation(:rotate, fn _ ->
       Cluster.changeset(%{cluster | deploy_token: nil})
       |> Repo.update()
     end)
-    |> add_operation(:token, fn _ ->
-      %DeployToken{token: token, cluster_id: id}
-      |> DeployToken.changeset()
+    |> add_operation(:token, fn %{current: token} ->
+      %DeployToken{}
+      |> DeployToken.changeset(%{token: token, cluster_id: id})
       |> Repo.insert()
     end)
     |> add_operation(:operator, fn %{rotate: cluster} ->
@@ -1730,7 +1739,7 @@ defmodule Console.Deployments.Clusters do
   end
 
   # the plaintext is only known right after a token is minted, otherwise the service already holds the current one
-  defp deploy_token_config(%Cluster{plain_deploy_token: token}) when is_binary(token),
+  defp deploy_token_config(%Cluster{plain_deploy_token: "deploy-" <> _ = token}),
     do: [%{name: "deployToken", value: token}]
   defp deploy_token_config(_), do: []
 

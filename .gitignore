@@ -88,6 +88,3 @@ data/
 
 # Agents
 .codex/
-
-# generated per docker build, see the Dockerfile
-/config/jwt_salt

@@ -126,6 +126,49 @@ func TestGrpcSaltSourceErrors(t *testing.T) {
 	assert.Equal(t, "s1", salt)
 }
 
+func TestGrpcSaltSourceBacksOffAfterFailures(t *testing.T) {
+	client := &fakeSaltClient{err: errors.New("unavailable")}
+	source, clock := newTestSource(client)
+	ctx := context.Background()
+
+	_, err := source.Salt(ctx, false)
+	require.Error(t, err)
+	_, err = source.Salt(ctx, false)
+	require.Error(t, err)
+	assert.Equal(t, 1, client.calls, "without a salt, a failure is remembered rather than retried by every request")
+
+	clock.advance(saltFailureBackoff)
+	client.err = nil
+	client.salt = "s1"
+	salt, err := source.Salt(ctx, false)
+	require.NoError(t, err)
+	assert.Equal(t, "s1", salt)
+	assert.Equal(t, 2, client.calls)
+
+	// console stalls once the cached salt expires: one request retries, the rest keep using the last known salt
+	client.err = errors.New("unavailable")
+	clock.advance(10 * time.Minute)
+	for range 5 {
+		salt, err = source.Salt(ctx, false)
+		require.NoError(t, err)
+		assert.Equal(t, "s1", salt)
+	}
+	assert.Equal(t, 3, client.calls)
+
+	// forced refetches after a mismatch are bounded the same way
+	for range 5 {
+		_, _ = source.Salt(ctx, true)
+	}
+	assert.Equal(t, 3, client.calls)
+
+	clock.advance(minSaltRefetchInterval)
+	client.err = nil
+	client.salt = "s2"
+	salt, _ = source.Salt(ctx, false)
+	assert.Equal(t, "s2", salt, "once the backoff passes the salt is refreshed")
+	assert.Equal(t, 4, client.calls)
+}
+
 func TestJWTProxyAuthorizerWithSalt(t *testing.T) {
 	ctx := context.Background()
 	client := &fakeSaltClient{salt: "build-salt"}

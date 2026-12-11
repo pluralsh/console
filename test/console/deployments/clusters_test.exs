@@ -896,6 +896,67 @@ defmodule Console.Deployments.ClustersTest do
     end
   end
 
+  describe "#rotate_deploy_token/1 concurrency" do
+    test "rotations from the same stale cluster don't collide, and every minted token stays valid" do
+      bot("console")
+      %{deploy_token: original} = cluster = insert(:cluster)
+      stale = Console.Repo.get!(Console.Schema.Cluster, cluster.id)
+
+      # both callers loaded the cluster before either rotated, eg two concurrent `deployToken` reads
+      {:ok, first} = Clusters.rotate_deploy_token(stale)
+      {:ok, second} = Clusters.rotate_deploy_token(stale)
+
+      refute first.plain_deploy_token == second.plain_deploy_token
+      for token <- [original, first.plain_deploy_token, second.plain_deploy_token],
+        do: assert Clusters.get_by_deploy_token(token).id == cluster.id
+
+      assert refetch(cluster).deploy_token == Console.Schema.TokenHash.hash(second.plain_deploy_token)
+      retired = Console.Repo.all(Console.Schema.DeployToken.for_cluster(cluster.id)) |> Enum.map(& &1.token) |> Enum.sort()
+      assert retired == Enum.sort([Console.Schema.TokenHash.hash(original), first.deploy_token])
+    end
+  end
+
+  describe "deploy operator configuration" do
+    setup do
+      bot("console")
+      insert(:cluster, self: true)
+      insert(:git_repository, url: "https://github.com/pluralsh/deployment-operator.git")
+      :ok
+    end
+
+    test "it refuses to update the operator's config without a plaintext token, leaving it intact" do
+      {:ok, %{plain_deploy_token: plain} = cluster} = Clusters.create_cluster(%{name: "test", version: "1.25"}, admin_user())
+      [svc] = Clusters.services(cluster)
+
+      # a cluster read back from the db only has the hash
+      stored = Console.Repo.get!(Console.Schema.Cluster, cluster.id)
+      {:error, _} = Services.update_operator_service(stored, admin_user())
+
+      {:ok, %{"deployToken" => token}} = Services.configuration(refetch(svc))
+      assert token == plain
+    end
+
+    test "it never writes a hashed token into the operator's config" do
+      {:ok, cluster} = Clusters.create_cluster(%{name: "test", version: "1.25"}, admin_user())
+      [svc] = Clusters.services(cluster)
+
+      {:error, _} = Services.update_operator_service(%{cluster | plain_deploy_token: cluster.deploy_token}, admin_user())
+
+      {:ok, %{"deployToken" => token}} = Services.configuration(refetch(svc))
+      assert token == cluster.plain_deploy_token
+    end
+
+    test "creating the operator service for a stored cluster mints a usable token" do
+      cluster = insert(:cluster)
+
+      {:ok, svc} = Services.operator_service(Console.Repo.get!(Console.Schema.Cluster, cluster.id), admin_user())
+
+      {:ok, %{"deployToken" => token}} = Services.configuration(svc)
+      assert "deploy-" <> _ = token
+      assert Clusters.get_by_deploy_token(token).id == cluster.id
+    end
+  end
+
   describe "#delete_cluster/2" do
     test "users can delete clusters if they have write permissions" do
       user = insert(:user)

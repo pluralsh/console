@@ -23,6 +23,9 @@ const (
 	// can't be used to flood console with salt requests.
 	minSaltRefetchInterval = 30 * time.Second
 	saltFetchTimeout       = 5 * time.Second
+	// saltFailureBackoff is how long a failed fetch is remembered while there's no salt yet. Until it passes,
+	// requests fail fast instead of each waiting on console again.
+	saltFailureBackoff = 5 * time.Second
 )
 
 var ErrInvalidSalt = errors.New("jwt is missing a valid " + SaltClaim + " claim")
@@ -67,9 +70,11 @@ type GrpcSaltSource struct {
 	refresh time.Duration
 	now     func() time.Time
 
-	mu        sync.Mutex
-	salt      string
-	fetchedAt time.Time
+	mu          sync.Mutex
+	salt        string
+	fetchedAt   time.Time
+	lastAttempt time.Time
+	lastErr     error
 }
 
 func NewGrpcSaltSource(conn grpc.ClientConnInterface, refresh time.Duration) *GrpcSaltSource {
@@ -87,16 +92,31 @@ func (s *GrpcSaltSource) Salt(ctx context.Context, force bool) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	now := s.now()
 	fetched := !s.fetchedAt.IsZero()
-	age := s.now().Sub(s.fetchedAt)
+	age := now.Sub(s.fetchedAt)
 	if fetched && age < s.refresh && (!force || age < minSaltRefetchInterval) {
 		return s.salt, nil
 	}
+
+	// Attempts, failed ones included, are rate limited, so a stalled console delays at most one request per interval
+	// instead of every request queueing behind a fresh call. Until then the last known salt keeps being served, or
+	// without one, the last error is returned straight away.
+	sinceAttempt := now.Sub(s.lastAttempt)
+	switch {
+	case s.lastAttempt.IsZero():
+	case fetched && sinceAttempt < minSaltRefetchInterval:
+		return s.salt, nil
+	case !fetched && sinceAttempt < saltFailureBackoff:
+		return "", s.lastErr
+	}
+	s.lastAttempt = now
 
 	ctx, cancel := context.WithTimeout(ctx, saltFetchTimeout)
 	defer cancel()
 	resp, err := s.client.GetJwtSalt(ctx, &consolepb.JwtSaltRequest{})
 	if err != nil {
+		s.lastErr = err
 		// keep serving the last known salt if console is briefly unavailable
 		if fetched {
 			return s.salt, nil
@@ -105,5 +125,6 @@ func (s *GrpcSaltSource) Salt(ctx context.Context, force bool) (string, error) {
 	}
 	s.salt = resp.GetSalt()
 	s.fetchedAt = s.now()
+	s.lastErr = nil
 	return s.salt, nil
 }

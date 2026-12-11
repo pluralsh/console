@@ -196,8 +196,8 @@ message JwtSaltRequest {}
 
 // The secret salt console mixes into the jwts it mints, so a leaked signing secret alone can't forge them.
 // Every user jwt carries a `plrl.salt` claim of lowercase hex `sha256("{user_id}:{salt}")`, where user_id is the
-// subject without its `user:` prefix.  The salt is empty when the console has none configured, in which case the
-// claim is neither minted nor required.  It must only be served over a trusted network.
+// subject without its `user:` prefix.  An empty salt (from a console predating it) means the claim isn't required.
+// It must only be served over a trusted network.
 message JwtSaltResponse {
   string salt = 1;
 }

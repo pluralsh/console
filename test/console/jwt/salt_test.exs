@@ -1,27 +1,50 @@
 defmodule Console.JWT.SaltTest do
   use Console.DataCase, async: false
   alias Console.JWT.Salt
+  alias Console.Schema.JwtSalt
 
-  setup do
-    prior = Console.conf(:jwt_salt)
-    on_exit(fn -> Application.put_env(:console, :jwt_salt, prior) end)
-    :ok
+  @cache_key {Console.JWT.Salt, :salt}
+
+  describe "#salt/0" do
+    setup do
+      prior = :persistent_term.get(@cache_key, nil)
+      :persistent_term.erase(@cache_key)
+      on_exit(fn -> :persistent_term.put(@cache_key, prior) end)
+      :ok
+    end
+
+    test "it generates a high entropy salt once, stores it encrypted, and caches it" do
+      Console.Repo.delete_all(JwtSalt)
+
+      salt = Salt.salt()
+
+      assert byte_size(salt) == 128
+      assert %JwtSalt{salt: ^salt} = Console.Repo.one!(JwtSalt.by_name())
+      %{rows: [[raw]]} = Console.Repo.query!("SELECT salt FROM jwt_salts WHERE name = 'default'")
+      refute raw == salt
+      refute raw =~ salt
+
+      # cached, so it's not reread or regenerated
+      Console.Repo.delete_all(JwtSalt)
+      assert Salt.salt() == salt
+    end
+
+    test "it reuses the salt another node already stored, rather than replacing it" do
+      %JwtSalt{salt: existing} = Console.Repo.one!(JwtSalt.by_name())
+
+      assert Salt.salt() == existing
+      assert Console.Repo.aggregate(JwtSalt, :count) == 1
+    end
   end
 
-  describe "#compute/1" do
+  describe "#compute/2" do
     test "it is sha256 over the user id and salt" do
-      expected = Base.encode16(:crypto.hash(:sha256, "some-id:#{Console.conf(:jwt_salt)}"), case: :lower)
+      expected = Base.encode16(:crypto.hash(:sha256, "some-id:#{Salt.salt()}"), case: :lower)
       assert Salt.compute("some-id") == expected
     end
 
     test "it matches the vector KAS is tested against (go/kubernetes-agent/kas/pkg/plural/api/jwt_salt_test.go)" do
-      Application.put_env(:console, :jwt_salt, "salt")
-      assert Salt.compute("some-id") == "3c4534a3f0f5dc02ea81274dac34c80029654418dd9f524dac1117d8d116264c"
-    end
-
-    test "it is nil without a configured salt" do
-      Application.put_env(:console, :jwt_salt, nil)
-      refute Salt.compute("some-id")
+      assert Salt.compute("some-id", "salt") == "3c4534a3f0f5dc02ea81274dac34c80029654418dd9f524dac1117d8d116264c"
     end
   end
 
@@ -55,8 +78,7 @@ defmodule Console.JWT.SaltTest do
 
     test "jwts with a salt claim computed from the wrong salt are rejected" do
       user = insert(:user)
-      wrong = Base.encode16(:crypto.hash(:sha256, "#{user.id}:guess"), case: :lower)
-      token = forge(%{"sub" => "user:#{user.id}", "email" => user.email, "plrl.salt" => wrong})
+      token = forge(%{"sub" => "user:#{user.id}", "email" => user.email, "plrl.salt" => Salt.compute(user.id, "guess")})
 
       {:error, :invalid_salt} = Console.Guardian.resource_from_token(token)
     end
@@ -65,18 +87,6 @@ defmodule Console.JWT.SaltTest do
       user = insert(:user)
       token = forge(%{"sub" => "user:#{user.id}", "email" => user.email, "plrl.salt" => Salt.compute(user.id)})
 
-      {:ok, found, _} = Console.Guardian.resource_from_token(token)
-      assert found.id == user.id
-    end
-
-    test "without a configured salt the claim is neither minted nor required" do
-      Application.put_env(:console, :jwt_salt, nil)
-      user = insert(:user)
-
-      {:ok, _, claims} = Console.Guardian.encode_and_sign(user)
-      refute Map.has_key?(claims, "plrl.salt")
-
-      token = forge(%{"sub" => "user:#{user.id}", "email" => user.email})
       {:ok, found, _} = Console.Guardian.resource_from_token(token)
       assert found.id == user.id
     end

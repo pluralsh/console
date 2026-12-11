@@ -90,10 +90,6 @@ RUN mix compile
 
 COPY --from=node /app/console/build ./priv/static
 
-# a random salt baked into this build's config and mixed into every user jwt (see Console.JWT.Salt), so a leaked jwt
-# signing secret alone can't forge one
-RUN head -c 64 /dev/urandom | od -An -tx1 | tr -d ' \n' > config/jwt_salt
-
 RUN mix do db.certs, agent.chart, sentry.package_source_code, release
 
 FROM alpine:3.21.3 as tools
