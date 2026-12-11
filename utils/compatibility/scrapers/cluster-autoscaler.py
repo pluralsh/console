@@ -1,11 +1,12 @@
 import re
 import io
+import json
 import tarfile
 from collections import OrderedDict
 from urllib.parse import urljoin
 
 import yaml
-from packaging.version import Version
+from packaging.version import InvalidVersion, Version
 
 from utils import (
     fetch_page,
@@ -20,6 +21,9 @@ HELM_REPO_URL = "https://kubernetes.github.io/autoscaler"
 CHART_NAME = "cluster-autoscaler"
 IMAGE_REPOSITORY = "registry.k8s.io/autoscaling/cluster-autoscaler"
 MIN_EXACT_MINOR = Version("1.12.0")
+RELEASES_URL = "https://api.github.com/repos/kubernetes/autoscaler/releases?per_page=100&page={page}"
+RELEASES_PAGES = 3
+TAG_PREFIX = "cluster-autoscaler-"
 def _decode(content):
     return content.decode("utf-8") if isinstance(content, bytes) else content
 
@@ -149,6 +153,65 @@ def get_default_image(chart_url, app_version):
     return f"{repository}:{tag}"
 
 
+def get_release_versions(pages=RELEASES_PAGES):
+    """Latest patch per minor from cluster-autoscaler-X.Y.Z GitHub release tags.
+
+    The Helm chart repo skips app versions (there is no chart with appVersion
+    1.36, for example), so releases are the only source for those minors.
+    """
+    latest = {}
+    for page in range(1, pages + 1):
+        content = fetch_page(RELEASES_URL.format(page=page))
+        if not content:
+            break
+        try:
+            releases = json.loads(content)
+        except ValueError:
+            break
+        if not isinstance(releases, list) or not releases:
+            break
+
+        for release in releases:
+            tag = str(release.get("tag_name", ""))
+            if not tag.startswith(TAG_PREFIX) or release.get("prerelease") or release.get("draft"):
+                continue
+            raw = tag[len(TAG_PREFIX):]
+            try:
+                parsed = Version(raw)
+            except InvalidVersion:
+                continue
+            if parsed.major != 1 or len(parsed.release) != 3 or parsed.is_prerelease:
+                continue
+            minor = _minor_key(raw)
+            if minor not in latest or parsed > Version(latest[minor]):
+                latest[minor] = raw
+
+    return latest
+
+
+def extract_release_only_rows(release_versions, chart_releases):
+    """Rows for minors released upstream but never published as a chart appVersion."""
+    charted = {_minor_key(version) for version in chart_releases}
+    rows = []
+    for minor, app_version in release_versions.items():
+        if minor in charted or Version(app_version) < MIN_EXACT_MINOR:
+            continue
+        # No chart_version: no chart ships this app version, so the image tag
+        # has to be overridden on the newest chart instead.
+        rows.append(
+            OrderedDict(
+                [
+                    ("version", app_version),
+                    ("kube", [minor]),
+                    ("requirements", []),
+                    ("incompatibilities", []),
+                    ("images", [fallback_image(app_version)]),
+                ]
+            )
+        )
+    return rows
+
+
 def extract_table_data(compatibility_by_minor, chart_releases):
     latest_by_minor = {}
 
@@ -200,6 +263,7 @@ def scrape():
         return
     chart_releases = get_chart_releases(chart_index)
     rows = extract_table_data(compatibility_by_minor, chart_releases)
+    rows.extend(extract_release_only_rows(get_release_versions(), chart_releases))
     if not rows:
         print_error("No Cluster Autoscaler versions extracted.")
         return
