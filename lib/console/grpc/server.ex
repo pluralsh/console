@@ -85,6 +85,9 @@ defmodule Console.GRPC.Server do
   def verify_cluster(_, _),
     do: raise(GRPC.RPCError, status: :unauthenticated, message: "invalid cluster access token")
 
+  # lets KAS validate the `plrl.salt` claim of jwts it accepts locally, this relies on network security for protection
+  def get_jwt_salt(_req, _), do: %Plrl.JwtSaltResponse{salt: Console.JWT.Salt.salt()}
+
   defp add_prometheus_configs(%Plrl.ObservabilityConfig{} = pb, inst) when is_binary(inst),
     do: add_prometheus_configs(pb, inst, Console.plural_o11y?())
   defp add_prometheus_configs(%Plrl.ObservabilityConfig{} = pb, _), do: pb

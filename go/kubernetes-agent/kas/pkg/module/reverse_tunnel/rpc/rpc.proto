@@ -13,6 +13,7 @@ import "pkg/module/reverse_tunnel/info/info.proto";
 import "validate/validate.proto";
 // https://github.com/googleapis/googleapis/blob/master/google/rpc/status.proto
 import "google/rpc/status.proto";
+import "google/protobuf/duration.proto";
 
 message Descriptor {
   info.AgentDescriptor agent_descriptor = 1 [(validate.rules).message.required = true];
@@ -76,6 +77,10 @@ message ConnectRequest {
 message RequestInfo {
   string method_name = 1;
   map<string, prototool.Values> meta = 2;
+  // Time left until the incoming call's deadline when it was sent down the tunnel, if it has one. gRPC turns
+  // grpc-timeout into the server's deadline rather than metadata, so meta doesn't carry it. A duration and not an
+  // instant, so the clocks of both ends don't have to agree. Agents may ignore it.
+  google.protobuf.Duration timeout = 3;
 }
 
 message CloseSend {

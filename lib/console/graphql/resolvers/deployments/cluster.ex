@@ -207,11 +207,12 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
 
   def cloud_addons(cluster, _, _), do: {:ok, Clusters.cloud_addons(cluster)}
 
-  def deploy_token(%{deploy_token: token} = cluster, _, %{context: %{current_user: user}}) do
-    case allow(cluster, user, :token) do
-      {:ok, _} -> {:ok, token}
-      error -> error
-    end
+  # deploy tokens are hashed at rest, so reading the token of an existing cluster rotates it to a fresh one (the old
+  # one stays valid through the rotation grace period, and the deploy operator's config is updated with the new one)
+  def deploy_token(cluster, _, %{context: %{current_user: user}}) do
+    with {:ok, cluster} <- allow(cluster, user, :token),
+         {:ok, %{plain_deploy_token: token}} <- Clusters.ensure_deploy_token(cluster),
+      do: {:ok, token}
   end
 
   def network_graph(parent, args, _),

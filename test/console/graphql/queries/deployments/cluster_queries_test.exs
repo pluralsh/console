@@ -232,6 +232,7 @@ defmodule Console.GraphQl.Deployments.ClusterQueriesTest do
     end
 
     test "writers can query deploy tokens" do
+      bot("console")
       user = insert(:user)
       cluster = insert(:cluster, write_bindings: [%{user_id: user.id}])
 
@@ -241,7 +242,12 @@ defmodule Console.GraphQl.Deployments.ClusterQueriesTest do
         }
       """, %{"id" => cluster.id}, %{current_user: user})
 
-      assert found["deployToken"] == cluster.deploy_token
+      # tokens are hashed at rest, so reading one rotates to a fresh token, and the prior one keeps working for now
+      assert "deploy-" <> _ = found["deployToken"]
+      refute found["deployToken"] == cluster.deploy_token
+      assert Clusters.get_by_deploy_token(found["deployToken"]).id == cluster.id
+      assert Clusters.get_by_deploy_token(cluster.deploy_token).id == cluster.id
+      assert refetch(cluster).deploy_token == Console.Schema.TokenHash.hash(found["deployToken"])
     end
 
     test "non writers cannot query deploy tokens" do

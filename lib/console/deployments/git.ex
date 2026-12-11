@@ -741,7 +741,7 @@ defmodule Console.Deployments.Git do
         git: %{ref: "main", folder: "addons/plural-renovate"},
         helm: %{values: "# you can add your values here\n{}"},
         configuration: [
-          %{name: "consoleToken", value: token.token},
+          %{name: "consoleToken", value: token.plain_token},
           %{name: "consoleUrl", value: Console.url("/gql")},
           %{name: "repositories", value: Enum.join(repos, ",")},
           %{name: "renovateToken", value: scm.token},

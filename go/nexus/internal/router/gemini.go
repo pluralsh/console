@@ -64,11 +64,7 @@ func (in *GeminiRouter) geminiModelPreCallback(forceStream bool) PreRequestCallb
 	return func(request *http.Request, bifrostCtx *schemas.BifrostContext, req interface{}) error {
 		pathModel := chi.URLParam(request, "model")
 		if pathModel != "" {
-			bifrostCtx.SetValue(geminiPathModelContextKey, pathModel)
-		}
-
-		if !forceStream {
-			return nil
+			bifrostCtx.SetValue(geminiPathModelContextKey, withDefaultProvider(pathModel))
 		}
 
 		geminiReq, ok := req.(*gemini.GeminiGenerationRequest)
@@ -76,9 +72,27 @@ func (in *GeminiRouter) geminiModelPreCallback(forceStream bool) PreRequestCallb
 			return errors.New("invalid request type")
 		}
 
+		geminiReq.Model = withDefaultProvider(geminiReq.Model)
+		if !forceStream {
+			return nil
+		}
+
 		geminiReq.Stream = true
 		bifrostCtx.SetValue(geminiStreamStateContextKey, gemini.NewBifrostToGeminiStreamState())
 
 		return nil
 	}
+}
+
+// withDefaultProvider routes bare model names to Vertex, the only provider Nexus serves Gemini models from.
+// The model comes from a URL path segment, so clients can't add a provider prefix themselves.
+func withDefaultProvider(model string) string {
+	if model == "" {
+		return model
+	}
+	if provider, _ := schemas.ParseModelString(model, ""); provider != "" {
+		return model
+	}
+
+	return string(schemas.Vertex) + "/" + model
 }

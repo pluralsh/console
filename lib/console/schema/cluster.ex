@@ -26,6 +26,7 @@ defmodule Console.Schema.Cluster do
     DeprecatedCustomResource,
     NodeStatistic,
     ClusterUpgrade,
+    TokenHash,
   }
 
   defenum Distro, generic: 0, eks: 1, aks: 2, gke: 3, rke: 4, k3s: 5, openshift: 6
@@ -131,7 +132,10 @@ defmodule Console.Schema.Cluster do
     field :version,         :string
     field :current_version, :string
     field :kubelet_version, :string
+    # stored as `sha256:{digest}`, older rows may still hold the plaintext token
     field :deploy_token,    :string
+    # only set on a freshly generated token, it is never persisted
+    field :plain_deploy_token, :string, virtual: true
     field :write_policy_id, :binary_id
     field :read_policy_id,  :binary_id
     field :deleted_at,      :utc_datetime_usec
@@ -517,6 +521,8 @@ defmodule Console.Schema.Cluster do
     from(c in query, where: (not is_nil(c.provider_id) or c.self) and is_nil(c.deleted_at))
   end
 
+  def by_deploy_token(query \\ __MODULE__, token), do: TokenHash.by_token(query, token, :deploy_token)
+
   def uninstalled(query \\ __MODULE__) do
     from(c in query, where: not c.installed and is_nil(c.pinged_at) and c.self and is_nil(c.deleted_at))
   end
@@ -567,7 +573,7 @@ defmodule Console.Schema.Cluster do
     |> foreign_key_constraint(:id, name: :stacks, match: :prefix, message: "cannot delete due to stacks referencing this cluster")
     |> unique_constraint(:handle)
     |> unique_constraint([:name, :provider_id, :credential_id])
-    |> put_new_change(:deploy_token, fn -> "deploy-#{Console.rand_alphanum(50)}" end)
+    |> TokenHash.put_token(:deploy_token, :plain_deploy_token, fn -> "deploy-#{Console.rand_alphanum(50)}" end)
     |> put_new_change(:write_policy_id, &Ecto.UUID.generate/0)
     |> put_new_change(:read_policy_id, &Ecto.UUID.generate/0)
     |> backfill_handle()

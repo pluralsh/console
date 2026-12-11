@@ -28,6 +28,7 @@ import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	anypb "google.golang.org/protobuf/types/known/anypb"
+	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -639,8 +640,12 @@ func (*TunnelConnectRequest_Error) isTunnelConnectRequest_Msg() {}
 type TunnelRequestInfo struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Full method, e.g. "/devbox.v1.Gateway/GetTimeline".
-	MethodName    string                     `protobuf:"bytes,1,opt,name=method_name,json=methodName,proto3" json:"method_name,omitempty"`
-	Meta          map[string]*MetadataValues `protobuf:"bytes,2,rep,name=meta,proto3" json:"meta,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	MethodName string                     `protobuf:"bytes,1,opt,name=method_name,json=methodName,proto3" json:"method_name,omitempty"`
+	Meta       map[string]*MetadataValues `protobuf:"bytes,2,rep,name=meta,proto3" json:"meta,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Time left until Console's deadline for the call when KAS sent it down the tunnel, if it has one: grpc-timeout
+	// doesn't travel in meta. The gateway answers before it, rather than enforcing it: a wake carries on after
+	// reporting INSTANCE_STARTING.
+	Timeout       *durationpb.Duration `protobuf:"bytes,3,opt,name=timeout,proto3" json:"timeout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -685,6 +690,13 @@ func (x *TunnelRequestInfo) GetMethodName() string {
 func (x *TunnelRequestInfo) GetMeta() map[string]*MetadataValues {
 	if x != nil {
 		return x.Meta
+	}
+	return nil
+}
+
+func (x *TunnelRequestInfo) GetTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.Timeout
 	}
 	return nil
 }
@@ -1543,7 +1555,7 @@ var File_devbox_v1_gateway_proto protoreflect.FileDescriptor
 
 const file_devbox_v1_gateway_proto_rawDesc = "" +
 	"\n" +
-	"\x17devbox/v1/gateway.proto\x12\tdevbox.v1\x1a\x19google/protobuf/any.proto\x1a\x17devbox/v1/control.proto\x1a\x19devbox/v1/workspace.proto\"&\n" +
+	"\x17devbox/v1/gateway.proto\x12\tdevbox.v1\x1a\x19google/protobuf/any.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x17devbox/v1/control.proto\x1a\x19devbox/v1/workspace.proto\"&\n" +
 	"\x0eMetadataValues\x12\x14\n" +
 	"\x05value\x18\x01 \x03(\tR\x05value\"\"\n" +
 	"\fTunnelMethod\x12\x12\n" +
@@ -1581,11 +1593,12 @@ const file_devbox_v1_gateway_proto_rawDesc = "" +
 	"\amessage\x18\x03 \x01(\v2\x18.devbox.v1.TunnelMessageH\x00R\amessage\x124\n" +
 	"\atrailer\x18\x04 \x01(\v2\x18.devbox.v1.TunnelTrailerH\x00R\atrailer\x12.\n" +
 	"\x05error\x18\x05 \x01(\v2\x16.devbox.v1.TunnelErrorH\x00R\x05errorB\x05\n" +
-	"\x03msg\"\xc4\x01\n" +
+	"\x03msg\"\xf9\x01\n" +
 	"\x11TunnelRequestInfo\x12\x1f\n" +
 	"\vmethod_name\x18\x01 \x01(\tR\n" +
 	"methodName\x12:\n" +
-	"\x04meta\x18\x02 \x03(\v2&.devbox.v1.TunnelRequestInfo.MetaEntryR\x04meta\x1aR\n" +
+	"\x04meta\x18\x02 \x03(\v2&.devbox.v1.TunnelRequestInfo.MetaEntryR\x04meta\x123\n" +
+	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\x1aR\n" +
 	"\tMetaEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12/\n" +
 	"\x05value\x18\x02 \x01(\v2\x19.devbox.v1.MetadataValuesR\x05value:\x028\x01\"\x11\n" +
@@ -1734,64 +1747,65 @@ var file_devbox_v1_gateway_proto_goTypes = []any{
 	(*HttpResponse_Trailer)(nil),          // 30: devbox.v1.HttpResponse.Trailer
 	(*HttpResponse_UpgradeData)(nil),      // 31: devbox.v1.HttpResponse.UpgradeData
 	(*anypb.Any)(nil),                     // 32: google.protobuf.Any
-	(*CreateInstanceRequest)(nil),         // 33: devbox.v1.CreateInstanceRequest
-	(*StartFromSnapshotRequest)(nil),      // 34: devbox.v1.StartFromSnapshotRequest
-	(*InstanceActionRequest)(nil),         // 35: devbox.v1.InstanceActionRequest
-	(*SnapshotInstanceRequest)(nil),       // 36: devbox.v1.SnapshotInstanceRequest
-	(*DeleteSnapshotRequest)(nil),         // 37: devbox.v1.DeleteSnapshotRequest
-	(*SetAgentBillingRequest)(nil),        // 38: devbox.v1.SetAgentBillingRequest
-	(*CreateThreadRequest)(nil),           // 39: devbox.v1.CreateThreadRequest
-	(*ListThreadsRequest)(nil),            // 40: devbox.v1.ListThreadsRequest
-	(*ImportThreadRequest)(nil),           // 41: devbox.v1.ImportThreadRequest
-	(*SeedAgentSessionRequest)(nil),       // 42: devbox.v1.SeedAgentSessionRequest
-	(*ResumeThreadRequest)(nil),           // 43: devbox.v1.ResumeThreadRequest
-	(*ThreadActionRequest)(nil),           // 44: devbox.v1.ThreadActionRequest
-	(*ForkThreadRequest)(nil),             // 45: devbox.v1.ForkThreadRequest
-	(*PromptRequest)(nil),                 // 46: devbox.v1.PromptRequest
-	(*CancelPromptRequest)(nil),           // 47: devbox.v1.CancelPromptRequest
-	(*UpdateQueuedPromptRequest)(nil),     // 48: devbox.v1.UpdateQueuedPromptRequest
-	(*SetThreadConfigOptionRequest)(nil),  // 49: devbox.v1.SetThreadConfigOptionRequest
-	(*RespondInteractionRequest)(nil),     // 50: devbox.v1.RespondInteractionRequest
-	(*ListCommandsRequest)(nil),           // 51: devbox.v1.ListCommandsRequest
-	(*GetTimelineRequest)(nil),            // 52: devbox.v1.GetTimelineRequest
-	(*GetSessionsRequest)(nil),            // 53: devbox.v1.GetSessionsRequest
-	(*SetInstanceLeasesRequest)(nil),      // 54: devbox.v1.SetInstanceLeasesRequest
-	(*AddRepositoryRequest)(nil),          // 55: devbox.v1.AddRepositoryRequest
-	(*ListRepositoriesRequest)(nil),       // 56: devbox.v1.ListRepositoriesRequest
-	(*ListFilesRequest)(nil),              // 57: devbox.v1.ListFilesRequest
-	(*ReadFileRequest)(nil),               // 58: devbox.v1.ReadFileRequest
-	(*WriteFileRequest)(nil),              // 59: devbox.v1.WriteFileRequest
-	(*GetChangesRequest)(nil),             // 60: devbox.v1.GetChangesRequest
-	(*PreparePullRequestRequest)(nil),     // 61: devbox.v1.PreparePullRequestRequest
-	(*OpenStreamRequest)(nil),             // 62: devbox.v1.OpenStreamRequest
-	(*InvalidateAllowlistRequest)(nil),    // 63: devbox.v1.InvalidateAllowlistRequest
-	(*CreateInstanceResponse)(nil),        // 64: devbox.v1.CreateInstanceResponse
-	(*InstanceActionResponse)(nil),        // 65: devbox.v1.InstanceActionResponse
-	(*SnapshotInstanceResponse)(nil),      // 66: devbox.v1.SnapshotInstanceResponse
-	(*DeleteSnapshotResponse)(nil),        // 67: devbox.v1.DeleteSnapshotResponse
-	(*SetAgentBillingResponse)(nil),       // 68: devbox.v1.SetAgentBillingResponse
-	(*ThreadResponse)(nil),                // 69: devbox.v1.ThreadResponse
-	(*ListThreadsResponse)(nil),           // 70: devbox.v1.ListThreadsResponse
-	(*SeedAgentSessionResponse)(nil),      // 71: devbox.v1.SeedAgentSessionResponse
-	(*DeleteThreadResponse)(nil),          // 72: devbox.v1.DeleteThreadResponse
-	(*PromptResponse)(nil),                // 73: devbox.v1.PromptResponse
-	(*CancelPromptResponse)(nil),          // 74: devbox.v1.CancelPromptResponse
-	(*UpdateQueuedPromptResponse)(nil),    // 75: devbox.v1.UpdateQueuedPromptResponse
-	(*SetThreadConfigOptionResponse)(nil), // 76: devbox.v1.SetThreadConfigOptionResponse
-	(*RespondInteractionResponse)(nil),    // 77: devbox.v1.RespondInteractionResponse
-	(*ListCommandsResponse)(nil),          // 78: devbox.v1.ListCommandsResponse
-	(*GetTimelineResponse)(nil),           // 79: devbox.v1.GetTimelineResponse
-	(*GetSessionsResponse)(nil),           // 80: devbox.v1.GetSessionsResponse
-	(*SetInstanceLeasesResponse)(nil),     // 81: devbox.v1.SetInstanceLeasesResponse
-	(*AddRepositoryResponse)(nil),         // 82: devbox.v1.AddRepositoryResponse
-	(*ListRepositoriesResponse)(nil),      // 83: devbox.v1.ListRepositoriesResponse
-	(*ListFilesResponse)(nil),             // 84: devbox.v1.ListFilesResponse
-	(*ReadFileResponse)(nil),              // 85: devbox.v1.ReadFileResponse
-	(*WriteFileResponse)(nil),             // 86: devbox.v1.WriteFileResponse
-	(*GetChangesResponse)(nil),            // 87: devbox.v1.GetChangesResponse
-	(*PreparePullRequestResponse)(nil),    // 88: devbox.v1.PreparePullRequestResponse
-	(*OpenStreamResponse)(nil),            // 89: devbox.v1.OpenStreamResponse
-	(*InvalidateAllowlistResponse)(nil),   // 90: devbox.v1.InvalidateAllowlistResponse
+	(*durationpb.Duration)(nil),           // 33: google.protobuf.Duration
+	(*CreateInstanceRequest)(nil),         // 34: devbox.v1.CreateInstanceRequest
+	(*StartFromSnapshotRequest)(nil),      // 35: devbox.v1.StartFromSnapshotRequest
+	(*InstanceActionRequest)(nil),         // 36: devbox.v1.InstanceActionRequest
+	(*SnapshotInstanceRequest)(nil),       // 37: devbox.v1.SnapshotInstanceRequest
+	(*DeleteSnapshotRequest)(nil),         // 38: devbox.v1.DeleteSnapshotRequest
+	(*SetAgentBillingRequest)(nil),        // 39: devbox.v1.SetAgentBillingRequest
+	(*CreateThreadRequest)(nil),           // 40: devbox.v1.CreateThreadRequest
+	(*ListThreadsRequest)(nil),            // 41: devbox.v1.ListThreadsRequest
+	(*ImportThreadRequest)(nil),           // 42: devbox.v1.ImportThreadRequest
+	(*SeedAgentSessionRequest)(nil),       // 43: devbox.v1.SeedAgentSessionRequest
+	(*ResumeThreadRequest)(nil),           // 44: devbox.v1.ResumeThreadRequest
+	(*ThreadActionRequest)(nil),           // 45: devbox.v1.ThreadActionRequest
+	(*ForkThreadRequest)(nil),             // 46: devbox.v1.ForkThreadRequest
+	(*PromptRequest)(nil),                 // 47: devbox.v1.PromptRequest
+	(*CancelPromptRequest)(nil),           // 48: devbox.v1.CancelPromptRequest
+	(*UpdateQueuedPromptRequest)(nil),     // 49: devbox.v1.UpdateQueuedPromptRequest
+	(*SetThreadConfigOptionRequest)(nil),  // 50: devbox.v1.SetThreadConfigOptionRequest
+	(*RespondInteractionRequest)(nil),     // 51: devbox.v1.RespondInteractionRequest
+	(*ListCommandsRequest)(nil),           // 52: devbox.v1.ListCommandsRequest
+	(*GetTimelineRequest)(nil),            // 53: devbox.v1.GetTimelineRequest
+	(*GetSessionsRequest)(nil),            // 54: devbox.v1.GetSessionsRequest
+	(*SetInstanceLeasesRequest)(nil),      // 55: devbox.v1.SetInstanceLeasesRequest
+	(*AddRepositoryRequest)(nil),          // 56: devbox.v1.AddRepositoryRequest
+	(*ListRepositoriesRequest)(nil),       // 57: devbox.v1.ListRepositoriesRequest
+	(*ListFilesRequest)(nil),              // 58: devbox.v1.ListFilesRequest
+	(*ReadFileRequest)(nil),               // 59: devbox.v1.ReadFileRequest
+	(*WriteFileRequest)(nil),              // 60: devbox.v1.WriteFileRequest
+	(*GetChangesRequest)(nil),             // 61: devbox.v1.GetChangesRequest
+	(*PreparePullRequestRequest)(nil),     // 62: devbox.v1.PreparePullRequestRequest
+	(*OpenStreamRequest)(nil),             // 63: devbox.v1.OpenStreamRequest
+	(*InvalidateAllowlistRequest)(nil),    // 64: devbox.v1.InvalidateAllowlistRequest
+	(*CreateInstanceResponse)(nil),        // 65: devbox.v1.CreateInstanceResponse
+	(*InstanceActionResponse)(nil),        // 66: devbox.v1.InstanceActionResponse
+	(*SnapshotInstanceResponse)(nil),      // 67: devbox.v1.SnapshotInstanceResponse
+	(*DeleteSnapshotResponse)(nil),        // 68: devbox.v1.DeleteSnapshotResponse
+	(*SetAgentBillingResponse)(nil),       // 69: devbox.v1.SetAgentBillingResponse
+	(*ThreadResponse)(nil),                // 70: devbox.v1.ThreadResponse
+	(*ListThreadsResponse)(nil),           // 71: devbox.v1.ListThreadsResponse
+	(*SeedAgentSessionResponse)(nil),      // 72: devbox.v1.SeedAgentSessionResponse
+	(*DeleteThreadResponse)(nil),          // 73: devbox.v1.DeleteThreadResponse
+	(*PromptResponse)(nil),                // 74: devbox.v1.PromptResponse
+	(*CancelPromptResponse)(nil),          // 75: devbox.v1.CancelPromptResponse
+	(*UpdateQueuedPromptResponse)(nil),    // 76: devbox.v1.UpdateQueuedPromptResponse
+	(*SetThreadConfigOptionResponse)(nil), // 77: devbox.v1.SetThreadConfigOptionResponse
+	(*RespondInteractionResponse)(nil),    // 78: devbox.v1.RespondInteractionResponse
+	(*ListCommandsResponse)(nil),          // 79: devbox.v1.ListCommandsResponse
+	(*GetTimelineResponse)(nil),           // 80: devbox.v1.GetTimelineResponse
+	(*GetSessionsResponse)(nil),           // 81: devbox.v1.GetSessionsResponse
+	(*SetInstanceLeasesResponse)(nil),     // 82: devbox.v1.SetInstanceLeasesResponse
+	(*AddRepositoryResponse)(nil),         // 83: devbox.v1.AddRepositoryResponse
+	(*ListRepositoriesResponse)(nil),      // 84: devbox.v1.ListRepositoriesResponse
+	(*ListFilesResponse)(nil),             // 85: devbox.v1.ListFilesResponse
+	(*ReadFileResponse)(nil),              // 86: devbox.v1.ReadFileResponse
+	(*WriteFileResponse)(nil),             // 87: devbox.v1.WriteFileResponse
+	(*GetChangesResponse)(nil),            // 88: devbox.v1.GetChangesResponse
+	(*PreparePullRequestResponse)(nil),    // 89: devbox.v1.PreparePullRequestResponse
+	(*OpenStreamResponse)(nil),            // 90: devbox.v1.OpenStreamResponse
+	(*InvalidateAllowlistResponse)(nil),   // 91: devbox.v1.InvalidateAllowlistResponse
 }
 var file_devbox_v1_gateway_proto_depIdxs = []int32{
 	1,  // 0: devbox.v1.TunnelService.methods:type_name -> devbox.v1.TunnelMethod
@@ -1807,106 +1821,107 @@ var file_devbox_v1_gateway_proto_depIdxs = []int32{
 	7,  // 10: devbox.v1.TunnelConnectRequest.trailer:type_name -> devbox.v1.TunnelTrailer
 	9,  // 11: devbox.v1.TunnelConnectRequest.error:type_name -> devbox.v1.TunnelError
 	20, // 12: devbox.v1.TunnelRequestInfo.meta:type_name -> devbox.v1.TunnelRequestInfo.MetaEntry
-	11, // 13: devbox.v1.TunnelConnectResponse.request_info:type_name -> devbox.v1.TunnelRequestInfo
-	6,  // 14: devbox.v1.TunnelConnectResponse.message:type_name -> devbox.v1.TunnelMessage
-	12, // 15: devbox.v1.TunnelConnectResponse.close_send:type_name -> devbox.v1.TunnelCloseSend
-	21, // 16: devbox.v1.HttpRequestLine.header:type_name -> devbox.v1.HttpRequestLine.HeaderEntry
-	22, // 17: devbox.v1.HttpRequestLine.query:type_name -> devbox.v1.HttpRequestLine.QueryEntry
-	23, // 18: devbox.v1.HttpResponseLine.header:type_name -> devbox.v1.HttpResponseLine.HeaderEntry
-	24, // 19: devbox.v1.HttpRequest.header:type_name -> devbox.v1.HttpRequest.Header
-	25, // 20: devbox.v1.HttpRequest.data:type_name -> devbox.v1.HttpRequest.Data
-	26, // 21: devbox.v1.HttpRequest.trailer:type_name -> devbox.v1.HttpRequest.Trailer
-	27, // 22: devbox.v1.HttpRequest.upgrade_data:type_name -> devbox.v1.HttpRequest.UpgradeData
-	28, // 23: devbox.v1.HttpResponse.header:type_name -> devbox.v1.HttpResponse.Header
-	29, // 24: devbox.v1.HttpResponse.data:type_name -> devbox.v1.HttpResponse.Data
-	30, // 25: devbox.v1.HttpResponse.trailer:type_name -> devbox.v1.HttpResponse.Trailer
-	31, // 26: devbox.v1.HttpResponse.upgrade_data:type_name -> devbox.v1.HttpResponse.UpgradeData
-	0,  // 27: devbox.v1.TunnelHeader.MetaEntry.value:type_name -> devbox.v1.MetadataValues
-	0,  // 28: devbox.v1.TunnelTrailer.MetaEntry.value:type_name -> devbox.v1.MetadataValues
-	0,  // 29: devbox.v1.TunnelRequestInfo.MetaEntry.value:type_name -> devbox.v1.MetadataValues
-	0,  // 30: devbox.v1.HttpRequestLine.HeaderEntry.value:type_name -> devbox.v1.MetadataValues
-	0,  // 31: devbox.v1.HttpRequestLine.QueryEntry.value:type_name -> devbox.v1.MetadataValues
-	0,  // 32: devbox.v1.HttpResponseLine.HeaderEntry.value:type_name -> devbox.v1.MetadataValues
-	14, // 33: devbox.v1.HttpRequest.Header.request:type_name -> devbox.v1.HttpRequestLine
-	32, // 34: devbox.v1.HttpRequest.Header.extra:type_name -> google.protobuf.Any
-	15, // 35: devbox.v1.HttpResponse.Header.response:type_name -> devbox.v1.HttpResponseLine
-	33, // 36: devbox.v1.Gateway.CreateInstance:input_type -> devbox.v1.CreateInstanceRequest
-	34, // 37: devbox.v1.Gateway.StartFromSnapshot:input_type -> devbox.v1.StartFromSnapshotRequest
-	35, // 38: devbox.v1.Gateway.CancelInstance:input_type -> devbox.v1.InstanceActionRequest
-	35, // 39: devbox.v1.Gateway.SuspendInstance:input_type -> devbox.v1.InstanceActionRequest
-	35, // 40: devbox.v1.Gateway.ResumeInstance:input_type -> devbox.v1.InstanceActionRequest
-	36, // 41: devbox.v1.Gateway.SnapshotInstance:input_type -> devbox.v1.SnapshotInstanceRequest
-	37, // 42: devbox.v1.Gateway.DeleteSnapshot:input_type -> devbox.v1.DeleteSnapshotRequest
-	38, // 43: devbox.v1.Gateway.SetAgentBilling:input_type -> devbox.v1.SetAgentBillingRequest
-	39, // 44: devbox.v1.Gateway.CreateThread:input_type -> devbox.v1.CreateThreadRequest
-	40, // 45: devbox.v1.Gateway.ListThreads:input_type -> devbox.v1.ListThreadsRequest
-	41, // 46: devbox.v1.Gateway.ImportThread:input_type -> devbox.v1.ImportThreadRequest
-	42, // 47: devbox.v1.Gateway.SeedAgentSession:input_type -> devbox.v1.SeedAgentSessionRequest
-	43, // 48: devbox.v1.Gateway.ResumeThread:input_type -> devbox.v1.ResumeThreadRequest
-	44, // 49: devbox.v1.Gateway.CloseThread:input_type -> devbox.v1.ThreadActionRequest
-	44, // 50: devbox.v1.Gateway.DeleteThread:input_type -> devbox.v1.ThreadActionRequest
-	45, // 51: devbox.v1.Gateway.ForkThread:input_type -> devbox.v1.ForkThreadRequest
-	46, // 52: devbox.v1.Gateway.Prompt:input_type -> devbox.v1.PromptRequest
-	47, // 53: devbox.v1.Gateway.CancelPrompt:input_type -> devbox.v1.CancelPromptRequest
-	48, // 54: devbox.v1.Gateway.UpdateQueuedPrompt:input_type -> devbox.v1.UpdateQueuedPromptRequest
-	49, // 55: devbox.v1.Gateway.SetThreadConfigOption:input_type -> devbox.v1.SetThreadConfigOptionRequest
-	50, // 56: devbox.v1.Gateway.RespondInteraction:input_type -> devbox.v1.RespondInteractionRequest
-	51, // 57: devbox.v1.Gateway.ListCommands:input_type -> devbox.v1.ListCommandsRequest
-	52, // 58: devbox.v1.Gateway.GetTimeline:input_type -> devbox.v1.GetTimelineRequest
-	53, // 59: devbox.v1.Gateway.GetSessions:input_type -> devbox.v1.GetSessionsRequest
-	54, // 60: devbox.v1.Gateway.SetInstanceLeases:input_type -> devbox.v1.SetInstanceLeasesRequest
-	55, // 61: devbox.v1.Gateway.AddRepository:input_type -> devbox.v1.AddRepositoryRequest
-	56, // 62: devbox.v1.Gateway.ListRepositories:input_type -> devbox.v1.ListRepositoriesRequest
-	57, // 63: devbox.v1.Gateway.ListFiles:input_type -> devbox.v1.ListFilesRequest
-	58, // 64: devbox.v1.Gateway.ReadFile:input_type -> devbox.v1.ReadFileRequest
-	59, // 65: devbox.v1.Gateway.WriteFile:input_type -> devbox.v1.WriteFileRequest
-	60, // 66: devbox.v1.Gateway.GetChanges:input_type -> devbox.v1.GetChangesRequest
-	61, // 67: devbox.v1.Gateway.PreparePullRequest:input_type -> devbox.v1.PreparePullRequestRequest
-	62, // 68: devbox.v1.Gateway.OpenStream:input_type -> devbox.v1.OpenStreamRequest
-	63, // 69: devbox.v1.Gateway.InvalidateAllowlist:input_type -> devbox.v1.InvalidateAllowlistRequest
-	16, // 70: devbox.v1.Gateway.ProxyStream:input_type -> devbox.v1.HttpRequest
-	10, // 71: devbox.v1.Tunnel.Connect:input_type -> devbox.v1.TunnelConnectRequest
-	64, // 72: devbox.v1.Gateway.CreateInstance:output_type -> devbox.v1.CreateInstanceResponse
-	64, // 73: devbox.v1.Gateway.StartFromSnapshot:output_type -> devbox.v1.CreateInstanceResponse
-	65, // 74: devbox.v1.Gateway.CancelInstance:output_type -> devbox.v1.InstanceActionResponse
-	65, // 75: devbox.v1.Gateway.SuspendInstance:output_type -> devbox.v1.InstanceActionResponse
-	65, // 76: devbox.v1.Gateway.ResumeInstance:output_type -> devbox.v1.InstanceActionResponse
-	66, // 77: devbox.v1.Gateway.SnapshotInstance:output_type -> devbox.v1.SnapshotInstanceResponse
-	67, // 78: devbox.v1.Gateway.DeleteSnapshot:output_type -> devbox.v1.DeleteSnapshotResponse
-	68, // 79: devbox.v1.Gateway.SetAgentBilling:output_type -> devbox.v1.SetAgentBillingResponse
-	69, // 80: devbox.v1.Gateway.CreateThread:output_type -> devbox.v1.ThreadResponse
-	70, // 81: devbox.v1.Gateway.ListThreads:output_type -> devbox.v1.ListThreadsResponse
-	69, // 82: devbox.v1.Gateway.ImportThread:output_type -> devbox.v1.ThreadResponse
-	71, // 83: devbox.v1.Gateway.SeedAgentSession:output_type -> devbox.v1.SeedAgentSessionResponse
-	69, // 84: devbox.v1.Gateway.ResumeThread:output_type -> devbox.v1.ThreadResponse
-	69, // 85: devbox.v1.Gateway.CloseThread:output_type -> devbox.v1.ThreadResponse
-	72, // 86: devbox.v1.Gateway.DeleteThread:output_type -> devbox.v1.DeleteThreadResponse
-	69, // 87: devbox.v1.Gateway.ForkThread:output_type -> devbox.v1.ThreadResponse
-	73, // 88: devbox.v1.Gateway.Prompt:output_type -> devbox.v1.PromptResponse
-	74, // 89: devbox.v1.Gateway.CancelPrompt:output_type -> devbox.v1.CancelPromptResponse
-	75, // 90: devbox.v1.Gateway.UpdateQueuedPrompt:output_type -> devbox.v1.UpdateQueuedPromptResponse
-	76, // 91: devbox.v1.Gateway.SetThreadConfigOption:output_type -> devbox.v1.SetThreadConfigOptionResponse
-	77, // 92: devbox.v1.Gateway.RespondInteraction:output_type -> devbox.v1.RespondInteractionResponse
-	78, // 93: devbox.v1.Gateway.ListCommands:output_type -> devbox.v1.ListCommandsResponse
-	79, // 94: devbox.v1.Gateway.GetTimeline:output_type -> devbox.v1.GetTimelineResponse
-	80, // 95: devbox.v1.Gateway.GetSessions:output_type -> devbox.v1.GetSessionsResponse
-	81, // 96: devbox.v1.Gateway.SetInstanceLeases:output_type -> devbox.v1.SetInstanceLeasesResponse
-	82, // 97: devbox.v1.Gateway.AddRepository:output_type -> devbox.v1.AddRepositoryResponse
-	83, // 98: devbox.v1.Gateway.ListRepositories:output_type -> devbox.v1.ListRepositoriesResponse
-	84, // 99: devbox.v1.Gateway.ListFiles:output_type -> devbox.v1.ListFilesResponse
-	85, // 100: devbox.v1.Gateway.ReadFile:output_type -> devbox.v1.ReadFileResponse
-	86, // 101: devbox.v1.Gateway.WriteFile:output_type -> devbox.v1.WriteFileResponse
-	87, // 102: devbox.v1.Gateway.GetChanges:output_type -> devbox.v1.GetChangesResponse
-	88, // 103: devbox.v1.Gateway.PreparePullRequest:output_type -> devbox.v1.PreparePullRequestResponse
-	89, // 104: devbox.v1.Gateway.OpenStream:output_type -> devbox.v1.OpenStreamResponse
-	90, // 105: devbox.v1.Gateway.InvalidateAllowlist:output_type -> devbox.v1.InvalidateAllowlistResponse
-	17, // 106: devbox.v1.Gateway.ProxyStream:output_type -> devbox.v1.HttpResponse
-	13, // 107: devbox.v1.Tunnel.Connect:output_type -> devbox.v1.TunnelConnectResponse
-	72, // [72:108] is the sub-list for method output_type
-	36, // [36:72] is the sub-list for method input_type
-	36, // [36:36] is the sub-list for extension type_name
-	36, // [36:36] is the sub-list for extension extendee
-	0,  // [0:36] is the sub-list for field type_name
+	33, // 13: devbox.v1.TunnelRequestInfo.timeout:type_name -> google.protobuf.Duration
+	11, // 14: devbox.v1.TunnelConnectResponse.request_info:type_name -> devbox.v1.TunnelRequestInfo
+	6,  // 15: devbox.v1.TunnelConnectResponse.message:type_name -> devbox.v1.TunnelMessage
+	12, // 16: devbox.v1.TunnelConnectResponse.close_send:type_name -> devbox.v1.TunnelCloseSend
+	21, // 17: devbox.v1.HttpRequestLine.header:type_name -> devbox.v1.HttpRequestLine.HeaderEntry
+	22, // 18: devbox.v1.HttpRequestLine.query:type_name -> devbox.v1.HttpRequestLine.QueryEntry
+	23, // 19: devbox.v1.HttpResponseLine.header:type_name -> devbox.v1.HttpResponseLine.HeaderEntry
+	24, // 20: devbox.v1.HttpRequest.header:type_name -> devbox.v1.HttpRequest.Header
+	25, // 21: devbox.v1.HttpRequest.data:type_name -> devbox.v1.HttpRequest.Data
+	26, // 22: devbox.v1.HttpRequest.trailer:type_name -> devbox.v1.HttpRequest.Trailer
+	27, // 23: devbox.v1.HttpRequest.upgrade_data:type_name -> devbox.v1.HttpRequest.UpgradeData
+	28, // 24: devbox.v1.HttpResponse.header:type_name -> devbox.v1.HttpResponse.Header
+	29, // 25: devbox.v1.HttpResponse.data:type_name -> devbox.v1.HttpResponse.Data
+	30, // 26: devbox.v1.HttpResponse.trailer:type_name -> devbox.v1.HttpResponse.Trailer
+	31, // 27: devbox.v1.HttpResponse.upgrade_data:type_name -> devbox.v1.HttpResponse.UpgradeData
+	0,  // 28: devbox.v1.TunnelHeader.MetaEntry.value:type_name -> devbox.v1.MetadataValues
+	0,  // 29: devbox.v1.TunnelTrailer.MetaEntry.value:type_name -> devbox.v1.MetadataValues
+	0,  // 30: devbox.v1.TunnelRequestInfo.MetaEntry.value:type_name -> devbox.v1.MetadataValues
+	0,  // 31: devbox.v1.HttpRequestLine.HeaderEntry.value:type_name -> devbox.v1.MetadataValues
+	0,  // 32: devbox.v1.HttpRequestLine.QueryEntry.value:type_name -> devbox.v1.MetadataValues
+	0,  // 33: devbox.v1.HttpResponseLine.HeaderEntry.value:type_name -> devbox.v1.MetadataValues
+	14, // 34: devbox.v1.HttpRequest.Header.request:type_name -> devbox.v1.HttpRequestLine
+	32, // 35: devbox.v1.HttpRequest.Header.extra:type_name -> google.protobuf.Any
+	15, // 36: devbox.v1.HttpResponse.Header.response:type_name -> devbox.v1.HttpResponseLine
+	34, // 37: devbox.v1.Gateway.CreateInstance:input_type -> devbox.v1.CreateInstanceRequest
+	35, // 38: devbox.v1.Gateway.StartFromSnapshot:input_type -> devbox.v1.StartFromSnapshotRequest
+	36, // 39: devbox.v1.Gateway.CancelInstance:input_type -> devbox.v1.InstanceActionRequest
+	36, // 40: devbox.v1.Gateway.SuspendInstance:input_type -> devbox.v1.InstanceActionRequest
+	36, // 41: devbox.v1.Gateway.ResumeInstance:input_type -> devbox.v1.InstanceActionRequest
+	37, // 42: devbox.v1.Gateway.SnapshotInstance:input_type -> devbox.v1.SnapshotInstanceRequest
+	38, // 43: devbox.v1.Gateway.DeleteSnapshot:input_type -> devbox.v1.DeleteSnapshotRequest
+	39, // 44: devbox.v1.Gateway.SetAgentBilling:input_type -> devbox.v1.SetAgentBillingRequest
+	40, // 45: devbox.v1.Gateway.CreateThread:input_type -> devbox.v1.CreateThreadRequest
+	41, // 46: devbox.v1.Gateway.ListThreads:input_type -> devbox.v1.ListThreadsRequest
+	42, // 47: devbox.v1.Gateway.ImportThread:input_type -> devbox.v1.ImportThreadRequest
+	43, // 48: devbox.v1.Gateway.SeedAgentSession:input_type -> devbox.v1.SeedAgentSessionRequest
+	44, // 49: devbox.v1.Gateway.ResumeThread:input_type -> devbox.v1.ResumeThreadRequest
+	45, // 50: devbox.v1.Gateway.CloseThread:input_type -> devbox.v1.ThreadActionRequest
+	45, // 51: devbox.v1.Gateway.DeleteThread:input_type -> devbox.v1.ThreadActionRequest
+	46, // 52: devbox.v1.Gateway.ForkThread:input_type -> devbox.v1.ForkThreadRequest
+	47, // 53: devbox.v1.Gateway.Prompt:input_type -> devbox.v1.PromptRequest
+	48, // 54: devbox.v1.Gateway.CancelPrompt:input_type -> devbox.v1.CancelPromptRequest
+	49, // 55: devbox.v1.Gateway.UpdateQueuedPrompt:input_type -> devbox.v1.UpdateQueuedPromptRequest
+	50, // 56: devbox.v1.Gateway.SetThreadConfigOption:input_type -> devbox.v1.SetThreadConfigOptionRequest
+	51, // 57: devbox.v1.Gateway.RespondInteraction:input_type -> devbox.v1.RespondInteractionRequest
+	52, // 58: devbox.v1.Gateway.ListCommands:input_type -> devbox.v1.ListCommandsRequest
+	53, // 59: devbox.v1.Gateway.GetTimeline:input_type -> devbox.v1.GetTimelineRequest
+	54, // 60: devbox.v1.Gateway.GetSessions:input_type -> devbox.v1.GetSessionsRequest
+	55, // 61: devbox.v1.Gateway.SetInstanceLeases:input_type -> devbox.v1.SetInstanceLeasesRequest
+	56, // 62: devbox.v1.Gateway.AddRepository:input_type -> devbox.v1.AddRepositoryRequest
+	57, // 63: devbox.v1.Gateway.ListRepositories:input_type -> devbox.v1.ListRepositoriesRequest
+	58, // 64: devbox.v1.Gateway.ListFiles:input_type -> devbox.v1.ListFilesRequest
+	59, // 65: devbox.v1.Gateway.ReadFile:input_type -> devbox.v1.ReadFileRequest
+	60, // 66: devbox.v1.Gateway.WriteFile:input_type -> devbox.v1.WriteFileRequest
+	61, // 67: devbox.v1.Gateway.GetChanges:input_type -> devbox.v1.GetChangesRequest
+	62, // 68: devbox.v1.Gateway.PreparePullRequest:input_type -> devbox.v1.PreparePullRequestRequest
+	63, // 69: devbox.v1.Gateway.OpenStream:input_type -> devbox.v1.OpenStreamRequest
+	64, // 70: devbox.v1.Gateway.InvalidateAllowlist:input_type -> devbox.v1.InvalidateAllowlistRequest
+	16, // 71: devbox.v1.Gateway.ProxyStream:input_type -> devbox.v1.HttpRequest
+	10, // 72: devbox.v1.Tunnel.Connect:input_type -> devbox.v1.TunnelConnectRequest
+	65, // 73: devbox.v1.Gateway.CreateInstance:output_type -> devbox.v1.CreateInstanceResponse
+	65, // 74: devbox.v1.Gateway.StartFromSnapshot:output_type -> devbox.v1.CreateInstanceResponse
+	66, // 75: devbox.v1.Gateway.CancelInstance:output_type -> devbox.v1.InstanceActionResponse
+	66, // 76: devbox.v1.Gateway.SuspendInstance:output_type -> devbox.v1.InstanceActionResponse
+	66, // 77: devbox.v1.Gateway.ResumeInstance:output_type -> devbox.v1.InstanceActionResponse
+	67, // 78: devbox.v1.Gateway.SnapshotInstance:output_type -> devbox.v1.SnapshotInstanceResponse
+	68, // 79: devbox.v1.Gateway.DeleteSnapshot:output_type -> devbox.v1.DeleteSnapshotResponse
+	69, // 80: devbox.v1.Gateway.SetAgentBilling:output_type -> devbox.v1.SetAgentBillingResponse
+	70, // 81: devbox.v1.Gateway.CreateThread:output_type -> devbox.v1.ThreadResponse
+	71, // 82: devbox.v1.Gateway.ListThreads:output_type -> devbox.v1.ListThreadsResponse
+	70, // 83: devbox.v1.Gateway.ImportThread:output_type -> devbox.v1.ThreadResponse
+	72, // 84: devbox.v1.Gateway.SeedAgentSession:output_type -> devbox.v1.SeedAgentSessionResponse
+	70, // 85: devbox.v1.Gateway.ResumeThread:output_type -> devbox.v1.ThreadResponse
+	70, // 86: devbox.v1.Gateway.CloseThread:output_type -> devbox.v1.ThreadResponse
+	73, // 87: devbox.v1.Gateway.DeleteThread:output_type -> devbox.v1.DeleteThreadResponse
+	70, // 88: devbox.v1.Gateway.ForkThread:output_type -> devbox.v1.ThreadResponse
+	74, // 89: devbox.v1.Gateway.Prompt:output_type -> devbox.v1.PromptResponse
+	75, // 90: devbox.v1.Gateway.CancelPrompt:output_type -> devbox.v1.CancelPromptResponse
+	76, // 91: devbox.v1.Gateway.UpdateQueuedPrompt:output_type -> devbox.v1.UpdateQueuedPromptResponse
+	77, // 92: devbox.v1.Gateway.SetThreadConfigOption:output_type -> devbox.v1.SetThreadConfigOptionResponse
+	78, // 93: devbox.v1.Gateway.RespondInteraction:output_type -> devbox.v1.RespondInteractionResponse
+	79, // 94: devbox.v1.Gateway.ListCommands:output_type -> devbox.v1.ListCommandsResponse
+	80, // 95: devbox.v1.Gateway.GetTimeline:output_type -> devbox.v1.GetTimelineResponse
+	81, // 96: devbox.v1.Gateway.GetSessions:output_type -> devbox.v1.GetSessionsResponse
+	82, // 97: devbox.v1.Gateway.SetInstanceLeases:output_type -> devbox.v1.SetInstanceLeasesResponse
+	83, // 98: devbox.v1.Gateway.AddRepository:output_type -> devbox.v1.AddRepositoryResponse
+	84, // 99: devbox.v1.Gateway.ListRepositories:output_type -> devbox.v1.ListRepositoriesResponse
+	85, // 100: devbox.v1.Gateway.ListFiles:output_type -> devbox.v1.ListFilesResponse
+	86, // 101: devbox.v1.Gateway.ReadFile:output_type -> devbox.v1.ReadFileResponse
+	87, // 102: devbox.v1.Gateway.WriteFile:output_type -> devbox.v1.WriteFileResponse
+	88, // 103: devbox.v1.Gateway.GetChanges:output_type -> devbox.v1.GetChangesResponse
+	89, // 104: devbox.v1.Gateway.PreparePullRequest:output_type -> devbox.v1.PreparePullRequestResponse
+	90, // 105: devbox.v1.Gateway.OpenStream:output_type -> devbox.v1.OpenStreamResponse
+	91, // 106: devbox.v1.Gateway.InvalidateAllowlist:output_type -> devbox.v1.InvalidateAllowlistResponse
+	17, // 107: devbox.v1.Gateway.ProxyStream:output_type -> devbox.v1.HttpResponse
+	13, // 108: devbox.v1.Tunnel.Connect:output_type -> devbox.v1.TunnelConnectResponse
+	73, // [73:109] is the sub-list for method output_type
+	37, // [37:73] is the sub-list for method input_type
+	37, // [37:37] is the sub-list for extension type_name
+	37, // [37:37] is the sub-list for extension extendee
+	0,  // [0:37] is the sub-list for field type_name
 }
 
 func init() { file_devbox_v1_gateway_proto_init() }

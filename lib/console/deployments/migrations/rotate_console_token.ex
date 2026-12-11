@@ -78,7 +78,7 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
   end
 
   # runs everything that has to succeed before the old tokens can go
-  defp rotate(%AccessToken{token: token} = fresh, target, opts) do
+  defp rotate(%AccessToken{plain_token: token} = fresh, target, opts) do
     with {:ok, _} <- write_secret(target, token, fresh),
          {:ok, updated} <- update_service(target, token),
          {:ok, restarted} <- rollout(target, opts) do

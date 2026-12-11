@@ -10858,7 +10858,7 @@ type SiemSettings struct {
 type SiemSettingsAttributes struct {
 	// whether audit events are exported to the configured sinks
 	Enabled *bool `json:"enabled,omitempty"`
-	// the destinations audit events are exported to
+	// the destinations audit events are exported to.  This replaces the existing list, so omit it (or pass an empty list) to remove every sink
 	Sinks []*SiemSinkAttributes `json:"sinks,omitempty"`
 }
 

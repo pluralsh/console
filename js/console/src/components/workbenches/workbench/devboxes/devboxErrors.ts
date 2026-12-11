@@ -23,6 +23,11 @@ export const isUnsupportedError = (error: Nullable<ApolloError | Error>) =>
 export const isClusterOfflineError = (error: Nullable<ApolloError | Error>) =>
   devboxErrorCode(error) === 'CLUSTER_OFFLINE'
 
+// the box is waking (a cold resume can take minutes) and the call gave up
+// waiting: nothing failed, and the same call works once the box is running
+export const isInstanceStartingError = (error: Nullable<ApolloError | Error>) =>
+  devboxErrorCode(error) === 'INSTANCE_STARTING'
+
 export type DevboxThreadErrorAction = 'switchToProxy' | 'relink'
 
 export type DevboxThreadErrorInfo = {

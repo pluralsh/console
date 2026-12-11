@@ -322,6 +322,59 @@ func TestRunStopsWhenListingWorkersIsUnimplemented(t *testing.T) {
 	}
 }
 
+// After a device starts, Substrate's API has no endpoints for a while: the warmer must try the first pass again
+// soon, not a full interval later.
+func TestRunRetriesTheFirstPassSoonWhileSubstrateIsUnavailable(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := &fakeActors{listErr: status.Error(codes.Unavailable, "name resolver error: produced zero addresses")}
+	f.onList = func(n int) {
+		switch n {
+		case 3:
+			f.listErr = nil
+		case 4:
+			cancel()
+		}
+	}
+	w := newWarmer(f)
+	w.cfg.Interval = time.Hour
+	w.cfg.StartRetry = time.Millisecond
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the warmer waited for the interval instead of retrying the first pass")
+	}
+	if !w.seeded {
+		t.Fatal("warmer never completed its first pass")
+	}
+}
+
+// Once seeded, a failed pass waits for the next interval as before.
+func TestRunWaitsTheIntervalAfterAFailedPassOnceSeeded(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	f := &fakeActors{}
+	f.onList = func(n int) {
+		if n == 1 {
+			f.listErr = status.Error(codes.Unavailable, "gone")
+		}
+	}
+	w := newWarmer(f)
+	w.cfg.Interval = time.Hour
+	w.cfg.StartRetry = time.Millisecond
+	if err := w.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.lists != 1 {
+		t.Fatalf("listed workers %d times, want 1: a seeded warmer waits the interval", f.lists)
+	}
+}
+
 // The operator grants the gateway global viewer after deploying it, so the first passes of a fresh install are
 // denied; the warmer must keep going until the grant lands.
 func TestRunRetriesWithoutPermissionToListWorkers(t *testing.T) {

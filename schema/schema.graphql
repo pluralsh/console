@@ -9512,7 +9512,7 @@ input SiemSettingsAttributes {
   "whether audit events are exported to the configured sinks"
   enabled: Boolean
 
-  "the destinations audit events are exported to"
+  "the destinations audit events are exported to.  This replaces the existing list, so omit it (or pass an empty list) to remove every sink"
   sinks: [SiemSinkAttributes]
 }
 
