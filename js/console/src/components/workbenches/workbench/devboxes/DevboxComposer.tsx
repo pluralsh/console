@@ -109,7 +109,9 @@ type ComposerDraft = { text: string; files: File[] }
 // the composer; the draft has to outlive that or Back to session starts empty
 const composerDrafts = new Map<string, ComposerDraft>()
 
-function persistComposerDraft(key: string, draft: ComposerDraft) {
+// also puts a prompt back for a composer about to mount, such as a queued
+// prompt that was cancelled
+export function persistComposerDraft(key: string, draft: ComposerDraft) {
   if (!draft.text && draft.files.length === 0) composerDrafts.delete(key)
   else composerDrafts.set(key, draft)
 }
