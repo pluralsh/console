@@ -174,13 +174,16 @@ jobs:
       - name: Extract version
         id: version
         run: echo "version=${GITHUB_REF_NAME#go/deployment-operator/v}" >> "$GITHUB_OUTPUT"
+      # release candidates (eg 1.2.3-rc) publish images, but never open a chart update
       - name: Authenticate
         id: plural
+        if: ${{ !contains(steps.version.outputs.version, '-') }}
         uses: pluralsh/setup-plural@v2
         with:
           consoleUrl: https://console.plrldemo.onplural.sh
           email: console@plural.sh # the email bound to your OIDC federated credential
       - name: Trigger deployment operator PR
+        if: ${{ !contains(steps.version.outputs.version, '-') }}
         uses: pluralsh/trigger-pull-request@v2
         with:
           url: https://console.plrldemo.onplural.sh
