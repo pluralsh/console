@@ -4,13 +4,18 @@ defmodule Console.Schema.FieldMove do
   `Console.Schema.EncryptedString` without ever re-encrypting them in place (older nodes would read the ciphertext as
   the value).
 
-  The old field stays as read-only legacy storage and callers keep using the old attribute name as the input.  A write
-  puts the value in the new field and clears the old one, but only if it actually changes the value, so reconciling
-  unchanged data never rewrites a record.  When attrs are copied from an existing record both keys are present, and a new
+  Callers keep using the old attribute name as the input.  A write puts the value in the new field, and, while
+  `@dual_write` is on, keeps the old field in step with it.  Older nodes only know the old field, so they must keep
+  reading the right value until every node is on the new code.  Once they're gone, a follow-up release turns dual
+  writing off (clearing the old field on write, and a backfill nulling the ones already stored).  A write only happens
+  if it actually changes the value, so reconciling unchanged data never rewrites a record.  When attrs are copied from an existing record both keys are present, and a new
   value under the old key wins over the copied new key, which only stands in when no value was given.
   """
 
-  @doc "rewrites `attrs` so a changed value lands in `new` (clearing `old`), and an unchanged one is dropped"
+  # Keep true until no node still reads the old fields, see above
+  @dual_write true
+
+  @doc "rewrites `attrs` so a changed value lands in `new` (and `old` too while dual writing), and an unchanged one is dropped"
   @spec route(map, atom, atom, term) :: map
   def route(%{} = attrs, old, new, current) do
     case {fetch(attrs, old), fetch(attrs, new)} do
@@ -27,8 +32,12 @@ defmodule Console.Schema.FieldMove do
 
     case val == current do
       true -> attrs
-      false -> put(attrs, new, val) |> put(old, nil)
+      false -> put(attrs, new, val) |> put(old, legacy_value(val))
     end
+  end
+
+  defp legacy_value(val) do
+    if @dual_write, do: val, else: nil
   end
 
   defp fetch(attrs, key) do

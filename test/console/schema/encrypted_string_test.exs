@@ -8,6 +8,12 @@ defmodule Console.Schema.EncryptedStringTest do
     raw
   end
 
+  # the stored value under an embed key, via jsonb so it's exactly what's at rest
+  defp stored(table, col, id, path) do
+    %{rows: [[val]]} = Ecto.Adapters.SQL.query!(Console.Repo, "select #{col} #> $2 from #{table} where id = $1", [Ecto.UUID.dump!(id), path])
+    val
+  end
+
   describe "schema configuration" do
     test "no schema field uses the non-embed-safe piazza type" do
       {:ok, mods} = :application.get_key(:console, :modules)
@@ -103,18 +109,19 @@ defmodule Console.Schema.EncryptedStringTest do
       Enum.each(stale, fn ctx -> set_raw("service_contexts", "secrets", ctx.id, plain_secrets([{"a", "pw-#{ctx.name}"}, {"b", "other"}])) end)
       {:ok, _} = untouched |> ServiceContext.changeset(%{secrets: [%{name: "x", value: "already"}]}) |> Console.Repo.update()
       before = raw("service_contexts", "secrets", untouched.id)
-      refute before =~ "already"
 
       result = Backfill.run(schemas: [ServiceContext], batch_size: 2)
       assert result[ServiceContext] == 5
 
       Enum.each(stale, fn ctx ->
-        refute raw("service_contexts", "secrets", ctx.id) =~ "pw-#{ctx.name}"
+        assert [%{"encrypted_value" => enc, "value" => legacy}, _] = stored("service_contexts", "secrets", ctx.id, [])
+        assert EncryptedString.encrypted?(enc) and enc != "pw-#{ctx.name}"
+        assert legacy == "pw-#{ctx.name}"
         # the effective value is unchanged, but now lives in the new field
         assert [first, second] = Console.Repo.get!(ServiceContext, ctx.id).secrets
         assert ServiceContext.Secret.value(first) == "pw-#{ctx.name}"
         assert ServiceContext.Secret.value(second) == "other"
-        assert first.value == nil and first.encrypted_value == "pw-#{ctx.name}"
+        assert first.value == "pw-#{ctx.name}" and first.encrypted_value == "pw-#{ctx.name}"
       end)
 
       # rows that were already encrypted, or have no embed, were never rewritten
@@ -132,16 +139,17 @@ defmodule Console.Schema.EncryptedStringTest do
 
       assert Backfill.run(schemas: [Service])[Service] == 1
 
-      raw = raw("services", "helm", svc.id)
-      refute raw =~ "top-secret-values"
-      assert raw =~ "encrypted_values"
+      # copied into the new field, encrypted at rest, while the legacy field is left for older nodes
+      enc = stored("services", "helm", svc.id, ["encrypted_values"])
+      assert EncryptedString.encrypted?(enc) and enc != "top-secret-values"
+      assert stored("services", "helm", svc.id, ["values"]) == "top-secret-values"
 
       helm = Console.Repo.get!(Service, svc.id).helm
       assert Service.Helm.values(helm) == Service.Helm.values(before)
-      assert helm.encrypted_values == "top-secret-values" and helm.values == nil
+      assert helm.encrypted_values == "top-secret-values" and helm.values == "top-secret-values"
       # set values are intentionally untouched for now
       assert [%{name: "k", value: "set-val"}] = helm.set
-      assert raw =~ "set-val"
+      assert raw("services", "helm", svc.id) =~ "set-val"
 
       assert Backfill.run(schemas: [Service])[Service] == 0
     end
@@ -238,10 +246,10 @@ defmodule Console.Schema.EncryptedStringTest do
 
     defp cs(model, attrs), do: Helm.changeset(model, attrs)
 
-    test "new values are written to the encrypted field and the legacy field is cleared" do
+    test "new values are dual written to the encrypted and legacy fields" do
       cs = cs(%Helm{values: "old"}, %{values: "new"})
       assert Ecto.Changeset.get_field(cs, :encrypted_values) == "new"
-      assert Ecto.Changeset.get_field(cs, :values) == nil
+      assert Ecto.Changeset.get_field(cs, :values) == "new"
       assert Helm.values(Ecto.Changeset.apply_changes(cs)) == "new"
     end
 
@@ -252,7 +260,9 @@ defmodule Console.Schema.EncryptedStringTest do
     end
 
     test "values can be cleared, including on a migrated row" do
-      assert Ecto.Changeset.get_field(cs(%Helm{encrypted_values: "x"}, %{values: nil}), :encrypted_values) == nil
+      cleared = cs(%Helm{values: "x", encrypted_values: "x"}, %{values: nil})
+      assert Ecto.Changeset.get_field(cleared, :encrypted_values) == nil
+      assert Ecto.Changeset.get_field(cleared, :values) == nil
       assert Helm.values(Ecto.Changeset.apply_changes(cs(%Helm{values: "x"}, %{values: nil}))) == nil
     end
 
@@ -269,16 +279,16 @@ defmodule Console.Schema.EncryptedStringTest do
       assert Helm.values(Ecto.Changeset.apply_changes(cs)) == "x"
     end
 
-    test "values persist to the new key encrypted, and never to the legacy one" do
+    test "values persist to the new key encrypted, and to the legacy one for older nodes" do
       svc = insert(:service)
       {:ok, _} = svc |> Service.changeset(%{helm: %{values: "persisted-secret", chart: "c", version: "1"}}) |> Console.Repo.update()
 
-      raw = raw("services", "helm", svc.id)
-      refute raw =~ "persisted-secret"
-      assert raw =~ "encrypted_values"
+      enc = stored("services", "helm", svc.id, ["encrypted_values"])
+      assert EncryptedString.encrypted?(enc) and enc != "persisted-secret"
+      assert stored("services", "helm", svc.id, ["values"]) == "persisted-secret"
 
       helm = Console.Repo.get!(Service, svc.id).helm
-      assert helm.values == nil
+      assert helm.values == "persisted-secret"
       assert Helm.values(helm) == "persisted-secret"
     end
   end
@@ -286,16 +296,15 @@ defmodule Console.Schema.EncryptedStringTest do
   describe "ServiceContext secrets" do
     alias Console.Schema.ServiceContext.Secret
 
-    test "values are written to the new field, encrypted, and never to the legacy one" do
+    test "values are written to the new field encrypted, and to the legacy one for older nodes" do
       ctx = insert(:service_context)
       {:ok, _} = ctx |> ServiceContext.changeset(%{secrets: [%{name: "tok", value: "ctx-secret"}]}) |> Console.Repo.update()
 
-      raw = raw("service_contexts", "secrets", ctx.id)
-      refute raw =~ "ctx-secret"
-      assert raw =~ "encrypted_value"
+      assert [%{"encrypted_value" => enc, "value" => "ctx-secret"}] = stored("service_contexts", "secrets", ctx.id, [])
+      assert EncryptedString.encrypted?(enc) and enc != "ctx-secret"
 
       assert [secret] = Console.Repo.get!(ServiceContext, ctx.id).secrets
-      assert secret.value == nil
+      assert secret.value == "ctx-secret"
       assert Secret.value(secret) == "ctx-secret"
     end
 

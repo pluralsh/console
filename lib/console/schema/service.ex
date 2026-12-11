@@ -53,9 +53,9 @@ defmodule Console.Schema.Service do
     alias Console.Schema.{NamespacedName, Service.Git}
 
     embedded_schema do
-      # Legacy storage for the values, kept readable (and written by older nodes) while services move to
-      # `encrypted_values`.  `Piazza.Ecto.EncryptedString` is deliberately retained: swapping this field's type in place
-      # would make older nodes read ciphertext as the helm values.  Always read through `values/1`.
+      # Legacy storage for the values, still written alongside `encrypted_values` (see `Console.Schema.FieldMove`) so
+      # older nodes keep reading the right values.  `Piazza.Ecto.EncryptedString` is deliberately retained: swapping this
+      # field's type in place would make them read ciphertext as the helm values.  Always read through `values/1`.
       field :values,               Piazza.Ecto.EncryptedString
       field :encrypted_values,     Console.Schema.EncryptedString
       field :chart,                :string
@@ -91,11 +91,12 @@ defmodule Console.Schema.Service do
     def values(%__MODULE__{values: vals}), do: vals
     def values(_), do: nil
 
-    @doc "Sets the values in memory, in the field they're now written to"
-    def put_values(%__MODULE__{} = helm, vals), do: %{helm | values: nil, encrypted_values: vals}
+    @doc "Sets the values in memory, in every field they're written to"
+    def put_values(%__MODULE__{} = helm, vals), do: %{helm | values: vals, encrypted_values: vals}
 
     @doc "whether the raw json of a helm embed still keeps its values in the legacy field"
     def legacy?(%{} = raw) do
+      # values that were never copied into the encrypted field
       case {raw["values"], raw["encrypted_values"]} do
         {v, e} when is_binary(v) and v != "" and e in [nil, ""] -> true
         _ -> false
@@ -103,10 +104,10 @@ defmodule Console.Schema.Service do
     end
     def legacy?(_), do: false
 
-    @doc "moves legacy values into the encrypted field, without changing what `values/1` returns"
+    @doc "copies legacy values into the encrypted field, without changing what `values/1` returns"
     def migrate(%__MODULE__{} = helm) do
       case values(helm) do
-        vals when is_binary(vals) and vals != "" -> put_values(helm, vals)
+        vals when is_binary(vals) and vals != "" -> %{helm | encrypted_values: vals}
         _ -> helm
       end
     end

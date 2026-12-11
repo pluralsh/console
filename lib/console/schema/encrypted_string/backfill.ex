@@ -12,9 +12,10 @@ defmodule Console.Schema.EncryptedString.Backfill do
     * a row is only written if it holds a plaintext secret, and then exactly once, covering all of its stale columns
     * rows that are already encrypted are never written
 
-  Embeds can also opt in to moving data written under a retired field by exporting `legacy?/1` (given the raw json) and
-  `migrate/1` (given the loaded embed).  `Console.Schema.Service.Helm` does this for its values, which are stored in a new
-  encrypted field rather than re-encrypted in place so that older nodes never read ciphertext as the helm values.
+  Embeds can also opt in to copying data from a legacy field into a new encrypted one by exporting `legacy?/1` (given
+  the raw json) and `migrate/1` (given the loaded embed).  `Console.Schema.Service.Helm` and
+  `Console.Schema.ServiceContext.Secret` do this, writing to new fields rather than re-encrypting in place so older nodes
+  never read ciphertext as the value.  The legacy field is kept in step until a follow-up stops dual writing.
 
   A batch of stale rows is re-read under `FOR UPDATE` and re-checked before it's written, so a concurrent edit is never
   reverted.  It writes with `update_all`, so timestamps, callbacks and pubsub events are untouched, and it's idempotent.

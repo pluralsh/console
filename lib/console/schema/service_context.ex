@@ -8,8 +8,9 @@ defmodule Console.Schema.ServiceContext do
 
     embedded_schema do
       field :name, :string
-      # legacy storage, read only and still written by older nodes.  `Piazza.Ecto.EncryptedString` is retained on purpose,
-      # swapping it in place would make them read ciphertext as the secret.  Always read through `value/1`.
+      # legacy storage, still written alongside `encrypted_value` (see `Console.Schema.FieldMove`) so older nodes keep
+      # reading the right value.  `Piazza.Ecto.EncryptedString` is retained on purpose, swapping it in place would make
+      # them read ciphertext as the secret.  Always read through `value/1`.
       field :value, Piazza.Ecto.EncryptedString
       field :encrypted_value, Console.Schema.EncryptedString
     end
@@ -29,11 +30,11 @@ defmodule Console.Schema.ServiceContext do
     end
     def legacy?(_), do: false
 
-    @doc "moves legacy values into the encrypted field, without changing what `value/1` returns"
+    @doc "copies legacy values into the encrypted field, without changing what `value/1` returns"
     def migrate(list) when is_list(list), do: Enum.map(list, &migrate/1)
     def migrate(%__MODULE__{} = secret) do
       case value(secret) do
-        v when is_binary(v) and v != "" -> %{secret | value: nil, encrypted_value: v}
+        v when is_binary(v) and v != "" -> %{secret | encrypted_value: v}
         _ -> secret
       end
     end
