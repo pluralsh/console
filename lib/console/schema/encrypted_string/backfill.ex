@@ -8,7 +8,7 @@ defmodule Console.Schema.EncryptedString.Backfill do
   batched by primary key, and rows that are already encrypted are never rewritten.  It writes with `update_all`, so
   timestamps, callbacks and pubsub events are untouched.
   """
-  import Ecto.Query
+  import Ecto.Query, warn: false
   require Logger
   alias Console.Repo
   alias Console.Schema.EncryptedString
@@ -62,26 +62,38 @@ defmodule Console.Schema.EncryptedString.Backfill do
   defp backfill({schema, col, paths}, batch), do: backfill(schema, col, paths, batch, nil, 0)
 
   defp backfill(schema, col, paths, batch, last, count) do
-    q = from(r in schema, order_by: r.id, limit: ^batch, select: {r.id, type(fragment("to_jsonb(?)", field(r, ^col)), :map)})
+    q = from(r in schema, order_by: r.id, limit: ^batch, select: {r.id, fragment("to_jsonb(?)", field(r, ^col))})
     q = if last, do: from(r in q, where: r.id > ^last), else: q
 
     case Repo.all(q) do
       [] -> count
       rows ->
         stale = for {id, raw} <- rows, plaintext?(raw, paths), do: id
-        rewrite(schema, col, stale)
-        backfill(schema, col, paths, batch, rows |> List.last() |> elem(0), count + length(stale))
+        rewritten = rewrite(schema, col, paths, stale)
+        backfill(schema, col, paths, batch, rows |> List.last() |> elem(0), count + rewritten)
     end
   end
 
-  defp rewrite(_, _, []), do: :ok
-  defp rewrite(schema, col, ids) do
-    from(r in schema, where: r.id in ^ids, select: {r.id, field(r, ^col)})
-    |> Repo.all()
-    |> Enum.each(fn {id, value} ->
-      from(r in schema, where: r.id == ^id)
-      |> Repo.update_all(set: [{col, value}])
+  # Each row is re-read under a row lock and re-checked before it's written.  The column is rewritten wholesale, so
+  # without the lock a concurrent edit between the batch scan and the write would be silently reverted, and a row
+  # that was encrypted or deleted in the meantime is skipped.
+  defp rewrite(schema, col, paths, ids) do
+    Enum.count(ids, fn id ->
+      {:ok, rewritten?} = Repo.transaction(fn ->
+        from(r in schema, where: r.id == ^id, lock: "FOR UPDATE", select: {fragment("to_jsonb(?)", field(r, ^col)), field(r, ^col)})
+        |> Repo.one()
+        |> case do
+          {raw, value} -> plaintext?(raw, paths) && write(schema, id, col, value)
+          nil -> false
+        end
+      end)
+      rewritten?
     end)
+  end
+
+  defp write(schema, id, col, value) do
+    {1, _} = from(r in schema, where: r.id == ^id) |> Repo.update_all(set: [{col, value}])
+    true
   end
 
   @doc "whether the raw (unloaded) json of an embed holds an unencrypted secret at any of the paths"
