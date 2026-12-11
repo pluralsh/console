@@ -319,7 +319,6 @@ const WrapperSC = styled.div(({ theme }) => ({
   // fixed width: a full-width main view (eg a load error) can't squeeze it
   flexShrink: 0,
   height: '100%',
-  flexShrink: 0,
   minHeight: 0,
   overflow: 'hidden',
   // the drag handle sits on the right edge

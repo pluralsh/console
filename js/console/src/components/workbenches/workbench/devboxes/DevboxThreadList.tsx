@@ -11,7 +11,6 @@ import {
   ListBoxItem,
   Modal,
   PlayFilledIcon,
-  Tooltip,
   TrashCanIcon,
   WarningIcon,
 } from '@pluralsh/design-system'
