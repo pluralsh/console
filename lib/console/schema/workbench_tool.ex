@@ -3,7 +3,7 @@ defmodule Console.Schema.WorkbenchTool do
   alias Console.Schema.{Project, PolicyBinding, User, McpServer, ScmConnection, CloudConnection, WorkbenchOauthClient, HelmRepository, OCIAuth}
   alias Console.Schema.DeploymentSettings.OauthToken, as: TokenExchange
   alias Console.Deployments.Policies.Rbac
-  alias Piazza.Ecto.EncryptedString
+  alias Console.Schema.EncryptedString
   import Console.Deployments.Git.Utils, only: [validate_private_key: 2]
 
   defenum Tool,

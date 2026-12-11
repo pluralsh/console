@@ -1,6 +1,6 @@
 defmodule Console.Schema.ChatConnection do
   use Console.Schema.Base
-  alias Piazza.Ecto.EncryptedString
+  alias Console.Schema.EncryptedString
   alias Console.Deployments.Policies.Rbac
   alias Console.Schema.{PolicyBinding, User, WorkbenchTool}
   alias Console.Schema.WorkbenchTool.{Configuration, Configuration.SlackConnection, Configuration.TeamsConnection}

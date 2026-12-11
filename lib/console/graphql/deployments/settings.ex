@@ -9,6 +9,7 @@ defmodule Console.GraphQl.Deployments.Settings do
   ecto_enum :vector_store, DeploymentSettings.VectorStore
   ecto_enum :open_ai_method, DeploymentSettings.OpenAIMethod
   ecto_enum :bedrock_endpoint, DeploymentSettings.BedrockEndpoint
+  ecto_enum :siem_provider, DeploymentSettings.SiemProvider
   ecto_enum :provider, CloudConnection.Provider
 
   @bedrock_model_id_doc "AWS Bedrock model or inference profile identifier. Use a foundation model ID (e.g. anthropic.claude-3-5-sonnet-20241022-v2:0) or a regional inference profile ID with three dot-separated segments (e.g. us.anthropic.claude-3-5-sonnet-20241022-v2:0, global.anthropic.claude-haiku-4-5-20251001-v1:0). Nexus registers the bare model ID for routing and auto-maps 3-part profile IDs to Bifrost aliases."
@@ -51,6 +52,7 @@ defmodule Console.GraphQl.Deployments.Settings do
       description: "connection details for a loki instance to use"
 
     field :logging, :logging_settings_attributes
+    field :siem, :siem_settings_attributes, description: "configuration for exporting audit events to SIEM providers"
     field :mgmt_repo, :string
 
     field :smtp, :smtp_settings_attributes,
@@ -112,6 +114,27 @@ defmodule Console.GraphQl.Deployments.Settings do
     field :elastic, :elasticsearch_connection_attributes
     field :opensearch, :opensearch_connection_attributes
     field :loki, :loki_logging_connection_attributes
+  end
+
+  input_object :siem_settings_attributes do
+    field :enabled, :boolean, description: "whether audit events are exported to the configured sinks"
+    field :sinks,   list_of(:siem_sink_attributes), description: "the destinations audit events are exported to"
+  end
+
+  input_object :siem_sink_attributes do
+    field :name,     non_null(:string), description: "a unique name for this sink"
+    field :provider, non_null(:siem_provider), description: "the SIEM provider this sink delivers to"
+    field :enabled,  :boolean, description: "whether to export to this sink, defaults to true"
+    field :splunk,   :splunk_sink_attributes, description: "configuration for a splunk http event collector, required for the splunk provider"
+  end
+
+  input_object :splunk_sink_attributes do
+    field :endpoint,    non_null(:string), description: "the base url of the HEC endpoint, eg https://splunk.example.com:8088"
+    field :token,       non_null(:string), description: "the HEC token events are authenticated with"
+    field :index,       :string, description: "the splunk index to write events to, defaults to the token's default index"
+    field :source,      :string, description: "the event source, defaults to plural"
+    field :source_type, :string, description: "the event source type, defaults to plural:audit"
+    field :host,        :string, description: "the host to attribute events to"
   end
 
   input_object :loki_logging_connection_attributes do
@@ -515,6 +538,8 @@ defmodule Console.GraphQl.Deployments.Settings do
     field :ai, :ai_settings, description: "settings for LLM provider clients"
     field :cost, :cost_settings, description: "settings for cost management"
 
+    field :siem, :siem_settings, description: "configuration for exporting audit events to SIEM providers"
+
     field :logging, :logging_settings,
       description: "settings for connections to log aggregation datastores"
 
@@ -831,6 +856,30 @@ defmodule Console.GraphQl.Deployments.Settings do
 
     field :loki, :loki_logging_connection,
       description: "configures a connection to grafana loki for logging"
+  end
+
+  @desc "Settings for exporting audit events to external SIEM providers"
+  object :siem_settings do
+    field :enabled, :boolean
+    field :sinks,   list_of(:siem_sink)
+  end
+
+  @desc "A SIEM destination audit events are exported to"
+  object :siem_sink do
+    field :id,       non_null(:id)
+    field :name,     non_null(:string)
+    field :provider, non_null(:siem_provider)
+    field :enabled,  :boolean
+    field :splunk,   :splunk_sink
+  end
+
+  @desc "A splunk http event collector, its token is write-only"
+  object :splunk_sink do
+    field :endpoint,    non_null(:string)
+    field :index,       :string
+    field :source,      :string
+    field :source_type, :string
+    field :host,        :string
   end
 
   object :loki_logging_connection do

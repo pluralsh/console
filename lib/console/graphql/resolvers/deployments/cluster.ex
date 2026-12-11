@@ -364,7 +364,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
   def add_cluster_audit(%{audits: audits}, %{context: %{current_user: user}}) do
     Enum.each(audits, fn audit ->
       Map.put(audit, :actor_id, user.id)
-      |> Console.Buffers.ClusterAudit.audit()
+      |> audit_cluster_request(user)
     end)
 
     {:ok, true}
@@ -372,9 +372,14 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
 
   def add_cluster_audit(%{audit: audit}, %{context: %{current_user: user}}) do
     Map.put(audit, :actor_id, user.id)
-    |> Console.Buffers.ClusterAudit.audit()
+    |> audit_cluster_request(user)
 
     {:ok, true}
+  end
+
+  defp audit_cluster_request(audit, user) do
+    Console.Siem.kas_request(user, audit)
+    Console.Buffers.ClusterAudit.audit(audit)
   end
 
   defp cluster_filters(query, args) do

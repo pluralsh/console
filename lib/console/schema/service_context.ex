@@ -8,7 +8,7 @@ defmodule Console.Schema.ServiceContext do
 
     embeds_many :secrets, Secret, on_replace: :delete do
       field :name,  :string
-      field :value, Piazza.Ecto.EncryptedString
+      field :value, Console.Schema.EncryptedString
     end
 
     belongs_to :project, Project

@@ -35,7 +35,7 @@ defmodule Console.Schema.Cluster do
     alias Console.Schema.NamespacedName
 
     embedded_schema do
-      field :raw, Piazza.Ecto.EncryptedString
+      field :raw, Console.Schema.EncryptedString
       embeds_one :secret_ref, NamespacedName, on_replace: :update
     end
 

@@ -180,6 +180,11 @@ type DeploymentSettingsSpec struct {
 	// +kubebuilder:validation:Optional
 	Logging *LoggingSettings `json:"logging,omitempty"`
 
+	// SIEM settings for exporting audit events to external SIEM providers
+	//
+	// +kubebuilder:validation:Optional
+	Siem *SiemSettings `json:"siem,omitempty"`
+
 	// Cost settings for managing Plural's cost management features
 	//
 	// +kubebuilder:validation:Optional
@@ -249,6 +254,113 @@ type LoggingSettings struct {
 	//
 	// +kubebuilder:validation:Optional
 	Loki *LokiConnection `json:"loki,omitempty"`
+}
+
+// SiemSettings configures exporting audit events (api write actions and cluster proxy requests) to SIEM providers.
+type SiemSettings struct {
+	// Enabled defines whether audit events are exported to the configured sinks.
+	//
+	// +kubebuilder:validation:Optional
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// Sinks are the destinations audit events are exported to, each delivering to one SIEM provider.
+	//
+	// +kubebuilder:validation:Optional
+	// +listType=map
+	// +listMapKey=name
+	Sinks []SiemSink `json:"sinks,omitempty"`
+}
+
+type SiemSink struct {
+	// Name uniquely identifies this sink.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9\-_.]{1,64}$`
+	Name string `json:"name"`
+
+	// Provider is the SIEM provider this sink delivers to.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Enum=SPLUNK
+	Provider console.SiemProvider `json:"provider"`
+
+	// Enabled defines whether events are exported to this sink, defaults to true.
+	//
+	// +kubebuilder:validation:Optional
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// Splunk configures a Splunk HTTP Event Collector, required for the SPLUNK provider.
+	//
+	// +kubebuilder:validation:Optional
+	Splunk *SplunkSink `json:"splunk,omitempty"`
+}
+
+type SplunkSink struct {
+	// Endpoint is the base url of the HTTP Event Collector, eg https://splunk.example.com:8088.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Pattern=`^https?://.+`
+	Endpoint string `json:"endpoint"`
+
+	// TokenSecretRef is a reference to a secret containing the HEC token events are authenticated with.
+	//
+	// +kubebuilder:validation:Required
+	TokenSecretRef corev1.SecretKeySelector `json:"tokenSecretRef"`
+
+	// Index is the splunk index to write events to, defaults to the token's default index.
+	//
+	// +kubebuilder:validation:Optional
+	Index *string `json:"index,omitempty"`
+
+	// Source is the event source, defaults to plural.
+	//
+	// +kubebuilder:validation:Optional
+	Source *string `json:"source,omitempty"`
+
+	// SourceType is the event source type, defaults to plural:audit.
+	//
+	// +kubebuilder:validation:Optional
+	SourceType *string `json:"sourceType,omitempty"`
+
+	// Host is the host to attribute events to.
+	//
+	// +kubebuilder:validation:Optional
+	Host *string `json:"host,omitempty"`
+}
+
+func (in *SiemSettings) Attributes(ctx context.Context, c client.Client, namespace string) (*console.SiemSettingsAttributes, error) {
+	attr := &console.SiemSettingsAttributes{Enabled: in.Enabled}
+	for _, sink := range in.Sinks {
+		sinkAttr, err := sink.Attributes(ctx, c, namespace)
+		if err != nil {
+			return nil, err
+		}
+		attr.Sinks = append(attr.Sinks, sinkAttr)
+	}
+	return attr, nil
+}
+
+func (in *SiemSink) Attributes(ctx context.Context, c client.Client, namespace string) (*console.SiemSinkAttributes, error) {
+	attr := &console.SiemSinkAttributes{
+		Name:     in.Name,
+		Provider: in.Provider,
+		Enabled:  in.Enabled,
+	}
+	if in.Splunk != nil {
+		token, err := utils.GetSecretKey(ctx, c, &in.Splunk.TokenSecretRef, namespace)
+		if err != nil {
+			return nil, err
+		}
+		attr.Splunk = &console.SplunkSinkAttributes{
+			Endpoint:   in.Splunk.Endpoint,
+			Token:      token,
+			Index:      in.Splunk.Index,
+			Source:     in.Splunk.Source,
+			SourceType: in.Splunk.SourceType,
+			Host:       in.Splunk.Host,
+		}
+	}
+	return attr, nil
 }
 
 type ElasticsearchConnection struct {

@@ -179,6 +179,13 @@ func (r *DeploymentSettingsReconciler) genDeploymentSettingsAttr(ctx context.Con
 		}
 		attr.Logging = logging
 	}
+	if settings.Spec.Siem != nil {
+		siem, err := settings.Spec.Siem.Attributes(ctx, r.Client, settings.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		attr.Siem = siem
+	}
 	if settings.Spec.Stacks != nil {
 		var jobSpec *console.GateJobAttributes
 		var err error

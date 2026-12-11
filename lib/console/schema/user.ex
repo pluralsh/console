@@ -37,7 +37,7 @@ defmodule Console.Schema.User do
 
     field :last_digest_at,   :utc_datetime_usec
 
-    field :signing_private_key, Piazza.Ecto.EncryptedString
+    field :signing_private_key, Console.Schema.EncryptedString
 
     has_many :assume_bindings, PolicyBinding,
       on_replace: :delete,

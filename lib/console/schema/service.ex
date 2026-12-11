@@ -53,7 +53,7 @@ defmodule Console.Schema.Service do
     alias Console.Schema.{NamespacedName, Service.Git}
 
     embedded_schema do
-      field :values,               Piazza.Ecto.EncryptedString
+      field :values,               Console.Schema.EncryptedString
       field :chart,                :string
       field :version,              :string
       field :release,              :string
@@ -73,7 +73,7 @@ defmodule Console.Schema.Service do
 
       embeds_many :set, HelmValue, on_replace: :delete do
         field :name, :string
-        field :value, Piazza.Ecto.EncryptedString
+        field :value, Console.Schema.EncryptedString
       end
 
       embeds_one :git,        Git, on_replace: :update
