@@ -26,6 +26,7 @@ import {
   findChange,
   useDevboxChanges,
 } from './devboxChanges'
+import { DevboxUnavailable } from './DevboxUnavailable'
 import { DevboxChangedFile } from './devboxWorkspaceApi'
 
 const DIFFSTAT_BOXES = 5
@@ -84,17 +85,17 @@ export function DevboxChangesViewer({
         ))}
       </ListSC>
     ) : (
-      <PaddedSC>
-        <CaptionP $color="text-xlight">No uncommitted changes.</CaptionP>
-      </PaddedSC>
+      <DevboxUnavailable
+        title="No changes yet"
+        message="Edits made by agents or in the terminal show up here."
+      />
     )
   else if (!selected)
     body = (
-      <PaddedSC>
-        <CaptionP $color="text-xlight">
-          This file no longer has uncommitted changes.
-        </CaptionP>
-      </PaddedSC>
+      <DevboxUnavailable
+        title="No changes in this file"
+        message="Its edits were committed or undone. Pick another file from the changes list."
+      />
     )
   else body = <FileDiffBody file={selected.file} />
 

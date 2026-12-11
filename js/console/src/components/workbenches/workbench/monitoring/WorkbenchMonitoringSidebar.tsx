@@ -1,6 +1,5 @@
 import {
   AddIcon,
-  Button,
   CheckIcon,
   CloseIcon,
   Flex,
@@ -9,7 +8,10 @@ import {
   SearchIcon,
   TrashCanIcon,
 } from '@pluralsh/design-system'
-import { WorkbenchEmptyText } from 'components/workbenches/common/WorkbenchEmptyState'
+import {
+  WorkbenchEmptyAddButton,
+  WorkbenchEmptyText,
+} from 'components/workbenches/common/WorkbenchEmptyState'
 import { useThrottle } from 'components/hooks/useThrottle'
 import { GqlError } from 'components/utils/Alert'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
@@ -325,14 +327,9 @@ function EmptyAddButton({
 }) {
   return (
     <PaddedSC>
-      <EmptyAddButtonSC
-        small
-        tertiary
-        startIcon={<AddIcon size={12} />}
-        onClick={onClick}
-      >
+      <WorkbenchEmptyAddButton onClick={onClick}>
         {children}
-      </EmptyAddButtonSC>
+      </WorkbenchEmptyAddButton>
     </PaddedSC>
   )
 }
@@ -572,21 +569,6 @@ const GroupSC = styled.div<{ $first?: boolean }>(({ theme, $first }) => ({
 
 const PaddedSC = styled.div(({ theme }) => ({
   padding: `0 ${theme.spacing.medium}`,
-}))
-
-// Same treatment as the workbench side panel empty add button.
-const EmptyAddButtonSC = styled(Button)(({ theme }) => ({
-  ...theme.partials.reset.button,
-  ...theme.partials.text.caption,
-  alignSelf: 'start',
-  color: theme.colors['text-xlight'],
-  padding: 0,
-
-  '&:hover': {
-    ...theme.partials.reset.button,
-    ...theme.partials.text.caption,
-    color: theme.colors['text-light'],
-  },
 }))
 
 const GroupHeaderSC = styled.div(({ theme }) => ({

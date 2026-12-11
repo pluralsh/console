@@ -218,12 +218,18 @@ export function DevboxInstanceView({
           />
         </Flex>
       )
+    // a full-width callout at the top, like other workbench pages' load errors
     return error && !error.message.includes('could not find') ? (
-      <GqlError
-        header="Failed to load instance"
-        margin="large"
-        error={error}
-      />
+      <Flex
+        direction="column"
+        padding="large"
+        width="100%"
+      >
+        <GqlError
+          header="Failed to load instance"
+          error={error}
+        />
+      </Flex>
     ) : (
       <WorkbenchEmptyState
         message="Instance not found"
@@ -270,6 +276,7 @@ export function DevboxInstanceView({
         />
         {live && browserInMain && instance.devbox?.browser ? (
           <DevboxBrowserView
+            instanceId={instanceId}
             api={api}
             live={live}
             placement="main"

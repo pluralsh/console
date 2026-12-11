@@ -25,7 +25,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import styled from 'styled-components'
-import { DevboxUnavailable } from './DevboxUnavailable'
+import { DevboxNotRunning, DevboxUnavailable } from './DevboxUnavailable'
 import {
   devboxStreamSocketUrl,
   DevboxStreamTicket,
@@ -110,14 +110,14 @@ export function DevboxTerminalTab({
     return (
       <DevboxUnavailable
         title="Terminal unavailable"
-        message="Console doesn't serve devbox streams yet (openDevboxStream)."
+        message="The terminal isn't available for this devbox yet."
       />
     )
   if (!live)
     return (
-      <DevboxUnavailable
-        title="Instance isn't running"
-        message="Resume the instance to open a terminal."
+      <DevboxNotRunning
+        instanceId={instanceId}
+        action="open a terminal"
       />
     )
   return (

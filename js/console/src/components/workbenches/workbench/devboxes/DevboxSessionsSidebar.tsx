@@ -12,11 +12,13 @@ import { DragHandleSC } from 'components/ai/chatbot/SidePanelShared'
 import { useResizablePane } from 'components/ai/chatbot/useResizeableChatPane'
 import { GqlError } from 'components/utils/Alert'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
+import { WorkbenchEmptyAddButton } from 'components/workbenches/common/WorkbenchEmptyState'
 import {
   DevboxForegroundState,
   DevboxInstanceTinyFragment,
   useDevboxInstanceQuery,
   useWorkbenchDevboxInstancesQuery,
+  useWorkbenchDevboxesQuery,
 } from 'generated/graphql'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -75,12 +77,33 @@ export function DevboxSessionsSidebar({
   timeline?: DevboxTimelineStoreApi
   pane: ReturnType<typeof useDevboxSessionsSidebarPane>
 }) {
+  const navigate = useNavigate()
+  // with no instances yet the main view is the new instance form (or, with no
+  // devbox attached, the way to attach one), so the picker and the add button
+  // grey out rather than lead back to it
+  const { data: devboxData } = useWorkbenchDevboxesQuery({
+    variables: { id: workbenchId },
+    skip: !workbenchId,
+    fetchPolicy: 'cache-and-network',
+  })
+  const { data: instancesData } = useWorkbenchDevboxInstancesQuery({
+    variables: { id: workbenchId, first: DEVBOX_SWITCHER_PAGE_SIZE },
+    skip: !workbenchId,
+    fetchPolicy: 'cache-and-network',
+  })
+  const noDevboxes =
+    !!devboxData && !devboxData.workbench?.devboxes?.some(Boolean)
+  const noInstances =
+    !instanceId &&
+    !!instancesData &&
+    !mapExistingNodes(instancesData.workbench?.devboxInstances).length
   return (
     <WrapperSC style={{ width: calculatedPanelWidth }}>
       <HeaderSC>
         <InstanceSwitcher
           workbenchId={workbenchId}
           instanceId={instanceId}
+          disabled={noInstances}
         />
       </HeaderSC>
       {instanceId ? (
@@ -89,7 +112,23 @@ export function DevboxSessionsSidebar({
           timeline={timeline}
         />
       ) : (
-        <HintSC>Sessions will show up here once your devbox is running.</HintSC>
+        // like monitoring's empty sections: the next step, not a hint
+        <PaddedSC>
+          <WorkbenchEmptyAddButton
+            onClick={() =>
+              navigate(getWorkbenchDevboxStartAbsPath({ workbenchId }))
+            }
+            disabledReason={
+              noDevboxes
+                ? 'Attach a devbox to this workbench to start instances'
+                : noInstances
+                  ? 'Start your first instance with the form'
+                  : undefined
+            }
+          >
+            New instance
+          </WorkbenchEmptyAddButton>
+        </PaddedSC>
       )}
       <DragHandleSC
         tabIndex={0}
@@ -107,9 +146,11 @@ export function DevboxSessionsSidebar({
 function InstanceSwitcher({
   workbenchId,
   instanceId,
+  disabled,
 }: {
   workbenchId: string
   instanceId: Nullable<string>
+  disabled: boolean
 }) {
   const navigate = useNavigate()
   const { data, error, refetch } = useWorkbenchDevboxInstancesQuery({
@@ -133,59 +174,71 @@ function InstanceSwitcher({
   )
   const current = instances.find((i) => i.id === instanceId)
 
+  // the error sits under the fixed-height header, which would clip it
   return (
     <>
-      {error && <GqlError error={error} />}
-      <Select
-        label="Select an instance"
-        size="small"
-        // wider than the sidebar, so each instance's short summary has room to read
-        width={DEVBOX_SWITCHER_DROPDOWN_WIDTH}
-        selectedKey={instanceId ?? null}
-        leftContent={current && <DevboxInstanceStatusIcon instance={current} />}
-        onSelectionChange={(key) =>
-          navigate(
-            getWorkbenchDevboxInstanceAbsPath({
-              workbenchId,
-              instanceId: `${key}`,
-            })
-          )
-        }
-        dropdownFooterFixed={
-          <ListBoxFooterPlus
-            leftContent={
-              <AddIcon
-                size={16}
-                color="text-primary-accent"
-              />
-            }
-            onClick={() =>
-              navigate(getWorkbenchDevboxStartAbsPath({ workbenchId }))
-            }
-          >
-            New instance
-          </ListBoxFooterPlus>
-        }
-      >
-        {instances.map((i) => (
-          <ListBoxItem
-            key={i.id}
-            label={i.name || i.id.slice(0, 8)}
-            // the status is the icon's; the summary says what the box is doing
-            description={
-              <>
-                {i.shortSummary && (
-                  <SummarySC title={i.shortSummary}>{i.shortSummary}</SummarySC>
-                )}
-                {[i.devbox?.name, fromNow(i.lastActivityAt ?? i.insertedAt)]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </>
-            }
-            leftContent={<DevboxInstanceStatusIcon instance={i} />}
-          />
-        ))}
-      </Select>
+      <HeaderSC>
+        <Select
+          label="Select an instance"
+          size="small"
+          // wider than the sidebar, so each instance's short summary has room to read
+          width={DEVBOX_SWITCHER_DROPDOWN_WIDTH}
+          isDisabled={disabled}
+          selectedKey={instanceId ?? null}
+          leftContent={
+            current && <DevboxInstanceStatusIcon instance={current} />
+          }
+          onSelectionChange={(key) =>
+            navigate(
+              getWorkbenchDevboxInstanceAbsPath({
+                workbenchId,
+                instanceId: `${key}`,
+              })
+            )
+          }
+          dropdownFooterFixed={
+            <ListBoxFooterPlus
+              leftContent={
+                <AddIcon
+                  size={16}
+                  color="text-primary-accent"
+                />
+              }
+              onClick={() =>
+                navigate(getWorkbenchDevboxStartAbsPath({ workbenchId }))
+              }
+            >
+              New instance
+            </ListBoxFooterPlus>
+          }
+        >
+          {instances.map((i) => (
+            <ListBoxItem
+              key={i.id}
+              label={i.name || i.id.slice(0, 8)}
+              // the status is the icon's; the summary says what the box is doing
+              description={
+                <>
+                  {i.shortSummary && (
+                    <SummarySC title={i.shortSummary}>
+                      {i.shortSummary}
+                    </SummarySC>
+                  )}
+                  {[i.devbox?.name, fromNow(i.lastActivityAt ?? i.insertedAt)]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </>
+              }
+              leftContent={<DevboxInstanceStatusIcon instance={i} />}
+            />
+          ))}
+        </Select>
+      </HeaderSC>
+      {error && (
+        <PaddedSC>
+          <GqlError error={error} />
+        </PaddedSC>
+      )}
     </>
   )
 }
@@ -231,12 +284,12 @@ function InstanceSessions({
     <>
       <SessionsHeaderSC>
         <span>Sessions</span>
-        {hasThreads && (
+        {/* an ended instance can't start sessions */}
+        {hasThreads && !isInstanceTerminal(instance.status) && (
           <Button
             small
             tertiary
             startIcon={<PlusIcon size={ICON_FRAME_ICON_SIZE.small} />}
-            disabled={isInstanceTerminal(instance.status)}
             onClick={() => select(NEW_SESSION)}
           >
             New session
@@ -263,8 +316,9 @@ const WrapperSC = styled.div(({ theme }) => ({
   boxSizing: 'border-box',
   display: 'flex',
   flexDirection: 'column',
-  height: '100%',
+  // fixed width: a full-width main view (eg a load error) can't squeeze it
   flexShrink: 0,
+  height: '100%',
   minHeight: 0,
   overflow: 'hidden',
   // the drag handle sits on the right edge
@@ -299,13 +353,6 @@ const ScrollSC = styled.div(({ theme }) => ({
 }))
 
 const PaddedSC = styled.div(({ theme }) => ({ padding: theme.spacing.medium }))
-
-const HintSC = styled.p(({ theme }) => ({
-  ...theme.partials.text.caption,
-  color: theme.colors['text-xlight'],
-  margin: 0,
-  padding: theme.spacing.medium,
-}))
 
 // the instance's one-sentence AI summary (the long one is in the header's
 // shelf), clamped in case the model runs long

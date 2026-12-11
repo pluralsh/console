@@ -2,20 +2,23 @@ import {
   PullRequestList,
   withAge,
 } from 'components/workbenches/common/PullRequestList'
-import { CaptionP } from 'components/utils/typography/Text'
 import { DevboxInstanceFragment } from 'generated/graphql'
 import { Link } from 'react-router-dom'
 import styled from 'styled-components'
 import { prProvenance, prThreadLink } from './DevboxChips'
 import { useDevboxPullRequests } from './devboxPullRequests'
+import { CreatePrButton } from './DevboxInstanceHeader'
 import { threadTitle } from './devboxThreads'
+import { DevboxUnavailable } from './DevboxUnavailable'
 
 // the instance's pull requests, each linking back to the thread that opened it
 export function DevboxPullRequestsTab({
   instance,
+  live,
   highlighted,
 }: {
   instance: DevboxInstanceFragment
+  live: boolean
   highlighted?: Nullable<string>
 }) {
   const { pullRequests } = useDevboxPullRequests(instance.id)
@@ -40,10 +43,13 @@ export function DevboxPullRequestsTab({
       }}
     />
   ) : (
-    <CaptionP $color="text-xlight">
-      No pull requests yet. Create one from the instance's changes with Create
-      PR in the header, or ask an agent to open one.
-    </CaptionP>
+    // the button only shows once the instance has changes to open a pr from
+    <DevboxUnavailable
+      title="No pull requests yet"
+      message="Pull requests opened from this instance's changes show up here."
+    >
+      {live && <CreatePrButton instance={instance} />}
+    </DevboxUnavailable>
   )
 }
 

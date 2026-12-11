@@ -25,11 +25,10 @@ import {
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  getWorkbenchAbsPath,
   getWorkbenchDevboxInstanceAbsPath,
+  getWorkbenchEditDevboxesAbsPath,
   WORKBENCH_DEVBOX_START_BOX_QUERY_PARAM,
   WORKBENCH_DEVBOX_START_SNAPSHOT_QUERY_PARAM,
-  WORKBENCHES_EDIT_REL_PATH,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
 import { mapExistingNodes } from 'utils/graphql'
@@ -184,24 +183,25 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
       </CenterSC>
     )
 
+  // fills the content area like the other workbench tabs' empty states; the
+  // narrow centred column is only for the new instance form
   if (!boxes.length)
     return (
-      <CenterSC>
+      <>
         {error && <GqlError error={error} />}
         <WorkbenchEmptyState
           message="No devboxes attached"
-          description="Attach a devbox to this workbench's coding agent to start instances."
-          inset={false}
+          description="A devbox is the environment coding agents work in. Attach one to this workbench to start instances."
         >
           <Button
             small
             as={Link}
-            to={`${getWorkbenchAbsPath(workbenchId)}/${WORKBENCHES_EDIT_REL_PATH}`}
+            to={getWorkbenchEditDevboxesAbsPath(workbenchId)}
           >
-            Edit workbench
+            Attach devbox
           </Button>
         </WorkbenchEmptyState>
-      </CenterSC>
+      </>
     )
 
   const mutationError = createState.error ?? restoreState.error
