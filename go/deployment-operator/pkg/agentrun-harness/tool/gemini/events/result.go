@@ -70,9 +70,10 @@ func (e *ResultEvent) Attributes() *console.AgentMessageAttributes {
 }
 
 func (e *ResultEvent) ErrorAttributes(costSent bool) *console.AgentMessageAttributes {
-	attrs := &console.AgentMessageAttributes{
-		Role:    console.AiRoleSystem,
-		Message: e.Error.Message,
+	// the CLI can report a failed result without details, after a separate error event
+	attrs := &console.AgentMessageAttributes{Role: console.AiRoleSystem, Message: "gemini run failed"}
+	if e.Error != nil {
+		attrs.Message = e.Error.Message
 	}
 
 	if !costSent {
