@@ -33,9 +33,15 @@ defmodule Console.Siem do
   @doc "Fans an event out to every configured sink's collector"
   @spec submit(Event.t) :: :ok
   def submit(%Event{} = event) do
-    Enum.each(sinks(), fn %{name: name} ->
-      Orchestrator.submit(Collector, name, {name, event})
-    end)
+    Enum.each(sinks(), fn %{name: name} -> submit(name, event, 1) end)
+  end
+
+  # a collector stops itself once idle, so a submit can land on a process that's just exiting.  The next attempt
+  # starts a fresh one.
+  defp submit(name, event, retries) do
+    Orchestrator.submit(Collector, name, {name, event})
+  catch
+    :exit, _ when retries > 0 -> submit(name, event, retries - 1)
   end
 
   @doc "Records a request proxied to a cluster through KAS"

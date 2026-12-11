@@ -3,8 +3,11 @@ defmodule Console.Siem.Sink do
   alias Console.Siem.{Event, Splunk}
   alias Console.Schema.DeploymentSettings.Siem
 
-  @callback deliver(Siem.Sink.t, [Event.t]) :: :ok | {:error, term}
+  @type opts :: [receive_timeout: pos_integer]
 
-  def deliver(%Siem.Sink{provider: :splunk} = sink, events), do: Splunk.deliver(sink, events)
-  def deliver(sink, _), do: {:error, "unsupported siem provider #{inspect(sink)}"}
+  @callback deliver(Siem.Sink.t, [Event.t], opts) :: :ok | {:error, term}
+
+  def deliver(sink, events, opts \\ [])
+  def deliver(%Siem.Sink{provider: :splunk} = sink, events, opts), do: Splunk.deliver(sink, events, opts)
+  def deliver(sink, _, _), do: {:error, "unsupported siem provider #{inspect(sink)}"}
 end

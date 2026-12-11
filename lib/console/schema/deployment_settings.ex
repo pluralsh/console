@@ -360,12 +360,22 @@ defmodule Console.Schema.DeploymentSettings do
       embeds_many :sinks, Sink, on_replace: :delete
     end
 
+    # The siem block is the whole desired config, so sinks that aren't listed are removed.  That includes omitting the key
+    # entirely, which is how a client like the controller (whose generated client drops empty lists) removes the last one.
     def changeset(model, attrs \\ %{}) do
       model
       |> cast(attrs, ~w(enabled)a)
       |> cast_embed(:sinks)
       |> validate_unique_sinks()
     end
+
+    def replace_sinks(%{} = attrs) do
+      case Map.has_key?(attrs, :sinks) or Map.has_key?(attrs, "sinks") do
+        true -> attrs
+        false -> Map.put(attrs, if(Enum.any?(Map.keys(attrs), &is_binary/1), do: "sinks", else: :sinks), [])
+      end
+    end
+    def replace_sinks(attrs), do: attrs
 
     @doc "The sinks events should currently be shipped to"
     def active(%__MODULE__{enabled: true, sinks: [_ | _] = sinks}), do: Enum.filter(sinks, & &1.enabled)
@@ -620,13 +630,15 @@ defmodule Console.Schema.DeploymentSettings do
     |> cast_embed(:cost, with: &cost_changeset/2)
     |> cast_embed(:metrics, with: &metrics_changeset/2)
     |> cast_embed(:logging, with: &logging_changeset/2)
-    |> cast_embed(:siem)
+    |> cast_embed(:siem, with: &siem_changeset/2)
     |> change_markers(agent_helm_values: :helm_changed, agent_version: :version_changed)
     |> put_new_change(:write_policy_id, &Ecto.UUID.generate/0)
     |> put_new_change(:read_policy_id, &Ecto.UUID.generate/0)
     |> put_new_change(:git_policy_id, &Ecto.UUID.generate/0)
     |> put_new_change(:create_policy_id, &Ecto.UUID.generate/0)
   end
+
+  defp siem_changeset(model, attrs), do: Siem.changeset(model, Siem.replace_sinks(attrs))
 
   defp stacks_changeset(model, attrs) do
     model

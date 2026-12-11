@@ -118,7 +118,8 @@ defmodule Console.GraphQl.Deployments.Settings do
 
   input_object :siem_settings_attributes do
     field :enabled, :boolean, description: "whether audit events are exported to the configured sinks"
-    field :sinks,   list_of(:siem_sink_attributes), description: "the destinations audit events are exported to"
+    field :sinks,   list_of(:siem_sink_attributes),
+      description: "the destinations audit events are exported to.  This replaces the existing list, so omit it (or pass an empty list) to remove every sink"
   end
 
   input_object :siem_sink_attributes do

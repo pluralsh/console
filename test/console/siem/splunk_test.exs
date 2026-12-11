@@ -48,6 +48,15 @@ defmodule Console.Siem.SplunkTest do
       assert msg =~ "403"
     end
 
+    test "it honors a shorter timeout for the final delivery on shutdown" do
+      expect(Req, :post, fn _, opts ->
+        assert opts[:receive_timeout] == 4_000
+        {:ok, %Req.Response{status: 200, body: %{}}}
+      end)
+
+      assert :ok = Splunk.deliver(sink(), [event(:service)], receive_timeout: 4_000)
+    end
+
     test "an empty batch is a noop" do
       assert :ok = Splunk.deliver(sink(), [])
     end

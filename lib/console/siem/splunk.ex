@@ -11,13 +11,14 @@ defmodule Console.Siem.Splunk do
   @path "/services/collector/event"
 
   @impl true
-  def deliver(%Sink{splunk: %Splunk{} = splunk}, [_ | _] = events) do
+  def deliver(sink, events, opts \\ [])
+  def deliver(%Sink{splunk: %Splunk{} = splunk}, [_ | _] = events, opts) do
     Req.post(
       Path.join(splunk.endpoint, @path),
       body: body(splunk, events),
       headers: [{"authorization", "Splunk #{splunk.token}"}, {"content-type", "application/json"}],
       retry: false,
-      receive_timeout: :timer.seconds(30)
+      receive_timeout: Keyword.get(opts, :receive_timeout, :timer.seconds(30))
     )
     |> case do
       {:ok, %{status: status}} when status in 200..299 -> :ok
@@ -25,8 +26,8 @@ defmodule Console.Siem.Splunk do
       {:error, err} -> {:error, err}
     end
   end
-  def deliver(_, []), do: :ok
-  def deliver(_, _), do: {:error, "splunk sink is missing its configuration"}
+  def deliver(_, [], _), do: :ok
+  def deliver(_, _, _), do: {:error, "splunk sink is missing its configuration"}
 
   @doc "The HEC wire format for a batch: concatenated json envelopes"
   def body(%Splunk{} = splunk, events) do
