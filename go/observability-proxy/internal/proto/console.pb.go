@@ -1704,9 +1704,10 @@ func (*JwtSaltRequest) Descriptor() ([]byte, []int) {
 }
 
 // The secret salt console mixes into the jwts it mints, so a leaked signing secret alone can't forge them.
-// Every user jwt carries a `plrl.salt` claim of lowercase hex `sha256("{user_id}:{salt}")`, where user_id is the
-// subject without its `user:` prefix.  An empty salt (from a console predating it) means the claim isn't required.
-// It must only be served over a trusted network.
+// Every user jwt carries the unix time it was minted at as `plrl.ts`, and a `plrl.salt` claim of lowercase hex
+// `sha256("{user_id}:{ts}:{salt}")`, where user_id is the subject without its `user:` prefix.  The timestamp must be
+// at most 24h old (plus clock skew), and the jwt can't expire more than 24h after it.  An empty salt (from a console
+// predating it) means the claims aren't required.  It must only be served over a trusted network.
 type JwtSaltResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Salt          string                 `protobuf:"bytes,1,opt,name=salt,proto3" json:"salt,omitempty"`

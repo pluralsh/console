@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"strconv"
 	"sync"
 	"time"
 
@@ -15,8 +16,15 @@ import (
 )
 
 const (
-	// SaltClaim is the claim every user jwt console mints carries, see Console.JWT.Salt in console.
-	SaltClaim = "plrl.salt"
+	// SaltClaim and SaltTimestampClaim are claims every user jwt console mints carries, see Console.JWT.Salt in console.
+	SaltClaim          = "plrl.salt"
+	SaltTimestampClaim = "plrl.ts"
+
+	// SaltMaxAge is the longest lifetime of a user jwt console mints. A salt claim is only accepted for a timestamp
+	// at most this old, on a jwt expiring at most this long after it, matching Console.JWT.Salt.
+	SaltMaxAge = 24 * time.Hour
+	// saltClockSkew is the clock drift tolerated between console and kas.
+	saltClockSkew = 5 * time.Minute
 
 	defaultSaltRefreshInterval = 5 * time.Minute
 	// minSaltRefetchInterval bounds how often a salt mismatch can force a refetch, so jwts with a bad claim
@@ -36,15 +44,28 @@ type SaltSource interface {
 	Salt(ctx context.Context, force bool) (string, error)
 }
 
-// SaltClaimValue is the expected `plrl.salt` claim of a jwt for userID: lowercase hex sha256("{userID}:{salt}").
-func SaltClaimValue(userID, salt string) string {
-	sum := sha256.Sum256([]byte(userID + ":" + salt))
+// SaltClaimValue is the expected `plrl.salt` claim of a jwt for userID minted at unix time ts:
+// lowercase hex sha256("{userID}:{ts}:{salt}").
+func SaltClaimValue(userID string, ts int64, salt string) string {
+	sum := sha256.Sum256([]byte(userID + ":" + strconv.FormatInt(ts, 10) + ":" + salt))
 	return hex.EncodeToString(sum[:])
 }
 
-// VerifySaltClaim checks claim against the salt from source, refetching the salt once on a mismatch in case console
-// was upgraded (every console build has its own salt).
-func VerifySaltClaim(ctx context.Context, source SaltSource, userID, claim string) error {
+// SaltClaims are the claims of a jwt VerifySaltClaim checks.
+type SaltClaims struct {
+	UserID string
+	// Timestamp is the `plrl.ts` claim, the unix time the jwt was minted at.
+	Timestamp int64
+	// ExpiresAt is the jwt's `exp`, if it has one.
+	ExpiresAt *time.Time
+	// Salt is the `plrl.salt` claim.
+	Salt string
+}
+
+// VerifySaltClaim checks the salt claim against the salt from source, refetching the salt once on a mismatch in case
+// the cached one is stale. The timestamp must be recent and the jwt can't outlive it by more than SaltMaxAge, so
+// claims lifted from a leaked jwt can't be used to forge longer lived ones.
+func VerifySaltClaim(ctx context.Context, source SaltSource, claims SaltClaims, now time.Time) error {
 	if source == nil {
 		return nil
 	}
@@ -56,12 +77,31 @@ func VerifySaltClaim(ctx context.Context, source SaltSource, userID, claim strin
 		if salt == "" {
 			return nil
 		}
-		expected := SaltClaimValue(userID, salt)
-		if subtle.ConstantTimeCompare([]byte(expected), []byte(claim)) == 1 {
+		if !saltTimestampFresh(claims, now) {
+			return ErrInvalidSalt
+		}
+		expected := SaltClaimValue(claims.UserID, claims.Timestamp, salt)
+		if subtle.ConstantTimeCompare([]byte(expected), []byte(claims.Salt)) == 1 {
 			return nil
 		}
 	}
 	return ErrInvalidSalt
+}
+
+func saltTimestampFresh(claims SaltClaims, now time.Time) bool {
+	if claims.Timestamp <= 0 {
+		return false
+	}
+	ts := time.Unix(claims.Timestamp, 0)
+	switch {
+	case ts.After(now.Add(saltClockSkew)):
+		return false
+	case now.Sub(ts) > SaltMaxAge+saltClockSkew:
+		return false
+	case claims.ExpiresAt != nil && claims.ExpiresAt.After(ts.Add(SaltMaxAge+saltClockSkew)):
+		return false
+	}
+	return true
 }
 
 // GrpcSaltSource fetches the salt from console's gRPC server (plrl.PluralServer/GetJwtSalt) and caches it.

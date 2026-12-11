@@ -49,6 +49,14 @@ func signToken(t *testing.T, claims jwt.MapClaims) string {
 	return token
 }
 
+// salted sets the salt claims for a jwt minted now
+func salted(claims jwt.MapClaims, userID, salt string) jwt.MapClaims {
+	ts := time.Now().Unix()
+	claims[SaltTimestampClaim] = ts
+	claims[SaltClaim] = SaltClaimValue(userID, ts, salt)
+	return claims
+}
+
 func userClaims(userID string) jwt.MapClaims {
 	return jwt.MapClaims{
 		"sub":        "user:" + userID,
@@ -61,9 +69,10 @@ func userClaims(userID string) jwt.MapClaims {
 func TestSaltClaimValue(t *testing.T) {
 	// matches Console.JWT.Salt.compute/1: hex(sha256("{user_id}:{salt}"))
 	// the same vector is asserted in console's Console.JWT.SaltTest
-	assert.Equal(t, "3c4534a3f0f5dc02ea81274dac34c80029654418dd9f524dac1117d8d116264c", SaltClaimValue("some-id", "salt"))
-	assert.NotEqual(t, SaltClaimValue("some-id", "salt"), SaltClaimValue("other-id", "salt"))
-	assert.NotEqual(t, SaltClaimValue("some-id", "salt"), SaltClaimValue("some-id", "other"))
+	assert.Equal(t, "f7bf3f7b098c2dfa9ec18ab8b1955ae83274419b5ab8a0cf080dfd211ff17882", SaltClaimValue("some-id", 1_700_000_000, "salt"))
+	assert.NotEqual(t, SaltClaimValue("some-id", 1, "salt"), SaltClaimValue("other-id", 1, "salt"))
+	assert.NotEqual(t, SaltClaimValue("some-id", 1, "salt"), SaltClaimValue("some-id", 2, "salt"))
+	assert.NotEqual(t, SaltClaimValue("some-id", 1, "salt"), SaltClaimValue("some-id", 1, "other"))
 }
 
 func TestGrpcSaltSourceCachesSalt(t *testing.T) {
@@ -177,7 +186,7 @@ func TestJWTProxyAuthorizerWithSalt(t *testing.T) {
 
 	t.Run("accepts a jwt with a valid salt claim", func(t *testing.T) {
 		claims := userClaims("user-1")
-		claims[SaltClaim] = SaltClaimValue("user-1", "build-salt")
+		claims = salted(claims, "user-1", "build-salt")
 
 		resp, err := authorizer.Authorize(ctx, signToken(t, claims))
 		require.NoError(t, err)
@@ -192,7 +201,7 @@ func TestJWTProxyAuthorizerWithSalt(t *testing.T) {
 
 	t.Run("rejects a salt claim for another user", func(t *testing.T) {
 		claims := userClaims("user-1")
-		claims[SaltClaim] = SaltClaimValue("user-2", "build-salt")
+		claims = salted(claims, "user-2", "build-salt")
 
 		_, err := authorizer.Authorize(ctx, signToken(t, claims))
 		require.ErrorIs(t, err, ErrInvalidSalt)
@@ -200,10 +209,45 @@ func TestJWTProxyAuthorizerWithSalt(t *testing.T) {
 
 	t.Run("rejects a salt claim from the wrong salt", func(t *testing.T) {
 		claims := userClaims("user-1")
-		claims[SaltClaim] = SaltClaimValue("user-1", "guess")
+		claims = salted(claims, "user-1", "guess")
 
 		_, err := authorizer.Authorize(ctx, signToken(t, claims))
 		require.ErrorIs(t, err, ErrInvalidSalt)
+	})
+
+	t.Run("rejects a salt claim without its timestamp", func(t *testing.T) {
+		claims := salted(userClaims("user-1"), "user-1", "build-salt")
+		delete(claims, SaltTimestampClaim)
+
+		_, err := authorizer.Authorize(ctx, signToken(t, claims))
+		require.ErrorIs(t, err, ErrInvalidSalt)
+	})
+
+	t.Run("rejects claims lifted from a leaked jwt and rebound to another timestamp", func(t *testing.T) {
+		claims := salted(userClaims("user-1"), "user-1", "build-salt")
+		claims[SaltTimestampClaim] = claims[SaltTimestampClaim].(int64) - 60
+
+		_, err := authorizer.Authorize(ctx, signToken(t, claims))
+		require.ErrorIs(t, err, ErrInvalidSalt)
+	})
+
+	t.Run("rejects claims lifted from a leaked jwt and extended past its possible lifetime", func(t *testing.T) {
+		claims := salted(userClaims("user-1"), "user-1", "build-salt")
+		claims["exp"] = time.Now().Add(SaltMaxAge + time.Hour).Unix()
+
+		_, err := authorizer.Authorize(ctx, signToken(t, claims))
+		require.ErrorIs(t, err, ErrInvalidSalt)
+	})
+
+	t.Run("rejects stale and future timestamps, even with a matching salt claim", func(t *testing.T) {
+		for _, ts := range []int64{time.Now().Add(-SaltMaxAge - time.Hour).Unix(), time.Now().Add(time.Hour).Unix()} {
+			claims := userClaims("user-1")
+			claims[SaltTimestampClaim] = ts
+			claims[SaltClaim] = SaltClaimValue("user-1", ts, "build-salt")
+
+			_, err := authorizer.Authorize(ctx, signToken(t, claims))
+			require.ErrorIs(t, err, ErrInvalidSalt)
+		}
 	})
 }
 
@@ -214,14 +258,14 @@ func TestJWTProxyAuthorizerRefetchesSaltAfterConsoleUpgrade(t *testing.T) {
 	authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, source)
 
 	claims := userClaims("user-1")
-	claims[SaltClaim] = SaltClaimValue("user-1", "old-salt")
+	claims = salted(claims, "user-1", "old-salt")
 	_, err := authorizer.Authorize(ctx, signToken(t, claims))
 	require.NoError(t, err)
 
 	// a new console build has a new salt
 	client.salt = "new-salt"
 	clock.advance(time.Minute)
-	claims[SaltClaim] = SaltClaimValue("user-1", "new-salt")
+	claims = salted(claims, "user-1", "new-salt")
 	_, err = authorizer.Authorize(ctx, signToken(t, claims))
 	require.NoError(t, err)
 }

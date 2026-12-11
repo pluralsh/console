@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"go.uber.org/zap"
@@ -20,6 +21,7 @@ type proxyJWTClaims struct {
 	Email  string   `json:"user.email"`
 	Groups []string `json:"groups"`
 	Salt   string   `json:"plrl.salt"`
+	SaltTs int64    `json:"plrl.ts"`
 }
 
 type JWTProxyAuthorizer struct {
@@ -63,7 +65,11 @@ func (a *JWTProxyAuthorizer) Authorize(ctx context.Context, token string) (*Auth
 		return nil, fmt.Errorf("required user claims are missing")
 	}
 
-	if err := VerifySaltClaim(ctx, a.salt, userID, claims.Salt); err != nil {
+	saltClaims := SaltClaims{UserID: userID, Timestamp: claims.SaltTs, Salt: claims.Salt}
+	if claims.ExpiresAt != nil {
+		saltClaims.ExpiresAt = &claims.ExpiresAt.Time
+	}
+	if err := VerifySaltClaim(ctx, a.salt, saltClaims, time.Now()); err != nil {
 		return nil, fmt.Errorf("could not verify jwt salt: %w", err)
 	}
 
