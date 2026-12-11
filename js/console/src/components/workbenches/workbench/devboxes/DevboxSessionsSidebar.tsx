@@ -99,13 +99,11 @@ export function DevboxSessionsSidebar({
     !mapExistingNodes(instancesData.workbench?.devboxInstances).length
   return (
     <WrapperSC style={{ width: calculatedPanelWidth }}>
-      <HeaderSC>
-        <InstanceSwitcher
-          workbenchId={workbenchId}
-          instanceId={instanceId}
-          disabled={noInstances}
-        />
-      </HeaderSC>
+      <InstanceSwitcher
+        workbenchId={workbenchId}
+        instanceId={instanceId}
+        disabled={noInstances}
+      />
       {instanceId ? (
         <InstanceSessions
           instanceId={instanceId}
