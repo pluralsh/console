@@ -1,6 +1,6 @@
 defmodule Console.Schema.EncryptedStringTest do
   use Console.DataCase, async: false
-  alias Console.Schema.{EncryptedString, DeploymentSettings, Service, ServiceContext}
+  alias Console.Schema.{EncryptedString, DeploymentSettings, Service, ServiceContext, WorkbenchTool, HelmRepository}
   alias Console.Schema.EncryptedString.Backfill
 
   defp raw(table, col, id) do
@@ -24,11 +24,13 @@ defmodule Console.Schema.EncryptedStringTest do
     end
 
     test "the backfill discovers embedded secrets across schemas" do
-      targets = Backfill.targets(Backfill.schemas()) |> Enum.map(fn {s, c, _} -> {s, c} end)
+      targets = Map.new(Backfill.targets(Backfill.schemas()), fn {s, cols} -> {s, Keyword.keys(cols)} end)
 
-      assert {DeploymentSettings, :logging} in targets
-      assert {DeploymentSettings, :siem} in targets
-      assert {Service, :helm} in targets
+      assert :logging in targets[DeploymentSettings]
+      assert :siem in targets[DeploymentSettings]
+      assert targets[Service] == [:helm]
+      assert Enum.sort(targets[WorkbenchTool]) == [:configuration, :oauth]
+      assert targets[HelmRepository] == [:auth]
     end
   end
 
@@ -74,12 +76,12 @@ defmodule Console.Schema.EncryptedStringTest do
       assert Console.Repo.get!(DeploymentSettings, settings.id).logging.loki.password == "lokipw"
 
       result = Backfill.run(schemas: [DeploymentSettings])
-      assert result[{DeploymentSettings, :logging}] == 1
+      assert result[DeploymentSettings] == 1
 
       refute raw("deployment_settings", "logging", settings.id) =~ "lokipw"
       assert Console.Repo.get!(DeploymentSettings, settings.id).logging.loki.password == "lokipw"
 
-      assert Backfill.run(schemas: [DeploymentSettings])[{DeploymentSettings, :logging}] == 0
+      assert Backfill.run(schemas: [DeploymentSettings])[DeploymentSettings] == 0
     end
   end
   describe "Backfill across shapes" do
@@ -100,7 +102,7 @@ defmodule Console.Schema.EncryptedStringTest do
       refute before =~ "already"
 
       result = Backfill.run(schemas: [ServiceContext], batch_size: 2)
-      assert result[{ServiceContext, :secrets}] == 5
+      assert result[ServiceContext] == 5
 
       Enum.each(stale, fn ctx ->
         refute raw("service_contexts", "secrets", ctx.id) =~ "pw-#{ctx.name}"
@@ -117,7 +119,7 @@ defmodule Console.Schema.EncryptedStringTest do
       svc = insert(:service)
       set_raw("services", "helm", svc.id, %{id: Ecto.UUID.generate(), chart: "c", values: "top-secret-values", set: plain_secrets([{"k", "set-secret"}])})
 
-      assert Backfill.run(schemas: [Service])[{Service, :helm}] >= 1
+      assert Backfill.run(schemas: [Service])[Service] >= 1
 
       raw = raw("services", "helm", svc.id)
       refute raw =~ "top-secret-values"
@@ -130,16 +132,80 @@ defmodule Console.Schema.EncryptedStringTest do
     test "a row already re-written through the schema is left alone" do
       ctx = insert(:service_context)
       set_raw("service_contexts", "secrets", ctx.id, plain_secrets([{"a", "old"}]))
-      [target] = Backfill.targets([ServiceContext])
-
       # the row is already encrypted by someone else by the time the backfill gets to it, so it must be left alone
       {:ok, _} = ctx |> Console.Repo.reload!() |> ServiceContext.changeset(%{secrets: [%{name: "a", value: "edited"}]}) |> Console.Repo.update()
       after_edit = raw("service_contexts", "secrets", ctx.id)
 
-      assert {ServiceContext, :secrets, _} = target
-      assert Backfill.run(schemas: [ServiceContext])[{ServiceContext, :secrets}] == 0
+      assert Backfill.run(schemas: [ServiceContext])[ServiceContext] == 0
       assert raw("service_contexts", "secrets", ctx.id) == after_edit
       assert [%{value: "edited"}] = Console.Repo.get!(ServiceContext, ctx.id).secrets
+    end
+
+    test "workbench tools: every secret in oauth and configuration is encrypted with a single write per row" do
+      tool = insert(:workbench_tool)
+      other = insert(:workbench_tool)
+
+      set_raw("workbench_tools", "oauth", tool.id, %{id: Ecto.UUID.generate(), client_id: "cid", client_secret: "oauth-secret"})
+      set_raw("workbench_tools", "configuration", tool.id, %{
+        id: Ecto.UUID.generate(),
+        github: %{id: Ecto.UUID.generate(), access_token: "gh-token", private_key: "gh-key"},
+        splunk: %{id: Ecto.UUID.generate(), token: "splunk-token", password: "splunk-pw"},
+        prometheus: %{id: Ecto.UUID.generate(), password: "prom-pw"},
+        docker: %{id: Ecto.UUID.generate(), url: "x", auth: %{id: Ecto.UUID.generate(), basic: %{id: Ecto.UUID.generate(), username: "u", password: "docker-pw"}}}
+      })
+
+      test = self()
+      handler = "backfill-writes-#{System.unique_integer()}"
+      :telemetry.attach(handler, [:console, :repo, :query], fn _, _, meta, _ ->
+        if String.starts_with?(meta.query, ~s(UPDATE "workbench_tools")), do: send(test, :tool_update)
+      end, nil)
+
+      on_exit(fn -> :telemetry.detach(handler) end)
+
+      assert Backfill.run(schemas: [WorkbenchTool])[WorkbenchTool] == 1
+
+      # two stale columns on the same row are one UPDATE, and the untouched row isn't written
+      assert_received :tool_update
+      refute_received :tool_update
+
+      for secret <- ~w(oauth-secret gh-token gh-key splunk-token splunk-pw prom-pw docker-pw) do
+        refute raw("workbench_tools", "oauth", tool.id) =~ secret
+        refute raw("workbench_tools", "configuration", tool.id) =~ secret
+      end
+
+      tool = Console.Repo.get!(WorkbenchTool, tool.id)
+      assert tool.oauth.client_secret == "oauth-secret"
+      assert tool.configuration.github.access_token == "gh-token"
+      assert tool.configuration.github.private_key == "gh-key"
+      assert tool.configuration.splunk.token == "splunk-token"
+      assert tool.configuration.splunk.password == "splunk-pw"
+      assert tool.configuration.prometheus.password == "prom-pw"
+      assert tool.configuration.docker.auth.basic.password == "docker-pw"
+      assert Console.Repo.get!(WorkbenchTool, other.id).configuration == nil
+
+      assert Backfill.run(schemas: [WorkbenchTool])[WorkbenchTool] == 0
+    end
+
+    test "helm repositories: basic, bearer and aws credentials are encrypted" do
+      repo = insert(:helm_repository)
+
+      set_raw("helm_repositories", "auth", repo.id, %{
+        id: Ecto.UUID.generate(),
+        basic: %{id: Ecto.UUID.generate(), username: "u", password: "helm-pw"},
+        bearer: %{id: Ecto.UUID.generate(), token: "helm-token"},
+        aws: %{id: Ecto.UUID.generate(), access_key: "ak", secret_access_key: "aws-secret"}
+      })
+
+      assert Backfill.run(schemas: [HelmRepository])[HelmRepository] == 1
+
+      raw = raw("helm_repositories", "auth", repo.id)
+      for secret <- ~w(helm-pw helm-token aws-secret), do: refute(raw =~ secret)
+      assert raw =~ "\"u\"" and raw =~ "\"ak\"", "non secret fields are preserved"
+
+      auth = Console.Repo.get!(HelmRepository, repo.id).auth
+      assert auth.basic.password == "helm-pw"
+      assert auth.bearer.token == "helm-token"
+      assert auth.aws.secret_access_key == "aws-secret"
     end
   end
 end

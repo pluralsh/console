@@ -4,9 +4,16 @@ defmodule Console.Schema.EncryptedString.Backfill do
 
   Before `Console.Schema.EncryptedString` existed, `Piazza.Ecto.EncryptedString` fields nested in embeds were stored
   unencrypted in their jsonb column.  This finds every such embed column by walking the schemas, and rewrites the rows
-  that still hold a plaintext secret, which re-dumps them through the encrypting type.  It's idempotent and
-  batched by primary key, and rows that are already encrypted are never rewritten.  It writes with `update_all`, so
-  timestamps, callbacks and pubsub events are untouched.
+  that still hold a plaintext secret, which re-dumps them through the encrypting type.
+
+  It works a table at a time to keep write volume to the minimum:
+
+    * each table is scanned once, in primary key order, reading the raw jsonb of all its secret columns together
+    * a row is only written if it holds a plaintext secret, and then exactly once, covering all of its stale columns
+    * rows that are already encrypted are never written
+
+  A batch of stale rows is re-read under `FOR UPDATE` and re-checked before it's written, so a concurrent edit is never
+  reverted.  It writes with `update_all`, so timestamps, callbacks and pubsub events are untouched, and it's idempotent.
   """
   import Ecto.Query, warn: false
   require Logger
@@ -15,18 +22,19 @@ defmodule Console.Schema.EncryptedString.Backfill do
 
   @batch 500
 
-  @type target :: {module, atom, [[atom]]}
+  @type column :: {atom, [[atom]]}
+  @type target :: {module, [column]}
 
-  @doc "Backfills every embedded secret, returning the number of rows rewritten per `{schema, column}`"
-  @spec run(Keyword.t) :: %{{module, atom} => non_neg_integer}
+  @doc "Backfills every embedded secret, returning the number of rows rewritten per schema"
+  @spec run(Keyword.t) :: %{module => non_neg_integer}
   def run(opts \\ []) do
     batch = Keyword.get(opts, :batch_size, @batch)
     Keyword.get(opts, :schemas, schemas())
     |> targets()
-    |> Map.new(fn {schema, col, _} = target ->
+    |> Map.new(fn {schema, _} = target ->
       count = backfill(target, batch)
-      Logger.info "encrypted #{count} #{schema.__schema__(:source)}.#{col} rows"
-      {{schema, col}, count}
+      Logger.info "encrypted #{count} #{schema.__schema__(:source)} rows"
+      {schema, count}
     end)
   end
 
@@ -38,16 +46,18 @@ defmodule Console.Schema.EncryptedString.Backfill do
     end)
   end
 
-  @doc "The `{schema, embed column, secret paths within it}` triples that nest an encrypted field in an embed"
+  @doc "The schemas that nest an encrypted field in an embed, with each embed column and the secret paths within it"
   @spec targets([module]) :: [target]
   def targets(schemas) do
     Enum.flat_map(schemas, fn schema ->
-      Enum.flat_map(schema.__schema__(:embeds), fn embed ->
+      cols = Enum.flat_map(schema.__schema__(:embeds), fn embed ->
         case secret_paths(schema.__schema__(:embed, embed).related, []) do
           [] -> []
-          paths -> [{schema, embed, paths}]
+          paths -> [{embed, paths}]
         end
       end)
+
+      if cols == [], do: [], else: [{schema, cols}]
     end)
   end
 
@@ -59,41 +69,68 @@ defmodule Console.Schema.EncryptedString.Backfill do
     own ++ kids
   end
 
-  defp backfill({schema, col, paths}, batch), do: backfill(schema, col, paths, batch, nil, 0)
+  defp backfill({schema, cols}, batch), do: scan(schema, cols, batch, nil, 0)
 
-  defp backfill(schema, col, paths, batch, last, count) do
-    q = from(r in schema, order_by: r.id, limit: ^batch, select: {r.id, fragment("to_jsonb(?)", field(r, ^col))})
-    q = if last, do: from(r in q, where: r.id > ^last), else: q
-
-    case Repo.all(q) do
+  # Keyset pagination: each page starts after the last primary key of the previous one, so a page never rescans rows
+  # (as an offset would) and rows written along the way can't shift the window.
+  defp scan(schema, cols, batch, after_id, count) do
+    case fetch(schema, cols, batch, after_id) do
       [] -> count
       rows ->
-        stale = for {id, raw} <- rows, plaintext?(raw, paths), do: id
-        rewritten = rewrite(schema, col, paths, stale)
-        backfill(schema, col, paths, batch, rows |> List.last() |> elem(0), count + rewritten)
+        {last_id, _} = List.last(rows)
+        stale = for {id, raws} <- rows, stale_cols(raws, cols) != [], do: id
+        scan(schema, cols, batch, last_id, count + rewrite(schema, cols, stale))
     end
   end
 
-  # Each row is re-read under a row lock and re-checked before it's written.  The column is rewritten wholesale, so
-  # without the lock a concurrent edit between the batch scan and the write would be silently reverted, and a row
-  # that was encrypted or deleted in the meantime is skipped.
-  defp rewrite(schema, col, paths, ids) do
-    Enum.count(ids, fn id ->
-      {:ok, rewritten?} = Repo.transaction(fn ->
-        from(r in schema, where: r.id == ^id, lock: "FOR UPDATE", select: {fragment("to_jsonb(?)", field(r, ^col)), field(r, ^col)})
-        |> Repo.one()
-        |> case do
-          {raw, value} -> plaintext?(raw, paths) && write(schema, id, col, value)
-          nil -> false
-        end
-      end)
-      rewritten?
-    end)
+  # the raw jsonb of every secret column, read with sql since ecto would load (and decrypt) the embeds
+  defp fetch(schema, cols, batch, after_id) do
+    {where, params} = if after_id, do: {"WHERE id > $1", [after_id]}, else: {"", []}
+    sql = "SELECT id, #{select_cols(schema, cols)} FROM #{table(schema)} #{where} ORDER BY id LIMIT #{batch}"
+    query_rows(sql, params)
   end
 
-  defp write(schema, id, col, value) do
-    {1, _} = from(r in schema, where: r.id == ^id) |> Repo.update_all(set: [{col, value}])
-    true
+  defp query_rows(sql, params) do
+    %{rows: rows} = Ecto.Adapters.SQL.query!(Repo, sql, params)
+    Enum.map(rows, fn [id | raws] -> {id, raws} end)
+  end
+
+  defp select_cols(schema, cols), do: Enum.map_join(cols, ", ", fn {col, _} -> ~s("#{source(schema, col)}") end)
+  defp table(schema), do: ~s("#{schema.__schema__(:source)}")
+  defp source(schema, col), do: schema.__schema__(:field_source, col)
+
+  # which of the columns hold a plaintext secret, given each column's raw json in order
+  defp stale_cols(raws, cols) do
+    Enum.zip(cols, raws)
+    |> Enum.filter(fn {{_, paths}, raw} -> plaintext?(raw, paths) end)
+    |> Enum.map(fn {{col, _}, _} -> col end)
+  end
+
+  defp rewrite(_, _, []), do: 0
+  defp rewrite(schema, cols, ids) do
+    {:ok, count} = Repo.transaction(fn ->
+      sql = "SELECT id, #{select_cols(schema, cols)} FROM #{table(schema)} WHERE id = ANY($1) ORDER BY id FOR UPDATE"
+      locked = query_rows(sql, [ids])
+      stale = for {id, raws} <- locked, (stale = stale_cols(raws, cols)) != [], do: {id, stale}
+
+      values = load_values(schema, Enum.flat_map(stale, &elem(&1, 1)) |> Enum.uniq(), Enum.map(stale, &elem(&1, 0)))
+      Enum.each(stale, fn {id, stale_cols} ->
+        set = Enum.map(stale_cols, & {&1, values[id][&1]})
+        {1, _} = from(r in schema, where: r.id == ^Ecto.UUID.load!(id)) |> Repo.update_all(set: set)
+      end)
+
+      length(stale)
+    end)
+    count
+  end
+
+  # the loaded (decrypted) embeds, keyed by raw primary key
+  defp load_values(schema, cols, raw_ids) do
+    ids = Enum.map(raw_ids, &Ecto.UUID.load!/1)
+
+    from(r in schema, where: r.id in ^ids, select: map(r, ^[:id | cols]))
+    |> Repo.all()
+    |> Map.new(fn %{id: id} = row -> {Ecto.UUID.dump!(id), row} end)
   end
 
   @doc "whether the raw (unloaded) json of an embed holds an unencrypted secret at any of the paths"
