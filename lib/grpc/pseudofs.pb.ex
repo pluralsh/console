@@ -281,6 +281,20 @@ defmodule Pseudofs.V1.StreamFileRequest do
   field :length, 4, proto3_optional: true, type: :uint64
 end
 
+defmodule Pseudofs.V1.TreeRequest do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "pseudofs.v1.TreeRequest",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :tenant, 1, type: :string
+  field :path, 2, type: :string
+  field :max_depth, 3, type: :uint32, json_name: "maxDepth"
+  field :max_results, 4, type: :uint32, json_name: "maxResults"
+end
+
 defmodule Pseudofs.V1.GlobRequest do
   @moduledoc false
 
@@ -386,6 +400,8 @@ defmodule Pseudofs.V1.PseudoFS.Service do
   rpc :Rmdir, Pseudofs.V1.MutationPathRequest, Pseudofs.V1.Empty
 
   rpc :Iterdir, Pseudofs.V1.PathRequest, stream(Pseudofs.V1.DirectoryEntry)
+
+  rpc :Tree, Pseudofs.V1.TreeRequest, stream(Pseudofs.V1.DirectoryEntry)
 
   rpc :Stat, Pseudofs.V1.PathRequest, Pseudofs.V1.StatResponse
 
