@@ -48,6 +48,28 @@ defmodule Console.Siem.SplunkTest do
       assert msg =~ "403"
     end
 
+    test "invalid utf-8 in an event is replaced, so the batch still encodes" do
+      bad = Event.new(category: :kas, type: :cluster_request, action: "GET", details: %{path: "/api/v1/\xff\xfe", response_code: 200})
+      body = Splunk.body(sink().splunk, [bad, event(:service)])
+
+      events = body |> String.split("\n") |> Enum.map(&Jason.decode!/1)
+      assert length(events) == 2
+      assert hd(events)["event"]["details"]["path"] == "/api/v1/\uFFFD\uFFFD"
+    end
+
+    test "an event that can't be encoded is dropped without failing the batch" do
+      unencodable = Event.new(category: :api, type: :service, action: :create, details: %{pid: self()})
+      body = Splunk.body(sink().splunk, [unencodable, event(:cluster)])
+
+      assert [%{"event" => %{"type" => "cluster"}}] = body |> String.split("\n") |> Enum.map(&Jason.decode!/1)
+    end
+
+    test "unicode, nils and atoms encode as expected" do
+      ev = Event.new(category: :api, type: :service, action: :create, actor: %{id: "u", name: "Zoë", email: nil}, context: %{city: "Zürich"})
+      assert %{"event" => %{"actor" => %{"name" => "Zoë"}, "context" => %{"city" => "Zürich"}, "action" => "create"}} =
+        Jason.decode!(Splunk.body(sink().splunk, [ev]))
+    end
+
     test "it honors a shorter timeout for the final delivery on shutdown" do
       expect(Req, :post, fn _, opts ->
         assert opts[:receive_timeout] == 4_000

@@ -36,7 +36,7 @@ defmodule Console.Siem.Event do
     do: Map.take(ctx, ~w(ip city country latitude longitude)a) |> Console.drop_nils()
   def context(_), do: nil
 
-  @doc "The wire-neutral map every sink serializes"
+  @doc "The wire-neutral map every sink serializes, with every string made valid utf-8 so it always encodes"
   @spec to_map(t) :: map
   def to_map(%__MODULE__{} = event) do
     %{
@@ -51,5 +51,14 @@ defmodule Console.Siem.Event do
       details: event.details
     }
     |> Console.drop_nils()
+    |> sanitize()
   end
+
+  # json can't carry invalid utf-8, and one bad byte in a client controlled string (like a request path) would otherwise
+  # make the whole event, and so its batch, unsendable
+  defp sanitize(%{__struct__: _} = struct), do: struct
+  defp sanitize(%{} = map), do: Map.new(map, fn {k, v} -> {k, sanitize(v)} end)
+  defp sanitize(list) when is_list(list), do: Enum.map(list, &sanitize/1)
+  defp sanitize(bin) when is_binary(bin), do: String.replace_invalid(bin)
+  defp sanitize(other), do: other
 end

@@ -5,6 +5,7 @@ defmodule Console.Siem.Splunk do
   https://help.splunk.com/en/splunk-cloud-platform/get-started/get-data-in/10.8/get-data-with-http-event-collector/http-event-collector-examples
   """
   @behaviour Console.Siem.Sink
+  require Logger
   alias Console.Siem.Event
   alias Console.Schema.DeploymentSettings.Siem.{Sink, Splunk}
 
@@ -31,8 +32,17 @@ defmodule Console.Siem.Splunk do
 
   @doc "The HEC wire format for a batch: concatenated json envelopes"
   def body(%Splunk{} = splunk, events) do
-    Enum.map(events, &envelope(splunk, &1))
-    |> Enum.map_join("\n", &Jason.encode!/1)
+    Enum.flat_map(events, &encode(splunk, &1))
+    |> Enum.join("\n")
+  end
+
+  # an event that can't be encoded is dropped rather than failing its whole batch, which would be retried forever
+  defp encode(splunk, event) do
+    [Jason.encode!(envelope(splunk, event))]
+  rescue
+    err ->
+      Logger.warning "dropping a siem event that can't be encoded: #{Exception.message(err) |> String.slice(0, 120)}"
+      []
   end
 
   defp envelope(%Splunk{} = splunk, %Event{} = event) do
