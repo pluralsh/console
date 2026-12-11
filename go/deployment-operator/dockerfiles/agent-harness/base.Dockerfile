@@ -1,8 +1,8 @@
-ARG TERRAFORM_VERSION=1.16.4
-ARG HELM_VERSION=4.3.0
+ARG TERRAFORM_VERSION=1.17.3
+ARG HELM_VERSION=4.3.2
 ARG PYTHON_VERSION=3.13
 
-FROM golang:1.27.2-bookworm AS builder
+FROM golang:1.27.4-bookworm AS builder
 
 ARG TARGETARCH
 ARG TARGETOS
@@ -71,13 +71,17 @@ RUN cargo install fcp --version "${FCP_VERSION}" --locked --root /opt/fcp
 
 FROM nixos/nix:latest@sha256:7a007c766426c1877758ddc5cb87a965ac131fc78c582ce0083d922d51ae945c AS podman
 
-ARG NIXPKGS_REVISION=afe3d8ac4395617bdcdac9f188ac8717a062e014
-ARG PODMAN_VERSION=5.8.6
+# nixos-26.05: podman stays on 5.8.x and is built with a Go that has the CVE-2026-39821 fix (>= 1.26.6)
+ARG NIXPKGS_REVISION=1a679097240bd2402722c2ee3340320ee9b770c5
+ARG PODMAN_VERSION=5.8.11
 
+# Without the extra runc runtime podman keeps nixpkgs' default, crun (the harness never selects a runtime). runc
+# 1.4/1.5 vendor a golang.org/x/net with CVE-2026-39821; nixpkgs unstable drops it from podman's runtimes too.
+# Overriding it rebuilds podman from source, as its helper path is compiled in.
 RUN set -eux; \
     outputs="$(nix --extra-experimental-features 'nix-command flakes' \
-      build --no-link --print-out-paths \
-      "github:NixOS/nixpkgs/${NIXPKGS_REVISION}#podman")"; \
+      build --no-link --print-out-paths --impure --expr \
+      "(builtins.getFlake \"github:NixOS/nixpkgs/${NIXPKGS_REVISION}\").legacyPackages.\${builtins.currentSystem}.podman.override { extraRuntimes = [ ]; }")"; \
     podman_output=""; \
     for output in ${outputs}; do \
       if [ -x "${output}/bin/podman" ]; then podman_output="${output}"; break; fi; \

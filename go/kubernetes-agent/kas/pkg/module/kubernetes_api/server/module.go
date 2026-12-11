@@ -5,6 +5,7 @@ import (
 	"net"
 
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
 
 	"github.com/pluralsh/console/go/kubernetes-agent/pkg/module/kubernetes_api"
 	"github.com/pluralsh/console/go/kubernetes-agent/pkg/tool/logz"
@@ -14,9 +15,14 @@ type module struct {
 	log      *zap.Logger
 	proxy    kubernetesApiProxy
 	listener func() (net.Listener, error)
+	// saltConn is the connection to console the jwt salt is fetched over, if one is configured
+	saltConn *grpc.ClientConn
 }
 
 func (m *module) Run(ctx context.Context) error {
+	if m.saltConn != nil {
+		defer m.saltConn.Close() // nolint:errcheck
+	}
 	lis, err := m.listener()
 	if err != nil {
 		return err

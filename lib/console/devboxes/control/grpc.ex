@@ -434,17 +434,16 @@ defmodule Console.Devboxes.Control.Grpc do
   end
 
   defp create_terminal(inst, :terminal, opts) do
-    case opts[:terminal_id] do
-      # sized like the client's terminal: a shell started at another size draws its first prompt for the wrong width
-      # (zsh's partial-line `%` marker wraps onto a line of its own)
-      nil -> %V1.CreateTerminalRequest{
-        instance_id: inst.id,
-        created_by: principal(opts[:principal]),
-        cols: terminal_dimension(opts[:cols]),
-        rows: terminal_dimension(opts[:rows])
-      }
-      _ -> nil
-    end
+    # also sent with a `terminal_id`, for the shell that replaces one the box lost (it was reverted to a snapshot)
+    #
+    # sized like the client's terminal: a shell started at another size draws its first prompt for the wrong width
+    # (zsh's partial-line `%` marker wraps onto a line of its own)
+    %V1.CreateTerminalRequest{
+      instance_id: inst.id,
+      created_by: principal(opts[:principal]),
+      cols: terminal_dimension(opts[:cols]),
+      rows: terminal_dimension(opts[:rows])
+    }
   end
   defp create_terminal(_, _, _), do: nil
 

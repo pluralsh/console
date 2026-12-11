@@ -182,6 +182,9 @@ type session struct {
 	// tasks are the agent's running background tasks (acp.StateAsyncTask, or a v2 state_update's background
 	// items), by ID, with what each runs. They die with the agent process.
 	tasks map[string]string
+	// taskSeen is when each async task (not the v2 background items, which every update lists in full) was last
+	// reported running: one whose end never arrives expires asyncTaskMax after that.
+	taskSeen map[string]time.Time
 	// autonomousTurn is the async task standing for a turn the agent started itself (after a background task
 	// ended), which runs the session's foreground until it ends.
 	autonomousTurn string
@@ -262,6 +265,7 @@ type persistedSession struct {
 	Options      []acp.Object    `json:"options,omitempty"`
 	Synthetic    []string        `json:"synthetic,omitempty"`
 	Commands     json.RawMessage `json:"commands,omitempty"`
+	Usage        json.RawMessage `json:"usage,omitempty"`
 	CreatedAt    time.Time       `json:"createdAt"`
 	LastActivity time.Time       `json:"lastActivity"`
 }
@@ -351,6 +355,9 @@ func persistSession(s *session) *persistedSession {
 		}
 		ps.Commands, _ = json.Marshal(arr)
 	}
+	if s.usage != nil {
+		ps.Usage, _ = protojson.Marshal(s.usage)
+	}
 	return ps
 }
 
@@ -377,6 +384,12 @@ func restoreSession(ps *persistedSession) *session {
 					s.commands = append(s.commands, c)
 				}
 			}
+		}
+	}
+	if len(ps.Usage) > 0 {
+		u := &devboxv1.Usage{}
+		if protojson.Unmarshal(ps.Usage, u) == nil {
+			s.usage = u
 		}
 	}
 	return s

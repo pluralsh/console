@@ -142,7 +142,7 @@ jobs:
             ghcr.io/pluralsh/stackrun-harness-base
             docker.io/pluralsh/stackrun-harness-base
           tags: |
-            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+)$,priority=1000
+            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,priority=1000
             type=sha,priority=800
             type=ref,event=pr,priority=600
       - name: Create manifest list and push
@@ -222,8 +222,8 @@ jobs:
             ghcr.io/pluralsh/harness
             docker.io/pluralsh/harness
           tags: |
-            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+)$,suffix=-terraform-${{ matrix.versions.full }},priority=1000
-            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+)$,suffix=-terraform-${{ matrix.versions.minor }},priority=1000
+            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,suffix=-terraform-${{ matrix.versions.full }},priority=1000
+            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,suffix=-terraform-${{ matrix.versions.minor }},priority=1000
             type=sha,suffix=-terraform-${{ matrix.versions.full }},priority=800
             type=sha,suffix=-terraform-${{ matrix.versions.minor }},priority=800
             type=ref,event=pr,suffix=-terraform-${{ matrix.versions.full }},priority=600
@@ -273,8 +273,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [publish-base-image]
     env:
-      OPENTOFU_VERSION: 1.12.0
-      TERRAGRUNT_VERSION: 1.0.6
+      OPENTOFU_VERSION: 1.12.13
+      TERRAGRUNT_VERSION: 1.2.4
     strategy:
       matrix:
         versions:
@@ -327,8 +327,8 @@ jobs:
             ghcr.io/pluralsh/harness
             docker.io/pluralsh/harness
           tags: |
-            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+)$,suffix=-terragrunt-${{ matrix.versions.full }},priority=1000
-            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+)$,suffix=-terragrunt-${{ matrix.versions.minor }},priority=1000
+            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,suffix=-terragrunt-${{ matrix.versions.full }},priority=1000
+            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,suffix=-terragrunt-${{ matrix.versions.minor }},priority=1000
             type=sha,suffix=-terragrunt-${{ matrix.versions.full }},priority=800
             type=sha,suffix=-terragrunt-${{ matrix.versions.minor }},priority=800
             type=ref,event=pr,suffix=-terragrunt-${{ matrix.versions.full }},priority=600
@@ -380,10 +380,12 @@ jobs:
     runs-on: ubuntu-latest
     needs: [publish-base-image]
     env:
-      PULUMI_VERSION: 3.251.0
+      PULUMI_VERSION: 3.279.0
     strategy:
       matrix:
         versions:
+          - full: 3.279.0
+            minor: "3.279"
           - full: 3.251.0
             minor: "3.251"
           - full: 3.250.0
@@ -409,8 +411,8 @@ jobs:
             ghcr.io/pluralsh/harness
             docker.io/pluralsh/harness
           tags: |
-            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+)$,suffix=-pulumi-${{ matrix.versions.full }},priority=1000
-            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+)$,suffix=-pulumi-${{ matrix.versions.minor }},priority=1000
+            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,suffix=-pulumi-${{ matrix.versions.full }},priority=1000
+            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,suffix=-pulumi-${{ matrix.versions.minor }},priority=1000
             type=sha,suffix=-pulumi-${{ matrix.versions.full }},priority=800
             type=sha,suffix=-pulumi-${{ matrix.versions.minor }},priority=800
             type=ref,event=pr,suffix=-pulumi-${{ matrix.versions.full }},priority=600
@@ -505,8 +507,8 @@ jobs:
             ghcr.io/pluralsh/harness
             docker.io/pluralsh/harness
           tags: |
-            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+)$,suffix=-ansible-${{ matrix.versions.ansible }},priority=1000
-            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+)$,suffix=-ansible-${{ matrix.versions.minor }},priority=1000
+            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,suffix=-ansible-${{ matrix.versions.ansible }},priority=1000
+            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,suffix=-ansible-${{ matrix.versions.minor }},priority=1000
             type=sha,suffix=-ansible-${{ matrix.versions.ansible }},priority=800
             type=sha,suffix=-ansible-${{ matrix.versions.minor }},priority=800
             type=ref,event=pr,suffix=-ansible-${{ matrix.versions.ansible }},priority=600
@@ -575,7 +577,7 @@ jobs:
             ghcr.io/pluralsh/harness
             docker.io/pluralsh/harness
           tags: |
-            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+)$,suffix=-custom,priority=1000
+            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,suffix=-custom,priority=1000
             type=sha,suffix=-custom,priority=800
             type=ref,event=pr,suffix=-custom,priority=600
       - name: Set up QEMU

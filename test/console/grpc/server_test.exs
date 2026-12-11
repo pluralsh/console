@@ -213,6 +213,30 @@ defmodule Console.GRPC.ServerTest do
 
       assert error.status == GRPC.Status.unauthenticated()
     end
+
+    test "it accepts a freshly minted, hashed deploy token" do
+      {:ok, cluster} = Console.Repo.insert(Console.Schema.Cluster.changeset(%Console.Schema.Cluster{}, %{
+        name: "hashed",
+        handle: "hashed",
+        project_id: insert(:project).id
+      }))
+
+      assert Console.Schema.TokenHash.hashed?(cluster.deploy_token)
+      result = Server.verify_cluster(%Plrl.VerifyClusterRequest{token: cluster.plain_deploy_token}, nil)
+      assert result.id == cluster.id
+
+      assert_raise GRPC.RPCError, fn ->
+        Server.verify_cluster(%Plrl.VerifyClusterRequest{token: cluster.deploy_token}, nil)
+      end
+    end
+  end
+
+  describe "get_jwt_salt/2" do
+    test "it returns the jwt salt" do
+      %Plrl.JwtSaltResponse{salt: salt} = Server.get_jwt_salt(%Plrl.JwtSaltRequest{}, nil)
+      assert salt == Console.JWT.Salt.salt()
+      assert byte_size(salt) > 0
+    end
   end
 
   describe "get_observability_config/2" do

@@ -78,6 +78,15 @@ export const WORKBENCHES_CREATE_ABS_PATH = `${WORKBENCHES_ABS_PATH}/${WORKBENCHE
 export const getWorkbenchAbsPath = (workbenchId: Nullable<string>) =>
   `${WORKBENCHES_ABS_PATH}/${workbenchId ?? ''}`
 
+// opens the workbench edit form on a step; `devboxes` is the coding agent
+// step's devboxes tab
+export const WORKBENCH_EDIT_STEP_QUERY_PARAM = 'step'
+export const WORKBENCH_EDIT_DEVBOXES_STEP = 'devboxes'
+export const getWorkbenchEditDevboxesAbsPath = (
+  workbenchId: Nullable<string>
+) =>
+  `${getWorkbenchAbsPath(workbenchId)}/${WORKBENCHES_EDIT_REL_PATH}?${WORKBENCH_EDIT_STEP_QUERY_PARAM}=${WORKBENCH_EDIT_DEVBOXES_STEP}`
+
 export const WORKBENCH_LAUNCH_BACK_SOURCE = 'send-to-workbench'
 
 export type WorkbenchLaunchRouteState = {

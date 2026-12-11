@@ -3747,6 +3747,17 @@
   publisher: eks
 - name: aws-fsx-csi-driver
   versions:
+  - version: v1.12.0-eksbuild.2
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
+    - '1.30'
+    - '1.29'
   - version: v1.11.0-eksbuild.1
     compatibilities:
     - '1.37'
@@ -4318,6 +4329,14 @@
   publisher: eks
 - name: aws-mountpoint-s3-csi-driver
   versions:
+  - version: v2.10.0-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
   - version: v2.9.2-eksbuild.1
     compatibilities:
     - '1.37'
@@ -4445,6 +4464,15 @@
     - '1.29'
     - '1.28'
     - '1.27'
+  - version: v1.16.0-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
   - version: v1.15.0-eksbuild.1
     compatibilities:
     - '1.37'
@@ -5824,6 +5852,22 @@
   publisher: eks
 - name: chainguard_aws-ebs-csi-driver-fips
   versions:
+  - version: v2.69.10000020261206-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+  - version: v2.69.10000020261203-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
   - version: v2.68.10001020261130-eksbuild.1
     compatibilities:
     - '1.37'
@@ -6087,6 +6131,24 @@
   publisher: Chainguard
 - name: chainguard_aws-efs-csi-driver-fips
   versions:
+  - version: v5.0.10000020261207-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
+  - version: v5.0.10000020261203-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
   - version: v4.6.10000020261129-eksbuild.1
     compatibilities:
     - '1.37'
@@ -6415,6 +6477,15 @@
   publisher: Chainguard
 - name: chainguard_aws-vpc-cni-fips
   versions:
+  - version: v1.23.10003020261206-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
   - version: v1.23.10003020261203-eksbuild.1
     compatibilities:
     - '1.37'
@@ -6733,6 +6804,16 @@
   publisher: Chainguard
 - name: chainguard_coredns-fips
   versions:
+  - version: v1.50.10008020261207-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+  - version: v1.50.10008020261204-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
   - version: v1.50.10008020261201-eksbuild.1
     compatibilities:
     - '1.37'
@@ -7169,6 +7250,11 @@
   publisher: cloudsoft
 - name: coredns
   versions:
+  - version: v1.14.7-eksbuild.42
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
   - version: v1.14.7-eksbuild.35
     compatibilities:
     - '1.37'
@@ -7244,6 +7330,13 @@
     - '1.37'
     - '1.36'
     - '1.35'
+  - version: v1.13.2-eksbuild.82
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
   - version: v1.13.2-eksbuild.75
     compatibilities:
     - '1.37'
@@ -7370,6 +7463,11 @@
     - '1.35'
     - '1.34'
     - '1.33'
+  - version: v1.12.4-eksbuild.89
+    compatibilities:
+    - '1.35'
+    - '1.34'
+    - '1.33'
   - version: v1.12.4-eksbuild.82
     compatibilities:
     - '1.35'
@@ -7480,6 +7578,14 @@
     - '1.35'
     - '1.34'
     - '1.33'
+  - version: v1.11.4-eksbuild.111
+    compatibilities:
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
+    - '1.30'
+    - '1.29'
   - version: v1.11.4-eksbuild.104
     compatibilities:
     - '1.34'
@@ -9849,6 +9955,16 @@
   publisher: factorhouse
 - name: fluent-bit
   versions:
+  - version: v5.2.1-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
+    - '1.30'
   - version: v5.2.0-eksbuild.1
     compatibilities:
     - '1.37'
@@ -10550,6 +10666,12 @@
   publisher: kong
 - name: kube-proxy
   versions:
+  - version: v1.37.0-eksbuild.48
+    compatibilities:
+    - '1.37'
+  - version: v1.37.0-eksbuild.45
+    compatibilities:
+    - '1.37'
   - version: v1.37.0-eksbuild.39
     compatibilities:
     - '1.37'
@@ -10574,6 +10696,14 @@
   - version: v1.37.0-eksbuild.4
     compatibilities:
     - '1.37'
+  - version: v1.36.0-eksbuild.74
+    compatibilities:
+    - '1.37'
+    - '1.36'
+  - version: v1.36.0-eksbuild.71
+    compatibilities:
+    - '1.37'
+    - '1.36'
   - version: v1.36.0-eksbuild.65
     compatibilities:
     - '1.37'
@@ -10642,6 +10772,16 @@
     compatibilities:
     - '1.37'
     - '1.36'
+  - version: v1.35.3-eksbuild.78
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+  - version: v1.35.3-eksbuild.75
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
   - version: v1.35.3-eksbuild.69
     compatibilities:
     - '1.37'
@@ -10742,6 +10882,18 @@
     - '1.37'
     - '1.36'
     - '1.35'
+  - version: v1.34.6-eksbuild.78
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+  - version: v1.34.6-eksbuild.75
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
   - version: v1.34.6-eksbuild.69
     compatibilities:
     - '1.37'
@@ -10886,6 +11038,18 @@
     - '1.36'
     - '1.35'
     - '1.34'
+  - version: v1.33.10-eksbuild.78
+    compatibilities:
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+  - version: v1.33.10-eksbuild.75
+    compatibilities:
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
   - version: v1.33.10-eksbuild.69
     compatibilities:
     - '1.36'
@@ -11042,6 +11206,18 @@
     - '1.35'
     - '1.34'
     - '1.33'
+  - version: v1.32.13-eksbuild.81
+    compatibilities:
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+  - version: v1.32.13-eksbuild.78
+    compatibilities:
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
   - version: v1.32.13-eksbuild.72
     compatibilities:
     - '1.35'
@@ -11222,6 +11398,18 @@
     - '1.34'
     - '1.33'
     - '1.32'
+  - version: v1.31.14-eksbuild.85
+    compatibilities:
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
+  - version: v1.31.14-eksbuild.82
+    compatibilities:
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
   - version: v1.31.14-eksbuild.76
     compatibilities:
     - '1.34'
@@ -13457,6 +13645,15 @@
   publisher: eks
 - name: netapp_trident-operator
   versions:
+  - version: v26.10.2-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
   - version: v26.6.2-eksbuild.1
     compatibilities:
     - '1.36'
@@ -13677,6 +13874,26 @@
   publisher: Nirmata
 - name: prometheus-node-exporter
   versions:
+  - version: v1.13.1-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
+    - '1.30'
+  - version: v1.13.0-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
+    - '1.30'
   - version: v1.12.1-eksbuild.12
     compatibilities:
     - '1.37'
@@ -15464,6 +15681,15 @@
   publisher: Upwind Security
 - name: vpc-cni
   versions:
+  - version: v1.23.3-eksbuild.3
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
+    - '1.31'
   - version: v1.23.3-eksbuild.2
     compatibilities:
     - '1.37'

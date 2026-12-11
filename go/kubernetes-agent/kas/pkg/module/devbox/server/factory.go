@@ -10,21 +10,15 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
-	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/credentials/insecure"
 
 	devboxv1 "github.com/pluralsh/console/go/kubernetes-agent/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/kubernetes-agent/pkg/module/devbox"
 	"github.com/pluralsh/console/go/kubernetes-agent/pkg/module/modserver"
 	"github.com/pluralsh/console/go/kubernetes-agent/pkg/module/modshared"
 	"github.com/pluralsh/console/go/kubernetes-agent/pkg/module/reverse_tunnel/tunnel"
-	"github.com/pluralsh/console/go/kubernetes-agent/pkg/tool/grpctool"
-	"github.com/pluralsh/console/go/kubernetes-agent/pkg/tool/ioz"
 	"github.com/pluralsh/console/go/kubernetes-agent/pkg/tool/metric"
 	"github.com/pluralsh/console/go/kubernetes-agent/pkg/tool/retry"
-	"github.com/pluralsh/console/go/kubernetes-agent/pkg/tool/tlstool"
 )
 
 const (
@@ -60,7 +54,7 @@ func (f *Factory) New(config *modserver.Config) (modserver.Module, error) {
 
 	consoleConn := f.ConsoleConn
 	if consoleConn == nil {
-		conn, err := dialConsole(config)
+		conn, err := devbox.DialConsole(config)
 		if err != nil {
 			return nil, fmt.Errorf("devbox console connection: %w", err)
 		}
@@ -119,37 +113,6 @@ func (f *Factory) New(config *modserver.Config) (modserver.Module, error) {
 		config.Log.Info("Devbox streams are disabled: devbox.streams.token_secret_file is not set")
 	}
 	return m, nil
-}
-
-func dialConsole(config *modserver.Config) (*grpc.ClientConn, error) {
-	cfg := config.Config.Devbox.Console
-	secret, err := ioz.LoadBase64Secret(cfg.AuthenticationSecretFile)
-	if err != nil {
-		return nil, fmt.Errorf("auth secret file: %w", err)
-	}
-	transportCreds := insecure.NewCredentials()
-	if cfg.Tls {
-		tlsConfig, err := tlstool.DefaultClientTLSConfigWithCACert(cfg.CaCertificateFile)
-		if err != nil {
-			return nil, err
-		}
-		transportCreds = credentials.NewTLS(tlsConfig)
-	}
-	return grpc.NewClient(cfg.Address,
-		grpc.WithTransportCredentials(transportCreds),
-		grpc.WithPerRPCCredentials(&grpctool.JwtCredentials{
-			Secret:   secret,
-			Audience: devbox.ConsoleJwtAudience,
-			Issuer:   config.KasName,
-			Insecure: !cfg.Tls,
-		}),
-		grpc.WithStatsHandler(otelgrpc.NewClientHandler(
-			otelgrpc.WithTracerProvider(config.TraceProvider),
-			otelgrpc.WithMeterProvider(config.MeterProvider),
-			otelgrpc.WithPropagators(config.TracePropagator),
-		)),
-		grpc.WithUserAgent(fmt.Sprintf("%s/%s/%s", config.KasName, config.Version, config.CommitId)),
-	)
 }
 
 func (f *Factory) Name() string {
