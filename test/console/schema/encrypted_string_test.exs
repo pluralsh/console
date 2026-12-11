@@ -13,10 +13,14 @@ defmodule Console.Schema.EncryptedStringTest do
       {:ok, mods} = :application.get_key(:console, :modules)
       raw_type = Piazza.Ecto.EncryptedString
 
+      # mid-migration to new encrypted fields (see Service.Helm and ServiceContext.Secret), read only legacy storage
+      legacy = [{Service.Helm, :values}, {Service.Helm.HelmValue, :value}, {ServiceContext.Secret, :value}]
+
       offenders =
         for m <- mods, Code.ensure_loaded?(m), function_exported?(m, :__schema__, 1),
             f <- m.__schema__(:fields),
             m.__schema__(:type, f) == raw_type,
+            {m, f} not in legacy,
             do: {m, f}
 
       assert offenders == [],
@@ -24,7 +28,7 @@ defmodule Console.Schema.EncryptedStringTest do
     end
 
     test "the backfill discovers embedded secrets across schemas" do
-      targets = Map.new(Backfill.targets(Backfill.schemas()), fn {s, cols} -> {s, Keyword.keys(cols)} end)
+      targets = Map.new(Backfill.targets(Backfill.schemas()), fn {s, cols} -> {s, Enum.map(cols, &elem(&1, 0))} end)
 
       assert :logging in targets[DeploymentSettings]
       assert :siem in targets[DeploymentSettings]
@@ -106,8 +110,11 @@ defmodule Console.Schema.EncryptedStringTest do
 
       Enum.each(stale, fn ctx ->
         refute raw("service_contexts", "secrets", ctx.id) =~ "pw-#{ctx.name}"
-        assert [%{value: v1}, %{value: "other"}] = Console.Repo.get!(ServiceContext, ctx.id).secrets
-        assert v1 == "pw-#{ctx.name}"
+        # the effective value is unchanged, but now lives in the new field
+        assert [first, second] = Console.Repo.get!(ServiceContext, ctx.id).secrets
+        assert ServiceContext.Secret.value(first) == "pw-#{ctx.name}"
+        assert ServiceContext.Secret.value(second) == "other"
+        assert first.value == nil and first.encrypted_value == "pw-#{ctx.name}"
       end)
 
       # rows that were already encrypted, or have no embed, were never rewritten
@@ -115,18 +122,34 @@ defmodule Console.Schema.EncryptedStringTest do
       assert Console.Repo.get!(ServiceContext, nil_embed.id).secrets == []
     end
 
-    test "nested embeds (embeds_many inside an embeds_one) are found and encrypted" do
+    test "service helm values move to the new encrypted field without changing the effective value" do
       svc = insert(:service)
-      set_raw("services", "helm", svc.id, %{id: Ecto.UUID.generate(), chart: "c", values: "top-secret-values", set: plain_secrets([{"k", "set-secret"}])})
+      set_raw("services", "helm", svc.id, %{id: Ecto.UUID.generate(), chart: "c", values: "top-secret-values", set: plain_secrets([{"k", "set-val"}])})
 
-      assert Backfill.run(schemas: [Service])[Service] >= 1
+      before = Console.Repo.get!(Service, svc.id).helm
+      assert Service.Helm.values(before) == "top-secret-values"
+      assert before.values == "top-secret-values" and before.encrypted_values == nil
+
+      assert Backfill.run(schemas: [Service])[Service] == 1
 
       raw = raw("services", "helm", svc.id)
       refute raw =~ "top-secret-values"
-      refute raw =~ "set-secret"
+      assert raw =~ "encrypted_values"
+
       helm = Console.Repo.get!(Service, svc.id).helm
-      assert helm.values == "top-secret-values"
-      assert [%{name: "k", value: "set-secret"}] = helm.set
+      assert Service.Helm.values(helm) == Service.Helm.values(before)
+      assert helm.encrypted_values == "top-secret-values" and helm.values == nil
+      # set values are intentionally untouched for now
+      assert [%{name: "k", value: "set-val"}] = helm.set
+      assert raw =~ "set-val"
+
+      assert Backfill.run(schemas: [Service])[Service] == 0
+    end
+
+    test "revisions and service templates are covered by the same helm migration" do
+      targets = Map.new(Backfill.targets(Backfill.schemas()), fn {s, cols} -> {s, Enum.map(cols, &elem(&1, 0))} end)
+      assert :helm in targets[Console.Schema.Revision]
+      assert :helm in targets[Console.Schema.ServiceTemplate]
     end
 
     test "a row already re-written through the schema is left alone" do
@@ -138,7 +161,8 @@ defmodule Console.Schema.EncryptedStringTest do
 
       assert Backfill.run(schemas: [ServiceContext])[ServiceContext] == 0
       assert raw("service_contexts", "secrets", ctx.id) == after_edit
-      assert [%{value: "edited"}] = Console.Repo.get!(ServiceContext, ctx.id).secrets
+      assert [secret] = Console.Repo.get!(ServiceContext, ctx.id).secrets
+      assert ServiceContext.Secret.value(secret) == "edited"
     end
 
     test "workbench tools: every secret in oauth and configuration is encrypted with a single write per row" do
@@ -206,6 +230,88 @@ defmodule Console.Schema.EncryptedStringTest do
       assert auth.basic.password == "helm-pw"
       assert auth.bearer.token == "helm-token"
       assert auth.aws.secret_access_key == "aws-secret"
+    end
+  end
+
+  describe "Service.Helm values" do
+    alias Console.Schema.Service.Helm
+
+    defp cs(model, attrs), do: Helm.changeset(model, attrs)
+
+    test "new values are written to the encrypted field and the legacy field is cleared" do
+      cs = cs(%Helm{values: "old"}, %{values: "new"})
+      assert Ecto.Changeset.get_field(cs, :encrypted_values) == "new"
+      assert Ecto.Changeset.get_field(cs, :values) == nil
+      assert Helm.values(Ecto.Changeset.apply_changes(cs)) == "new"
+    end
+
+    test "unchanged values never produce a change, in either storage" do
+      assert cs(%Helm{values: "same"}, %{values: "same"}).changes == %{}
+      assert cs(%Helm{encrypted_values: "same"}, %{values: "same"}).changes == %{}
+      assert cs(%Helm{encrypted_values: "same"}, %{"values" => "same"}).changes == %{}
+    end
+
+    test "values can be cleared, including on a migrated row" do
+      assert Ecto.Changeset.get_field(cs(%Helm{encrypted_values: "x"}, %{values: nil}), :encrypted_values) == nil
+      assert Helm.values(Ecto.Changeset.apply_changes(cs(%Helm{values: "x"}, %{values: nil}))) == nil
+    end
+
+    test "attrs copied from another record: new values beat a merged in encrypted_values" do
+      attrs = %{values: "from-user", encrypted_values: "from-base"}
+      assert Helm.values(Ecto.Changeset.apply_changes(cs(%Helm{}, attrs))) == "from-user"
+      # and with no values given, the copied encrypted_values stands in
+      assert Helm.values(Ecto.Changeset.apply_changes(cs(%Helm{}, %{values: nil, encrypted_values: "from-base"}))) == "from-base"
+    end
+
+    test "string keyed attrs stay string keyed" do
+      cs = cs(%Helm{}, %{"values" => "x", "chart" => "c", "version" => "1"})
+      assert cs.valid?
+      assert Helm.values(Ecto.Changeset.apply_changes(cs)) == "x"
+    end
+
+    test "values persist to the new key encrypted, and never to the legacy one" do
+      svc = insert(:service)
+      {:ok, _} = svc |> Service.changeset(%{helm: %{values: "persisted-secret", chart: "c", version: "1"}}) |> Console.Repo.update()
+
+      raw = raw("services", "helm", svc.id)
+      refute raw =~ "persisted-secret"
+      assert raw =~ "encrypted_values"
+
+      helm = Console.Repo.get!(Service, svc.id).helm
+      assert helm.values == nil
+      assert Helm.values(helm) == "persisted-secret"
+    end
+  end
+
+  describe "ServiceContext secrets" do
+    alias Console.Schema.ServiceContext.Secret
+
+    test "values are written to the new field, encrypted, and never to the legacy one" do
+      ctx = insert(:service_context)
+      {:ok, _} = ctx |> ServiceContext.changeset(%{secrets: [%{name: "tok", value: "ctx-secret"}]}) |> Console.Repo.update()
+
+      raw = raw("service_contexts", "secrets", ctx.id)
+      refute raw =~ "ctx-secret"
+      assert raw =~ "encrypted_value"
+
+      assert [secret] = Console.Repo.get!(ServiceContext, ctx.id).secrets
+      assert secret.value == nil
+      assert Secret.value(secret) == "ctx-secret"
+    end
+
+    test "a secret needs a name and a value" do
+      refute ServiceContext.changeset(%ServiceContext{}, %{name: "c", secrets: [%{name: "a"}]}).valid?
+      refute ServiceContext.changeset(%ServiceContext{}, %{name: "c", secrets: [%{value: "v"}]}).valid?
+      assert ServiceContext.changeset(%ServiceContext{}, %{name: "c", secrets: [%{name: "a", value: "v"}]}).valid?
+    end
+
+    test "legacy rows keep reading, and the graphql object resolves the effective value" do
+      ctx = insert(:service_context)
+      set_raw("service_contexts", "secrets", ctx.id, plain_secrets([{"a", "legacy"}]))
+
+      loaded = Console.Repo.get!(ServiceContext, ctx.id)
+      assert [%{value: "legacy"} = secret] = loaded.secrets
+      assert Secret.value(secret) == "legacy"
     end
   end
 end

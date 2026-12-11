@@ -38,7 +38,7 @@ defmodule Console.Deployments.PubSub.PreviewTest do
       assert svc.namespace == "test-pr-123"
       assert svc.name == "test-pr-123"
       assert svc.repository_id == service.repository_id
-      assert Jason.decode!(svc.helm.values) == %{"image" => %{"tag" => "pr-123"}}
+      assert Jason.decode!(Console.Schema.Service.Helm.values(svc.helm)) == %{"image" => %{"tag" => "pr-123"}}
     end
 
     test "it will set preview_expires_at from the template ttl" do
@@ -164,7 +164,7 @@ defmodule Console.Deployments.PubSub.PreviewTest do
       assert svc.helm.url == "https://helm.sh/repo"
       assert svc.helm.chart == "test"
       assert svc.helm.version == "1.0.0"
-      assert Jason.decode!(svc.helm.values) == %{"image" => %{"tag" => "pr-123"}}
+      assert Jason.decode!(Console.Schema.Service.Helm.values(svc.helm)) == %{"image" => %{"tag" => "pr-123"}}
     end
   end
 
@@ -311,7 +311,7 @@ defmodule Console.Deployments.PubSub.PreviewTest do
       event = %PubSub.ServiceUpdated{item: service}
       :ok = Preview.handle_event(event)
 
-      %{"image" => %{"tag" => "pr-123"}} = Jason.decode!(refetch(preview_service).helm.values)
+      %{"image" => %{"tag" => "pr-123"}} = Jason.decode!(Console.Schema.Service.Helm.values(refetch(preview_service).helm))
     end
   end
 end

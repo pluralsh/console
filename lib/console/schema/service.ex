@@ -53,7 +53,11 @@ defmodule Console.Schema.Service do
     alias Console.Schema.{NamespacedName, Service.Git}
 
     embedded_schema do
-      field :values,               Console.Schema.EncryptedString
+      # Legacy storage for the values, kept readable (and written by older nodes) while services move to
+      # `encrypted_values`.  `Piazza.Ecto.EncryptedString` is deliberately retained: swapping this field's type in place
+      # would make older nodes read ciphertext as the helm values.  Always read through `values/1`.
+      field :values,               Piazza.Ecto.EncryptedString
+      field :encrypted_values,     Console.Schema.EncryptedString
       field :chart,                :string
       field :version,              :string
       field :release,              :string
@@ -73,16 +77,46 @@ defmodule Console.Schema.Service do
 
       embeds_many :set, HelmValue, on_replace: :delete do
         field :name, :string
-        field :value, Console.Schema.EncryptedString
+        # still stored in plaintext, see `values`.  Moving these needs the same new-field treatment
+        field :value, Piazza.Ecto.EncryptedString
       end
 
       embeds_one :git,        Git, on_replace: :update
       embeds_one :repository, NamespacedName, on_replace: :update
     end
 
+    @doc "The helm values for a service, wherever they're stored"
+    @spec values(struct | nil) :: binary | nil
+    def values(%__MODULE__{encrypted_values: vals}) when is_binary(vals), do: vals
+    def values(%__MODULE__{values: vals}), do: vals
+    def values(_), do: nil
+
+    @doc "Sets the values in memory, in the field they're now written to"
+    def put_values(%__MODULE__{} = helm, vals), do: %{helm | values: nil, encrypted_values: vals}
+
+    @doc "whether the raw json of a helm embed still keeps its values in the legacy field"
+    def legacy?(%{} = raw) do
+      case {raw["values"], raw["encrypted_values"]} do
+        {v, e} when is_binary(v) and v != "" and e in [nil, ""] -> true
+        _ -> false
+      end
+    end
+    def legacy?(_), do: false
+
+    @doc "moves legacy values into the encrypted field, without changing what `values/1` returns"
+    def migrate(%__MODULE__{} = helm) do
+      case values(helm) do
+        vals when is_binary(vals) and vals != "" -> put_values(helm, vals)
+        _ -> helm
+      end
+    end
+    def migrate(other), do: other
+
     def changeset(model, attrs \\ %{}) do
+      attrs = route_values(model, attrs)
+
       model
-      |> cast(attrs, ~w(values ignore_hooks ignore_crds release url chart version repository_id kustomize_postrender values_files lua_script lua_folder lua_file python_script python_folder python_file)a)
+      |> cast(attrs, ~w(values encrypted_values ignore_hooks ignore_crds release url chart version repository_id kustomize_postrender values_files lua_script lua_folder lua_file python_script python_folder python_file)a)
       |> cast_embed(:repository)
       |> cast_embed(:set, with: &set_changeset/2)
       |> helm_url(:url)
@@ -95,6 +129,10 @@ defmodule Console.Schema.Service do
       end)
       |> ensure_chart()
     end
+
+    defp route_values(%__MODULE__{} = model, attrs),
+      do: Console.Schema.FieldMove.route(attrs, :values, :encrypted_values, values(model))
+    defp route_values(_, attrs), do: attrs
 
     def set_changeset(model, attrs \\ %{}) do
       model

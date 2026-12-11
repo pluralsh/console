@@ -794,7 +794,7 @@ defmodule Console.Deployments.ServicesTest do
 
       assert console.name == "console"
       assert console.namespace == "plrl-console"
-      assert console.helm.values == "value: bogus"
+      assert Console.Schema.Service.Helm.values(console.helm) == "value: bogus"
       assert console.git.ref == "master"
       assert console.git.folder == "charts/console"
       %{repository: repo} = Console.Repo.preload(console, [:repository])

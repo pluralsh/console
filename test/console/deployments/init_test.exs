@@ -112,7 +112,7 @@ defmodule Console.Deployments.InitTest do
         "consoleUrl" => "https://console",
         "tokenSecretRef" => %{"create" => true, "token" => token},
         "controllerManager" => %{"podAnnotations" => %{"keep" => "me", "plural.sh/console-token-id" => id}, "replicas" => 1}
-      } = Jason.decode!(refetch(svc).helm.values)
+      } = Jason.decode!(Console.Schema.Service.Helm.values(refetch(svc).helm))
       assert token == fresh.token
       assert id == fresh.id
     end
@@ -124,7 +124,7 @@ defmodule Console.Deployments.InitTest do
       {:ok, _} = Init.rotate_console_token()
 
       [fresh] = Console.Repo.all(AccessToken.for_user(bot.id))
-      assert %{"controllerManager" => %{"podAnnotations" => %{"plural.sh/console-token-id" => id}}} = Jason.decode!(refetch(svc).helm.values)
+      assert %{"controllerManager" => %{"podAnnotations" => %{"plural.sh/console-token-id" => id}}} = Jason.decode!(Console.Schema.Service.Helm.values(refetch(svc).helm))
       assert id == fresh.id
     end
 
@@ -134,7 +134,7 @@ defmodule Console.Deployments.InitTest do
 
       {:ok, _} = Init.rotate_console_token()
 
-      values = refetch(svc).helm.values
+      values = Console.Schema.Service.Helm.values(refetch(svc).helm)
       refute match?({:ok, _}, Jason.decode(values))
       assert {:ok, %{"consoleUrl" => "https://console", "tokenSecretRef" => %{"token" => token}}} = Console.Utils.Yaml.decode(values)
       refute token == "old"
@@ -143,24 +143,24 @@ defmodule Console.Deployments.InitTest do
     test "it does nothing off cloud" do
       %{bot: bot, svc: svc, old: old} = console_controller()
       cloud(false)
-      before = refetch(svc).helm.values
+      before = Console.Schema.Service.Helm.values(refetch(svc).helm)
 
       assert {:ok, %{}} = Init.rotate_console_token()
 
       assert Console.Repo.all(AccessToken.for_user(bot.id)) |> Enum.map(& &1.id) |> Enum.sort() == Enum.sort(Enum.map(old, & &1.id))
-      assert refetch(svc).helm.values == before
+      assert Console.Schema.Service.Helm.values(refetch(svc).helm) == before
     end
 
     test "it is all or nothing: when the service can't be updated, no token is minted or deleted" do
       %{bot: bot, svc: svc, old: old} = console_controller()
       cloud(true)
-      before = refetch(svc).helm.values
+      before = Console.Schema.Service.Helm.values(refetch(svc).helm)
       expect(Services, :update_service, fn _, _ -> {:error, "boom"} end)
 
       assert {:error, _} = Init.rotate_console_token()
 
       assert Console.Repo.all(AccessToken.for_user(bot.id)) |> Enum.map(& &1.id) |> Enum.sort() == Enum.sort(Enum.map(old, & &1.id))
-      assert refetch(svc).helm.values == before
+      assert Console.Schema.Service.Helm.values(refetch(svc).helm) == before
     end
 
     test "it errors when there's no console@plural.sh user" do
@@ -186,13 +186,13 @@ defmodule Console.Deployments.InitTest do
     test "it errors when the service's values don't carry a token, changing nothing" do
       %{bot: bot, svc: svc, old: old} = console_controller(values: %{tokenSecretRef: %{create: false}})
       cloud(true)
-      before = refetch(svc).helm.values
+      before = Console.Schema.Service.Helm.values(refetch(svc).helm)
 
       assert {:error, msg} = Init.rotate_console_token()
       assert msg =~ "tokenSecretRef.token"
 
       assert length(Console.Repo.all(AccessToken.for_user(bot.id))) == length(old)
-      assert refetch(svc).helm.values == before
+      assert Console.Schema.Service.Helm.values(refetch(svc).helm) == before
     end
 
     test "it only touches the console@plural.sh bot's tokens" do

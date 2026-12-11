@@ -124,10 +124,13 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
   defp services(cluster, name), do: List.wrap(Services.get_service_by_name(cluster.id, name))
 
   # JSON is YAML, so this reads both. The result is a map, which is all that's needed to find the token reference.
-  defp values(%Service{name: name, helm: %{values: values}}) when is_binary(values) and values != "" do
-    case Yaml.decode(values) do
-      {:ok, %{} = decoded} -> {:ok, decoded}
-      _ -> {:error, "the #{name} service's helm values can't be parsed, so the token can't be updated in them safely"}
+  defp values(%Service{name: name, helm: %Service.Helm{} = helm}) do
+    case Service.Helm.values(helm) do
+      values when is_binary(values) and values != "" ->
+        case Yaml.decode(values) do
+          {:ok, %{} = decoded} -> {:ok, decoded}
+          _ -> {:error, "the #{name} service's helm values can't be parsed, so the token can't be updated in them safely"}
+        end
     end
   end
   defp values(_), do: {:ok, %{}}
@@ -173,8 +176,8 @@ defmodule Console.Deployments.Migrations.RotateConsoleToken do
   defp update_service(_, _), do: {:ok, false}
 
   # written back the way it was stored: JSON stays JSON, anything else becomes YAML
-  defp encode_values(%Service{helm: %{values: original}}, values) do
-    case Jason.decode(original) do
+  defp encode_values(%Service{helm: %Service.Helm{} = helm}, values) do
+    case Jason.decode(Service.Helm.values(helm)) do
       {:ok, _} -> Jason.encode(values)
       _ -> Yaml.format(values)
     end

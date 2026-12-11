@@ -120,10 +120,11 @@ defmodule Console.GraphQl.Resolvers.Deployments.Service do
 
   def helm_values(%{parent: %Service{} = service} = helm, _, ctx) do
     case allow(service, actor(ctx), :secrets) do
-      {:ok, _} -> {:ok, helm.values}
+      {:ok, _} -> {:ok, Console.Schema.Service.Helm.values(helm)}
       err -> err
     end
   end
+  def helm_values(%Console.Schema.Service.Helm{} = helm, _, _), do: {:ok, Console.Schema.Service.Helm.values(helm)}
   def helm_values(helm, _, _), do: {:ok, Map.get(helm, :values)}
 
   def create_service(%{attributes: attrs, cluster: cluster}, %{context: %{current_user: user}}) when is_binary(cluster) do

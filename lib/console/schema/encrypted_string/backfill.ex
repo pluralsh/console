@@ -12,6 +12,10 @@ defmodule Console.Schema.EncryptedString.Backfill do
     * a row is only written if it holds a plaintext secret, and then exactly once, covering all of its stale columns
     * rows that are already encrypted are never written
 
+  Embeds can also opt in to moving data written under a retired field by exporting `legacy?/1` (given the raw json) and
+  `migrate/1` (given the loaded embed).  `Console.Schema.Service.Helm` does this for its values, which are stored in a new
+  encrypted field rather than re-encrypted in place so that older nodes never read ciphertext as the helm values.
+
   A batch of stale rows is re-read under `FOR UPDATE` and re-checked before it's written, so a concurrent edit is never
   reverted.  It writes with `update_all`, so timestamps, callbacks and pubsub events are untouched, and it's idempotent.
   """
@@ -22,7 +26,7 @@ defmodule Console.Schema.EncryptedString.Backfill do
 
   @batch 500
 
-  @type column :: {atom, [[atom]]}
+  @type column :: {atom, [[atom]], module}
   @type target :: {module, [column]}
 
   @doc "Backfills every embedded secret, returning the number of rows rewritten per schema"
@@ -51,15 +55,19 @@ defmodule Console.Schema.EncryptedString.Backfill do
   def targets(schemas) do
     Enum.flat_map(schemas, fn schema ->
       cols = Enum.flat_map(schema.__schema__(:embeds), fn embed ->
-        case secret_paths(schema.__schema__(:embed, embed).related, []) do
-          [] -> []
-          paths -> [{embed, paths}]
+        related = schema.__schema__(:embed, embed).related
+
+        case {secret_paths(related, []), legacy?(related)} do
+          {[], false} -> []
+          {paths, _} -> [{embed, paths, related}]
         end
       end)
 
       if cols == [], do: [], else: [{schema, cols}]
     end)
   end
+
+  defp legacy?(mod), do: function_exported?(mod, :legacy?, 1) and function_exported?(mod, :migrate, 1)
 
   defp secret_paths(mod, path) do
     own = for f <- mod.__schema__(:fields), mod.__schema__(:type, f) == EncryptedString, do: path ++ [f]
@@ -95,15 +103,15 @@ defmodule Console.Schema.EncryptedString.Backfill do
     Enum.map(rows, fn [id | raws] -> {id, raws} end)
   end
 
-  defp select_cols(schema, cols), do: Enum.map_join(cols, ", ", fn {col, _} -> ~s("#{source(schema, col)}") end)
+  defp select_cols(schema, cols), do: Enum.map_join(cols, ", ", fn {col, _, _} -> ~s("#{source(schema, col)}") end)
   defp table(schema), do: ~s("#{schema.__schema__(:source)}")
   defp source(schema, col), do: schema.__schema__(:field_source, col)
 
   # which of the columns hold a plaintext secret, given each column's raw json in order
   defp stale_cols(raws, cols) do
     Enum.zip(cols, raws)
-    |> Enum.filter(fn {{_, paths}, raw} -> plaintext?(raw, paths) end)
-    |> Enum.map(fn {{col, _}, _} -> col end)
+    |> Enum.filter(fn {{_, paths, mod}, raw} -> plaintext?(raw, paths) or (legacy?(mod) and mod.legacy?(raw)) end)
+    |> Enum.map(fn {{col, _, _}, _} -> col end)
   end
 
   defp rewrite(_, _, []), do: 0
@@ -115,13 +123,18 @@ defmodule Console.Schema.EncryptedString.Backfill do
 
       values = load_values(schema, Enum.flat_map(stale, &elem(&1, 1)) |> Enum.uniq(), Enum.map(stale, &elem(&1, 0)))
       Enum.each(stale, fn {id, stale_cols} ->
-        set = Enum.map(stale_cols, & {&1, values[id][&1]})
+        set = Enum.map(stale_cols, & {&1, migrate(cols, &1, values[id][&1])})
         {1, _} = from(r in schema, where: r.id == ^Ecto.UUID.load!(id)) |> Repo.update_all(set: set)
       end)
 
       length(stale)
     end)
     count
+  end
+
+  defp migrate(cols, col, value) do
+    {_, _, mod} = List.keyfind(cols, col, 0)
+    if legacy?(mod), do: mod.migrate(value), else: value
   end
 
   # the loaded (decrypted) embeds, keyed by raw primary key

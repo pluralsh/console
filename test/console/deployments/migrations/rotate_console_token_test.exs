@@ -34,7 +34,7 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
       assert Base.decode64!(encoded) == fresh.token
 
       assert %{"tokenSecretRef" => %{"token" => token, "create" => true}, "consoleUrl" => "https://console"} =
-               Jason.decode!(refetch(svc).helm.values)
+               Jason.decode!(Console.Schema.Service.Helm.values(refetch(svc).helm))
       assert token == fresh.token
 
       assert_receive {:restart, "console-operator-controller", %{"spec" => %{"template" => %{"metadata" => %{"annotations" => annotations}}}}}
@@ -170,14 +170,14 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
       {:ok, _} = Console.Deployments.Services.update_service(%{
         helm: %{values: Jason.encode!(%{tokenSecretRef: %{create: false}})}
       }, svc.id, Console.Services.Users.admin_bot())
-      before = refetch(svc).helm.values
+      before = Console.Schema.Service.Helm.values(refetch(svc).helm)
 
       expect(Kube.Utils, :run, fn _ -> {:ok, %CoreV1.Secret{}} end)
 
       {:ok, res} = RotateConsoleToken.run(rollout: false)
 
       refute res.service_updated
-      assert refetch(svc).helm.values == before
+      assert Console.Schema.Service.Helm.values(refetch(svc).helm) == before
     end
 
     test "it falls back to the chart's secret in the console's namespace when there's no service" do
@@ -236,7 +236,7 @@ defmodule Console.Deployments.Migrations.RotateConsoleTokenTest do
       {:ok, res} = RotateConsoleToken.run(rollout: false)
 
       assert res.service_updated
-      values = refetch(svc).helm.values
+      values = Console.Schema.Service.Helm.values(refetch(svc).helm)
       refute match?({:ok, _}, Jason.decode(values))
       assert {:ok, %{"consoleUrl" => "https://console", "tokenSecretRef" => %{"create" => true, "token" => token}}} =
                Console.Utils.Yaml.decode(values)
