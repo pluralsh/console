@@ -26,6 +26,7 @@ defmodule Console.PseudoFS do
     FileChunk,
     WriteFileRequest,
     WriteFileStart,
+    TreeRequest,
     GlobRequest,
     GrepRequest,
     GrepMatch
@@ -116,6 +117,22 @@ defmodule Console.PseudoFS do
   @spec iterdir(tenant, binary) :: {:ok, [entry]} | error
   def iterdir(tenant, path),
     do: collect(&Stub.iterdir/3, %PathRequest{tenant: tenant, path: path}, &entry/1)
+
+  @doc """
+  Collects descendants streamed in depth-first order. `max_depth: 1` lists only direct children,
+  like `iterdir/2`. Both `max_depth` and `max_results` default to `0`, which uses the server defaults.
+  """
+  @spec tree(tenant, binary, keyword) :: {:ok, [entry]} | error
+  def tree(tenant, path, opts \\ []) do
+    req = %TreeRequest{
+      tenant: tenant,
+      path: path,
+      max_depth: Keyword.get(opts, :max_depth, 0),
+      max_results: Keyword.get(opts, :max_results, 0)
+    }
+
+    collect(&Stub.tree/3, req, &entry/1)
+  end
 
   @doc "matches an absolute glob pattern (supporting `**` and `{a,b}`) against the tenant's files"
   @spec glob(tenant, binary, non_neg_integer) :: {:ok, [entry]} | error
