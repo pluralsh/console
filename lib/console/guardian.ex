@@ -4,6 +4,7 @@ defmodule Console.Guardian do
   require Logger
   alias Console.Schema.{User, StackRun, AccessToken.Scope, Devbox, DevboxInstance}
   alias Console.Deployments.Stacks
+  alias Console.JWT.Salt
   use Nebulex.Caching
 
   @ttl :timer.minutes(15)
@@ -22,9 +23,13 @@ defmodule Console.Guardian do
     Map.put(claims, "user.email", user.email)
     |> Map.put("email", user.email)
     |> Map.put("groups", groups(user))
+    |> Salt.add(user.id)
     |> then(& {:ok, &1})
   end
   def build_claims(claims, _, _), do: {:ok, claims}
+
+  # a user jwt is only valid with the `plrl.salt` claim derived from the build-time salt, see `Console.JWT.Salt`
+  def verify_claims(claims, _opts), do: Salt.verify(claims)
 
   def resource_from_claims(%{"run_id" => run_id} = claims) do
     case Stacks.get_run(run_id) do

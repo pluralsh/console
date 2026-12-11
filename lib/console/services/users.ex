@@ -16,7 +16,8 @@ defmodule Console.Services.Users do
     Persona,
     RefreshToken,
     ChatSequence,
-    PolicyBinding
+    PolicyBinding,
+    TokenHash
   }
   alias Console.Repo
 
@@ -44,14 +45,17 @@ defmodule Console.Services.Users do
   def get_persona(id), do: Repo.get(Persona, id)
 
   @spec get_refresh_token(binary) :: RefreshToken.t | nil
-  def get_refresh_token(token), do: Repo.get_by(RefreshToken, token: token)
+  def get_refresh_token(token) when is_binary(token), do: Repo.one(RefreshToken.by_token(token))
+  def get_refresh_token(_), do: nil
 
   @decorate cacheable(cache: @cache_adapter, key: :console_bot, opts: [ttl: @ttl])
   def console(), do: Repo.get_by(User, email: "console@plural.sh")
 
-  def get_by_token(token) do
-    Console.Cache.fetch_or_store(Console.Cache, {:access, token}, fn ->
-      Repo.get_by(AccessToken, token: token)
+  # caches are keyed by the token's hash, so they never hold a usable credential and can be evicted given only a
+  # stored row (which holds the hash, or for legacy rows the plaintext)
+  def get_by_token(token) when is_binary(token) do
+    Console.Cache.fetch_or_store(Console.Cache, {:access, TokenHash.cache_key(token)}, fn ->
+      Repo.one(AccessToken.by_token(token))
       |> Repo.preload([:user])
       |> case do
         %AccessToken{user: %User{} = user, scopes: scopes} = token -> %{user | token: token, scopes: scopes}
@@ -59,10 +63,11 @@ defmodule Console.Services.Users do
       end
     end, ttl: @ttl, negative_ttl: :timer.minutes(1))
   end
+  def get_by_token(_), do: nil
 
-  def get_by_bootstrap_token(token) do
-    Console.Cache.fetch_or_store(Console.Cache, {:bootstrap, token}, fn ->
-      Repo.get_by(BootstrapToken, token: token)
+  def get_by_bootstrap_token(token) when is_binary(token) do
+    Console.Cache.fetch_or_store(Console.Cache, {:bootstrap, TokenHash.cache_key(token)}, fn ->
+      Repo.one(BootstrapToken.by_token(token))
       |> Repo.preload([:user])
       |> case do
         %BootstrapToken{user: %User{} = user} = token -> %{user | bootstrap: token}
@@ -70,6 +75,7 @@ defmodule Console.Services.Users do
       end
     end, ttl: @ttl, negative_ttl: :timer.minutes(1))
   end
+  def get_by_bootstrap_token(_), do: nil
 
   def get_user_by_email(email), do: Repo.get_by(User, email: email)
 
@@ -380,28 +386,34 @@ defmodule Console.Services.Users do
   end
 
   @spec delete_access_token(binary, User.t) :: token_resp
-  @decorate cache_evict(cache: Console.Cache, keys: [{:access, token}])
-  def delete_access_token(token, %User{id: id}) do
-    case Repo.get_by!(AccessToken, token: token) do
-      %AccessToken{user_id: ^id} = token -> Repo.delete(token)
-      _ -> {:error, "not found"}
-    end
+  def delete_access_token(token, %User{} = user) when is_binary(token) do
+    AccessToken.by_token(token)
+    |> Repo.one!()
+    |> delete_owned_token(user)
   end
 
   @spec delete_access_token_by_id(binary, User.t) :: token_resp
   def delete_access_token_by_id(id, user) do
     case Repo.get(AccessToken, id) do
-      %AccessToken{token: token} -> delete_access_token(token, user)
+      %AccessToken{} = token -> delete_owned_token(token, user)
       _ -> {:error, "not found"}
     end
   end
+
+  defp delete_owned_token(%AccessToken{user_id: id, token: stored} = token, %User{id: id}) do
+    with {:ok, _} = res <- Repo.delete(token) do
+      Console.Cache.delete({:access, TokenHash.stored_cache_key(stored)})
+      res
+    end
+  end
+  defp delete_owned_token(_, _), do: {:error, "not found"}
 
   @doc """
   Introspects an access token and returns the token back if it is valid
   """
   @spec introspect_access_token(binary, User.t) :: token_resp
   def introspect_access_token(token, %User{id: id} = user) do
-    Repo.get_by(AccessToken, token: token)
+    Repo.one(AccessToken.by_token(token))
     |> Repo.preload([:user])
     |> case do
       %AccessToken{user: %User{id: ^id}} = token -> {:ok, token}

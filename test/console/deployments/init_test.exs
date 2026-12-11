@@ -113,7 +113,7 @@ defmodule Console.Deployments.InitTest do
         "tokenSecretRef" => %{"create" => true, "token" => token},
         "controllerManager" => %{"podAnnotations" => %{"keep" => "me", "plural.sh/console-token-id" => id}, "replicas" => 1}
       } = Jason.decode!(refetch(svc).helm.values)
-      assert token == fresh.token
+      assert Console.Schema.TokenHash.hash(token) == fresh.token
       assert id == fresh.id
     end
 

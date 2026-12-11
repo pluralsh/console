@@ -30,7 +30,7 @@ defmodule Console.Seeds.RotateConsoleTokenSeedTest do
 
     [fresh] = Console.Repo.all(AccessToken.for_user(bot.id))
     assert %{"tokenSecretRef" => %{"token" => token}} = Jason.decode!(refetch(svc).helm.values)
-    assert token == fresh.token
+    assert Console.Schema.TokenHash.hash(token) == fresh.token
 
     # recorded, so it doesn't run again
     assert {:repeat, _} = run_seed()

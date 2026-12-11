@@ -418,36 +418,45 @@ defmodule Console.Deployments.Services do
 
   def operator_service(%Cluster{id: cluster_id} = cluster, %User{} = user) do
     repo = Git.deploy_repo!()
-    create_service(%{
-      repository_id: repo.id,
-      protect: true,
-      name: "deploy-operator",
-      namespace: "plrl-deploy-operator",
-      git: %{ref: Settings.agent_ref(), folder: "charts/deployment-operator"},
-      helm: (case Clusters.agent_helm_values(cluster) do
-        nil -> nil
-        vals when is_binary(vals) -> %{values: vals}
-      end),
-      configuration: operator_configuration(cluster)
-    }, cluster_id, user)
-  end
-
-  def update_operator_service(%Cluster{id: id} = cluster, %User{} = user) do
-    case get_service_by_name(id, "deploy-operator") do
-      %Service{} = svc ->
-        merge_service(operator_configuration(cluster), svc.id, user)
-      _ -> {:ok, nil}
+    with {:ok, cluster} <- Clusters.ensure_deploy_token(cluster),
+         {:ok, configuration} <- operator_configuration(cluster) do
+      create_service(%{
+        repository_id: repo.id,
+        protect: true,
+        name: "deploy-operator",
+        namespace: "plrl-deploy-operator",
+        git: %{ref: Settings.agent_ref(), folder: "charts/deployment-operator"},
+        helm: (case Clusters.agent_helm_values(cluster) do
+          nil -> nil
+          vals when is_binary(vals) -> %{values: vals}
+        end),
+        configuration: configuration
+      }, cluster_id, user)
     end
   end
 
-  defp operator_configuration(%Cluster{id: cluster_id, deploy_token: deploy_token}) do
-    [
+  def update_operator_service(%Cluster{id: id} = cluster, %User{} = user) do
+    with %Service{} = svc <- get_service_by_name(id, "deploy-operator"),
+         {:ok, configuration} <- operator_configuration(cluster) do
+      merge_service(configuration, svc.id, user)
+    else
+      nil -> {:ok, nil}
+      err -> err
+    end
+  end
+
+  # deploy tokens are hashed at rest, so only a cluster that just minted its token knows the plaintext.  Refuse to
+  # write the operator's config without it, rather than leave the operator unable to authenticate.
+  defp operator_configuration(%Cluster{id: cluster_id, plain_deploy_token: "deploy-" <> _ = token}) do
+    {:ok, [
       %{name: "clusterId", value: cluster_id},
-      %{name: "deployToken", value: deploy_token},
+      %{name: "deployToken", value: token},
       %{name: "url", value: api_url("gql")},
       %{name: "kasAddress", value: Clusters.kas_url()}
-    ]
+    ]}
   end
+  defp operator_configuration(_),
+    do: {:error, "the cluster's deploy token isn't available in plaintext, it must be rotated to configure the deploy operator"}
 
   def write_authorized(%Service{} = svc, %User{} = user), do: allow(svc, user, :write)
   def write_authorized(service_id, actor) when is_binary(service_id) do

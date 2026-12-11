@@ -96,6 +96,10 @@ defmodule ConsoleWeb.OpenAPI.ServiceAccountControllerTest do
 
       assert result["token"]
       assert result["expires_at"]
+
+      # the response carries the usable plaintext, never the stored hash
+      assert "console-" <> _ = result["token"]
+      assert Console.Services.Users.get_by_token(result["token"]).id == account.id
     end
 
     test "rejects access token scopes outside the service account allowlist", %{conn: conn} do
