@@ -3,6 +3,7 @@ defmodule Console.Deployments.Sentinels do
   import Console.Deployments.Policies
   import Console.Prom.Plugin, only: [metric_scope: 1]
   import Ecto.Query, only: [from: 2]
+  import Ecto.Changeset, only: [apply_action: 2]
   alias Console.Schema.{
     User,
     DeploymentSettings,
@@ -11,6 +12,7 @@ defmodule Console.Deployments.Sentinels do
     GitRepository,
     SentinelRun,
     SentinelRunJob,
+    SentinelRunOverrides,
     Sentinel.SentinelCheck
   }
   alias Console.PubSub
@@ -164,7 +166,7 @@ defmodule Console.Deployments.Sentinels do
   """
   @spec run_sentinel(map, Sentinel.t) :: sentinel_run_resp
   def run_sentinel(overrides \\ %{}, %Sentinel{} = sentinel) do
-    with {:ok, checks} <- apply_overrides(overrides, sentinel.checks) do
+    with {:ok, overrides} <- SentinelRunOverrides.changeset(overrides, sentinel.checks) |> apply_action(:validate) do
       start_transaction()
       |> add_operation(:update, fn _ ->
         sentinel
@@ -173,45 +175,13 @@ defmodule Console.Deployments.Sentinels do
       end)
       |> add_operation(:run, fn %{update: sentinel} ->
         %SentinelRun{sentinel_id: sentinel.id, status: :pending}
-        |> SentinelRun.changeset(%{checks: Console.mapify(checks)})
+        |> SentinelRun.changeset(%{checks: Console.mapify(SentinelRunOverrides.apply_to(overrides, sentinel.checks))})
         |> Repo.insert()
       end)
       |> execute(extract: :run)
       |> record_status(nil)
       |> notify(:create)
     end
-  end
-
-  # Tag overrides can only narrow which clusters an integration test targets: tags are all required to match, so a tag
-  # the test doesn't already have is one more constraint.  One that disagrees with a tag it does have would retarget it
-  # instead, so that's refused.
-  defp apply_overrides(%{tags: %{} = tags}, checks) when map_size(tags) > 0 do
-    Enum.reduce_while(checks, {:ok, []}, fn
-      %SentinelCheck{type: :integration_test, configuration: %{integration_test: %{} = test}} = check, {:ok, acc} ->
-        case narrow_tags(test.tags, tags) do
-          {:ok, merged} -> {:cont, {:ok, [put_in(check.configuration.integration_test.tags, merged) | acc]}}
-          {:error, _} = error -> {:halt, error}
-        end
-      check, {:ok, acc} -> {:cont, {:ok, [check | acc]}}
-    end)
-    |> case do
-      {:ok, checks} -> {:ok, Enum.reverse(checks)}
-      error -> error
-    end
-  end
-  defp apply_overrides(_, checks), do: {:ok, checks}
-
-  defp narrow_tags(existing, overrides) do
-    Enum.reduce_while(overrides, {:ok, existing || %{}}, fn {name, value}, {:ok, tags} ->
-      {name, value} = {to_string(name), to_string(value)}
-
-      case Map.fetch(tags, name) do
-        :error -> {:cont, {:ok, Map.put(tags, name, value)}}
-        {:ok, current} when current == value -> {:cont, {:ok, tags}}
-        {:ok, current} ->
-          {:halt, {:error, "tag override #{name}=#{value} conflicts with the sentinel's #{name}=#{current}, overrides can only narrow the clusters a sentinel targets"}}
-      end
-    end)
   end
 
   @doc """

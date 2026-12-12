@@ -252,7 +252,7 @@ defmodule Console.Deployments.SentinelTest do
       assert refetch(sentinel)
     end
 
-    defp integration_sentinel(project, user, tags) do
+    defp integration_sentinel(project, tags) do
       insert(:sentinel, project: project, checks: [
         %{
           type: :integration_test,
@@ -265,7 +265,7 @@ defmodule Console.Deployments.SentinelTest do
     test "tag overrides narrow the clusters an integration test targets" do
       user = insert(:user)
       project = insert(:project, write_bindings: [%{user_id: user.id}])
-      sentinel = integration_sentinel(project, user, %{"tier" => "dev"})
+      sentinel = integration_sentinel(project, %{"tier" => "dev"})
 
       {:ok, run} = Sentinels.run_sentinel(%{tags: %{"region" => "us", "tier" => "dev"}}, sentinel, user)
 
@@ -279,7 +279,7 @@ defmodule Console.Deployments.SentinelTest do
     test "tag overrides can add the first tags to a test with none" do
       user = insert(:user)
       project = insert(:project, write_bindings: [%{user_id: user.id}])
-      sentinel = integration_sentinel(project, user, nil)
+      sentinel = integration_sentinel(project, nil)
 
       {:ok, run} = Sentinels.run_sentinel(%{tags: %{region: "us"}}, sentinel, user)
       assert hd(run.checks).configuration.integration_test.tags == %{"region" => "us"}
@@ -288,9 +288,10 @@ defmodule Console.Deployments.SentinelTest do
     test "a tag override that disagrees with an existing tag is refused, rather than retargeting the test" do
       user = insert(:user)
       project = insert(:project, write_bindings: [%{user_id: user.id}])
-      sentinel = integration_sentinel(project, user, %{"tier" => "dev"})
+      sentinel = integration_sentinel(project, %{"tier" => "dev"})
 
-      {:error, msg} = Sentinels.run_sentinel(%{tags: %{"tier" => "prod"}}, sentinel, user)
+      {:error, %Ecto.Changeset{} = cs} = Sentinels.run_sentinel(%{tags: %{"tier" => "prod"}}, sentinel, user)
+      {msg, _} = cs.errors[:tags]
       assert msg =~ "tier=prod"
       assert msg =~ "narrow"
 

@@ -255,7 +255,7 @@ defmodule ConsoleWeb.OpenAPI.AI.SentinelControllerTest do
       |> json_response(403)
     end
 
-    test "it applies tag overrides from the request body", %{conn: conn} do
+    test "it applies tag overrides that narrow the run from the request body", %{conn: conn} do
       user = insert(:user)
       project = insert(:project, write_bindings: [%{user_id: user.id}])
       sentinel = insert(:sentinel, project: project, checks: [
@@ -277,13 +277,36 @@ defmodule ConsoleWeb.OpenAPI.AI.SentinelControllerTest do
         conn
         |> add_auth_headers(user)
         |> json_post("/v1/api/ai/sentinels/#{sentinel.id}/trigger", %{
-          tags: %{"tier" => "staging", "region" => "us"}
+          tags: %{"tier" => "dev", "region" => "us"}
         })
         |> json_response(200)
 
       run = Console.Repo.get!(SentinelRun, result["id"])
       [check] = run.checks
-      assert check.configuration.integration_test.tags == %{"tier" => "staging", "region" => "us"}
+      assert check.configuration.integration_test.tags == %{"tier" => "dev", "region" => "us"}
+    end
+
+    test "it rejects a tag override that would retarget the run as a validation error", %{conn: conn} do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      sentinel = insert(:sentinel, project: project, checks: [
+        %{
+          type: :integration_test,
+          name: "test",
+          configuration: %{
+            integration_test: %{format: :junit, job: %{namespace: "test"}, tags: %{"tier" => "dev"}, distro: :eks}
+          }
+        }
+      ])
+
+      %{"error" => error} =
+        conn
+        |> add_auth_headers(user)
+        |> json_post("/v1/api/ai/sentinels/#{sentinel.id}/trigger", %{tags: %{"tier" => "staging"}})
+        |> json_response(422)
+
+      assert inspect(error) =~ "tier=staging"
+      assert Console.Repo.aggregate(SentinelRun, :count) == 0
     end
   end
 end
