@@ -29,11 +29,15 @@ type Resources struct {
 // tmpfsMagic is statfs's f_type for tmpfs (linux/magic.h TMPFS_MAGIC).
 const tmpfsMagic = 0x01021994
 
+// tmpDir is the directory the instructions steer agents away from.
+const tmpDir = "/tmp"
+
 // DetectResources reads the box's CPU and memory limits (cgroup v2, else the machine's), its home disk's size and whether
 // /tmp is held in memory.
 func DetectResources(home string) Resources {
 	res := detectResources("/sys/fs/cgroup", "/proc", home)
-	res.TmpInMemory = isTmpfs(os.TempDir())
+	// /tmp itself, not os.TempDir(): the instructions are about /tmp, whatever TMPDIR the daemon happens to have
+	res.TmpInMemory = isTmpfs(tmpDir)
 	return res
 }
 

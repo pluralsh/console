@@ -62,6 +62,17 @@ func TestResourcesSectionKeepsScratchSpaceOffTmp(t *testing.T) {
 	}
 }
 
+func TestDetectResourcesChecksTmpNotTMPDIR(t *testing.T) {
+	want := isTmpfs("/tmp")
+	t.Setenv("TMPDIR", t.TempDir())
+	if got := DetectResources("").TmpInMemory; got != want {
+		t.Fatalf("TmpInMemory = %v with TMPDIR elsewhere, /tmp is tmpfs: %v", got, want)
+	}
+	if isTmpfs(filepath.Join(t.TempDir(), "missing")) {
+		t.Fatal("a missing path is reported as tmpfs")
+	}
+}
+
 func TestResourcesSectionSaysWhatRunningOutOfMemoryDoes(t *testing.T) {
 	uncapped := resourcesSection(Resources{CPUs: 4, Memory: 12 << 30})
 	if !strings.Contains(uncapped, "one at a time") || !strings.Contains(uncapped, "kills the whole box") {
