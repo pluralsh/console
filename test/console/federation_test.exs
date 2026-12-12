@@ -93,6 +93,14 @@ defmodule Console.FederationTest do
     end
   end
 
+  describe "Keys.digest/1" do
+    test "is the sha256 of the sorted kids, which the operator computes the same way" do
+      # the same vector is asserted by the operator's federation tests
+      assert Keys.digest([%{"kid" => "b"}, %{"kid" => "a"}]) ==
+               "1eb7c54d52831bbfe8942af0b1c56b7409523a59ed6ca99c1174fef7eb32c1b5"
+    end
+  end
+
   describe "Keys.verify/3" do
     test "verifies a token against the key named by its kid" do
       jwk = ec_key()

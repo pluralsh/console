@@ -1,0 +1,220 @@
+defmodule ConsoleWeb.FederationControllerTest do
+  use ConsoleWeb.ConnCase, async: true
+  alias Console.Federation
+  alias Console.Federation.Workload
+
+  @ns "plrl-deploy"
+
+  defp ec_key(), do: JOSE.JWK.generate_key({:ec, "P-256"})
+
+  defp public(jwk, kid) do
+    {_, pub} = JOSE.JWK.to_public_map(jwk)
+    Map.merge(pub, %{"kid" => kid, "alg" => "ES256", "use" => "sig"})
+  end
+
+  defp sign(jwk, kid, claims) do
+    {_, token} = JOSE.JWT.sign(jwk, %{"alg" => "ES256", "kid" => kid}, claims) |> JOSE.JWS.compact()
+    token
+  end
+
+  defp sa_token(jwk, opts \\ []) do
+    now = System.system_time(:second)
+    sa = Keyword.get(opts, :sa, "deployment-operator")
+    sign(jwk, "k1", %{
+      "iss" => "https://kubernetes.default.svc",
+      "sub" => "system:serviceaccount:#{@ns}:#{sa}",
+      "aud" => [Keyword.get(opts, :aud, "plural-federation")],
+      "iat" => now,
+      "nbf" => now,
+      "exp" => now + 3600,
+      "kubernetes.io" => %{
+        "namespace" => @ns,
+        "serviceaccount" => %{"name" => sa, "uid" => "sa-uid"},
+        "pod" => %{"name" => Keyword.get(opts, :pod, "#{sa}-abc"), "uid" => "pod-uid"}
+      }
+    })
+  end
+
+  defp deploy_auth(conn, token), do: put_req_header(conn, "authorization", "Token #{token}")
+  defp bearer(conn, token), do: put_req_header(conn, "authorization", "Bearer #{token}")
+
+  defp setup_federation(_) do
+    cluster = insert(:cluster)
+    signing = ec_key()
+    op = ec_key()
+    body = %{
+      "jwks" => %{"keys" => [public(signing, "k1")]},
+      "sa_token" => sa_token(signing),
+      "operator_key" => public(op, "op") |> Map.take(~w(kty crv x y)),
+      "namespace" => @ns
+    }
+    {:ok, cluster: cluster, signing: signing, op: op, body: body}
+  end
+
+  describe "POST /ext/v1/federation/bootstrap" do
+    setup :setup_federation
+
+    test "registers the federation for a deploy token", %{conn: conn, cluster: cluster, body: body} do
+      res =
+        conn
+        |> deploy_auth(cluster.deploy_token)
+        |> json_post("/ext/v1/federation/bootstrap", body)
+        |> json_response(200)
+
+      assert %{"lease" => %{"id" => _}, "generation" => 1, "digest" => _} = res
+      assert Federation.get(cluster.id)
+    end
+
+    test "409s while the lease is live", %{conn: conn, cluster: cluster, body: body} do
+      {:ok, _} = Federation.bootstrap(cluster, body)
+
+      res =
+        conn
+        |> deploy_auth(cluster.deploy_token)
+        |> json_post("/ext/v1/federation/bootstrap", body)
+        |> json_response(409)
+
+      assert res["code"] == "lease_live"
+    end
+
+    test "needs a deploy token", %{conn: conn, cluster: cluster, body: body} do
+      conn |> json_post("/ext/v1/federation/bootstrap", body) |> response(403)
+      conn |> deploy_auth("deploy-nope") |> json_post("/ext/v1/federation/bootstrap", body) |> response(403)
+      refute Federation.get(cluster.id)
+    end
+
+    test "workload tokens can't bootstrap", %{conn: conn, cluster: cluster, body: body} do
+      {:ok, token, _} = Workload.mint(cluster, "operator", cluster.id, nil, nil)
+      conn |> deploy_auth(token) |> json_post("/ext/v1/federation/bootstrap", body) |> response(403)
+    end
+
+    test "rejects bad input with a 400", %{conn: conn, cluster: cluster, body: body} do
+      conn
+      |> deploy_auth(cluster.deploy_token)
+      |> json_post("/ext/v1/federation/bootstrap", %{body | "sa_token" => "nope"})
+      |> json_response(400)
+    end
+  end
+
+  describe "POST /ext/v1/federation/exchange" do
+    setup :setup_federation
+
+    setup %{cluster: cluster, body: body} do
+      {:ok, %{lease: %{id: lease}}} = Federation.bootstrap(cluster, body)
+      {:ok, lease: lease}
+    end
+
+    test "gives the operator a token for the whole cluster", %{conn: conn, cluster: cluster, signing: signing, lease: lease} do
+      res =
+        conn
+        |> bearer(sa_token(signing))
+        |> json_post("/ext/v1/federation/exchange", %{"cluster_id" => cluster.id, "lease_id" => lease})
+        |> json_response(200)
+
+      assert %{"access_token" => token, "lease" => %{"id" => ^lease}, "generation" => 1} = res
+
+      %{"data" => %{"myCluster" => %{"id" => id}}} =
+        build_conn()
+        |> deploy_auth(token)
+        |> json_post("/ext/gql", %{query: "{ myCluster { id } }"})
+        |> json_response(200)
+
+      assert id == cluster.id
+    end
+
+    test "401s for foreign tokens, wrong leases and missing tokens", %{conn: conn, cluster: cluster, signing: signing, lease: lease} do
+      body = %{"cluster_id" => cluster.id, "lease_id" => lease}
+
+      conn |> bearer(sa_token(ec_key())) |> json_post("/ext/v1/federation/exchange", body) |> json_response(401)
+      conn |> bearer(sa_token(signing)) |> json_post("/ext/v1/federation/exchange", %{body | "lease_id" => "x"}) |> json_response(401)
+      conn |> json_post("/ext/v1/federation/exchange", body) |> json_response(401)
+    end
+
+    test "404s for clusters that never federated", %{conn: conn, signing: signing, lease: lease} do
+      conn
+      |> bearer(sa_token(signing))
+      |> json_post("/ext/v1/federation/exchange", %{"cluster_id" => insert(:cluster).id, "lease_id" => lease})
+      |> json_response(404)
+    end
+
+    test "a federated cluster's deploy token is narrowed", %{conn: conn, cluster: cluster} do
+      Console.conf(:local_cache).delete({:federated, cluster.id})
+
+      conn
+      |> deploy_auth(cluster.deploy_token)
+      |> json_post("/ext/gql", %{query: "{ clusterStackRuns(first: 1) { edges { node { id } } } }"})
+      |> json_response(200)
+      |> then(&assert [%{"message" => "token scopes not satisfied"} | _] = &1["errors"])
+
+      %{"data" => %{"myCluster" => %{"id" => id}}} =
+        build_conn()
+        |> deploy_auth(cluster.deploy_token)
+        |> json_post("/ext/gql", %{query: "{ myCluster { id } }"})
+        |> json_response(200)
+
+      assert id == cluster.id
+    end
+  end
+
+  describe "POST /ext/v1/exchange/:kind" do
+    setup :setup_federation
+
+    setup %{cluster: cluster, body: body} do
+      {:ok, _} = Federation.bootstrap(cluster, body)
+      :ok
+    end
+
+    test "gives a stack run a token which only reaches its own run", %{conn: conn, cluster: cluster, signing: signing} do
+      stack = insert(:stack, cluster: cluster)
+      run = insert(:stack_run, cluster: cluster, stack: stack, status: :running)
+      other = insert(:stack_run, cluster: cluster, status: :running)
+      sa = sa_token(signing, sa: "plrl-stack-run", pod: "stack-#{run.id}-abcde", aud: "plural-stack-run")
+
+      %{"access_token" => token} =
+        conn |> bearer(sa) |> json_post("/ext/v1/exchange/stack-run", %{"id" => run.id}) |> json_response(200)
+
+      gql = fn id ->
+        build_conn() |> deploy_auth(token)
+        |> json_post("/ext/gql", %{query: "query($id: ID!) { stackRun(id: $id) { id } }", variables: %{id: id}})
+        |> json_response(200)
+      end
+
+      assert %{"data" => %{"stackRun" => %{"id" => _}}} = gql.(run.id)
+      assert %{"data" => %{"stackRun" => nil}, "errors" => [_ | _]} = gql.(other.id)
+
+      # terraform state is reachable for its own stack only
+      build_conn() |> basic(token) |> get("/ext/v1/states/terraform/#{stack.id}") |> response(204)
+      build_conn() |> basic(token) |> get("/ext/v1/states/terraform/#{other.stack_id}") |> response(403)
+
+      # and nothing else on the rest api
+      build_conn() |> deploy_auth(token) |> get("/ext/v1/digests", %{id: Ecto.UUID.generate()}) |> response(403)
+      build_conn() |> deploy_auth(token) |> json_post("/ext/v1/federation/bootstrap", %{}) |> response(403)
+    end
+
+    test "403s for runs the token isn't for", %{conn: conn, cluster: cluster, signing: signing} do
+      run = insert(:stack_run, cluster: cluster, status: :running)
+      other = insert(:stack_run, cluster: cluster, status: :running)
+      sa = sa_token(signing, sa: "plrl-stack-run", pod: "stack-#{run.id}-abcde", aud: "plural-stack-run")
+
+      conn |> bearer(sa) |> json_post("/ext/v1/exchange/stack-run", %{"id" => other.id}) |> json_response(401)
+      conn |> bearer(sa) |> json_post("/ext/v1/exchange/stack-run", %{"id" => Ecto.UUID.generate()}) |> json_response(403)
+      conn |> bearer(sa) |> json_post("/ext/v1/exchange/nope", %{"id" => run.id}) |> json_response(403)
+      conn |> json_post("/ext/v1/exchange/stack-run", %{"id" => run.id}) |> json_response(401)
+      conn |> bearer(sa) |> json_post("/ext/v1/exchange/stack-run", %{}) |> json_response(400)
+    end
+
+    test "tarballs are only for the bound run", %{conn: conn, cluster: cluster, signing: signing} do
+      run = insert(:stack_run, cluster: cluster, status: :running)
+      other = insert(:stack_run, cluster: cluster, status: :running)
+      sa = sa_token(signing, sa: "plrl-stack-run", pod: "stack-#{run.id}-abcde", aud: "plural-stack-run")
+
+      %{"access_token" => token} =
+        conn |> bearer(sa) |> json_post("/ext/v1/exchange/stack-run", %{"id" => run.id}) |> json_response(200)
+
+      build_conn() |> deploy_auth(token) |> get("/ext/v1/git/stacks/tarballs", %{id: other.id}) |> response(403)
+    end
+  end
+
+  defp basic(conn, token),
+    do: put_req_header(conn, "authorization", Plug.BasicAuth.encode_basic_auth("harness", token))
+end
