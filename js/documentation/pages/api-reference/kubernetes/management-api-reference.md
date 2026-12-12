@@ -1705,6 +1705,7 @@ _Appears in:_
 | `logging` _[LoggingSettings](#loggingsettings)_ | Logging settings for connections to log aggregation datastores |  | Optional: \{\} <br /> |
 | `siem` _[SiemSettings](#siemsettings)_ | SIEM settings for exporting audit events to external SIEM providers |  | Optional: \{\} <br /> |
 | `cost` _[CostSettings](#costsettings)_ | Cost settings for managing Plural's cost management features |  | Optional: \{\} <br /> |
+| `security` _[SecuritySettings](#securitysettings)_ | Security settings hardening how users and machines authenticate to the console |  | Optional: \{\} <br /> |
 | `metrics` _[MetricsSettings](#metricssettings)_ | Metrics settings for OpenTelemetry metrics export |  | Optional: \{\} <br /> |
 | `deploymentRepositoryRef` _[NamespacedName](#namespacedname)_ | DeploymentRepositoryRef is a pointer to the deployment GIT repository to use |  | Optional: \{\} <br /> |
 | `scaffoldsRepositoryRef` _[NamespacedName](#namespacedname)_ | ScaffoldsRepositoryRef is a pointer to the Scaffolds GIT repository to use |  | Optional: \{\} <br /> |
@@ -5006,6 +5007,22 @@ _Appears in:_
 | `appId` _string_ | The Github App ID to use for authentication (can be found on the Github Apps settings page) |  |  |
 | `installationId` _string_ | The installation ID of your install of the Github App (found on the Github Apps section of your github repo/organization, located in the url path) |  |  |
 | `privateKeyRef` _[SecretKeySelector](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretkeyselector-v1-core)_ |  |  | Optional: \{\} <br /> |
+
+
+#### SecuritySettings
+
+
+
+SecuritySettings hardens how users and machines authenticate to the console.
+
+
+
+_Appears in:_
+- [DeploymentSettingsSpec](#deploymentsettingsspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `prohibitStaticTokens` _boolean_ | ProhibitStaticTokens refuses api requests to create static access tokens, leaving federated identities<br />(federated credentials, and the service account tokens of deployment operators and their workloads) as the way in. |  | Optional: \{\} <br /> |
 
 
 #### Sentinel

@@ -32,25 +32,8 @@ export function SecuritySettings() {
             direction="column"
             gap="large"
           >
-            <DestructiveAction
-              disabled={!isAdmin}
-              title="Remove root user credentials"
-              description="Deletes every access token of console@plural.sh, the user the management cluster's console controller acts as. Do this once the controller authenticates with its federated service account token."
-              label="Remove credentials"
-              confirmText="This deletes every access token of the root user. Anything still using one, like a console controller that hasn't federated, loses access."
-              useMutation={useRemoveRootCredentialsMutation}
-              deleted={(data) => data?.removeRootCredentials?.deleted}
-            />
-            <DestructiveAction
-              disabled={!isAdmin}
-              title="Wipe all access tokens"
-              description="Deletes every access token in the console, for every user and service account."
-              label="Wipe tokens"
-              confirmText="This deletes every access token in the console. Every script, integration and controller using one loses access, and new tokens have to be created and distributed."
-              useMutation={useWipeAccessTokensMutation}
-              deleted={(data) => data?.wipeAccessTokens?.deleted}
-              confirmationEnabled
-            />
+            <RemoveRootCredentials disabled={!isAdmin} />
+            <WipeAccessTokens disabled={!isAdmin} />
           </Flex>
         </Card>
         {!isAdmin && (
@@ -104,16 +87,65 @@ function ProhibitStaticTokens({ disabled }: { disabled: boolean }) {
   )
 }
 
-type DeletedData<T> = (data: Nullable<T>) => Nullable<number>
+function useDeletedToast() {
+  const { popToast } = useSimpleToast()
+  return (deleted: Nullable<number>) =>
+    popToast({
+      content: `Deleted ${deleted ?? 0} access tokens`,
+      severity: 'success',
+    })
+}
 
-function DestructiveAction<T>({
+function RemoveRootCredentials({ disabled }: { disabled: boolean }) {
+  const toast = useDeletedToast()
+  const [mutation, { loading, error }] = useRemoveRootCredentialsMutation()
+
+  return (
+    <DestructiveAction
+      disabled={disabled}
+      title="Remove root user credentials"
+      description="Deletes every access token of the user the management cluster's console controller acts as (console@plural.sh unless the controller is configured otherwise). Do this once the controller authenticates with its federated service account token."
+      label="Remove credentials"
+      confirmText="This deletes every access token of the console controller's user. Anything still using one, like a console controller that hasn't federated, loses access."
+      loading={loading}
+      error={error}
+      run={async () =>
+        toast((await mutation()).data?.removeRootCredentials?.deleted)
+      }
+    />
+  )
+}
+
+function WipeAccessTokens({ disabled }: { disabled: boolean }) {
+  const toast = useDeletedToast()
+  const [mutation, { loading, error }] = useWipeAccessTokensMutation()
+
+  return (
+    <DestructiveAction
+      disabled={disabled}
+      title="Wipe all access tokens"
+      description="Deletes every access token in the console, for every user and service account."
+      label="Wipe tokens"
+      confirmText="This deletes every access token in the console. Every script, integration and controller using one loses access, and new tokens have to be created and distributed."
+      loading={loading}
+      error={error}
+      run={async () =>
+        toast((await mutation()).data?.wipeAccessTokens?.deleted)
+      }
+      confirmationEnabled
+    />
+  )
+}
+
+function DestructiveAction({
   disabled,
   title,
   description,
   label,
   confirmText,
-  useMutation,
-  deleted,
+  loading,
+  error,
+  run,
   confirmationEnabled = false,
 }: {
   disabled: boolean
@@ -121,23 +153,12 @@ function DestructiveAction<T>({
   description: string
   label: string
   confirmText: ReactNode
-  useMutation: (options: {
-    onCompleted: (data: T) => void
-  }) => readonly [() => Promise<unknown>, { loading: boolean; error?: any }]
-  deleted: DeletedData<T>
+  loading: boolean
+  error?: any
+  run: () => Promise<unknown>
   confirmationEnabled?: boolean
 }) {
-  const { popToast } = useSimpleToast()
   const [open, setOpen] = useState(false)
-  const [mutation, { loading, error }] = useMutation({
-    onCompleted: (data) => {
-      setOpen(false)
-      popToast({
-        content: `Deleted ${deleted(data) ?? 0} access tokens`,
-        severity: 'success',
-      })
-    },
-  })
 
   return (
     <StretchedFlex>
@@ -163,7 +184,11 @@ function DestructiveAction<T>({
         destructive
         loading={loading}
         error={error}
-        submit={() => mutation()}
+        submit={() =>
+          run()
+            .then(() => setOpen(false))
+            .catch(() => {})
+        }
         confirmationEnabled={confirmationEnabled}
         confirmationText="wipe"
       />
