@@ -153,10 +153,22 @@
 
   object :public_deployment_subscriptions do
     field :deploy_agent_notification, :deploy_agent_notification do
+      # declared so scoped workloads may subscribe, what they receive is filtered to their own resources below
+      middleware Scope, resource: :notification, action: :read
+
       config fn
         _, %{context: %{cluster: %Console.Schema.Cluster{id: cid}}} ->
           {:ok, topic: "deploy_agent_notifications:#{cid}"}
         _, _ -> {:error, "unauthorized"}
+      end
+
+      resolve fn
+        notification, _, %{context: %{cluster: cluster}} ->
+          case Console.Federation.Workload.notification_allowed?(cluster, notification) do
+            true -> {:ok, notification}
+            false -> {:ok, nil}
+          end
+        notification, _, _ -> {:ok, notification}
       end
     end
   end

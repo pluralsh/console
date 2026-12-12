@@ -13,6 +13,8 @@ defmodule Console.Schema.AgentRuntime do
     field :allowed_repositories, {:array, :string}
     field :ai_proxy,             :boolean, default: false
     field :babysit_interval,     :integer
+    # the namespace the operator runs this runtime's agent run pods in, reported by the operator
+    field :target_namespace,     :string
 
     embeds_one :model, Modes.Model, on_replace: :update
 
@@ -63,7 +65,7 @@ defmodule Console.Schema.AgentRuntime do
     from(ar in query, order_by: ^order)
   end
 
-  @valid ~w(name type ai_proxy default allowed_repositories connection_id babysit_interval)a
+  @valid ~w(name type ai_proxy default allowed_repositories connection_id babysit_interval target_namespace)a
 
   def changeset(model, attrs \\ %{}) do
     model

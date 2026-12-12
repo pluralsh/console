@@ -1,5 +1,6 @@
 defmodule ConsoleWeb.Plugs.Scope do
-  alias Console.Schema.User
+  alias Console.Schema.{User, Cluster}
+  alias ConsoleWeb.Plugs.Token
 
   def init(opts), do: opts
 
@@ -13,6 +14,16 @@ defmodule ConsoleWeb.Plugs.Scope do
         scopes = generate_scopes(resource, action)
         Map.put(current_user, :api, add_scopes(scopes, api))
         |> then(&Console.Guardian.Plug.put_current_resource(conn, &1))
+      _ -> scope_cluster(conn, opts)
+    end
+  end
+
+  # a scoped workload authenticates as its cluster, see `Console.Federation.Workload`
+  defp scope_cluster(conn, opts) do
+    case Token.get_cluster(conn) do
+      %Cluster{scopes: [_ | _]} = cluster ->
+        scopes = generate_scopes(Keyword.get(opts, :resource), Keyword.get(opts, :action))
+        Token.put_cluster(conn, %{cluster | api: add_scopes(scopes, Keyword.get(opts, :api))})
       _ -> conn
     end
   end

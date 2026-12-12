@@ -1561,6 +1561,7 @@ defmodule Console.GraphQl.Deployments.Cluster do
     @desc "tells you what cluster a deploy token points to"
     field :my_cluster, :cluster do
       middleware ClusterAuthenticated
+      middleware Scope, api: "cluster.self"
 
       safe_resolve &Deployments.my_cluster/2
     end
