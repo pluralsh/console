@@ -574,3 +574,6 @@ config :console, public_dashboard_rate_limit: 3
 config :console,
   mcp_approval_window: 1_000,
   mcp_approval_handoff: 200
+
+# tests make many federation requests from one address
+config :console, federation_qps: 100_000

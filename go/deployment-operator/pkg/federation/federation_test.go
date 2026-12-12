@@ -18,8 +18,9 @@ import (
 )
 
 type memStore struct {
-	mu sync.Mutex
-	st state
+	mu        sync.Mutex
+	st        state
+	failSaves int
 }
 
 func (m *memStore) Load(context.Context) (*state, error) {
@@ -32,6 +33,10 @@ func (m *memStore) Load(context.Context) (*state, error) {
 func (m *memStore) Save(_ context.Context, st *state) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.failSaves > 0 {
+		m.failSaves--
+		return assert.AnError
+	}
 	m.st = *st
 	return nil
 }
@@ -559,4 +564,24 @@ func TestCachedSourceRefreshesOnItsInterval(t *testing.T) {
 	_, err := src.Token(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, 2, calls)
+}
+
+func TestKeyRotationNeverProposesAKeyItCouldNotSave(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	require.NoError(t, h.op.sync(ctx))
+	first := h.store.st.Current
+
+	h.store.failSaves = 1
+	h.advance(keyRotationInterval + time.Hour)
+	require.Error(t, h.op.sync(ctx))
+
+	assert.Zero(t, h.console.publishes, "nothing was proposed")
+	assert.True(t, first.key.PublicKey.Equal(h.console.current))
+	assert.Nil(t, h.op.st.Next, "the unsaved key was dropped")
+
+	// the retry saves a key before proposing it, and that saved key is the one the console moves to
+	require.NoError(t, h.op.sync(ctx))
+	assert.True(t, h.store.st.Current.key.PublicKey.Equal(h.console.current))
+	assert.False(t, first.key.PublicKey.Equal(h.console.current))
 }

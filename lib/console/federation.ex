@@ -96,9 +96,8 @@ defmodule Console.Federation do
     now = DateTime.utc_now()
     Repo.transaction(fn ->
       existing = lock(cluster_id)
-      with :ok <- recoverable(existing, now),
-           {:ok, proposal} <- proposal(attrs, existing),
-           {:ok, result} <- apply_bootstrap(cluster_id, existing, proposal, now) do
+      with {:ok, proposal} <- proposal(attrs, existing),
+           {:ok, result} <- bootstrap_or_resume(cluster_id, existing, proposal, now) do
         result
       else
         {:error, _} = err -> Repo.rollback(err)
@@ -108,12 +107,30 @@ defmodule Console.Federation do
     |> unwrap()
   end
 
-  defp recoverable(nil, _), do: :ok
-  defp recoverable(%ClusterFederation{} = fed, now) do
-    case ClusterFederation.lease_live?(fed, now) do
-      true -> {:error, :lease_live, "this cluster's federation lease is still live"}
-      false -> :ok
+  # While the lease is live a registration is only answered for the operator the console already trusts, which is handed
+  # the lease it holds rather than a new one.  That's how an operator recovers a lease whose response it lost, or picks up
+  # a recovery an admin approved.  Anyone else waits for the lease to lapse.
+  defp bootstrap_or_resume(cluster_id, existing, proposal, now) do
+    case existing && ClusterFederation.lease_live?(existing, now) do
+      true -> resume(existing, proposal)
+      _ -> apply_bootstrap(cluster_id, existing, proposal, now)
     end
+  end
+
+  defp resume(%ClusterFederation{} = fed, proposal) do
+    case same_identity?(fed, proposal) do
+      true -> {:ok, view(fed)}
+      false -> {:error, :lease_live, "this cluster's federation lease is still live"}
+    end
+  end
+
+  # the token was verified against the keys it came with, which have to be keys the console already trusts, from the
+  # operator's service account, carrying the operator's own key
+  defp same_identity?(%ClusterFederation{} = fed, proposal) do
+    signer = Enum.find(proposal.keys, &(&1["kid"] == proposal.signing_kid))
+
+    fed.operator_sub == proposal.sub and fed.operator_keys["current"] == proposal.operator_key and
+      not is_nil(signer) and signer in Keys.verifying_keys(fed)
   end
 
   defp proposal(%{"jwks" => jwks, "sa_token" => token, "operator_key" => op_key, "namespace" => ns}, existing)
@@ -123,10 +140,26 @@ defmodule Console.Federation do
          {:ok, claims} <- Keys.verify(token, keys, @audience),
          {:ok, %{namespace: ^ns, service_account: sa}} <- bound(claims, ns),
          :ok <- same_operator(existing, "system:serviceaccount:#{ns}:#{sa}") do
-      {:ok, %{keys: keys, operator_key: op_key, namespace: ns, sub: "system:serviceaccount:#{ns}:#{sa}", issuer: claims["iss"]}}
+      {:ok, %{
+        keys: keys,
+        operator_key: op_key,
+        namespace: ns,
+        sub: "system:serviceaccount:#{ns}:#{sa}",
+        issuer: claims["iss"],
+        signing_kid: signing_kid(token)
+      }}
     end
   end
   defp proposal(_, _), do: {:error, "jwks, sa_token, operator_key and namespace are required"}
+
+  defp signing_kid(token) do
+    case Jason.decode(JOSE.JWS.peek_protected(token)) do
+      {:ok, %{"kid" => kid}} -> kid
+      _ -> nil
+    end
+  rescue
+    _ -> nil
+  end
 
   defp bound(claims, ns) do
     case Keys.bound_identity(claims) do

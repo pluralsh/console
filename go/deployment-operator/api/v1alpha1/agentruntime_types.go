@@ -1094,6 +1094,10 @@ func (in *AgentRuntime) Attributes() console.AgentRuntimeAttributes {
 	if len(in.Spec.TargetNamespace) > 0 {
 		attrs.TargetNamespace = lo.ToPtr(in.Spec.TargetNamespace)
 	}
+	// a pod template may choose the service account, which is the identity the runtime's pods present
+	if in.Spec.Template != nil && len(in.Spec.Template.Spec.ServiceAccountName) > 0 {
+		attrs.TargetServiceAccount = lo.ToPtr(in.Spec.Template.Spec.ServiceAccountName)
+	}
 
 	return attrs
 }

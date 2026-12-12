@@ -50,7 +50,9 @@ end
 
 defmodule ConsoleWeb.ExternalGraphqlWSSocket do
   use Absinthe.GraphqlWS.Socket,
-    schema: Console.ExternalGraphQl
+    schema: Console.ExternalGraphQl,
+    # scoped workloads may only run the subscriptions their clients build, see Console.Federation.Documents
+    pipeline: {Console.Federation.Documents.Phase, :pipeline}
   alias Console.Schema.Cluster
   alias Console.Federation
 

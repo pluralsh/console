@@ -40,6 +40,7 @@ defmodule Console.GraphQl.Deployments.Agent do
     field :babysit_interval,     :integer, description: "default interval in seconds between babysit checks for runs on this runtime"
     field :scm_connection,       :string, description: "the name of the scm connection to use for this runtime"
     field :model,                :workbench_job_model_attributes, description: "default model override for runs on this runtime"
+    field :target_service_account, :string, description: "the service account this runtime's agent run pods run as when its pod template chooses one, reported by the operator so the console can verify their workload identity"
     field :target_namespace,     :string, description: "the namespace the deployment operator runs this runtime's agent run pods in, reported by the operator so the console can verify their workload identity"
   end
 

@@ -143,9 +143,22 @@ defmodule Console.FederationTest do
       assert fed.operator_namespace == @ns
     end
 
-    test "can't replace a federation while its lease is live", %{cluster: cluster} = ctx do
-      federate(ctx)
-      assert {:error, :lease_live, _} = Federation.bootstrap(cluster, bootstrap_attrs(ctx))
+    test "while its lease is live, the operator it trusts gets its lease back and nobody else gets anything", %{cluster: cluster} = ctx do
+      lease = federate(ctx)
+
+      # the same operator, eg after losing the response: the lease it holds, not a new one
+      assert {:ok, %{lease: %{id: ^lease}, generation: 1}} = Federation.bootstrap(cluster, bootstrap_attrs(ctx))
+
+      # another operator key
+      other_op = public(ec_key(), "op") |> Map.take(~w(kty crv x y))
+      assert {:error, :lease_live, _} = Federation.bootstrap(cluster, %{bootstrap_attrs(ctx) | "operator_key" => other_op})
+
+      # keys the console doesn't trust, even if the deploy token and the upload agree
+      evil = ec_key()
+      evil_ctx = %{ctx | signing: evil, jwks: %{"keys" => [public(evil, "k1")]}}
+      assert {:error, :lease_live, _} = Federation.bootstrap(cluster, bootstrap_attrs(evil_ctx))
+
+      assert Federation.get(cluster.id).lease_id == lease
     end
 
     test "can recover once the lease has lapsed, bumping the generation", %{cluster: cluster} = ctx do
@@ -169,6 +182,9 @@ defmodule Console.FederationTest do
       assert {:ok, %{generation: 2, lease: %{id: new}}} = Federation.approve(cluster.id, admin)
       refute new == old
       assert Federation.get(cluster.id).pending == nil
+
+      # the waiting operator picks up the approved lease on its next attempt
+      assert {:ok, %{lease: %{id: ^new}}} = Federation.bootstrap(cluster, bootstrap_attrs(ctx))
     end
 
     test "rejects a service account token the uploaded keys don't verify", %{cluster: cluster} = ctx do
@@ -470,13 +486,38 @@ defmodule Console.FederationTest do
         assert {:error, :unauthorized, _} = Federation.exchange_workload("sentinel-run", job.id, bad)
       end
 
+      # a raw spec without a namespace of its own runs in the operator's, whatever the namespace field says
       raw = insert(:stack_run, cluster: cluster, status: :running, job_spec: %{namespace: "stacks", raw: "template:\n  spec:\n    serviceAccountName: raw-sa\n"})
-      sa = sign(ctx.signing, "k1", sa_claims(ns: "stacks", sa: "raw-sa", pod: "stack-#{raw.id}-x1", aud: "plural-stack-run"))
+      sa = sign(ctx.signing, "k1", sa_claims(ns: @ns, sa: "raw-sa", pod: "stack-#{raw.id}-x1", aud: "plural-stack-run"))
       assert {:ok, _} = Federation.exchange_workload("stack-run", raw.id, sa)
 
       stack = insert(:stack_run, cluster: cluster, status: :running, job_spec: %{namespace: "stacks", service_account: "tf"})
       sa = sign(ctx.signing, "k1", sa_claims(ns: "stacks", sa: "tf", pod: "stack-#{stack.id}-x1", aud: "plural-stack-run"))
       assert {:ok, _} = Federation.exchange_workload("stack-run", stack.id, sa)
+    end
+
+    test "a raw job spec's own namespace and service account are the ones expected", %{cluster: cluster} = ctx do
+      raw = "template:\n  metadata:\n    namespace: from-raw\n  spec:\n    serviceAccountName: raw-sa\n"
+      run = insert(:stack_run, cluster: cluster, status: :running, job_spec: %{namespace: "ignored", raw: raw})
+      pod = "stack-#{run.id}-x1"
+
+      good = sign(ctx.signing, "k1", sa_claims(ns: "from-raw", sa: "raw-sa", pod: pod, aud: "plural-stack-run"))
+      assert {:ok, _} = Federation.exchange_workload("stack-run", run.id, good)
+
+      bad = sign(ctx.signing, "k1", sa_claims(ns: "ignored", sa: "raw-sa", pod: pod, aud: "plural-stack-run"))
+      assert {:error, :unauthorized, _} = Federation.exchange_workload("stack-run", run.id, bad)
+    end
+
+    test "agent runs expect the service account their runtime reports", %{cluster: cluster} = ctx do
+      runtime = insert(:agent_runtime, cluster: cluster)
+      {:ok, _} = runtime |> Ecto.Changeset.change(target_namespace: "agents", target_service_account: "agent-irsa") |> Console.Repo.update()
+      run = insert(:agent_run, runtime: runtime, status: :running)
+
+      good = sign(ctx.signing, "k1", sa_claims(ns: "agents", sa: "agent-irsa", pod: run.id, aud: "plural-agent-run"))
+      assert {:ok, _} = Federation.exchange_workload("agent-run", run.id, good)
+
+      default = sign(ctx.signing, "k1", sa_claims(ns: "agents", sa: "plrl-agent-run", pod: run.id, aud: "plural-agent-run"))
+      assert {:error, :unauthorized, _} = Federation.exchange_workload("agent-run", run.id, default)
     end
 
     test "agent runs need their runtime's namespace and the exact pod", %{cluster: cluster} = ctx do

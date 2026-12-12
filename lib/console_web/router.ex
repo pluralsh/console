@@ -28,6 +28,10 @@ defmodule ConsoleWeb.Router do
     plug ConsoleWeb.Plugs.GraphQLMultipartSpec
   end
 
+  pipeline :workload_documents do
+    plug ConsoleWeb.Plugs.WorkloadDocuments
+  end
+
   pipeline :openapi do
     plug :accepts, ["json"]
     plug ConsoleWeb.Plugs.EnsureAuthenticated
@@ -122,7 +126,7 @@ defmodule ConsoleWeb.Router do
       pipe_through [:auth]
 
       scope "/" do
-        pipe_through [:graphql_multipart_spec]
+        pipe_through [:graphql_multipart_spec, :workload_documents]
 
         forward "/gql", Console.ExternalGraphQl.Plug,
           schema: Console.ExternalGraphQl,

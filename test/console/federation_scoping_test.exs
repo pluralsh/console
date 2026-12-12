@@ -182,6 +182,22 @@ defmodule Console.FederationScopingTest do
     end
   end
 
+  describe "notification subscriptions" do
+    test "workloads may subscribe, and only to the documents their clients build" do
+      cluster = insert(:cluster) |> federated()
+      run = insert(:stack_run, cluster: cluster, status: :running)
+      p = stack_principal(cluster, run)
+
+      doc = "subscription{deployAgentNotification{resource,resourceId,kick}}"
+      assert {:ok, %{"subscribed" => _}} =
+               Absinthe.run(doc, Console.ExternalGraphQl, context: %{cluster: p, pubsub: ConsoleWeb.Endpoint})
+
+      assert Console.Federation.Documents.allowed_subscription?(["stack_run.write"], doc)
+      refute Console.Federation.Documents.allowed_subscription?(["stack_run.write"], "subscription($id: ID!){agentRunDelta(id: $id){payload{id user{email}}}}")
+      refute Console.Federation.Documents.allowed_subscription?(["cluster.self"], doc)
+    end
+  end
+
   describe "notifications" do
     test "scoped workloads only see notifications for their own resources" do
       cluster = insert(:cluster) |> federated()
