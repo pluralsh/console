@@ -13,7 +13,8 @@ defmodule Console.FederationScopingTest do
       trusted_keys: [],
       operator_keys: %{},
       lease_id: "lease",
-      lease_expires_at: DateTime.add(DateTime.utc_now(), 3600, :second)
+      lease_expires_at: DateTime.add(DateTime.utc_now(), 3600, :second),
+      activated_at: DateTime.add(DateTime.utc_now(), -3600, :second)
     })
     cluster
   end

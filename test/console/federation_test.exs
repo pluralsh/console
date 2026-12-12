@@ -56,6 +56,14 @@ defmodule Console.FederationTest do
     }
   end
 
+  # the operator's exchange which reports its workloads, ie starts using the full federated experience
+  defp activate(ctx, lease) do
+    op = sign(ctx.signing, "k1", sa_claims([]))
+    workloads = %{"devbox-gateway" => %{"namespace" => @ns}}
+    {:ok, _} = Federation.exchange(ctx.cluster.id, op, %{"lease_id" => lease, "workloads" => workloads})
+    Console.conf(:local_cache).delete({:narrowed, ctx.cluster.id})
+  end
+
   defp federate(ctx) do
     {:ok, %{lease: %{id: lease}}} = Federation.bootstrap(ctx.cluster, bootstrap_attrs(ctx))
     lease
@@ -383,11 +391,11 @@ defmodule Console.FederationTest do
   describe "narrow/1 and authenticate/1" do
     setup :setup_cluster
 
-    test "deploy tokens are only narrowed once the cluster has federated", %{cluster: cluster} = ctx do
+    test "deploy tokens are only narrowed once the operator has activated", %{cluster: cluster} = ctx do
       assert %Cluster{scopes: nil} = Federation.authenticate(cluster.deploy_token)
 
-      federate(ctx)
-      Console.conf(:local_cache).delete({:narrowed, cluster.id})
+      lease = federate(ctx)
+      activate(ctx, lease)
 
       assert %Cluster{scopes: [%{apis: apis}]} = Federation.authenticate(cluster.deploy_token)
       assert "cluster.self" in apis
@@ -400,23 +408,50 @@ defmodule Console.FederationTest do
       refute Federation.narrowed?(cluster.id)
     end
 
-    test "narrowing waits out the grace period after a cluster first federates", %{cluster: cluster} = ctx do
+    test "registering is not activating: a deploy token keeps working in full until the operator has used its federated token", %{cluster: cluster} = ctx do
+      federate(ctx)
+      Console.conf(:local_cache).delete({:narrowed, cluster.id})
+      refute Federation.get(cluster.id).activated_at
+      assert %Cluster{scopes: nil} = Federation.authenticate(cluster.deploy_token)
+
+      # an exchange which doesn't report workloads isn't the full experience either
+      op = sign(ctx.signing, "k1", sa_claims([]))
+      {:ok, _} = Federation.exchange(cluster.id, op, %{"lease_id" => Federation.get(cluster.id).lease_id})
+      Console.conf(:local_cache).delete({:narrowed, cluster.id})
+      refute Federation.get(cluster.id).activated_at
+      assert %Cluster{scopes: nil} = Federation.authenticate(cluster.deploy_token)
+    end
+
+    test "narrowing waits out the grace period after the operator activates", %{cluster: cluster} = ctx do
       prior = Application.get_env(:console, :federation_narrow_grace)
       Application.put_env(:console, :federation_narrow_grace, 3600)
       on_exit(fn -> Application.put_env(:console, :federation_narrow_grace, prior) end)
 
-      federate(ctx)
-      Console.conf(:local_cache).delete({:narrowed, cluster.id})
+      lease = federate(ctx)
+      activate(ctx, lease)
       assert %Cluster{scopes: nil} = Federation.authenticate(cluster.deploy_token), "runs an old operator started can finish"
 
-      {:ok, _} = Federation.get(cluster.id) |> Ecto.Changeset.change(inserted_at: DateTime.add(DateTime.utc_now(), -7200, :second)) |> Console.Repo.update()
+      {:ok, _} = Federation.get(cluster.id) |> Ecto.Changeset.change(activated_at: DateTime.add(DateTime.utc_now(), -7200, :second)) |> Console.Repo.update()
       Console.conf(:local_cache).delete({:narrowed, cluster.id})
       assert %Cluster{scopes: [_]} = Federation.authenticate(cluster.deploy_token)
     end
 
-    test "an operator rolled back to an old build gets its deploy token back once the lease lapses", %{cluster: cluster} = ctx do
-      federate(ctx)
+    test "an operator which has to re-register proves itself again before its token narrows", %{cluster: cluster} = ctx do
+      lease = federate(ctx)
+      activate(ctx, lease)
+      assert Federation.get(cluster.id).activated_at
+
+      expire_lease(cluster)
+      {:ok, _} = Federation.bootstrap(cluster, bootstrap_attrs(ctx))
       Console.conf(:local_cache).delete({:narrowed, cluster.id})
+
+      refute Federation.get(cluster.id).activated_at
+      assert %Cluster{scopes: nil} = Federation.authenticate(cluster.deploy_token)
+    end
+
+    test "an operator rolled back to an old build gets its deploy token back once the lease lapses", %{cluster: cluster} = ctx do
+      lease = federate(ctx)
+      activate(ctx, lease)
       assert %Cluster{scopes: [_]} = Federation.authenticate(cluster.deploy_token)
 
       expire_lease(cluster)

@@ -31,6 +31,9 @@ defmodule Console.Schema.ClusterFederation do
     field :recovery,           Recovery, default: :auto
     field :pending,            :map
     field :workloads,          :map, default: %{}
+    # when the operator first exchanged its service account token and reported its workloads, ie started using the full
+    # federated experience.  A deploy token is never narrowed before this, see `Console.Federation.narrow/1`
+    field :activated_at,       :utc_datetime_usec
 
     belongs_to :cluster, Cluster
 
@@ -48,7 +51,7 @@ defmodule Console.Schema.ClusterFederation do
     do: DateTime.compare(exp, now) == :gt
   def lease_live?(_, _), do: false
 
-  @valid ~w(operator_namespace operator_sub issuer generation digest trusted_keys operator_keys lease_id lease_expires_at recovery pending workloads cluster_id)a
+  @valid ~w(operator_namespace operator_sub issuer generation digest trusted_keys operator_keys lease_id lease_expires_at recovery pending workloads activated_at cluster_id)a
   @required ~w(operator_namespace operator_sub digest trusted_keys operator_keys lease_id lease_expires_at cluster_id)a
 
   def changeset(model, attrs \\ %{}) do

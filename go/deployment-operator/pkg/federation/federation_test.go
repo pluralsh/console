@@ -624,3 +624,71 @@ func TestOperatorReportsItsWorkloadIdentities(t *testing.T) {
 	assert.Equal(t, "devbox-gateway-", h.console.workloads[KindDevboxGateway].PodPrefix)
 	assert.Equal(t, "plrl", h.console.workloads[KindDevboxGateway].Namespace)
 }
+
+func TestOperatorKeepsUsingItsDeployTokenUntilFederated(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	// a console which hasn't accepted the operator yet (older, or a lease it has no record of)
+	h.console.set(func(f *fakeConsole) { f.registered = true })
+	h.store.st = state{Current: mustKey(t), LeaseID: ""}
+
+	token, err := h.op.Token(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "deploy-abc", token, "the operator carries on as it did before federating")
+
+	// and doesn't retry a registration on every request
+	exchanges := h.console.view().exchanges
+	for i := 0; i < 5; i++ {
+		token, err = h.op.Token(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, "deploy-abc", token)
+	}
+	assert.Equal(t, exchanges, h.console.view().exchanges)
+
+	// once the console accepts it, it moves over, for good
+	h.console.set(func(f *fakeConsole) { f.registered = false })
+	h.advance(retryInterval + time.Second)
+	h.op.st = nil
+	token, err = h.op.Token(ctx)
+	require.NoError(t, err)
+	assert.NotEqual(t, "deploy-abc", token)
+	assert.Contains(t, token, "access-")
+}
+
+func TestAFederatedOperatorNeverFallsBackToItsDeployToken(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	require.NoError(t, h.op.sync(ctx))
+
+	// the console stops answering and the token runs out: the deploy token may have been narrowed, so it isn't sent
+	h.op.cfg.ConsoleURL = "http://127.0.0.1:1"
+	h.advance(time.Hour)
+	_, err := h.op.Token(ctx)
+	assert.Error(t, err)
+}
+
+func TestOperatorStartsWithItsDeployTokenWhenRegistrationIsHeldUp(t *testing.T) {
+	h := newHarness(t)
+	h.op.cfg.ConsoleURL = "http://127.0.0.1:1"
+
+	// no deploy token to fall back on: it gives up
+	h.op.cfg.DeployToken = ""
+	assert.Error(t, h.op.Start(context.Background(), 50*time.Millisecond))
+
+	h.op.cfg.DeployToken = "deploy-abc"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, h.op.Start(ctx, 50*time.Millisecond), "the operator doesn't crashloop")
+
+	token, err := h.op.Token(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "deploy-abc", token)
+}
+
+func mustKey(t *testing.T) *operatorKey {
+	t.Helper()
+	k, err := generateKey()
+	require.NoError(t, err)
+	return k
+}
