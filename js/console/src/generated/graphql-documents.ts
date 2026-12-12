@@ -4122,7 +4122,6 @@ export const DevboxEntityFragmentDoc = /*#__PURE__*/ gql`
   settled
   createdAt
   updatedAt
-  raw
   message {
     messageId
     promptId

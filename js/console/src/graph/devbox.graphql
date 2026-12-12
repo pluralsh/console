@@ -576,7 +576,6 @@ fragment DevboxEntity on DevboxEntity {
   settled
   createdAt
   updatedAt
-  raw
   message {
     messageId
     promptId

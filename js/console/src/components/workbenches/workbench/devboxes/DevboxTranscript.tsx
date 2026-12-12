@@ -431,7 +431,7 @@ export function DevboxEntityView({
   return (
     <GenericCard
       label={`${entity.type ?? 'Unknown'} entity`}
-      raw={entity.raw}
+      raw={null}
     />
   )
 }
