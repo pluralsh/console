@@ -10,19 +10,85 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/acp"
 )
 
-// Each prompt response reports its own turn, so the session's tokens are their sum.
+// Each prompt response reports its own turn, so the session's tokens are their sum, normalized so input is every
+// prompt token sent and cached the cache reads within it.
 func TestTurnTokensAddUp(t *testing.T) {
 	u := &devboxv1.Usage{}
+	// an Anthropic-style turn: total covers the cache counters beside the uncached input
 	addTurnTokens(u, acp.Object{
 		"inputTokens": float64(100), "outputTokens": float64(40), "thoughtTokens": float64(10),
-		"cachedReadTokens": float64(700), "cachedWriteTokens": float64(50), "totalTokens": float64(900),
+		"cachedReadTokens": float64(700), "cachedWriteTokens": float64(50), "totalTokens": float64(890),
 	})
-	// no total reported: it is what the parts add up to; negatives count as nothing
+	// no total and no cache: it is what the parts add up to; negatives count as nothing
 	addTurnTokens(u, acp.Object{"inputTokens": float64(20), "outputTokens": float64(5), "thoughtTokens": float64(-3)})
 
-	want := &devboxv1.Usage{InputTokens: 120, OutputTokens: 45, ReasoningTokens: 10, CachedTokens: 750, TotalTokens: 925}
+	want := &devboxv1.Usage{InputTokens: 870, OutputTokens: 45, ReasoningTokens: 10, CachedTokens: 700, TotalTokens: 915}
 	if !proto.Equal(u, want) {
 		t.Fatalf("usage %v, want %v", u, want)
+	}
+}
+
+func TestTurnTokensNormalizeAcrossAgents(t *testing.T) {
+	cases := []struct {
+		name string
+		turn acp.Object
+		want tokens
+	}{
+		{
+			// a turn of this very session, as claude-agent-acp reports it: the prompts and tool results it sent arrive
+			// as cache writes, the history it re-sent as cache reads, and only a sliver as input
+			name: "claude",
+			turn: acp.Object{
+				"inputTokens": float64(18), "outputTokens": float64(10427), "cachedReadTokens": float64(4519940),
+				"cachedWriteTokens": float64(15978), "totalTokens": float64(4546363),
+			},
+			want: tokens{input: 4535936, output: 10427, cacheRead: 4519940, total: 4546363},
+		},
+		{
+			// codex-acp passes OpenAI's counts through: input already includes the cache reads
+			name: "codex",
+			turn: acp.Object{
+				"inputTokens": float64(120000), "outputTokens": float64(3000), "thoughtTokens": float64(800),
+				"cachedReadTokens": float64(100000), "totalTokens": float64(123000),
+			},
+			want: tokens{input: 120000, output: 3000, reasoning: 800, cacheRead: 100000, total: 123000},
+		},
+		{
+			// a short claude turn whose cache writes outweigh its reads is still told apart by its total
+			name: "claude, writes heavier than reads",
+			turn: acp.Object{
+				"inputTokens": float64(5), "outputTokens": float64(900), "cachedReadTokens": float64(2000),
+				"cachedWriteTokens": float64(30000), "totalTokens": float64(32905),
+			},
+			want: tokens{input: 32005, output: 900, cacheRead: 2000, total: 32905},
+		},
+		{
+			// no total: cache reads beyond the input can only sit beside it
+			name: "no total, anthropic-style",
+			turn: acp.Object{"inputTokens": float64(10), "outputTokens": float64(50), "cachedReadTokens": float64(9000), "cachedWriteTokens": float64(100)},
+			want: tokens{input: 9110, output: 50, cacheRead: 9000, total: 9160},
+		},
+		{
+			name: "no total, openai-style",
+			turn: acp.Object{"inputTokens": float64(1000), "outputTokens": float64(50), "cachedReadTokens": float64(600)},
+			want: tokens{input: 1000, output: 50, cacheRead: 600, total: 1050},
+		},
+		{
+			name: "no cache at all",
+			turn: acp.Object{"inputTokens": float64(300), "outputTokens": float64(20), "totalTokens": float64(320)},
+			want: tokens{input: 300, output: 20, total: 320},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := turnTokens(c.turn)
+			if got != c.want {
+				t.Fatalf("got %+v, want %+v", got, c.want)
+			}
+			if got.cacheRead > got.input {
+				t.Fatalf("cache reads must be a subset of input: %+v", got)
+			}
+		})
 	}
 }
 

@@ -2939,8 +2939,9 @@ type Usage struct {
 	Cost    *Cost            `protobuf:"bytes,3,opt,name=cost,proto3" json:"cost,omitempty"`
 	Billing BillingMode      `protobuf:"varint,4,opt,name=billing,proto3,enum=devbox.v1.BillingMode" json:"billing,omitempty"`
 	Meta    *structpb.Struct `protobuf:"bytes,5,opt,name=meta,proto3" json:"meta,omitempty"`
-	// Tokens consumed over the session's life, summed from each prompt response's usage.  Cached tokens are cache
-	// reads and writes together; total is at least input + output + reasoning.
+	// Tokens consumed over the session's life, summed from each prompt response's usage and normalized across agents:
+	// input is every prompt token sent, new or served from the cache; cached is the cache reads, a subset of input;
+	// total is at least input + output.
 	InputTokens     int64 `protobuf:"varint,6,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
 	OutputTokens    int64 `protobuf:"varint,7,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
 	CachedTokens    int64 `protobuf:"varint,8,opt,name=cached_tokens,json=cachedTokens,proto3" json:"cached_tokens,omitempty"`
