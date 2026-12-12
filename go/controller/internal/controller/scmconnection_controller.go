@@ -101,7 +101,7 @@ func (r *ScmConnectionReconciler) Reconcile(ctx context.Context, req reconcile.R
 	// Mark resource as managed by this operator.
 	utils.MarkCondition(scm.SetCondition, v1alpha1.ReadonlyConditionType, metav1.ConditionFalse, v1alpha1.ReadonlyConditionReason, "")
 
-	secret, err := utils.GetSecret(ctx, r.Client, scm.Spec.TokenSecretRef)
+	secret, err := utils.GetSecretFrom(ctx, r.Client, scm.Spec.TokenSecretRef, scm.Namespace, "spec.tokenSecretRef")
 	if err != nil {
 		return common.HandleRequeue(nil, err, scm.SetCondition)
 	}
@@ -270,7 +270,7 @@ func (r *ScmConnectionReconciler) getTokenFromSecret(ctx context.Context, scm *v
 	}
 	const tokenKeyName = "token"
 
-	secret, err := utils.GetSecret(ctx, r.Client, scm.Spec.TokenSecretRef)
+	secret, err := utils.GetSecretFrom(ctx, r.Client, scm.Spec.TokenSecretRef, scm.Namespace, "spec.tokenSecretRef")
 	if err != nil {
 		return nil, err
 	}

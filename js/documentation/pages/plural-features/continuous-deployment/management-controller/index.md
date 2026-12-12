@@ -11,6 +11,35 @@ It acts as a GitOps frontend to the Console API: you declare desired state in Ku
 
 Console-wide settings that are not tied to a single service or cluster — agent fleet Helm defaults, observability backends, AI providers, RBAC bindings, repository references, and more — are configured through the `DeploymentSettings` CRD. See [DeploymentSettings](deployment-settings) for the singleton name, namespace, and full spec reference.
 
+## Secret references and namespaces
+
+The controller reads Kubernetes Secrets with its own permissions, so by default a resource can only reference a Secret **in its own namespace**. This keeps a controller that's shared between teams or namespaces from being used to read another namespace's secrets. An empty `namespace` on a reference means the resource's own namespace.
+
+This applies to the Secret references on:
+
+- `ServiceDeployment`: `spec.helm.valuesFrom` and `spec.configurationRef`
+- `GlobalService`, `ManagedNamespace` and `PreviewEnvironmentTemplate`: the template's `configurationRef`
+- `ServiceContext`: `spec.secretRef`
+- `GitRepository`: `spec.credentialsRef`
+- `ScmConnection`: `spec.tokenSecretRef`
+- `ObservabilityProvider`: `spec.credentials.datadog` and `spec.credentials.newrelic`
+
+Fields that reference a Secret by name only (for example `InfrastructureStack` files and environment variables, or `DeploymentSettings` credentials) are always read from the resource's own namespace.
+
+A resource that references a Secret in another namespace isn't synced, and its `Synchronized` condition reports which field and namespace were rejected.
+
+### Allowing cross-namespace references
+
+If you rely on references across namespaces, for example a `ServiceDeployment` reading values from a shared secrets namespace, either move those Secrets into the resource's namespace or turn the restriction off for the controller:
+
+```yaml
+# values for the controller chart
+controllerManager:
+  allowCrossNamespaceSecrets: true
+```
+
+This sets the `--allow-cross-namespace-secrets` flag (or `ALLOW_CROSS_NAMESPACE_SECRETS=true`). Only do this on a controller that doesn't serve namespaces you don't trust.
+
 ## API reference
 
 The full Management API schema is in the {% doclink to="overview_api_reference" %}Management API Reference{% /doclink %}. Go types live in the [console controller API](https://github.com/pluralsh/console/tree/master/go/controller/api/v1alpha1).

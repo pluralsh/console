@@ -41,6 +41,9 @@ spec:
         - --console-insecure-skip-tls-verify
         {{- end }}
         - --console-token=$(CONSOLE_TOKEN)
+        {{- if .Values.controllerManager.allowCrossNamespaceSecrets }}
+        - --allow-cross-namespace-secrets
+        {{- end }}
         command:
         - /manager
         env:

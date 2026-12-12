@@ -113,3 +113,77 @@ func TestGetOwnerRefsAnnotationRequests_MissingOwner(t *testing.T) {
 
 	assert.Len(t, requests, 0)
 }
+
+func TestResolveSecretNamespace(t *testing.T) {
+	ref := func(ns string) *corev1.SecretReference { return &corev1.SecretReference{Name: "creds", Namespace: ns} }
+	t.Cleanup(func() { utils.AllowCrossNamespaceSecrets(false) })
+
+	t.Run("restricted by default", func(t *testing.T) {
+		utils.AllowCrossNamespaceSecrets(false)
+
+		ns, err := utils.ResolveSecretNamespace(ref("tenant-a"), "tenant-a", "spec.ref")
+		assert.NoError(t, err)
+		assert.Equal(t, "tenant-a", ns)
+
+		ns, err = utils.ResolveSecretNamespace(ref(""), "tenant-a", "spec.ref")
+		assert.NoError(t, err)
+		assert.Equal(t, "tenant-a", ns, "an empty namespace means the owner's")
+
+		_, err = utils.ResolveSecretNamespace(ref("tenant-b"), "tenant-a", "spec.helm.valuesFrom")
+		var cross *utils.CrossNamespaceSecretError
+		assert.ErrorAs(t, err, &cross)
+		assert.Equal(t, "spec.helm.valuesFrom", cross.Field)
+		assert.Contains(t, err.Error(), "tenant-b/creds")
+		assert.Contains(t, err.Error(), "--allow-cross-namespace-secrets")
+	})
+
+	t.Run("allowed, the reference is returned as given", func(t *testing.T) {
+		utils.AllowCrossNamespaceSecrets(true)
+
+		ns, err := utils.ResolveSecretNamespace(ref("tenant-b"), "tenant-a", "spec.ref")
+		assert.NoError(t, err)
+		assert.Equal(t, "tenant-b", ns)
+
+		ns, err = utils.ResolveSecretNamespace(ref(""), "tenant-a", "spec.ref")
+		assert.NoError(t, err)
+		assert.Equal(t, "", ns, "defaulting is left to the caller, as before")
+	})
+
+	t.Run("nil references are an error either way", func(t *testing.T) {
+		for _, allow := range []bool{false, true} {
+			utils.AllowCrossNamespaceSecrets(allow)
+			_, err := utils.ResolveSecretNamespace(nil, "tenant-a", "spec.ref")
+			assert.Error(t, err)
+		}
+	})
+}
+
+func TestGetSecretFrom(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+	secret := func(ns string) *corev1.Secret {
+		return &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: ns},
+			Data:       map[string][]byte{"ns": []byte(ns)},
+		}
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(secret("tenant-a"), secret("tenant-b"), secret("default")).Build()
+	t.Cleanup(func() { utils.AllowCrossNamespaceSecrets(false) })
+
+	utils.AllowCrossNamespaceSecrets(false)
+	got, err := utils.GetSecretFrom(context.Background(), c, &corev1.SecretReference{Name: "creds"}, "tenant-a", "spec.ref")
+	assert.NoError(t, err)
+	assert.Equal(t, "tenant-a", string(got.Data["ns"]), "an empty namespace reads the owner's, not `default`")
+
+	_, err = utils.GetSecretFrom(context.Background(), c, &corev1.SecretReference{Name: "creds", Namespace: "tenant-b"}, "tenant-a", "spec.ref")
+	assert.Error(t, err)
+
+	utils.AllowCrossNamespaceSecrets(true)
+	got, err = utils.GetSecretFrom(context.Background(), c, &corev1.SecretReference{Name: "creds", Namespace: "tenant-b"}, "tenant-a", "spec.ref")
+	assert.NoError(t, err)
+	assert.Equal(t, "tenant-b", string(got.Data["ns"]))
+
+	got, err = utils.GetSecretFrom(context.Background(), c, &corev1.SecretReference{Name: "creds"}, "tenant-a", "spec.ref")
+	assert.NoError(t, err)
+	assert.Equal(t, "default", string(got.Data["ns"]), "the legacy fallback is kept while it's allowed")
+}
