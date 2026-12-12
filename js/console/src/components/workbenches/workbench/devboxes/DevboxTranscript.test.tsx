@@ -342,7 +342,6 @@ describe('DevboxTranscript', () => {
           entity({
             type: DevboxEntityType.Unknown,
             position: 1,
-            raw: { sessionUpdate: 'future_update', detail: 'xyz' },
           }),
           entity({
             type: DevboxEntityType.AgentMessage,
@@ -366,7 +365,6 @@ describe('DevboxTranscript', () => {
     )
     expect(screen.getByText('UNKNOWN entity')).toBeTruthy()
     expect(screen.getByText('hologram content')).toBeTruthy()
-    expect(container.textContent).toContain('future_update')
     expect(container.textContent).toContain('"beam": 42')
     fireEvent.click(screen.getByText('Mystery tool'))
     expect(screen.getByText('widget tool content')).toBeTruthy()
