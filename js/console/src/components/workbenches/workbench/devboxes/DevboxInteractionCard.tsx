@@ -128,6 +128,11 @@ export function DevboxInteractionCard({
           {reviewSummary(interaction.review)}
         </CaptionP>
       )}
+      {!answerable &&
+        interaction.state === DevboxInteractionState.Answered &&
+        interaction.kind === DevboxInteractionKind.FormElicitation && (
+          <AnsweredElicitation interaction={interaction} />
+        )}
       {answerable && !pending && (
         <CaptionP $color="text-warning-light">
           The agent restarted before this was answered. Answering now sends your
@@ -180,6 +185,34 @@ export const isAnswerable = (interaction: DevboxInteractionFragment) =>
 
 export const isExpired = (interaction: DevboxInteractionFragment) =>
   interaction.state === DevboxInteractionState.Expired
+
+// a question to answer, rather than an approval: forms (Claude's AskUserQuestion among them) and links
+export const isQuestion = (interaction: DevboxInteractionFragment) =>
+  interaction.kind === DevboxInteractionKind.FormElicitation ||
+  interaction.kind === DevboxInteractionKind.UrlElicitation
+
+// The questions to show in the history at the tool call that asked them, keyed by that call: this thread's own
+// questions, in any state, whose call is in the loaded transcript and isn't already answered there as an approval.
+// Anything else still gets a card of its own after the transcript.
+export function inlineQuestions(
+  interactions: DevboxInteractionFragment[],
+  ownThread: (i: DevboxInteractionFragment) => boolean,
+  transcriptCalls: ReadonlySet<string>,
+  approvals: ReadonlySet<string>
+): Map<string, DevboxInteractionFragment> {
+  return new Map(
+    interactions
+      .filter(
+        (i) =>
+          ownThread(i) &&
+          isQuestion(i) &&
+          !!i.toolCallId &&
+          transcriptCalls.has(i.toolCallId) &&
+          !approvals.has(i.toolCallId)
+      )
+      .map((i) => [i.toolCallId ?? '', i])
+  )
+}
 
 export const isInlineApproval = (interaction: DevboxInteractionFragment) =>
   interaction.state === DevboxInteractionState.Pending &&
@@ -243,6 +276,126 @@ export function reviewSummary(
   return review.escalation
     ? `Asked you because ${review.escalation}${suffix}`
     : `Approved by the reviewer${suffix}`
+}
+
+// what was chosen for each question of an answered form (Claude's AskUserQuestion is one, with a question per field),
+// so the choices read as part of the thread's history rather than being buried in the tool call
+export type ElicitationAnswer = {
+  key: string
+  question: string
+  // the chosen options' labels, or what was typed
+  answers: string[]
+}
+
+export type ElicitationOutcome =
+  | { kind: 'answered'; answers: ElicitationAnswer[] }
+  | { kind: 'declined' }
+  | { kind: 'cancelled' }
+
+// the response's content can arrive as the json the form sent or already decoded
+function responseContent(raw: unknown): Record<string, unknown> {
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw)
+      return parsed && typeof parsed === 'object' ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+  return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+}
+
+const answerLabel = (value: unknown, choices?: Choice[]): string => {
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  const text = `${value}`
+  return choices?.find((c) => c.value === text)?.label ?? text
+}
+
+export function elicitationOutcome(
+  rawSchema: unknown,
+  response: unknown
+): ElicitationOutcome {
+  const res = (
+    response && typeof response === 'object' ? response : {}
+  ) as Record<string, unknown>
+  const action = `${res.action ?? ''}`.toLowerCase()
+  if (action === 'decline') return { kind: 'declined' }
+  if (action === 'cancel' || res.cancelled === true)
+    return { kind: 'cancelled' }
+
+  const content = responseContent(res.content)
+  const { fields } = parseElicitationSchema(rawSchema)
+  const known = new Set(fields.map(([key]) => key))
+  const answers: ElicitationAnswer[] = []
+  for (const [key, prop] of fields) {
+    const value = content[key]
+    if (value === undefined || value === null || value === '') continue
+    const choices = multiChoices(prop) ?? singleChoices(prop)
+    answers.push({
+      key,
+      question: prop.title || prop.description || key,
+      answers: (Array.isArray(value) ? value : [value]).map((v) =>
+        answerLabel(v, choices)
+      ),
+    })
+  }
+  // anything answered outside the schema (eg a free text note) is still shown
+  for (const [key, value] of Object.entries(content)) {
+    if (known.has(key) || value === undefined || value === null || value === '')
+      continue
+    answers.push({
+      key,
+      question: key,
+      answers: (Array.isArray(value) ? value : [value]).map((v) =>
+        typeof v === 'object' ? JSON.stringify(v) : answerLabel(v)
+      ),
+    })
+  }
+  return { kind: 'answered', answers }
+}
+
+function AnsweredElicitation({
+  interaction,
+}: {
+  interaction: DevboxInteractionFragment
+}) {
+  const outcome = elicitationOutcome(
+    interaction.requestedSchema,
+    interaction.response
+  )
+  if (outcome.kind !== 'answered')
+    return (
+      <CaptionP $color="text-light">
+        {outcome.kind === 'declined'
+          ? 'Declined'
+          : 'Dismissed without an answer'}
+      </CaptionP>
+    )
+  if (!outcome.answers.length)
+    return <CaptionP $color="text-light">Submitted with no answers</CaptionP>
+  return (
+    <AnswersSC data-answers>
+      {outcome.answers.map(({ key, question, answers }) => (
+        <AnswerSC key={key}>
+          <CaptionP $color="text-light">{question}</CaptionP>
+          <Flex
+            gap="xsmall"
+            wrap="wrap"
+          >
+            {answers.map((answer) => (
+              <Chip
+                key={answer}
+                size="small"
+                severity="info"
+              >
+                {answer}
+              </Chip>
+            ))}
+          </Flex>
+        </AnswerSC>
+      ))}
+    </AnswersSC>
+  )
 }
 
 const defaultTitle = (kind: Nullable<DevboxInteractionKind>) =>
@@ -692,6 +845,19 @@ const InteractionSC = styled.div<{ $pending: boolean }>(
 )
 
 const PreviewSC = styled.div({ minWidth: 0 })
+
+const AnswersSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: theme.spacing.small,
+}))
+
+const AnswerSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: theme.spacing.xxsmall,
+  minWidth: 0,
+}))
 
 const UrlSC = styled.code(({ theme }) => ({
   ...theme.partials.text.code,

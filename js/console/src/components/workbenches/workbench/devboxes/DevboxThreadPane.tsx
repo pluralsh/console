@@ -64,6 +64,7 @@ import {
   DevboxInteraction,
   isAnswerable,
   isExpired,
+  inlineQuestions,
   isInlineApproval,
 } from './DevboxInteractionCard'
 import { PillSelect } from './DevboxPromptPills'
@@ -167,6 +168,15 @@ export function DevboxThreadPane({
           transcriptCalls.has(i.toolCallId)
       )
       .map((i) => [i.toolCallId ?? '', i])
+  )
+  // a question (a form, like Claude's AskUserQuestion, or a link) sits in the
+  // history at the tool call that asked it, answered or not, so the choices
+  // made read as part of the conversation rather than trailing after it
+  const questions = inlineQuestions(
+    interactions,
+    ownThread,
+    transcriptCalls,
+    new Set(inlineApprovals.keys())
   )
   // the transcript answers what it can place, under the tool call or on the
   // subagent's card; every other request gets a card of its own
@@ -308,9 +318,15 @@ export function DevboxThreadPane({
                 entities={entities}
                 terminal={(id) => selectTerminalOutput(session, id)}
                 approvalFor={(id) => {
-                  const interaction = inlineApprovals.get(id)
-                  return interaction ? (
-                    <DevboxInlineApproval interaction={interaction} />
+                  const approval = inlineApprovals.get(id)
+                  if (approval)
+                    return <DevboxInlineApproval interaction={approval} />
+                  const question = questions.get(id)
+                  return question ? (
+                    <DevboxInteraction
+                      interaction={question}
+                      toolCall={toolCall(id) ?? question.toolCall}
+                    />
                   ) : null
                 }}
                 subagents={subagents}
