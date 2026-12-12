@@ -190,11 +190,7 @@ func (r *GitRepositoryReconciler) getRepositoryAttributes(ctx context.Context, r
 	if repo.Spec.CredentialsRef != nil {
 		secret := &corev1.Secret{}
 		ref := repo.Spec.CredentialsRef
-		refNamespace, err := utils.ResolveSecretNamespace(ref, repo.Namespace, "spec.credentialsRef")
-		if err != nil {
-			return nil, nil, err
-		}
-		if err := r.Get(ctx, types.NamespacedName{Name: ref.Name, Namespace: refNamespace}, secret); err != nil {
+		if err := r.Get(ctx, types.NamespacedName{Name: ref.Name, Namespace: ref.Namespace}, secret); err != nil {
 			return nil, nil, err
 		}
 

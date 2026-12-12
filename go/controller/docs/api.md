@@ -2068,7 +2068,7 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `url` _string_ | Url of the GitRepository, supporting both HTTPS and SSH protocols.<br />This field is immutable once set. |  |  |
 | `connectionRef` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core)_ | ConnectionRef references an ScmConnection to reuse existing credentials and configuration<br />for authenticating with GitRepository. |  | Optional: \{\} <br /> |
-| `credentialsRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | CredentialsRef references a Secret containing authentication credentials for this repository.<br />The secret should contain keys for privateKey, passphrase, username, and password as needed<br />for the repository's authentication method.<br />The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets. |  | Optional: \{\} <br /> |
+| `credentialsRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | CredentialsRef references a Secret containing authentication credentials for this repository.<br />The secret should contain keys for privateKey, passphrase, username, and password as needed<br />for the repository's authentication method. |  | Optional: \{\} <br /> |
 | `reconciliation` _[Reconciliation](#reconciliation)_ | Reconciliation settings for this resource.<br />Controls drift detection and reconciliation intervals. |  | Optional: \{\} <br /> |
 
 
@@ -4978,7 +4978,7 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `name` _string_ | Name is a human-readable name of the ScmConnection. |  | Required: \{\} <br /> |
 | `type` _[ScmType](#scmtype)_ | Type is the name of the scm service for the ScmConnection.<br />One of (ScmType): [GITHUB, GITLAB, AZURE_DEVOPS, BITBUCKET, BITBUCKET_DATACENTER] |  | Enum: [GITHUB GITLAB BITBUCKET AZURE_DEVOPS BITBUCKET_DATACENTER] <br />Required: \{\} <br />Type: string <br /> |
-| `tokenSecretRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | A secret containing this access token you will use, stored in the `token` data field.<br />The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets. |  | Optional: \{\} <br /> |
+| `tokenSecretRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | A secret containing this access token you will use, stored in the `token` data field. |  | Optional: \{\} <br /> |
 | `username` _string_ | Username ... |  | Optional: \{\} <br /> |
 | `baseUrl` _string_ | BaseUrl is a base URL for Git clones for self-hosted versions. |  | Optional: \{\} <br /> |
 | `apiUrl` _string_ | APIUrl is a base URL for HTTP apis for shel-hosted versions if different from BaseUrl. |  | Optional: \{\} <br /> |

@@ -20,11 +20,11 @@ This applies to the Secret references on:
 - `ServiceDeployment`: `spec.helm.valuesFrom` and `spec.configurationRef`
 - `GlobalService`, `ManagedNamespace` and `PreviewEnvironmentTemplate`: the template's `configurationRef`
 - `ServiceContext`: `spec.secretRef`
-- `GitRepository`: `spec.credentialsRef`
-- `ScmConnection`: `spec.tokenSecretRef`
 - `ObservabilityProvider`: `spec.credentials.datadog` and `spec.credentials.newrelic`
 
 Fields that reference a Secret by name only (for example `InfrastructureStack` files and environment variables, or `DeploymentSettings` credentials) are always read from the resource's own namespace.
+
+Cluster-scoped resources, such as `GitRepository` and `ScmConnection`, have no namespace to be confined to, so their Secret references always name one and aren't restricted. They can only be created by someone with cluster-wide access.
 
 A resource that references a Secret in another namespace isn't synced, and its `Synchronized` condition reports which field and namespace were rejected.
 

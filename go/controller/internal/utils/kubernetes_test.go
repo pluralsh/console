@@ -149,6 +149,19 @@ func TestResolveSecretNamespace(t *testing.T) {
 		assert.Equal(t, "", ns, "defaulting is left to the caller, as before")
 	})
 
+	t.Run("a cluster-scoped owner has no namespace to be confined to", func(t *testing.T) {
+		utils.AllowCrossNamespaceSecrets(false)
+
+		// eg a GitRepository or ScmConnection, whose references always have to name a namespace
+		ns, err := utils.ResolveSecretNamespace(ref("default"), "", "spec.tokenSecretRef")
+		assert.NoError(t, err)
+		assert.Equal(t, "default", ns)
+
+		ns, err = utils.ResolveSecretNamespace(ref(""), "", "spec.tokenSecretRef")
+		assert.NoError(t, err)
+		assert.Equal(t, "", ns)
+	})
+
 	t.Run("nil references are an error either way", func(t *testing.T) {
 		for _, allow := range []bool{false, true} {
 			utils.AllowCrossNamespaceSecrets(allow)

@@ -105,24 +105,6 @@ func TestObservabilityProviderCredentialsAreRestrictedToItsNamespace(t *testing.
 	requireCrossNamespaceError(t, err, "spec.credentials.newrelic")
 }
 
-func TestScmConnectionTokenIsRestrictedToItsNamespace(t *testing.T) {
-	c := tenantClient(t, tenantSecrets(func(ns string) map[string][]byte { return map[string][]byte{"token": []byte("tok-" + ns)} })...)
-	r := &ScmConnectionReconciler{Client: c}
-	scm := func(ns string) *v1alpha1.ScmConnection {
-		return &v1alpha1.ScmConnection{
-			ObjectMeta: metav1.ObjectMeta{Name: "scm", Namespace: "tenant-a"},
-			Spec:       v1alpha1.ScmConnectionSpec{TokenSecretRef: &corev1.SecretReference{Name: "shared", Namespace: ns}},
-		}
-	}
-
-	token, err := r.getTokenFromSecret(context.Background(), scm("tenant-a"))
-	require.NoError(t, err)
-	require.Equal(t, "tok-tenant-a", *token)
-
-	_, err = r.getTokenFromSecret(context.Background(), scm("tenant-b"))
-	requireCrossNamespaceError(t, err, "spec.tokenSecretRef")
-}
-
 // InfrastructureStack's secret refs have no namespace field, so they can only ever be read from the stack's own namespace.
 // This pins that: a same named secret in another namespace is never read.
 func TestInfrastructureStackSecretsAreAlwaysFromItsOwnNamespace(t *testing.T) {
@@ -155,21 +137,6 @@ func TestGlobalServiceConfigurationRefIsRestrictedToItsNamespace(t *testing.T) {
 
 	require.NoError(t, r.addConfigurationSecretRefs(context.Background(), gs("tenant-a")))
 	requireCrossNamespaceError(t, r.addConfigurationSecretRefs(context.Background(), gs("tenant-b")), "spec.template.configurationRef")
-}
-
-func TestGitRepositoryCredentialsAreRestrictedToItsNamespace(t *testing.T) {
-	c := tenantClient(t, tenantSecrets(func(string) map[string][]byte { return map[string][]byte{"password": []byte("pw")} })...)
-	r := &GitRepositoryReconciler{Client: c}
-	repo := &v1alpha1.GitRepository{
-		ObjectMeta: metav1.ObjectMeta{Name: "repo", Namespace: "tenant-a"},
-		Spec: v1alpha1.GitRepositorySpec{
-			Url:            "https://example.com/repo.git",
-			CredentialsRef: &corev1.SecretReference{Name: "shared", Namespace: "tenant-b"},
-		},
-	}
-
-	_, _, err := r.getRepositoryAttributes(context.Background(), repo)
-	requireCrossNamespaceError(t, err, "spec.credentialsRef")
 }
 
 func TestServiceContextSecretRefIsRestrictedToItsNamespace(t *testing.T) {

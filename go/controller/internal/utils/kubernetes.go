@@ -244,11 +244,15 @@ func (e *CrossNamespaceSecretError) Error() string {
 // While cross-namespace references are restricted that's always the owner's namespace: an empty namespace means "the
 // same namespace as the owner", and naming any other one is a *CrossNamespaceSecretError.  When they're allowed the
 // reference's namespace is returned as given, leaving defaulting to the caller as it always has.
+//
+// An owner without a namespace is cluster-scoped, so there's no namespace for it to be confined to and its references
+// always have to name one.  Those resources can only be created by someone with cluster wide access, so they're not
+// what this protects against, and they're returned as given too.
 func ResolveSecretNamespace(ref *corev1.SecretReference, ownerNamespace, field string) (string, error) {
 	if ref == nil {
 		return "", fmt.Errorf("%s: secret reference is nil", field)
 	}
-	if allowCrossNamespaceSecrets.Load() {
+	if allowCrossNamespaceSecrets.Load() || ownerNamespace == "" {
 		return ref.Namespace, nil
 	}
 

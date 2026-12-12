@@ -25,7 +25,6 @@ type GitRepositorySpec struct {
 	// CredentialsRef references a Secret containing authentication credentials for this repository.
 	// The secret should contain keys for privateKey, passphrase, username, and password as needed
 	// for the repository's authentication method.
-	// The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets.
 	// +kubebuilder:validation:Optional
 	CredentialsRef *corev1.SecretReference `json:"credentialsRef,omitempty"`
 

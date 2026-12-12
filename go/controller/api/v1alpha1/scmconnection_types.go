@@ -154,7 +154,6 @@ type ScmConnectionSpec struct {
 	// +kubebuilder:validation:Enum:=GITHUB;GITLAB;BITBUCKET;AZURE_DEVOPS;BITBUCKET_DATACENTER
 	Type console.ScmType `json:"type"`
 	// A secret containing this access token you will use, stored in the `token` data field.
-	// The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets.
 	// +kubebuilder:validation:Optional
 	TokenSecretRef *corev1.SecretReference `json:"tokenSecretRef,omitempty"`
 	// Username ...

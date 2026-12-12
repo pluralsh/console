@@ -173,9 +173,8 @@ spec:
                     type: string
                 type: object
               tokenSecretRef:
-                description: |-
-                  A secret containing this access token you will use, stored in the `token` data field.
-                  The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets.
+                description: A secret containing this access token you will use, stored
+                  in the `token` data field.
                 properties:
                   name:
                     description: name is unique within a namespace to reference a
