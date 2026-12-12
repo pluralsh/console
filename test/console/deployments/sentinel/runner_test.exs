@@ -73,6 +73,33 @@ defmodule Console.Deployments.Sentinel.RunnerTest do
       assert event_run.id == run.id
     end
 
+    test "a check that reads from a cluster outside of the sentinel's project fails without running" do
+      theirs = insert(:cluster, project: insert(:project))
+      sentinel = insert(:sentinel,
+        checks: [%{type: :log, name: "log", configuration: %{log: %{cluster_id: theirs.id, namespaces: ["kube-system"], duration: "20s", query: "error"}}}]
+      )
+      run = insert(:sentinel_run, sentinel: sentinel, checks: Console.mapify(sentinel.checks))
+
+      {:ok, pid} = Runner.start(refetch(run), self())
+
+      case Console.await(pid, :timer.seconds(5)) do
+        :ok -> :ok
+        :timeout -> flunk("timeout waiting for sentinel run to finish")
+      end
+
+      run = refetch(run)
+      assert run.status == :failed
+      assert [%{name: "log", status: :failed, reason: reason}] = run.results
+      assert reason =~ "outside of the sentinel's project"
+    end
+
+    test "a global sentinel's checks may read from any cluster" do
+      assert :ok = Sentinels.check_scope(
+        %Console.Schema.Sentinel.SentinelCheck{type: :log, name: "log", configuration: %{log: %{cluster_id: insert(:cluster, project: insert(:project)).id}}},
+        insert(:sentinel, global: true)
+      )
+    end
+
     test "it can handle integration test sentinels appropriately" do
       sentinel = insert(:sentinel,
         checks: [
@@ -90,7 +117,9 @@ defmodule Console.Deployments.Sentinel.RunnerTest do
         ]
       )
 
-      insert_list(2, :cluster, tags: [%{name: "tier", value: "dev"}])
+      insert_list(2, :cluster, project: sentinel.project, tags: [%{name: "tier", value: "dev"}])
+      # in another project, so never targeted
+      insert(:cluster, tags: [%{name: "tier", value: "dev"}])
       run = insert(:sentinel_run, sentinel: sentinel, checks: Console.mapify(sentinel.checks))
 
       test_pid = self()

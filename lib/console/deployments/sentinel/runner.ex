@@ -38,14 +38,25 @@ defmodule Console.Deployments.Sentinel.Runner do
     Logger.info "booting sentinel run #{run.id}"
     with %SentinelRun{checks: [_ | _] = checks} <- run,
          {:ok, rules} <- rule_files(run) do
-      check_runners = Enum.reduce(checks, %{}, fn check, acc ->
+      # checks that read from a cluster the sentinel isn't allowed to reach never start, they just fail
+      {allowed, denied} = Enum.split_with(checks, &(Sentinels.check_scope(&1, run.sentinel) == :ok))
+      results = Map.new(denied, fn %Sentinel.SentinelCheck{name: name} = check ->
+        {:error, reason} = Sentinels.check_scope(check, run.sentinel)
+        Logger.warning "sentinel run #{run.id} check #{name} refused: #{reason}"
+        {name, %{status: :failed, reason: reason}}
+      end)
+
+      check_runners = Enum.reduce(allowed, %{}, fn check, acc ->
         {:ok, pid} = start_check(check, run, rules)
         Logger.info "started check #{check.name}"
         Process.monitor(pid)
         Map.put(acc, pid, check)
       end)
 
-      {:noreply, %{state | run: run, checks: check_runners}}
+      case map_size(check_runners) do
+        0 -> save_results(%{state | run: run, checks: %{}, results: results})
+        _ -> {:noreply, %{state | run: run, checks: check_runners, results: results}}
+      end
     else
       {:error, err} ->
         do_update(%{status: :failed, errors: svc_errors(err)}, run, source_pid)

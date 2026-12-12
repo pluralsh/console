@@ -10207,6 +10207,13 @@ spec:
                 - folder
                 - ref
                 type: object
+              global:
+                description: |-
+                  Global allows this sentinel to run in, and read from, clusters in any project. By default it's confined to the
+                  clusters of its own project. Marking it global is a fleet-wide permission, so Console only accepts it from someone
+                  with global write access. The controller acts with its own credentials, so who may set it on a Sentinel resource is
+                  decided by who can create those resources in the cluster.
+                type: boolean
               name:
                 description: |-
                   Name of this Sentinel.

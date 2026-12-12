@@ -5,6 +5,7 @@ defmodule Console.Deployments.Sentinels do
   import Ecto.Query, only: [from: 2]
   alias Console.Schema.{
     User,
+    DeploymentSettings,
     Sentinel,
     Cluster,
     GitRepository,
@@ -51,6 +52,7 @@ defmodule Console.Deployments.Sentinels do
       |> Map.put(:last_run_at, Timex.now())
     )
     |> allow(user, :write)
+    |> authorize_scope(user)
     |> when_ok(:insert)
   end
 
@@ -68,9 +70,61 @@ defmodule Console.Deployments.Sentinels do
       sentinel
       |> Sentinel.changeset(Map.delete(attrs, :status))
       |> allow(user, :write)
+      |> authorize_scope(user)
       |> when_ok(:update)
     end)
     |> execute(extract: :update)
+  end
+
+  # A sentinel runs pods in, and reads from, clusters, and project access says nothing about a cluster, so it's confined to
+  # its own project's clusters.  One that's marked global can reach any cluster, which takes global access to create, to
+  # change, or to stop being global.
+  defp authorize_scope({:ok, %Ecto.Changeset{data: previous} = changeset}, %User{} = user) do
+    sentinel = Ecto.Changeset.apply_changes(changeset)
+
+    with {:ok, _} <- authorize_global(sentinel, previous, user),
+         :ok <- verify_clusters(sentinel) do
+      {:ok, changeset}
+    end
+  end
+  defp authorize_scope(error, _), do: error
+
+  defp authorize_global(%Sentinel{global: false} = sentinel, %Sentinel{global: false}, _), do: {:ok, sentinel}
+  defp authorize_global(%Sentinel{} = sentinel, _, %User{} = user) do
+    case allow(Settings.fetch() || %DeploymentSettings{}, user, :write) do
+      {:ok, _} -> {:ok, sentinel}
+      {:error, _} -> {:error, "forbidden: creating or changing a global sentinel requires global write access"}
+    end
+  end
+
+  # the clusters log and kubernetes checks read from must be in the sentinel's project unless it's global
+  defp verify_clusters(%Sentinel{global: true}), do: :ok
+  defp verify_clusters(%Sentinel{project_id: project_id} = sentinel) do
+    ids = Sentinel.cluster_ids(sentinel)
+    found = Cluster.for_ids(ids) |> Cluster.for_project(project_id) |> Cluster.selected_ids() |> Repo.all()
+
+    case ids -- found do
+      [] -> :ok
+      missing ->
+        {:error, "clusters #{Enum.join(missing, ", ")} aren't in the sentinel's project, mark the sentinel global to target other projects' clusters"}
+    end
+  end
+
+  @doc """
+  Whether a check is allowed to read from the cluster it names, which has to be in the sentinel's project unless the
+  sentinel is global.  Checked again when a run starts, since clusters can move projects after the sentinel is saved.
+  """
+  @spec check_scope(SentinelCheck.t, Sentinel.t) :: :ok | error
+  def check_scope(_, %Sentinel{global: true}), do: :ok
+  def check_scope(%SentinelCheck{name: name} = check, %Sentinel{project_id: project_id}) do
+    case Sentinel.check_cluster_id(check) do
+      id when is_binary(id) ->
+        case Cluster.for_ids([id]) |> Cluster.for_project(project_id) |> Repo.exists?() do
+          true -> :ok
+          false -> {:error, "check #{name} reads from a cluster outside of the sentinel's project, which only a global sentinel may do"}
+        end
+      _ -> :ok
+    end
   end
 
   @doc """
@@ -110,30 +164,55 @@ defmodule Console.Deployments.Sentinels do
   """
   @spec run_sentinel(map, Sentinel.t) :: sentinel_run_resp
   def run_sentinel(overrides \\ %{}, %Sentinel{} = sentinel) do
-    start_transaction()
-    |> add_operation(:update, fn _ ->
-      sentinel
-      |> Sentinel.changeset(%{last_run_at: DateTime.utc_now(), status: :pending})
-      |> Repo.update()
-    end)
-    |> add_operation(:run, fn %{update: sentinel} ->
-      %SentinelRun{sentinel_id: sentinel.id, status: :pending}
-      |> SentinelRun.changeset(%{checks: Console.mapify(apply_overrides(overrides, sentinel.checks))})
-      |> Repo.insert()
-    end)
-    |> execute(extract: :run)
-    |> record_status(nil)
-    |> notify(:create)
+    with {:ok, checks} <- apply_overrides(overrides, sentinel.checks) do
+      start_transaction()
+      |> add_operation(:update, fn _ ->
+        sentinel
+        |> Sentinel.changeset(%{last_run_at: DateTime.utc_now(), status: :pending})
+        |> Repo.update()
+      end)
+      |> add_operation(:run, fn %{update: sentinel} ->
+        %SentinelRun{sentinel_id: sentinel.id, status: :pending}
+        |> SentinelRun.changeset(%{checks: Console.mapify(checks)})
+        |> Repo.insert()
+      end)
+      |> execute(extract: :run)
+      |> record_status(nil)
+      |> notify(:create)
+    end
   end
 
-  defp apply_overrides(%{tags: %{} = tags}, checks) do
-    Enum.map(checks, fn
-      %SentinelCheck{type: :integration_test, configuration: %{integration_test: %{}}} = check ->
-        update_in(check.configuration.integration_test.tags, &Map.merge(&1 || %{}, tags))
-      check -> check
+  # Tag overrides can only narrow which clusters an integration test targets: tags are all required to match, so a tag
+  # the test doesn't already have is one more constraint.  One that disagrees with a tag it does have would retarget it
+  # instead, so that's refused.
+  defp apply_overrides(%{tags: %{} = tags}, checks) when map_size(tags) > 0 do
+    Enum.reduce_while(checks, {:ok, []}, fn
+      %SentinelCheck{type: :integration_test, configuration: %{integration_test: %{} = test}} = check, {:ok, acc} ->
+        case narrow_tags(test.tags, tags) do
+          {:ok, merged} -> {:cont, {:ok, [put_in(check.configuration.integration_test.tags, merged) | acc]}}
+          {:error, _} = error -> {:halt, error}
+        end
+      check, {:ok, acc} -> {:cont, {:ok, [check | acc]}}
+    end)
+    |> case do
+      {:ok, checks} -> {:ok, Enum.reverse(checks)}
+      error -> error
+    end
+  end
+  defp apply_overrides(_, checks), do: {:ok, checks}
+
+  defp narrow_tags(existing, overrides) do
+    Enum.reduce_while(overrides, {:ok, existing || %{}}, fn {name, value}, {:ok, tags} ->
+      {name, value} = {to_string(name), to_string(value)}
+
+      case Map.fetch(tags, name) do
+        :error -> {:cont, {:ok, Map.put(tags, name, value)}}
+        {:ok, current} when current == value -> {:cont, {:ok, tags}}
+        {:ok, current} ->
+          {:halt, {:error, "tag override #{name}=#{value} conflicts with the sentinel's #{name}=#{current}, overrides can only narrow the clusters a sentinel targets"}}
+      end
     end)
   end
-  defp apply_overrides(_, checks), do: checks
 
   @doc """
   Fetches a file handle to the tarball for a stack run
@@ -149,12 +228,14 @@ defmodule Console.Deployments.Sentinels do
 
   @spec spawn_jobs(SentinelRun.t, binary) :: {:ok, integer} | error
   def spawn_jobs(%SentinelRun{id: id, checks: [_ | _] = checks} = run, check_name) do
+    run = Repo.preload(run, [:sentinel])
     sentinel = sentinel_name(run)
     with %SentinelCheck{
            type: :integration_test,
            configuration: %SentinelCheck.CheckConfiguration{integration_test: test}
          } <- Enum.find(checks, & &1.name == check_name) do
       Cluster.target(test)
+      |> scope_to_project(run.sentinel)
       |> Cluster.ordered(asc: :id)
       |> Repo.stream(method: :keyset)
       |> Stream.chunk_every(100)
@@ -196,6 +277,10 @@ defmodule Console.Deployments.Sentinels do
       _ -> {:error, "Check not found"}
     end
   end
+
+  # an integration test only runs in its sentinel's project, unless the sentinel is global
+  defp scope_to_project(query, %Sentinel{global: true}), do: query
+  defp scope_to_project(query, %Sentinel{project_id: project_id}), do: Cluster.for_project(query, project_id)
 
   @spec update_sentinel_job(map, binary, Cluster.t) :: sentinel_run_job_resp
   def update_sentinel_job(attrs, id, %Cluster{} = cluster) when is_binary(id) do

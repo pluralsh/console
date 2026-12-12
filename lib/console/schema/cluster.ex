@@ -479,6 +479,10 @@ defmodule Console.Schema.Cluster do
     from(c in query, where: c.id in subquery(ids))
   end
 
+  def selected_ids(query \\ __MODULE__) do
+    from(c in query, select: c.id)
+  end
+
   def for_tags(query \\ __MODULE__, tags) do
     Enum.reduce(tags, query, fn
       %{name: n, value: v}, q -> with_tag(q, n, v)

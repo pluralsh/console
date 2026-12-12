@@ -8292,6 +8292,9 @@ input SentinelAttributes {
 
   "the checks to run for this sentinel"
   checks: [SentinelCheckAttributes]
+
+  "whether this sentinel may target clusters outside of its project, which requires global write access to create or change"
+  global: Boolean
 }
 
 input SentinelCheckAttributes {
@@ -8415,7 +8418,7 @@ input SentinelCheckIntegrationTestDefaultAttributes {
 }
 
 input SentinelRunOverrides {
-  "the tags to apply to the sentinel run integration test cases"
+  "extra tags the clusters an integration test runs on must have. These can only narrow the clusters a sentinel targets, so one that conflicts with a tag the test already has is rejected"
   tags: Json
 }
 
@@ -8549,6 +8552,9 @@ type Sentinel {
 
   "the checks to run for this sentinel"
   checks: [SentinelCheck]
+
+  "whether this sentinel may target clusters outside of its project, otherwise it's confined to the clusters of its own project"
+  global: Boolean
 
   "the last time this sentinel was run"
   lastRunAt: DateTime

@@ -9628,6 +9628,11 @@ func (in *SentinelSpec) DeepCopyInto(out *SentinelSpec) {
 		*out = new(v1.ObjectReference)
 		**out = **in
 	}
+	if in.Global != nil {
+		in, out := &in.Global, &out.Global
+		*out = new(bool)
+		**out = **in
+	}
 	if in.Git != nil {
 		in, out := &in.Git, &out.Git
 		*out = new(GitRef)

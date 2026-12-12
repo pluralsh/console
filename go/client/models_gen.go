@@ -9896,6 +9896,8 @@ type Sentinel struct {
 	Project *Project `json:"project,omitempty"`
 	// the checks to run for this sentinel
 	Checks []*SentinelCheck `json:"checks,omitempty"`
+	// whether this sentinel may target clusters outside of its project, otherwise it's confined to the clusters of its own project
+	Global *bool `json:"global,omitempty"`
 	// the last time this sentinel was run
 	LastRunAt *string `json:"lastRunAt,omitempty"`
 	// the runs of this sentinel, do not query w/in list fields
@@ -9919,6 +9921,8 @@ type SentinelAttributes struct {
 	Crontab *string `json:"crontab,omitempty"`
 	// the checks to run for this sentinel
 	Checks []*SentinelCheckAttributes `json:"checks,omitempty"`
+	// whether this sentinel may target clusters outside of its project, which requires global write access to create or change
+	Global *bool `json:"global,omitempty"`
 }
 
 type SentinelCheck struct {
@@ -10339,7 +10343,7 @@ type SentinelRunJobUpdateAttributes struct {
 }
 
 type SentinelRunOverrides struct {
-	// the tags to apply to the sentinel run integration test cases
+	// extra tags the clusters an integration test runs on must have. These can only narrow the clusters a sentinel targets, so one that conflicts with a tag the test already has is rejected
 	Tags *string `json:"tags,omitempty"`
 }
 
