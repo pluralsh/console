@@ -24,6 +24,7 @@ import ProjectSettings from 'components/settings/projectsettings/ProjectSettings
 import ServiceAccounts from 'components/settings/usermanagement/serviceaccounts/ServiceAccounts'
 
 import { AccessTokens } from 'components/profile/access-tokens/AccessTokens'
+import { SecuritySettings } from 'components/settings/security/SecuritySettings'
 
 import { GlobalSettingsSMTP } from 'components/settings/global/GlobalSettingsSMTP'
 
@@ -41,6 +42,7 @@ import { OidcSettings } from 'components/settings/global/oidc/OidcSettings'
 import { RequireCdEnabled } from './cdRoutes'
 import {
   ACCESS_TOKENS_REL_PATH,
+  SECURITY_SETTINGS_REL_PATH,
   AI_SETTINGS_AGENT_RUNTIMES_REL_PATH,
   AI_SETTINGS_DEVBOX_PARAM_ID,
   AI_SETTINGS_DEVBOXES_REL_PATH,
@@ -374,6 +376,10 @@ export const settingsRoutes = (
     <Route
       path={ACCESS_TOKENS_REL_PATH}
       element={<AccessTokens />}
+    />
+    <Route
+      path={SECURITY_SETTINGS_REL_PATH}
+      element={<SecuritySettings />}
     />
   </Route>
 )

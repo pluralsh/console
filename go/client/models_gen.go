@@ -3827,6 +3827,8 @@ type DeploymentSettings struct {
 	Cost *CostSettings `json:"cost,omitempty"`
 	// configuration for exporting audit events to SIEM providers
 	Siem *SiemSettings `json:"siem,omitempty"`
+	// settings hardening how users and machines authenticate
+	Security *SecuritySettings `json:"security,omitempty"`
 	// settings for connections to log aggregation datastores
 	Logging *LoggingSettings `json:"logging,omitempty"`
 	// settings for OpenTelemetry metrics export
@@ -3872,8 +3874,10 @@ type DeploymentSettingsAttributes struct {
 	LokiConnection *HTTPConnectionAttributes  `json:"lokiConnection,omitempty"`
 	Logging        *LoggingSettingsAttributes `json:"logging,omitempty"`
 	// configuration for exporting audit events to SIEM providers
-	Siem     *SiemSettingsAttributes `json:"siem,omitempty"`
-	MgmtRepo *string                 `json:"mgmtRepo,omitempty"`
+	Siem *SiemSettingsAttributes `json:"siem,omitempty"`
+	// settings hardening how users and machines authenticate
+	Security *SecuritySettingsAttributes `json:"security,omitempty"`
+	MgmtRepo *string                     `json:"mgmtRepo,omitempty"`
 	// configuration for smtp message delivery
 	SMTP *SMTPSettingsAttributes `json:"smtp,omitempty"`
 	// configuration for LLM provider clients
@@ -9907,6 +9911,17 @@ type Secret struct {
 	Data     map[string]any `json:"data"`
 }
 
+// Settings for exporting audit events to external SIEM providers
+type SecuritySettings struct {
+	// whether api requests to create static access tokens are refused
+	ProhibitStaticTokens *bool `json:"prohibitStaticTokens,omitempty"`
+}
+
+type SecuritySettingsAttributes struct {
+	// refuse api requests to create static access tokens, leaving federated identities as the way in
+	ProhibitStaticTokens *bool `json:"prohibitStaticTokens,omitempty"`
+}
+
 type Sentinel struct {
 	// the id of the sentinel
 	ID string `json:"id"`
@@ -10885,7 +10900,6 @@ type SharedSecretAttributes struct {
 	NotificationBindings []*PolicyBindingAttributes `json:"notificationBindings,omitempty"`
 }
 
-// Settings for exporting audit events to external SIEM providers
 type SiemSettings struct {
 	Enabled *bool       `json:"enabled,omitempty"`
 	Sinks   []*SiemSink `json:"sinks,omitempty"`
@@ -11730,6 +11744,11 @@ type TerragruntConfigurationAttributes struct {
 	ApproveEmpty *bool `json:"approveEmpty,omitempty"`
 	// whether to run terragrunt across every unit under the stack folder
 	RunAll *bool `json:"runAll,omitempty"`
+}
+
+type TokenWipe struct {
+	// how many access tokens were deleted
+	Deleted int64 `json:"deleted"`
 }
 
 type ToolConfigAttributes struct {

@@ -86,6 +86,8 @@ spec:
         # the console controller authenticates as console@plural.sh with this service account's tokens, see Console.Federation.Mgmt
         - name: CONSOLE_CONTROLLER_SERVICE_ACCOUNT
           value: {{ printf "%s-controller-manager" (.Values.controller.fullnameOverride | default "console-operator") | quote }}
+        - name: MGMT_CONTROLLER_USER
+          value: {{ .Values.controller.impersonateUser | default "console@plural.sh" | quote }}
         {{- end }}
         - name: KAS_SERVICE
         {{ if .Values.console.config.kasHost }}

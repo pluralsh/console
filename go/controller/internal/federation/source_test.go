@@ -37,7 +37,7 @@ func TestSourceExchangesAndRenews(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "token")
 	require.NoError(t, os.WriteFile(file, []byte("sa-token\n"), 0o600))
 
-	src := NewSource(srv.URL+"/gql", file, false)
+	src := NewSource(srv.URL+"/gql", file, "console@plural.sh", false)
 	now := time.Now()
 	src.now = func() time.Time { return now }
 
@@ -69,7 +69,7 @@ func TestSourceKeepsAValidTokenWhenRenewalFails(t *testing.T) {
 
 	file := filepath.Join(t.TempDir(), "token")
 	require.NoError(t, os.WriteFile(file, []byte("sa-token"), 0o600))
-	src := NewSource(srv.URL, file, false)
+	src := NewSource(srv.URL, file, "console@plural.sh", false)
 	now := time.Now()
 	src.now = func() time.Time { return now }
 
@@ -88,7 +88,7 @@ func TestSourceKeepsAValidTokenWhenRenewalFails(t *testing.T) {
 }
 
 func TestSourceNeedsAServiceAccountToken(t *testing.T) {
-	_, err := NewSource("https://console.example.com", filepath.Join(t.TempDir(), "missing"), false).Token(context.Background())
+	_, err := NewSource("https://console.example.com", filepath.Join(t.TempDir(), "missing"), "console@plural.sh", false).Token(context.Background())
 	assert.Error(t, err)
 }
 
@@ -100,4 +100,35 @@ func TestBaseURL(t *testing.T) {
 	} {
 		assert.Equal(t, want, baseURL(in))
 	}
+}
+
+func TestSourceActsAsTheImpersonatedUser(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		assert.Equal(t, "robot@example.com", body["email"])
+		_ = json.NewEncoder(w).Encode(map[string]string{"access_token": fakeJWT(time.Now().Add(time.Hour), 1)})
+	}))
+	defer srv.Close()
+
+	file := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(file, []byte("sa"), 0o600))
+	_, err := NewSource(srv.URL, file, "robot@example.com", false).Token(context.Background())
+	require.NoError(t, err)
+}
+
+func TestWithFallback(t *testing.T) {
+	failing := func(context.Context) (string, error) { return "", fmt.Errorf("console isn't federating") }
+	working := func(context.Context) (string, error) { return "federated", nil }
+
+	token, err := WithFallback(failing, "static")(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "static", token)
+
+	token, err = WithFallback(working, "static")(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "federated", token)
+
+	_, err = WithFallback(failing, "")(context.Background())
+	assert.Error(t, err, "without a static token there's nothing to fall back to")
 }

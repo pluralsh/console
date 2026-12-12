@@ -143,7 +143,7 @@ defmodule ConsoleWeb.FederationControllerTest do
     end
 
     test "a federated cluster's deploy token is narrowed", %{conn: conn, cluster: cluster} do
-      Console.conf(:local_cache).delete({:federated, cluster.id})
+      Console.conf(:local_cache).delete({:narrowed, cluster.id})
 
       conn
       |> deploy_auth(cluster.deploy_token)

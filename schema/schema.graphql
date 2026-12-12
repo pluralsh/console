@@ -1030,6 +1030,12 @@ type RootMutationType {
     expiry: String
   ): AccessToken
 
+  "deletes every access token of the user the management cluster's console controller acts as (console@plural.sh by default), the static credential it used before federation"
+  removeRootCredentials: TokenWipe
+
+  "deletes every access token in the console, for every user"
+  wipeAccessTokens: TokenWipe
+
   createServiceAccountToken(
     id: ID!
 
@@ -9456,6 +9462,9 @@ input DeploymentSettingsAttributes {
   "configuration for exporting audit events to SIEM providers"
   siem: SiemSettingsAttributes
 
+  "settings hardening how users and machines authenticate"
+  security: SecuritySettingsAttributes
+
   mgmtRepo: String
 
   "configuration for smtp message delivery"
@@ -9535,6 +9544,11 @@ input LoggingSettingsAttributes {
   opensearch: OpensearchConnectionAttributes
 
   loki: LokiLoggingConnectionAttributes
+}
+
+input SecuritySettingsAttributes {
+  "refuse api requests to create static access tokens, leaving federated identities as the way in"
+  prohibitStaticTokens: Boolean
 }
 
 input SiemSettingsAttributes {
@@ -10099,6 +10113,9 @@ type DeploymentSettings {
   "configuration for exporting audit events to SIEM providers"
   siem: SiemSettings
 
+  "settings hardening how users and machines authenticate"
+  security: SecuritySettings
+
   "settings for connections to log aggregation datastores"
   logging: LoggingSettings
 
@@ -10476,6 +10493,11 @@ type LoggingSettings {
 }
 
 "Settings for exporting audit events to external SIEM providers"
+type SecuritySettings {
+  "whether api requests to create static access tokens are refused"
+  prohibitStaticTokens: Boolean
+}
+
 type SiemSettings {
   enabled: Boolean
   sinks: [SiemSink]
@@ -21355,6 +21377,11 @@ type Notification {
   severity: Severity
   insertedAt: DateTime
   updatedAt: DateTime
+}
+
+type TokenWipe {
+  "how many access tokens were deleted"
+  deleted: Int!
 }
 
 type AccessToken {

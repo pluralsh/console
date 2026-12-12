@@ -20,6 +20,10 @@ fullnameOverride: console-operator
 federation:
   enabled: true
 
+# the console user the controller acts as.  With federation the console only exchanges the controller's token for this user
+# if it was told the same (the console chart passes controller.impersonateUser through to it)
+impersonateUser: console@plural.sh
+
 tokenSecretRef:
   create: false
   name: console-auth-token

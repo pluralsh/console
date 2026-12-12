@@ -2557,6 +2557,9 @@ export const DeploymentSettingsFragmentDoc = /*#__PURE__*/ gql`
   name
   enabled
   selfManaged
+  security {
+    prohibitStaticTokens
+  }
   insertedAt
   updatedAt
   onboarded
@@ -9204,6 +9207,20 @@ export const DissmissOnboardingDocument = /*#__PURE__*/ gql`
   }
 }
     ` as unknown as DocumentNode<Types.DissmissOnboardingMutation, Types.DissmissOnboardingMutationVariables>;
+export const RemoveRootCredentialsDocument = /*#__PURE__*/ gql`
+    mutation RemoveRootCredentials {
+  removeRootCredentials {
+    deleted
+  }
+}
+    ` as unknown as DocumentNode<Types.RemoveRootCredentialsMutation, Types.RemoveRootCredentialsMutationVariables>;
+export const WipeAccessTokensDocument = /*#__PURE__*/ gql`
+    mutation WipeAccessTokens {
+  wipeAccessTokens {
+    deleted
+  }
+}
+    ` as unknown as DocumentNode<Types.WipeAccessTokensMutation, Types.WipeAccessTokensMutationVariables>;
 export const ObserversDocument = /*#__PURE__*/ gql`
     query Observers($first: Int, $last: Int, $before: String, $after: String, $projectId: ID) {
   observers(

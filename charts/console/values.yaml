@@ -812,6 +812,8 @@ provider: custom
 # controller is used in Chart.yaml to determine if controller dependency should be installed
 controller:
   enabled: true
+  # the console user the controller acts as, also passed to the console so it federates the controller as that user
+  impersonateUser: console@plural.sh
   console:
     tls:
       enabled: false

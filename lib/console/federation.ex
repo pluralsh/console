@@ -74,16 +74,49 @@ defmodule Console.Federation do
   def authenticate(_), do: nil
 
   @doc """
-  Narrows a cluster authenticated by its deploy token to the tunnel and recovery scopes once it has federated, a
+  Narrows a cluster authenticated by its deploy token to the tunnel and recovery scopes once it has federated, so a
   leaked deploy token is no longer a way into the cluster's API.
+
+  The federation itself is the rollout signal: only an operator new enough to federate uploads keys, so clusters still
+  running an old operator keep a deploy token that works as it always has.  Two further conditions keep a rollout from
+  breaking anything mid-flight:
+
+    * narrowing waits `narrow_grace/0` after a cluster first federates, so runs an old operator started (whose pods carry
+      the deploy token) can finish
+    * it only holds while the operator is renewing its lease, so a cluster whose operator is rolled back to a build that
+      can't federate gets its deploy token back once the lease lapses, as it could then re-register anyway
   """
   @spec narrow(Cluster.t) :: Cluster.t
   def narrow(%Cluster{id: id} = cluster) do
-    case federated?(id) do
+    case narrowed?(id) do
       true -> %{cluster | scopes: [%Scope{apis: @narrowed_scopes}]}
       false -> cluster
     end
   end
+
+  @doc "How long after a cluster first federates its deploy token keeps working in full, in seconds"
+  @spec narrow_grace() :: integer
+  def narrow_grace(), do: Console.conf(:federation_narrow_grace, 24 * 60 * 60)
+
+  @doc "Whether a cluster's deploy token is narrowed, cached briefly since it's checked on every deploy token request"
+  @spec narrowed?(binary) :: boolean
+  def narrowed?(cluster_id) do
+    Console.Cache.fetch_or_store(@cache, {:narrowed, cluster_id}, fn ->
+      case get(cluster_id) do
+        %ClusterFederation{} = fed -> {narrowing?(fed, DateTime.utc_now())}
+        _ -> {false}
+      end
+    end, ttl: :timer.seconds(30))
+    |> elem(0)
+  end
+
+  defp narrowing?(%ClusterFederation{inserted_at: at} = fed, now) do
+    ClusterFederation.lease_live?(fed, now) and
+      DateTime.diff(now, to_datetime(at), :second) >= narrow_grace()
+  end
+
+  defp to_datetime(%NaiveDateTime{} = at), do: DateTime.from_naive!(at, "Etc/UTC")
+  defp to_datetime(%DateTime{} = at), do: at
 
   @doc """
   Registers (or, once the lease has lapsed, recovers) a cluster's federation.  Authenticated by the deploy token.
@@ -546,6 +579,7 @@ defmodule Console.Federation do
 
   defp evict(cluster_id) do
     @cache.delete({:federated, cluster_id})
+    @cache.delete({:narrowed, cluster_id})
     true
   end
 

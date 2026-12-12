@@ -41,9 +41,11 @@ spec:
         - --console-insecure-skip-tls-verify
         {{- end }}
         {{- if .Values.federation.enabled }}
-        # authenticates as console@plural.sh with its service account token, see Console.Federation.Mgmt
+        # authenticates as the impersonated user with its service account token, see Console.Federation.Mgmt
         - --federation-token-file=/var/run/secrets/plural/federation/token
-        {{- else }}
+        {{- end }}
+        - --impersonate-user={{ .Values.impersonateUser | default "console@plural.sh" }}
+        {{- if not .Values.federation.enabled }}
         - --console-token=$(CONSOLE_TOKEN)
         {{- end }}
         {{- if .Values.controllerManager.allowCrossNamespaceSecrets }}
@@ -52,13 +54,16 @@ spec:
         command:
         - /manager
         env:
-        {{- if not .Values.federation.enabled }}
+        # with federation, the static token (read from this env var) is only a fallback for a console which isn't
+        # configured to federate its controller
         - name: CONSOLE_TOKEN
           valueFrom:
             secretKeyRef:
               name: {{ .Values.tokenSecretRef.name }}
               key: {{ .Values.tokenSecretRef.key }}
-        {{- end }}
+              {{- if .Values.federation.enabled }}
+              optional: true
+              {{- end }}
         - name: KUBERNETES_CLUSTER_DOMAIN
           value: {{ quote .Values.kubernetesClusterDomain }}
         image: {{ .Values.controllerManager.manager.image.repository }}:{{ .Values.controllerManager.manager.image.tag | default (printf "v%s" .Chart.AppVersion) }}

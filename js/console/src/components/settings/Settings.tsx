@@ -37,6 +37,7 @@ import {
   GLOBAL_SETTINGS_REL_PATH,
   NOTIFICATIONS_REL_PATH,
   PROJECT_SETTINGS_REL_PATH,
+  SECURITY_SETTINGS_REL_PATH,
   SETTINGS_ABS_PATH,
   USER_MANAGEMENT_REL_PATH,
   WEBHOOKS_SETTINGS_REL_PATH,
@@ -99,6 +100,11 @@ export const getDirectory = (
     path: ACCESS_TOKENS_REL_PATH,
     label: 'Access tokens',
     enabled: hasAccess(personaConfiguration, 'settings.accessTokens', true),
+  },
+  {
+    path: SECURITY_SETTINGS_REL_PATH,
+    label: 'Security',
+    enabled: hasAccess(personaConfiguration, 'settings.global', true),
   },
 ]
 
