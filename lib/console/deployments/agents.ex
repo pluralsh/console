@@ -8,6 +8,7 @@ defmodule Console.Deployments.Agents do
   alias Console.Deployments.Pr.Review
   alias Console.Services.Users
   alias Console.Deployments.{Clusters, Pr.Dispatcher, Git, Workbenches, Attachments}
+  alias Console.Federation.Workload
   alias Console.AI.Tool
   alias Console.PubSub
   alias Console.Prom.Tokens
@@ -213,7 +214,8 @@ defmodule Console.Deployments.Agents do
 
   def message_output(%{message_id: message_id} = attrs, %Cluster{id: cluster_id} = cluster) do
     with %AgentMessage{agent_run: %{runtime: %{cluster_id: ^cluster_id}} = run} <-
-           cached_agent_message(message_id) do
+           cached_agent_message(message_id),
+         true <- Workload.bound?(cluster, run.id) do
       attrs
       |> Map.put(:agent_run_id, run.id)
       |> AgentMessage.Stdout.new(cluster)
@@ -320,9 +322,11 @@ defmodule Console.Deployments.Agents do
     end
   end
 
-  defp validate_run_owner(run_id, %Cluster{id: cluster_id}) do
-    case agent_run_cluster_id(run_id) do
-      ^cluster_id -> :ok
+  defp validate_run_owner(run_id, %Cluster{id: cluster_id} = cluster) do
+    with ^cluster_id <- agent_run_cluster_id(run_id),
+         true <- Workload.bound?(cluster, run_id) do
+      :ok
+    else
       _ -> {:error, "clusters can only update their own agent runs"}
     end
   end
@@ -336,11 +340,15 @@ defmodule Console.Deployments.Agents do
   defp agent_run_cluster_id(run_id),
     do: Repo.one(AgentRun.cluster_id(run_id))
 
-  defp validate_run(run_id, %Cluster{id: cluster_id}, preloads \\ [:runtime]) do
+  defp validate_run(run_id, %Cluster{id: cluster_id} = cluster, preloads \\ [:runtime]) do
     get_agent_run!(run_id)
     |> Repo.preload(preloads)
     |> case do
-      %AgentRun{runtime: %AgentRuntime{cluster_id: ^cluster_id}} = run -> {:ok, run}
+      %AgentRun{id: id, runtime: %AgentRuntime{cluster_id: ^cluster_id}} = run ->
+        case Workload.bound?(cluster, id) do
+          true -> {:ok, run}
+          false -> {:error, "clusters can only update their own agent runs"}
+        end
       _ -> {:error, "clusters can only update their own agent runs"}
     end
   end

@@ -52,7 +52,7 @@ defmodule ConsoleWeb.ExternalGraphqlWSSocket do
   use Absinthe.GraphqlWS.Socket,
     schema: Console.ExternalGraphQl
   alias Console.Schema.Cluster
-  alias Console.Deployments.Clusters
+  alias Console.Federation
 
   # 5s graphql-ws text-frame ping interval.
   #
@@ -67,13 +67,15 @@ defmodule ConsoleWeb.ExternalGraphqlWSSocket do
   # via GQLPing and responds with {"type":"pong"} (also a TEXT frame), so real data flows
   # in both directions every 5 s and the proxy idle timer never fires.
   @gql_ping_interval 5_000
+  @workload_check_interval 30_000
 
   @impl Absinthe.GraphqlWS.Socket
   def handle_init(params, socket) do
     with {:ok, token} <- fetch_token(params),
-         %Cluster{} = cluster <- Clusters.get_by_deploy_token(token) do
+         %Cluster{} = cluster <- Federation.authenticate(token) do
       :timer.send_interval(@gql_ping_interval, :gql_ws_keepalive)
-      {:ok, %{name: cluster.handle}, assign_context(socket, cluster: cluster)}
+      watch_workload(cluster, token)
+      {:ok, %{name: cluster.handle}, socket |> Absinthe.GraphqlWS.Util.assign(:token, token) |> assign_context(cluster: cluster)}
     else
       _ -> {:error, %{}, socket}
     end
@@ -82,7 +84,21 @@ defmodule ConsoleWeb.ExternalGraphqlWSSocket do
   @impl Absinthe.GraphqlWS.Socket
   def handle_message(:gql_ws_keepalive, socket),
     do: {:push, {:text, ~s({"type":"ping"})}, socket}
+  # a scoped workload's socket only lives as long as its token, and the run it is bound to
+  def handle_message(:workload_expired, socket), do: {:stop, :normal, socket}
+  def handle_message(:workload_check, %{assigns: %{token: token}} = socket) do
+    case Federation.authenticate(token) do
+      %Cluster{} -> {:ok, socket}
+      _ -> {:stop, :normal, socket}
+    end
+  end
   def handle_message(_message, socket), do: {:ok, socket}
+
+  defp watch_workload(%Cluster{workload: %{exp: exp}}, _) when is_integer(exp) do
+    :timer.send_interval(@workload_check_interval, :workload_check)
+    Process.send_after(self(), :workload_expired, max(exp * 1000 - System.system_time(:millisecond), 0))
+  end
+  defp watch_workload(_, _), do: :ok
 
   def fetch_token(%{"Authorization" => "Bearer " <> token}), do: {:ok, token}
   def fetch_token(%{"token" => "Bearer " <> token}), do: {:ok, token}

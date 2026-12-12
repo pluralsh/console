@@ -49,10 +49,14 @@ defmodule ConsoleWeb.StackController do
 
   defp parse(conn, _), do: Parsers.parse(conn)
 
+  # a scoped workload is only ever here for terraform state
+  defp scope_state(%Console.Schema.Cluster{scopes: [_ | _]} = cluster), do: %{cluster | api: ["stack_run.state"]}
+  defp scope_state(actor), do: actor
+
   defp get_actor(conn, _) do
     with {_, token} <- Plug.BasicAuth.parse_basic_auth(conn),
          %{} = actor <- Console.authed_user(token) do
-      assign(conn, :actor, actor)
+      assign(conn, :actor, scope_state(actor))
     else
       _ -> send_resp(conn, 403, "Forbidden") |> halt()
     end

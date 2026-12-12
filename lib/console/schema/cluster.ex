@@ -157,6 +157,10 @@ defmodule Console.Schema.Cluster do
     field :token_readable,  :boolean, default: false, virtual: true
     field :gs_instance,     :map, virtual: true
     field :ignore_limit,    :boolean, default: false, virtual: true
+    # set when the cluster is authenticated as a scoped workload, parallel to `User`'s scopes, see `Console.Federation`
+    field :scopes,          :any, virtual: true
+    field :api,             :any, virtual: true
+    field :workload,        :any, virtual: true
 
     embeds_one :remediation, Remediation, on_replace: :update
 
