@@ -446,7 +446,7 @@ defmodule Console.FederationTest do
     end
 
     test "sentinel runs", %{cluster: cluster} = ctx do
-      job = insert(:sentinel_run_job, cluster: cluster, status: :running)
+      job = insert(:sentinel_run_job, cluster: cluster, status: :running, job: nil)
       sa = sign(ctx.signing, "k1", sa_claims(sa: "plrl-sentinel-run", pod: "sentinel-#{job.id}-abcde", aud: "plural-sentinel-run"))
 
       assert {:ok, %{access_token: token}} = Federation.exchange_workload("sentinel-run", job.id, sa)
@@ -456,6 +456,27 @@ defmodule Console.FederationTest do
       {:ok, _} = job |> Ecto.Changeset.change(status: :success) |> Console.Repo.update()
       Console.conf(:local_cache).delete({:workload_live, "sentinel-run", job.id})
       assert {:error, :invalid_token} = Workload.principal(token)
+    end
+
+    test "a job spec's namespace and service account are the identity its run must present", %{cluster: cluster} = ctx do
+      job = insert(:sentinel_run_job, cluster: cluster, status: :running, job: %{namespace: "sentinels", service_account: "irsa"})
+      pod = "sentinel-#{job.id}-abcde"
+
+      good = sign(ctx.signing, "k1", sa_claims(ns: "sentinels", sa: "irsa", pod: pod, aud: "plural-sentinel-run"))
+      assert {:ok, _} = Federation.exchange_workload("sentinel-run", job.id, good)
+
+      for opts <- [[ns: @ns, sa: "irsa"], [ns: "sentinels", sa: "plrl-sentinel-run"]] do
+        bad = sign(ctx.signing, "k1", sa_claims(opts ++ [pod: pod, aud: "plural-sentinel-run"]))
+        assert {:error, :unauthorized, _} = Federation.exchange_workload("sentinel-run", job.id, bad)
+      end
+
+      raw = insert(:stack_run, cluster: cluster, status: :running, job_spec: %{namespace: "stacks", raw: "template:\n  spec:\n    serviceAccountName: raw-sa\n"})
+      sa = sign(ctx.signing, "k1", sa_claims(ns: "stacks", sa: "raw-sa", pod: "stack-#{raw.id}-x1", aud: "plural-stack-run"))
+      assert {:ok, _} = Federation.exchange_workload("stack-run", raw.id, sa)
+
+      stack = insert(:stack_run, cluster: cluster, status: :running, job_spec: %{namespace: "stacks", service_account: "tf"})
+      sa = sign(ctx.signing, "k1", sa_claims(ns: "stacks", sa: "tf", pod: "stack-#{stack.id}-x1", aud: "plural-stack-run"))
+      assert {:ok, _} = Federation.exchange_workload("stack-run", stack.id, sa)
     end
 
     test "agent runs need their runtime's namespace and the exact pod", %{cluster: cluster} = ctx do

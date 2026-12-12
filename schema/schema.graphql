@@ -10012,6 +10012,20 @@ input FederatedCredentialAttributes {
   scopes: [String]
 
   userId: ID!
+
+  "where the keys verifying this credential's tokens come from, the issuer's discovery document by default"
+  jwksSource: FederatedJwksSource
+
+  "the public keys to verify tokens with when jwks_source is STATIC, for issuers with no discovery document the console can reach"
+  jwks: [Map]
+}
+
+enum FederatedJwksSource {
+  "read from the issuer's openid discovery document"
+  DISCOVERY
+
+  "the keys set on the credential"
+  STATIC
 }
 
 "A unit of organization to control permissions for a set of objects within your Console instance"
@@ -10611,6 +10625,12 @@ type FederatedCredential {
   claimsLike: Map
 
   scopes: [String]
+
+  "whether this is the credential the management cluster's console controller authenticates with"
+  mgmt: Boolean
+
+  "where the keys verifying this credential's tokens come from"
+  jwksSource: String
 
   user: User
 

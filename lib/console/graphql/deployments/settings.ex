@@ -482,6 +482,16 @@ defmodule Console.GraphQl.Deployments.Settings do
     field :claims_like, :json
     field :scopes, list_of(:string)
     field :user_id, non_null(:id)
+
+    field :jwks_source, :federated_jwks_source,
+      description: "where the keys verifying this credential's tokens come from, the issuer's discovery document by default"
+    field :jwks, list_of(:map),
+      description: "the public keys to verify tokens with when jwks_source is STATIC, for issuers with no discovery document the console can reach"
+  end
+
+  enum :federated_jwks_source do
+    value :discovery, description: "read from the issuer's openid discovery document"
+    value :static,    description: "the keys set on the credential"
   end
 
   @desc "A unit of organization to control permissions for a set of objects within your Console instance"
@@ -971,6 +981,9 @@ defmodule Console.GraphQl.Deployments.Settings do
 
     field :claims_like, :map
     field :scopes, list_of(:string)
+    field :mgmt, :boolean, description: "whether this is the credential the management cluster's console controller authenticates with"
+    field :jwks_source, :string, description: "where the keys verifying this credential's tokens come from",
+      resolve: fn %{jwks_source: src}, _, _ -> {:ok, src && to_string(src)} end
     field :user, :user, resolve: dataloader(User)
 
     timestamps()

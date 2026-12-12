@@ -20,6 +20,7 @@ defmodule Console.Bootstrapper do
     end
 
     write_token_file!()
+    send self(), :seed_federation
     {:ok, %State{}}
   end
 
@@ -46,6 +47,14 @@ defmodule Console.Bootstrapper do
       {:ok, %{}} -> {:noreply, state}
       _ -> {:noreply, state}
     end
+  end
+
+  def handle_info(:seed_federation, state) do
+    case Console.Federation.Mgmt.seed() do
+      {:ok, _} -> :ok
+      err -> Logger.info("didn't seed the management cluster credential: #{inspect(err)}")
+    end
+    {:noreply, state}
   end
 
   def handle_info(_, state), do: {:noreply, state}
