@@ -564,7 +564,7 @@ var _ = Describe("Merge Helm Values", Ordered, func() {
 				CredentialsCache: credentials.FakeNamespaceCredentialsCache(k8sClient),
 			}
 
-			out, err := serviceReconciler.MergeHelmValues(ctx, test.SecretRef, test.Values)
+			out, err := serviceReconciler.MergeHelmValues(ctx, namespace, test.SecretRef, test.Values)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(*out).To(Equal(`console:
   dashboard:
@@ -600,7 +600,7 @@ var _ = Describe("Merge Helm Values", Ordered, func() {
 				CredentialsCache: credentials.FakeNamespaceCredentialsCache(k8sClient),
 			}
 
-			out, err := serviceReconciler.MergeHelmValues(ctx, test.SecretRef, test.Values)
+			out, err := serviceReconciler.MergeHelmValues(ctx, namespace, test.SecretRef, test.Values)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(*out).To(Equal(`console:
   dashboard:
@@ -632,7 +632,7 @@ var _ = Describe("Merge Helm Values", Ordered, func() {
 				CredentialsCache: credentials.FakeNamespaceCredentialsCache(k8sClient),
 			}
 
-			out, err := serviceReconciler.MergeHelmValues(ctx, test.SecretRef, test.Values)
+			out, err := serviceReconciler.MergeHelmValues(ctx, namespace, test.SecretRef, test.Values)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(*out).To(Equal(`console:
   dashboard:
@@ -671,7 +671,7 @@ m:
 				CredentialsCache: credentials.FakeNamespaceCredentialsCache(k8sClient),
 			}
 
-			out, err := serviceReconciler.MergeHelmValues(ctx, test.SecretRef, test.Values)
+			out, err := serviceReconciler.MergeHelmValues(ctx, namespace, test.SecretRef, test.Values)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(*out).To(Equal(`console:
   dashboard:

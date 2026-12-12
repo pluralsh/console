@@ -24,6 +24,14 @@ Reusable UI belongs in `js/design-system` (`@pluralsh/design-system`), not `js/c
 * Before adding a new component under `js/console`, search the design system and reuse or extend it.
 * Exceptions: one-off page layout, GraphQL-coupled views, and console-only feature screens.
 
+## Starting work
+
+Before you create a branch or start changing anything, run `git fetch origin` and branch from the up to date default branch (`origin/master`), not from whatever is checked out locally. A stale base is the usual cause of merge conflicts here, since this repo has a lot of shared, generated and versioned files: migrations (a timestamp that was free locally can already be taken upstream, and Ecto rejects duplicate versions), generated GraphQL schema and Go client code, CRDs and docs, and tests that many changes touch.
+
+* On a branch that already exists, fetch and bring in the default branch before you continue, and again before you push.
+* After merging or rebasing, regenerate generated files (`make update-schema`, the Go `make generate`/`make manifests`/`make codegen-crd-docs`, `make sync` in `js/documentation`) instead of resolving them by hand, and re-check that your new migration's version is still the latest and unique.
+* The only reason to skip this is a deliberate one, like stacking on another unmerged branch. Say so in the PR description when you do.
+
 ## Pull requests
 
 When opening a pull request (or merge request) with the devbox `create_pull_request` tool, always follow the repo's template. The tool doesn't apply it for you, so read it first and write the body into the template's own sections (headings, test plan, checklist, any trailing metadata lines) rather than a free-form body. Tick only the checklist items that are true, and say what wasn't run. This holds in every repo that has a template, and for each PR when you open several.

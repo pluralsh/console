@@ -530,8 +530,12 @@ defmodule Console.Deployments.Init do
     end
   end
 
-  defp controller_values(%Service{helm: %{values: values}}) when is_binary(values) and values != "",
-    do: Yaml.decode(values)
+  defp controller_values(%Service{helm: %Service.Helm{} = helm}) do
+    case Service.Helm.values(helm) do
+      values when is_binary(values) and values != "" -> Yaml.decode(values)
+      _ -> {:ok, %{}}
+    end
+  end
   defp controller_values(_), do: {:ok, %{}}
 
   defp rotated_values(values, token_id, token) do
@@ -548,8 +552,8 @@ defmodule Console.Deployments.Init do
   end
 
   # written back the way it was stored: JSON stays JSON, anything else becomes YAML
-  defp encode_controller_values(%Service{helm: %{values: original}}, values) do
-    case Jason.decode(original) do
+  defp encode_controller_values(%Service{helm: %Service.Helm{} = helm}, values) do
+    case Jason.decode(Service.Helm.values(helm)) do
       {:ok, _} -> Jason.encode(values)
       _ -> Yaml.format(values)
     end

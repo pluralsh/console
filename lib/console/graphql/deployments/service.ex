@@ -572,7 +572,11 @@ defmodule Console.GraphQl.Deployments.Service do
     field :id,            non_null(:id)
     field :name,          non_null(:string)
     field :configuration, :map
-    field :secrets,       list_of(:service_configuration)
+    field :secrets,       list_of(:service_configuration) do
+      resolve fn %{secrets: secrets}, _, _ ->
+        {:ok, Enum.map(secrets || [], & %{name: &1.name, value: Console.Schema.ServiceContext.Secret.value(&1)})}
+      end
+    end
     field :project,       :project,
       resolve: dataloader(Deployments),
       description: "the project this context belongs to"

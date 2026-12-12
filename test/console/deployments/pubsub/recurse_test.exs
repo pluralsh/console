@@ -548,10 +548,10 @@ defmodule Console.Deployments.PubSub.RecurseTest do
       event = %PubSub.PreviewEnvironmentTemplateUpdated{item: template}
       Recurse.handle_event(event)
 
-      vals = Jason.decode!(Repo.preload(refetch(instance), :service).service.helm.values)
+      vals = Jason.decode!(Console.Schema.Service.Helm.values(Repo.preload(refetch(instance), :service).service.helm))
       assert vals["replicaCount"] == 1
 
-      vals2 = Jason.decode!(Repo.preload(refetch(instance2), :service).service.helm.values)
+      vals2 = Jason.decode!(Console.Schema.Service.Helm.values(Repo.preload(refetch(instance2), :service).service.helm))
       assert vals2["replicaCount"] == 1
 
       refute Repo.preload(refetch(ignore), :service).service.helm

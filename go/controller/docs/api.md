@@ -1703,6 +1703,7 @@ _Appears in:_
 | `lokiConnection` _[HTTPConnection](#httpconnection)_ | LokiConnection connection details for a loki instance to use |  | Optional: \{\} <br /> |
 | `ai` _[AISettings](#aisettings)_ | AI settings specifies a configuration for LLM provider clients |  | Optional: \{\} <br /> |
 | `logging` _[LoggingSettings](#loggingsettings)_ | Logging settings for connections to log aggregation datastores |  | Optional: \{\} <br /> |
+| `siem` _[SiemSettings](#siemsettings)_ | SIEM settings for exporting audit events to external SIEM providers |  | Optional: \{\} <br /> |
 | `cost` _[CostSettings](#costsettings)_ | Cost settings for managing Plural's cost management features |  | Optional: \{\} <br /> |
 | `metrics` _[MetricsSettings](#metricssettings)_ | Metrics settings for OpenTelemetry metrics export |  | Optional: \{\} <br /> |
 | `deploymentRepositoryRef` _[NamespacedName](#namespacedname)_ | DeploymentRepositoryRef is a pointer to the deployment GIT repository to use |  | Optional: \{\} <br /> |
@@ -3245,8 +3246,8 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `datadog` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | Datadog specifies a reference to a Kubernetes Secret containing Datadog API credentials.<br />The referenced secret must contain two keys:<br />- 'apiKey': Your Datadog API key for authentication<br />- 'appKey': Your Datadog application key for extended API access<br />These keys are obtained from your Datadog account's API settings. |  | Optional: \{\} <br /> |
-| `newrelic` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | Newrelic specifies a reference to a Kubernetes Secret containing New Relic API credentials.<br />The referenced secret must contain one key:<br />- 'apiKey': Your New Relic API key for authentication and data access<br />This key is obtained from your New Relic account's API settings. |  | Optional: \{\} <br /> |
+| `datadog` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | Datadog specifies a reference to a Kubernetes Secret containing Datadog API credentials.<br />The referenced secret must contain two keys:<br />- 'apiKey': Your Datadog API key for authentication<br />- 'appKey': Your Datadog application key for extended API access<br />These keys are obtained from your Datadog account's API settings.<br />The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets. |  | Optional: \{\} <br /> |
+| `newrelic` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | Newrelic specifies a reference to a Kubernetes Secret containing New Relic API credentials.<br />The referenced secret must contain one key:<br />- 'apiKey': Your New Relic API key for authentication and data access<br />This key is obtained from your New Relic account's API settings.<br />The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets. |  | Optional: \{\} <br /> |
 
 
 #### ObservabilityProviderSpec
@@ -5277,6 +5278,7 @@ _Appears in:_
 | `crontab` _string_ | Crontab defines a schedule at which sentinels will automatically run. Can be left empty to run manually or via the API.<br />Examples: "0 */6 * * *" (every 6 hours), "*/15 * * * *" (every 15 minutes). |  | Optional: \{\} <br /> |
 | `repositoryRef` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core)_ | RepositoryRef references a Git repository. |  | Optional: \{\} <br /> |
 | `projectRef` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core)_ | ProjectRef references the project this object belongs to, enabling<br />project-scoped organization and access control. |  | Optional: \{\} <br /> |
+| `global` _boolean_ | Global allows this sentinel to run in, and read from, clusters in any project. By default it's confined to the<br />clusters of its own project. Marking it global is a fleet-wide permission, so Console only accepts it from someone<br />with global write access. The controller acts with its own credentials, so who may set it on a Sentinel resource is<br />decided by who can create those resources in the cluster. |  | Optional: \{\} <br /> |
 | `git` _[GitRef](#gitref)_ | The git location to use for this sentinel. |  |  |
 | `checks` _[SentinelCheck](#sentinelcheck) array_ |  |  |  |
 | `reconciliation` _[Reconciliation](#reconciliation)_ | Reconciliation settings for this resource.<br />Controls drift detection and reconciliation intervals. |  | Optional: \{\} <br /> |
@@ -5440,7 +5442,7 @@ _Appears in:_
 | `configuration` _[RawExtension](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#rawextension-runtime-pkg)_ | Configuration is a reusable configuration context that can include any JSON-compatible configuration data<br />that needs to be shared across multiple services. |  |  |
 | `configMapRef` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core)_ | ConfigMapRef references a ConfigMap containing configuration data to merge into the Configuration.<br />The keys and values from the ConfigMap will be merged into the Configuration JSON.<br />ConfigMapRef and ConfigMapRefs are mutually exclusive. |  | Optional: \{\} <br /> |
 | `configMapRefs` _[ConfigMapReference](#configmapreference) array_ | ConfigMapRefs references ConfigMaps containing configuration data to merge into the Configuration.<br />Sources are processed in order and later sources overwrite earlier values at the same top-level key.<br />A scoped source is placed under its scope key while an unscoped source merges its keys at the top level. |  | Optional: \{\} <br /> |
-| `secretRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | SecretRef references a Secret containing configuration data to merge into the Configuration.<br />The keys and values from the Secret will be merged into the Configuration JSON. |  | Optional: \{\} <br /> |
+| `secretRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | SecretRef references a Secret containing configuration data to merge into the Configuration.<br />The keys and values from the Secret will be merged into the Configuration JSON.<br />The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets. |  | Optional: \{\} <br /> |
 | `projectRef` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core)_ | ProjectRef references the project this service context belongs to.<br />If not provided, it will use the default project. |  | Optional: \{\} <br /> |
 | `reconciliation` _[Reconciliation](#reconciliation)_ | Reconciliation settings for this resource.<br />Controls drift detection and reconciliation intervals. |  | Optional: \{\} <br /> |
 
@@ -5515,7 +5517,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `url` _string_ |  |  | Optional: \{\} <br /> |
-| `valuesFrom` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | ValuesFrom is a reference to a Kubernetes Secret containing Helm values.<br />It will consider any key with YAML data as a values file and merge them iteratively.<br />This allows you to store Helm values in a secret and reference them here. |  | Optional: \{\} <br /> |
+| `valuesFrom` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | ValuesFrom is a reference to a Kubernetes Secret containing Helm values.<br />It will consider any key with YAML data as a values file and merge them iteratively.<br />This allows you to store Helm values in a secret and reference them here.<br />The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets. |  | Optional: \{\} <br /> |
 | `valuesConfigMapRef` _[ConfigMapKeySelector](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#configmapkeyselector-v1-core)_ |  |  | Optional: \{\} <br /> |
 | `release` _string_ | Release contains the name of the Helm release to use when applying this service. |  | Optional: \{\} <br /> |
 | `repositoryRef` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core)_ | RepositoryRef contains a reference to a GitRepository to source the Helm chart from.<br />This is useful for using a multi-source configuration for values files. |  | Optional: \{\} <br /> |
@@ -5596,7 +5598,7 @@ _Appears in:_
 | `repositoryRef` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core)_ | RepositoryRef references the GitRepository CRD containing the service source code. |  | Optional: \{\} <br /> |
 | `clusterRef` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core)_ | ClusterRef references the target Cluster where this service will be deployed. Leave it as an empty struct to use the cluster field instead. |  | Optional: \{\} <br /> |
 | `cluster` _string_ | Cluster is the handle of the target Cluster where this service will be deployed. Leave it empty to use the clusterRef field instead. |  | Optional: \{\} <br /> |
-| `configurationRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | ConfigurationRef is a secret reference containing service configuration for templating. |  | Optional: \{\} <br /> |
+| `configurationRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | ConfigurationRef is a secret reference containing service configuration for templating.<br />The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets. |  | Optional: \{\} <br /> |
 | `flowRef` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core)_ | FlowRef provides contextual linkage to a broader application Flow this service belongs within. |  | Optional: \{\} <br /> |
 | `configuration` _object (keys:string, values:string)_ | Configuration contains non-secret key-value pairs for lightweight templating of manifests. |  | Optional: \{\} <br /> |
 | `bindings` _[Bindings](#bindings)_ | Bindings contain read and write policies controlling access to this service. |  | Optional: \{\} <br /> |
@@ -5640,10 +5642,46 @@ _Appears in:_
 | `kustomize` _[ServiceKustomize](#servicekustomize)_ | Kustomize defines Kustomize-specific settings for manifest customization.<br />This enables sophisticated YAML manipulation and configuration overlay<br />capabilities for complex deployment scenarios. |  | Optional: \{\} <br /> |
 | `syncConfig` _[SyncConfigAttributes](#syncconfigattributes)_ | SyncConfig defines advanced synchronization settings for the service deployment.<br />This includes options for namespace management, drift detection configuration,<br />and deployment behavior customization. |  | Optional: \{\} <br /> |
 | `dependencies` _[ServiceDependency](#servicedependency) array_ | Dependencies specify services that must be healthy before this service can be deployed. |  | Optional: \{\} <br /> |
-| `configurationRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | ConfigurationRef references a Kubernetes Secret containing service-specific configuration.<br />This secret should contain key-value pairs that will be made available<br />to the service for runtime configuration and secrets management. |  | Optional: \{\} <br /> |
+| `configurationRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | ConfigurationRef references a Kubernetes Secret containing service-specific configuration.<br />This secret should contain key-value pairs that will be made available<br />to the service for runtime configuration and secrets management.<br />The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets. |  | Optional: \{\} <br /> |
 | `configuration` _object (keys:string, values:string)_ | Configuration provides a set of non-secret service-specific configuration values.<br />These key-value pairs are useful for templating and can be referenced<br />in manifest templates for environment-specific customization. |  | Optional: \{\} <br /> |
 | `sources` _[Source](#source) array_ | Sources specify additional Git repositories or locations to source manifests from.<br />This enables multi-repository deployments and complex source composition<br />for sophisticated application architectures. |  | Optional: \{\} <br /> |
 | `renderers` _[Renderer](#renderer) array_ | Renderers specify how manifests should be processed and rendered.<br />This includes options for Helm chart rendering, Kustomize processing,<br />and other manifest transformation workflows. |  | Optional: \{\} <br /> |
+
+
+#### SiemSettings
+
+
+
+SiemSettings configures exporting audit events (api write actions and cluster proxy requests) to SIEM providers.
+
+
+
+_Appears in:_
+- [DeploymentSettingsSpec](#deploymentsettingsspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `enabled` _boolean_ | Enabled defines whether audit events are exported to the configured sinks. |  | Optional: \{\} <br /> |
+| `sinks` _[SiemSink](#siemsink) array_ | Sinks are the destinations audit events are exported to, each delivering to one SIEM provider. |  | Optional: \{\} <br /> |
+
+
+#### SiemSink
+
+
+
+
+
+
+
+_Appears in:_
+- [SiemSettings](#siemsettings)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `name` _string_ | Name uniquely identifies this sink. |  | Pattern: `^[A-Za-z0-9\-_.]\{1,64\}$` <br />Required: \{\} <br /> |
+| `provider` _[SiemProvider](#siemprovider)_ | Provider is the SIEM provider this sink delivers to. |  | Enum: [SPLUNK] <br />Required: \{\} <br /> |
+| `enabled` _boolean_ | Enabled defines whether events are exported to this sink, defaults to true. |  | Optional: \{\} <br /> |
+| `splunk` _[SplunkSink](#splunksink)_ | Splunk configures a Splunk HTTP Event Collector, required for the SPLUNK provider. |  | Optional: \{\} <br /> |
 
 
 #### SinkConfiguration
@@ -5725,6 +5763,27 @@ _Appears in:_
 | `metadata` _string_ | Refer to Kubernetes API documentation for fields of `metadata`. |  | Optional: \{\} <br /> |
 | `bindings` _[BindingsTemplate](#bindingstemplate)_ | Bindings contain read and write policies of this cluster |  | Optional: \{\} <br /> |
 | `nodePools` _string_ | NodePools contains specs of node pools managed by this cluster. |  | Optional: \{\} <br /> |
+
+
+#### SplunkSink
+
+
+
+
+
+
+
+_Appears in:_
+- [SiemSink](#siemsink)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `endpoint` _string_ | Endpoint is the base url of the HTTP Event Collector, eg https://splunk.example.com:8088. |  | Pattern: `^https?://.+` <br />Required: \{\} <br /> |
+| `tokenSecretRef` _[SecretKeySelector](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretkeyselector-v1-core)_ | TokenSecretRef is a reference to a secret containing the HEC token events are authenticated with. |  | Required: \{\} <br /> |
+| `index` _string_ | Index is the splunk index to write events to, defaults to the token's default index. |  | Optional: \{\} <br /> |
+| `source` _string_ | Source is the event source, defaults to plural. |  | Optional: \{\} <br /> |
+| `sourceType` _string_ | SourceType is the event source type, defaults to plural:audit. |  | Optional: \{\} <br /> |
+| `host` _string_ | Host is the host to attribute events to. |  | Optional: \{\} <br /> |
 
 
 #### StackBindingPolicyMatches

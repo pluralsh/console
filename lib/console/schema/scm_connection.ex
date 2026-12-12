@@ -1,6 +1,6 @@
 defmodule Console.Schema.ScmConnection do
   use Console.Schema.Base
-  alias Piazza.Ecto.EncryptedString
+  alias Console.Schema.EncryptedString
   import Console.Deployments.Git.Utils
 
   defenum Type,

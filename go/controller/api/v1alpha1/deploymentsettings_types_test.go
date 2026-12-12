@@ -75,3 +75,65 @@ func TestLoggingSettingsLokiMissingSecret(t *testing.T) {
 	_, err := settings.Attributes(context.Background(), c, "default")
 	assert.Error(t, err)
 }
+
+func TestSiemSettingsSplunkAttributes(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "splunk-hec", Namespace: "default"},
+		Data:       map[string][]byte{"token": []byte("hec-token")},
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(secret).Build()
+
+	settings := &v1alpha1.SiemSettings{
+		Enabled: lo.ToPtr(true),
+		Sinks: []v1alpha1.SiemSink{{
+			Name:     "splunk-prod",
+			Provider: console.SiemProviderSplunk,
+			Splunk: &v1alpha1.SplunkSink{
+				Endpoint: "https://splunk.example.com:8088",
+				TokenSecretRef: corev1.SecretKeySelector{
+					LocalObjectReference: corev1.LocalObjectReference{Name: "splunk-hec"},
+					Key:                  "token",
+				},
+				Index: lo.ToPtr("plural_audit"),
+			},
+		}},
+	}
+
+	attr, err := settings.Attributes(context.Background(), c, "default")
+	require.NoError(t, err)
+	assert.Equal(t, lo.ToPtr(true), attr.Enabled)
+	require.Len(t, attr.Sinks, 1)
+	assert.Equal(t, "splunk-prod", attr.Sinks[0].Name)
+	assert.Equal(t, console.SiemProviderSplunk, attr.Sinks[0].Provider)
+	assert.Equal(t, &console.SplunkSinkAttributes{
+		Endpoint: "https://splunk.example.com:8088",
+		Token:    "hec-token",
+		Index:    lo.ToPtr("plural_audit"),
+	}, attr.Sinks[0].Splunk)
+}
+
+func TestSiemSettingsMissingTokenSecret(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+
+	settings := &v1alpha1.SiemSettings{
+		Sinks: []v1alpha1.SiemSink{{
+			Name:     "splunk",
+			Provider: console.SiemProviderSplunk,
+			Splunk: &v1alpha1.SplunkSink{
+				Endpoint: "https://splunk.example.com:8088",
+				TokenSecretRef: corev1.SecretKeySelector{
+					LocalObjectReference: corev1.LocalObjectReference{Name: "missing"},
+					Key:                  "token",
+				},
+			},
+		}},
+	}
+
+	_, err := settings.Attributes(context.Background(), c, "default")
+	assert.Error(t, err)
+}

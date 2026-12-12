@@ -1,7 +1,7 @@
 defmodule Console.Schema.WorkbenchOauthClient do
   use Console.Schema.Base
   alias Console.Schema.WorkbenchTool
-  alias Piazza.Ecto.EncryptedString
+  alias Console.Schema.EncryptedString
 
   schema "workbench_oauth_clients" do
     field :tool,              WorkbenchTool.Tool

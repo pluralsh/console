@@ -20,8 +20,9 @@ import (
 const stopReasonError = "error"
 
 // cancelGrace is how long a cancelled turn may take to return its `cancelled` stop reason before the daemon
-// abandons the request.
-const cancelGrace = 15 * time.Second
+// abandons the request.  It outlasts claude-agent-acp's own 30s ceiling for forcing a wedged turn to return, since a
+// response the daemon abandons takes the turn's usage with it, so a slow but healthy cancel would lose its tokens.
+const cancelGrace = 40 * time.Second
 
 // promptMessageID is the user_message entity ID for a prompt: deterministic, so a retried prompt maps to the
 // same entity.

@@ -32,6 +32,13 @@ type SentinelSpec struct {
 	// +kubebuilder:validation:Optional
 	ProjectRef *corev1.ObjectReference `json:"projectRef,omitempty"`
 
+	// Global allows this sentinel to run in, and read from, clusters in any project. By default it's confined to the
+	// clusters of its own project. Marking it global is a fleet-wide permission, so Console only accepts it from someone
+	// with global write access. The controller acts with its own credentials, so who may set it on a Sentinel resource is
+	// decided by who can create those resources in the cluster.
+	// +kubebuilder:validation:Optional
+	Global *bool `json:"global,omitempty"`
+
 	// The git location to use for this sentinel.
 	Git *GitRef `json:"git,omitempty"`
 

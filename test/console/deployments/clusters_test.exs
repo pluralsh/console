@@ -98,7 +98,7 @@ defmodule Console.Deployments.ClustersTest do
       assert svc.helm.chart == "controller"
       assert svc.helm.version == "x.x.x"
 
-      vals = Jason.decode!(svc.helm.values)
+      vals = Jason.decode!(Console.Schema.Service.Helm.values(svc.helm))
       assert vals["consoleUrl"]
       assert vals["tokenSecretRef"]["create"]
       assert vals["tokenSecretRef"]["token"]
@@ -297,7 +297,7 @@ defmodule Console.Deployments.ClustersTest do
       assert svc.repository_id == git.id
       assert svc.git.ref == Console.Deployments.Settings.agent_ref()
       assert svc.git.folder == "charts/deployment-operator"
-      assert svc.helm.values == "bogus: values"
+      assert Console.Schema.Service.Helm.values(svc.helm) == "bogus: values"
     end
 
     test "it can template agent helm values if configured" do
@@ -317,7 +317,7 @@ defmodule Console.Deployments.ClustersTest do
       assert svc.repository_id == git.id
       assert svc.git.ref == Console.Deployments.Settings.agent_ref()
       assert svc.git.folder == "charts/deployment-operator"
-      assert svc.helm.values == "cluster:\n  name: test\n"
+      assert Console.Schema.Service.Helm.values(svc.helm) == "cluster:\n  name: test\n"
     end
 
     test "it can template agent helm values with cluster tags, metadata and distro" do
@@ -344,7 +344,7 @@ defmodule Console.Deployments.ClustersTest do
 
       [svc] = Clusters.services(cluster)
 
-      assert svc.helm.values == "env: prod\nregion: us-east-1\ndistro: OPENSHIFT\nopenshift: true\n"
+      assert Console.Schema.Service.Helm.values(svc.helm) == "env: prod\nregion: us-east-1\ndistro: OPENSHIFT\nopenshift: true\n"
     end
 
     test "it will error if the cluster limit is exceeded" do
@@ -1507,9 +1507,9 @@ defmodule Console.Deployments.ClustersTest do
                         |> Console.Repo.all()
 
       assert first.git.ref == Settings.agent_ref()
-      assert first.helm.values == "bogus: val"
+      assert Console.Schema.Service.Helm.values(first.helm) == "bogus: val"
       assert second.git.ref == Settings.agent_ref()
-      assert second.helm.values == "bogus: val"
+      assert Console.Schema.Service.Helm.values(second.helm) == "bogus: val"
     end
 
     test "it can template helm vals migrations" do
@@ -1543,8 +1543,8 @@ defmodule Console.Deployments.ClustersTest do
         |> Console.Repo.preload([:cluster])
         |> Map.new(fn svc -> {svc.cluster.name, svc} end)
 
-      assert services["test"].helm.values == "migrated:\n  cluster: test\n"
-      assert services["test2"].helm.values == "migrated:\n  cluster: test2\n"
+      assert Console.Schema.Service.Helm.values(services["test"].helm) == "migrated:\n  cluster: test\n"
+      assert Console.Schema.Service.Helm.values(services["test2"].helm) == "migrated:\n  cluster: test2\n"
     end
 
     test "it can template helm vals migrations with cluster tags and distro" do
@@ -1570,7 +1570,7 @@ defmodule Console.Deployments.ClustersTest do
 
       [svc] = Console.Repo.all(Console.Schema.Service.agent())
 
-      assert svc.helm.values == "env: prod\ndistro: EKS\n"
+      assert Console.Schema.Service.Helm.values(svc.helm) == "env: prod\ndistro: EKS\n"
     end
 
     test "it can migrate helm vals and ref" do
@@ -1591,9 +1591,9 @@ defmodule Console.Deployments.ClustersTest do
                         |> Console.Repo.all()
 
       assert first.git.ref == "some/ref"
-      assert first.helm.values == "bogus: val"
+      assert Console.Schema.Service.Helm.values(first.helm) == "bogus: val"
       assert second.git.ref == "some/ref"
-      assert second.helm.values == "bogus: val"
+      assert Console.Schema.Service.Helm.values(second.helm) == "bogus: val"
     end
   end
 

@@ -29,6 +29,7 @@ config :console, :consumers, [
   Console.PubSub.Consumers.Recurse,
   Console.PubSub.Consumers.Rtc,
   Console.PubSub.Consumers.Audit,
+  Console.PubSub.Consumers.Siem,
   Console.Deployments.PubSub.Broadcast,
   Console.Deployments.PubSub.Pipeline,
   Console.Deployments.PubSub.Notifications,

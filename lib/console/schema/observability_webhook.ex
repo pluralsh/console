@@ -8,7 +8,7 @@ defmodule Console.Schema.ObservabilityWebhook do
   schema "observability_webhooks" do
     field :type,        Type
     field :name,        :string
-    field :secret,      Piazza.Ecto.EncryptedString
+    field :secret,      Console.Schema.EncryptedString
     field :external_id, :string
 
     field :read_policy_id, :binary_id

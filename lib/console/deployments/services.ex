@@ -173,8 +173,8 @@ defmodule Console.Deployments.Services do
     when is_binary(ns) and is_binary(n), do: false
   defp digest_filter(ref, _), do: ref
 
-  defp subdigests(%Service{helm: %Service.Helm{values_files: f, values: v, lua_script: s, lua_file: lf, lua_folder: lfo, kustomize_postrender: kp}}) do
-    combined_sha((f || []) ++ Enum.filter([v, s, lf, lfo, kp], & &1))
+  defp subdigests(%Service{helm: %Service.Helm{values_files: f, lua_script: s, lua_file: lf, lua_folder: lfo, kustomize_postrender: kp} = helm}) do
+    combined_sha((f || []) ++ Enum.filter([Service.Helm.values(helm), s, lf, lfo, kp], & &1))
   end
   defp subdigests(_), do: ""
 
@@ -262,9 +262,13 @@ defmodule Console.Deployments.Services do
       do: Tar.splice(chart, splice)
   end
 
-  def tarstream(%Service{helm: %Service.Helm{values: values}} = svc) when is_binary(values) do
-    with {:ok, tar} <- tarfile(svc),
-      do: Tar.splice(tar, %{"values.yaml.static" => values})
+  def tarstream(%Service{helm: %Service.Helm{} = helm} = svc) do
+    case Service.Helm.values(helm) do
+      values when is_binary(values) ->
+        with {:ok, tar} <- tarfile(svc),
+          do: Tar.splice(tar, %{"values.yaml.static" => values})
+      _ -> tarfile(svc)
+    end
   end
 
   def tarstream(%Service{} = svc), do: tarfile(svc)
@@ -322,8 +326,12 @@ defmodule Console.Deployments.Services do
     end
   end
 
-  defp maybe_values(files, %Service.Helm{values: vals}) when is_binary(vals),
-    do: Map.merge(files, %{"values.yaml.static" => vals})
+  defp maybe_values(files, %Service.Helm{} = helm) do
+    case Service.Helm.values(helm) do
+      vals when is_binary(vals) -> Map.merge(files, %{"values.yaml.static" => vals})
+      _ -> files
+    end
+  end
   defp maybe_values(files, _), do: files
 
   defp concat_path(nil, path), do: path

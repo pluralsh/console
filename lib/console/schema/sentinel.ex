@@ -24,6 +24,8 @@ defmodule Console.Schema.Sentinel do
     field :last_run_at, :utc_datetime_usec
     field :crontab,     :string
     field :next_run_at, :utc_datetime_usec
+    # whether this sentinel may target clusters outside its own project, which takes global access to set or change
+    field :global,      :boolean, default: false
 
     belongs_to :repository, GitRepository
     belongs_to :project,    Project
@@ -127,6 +129,15 @@ defmodule Console.Schema.Sentinel do
     timestamps()
   end
 
+  @doc "The cluster a check reads from directly (log and kubernetes checks), if it names one"
+  def check_cluster_id(%{type: :log, configuration: %{log: %{cluster_id: id}}}), do: id
+  def check_cluster_id(%{type: :kubernetes, configuration: %{kubernetes: %{cluster_id: id}}}), do: id
+  def check_cluster_id(_), do: nil
+
+  @doc "Every cluster the checks of a sentinel read from directly"
+  def cluster_ids(%__MODULE__{checks: checks}),
+    do: (checks || []) |> Enum.map(&check_cluster_id/1) |> Enum.filter(&is_binary/1) |> Enum.uniq()
+
   def for_status(query \\ __MODULE__, status) do
     from(s in query, where: s.status == ^status)
   end
@@ -163,7 +174,7 @@ defmodule Console.Schema.Sentinel do
     from(s in query, limit: ^limit)
   end
 
-  @valid ~w(name description status last_run_at repository_id project_id crontab)a
+  @valid ~w(name description status last_run_at repository_id project_id crontab global)a
 
   def changeset(model, attrs \\ %{}) do
     model

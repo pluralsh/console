@@ -17,7 +17,7 @@ defmodule Console.Schema.AgentCredential do
     field :provider,          Provider
     field :kind,              Kind
     field :label,             :string
-    field :secret,            Piazza.Ecto.EncryptedString, redact: true
+    field :secret,            Console.Schema.EncryptedString, redact: true
     field :metadata,          :map
     field :status,            Status, default: :valid
     field :version,           :integer, default: 1

@@ -6,7 +6,7 @@ defmodule Console.Schema.JwtSalt do
   schema "jwt_salts" do
     field :name, :string
     # encrypted at rest, so forging a jwt needs the jwt secret, the db and the encryption key
-    field :salt, Piazza.Ecto.EncryptedString
+    field :salt, Console.Schema.EncryptedString
 
     timestamps()
   end

@@ -625,19 +625,43 @@ func carryTokens(u, prev *devboxv1.Usage) {
 	u.ReasoningTokens, u.TotalTokens = prev.GetReasoningTokens(), prev.GetTotalTokens()
 }
 
-// addTurnTokens adds a prompt response's usage (the tokens of that turn) to the session's totals. Cache reads
-// and writes count as cached tokens, and the total is never less than what the parts add up to.
+// addTurnTokens adds a prompt response's usage (the tokens of that turn) to the session's totals, normalized to
+// one meaning whatever convention the agent reports in (see turnTokens).
 func addTurnTokens(u *devboxv1.Usage, turn acp.Object) {
+	t := turnTokens(turn)
+	u.InputTokens += t.input
+	u.OutputTokens += t.output
+	u.ReasoningTokens += t.reasoning
+	u.CachedTokens += t.cacheRead
+	u.TotalTokens += t.total
+}
+
+type tokens struct{ input, output, reasoning, cacheRead, total int64 }
+
+// turnTokens reads a prompt response's usage as: input is every prompt token the turn sent, whether new or served
+// from the cache (so the user's prompts, tool results and the agent's own earlier replies, which the agent caches as
+// it sends them, are all input); cacheRead is the part of input read back from the cache, so it never exceeds input;
+// and the total is input + output. That's how billing counts them too.
+//
+// ACP leaves open whether inputTokens includes cached tokens, and agents differ: OpenAI-style agents (codex) report
+// it inclusive of cache reads with totalTokens = input + output, while Anthropic-style agents (claude) report only
+// the uncached remainder, with cache reads and writes beside it and totalTokens = input + output + both.  A turn
+// whose total covers its cache counters beside its input is the second kind; one with no total is taken to be the
+// second kind when its cache reads exceed its input, which the first kind's can't.
+func turnTokens(turn acp.Object) tokens {
 	count := func(k string) int64 {
 		v, _ := acp.Int(turn, k)
 		return max(v, 0)
 	}
 	input, output, thought := count("inputTokens"), count("outputTokens"), count("thoughtTokens")
-	u.InputTokens += input
-	u.OutputTokens += output
-	u.ReasoningTokens += thought
-	u.CachedTokens += count("cachedReadTokens") + count("cachedWriteTokens")
-	u.TotalTokens += max(count("totalTokens"), input+output+thought)
+	read, write, total := count("cachedReadTokens"), count("cachedWriteTokens"), count("totalTokens")
+
+	cacheBeside := read+write > 0 && (total >= input+output+read+write || (total == 0 && read > input))
+	if cacheBeside {
+		input += read + write
+	}
+	read = min(read, input)
+	return tokens{input: input, output: output, reasoning: thought, cacheRead: read, total: max(total, input+output)}
 }
 
 // mergeConfigOptions replaces the agent-reported options and keeps synthetic (v1 models/modes) options the agent

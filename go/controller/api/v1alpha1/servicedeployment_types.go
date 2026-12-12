@@ -53,6 +53,7 @@ type ServiceHelm struct {
 	// ValuesFrom is a reference to a Kubernetes Secret containing Helm values.
 	// It will consider any key with YAML data as a values file and merge them iteratively.
 	// This allows you to store Helm values in a secret and reference them here.
+	// The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets.
 	// +kubebuilder:validation:Optional
 	ValuesFrom *corev1.SecretReference `json:"valuesFrom,omitempty"`
 
@@ -313,6 +314,7 @@ type ServiceSpec struct {
 	Cluster *string `json:"cluster,omitempty"`
 
 	// ConfigurationRef is a secret reference containing service configuration for templating.
+	// The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets.
 	// +kubebuilder:validation:Optional
 	ConfigurationRef *corev1.SecretReference `json:"configurationRef,omitempty"`
 

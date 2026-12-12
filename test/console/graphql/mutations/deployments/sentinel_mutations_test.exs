@@ -109,6 +109,27 @@ defmodule Console.GraphQl.Deployments.SentinelMutationsTest do
         }
       """, %{"id" => sentinel.id}, %{current_user: user})
     end
+
+    test "a tag override that would retarget the run is a readable error" do
+      user = insert(:user)
+      project = insert(:project, read_bindings: [%{user_id: user.id}])
+      sentinel = insert(:sentinel, project: project, checks: [
+        %{
+          type: :integration_test,
+          name: "test",
+          configuration: %{integration_test: %{format: :junit, job: %{namespace: "test"}, tags: %{"tier" => "dev"}}}
+        }
+      ])
+
+      {:ok, %{errors: [%{message: message}]}} = run_query("""
+        mutation RunSentinel($id: ID!, $overrides: SentinelRunOverrides) {
+          runSentinel(id: $id, overrides: $overrides) { id }
+        }
+      """, %{"id" => sentinel.id, "overrides" => %{"tags" => Jason.encode!(%{"tier" => "prod"})}}, %{current_user: user})
+
+      assert message =~ "tier=prod"
+      assert message =~ "narrow"
+    end
   end
 
   describe "deleteSentinel" do

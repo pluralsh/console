@@ -43,6 +43,102 @@ defmodule Console.Deployments.SentinelTest do
     end
   end
 
+  describe "global sentinels and cluster scoping" do
+    defp log_check(cluster_id),
+      do: %{type: :log, name: "test", configuration: %{log: %{cluster_id: cluster_id, namespaces: ["test"], duration: "1h", query: "error"}}}
+
+    defp project_writer() do
+      user = insert(:user)
+      {user, insert(:project, write_bindings: [%{user_id: user.id}])}
+    end
+
+    defp global_writer() do
+      {user, project} = project_writer()
+      insert(:deployment_settings, write_bindings: [%{user_id: user.id}])
+      {user, project}
+    end
+
+    test "project writers cannot create a global sentinel" do
+      {user, project} = project_writer()
+
+      {:error, msg} = Sentinels.create_sentinel(%{name: "test", global: true, checks: [log_check(nil)], project_id: project.id}, user)
+      assert msg =~ "global"
+    end
+
+    test "global writers and admins can create a global sentinel" do
+      {user, project} = global_writer()
+      {:ok, sentinel} = Sentinels.create_sentinel(%{name: "test", global: true, checks: [log_check(nil)], project_id: project.id}, user)
+      assert sentinel.global
+
+      admin = insert(:user, roles: %{admin: true})
+      {:ok, sentinel} = Sentinels.create_sentinel(%{name: "admin", global: true, checks: [log_check(nil)], project_id: project.id}, admin)
+      assert sentinel.global
+    end
+
+    test "sentinels aren't global by default" do
+      {user, project} = project_writer()
+      {:ok, sentinel} = Sentinels.create_sentinel(%{name: "test", checks: [log_check(nil)], project_id: project.id}, user)
+      refute sentinel.global
+    end
+
+    test "a sentinel's checks can only read from clusters in its project" do
+      {user, project} = project_writer()
+      mine = insert(:cluster, project: project)
+      theirs = insert(:cluster, project: insert(:project))
+
+      {:ok, _} = Sentinels.create_sentinel(%{name: "mine", checks: [log_check(mine.id)], project_id: project.id}, user)
+
+      {:error, msg} = Sentinels.create_sentinel(%{name: "theirs", checks: [log_check(theirs.id)], project_id: project.id}, user)
+      assert msg =~ theirs.id
+      assert msg =~ "global"
+
+      kube = %{type: :kubernetes, name: "kube", configuration: %{kubernetes: %{version: "v1", kind: "Secret", name: "x", cluster_id: theirs.id}}}
+      {:error, _} = Sentinels.create_sentinel(%{name: "kube", checks: [kube], project_id: project.id}, user)
+    end
+
+    test "global sentinels can read from clusters in any project" do
+      {user, project} = global_writer()
+      theirs = insert(:cluster, project: insert(:project))
+
+      {:ok, sentinel} = Sentinels.create_sentinel(%{name: "test", global: true, checks: [log_check(theirs.id)], project_id: project.id}, user)
+      assert sentinel.global
+    end
+
+    test "project writers cannot update a global sentinel, or make one global" do
+      {user, project} = project_writer()
+      global = insert(:sentinel, project: project, global: true, checks: [log_check(nil)])
+      local = insert(:sentinel, project: project, checks: [log_check(nil)])
+
+      {:error, msg} = Sentinels.update_sentinel(%{description: "changed"}, global.id, user)
+      assert msg =~ "global"
+      {:error, _} = Sentinels.update_sentinel(%{global: true}, local.id, user)
+      # nor can they quietly stop it being global, since it's still theirs to define while it is
+      {:error, _} = Sentinels.update_sentinel(%{global: false}, global.id, user)
+
+      {:ok, updated} = Sentinels.update_sentinel(%{description: "changed"}, local.id, user)
+      assert updated.description == "changed"
+    end
+
+    test "global writers can update and promote sentinels" do
+      {user, project} = global_writer()
+      global = insert(:sentinel, project: project, global: true, checks: [log_check(nil)])
+      local = insert(:sentinel, project: project, checks: [log_check(nil)])
+
+      {:ok, updated} = Sentinels.update_sentinel(%{description: "changed"}, global.id, user)
+      assert updated.description == "changed"
+      {:ok, promoted} = Sentinels.update_sentinel(%{global: true}, local.id, user)
+      assert promoted.global
+    end
+
+    test "an update can't point a project sentinel's checks at another project's cluster" do
+      {user, project} = project_writer()
+      theirs = insert(:cluster, project: insert(:project))
+      sentinel = insert(:sentinel, project: project, checks: [log_check(nil)])
+
+      {:error, _} = Sentinels.update_sentinel(%{checks: [log_check(theirs.id)]}, sentinel.id, user)
+    end
+  end
+
   describe "update_sentinel/3" do
     test "project writers can update a sentinel" do
       user = insert(:user)
@@ -156,11 +252,70 @@ defmodule Console.Deployments.SentinelTest do
       assert refetch(sentinel)
     end
 
-    test "it merges tag overrides into integration test checks" do
+    defp integration_sentinel(project, tags) do
+      insert(:sentinel, project: project, checks: [
+        %{
+          type: :integration_test,
+          name: "test",
+          configuration: %{integration_test: %{format: :junit, job: %{namespace: "test"}, tags: tags, distro: :eks}}
+        }
+      ])
+    end
+
+    test "tag overrides narrow the clusters an integration test targets" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      sentinel = integration_sentinel(project, %{"tier" => "dev"})
+
+      {:ok, run} = Sentinels.run_sentinel(%{tags: %{"region" => "us", "tier" => "dev"}}, sentinel, user)
+
+      [check] = run.checks
+      assert check.configuration.integration_test.tags == %{"tier" => "dev", "region" => "us"}
+
+      [sentinel_check] = refetch(sentinel).checks
+      assert sentinel_check.configuration.integration_test.tags == %{"tier" => "dev"}
+    end
+
+    test "tag overrides can add the first tags to a test with none" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      sentinel = integration_sentinel(project, nil)
+
+      {:ok, run} = Sentinels.run_sentinel(%{tags: %{region: "us"}}, sentinel, user)
+      assert hd(run.checks).configuration.integration_test.tags == %{"region" => "us"}
+    end
+
+    test "a tag override that disagrees with an existing tag is refused, rather than retargeting the test" do
+      user = insert(:user)
+      project = insert(:project, write_bindings: [%{user_id: user.id}])
+      sentinel = integration_sentinel(project, %{"tier" => "dev"})
+
+      {:error, %Ecto.Changeset{} = cs} = Sentinels.run_sentinel(%{tags: %{"tier" => "prod"}}, sentinel, user)
+      {msg, _} = cs.errors[:tags]
+      assert msg =~ "tier=prod"
+      assert msg =~ "narrow"
+
+      assert Console.Repo.aggregate(Console.Schema.SentinelRun, :count) == 0
+      refute refetch(sentinel).last_run_at
+    end
+
+    test "overrides leave other checks alone" do
       user = insert(:user)
       project = insert(:project, write_bindings: [%{user_id: user.id}])
       sentinel = insert(:sentinel, project: project, checks: [
-        %{
+        %{type: :log, name: "log", configuration: %{log: %{namespaces: ["test"], duration: "1h", query: "error"}}}
+      ])
+
+      {:ok, run} = Sentinels.run_sentinel(%{tags: %{"tier" => "dev"}}, sentinel, user)
+      assert [%{type: :log}] = run.checks
+    end
+  end
+
+  describe "#spawn_jobs/2" do
+    defp tagged_sentinel(project, opts \\ []) do
+      insert(:sentinel, [
+        project: project,
+        checks: [%{
           type: :integration_test,
           name: "test",
           configuration: %{
@@ -171,41 +326,17 @@ defmodule Console.Deployments.SentinelTest do
               distro: :eks
             }
           }
-        }
-      ])
-
-      {:ok, run} = Sentinels.run_sentinel(%{tags: %{"tier" => "staging", "region" => "us"}}, sentinel, user)
-
-      [check] = run.checks
-      assert check.configuration.integration_test.tags == %{"tier" => "staging", "region" => "us"}
-
-      [sentinel_check] = refetch(sentinel).checks
-      assert sentinel_check.configuration.integration_test.tags == %{"tier" => "dev"}
-    end
-  end
-
-  describe "#spawn_jobs/2" do
-    test "it can create job runs in all matching clusters" do
-      sentinel = insert(:sentinel,
-        checks: [%{
-          type: :integration_test,
-          name: "test",
-          configuration: %{
-            integration_test: %{
-              format: :junit,
-              job: %{
-                namespace: "test",
-              },
-              tags: %{"tier" => "dev"},
-              distro: :eks
-            }
-          }
         }]
-      )
+      ] ++ opts)
+    end
+
+    test "it can create job runs in all matching clusters of the sentinel's project" do
+      project = insert(:project)
+      sentinel = tagged_sentinel(project)
       run = insert(:sentinel_run, sentinel: sentinel, checks: Console.mapify(sentinel.checks))
-      clusters = insert_list(3, :cluster, distro: :eks, tags: [%{name: "tier", value: "dev"}])
-      insert_list(2, :cluster, distro: :aks, tags: [%{name: "tier", value: "dev"}])
-      insert_list(2, :cluster, distro: :eks, tags: [%{name: "tier", value: "prod"}])
+      clusters = insert_list(3, :cluster, project: project, distro: :eks, tags: [%{name: "tier", value: "dev"}])
+      insert_list(2, :cluster, project: project, distro: :aks, tags: [%{name: "tier", value: "dev"}])
+      insert_list(2, :cluster, project: project, distro: :eks, tags: [%{name: "tier", value: "prod"}])
 
       {:ok, 3} = Sentinels.spawn_jobs(run, "test")
 
@@ -236,22 +367,38 @@ defmodule Console.Deployments.SentinelTest do
              |> MapSet.equal?(MapSet.new(clusters, & &1.handle))
     end
 
-    test "a second spawn does not duplicate jobs for the same cluster" do
-      sentinel = insert(:sentinel,
-        checks: [%{
-          type: :integration_test,
-          name: "test",
-          configuration: %{
-            integration_test: %{
-              format: :junit,
-              tags: %{"tier" => "dev"},
-              distro: :eks
-            }
-          }
-        }]
-      )
+    test "a sentinel never runs jobs in clusters outside of its project, whatever they're tagged" do
+      project = insert(:project)
+      sentinel = tagged_sentinel(project)
       run = insert(:sentinel_run, sentinel: sentinel, checks: Console.mapify(sentinel.checks))
+      mine = insert(:cluster, project: project, distro: :eks, tags: [%{name: "tier", value: "dev"}])
+      # matching tags and distro, in the default project and in another one
       insert(:cluster, distro: :eks, tags: [%{name: "tier", value: "dev"}])
+      insert(:cluster, project: insert(:project), distro: :eks, tags: [%{name: "tier", value: "dev"}])
+
+      {:ok, 1} = Sentinels.spawn_jobs(run, "test")
+
+      assert [%{cluster_id: id}] = Repo.all(SentinelRunJob)
+      assert id == mine.id
+    end
+
+    test "a global sentinel runs jobs in matching clusters of every project" do
+      project = insert(:project)
+      sentinel = tagged_sentinel(project, global: true)
+      run = insert(:sentinel_run, sentinel: sentinel, checks: Console.mapify(sentinel.checks))
+      insert(:cluster, project: project, distro: :eks, tags: [%{name: "tier", value: "dev"}])
+      insert(:cluster, distro: :eks, tags: [%{name: "tier", value: "dev"}])
+      insert(:cluster, project: insert(:project), distro: :eks, tags: [%{name: "tier", value: "dev"}])
+      insert(:cluster, project: insert(:project), distro: :eks, tags: [%{name: "tier", value: "prod"}])
+
+      {:ok, 3} = Sentinels.spawn_jobs(run, "test")
+    end
+
+    test "a second spawn does not duplicate jobs for the same cluster" do
+      project = insert(:project)
+      sentinel = tagged_sentinel(project)
+      run = insert(:sentinel_run, sentinel: sentinel, checks: Console.mapify(sentinel.checks))
+      insert(:cluster, project: project, distro: :eks, tags: [%{name: "tier", value: "dev"}])
 
       {:ok, 1} = Sentinels.spawn_jobs(run, "test")
       {:ok, 0} = Sentinels.spawn_jobs(run, "test")

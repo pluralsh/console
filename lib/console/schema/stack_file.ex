@@ -4,7 +4,7 @@ defmodule Console.Schema.StackFile do
 
   schema "stack_files" do
     field :path,    :string
-    field :content, Piazza.Ecto.EncryptedString
+    field :content, Console.Schema.EncryptedString
 
     belongs_to :stack, Stack
     belongs_to :run,   StackRun

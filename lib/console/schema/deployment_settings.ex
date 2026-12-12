@@ -1,13 +1,14 @@
 defmodule Console.Schema.DeploymentSettings do
   use Console.Schema.Base
   alias Console.Schema.{PolicyBinding, GitRepository, ScmConnection, Gates.JobSpec}
-  alias Piazza.Ecto.EncryptedString
+  alias Console.Schema.EncryptedString
 
   defenum AIProvider, openai: 0, anthropic: 1, ollama: 2, azure: 3, bedrock: 4, vertex: 5, openai_compatible: 6, xai: 7
   defenum LogDriver, victoria: 0, elastic: 1, opensearch: 2, loki: 3
   defenum VectorStore, elastic: 0, opensearch: 1, postgres: 2, plural: 3
   defenum OpenAIMethod, chat: 0, responses: 1, auto: 2
   defenum BedrockEndpoint, runtime: 0, mantle: 1
+  defenum SiemProvider, splunk: 0
 
   defmodule Connection do
     use Console.Schema.Base
@@ -15,7 +16,7 @@ defmodule Console.Schema.DeploymentSettings do
     embedded_schema do
       field :host,     :string
       field :user,     :string
-      field :password, Piazza.Ecto.EncryptedString
+      field :password, Console.Schema.EncryptedString
     end
 
     def changeset(model, attrs \\ %{}) do
@@ -37,7 +38,7 @@ defmodule Console.Schema.DeploymentSettings do
   defmodule OauthToken do
     use Console.Schema.Base
     import Console.Deployments.Git.Utils, only: [validate_private_key: 2]
-    alias Piazza.Ecto.EncryptedString
+    alias Console.Schema.EncryptedString
 
     defenum Type, client_secret: 0, client_assertion: 1
 
@@ -245,7 +246,7 @@ defmodule Console.Schema.DeploymentSettings do
     use Console.Schema.Base
     alias Console.Schema.ScmConnection
     alias Console.Schema.DeploymentSettings.{OauthToken, OpenAIMethod}
-    alias Piazza.Ecto.EncryptedString
+    alias Console.Schema.EncryptedString
 
     embedded_schema do
       field :base_url,        :string
@@ -290,6 +291,105 @@ defmodule Console.Schema.DeploymentSettings do
   end
 
 
+  defmodule Siem do
+    @moduledoc "Config for exporting audit events to external SIEM providers, with one sink per destination"
+    use Console.Schema.Base
+    alias Console.Schema.EncryptedString
+    alias Console.Schema.DeploymentSettings.SiemProvider
+
+    defmodule Splunk do
+      @moduledoc "A Splunk HTTP Event Collector (HEC) destination"
+      use Console.Schema.Base
+      alias Console.Schema.EncryptedString
+
+      embedded_schema do
+        field :endpoint,    :string
+        field :token,       Console.Schema.EncryptedString
+        field :index,       :string
+        field :source,      :string, default: "plural"
+        field :source_type, :string, default: "plural:audit"
+        field :host,        :string
+      end
+
+      def changeset(model, attrs \\ %{}) do
+        model
+        |> cast(attrs, ~w(endpoint token index source source_type host)a)
+        |> trim_changes(~w(token)a)
+        |> validate_required([:endpoint, :token])
+        |> validate_change(:endpoint, fn :endpoint, url ->
+          case URI.new(url) do
+            {:ok, %URI{scheme: scheme, host: host}} when scheme in ~w(http https) and is_binary(host) and host != "" -> []
+            _ -> [endpoint: "must be an absolute http(s) url, eg https://splunk.example.com:8088"]
+          end
+        end)
+      end
+    end
+
+    defmodule Sink do
+      use Console.Schema.Base
+      alias Console.Schema.DeploymentSettings.SiemProvider
+
+      embedded_schema do
+        field :name,     :string
+        field :provider, SiemProvider
+        field :enabled,  :boolean, default: true
+
+        embeds_one :splunk, Splunk, on_replace: :update
+      end
+
+      def changeset(model, attrs \\ %{}) do
+        model
+        |> cast(attrs, ~w(name provider enabled)a)
+        |> cast_embed(:splunk)
+        |> validate_required([:name, :provider])
+        |> validate_format(:name, ~r/^[A-Za-z0-9\-_.]{1,64}$/, message: "must be 1-64 characters of A-Z a-z 0-9 - _ .")
+        |> validate_provider()
+      end
+
+      defp validate_provider(changeset) do
+        case get_field(changeset, :provider) do
+          :splunk -> validate_required(changeset, [:splunk], message: "is required for a splunk sink")
+          _ -> changeset
+        end
+      end
+    end
+
+    embedded_schema do
+      field :enabled, :boolean, default: false
+
+      embeds_many :sinks, Sink, on_replace: :delete
+    end
+
+    # The siem block is the whole desired config, so sinks that aren't listed are removed.  That includes omitting the key
+    # entirely, which is how a client like the controller (whose generated client drops empty lists) removes the last one.
+    def changeset(model, attrs \\ %{}) do
+      model
+      |> cast(attrs, ~w(enabled)a)
+      |> cast_embed(:sinks)
+      |> validate_unique_sinks()
+    end
+
+    def replace_sinks(%{} = attrs) do
+      case Map.has_key?(attrs, :sinks) or Map.has_key?(attrs, "sinks") do
+        true -> attrs
+        false -> Map.put(attrs, if(Enum.any?(Map.keys(attrs), &is_binary/1), do: "sinks", else: :sinks), [])
+      end
+    end
+    def replace_sinks(attrs), do: attrs
+
+    @doc "The sinks events should currently be shipped to"
+    def active(%__MODULE__{enabled: true, sinks: [_ | _] = sinks}), do: Enum.filter(sinks, & &1.enabled)
+    def active(_), do: []
+
+    defp validate_unique_sinks(changeset) do
+      names = changeset |> get_field(:sinks, []) |> Enum.map(& &1.name)
+      case names -- Enum.uniq(names) do
+        [] -> changeset
+        _ -> add_error(changeset, :sinks, "sink names must be unique")
+      end
+    end
+  end
+
   schema "deployment_settings" do
     field :name,             :string
     field :enabled,          :boolean
@@ -311,6 +411,7 @@ defmodule Console.Schema.DeploymentSettings do
 
     embeds_one :prometheus_connection, Connection, on_replace: :update
     embeds_one :loki_connection, Connection, on_replace: :update
+    embeds_one :siem, Siem, on_replace: :update
 
     embeds_one :stacks, Stacks, on_replace: :update do
       embeds_one :job_spec, JobSpec, on_replace: :update
@@ -529,12 +630,15 @@ defmodule Console.Schema.DeploymentSettings do
     |> cast_embed(:cost, with: &cost_changeset/2)
     |> cast_embed(:metrics, with: &metrics_changeset/2)
     |> cast_embed(:logging, with: &logging_changeset/2)
+    |> cast_embed(:siem, with: &siem_changeset/2)
     |> change_markers(agent_helm_values: :helm_changed, agent_version: :version_changed)
     |> put_new_change(:write_policy_id, &Ecto.UUID.generate/0)
     |> put_new_change(:read_policy_id, &Ecto.UUID.generate/0)
     |> put_new_change(:git_policy_id, &Ecto.UUID.generate/0)
     |> put_new_change(:create_policy_id, &Ecto.UUID.generate/0)
   end
+
+  defp siem_changeset(model, attrs), do: Siem.changeset(model, Siem.replace_sinks(attrs))
 
   defp stacks_changeset(model, attrs) do
     model

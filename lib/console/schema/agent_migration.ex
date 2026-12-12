@@ -6,7 +6,7 @@ defmodule Console.Schema.AgentMigration do
     field :name,          :string
     field :ref,           :string
     field :completed,     :boolean, default: false
-    field :helm_values,   Piazza.Ecto.EncryptedString
+    field :helm_values,   Console.Schema.EncryptedString
     field :configuration, :map
 
     timestamps()

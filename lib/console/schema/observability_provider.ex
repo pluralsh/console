@@ -5,7 +5,7 @@ defmodule Console.Schema.ObservabilityProvider do
 
   defmodule Credentials do
     use Console.Schema.Base
-    alias Piazza.Ecto.EncryptedString
+    alias Console.Schema.EncryptedString
 
     embedded_schema do
       embeds_one :datadog, Datadog, on_replace: :update do

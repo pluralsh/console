@@ -8292,6 +8292,9 @@ input SentinelAttributes {
 
   "the checks to run for this sentinel"
   checks: [SentinelCheckAttributes]
+
+  "whether this sentinel may target clusters outside of its project, which requires global write access to create or change"
+  global: Boolean
 }
 
 input SentinelCheckAttributes {
@@ -8415,7 +8418,7 @@ input SentinelCheckIntegrationTestDefaultAttributes {
 }
 
 input SentinelRunOverrides {
-  "the tags to apply to the sentinel run integration test cases"
+  "extra tags the clusters an integration test runs on must have. These can only narrow the clusters a sentinel targets, so one that conflicts with a tag the test already has is rejected"
   tags: Json
 }
 
@@ -8549,6 +8552,9 @@ type Sentinel {
 
   "the checks to run for this sentinel"
   checks: [SentinelCheck]
+
+  "whether this sentinel may target clusters outside of its project, otherwise it's confined to the clusters of its own project"
+  global: Boolean
 
   "the last time this sentinel was run"
   lastRunAt: DateTime
@@ -9376,6 +9382,10 @@ enum BedrockEndpoint {
   MANTLE
 }
 
+enum SiemProvider {
+  SPLUNK
+}
+
 enum Provider {
   AWS
   GCP
@@ -9419,6 +9429,9 @@ input DeploymentSettingsAttributes {
   lokiConnection: HttpConnectionAttributes
 
   logging: LoggingSettingsAttributes
+
+  "configuration for exporting audit events to SIEM providers"
+  siem: SiemSettingsAttributes
 
   mgmtRepo: String
 
@@ -9499,6 +9512,48 @@ input LoggingSettingsAttributes {
   opensearch: OpensearchConnectionAttributes
 
   loki: LokiLoggingConnectionAttributes
+}
+
+input SiemSettingsAttributes {
+  "whether audit events are exported to the configured sinks"
+  enabled: Boolean
+
+  "the destinations audit events are exported to.  This replaces the existing list, so omit it (or pass an empty list) to remove every sink"
+  sinks: [SiemSinkAttributes]
+}
+
+input SiemSinkAttributes {
+  "a unique name for this sink"
+  name: String!
+
+  "the SIEM provider this sink delivers to"
+  provider: SiemProvider!
+
+  "whether to export to this sink, defaults to true"
+  enabled: Boolean
+
+  "configuration for a splunk http event collector, required for the splunk provider"
+  splunk: SplunkSinkAttributes
+}
+
+input SplunkSinkAttributes {
+  "the base url of the HEC endpoint, eg https:\/\/splunk.example.com:8088"
+  endpoint: String!
+
+  "the HEC token events are authenticated with"
+  token: String!
+
+  "the splunk index to write events to, defaults to the token's default index"
+  index: String
+
+  "the event source, defaults to plural"
+  source: String
+
+  "the event source type, defaults to plural:audit"
+  sourceType: String
+
+  "the host to attribute events to"
+  host: String
 }
 
 input LokiLoggingConnectionAttributes {
@@ -10004,6 +10059,9 @@ type DeploymentSettings {
   "settings for cost management"
   cost: CostSettings
 
+  "configuration for exporting audit events to SIEM providers"
+  siem: SiemSettings
+
   "settings for connections to log aggregation datastores"
   logging: LoggingSettings
 
@@ -10378,6 +10436,30 @@ type LoggingSettings {
 
   "configures a connection to grafana loki for logging"
   loki: LokiLoggingConnection
+}
+
+"Settings for exporting audit events to external SIEM providers"
+type SiemSettings {
+  enabled: Boolean
+  sinks: [SiemSink]
+}
+
+"A SIEM destination audit events are exported to"
+type SiemSink {
+  id: ID!
+  name: String!
+  provider: SiemProvider!
+  enabled: Boolean
+  splunk: SplunkSink
+}
+
+"A splunk http event collector, its token is write-only"
+type SplunkSink {
+  endpoint: String!
+  index: String
+  source: String
+  sourceType: String
+  host: String
 }
 
 type LokiLoggingConnection {
