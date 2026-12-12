@@ -4187,6 +4187,9 @@ input AgentRuntimeAttributes {
   "default model override for runs on this runtime"
   model: WorkbenchJobModelAttributes
 
+  "the service account this runtime's agent run pods run as when its pod template chooses one, reported by the operator so the console can verify their workload identity"
+  targetServiceAccount: String
+
   "the namespace the deployment operator runs this runtime's agent run pods in, reported by the operator so the console can verify their workload identity"
   targetNamespace: String
 }

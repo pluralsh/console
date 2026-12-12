@@ -171,6 +171,25 @@ defmodule Console.Federation.MgmtTest do
       assert {:error, _} = Settings.exchange_token(forged, user.email)
     end
 
+    test "one credential's key never earns another credential's scopes", %{key: key} do
+      user = insert(:user)
+      other_key = JOSE.JWK.generate_key({:ec, "P-256"})
+      base = %{issuer: "https://private-cluster.internal", aud: "my-app", user_id: user.id, jwks_source: :static}
+
+      {:ok, _} = Settings.create_federated_credential(Map.merge(base, %{claims_like: %{"sub" => "low"}, scopes: ["cluster.read"], jwks: [public(key, "low")]}), admin_user())
+      {:ok, _} = Settings.create_federated_credential(Map.merge(base, %{claims_like: %{"sub" => "high"}, scopes: ["cluster.write"], jwks: [public(other_key, "high")]}), admin_user())
+
+      now = System.system_time(:second)
+      # signed with the low credential's key, claiming the high credential's subject
+      claims = %{"iss" => "https://private-cluster.internal", "sub" => "high", "aud" => ["my-app"], "iat" => now, "exp" => now + 600}
+      {_, forged} = JOSE.JWT.sign(key, %{"alg" => "ES256", "kid" => "low"}, claims) |> JOSE.JWS.compact()
+      assert {:error, _} = Settings.exchange_token(forged, user.email)
+
+      {_, low} = JOSE.JWT.sign(key, %{"alg" => "ES256", "kid" => "low"}, %{claims | "sub" => "low"}) |> JOSE.JWS.compact()
+      assert {:ok, jwt} = Settings.exchange_token(low, user.email)
+      assert %{"scopes" => ["cluster.read"]} = Console.Guardian.peek(jwt).claims
+    end
+
     test "static keys must be public and present" do
       user = insert(:user)
       {_, priv} = JOSE.JWK.to_map(JOSE.JWK.generate_key({:ec, "P-256"}))

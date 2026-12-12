@@ -23,7 +23,8 @@ defmodule Console.Repo.Migrations.AddClusterFederations do
     create unique_index(:cluster_federations, [:cluster_id])
 
     alter table(:agent_runtimes) do
-      add :target_namespace, :string
+      add :target_namespace,       :string
+      add :target_service_account, :string
     end
   end
 end

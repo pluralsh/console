@@ -459,23 +459,11 @@ defmodule Console.Deployments.Settings do
          {:token, {:ok, client_id}} <- {:token, client_id(aud)},
          {:user, {:ok, user}} <- {:user, fetch_exchange_user(email)},
          {:credential, [_ | _] = credentials} <- {:credential, credentials_for(user, issuer, aud)},
-         {:validate, {:ok, claims}} <- {:validate, validate_federated(token, issuer, client_id, credentials)} do
-      credentials
-      |> Enum.filter(fn cred ->
-        FederatedCredential.audience_allowed?(cred, claims["aud"]) and
-          FederatedCredential.allow?(cred, claims)
-      end)
-      |> case do
-        [_ | _] = matched ->
-          scopes =
-            Enum.flat_map(matched, &(&1.scopes || []))
-            |> Enum.uniq()
-
-          sign_token(user, scopes)
-
-        _ ->
-          no_credential(email)
-      end
+         {:validate, {:ok, matched}} <- {:validate, matching_credentials(token, issuer, client_id, credentials)} do
+      matched
+      |> Enum.flat_map(&(&1.scopes || []))
+      |> Enum.uniq()
+      |> then(&sign_token(user, &1))
     else
       {:token, _} ->
         {:error, "invalid jwt format, must include iss and aud claims"}
@@ -490,28 +478,45 @@ defmodule Console.Deployments.Settings do
         Logger.error("failed to fetch issuer configuration: #{inspect(res)}")
         {:error, "invalid issuer url from jwt"}
 
+      {:validate, {:error, :no_match}} ->
+        no_credential(email)
+
       {:validate, _} = res ->
         Logger.error("failed to validate jwt: #{inspect(res)}")
         {:error, "could not validate jwt"}
     end
   end
 
-  # credentials with their own keys (an issuer with no discovery document the console can reach) verify against those,
-  # anything else against the issuer's published keys
-  defp validate_federated(token, issuer, client_id, credentials) do
-    case Enum.filter(credentials, & &1.jwks_source == :static) do
-      [_ | _] = static -> validate_static(token, client_id, static)
-      [] -> validate_discovered(token, issuer, client_id)
+  # The credentials a token satisfies.  A credential with its own keys (an issuer with no discovery document the console
+  # can reach) is only satisfied by a token its own keys signed, so holding one credential's signing key can never earn
+  # another credential's scopes.  The rest share the issuer's published keys.
+  defp matching_credentials(token, issuer, client_id, credentials) do
+    {static, discovered} = Enum.split_with(credentials, & &1.jwks_source == :static)
+
+    static_matches =
+      Enum.filter(static, fn cred ->
+        case Console.Federation.Keys.verify(token, cred.jwks || [], cred.aud || client_id) do
+          {:ok, claims} -> claims_match?(cred, claims)
+          _ -> false
+        end
+      end)
+
+    with {:ok, discovered_matches} <- discovered_matches(token, issuer, client_id, discovered) do
+      case static_matches ++ discovered_matches do
+        [_ | _] = matched -> {:ok, matched}
+        [] -> {:error, :no_match}
+      end
     end
   end
 
-  defp validate_static(token, client_id, credentials) do
-    Enum.find_value(credentials, {:error, "could not validate jwt"}, fn cred ->
-      case Console.Federation.Keys.verify(token, cred.jwks || [], cred.aud || client_id) do
-        {:ok, claims} -> {:ok, claims}
-        _ -> nil
-      end
-    end)
+  defp discovered_matches(_, _, _, []), do: {:ok, []}
+  defp discovered_matches(token, issuer, client_id, credentials) do
+    with {:ok, claims} <- validate_discovered(token, issuer, client_id),
+      do: {:ok, Enum.filter(credentials, &claims_match?(&1, claims))}
+  end
+
+  defp claims_match?(cred, claims) do
+    FederatedCredential.audience_allowed?(cred, claims["aud"]) and FederatedCredential.allow?(cred, claims)
   end
 
   defp validate_discovered(token, issuer, client_id) do

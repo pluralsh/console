@@ -718,6 +718,8 @@ type AgentRuntimeAttributes struct {
 	ScmConnection *string `json:"scmConnection,omitempty"`
 	// default model override for runs on this runtime
 	Model *WorkbenchJobModelAttributes `json:"model,omitempty"`
+	// the service account this runtime's agent run pods run as when its pod template chooses one, reported by the operator so the console can verify their workload identity
+	TargetServiceAccount *string `json:"targetServiceAccount,omitempty"`
 	// the namespace the deployment operator runs this runtime's agent run pods in, reported by the operator so the console can verify their workload identity
 	TargetNamespace *string `json:"targetNamespace,omitempty"`
 }

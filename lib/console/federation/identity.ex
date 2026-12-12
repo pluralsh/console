@@ -12,7 +12,7 @@ defmodule Console.Federation.Identity do
   |------------------|------------------------------------------|-----------------------------------|------------------------------|
   | `stack-run`      | the job spec's, else `plrl-stack-run`    | `stack-<run id>-*` (the job's)    | the run and its stack        |
   | `sentinel-run`   | the job spec's, else `plrl-sentinel-run` | `sentinel-<job id>-*`             | the sentinel run job         |
-  | `agent-run`      | `plrl-agent-run`                         | exactly the run id                | the run                      |
+  | `agent-run`      | the runtime's, else `plrl-agent-run`     | exactly the run id                | the run                      |
   | `devbox-gateway` | `devbox-gateway`                         | `devbox-gateway-*`                | the cluster                  |
 
   A stack or sentinel job spec can name a namespace and service account (for cloud workload identity, say), and the
@@ -99,7 +99,7 @@ defmodule Console.Federation.Identity do
         id: id,
         cluster_id: runtime.cluster_id,
         namespace: ns,
-        service_account: "plrl-agent-run",
+        service_account: runtime_service_account(runtime),
         pod: {:exact, id},
         scopes: ["agent_run.write", "agent_run.ai_proxy", "agent_run.workbench"],
         ids: [id]
@@ -129,6 +129,13 @@ defmodule Console.Federation.Identity do
 
   # runs which let users shape their job (see `Console.Schema.Gates.JobSpec`) may pick the namespace and service account
   # their pod runs as, which is the identity its token has
+  # the operator takes a raw job spec's namespace from its pod template, ignoring the namespace field, as it does here
+  defp job_namespace(%{raw: raw}) when is_binary(raw) and raw != "" and raw != "null" do
+    case Console.Utils.Yaml.decode(raw) do
+      {:ok, %{"template" => %{"metadata" => %{"namespace" => ns}}}} when is_binary(ns) and ns != "" -> ns
+      _ -> nil
+    end
+  end
   defp job_namespace(%{namespace: ns}) when is_binary(ns) and ns != "", do: ns
   defp job_namespace(_), do: nil
 
@@ -144,6 +151,9 @@ defmodule Console.Federation.Identity do
 
   defp preload_runtime(nil), do: nil
   defp preload_runtime(run), do: Repo.preload(run, [:runtime])
+
+  defp runtime_service_account(%{target_service_account: sa}) when is_binary(sa) and sa != "", do: sa
+  defp runtime_service_account(_), do: "plrl-agent-run"
 
   defp runtime_namespace(%{target_namespace: ns}) when is_binary(ns) and ns != "", do: {:ok, ns}
   defp runtime_namespace(_), do: {:error, "the agent runtime hasn't reported its namespace yet"}

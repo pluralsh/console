@@ -325,9 +325,11 @@ func (o *Operator) publish(ctx context.Context, st *state, res *federationRespon
 		if err != nil {
 			return nil, err
 		}
-		// persisted before it is proposed, so a crash can never lose a key the console may have accepted
+		// persisted before it is proposed, so a crash can never lose a key the console may have accepted.  A key which
+		// couldn't be saved is dropped, so a retry generates and saves another rather than proposing an unsaved one.
 		st.Next = next
 		if err := o.store.Save(ctx, st); err != nil {
+			st.Next = nil
 			return nil, err
 		}
 	}

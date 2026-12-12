@@ -4,6 +4,7 @@ defmodule ConsoleWeb.FederationControllerTest do
   alias Console.Federation.Workload
 
   @ns "plrl-deploy"
+  @stack_run_status Console.Federation.Documents.hash("query GetStackRunStatus ($id: ID!) {\n\tstackRun(id: $id) {\n\t\tid\n\t\tstatus\n\t}\n}\n")
 
   defp ec_key(), do: JOSE.JWK.generate_key({:ec, "P-256"})
 
@@ -65,13 +66,17 @@ defmodule ConsoleWeb.FederationControllerTest do
       assert Federation.get(cluster.id)
     end
 
-    test "409s while the lease is live", %{conn: conn, cluster: cluster, body: body} do
-      {:ok, _} = Federation.bootstrap(cluster, body)
+    test "409s while the lease is live, unless it's the same operator", %{conn: conn, cluster: cluster, body: body} do
+      {:ok, %{lease: %{id: lease}}} = Federation.bootstrap(cluster, body)
 
+      assert %{"lease" => %{"id" => ^lease}} =
+               conn |> deploy_auth(cluster.deploy_token) |> json_post("/ext/v1/federation/bootstrap", body) |> json_response(200)
+
+      other = %{body | "operator_key" => public(ec_key(), "op") |> Map.take(~w(kty crv x y))}
       res =
-        conn
+        build_conn()
         |> deploy_auth(cluster.deploy_token)
-        |> json_post("/ext/v1/federation/bootstrap", body)
+        |> json_post("/ext/v1/federation/bootstrap", other)
         |> json_response(409)
 
       assert res["code"] == "lease_live"
@@ -143,13 +148,19 @@ defmodule ConsoleWeb.FederationControllerTest do
       conn
       |> deploy_auth(cluster.deploy_token)
       |> json_post("/ext/gql", %{query: "{ clusterStackRuns(first: 1) { edges { node { id } } } }"})
-      |> json_response(200)
-      |> then(&assert [%{"message" => "token scopes not satisfied"} | _] = &1["errors"])
+      |> json_response(403)
+
+      # KAS sends the generated MyCluster document verbatim
+      my_cluster =
+        File.read!("go/client/generated/persisted-queries/queries.json")
+        |> Jason.decode!()
+        |> Map.get("operations")
+        |> Enum.find_value(fn {_, b} -> String.starts_with?(b, "query MyCluster {") && b end)
 
       %{"data" => %{"myCluster" => %{"id" => id}}} =
         build_conn()
         |> deploy_auth(cluster.deploy_token)
-        |> json_post("/ext/gql", %{query: "{ myCluster { id } }"})
+        |> json_post("/ext/gql", %{query: my_cluster})
         |> json_response(200)
 
       assert id == cluster.id
@@ -173,9 +184,10 @@ defmodule ConsoleWeb.FederationControllerTest do
       %{"access_token" => token} =
         conn |> bearer(sa) |> json_post("/ext/v1/exchange/stack-run", %{"id" => run.id}) |> json_response(200)
 
+      # the harness's persisted GetStackRunStatus document
       gql = fn id ->
         build_conn() |> deploy_auth(token)
-        |> json_post("/ext/gql", %{query: "query($id: ID!) { stackRun(id: $id) { id } }", variables: %{id: id}})
+        |> json_post("/ext/gql?documentId=#{@stack_run_status}", %{variables: %{id: id}})
         |> json_response(200)
       end
 
@@ -240,6 +252,67 @@ defmodule ConsoleWeb.FederationControllerTest do
       assert build_conn() |> bearer(agent["access_token"]) |> json_post("/ext/v1/ai/openai/v1/chat/completions", body) |> response(402)
       assert build_conn() |> bearer(stack["access_token"]) |> json_post("/ext/v1/ai/openai/v1/chat/completions", body) |> response(401)
       assert build_conn() |> json_post("/ext/v1/ai/openai/v1/chat/completions", body) |> response(401)
+    end
+  end
+
+  describe "documents a scoped workload may run" do
+    setup :setup_federation
+
+    setup %{cluster: cluster, body: body, signing: signing} = ctx do
+      {:ok, _} = Federation.bootstrap(cluster, body)
+      run = insert(:stack_run, cluster: cluster, status: :running)
+      sa = sa_token(signing, sa: "plrl-stack-run", pod: "stack-#{run.id}-abcde", aud: "plural-stack-run")
+      %{"access_token" => token} =
+        ctx.conn |> bearer(sa) |> json_post("/ext/v1/exchange/stack-run", %{"id" => run.id}) |> json_response(200)
+      {:ok, run: run, token: token}
+    end
+
+    test "only the harness's own persisted documents", %{token: token, run: run} do
+      ok = build_conn() |> deploy_auth(token) |> json_post("/ext/gql?documentId=#{@stack_run_status}", %{variables: %{id: run.id}})
+      assert %{"data" => %{"stackRun" => %{"status" => _}}} = json_response(ok, 200)
+
+      # sent verbatim, a persisted document is recognized by its hash
+      text = "query GetStackRunStatus ($id: ID!) {\n\tstackRun(id: $id) {\n\t\tid\n\t\tstatus\n\t}\n}\n"
+      ok = build_conn() |> deploy_auth(token) |> json_post("/ext/gql", %{query: text, variables: %{id: run.id}})
+      assert %{"data" => %{"stackRun" => %{"status" => _}}} = json_response(ok, 200)
+
+      # anything of its own, even for its own run, is refused before it runs
+      for query <- [
+        "query($id: ID!) { stackRun(id: $id) { id } }",
+        "query($id: ID!) { stackRun(id: $id) { cluster { deployToken } } }",
+        "{ myCluster { id } }"
+      ] do
+        build_conn() |> deploy_auth(token) |> json_post("/ext/gql", %{query: query, variables: %{id: run.id}}) |> json_response(403)
+      end
+
+      # persisted documents for other kinds of workload too
+      my_cluster = Console.Federation.Documents.hash(File.read!("go/client/generated/persisted-queries/queries.json") |> Jason.decode!() |> Map.get("operations") |> Enum.find_value(fn {_, b} -> String.starts_with?(b, "query MyCluster {") && b end))
+      build_conn() |> deploy_auth(token) |> json_post("/ext/gql?documentId=#{my_cluster}", %{}) |> json_response(403)
+      build_conn() |> deploy_auth(token) |> json_post("/ext/gql", %{"_json" => [%{query: text}]}) |> json_response(403)
+    end
+
+    test "a gateway can't reach the cluster's service secrets through myCluster", %{conn: conn, cluster: cluster, signing: signing} do
+      svc = insert(:service, cluster: cluster)
+      ctx = insert(:service_context, secrets: [%{name: "s", value: "hunter2"}])
+      Console.Repo.insert!(%Console.Schema.ServiceContextBinding{service_id: svc.id, context_id: ctx.id})
+      {:ok, _} = cluster |> Ecto.Changeset.change(service_id: svc.id) |> Console.Repo.update()
+
+      sa = sa_token(signing, sa: "devbox-gateway", pod: "devbox-gateway-abc", aud: "plural-devbox-gateway")
+      %{"access_token" => gw} = conn |> bearer(sa) |> json_post("/ext/v1/exchange/devbox-gateway", %{"id" => cluster.id}) |> json_response(200)
+
+      res =
+        build_conn()
+        |> deploy_auth(gw)
+        |> json_post("/ext/gql", %{query: "{ myCluster { service { contexts { secrets { name value } } } } }"})
+        |> response(403)
+
+      refute res =~ "hunter2"
+    end
+
+    test "the operator itself is not limited", %{cluster: cluster} do
+      {:ok, op, _} = Workload.mint(cluster, "operator", cluster.id, nil, nil)
+      %{"data" => %{"myCluster" => %{"id" => _}}} =
+        build_conn() |> deploy_auth(op) |> json_post("/ext/gql", %{query: "{ myCluster { id name } }"}) |> json_response(200)
     end
   end
 

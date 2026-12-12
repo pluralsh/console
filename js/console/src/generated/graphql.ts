@@ -871,6 +871,8 @@ export type AgentRuntimeAttributes = {
   scmConnection?: InputMaybe<Scalars['String']['input']>;
   /** the namespace the deployment operator runs this runtime's agent run pods in, reported by the operator so the console can verify their workload identity */
   targetNamespace?: InputMaybe<Scalars['String']['input']>;
+  /** the service account this runtime's agent run pods run as when its pod template chooses one, reported by the operator so the console can verify their workload identity */
+  targetServiceAccount?: InputMaybe<Scalars['String']['input']>;
   /** the type of this runtime */
   type: AgentRuntimeType;
 };
