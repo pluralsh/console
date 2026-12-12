@@ -142,7 +142,17 @@ defmodule ConsoleWeb.FederationControllerTest do
       |> json_response(404)
     end
 
-    test "a federated cluster's deploy token is narrowed", %{conn: conn, cluster: cluster} do
+    test "a cluster's deploy token is narrowed once its operator has activated, and not before", %{conn: conn, cluster: cluster, signing: signing, lease: lease} do
+      # registered, but still on its deploy token: everything works as it always did
+      Console.conf(:local_cache).delete({:narrowed, cluster.id})
+      conn
+      |> deploy_auth(cluster.deploy_token)
+      |> json_post("/ext/gql", %{query: "{ clusterStackRuns(first: 1) { edges { node { id } } } }"})
+      |> json_response(200)
+
+      # the operator starts using the full experience
+      body = %{"cluster_id" => cluster.id, "lease_id" => lease, "workloads" => %{"devbox-gateway" => %{"namespace" => @ns}}}
+      build_conn() |> bearer(sa_token(signing)) |> json_post("/ext/v1/federation/exchange", body) |> json_response(200)
       Console.conf(:local_cache).delete({:narrowed, cluster.id})
 
       conn

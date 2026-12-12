@@ -77,14 +77,18 @@ defmodule Console.Federation do
   Narrows a cluster authenticated by its deploy token to the tunnel and recovery scopes once it has federated, so a
   leaked deploy token is no longer a way into the cluster's API.
 
-  The federation itself is the rollout signal: only an operator new enough to federate uploads keys, so clusters still
-  running an old operator keep a deploy token that works as it always has.  Two further conditions keep a rollout from
-  breaking anything mid-flight:
+  Operators roll out progressively, and until one has fully moved over its deploy token has to keep working exactly as
+  it always has.  So a deploy token is narrowed only once all of these hold:
 
-    * narrowing waits `narrow_grace/0` after a cluster first federates, so runs an old operator started (whose pods carry
-      the deploy token) can finish
-    * it only holds while the operator is renewing its lease, so a cluster whose operator is rolled back to a build that
-      can't federate gets its deploy token back once the lease lapses, as it could then re-register anyway
+    * the operator has *activated*: it exchanged its service account token for an API token and reported its workloads
+      (`activated_at`).  Registering its keys isn't enough, that only proves it can upload a JWKS, not that it
+      authenticates with the federated token.  A cluster still on an old operator never registers at all
+    * `narrow_grace/0` has passed since it activated, so runs an old operator started, whose pods carry the deploy token,
+      can finish
+    * it is still renewing its lease, so an operator rolled back to a build that can't federate gets its deploy token back
+      once the lease lapses, as it could then re-register anyway
+
+  Anything short of that leaves the deploy token as it is.
   """
   @spec narrow(Cluster.t) :: Cluster.t
   def narrow(%Cluster{id: id} = cluster) do
@@ -110,13 +114,10 @@ defmodule Console.Federation do
     |> elem(0)
   end
 
-  defp narrowing?(%ClusterFederation{inserted_at: at} = fed, now) do
-    ClusterFederation.lease_live?(fed, now) and
-      DateTime.diff(now, to_datetime(at), :second) >= narrow_grace()
+  defp narrowing?(%ClusterFederation{activated_at: %DateTime{} = at} = fed, now) do
+    ClusterFederation.lease_live?(fed, now) and DateTime.diff(now, at, :second) >= narrow_grace()
   end
-
-  defp to_datetime(%NaiveDateTime{} = at), do: DateTime.from_naive!(at, "Etc/UTC")
-  defp to_datetime(%DateTime{} = at), do: at
+  defp narrowing?(_, _), do: false
 
   @doc """
   Registers (or, once the lease has lapsed, recovers) a cluster's federation.  Authenticated by the deploy token.
@@ -228,7 +229,9 @@ defmodule Console.Federation do
       trusted_keys: wrap_keys(proposal.keys),
       operator_keys: %{"current" => proposal.operator_key, "previous" => nil, "previous_until" => nil},
       generation: next_generation(existing),
-      pending: nil
+      pending: nil,
+      # a re-registered operator proves itself again before its deploy token narrows
+      activated_at: nil
     }
     |> Map.merge(lease(now))
 
@@ -410,6 +413,7 @@ defmodule Console.Federation do
   defp renew(fed, workloads, now) do
     attrs = lease(now) |> Map.delete(:lease_id)
     attrs = if is_map(workloads), do: Map.put(attrs, :workloads, workloads), else: attrs
+    attrs = activate(attrs, fed, workloads, now)
 
     fed
     |> ClusterFederation.changeset(attrs)
@@ -419,6 +423,11 @@ defmodule Console.Federation do
       {:error, _} -> {:error, "failed to renew lease"}
     end
   end
+
+  # the first exchange which reports workloads is the operator starting to use the full federated experience
+  defp activate(attrs, %ClusterFederation{activated_at: nil}, %{} = workloads, now) when map_size(workloads) > 0,
+    do: Map.put(attrs, :activated_at, now)
+  defp activate(attrs, _, _, _), do: attrs
 
   defp lease(now) do
     %{

@@ -13,9 +13,10 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 )
 
-// initFederationTimeout bounds how long the operator waits to be admitted by the console at boot, which includes waiting
-// out another operator's lease when it can't be recovered any faster.
-const initFederationTimeout = 30 * time.Minute
+// initFederationTimeout bounds how long the operator waits to be admitted by the console at boot.  Past it the operator
+// carries on with its deploy token, as it did before federating, while it keeps trying in the background, so a console
+// which isn't ready for it yet doesn't crashloop an operator which was working.
+const initFederationTimeout = 2 * time.Minute
 
 // initFederationOrDie establishes the operator's federated identity with the console, the credential every other call to the
 // console is authenticated with.  The deploy token is only used to register.

@@ -86,7 +86,11 @@ type Operator struct {
 	syncMu sync.Mutex
 	st     *state
 
-	mu         sync.RWMutex
+	mu sync.RWMutex
+	// federated is whether the console has ever given the operator a federated token.  Until it has, the operator is
+	// part of a progressive rollout which hasn't reached it yet, see Token
+	federated  bool
+	lastTried  time.Time
 	token      string
 	renewAt    time.Time
 	expires    time.Time
@@ -104,8 +108,14 @@ func NewOperator(cfg OperatorConfig) *Operator {
 	}
 }
 
-// Start establishes the operator's identity and returns once it has a token, giving up after `timeout`, then keeps it
-// fresh until the context ends.
+// Start establishes the operator's identity, waiting up to `timeout` for the console to accept it, then keeps it fresh
+// until the context ends.
+//
+// Operators roll out progressively, and the console keeps an operator's deploy token working in full until the operator
+// has activated its federation (see Console.Federation.narrow/1).  So an operator which can't register in time, because
+// the console is older, a recovery is waiting for approval, or the console still holds a lease this operator has no
+// record of, doesn't exit: it carries on authenticating with its deploy token, exactly as before, and keeps trying to
+// register in the background.  Without a deploy token to fall back on it still gives up.
 func (o *Operator) Start(ctx context.Context, timeout time.Duration) error {
 	bootCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -115,9 +125,15 @@ func (o *Operator) Start(ctx context.Context, timeout time.Duration) error {
 		if err == nil {
 			break
 		}
+
 		klog.ErrorS(err, "could not establish federation with the console, retrying")
 		if !sleep(bootCtx, retryInterval) {
-			return fmt.Errorf("gave up establishing federation with the console: %w", err)
+			if o.cfg.DeployToken == "" || ctx.Err() != nil {
+				return fmt.Errorf("gave up establishing federation with the console: %w", err)
+			}
+
+			klog.InfoS("continuing with the deploy token while federation is established in the background", "reason", err.Error())
+			break
 		}
 	}
 
@@ -141,14 +157,35 @@ func (o *Operator) loop(ctx context.Context) {
 	}
 }
 
-// Token returns the operator's token for the console, refreshing it first if it is close to expiring.
+// Token returns the operator's token for the console, refreshing it first if it is close to expiring.  Before the console
+// has ever accepted the operator's federation it is the deploy token the operator was installed with, which is what it
+// authenticated with before federating.  Once it has, the deploy token is never used for the API again: a federated
+// operator whose token can't be renewed fails rather than sending a credential the console may have narrowed.
 func (o *Operator) Token(ctx context.Context) (string, error) {
 	o.mu.RLock()
-	token, renewAt := o.token, o.renewAt
+	token, renewAt, federated, lastTried := o.token, o.renewAt, o.federated, o.lastTried
 	o.mu.RUnlock()
 
 	if token != "" && o.now().Before(renewAt) {
 		return token, nil
+	}
+
+	if !federated && o.cfg.DeployToken != "" {
+		// not federated yet, which the loop keeps trying: a request isn't made to wait for, or to repeat, a registration
+		// which isn't going to succeed any faster for being asked again
+		if !lastTried.IsZero() && o.now().Sub(lastTried) < retryInterval {
+			return o.cfg.DeployToken, nil
+		}
+		if err := o.sync(ctx); err != nil {
+			return o.cfg.DeployToken, nil
+		}
+
+		o.mu.RLock()
+		defer o.mu.RUnlock()
+		if !o.federated {
+			return o.cfg.DeployToken, nil
+		}
+		return o.token, nil
 	}
 
 	if err := o.sync(ctx); err != nil {
@@ -171,6 +208,10 @@ func (o *Operator) Token(ctx context.Context) (string, error) {
 func (o *Operator) sync(ctx context.Context) error {
 	o.syncMu.Lock()
 	defer o.syncMu.Unlock()
+
+	o.mu.Lock()
+	o.lastTried = o.now()
+	o.mu.Unlock()
 
 	st, err := o.loadState(ctx)
 	if err != nil {
@@ -414,6 +455,7 @@ func (o *Operator) record(res *federationResponse) {
 
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	o.federated = true
 	o.token = res.AccessToken
 	o.expires = res.ExpiresAt
 	o.renewAt = now.Add(renewalPoint(res.ExpiresAt.Sub(now)))
