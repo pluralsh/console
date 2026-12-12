@@ -1,14 +1,18 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
+	"time"
 
 	"k8s.io/klog/v2"
 
 	"github.com/pluralsh/console/go/deployment-operator/cmd/harness/args"
 	"github.com/pluralsh/console/go/deployment-operator/internal/helpers"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/client"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/controller"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/environment"
 	internalerrors "github.com/pluralsh/console/go/deployment-operator/pkg/harness/errors"
@@ -22,21 +26,25 @@ import (
 func main() {
 	klog.V(log.LogLevelDefault).InfoS("starting harness", "version", environment.Version)
 
-	consoleClient := client.New(args.ConsoleUrl(), args.ConsoleToken())
+	// the run exchanges its projected service account token for the token it talks to the console with
+	run := federation.NewLeaf(args.ConsoleUrl(), federation.KindStackRun, args.StackRunID(), args.TokenFile())
+	consoleClient := client.NewWithSource(args.ConsoleUrl(), run)
 	fetchClient := helpers.Fetch(
-		helpers.FetchWithToken(args.ConsoleToken()),
+		helpers.FetchWithTokenSource(run),
 		helpers.FetchToDir(args.WorkingDir()),
 	)
+	proxy := startProxyOrDie(consoleClient, run)
 	ctx := signals.NewCancelableContext(
 		signals.SetupSignalHandler(signals.ExitCodeTerminated),
-		signals.NewConsoleSignal(consoleClient, args.StackRunID(), cancellationSocket()),
+		signals.NewConsoleSignal(consoleClient, args.StackRunID(), cancellationSocket(run)),
 	)
 
 	opts := []controller.Option{
 		controller.WithStackRun(args.StackRunID()),
 		controller.WithConsoleClient(consoleClient),
-		controller.WithConsoleToken(args.ConsoleToken()),
-		controller.WithConsoleURL(args.ConsoleUrl()),
+		controller.WithProxy(proxy),
+		controller.WithConsoleToken(federation.Placeholder),
+		controller.WithConsoleURL(proxy.Rewrite(args.ConsoleUrl())),
 		controller.WithFetchClient(fetchClient),
 		controller.WithWorkingDir(args.WorkingDir()),
 		controller.WithSinkOptions(
@@ -60,8 +68,8 @@ func main() {
 
 // cancellationSocket subscribes to the cluster's agent notifications so cancellation is pushed
 // rather than polled. A nil socket falls back to polling only.
-func cancellationSocket() websocket.Socket {
-	socket, err := websocket.NewClosed(args.StackRunID(), args.ConsoleUrl(), args.ConsoleToken())
+func cancellationSocket(tokens federation.TokenSource) websocket.Socket {
+	socket, err := websocket.NewClosedWithSource(args.StackRunID(), args.ConsoleUrl(), tokens)
 	if err != nil {
 		klog.ErrorS(err, "could not create console websocket, falling back to polling for cancellation")
 		return nil
@@ -92,4 +100,32 @@ func handleFatalError(err error) {
 
 	klog.ErrorS(err, "stack run failed")
 	os.Exit(signals.ExitCodeOther.Int())
+}
+
+// actorTokenTTL is how often the token the run's steps act with is fetched again, it is valid for much longer than that.
+const actorTokenTTL = 10 * time.Minute
+
+// startProxyOrDie starts the loopback proxy the run's tools reach the console through.  Their credentials are static for
+// the whole run, but the tokens a run holds are short lived, so the proxy supplies them: the run's own token for its
+// terraform state, and the token of the user the run acts as for everything its steps do.
+func startProxyOrDie(consoleClient client.Client, run federation.TokenSource) *federation.Proxy {
+	actor := federation.NewCachedSource(actorTokenTTL, func(context.Context) (string, error) {
+		stackRun, err := consoleClient.GetStackRunBase(args.StackRunID())
+		if err != nil {
+			return "", err
+		}
+		if stackRun.ConsoleToken == "" {
+			return "", fmt.Errorf("stack run has no actor to act as")
+		}
+		return stackRun.ConsoleToken, nil
+	})
+
+	proxy, err := federation.NewProxy(args.ConsoleUrl(), run, actor)
+	if err == nil {
+		err = proxy.Start(context.Background())
+	}
+	if err != nil {
+		handleFatalError(fmt.Errorf("could not start the console proxy: %w", err))
+	}
+	return proxy
 }

@@ -16,7 +16,9 @@ import (
 const (
 	defaultListenGracePeriod = 5 * time.Second
 
-	defaultAgentInfoCacheTTL         = 12 * time.Hour
+	// kept short because the cache is consulted before console: an expired or revoked token (the short lived tokens of
+	// federated workloads, see Console.Federation) keeps working at KAS until its entry ages out
+	defaultAgentInfoCacheTTL         = 5 * time.Minute
 	defaultAgentInfoCacheErrorTTL    = 1 * time.Minute
 	defaultAgentRedisConnInfoTTL     = 5 * time.Minute
 	defaultAgentRedisConnInfoRefresh = 4 * time.Minute

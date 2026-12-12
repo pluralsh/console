@@ -23,6 +23,7 @@ defmodule Console.Schema.Cluster do
     Workbench,
     CloudAddon,
     OperationalLayout,
+    ClusterFederation,
     DeprecatedCustomResource,
     NodeStatistic,
     ClusterUpgrade,
@@ -184,6 +185,7 @@ defmodule Console.Schema.Cluster do
     belongs_to :remediation_workbench, Workbench
 
     has_one :operational_layout, OperationalLayout, on_replace: :update
+    has_one :federation, ClusterFederation
 
     has_many :upgrade_insights, UpgradeInsight
     has_many :cloud_addons, CloudAddon

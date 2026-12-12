@@ -23,6 +23,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/internal/utils"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/common"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 )
 
 const (
@@ -94,14 +95,10 @@ func (r *DevboxRunnerReconciler) reconcileGateway(ctx context.Context, runner *v
 		return fmt.Errorf("reconciling gateway ServiceAccount: %w", err)
 	}
 
-	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: devboxGatewaySecretName, Namespace: ns}}
-	if _, err := controllerutil.CreateOrPatch(ctx, r.Client, secret, func() error {
-		secret.Labels = lo.Assign(secret.Labels, devboxGatewayLabels())
-		secret.Type = corev1.SecretTypeOpaque
-		secret.Data = map[string][]byte{"DEPLOY_TOKEN": []byte(r.Config.DeployToken)}
-		return r.ownGateway(runner, secret)
-	}); err != nil {
-		return fmt.Errorf("reconciling gateway Secret: %w", err)
+	// the gateway used to be handed the cluster's deploy token in a secret, it now authenticates with a projected
+	// service account token, so a leftover secret is removed
+	if err := r.Delete(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: devboxGatewaySecretName, Namespace: ns}}); client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("removing the gateway's deploy token secret: %w", err)
 	}
 
 	// Both Services select the gateway pods and exist before them: the servicedns signer issues the serving
@@ -142,11 +139,10 @@ func (r *DevboxRunnerReconciler) reconcileGateway(ctx context.Context, runner *v
 	// The serving names are hashed too, so pods re-request their certificate if a Service is renamed.
 	// CA checksum rolls the gateway when the private CA bundle rotates (subPath mounts do not hot-reload).
 	checksum, err := utils.HashObject(struct {
-		Token        string
 		Env          []corev1.EnvVar
 		ServingNames []string
 		CA           string
-	}{r.Config.DeployToken, env, []string{r.gatewayHost(devboxGatewayName), r.gatewayHost(devboxEgressAuthzName)}, caChecksum})
+	}{env, []string{r.gatewayHost(devboxGatewayName), r.gatewayHost(devboxEgressAuthzName)}, caChecksum})
 	if err != nil {
 		return err
 	}
@@ -255,9 +251,6 @@ func (r *DevboxRunnerReconciler) gatewayPodTemplate(checksum string, env []corev
 	env = append(slices.Clone(env),
 		corev1.EnvVar{Name: "POD_NAME", ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.name"}}},
 		corev1.EnvVar{Name: "POD_NAMESPACE", ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.namespace"}}},
-		corev1.EnvVar{Name: "DEPLOY_TOKEN", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
-			LocalObjectReference: corev1.LocalObjectReference{Name: devboxGatewaySecretName}, Key: "DEPLOY_TOKEN",
-		}}},
 	)
 	live := &metav1.LabelSelector{MatchLabels: map[string]string{podcertCanaryingLabel: "live"}}
 
@@ -327,6 +320,8 @@ func (r *DevboxRunnerReconciler) gatewayPodTemplate(checksum string, env []corev
 		},
 	}
 	common.ApplySpawnedCAToPodSpec(&tpl.Spec)
+	// the gateway proves who it is to the console with a projected service account token, see federation.LeafSource
+	applyWorkloadIdentity(&tpl.Spec, federation.KindDevboxGateway, "gateway")
 	return tpl
 }
 

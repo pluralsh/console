@@ -12,6 +12,7 @@ import (
 
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
 	"github.com/pluralsh/console/go/deployment-operator/internal/helpers"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	v1 "github.com/pluralsh/console/go/deployment-operator/pkg/harness/stackrun/v1"
 )
 
@@ -31,24 +32,32 @@ type client struct {
 	ctx            context.Context
 	consoleClient  console.ConsoleClient
 	url            string
-	token          string
+	tokens         federation.TokenSource
 	myClusterCache pollycache.Store[console.MyCluster]
 	// set once the console is found not to have the REST ingest endpoints
 	legacyIngest atomic.Bool
 }
 
 func (c *client) GetCredentials() (url, token string) {
-	return c.url, c.token
+	token, _ = c.tokens.Token(c.ctx)
+	return c.url, token
 }
 
+// New creates a client which authenticates with a static token, ie a deploy token.
 func New(url, token string) Client {
+	return NewWithSource(url, federation.StaticToken(token))
+}
+
+// NewWithSource creates a client which authenticates with the current token of a source, so tokens which are renewed
+// (see the federation package) never go stale.
+func NewWithSource(url string, tokens federation.TokenSource) Client {
 	client := &client{
 		consoleClient: console.New(&http.Client{
-			Transport: helpers.NewAuthorizationTokenTransport(token),
+			Transport: helpers.NewTokenSourceTransport(tokens),
 		}, url, nil, console.PersistedQueryInterceptor),
-		ctx:   context.Background(),
-		url:   url,
-		token: token,
+		ctx:    context.Background(),
+		url:    url,
+		tokens: tokens,
 	}
 
 	client.myClusterCache = pollycache.NewCache[console.MyCluster](

@@ -28,7 +28,6 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 			namespace      = "default"
 			runID          = "test-run-123"
 			consoleURL     = "https://console.plural.sh"
-			deployToken    = "test-token"
 			runtimeName    = "test-runtime"
 			runtimeID      = "runtime-123"
 			agentRunPrompt = "fix the bug in main.go"
@@ -139,7 +138,6 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    consoleURL,
-				DeployToken:   deployToken,
 			}
 
 			// First, set the ID on the AgentRun status
@@ -160,7 +158,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 
 			pluralSecret := &corev1.Secret{}
 			Expect(kClient.Get(ctx, types.NamespacedName{Name: pluralSecretName(runName), Namespace: runNamespacedName.Namespace}, pluralSecret)).NotTo(HaveOccurred())
-			Expect(string(pluralSecret.Data[EnvDeployToken])).Should(Equal(deployToken))
+			Expect(pluralSecret.Data).ShouldNot(HaveKey(EnvDeployToken))
 			Expect(string(pluralSecret.Data[EnvConsoleURL])).Should(Equal(consoleURL))
 
 			// Verify pod was created
@@ -210,7 +208,6 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    consoleURL,
-				DeployToken:   deployToken,
 			}
 
 			// Delete the AgentRun — with a finalizer, Kubernetes keeps the object in terminating
@@ -285,7 +282,6 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    consoleURL,
-				DeployToken:   deployToken,
 			}
 
 			// First reconcile to create pod and secret
@@ -376,7 +372,6 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    consoleURL,
-				DeployToken:   deployToken,
 			}
 
 			// First reconcile to create pod and secret
@@ -467,7 +462,6 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    consoleURL,
-				DeployToken:   deployToken,
 			}
 
 			// First reconcile to create pod and secret
@@ -564,7 +558,6 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    consoleURL,
-				DeployToken:   deployToken,
 			}
 
 			// First reconcile creates pod and secret.
@@ -644,7 +637,6 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    consoleURL,
-				DeployToken:   deployToken,
 			}
 
 			// First reconcile creates pod and secret.
@@ -710,8 +702,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 	Context("Secret reconciliation", func() {
 		It("should create secret data correctly", func() {
 			reconciler := &AgentRunReconciler{
-				ConsoleURL:  "https://console.test.com",
-				DeployToken: "test-token-123",
+				ConsoleURL: "https://console.test.com",
 			}
 			run := &v1alpha1.AgentRun{}
 			run.Status.ID = lo.ToPtr("run-456")
@@ -725,8 +716,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 
 		It("should verify secret data correctly", func() {
 			reconciler := &AgentRunReconciler{
-				ConsoleURL:  "https://console.test.com",
-				DeployToken: "test-token-123",
+				ConsoleURL: "https://console.test.com",
 			}
 			run := &v1alpha1.AgentRun{}
 			run.Status.ID = lo.ToPtr("run-789")
@@ -746,8 +736,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 
 		It("should include Claude config in secret data", func() {
 			reconciler := &AgentRunReconciler{
-				ConsoleURL:  "https://console.test.com",
-				DeployToken: "test-token-123",
+				ConsoleURL: "https://console.test.com",
 			}
 			run := &v1alpha1.AgentRun{}
 			run.Status.ID = lo.ToPtr("run-123")
@@ -769,8 +758,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 
 		It("should include OpenCode config in secret data", func() {
 			reconciler := &AgentRunReconciler{
-				ConsoleURL:  "https://console.test.com",
-				DeployToken: "test-token-123",
+				ConsoleURL: "https://console.test.com",
 			}
 			run := &v1alpha1.AgentRun{}
 			run.Status.ID = lo.ToPtr("run-123")
@@ -796,8 +784,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 
 		It("should include OpenCode openaiCompatible flag in secret data", func() {
 			reconciler := &AgentRunReconciler{
-				ConsoleURL:  "https://console.test.com",
-				DeployToken: "test-token-123",
+				ConsoleURL: "https://console.test.com",
 			}
 			run := &v1alpha1.AgentRun{}
 			run.Status.ID = lo.ToPtr("run-123")
@@ -820,8 +807,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 
 		It("should include Gemini config in secret data", func() {
 			reconciler := &AgentRunReconciler{
-				ConsoleURL:  "https://console.test.com",
-				DeployToken: "test-token-123",
+				ConsoleURL: "https://console.test.com",
 			}
 			run := &v1alpha1.AgentRun{}
 			run.Status.ID = lo.ToPtr("run-123")
@@ -840,8 +826,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 
 		It("should include Codex config in secret data", func() {
 			reconciler := &AgentRunReconciler{
-				ConsoleURL:  "https://console.test.com",
-				DeployToken: "test-token-123",
+				ConsoleURL: "https://console.test.com",
 			}
 			run := &v1alpha1.AgentRun{}
 			run.Status.ID = lo.ToPtr("run-123")
@@ -865,8 +850,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 
 		It("should include Pi method in secret data", func() {
 			reconciler := &AgentRunReconciler{
-				ConsoleURL:  "https://console.test.com",
-				DeployToken: "test-token-123",
+				ConsoleURL: "https://console.test.com",
 			}
 			run := &v1alpha1.AgentRun{}
 			run.Status.ID = lo.ToPtr("run-123")
@@ -886,8 +870,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 
 		It("should include extra MCP servers in secret data", func() {
 			reconciler := &AgentRunReconciler{
-				ConsoleURL:  "https://console.test.com",
-				DeployToken: "test-token-123",
+				ConsoleURL: "https://console.test.com",
 			}
 			run := &v1alpha1.AgentRun{}
 			run.Status.ID = lo.ToPtr("run-123")

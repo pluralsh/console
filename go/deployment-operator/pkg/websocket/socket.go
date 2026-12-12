@@ -14,6 +14,7 @@ import (
 	"github.com/samber/lo"
 	"k8s.io/klog/v2"
 
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/log"
 )
 
@@ -26,7 +27,7 @@ type Publisher interface {
 type socket struct {
 	clusterID    string
 	endpoint     *url.URL
-	deployToken  string
+	tokens       federation.TokenSource
 	publishers   cmap.ConcurrentMap[string, Publisher]
 	clientHandle atomic.Pointer[subscriptionHandle]
 	clientGen    atomic.Uint64
@@ -50,7 +51,7 @@ type Socket interface {
 }
 
 func New(clusterID, consoleURL, deployToken string) (Socket, error) {
-	s, err := newSocketFromConsoleURL(clusterID, consoleURL, deployToken, false)
+	s, err := newSocketFromConsoleURL(clusterID, consoleURL, federation.StaticToken(deployToken), false)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +66,12 @@ func New(clusterID, consoleURL, deployToken string) (Socket, error) {
 // NewClosed creates a socket that starts in closed state and does not open
 // a websocket connection until Join() is called.
 func NewClosed(clusterID, consoleURL, deployToken string) (Socket, error) {
-	s, err := newSocketFromConsoleURL(clusterID, consoleURL, deployToken, true)
+	return NewClosedWithSource(clusterID, consoleURL, federation.StaticToken(deployToken))
+}
+
+// NewClosedWithSource is NewClosed for credentials which are renewed, the current token is read on every (re)connect.
+func NewClosedWithSource(clusterID, consoleURL string, tokens federation.TokenSource) (Socket, error) {
+	s, err := newSocketFromConsoleURL(clusterID, consoleURL, tokens, true)
 	if err != nil {
 		return nil, err
 	}
@@ -73,21 +79,21 @@ func NewClosed(clusterID, consoleURL, deployToken string) (Socket, error) {
 	return s, nil
 }
 
-func newSocketFromConsoleURL(clusterID, consoleURL, deployToken string, closed bool) (*socket, error) {
+func newSocketFromConsoleURL(clusterID, consoleURL string, tokens federation.TokenSource, closed bool) (*socket, error) {
 	endpoint, err := gqlWSUri(consoleURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build graphql websocket URI: %w", err)
 	}
 
-	return newSocket(clusterID, endpoint, deployToken, closed), nil
+	return newSocket(clusterID, endpoint, tokens, closed), nil
 }
 
-func newSocket(clusterID string, endpoint *url.URL, deployToken string, closed bool) *socket {
+func newSocket(clusterID string, endpoint *url.URL, tokens federation.TokenSource, closed bool) *socket {
 	s := &socket{
-		clusterID:   clusterID,
-		endpoint:    endpoint,
-		deployToken: deployToken,
-		publishers:  cmap.New[Publisher](),
+		clusterID:  clusterID,
+		endpoint:   endpoint,
+		tokens:     tokens,
+		publishers: cmap.New[Publisher](),
 	}
 	s.subscribe = s.subscribeNotifications
 	s.closed.Store(closed)
@@ -142,7 +148,14 @@ func (s *socket) Join() error {
 	gen := s.clientGen.Add(1)
 	s.closed.Store(false)
 
-	client := s.newSubscriptionClient(gen)
+	token, err := s.tokens.Token(context.Background())
+	if err != nil {
+		s.joining.Store(false)
+		s.closed.Store(true)
+		return fmt.Errorf("could not get a console token: %w", err)
+	}
+
+	client := s.newSubscriptionClient(gen, token)
 
 	if err := s.subscribe(client, gen); err != nil {
 		s.joining.Store(false)
@@ -210,10 +223,10 @@ func (s *socket) runSubscriptionClient(ctx context.Context, gen uint64, handle *
 	}
 }
 
-func (s *socket) newSubscriptionClient(gen uint64) *graphql.SubscriptionClient {
+func (s *socket) newSubscriptionClient(gen uint64, token string) *graphql.SubscriptionClient {
 	return graphql.NewSubscriptionClient(s.endpoint.String()).
 		WithProtocol(graphql.GraphQLWS).
-		WithConnectionParams(map[string]any{"token": s.deployToken}).
+		WithConnectionParams(map[string]any{"token": token}).
 		WithRetryTimeout(0).
 		WithExitWhenNoSubscription(false).
 		WithSyncMode(true).

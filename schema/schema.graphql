@@ -1153,6 +1153,23 @@ type RootMutationType {
 
   registerGithubApp(name: String!, installationId: String!): ScmConnection
 
+  "removes a cluster's federation, which restores its full deploy token.  The way to recover a lost operator, or to roll one back to a build which doesn't federate"
+  unfederateCluster(id: ID!): Cluster
+
+  "applies a recovery of a cluster's federation which was waiting for approval"
+  approveClusterFederation(
+    "the cluster's id"
+    id: ID!
+  ): ClusterFederation
+
+  "sets whether a recovery of a cluster's federation is applied as it arrives, or waits for approval"
+  setClusterFederationRecovery(
+    "the cluster's id"
+    id: ID!
+
+    recovery: FederationRecovery!
+  ): ClusterFederation
+
   createCluster(attributes: ClusterAttributes!): Cluster
 
   updateCluster(id: ID!, attributes: ClusterUpdateAttributes!): Cluster
@@ -4169,6 +4186,9 @@ input AgentRuntimeAttributes {
 
   "default model override for runs on this runtime"
   model: WorkbenchJobModelAttributes
+
+  "the namespace the deployment operator runs this runtime's agent run pods in, reported by the operator so the console can verify their workload identity"
+  targetNamespace: String
 }
 
 input AgentBindingAttributes {
@@ -16535,9 +16555,47 @@ type ClusterRemediation {
 }
 
 "a representation of a cluster you can deploy to"
+enum FederationRecovery {
+  "a recovery by deploy token is applied as it arrives"
+  AUTO
+
+  "a recovery waits for an admin to approve it"
+  APPROVE
+}
+
+"The federated identity of a cluster's deployment operator, which authenticates with its service account tokens rather than a static deploy token"
+type ClusterFederation {
+  id: ID!
+
+  "bumped every time the keys the console trusts for this cluster change"
+  generation: Int!
+
+  "the service account of the operator"
+  operatorSub: String!
+
+  "the issuer of the cluster's service account tokens, informational"
+  issuer: String
+
+  "while the lease is live the deploy token can't replace the federation"
+  leaseExpiresAt: DateTime
+
+  "whether a recovery waits for approval"
+  recovery: FederationRecovery!
+
+  "whether a recovery is waiting for approval"
+  pendingRecovery: Boolean!
+
+  insertedAt: DateTime
+
+  updatedAt: DateTime
+}
+
 type Cluster {
   "internal id of this cluster"
   id: ID!
+
+  "the federated identity of this cluster's deployment operator, if it has federated"
+  federation: ClusterFederation
 
   "whether this is the management cluster itself"
   self: Boolean

@@ -8,12 +8,15 @@ defmodule Console.Federation.Identity do
   claims.  Names the console derives itself (stack and sentinel runs, the gateway) are inferred, while the one thing only
   the operator knows, the namespace its agent run pods go in, is reported by the operator on the runtime.
 
-  | kind             | service account       | pod                               | bound to                     |
-  |------------------|-----------------------|-----------------------------------|------------------------------|
-  | `stack-run`      | `plrl-stack-run`      | `stack-<run id>-*` (the job's)    | the run and its stack        |
-  | `sentinel-run`   | `plrl-sentinel-run`   | `sentinel-<job id>-*`             | the sentinel run job         |
-  | `agent-run`      | `plrl-agent-run`      | exactly the run id                | the run                      |
-  | `devbox-gateway` | `devbox-gateway`      | `devbox-gateway-*`                | the cluster                  |
+  | kind             | service account                          | pod                               | bound to                     |
+  |------------------|------------------------------------------|-----------------------------------|------------------------------|
+  | `stack-run`      | the job spec's, else `plrl-stack-run`    | `stack-<run id>-*` (the job's)    | the run and its stack        |
+  | `sentinel-run`   | the job spec's, else `plrl-sentinel-run` | `sentinel-<job id>-*`             | the sentinel run job         |
+  | `agent-run`      | `plrl-agent-run`                         | exactly the run id                | the run                      |
+  | `devbox-gateway` | `devbox-gateway`                         | `devbox-gateway-*`                | the cluster                  |
+
+  A stack or sentinel job spec can name a namespace and service account (for cloud workload identity, say), and the
+  operator's namespace and its default service account are used otherwise.
   """
   require Console.Schema.Stack
   require Console.Schema.SentinelRunJob
@@ -57,7 +60,8 @@ defmodule Console.Federation.Identity do
         kind: "stack-run",
         id: id,
         cluster_id: run.cluster_id,
-        service_account: "plrl-stack-run",
+        namespace: job_namespace(run.job_spec),
+        service_account: job_service_account(run.job_spec, "plrl-stack-run"),
         pod: {:prefix, "stack-#{id}-"},
         scopes: ["stack_run.write", "stack_run.state"],
         ids: [id, run.stack_id]
@@ -74,7 +78,8 @@ defmodule Console.Federation.Identity do
         kind: "sentinel-run",
         id: id,
         cluster_id: job.cluster_id,
-        service_account: "plrl-sentinel-run",
+        namespace: job_namespace(job.job),
+        service_account: job_service_account(job.job, "plrl-sentinel-run"),
         pod: {:prefix, "sentinel-#{id}-"},
         scopes: ["sentinel_run_job.write"],
         ids: [id]
@@ -121,6 +126,14 @@ defmodule Console.Federation.Identity do
   end
 
   def resolve(kind, _), do: {:error, "unknown workload kind #{kind}"}
+
+  # runs which let users shape their job (see `Console.Schema.Gates.JobSpec`) may pick the namespace and service account
+  # their pod runs as, which is the identity its token has
+  defp job_namespace(%{namespace: ns}) when is_binary(ns) and ns != "", do: ns
+  defp job_namespace(_), do: nil
+
+  defp job_service_account(%{service_account: sa}, _) when is_binary(sa) and sa != "", do: sa
+  defp job_service_account(_, default), do: default
 
   defp preload_runtime(nil), do: nil
   defp preload_runtime(run), do: Repo.preload(run, [:runtime])

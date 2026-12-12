@@ -75,6 +75,17 @@ defmodule Console.FederationScopingTest do
       assert denied?(gql(q, p, %{"id" => other.id}))
     end
 
+    test "can fetch the creds its steps act with", %{principal: p, run: run} do
+      user = insert(:user)
+      {:ok, _} = run |> Ecto.Changeset.change(actor_id: user.id) |> Console.Repo.update()
+
+      assert {:ok, %{data: %{"stackRun" => %{"pluralCreds" => %{"token" => token}}}} = res} =
+               gql("query($id: ID!) { stackRun(id: $id) { pluralCreds { token url } } }", p, %{"id" => run.id})
+      refute res[:errors]
+      assert {:ok, actor, _} = Console.Guardian.resource_from_token(token)
+      assert actor.id == user.id
+    end
+
     test "fail closed on fields nobody scoped for them", %{principal: p} do
       assert denied?(gql("{ clusterStackRuns(first: 5) { edges { node { id } } } }", p))
       assert denied?(gql("{ myCluster { id } }", p))

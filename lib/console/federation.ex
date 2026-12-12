@@ -216,6 +216,20 @@ defmodule Console.Federation do
   end
 
   @doc """
+  Sets whether a recovery (the deploy token replacing a federation whose lease has lapsed) is applied as it arrives, or
+  waits for an admin to approve it.
+  """
+  @spec set_recovery(binary, ClusterFederation.Recovery.t, User.t) :: {:ok, ClusterFederation.t} | error
+  def set_recovery(cluster_id, recovery, %User{} = user) when recovery in [:auto, :approve] do
+    with {:ok, _} <- allow(Repo.get!(Cluster, cluster_id), user, :write),
+         %ClusterFederation{} = fed <- get(cluster_id) || {:error, "cluster is not federated"} do
+      fed
+      |> ClusterFederation.changeset(%{recovery: recovery})
+      |> Repo.update()
+    end
+  end
+
+  @doc """
   Removes a cluster's federation, restoring its full deploy token.  The recovery path for a lost operator and the way to
   roll an operator back to a build that doesn't federate.
   """

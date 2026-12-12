@@ -8,6 +8,7 @@ import (
 	console "github.com/pluralsh/console/go/client"
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/common"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/polly/algorithms"
 	"github.com/samber/lo"
 	batchv1 "k8s.io/api/batch/v1"
@@ -78,6 +79,9 @@ func (r *SentinelRunJobReconciler) reconcileRunJob(ctx context.Context, srj *v1a
 		if err := common.EnsureSpawnedCAConfigMap(ctx, r.Client, srj.Namespace); err != nil {
 			return nil, fmt.Errorf("failed to ensure spawned CA configmap: %w", err)
 		}
+		if err := ensureWorkloadServiceAccount(ctx, r.Client, federation.KindSentinelRun, srj.Namespace, &job.Spec.Template.Spec); err != nil {
+			return nil, fmt.Errorf("failed to ensure service account: %w", err)
+		}
 		if err := r.Create(ctx, job); err != nil {
 			return nil, err
 		}
@@ -121,6 +125,9 @@ func (r *SentinelRunJobReconciler) GenerateRunJob(run *console.SentinelRunJobFra
 	}
 
 	jobSpec.Template.Spec.Volumes = r.ensureDefaultVolumes(jobSpec.Template.Spec.Volumes)
+
+	// the run proves who it is to the console with a projected service account token, see federation.LeafSource
+	applyWorkloadIdentity(&jobSpec.Template.Spec, federation.KindSentinelRun, defaultJobContainer)
 
 	jobSpec.Template.Spec.SecurityContext = r.ensureDefaultPodSecurityContext(jobSpec.Template.Spec.SecurityContext)
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pluralsh/console/go/deployment-operator/internal/helpers"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/probe"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 )
 
 // DevboxConsoleClient is the console API the DevboxRunner controller uses. It is kept narrow and local so
@@ -28,15 +29,15 @@ type DevboxConsoleClient interface {
 var ErrDevboxSnapshotsRemain = errors.New("devbox snapshots remain")
 
 // GraphQLDevboxConsoleClient implements DevboxConsoleClient with the generated go/client operations,
-// authenticated with the cluster deploy token.
+// authenticated as the operator.
 type GraphQLDevboxConsoleClient struct {
 	client console.ConsoleClient
 }
 
 var _ DevboxConsoleClient = &GraphQLDevboxConsoleClient{}
 
-func NewGraphQLDevboxConsoleClient(consoleURL, deployToken string) *GraphQLDevboxConsoleClient {
-	httpClient := &http.Client{Transport: helpers.NewAuthorizationTokenTransport(deployToken)}
+func NewGraphQLDevboxConsoleClient(consoleURL string, tokens federation.TokenSource) *GraphQLDevboxConsoleClient {
+	httpClient := &http.Client{Transport: helpers.NewTokenSourceTransport(tokens)}
 	return &GraphQLDevboxConsoleClient{
 		client: console.NewClient(httpClient, consoleURL, nil, console.PersistedQueryInterceptor, console.NewErrorInterceptor()),
 	}

@@ -81,7 +81,7 @@ func TestDevboxConfigDefaults(t *testing.T) {
 	t.Setenv("IMAGE_TAG", "0.12.0")
 	t.Setenv("DEVBOXES_ENABLED", "true")
 	t.Setenv("DEVBOX_GATEWAY_SA_ANNOTATIONS", "eks.amazonaws.com/role-arn=arn:aws:iam::1:role/gw, iam.gke.io/gcp-service-account=gw@p.iam.gserviceaccount.com")
-	cfg := LoadDevboxConfig("plrl-deploy-operator", "https://console.example.com/ext/gql", "token", "cid")
+	cfg := LoadDevboxConfig("plrl-deploy-operator", "https://console.example.com/ext/gql", "cid")
 
 	g.Expect(cfg.Enabled).To(BeTrue())
 	g.Expect(cfg.DevboxImage()).To(Equal("ghcr.io/pluralsh/devbox-fat:0.12.0"))

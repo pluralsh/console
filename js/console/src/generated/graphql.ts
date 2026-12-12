@@ -869,6 +869,8 @@ export type AgentRuntimeAttributes = {
   name: Scalars['String']['input'];
   /** the name of the scm connection to use for this runtime */
   scmConnection?: InputMaybe<Scalars['String']['input']>;
+  /** the namespace the deployment operator runs this runtime's agent run pods in, reported by the operator so the console can verify their workload identity */
+  targetNamespace?: InputMaybe<Scalars['String']['input']>;
   /** the type of this runtime */
   type: AgentRuntimeType;
 };
@@ -2611,7 +2613,6 @@ export type CloudSettingsAttributes = {
   gcp?: InputMaybe<GcpCloudAttributes>;
 };
 
-/** a representation of a cluster you can deploy to */
 export type Cluster = {
   __typename?: 'Cluster';
   /** The helm values for the agent installation */
@@ -2663,6 +2664,8 @@ export type Cluster = {
   editable?: Maybe<Scalars['Boolean']['output']>;
   /** information about the extended support status of this cluster */
   extendedSupport?: Maybe<ExtendedSupportInfo>;
+  /** the federated identity of this cluster's deployment operator, if it has federated */
+  federation?: Maybe<ClusterFederation>;
   /** a short, unique human readable name used to identify this cluster and does not necessarily map to the cloud resource name */
   handle?: Maybe<Scalars['String']['output']>;
   /** The health score of the cluster */
@@ -2784,7 +2787,6 @@ export type Cluster = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterAlertsArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   before?: InputMaybe<Scalars['String']['input']>;
@@ -2793,7 +2795,6 @@ export type ClusterAlertsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterAuditLogsArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   before?: InputMaybe<Scalars['String']['input']>;
@@ -2802,7 +2803,6 @@ export type ClusterAuditLogsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterClusterMetricsArgs = {
   start?: InputMaybe<Scalars['DateTime']['input']>;
   step?: InputMaybe<Scalars['String']['input']>;
@@ -2810,7 +2810,6 @@ export type ClusterClusterMetricsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterClusterNodeMetricsArgs = {
   node: Scalars['String']['input'];
   start?: InputMaybe<Scalars['DateTime']['input']>;
@@ -2819,7 +2818,6 @@ export type ClusterClusterNodeMetricsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterClusterUsageMetricsArgs = {
   groupBy?: InputMaybe<ClusterMetricsGrouping>;
   start?: InputMaybe<Scalars['DateTime']['input']>;
@@ -2828,7 +2826,6 @@ export type ClusterClusterUsageMetricsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterComponentMetricsArgs = {
   group: Scalars['String']['input'];
   kind: Scalars['String']['input'];
@@ -2841,7 +2838,6 @@ export type ClusterComponentMetricsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterDeprecatedCrdsArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   before?: InputMaybe<Scalars['String']['input']>;
@@ -2851,13 +2847,11 @@ export type ClusterDeprecatedCrdsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterHeatMapArgs = {
   flavor?: InputMaybe<HeatMapFlavor>;
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterLogsArgs = {
   end?: InputMaybe<Scalars['Long']['input']>;
   limit: Scalars['Int']['input'];
@@ -2866,14 +2860,12 @@ export type ClusterLogsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterNetworkGraphArgs = {
   namespace?: InputMaybe<Scalars['String']['input']>;
   time?: InputMaybe<Scalars['DateTime']['input']>;
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterNodeUsageMetricsArgs = {
   groupBy?: InputMaybe<NodeMetricsGrouping>;
   node: Scalars['String']['input'];
@@ -2883,7 +2875,6 @@ export type ClusterNodeUsageMetricsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterPolicyConstraintsArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   before?: InputMaybe<Scalars['String']['input']>;
@@ -2897,7 +2888,6 @@ export type ClusterPolicyConstraintsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterRevisionsArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   before?: InputMaybe<Scalars['String']['input']>;
@@ -2906,7 +2896,6 @@ export type ClusterRevisionsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterViolationStatisticsArgs = {
   field: ConstraintViolationField;
 };
@@ -3049,6 +3038,26 @@ export type ClusterEdge = {
   __typename?: 'ClusterEdge';
   cursor?: Maybe<Scalars['String']['output']>;
   node?: Maybe<Cluster>;
+};
+
+/** The federated identity of a cluster's deployment operator, which authenticates with its service account tokens rather than a static deploy token */
+export type ClusterFederation = {
+  __typename?: 'ClusterFederation';
+  /** bumped every time the keys the console trusts for this cluster change */
+  generation: Scalars['Int']['output'];
+  id: Scalars['ID']['output'];
+  insertedAt?: Maybe<Scalars['DateTime']['output']>;
+  /** the issuer of the cluster's service account tokens, informational */
+  issuer?: Maybe<Scalars['String']['output']>;
+  /** while the lease is live the deploy token can't replace the federation */
+  leaseExpiresAt?: Maybe<Scalars['DateTime']['output']>;
+  /** the service account of the operator */
+  operatorSub: Scalars['String']['output'];
+  /** whether a recovery is waiting for approval */
+  pendingRecovery: Scalars['Boolean']['output'];
+  /** whether a recovery waits for approval */
+  recovery: FederationRecovery;
+  updatedAt?: Maybe<Scalars['DateTime']['output']>;
 };
 
 export type ClusterInfo = {
@@ -4666,6 +4675,8 @@ export type DeploymentSettings = {
   readBindings?: Maybe<Array<Maybe<PolicyBinding>>>;
   /** whether the byok cluster has been brought under self-management */
   selfManaged?: Maybe<Scalars['Boolean']['output']>;
+  /** configuration for exporting audit events to SIEM providers */
+  siem?: Maybe<SiemSettings>;
   /** smtp server configuration for email notifications */
   smtp?: Maybe<SmtpSettings>;
   /** global settings for stack configuration */
@@ -4697,6 +4708,8 @@ export type DeploymentSettingsAttributes = {
   /** connection details for a prometheus instance to use */
   prometheusConnection?: InputMaybe<HttpConnectionAttributes>;
   readBindings?: InputMaybe<Array<InputMaybe<PolicyBindingAttributes>>>;
+  /** configuration for exporting audit events to SIEM providers */
+  siem?: InputMaybe<SiemSettingsAttributes>;
   /** configuration for smtp message delivery */
   smtp?: InputMaybe<SmtpSettingsAttributes>;
   /** global configuration for stack execution */
@@ -6185,6 +6198,14 @@ export type FederatedCredentialAttributes = {
   scopes?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
   userId: Scalars['ID']['input'];
 };
+
+/** a representation of a cluster you can deploy to */
+export enum FederationRecovery {
+  /** a recovery waits for an admin to approve it */
+  Approve = 'APPROVE',
+  /** a recovery by deploy token is applied as it arrives */
+  Auto = 'AUTO'
+}
 
 export type Flow = {
   __typename?: 'Flow';
@@ -11676,6 +11697,8 @@ export type RootMutationType = {
   aiFixPr?: Maybe<PullRequest>;
   applyScalingRecommendation?: Maybe<PullRequest>;
   approveAgentRun?: Maybe<AgentRun>;
+  /** applies a recovery of a cluster's federation which was waiting for approval */
+  approveClusterFederation?: Maybe<ClusterFederation>;
   /** approves an approval pipeline gate */
   approveGate?: Maybe<PipelineGate>;
   approveStackRun?: Maybe<StackRun>;
@@ -11974,6 +11997,8 @@ export type RootMutationType = {
   selfManage?: Maybe<ServiceDeployment>;
   /** This deprecates the `createServiceAccountToken` field, allowing for more options, like refreshing the token. */
   serviceAccountAccessToken?: Maybe<AccessToken>;
+  /** sets whether a recovery of a cluster's federation is applied as it arrives, or waits for approval */
+  setClusterFederationRecovery?: Maybe<ClusterFederation>;
   /** Sets whether new instances bill a provider's agent to your subscription by default */
   setDefaultAgentBilling?: Maybe<AgentCredential>;
   /** Switches one agent of your instance between the AI proxy and your subscription */
@@ -11996,6 +12021,8 @@ export type RootMutationType = {
   threadPr?: Maybe<Chat>;
   /** start a new run from the newest sha in the stack's run history */
   triggerRun?: Maybe<StackRun>;
+  /** removes a cluster's federation, which restores its full deploy token.  The way to recover a lost operator, or to roll one back to a build which doesn't federate */
+  unfederateCluster?: Maybe<Cluster>;
   updateAgentMessage?: Maybe<AgentMessage>;
   updateAgentRun?: Maybe<AgentRun>;
   updateAgentRunAnalysis?: Maybe<AgentRun>;
@@ -12157,6 +12184,11 @@ export type RootMutationTypeApplyScalingRecommendationArgs = {
 
 
 export type RootMutationTypeApproveAgentRunArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type RootMutationTypeApproveClusterFederationArgs = {
   id: Scalars['ID']['input'];
 };
 
@@ -13429,6 +13461,12 @@ export type RootMutationTypeServiceAccountAccessTokenArgs = {
 };
 
 
+export type RootMutationTypeSetClusterFederationRecoveryArgs = {
+  id: Scalars['ID']['input'];
+  recovery: FederationRecovery;
+};
+
+
 export type RootMutationTypeSetDefaultAgentBillingArgs = {
   enabled: Scalars['Boolean']['input'];
   provider: AgentCredentialProvider;
@@ -13511,6 +13549,11 @@ export type RootMutationTypeThreadPrArgs = {
 
 
 export type RootMutationTypeTriggerRunArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type RootMutationTypeUnfederateClusterArgs = {
   id: Scalars['ID']['input'];
 };
 
@@ -16429,6 +16472,8 @@ export type Sentinel = {
   description?: Maybe<Scalars['String']['output']>;
   /** the git location for rules files from the associated repository */
   git?: Maybe<GitRef>;
+  /** whether this sentinel may target clusters outside of its project, otherwise it's confined to the clusters of its own project */
+  global?: Maybe<Scalars['Boolean']['output']>;
   /** the id of the sentinel */
   id: Scalars['String']['output'];
   insertedAt?: Maybe<Scalars['DateTime']['output']>;
@@ -16466,6 +16511,8 @@ export type SentinelAttributes = {
   description?: InputMaybe<Scalars['String']['input']>;
   /** the git repository to use for this sentinel */
   git?: InputMaybe<GitRefAttributes>;
+  /** whether this sentinel may target clusters outside of its project, which requires global write access to create or change */
+  global?: InputMaybe<Scalars['Boolean']['input']>;
   /** the name of the sentinel */
   name?: InputMaybe<Scalars['String']['input']>;
   /** the project to use for this sentinel */
@@ -16953,7 +17000,7 @@ export type SentinelRunJobUpdateAttributes = {
 };
 
 export type SentinelRunOverrides = {
-  /** the tags to apply to the sentinel run integration test cases */
+  /** extra tags the clusters an integration test runs on must have. These can only narrow the clusters a sentinel targets, so one that conflicts with a tag the test already has is rejected */
   tags?: InputMaybe<Scalars['Json']['input']>;
 };
 
@@ -17612,6 +17659,45 @@ export type SharedSecretAttributes = {
   secret: Scalars['String']['input'];
 };
 
+export enum SiemProvider {
+  Splunk = 'SPLUNK'
+}
+
+/** Settings for exporting audit events to external SIEM providers */
+export type SiemSettings = {
+  __typename?: 'SiemSettings';
+  enabled?: Maybe<Scalars['Boolean']['output']>;
+  sinks?: Maybe<Array<Maybe<SiemSink>>>;
+};
+
+export type SiemSettingsAttributes = {
+  /** whether audit events are exported to the configured sinks */
+  enabled?: InputMaybe<Scalars['Boolean']['input']>;
+  /** the destinations audit events are exported to.  This replaces the existing list, so omit it (or pass an empty list) to remove every sink */
+  sinks?: InputMaybe<Array<InputMaybe<SiemSinkAttributes>>>;
+};
+
+/** A SIEM destination audit events are exported to */
+export type SiemSink = {
+  __typename?: 'SiemSink';
+  enabled?: Maybe<Scalars['Boolean']['output']>;
+  id: Scalars['ID']['output'];
+  name: Scalars['String']['output'];
+  provider: SiemProvider;
+  splunk?: Maybe<SplunkSink>;
+};
+
+export type SiemSinkAttributes = {
+  /** whether to export to this sink, defaults to true */
+  enabled?: InputMaybe<Scalars['Boolean']['input']>;
+  /** a unique name for this sink */
+  name: Scalars['String']['input'];
+  /** the SIEM provider this sink delivers to */
+  provider: SiemProvider;
+  /** configuration for a splunk http event collector, required for the splunk provider */
+  splunk?: InputMaybe<SplunkSinkAttributes>;
+};
+
 export type SinkConfiguration = {
   __typename?: 'SinkConfiguration';
   id: Scalars['ID']['output'];
@@ -17667,6 +17753,31 @@ export enum SortDirection {
   Asc = 'ASC',
   Desc = 'DESC'
 }
+
+/** A splunk http event collector, its token is write-only */
+export type SplunkSink = {
+  __typename?: 'SplunkSink';
+  endpoint: Scalars['String']['output'];
+  host?: Maybe<Scalars['String']['output']>;
+  index?: Maybe<Scalars['String']['output']>;
+  source?: Maybe<Scalars['String']['output']>;
+  sourceType?: Maybe<Scalars['String']['output']>;
+};
+
+export type SplunkSinkAttributes = {
+  /** the base url of the HEC endpoint, eg https://splunk.example.com:8088 */
+  endpoint: Scalars['String']['input'];
+  /** the host to attribute events to */
+  host?: InputMaybe<Scalars['String']['input']>;
+  /** the splunk index to write events to, defaults to the token's default index */
+  index?: InputMaybe<Scalars['String']['input']>;
+  /** the event source, defaults to plural */
+  source?: InputMaybe<Scalars['String']['input']>;
+  /** the event source type, defaults to plural:audit */
+  sourceType?: InputMaybe<Scalars['String']['input']>;
+  /** the HEC token events are authenticated with */
+  token: Scalars['String']['input'];
+};
 
 export enum SplunkTokenType {
   Bearer = 'BEARER',

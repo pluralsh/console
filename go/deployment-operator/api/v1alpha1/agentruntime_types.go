@@ -1090,6 +1090,10 @@ func (in *AgentRuntime) Attributes() console.AgentRuntimeAttributes {
 	if model := in.modelAttributes(); model != nil {
 		attrs.Model = model
 	}
+	// the console can't see the namespace the runtime's pods run in, and needs it to verify their identity
+	if len(in.Spec.TargetNamespace) > 0 {
+		attrs.TargetNamespace = lo.ToPtr(in.Spec.TargetNamespace)
+	}
 
 	return attrs
 }

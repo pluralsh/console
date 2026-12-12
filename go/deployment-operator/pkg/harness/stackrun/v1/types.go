@@ -113,6 +113,45 @@ func (in *StackRun) FromStackRunBaseFragment(fragment *gqlclient.StackRunBaseFra
 	return run
 }
 
+// Endpoint is a loopback proxy to the console, see federation.Proxy.
+type Endpoint interface {
+	Rewrite(rawURL string) string
+}
+
+// UseProxy points the run's tools at a proxy which supplies their credentials, in place of the tokens they were given,
+// which are short lived and renewed by the proxy.  Everything the tools were told about the console is rewritten.
+func (in *StackRun) UseProxy(proxy Endpoint, placeholder string) {
+	in.ConsoleToken = placeholder
+	in.ConsoleURL = proxy.Rewrite(in.ConsoleURL)
+
+	if in.Creds != nil {
+		creds := *in.Creds
+		creds.Token = lo.ToPtr(placeholder)
+		if creds.URL != nil {
+			creds.URL = lo.ToPtr(proxy.Rewrite(*creds.URL))
+		}
+		in.Creds = &creds
+	}
+
+	if in.StateUrls != nil && in.StateUrls.Terraform != nil {
+		urls := *in.StateUrls.Terraform
+		urls.Address = rewritePtr(proxy, urls.Address)
+		urls.Lock = rewritePtr(proxy, urls.Lock)
+		urls.Unlock = rewritePtr(proxy, urls.Unlock)
+
+		state := *in.StateUrls
+		state.Terraform = &urls
+		in.StateUrls = &state
+	}
+}
+
+func rewritePtr(proxy Endpoint, raw *string) *string {
+	if raw == nil {
+		return nil
+	}
+	return lo.ToPtr(proxy.Rewrite(*raw))
+}
+
 // Env parses the StackRun.Environment as a list of strings.
 // Each entry is of the form "key=value". Automatically adds Plural env vars if creds were configured.
 func (in *StackRun) Env() []string {

@@ -463,3 +463,100 @@ func TestLeafSourceFailsWithoutAServiceAccountToken(t *testing.T) {
 	_, err := src.Token(context.Background())
 	assert.Error(t, err)
 }
+
+func TestProxySwapsInCurrentTokens(t *testing.T) {
+	type seen struct{ path, auth string }
+	got := make(chan seen, 4)
+	console := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- seen{r.URL.Path, r.Header.Get("Authorization")}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer console.Close()
+
+	counter := 0
+	run := TokenFunc(func(context.Context) (string, error) { return "run-token", nil })
+	actor := TokenFunc(func(context.Context) (string, error) { counter++; return "actor-" + string(rune('0'+counter)), nil })
+
+	proxy, err := NewProxy(console.URL, run, actor)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, proxy.Start(ctx))
+
+	do := func(method, path string, mod func(*http.Request)) seen {
+		req, _ := http.NewRequest(method, proxy.URL()+path, nil)
+		req.Header.Set("Authorization", "Token "+Placeholder)
+		if mod != nil {
+			mod(req)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		resp.Body.Close()
+		require.Equal(t, 200, resp.StatusCode)
+		return <-got
+	}
+
+	assert.Equal(t, seen{"/ext/gql", "Token actor-1"}, do("POST", "/ext/gql", nil))
+	assert.Equal(t, seen{"/ext/gql", "Token actor-2"}, do("POST", "/ext/gql", nil), "every request gets a current token")
+	assert.Equal(t, seen{"/ext/v1/states/terraform/s", "Token run-token"}, do("GET", "/ext/v1/states/terraform/s", nil), "state is the run's own")
+
+	basic := do("GET", "/ext/v1/states/terraform/s", func(r *http.Request) { r.SetBasicAuth("harness", Placeholder) })
+	req, _ := http.NewRequest("GET", "/", nil)
+	req.Header.Set("Authorization", basic.auth)
+	user, pass, ok := req.BasicAuth()
+	assert.True(t, ok)
+	assert.Equal(t, "harness", user)
+	assert.Equal(t, "run-token", pass)
+
+	assert.Equal(t, seen{"/gql", "Bearer actor-3"}, do("POST", "/gql", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+Placeholder) }))
+}
+
+func TestProxyRefusesWhenItHasNoToken(t *testing.T) {
+	console := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("request should never have reached the console")
+	}))
+	defer console.Close()
+
+	failing := TokenFunc(func(context.Context) (string, error) { return "", assert.AnError })
+	proxy, err := NewProxy(console.URL, failing, nil)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, proxy.Start(ctx))
+
+	resp, err := http.Get(proxy.URL() + "/ext/gql")
+	require.NoError(t, err)
+	resp.Body.Close()
+	assert.Equal(t, http.StatusBadGateway, resp.StatusCode)
+}
+
+func TestProxyRewritesConsoleURLsOnly(t *testing.T) {
+	proxy, err := NewProxy("https://console.example.com/ext/gql", StaticToken("t"), nil)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, proxy.Start(ctx))
+
+	assert.Equal(t, proxy.URL()+"/ext/v1/states/terraform/abc", proxy.Rewrite("https://console.example.com/ext/v1/states/terraform/abc"))
+	assert.Equal(t, "https://other.example.com/x", proxy.Rewrite("https://other.example.com/x"))
+}
+
+func TestCachedSourceRefreshesOnItsInterval(t *testing.T) {
+	now := time.Now()
+	calls := 0
+	src := &cachedSource{ttl: 10 * time.Minute, now: func() time.Time { return now }, fetch: func(context.Context) (string, error) {
+		calls++
+		return "t", nil
+	}}
+
+	for i := 0; i < 3; i++ {
+		_, err := src.Token(context.Background())
+		require.NoError(t, err)
+	}
+	assert.Equal(t, 1, calls)
+
+	now = now.Add(11 * time.Minute)
+	_, err := src.Token(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 2, calls)
+}
