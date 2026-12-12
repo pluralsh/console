@@ -30,6 +30,9 @@ var (
 		"The console token to auth to console api with. Can also be set via CONSOLE_TOKEN environment variable.")
 	argConsoleInsecureSkipTLSVerify = flag.Bool("console-insecure-skip-tls-verify", false,
 		"Skip verification of the Console TLS certificate.")
+	argAllowCrossNamespaceSecrets = flag.Bool("allow-cross-namespace-secrets", utils.GetEnv("ALLOW_CROSS_NAMESPACE_SECRETS", "") == "true",
+		"Allow resources to reference secrets in other namespaces. Off by default, so a controller shared between "+
+			"namespaces can't be used to read another namespace's secrets. Can also be set via ALLOW_CROSS_NAMESPACE_SECRETS=true.")
 	argMetricsBindAddress = flag.String("metrics-bind-address", defaultMetricsAddr,
 		"The address the metric endpoint binds to.")
 	argHealthProbeBindAddress = flag.String("health-probe-bind-address", defaultHealthProbeAddr,
@@ -119,6 +122,10 @@ func ConsoleToken() string {
 
 func ConsoleInsecureSkipTLSVerify() bool {
 	return *argConsoleInsecureSkipTLSVerify
+}
+
+func AllowCrossNamespaceSecrets() bool {
+	return *argAllowCrossNamespaceSecrets
 }
 
 func MetricsBindAddress() string {

@@ -128,7 +128,10 @@ func (r *ServiceContextReconciler) sync(ctx context.Context, sc *v1alpha1.Servic
 	// Merge secret data if specified
 	if sc.Spec.SecretRef != nil {
 		secret := &corev1.Secret{}
-		namespace := sc.Spec.SecretRef.Namespace
+		namespace, err := utils.ResolveSecretNamespace(sc.Spec.SecretRef, sc.GetNamespace(), "spec.secretRef")
+		if err != nil {
+			return nil, err
+		}
 		if namespace == "" {
 			namespace = sc.GetNamespace()
 		}

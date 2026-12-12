@@ -219,6 +219,7 @@ type ServiceTemplate struct {
 	// ConfigurationRef references a Kubernetes Secret containing service-specific configuration.
 	// This secret should contain key-value pairs that will be made available
 	// to the service for runtime configuration and secrets management.
+	// The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets.
 	// +kubebuilder:validation:Optional
 	ConfigurationRef *corev1.SecretReference `json:"configurationRef,omitempty"`
 

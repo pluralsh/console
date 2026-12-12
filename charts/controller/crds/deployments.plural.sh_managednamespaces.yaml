@@ -192,6 +192,7 @@ spec:
                       ConfigurationRef references a Kubernetes Secret containing service-specific configuration.
                       This secret should contain key-value pairs that will be made available
                       to the service for runtime configuration and secrets management.
+                      The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets.
                     properties:
                       name:
                         description: name is unique within a namespace to reference
@@ -438,6 +439,7 @@ spec:
                           ValuesFrom is a reference to a Kubernetes Secret containing Helm values.
                           It will consider any key with YAML data as a values file and merge them iteratively.
                           This allows you to store Helm values in a secret and reference them here.
+                          The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets.
                         properties:
                           name:
                             description: name is unique within a namespace to reference
