@@ -10,6 +10,13 @@ defmodule ConsoleWeb.Router do
     plug ConsoleWeb.Plugs.AbsintheContext
   end
 
+  pipeline :federation_rate_limit do
+    plug Hammer.Plug, [
+      rate_limit: &Console.federation_rate_limit/0,
+      by: {:conn, &Console.federation_rate_limit_key/1}
+    ]
+  end
+
   pipeline :tarball_rate_limit do
     plug Hammer.Plug, [
       rate_limit: &Console.tarball_rate_limit/0,
@@ -19,6 +26,10 @@ defmodule ConsoleWeb.Router do
 
   pipeline :graphql_multipart_spec do
     plug ConsoleWeb.Plugs.GraphQLMultipartSpec
+  end
+
+  pipeline :workload_documents do
+    plug ConsoleWeb.Plugs.WorkloadDocuments
   end
 
   pipeline :openapi do
@@ -73,6 +84,14 @@ defmodule ConsoleWeb.Router do
       forward "/workbench", Plugs.WorkbenchMCP
     end
 
+    ## federation: these authenticate with service account tokens themselves
+    scope "/v1", ConsoleWeb do
+      pipe_through [:api, :federation_rate_limit]
+
+      post "/federation/exchange", FederationController, :exchange
+      post "/exchange/:kind", FederationController, :exchange_workload
+    end
+
     ## unauthenticated routes
     scope "/" do
       pipe_through [:api]
@@ -107,7 +126,7 @@ defmodule ConsoleWeb.Router do
       pipe_through [:auth]
 
       scope "/" do
-        pipe_through [:graphql_multipart_spec]
+        pipe_through [:graphql_multipart_spec, :workload_documents]
 
         forward "/gql", Console.ExternalGraphQl.Plug,
           schema: Console.ExternalGraphQl,
@@ -116,6 +135,12 @@ defmodule ConsoleWeb.Router do
           analyze_complexity: true,
           max_complexity: 650,
           token_limit: 5_000
+      end
+
+      scope "/v1", ConsoleWeb do
+        pipe_through [:federation_rate_limit]
+
+        post "/federation/bootstrap", FederationController, :bootstrap
       end
 
       scope "/v1", ConsoleWeb do
@@ -300,7 +325,8 @@ defmodule ConsoleWeb.Router do
     end
 
     scope "/" do
-      pipe_through [:graphql_multipart_spec]
+      # a scoped workload's token resolves to its cluster on every route, so it's held to its documents here too
+      pipe_through [:graphql_multipart_spec, :workload_documents]
 
       forward "/gql", Absinthe.Plug,
         schema: Console.GraphQl,

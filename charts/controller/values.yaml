@@ -15,6 +15,15 @@ console:
     enabled: false
 fullnameOverride: console-operator
 
+# authenticate as console@plural.sh with the controller's projected service account token, which the console exchanges after
+# verifying it against the management cluster's own keys.  The static token below is only used when this is disabled.
+federation:
+  enabled: true
+
+# the console user the controller acts as.  With federation the console only exchanges the controller's token for this user
+# if it was told the same (the console chart passes controller.impersonateUser through to it)
+impersonateUser: console@plural.sh
+
 tokenSecretRef:
   create: false
   name: console-auth-token

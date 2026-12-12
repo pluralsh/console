@@ -9,6 +9,7 @@ import (
 
 	console "github.com/pluralsh/console/go/client"
 
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/log"
 )
 
@@ -22,7 +23,12 @@ type StatusSocket interface {
 // NewAgentRunStatus creates a closed socket that, once joined, subscribes to agentRunDelta for
 // runID and hands every pushed status to onStatus.
 func NewAgentRunStatus(runID, consoleURL, deployToken string, onStatus func(*console.AgentRunStatusFragment)) (StatusSocket, error) {
-	s, err := newSocketFromConsoleURL(runID, consoleURL, deployToken, true)
+	return NewAgentRunStatusWithSource(runID, consoleURL, federation.StaticToken(deployToken), onStatus)
+}
+
+// NewAgentRunStatusWithSource is NewAgentRunStatus for credentials which are renewed.
+func NewAgentRunStatusWithSource(runID, consoleURL string, tokens federation.TokenSource, onStatus func(*console.AgentRunStatusFragment)) (StatusSocket, error) {
+	s, err := newSocketFromConsoleURL(runID, consoleURL, tokens, true)
 	if err != nil {
 		return nil, err
 	}

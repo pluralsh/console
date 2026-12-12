@@ -16,7 +16,7 @@ import (
 
 func TestResolveDefaults(t *testing.T) {
 	t.Setenv("CONSOLE_URL", "https://console.example.com/ext/gql/")
-	t.Setenv("DEPLOY_TOKEN", "tok")
+	t.Setenv("CLUSTER_ID", "cid")
 	t.Setenv("POD_NAMESPACE", "plrl")
 	t.Setenv("DEVBOX_KAS_URL", "")
 	o := register(flag.NewFlagSet("t", flag.ContinueOnError))
@@ -54,7 +54,7 @@ func TestResolveDefaults(t *testing.T) {
 
 func TestEgressSPIFFEIDFollowsSubstrateNamespace(t *testing.T) {
 	t.Setenv("CONSOLE_URL", "https://console.example.com")
-	t.Setenv("DEPLOY_TOKEN", "tok")
+	t.Setenv("CLUSTER_ID", "cid")
 	t.Setenv("DEVBOX_SUBSTRATE_NAMESPACE", "substrate")
 	o := register(flag.NewFlagSet("t", flag.ContinueOnError))
 	if err := o.resolve(); err != nil {
@@ -95,11 +95,11 @@ func TestMissingServingNames(t *testing.T) {
 	}
 }
 
-func TestResolveRequiresToken(t *testing.T) {
+func TestResolveRequiresClusterID(t *testing.T) {
 	t.Setenv("CONSOLE_URL", "https://console.example.com")
-	t.Setenv("DEPLOY_TOKEN", "")
+	t.Setenv("CLUSTER_ID", "")
 	o := register(flag.NewFlagSet("t", flag.ContinueOnError))
 	if err := o.resolve(); err == nil {
-		t.Fatal("missing DEPLOY_TOKEN accepted")
+		t.Fatal("missing CLUSTER_ID accepted")
 	}
 }

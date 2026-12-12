@@ -58,7 +58,6 @@ type StackRunJobReconciler struct {
 	Scheme        *runtime.Scheme
 	ConsoleClient client.Client
 	ConsoleURL    string
-	DeployToken   string
 }
 
 // Reconcile StackRun's Job ensure that Console stays in sync with Kubernetes cluster.

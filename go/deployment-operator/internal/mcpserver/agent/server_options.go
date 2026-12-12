@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/internal/mcpserver/agent/openaiproxy"
 	"github.com/pluralsh/console/go/deployment-operator/internal/mcpserver/agent/tool"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/common"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/websocket"
 )
 
@@ -103,7 +105,7 @@ const (
 func WithRunEvents(consoleURL string, token func() string, agentRunID string) Option {
 	return func(s *Server) {
 		runEvents := newRunEvents()
-		socket, err := websocket.NewAgentRunStatus(agentRunID, consoleURL, token(), runEvents.publish)
+		socket, err := websocket.NewAgentRunStatusWithSource(agentRunID, consoleURL, federation.TokenFunc(func(context.Context) (string, error) { return token(), nil }), runEvents.publish)
 		if err != nil {
 			klog.ErrorS(err, "could not configure console websocket, the harness will only poll for agent run changes")
 			return

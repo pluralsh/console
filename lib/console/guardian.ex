@@ -16,6 +16,8 @@ defmodule Console.Guardian do
     do: {:ok, "devbox_instance:#{id}"}
   def subject_for_token(%Devbox{id: id}, _claims),
     do: {:ok, "devbox:#{id}"}
+  def subject_for_token(%Console.Federation.Workload{kind: kind, run_id: id}, _claims),
+    do: {:ok, "workload:#{kind}:#{id}"}
   def subject_for_token(_, _), do: {:error, :invalid_argument}
 
   def build_claims(%{} = claims, %User{} = user, _) do
@@ -42,6 +44,9 @@ defmodule Console.Guardian do
 
   # never a console login: devbox tokens are only accepted, for their scopes, by `Console.Devboxes.Credentials.verify/2`
   def resource_from_claims(%{"typ" => "devbox"}), do: {:error, :invalid_token}
+
+  # nor are workload tokens, which are only accepted by `Console.Federation.Workload.principal/1`
+  def resource_from_claims(%{"typ" => "workload"}), do: {:error, :invalid_token}
 
   def resource_from_claims(%{"sub" => "user:" <> id} = claims) do
     case possibly_cached(id, claims) do

@@ -22,13 +22,16 @@ import (
 )
 
 const (
-	EnvDeployToken        = "DEPLOY_TOKEN"
-	EnvDatadogEnabled     = "DATADOG_ENABLED"
-	EnvDatadogHost        = "DATADOG_HOST"
-	EnvDatadogEnvironment = "DATADOG_ENV"
-	EnvPyroscopeEnabled   = "PYROSCOPE_ENABLED"
-	EnvProfilerEnabled    = "PROFILER_ENABLED"
-	EnvLocal              = "LOCAL"
+	federationTokenFile = "/var/run/secrets/plural/federation/token"
+
+	EnvDeployToken         = "DEPLOY_TOKEN"
+	EnvFederationTokenFile = "FEDERATION_TOKEN_FILE"
+	EnvDatadogEnabled      = "DATADOG_ENABLED"
+	EnvDatadogHost         = "DATADOG_HOST"
+	EnvDatadogEnvironment  = "DATADOG_ENV"
+	EnvPyroscopeEnabled    = "PYROSCOPE_ENABLED"
+	EnvProfilerEnabled     = "PROFILER_ENABLED"
+	EnvLocal               = "LOCAL"
 
 	defaultProbeAddress   = ":9001"
 	defaultMetricsAddress = ":8000"
@@ -149,6 +152,7 @@ var (
 	argClusterId                       = flag.String("cluster-id", "", "The ID of the cluster being connected to.")
 	argConsoleUrl                      = flag.String("console-url", "", "The URL of the console api to fetch services from.")
 	argDeployToken                     = flag.String("deploy-token", helpers.GetEnv(EnvDeployToken, ""), "The deploy token to auth to Console API with.")
+	argFederationTokenFile             = flag.String("federation-token-file", helpers.GetEnv(EnvFederationTokenFile, federationTokenFile), "The projected service account token, minted for the plural-federation audience, the operator proves its identity to the Console API with.")
 	argProbeAddr                       = flag.String("health-probe-bind-address", defaultProbeAddress, "The address the probe endpoint binds to.")
 	argMetricsAddr                     = flag.String("metrics-bind-address", defaultMetricsAddress, "The address the metric endpoint binds to.")
 	argProcessingTimeout               = flag.String("processing-timeout", defaultProcessingTimeout, "Maximum amount of time to spend trying to process queue item.")
@@ -278,10 +282,16 @@ func ConsoleDNS() string {
 	return u.Hostname()
 }
 
+// DeployToken is the cluster's deploy token.  The operator only presents it to register with the Console API, or to
+// recover its registration, everything else is authenticated by its federated identity, see federation.Operator.
 func DeployToken() string {
 	ensureOrDie("deploy-token", argDeployToken)
 
 	return *argDeployToken
+}
+
+func FederationTokenFile() string {
+	return *argFederationTokenFile
 }
 
 func ProbeAddr() string {

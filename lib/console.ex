@@ -52,6 +52,9 @@ defmodule Console do
   def rate_limit(), do: {"global", :timer.seconds(1), Console.conf(:qps)}
   def tarball_rate_limit(), do: {"tarball", :timer.seconds(1), Console.conf(:tarball_qps, 100)}
   def tarball_rate_limit_key(_conn), do: "global"
+  # the federation endpoints are open to the internet and authenticate themselves, so they're limited per caller
+  def federation_rate_limit(), do: {"federation", :timer.seconds(1), Console.conf(:federation_qps, 20)}
+  def federation_rate_limit_key(%Plug.Conn{remote_ip: ip}), do: "federation:#{:inet.ntoa(ip)}"
 
   def provider(), do: Console.conf(:provider)
 
@@ -136,12 +139,26 @@ defmodule Console do
 
   @chars String.codepoints("abcdefghijklmnopqrstuvwxyz0123456789")
 
-  def authed_user("deploy-" <> _ = deploy), do: Console.Deployments.Clusters.get_by_deploy_token(deploy)
+  def authed_user("deploy-" <> _ = deploy) do
+    with %Console.Schema.Cluster{} = cluster <- Console.Deployments.Clusters.get_by_deploy_token(deploy),
+      do: Console.Federation.narrow(cluster)
+  end
   def authed_user("console-" <> _ = access), do: Console.Services.Users.get_by_token(access)
   def authed_user("plrl-edge" <> _ = bootstrap), do: Console.Services.Users.get_by_bootstrap_token(bootstrap)
   def authed_user(jwt) do
-    case Console.Guardian.resource_from_token(jwt) do
-      {:ok, user, _} -> user
+    case Console.Federation.Workload.workload_token?(jwt) do
+      true -> workload_cluster(jwt)
+      false ->
+        case Console.Guardian.resource_from_token(jwt) do
+          {:ok, user, _} -> user
+          _ -> :error
+        end
+    end
+  end
+
+  defp workload_cluster(jwt) do
+    case Console.Federation.Workload.principal(jwt) do
+      {:ok, cluster} -> cluster
       _ -> :error
     end
   end

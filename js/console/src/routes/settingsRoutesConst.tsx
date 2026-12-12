@@ -108,6 +108,11 @@ export const PROJECT_SETTINGS_REL_PATH = 'projects' as const
 export const PROJECT_SETTINGS_ABS_PATH =
   `${SETTINGS_ABS_PATH}/${PROJECT_SETTINGS_REL_PATH}` as const
 
+// security
+export const SECURITY_SETTINGS_REL_PATH = 'security' as const
+export const SECURITY_SETTINGS_ABS_PATH =
+  `${SETTINGS_ABS_PATH}/${SECURITY_SETTINGS_REL_PATH}` as const
+
 // audit
 export const AUDITS_REL_PATH = 'audits' as const
 export const AUDITS_ABS_PATH =

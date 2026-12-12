@@ -421,6 +421,27 @@ if is_set("CONSOLE_AI_DEFAULTS") do
   end)
 end
 
+# how long a cluster's deploy token keeps working in full after its operator first federates, so runs started by an older
+# operator can finish, see Console.Federation.narrow/1
+if is_set("FEDERATION_NARROW_GRACE") do
+  config :console, :federation_narrow_grace, String.to_integer(get_env("FEDERATION_NARROW_GRACE"))
+end
+
+# the user the console controller acts as, its --impersonate-user
+if is_set("MGMT_CONTROLLER_USER") do
+  config :console, :mgmt_controller_user, get_env("MGMT_CONTROLLER_USER")
+end
+
+# the service account the console controller of the management cluster runs as, which authenticates as console@plural.sh
+# with its service account token, see Console.Federation.Mgmt
+cond do
+  is_set("MGMT_CONTROLLER_SUBJECT") ->
+    config :console, :mgmt_controller_subject, get_env("MGMT_CONTROLLER_SUBJECT")
+  is_set("CONSOLE_CONTROLLER_SERVICE_ACCOUNT") ->
+    config :console, :mgmt_controller_subject, "system:serviceaccount:#{get_env("NAMESPACE")}:#{get_env("CONSOLE_CONTROLLER_SERVICE_ACCOUNT")}"
+  true -> :ok
+end
+
 if is_set("KAS_SERVICE") do
   config :console, :kas_service, get_env("KAS_SERVICE")
 else

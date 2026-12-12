@@ -2043,6 +2043,16 @@ spec:
                 - name
                 - namespace
                 type: object
+              security:
+                description: Security settings hardening how users and machines authenticate
+                  to the console
+                properties:
+                  prohibitStaticTokens:
+                    description: |-
+                      ProhibitStaticTokens refuses api requests to create static access tokens, leaving federated identities
+                      (federated credentials, and the service account tokens of deployment operators and their workloads) as the way in.
+                    type: boolean
+                type: object
               siem:
                 description: SIEM settings for exporting audit events to external
                   SIEM providers

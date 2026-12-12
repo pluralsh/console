@@ -153,10 +153,22 @@
 
   object :public_deployment_subscriptions do
     field :deploy_agent_notification, :deploy_agent_notification do
+      # the workloads which listen for their runs' notifications, what they receive is filtered to their own below
+      middleware Scope, api: ~w(stack_run.write sentinel_run_job.write agent_run.write)
+
       config fn
         _, %{context: %{cluster: %Console.Schema.Cluster{id: cid}}} ->
           {:ok, topic: "deploy_agent_notifications:#{cid}"}
         _, _ -> {:error, "unauthorized"}
+      end
+
+      resolve fn
+        notification, _, %{context: %{cluster: cluster}} ->
+          case Console.Federation.Workload.notification_allowed?(cluster, notification) do
+            true -> {:ok, notification}
+            false -> {:ok, nil}
+          end
+        notification, _, _ -> {:ok, notification}
       end
     end
   end

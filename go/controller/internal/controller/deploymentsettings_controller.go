@@ -160,6 +160,7 @@ func (r *DeploymentSettingsReconciler) genDeploymentSettingsAttr(ctx context.Con
 		MgmtRepo: settings.Spec.ManagementRepo,
 		Cost:     settings.Spec.Cost.Attributes(),
 		Metrics:  settings.Spec.Metrics.Attributes(),
+		Security: settings.Spec.Security.Attributes(),
 	}
 
 	helmValues, templateable, err := agentHelmValuesAttributes(settings.Spec)

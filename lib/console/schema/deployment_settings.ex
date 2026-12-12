@@ -413,6 +413,11 @@ defmodule Console.Schema.DeploymentSettings do
     embeds_one :loki_connection, Connection, on_replace: :update
     embeds_one :siem, Siem, on_replace: :update
 
+    embeds_one :security, Security, on_replace: :update do
+      # refuses api requests to create static access tokens, federated identities are the way in
+      field :prohibit_static_tokens, :boolean, default: false
+    end
+
     embeds_one :stacks, Stacks, on_replace: :update do
       embeds_one :job_spec, JobSpec, on_replace: :update
       field :connection_id, :binary_id
@@ -631,6 +636,7 @@ defmodule Console.Schema.DeploymentSettings do
     |> cast_embed(:metrics, with: &metrics_changeset/2)
     |> cast_embed(:logging, with: &logging_changeset/2)
     |> cast_embed(:siem, with: &siem_changeset/2)
+    |> cast_embed(:security, with: &security_changeset/2)
     |> change_markers(agent_helm_values: :helm_changed, agent_version: :version_changed)
     |> put_new_change(:write_policy_id, &Ecto.UUID.generate/0)
     |> put_new_change(:read_policy_id, &Ecto.UUID.generate/0)
@@ -639,6 +645,8 @@ defmodule Console.Schema.DeploymentSettings do
   end
 
   defp siem_changeset(model, attrs), do: Siem.changeset(model, Siem.replace_sinks(attrs))
+
+  defp security_changeset(model, attrs), do: cast(model, attrs, ~w(prohibit_static_tokens)a)
 
   defp stacks_changeset(model, attrs) do
     model

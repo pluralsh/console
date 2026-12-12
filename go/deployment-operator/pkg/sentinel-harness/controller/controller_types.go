@@ -6,6 +6,7 @@ import (
 	"github.com/pluralsh/console/go/client"
 
 	console "github.com/pluralsh/console/go/deployment-operator/pkg/client"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 )
 
 type Controller interface {
@@ -24,8 +25,8 @@ type sentinelRunController struct {
 
 	outputFormat string
 
-	// consoleToken
-	consoleToken string
+	// tokens authenticates the fetch of the run's tests
+	tokens federation.TokenSource
 
 	timeoutDuration string
 

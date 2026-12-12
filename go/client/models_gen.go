@@ -718,6 +718,10 @@ type AgentRuntimeAttributes struct {
 	ScmConnection *string `json:"scmConnection,omitempty"`
 	// default model override for runs on this runtime
 	Model *WorkbenchJobModelAttributes `json:"model,omitempty"`
+	// the service account this runtime's agent run pods run as when its pod template chooses one, reported by the operator so the console can verify their workload identity
+	TargetServiceAccount *string `json:"targetServiceAccount,omitempty"`
+	// the namespace the deployment operator runs this runtime's agent run pods in, reported by the operator so the console can verify their workload identity
+	TargetNamespace *string `json:"targetNamespace,omitempty"`
 }
 
 type AgentRuntimeConnection struct {
@@ -2165,10 +2169,11 @@ type CloudSettingsAttributes struct {
 	Azure *AzureCloudAttributes `json:"azure,omitempty"`
 }
 
-// a representation of a cluster you can deploy to
 type Cluster struct {
 	// internal id of this cluster
 	ID string `json:"id"`
+	// the federated identity of this cluster's deployment operator, if it has federated
+	Federation *ClusterFederation `json:"federation,omitempty"`
 	// whether this is the management cluster itself
 	Self *bool `json:"self,omitempty"`
 	// human readable name of this cluster, will also translate to cloud k8s name
@@ -2453,6 +2458,25 @@ type ClusterDelta struct {
 type ClusterEdge struct {
 	Node   *Cluster `json:"node,omitempty"`
 	Cursor *string  `json:"cursor,omitempty"`
+}
+
+// The federated identity of a cluster's deployment operator, which authenticates with its service account tokens rather than a static deploy token
+type ClusterFederation struct {
+	ID string `json:"id"`
+	// bumped every time the keys the console trusts for this cluster change
+	Generation int64 `json:"generation"`
+	// the service account of the operator
+	OperatorSub string `json:"operatorSub"`
+	// the issuer of the cluster's service account tokens, informational
+	Issuer *string `json:"issuer,omitempty"`
+	// while the lease is live the deploy token can't replace the federation
+	LeaseExpiresAt *string `json:"leaseExpiresAt,omitempty"`
+	// whether a recovery waits for approval
+	Recovery FederationRecovery `json:"recovery"`
+	// whether a recovery is waiting for approval
+	PendingRecovery bool    `json:"pendingRecovery"`
+	InsertedAt      *string `json:"insertedAt,omitempty"`
+	UpdatedAt       *string `json:"updatedAt,omitempty"`
 }
 
 type ClusterInfo struct {
@@ -3803,6 +3827,8 @@ type DeploymentSettings struct {
 	Cost *CostSettings `json:"cost,omitempty"`
 	// configuration for exporting audit events to SIEM providers
 	Siem *SiemSettings `json:"siem,omitempty"`
+	// settings hardening how users and machines authenticate
+	Security *SecuritySettings `json:"security,omitempty"`
 	// settings for connections to log aggregation datastores
 	Logging *LoggingSettings `json:"logging,omitempty"`
 	// settings for OpenTelemetry metrics export
@@ -3848,8 +3874,10 @@ type DeploymentSettingsAttributes struct {
 	LokiConnection *HTTPConnectionAttributes  `json:"lokiConnection,omitempty"`
 	Logging        *LoggingSettingsAttributes `json:"logging,omitempty"`
 	// configuration for exporting audit events to SIEM providers
-	Siem     *SiemSettingsAttributes `json:"siem,omitempty"`
-	MgmtRepo *string                 `json:"mgmtRepo,omitempty"`
+	Siem *SiemSettingsAttributes `json:"siem,omitempty"`
+	// settings hardening how users and machines authenticate
+	Security *SecuritySettingsAttributes `json:"security,omitempty"`
+	MgmtRepo *string                     `json:"mgmtRepo,omitempty"`
 	// configuration for smtp message delivery
 	SMTP *SMTPSettingsAttributes `json:"smtp,omitempty"`
 	// configuration for LLM provider clients
@@ -5040,9 +5068,13 @@ type FederatedCredential struct {
 	Aud        *string        `json:"aud,omitempty"`
 	ClaimsLike map[string]any `json:"claimsLike,omitempty"`
 	Scopes     []*string      `json:"scopes,omitempty"`
-	User       *User          `json:"user,omitempty"`
-	InsertedAt *string        `json:"insertedAt,omitempty"`
-	UpdatedAt  *string        `json:"updatedAt,omitempty"`
+	// whether this is the credential the management cluster's console controller authenticates with
+	Mgmt *bool `json:"mgmt,omitempty"`
+	// where the keys verifying this credential's tokens come from
+	JwksSource *string `json:"jwksSource,omitempty"`
+	User       *User   `json:"user,omitempty"`
+	InsertedAt *string `json:"insertedAt,omitempty"`
+	UpdatedAt  *string `json:"updatedAt,omitempty"`
 }
 
 // A federated credential is a way to authenticate users from an external identity provider
@@ -5053,6 +5085,10 @@ type FederatedCredentialAttributes struct {
 	ClaimsLike *string   `json:"claimsLike,omitempty"`
 	Scopes     []*string `json:"scopes,omitempty"`
 	UserID     string    `json:"userId"`
+	// where the keys verifying this credential's tokens come from, the issuer's discovery document by default
+	JwksSource *FederatedJwksSource `json:"jwksSource,omitempty"`
+	// the public keys to verify tokens with when jwks_source is STATIC, for issuers with no discovery document the console can reach
+	Jwks []map[string]any `json:"jwks,omitempty"`
 }
 
 type Flow struct {
@@ -9875,6 +9911,17 @@ type Secret struct {
 	Data     map[string]any `json:"data"`
 }
 
+// Settings for exporting audit events to external SIEM providers
+type SecuritySettings struct {
+	// whether api requests to create static access tokens are refused
+	ProhibitStaticTokens *bool `json:"prohibitStaticTokens,omitempty"`
+}
+
+type SecuritySettingsAttributes struct {
+	// refuse api requests to create static access tokens, leaving federated identities as the way in
+	ProhibitStaticTokens *bool `json:"prohibitStaticTokens,omitempty"`
+}
+
 type Sentinel struct {
 	// the id of the sentinel
 	ID string `json:"id"`
@@ -10853,7 +10900,6 @@ type SharedSecretAttributes struct {
 	NotificationBindings []*PolicyBindingAttributes `json:"notificationBindings,omitempty"`
 }
 
-// Settings for exporting audit events to external SIEM providers
 type SiemSettings struct {
 	Enabled *bool       `json:"enabled,omitempty"`
 	Sinks   []*SiemSink `json:"sinks,omitempty"`
@@ -11698,6 +11744,11 @@ type TerragruntConfigurationAttributes struct {
 	ApproveEmpty *bool `json:"approveEmpty,omitempty"`
 	// whether to run terragrunt across every unit under the stack folder
 	RunAll *bool `json:"runAll,omitempty"`
+}
+
+type TokenWipe struct {
+	// how many access tokens were deleted
+	Deleted int64 `json:"deleted"`
 }
 
 type ToolConfigAttributes struct {
@@ -18724,6 +18775,121 @@ func (e *EvidenceType) UnmarshalJSON(b []byte) error {
 }
 
 func (e EvidenceType) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type FederatedJwksSource string
+
+const (
+	// read from the issuer's openid discovery document
+	FederatedJwksSourceDiscovery FederatedJwksSource = "DISCOVERY"
+	// the keys set on the credential
+	FederatedJwksSourceStatic FederatedJwksSource = "STATIC"
+)
+
+var AllFederatedJwksSource = []FederatedJwksSource{
+	FederatedJwksSourceDiscovery,
+	FederatedJwksSourceStatic,
+}
+
+func (e FederatedJwksSource) IsValid() bool {
+	switch e {
+	case FederatedJwksSourceDiscovery, FederatedJwksSourceStatic:
+		return true
+	}
+	return false
+}
+
+func (e FederatedJwksSource) String() string {
+	return string(e)
+}
+
+func (e *FederatedJwksSource) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = FederatedJwksSource(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid FederatedJwksSource", str)
+	}
+	return nil
+}
+
+func (e FederatedJwksSource) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *FederatedJwksSource) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e FederatedJwksSource) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// a representation of a cluster you can deploy to
+type FederationRecovery string
+
+const (
+	// a recovery by deploy token is applied as it arrives
+	FederationRecoveryAuto FederationRecovery = "AUTO"
+	// a recovery waits for an admin to approve it
+	FederationRecoveryApprove FederationRecovery = "APPROVE"
+)
+
+var AllFederationRecovery = []FederationRecovery{
+	FederationRecoveryAuto,
+	FederationRecoveryApprove,
+}
+
+func (e FederationRecovery) IsValid() bool {
+	switch e {
+	case FederationRecoveryAuto, FederationRecoveryApprove:
+		return true
+	}
+	return false
+}
+
+func (e FederationRecovery) String() string {
+	return string(e)
+}
+
+func (e *FederationRecovery) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = FederationRecovery(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid FederationRecovery", str)
+	}
+	return nil
+}
+
+func (e FederationRecovery) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *FederationRecovery) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e FederationRecovery) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

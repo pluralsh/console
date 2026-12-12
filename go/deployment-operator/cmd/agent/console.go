@@ -17,6 +17,7 @@ import (
 	consolectrl "github.com/pluralsh/console/go/deployment-operator/pkg/controller"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/controller/stacks"
 	v1 "github.com/pluralsh/console/go/deployment-operator/pkg/controller/v1"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/streamline"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/streamline/store"
 
@@ -29,15 +30,15 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/controller/service"
 )
 
-func initConsoleManagerOrDie() *consolectrl.Manager {
+func initConsoleManagerOrDie(tokens federation.TokenSource) *consolectrl.Manager {
 	mgr, err := consolectrl.NewControllerManager(
 		consolectrl.WithMaxConcurrentReconciles(args.MaxConcurrentReconciles()),
 		consolectrl.WithCacheSyncTimeout(args.ProcessingTimeout()),
 		consolectrl.WithPollInterval(args.PollInterval()),
 		consolectrl.WithJitter(args.PollJitter()),
 		consolectrl.WithRecoverPanic(true),
-		consolectrl.WithConsoleClientArgs(args.ConsoleUrl(), args.DeployToken()),
-		consolectrl.WithSocketArgs(args.ClusterId(), args.ConsoleUrl(), args.DeployToken()),
+		consolectrl.WithConsoleClientSource(args.ConsoleUrl(), tokens),
+		consolectrl.WithSocketSource(args.ClusterId(), args.ConsoleUrl(), tokens),
 	)
 	if err != nil {
 		setupLog.Error(err, "unable to create manager")
@@ -110,7 +111,7 @@ func registerConsoleReconcilersOrDie(
 			os.Exit(1)
 		}
 
-		r := stacks.NewStackReconciler(consoleClient, k8sClient, scheme, args.ControllerCacheTTL(), args.StackPollInterval(), namespace, args.ConsoleUrl(), args.DeployToken())
+		r := stacks.NewStackReconciler(consoleClient, k8sClient, scheme, args.ControllerCacheTTL(), args.StackPollInterval(), namespace, args.ConsoleUrl())
 		return r, nil
 	})
 
@@ -120,7 +121,7 @@ func registerConsoleReconcilersOrDie(
 			setupLog.Error(err, "unable to get operator namespace")
 			os.Exit(1)
 		}
-		r := sentinel.NewSentinelReconciler(namespaceCache, consoleClient, k8sClient, scheme, args.ControllerCacheTTL(), args.SentinelPollInterval(), namespace, args.ConsoleUrl(), args.DeployToken())
+		r := sentinel.NewSentinelReconciler(namespaceCache, consoleClient, k8sClient, scheme, args.ControllerCacheTTL(), args.SentinelPollInterval(), namespace, args.ConsoleUrl())
 		return r, nil
 	})
 }

@@ -27,6 +27,21 @@ export type Scalars = {
   Yaml: { input: unknown; output: unknown; }
 };
 
+export type AccessTokenScope = {
+  __typename?: 'AccessTokenScope';
+  api?: Maybe<Scalars['String']['output']>;
+};
+
+/** an api scope an access token can be restricted to */
+export enum AccessTokenScopeApi {
+  /** only the apis a console needs to provision a cloud instance and ping it (account, console instances, cluster pings, ai usage) */
+  ClusterPing = 'CLUSTER_PING'
+}
+
+export type AccessTokenScopeAttributes = {
+  api: AccessTokenScopeApi;
+};
+
 export type Account = {
   __typename?: 'Account';
   availableFeatures?: Maybe<PlanFeatures>;
@@ -35,8 +50,16 @@ export type Account = {
   billingCustomerId?: Maybe<Scalars['String']['output']>;
   clusterCount?: Maybe<Scalars['String']['output']>;
   consumerEmailDomains?: Maybe<Array<Maybe<Scalars['String']['output']>>>;
+  /** when this account's ai usage was cut off: after exhausting its trial usage without enabling billing, or as soon as it went delinquent */
+  cutoffAt?: Maybe<Scalars['DateTime']['output']>;
   delinquentAt?: Maybe<Scalars['DateTime']['output']>;
   domainMappings?: Maybe<Array<Maybe<DomainMapping>>>;
+  /** whether only users with an email on one of this account's verified domains can log in, enforced while the account has a verified sso-enabled domain mapping */
+  enforceDomainMappings?: Maybe<Scalars['Boolean']['output']>;
+  /** whether users who do not log in through an sso domain mapping must log in with google */
+  enforceGoogleAuth?: Maybe<Scalars['Boolean']['output']>;
+  /** whether every user must register an mfa device before using the api */
+  enforceMfa?: Maybe<Scalars['Boolean']['output']>;
   grandfatheredUntil?: Maybe<Scalars['DateTime']['output']>;
   icon?: Maybe<Scalars['String']['output']>;
   id: Scalars['ID']['output'];
@@ -62,6 +85,12 @@ export type AccountPaymentMethodsArgs = {
 export type AccountAttributes = {
   billingAddress?: InputMaybe<AddressAttributes>;
   domainMappings?: InputMaybe<Array<InputMaybe<DomainMappingInput>>>;
+  /** only allow users with an email on one of this account's verified domains to log in, requires a verified sso-enabled domain mapping */
+  enforceDomainMappings?: InputMaybe<Scalars['Boolean']['input']>;
+  /** require users who do not log in through an sso domain mapping to log in with google */
+  enforceGoogleAuth?: InputMaybe<Scalars['Boolean']['input']>;
+  /** require every non-service-account user to register an mfa device, including users that log in with google or sso */
+  enforceMfa?: InputMaybe<Scalars['Boolean']['input']>;
   icon?: InputMaybe<Scalars['UploadOrUrl']['input']>;
   name?: InputMaybe<Scalars['String']['input']>;
 };
@@ -102,6 +131,18 @@ export type AddressAttributes = {
   name?: InputMaybe<Scalars['String']['input']>;
   state?: InputMaybe<Scalars['String']['input']>;
   zip: Scalars['String']['input'];
+};
+
+/** ai usage from a plural cloud console, in credits of 1m tokens normalized to the benchmark model's price */
+export type AiUsageAttributes = {
+  /** an idempotency key for this report, retries must reuse it */
+  id: Scalars['String']['input'];
+  /** input token credits used */
+  input: Scalars['Int']['input'];
+  /** output (non-reasoning) token credits used */
+  output: Scalars['Int']['input'];
+  /** reasoning token credits used */
+  reasoning?: InputMaybe<Scalars['Int']['input']>;
 };
 
 export type AppLink = {
@@ -216,6 +257,16 @@ export type AuditEdge = {
   cursor?: Maybe<Scalars['String']['output']>;
   node?: Maybe<Audit>;
 };
+
+/** what a session must still do before it can use the api */
+export enum AuthGate {
+  /** complete the second factor for a session that signed in through a provider */
+  ChallengeMfa = 'CHALLENGE_MFA',
+  /** register an mfa device */
+  SetupMfa = 'SETUP_MFA',
+  /** confirm the email address on the account */
+  VerifyEmail = 'VERIFY_EMAIL'
+}
 
 export type AuthorizationUrl = {
   __typename?: 'AuthorizationUrl';
@@ -887,6 +938,16 @@ export type DeviceLogin = {
   loginUrl: Scalars['String']['output'];
 };
 
+/** a device login waiting for the current user's approval, with where it was requested from */
+export type DeviceLoginRequest = {
+  __typename?: 'DeviceLoginRequest';
+  city?: Maybe<Scalars['String']['output']>;
+  country?: Maybe<Scalars['String']['output']>;
+  insertedAt?: Maybe<Scalars['DateTime']['output']>;
+  ip?: Maybe<Scalars['String']['output']>;
+  updatedAt?: Maybe<Scalars['DateTime']['output']>;
+};
+
 export type DnsAccessPolicy = {
   __typename?: 'DnsAccessPolicy';
   bindings?: Maybe<Array<Maybe<PolicyBinding>>>;
@@ -1044,6 +1105,12 @@ export type DomainMapping = {
   id: Scalars['ID']['output'];
   insertedAt?: Maybe<Scalars['DateTime']['output']>;
   updatedAt?: Maybe<Scalars['DateTime']['output']>;
+  verificationRecord?: Maybe<Scalars['String']['output']>;
+  /** the TXT record value to publish at verificationRecord to prove ownership of this domain */
+  verificationToken?: Maybe<Scalars['String']['output']>;
+  /** whether ownership of this domain has been proven, unverified domains don't auto-join users or enforce sso */
+  verified?: Maybe<Scalars['Boolean']['output']>;
+  verifiedAt?: Maybe<Scalars['DateTime']['output']>;
 };
 
 export type DomainMappingInput = {
@@ -1745,6 +1812,7 @@ export type LoginMethodResponse = {
   __typename?: 'LoginMethodResponse';
   authorizeUrl?: Maybe<Scalars['String']['output']>;
   loginMethod: LoginMethod;
+  /** @deprecated passwordless logins complete in the browser that opens the emailed link */
   token?: Maybe<Scalars['String']['output']>;
 };
 
@@ -1809,6 +1877,41 @@ export type MetricValue = {
   __typename?: 'MetricValue';
   time?: Maybe<Scalars['DateTime']['output']>;
   value?: Maybe<Scalars['Int']['output']>;
+};
+
+export type MfaDevice = {
+  __typename?: 'MfaDevice';
+  id: Scalars['ID']['output'];
+  insertedAt?: Maybe<Scalars['DateTime']['output']>;
+  lastUsedAt?: Maybe<Scalars['DateTime']['output']>;
+  name?: Maybe<Scalars['String']['output']>;
+  type: MfaDeviceType;
+  updatedAt?: Maybe<Scalars['DateTime']['output']>;
+};
+
+export enum MfaDeviceType {
+  Totp = 'TOTP',
+  Webauthn = 'WEBAUTHN'
+}
+
+/** a pending login that still needs a second factor, only handed out after a valid password */
+export type MfaLoginChallenge = {
+  __typename?: 'MfaLoginChallenge';
+  /** the registered devices that can answer this challenge, empty if the user has no mfa set up */
+  devices: Array<MfaDevice>;
+  id: Scalars['ID']['output'];
+  /** json public key credential request options for navigator.credentials.get, if the user has a security key */
+  webauthn?: Maybe<Scalars['String']['output']>;
+};
+
+export type MfaProofAttributes = {
+  authenticatorData?: InputMaybe<Scalars['String']['input']>;
+  clientDataJson?: InputMaybe<Scalars['String']['input']>;
+  /** a totp code */
+  code?: InputMaybe<Scalars['String']['input']>;
+  /** base64url encoded webauthn assertion fields */
+  credentialId?: InputMaybe<Scalars['String']['input']>;
+  signature?: InputMaybe<Scalars['String']['input']>;
 };
 
 export type NetworkConfiguration = {
@@ -2162,6 +2265,9 @@ export type PersistedToken = {
   id?: Maybe<Scalars['ID']['output']>;
   insertedAt?: Maybe<Scalars['DateTime']['output']>;
   metrics?: Maybe<Array<Maybe<GeoMetric>>>;
+  /** the apis this token is restricted to, unrestricted if empty */
+  scopes?: Maybe<Array<Maybe<AccessTokenScope>>>;
+  /** the plaintext token, only available in the response of the mutation that created it since tokens are hashed at rest */
   token?: Maybe<Scalars['String']['output']>;
   updatedAt?: Maybe<Scalars['DateTime']['output']>;
 };
@@ -2635,7 +2741,7 @@ export type RefreshToken = {
   __typename?: 'RefreshToken';
   id: Scalars['ID']['output'];
   insertedAt?: Maybe<Scalars['DateTime']['output']>;
-  /** the token to use to request a refresh */
+  /** the token to use to request a refresh, only returned when it is created since tokens are hashed at rest */
   token: Scalars['String']['output'];
   updatedAt?: Maybe<Scalars['DateTime']['output']>;
 };
@@ -2930,9 +3036,15 @@ export type RootMutationType = {
   acceptIncident?: Maybe<Incident>;
   acceptLogin?: Maybe<OauthResponse>;
   acquireLock?: Maybe<ApplyLock>;
+  /** grants a pending device login (eg the plural cli) a session as the current user */
+  approveDeviceLogin?: Maybe<Scalars['Boolean']['output']>;
   beginTrial?: Maybe<PlatformSubscription>;
+  beginWebauthnRegistration?: Maybe<WebauthnRegistration>;
   cancelPlatformSubscription?: Maybe<PlatformSubscription>;
   completeIncident?: Maybe<Incident>;
+  /** final step of a login, answers the challenge from startLogin or mfaChallenge and returns the user with a jwt */
+  completeLogin?: Maybe<User>;
+  confirmTotpDevice?: Maybe<MfaDevice>;
   createArtifact?: Maybe<Artifact>;
   createCard?: Maybe<Account>;
   /** Create a new cluster. */
@@ -2972,6 +3084,7 @@ export type RootMutationType = {
   createTerraform?: Maybe<Terraform>;
   createTest?: Maybe<Test>;
   createToken?: Maybe<PersistedToken>;
+  createTotpDevice?: Maybe<TotpEnrollment>;
   createTrustRelationship?: Maybe<OidcTrustRelationship>;
   createUpgrade?: Maybe<Upgrade>;
   createUserEvent?: Maybe<Scalars['Boolean']['output']>;
@@ -2997,6 +3110,7 @@ export type RootMutationType = {
   deleteInvite?: Maybe<Invite>;
   deleteKeyBackup?: Maybe<KeyBackup>;
   deleteMessage?: Maybe<IncidentMessage>;
+  deleteMfaDevice?: Maybe<MfaDevice>;
   deleteOidcProvider?: Maybe<OidcProvider>;
   deletePaymentMethod?: Maybe<PaymentMethod>;
   deletePlatformSubscription?: Maybe<Account>;
@@ -3015,6 +3129,7 @@ export type RootMutationType = {
   deviceLogin?: Maybe<DeviceLogin>;
   externalToken?: Maybe<Scalars['String']['output']>;
   finalizeCheckout?: Maybe<PlatformSubscription>;
+  finishWebauthnRegistration?: Maybe<MfaDevice>;
   followIncident?: Maybe<Follower>;
   impersonateServiceAccount?: Maybe<User>;
   initiateCheckout?: Maybe<CheckoutSession>;
@@ -3043,14 +3158,20 @@ export type RootMutationType = {
   realizeInvite?: Maybe<User>;
   realizeResetToken?: Maybe<Scalars['Boolean']['output']>;
   rebootShell?: Maybe<CloudShell>;
+  /** records ai token usage for the current user's account, returning the credits charged */
+  recordAiUsage?: Maybe<Scalars['Int']['output']>;
   release?: Maybe<Scalars['Boolean']['output']>;
   releaseLock?: Maybe<ApplyLock>;
+  /** sends the current user another email verification link */
+  resendEmailVerification?: Maybe<Scalars['Boolean']['output']>;
   resetInstallations?: Maybe<Scalars['Int']['output']>;
   restartShell?: Maybe<Scalars['Boolean']['output']>;
   setupIntent?: Maybe<SetupIntent>;
   setupShell?: Maybe<CloudShell>;
   signup?: Maybe<User>;
   ssoCallback?: Maybe<User>;
+  /** first step of a password login, returns the mfa devices that can complete it once the password is verified */
+  startLogin?: Maybe<MfaLoginChallenge>;
   stopShell?: Maybe<Scalars['Boolean']['output']>;
   synced?: Maybe<Scalars['Boolean']['output']>;
   transferDemoProject?: Maybe<DemoProject>;
@@ -3089,6 +3210,7 @@ export type RootMutationType = {
   uploadTerraform?: Maybe<Terraform>;
   upsertOidcProvider?: Maybe<OidcProvider>;
   upsertRepository?: Maybe<Repository>;
+  verifyDomainMapping?: Maybe<DomainMapping>;
 };
 
 
@@ -3107,9 +3229,26 @@ export type RootMutationTypeAcquireLockArgs = {
 };
 
 
+export type RootMutationTypeApproveDeviceLoginArgs = {
+  deviceToken: Scalars['String']['input'];
+};
+
+
 export type RootMutationTypeCompleteIncidentArgs = {
   id: Scalars['ID']['input'];
   postmortem: PostmortemAttributes;
+};
+
+
+export type RootMutationTypeCompleteLoginArgs = {
+  challengeId: Scalars['ID']['input'];
+  proof?: InputMaybe<MfaProofAttributes>;
+};
+
+
+export type RootMutationTypeConfirmTotpDeviceArgs = {
+  code: Scalars['String']['input'];
+  id: Scalars['ID']['input'];
 };
 
 
@@ -3315,6 +3454,16 @@ export type RootMutationTypeCreateTestArgs = {
 };
 
 
+export type RootMutationTypeCreateTokenArgs = {
+  scopes?: InputMaybe<Array<InputMaybe<AccessTokenScopeAttributes>>>;
+};
+
+
+export type RootMutationTypeCreateTotpDeviceArgs = {
+  name?: InputMaybe<Scalars['String']['input']>;
+};
+
+
 export type RootMutationTypeCreateTrustRelationshipArgs = {
   attributes: TrustRelationshipAttributes;
 };
@@ -3435,6 +3584,11 @@ export type RootMutationTypeDeleteMessageArgs = {
 };
 
 
+export type RootMutationTypeDeleteMfaDeviceArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
 export type RootMutationTypeDeleteOidcProviderArgs = {
   id: Scalars['ID']['input'];
 };
@@ -3505,6 +3659,11 @@ export type RootMutationTypeDestroyClusterArgs = {
 
 export type RootMutationTypeFinalizeCheckoutArgs = {
   sessionId: Scalars['String']['input'];
+};
+
+
+export type RootMutationTypeFinishWebauthnRegistrationArgs = {
+  attributes: WebauthnRegistrationAttributes;
 };
 
 
@@ -3655,6 +3814,11 @@ export type RootMutationTypeRealizeResetTokenArgs = {
 };
 
 
+export type RootMutationTypeRecordAiUsageArgs = {
+  attributes: AiUsageAttributes;
+};
+
+
 export type RootMutationTypeReleaseArgs = {
   repositoryId?: InputMaybe<Scalars['ID']['input']>;
   repositoryName?: InputMaybe<Scalars['String']['input']>;
@@ -3684,6 +3848,13 @@ export type RootMutationTypeSignupArgs = {
 export type RootMutationTypeSsoCallbackArgs = {
   code: Scalars['String']['input'];
   deviceToken?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type RootMutationTypeStartLoginArgs = {
+  captcha: Scalars['String']['input'];
+  email: Scalars['String']['input'];
+  password: Scalars['String']['input'];
 };
 
 
@@ -3897,6 +4068,11 @@ export type RootMutationTypeUpsertRepositoryArgs = {
   publisher: Scalars['String']['input'];
 };
 
+
+export type RootMutationTypeVerifyDomainMappingArgs = {
+  id: Scalars['ID']['input'];
+};
+
 export type RootQueryType = {
   __typename?: 'RootQueryType';
   account?: Maybe<Account>;
@@ -3921,6 +4097,7 @@ export type RootQueryType = {
   consoleInstances?: Maybe<ConsoleInstanceConnection>;
   deferredUpdates?: Maybe<DeferredUpdateConnection>;
   demoProject?: Maybe<DemoProject>;
+  deviceLoginRequest?: Maybe<DeviceLoginRequest>;
   dnsDomain?: Maybe<DnsDomain>;
   dnsDomains?: Maybe<DnsDomainConnection>;
   dnsRecords?: Maybe<DnsRecordConnection>;
@@ -3949,6 +4126,8 @@ export type RootQueryType = {
   loginMethod?: Maybe<LoginMethodResponse>;
   loginMetrics?: Maybe<Array<Maybe<GeoMetric>>>;
   me?: Maybe<User>;
+  /** opens an mfa challenge for a session that signed in through a provider and still owes a second factor */
+  mfaChallenge?: Maybe<MfaLoginChallenge>;
   notifications?: Maybe<NotificationConnection>;
   oauthConsent?: Maybe<Repository>;
   oauthIntegrations?: Maybe<Array<Maybe<OauthIntegration>>>;
@@ -4099,6 +4278,11 @@ export type RootQueryTypeDeferredUpdatesArgs = {
 
 export type RootQueryTypeDemoProjectArgs = {
   id?: InputMaybe<Scalars['ID']['input']>;
+};
+
+
+export type RootQueryTypeDeviceLoginRequestArgs = {
+  deviceToken: Scalars['String']['input'];
 };
 
 
@@ -5045,6 +5229,15 @@ export enum TestType {
   Git = 'GIT'
 }
 
+export type TotpEnrollment = {
+  __typename?: 'TotpEnrollment';
+  device: MfaDevice;
+  /** the base32 shared secret, for manual entry */
+  secret: Scalars['String']['output'];
+  /** the otpauth uri to render as a qr code */
+  uri: Scalars['String']['output'];
+};
+
 export type TrustRelationshipAttributes = {
   issuer: Scalars['String']['input'];
   scopes?: InputMaybe<Array<Scalars['String']['input']>>;
@@ -5200,6 +5393,8 @@ export type User = {
   email: Scalars['String']['output'];
   emailConfirmBy?: Maybe<Scalars['DateTime']['output']>;
   emailConfirmed?: Maybe<Scalars['Boolean']['output']>;
+  /** what this session must still complete before it can use the api, null when it is unrestricted */
+  gate?: Maybe<AuthGate>;
   /** the groups attached to this user, only fetch this when querying an individual user */
   groups?: Maybe<Array<Maybe<Group>>>;
   hasInstallations?: Maybe<Scalars['Boolean']['output']>;
@@ -5211,6 +5406,10 @@ export type User = {
   invites?: Maybe<Array<Maybe<Invite>>>;
   jwt?: Maybe<Scalars['String']['output']>;
   loginMethod?: Maybe<LoginMethod>;
+  /** the mfa devices registered to you, only visible for yourself */
+  mfaDevices?: Maybe<Array<Maybe<MfaDevice>>>;
+  /** whether you have registered an mfa device, only visible for yourself */
+  mfaEnabled?: Maybe<Scalars['Boolean']['output']>;
   name: Scalars['String']['output'];
   onboarding?: Maybe<OnboardingState>;
   onboardingChecklist?: Maybe<OnboardingChecklist>;
@@ -5375,6 +5574,22 @@ export type Vulnerability = {
   updatedAt?: Maybe<Scalars['DateTime']['output']>;
   url?: Maybe<Scalars['String']['output']>;
   vulnerabilityId?: Maybe<Scalars['String']['output']>;
+};
+
+export type WebauthnRegistration = {
+  __typename?: 'WebauthnRegistration';
+  id: Scalars['ID']['output'];
+  /** json public key credential creation options for navigator.credentials.create */
+  options: Scalars['String']['output'];
+};
+
+export type WebauthnRegistrationAttributes = {
+  /** base64url encoded */
+  attestationObject: Scalars['String']['input'];
+  challengeId: Scalars['ID']['input'];
+  /** base64url encoded */
+  clientDataJson: Scalars['String']['input'];
+  name?: InputMaybe<Scalars['String']['input']>;
 };
 
 export type Webhook = {

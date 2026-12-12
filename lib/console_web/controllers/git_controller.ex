@@ -8,6 +8,10 @@ defmodule ConsoleWeb.GitController do
   require Logger
 
   @local_cache Console.conf(:local_cache)
+
+  plug ConsoleWeb.Plugs.Scope, [resource: :stack_run, action: :read] when action in [:stack_tarball]
+  plug ConsoleWeb.Plugs.Scope, [resource: :sentinel_run_job, action: :read] when action in [:sentinel_tarball]
+
   @agent_ref Settings.agent_ref()
   @agent_vsn Settings.agent_vsn()
 

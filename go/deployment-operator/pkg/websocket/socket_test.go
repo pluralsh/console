@@ -8,6 +8,7 @@ import (
 
 	graphql "github.com/hasura/go-graphql-client"
 	cmap "github.com/orcaman/concurrent-map/v2"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 )
 
 func TestNewClosedStartsWithoutClientConnection(t *testing.T) {
@@ -136,7 +137,7 @@ func TestHandleNotificationIgnoresUnsupportedResource(t *testing.T) {
 }
 
 func TestAddPublisherRejectsNilPublisher(t *testing.T) {
-	s := newSocket("cluster-id", mustWebsocketURL(t), "token", true)
+	s := newSocket("cluster-id", mustWebsocketURL(t), federation.StaticToken("token"), true)
 
 	s.AddPublisher("service", nil)
 
@@ -161,7 +162,7 @@ func TestNotificationSubscriptionUsesResourceIdFieldName(t *testing.T) {
 }
 
 func TestConcurrentJoinCloseLeavesNoClientWhenClosed(t *testing.T) {
-	s := newSocket("cluster-id", mustWebsocketURL(t), "token", false)
+	s := newSocket("cluster-id", mustWebsocketURL(t), federation.StaticToken("token"), false)
 
 	const iterations = 40
 	var wg sync.WaitGroup

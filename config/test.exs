@@ -574,3 +574,8 @@ config :console, public_dashboard_rate_limit: 3
 config :console,
   mcp_approval_window: 1_000,
   mcp_approval_handoff: 200
+
+# tests make many federation requests from one address
+config :console, federation_qps: 100_000
+# deploy tokens narrow as soon as a cluster federates in tests, unless a test says otherwise
+config :console, federation_narrow_grace: 0

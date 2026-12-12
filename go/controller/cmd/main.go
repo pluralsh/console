@@ -110,14 +110,14 @@ func main() {
 		os.Exit(1) //nolint:gocritic
 	}
 
-	credentialsCache, err := credentials.NewNamespaceCredentialsCache(args.ConsoleToken(), scheme)
+	credentialsCache, err := credentials.NewNamespaceCredentialsCache(args.ConsoleTokens(), scheme)
 	if err != nil {
 		setupLog.Error(err, "unable to initialize credentials cache")
 		os.Exit(1) //nolint:gocritic
 	}
 
 	controllers, shardedControllers, err := args.Reconcilers().ToControllers(mgr, args.ConsoleUrl(),
-		args.ConsoleToken(), args.DatadogEnabled(), args.ConsoleInsecureSkipTLSVerify(), credentialsCache)
+		args.ConsoleTokens(), args.DatadogEnabled(), args.ConsoleInsecureSkipTLSVerify(), credentialsCache)
 	if err != nil {
 		setupLog.Error(err, "error when creating controllers")
 		os.Exit(1) //nolint:gocritic

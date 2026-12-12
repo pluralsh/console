@@ -1090,6 +1090,17 @@ func (in *AgentRuntime) Attributes() console.AgentRuntimeAttributes {
 	if model := in.modelAttributes(); model != nil {
 		attrs.Model = model
 	}
+	// the console can't see the namespace the runtime's pods run in, and needs it to verify their identity
+	if len(in.Spec.TargetNamespace) > 0 {
+		attrs.TargetNamespace = lo.ToPtr(in.Spec.TargetNamespace)
+	}
+	// a pod template may choose the service account, which is the identity the runtime's pods present.  It's always
+	// reported, empty for the default, so switching back to the default clears what the console expects.
+	serviceAccount := ""
+	if in.Spec.Template != nil {
+		serviceAccount = in.Spec.Template.Spec.ServiceAccountName
+	}
+	attrs.TargetServiceAccount = lo.ToPtr(serviceAccount)
 
 	return attrs
 }

@@ -252,13 +252,18 @@ type ConsoleClient interface {
 }
 
 func New(url, token string, datadogEnabled, insecureSkipTLSVerify bool) ConsoleClient {
+	return NewWithSource(url, func(context.Context) (string, error) { return token, nil }, datadogEnabled, insecureSkipTLSVerify)
+}
+
+// NewWithSource is New for credentials which are renewed, see the federation package.
+func NewWithSource(url string, tokens http.TokenSource, datadogEnabled, insecureSkipTLSVerify bool) ConsoleClient {
 	interceptors := []clientv2.RequestInterceptor{console.PersistedQueryInterceptor}
 	if datadogEnabled {
 		interceptors = append(interceptors, console.DatadogTracingInterceptor)
 	}
 
 	return &client{
-		consoleClient:         console.New(http.NewHttpClient(token, insecureSkipTLSVerify), url, nil, interceptors...),
+		consoleClient:         console.New(http.NewHttpClientWithSource(tokens, insecureSkipTLSVerify), url, nil, interceptors...),
 		url:                   url,
 		insecureSkipTLSVerify: insecureSkipTLSVerify,
 		ctx:                   context.Background(),

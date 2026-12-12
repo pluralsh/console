@@ -12,6 +12,7 @@ import (
 	agentrunv1 "github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/agentrun/v1"
 	agentrunenv "github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/environment"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/client"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/log"
 )
 
@@ -22,7 +23,9 @@ func main() {
 		"working-dir", args.WorkingDir(),
 	)
 
-	consoleClient := client.New(args.ConsoleApiURL(), args.DeployToken())
+	// the run proves who it is to the console with its projected service account token, see federation.LeafSource
+	tokens := federation.NewLeaf(args.ConsoleURL(), federation.KindAgentRun, args.AgentRunID(), args.TokenFile())
+	consoleClient := client.NewWithSource(args.ConsoleApiURL(), tokens)
 	if err := run(context.Background(), consoleClient, args.AgentRunID(), args.WorkingDir()); err != nil {
 		failAndExit(consoleClient, args.AgentRunID(), err.Error())
 	}

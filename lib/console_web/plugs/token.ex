@@ -1,10 +1,13 @@
 defmodule ConsoleWeb.Plugs.Token do
   import Plug.Conn
   alias Console.Deployments.Clusters
+  alias Console.Federation
+  alias Console.Federation.Workload
   alias Console.Services.Users
   alias Console.Schema.{Cluster, User}
 
   @token_key :deploy_token
+  @auth_key :cluster_auth
 
   def init(opts), do: opts
 
@@ -17,11 +20,14 @@ defmodule ConsoleWeb.Plugs.Token do
     end
   end
 
+  # once a cluster has federated its deploy token is narrowed, see `Console.Federation.narrow/1`
   def fetch_resource(:deploy, token, {conn, _opts}) do
     with %Cluster{} = cluster <- Clusters.get_by_deploy_token(token) do
+      cluster = Federation.narrow(cluster)
       conn
       |> Absinthe.Plug.put_options(context: %{cluster: cluster})
       |> put_private(@token_key, cluster)
+      |> put_private(@auth_key, :deploy)
     end
   end
 
@@ -46,6 +52,23 @@ defmodule ConsoleWeb.Plugs.Token do
   end
 
   def fetch_resource(:bearer, token, {conn, opts}) do
+    case Workload.workload_token?(token) do
+      true -> fetch_workload(token, conn)
+      false -> fetch_bearer(token, conn, opts)
+    end
+  end
+
+  # a scoped workload authenticates as its cluster
+  defp fetch_workload(token, conn) do
+    with {:ok, %Cluster{} = cluster} <- Workload.principal(token) do
+      conn
+      |> Absinthe.Plug.put_options(context: %{cluster: cluster})
+      |> put_private(@token_key, cluster)
+      |> put_private(@auth_key, :workload)
+    end
+  end
+
+  defp fetch_bearer(token, conn, opts) do
     key = Guardian.Plug.Pipeline.fetch_key(conn, opts)
     with {:ok, claims} <- Console.Guardian.decode_and_verify(token) do
       conn
@@ -65,6 +88,17 @@ defmodule ConsoleWeb.Plugs.Token do
 
   def get_cluster(%Plug.Conn{private: %{} = private}), do: Map.get(private, @token_key)
   def get_cluster(_), do: nil
+
+  @doc "How the cluster of this request authenticated, `:deploy` for its deploy token or `:workload` for a workload token"
+  def cluster_auth(%Plug.Conn{private: %{} = private}), do: Map.get(private, @auth_key)
+  def cluster_auth(_), do: nil
+
+  @doc "Replaces the request's cluster, eg once scopes have been applied for the route"
+  def put_cluster(conn, %Cluster{} = cluster) do
+    conn
+    |> Absinthe.Plug.put_options(context: %{cluster: cluster})
+    |> put_private(@token_key, cluster)
+  end
 
   @spec fetch_cluster(Plug.Conn.t) :: {:ok, Cluster.t} | {:error, :forbidden}
   def fetch_cluster(conn) do

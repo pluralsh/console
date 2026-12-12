@@ -52,7 +52,11 @@ func (c *client) post(path string, body, out any) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Token "+c.token)
+	token, err := c.tokens.Token(c.ctx)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Token "+token)
 
 	resp, err := ingestHTTPClient.Do(req)
 	if err != nil {

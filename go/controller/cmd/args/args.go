@@ -1,11 +1,16 @@
 package args
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/pluralsh/console/go/controller/internal/federation"
+	pollyhttp "github.com/pluralsh/console/go/polly/http"
 
 	"github.com/samber/lo"
 	"k8s.io/klog/v2"
@@ -28,6 +33,11 @@ var (
 		"The url of the console api to fetch services from")
 	argConsoleToken = flag.String("console-token", utils.GetEnv("CONSOLE_TOKEN", ""),
 		"The console token to auth to console api with. Can also be set via CONSOLE_TOKEN environment variable.")
+	argFederationTokenFile = flag.String("federation-token-file", utils.GetEnv("FEDERATION_TOKEN_FILE", ""),
+		"A projected service account token (audience plural-console) to authenticate to the console api with, in place of "+
+			"--console-token. The console verifies it against its management cluster's own keys.")
+	argImpersonateUser = flag.String("impersonate-user", utils.GetEnv("IMPERSONATE_USER", "console@plural.sh"),
+		"The console user to act as when authenticating with --federation-token-file.")
 	argConsoleInsecureSkipTLSVerify = flag.Bool("console-insecure-skip-tls-verify", false,
 		"Skip verification of the Console TLS certificate.")
 	argAllowCrossNamespaceSecrets = flag.Bool("allow-cross-namespace-secrets", utils.GetEnv("ALLOW_CROSS_NAMESPACE_SECRETS", "") == "true",
@@ -118,6 +128,34 @@ func ConsoleToken() string {
 	}
 
 	return *argConsoleToken
+}
+
+var (
+	consoleTokens     pollyhttp.TokenSource
+	consoleTokensOnce sync.Once
+)
+
+// ImpersonateUser is the console user the controller acts as.
+func ImpersonateUser() string {
+	return *argImpersonateUser
+}
+
+// ConsoleTokens is how the controller authenticates to the console: as the impersonated user with its federated service
+// account token when --federation-token-file is set, with the static --console-token otherwise.  With both, the static
+// token is a fallback for a console which isn't configured to federate its controller, eg while both are rolled out.
+func ConsoleTokens() pollyhttp.TokenSource {
+	consoleTokensOnce.Do(func() {
+		file, static := *argFederationTokenFile, *argConsoleToken
+		switch {
+		case len(file) > 0:
+			source := federation.NewSource(ConsoleUrl(), file, ImpersonateUser(), ConsoleInsecureSkipTLSVerify())
+			consoleTokens = federation.WithFallback(source.Token, static)
+		default:
+			token := ConsoleToken()
+			consoleTokens = func(context.Context) (string, error) { return token, nil }
+		}
+	})
+	return consoleTokens
 }
 
 func ConsoleInsecureSkipTLSVerify() bool {

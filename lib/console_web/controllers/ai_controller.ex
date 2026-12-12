@@ -113,6 +113,8 @@ defmodule ConsoleWeb.AIController do
       verify_devbox(token)
     else
       case Console.authed_user(token) do
+        # a scoped workload (see `Console.Federation.Workload`) only reaches the proxy if its scopes say so
+        %Cluster{scopes: [_ | _] = scopes} -> Console.Users.AccessTokens.scopes_match?(scopes, ["agent_run.ai_proxy"], nil) && :ok
         %Cluster{} = cluster -> Agents.has_runtime?(cluster) && :ok
         _ -> :error
       end
