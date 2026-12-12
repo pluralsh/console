@@ -80,7 +80,15 @@ codegen-helm: --tool manifests ## generate controller helm chart with kustomize
 .PHONY: codegen-chart-crds
 codegen-chart-crds: ## copy CRDs to the controller helm chart
 	@cp -a config/crd/bases/. $(CONTROLLER_CHART_DIR)/crds
-	@cd $(CONSOLE_CHART_DIR) && helm dependency update
+	@# Rapid releases bump the controller chart and only console-rapid's pin; the stable console
+	@# chart keeps the old pin until the next stable release, so only refresh it when the pins match.
+	@controller_vsn=$$(awk '/^version:/ {print $$2; exit}' $(CONTROLLER_CHART_DIR)/Chart.yaml); \
+	console_pin=$$(awk '/- name: controller$$/ {f=1; next} f && /version:/ {print $$2; exit}' $(CONSOLE_CHART_DIR)/Chart.yaml); \
+	if [ "$$controller_vsn" = "$$console_pin" ]; then \
+		cd $(CONSOLE_CHART_DIR) && helm dependency update; \
+	else \
+		echo "skipping helm dependency update for $(CONSOLE_CHART_DIR): pins controller $$console_pin, chart is $$controller_vsn"; \
+	fi
 	@cd $(CONSOLE_RAPID_CHART_DIR) && helm dependency update
 
 .PHONY: codegen-crd-docs
