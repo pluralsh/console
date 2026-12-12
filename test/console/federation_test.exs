@@ -574,6 +574,51 @@ defmodule Console.FederationTest do
       assert {:error, :unauthorized, _} = Federation.exchange_workload("agent-run", run.id, wrong_pod)
     end
 
+    test "workloads are verified against the identities the operator reports", %{cluster: cluster} = ctx do
+      lease = Federation.get(cluster.id).lease_id
+      op = sign(ctx.signing, "k1", sa_claims([]))
+
+      workloads = %{
+        "devbox-gateway" => %{"namespace" => "devboxes", "service_account" => "gw", "pod_prefix" => "my-gateway-"},
+        "stack-run" => %{"service_account" => "stacks-sa"}
+      }
+      assert {:ok, _} = Federation.exchange(cluster.id, op, %{"lease_id" => lease, "workloads" => workloads})
+
+      # the gateway, as the operator now deploys it
+      good = sign(ctx.signing, "k1", sa_claims(ns: "devboxes", sa: "gw", pod: "my-gateway-5d8f-x2", aud: "plural-devbox-gateway"))
+      assert {:ok, _} = Federation.exchange_workload("devbox-gateway", cluster.id, good)
+
+      # the built in names no longer pass
+      old = sign(ctx.signing, "k1", sa_claims(sa: "devbox-gateway", pod: "devbox-gateway-5d8f-x2", aud: "plural-devbox-gateway"))
+      assert {:error, :unauthorized, _} = Federation.exchange_workload("devbox-gateway", cluster.id, old)
+
+      # a stack run with no service account of its own runs as the reported default, in the operator's namespace
+      run = insert(:stack_run, cluster: cluster, status: :running, job_spec: nil)
+      sa = sign(ctx.signing, "k1", sa_claims(sa: "stacks-sa", pod: "stack-#{run.id}-x1", aud: "plural-stack-run"))
+      assert {:ok, _} = Federation.exchange_workload("stack-run", run.id, sa)
+
+      # an exchange which doesn't report them leaves them as they are
+      assert {:ok, _} = Federation.exchange(cluster.id, op, %{"lease_id" => lease})
+      assert {:ok, _} = Federation.exchange_workload("devbox-gateway", cluster.id, good)
+    end
+
+    test "malformed workload identities are refused", %{cluster: cluster} = ctx do
+      lease = Federation.get(cluster.id).lease_id
+      op = sign(ctx.signing, "k1", sa_claims([]))
+
+      for workloads <- [
+        %{"devbox-gateway" => %{"namespace" => "Not_A_Namespace"}},
+        %{"devbox-gateway" => %{"pod_prefix" => "no-dash"}},
+        %{"stack-run" => %{"pod_prefix" => "stack-"}},
+        %{"nope" => %{"service_account" => "x"}},
+        "not a map"
+      ] do
+        assert {:error, _} = Federation.exchange(cluster.id, op, %{"lease_id" => lease, "workloads" => workloads}), inspect(workloads)
+      end
+
+      assert Federation.get(cluster.id).workloads == %{}
+    end
+
     test "the devbox gateway", %{cluster: cluster} = ctx do
       sa = sign(ctx.signing, "k1", sa_claims(sa: "devbox-gateway", pod: "devbox-gateway-7d9f-abc", aud: "plural-devbox-gateway"))
 

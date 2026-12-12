@@ -130,3 +130,22 @@ func TestBuildAgentRunPodGetsItsWorkloadIdentity(t *testing.T) {
 func clientKey(namespace, name string) types.NamespacedName {
 	return types.NamespacedName{Namespace: namespace, Name: name}
 }
+
+func TestWorkloadIdentitiesAreTheOnesPodsGet(t *testing.T) {
+	ids := WorkloadIdentities("plrl-deploy")
+
+	for _, kind := range []string{federation.KindStackRun, federation.KindSentinelRun, federation.KindAgentRun} {
+		spec := podSpec()
+		applyWorkloadIdentity(spec, kind, "default")
+		assert.Equal(t, spec.ServiceAccountName, ids[kind].ServiceAccount, kind)
+	}
+
+	// the gateway: the namespace, service account and deployment name its reconciler creates it with
+	r := &DevboxRunnerReconciler{Config: DevboxConfig{OperatorNamespace: "plrl-deploy"}}
+	tpl := r.gatewayPodTemplate("checksum", nil)
+	gw := ids[federation.KindDevboxGateway]
+	assert.Equal(t, tpl.Spec.ServiceAccountName, gw.ServiceAccount)
+	assert.Equal(t, r.Config.OperatorNamespace, gw.Namespace)
+	assert.Equal(t, devboxGatewayName+"-", gw.PodPrefix)
+	assert.Empty(t, ids[federation.KindAgentRun].Namespace, "agent runs go in their runtime's namespace")
+}

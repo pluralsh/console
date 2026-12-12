@@ -11,6 +11,7 @@ defmodule Console.Schema.ClusterFederation do
       operator's own ES256 public keys, which sign every publish
     * `lease_id` / `lease_expires_at` - while the lease is live, the deploy token can't replace the keys
     * `pending` - a recovery publish awaiting admin approval, when `recovery` is `:approve`
+    * `workloads` - the identities the operator gives each kind of workload, see `Console.Federation.Workloads`
   """
   use Console.Schema.Base
   alias Console.Schema.Cluster
@@ -29,6 +30,7 @@ defmodule Console.Schema.ClusterFederation do
     field :lease_expires_at,   :utc_datetime_usec
     field :recovery,           Recovery, default: :auto
     field :pending,            :map
+    field :workloads,          :map, default: %{}
 
     belongs_to :cluster, Cluster
 
@@ -46,7 +48,7 @@ defmodule Console.Schema.ClusterFederation do
     do: DateTime.compare(exp, now) == :gt
   def lease_live?(_, _), do: false
 
-  @valid ~w(operator_namespace operator_sub issuer generation digest trusted_keys operator_keys lease_id lease_expires_at recovery pending cluster_id)a
+  @valid ~w(operator_namespace operator_sub issuer generation digest trusted_keys operator_keys lease_id lease_expires_at recovery pending workloads cluster_id)a
   @required ~w(operator_namespace operator_sub digest trusted_keys operator_keys lease_id lease_expires_at cluster_id)a
 
   def changeset(model, attrs \\ %{}) do
