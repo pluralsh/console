@@ -2,11 +2,20 @@ defmodule Console.Schema.FederatedCredential do
   use Console.Schema.Base
   alias Console.Schema.User
 
+  # where the keys verifying a credential's tokens come from: its issuer's discovery document (the default, for public
+  # issuers), the management cluster's own apiserver (`Console.Federation.Mgmt`), or keys set on the credential itself
+  defenum JwksSource, discovery: 0, kubernetes: 1, static: 2
+
   schema "federated_credentials" do
     field :issuer, :string
     field :aud, :string
     field :claims_like, :map
     field :scopes, {:array, :string}
+    # the credential the console controller of this console's management cluster authenticates with as console@plural.sh
+    field :mgmt,            :boolean, default: false
+    field :jwks_source,     JwksSource, default: :discovery
+    field :jwks,            {:array, :map}
+    field :jwks_fetched_at, :utc_datetime_usec
 
     belongs_to :user, User
 
@@ -15,6 +24,14 @@ defmodule Console.Schema.FederatedCredential do
 
   def for_issuer(query \\ __MODULE__, issuer) do
     from(f in query, where: f.issuer == ^issuer)
+  end
+
+  def mgmt(query \\ __MODULE__) do
+    from(f in query, where: f.mgmt)
+  end
+
+  def not_mgmt(query \\ __MODULE__) do
+    from(f in query, where: not f.mgmt)
   end
 
   def for_user(query \\ __MODULE__, user_id) do
@@ -67,7 +84,7 @@ defmodule Console.Schema.FederatedCredential do
   defp aud_includes?(auds, expected) when is_list(auds), do: Enum.member?(auds, expected)
   defp aud_includes?(_, _), do: false
 
-  @valid ~w(issuer aud claims_like scopes user_id)a
+  @valid ~w(issuer aud claims_like scopes user_id jwks_source jwks)a
   @required ~w(issuer claims_like scopes user_id)a
 
   def changeset(model, attrs \\ %{}) do
@@ -76,6 +93,31 @@ defmodule Console.Schema.FederatedCredential do
     |> foreign_key_constraint(:user_id)
     |> validate_required(@required)
     |> validate_claims()
+    |> validate_jwks()
+  end
+
+  @doc "Only the console itself manages its management credential and the keys it caches"
+  def mgmt_changeset(model, attrs \\ %{}) do
+    model
+    |> cast(attrs, ~w(issuer aud claims_like scopes user_id jwks_source jwks jwks_fetched_at)a)
+    |> put_change(:mgmt, true)
+    |> foreign_key_constraint(:user_id)
+    |> unique_constraint(:mgmt, name: :federated_credentials_mgmt_index)
+    |> validate_required(~w(issuer claims_like user_id jwks_source)a)
+  end
+
+  # bring your own keys, for issuers which publish no discovery document the console can reach
+  defp validate_jwks(cs) do
+    case {get_field(cs, :jwks_source), get_field(cs, :jwks)} do
+      {:static, [_ | _] = keys} ->
+        case Console.Federation.Keys.sanitize(%{"keys" => keys}) do
+          {:ok, keys} -> put_change(cs, :jwks, keys)
+          {:error, msg} -> add_error(cs, :jwks, msg)
+        end
+      {:static, _} -> add_error(cs, :jwks, "is required when the keys are static")
+      {:kubernetes, _} -> add_error(cs, :jwks_source, "kubernetes keys are only for the management credential")
+      _ -> cs
+    end
   end
 
   defp validate_claims(cs) do

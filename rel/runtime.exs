@@ -421,6 +421,16 @@ if is_set("CONSOLE_AI_DEFAULTS") do
   end)
 end
 
+# the service account the console controller of the management cluster runs as, which authenticates as console@plural.sh
+# with its service account token, see Console.Federation.Mgmt
+cond do
+  is_set("MGMT_CONTROLLER_SUBJECT") ->
+    config :console, :mgmt_controller_subject, get_env("MGMT_CONTROLLER_SUBJECT")
+  is_set("CONSOLE_CONTROLLER_SERVICE_ACCOUNT") ->
+    config :console, :mgmt_controller_subject, "system:serviceaccount:#{get_env("NAMESPACE")}:#{get_env("CONSOLE_CONTROLLER_SERVICE_ACCOUNT")}"
+  true -> :ok
+end
+
 if is_set("KAS_SERVICE") do
   config :console, :kas_service, get_env("KAS_SERVICE")
 else

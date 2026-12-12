@@ -11,15 +11,27 @@ import (
 	"github.com/hashicorp/go-retryablehttp"
 )
 
+// TokenSource yields the current token to authenticate with, for credentials which expire and are renewed.
+type TokenSource func(ctx context.Context) (string, error)
+
 type tokenTransport struct {
 	token   string
+	source  TokenSource
 	wrapped http.RoundTripper
 }
 
 func (t *tokenTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	token := t.token
+	if t.source != nil {
+		var err error
+		if token, err = t.source(req.Context()); err != nil {
+			return nil, err
+		}
+	}
+
 	// Clone so we never mutate the caller's request.
 	attempt := req.Clone(req.Context())
-	attempt.Header.Set("Authorization", "Token "+t.token)
+	attempt.Header.Set("Authorization", "Token "+token)
 	attempt.Header.Set("Accept-Encoding", "gzip")
 
 	resp, err := t.wrapped.RoundTrip(attempt)
@@ -89,11 +101,21 @@ func newRetryableClient(transport http.RoundTripper, retryMax int, retryWaitMin,
 }
 
 func NewHttpClient(token string, insecureSkipTLSVerify ...bool) *http.Client {
-	baseTransport := http.DefaultTransport.(*http.Transport).Clone()
-	if len(insecureSkipTLSVerify) > 0 && insecureSkipTLSVerify[0] {
-		baseTransport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
-	}
-
-	transport := &tokenTransport{token: token, wrapped: baseTransport}
+	transport := &tokenTransport{token: token, wrapped: baseTransport(insecureSkipTLSVerify...)}
 	return newRetryableClient(transport, 3, 1*time.Second, 10*time.Second)
+}
+
+// NewHttpClientWithSource is NewHttpClient for credentials which are renewed: every request asks the source for the current
+// token.
+func NewHttpClientWithSource(source TokenSource, insecureSkipTLSVerify ...bool) *http.Client {
+	transport := &tokenTransport{source: source, wrapped: baseTransport(insecureSkipTLSVerify...)}
+	return newRetryableClient(transport, 3, 1*time.Second, 10*time.Second)
+}
+
+func baseTransport(insecureSkipTLSVerify ...bool) *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if len(insecureSkipTLSVerify) > 0 && insecureSkipTLSVerify[0] {
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
+	}
+	return transport
 }

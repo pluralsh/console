@@ -82,6 +82,11 @@ spec:
         - secretRef:
             name: console-env
         env:
+        {{- if .Values.controller.enabled }}
+        # the console controller authenticates as console@plural.sh with this service account's tokens, see Console.Federation.Mgmt
+        - name: CONSOLE_CONTROLLER_SERVICE_ACCOUNT
+          value: {{ printf "%s-controller-manager" (.Values.controller.fullnameOverride | default "console-operator") | quote }}
+        {{- end }}
         - name: KAS_SERVICE
         {{ if .Values.console.config.kasHost }}
           {{- if .Values.kas.tls.enabled }}

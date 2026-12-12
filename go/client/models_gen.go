@@ -5062,9 +5062,13 @@ type FederatedCredential struct {
 	Aud        *string        `json:"aud,omitempty"`
 	ClaimsLike map[string]any `json:"claimsLike,omitempty"`
 	Scopes     []*string      `json:"scopes,omitempty"`
-	User       *User          `json:"user,omitempty"`
-	InsertedAt *string        `json:"insertedAt,omitempty"`
-	UpdatedAt  *string        `json:"updatedAt,omitempty"`
+	// whether this is the credential the management cluster's console controller authenticates with
+	Mgmt *bool `json:"mgmt,omitempty"`
+	// where the keys verifying this credential's tokens come from
+	JwksSource *string `json:"jwksSource,omitempty"`
+	User       *User   `json:"user,omitempty"`
+	InsertedAt *string `json:"insertedAt,omitempty"`
+	UpdatedAt  *string `json:"updatedAt,omitempty"`
 }
 
 // A federated credential is a way to authenticate users from an external identity provider
@@ -5075,6 +5079,10 @@ type FederatedCredentialAttributes struct {
 	ClaimsLike *string   `json:"claimsLike,omitempty"`
 	Scopes     []*string `json:"scopes,omitempty"`
 	UserID     string    `json:"userId"`
+	// where the keys verifying this credential's tokens come from, the issuer's discovery document by default
+	JwksSource *FederatedJwksSource `json:"jwksSource,omitempty"`
+	// the public keys to verify tokens with when jwks_source is STATIC, for issuers with no discovery document the console can reach
+	Jwks []map[string]any `json:"jwks,omitempty"`
 }
 
 type Flow struct {
@@ -18746,6 +18754,63 @@ func (e *EvidenceType) UnmarshalJSON(b []byte) error {
 }
 
 func (e EvidenceType) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type FederatedJwksSource string
+
+const (
+	// read from the issuer's openid discovery document
+	FederatedJwksSourceDiscovery FederatedJwksSource = "DISCOVERY"
+	// the keys set on the credential
+	FederatedJwksSourceStatic FederatedJwksSource = "STATIC"
+)
+
+var AllFederatedJwksSource = []FederatedJwksSource{
+	FederatedJwksSourceDiscovery,
+	FederatedJwksSourceStatic,
+}
+
+func (e FederatedJwksSource) IsValid() bool {
+	switch e {
+	case FederatedJwksSourceDiscovery, FederatedJwksSourceStatic:
+		return true
+	}
+	return false
+}
+
+func (e FederatedJwksSource) String() string {
+	return string(e)
+}
+
+func (e *FederatedJwksSource) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = FederatedJwksSource(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid FederatedJwksSource", str)
+	}
+	return nil
+}
+
+func (e FederatedJwksSource) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *FederatedJwksSource) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e FederatedJwksSource) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

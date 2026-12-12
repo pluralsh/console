@@ -6184,6 +6184,10 @@ export type FederatedCredential = {
   id: Scalars['ID']['output'];
   insertedAt?: Maybe<Scalars['DateTime']['output']>;
   issuer: Scalars['String']['output'];
+  /** where the keys verifying this credential's tokens come from */
+  jwksSource?: Maybe<Scalars['String']['output']>;
+  /** whether this is the credential the management cluster's console controller authenticates with */
+  mgmt?: Maybe<Scalars['Boolean']['output']>;
   scopes?: Maybe<Array<Maybe<Scalars['String']['output']>>>;
   updatedAt?: Maybe<Scalars['DateTime']['output']>;
   user?: Maybe<User>;
@@ -6195,9 +6199,20 @@ export type FederatedCredentialAttributes = {
   aud?: InputMaybe<Scalars['String']['input']>;
   claimsLike?: InputMaybe<Scalars['Json']['input']>;
   issuer: Scalars['String']['input'];
+  /** the public keys to verify tokens with when jwks_source is STATIC, for issuers with no discovery document the console can reach */
+  jwks?: InputMaybe<Array<InputMaybe<Scalars['Map']['input']>>>;
+  /** where the keys verifying this credential's tokens come from, the issuer's discovery document by default */
+  jwksSource?: InputMaybe<FederatedJwksSource>;
   scopes?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
   userId: Scalars['ID']['input'];
 };
+
+export enum FederatedJwksSource {
+  /** read from the issuer's openid discovery document */
+  Discovery = 'DISCOVERY',
+  /** the keys set on the credential */
+  Static = 'STATIC'
+}
 
 /** a representation of a cluster you can deploy to */
 export enum FederationRecovery {

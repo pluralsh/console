@@ -40,18 +40,25 @@ spec:
         {{- if .Values.console.tls.enabled }}
         - --console-insecure-skip-tls-verify
         {{- end }}
+        {{- if .Values.federation.enabled }}
+        # authenticates as console@plural.sh with its service account token, see Console.Federation.Mgmt
+        - --federation-token-file=/var/run/secrets/plural/federation/token
+        {{- else }}
         - --console-token=$(CONSOLE_TOKEN)
+        {{- end }}
         {{- if .Values.controllerManager.allowCrossNamespaceSecrets }}
         - --allow-cross-namespace-secrets
         {{- end }}
         command:
         - /manager
         env:
+        {{- if not .Values.federation.enabled }}
         - name: CONSOLE_TOKEN
           valueFrom:
             secretKeyRef:
               name: {{ .Values.tokenSecretRef.name }}
               key: {{ .Values.tokenSecretRef.key }}
+        {{- end }}
         - name: KUBERNETES_CLUSTER_DOMAIN
           value: {{ quote .Values.kubernetesClusterDomain }}
         image: {{ .Values.controllerManager.manager.image.repository }}:{{ .Values.controllerManager.manager.image.tag | default (printf "v%s" .Chart.AppVersion) }}
@@ -69,12 +76,17 @@ spec:
             port: 8081
           initialDelaySeconds: 5
           periodSeconds: 10
-        {{ if not .Values.disableAdditionalVolumes }}
-        {{ if .Values.global.additionalVolumeMounts }}
         volumeMounts:
-        {{ toYaml .Values.global.additionalVolumeMounts | nindent 8 }}
-        {{ end }}
-        {{ end }}
+        {{- if .Values.federation.enabled }}
+        - name: federation-token
+          mountPath: /var/run/secrets/plural/federation
+          readOnly: true
+        {{- end }}
+        {{- if not .Values.disableAdditionalVolumes }}
+        {{- with .Values.global.additionalVolumeMounts }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- end }}
         resources: {{- toYaml .Values.controllerManager.manager.resources | nindent 10
           }}
         securityContext: {{- toYaml .Values.controllerManager.manager.containerSecurityContext
@@ -98,7 +110,17 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{ if .Values.global.additionalVolumes }}
       volumes:
-      {{ toYaml .Values.global.additionalVolumes | nindent 6 }}
-      {{ end }}
+      {{- if .Values.federation.enabled }}
+      - name: federation-token
+        projected:
+          defaultMode: 0444
+          sources:
+          - serviceAccountToken:
+              audience: plural-console
+              expirationSeconds: 3600
+              path: token
+      {{- end }}
+      {{- with .Values.global.additionalVolumes }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}

@@ -132,6 +132,13 @@ defmodule Console.Federation.Identity do
   defp job_namespace(%{namespace: ns}) when is_binary(ns) and ns != "", do: ns
   defp job_namespace(_), do: nil
 
+  # a raw job spec is used as is, so the service account it names is the one the pod runs as
+  defp job_service_account(%{raw: raw}, default) when is_binary(raw) and raw != "" and raw != "null" do
+    case Console.Utils.Yaml.decode(raw) do
+      {:ok, %{"template" => %{"spec" => %{"serviceAccountName" => sa}}}} when is_binary(sa) and sa != "" -> sa
+      _ -> default
+    end
+  end
   defp job_service_account(%{service_account: sa}, _) when is_binary(sa) and sa != "", do: sa
   defp job_service_account(_, default), do: default
 

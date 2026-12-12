@@ -411,7 +411,14 @@ defmodule Console.Deployments.Settings do
   """
   @spec update_federated_credential(map, binary, User.t()) :: federated_credential_resp
   def update_federated_credential(attrs, id, %User{} = user) do
-    get_federated_credential!(id)
+    case get_federated_credential!(id) do
+      %FederatedCredential{mgmt: true} -> {:error, "the management cluster credential is managed by the console"}
+      cred -> do_update_federated_credential(cred, attrs, user)
+    end
+  end
+
+  defp do_update_federated_credential(cred, attrs, user) do
+    cred
     |> FederatedCredential.changeset(attrs)
     |> allow(user, :write)
     |> when_ok(:update)
@@ -437,15 +444,22 @@ defmodule Console.Deployments.Settings do
   """
   @spec exchange_token(binary, binary) :: {:ok, binary} | Console.error()
   def exchange_token(token, email) do
+    # the console controller of the management cluster, see `Console.Federation.Mgmt`
+    case Console.Federation.Mgmt.exchange(token, email) do
+      {:ok, cred, _claims} -> sign_token(Repo.preload(cred, [:user]).user, cred.scopes || [])
+      {:error, msg} ->
+        Logger.error("failed to exchange a management cluster token: #{msg}")
+        no_credential(email)
+      :skip -> exchange_federated(token, email)
+    end
+  end
+
+  defp exchange_federated(token, email) do
     with {:token, {:ok, %{"iss" => issuer, "aud" => aud}}} <- {:token, Joken.peek_claims(token)},
          {:token, {:ok, client_id}} <- {:token, client_id(aud)},
          {:user, {:ok, user}} <- {:user, fetch_exchange_user(email)},
          {:credential, [_ | _] = credentials} <- {:credential, credentials_for(user, issuer, aud)},
-         {:config, {:ok, {conf, jwks}}} <- {:config, issuer_configuration(issuer)},
-         opts = %{client_jwks: JOSE.JWK.generate_key(16)},
-         ctx = Oidcc.ClientContext.from_manual(conf, jwks, client_id, "dummy_secret", opts),
-         opts = %{signing_algs: ctx.provider_configuration.id_token_signing_alg_values_supported},
-         {:validate, {:ok, claims}} <- {:validate, Oidcc.Token.validate_jwt(token, ctx, opts)} do
+         {:validate, {:ok, claims}} <- {:validate, validate_federated(token, issuer, client_id, credentials)} do
       credentials
       |> Enum.filter(fn cred ->
         FederatedCredential.audience_allowed?(cred, claims["aud"]) and
@@ -472,13 +486,40 @@ defmodule Console.Deployments.Settings do
       {:credential, _} ->
         no_credential(email)
 
-      {:config, _} = res ->
+      {:validate, {:config, _} = res} ->
         Logger.error("failed to fetch issuer configuration: #{inspect(res)}")
         {:error, "invalid issuer url from jwt"}
 
       {:validate, _} = res ->
         Logger.error("failed to validate jwt: #{inspect(res)}")
         {:error, "could not validate jwt"}
+    end
+  end
+
+  # credentials with their own keys (an issuer with no discovery document the console can reach) verify against those,
+  # anything else against the issuer's published keys
+  defp validate_federated(token, issuer, client_id, credentials) do
+    case Enum.filter(credentials, & &1.jwks_source == :static) do
+      [_ | _] = static -> validate_static(token, client_id, static)
+      [] -> validate_discovered(token, issuer, client_id)
+    end
+  end
+
+  defp validate_static(token, client_id, credentials) do
+    Enum.find_value(credentials, {:error, "could not validate jwt"}, fn cred ->
+      case Console.Federation.Keys.verify(token, cred.jwks || [], cred.aud || client_id) do
+        {:ok, claims} -> {:ok, claims}
+        _ -> nil
+      end
+    end)
+  end
+
+  defp validate_discovered(token, issuer, client_id) do
+    with {:config, {:ok, {conf, jwks}}} <- {:config, issuer_configuration(issuer)} do
+      opts = %{client_jwks: JOSE.JWK.generate_key(16)}
+      ctx = Oidcc.ClientContext.from_manual(conf, jwks, client_id, "dummy_secret", opts)
+      opts = %{signing_algs: ctx.provider_configuration.id_token_signing_alg_values_supported}
+      Oidcc.Token.validate_jwt(token, ctx, opts)
     end
   end
 
@@ -502,6 +543,7 @@ defmodule Console.Deployments.Settings do
   defp credentials_for(%User{id: user_id}, issuer, aud) do
     FederatedCredential.for_issuer(issuer)
     |> FederatedCredential.for_user(user_id)
+    |> FederatedCredential.not_mgmt()
     |> Repo.all()
     |> Enum.filter(&FederatedCredential.audience_allowed?(&1, aud))
   end

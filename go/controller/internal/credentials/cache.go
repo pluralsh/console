@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	pollyhttp "github.com/pluralsh/console/go/polly/http"
+
 	cmap "github.com/orcaman/concurrent-map/v2"
 	"github.com/pluralsh/console/go/controller/internal/utils"
 	corev1 "k8s.io/api/core/v1"
@@ -32,18 +34,18 @@ type NamespaceCredentialsCache interface {
 	GetNamespaceCredentials(namespace string) NamespaceCredentials
 }
 
-func NewNamespaceCredentialsCache(defaultConsoleToken string, scheme *runtime.Scheme) (NamespaceCredentialsCache, error) {
+func NewNamespaceCredentialsCache(defaultConsoleTokens pollyhttp.TokenSource, scheme *runtime.Scheme) (NamespaceCredentialsCache, error) {
 	c, err := client.New(config.GetConfigOrDie(), client.Options{Scheme: scheme})
 	if err != nil {
 		return nil, err
 	}
 
 	cache := &namespaceCredentialsCache{
-		cache:               cmap.New[NamespaceCredentials](),
-		ctx:                 context.Background(),
-		client:              c,
-		scheme:              scheme,
-		defaultConsoleToken: defaultConsoleToken,
+		cache:                cmap.New[NamespaceCredentials](),
+		ctx:                  context.Background(),
+		client:               c,
+		scheme:               scheme,
+		defaultConsoleTokens: defaultConsoleTokens,
 	}
 
 	if err = cache.Init(); err != nil {
@@ -54,11 +56,12 @@ func NewNamespaceCredentialsCache(defaultConsoleToken string, scheme *runtime.Sc
 }
 
 type namespaceCredentialsCache struct {
-	cache               cmap.ConcurrentMap[string, NamespaceCredentials]
-	ctx                 context.Context
-	client              client.Client
-	scheme              *runtime.Scheme
-	defaultConsoleToken string
+	cache  cmap.ConcurrentMap[string, NamespaceCredentials]
+	ctx    context.Context
+	client client.Client
+	scheme *runtime.Scheme
+	// the controller's own credentials, which may be renewed, so they are read whenever they are used
+	defaultConsoleTokens pollyhttp.TokenSource
 }
 
 func (in *namespaceCredentialsCache) Init() error {
@@ -138,7 +141,8 @@ func (in *namespaceCredentialsCache) GetNamespaceCredentials(namespace string) N
 		return nc
 	}
 
-	return NamespaceCredentials{Token: in.defaultConsoleToken, NamespaceCredentials: DefaultCredentialsKey}
+	token, err := in.defaultConsoleTokens(in.ctx)
+	return NamespaceCredentials{Token: token, NamespaceCredentials: DefaultCredentialsKey, Err: err}
 }
 
 type NamespaceCredentials struct {
