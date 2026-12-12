@@ -501,11 +501,12 @@ defmodule Console.Deployments.Settings do
         end
       end)
 
-    with {:ok, discovered_matches} <- discovered_matches(token, issuer, client_id, discovered) do
-      case static_matches ++ discovered_matches do
-        [_ | _] = matched -> {:ok, matched}
-        [] -> {:error, :no_match}
-      end
+    # each source stands on its own: an unreachable issuer doesn't fail a token a credential's own keys verified
+    case {static_matches, discovered_matches(token, issuer, client_id, discovered)} do
+      {_, {:ok, [_ | _] = found}} -> {:ok, static_matches ++ found}
+      {[_ | _], _} -> {:ok, static_matches}
+      {[], {:ok, []}} -> {:error, :no_match}
+      {[], err} -> err
     end
   end
 

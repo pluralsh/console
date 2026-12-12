@@ -309,6 +309,12 @@ defmodule ConsoleWeb.FederationControllerTest do
       refute res =~ "hunter2"
     end
 
+    test "the main graphql api holds them to the same documents", %{token: token} do
+      for query <- ["{ clusters(first: 5) { edges { node { id } } } }", "{ myCluster { id } }"] do
+        build_conn() |> deploy_auth(token) |> json_post("/gql", %{query: query}) |> json_response(403)
+      end
+    end
+
     test "the operator itself is not limited", %{cluster: cluster} do
       {:ok, op, _} = Workload.mint(cluster, "operator", cluster.id, nil, nil)
       %{"data" => %{"myCluster" => %{"id" => _}}} =

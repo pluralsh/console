@@ -81,6 +81,29 @@ type fakeConsole struct {
 	dropNextPublish bool
 }
 
+// view is a consistent copy of the fake console's state, read under its lock since requests are served concurrently
+type consoleView struct {
+	registered bool
+	generation int64
+	digest     string
+	current    *ecdsa.PublicKey
+	previous   *ecdsa.PublicKey
+	exchanges  int
+	publishes  int
+}
+
+func (f *fakeConsole) view() consoleView {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return consoleView{f.registered, f.generation, f.digest, f.current, f.previous, f.exchanges, f.publishes}
+}
+
+func (f *fakeConsole) set(fn func(*fakeConsole)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn(f)
+}
+
 func (f *fakeConsole) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ext/v1/federation/bootstrap", f.bootstrap)
@@ -300,24 +323,24 @@ func TestOperatorRegistersOnFirstBoot(t *testing.T) {
 
 	assert.Equal(t, "lease-1", h.store.st.LeaseID)
 	assert.NotNil(t, h.store.st.Current)
-	assert.Zero(t, h.console.publishes)
+	assert.Zero(t, h.console.view().publishes)
 }
 
 func TestOperatorOnlyTalksToTheConsoleWhenDue(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	require.NoError(t, h.op.sync(ctx))
-	before := h.console.exchanges
+	before := h.console.view().exchanges
 
 	for i := 0; i < 5; i++ {
 		require.NoError(t, h.op.sync(ctx))
 	}
-	assert.Equal(t, before, h.console.exchanges, "nothing to say, nothing sent")
+	assert.Equal(t, before, h.console.view().exchanges, "nothing to say, nothing sent")
 
 	// at 80% of the token's life it renews
 	h.advance(13 * time.Minute)
 	require.NoError(t, h.op.sync(ctx))
-	assert.Equal(t, before+1, h.console.exchanges)
+	assert.Equal(t, before+1, h.console.view().exchanges)
 }
 
 func TestOperatorPublishesWhenTheClusterKeysChange(t *testing.T) {
@@ -328,14 +351,14 @@ func TestOperatorPublishesWhenTheClusterKeysChange(t *testing.T) {
 	h.jwks.set("k1", "k2")
 	require.NoError(t, h.op.sync(ctx))
 
-	assert.Equal(t, 1, h.console.publishes)
+	assert.Equal(t, 1, h.console.view().publishes)
 	want, _ := jwksDigest([]byte(`{"keys":[{"kid":"k1"},{"kid":"k2"}]}`))
-	assert.Equal(t, want, h.console.digest)
-	assert.EqualValues(t, 2, h.console.generation)
+	assert.Equal(t, want, h.console.view().digest)
+	assert.EqualValues(t, 2, h.console.view().generation)
 
 	// settled, nothing more to publish
 	require.NoError(t, h.op.sync(ctx))
-	assert.Equal(t, 1, h.console.publishes)
+	assert.Equal(t, 1, h.console.view().publishes)
 }
 
 func TestOperatorRotatesItsKeyInTwoPhases(t *testing.T) {
@@ -349,8 +372,8 @@ func TestOperatorRotatesItsKeyInTwoPhases(t *testing.T) {
 
 	assert.Nil(t, h.store.st.Next)
 	assert.NotEqual(t, first.key.D, h.store.st.Current.key.D)
-	assert.True(t, h.store.st.Current.key.PublicKey.Equal(h.console.current))
-	assert.True(t, first.key.PublicKey.Equal(h.console.previous))
+	assert.True(t, h.store.st.Current.key.PublicKey.Equal(h.console.view().current))
+	assert.True(t, first.key.PublicKey.Equal(h.console.view().previous))
 }
 
 func TestKeyRotationConvergesAfterALostResponse(t *testing.T) {
@@ -360,12 +383,12 @@ func TestKeyRotationConvergesAfterALostResponse(t *testing.T) {
 	first := h.store.st.Current
 
 	// the console applies the rotation, but the operator never hears and so never promotes its next key
-	h.console.dropNextPublish = true
+	h.console.set(func(f *fakeConsole) { f.dropNextPublish = true })
 	h.advance(keyRotationInterval + time.Hour)
 	require.Error(t, h.op.sync(ctx))
 
 	require.NotNil(t, h.store.st.Next, "the next key was saved before it was proposed")
-	require.True(t, h.store.st.Next.key.PublicKey.Equal(h.console.current))
+	require.True(t, h.store.st.Next.key.PublicKey.Equal(h.console.view().current))
 
 	// a restarted operator has the old key as current and the proposed one as next
 	h.op.st = nil
@@ -375,8 +398,8 @@ func TestKeyRotationConvergesAfterALostResponse(t *testing.T) {
 	require.NoError(t, h.op.sync(ctx))
 
 	assert.Nil(t, h.store.st.Next)
-	assert.True(t, h.store.st.Current.key.PublicKey.Equal(h.console.current))
-	assert.False(t, first.key.PublicKey.Equal(h.console.current))
+	assert.True(t, h.store.st.Current.key.PublicKey.Equal(h.console.view().current))
+	assert.False(t, first.key.PublicKey.Equal(h.console.view().current))
 }
 
 func TestOperatorRecoversAfterTheConsoleForgetsIt(t *testing.T) {
@@ -385,10 +408,10 @@ func TestOperatorRecoversAfterTheConsoleForgetsIt(t *testing.T) {
 	require.NoError(t, h.op.sync(ctx))
 
 	// an admin unfederated the cluster, so the lease is gone
-	h.console.registered = false
+	h.console.set(func(f *fakeConsole) { f.registered = false })
 	h.advance(14 * time.Minute)
 	require.NoError(t, h.op.sync(ctx))
-	assert.True(t, h.console.registered)
+	assert.True(t, h.console.view().registered)
 }
 
 func TestLeafSourceCachesAndRenews(t *testing.T) {
@@ -576,12 +599,12 @@ func TestKeyRotationNeverProposesAKeyItCouldNotSave(t *testing.T) {
 	h.advance(keyRotationInterval + time.Hour)
 	require.Error(t, h.op.sync(ctx))
 
-	assert.Zero(t, h.console.publishes, "nothing was proposed")
-	assert.True(t, first.key.PublicKey.Equal(h.console.current))
+	assert.Zero(t, h.console.view().publishes, "nothing was proposed")
+	assert.True(t, first.key.PublicKey.Equal(h.console.view().current))
 	assert.Nil(t, h.op.st.Next, "the unsaved key was dropped")
 
 	// the retry saves a key before proposing it, and that saved key is the one the console moves to
 	require.NoError(t, h.op.sync(ctx))
-	assert.True(t, h.store.st.Current.key.PublicKey.Equal(h.console.current))
-	assert.False(t, first.key.PublicKey.Equal(h.console.current))
+	assert.True(t, h.store.st.Current.key.PublicKey.Equal(h.console.view().current))
+	assert.False(t, first.key.PublicKey.Equal(h.console.view().current))
 }
