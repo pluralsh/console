@@ -508,6 +508,15 @@ defmodule Console.FederationTest do
       assert {:error, :unauthorized, _} = Federation.exchange_workload("stack-run", run.id, bad)
     end
 
+    test "an agent runtime switching back to the default service account clears the one it reported" do
+      cluster = insert(:cluster, allow_agents: true)
+      {:ok, rt} = Console.Deployments.Agents.upsert_agent_runtime(%{name: "rt", type: :claude, target_namespace: "agents", target_service_account: "irsa"}, cluster)
+      assert rt.target_service_account == "irsa"
+
+      {:ok, rt} = Console.Deployments.Agents.upsert_agent_runtime(%{name: "rt", type: :claude, target_namespace: "agents", target_service_account: ""}, cluster)
+      assert rt.target_service_account == nil
+    end
+
     test "agent runs expect the service account their runtime reports", %{cluster: cluster} = ctx do
       runtime = insert(:agent_runtime, cluster: cluster)
       {:ok, _} = runtime |> Ecto.Changeset.change(target_namespace: "agents", target_service_account: "agent-irsa") |> Console.Repo.update()

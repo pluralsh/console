@@ -190,6 +190,22 @@ defmodule Console.Federation.MgmtTest do
       assert %{"scopes" => ["cluster.read"]} = Console.Guardian.peek(jwt).claims
     end
 
+    test "an unreachable issuer doesn't fail a token a credential's own keys verify", %{key: key} do
+      user = insert(:user)
+      base = %{issuer: "https://private-cluster.internal", aud: "my-app", user_id: user.id, claims_like: %{"sub" => "ci"}}
+      {:ok, _} = Settings.create_federated_credential(Map.merge(base, %{scopes: ["cluster.read"], jwks_source: :static, jwks: [public(key, "k1")]}), admin_user())
+      {:ok, _} = Settings.create_federated_credential(Map.merge(base, %{scopes: ["cluster.write"]}), admin_user())
+
+      expect(Console.OIDC.ProviderConfiguration, :fetch, fn _, _ -> {:error, :unreachable} end)
+
+      now = System.system_time(:second)
+      claims = %{"iss" => "https://private-cluster.internal", "sub" => "ci", "aud" => ["my-app"], "iat" => now, "exp" => now + 600}
+      {_, token} = JOSE.JWT.sign(key, %{"alg" => "ES256", "kid" => "k1"}, claims) |> JOSE.JWS.compact()
+
+      assert {:ok, jwt} = Settings.exchange_token(token, user.email)
+      assert %{"scopes" => ["cluster.read"]} = Console.Guardian.peek(jwt).claims
+    end
+
     test "static keys must be public and present" do
       user = insert(:user)
       {_, priv} = JOSE.JWK.to_map(JOSE.JWK.generate_key({:ec, "P-256"}))

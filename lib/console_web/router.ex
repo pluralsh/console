@@ -325,7 +325,8 @@ defmodule ConsoleWeb.Router do
     end
 
     scope "/" do
-      pipe_through [:graphql_multipart_spec]
+      # a scoped workload's token resolves to its cluster on every route, so it's held to its documents here too
+      pipe_through [:graphql_multipart_spec, :workload_documents]
 
       forward "/gql", Absinthe.Plug,
         schema: Console.GraphQl,

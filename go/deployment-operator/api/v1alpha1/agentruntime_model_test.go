@@ -1,6 +1,7 @@
 package v1alpha1
 
 import (
+	corev1 "k8s.io/api/core/v1"
 	"encoding/json"
 	"testing"
 
@@ -234,5 +235,18 @@ func TestAgentRuntimeAttributesReportTheTargetNamespace(t *testing.T) {
 
 	if (&AgentRuntime{}).Attributes().TargetNamespace != nil {
 		t.Fatal("an unset namespace must not be reported")
+	}
+}
+
+func TestAgentRuntimeAttributesAlwaysReportTheServiceAccount(t *testing.T) {
+	custom := &AgentRuntime{Spec: AgentRuntimeSpec{Template: &corev1.PodTemplateSpec{Spec: corev1.PodSpec{ServiceAccountName: "irsa"}}}}
+	if got := lo.FromPtr(custom.Attributes().TargetServiceAccount); got != "irsa" {
+		t.Fatalf("expected the template's service account, got %q", got)
+	}
+
+	// back to the default: reported as empty, so the console stops expecting the old one
+	sa := (&AgentRuntime{}).Attributes().TargetServiceAccount
+	if sa == nil || *sa != "" {
+		t.Fatalf("expected an empty service account to be reported, got %v", sa)
 	}
 }
