@@ -118,7 +118,8 @@ func main() {
 
 	mapper, discoveryClient, clientSet, dynamicClient := initKubeResourcesOrDie(config)
 
-	extConsoleClient := client.New(args.ConsoleUrl(), args.DeployToken())
+	tokens := initFederationOrDie(ctx, clientSet)
+	extConsoleClient := client.NewWithSource(args.ConsoleUrl(), tokens)
 
 	// Initialize the discovery cache.
 	initDiscoveryCache(discoveryClient, mapper)
@@ -126,7 +127,7 @@ func main() {
 	namespaceCache := streamline.NewNamespaceCache(clientSet)
 
 	kubeManager := initKubeManagerOrDie(config)
-	consoleManager := initConsoleManagerOrDie()
+	consoleManager := initConsoleManagerOrDie(tokens)
 
 	// Apply AgentConfiguration before initializing caches. Direct apiserver load is
 	// sufficient for startup; the kube reconciler continues to own live updates afterward.
@@ -182,7 +183,7 @@ func main() {
 
 	registerConsoleReconcilersOrDie(consoleManager, mapper, clientSet, kubeManager.GetClient(), dynamicClient, dbStore, kubeManager.GetScheme(), extConsoleClient, supervisor, discoveryCache, namespaceCache, svcCache, cacheStore.Dir())
 	insightRegistry := insightpriority.NewRegistry()
-	registerKubeReconcilersOrDie(ctx, clientSet, kubeManager, consoleManager, config, extConsoleClient, discoveryCache, args.EnableKubecostProxy(), args.ConsoleUrl(), args.DeployToken(), userGroupCache, insightRegistry)
+	registerKubeReconcilersOrDie(ctx, clientSet, kubeManager, consoleManager, config, extConsoleClient, discoveryCache, args.EnableKubecostProxy(), args.ConsoleUrl(), tokens, userGroupCache, insightRegistry)
 
 	svcReconciler := consoleManager.GetReconcilerOrDie(service.Identifier).(*service.ServiceReconciler)
 	nsReconciler := consoleManager.GetReconcilerOrDie(namespaces.Identifier).(*namespaces.NamespaceReconciler)

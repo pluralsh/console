@@ -5,6 +5,7 @@ import (
 
 	graphql "github.com/hasura/go-graphql-client"
 	console "github.com/pluralsh/console/go/client"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/stretchr/testify/require"
 )
 
@@ -15,7 +16,7 @@ func TestAgentRunDeltaSubscriptionSelectsStatusFields(t *testing.T) {
 }
 
 func TestAgentRunHandlerDeliversPayload(t *testing.T) {
-	s := newSocket("run-id", mustWebsocketURL(t), "token", false)
+	s := newSocket("run-id", mustWebsocketURL(t), federation.StaticToken("token"), false)
 	gen := s.clientGen.Add(1)
 
 	var got *console.AgentRunStatusFragment

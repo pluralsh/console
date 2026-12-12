@@ -37,7 +37,6 @@ type SentinelRunJobReconciler struct {
 	ConsoleClient consoleclient.Client
 	Scheme        *runtime.Scheme
 	ConsoleURL    string
-	DeployToken   string
 }
 
 func (r *SentinelRunJobReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ reconcile.Result, retErr error) {

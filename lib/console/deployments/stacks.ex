@@ -123,9 +123,13 @@ defmodule Console.Deployments.Stacks do
       do: plural_creds(run)
   end
 
+  # short lived, the harness fetches fresh ones for as long as the run lasts (see its loopback proxy) and the token stops
+  # verifying anyway once the run is over
+  @plural_creds_ttl 30
+
   def plural_creds(%StackRun{} = run) do
     with {:actor, %StackRun{actor: %User{} = actor}} <- {:actor, Repo.preload(run, [:actor])},
-         {:ok, token, _} <- Console.Guardian.encode_and_sign(actor, %{run_id: run.id}, ttl: {1, :day}) do
+         {:ok, token, _} <- Console.Guardian.encode_and_sign(actor, %{run_id: run.id}, ttl: {@plural_creds_ttl, :minute}) do
       {:ok, %{token: token, url: Console.graphql_endpoint()}}
     else
       {:actor, _} -> {:ok, nil}

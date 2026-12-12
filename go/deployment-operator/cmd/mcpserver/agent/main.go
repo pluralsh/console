@@ -23,6 +23,7 @@ import (
 	v1 "github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/agentrun/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/environment"
 	console "github.com/pluralsh/console/go/deployment-operator/pkg/client"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/log"
 )
 
@@ -52,7 +53,17 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	extClient := console.New(args.ConsoleExtApiURL(), args.DeployToken())
+	// the run proves who it is to the console with its projected service account token, which it exchanges for the
+	// short lived token its calls are authenticated with, see federation.LeafSource
+	tokens := federation.NewLeaf(args.ConsoleURL(), federation.KindAgentRun, args.AgentRunID(), args.TokenFile())
+	consoleToken := func() string {
+		token, err := tokens.Token(ctx)
+		if err != nil {
+			klog.ErrorS(err, "could not get a console token")
+		}
+		return token
+	}
+	extClient := console.NewWithSource(args.ConsoleExtApiURL(), tokens)
 
 	agentRun, err := extClient.GetAgentRun(ctx, args.AgentRunID())
 	if err != nil {
@@ -75,7 +86,7 @@ func run() error {
 	client := console.New(args.ConsoleApiURL(), *runCredentials.PluralCreds.Token)
 	mcpServer := agent.NewServer(
 		client,
-		createServerOptions(client, extClient, agentRun, runCredentials.ScmCreds, credentials)...,
+		createServerOptions(client, extClient, agentRun, runCredentials.ScmCreds, credentials, consoleToken)...,
 	)
 
 	err = environment.New(
@@ -181,6 +192,7 @@ func createServerOptions(
 	agentRun *consoleclient.AgentRunFragment,
 	scmCreds *consoleclient.ScmCredentialFragment,
 	credentials *credentialStore,
+	consoleToken func() string,
 ) []agent.Option {
 	opts := []agent.Option{
 		agent.WithTools(),
@@ -188,16 +200,16 @@ func createServerOptions(
 	}
 
 	run := new(v1.AgentRun).FromAgentRunFragment(agentRun)
-	// Both proxies send the deploy token, so a run that doesn't use the Console AI proxy must not get them.
+	// Both proxies send the run's console token, so a run that doesn't use the Console AI proxy must not get them.
 	if run.IsStreamingProxyEnabled() {
-		opts = append(opts, agent.WithOpenAIProxy(args.ConsoleURL()+"/ext/ai/v1/chat/completions", args.ConsoleURL()+"/ext/ai/v1/responses", args.DeployToken))
+		opts = append(opts, agent.WithOpenAIProxy(args.ConsoleURL()+"/ext/ai/v1/chat/completions", args.ConsoleURL()+"/ext/ai/v1/responses", consoleToken))
 	}
-	// The AI proxy accepts the deploy token of a cluster with an agent runtime, which doesn't expire like the user token.
+	// The AI proxy accepts the run's own token, which is renewed, unlike the user token, so it stays valid however long the run is.
 	if run.UsesConsoleAIProxy() {
-		opts = append(opts, agent.WithConsoleAIProxy(args.ConsoleURL()+"/ext/ai", args.DeployToken))
+		opts = append(opts, agent.WithConsoleAIProxy(args.ConsoleURL()+"/ext/ai", consoleToken))
 	}
-	opts = append(opts, agent.WithConsoleExtProxy(args.ConsoleExtApiURL(), args.DeployToken, args.AgentRunID()))
-	opts = append(opts, agent.WithRunEvents(args.ConsoleURL(), args.DeployToken, args.AgentRunID()))
+	opts = append(opts, agent.WithConsoleExtProxy(args.ConsoleExtApiURL(), consoleToken, args.AgentRunID()))
+	opts = append(opts, agent.WithRunEvents(args.ConsoleURL(), consoleToken, args.AgentRunID()))
 	if upstream := helpers.GetPluralEnv(controller.EnvWorkbenchMCPURL, ""); upstream != "" {
 		opts = append(opts, agent.WithWorkbenchMCPProxy(upstream, credentials.PluralToken))
 	}

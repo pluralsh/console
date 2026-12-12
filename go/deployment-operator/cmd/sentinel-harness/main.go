@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/signals"
 	"k8s.io/klog/v2"
 
@@ -19,7 +20,9 @@ import (
 func main() {
 	klog.V(log.LogLevelDefault).InfoS("starting sentinel harness", "version", environment.Version)
 
-	consoleClient := client.New(args.ConsoleUrl(), args.ConsoleToken())
+	// the run exchanges its projected service account token for the token it talks to the console with
+	run := federation.NewLeaf(args.ConsoleUrl(), federation.KindSentinelRun, args.SentinelRunID(), args.TokenFile())
+	consoleClient := client.NewWithSource(args.ConsoleUrl(), run)
 
 	signalCtx := signals.SetupSignalHandler(signals.ExitCodeTerminated)
 	ctx := signals.NewCancelableContext(signalCtx)
@@ -29,7 +32,7 @@ func main() {
 	opts := []controller.Option{
 		controller.WithSentinelRun(args.SentinelRunID()),
 		controller.WithConsoleClient(consoleClient),
-		controller.WithConsoleToken(args.ConsoleToken()),
+		controller.WithTokenSource(run),
 		controller.WithTestDir(args.TestDir()),
 		controller.WithOutputDir(args.OutputDir()),
 		controller.WithOutputFormat(args.OutputFormat()),

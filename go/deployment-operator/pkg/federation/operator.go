@@ -92,16 +92,20 @@ func NewOperator(cfg OperatorConfig) *Operator {
 	}
 }
 
-// Start establishes the operator's identity and returns once it has a token, then keeps it fresh until the context ends.
-func (o *Operator) Start(ctx context.Context) error {
+// Start establishes the operator's identity and returns once it has a token, giving up after `timeout`, then keeps it
+// fresh until the context ends.
+func (o *Operator) Start(ctx context.Context, timeout time.Duration) error {
+	bootCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
 	for {
-		err := o.sync(ctx)
+		err := o.sync(bootCtx)
 		if err == nil {
 			break
 		}
 		klog.ErrorS(err, "could not establish federation with the console, retrying")
-		if !sleep(ctx, retryInterval) {
-			return ctx.Err()
+		if !sleep(bootCtx, retryInterval) {
+			return fmt.Errorf("gave up establishing federation with the console: %w", err)
 		}
 	}
 

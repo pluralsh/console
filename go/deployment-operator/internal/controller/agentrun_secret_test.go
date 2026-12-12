@@ -25,10 +25,9 @@ func newSecretTestReconciler(t *testing.T, objects ...client.Object) *AgentRunRe
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
 	return &AgentRunReconciler{
-		Client:      fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build(),
-		Scheme:      scheme,
-		ConsoleURL:  "https://console.test.com",
-		DeployToken: "deploy-token",
+		Client:     fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build(),
+		Scheme:     scheme,
+		ConsoleURL: "https://console.test.com",
 	}
 }
 
@@ -75,11 +74,12 @@ func TestReconcileSecretsCreateOwnedSecrets(t *testing.T) {
 
 	pluralSecret := getTestSecret(t, r, pluralSecretName("x"))
 	assert.Equal(t, "uid-x", pluralSecret.Annotations[agentRunUIDAnnotation])
-	assert.Equal(t, "deploy-token", pluralSecret.StringData[EnvDeployToken])
+	// runs authenticate with their projected service account token, never the cluster's deploy token
+	assert.NotContains(t, pluralSecret.StringData, EnvDeployToken)
 	assert.Equal(t, "https://console.test.com", pluralSecret.StringData[EnvConsoleURL])
 }
 
-func TestReconcilePluralSecretUpdatesOwnToken(t *testing.T) {
+func TestReconcilePluralSecretDropsADeployTokenFromAnOlderSecret(t *testing.T) {
 	existing := &corev1.Secret{
 		ObjectMeta: runSecretMeta(pluralSecretName("x"), newSecretTestRun("x", "uid-x")),
 		Data:       map[string][]byte{EnvDeployToken: []byte("old-token"), EnvConsoleURL: []byte("https://old.test.com")},
@@ -89,7 +89,8 @@ func TestReconcilePluralSecretUpdatesOwnToken(t *testing.T) {
 	_, err := r.reconcilePluralSecret(context.Background(), newSecretTestRun("x", "uid-x"))
 	require.NoError(t, err)
 	secret := getTestSecret(t, r, pluralSecretName("x"))
-	assert.Equal(t, "deploy-token", secret.StringData[EnvDeployToken])
+	assert.NotContains(t, secret.Data, EnvDeployToken)
+	assert.NotContains(t, secret.StringData, EnvDeployToken)
 	assert.Equal(t, "https://console.test.com", secret.StringData[EnvConsoleURL])
 }
 

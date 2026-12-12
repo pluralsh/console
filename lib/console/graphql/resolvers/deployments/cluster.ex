@@ -274,6 +274,19 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
   def delete_cluster(%{id: id}, %{context: %{current_user: user}}),
     do: Clusters.delete_cluster(id, user)
 
+  def unfederate_cluster(%{id: id}, %{context: %{current_user: user}}) do
+    with {:ok, _} <- Console.Federation.unfederate(id, user),
+      do: {:ok, Clusters.get_cluster!(id)}
+  end
+
+  def approve_cluster_federation(%{id: id}, %{context: %{current_user: user}}) do
+    with {:ok, _} <- Console.Federation.approve(id, user),
+      do: {:ok, Console.Federation.get(id)}
+  end
+
+  def set_cluster_federation_recovery(%{id: id, recovery: recovery}, %{context: %{current_user: user}}),
+    do: Console.Federation.set_recovery(id, recovery, user)
+
   def detach_cluster(%{id: id}, %{context: %{current_user: user}}),
     do: Clusters.detach_cluster(id, user)
 

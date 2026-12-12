@@ -10,12 +10,13 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/pluralsh/console/go/deployment-operator/internal/helpers"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/log"
 )
 
 const (
 	EnvConsoleUrl    = "CONSOLE_URL"
-	EnvConsoleToken  = "CONSOLE_TOKEN"
+	EnvTokenFile     = "TOKEN_FILE"
 	EnvSentinelRunID = "SENTINEL_RUN_ID"
 	EnvTestDir       = "TEST_DIR"
 	EnvOutputDir     = "OUTPUT_DIR"
@@ -33,7 +34,7 @@ const (
 
 var (
 	argConsoleUrl    = pflag.String("console-url", helpers.GetPluralEnv(EnvConsoleUrl, ""), "URL to the extended Console API, i.e. https://console.onplural.sh/ext/gql")
-	argConsoleToken  = pflag.String("console-token", helpers.GetPluralEnv(EnvConsoleToken, ""), "Deploy token to the Console API")
+	argTokenFile     = pflag.String("token-file", helpers.GetPluralEnv(EnvTokenFile, federation.DefaultTokenFile), "Projected service account token the run exchanges for its Console API token")
 	argSentinelRunID = pflag.String("sentinel-run-id", helpers.GetPluralEnv(EnvSentinelRunID, ""), "ID of the Sentinel Run to execute")
 	argTestDir       = pflag.String("test-dir", helpers.GetPluralEnv(EnvTestDir, defaultTestDir), "Test directory used to run sentinel tests from")
 	argOutputDir     = pflag.String("output-dir", helpers.GetPluralEnv(EnvOutputDir, defaultOutputDir), "Output directory used to store test results")
@@ -61,10 +62,8 @@ func ConsoleUrl() string {
 	return *argConsoleUrl
 }
 
-func ConsoleToken() string {
-	ensureOrDie("console-token", argConsoleToken)
-
-	return *argConsoleToken
+func TokenFile() string {
+	return *argTokenFile
 }
 
 func SentinelRunID() string {

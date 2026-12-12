@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/pluralsh/console/go/deployment-operator/pkg/common"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -245,7 +246,14 @@ func TestGenerateRunJob(t *testing.T) {
 	}
 }
 
+// genDefaultJobSpec is the job a stack run gets: the default one, which proves who it is with its projected service account token
 func genDefaultJobSpec(namespace, name, runID string) batchv1.JobSpec {
+	js := genBaseJobSpec(namespace, name, runID)
+	applyWorkloadIdentity(&js.Template.Spec, federation.KindStackRun, defaultName)
+	return js
+}
+
+func genBaseJobSpec(namespace, name, runID string) batchv1.JobSpec {
 	r := StackRunJobReconciler{}
 	run := &console.StackRunMinimalFragment{Type: console.StackTypeTerraform}
 	return batchv1.JobSpec{

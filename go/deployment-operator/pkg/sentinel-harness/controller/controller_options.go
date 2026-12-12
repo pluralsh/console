@@ -2,6 +2,7 @@ package controller
 
 import (
 	console "github.com/pluralsh/console/go/deployment-operator/pkg/client"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 )
 
 func WithSentinelRun(id string) Option {
@@ -28,9 +29,10 @@ func WithOutputDir(dir string) Option {
 	}
 }
 
-func WithConsoleToken(token string) Option {
+// WithTokenSource sets the credentials the run fetches its tests with.
+func WithTokenSource(tokens federation.TokenSource) Option {
 	return func(s *sentinelRunController) {
-		s.consoleToken = token
+		s.tokens = tokens
 	}
 }
 

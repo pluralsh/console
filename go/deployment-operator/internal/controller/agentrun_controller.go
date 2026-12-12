@@ -25,6 +25,7 @@ import (
 
 	console "github.com/pluralsh/console/go/client"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/common"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
 	"github.com/pluralsh/console/go/deployment-operator/internal/utils"
@@ -109,7 +110,6 @@ type AgentRunReconciler struct {
 	Scheme           *runtime.Scheme
 	ConsoleClient    pluralclient.Client
 	ConsoleURL       string
-	DeployToken      string
 	CacheSyncTimeout time.Duration
 }
 
@@ -481,6 +481,9 @@ func (r *AgentRunReconciler) reconcilePod(ctx context.Context, run *v1alpha1.Age
 		if err := controllerutil.SetControllerReference(run, pod, r.Scheme); err != nil {
 			return nil, err
 		}
+		if err = ensureWorkloadServiceAccount(ctx, r.Client, federation.KindAgentRun, run.Namespace, &pod.Spec); err != nil {
+			return nil, fmt.Errorf("failed to ensure service account: %w", err)
+		}
 		if err = r.Create(ctx, pod); err != nil {
 			return nil, fmt.Errorf("failed to create pod: %w", err)
 		}
@@ -793,10 +796,10 @@ func (r *AgentRunReconciler) getSecretData(run *v1alpha1.AgentRun, config *v1alp
 	return result
 }
 
-// reconcilePluralSecret keeps the deploy token and Console URL in a separate secret that is never mounted
-// into the default container. Only the sidecar and bootstrap talk to Console directly.
+// reconcilePluralSecret keeps the Console URL in a separate secret that is never mounted into the default container.
+// Only the sidecar and bootstrap talk to Console directly, authenticating with the pod's projected service account token.
 func (r *AgentRunReconciler) reconcilePluralSecret(ctx context.Context, run *v1alpha1.AgentRun) (*corev1.Secret, error) {
-	data := map[string]string{EnvDeployToken: r.DeployToken, EnvConsoleURL: r.ConsoleURL}
+	data := map[string]string{EnvConsoleURL: r.ConsoleURL}
 
 	secret := &corev1.Secret{}
 	if err := r.Get(ctx, types.NamespacedName{Name: pluralSecretName(run.Name), Namespace: run.Namespace}, secret); err != nil {
@@ -818,7 +821,10 @@ func (r *AgentRunReconciler) reconcilePluralSecret(ctx context.Context, run *v1a
 		return nil, err
 	}
 
-	if string(secret.Data[EnvDeployToken]) != r.DeployToken || string(secret.Data[EnvConsoleURL]) != r.ConsoleURL {
+	_, hasToken := secret.Data[EnvDeployToken]
+	// a secret from before federation carries the cluster's deploy token, which no run should have any more
+	if hasToken || string(secret.Data[EnvConsoleURL]) != r.ConsoleURL {
+		secret.Data = nil
 		secret.StringData = data
 		if err := r.Update(ctx, secret); err != nil {
 			return nil, fmt.Errorf("failed to update plural secret: %w", err)

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/pluralsh/console/go/deployment-operator/pkg/client"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/websocket"
 )
 
@@ -23,6 +24,14 @@ func WithConsoleClientArgs(url string, deployToken string) ControllerManagerOpti
 	}
 }
 
+// WithConsoleClientSource is WithConsoleClientArgs for credentials which are renewed, see the federation package.
+func WithConsoleClientSource(url string, tokens federation.TokenSource) ControllerManagerOption {
+	return func(o *Manager) error {
+		o.client = client.NewWithSource(url, tokens)
+		return nil
+	}
+}
+
 func WithSocket(socket websocket.Socket) ControllerManagerOption {
 	return func(o *Manager) error {
 		o.Socket = socket
@@ -36,6 +45,15 @@ func WithSocketArgs(clusterID, url, deployToken string) ControllerManagerOption 
 		// This avoids establishing a websocket connection before runtime config
 		// (disableWebsocket) has been applied by AgentConfiguration reconciliation.
 		socket, err := websocket.NewClosed(clusterID, url, deployToken)
+		o.Socket = socket
+		return err
+	}
+}
+
+// WithSocketSource is WithSocketArgs for credentials which are renewed, see the federation package.
+func WithSocketSource(clusterID, url string, tokens federation.TokenSource) ControllerManagerOption {
+	return func(o *Manager) (err error) {
+		socket, err := websocket.NewClosedWithSource(clusterID, url, tokens)
 		o.Socket = socket
 		return err
 	}

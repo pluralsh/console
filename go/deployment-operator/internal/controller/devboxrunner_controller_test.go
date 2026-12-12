@@ -155,7 +155,6 @@ func startDevboxEnv(t *testing.T) *devboxEnv {
 			ActorJWTIssuer:      "https://idp.ate-system.svc",
 			ConsoleURL:          "https://console.example.com/ext/gql",
 			KasURL:              "wss://console.example.com/ext/devbox",
-			DeployToken:         "deploy-token",
 			ClusterID:           "cluster-id",
 			DrainTimeout:        time.Hour,
 			HeartbeatInterval:   time.Minute,

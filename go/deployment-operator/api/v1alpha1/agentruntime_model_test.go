@@ -225,3 +225,14 @@ func agentRuntimeWithModel(runtimeType console.AgentRuntimeType, aiProxy bool, c
 		},
 	}
 }
+
+func TestAgentRuntimeAttributesReportTheTargetNamespace(t *testing.T) {
+	runtime := &AgentRuntime{Spec: AgentRuntimeSpec{TargetNamespace: "agents"}}
+	if got := lo.FromPtr(runtime.Attributes().TargetNamespace); got != "agents" {
+		t.Fatalf("expected the target namespace to be reported, got %q", got)
+	}
+
+	if (&AgentRuntime{}).Attributes().TargetNamespace != nil {
+		t.Fatal("an unset namespace must not be reported")
+	}
+}

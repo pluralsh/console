@@ -215,6 +215,34 @@ defmodule ConsoleWeb.FederationControllerTest do
     end
   end
 
+  describe "the ai proxy" do
+    setup :setup_federation
+
+    setup %{cluster: cluster, body: body} do
+      {:ok, _} = Federation.bootstrap(cluster, body)
+      :ok
+    end
+
+    defp exchange_for(conn, signing, kind, id, opts),
+      do: conn |> bearer(sa_token(signing, opts)) |> json_post("/ext/v1/exchange/#{kind}", %{"id" => id}) |> json_response(200)
+
+    test "accepts agent runs and nobody else scoped", %{conn: conn, cluster: cluster, signing: signing} do
+      runtime = insert(:agent_runtime, cluster: cluster)
+      {:ok, _} = runtime |> Ecto.Changeset.change(target_namespace: "plrl-deploy") |> Console.Repo.update()
+      run = insert(:agent_run, runtime: runtime, status: :running)
+      stack_run = insert(:stack_run, cluster: cluster, status: :running)
+
+      agent = exchange_for(conn, signing, "agent-run", run.id, sa: "plrl-agent-run", pod: run.id, aud: "plural-agent-run")
+      stack = exchange_for(conn, signing, "stack-run", stack_run.id, sa: "plrl-stack-run", pod: "stack-#{stack_run.id}-abcde", aud: "plural-stack-run")
+
+      body = %{model: "m", messages: []}
+      # past the proxy's authentication, it fails on the instance having no proxy configured
+      assert build_conn() |> bearer(agent["access_token"]) |> json_post("/ext/v1/ai/openai/v1/chat/completions", body) |> response(402)
+      assert build_conn() |> bearer(stack["access_token"]) |> json_post("/ext/v1/ai/openai/v1/chat/completions", body) |> response(401)
+      assert build_conn() |> json_post("/ext/v1/ai/openai/v1/chat/completions", body) |> response(401)
+    end
+  end
+
   defp basic(conn, token),
     do: put_req_header(conn, "authorization", Plug.BasicAuth.encode_basic_auth("harness", token))
 end
