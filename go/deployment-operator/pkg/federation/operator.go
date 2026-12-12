@@ -59,6 +59,18 @@ type OperatorConfig struct {
 	TokenFile string
 	JWKS      JWKSFetcher
 	Kube      kubernetes.Interface
+	// Workloads are the identities the operator gives each kind of workload by default, reported with every exchange so
+	// the console verifies workloads against the operator's own choices rather than copies of them.
+	Workloads map[string]WorkloadIdentity
+}
+
+// WorkloadIdentity is the identity a kind of workload runs as by default.  Empty fields are left to the console's
+// defaults: the operator's namespace, and the kind's own service account.
+type WorkloadIdentity struct {
+	Namespace      string `json:"namespace,omitempty"`
+	ServiceAccount string `json:"service_account,omitempty"`
+	// PodPrefix is only reported for the devbox gateway, whose pods are the only ones not named after a run
+	PodPrefix string `json:"pod_prefix,omitempty"`
 }
 
 // Operator is the deployment operator's federated identity: it registers its cluster with the console, keeps what the console
@@ -303,6 +315,9 @@ func (o *Operator) exchange(ctx context.Context, st *state, digest, publish stri
 	}
 
 	body := map[string]any{"cluster_id": o.cfg.ClusterID, "lease_id": st.LeaseID, "digest": digest}
+	if len(o.cfg.Workloads) > 0 {
+		body["workloads"] = o.cfg.Workloads
+	}
 	if publish != "" {
 		body["publish"] = publish
 	}

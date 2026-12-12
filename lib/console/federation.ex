@@ -22,7 +22,7 @@ defmodule Console.Federation do
   """
   use Console.Services.Base
   import Console.Deployments.Policies, only: [allow: 3]
-  alias Console.Federation.{Keys, Workload, Identity}
+  alias Console.Federation.{Keys, Workload, Identity, Workloads}
   alias Console.Schema.{Cluster, ClusterFederation, User}
   alias Console.Schema.AccessToken.Scope
 
@@ -327,8 +327,9 @@ defmodule Console.Federation do
       with %ClusterFederation{} = fed <- lock(cluster_id) || {:error, :not_federated, "cluster is not federated"},
            {:ok, _} <- authenticate_operator(fed, sa_token, now),
            :ok <- check_lease(fed, attrs["lease_id"]),
+           {:ok, workloads} <- Workloads.sanitize(attrs["workloads"]),
            {:ok, fed} <- maybe_publish(fed, attrs["publish"], now),
-           {:ok, fed} <- renew(fed, now),
+           {:ok, fed} <- renew(fed, workloads, now),
            %Cluster{} = cluster <- Repo.get(Cluster, cluster_id) || {:error, "cluster not found"},
            {:ok, token, exp} <- Workload.mint(cluster, "operator", cluster_id, nil, nil) do
         view(fed)
@@ -376,7 +377,7 @@ defmodule Console.Federation do
   end
 
   defp expected_identity(exp, fed, ident) do
-    case Identity.matches?(exp, fed.operator_namespace, ident) do
+    case Identity.matches?(exp, fed, ident) do
       true -> :ok
       false -> {:error, :unauthorized, "service account token is not the expected identity for this #{exp.kind}"}
     end
@@ -405,9 +406,13 @@ defmodule Console.Federation do
   defp check_lease(%ClusterFederation{lease_id: id}, id) when is_binary(id), do: :ok
   defp check_lease(_, _), do: {:error, :lease_invalid, "lease is not the cluster's current lease, re-bootstrap the operator"}
 
-  defp renew(fed, now) do
+  # the operator reports its workloads' identities with every exchange, an older one which doesn't leaves them as they are
+  defp renew(fed, workloads, now) do
+    attrs = lease(now) |> Map.delete(:lease_id)
+    attrs = if is_map(workloads), do: Map.put(attrs, :workloads, workloads), else: attrs
+
     fed
-    |> ClusterFederation.changeset(lease(now) |> Map.delete(:lease_id))
+    |> ClusterFederation.changeset(attrs)
     |> Repo.update()
     |> case do
       {:ok, fed} -> {:ok, fed}

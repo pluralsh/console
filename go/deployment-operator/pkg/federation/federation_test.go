@@ -79,6 +79,7 @@ type fakeConsole struct {
 
 	// drops the response of the next publish after applying it, a lost response
 	dropNextPublish bool
+	workloads       map[string]WorkloadIdentity
 }
 
 // view is a consistent copy of the fake console's state, read under its lock since requests are served concurrently
@@ -166,11 +167,13 @@ func (f *fakeConsole) exchange(w http.ResponseWriter, r *http.Request) {
 	require.Equal(f.t, "Bearer sa-token", r.Header.Get("Authorization"))
 
 	var body struct {
-		LeaseID string `json:"lease_id"`
-		Digest  string `json:"digest"`
-		Publish string `json:"publish"`
+		LeaseID   string                      `json:"lease_id"`
+		Digest    string                      `json:"digest"`
+		Publish   string                      `json:"publish"`
+		Workloads map[string]WorkloadIdentity `json:"workloads"`
 	}
 	require.NoError(f.t, json.NewDecoder(r.Body).Decode(&body))
+	f.workloads = body.Workloads
 	if body.LeaseID != f.lease {
 		writeJSON(w, 401, map[string]string{"error": "bad lease", "code": "lease_invalid"})
 		return
@@ -607,4 +610,17 @@ func TestKeyRotationNeverProposesAKeyItCouldNotSave(t *testing.T) {
 	require.NoError(t, h.op.sync(ctx))
 	assert.True(t, h.store.st.Current.key.PublicKey.Equal(h.console.view().current))
 	assert.False(t, first.key.PublicKey.Equal(h.console.view().current))
+}
+
+func TestOperatorReportsItsWorkloadIdentities(t *testing.T) {
+	h := newHarness(t)
+	h.op.cfg.Workloads = map[string]WorkloadIdentity{
+		KindDevboxGateway: {Namespace: "plrl", ServiceAccount: "devbox-gateway", PodPrefix: "devbox-gateway-"},
+	}
+	require.NoError(t, h.op.sync(context.Background()))
+
+	h.console.mu.Lock()
+	defer h.console.mu.Unlock()
+	assert.Equal(t, "devbox-gateway-", h.console.workloads[KindDevboxGateway].PodPrefix)
+	assert.Equal(t, "plrl", h.console.workloads[KindDevboxGateway].Namespace)
 }

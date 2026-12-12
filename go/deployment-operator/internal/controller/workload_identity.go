@@ -25,7 +25,25 @@ var workloadServiceAccounts = map[string]string{
 	federation.KindStackRun:      "plrl-stack-run",
 	federation.KindSentinelRun:   "plrl-sentinel-run",
 	federation.KindAgentRun:      "plrl-agent-run",
-	federation.KindDevboxGateway: "devbox-gateway",
+	federation.KindDevboxGateway: devboxGatewayName,
+}
+
+// WorkloadIdentities are the identities the operator gives each kind of workload by default, which it reports to the
+// console so it verifies workloads against these rather than copies of them.  Built from the same names the pods are
+// created with, so the two can't drift.
+func WorkloadIdentities(operatorNamespace string) map[string]federation.WorkloadIdentity {
+	return map[string]federation.WorkloadIdentity{
+		federation.KindStackRun:    {Namespace: operatorNamespace, ServiceAccount: workloadServiceAccounts[federation.KindStackRun]},
+		federation.KindSentinelRun: {Namespace: operatorNamespace, ServiceAccount: workloadServiceAccounts[federation.KindSentinelRun]},
+		// agent runs go in their runtime's namespace, which each runtime reports
+		federation.KindAgentRun: {ServiceAccount: workloadServiceAccounts[federation.KindAgentRun]},
+		// the gateway runs in the operator's namespace (see DevboxConfig.OperatorNamespace), as a deployment of its name
+		federation.KindDevboxGateway: {
+			Namespace:      operatorNamespace,
+			ServiceAccount: devboxGatewayName,
+			PodPrefix:      devboxGatewayName + "-",
+		},
+	}
 }
 
 // applyWorkloadIdentity gives a workload's pod the identity it exchanges for its console token: the service account of

@@ -8,6 +8,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/pluralsh/console/go/deployment-operator/cmd/agent/args"
+	"github.com/pluralsh/console/go/deployment-operator/internal/controller"
 	"github.com/pluralsh/console/go/deployment-operator/internal/utils"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 )
@@ -33,6 +34,7 @@ func initFederationOrDie(ctx context.Context, clientSet kubernetes.Interface) fe
 		TokenFile:   args.FederationTokenFile(),
 		JWKS:        federation.NewKubeJWKS(clientSet),
 		Kube:        clientSet,
+		Workloads:   controller.WorkloadIdentities(namespace),
 	})
 
 	if err := op.Start(ctx, initFederationTimeout); err != nil {

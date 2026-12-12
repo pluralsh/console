@@ -5,18 +5,22 @@ defmodule Console.Federation.Identity do
   For every kind the console can say, from its own records, which cluster the workload runs on, which service account
   and pod it must present, and what it may do, so a workload exchanging its projected service account token
   (`Console.Federation.exchange_workload/3`) is checked against what the console expects rather than anything the workload
-  claims.  Names the console derives itself (stack and sentinel runs, the gateway) are inferred, while the one thing only
-  the operator knows, the namespace its agent run pods go in, is reported by the operator on the runtime.
+  claims.
 
-  | kind             | service account                          | pod                               | bound to                     |
-  |------------------|------------------------------------------|-----------------------------------|------------------------------|
-  | `stack-run`      | the job spec's, else `plrl-stack-run`    | `stack-<run id>-*` (the job's)    | the run and its stack        |
-  | `sentinel-run`   | the job spec's, else `plrl-sentinel-run` | `sentinel-<job id>-*`             | the sentinel run job         |
-  | `agent-run`      | the runtime's, else `plrl-agent-run`     | exactly the run id                | the run                      |
-  | `devbox-gateway` | `devbox-gateway`                         | `devbox-gateway-*`                | the cluster                  |
+  What the console knows from its own records comes from there: pod names derived from run ids, and the namespace and
+  service account a stack or sentinel job spec, or an agent runtime, chose.  Everything else is the operator's choice, so
+  the operator reports it: the namespace and service account each kind of workload runs as by default, and the pod name
+  prefix of the gateway, sent with every exchange and kept on the cluster's federation (`workloads`).  The built in
+  defaults below only apply until an operator has reported its own.
 
-  A stack or sentinel job spec can name a namespace and service account (for cloud workload identity, say), and the
-  operator's namespace and its default service account are used otherwise.
+  | kind             | service account                     | namespace                         | pod                            |
+  |------------------|-------------------------------------|-----------------------------------|--------------------------------|
+  | `stack-run`      | the job spec's, else the default    | the job spec's, else the default  | `stack-<run id>-*`             |
+  | `sentinel-run`   | the job spec's, else the default    | the job spec's, else the default  | `sentinel-<job id>-*`          |
+  | `agent-run`      | the runtime's, else the default     | the runtime's                     | exactly the run id             |
+  | `devbox-gateway` | the default                         | the default                       | the reported prefix            |
+
+  A default namespace is the operator's own unless the operator reported another.
   """
   require Console.Schema.Stack
   require Console.Schema.SentinelRunJob
@@ -25,18 +29,28 @@ defmodule Console.Federation.Identity do
   alias Console.Schema.{StackRun, Stack, SentinelRunJob, AgentRun}
 
   @kinds ~w(stack-run sentinel-run agent-run devbox-gateway)
+
+  # until an operator reports its own, see `Console.Federation.Workloads`
+  @default_service_accounts %{
+    "stack-run" => "plrl-stack-run",
+    "sentinel-run" => "plrl-sentinel-run",
+    "agent-run" => "plrl-agent-run",
+    "devbox-gateway" => "devbox-gateway"
+  }
+  @default_gateway_prefix "devbox-gateway-"
   @cache Console.conf(:local_cache)
   @live_ttl :timer.seconds(30)
 
   defstruct [:kind, :id, :cluster_id, :namespace, :service_account, :pod, :scopes, :ids]
 
-  @type pod_match :: {:prefix, binary} | {:exact, binary}
+  # nil namespace, service account or gateway prefix: the kind's default, as the operator reported it
+  @type pod_match :: {:prefix, binary} | {:exact, binary} | :gateway
   @type t :: %__MODULE__{
     kind: binary,
     id: binary,
     cluster_id: binary,
     namespace: binary | nil,
-    service_account: binary,
+    service_account: binary | nil,
     pod: pod_match,
     scopes: [binary],
     ids: [binary]
@@ -61,7 +75,7 @@ defmodule Console.Federation.Identity do
         id: id,
         cluster_id: run.cluster_id,
         namespace: job_namespace(run.job_spec),
-        service_account: job_service_account(run.job_spec, "plrl-stack-run"),
+        service_account: job_service_account(run.job_spec),
         pod: {:prefix, "stack-#{id}-"},
         scopes: ["stack_run.write", "stack_run.state"],
         ids: [id, run.stack_id]
@@ -79,7 +93,7 @@ defmodule Console.Federation.Identity do
         id: id,
         cluster_id: job.cluster_id,
         namespace: job_namespace(job.job),
-        service_account: job_service_account(job.job, "plrl-sentinel-run"),
+        service_account: job_service_account(job.job),
         pod: {:prefix, "sentinel-#{id}-"},
         scopes: ["sentinel_run_job.write"],
         ids: [id]
@@ -117,8 +131,7 @@ defmodule Console.Federation.Identity do
         kind: "devbox-gateway",
         id: id,
         cluster_id: id,
-        service_account: "devbox-gateway",
-        pod: {:prefix, "devbox-gateway-"},
+        pod: :gateway,
         scopes: ["cluster.self"],
         ids: []
       }}
@@ -140,20 +153,20 @@ defmodule Console.Federation.Identity do
   defp job_namespace(_), do: nil
 
   # a raw job spec is used as is, so the service account it names is the one the pod runs as
-  defp job_service_account(%{raw: raw}, default) when is_binary(raw) and raw != "" and raw != "null" do
+  defp job_service_account(%{raw: raw}) when is_binary(raw) and raw != "" and raw != "null" do
     case Console.Utils.Yaml.decode(raw) do
       {:ok, %{"template" => %{"spec" => %{"serviceAccountName" => sa}}}} when is_binary(sa) and sa != "" -> sa
-      _ -> default
+      _ -> nil
     end
   end
-  defp job_service_account(%{service_account: sa}, _) when is_binary(sa) and sa != "", do: sa
-  defp job_service_account(_, default), do: default
+  defp job_service_account(%{service_account: sa}) when is_binary(sa) and sa != "", do: sa
+  defp job_service_account(_), do: nil
 
   defp preload_runtime(nil), do: nil
   defp preload_runtime(run), do: Repo.preload(run, [:runtime])
 
   defp runtime_service_account(%{target_service_account: sa}) when is_binary(sa) and sa != "", do: sa
-  defp runtime_service_account(_), do: "plrl-agent-run"
+  defp runtime_service_account(_), do: nil
 
   defp runtime_namespace(%{target_namespace: ns}) when is_binary(ns) and ns != "", do: {:ok, ns}
   defp runtime_namespace(_), do: {:error, "the agent runtime hasn't reported its namespace yet"}
@@ -170,13 +183,23 @@ defmodule Console.Federation.Identity do
   defp uuid(_), do: {:error, "invalid id"}
 
   @doc """
-  Whether a presented, verified service account identity is the one expected, `namespace` being the operator's
-  namespace unless the expectation names its own.
+  Whether a presented, verified service account identity is the one expected.  `fed` supplies what the operator reported
+  for anything the expectation leaves to the kind's defaults.
   """
-  @spec matches?(t, binary, %{namespace: binary, service_account: binary, pod: binary}) :: boolean
-  def matches?(%__MODULE__{} = exp, operator_namespace, %{namespace: ns, service_account: sa, pod: pod}) do
-    ns == (exp.namespace || operator_namespace) and sa == exp.service_account and pod_matches?(exp.pod, pod)
+  @spec matches?(t, Console.Schema.ClusterFederation.t, %{namespace: binary, service_account: binary, pod: binary}) :: boolean
+  def matches?(%__MODULE__{kind: kind} = exp, fed, %{namespace: ns, service_account: sa, pod: pod}) do
+    reported = reported(fed, kind)
+
+    ns == (exp.namespace || reported["namespace"] || fed.operator_namespace) and
+      sa == (exp.service_account || reported["service_account"] || Map.fetch!(@default_service_accounts, kind)) and
+      pod_matches?(pod_rule(exp.pod, reported), pod)
   end
+
+  defp reported(%{workloads: %{} = workloads}, kind), do: Map.get(workloads, kind) || %{}
+  defp reported(_, _), do: %{}
+
+  defp pod_rule(:gateway, reported), do: {:prefix, reported["pod_prefix"] || @default_gateway_prefix}
+  defp pod_rule(rule, _), do: rule
 
   defp pod_matches?({:exact, name}, pod), do: Plug.Crypto.secure_compare(name, pod)
   # the prefix includes the trailing dash so one run's name can't match another run's pods
