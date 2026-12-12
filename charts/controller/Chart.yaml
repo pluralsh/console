@@ -1,6 +1,6 @@
 apiVersion: v2
 name: controller
 description: deploys the deployment operator for plural cd
-appVersion: 0.12.61
-version: 0.0.228
+appVersion: 0.12.62
+version: 0.0.229
 type: application
