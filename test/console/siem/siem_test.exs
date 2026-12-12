@@ -107,6 +107,15 @@ defmodule Console.SiemTest do
 
   defp settled(pid), do: wait_until(fn -> :sys.get_state(pid).inflight == nil end)
 
+  # a collector that's stopped when the test ends, so none is left behind with a timer that would fire against a
+  # sandbox that's gone
+  defp collector() do
+    {:ok, pid} = Collector.start()
+    # killed rather than stopped, so its terminate doesn't try a final delivery once the test's stubs are gone
+    on_exit(fn -> Process.exit(pid, :kill) end)
+    pid
+  end
+
   describe "collector" do
     test "it batches events and delivers them on flush" do
       sink = sink()
@@ -114,7 +123,7 @@ defmodule Console.SiemTest do
       test = self()
       expect(Console.Siem.Sink, :deliver, fn ^sink, events, _ -> send(test, {:delivered, length(events)}); :ok end)
 
-      {:ok, pid} = Collector.start()
+      pid = collector()
       Collector.submit(pid, {"splunk", event()})
       Collector.submit(pid, {"splunk", event()})
 
@@ -128,7 +137,7 @@ defmodule Console.SiemTest do
       test = self()
       stub(Console.Siem.Sink, :deliver, fn _, events, _ -> send(test, {:order, Enum.map(events, & &1.action)}); :ok end)
 
-      {:ok, pid} = Collector.start()
+      pid = collector()
       Enum.each([:one, :two, :three], & Collector.submit(pid, {"splunk", Console.Siem.Event.new(category: :api, type: :x, action: &1)}))
       send(pid, :flush)
 
@@ -141,7 +150,7 @@ defmodule Console.SiemTest do
       test = self()
       stub(Console.Siem.Sink, :deliver, fn _, events, _ -> send(test, {:delivered, length(events)}); :ok end)
 
-      {:ok, pid} = Collector.start()
+      pid = collector()
       Collector.submit(pid, {"splunk", event()})
       send(pid, :flush)
       assert_receive {:delivered, 1}
@@ -162,7 +171,7 @@ defmodule Console.SiemTest do
         receive do :go -> :ok end
       end)
 
-      {:ok, pid} = Collector.start()
+      pid = collector()
       Collector.submit(pid, {"splunk", Console.Siem.Event.new(category: :api, type: :x, action: :first)})
       send(pid, :flush)
       assert_receive {:delivering, [:first], deliverer}
@@ -185,7 +194,7 @@ defmodule Console.SiemTest do
       stub(Siem, :sinks, fn -> [sink] end)
       stub(Console.Siem.Sink, :deliver, fn _, _, _ -> :ok end)
 
-      {:ok, pid} = Collector.start()
+      pid = collector()
       Collector.submit(pid, {"splunk", event()})
 
       # events pending: an idle check is ignored
@@ -199,13 +208,14 @@ defmodule Console.SiemTest do
       assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
     end
 
+    @tag :capture_log
     test "failed deliveries retry on one timer and pause size triggered flushes" do
       sink = sink()
       stub(Siem, :sinks, fn -> [sink] end)
       test = self()
       stub(Console.Siem.Sink, :deliver, fn _, events, _ -> send(test, {:attempt, length(events)}); {:error, "down"} end)
 
-      {:ok, pid} = Collector.start()
+      pid = collector()
       Enum.each(1..505, fn _ -> Collector.submit(pid, {"splunk", event()}) end)
 
       # the 500th event triggers one attempt, and the rest don't each retry the whole batch
@@ -224,7 +234,7 @@ defmodule Console.SiemTest do
       test = self()
       stub(Console.Siem.Sink, :deliver, fn _, events, opts -> send(test, {:final, length(events), opts}); :ok end)
 
-      {:ok, pid} = Collector.start()
+      pid = collector()
       assert {:trap_exit, true} = Process.info(pid, :trap_exit)
 
       Collector.submit(pid, {"splunk", event()})
@@ -243,7 +253,7 @@ defmodule Console.SiemTest do
         if opts == [], do: (receive do :go -> :ok end), else: :ok
       end)
 
-      {:ok, pid} = Collector.start()
+      pid = collector()
       Collector.submit(pid, {"splunk", event()})
       send(pid, :flush)
       assert_receive {:deliver, 1, [], deliverer}

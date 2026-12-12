@@ -85,6 +85,7 @@ defmodule Console.Deployments.PubSub.PreviewTest do
       refute inst.preview_expires_at
     end
 
+    @tag :capture_log
     test "it will not create a preview instance when the flow is at max previews" do
       flow = insert(:flow, max_previews: 1)
       pr = insert(:pull_request, status: :open, flow: flow, commit_sha: "pr-123", preview: "test")

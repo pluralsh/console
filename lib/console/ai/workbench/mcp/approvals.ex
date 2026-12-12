@@ -323,10 +323,17 @@ defmodule Console.AI.Workbench.MCP.Approvals do
     end
   end
 
-  # delivers an outcome no MCP call took to the approval's thread.  One without a thread stays on the approval
+  # delivers an outcome no MCP call took to the approval's thread.  One without a thread stays on the approval.  This
+  # runs a moment after the outcome, in the background, so the approval may be gone by then (eg its workbench was
+  # deleted): there's nothing left to deliver
   defp handoff(id) do
     start_transaction()
-    |> add_operation(:approval, fn _ -> {:ok, lock!(id)} end)
+    |> add_operation(:approval, fn _ ->
+      case WorkbenchMcpApproval.with_lock() |> Repo.get(id) do
+        %WorkbenchMcpApproval{} = approval -> {:ok, approval}
+        nil -> {:error, :gone}
+      end
+    end)
     |> add_operation(:async, fn
       %{approval: %WorkbenchMcpApproval{delivered_at: nil, session_id: sid} = approval} when is_binary(sid) ->
         approval
@@ -338,6 +345,7 @@ defmodule Console.AI.Workbench.MCP.Approvals do
     |> case do
       {:ok, %WorkbenchMcpApproval{delivery: :async, delivered_at: nil} = approval} ->
         if deliverable?(approval), do: deliver(approval), else: {:ok, approval}
+      {:error, :gone} -> {:ok, nil}
       res -> res
     end
   end

@@ -50,6 +50,7 @@ defmodule Console.Seeds.RotateConsoleTokenSeedTest do
     assert Console.Repo.all(AccessToken.for_user(bot.id)) |> Enum.map(& &1.id) == [old.id]
   end
 
+  @tag :capture_log
   test "the seed stays unrecorded while the console-controller service isn't there yet" do
     bot = insert(:user, email: "console@plural.sh", bot_name: "console", roles: %{admin: true})
     insert(:cluster, self: true)

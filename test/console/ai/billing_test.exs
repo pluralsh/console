@@ -268,6 +268,7 @@ defmodule Console.AI.BillingTest do
       assert_in_delta state.output, 0, 0.001
     end
 
+    @tag :capture_log
     test "it retries a failed report with the same idempotency key" do
       pid = start_supervised!({Buffer, name: :billing_test_buffer})
       Buffer.add(pid, 1_000_000, 0, 0)
@@ -285,6 +286,7 @@ defmodule Console.AI.BillingTest do
       assert_in_delta state.input, 0, 0.001
     end
 
+    @tag :capture_log
     test "it flushes units buffered after a failed report once the retry succeeds" do
       pid = start_supervised!({Buffer, name: :billing_test_buffer})
       Buffer.add(pid, 1_000_000, 0, 0)
