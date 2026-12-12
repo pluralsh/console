@@ -164,6 +164,8 @@ export { UpsertObservabilityWebhookDocument as UpsertObservabilityWebhook } from
 export { DeleteObservabilityProviderDocument as DeleteObservabilityProvider } from './graphql-documents'
 export { DeleteObservabilityWebhookDocument as DeleteObservabilityWebhook } from './graphql-documents'
 export { DissmissOnboardingDocument as DissmissOnboarding } from './graphql-documents'
+export { RemoveRootCredentialsDocument as RemoveRootCredentials } from './graphql-documents'
+export { WipeAccessTokensDocument as WipeAccessTokens } from './graphql-documents'
 export { ObserversDocument as Observers } from './graphql-documents'
 export { ObserverDocument as Observer } from './graphql-documents'
 export { UpsertObserverDocument as UpsertObserver } from './graphql-documents'

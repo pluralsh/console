@@ -145,6 +145,37 @@ defmodule Console.Federation.MgmtTest do
     assert {:error, _} = Settings.exchange_token(sa_token(key, "k1"), "console@plural.sh")
   end
 
+  describe "an impersonated user other than console@plural.sh" do
+    setup %{key: key} do
+      prior = Application.get_env(:console, :mgmt_controller_user)
+      Application.put_env(:console, :mgmt_controller_user, "robot@example.com")
+      on_exit(fn -> Application.put_env(:console, :mgmt_controller_user, prior) end)
+
+      robot = insert(:user, email: "robot@example.com")
+      serve_apiserver(fn -> [public(key, "k1")] end)
+      {:ok, cred} = Mgmt.seed()
+      {:ok, robot: robot, cred: cred}
+    end
+
+    test "the credential is bound to it, and only it can be exchanged for", %{key: key, robot: robot, cred: cred} do
+      assert cred.user_id == robot.id
+
+      assert {:ok, jwt} = Settings.exchange_token(sa_token(key, "k1"), "robot@example.com")
+      assert {:ok, %{id: id}, _} = Console.Guardian.resource_from_token(jwt)
+      assert id == robot.id
+
+      assert {:error, _} = Settings.exchange_token(sa_token(key, "k1"), "console@plural.sh")
+    end
+
+    test "changing the configured user takes a reseed", %{key: key} do
+      Application.put_env(:console, :mgmt_controller_user, "console@plural.sh")
+      assert {:error, _} = Settings.exchange_token(sa_token(key, "k1"), "console@plural.sh")
+
+      {:ok, _} = Mgmt.seed()
+      assert {:ok, _} = Settings.exchange_token(sa_token(key, "k1"), "console@plural.sh")
+    end
+  end
+
   describe "bring your own keys" do
     test "a credential with static keys verifies without its issuer being reachable", %{key: key} do
       user = insert(:user)

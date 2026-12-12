@@ -387,12 +387,41 @@ defmodule Console.FederationTest do
       assert %Cluster{scopes: nil} = Federation.authenticate(cluster.deploy_token)
 
       federate(ctx)
-      Console.conf(:local_cache).delete({:federated, cluster.id})
+      Console.conf(:local_cache).delete({:narrowed, cluster.id})
 
       assert %Cluster{scopes: [%{apis: apis}]} = Federation.authenticate(cluster.deploy_token)
       assert "cluster.self" in apis
       refute Federation.authenticate("deploy-nope")
       refute Federation.authenticate("garbage")
+    end
+
+    test "an old operator's deploy token is never narrowed, the federation is the rollout signal", %{cluster: cluster} do
+      assert %Cluster{scopes: nil} = Federation.authenticate(cluster.deploy_token)
+      refute Federation.narrowed?(cluster.id)
+    end
+
+    test "narrowing waits out the grace period after a cluster first federates", %{cluster: cluster} = ctx do
+      prior = Application.get_env(:console, :federation_narrow_grace)
+      Application.put_env(:console, :federation_narrow_grace, 3600)
+      on_exit(fn -> Application.put_env(:console, :federation_narrow_grace, prior) end)
+
+      federate(ctx)
+      Console.conf(:local_cache).delete({:narrowed, cluster.id})
+      assert %Cluster{scopes: nil} = Federation.authenticate(cluster.deploy_token), "runs an old operator started can finish"
+
+      {:ok, _} = Federation.get(cluster.id) |> Ecto.Changeset.change(inserted_at: DateTime.add(DateTime.utc_now(), -7200, :second)) |> Console.Repo.update()
+      Console.conf(:local_cache).delete({:narrowed, cluster.id})
+      assert %Cluster{scopes: [_]} = Federation.authenticate(cluster.deploy_token)
+    end
+
+    test "an operator rolled back to an old build gets its deploy token back once the lease lapses", %{cluster: cluster} = ctx do
+      federate(ctx)
+      Console.conf(:local_cache).delete({:narrowed, cluster.id})
+      assert %Cluster{scopes: [_]} = Federation.authenticate(cluster.deploy_token)
+
+      expire_lease(cluster)
+      Console.conf(:local_cache).delete({:narrowed, cluster.id})
+      assert %Cluster{scopes: nil} = Federation.authenticate(cluster.deploy_token)
     end
 
     test "unfederating restores the full deploy token", %{cluster: cluster} = ctx do

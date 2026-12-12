@@ -356,6 +356,50 @@ defmodule Console.Services.Users do
   end
 
   @spec create_access_token(map, User.t) :: token_resp
+  @doc """
+  Creates an access token on behalf of an api caller, refused when static tokens are prohibited (see the security
+  deployment settings).  Tokens the console mints for itself go through `create_access_token/2` directly.
+  """
+  @spec create_api_access_token(map, User.t) :: token_resp
+  def create_api_access_token(args, %User{} = user) do
+    with :ok <- static_tokens_allowed(),
+      do: create_access_token(args, user)
+  end
+
+  @doc "Errors when the security deployment settings prohibit api callers from creating static access tokens"
+  @spec static_tokens_allowed() :: :ok | error
+  def static_tokens_allowed() do
+    case Console.Deployments.Settings.fetch() do
+      %{security: %{prohibit_static_tokens: true}} -> {:error, "static access tokens are prohibited, use a federated credential instead"}
+      _ -> :ok
+    end
+  end
+
+  @doc """
+  Deletes every access token of the user the management cluster's controller acts as (console@plural.sh unless it
+  impersonates another), the static credential it used before federation.  Admins only.
+  """
+  @spec remove_root_credentials(User.t) :: {:ok, integer} | error
+  def remove_root_credentials(%User{roles: %{admin: true}}) do
+    case get_user_by_email(Console.Federation.Mgmt.user_email()) do
+      %User{id: id} -> wipe_tokens(AccessToken.for_user(id))
+      nil -> {:ok, 0}
+    end
+  end
+  def remove_root_credentials(_), do: {:error, "forbidden"}
+
+  @doc "Deletes every access token in the console.  Admins only."
+  @spec wipe_access_tokens(User.t) :: {:ok, integer} | error
+  def wipe_access_tokens(%User{roles: %{admin: true}}), do: wipe_tokens(AccessToken)
+  def wipe_access_tokens(_), do: {:error, "forbidden"}
+
+  # tokens are cached by hash, so each is evicted as well as deleted, or it would keep working until its entry expired
+  defp wipe_tokens(query) do
+    {count, stored} = Repo.delete_all(AccessToken.select_token(query))
+    Enum.each(stored, &Console.Cache.delete({:access, TokenHash.stored_cache_key(&1)}))
+    {:ok, count}
+  end
+
   def create_access_token(args \\ %{}, %User{id: id} = user) do
     %AccessToken{user_id: id}
     |> AccessToken.changeset(args, user)
@@ -381,7 +425,7 @@ defmodule Console.Services.Users do
         _ -> {:ok, []}
       end
     end)
-    |> add_operation(:token, fn %{sa: sa} -> create_access_token(args, sa) end)
+    |> add_operation(:token, fn %{sa: sa} -> create_api_access_token(args, sa) end)
     |> execute(extract: :token)
   end
 

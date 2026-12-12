@@ -16,10 +16,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"k8s.io/klog/v2"
 )
 
 const (
-	consoleEmail   = "console@plural.sh"
 	requestTimeout = 30 * time.Second
 	// used when the console's token can't be read, which a console token always can
 	fallbackLifetime = 10 * time.Minute
@@ -29,6 +30,7 @@ const (
 type Source struct {
 	exchangeURL string
 	tokenFile   string
+	email       string
 	client      *http.Client
 	now         func() time.Time
 
@@ -38,8 +40,9 @@ type Source struct {
 	expires time.Time
 }
 
-// NewSource creates a source for a console, given any of its URLs (`/gql`, `/ext/gql` or the bare host).
-func NewSource(consoleURL, tokenFile string, insecureSkipTLSVerify bool) *Source {
+// NewSource creates a source for a console, given any of its URLs (`/gql`, `/ext/gql` or the bare host), which acts as
+// the user with `email`.
+func NewSource(consoleURL, tokenFile, email string, insecureSkipTLSVerify bool) *Source {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if insecureSkipTLSVerify {
 		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
@@ -48,6 +51,7 @@ func NewSource(consoleURL, tokenFile string, insecureSkipTLSVerify bool) *Source
 	return &Source{
 		exchangeURL: baseURL(consoleURL) + "/v1/token/exchange",
 		tokenFile:   tokenFile,
+		email:       email,
 		client:      &http.Client{Transport: transport, Timeout: requestTimeout},
 		now:         time.Now,
 	}
@@ -79,7 +83,7 @@ func (s *Source) exchange(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("could not read the controller's service account token: %w", err)
 	}
 
-	body, err := json.Marshal(map[string]string{"email": consoleEmail, "jwt": strings.TrimSpace(string(sa))})
+	body, err := json.Marshal(map[string]string{"email": s.email, "jwt": strings.TrimSpace(string(sa))})
 	if err != nil {
 		return "", err
 	}
@@ -146,4 +150,25 @@ func baseURL(consoleURL string) string {
 	consoleURL = strings.TrimSuffix(consoleURL, "/ext/gql")
 	consoleURL = strings.TrimSuffix(consoleURL, "/gql")
 	return strings.TrimSuffix(consoleURL, "/")
+}
+
+// WithFallback uses a federated source, falling back to a static token while the federated one can't be had, if one is
+// configured.  It means a controller can be rolled out with federation before its console is configured to accept it.
+func WithFallback(federated func(ctx context.Context) (string, error), static string) func(ctx context.Context) (string, error) {
+	if static == "" {
+		return federated
+	}
+
+	var warned sync.Once
+	return func(ctx context.Context) (string, error) {
+		token, err := federated(ctx)
+		if err == nil {
+			return token, nil
+		}
+
+		warned.Do(func() {
+			klog.ErrorS(err, "could not federate with the console, falling back to the static console token")
+		})
+		return static, nil
+	}
 }

@@ -53,6 +53,7 @@ defmodule Console.GraphQl.Deployments.Settings do
 
     field :logging, :logging_settings_attributes
     field :siem, :siem_settings_attributes, description: "configuration for exporting audit events to SIEM providers"
+    field :security, :security_settings_attributes, description: "settings hardening how users and machines authenticate"
     field :mgmt_repo, :string
 
     field :smtp, :smtp_settings_attributes,
@@ -114,6 +115,11 @@ defmodule Console.GraphQl.Deployments.Settings do
     field :elastic, :elasticsearch_connection_attributes
     field :opensearch, :opensearch_connection_attributes
     field :loki, :loki_logging_connection_attributes
+  end
+
+  input_object :security_settings_attributes do
+    field :prohibit_static_tokens, :boolean,
+      description: "refuse api requests to create static access tokens, leaving federated identities as the way in"
   end
 
   input_object :siem_settings_attributes do
@@ -550,6 +556,7 @@ defmodule Console.GraphQl.Deployments.Settings do
     field :cost, :cost_settings, description: "settings for cost management"
 
     field :siem, :siem_settings, description: "configuration for exporting audit events to SIEM providers"
+    field :security, :security_settings, description: "settings hardening how users and machines authenticate"
 
     field :logging, :logging_settings,
       description: "settings for connections to log aggregation datastores"
@@ -870,6 +877,11 @@ defmodule Console.GraphQl.Deployments.Settings do
   end
 
   @desc "Settings for exporting audit events to external SIEM providers"
+  object :security_settings do
+    field :prohibit_static_tokens, :boolean,
+      description: "whether api requests to create static access tokens are refused"
+  end
+
   object :siem_settings do
     field :enabled, :boolean
     field :sinks,   list_of(:siem_sink)

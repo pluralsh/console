@@ -3,8 +3,9 @@ defmodule Console.Federation.Mgmt do
   Federated identity for the console controller of this console's management cluster, replacing the static
   console@plural.sh token it used to be given.
 
-  Every console is seeded with one `mgmt: true` `Console.Schema.FederatedCredential` for the console bot, pinned to the
-  controller's service account (`subject/0`, inferred from the chart) and audience.  Its keys are read from the management
+  Every console is seeded with one `mgmt: true` `Console.Schema.FederatedCredential` for the user the controller acts as
+  (`user_email/0`, its `--impersonate-user`, console@plural.sh by default), pinned to the controller's service account
+  (`subject/0`, inferred from the chart) and audience.  Its keys are read from the management
   cluster's own apiserver, never from anything a caller supplies: directly when the console runs in that cluster, or
   through KAS when the management cluster is a separate, bring your own cloud cluster.  The issuer is pinned the same way,
   from the apiserver's discovery document.  Keys are cached on the credential, and fetched again when a token names one
@@ -34,6 +35,10 @@ defmodule Console.Federation.Mgmt do
   @spec subject() :: binary | nil
   def subject(), do: Console.conf(:mgmt_controller_subject)
 
+  @doc "The user the console controller acts as, its `--impersonate-user`, console@plural.sh by default"
+  @spec user_email() :: binary
+  def user_email(), do: Console.conf(:mgmt_controller_user) || "console@plural.sh"
+
   @spec credential() :: FederatedCredential.t | nil
   def credential(), do: Repo.one(FederatedCredential.mgmt())
 
@@ -43,7 +48,7 @@ defmodule Console.Federation.Mgmt do
   """
   @spec seed() :: {:ok, FederatedCredential.t | nil} | error
   def seed() do
-    case {subject(), Users.console()} do
+    case {subject(), Users.get_user_by_email(user_email())} do
       {sub, %User{id: user_id}} when is_binary(sub) and sub != "" ->
         (credential() || %FederatedCredential{issuer: @placeholder_issuer})
         |> FederatedCredential.mgmt_changeset(%{
@@ -63,16 +68,18 @@ defmodule Console.Federation.Mgmt do
   and a management credential exists.  `:skip` otherwise, so the generic exchange applies.
   """
   @spec exchange(binary, binary) :: {:ok, FederatedCredential.t, map} | :skip | error
-  def exchange(token, "console@plural.sh") do
-    case credential() do
-      %FederatedCredential{} = cred -> verify(cred, token)
-      nil -> :skip
+  def exchange(token, email) when is_binary(email) do
+    case {email == user_email(), credential()} do
+      {true, %FederatedCredential{} = cred} -> verify(Repo.preload(cred, [:user]), token)
+      _ -> :skip
     end
   end
   def exchange(_, _), do: :skip
 
-  defp verify(cred, token) do
-    with {:ok, cred} <- ensure_keys(cred),
+  # the credential is bound to the user it was seeded for, so changing the configured user takes a reseed
+  defp verify(%FederatedCredential{user: %User{email: email}} = cred, token) do
+    with true <- email == user_email() || {:error, "the management credential belongs to another user"},
+         {:ok, cred} <- ensure_keys(cred),
          {:ok, claims} <- verify_or_refresh(cred, token),
          :ok <- check_issuer(cred, claims),
          {:ok, _} <- Keys.bound_identity(claims),

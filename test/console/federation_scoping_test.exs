@@ -168,7 +168,7 @@ defmodule Console.FederationScopingTest do
     end
 
     test "a federated cluster's deploy token is narrowed to the same", %{cluster: cluster} do
-      Console.conf(:local_cache).delete({:federated, cluster.id})
+      Console.conf(:local_cache).delete({:narrowed, cluster.id})
       narrowed = Federation.authenticate(cluster.deploy_token)
 
       assert {:ok, %{data: %{"myCluster" => %{"id" => _}}}} = gql("{ myCluster { id } }", narrowed)

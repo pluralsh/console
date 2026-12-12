@@ -139,6 +139,9 @@ fragment DeploymentSettings on DeploymentSettings {
   name
   enabled
   selfManaged
+  security {
+    prohibitStaticTokens
+  }
   insertedAt
   updatedAt
   onboarded
@@ -308,5 +311,17 @@ mutation DeleteObservabilityWebhook($id: ID!) {
 mutation DissmissOnboarding {
   dismissOnboarding {
     onboarded
+  }
+}
+
+mutation RemoveRootCredentials {
+  removeRootCredentials {
+    deleted
+  }
+}
+
+mutation WipeAccessTokens {
+  wipeAccessTokens {
+    deleted
   }
 }
