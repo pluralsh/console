@@ -248,16 +248,6 @@ defmodule Console.GraphQl.Resolvers.User do
       do: {:ok, %{deleted: count}}
   end
 
-  def ensure_management_credential(%{email: email} = args, %{context: %{current_user: user}}) do
-    with {:ok, _} <- Console.Federation.Mgmt.ensure(user, email, args[:scopes]),
-      do: {:ok, true}
-  end
-
-  def delete_management_credential(%{email: email}, %{context: %{current_user: user}}) do
-    with {:ok, _} <- Console.Federation.Mgmt.remove(user, email),
-      do: {:ok, true}
-  end
-
   def wipe_access_tokens(_, %{context: %{current_user: user}}) do
     with {:ok, count} <- Users.wipe_access_tokens(user),
       do: {:ok, %{deleted: count}}

@@ -455,10 +455,11 @@ defmodule Console.Deployments.Settings do
   end
 
   defp exchange_federated(token, email) do
-    with {:token, {:ok, %{"iss" => issuer, "aud" => aud}}} <- {:token, Joken.peek_claims(token)},
+    with {:token, {:ok, %{"iss" => issuer, "aud" => aud} = claims}} <- {:token, Joken.peek_claims(token)},
          {:token, {:ok, client_id}} <- {:token, client_id(aud)},
          {:user, {:ok, user}} <- {:user, fetch_exchange_user(email)},
-         {:credential, [_ | _] = credentials} <- {:credential, credentials_for(user, issuer, aud)},
+         {:credential, [_ | _] = credentials} <-
+           {:credential, credentials_for(user, issuer, aud) ++ kubernetes_credentials(user, claims)},
          {:validate, {:ok, matched}} <- {:validate, matching_credentials(token, issuer, client_id, credentials)} do
       matched
       |> Enum.flat_map(&(&1.scopes || []))
@@ -491,6 +492,7 @@ defmodule Console.Deployments.Settings do
   # can reach) is only satisfied by a token its own keys signed, so holding one credential's signing key can never earn
   # another credential's scopes.  The rest share the issuer's published keys.
   defp matching_credentials(token, issuer, client_id, credentials) do
+    {kubernetes, credentials} = Enum.split_with(credentials, & &1.jwks_source == :kubernetes)
     {static, discovered} = Enum.split_with(credentials, & &1.jwks_source == :static)
 
     static_matches =
@@ -501,10 +503,20 @@ defmodule Console.Deployments.Settings do
         end
       end)
 
+    # a service account's token is verified with its cluster's keys, which the console reads through KAS
+    own_matches =
+      static_matches ++
+        Enum.filter(kubernetes, fn cred ->
+          case Console.Federation.Kubernetes.verify(cred, token) do
+            {:ok, claims} -> claims_match?(cred, claims)
+            _ -> false
+          end
+        end)
+
     # each source stands on its own: an unreachable issuer doesn't fail a token a credential's own keys verified
-    case {static_matches, discovered_matches(token, issuer, client_id, discovered)} do
-      {_, {:ok, [_ | _] = found}} -> {:ok, static_matches ++ found}
-      {[_ | _], _} -> {:ok, static_matches}
+    case {own_matches, discovered_matches(token, issuer, client_id, discovered)} do
+      {_, {:ok, [_ | _] = found}} -> {:ok, own_matches ++ found}
+      {[_ | _], _} -> {:ok, own_matches}
       {[], {:ok, []}} -> {:error, :no_match}
       {[], err} -> err
     end
@@ -550,8 +562,19 @@ defmodule Console.Deployments.Settings do
     FederatedCredential.for_issuer(issuer)
     |> FederatedCredential.for_user(user_id)
     |> FederatedCredential.not_mgmt()
+    |> FederatedCredential.not_kubernetes()
     |> Repo.all()
     |> Enum.filter(&FederatedCredential.audience_allowed?(&1, aud))
+  end
+
+  # A service account's credential has no issuer until the console has read it from the cluster, so it isn't found by
+  # the token's.  Only the ones the token's claims could satisfy are considered, so a token can't make the console read
+  # the keys of every cluster a user has a credential for.
+  defp kubernetes_credentials(%User{id: user_id}, claims) do
+    FederatedCredential.for_user(user_id)
+    |> FederatedCredential.kubernetes()
+    |> Repo.all()
+    |> Enum.filter(&(FederatedCredential.audience_allowed?(&1, claims["aud"]) and FederatedCredential.allow?(&1, claims)))
   end
 
   defp no_credential(email),

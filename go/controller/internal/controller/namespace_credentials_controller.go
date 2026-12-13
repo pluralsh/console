@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/pluralsh/console/go/controller/internal/credentials"
+	"github.com/pluralsh/console/go/controller/internal/federation"
 
 	"github.com/pluralsh/console/go/controller/api/v1alpha1"
 	consoleclient "github.com/pluralsh/console/go/controller/internal/client"
@@ -41,6 +42,7 @@ type NamespaceCredentialsReconciler struct {
 // +kubebuilder:rbac:groups=deployments.plural.sh,resources=namespacecredentialss/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=deployments.plural.sh,resources=namespacecredentialss/finalizers,verbs=update
 // +kubebuilder:rbac:groups=core,resources=secrets,verbs=get;list;watch;patch
+// +kubebuilder:rbac:groups=deployments.plural.sh,resources=federatedcredentials,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to sync v1alpha1.NamespaceCredentials
 // with a global credentials map that will be later used by other reconcilers.
@@ -74,19 +76,19 @@ func (r *NamespaceCredentialsReconciler) Reconcile(ctx context.Context, req reco
 	// If the object is being deleted, cleanup, remove the finalizer and stop reconciliation.
 	if !nc.DeletionTimestamp.IsZero() {
 		r.CredentialsCache.RemoveNamespaceCredentials(nc)
-		r.removeFederation(ctx, nc)
 		controllerutil.RemoveFinalizer(nc, NamespaceCredentialsFinalizer)
 		return ctrl.Result{}, nil
 	}
 
-	// Have the console let the controller act as the user, so the namespaces' token is exchanged for rather than stored.
-	// The secret, if there is one, is what's used until that works.
+	// The user's token is exchanged for rather than stored, which takes a credential saying the controller's service
+	// account may act as them.  It is made here, owned by this resource so it goes with it.  The secret, if there is
+	// one, is what's used until that works.
 	if nc.Spec.Federation != nil && r.CredentialsCache.CanFederate() {
-		if err := r.ConsoleClient.EnsureManagementCredential(nc.Spec.Federation.Email, nc.Spec.Federation.Scopes); err != nil {
+		if err := r.materializeFederatedCredential(ctx, nc); err != nil {
 			if nc.Spec.SecretRef == nil {
 				return common.HandleRequeue(nil, err, nc.SetCondition)
 			}
-			logger.Error(err, "could not federate with the console, using the secret's token", "user", nc.Spec.Federation.Email)
+			logger.Error(err, "could not federate, using the secret's token", "user", nc.Spec.Federation.User)
 		}
 	}
 
@@ -106,28 +108,25 @@ func (r *NamespaceCredentialsReconciler) Reconcile(ctx context.Context, req reco
 	return nc.Spec.Reconciliation.Requeue(), nil
 }
 
-// removeFederation stops the controller acting as the user of a deleted NamespaceCredentials, unless another still names them.
-func (r *NamespaceCredentialsReconciler) removeFederation(ctx context.Context, nc *v1alpha1.NamespaceCredentials) {
-	if nc.Spec.Federation == nil || !r.CredentialsCache.CanFederate() {
-		return
-	}
+// FederatedCredentialName is the name of the FederatedCredential a NamespaceCredentials makes of its federation.
+func FederatedCredentialName(nc *v1alpha1.NamespaceCredentials) string {
+	return "namespacecredentials-" + nc.Name
+}
 
-	logger := log.FromContext(ctx)
-	list := new(v1alpha1.NamespaceCredentialsList)
-	if err := r.List(ctx, list); err != nil {
-		logger.Error(err, "could not list NamespaceCredentials, leaving the console's credential for the user", "user", nc.Spec.Federation.Email)
-		return
-	}
-	for _, other := range list.Items {
-		if other.Name != nc.Name && other.DeletionTimestamp.IsZero() && other.Spec.Federation != nil &&
-			other.Spec.Federation.Email == nc.Spec.Federation.Email {
-			return
-		}
-	}
-
-	if err := r.ConsoleClient.DeleteManagementCredential(nc.Spec.Federation.Email); err != nil {
-		logger.Error(err, "could not remove the console's credential for the user", "user", nc.Spec.Federation.Email)
-	}
+// materializeFederatedCredential makes the FederatedCredential a NamespaceCredentials' federation is, owned by it.  The
+// FederatedCredential's own reconciler takes it from there, to the console.
+func (r *NamespaceCredentialsReconciler) materializeFederatedCredential(ctx context.Context, nc *v1alpha1.NamespaceCredentials) error {
+	credential := &v1alpha1.FederatedCredential{ObjectMeta: v1.ObjectMeta{Name: FederatedCredentialName(nc)}}
+	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, credential, func() error {
+		credential.Spec.User = nc.Spec.Federation.User
+		credential.Spec.Aud = federation.Audience
+		credential.Spec.Scopes = nc.Spec.Federation.Scopes
+		kubernetes := nc.Spec.Federation.Kubernetes
+		credential.Spec.Kubernetes = &kubernetes
+		credential.Spec.Reconciliation = nc.Spec.Reconciliation
+		return controllerutil.SetControllerReference(nc, credential, r.Scheme)
+	})
+	return err
 }
 
 // SetupWithManager is responsible for initializing new reconciler within provided ctrl.Manager.
@@ -136,6 +135,7 @@ func (r *NamespaceCredentialsReconciler) SetupWithManager(mgr ctrl.Manager) erro
 	return ctrl.NewControllerManagedBy(mgr).
 		WithOptions(controller.Options{MaxConcurrentReconciles: 1}).
 		Watches(&corev1.Secret{}, utils.OwnerRefAnnotationEventHandler(r.Client, new(v1alpha1.NamespaceCredentials))).
+		Owns(&v1alpha1.FederatedCredential{}).
 		For(&v1alpha1.NamespaceCredentials{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Complete(r)
 }

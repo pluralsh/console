@@ -1041,12 +1041,6 @@ type RootMutationType {
   "deletes every access token of the user the management cluster's console controller acts as (console@plural.sh by default), the static credential it used before federation"
   removeRootCredentials: TokenWipe
 
-  "lets the management cluster's console controller act as a user, which a NamespaceCredentials does to reconcile its namespaces as them, pinned to the controller's service account and limited to the given scopes"
-  ensureManagementCredential(email: String!, scopes: [String]): Boolean
-
-  "stops the management cluster's console controller acting as a user, never the one it acts as by default"
-  deleteManagementCredential(email: String!): Boolean
-
   "deletes every access token in the console, for every user"
   wipeAccessTokens: TokenWipe
 
@@ -10056,7 +10050,8 @@ input VsphereCloudConnectionAttributes {
 
 "A federated credential is a way to authenticate users from an external identity provider"
 input FederatedCredentialAttributes {
-  issuer: String!
+  "the issuer of the tokens, required unless the credential is for a kubernetes service account, whose cluster it is"
+  issuer: String
 
   "expected audience of tokens exchanged with this credential. When unset, any audience is accepted"
   aud: String
@@ -10072,6 +10067,16 @@ input FederatedCredentialAttributes {
 
   "the public keys to verify tokens with when jwks_source is STATIC, for issuers with no discovery document the console can reach"
   jwks: [Map]
+
+  "a service account of a cluster this credential is for, whose keys the console reads from the cluster through KAS"
+  kubernetes: FederatedCredentialKubernetesAttributes
+}
+
+"A service account of a kubernetes cluster, whose projected tokens a federated credential is for"
+input FederatedCredentialKubernetesAttributes {
+  clusterId: ID!
+  namespace: String!
+  serviceAccount: String!
 }
 
 enum FederatedJwksSource {
@@ -10694,6 +10699,9 @@ type FederatedCredential {
   "whether this is the credential the management cluster's console controller authenticates with"
   mgmt: Boolean
 
+  "the kubernetes service account this credential is for, if it is for one"
+  kubernetes: FederatedCredentialKubernetes
+
   "where the keys verifying this credential's tokens come from"
   jwksSource: String
 
@@ -10702,6 +10710,13 @@ type FederatedCredential {
   insertedAt: DateTime
 
   updatedAt: DateTime
+}
+
+"A service account of a kubernetes cluster, whose projected tokens a federated credential is for"
+type FederatedCredentialKubernetes {
+  clusterId: ID!
+  namespace: String!
+  serviceAccount: String!
 }
 
 type AvailableModel {

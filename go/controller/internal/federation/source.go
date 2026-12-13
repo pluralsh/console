@@ -20,6 +20,10 @@ import (
 	"k8s.io/klog/v2"
 )
 
+// Audience is what the controller's projected service account token is minted for, see the chart.  A FederatedCredential
+// made for it pins this, so only a token minted for the console is exchanged.
+const Audience = "plural-console"
+
 const (
 	requestTimeout = 30 * time.Second
 	// used when the console's token can't be read, which a console token always can

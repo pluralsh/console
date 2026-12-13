@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/pluralsh/console/go/controller/internal/common"
 	"github.com/pluralsh/console/go/controller/internal/identity"
@@ -127,7 +128,19 @@ func (in *FederatedCredentialReconciler) sync(ctx context.Context, credential *v
 		return nil, err
 	}
 
-	attributes := credential.Attributes(userID)
+	var clusterID *string
+	if credential.Spec.Kubernetes != nil {
+		cluster, err := utils.GetCluster(ctx, in.Client, &credential.Spec.Kubernetes.Cluster)
+		if err != nil {
+			return nil, err
+		}
+		if !cluster.Status.HasID() {
+			return nil, fmt.Errorf("cluster %s/%s is not ready", cluster.Namespace, cluster.Name)
+		}
+		clusterID = lo.ToPtr(cluster.Status.GetID())
+	}
+
+	attributes := credential.Attributes(userID, clusterID)
 
 	if !credential.Status.HasID() {
 		return in.createFederatedCredential(ctx, attributes)

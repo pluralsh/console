@@ -372,8 +372,6 @@ type ConsoleClient interface {
 	DeleteUser(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*DeleteUser, error)
 	AddGroupMember(ctx context.Context, groupID string, userID string, interceptors ...clientv2.RequestInterceptor) (*AddGroupMember, error)
 	DeleteGroupMember(ctx context.Context, userID string, groupID string, interceptors ...clientv2.RequestInterceptor) (*DeleteGroupMember, error)
-	EnsureManagementCredential(ctx context.Context, email string, scopes []*string, interceptors ...clientv2.RequestInterceptor) (*EnsureManagementCredential, error)
-	DeleteManagementCredential(ctx context.Context, email string, interceptors ...clientv2.RequestInterceptor) (*DeleteManagementCredential, error)
 	UpsertVulnerabilities(ctx context.Context, vulnerabilities []*VulnerabilityReportAttributes, interceptors ...clientv2.RequestInterceptor) (*UpsertVulnerabilities, error)
 	CreateWorkbench(ctx context.Context, attributes WorkbenchAttributes, interceptors ...clientv2.RequestInterceptor) (*CreateWorkbench, error)
 	UpdateWorkbench(ctx context.Context, id string, attributes WorkbenchAttributes, interceptors ...clientv2.RequestInterceptor) (*UpdateWorkbench, error)
@@ -56044,28 +56042,6 @@ func (t *DeleteGroupMember) GetDeleteGroupMember() *GroupMemberFragment {
 	return t.DeleteGroupMember
 }
 
-type EnsureManagementCredential struct {
-	EnsureManagementCredential *bool "json:\"ensureManagementCredential,omitempty\" graphql:\"ensureManagementCredential\""
-}
-
-func (t *EnsureManagementCredential) GetEnsureManagementCredential() *bool {
-	if t == nil {
-		t = &EnsureManagementCredential{}
-	}
-	return t.EnsureManagementCredential
-}
-
-type DeleteManagementCredential struct {
-	DeleteManagementCredential *bool "json:\"deleteManagementCredential,omitempty\" graphql:\"deleteManagementCredential\""
-}
-
-func (t *DeleteManagementCredential) GetDeleteManagementCredential() *bool {
-	if t == nil {
-		t = &DeleteManagementCredential{}
-	}
-	return t.DeleteManagementCredential
-}
-
 type UpsertVulnerabilities struct {
 	UpsertVulnerabilities *int64 "json:\"upsertVulnerabilities,omitempty\" graphql:\"upsertVulnerabilities\""
 }
@@ -81819,51 +81795,6 @@ func (c *Client) DeleteGroupMember(ctx context.Context, userID string, groupID s
 	return &res, nil
 }
 
-const EnsureManagementCredentialDocument = `mutation EnsureManagementCredential ($email: String!, $scopes: [String]) {
-	ensureManagementCredential(email: $email, scopes: $scopes)
-}
-`
-
-func (c *Client) EnsureManagementCredential(ctx context.Context, email string, scopes []*string, interceptors ...clientv2.RequestInterceptor) (*EnsureManagementCredential, error) {
-	vars := map[string]any{
-		"email":  email,
-		"scopes": scopes,
-	}
-
-	var res EnsureManagementCredential
-	if err := c.Client.Post(ctx, "EnsureManagementCredential", EnsureManagementCredentialDocument, &res, vars, interceptors...); err != nil {
-		if c.Client.ParseDataWhenErrors {
-			return &res, err
-		}
-
-		return nil, err
-	}
-
-	return &res, nil
-}
-
-const DeleteManagementCredentialDocument = `mutation DeleteManagementCredential ($email: String!) {
-	deleteManagementCredential(email: $email)
-}
-`
-
-func (c *Client) DeleteManagementCredential(ctx context.Context, email string, interceptors ...clientv2.RequestInterceptor) (*DeleteManagementCredential, error) {
-	vars := map[string]any{
-		"email": email,
-	}
-
-	var res DeleteManagementCredential
-	if err := c.Client.Post(ctx, "DeleteManagementCredential", DeleteManagementCredentialDocument, &res, vars, interceptors...); err != nil {
-		if c.Client.ParseDataWhenErrors {
-			return &res, err
-		}
-
-		return nil, err
-	}
-
-	return &res, nil
-}
-
 const UpsertVulnerabilitiesDocument = `mutation UpsertVulnerabilities ($vulnerabilities: [VulnerabilityReportAttributes]) {
 	upsertVulnerabilities(vulnerabilities: $vulnerabilities)
 }
@@ -85542,8 +85473,6 @@ var DocumentOperationNames = map[string]string{
 	DeleteUserDocument:                                "DeleteUser",
 	AddGroupMemberDocument:                            "AddGroupMember",
 	DeleteGroupMemberDocument:                         "DeleteGroupMember",
-	EnsureManagementCredentialDocument:                "EnsureManagementCredential",
-	DeleteManagementCredentialDocument:                "DeleteManagementCredential",
 	UpsertVulnerabilitiesDocument:                     "UpsertVulnerabilities",
 	CreateWorkbenchDocument:                           "CreateWorkbench",
 	UpdateWorkbenchDocument:                           "UpdateWorkbench",

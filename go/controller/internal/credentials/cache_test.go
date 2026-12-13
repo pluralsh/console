@@ -50,7 +50,7 @@ func credentialsFor(secret bool, email string) *v1alpha1.NamespaceCredentials {
 		nc.Spec.SecretRef = &corev1.SecretReference{Name: "team-a", Namespace: "creds"}
 	}
 	if email != "" {
-		nc.Spec.Federation = &v1alpha1.NamespaceCredentialsFederation{Email: email}
+		nc.Spec.Federation = &v1alpha1.NamespaceCredentialsFederation{User: email}
 	}
 	return nc
 }

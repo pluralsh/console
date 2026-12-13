@@ -1793,6 +1793,25 @@ FederatedCredential is a way to authenticate users from an external identity pro
 | `spec` _[FederatedCredentialSpec](#federatedcredentialspec)_ |  |  |  |
 
 
+#### FederatedCredentialKubernetes
+
+
+
+FederatedCredentialKubernetes is a service account of a kubernetes cluster.
+
+
+
+_Appears in:_
+- [FederatedCredentialSpec](#federatedcredentialspec)
+- [NamespaceCredentialsFederation](#namespacecredentialsfederation)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `cluster` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core)_ | Cluster is the Cluster resource of the cluster the service account is in. |  | Required: \{\} <br /> |
+| `namespace` _string_ | Namespace of the service account. |  | MinLength: 1 <br />Required: \{\} <br /> |
+| `serviceAccount` _string_ | ServiceAccount is the name of the service account. |  | MinLength: 1 <br />Required: \{\} <br /> |
+
+
 #### FederatedCredentialSpec
 
 
@@ -1806,7 +1825,8 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `issuer` _string_ | Issuer is the URL of the identity provider that issues the tokens. |  | Required: \{\} <br /> |
+| `issuer` _string_ | Issuer is the URL of the identity provider that issues the tokens. Leave it out for a service account of a<br />cluster (kubernetes), whose issuer is the cluster's. |  | Optional: \{\} <br /> |
+| `kubernetes` _[FederatedCredentialKubernetes](#federatedcredentialkubernetes)_ | Kubernetes makes the credential one for a service account of a cluster, whose projected tokens are exchanged for<br />the user's. The keys verifying them are read from the cluster's apiserver by the console, always through KAS, whether<br />it is the management cluster or not, so the cluster has to be one with a deployment operator. |  | Optional: \{\} <br /> |
 | `aud` _string_ | Audience is the expected aud of tokens exchanged with this credential. When unset, any audience is accepted. When set, the token aud must equal this value, or include it when aud is a list. |  | Optional: \{\} <br /> |
 | `scopes` _string array_ | Scopes are the scopes that the credential will request from the identity provider. |  | Optional: \{\} <br /> |
 | `claimsLike` _[RawExtension](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#rawextension-runtime-pkg)_ | ClaimsLike is a JSON expression that matches the claims in the token.<br />All the value strings should be a valid regular expression, which must match the entire claim value.<br />Example:<br />	...<br />	claimsLike:<br />		sub: "repo:myaccount/myrepo:ref:refs/heads/.*" |  | Optional: \{\} <br /> |
@@ -2956,6 +2976,8 @@ fleet management scenarios.
 
 
 NamespaceCredentialsFederation is the console user a NamespaceCredentials' namespaces are reconciled as, without a token.
+The controller makes a FederatedCredential of it (named after the NamespaceCredentials and owned by it) for the
+service account the controller runs as, which is Kubernetes, and exchanges its own service account token for the user's.
 
 
 
@@ -2964,7 +2986,8 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `email` _string_ | Email of the console user, or service account, the namespaces are reconciled as. |  | MinLength: 1 <br />Required: \{\} <br /> |
+| `user` _string_ | User is the email of the console user, or service account, the namespaces are reconciled as. |  | MinLength: 1 <br />Required: \{\} <br /> |
+| `kubernetes` _[FederatedCredentialKubernetes](#federatedcredentialkubernetes)_ | Kubernetes is the service account the controller runs as, which its token is for: the Cluster it is in (the<br />management cluster) and the namespace and name of the account. |  | Required: \{\} <br /> |
 | `scopes` _string array_ | Scopes limit the tokens the user is given, as FederatedCredential scopes do. Leave empty for the user's own permissions. |  | Optional: \{\} <br /> |
 
 
@@ -2983,7 +3006,7 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `namespaces` _string array_ | Namespaces specifies the list of Kubernetes namespaces that will use these credentials<br />during resource reconciliation, enabling namespace-level credential isolation. |  | Required: \{\} <br /> |
 | `secretRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | SecretRef references a Secret containing a console access token that operators will use<br />when reconciling resources within the specified namespaces, overriding default operator credentials.<br />Optional when Federation is set, in which case it is only used while the controller can't federate. |  | Optional: \{\} <br /> |
-| `federation` _[NamespaceCredentialsFederation](#namespacecredentialsfederation)_ | Federation authenticates these namespaces as a console user with the controller's own service account token,<br />which the console exchanges for a short lived token of that user, so no static token has to be created, stored<br />or rotated. The controller has the console let its service account act as that user, limited to the scopes given.<br />NamespaceCredentials naming the same user share the credential, so give them the same scopes.<br />It needs the controller to be federated itself (a federation token file), and takes precedence over SecretRef. |  | Optional: \{\} <br /> |
+| `federation` _[NamespaceCredentialsFederation](#namespacecredentialsfederation)_ | Federation authenticates these namespaces as a console user with the controller's own service account token,<br />which the console exchanges for a short lived token of that user, so no static token has to be created, stored<br />or rotated. The controller materializes a FederatedCredential for it, see NamespaceCredentialsFederation.<br />It needs the controller to be federated itself (a federation token file), and takes precedence over SecretRef. |  | Optional: \{\} <br /> |
 | `reconciliation` _[Reconciliation](#reconciliation)_ | Reconciliation settings for this resource.<br />Controls drift detection and reconciliation intervals. |  | Optional: \{\} <br /> |
 
 

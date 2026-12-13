@@ -140,7 +140,7 @@ func (in *namespaceCredentialsCache) credentialsFor(nc *v1alpha1.NamespaceCreden
 
 	var source pollyhttp.TokenSource
 	if in.federated != nil {
-		source = in.federated(nc.Spec.Federation.Email)
+		source = in.federated(nc.Spec.Federation.User)
 	}
 	if source == nil {
 		if nc.Spec.SecretRef != nil {

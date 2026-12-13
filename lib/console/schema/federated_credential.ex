@@ -11,12 +11,19 @@ defmodule Console.Schema.FederatedCredential do
     field :aud, :string
     field :claims_like, :map
     field :scopes, {:array, :string}
-    # a credential the console controller of this console's management cluster authenticates with, as the user it is for
-    # (console@plural.sh, and any a NamespaceCredentials names), see `Console.Federation.Mgmt`
+    # the credential the console controller of this console's management cluster authenticates with as console@plural.sh
     field :mgmt,            :boolean, default: false
     field :jwks_source,     JwksSource, default: :discovery
     field :jwks,            {:array, :map}
     field :jwks_fetched_at, :utc_datetime_usec
+
+    # a service account of a kubernetes cluster, whose tokens this credential is for.  The keys verifying them are read
+    # from the cluster's apiserver through KAS, see `Console.Federation.Kubernetes`
+    embeds_one :kubernetes, Kubernetes, on_replace: :update do
+      field :cluster_id,      :binary_id
+      field :namespace,       :string
+      field :service_account, :string
+    end
 
     belongs_to :user, User
 
@@ -35,8 +42,12 @@ defmodule Console.Schema.FederatedCredential do
     from(f in query, where: not f.mgmt)
   end
 
-  def for_email(query \\ __MODULE__, email) do
-    from(f in query, join: u in assoc(f, :user), where: u.email == ^email)
+  def kubernetes(query \\ __MODULE__) do
+    from(f in query, where: not is_nil(f.kubernetes) and not f.mgmt)
+  end
+
+  def not_kubernetes(query \\ __MODULE__) do
+    from(f in query, where: is_nil(f.kubernetes))
   end
 
   def for_user(query \\ __MODULE__, user_id) do
@@ -92,13 +103,54 @@ defmodule Console.Schema.FederatedCredential do
   @valid ~w(issuer aud claims_like scopes user_id jwks_source jwks)a
   @required ~w(issuer claims_like scopes user_id)a
 
+  # until the console has read it from the cluster
+  @placeholder_issuer "kubernetes:cluster"
+
   def changeset(model, attrs \\ %{}) do
     model
     |> cast(attrs, @valid)
+    |> cast_embed(:kubernetes, with: &kubernetes_changeset/2)
+    |> kubernetes_defaults()
     |> foreign_key_constraint(:user_id)
     |> validate_required(@required)
     |> validate_claims()
     |> validate_jwks()
+  end
+
+  defp kubernetes_changeset(model, attrs) do
+    model
+    |> cast(attrs, ~w(cluster_id namespace service_account)a)
+    |> validate_required(~w(cluster_id namespace service_account)a)
+    |> validate_format(:namespace, ~r/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/)
+    |> validate_format(:service_account, ~r/^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$/)
+  end
+
+  # a credential for a service account is verified with its cluster's keys, and for that account only, whatever else
+  # is asked of its claims.  Its issuer is the cluster's, which the console reads the first time it is used.
+  defp kubernetes_defaults(cs) do
+    case get_field(cs, :kubernetes) do
+      %{namespace: ns, service_account: sa} when is_binary(ns) and is_binary(sa) ->
+        sub = Regex.escape("system:serviceaccount:#{ns}:#{sa}")
+
+        cs
+        |> put_change(:jwks_source, :kubernetes)
+        |> put_change(:claims_like, Map.put(get_field(cs, :claims_like) || %{}, "sub", sub))
+        # whatever was read from a cluster before is forgotten, it may not be this one
+        |> put_change(:issuer, @placeholder_issuer)
+        |> put_change(:jwks, nil)
+        |> put_change(:jwks_fetched_at, nil)
+      _ -> cs
+    end
+  end
+
+  @doc "The issuer of a credential whose cluster the console hasn't read yet"
+  def placeholder_issuer(), do: @placeholder_issuer
+
+  @doc "The keys and issuer the console read from a cluster for a credential, which is all it may change of one"
+  def keys_changeset(model, attrs) do
+    model
+    |> cast(attrs, ~w(issuer jwks jwks_fetched_at)a)
+    |> validate_required(~w(issuer jwks)a)
   end
 
   @doc "Only the console itself manages its management credential and the keys it caches"
@@ -107,7 +159,7 @@ defmodule Console.Schema.FederatedCredential do
     |> cast(attrs, ~w(issuer aud claims_like scopes user_id jwks_source jwks jwks_fetched_at)a)
     |> put_change(:mgmt, true)
     |> foreign_key_constraint(:user_id)
-    |> unique_constraint(:user_id, name: :federated_credentials_mgmt_user_index)
+    |> unique_constraint(:mgmt, name: :federated_credentials_mgmt_index)
     |> validate_required(~w(issuer claims_like user_id jwks_source)a)
   end
 
@@ -120,7 +172,11 @@ defmodule Console.Schema.FederatedCredential do
           {:error, msg} -> add_error(cs, :jwks, msg)
         end
       {:static, _} -> add_error(cs, :jwks, "is required when the keys are static")
-      {:kubernetes, _} -> add_error(cs, :jwks_source, "kubernetes keys are only for the management credential")
+      {:kubernetes, _} ->
+        case get_field(cs, :kubernetes) do
+          nil -> add_error(cs, :jwks_source, "kubernetes keys are only for a credential with a kubernetes service account")
+          _ -> cs
+        end
       _ -> cs
     end
   end

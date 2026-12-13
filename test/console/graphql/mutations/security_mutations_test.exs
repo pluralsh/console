@@ -134,34 +134,4 @@ defmodule Console.GraphQl.SecurityMutationsTest do
       assert Console.Repo.exists?(AccessToken)
     end
   end
-
-  describe "management credentials" do
-    test "an admin can let the controller act as a user, and stop it" do
-      prior = Application.get_env(:console, :mgmt_controller_subject)
-      Application.put_env(:console, :mgmt_controller_subject, "system:serviceaccount:plrl-console:ctl")
-      on_exit(fn -> Application.put_env(:console, :mgmt_controller_subject, prior) end)
-      admin = admin_user()
-      team = insert(:user, email: "team-b@example.com")
-
-      {:ok, %{data: %{"ensureManagementCredential" => true}}} = run_query("""
-        mutation { ensureManagementCredential(email: "team-b@example.com", scopes: ["cluster.read"]) }
-      """, %{}, %{current_user: admin})
-
-      assert %{scopes: ["cluster.read"]} = Console.Federation.Mgmt.credential("team-b@example.com")
-      assert Console.Federation.Mgmt.credential("team-b@example.com").user_id == team.id
-
-      {:ok, %{data: %{"deleteManagementCredential" => true}}} = run_query("""
-        mutation { deleteManagementCredential(email: "team-b@example.com") }
-      """, %{}, %{current_user: admin})
-      refute Console.Federation.Mgmt.credential("team-b@example.com")
-    end
-
-    test "nobody else can" do
-      insert(:user, email: "team-b@example.com")
-
-      {:ok, %{errors: [_ | _]}} = run_query("""
-        mutation { ensureManagementCredential(email: "team-b@example.com") }
-      """, %{}, %{current_user: insert(:user)})
-    end
-  end
 end

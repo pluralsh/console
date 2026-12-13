@@ -60,8 +60,7 @@ type NamespaceCredentialsSpec struct {
 
 	// Federation authenticates these namespaces as a console user with the controller's own service account token,
 	// which the console exchanges for a short lived token of that user, so no static token has to be created, stored
-	// or rotated. The controller has the console let its service account act as that user, limited to the scopes given.
-	// NamespaceCredentials naming the same user share the credential, so give them the same scopes.
+	// or rotated. The controller materializes a FederatedCredential for it, see NamespaceCredentialsFederation.
 	// It needs the controller to be federated itself (a federation token file), and takes precedence over SecretRef.
 	// +kubebuilder:validation:Optional
 	Federation *NamespaceCredentialsFederation `json:"federation,omitempty"`
@@ -73,11 +72,18 @@ type NamespaceCredentialsSpec struct {
 }
 
 // NamespaceCredentialsFederation is the console user a NamespaceCredentials' namespaces are reconciled as, without a token.
+// The controller makes a FederatedCredential of it (named after the NamespaceCredentials and owned by it) for the
+// service account the controller runs as, which is Kubernetes, and exchanges its own service account token for the user's.
 type NamespaceCredentialsFederation struct {
-	// Email of the console user, or service account, the namespaces are reconciled as.
+	// User is the email of the console user, or service account, the namespaces are reconciled as.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
-	Email string `json:"email"`
+	User string `json:"user"`
+
+	// Kubernetes is the service account the controller runs as, which its token is for: the Cluster it is in (the
+	// management cluster) and the namespace and name of the account.
+	// +kubebuilder:validation:Required
+	Kubernetes FederatedCredentialKubernetes `json:"kubernetes"`
 
 	// Scopes limit the tokens the user is given, as FederatedCredential scopes do. Leave empty for the user's own permissions.
 	// +kubebuilder:validation:Optional

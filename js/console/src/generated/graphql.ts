@@ -6205,6 +6205,8 @@ export type FederatedCredential = {
   issuer: Scalars['String']['output'];
   /** where the keys verifying this credential's tokens come from */
   jwksSource?: Maybe<Scalars['String']['output']>;
+  /** the kubernetes service account this credential is for, if it is for one */
+  kubernetes?: Maybe<FederatedCredentialKubernetes>;
   /** whether this is the credential the management cluster's console controller authenticates with */
   mgmt?: Maybe<Scalars['Boolean']['output']>;
   scopes?: Maybe<Array<Maybe<Scalars['String']['output']>>>;
@@ -6217,13 +6219,31 @@ export type FederatedCredentialAttributes = {
   /** expected audience of tokens exchanged with this credential. When unset, any audience is accepted */
   aud?: InputMaybe<Scalars['String']['input']>;
   claimsLike?: InputMaybe<Scalars['Json']['input']>;
-  issuer: Scalars['String']['input'];
+  /** the issuer of the tokens, required unless the credential is for a kubernetes service account, whose cluster it is */
+  issuer?: InputMaybe<Scalars['String']['input']>;
   /** the public keys to verify tokens with when jwks_source is STATIC, for issuers with no discovery document the console can reach */
   jwks?: InputMaybe<Array<InputMaybe<Scalars['Map']['input']>>>;
   /** where the keys verifying this credential's tokens come from, the issuer's discovery document by default */
   jwksSource?: InputMaybe<FederatedJwksSource>;
+  /** a service account of a cluster this credential is for, whose keys the console reads from the cluster through KAS */
+  kubernetes?: InputMaybe<FederatedCredentialKubernetesAttributes>;
   scopes?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
   userId: Scalars['ID']['input'];
+};
+
+/** A service account of a kubernetes cluster, whose projected tokens a federated credential is for */
+export type FederatedCredentialKubernetes = {
+  __typename?: 'FederatedCredentialKubernetes';
+  clusterId: Scalars['ID']['output'];
+  namespace: Scalars['String']['output'];
+  serviceAccount: Scalars['String']['output'];
+};
+
+/** A service account of a kubernetes cluster, whose projected tokens a federated credential is for */
+export type FederatedCredentialKubernetesAttributes = {
+  clusterId: Scalars['ID']['input'];
+  namespace: Scalars['String']['input'];
+  serviceAccount: Scalars['String']['input'];
 };
 
 export enum FederatedJwksSource {
@@ -11881,8 +11901,6 @@ export type RootMutationType = {
   deleteIssueWebhook?: Maybe<IssueWebhook>;
   deleteJob?: Maybe<Job>;
   deleteManagedNamespace?: Maybe<ManagedNamespace>;
-  /** stops the management cluster's console controller acting as a user, never the one it acts as by default */
-  deleteManagementCredential?: Maybe<Scalars['Boolean']['output']>;
   deleteMcpServer?: Maybe<McpServer>;
   deleteMonitor?: Maybe<Monitor>;
   deleteNotificationRouter?: Maybe<NotificationRouter>;
@@ -11951,8 +11969,6 @@ export type RootMutationType = {
   dismissOnboarding?: Maybe<DeploymentSettings>;
   enableDeployments?: Maybe<DeploymentSettings>;
   enqueueWorkbenchPrFollowup?: Maybe<QueuedPrompt>;
-  /** lets the management cluster's console controller act as a user, which a NamespaceCredentials does to reconcile its namespaces as them, pinned to the controller's service account and limited to the given scopes */
-  ensureManagementCredential?: Maybe<Scalars['Boolean']['output']>;
   /** Fixes a broken mermaid diagram in an existing research */
   fixResearchDiagram?: Maybe<InfraResearch>;
   /** forces a pipeline gate to be in open state */
@@ -12907,11 +12923,6 @@ export type RootMutationTypeDeleteManagedNamespaceArgs = {
 };
 
 
-export type RootMutationTypeDeleteManagementCredentialArgs = {
-  email: Scalars['String']['input'];
-};
-
-
 export type RootMutationTypeDeleteMcpServerArgs = {
   id: Scalars['ID']['input'];
 };
@@ -13180,12 +13191,6 @@ export type RootMutationTypeDetachStackArgs = {
 export type RootMutationTypeEnqueueWorkbenchPrFollowupArgs = {
   attributes: QueuedPromptAttributes;
   url: Scalars['String']['input'];
-};
-
-
-export type RootMutationTypeEnsureManagementCredentialArgs = {
-  email: Scalars['String']['input'];
-  scopes?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
 };
 
 

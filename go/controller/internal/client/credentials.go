@@ -3,8 +3,6 @@ package client
 import (
 	"fmt"
 
-	"github.com/samber/lo"
-
 	console "github.com/pluralsh/console/go/client"
 	"github.com/pluralsh/console/go/controller/internal/credentials"
 	"github.com/pluralsh/console/go/polly/http"
@@ -32,14 +30,4 @@ func (c *client) UseCredentials(namespace string, credentialsCache credentials.N
 
 	c.consoleClient = console.New(http.NewHttpClient(nc.Token, c.insecureSkipTLSVerify), c.url, nil)
 	return nc.NamespaceCredentials, nil
-}
-
-func (c *client) EnsureManagementCredential(email string, scopes []string) error {
-	_, err := c.consoleClient.EnsureManagementCredential(c.ctx, email, lo.ToSlicePtr(scopes))
-	return err
-}
-
-func (c *client) DeleteManagementCredential(email string) error {
-	_, err := c.consoleClient.DeleteManagementCredential(c.ctx, email)
-	return err
 }

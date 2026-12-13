@@ -5082,6 +5082,8 @@ type FederatedCredential struct {
 	Scopes     []*string      `json:"scopes,omitempty"`
 	// whether this is the credential the management cluster's console controller authenticates with
 	Mgmt *bool `json:"mgmt,omitempty"`
+	// the kubernetes service account this credential is for, if it is for one
+	Kubernetes *FederatedCredentialKubernetes `json:"kubernetes,omitempty"`
 	// where the keys verifying this credential's tokens come from
 	JwksSource *string `json:"jwksSource,omitempty"`
 	User       *User   `json:"user,omitempty"`
@@ -5091,7 +5093,8 @@ type FederatedCredential struct {
 
 // A federated credential is a way to authenticate users from an external identity provider
 type FederatedCredentialAttributes struct {
-	Issuer string `json:"issuer"`
+	// the issuer of the tokens, required unless the credential is for a kubernetes service account, whose cluster it is
+	Issuer *string `json:"issuer,omitempty"`
 	// expected audience of tokens exchanged with this credential. When unset, any audience is accepted
 	Aud        *string   `json:"aud,omitempty"`
 	ClaimsLike *string   `json:"claimsLike,omitempty"`
@@ -5101,6 +5104,22 @@ type FederatedCredentialAttributes struct {
 	JwksSource *FederatedJwksSource `json:"jwksSource,omitempty"`
 	// the public keys to verify tokens with when jwks_source is STATIC, for issuers with no discovery document the console can reach
 	Jwks []map[string]any `json:"jwks,omitempty"`
+	// a service account of a cluster this credential is for, whose keys the console reads from the cluster through KAS
+	Kubernetes *FederatedCredentialKubernetesAttributes `json:"kubernetes,omitempty"`
+}
+
+// A service account of a kubernetes cluster, whose projected tokens a federated credential is for
+type FederatedCredentialKubernetes struct {
+	ClusterID      string `json:"clusterId"`
+	Namespace      string `json:"namespace"`
+	ServiceAccount string `json:"serviceAccount"`
+}
+
+// A service account of a kubernetes cluster, whose projected tokens a federated credential is for
+type FederatedCredentialKubernetesAttributes struct {
+	ClusterID      string `json:"clusterId"`
+	Namespace      string `json:"namespace"`
+	ServiceAccount string `json:"serviceAccount"`
 }
 
 type Flow struct {

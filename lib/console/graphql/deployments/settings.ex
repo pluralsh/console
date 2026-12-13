@@ -482,7 +482,7 @@ defmodule Console.GraphQl.Deployments.Settings do
 
   @desc "A federated credential is a way to authenticate users from an external identity provider"
   input_object :federated_credential_attributes do
-    field :issuer, non_null(:string)
+    field :issuer, :string, description: "the issuer of the tokens, required unless the credential is for a kubernetes service account, whose cluster it is"
 
     field :aud, :string,
       description: "expected audience of tokens exchanged with this credential. When unset, any audience is accepted"
@@ -495,6 +495,16 @@ defmodule Console.GraphQl.Deployments.Settings do
       description: "where the keys verifying this credential's tokens come from, the issuer's discovery document by default"
     field :jwks, list_of(:map),
       description: "the public keys to verify tokens with when jwks_source is STATIC, for issuers with no discovery document the console can reach"
+
+    field :kubernetes, :federated_credential_kubernetes_attributes,
+      description: "a service account of a cluster this credential is for, whose keys the console reads from the cluster through KAS"
+  end
+
+  @desc "A service account of a kubernetes cluster, whose projected tokens a federated credential is for"
+  input_object :federated_credential_kubernetes_attributes do
+    field :cluster_id,      non_null(:id)
+    field :namespace,       non_null(:string)
+    field :service_account, non_null(:string)
   end
 
   enum :federated_jwks_source do
@@ -998,11 +1008,20 @@ defmodule Console.GraphQl.Deployments.Settings do
     field :claims_like, :map
     field :scopes, list_of(:string)
     field :mgmt, :boolean, description: "whether this is the credential the management cluster's console controller authenticates with"
+    field :kubernetes, :federated_credential_kubernetes,
+      description: "the kubernetes service account this credential is for, if it is for one"
     field :jwks_source, :string, description: "where the keys verifying this credential's tokens come from",
       resolve: fn %{jwks_source: src}, _, _ -> {:ok, src && to_string(src)} end
     field :user, :user, resolve: dataloader(User)
 
     timestamps()
+  end
+
+  @desc "A service account of a kubernetes cluster, whose projected tokens a federated credential is for"
+  object :federated_credential_kubernetes do
+    field :cluster_id,      non_null(:id)
+    field :namespace,       non_null(:string)
+    field :service_account, non_null(:string)
   end
 
   object :available_model do

@@ -828,25 +828,6 @@ defmodule Console.GraphQl.Users do
       safe_resolve &User.remove_root_credentials/2
     end
 
-    @desc "lets the management cluster's console controller act as a user, which a NamespaceCredentials does to reconcile its namespaces as them, pinned to the controller's service account and limited to the given scopes"
-    field :ensure_management_credential, :boolean do
-      middleware Authenticated
-      middleware AdminRequired
-      arg :email,  non_null(:string)
-      arg :scopes, list_of(:string)
-
-      safe_resolve &User.ensure_management_credential/2
-    end
-
-    @desc "stops the management cluster's console controller acting as a user, never the one it acts as by default"
-    field :delete_management_credential, :boolean do
-      middleware Authenticated
-      middleware AdminRequired
-      arg :email, non_null(:string)
-
-      safe_resolve &User.delete_management_credential/2
-    end
-
     @desc "deletes every access token in the console, for every user"
     field :wipe_access_tokens, :token_wipe do
       middleware Authenticated
