@@ -42,7 +42,11 @@ defmodule Console.Federation.Keys do
     do: {:error, "a jwks can contain at most #{@max_keys} keys"}
   def sanitize(_), do: {:error, "jwks must contain at least one key"}
 
+  # the apiserver can list the very same key more than once (kubernetes is handed it through several key files), which
+  # is harmless.  Only two different keys claiming one kid is refused, since a token would verify against either.
   defp unique_kids(keys) do
+    keys = Enum.uniq(keys)
+
     case Enum.uniq_by(keys, & &1["kid"]) do
       ^keys -> {:ok, keys}
       _ -> {:error, "jwks key ids must be unique"}

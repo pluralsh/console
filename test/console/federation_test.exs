@@ -84,6 +84,12 @@ defmodule Console.FederationTest do
       assert {:error, _} = Keys.sanitize(%{"keys" => [Map.put(priv, "kid", "a")]})
     end
 
+    test "collapses a key listed twice but refuses two different keys with one kid" do
+      key = public(ec_key(), "a")
+      assert {:ok, [%{"kid" => "a"}]} = Keys.sanitize(%{"keys" => [key, key]})
+      assert {:error, _} = Keys.sanitize(%{"keys" => [key, public(ec_key(), "a")]})
+    end
+
     test "rejects keys without a kid, duplicate kids, symmetric keys and empty sets" do
       pub = public(ec_key(), "a") |> Map.delete("kid")
       assert {:error, _} = Keys.sanitize(%{"keys" => [pub]})

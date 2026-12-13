@@ -304,6 +304,13 @@ func TestJWKSDigestMatchesConsole(t *testing.T) {
 	assert.Equal(t, "1eb7c54d52831bbfe8942af0b1c56b7409523a59ed6ca99c1174fef7eb32c1b5", digest)
 }
 
+func TestJWKSDigestIgnoresRepeatedKeys(t *testing.T) {
+	// the console collapses a key listed twice, so the digest has to too or every exchange asks for a publish
+	digest, err := jwksDigest([]byte(`{"keys":[{"kid":"b"},{"kid":"a"},{"kid":"b"}]}`))
+	require.NoError(t, err)
+	assert.Equal(t, "1eb7c54d52831bbfe8942af0b1c56b7409523a59ed6ca99c1174fef7eb32c1b5", digest)
+}
+
 func TestBaseURL(t *testing.T) {
 	for in, want := range map[string]string{
 		"https://console.example.com/ext/gql": "https://console.example.com",

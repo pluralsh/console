@@ -87,8 +87,14 @@ func jwksKids(jwks []byte) ([]string, error) {
 		return nil, fmt.Errorf("invalid jwks: %w", err)
 	}
 
+	// the apiserver can list one key more than once, which the console collapses, so the digest must too
+	seen := make(map[string]struct{}, len(doc.Keys))
 	kids := make([]string, 0, len(doc.Keys))
 	for _, k := range doc.Keys {
+		if _, ok := seen[k.Kid]; ok {
+			continue
+		}
+		seen[k.Kid] = struct{}{}
 		kids = append(kids, k.Kid)
 	}
 	return kids, nil
