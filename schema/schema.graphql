@@ -876,6 +876,14 @@ type RootQueryType {
     brief: Boolean
   ): [DevboxFileEntry]
 
+  "The plan documents agents wrote on an instance, newest first"
+  devboxPlanDocuments(
+    instanceId: ID!
+
+    "only this thread's plans, and its subagents'"
+    threadId: ID
+  ): [DevboxPlanDocument]
+
   devboxFile(instanceId: ID!, path: String!): DevboxFile
 
   "Uncommitted changes of an instance, grouped by repository"
@@ -3229,6 +3237,23 @@ type DevboxFileEntry {
 
   "the porcelain git status, e.g. \" M\" or \"??\""
   gitStatus: String
+}
+
+type DevboxPlanDocument {
+  "absolute path in the box; read and edit it as a file"
+  path: String!
+
+  "the plan's first heading, else its file name"
+  title: String
+
+  "the thread that wrote or read the plan"
+  threadId: ID
+
+  agent: DevboxAgentType
+
+  size: Long
+
+  modifiedAt: DateTime
 }
 
 type DevboxFile {

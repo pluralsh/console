@@ -2,6 +2,7 @@ import {
   Button,
   CliIcon,
   CloseIcon,
+  DocumentIcon,
   EmptyState,
   MonitorIcon,
   GitCompareIcon,
@@ -56,6 +57,8 @@ import { DevboxDiffTab } from './DevboxDiffTab'
 import { DevboxFilesTab } from './DevboxFilesTab'
 import { isInstanceLive } from './devboxIdle'
 import { pullRequestsStatus, useDevboxPullRequests } from './devboxPullRequests'
+import { DevboxPlansTab } from './DevboxPlansTab'
+import { useDevboxThreadPlans } from './useDevboxThreadPlans'
 import { DevboxPullRequestsTab } from './DevboxPullRequestsTab'
 import { DevboxTerminalTab } from './DevboxTerminalTab'
 import { selectedThread } from './devboxThreads'
@@ -68,6 +71,7 @@ const OPEN_KEY = 'plural-devbox-panel-open'
 
 export type DevboxPanelTab =
   | 'files'
+  | 'plans'
   | 'changes'
   | 'prs'
   | 'terminal'
@@ -80,6 +84,7 @@ const PANEL_TABS: {
   icon: ReactElement
 }[] = [
   { key: 'files', label: 'Files', icon: <FolderIcon size={14} /> },
+  { key: 'plans', label: 'Plans', icon: <DocumentIcon size={14} /> },
   { key: 'changes', label: 'Changes', icon: <GitCompareIcon size={14} /> },
   { key: 'prs', label: 'Pull requests', icon: <PrIcon size={14} /> },
   { key: 'terminal', label: 'Terminal', icon: <CliIcon size={14} /> },
@@ -90,15 +95,18 @@ const PANEL_TABS: {
 export const isPanelTab = (tab: Nullable<string>): tab is DevboxPanelTab =>
   PANEL_TABS.some((t) => t.key === tab)
 
-// the browser tab is only for boxes that run one
+// the browser tab is only for boxes that run one, the plans tab for threads with plans
 // and a tab the instance's api can't serve is hidden rather than shown empty
 function usePanelTabs(
   instanceId: Nullable<string>,
-  instance: Nullable<DevboxInstanceFragment>
+  instance: Nullable<DevboxInstanceFragment>,
+  hasPlans: boolean
 ) {
   const api = useDevboxWorkspaceApi(instanceId || null)
   return PANEL_TABS.filter((t) => {
     if (t.key === 'files') return !!api.listFiles
+    // plans open through the file api, and the tab is only there once the thread has one
+    if (t.key === 'plans') return hasPlans && !!api.readFile
     if (t.key === 'terminal') return !!api.openStream
     if (t.key === 'browser')
       return !!instance?.devbox?.browser && !!api.openStream
@@ -187,6 +195,17 @@ export function useDevboxPanel() {
     })
     setOpen(true)
   }
+  // a plan opens in the main view with the plans tab beside it
+  const showPlan = (path: string) => {
+    update({
+      [WORKBENCH_DEVBOX_TAB_QUERY_PARAM]: 'plans',
+      [WORKBENCH_DEVBOX_FILE_QUERY_PARAM]: path,
+      [WORKBENCH_DEVBOX_CHANGE_QUERY_PARAM]: null,
+      [WORKBENCH_DEVBOX_VIEW_QUERY_PARAM]: null,
+      [WORKBENCH_DEVBOX_PR_QUERY_PARAM]: null,
+    })
+    setOpen(true)
+  }
   // the browser shows in one place at a time, so moving it to the main view
   // takes it out of the panel
   const browserToMain = () =>
@@ -222,6 +241,7 @@ export function useDevboxPanel() {
     viewedFile: file && !file.endsWith('/') ? file : null,
     selectFile,
     openFile,
+    showPlan,
     change,
     selectChange,
     browserInMain,
@@ -247,14 +267,20 @@ export function DevboxPanelRail({
 }: {
   instance: DevboxInstanceFragment
 }) {
-  const { isOpen, setOpen, setTab, browserInMain, browserToPanel } =
+  const { isOpen, setOpen, setTab, browserInMain, browserToPanel, threadId } =
     useDevboxPanel()
+  const plans = useDevboxThreadPlans(
+    instance.id,
+    selectedThread(instance.threads, threadId),
+    instance.threads,
+    isInstanceLive(instance.status)
+  )
   const changes = useDevboxChangeStat(
     isOpen ? null : instance.id,
     isInstanceLive(instance.status)
   )
   const { pullRequests, open } = useDevboxPullRequests(instance.id)
-  const tabs = usePanelTabs(instance.id, instance)
+  const tabs = usePanelTabs(instance.id, instance, plans.length > 0)
   if (isOpen) return null
   return (
     <PanelRail
@@ -265,6 +291,7 @@ export function DevboxPanelRail({
             label: `${t.label}: ${diffStatLabel(changes)}`,
             badge: <DevboxDiffBlock stat={changes} />,
           }
+        if (t.key === 'plans') return { ...t, count: plans.length }
         if (t.key === 'prs')
           return {
             ...t,
@@ -305,6 +332,7 @@ export function DevboxPanelContent() {
     threadId,
     file: filePath,
     selectFile,
+    showPlan,
     change,
     selectChange,
     browserInMain,
@@ -317,7 +345,13 @@ export function DevboxPanelContent() {
 
   const changes = useDevboxChangeStat(instanceId || null, live)
   const { pullRequests } = useDevboxPullRequests(instanceId || null)
-  const tabs = usePanelTabs(instanceId, instance)
+  const plans = useDevboxThreadPlans(
+    instanceId,
+    selectedThread(instance?.threads, threadId),
+    instance?.threads,
+    live
+  )
+  const tabs = usePanelTabs(instanceId, instance, plans.length > 0)
   // with the browser in the main view the panel keeps to its other tabs, and
   // the browser tab moves it back
   const active =
@@ -387,6 +421,7 @@ export function DevboxPanelContent() {
           $flush={
             active.key === 'changes' ||
             active.key === 'files' ||
+            active.key === 'plans' ||
             active.key === 'terminal' ||
             active.key === 'browser'
           }
@@ -398,6 +433,13 @@ export function DevboxPanelContent() {
               live={live}
               selected={filePath}
               onSelect={selectFile}
+            />
+          )}
+          {active.key === 'plans' && (
+            <DevboxPlansTab
+              plans={plans}
+              selected={filePath}
+              onSelect={showPlan}
             />
           )}
           {active.key === 'changes' && (

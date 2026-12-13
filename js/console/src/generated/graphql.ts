@@ -5621,6 +5621,19 @@ export type DevboxPlan = {
   planId?: Maybe<Scalars['String']['output']>;
 };
 
+export type DevboxPlanDocument = {
+  __typename?: 'DevboxPlanDocument';
+  agent?: Maybe<DevboxAgentType>;
+  modifiedAt?: Maybe<Scalars['DateTime']['output']>;
+  /** absolute path in the box; read and edit it as a file */
+  path: Scalars['String']['output'];
+  size?: Maybe<Scalars['Long']['output']>;
+  /** the thread that wrote or read the plan */
+  threadId?: Maybe<Scalars['ID']['output']>;
+  /** the plan's first heading, else its file name */
+  title?: Maybe<Scalars['String']['output']>;
+};
+
 export type DevboxPlanEntry = {
   __typename?: 'DevboxPlanEntry';
   content?: Maybe<Scalars['String']['output']>;
@@ -14195,6 +14208,8 @@ export type RootQueryType = {
   devboxImportableSessions?: Maybe<Array<Maybe<DevboxImportableSession>>>;
   devboxInstance?: Maybe<DevboxInstance>;
   devboxInstanceCommands?: Maybe<Array<Maybe<DevboxCommand>>>;
+  /** The plan documents agents wrote on an instance, newest first */
+  devboxPlanDocuments?: Maybe<Array<Maybe<DevboxPlanDocument>>>;
   devboxRepositories?: Maybe<Array<Maybe<DevboxRepository>>>;
   devboxSessions?: Maybe<Array<Maybe<DevboxSessionSummary>>>;
   devboxSnapshot?: Maybe<DevboxSnapshot>;
@@ -14913,6 +14928,12 @@ export type RootQueryTypeDevboxInstanceArgs = {
 
 export type RootQueryTypeDevboxInstanceCommandsArgs = {
   threadId: Scalars['ID']['input'];
+};
+
+
+export type RootQueryTypeDevboxPlanDocumentsArgs = {
+  instanceId: Scalars['ID']['input'];
+  threadId?: InputMaybe<Scalars['ID']['input']>;
 };
 
 
@@ -24874,6 +24895,16 @@ export type DevboxFilesQueryVariables = Exact<{
 
 
 export type DevboxFilesQuery = { __typename?: 'RootQueryType', devboxFiles?: Array<{ __typename?: 'DevboxFileEntry', path: string, name?: string | null, type?: string | null, size?: any | null, modifiedAt?: string | null, symlinkTarget?: string | null, repository?: string | null, gitStatus?: string | null } | null> | null };
+
+export type DevboxPlanDocumentFragment = { __typename?: 'DevboxPlanDocument', path: string, title?: string | null, threadId?: string | null, agent?: DevboxAgentType | null, size?: any | null, modifiedAt?: string | null };
+
+export type DevboxPlanDocumentsQueryVariables = Exact<{
+  instanceId: Scalars['ID']['input'];
+  threadId?: InputMaybe<Scalars['ID']['input']>;
+}>;
+
+
+export type DevboxPlanDocumentsQuery = { __typename?: 'RootQueryType', devboxPlanDocuments?: Array<{ __typename?: 'DevboxPlanDocument', path: string, title?: string | null, threadId?: string | null, agent?: DevboxAgentType | null, size?: any | null, modifiedAt?: string | null } | null> | null };
 
 export type DevboxFileQueryVariables = Exact<{
   instanceId: Scalars['ID']['input'];
@@ -36247,6 +36278,43 @@ export type DevboxFilesSuspenseQueryHookResult = ReturnType<typeof useDevboxFile
 export type DevboxFilesQueryResult = Apollo.QueryResult<DevboxFilesQuery, DevboxFilesQueryVariables>;
 
 /**
+ * __useDevboxPlanDocumentsQuery__
+ *
+ * To run a query within a React component, call `useDevboxPlanDocumentsQuery` and pass it any options that fit your needs.
+ * When your component renders, `useDevboxPlanDocumentsQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useDevboxPlanDocumentsQuery({
+ *   variables: {
+ *      instanceId: // value for 'instanceId'
+ *      threadId: // value for 'threadId'
+ *   },
+ * });
+ */
+export function useDevboxPlanDocumentsQuery(baseOptions: Apollo.QueryHookOptions<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables> & ({ variables: DevboxPlanDocumentsQueryVariables; skip?: boolean; } | { skip: boolean; }) ) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useQuery<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>(Operations.DevboxPlanDocuments, options);
+      }
+export function useDevboxPlanDocumentsLazyQuery(baseOptions?: Apollo.LazyQueryHookOptions<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return Apollo.useLazyQuery<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>(Operations.DevboxPlanDocuments, options);
+        }
+// @ts-ignore
+export function useDevboxPlanDocumentsSuspenseQuery(baseOptions?: Apollo.SuspenseQueryHookOptions<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>): Apollo.UseSuspenseQueryResult<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>;
+export function useDevboxPlanDocumentsSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>): Apollo.UseSuspenseQueryResult<DevboxPlanDocumentsQuery | undefined, DevboxPlanDocumentsQueryVariables>;
+export function useDevboxPlanDocumentsSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>) {
+          const options = baseOptions === Apollo.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return Apollo.useSuspenseQuery<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>(Operations.DevboxPlanDocuments, options);
+        }
+export type DevboxPlanDocumentsQueryHookResult = ReturnType<typeof useDevboxPlanDocumentsQuery>;
+export type DevboxPlanDocumentsLazyQueryHookResult = ReturnType<typeof useDevboxPlanDocumentsLazyQuery>;
+export type DevboxPlanDocumentsSuspenseQueryHookResult = ReturnType<typeof useDevboxPlanDocumentsSuspenseQuery>;
+export type DevboxPlanDocumentsQueryResult = Apollo.QueryResult<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>;
+
+/**
  * __useDevboxFileQuery__
  *
  * To run a query within a React component, call `useDevboxFileQuery` and pass it any options that fit your needs.
@@ -47503,6 +47571,7 @@ export const namedOperations = {
     DevboxImportableSessions: 'DevboxImportableSessions',
     DevboxPullRequests: 'DevboxPullRequests',
     DevboxFiles: 'DevboxFiles',
+    DevboxPlanDocuments: 'DevboxPlanDocuments',
     DevboxFile: 'DevboxFile',
     DevboxChanges: 'DevboxChanges',
     AgentCredentials: 'AgentCredentials',
@@ -48148,6 +48217,7 @@ export const namedOperations = {
     DevboxPullRequest: 'DevboxPullRequest',
     DevboxThreadUsage: 'DevboxThreadUsage',
     DevboxMcpTool: 'DevboxMcpTool',
+    DevboxPlanDocument: 'DevboxPlanDocument',
     DevboxPullRequestJob: 'DevboxPullRequestJob',
     ClusterRegistration: 'ClusterRegistration',
     Tag: 'Tag',

@@ -573,6 +573,15 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :git_status,     :string, description: "the porcelain git status, e.g. \" M\" or \"??\""
   end
 
+  object :devbox_plan_document do
+    field :path,        non_null(:string), description: "absolute path in the box; read and edit it as a file"
+    field :title,       :string, description: "the plan's first heading, else its file name"
+    field :thread_id,   :id, description: "the thread that wrote or read the plan"
+    field :agent,       :devbox_agent_type
+    field :size,        :long
+    field :modified_at, :datetime
+  end
+
   object :devbox_file do
     field :entry,     :devbox_file_entry
     field :content,   :string, description: "the text content, null for binary files"
@@ -1212,6 +1221,16 @@ defmodule Console.GraphQl.Deployments.Devbox do
       arg :brief,       :boolean, description: "only path, name, type and repository, served from the instance's in-memory file index where it can be"
 
       resolve &Deployments.devbox_files/2
+    end
+
+    @desc "The plan documents agents wrote on an instance, newest first"
+    field :devbox_plan_documents, list_of(:devbox_plan_document) do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :read
+      arg :instance_id, non_null(:id)
+      arg :thread_id,   :id, description: "only this thread's plans, and its subagents'"
+
+      resolve &Deployments.devbox_plan_documents/2
     end
 
     field :devbox_file, :devbox_file do

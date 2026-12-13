@@ -415,6 +415,8 @@ defmodule Devbox.V1.Daemon.Service do
 
   rpc :ReadFile, Devbox.V1.ReadFileRequest, Devbox.V1.ReadFileResponse
 
+  rpc :ListPlans, Devbox.V1.ListPlansRequest, Devbox.V1.ListPlansResponse
+
   rpc :WriteFile, Devbox.V1.WriteFileRequest, Devbox.V1.WriteFileResponse
 
   rpc :WatchFiles, Devbox.V1.WatchFilesRequest, stream(Devbox.V1.FileEvent)

@@ -1988,6 +1988,45 @@ defmodule Console.GraphQl.Deployments.WorkbenchQueriesTest do
              ]
     end
 
+    test "metricsSeriesTool never lists attached MCP servers" do
+      workbench = insert(:workbench)
+      prom = insert(:workbench_tool,
+        project: workbench.project,
+        name: "prom",
+        tool: :prometheus,
+        categories: [:metrics],
+        configuration: %{prometheus: %{url: "https://prom.example.com", token: "token", tenant_id: nil}}
+      )
+      server = insert(:mcp_server, name: "example", url: "http://localhost:3001/mcp")
+      mcp = insert(:workbench_tool, project: workbench.project, name: "example", tool: :mcp, categories: [:integration], mcp_server: server)
+
+      insert(:workbench_tool_association, workbench: workbench, tool: prom)
+      insert(:workbench_tool_association, workbench: workbench, tool: mcp)
+      job = insert(:workbench_job, workbench: workbench)
+
+      reject(&Console.AI.Workbench.MCP.expand_tools/2)
+      reject(&Console.AI.Workbench.MCP.list_tools/1)
+
+      expect(Client, :connect, fn -> {:ok, :mock_conn} end)
+      expect(Stub, :metrics_series, fn :mock_conn, _input, _opts ->
+        {:ok, %MetricsSeriesOutput{series: []}}
+      end)
+
+      {:ok, %{data: %{"workbenchJob" => found}}} = run_query("""
+        query WorkbenchJob($id: ID!, $name: String!, $arguments: Json) {
+          workbenchJob(id: $id) {
+            metricsSeriesTool(name: $name, arguments: $arguments) { name }
+          }
+        }
+      """, %{
+        "id" => job.id,
+        "name" => "workbench_observability_metrics_prom",
+        "arguments" => Jason.encode!(%{"query" => "up", "step" => "5m"})
+      }, %{current_user: admin_user()})
+
+      assert found["metricsSeriesTool"] == []
+    end
+
     test "it returns gRPC metrics errors as GraphQL errors" do
       workbench = insert(:workbench)
 

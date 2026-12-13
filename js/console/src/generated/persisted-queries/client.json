@@ -1212,6 +1212,11 @@
          "name": "DevboxFiles",
          "body": "query DevboxFiles($instanceId: ID!, $path: String, $query: String, $brief: Boolean) {\n  devboxFiles(instanceId: $instanceId, path: $path, query: $query, brief: $brief) {\n    ...DevboxFileEntry\n    __typename\n  }\n}\n\nfragment DevboxFileEntry on DevboxFileEntry {\n  path\n  name\n  type\n  size\n  modifiedAt\n  symlinkTarget\n  repository\n  gitStatus\n  __typename\n}"
       },
+      "sha256:affd3be543783feedd593d7a8f44b07a183dcd8b3023935da8f0abb6f348ee62": {
+         "type": "query",
+         "name": "DevboxPlanDocuments",
+         "body": "query DevboxPlanDocuments($instanceId: ID!, $threadId: ID) {\n  devboxPlanDocuments(instanceId: $instanceId, threadId: $threadId) {\n    ...DevboxPlanDocument\n    __typename\n  }\n}\n\nfragment DevboxPlanDocument on DevboxPlanDocument {\n  path\n  title\n  threadId\n  agent\n  size\n  modifiedAt\n  __typename\n}"
+      },
       "sha256:7653beed9858533e5ed383f1fea03f4e59bdb40e756462eaf68a9c478e4c1f29": {
          "type": "query",
          "name": "DevboxFile",

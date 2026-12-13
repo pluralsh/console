@@ -28,7 +28,11 @@ defmodule Console.AI.Workbench.Environment do
 
   defstruct [:job, :tools, :skills, :user, functions: [], activities: [], policies: [], verifiable: false, tool_index: %{}]
 
-  def new(%WorkbenchJob{} = job, tools, skills) when is_map_or_list(tools) and is_map_or_list(skills) do
+  @doc """
+  Builds the environment for a job.  Pass `mcp: false` for ad hoc queries (eg dashboard panels) that never call MCP
+  tools, which skips starting and listing every attached MCP server when indexing tools.
+  """
+  def new(%WorkbenchJob{} = job, tools, skills, opts \\ []) when is_map_or_list(tools) and is_map_or_list(skills) do
     {functions, tools} = Enum.split_with(to_l(tools), fn
       %WorkbenchTool{categories: [_ | _] = categories} -> :function in categories
       %WorkbenchTool{tool: :http, configuration: %{http: %{function: true}}} -> true
@@ -44,9 +48,13 @@ defmodule Console.AI.Workbench.Environment do
       policies: policies(job)
     }
 
-    index = Tools.index(env)
+    index = Tools.index(index_source(env, Keyword.get(opts, :mcp, true)))
     save(%{env | tool_index: index})
   end
+
+  # MCP tools are only expanded for saved jobs, so index against an unsaved copy to skip them
+  defp index_source(%__MODULE__{job: job} = env, false), do: %{env | job: %{job | id: nil}}
+  defp index_source(env, _), do: env
 
   def engine_opts(%__MODULE__{job: job, policies: policies}),
     do: Keyword.merge(engine_opts(job), [policies: policies])

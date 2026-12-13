@@ -938,6 +938,21 @@ query DevboxFiles(
   }
 }
 
+fragment DevboxPlanDocument on DevboxPlanDocument {
+  path
+  title
+  threadId
+  agent
+  size
+  modifiedAt
+}
+
+query DevboxPlanDocuments($instanceId: ID!, $threadId: ID) {
+  devboxPlanDocuments(instanceId: $instanceId, threadId: $threadId) {
+    ...DevboxPlanDocument
+  }
+}
+
 query DevboxFile($instanceId: ID!, $path: String!) {
   devboxFile(instanceId: $instanceId, path: $path) {
     ...DevboxFile

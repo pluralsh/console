@@ -4617,6 +4617,18 @@ type DevboxPlan struct {
 	Meta    map[string]any     `json:"meta,omitempty"`
 }
 
+type DevboxPlanDocument struct {
+	// absolute path in the box; read and edit it as a file
+	Path string `json:"path"`
+	// the plan's first heading, else its file name
+	Title *string `json:"title,omitempty"`
+	// the thread that wrote or read the plan
+	ThreadID   *string          `json:"threadId,omitempty"`
+	Agent      *DevboxAgentType `json:"agent,omitempty"`
+	Size       *string          `json:"size,omitempty"`
+	ModifiedAt *string          `json:"modifiedAt,omitempty"`
+}
+
 type DevboxPlanEntry struct {
 	Content *string `json:"content,omitempty"`
 	// high, medium or low

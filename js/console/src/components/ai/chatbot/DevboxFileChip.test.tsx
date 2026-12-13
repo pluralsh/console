@@ -39,6 +39,43 @@ describe('withSlashCommandChip', () => {
   })
 })
 
+describe('DevboxPlanChip', () => {
+  const tag =
+    '<plrl-devbox-plan path="/home/devbox/.claude/plans/x.md" title="Token federation"></plrl-devbox-plan>'
+
+  it('opens in the plans panel, labelled with its title', () => {
+    const openFile = vi.fn()
+    const openPlan = vi.fn()
+    render(
+      <MemoryRouter>
+        <ThemeProvider theme={styledThemeDark}>
+          <DevboxFileOpenContext value={{ openFile, openPlan, cwd: '/' }}>
+            <ChatMarkdown text={`see ${tag}`} />
+          </DevboxFileOpenContext>
+        </ThemeProvider>
+      </MemoryRouter>
+    )
+    fireEvent.click(screen.getByText('Token federation'))
+    expect(openPlan).toHaveBeenCalledWith('/home/devbox/.claude/plans/x.md')
+    expect(openFile).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the files panel, and to the file name without a title', () => {
+    const openFile = vi.fn()
+    renderMarkdown(
+      '<plrl-devbox-plan path="/home/devbox/.claude/plans/x.md"></plrl-devbox-plan>',
+      openFile
+    )
+    fireEvent.click(screen.getByText('x.md'))
+    expect(openFile).toHaveBeenCalledWith('/home/devbox/.claude/plans/x.md')
+  })
+
+  it('is plain text outside a devbox transcript', () => {
+    renderMarkdown(tag)
+    expect(screen.getByText('Token federation').closest('button')).toBeNull()
+  })
+})
+
 describe('DevboxFileChip', () => {
   it('renders file tags as chips that open the path', () => {
     const openFile = vi.fn()

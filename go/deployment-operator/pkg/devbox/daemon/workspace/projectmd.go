@@ -192,6 +192,11 @@ too. In Claude Code, start them with the Bash tool's run_in_background and watch
 sandbox only sees commands started that way: it shows them to the user, and it keeps the box from suspending while
 they run. Don't background commands yourself with ` + "`&`" + `, nohup, setsid, tmux or screen, and don't wait on them with sleep
 loops that poll a log file: the user can't see those commands, and the box may suspend in the middle of them.
+
+When you write a plan, keep it in your agent's own plan location (Claude's ~/.claude/plans, OpenCode's
+.opencode/plans, Gemini's plans directory), or in ~/.threads/<thread-id>/.plans/<name>.md if it has none. The user
+reads plans in the DevBox plans sidebar. When you mention one in your reply, link it so it opens there, with its
+absolute path and an optional title: ` + "`<plrl-devbox-plan path=\"/home/plural/.claude/plans/x.md\" title=\"Short title\"></plrl-devbox-plan>`" + `.
 `
 
 // RenderAgentsMD is AgentsMD with the box's resources.
