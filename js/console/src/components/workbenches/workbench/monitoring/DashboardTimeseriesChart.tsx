@@ -23,8 +23,11 @@ import { formatUnitValue, unitAxis } from './dashboardUnits'
 // tick (5) + tick padding (5) + an 11px label line
 const X_AXIS_HEIGHT_PX = 24
 
-function* seriesValues(series: MetricSeries[]) {
-  for (const { data } of series) for (const { y } of data) yield y
+// points outside the window are clipped, so they don't get a say in the y axis
+function* seriesValues(series: MetricSeries[], window: TimeWindow) {
+  for (const { data } of series)
+    for (const { x, y } of data)
+      if (x >= window.start && x <= window.end) yield y
 }
 
 /** Metrics chart pinned to the dashboard window, with drag-to-zoom. */
@@ -42,9 +45,9 @@ export const DashboardTimeseriesChart = memo(function DashboardTimeseriesChart({
 } & ComponentProps<typeof JobActivityMetricsChart>) {
   const [sizeRef, { width }] = useChartSize<HTMLDivElement>()
   const yAxis = useMemo(() => {
-    const { min, max } = seriesExtent(seriesValues(series))
+    const { min, max } = seriesExtent(seriesValues(series, timeWindow))
     return unitAxis(min, max, unit)
-  }, [series, unit])
+  }, [series, timeWindow, unit])
   const left = useMemo(
     () =>
       yAxisLabelsWidth(yAxis.ticks.map((tick) => formatUnitValue(tick, unit))),
