@@ -74,8 +74,20 @@ func (r *NamespaceCredentialsReconciler) Reconcile(ctx context.Context, req reco
 	// If the object is being deleted, cleanup, remove the finalizer and stop reconciliation.
 	if !nc.DeletionTimestamp.IsZero() {
 		r.CredentialsCache.RemoveNamespaceCredentials(nc)
+		r.removeFederation(ctx, nc)
 		controllerutil.RemoveFinalizer(nc, NamespaceCredentialsFinalizer)
 		return ctrl.Result{}, nil
+	}
+
+	// Have the console let the controller act as the user, so the namespaces' token is exchanged for rather than stored.
+	// The secret, if there is one, is what's used until that works.
+	if nc.Spec.Federation != nil && r.CredentialsCache.CanFederate() {
+		if err := r.ConsoleClient.EnsureManagementCredential(nc.Spec.Federation.Email, nc.Spec.Federation.Scopes); err != nil {
+			if nc.Spec.SecretRef == nil {
+				return common.HandleRequeue(nil, err, nc.SetCondition)
+			}
+			logger.Error(err, "could not federate with the console, using the secret's token", "user", nc.Spec.Federation.Email)
+		}
 	}
 
 	// Try to add namespace credentials to cache.
@@ -83,11 +95,39 @@ func (r *NamespaceCredentialsReconciler) Reconcile(ctx context.Context, req reco
 	if err != nil {
 		return common.HandleRequeue(nil, err, nc.SetCondition)
 	}
-	nc.Status.TokenSHA = lo.ToPtr(utils.HashString(token))
+	if token != "" {
+		nc.Status.TokenSHA = lo.ToPtr(utils.HashString(token))
+	} else {
+		nc.Status.TokenSHA = nil
+	}
 
 	utils.MarkTrue(nc.SetCondition, v1alpha1.SynchronizedConditionType, v1alpha1.SynchronizedConditionReason, "")
 	utils.MarkCondition(nc.SetCondition, v1alpha1.ReadyConditionType, v1.ConditionTrue, v1alpha1.ReadyConditionReason, "")
 	return nc.Spec.Reconciliation.Requeue(), nil
+}
+
+// removeFederation stops the controller acting as the user of a deleted NamespaceCredentials, unless another still names them.
+func (r *NamespaceCredentialsReconciler) removeFederation(ctx context.Context, nc *v1alpha1.NamespaceCredentials) {
+	if nc.Spec.Federation == nil || !r.CredentialsCache.CanFederate() {
+		return
+	}
+
+	logger := log.FromContext(ctx)
+	list := new(v1alpha1.NamespaceCredentialsList)
+	if err := r.List(ctx, list); err != nil {
+		logger.Error(err, "could not list NamespaceCredentials, leaving the console's credential for the user", "user", nc.Spec.Federation.Email)
+		return
+	}
+	for _, other := range list.Items {
+		if other.Name != nc.Name && other.DeletionTimestamp.IsZero() && other.Spec.Federation != nil &&
+			other.Spec.Federation.Email == nc.Spec.Federation.Email {
+			return
+		}
+	}
+
+	if err := r.ConsoleClient.DeleteManagementCredential(nc.Spec.Federation.Email); err != nil {
+		logger.Error(err, "could not remove the console's credential for the user", "user", nc.Spec.Federation.Email)
+	}
 }
 
 // SetupWithManager is responsible for initializing new reconciler within provided ctrl.Manager.

@@ -57,3 +57,11 @@ mutation DeleteGroupMember($userId: ID!, $groupId: ID!) {
     }
 }
 
+
+mutation EnsureManagementCredential($email: String!, $scopes: [String]) {
+    ensureManagementCredential(email: $email, scopes: $scopes)
+}
+
+mutation DeleteManagementCredential($email: String!) {
+    deleteManagementCredential(email: $email)
+}

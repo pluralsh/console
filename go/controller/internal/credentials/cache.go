@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/pluralsh/console/go/controller/api/v1alpha1"
+	"github.com/pluralsh/console/go/controller/internal/federation"
 )
 
 const (
@@ -25,7 +26,14 @@ const (
 	DefaultCredentialsKey     = ""
 )
 
+// FederatedTokens gives the token source for acting as a console user with the controller's own service account token
+// (see the federation package), or nil when the controller isn't federated.
+type FederatedTokens func(email string) pollyhttp.TokenSource
+
 type NamespaceCredentialsCache interface {
+	// CanFederate is whether a NamespaceCredentials can authenticate its namespaces by federation, which takes the
+	// controller being federated itself.
+	CanFederate() bool
 	Init() error
 	Wipe()
 	Reset() error
@@ -34,7 +42,7 @@ type NamespaceCredentialsCache interface {
 	GetNamespaceCredentials(namespace string) NamespaceCredentials
 }
 
-func NewNamespaceCredentialsCache(defaultConsoleTokens pollyhttp.TokenSource, scheme *runtime.Scheme) (NamespaceCredentialsCache, error) {
+func NewNamespaceCredentialsCache(defaultConsoleTokens pollyhttp.TokenSource, federated FederatedTokens, scheme *runtime.Scheme) (NamespaceCredentialsCache, error) {
 	c, err := client.New(config.GetConfigOrDie(), client.Options{Scheme: scheme})
 	if err != nil {
 		return nil, err
@@ -46,6 +54,7 @@ func NewNamespaceCredentialsCache(defaultConsoleTokens pollyhttp.TokenSource, sc
 		client:               c,
 		scheme:               scheme,
 		defaultConsoleTokens: defaultConsoleTokens,
+		federated:            federated,
 	}
 
 	if err = cache.Init(); err != nil {
@@ -62,7 +71,10 @@ type namespaceCredentialsCache struct {
 	scheme *runtime.Scheme
 	// the controller's own credentials, which may be renewed, so they are read whenever they are used
 	defaultConsoleTokens pollyhttp.TokenSource
+	federated            FederatedTokens
 }
+
+func (in *namespaceCredentialsCache) CanFederate() bool { return in.federated != nil }
 
 func (in *namespaceCredentialsCache) Init() error {
 	list := new(v1alpha1.NamespaceCredentialsList)
@@ -90,21 +102,55 @@ func (in *namespaceCredentialsCache) Reset() error {
 // AddNamespaceCredentials registers custom namespace credentials.
 // Even if errors occur while reading token, namespaces will be registered as ones using custom credentials.
 func (in *namespaceCredentialsCache) AddNamespaceCredentials(namespaceCredentials *v1alpha1.NamespaceCredentials) (string, error) {
-	token, err := in.getNamespaceCredentialsToken(namespaceCredentials)
+	token, source, err := in.credentialsFor(namespaceCredentials)
 	for _, namespace := range namespaceCredentials.Spec.Namespaces {
 		nc, ok := in.cache.Get(namespace)
 		if ok && nc.NamespaceCredentials != namespaceCredentials.Name {
 			klog.Warningf("found conflicting credentials for %s namespace: %s and %s",
 				namespace, nc.NamespaceCredentials, namespaceCredentials.Name)
 		}
-
 		in.cache.Set(namespace, NamespaceCredentials{
 			NamespaceCredentials: namespaceCredentials.Name,
 			Token:                token,
+			Source:               source,
 			Err:                  err,
 		})
 	}
 	return token, err
+}
+
+// credentialsFor is how a NamespaceCredentials authenticates: by federation when it asks for it and the controller can,
+// falling back to the token in its secret while the console can't be federated with, and by that token alone otherwise.
+// The token in its secret is respected wherever it is there to be.
+func (in *namespaceCredentialsCache) credentialsFor(nc *v1alpha1.NamespaceCredentials) (string, pollyhttp.TokenSource, error) {
+	var (
+		token     string
+		secretErr error
+	)
+	if nc.Spec.SecretRef != nil {
+		token, secretErr = in.getNamespaceCredentialsToken(nc)
+	}
+
+	if nc.Spec.Federation == nil {
+		if nc.Spec.SecretRef == nil {
+			return "", nil, fmt.Errorf("set secretRef or federation")
+		}
+		return token, nil, secretErr
+	}
+
+	var source pollyhttp.TokenSource
+	if in.federated != nil {
+		source = in.federated(nc.Spec.Federation.Email)
+	}
+	if source == nil {
+		if nc.Spec.SecretRef != nil {
+			return token, nil, secretErr
+		}
+		return "", nil, fmt.Errorf("federation needs the controller to be federated itself, give it a federation token file")
+	}
+
+	// a secret which can't be read only matters if the console can't be federated with
+	return token, federation.WithFallback(source, token), nil
 }
 
 func (in *namespaceCredentialsCache) getNamespaceCredentialsToken(nc *v1alpha1.NamespaceCredentials) (string, error) {
@@ -149,8 +195,11 @@ type NamespaceCredentials struct {
 	// NamespaceCredentials resource name for this namespace.
 	NamespaceCredentials string
 
-	// Token that controllers should use when reconciling objects from this namespace.
+	// Token that controllers should use when reconciling objects from this namespace, when Source is nil.
 	Token string
+
+	// Source gives the current token of credentials which are renewed, by federation. It takes precedence over Token.
+	Source pollyhttp.TokenSource
 
 	// Err stores error that may occur while reading credentials for this namespace.
 	Err error

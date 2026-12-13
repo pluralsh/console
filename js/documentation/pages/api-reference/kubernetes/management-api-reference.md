@@ -2951,6 +2951,23 @@ fleet management scenarios.
 | `spec` _[NamespaceCredentialsSpec](#namespacecredentialsspec)_ |  |  | Required: \{\} <br /> |
 
 
+#### NamespaceCredentialsFederation
+
+
+
+NamespaceCredentialsFederation is the console user a NamespaceCredentials' namespaces are reconciled as, without a token.
+
+
+
+_Appears in:_
+- [NamespaceCredentialsSpec](#namespacecredentialsspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `email` _string_ | Email of the console user, or service account, the namespaces are reconciled as. |  | MinLength: 1 <br />Required: \{\} <br /> |
+| `scopes` _string array_ | Scopes limit the tokens the user is given, as FederatedCredential scopes do. Leave empty for the user's own permissions. |  | Optional: \{\} <br /> |
+
+
 #### NamespaceCredentialsSpec
 
 
@@ -2964,8 +2981,9 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `namespaces` _string array_ | Namespaces specifies the list of Kubernetes namespaces that will use the credentials<br />from SecretRef during resource reconciliation, enabling namespace-level credential isolation. |  | Required: \{\} <br /> |
-| `secretRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | SecretRef references a Secret containing the credentials that operators will use<br />when reconciling resources within the specified namespaces, overriding default operator credentials. |  | Required: \{\} <br /> |
+| `namespaces` _string array_ | Namespaces specifies the list of Kubernetes namespaces that will use these credentials<br />during resource reconciliation, enabling namespace-level credential isolation. |  | Required: \{\} <br /> |
+| `secretRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | SecretRef references a Secret containing a console access token that operators will use<br />when reconciling resources within the specified namespaces, overriding default operator credentials.<br />Optional when Federation is set, in which case it is only used while the controller can't federate. |  | Optional: \{\} <br /> |
+| `federation` _[NamespaceCredentialsFederation](#namespacecredentialsfederation)_ | Federation authenticates these namespaces as a console user with the controller's own service account token,<br />which the console exchanges for a short lived token of that user, so no static token has to be created, stored<br />or rotated. The controller has the console let its service account act as that user, limited to the scopes given.<br />NamespaceCredentials naming the same user share the credential, so give them the same scopes.<br />It needs the controller to be federated itself (a federation token file), and takes precedence over SecretRef. |  | Optional: \{\} <br /> |
 | `reconciliation` _[Reconciliation](#reconciliation)_ | Reconciliation settings for this resource.<br />Controls drift detection and reconciliation intervals. |  | Optional: \{\} <br /> |
 
 

@@ -3,6 +3,8 @@ package client
 import (
 	"fmt"
 
+	"github.com/samber/lo"
+
 	console "github.com/pluralsh/console/go/client"
 	"github.com/pluralsh/console/go/controller/internal/credentials"
 	"github.com/pluralsh/console/go/polly/http"
@@ -22,6 +24,22 @@ func (c *client) UseCredentials(namespace string, credentialsCache credentials.N
 		return nc.NamespaceCredentials, nil
 	}
 
+	// credentials which are renewed ask for the current token on every request
+	if nc.Source != nil {
+		c.consoleClient = console.New(http.NewHttpClientWithSource(nc.Source, c.insecureSkipTLSVerify), c.url, nil)
+		return nc.NamespaceCredentials, nil
+	}
+
 	c.consoleClient = console.New(http.NewHttpClient(nc.Token, c.insecureSkipTLSVerify), c.url, nil)
 	return nc.NamespaceCredentials, nil
+}
+
+func (c *client) EnsureManagementCredential(email string, scopes []string) error {
+	_, err := c.consoleClient.EnsureManagementCredential(c.ctx, email, lo.ToSlicePtr(scopes))
+	return err
+}
+
+func (c *client) DeleteManagementCredential(email string) error {
+	_, err := c.consoleClient.DeleteManagementCredential(c.ctx, email)
+	return err
 }

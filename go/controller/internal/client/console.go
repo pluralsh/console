@@ -129,6 +129,9 @@ type ConsoleClient interface {
 	IsHelmRepositoryExists(ctx context.Context, url string) (bool, error)
 	DeleteProject(ctx context.Context, id string) error
 	UseCredentials(namespace string, credentialsCache credentials.NamespaceCredentialsCache) (string, error)
+	// EnsureManagementCredential has the console let the controller act as the user, as a NamespaceCredentials' federation does
+	EnsureManagementCredential(email string, scopes []string) error
+	DeleteManagementCredential(email string) error
 	CreateStackDefinition(ctx context.Context, attributes console.StackDefinitionAttributes) (*console.StackDefinitionFragment, error)
 	UpdateStackDefinition(ctx context.Context, id string, attributes console.StackDefinitionAttributes) (*console.StackDefinitionFragment, error)
 	DeleteStackDefinition(ctx context.Context, id string) error

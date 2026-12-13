@@ -110,7 +110,7 @@ func main() {
 		os.Exit(1) //nolint:gocritic
 	}
 
-	credentialsCache, err := credentials.NewNamespaceCredentialsCache(args.ConsoleTokens(), scheme)
+	credentialsCache, err := credentials.NewNamespaceCredentialsCache(args.ConsoleTokens(), args.FederatedTokens(), scheme)
 	if err != nil {
 		setupLog.Error(err, "unable to initialize credentials cache")
 		os.Exit(1) //nolint:gocritic

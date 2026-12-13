@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pluralsh/console/go/controller/internal/credentials"
 	"github.com/pluralsh/console/go/controller/internal/federation"
 	pollyhttp "github.com/pluralsh/console/go/polly/http"
 
@@ -138,6 +139,32 @@ var (
 // ImpersonateUser is the console user the controller acts as.
 func ImpersonateUser() string {
 	return *argImpersonateUser
+}
+
+// FederatedTokens gives the token source for acting as another console user with the controller's own service account
+// token, which a NamespaceCredentials asks for, or nil if the controller isn't federated.  Sources are kept, so each
+// renews its token rather than exchanging for one on every use.
+func FederatedTokens() credentials.FederatedTokens {
+	file := *argFederationTokenFile
+	if len(file) == 0 {
+		return nil
+	}
+
+	var (
+		mu      sync.Mutex
+		sources = map[string]pollyhttp.TokenSource{}
+	)
+	return func(email string) pollyhttp.TokenSource {
+		mu.Lock()
+		defer mu.Unlock()
+
+		if source, ok := sources[email]; ok {
+			return source
+		}
+		source := federation.NewSource(ConsoleUrl(), file, email, ConsoleInsecureSkipTLSVerify()).Token
+		sources[email] = source
+		return source
+	}
 }
 
 // ConsoleTokens is how the controller authenticates to the console: as the impersonated user with its federated service

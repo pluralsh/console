@@ -1041,6 +1041,12 @@ type RootMutationType {
   "deletes every access token of the user the management cluster's console controller acts as (console@plural.sh by default), the static credential it used before federation"
   removeRootCredentials: TokenWipe
 
+  "lets the management cluster's console controller act as a user, which a NamespaceCredentials does to reconcile its namespaces as them, pinned to the controller's service account and limited to the given scopes"
+  ensureManagementCredential(email: String!, scopes: [String]): Boolean
+
+  "stops the management cluster's console controller acting as a user, never the one it acts as by default"
+  deleteManagementCredential(email: String!): Boolean
+
   "deletes every access token in the console, for every user"
   wipeAccessTokens: TokenWipe
 

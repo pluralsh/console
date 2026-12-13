@@ -11,7 +11,8 @@ defmodule Console.Schema.FederatedCredential do
     field :aud, :string
     field :claims_like, :map
     field :scopes, {:array, :string}
-    # the credential the console controller of this console's management cluster authenticates with as console@plural.sh
+    # a credential the console controller of this console's management cluster authenticates with, as the user it is for
+    # (console@plural.sh, and any a NamespaceCredentials names), see `Console.Federation.Mgmt`
     field :mgmt,            :boolean, default: false
     field :jwks_source,     JwksSource, default: :discovery
     field :jwks,            {:array, :map}
@@ -32,6 +33,10 @@ defmodule Console.Schema.FederatedCredential do
 
   def not_mgmt(query \\ __MODULE__) do
     from(f in query, where: not f.mgmt)
+  end
+
+  def for_email(query \\ __MODULE__, email) do
+    from(f in query, join: u in assoc(f, :user), where: u.email == ^email)
   end
 
   def for_user(query \\ __MODULE__, user_id) do
@@ -102,7 +107,7 @@ defmodule Console.Schema.FederatedCredential do
     |> cast(attrs, ~w(issuer aud claims_like scopes user_id jwks_source jwks jwks_fetched_at)a)
     |> put_change(:mgmt, true)
     |> foreign_key_constraint(:user_id)
-    |> unique_constraint(:mgmt, name: :federated_credentials_mgmt_index)
+    |> unique_constraint(:user_id, name: :federated_credentials_mgmt_user_index)
     |> validate_required(~w(issuer claims_like user_id jwks_source)a)
   end
 

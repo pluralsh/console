@@ -176,6 +176,64 @@ defmodule Console.Federation.MgmtTest do
     end
   end
 
+  describe "the controller acting as another user, for a NamespaceCredentials" do
+    setup %{key: key} do
+      serve_apiserver(fn -> [public(key, "k1")] end)
+      {:ok, _} = Mgmt.seed()
+      {:ok, admin: insert(:user, roles: %{admin: true}), team: insert(:user, email: "team-a@example.com")}
+    end
+
+    test "an admin lets the controller act as a user, with the scopes given", %{key: key, admin: admin, team: team} do
+      scopes = ["cluster.read"]
+      assert {:ok, %FederatedCredential{} = cred} = Mgmt.ensure(admin, "team-a@example.com", scopes)
+      assert cred.mgmt
+      assert cred.user_id == team.id
+      assert cred.scopes == scopes
+      assert FederatedCredential.allow?(cred, %{"sub" => @sub})
+      refute FederatedCredential.allow?(cred, %{"sub" => @sub <> "x"})
+
+      # the controller's token is exchanged for that user's, and for nobody else's
+      assert {:ok, jwt} = Settings.exchange_token(sa_token(key, "k1"), "team-a@example.com")
+      assert {:ok, %{id: id}, claims} = Console.Guardian.resource_from_token(jwt)
+      assert id == team.id
+      assert claims["scopes"] == scopes
+      assert {:error, _} = Settings.exchange_token(sa_token(key, "k1", sa: "somebody-else"), "team-a@example.com")
+
+      # idempotent, and the scopes follow
+      assert {:ok, again} = Mgmt.ensure(admin, "team-a@example.com", [])
+      assert again.id == cred.id
+      assert again.scopes == []
+    end
+
+    test "the controller's own credential is untouched", %{key: key, admin: admin} do
+      {:ok, _} = Mgmt.ensure(admin, "team-a@example.com", [])
+      assert {:ok, _} = Settings.exchange_token(sa_token(key, "k1"), "console@plural.sh")
+      assert Mgmt.credential().user_id != Mgmt.credential("team-a@example.com").user_id
+    end
+
+    test "only an admin may, and only for a user that exists", %{admin: admin, team: team} do
+      assert {:error, "forbidden"} = Mgmt.ensure(team, "team-a@example.com", [])
+      assert {:error, "forbidden"} = Mgmt.remove(team, "team-a@example.com")
+      assert {:error, _} = Mgmt.ensure(admin, "nobody@example.com", [])
+    end
+
+    test "removing it stops the controller acting as them, but never as itself", %{key: key, admin: admin} do
+      {:ok, _} = Mgmt.ensure(admin, "team-a@example.com", [])
+      assert {:ok, _} = Mgmt.remove(admin, "team-a@example.com")
+      refute Mgmt.credential("team-a@example.com")
+      assert {:error, _} = Settings.exchange_token(sa_token(key, "k1"), "team-a@example.com")
+
+      assert {:ok, nil} = Mgmt.remove(admin, "team-a@example.com")
+      assert {:error, _} = Mgmt.remove(admin, "console@plural.sh")
+      assert Mgmt.credential()
+    end
+
+    test "needs to know the controller's service account", %{admin: admin} do
+      Application.put_env(:console, :mgmt_controller_subject, nil)
+      assert {:error, _} = Mgmt.ensure(admin, "team-a@example.com", [])
+    end
+  end
+
   describe "bring your own keys" do
     test "a credential with static keys verifies without its issuer being reachable", %{key: key} do
       user = insert(:user)

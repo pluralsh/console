@@ -11881,6 +11881,8 @@ export type RootMutationType = {
   deleteIssueWebhook?: Maybe<IssueWebhook>;
   deleteJob?: Maybe<Job>;
   deleteManagedNamespace?: Maybe<ManagedNamespace>;
+  /** stops the management cluster's console controller acting as a user, never the one it acts as by default */
+  deleteManagementCredential?: Maybe<Scalars['Boolean']['output']>;
   deleteMcpServer?: Maybe<McpServer>;
   deleteMonitor?: Maybe<Monitor>;
   deleteNotificationRouter?: Maybe<NotificationRouter>;
@@ -11949,6 +11951,8 @@ export type RootMutationType = {
   dismissOnboarding?: Maybe<DeploymentSettings>;
   enableDeployments?: Maybe<DeploymentSettings>;
   enqueueWorkbenchPrFollowup?: Maybe<QueuedPrompt>;
+  /** lets the management cluster's console controller act as a user, which a NamespaceCredentials does to reconcile its namespaces as them, pinned to the controller's service account and limited to the given scopes */
+  ensureManagementCredential?: Maybe<Scalars['Boolean']['output']>;
   /** Fixes a broken mermaid diagram in an existing research */
   fixResearchDiagram?: Maybe<InfraResearch>;
   /** forces a pipeline gate to be in open state */
@@ -12903,6 +12907,11 @@ export type RootMutationTypeDeleteManagedNamespaceArgs = {
 };
 
 
+export type RootMutationTypeDeleteManagementCredentialArgs = {
+  email: Scalars['String']['input'];
+};
+
+
 export type RootMutationTypeDeleteMcpServerArgs = {
   id: Scalars['ID']['input'];
 };
@@ -13171,6 +13180,12 @@ export type RootMutationTypeDetachStackArgs = {
 export type RootMutationTypeEnqueueWorkbenchPrFollowupArgs = {
   attributes: QueuedPromptAttributes;
   url: Scalars['String']['input'];
+};
+
+
+export type RootMutationTypeEnsureManagementCredentialArgs = {
+  email: Scalars['String']['input'];
+  scopes?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
 };
 
 
