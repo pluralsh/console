@@ -125,6 +125,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 
 		It("should create secret and pod for AgentRun", func() {
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetAgentRunStatus", mock.Anything, runID).Return(&console.AgentRunStatusFragment{
 				ID:     runID,
 				Status: console.AgentRunStatusPending,
@@ -202,6 +203,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 			Expect(kClient.Status().Update(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 
 			reconciler := &AgentRunReconciler{
 				Client:        kClient,
@@ -268,6 +270,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 			Expect(kClient.Status().Update(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			// First return Pending so resources get created
 			fakeConsoleClient.On("GetAgentRunStatus", mock.Anything, terminalRunID).Return(&console.AgentRunStatusFragment{
 				ID:     terminalRunID,
@@ -358,6 +361,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 			Expect(kClient.Status().Update(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			// First return Running so resources get created
 			fakeConsoleClient.On("GetAgentRunStatus", mock.Anything, terminalFailedRunID).Return(&console.AgentRunStatusFragment{
 				ID:     terminalFailedRunID,
@@ -448,6 +452,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 			Expect(kClient.Status().Update(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			// First return Pending so resources get created
 			fakeConsoleClient.On("GetAgentRunStatus", mock.Anything, terminalCancelledRunID).Return(&console.AgentRunStatusFragment{
 				ID:     terminalCancelledRunID,
@@ -538,6 +543,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 			Expect(kClient.Status().Update(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetAgentRunStatus", mock.Anything, timeoutRunID).Return(&console.AgentRunStatusFragment{
 				ID:     timeoutRunID,
 				Status: console.AgentRunStatusPending,
@@ -615,6 +621,7 @@ var _ = Describe("AgentRun Controller", Ordered, func() {
 			Expect(kClient.Status().Update(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetAgentRunStatus", mock.Anything, failedInitRunID).Return(&console.AgentRunStatusFragment{
 				ID:     failedInitRunID,
 				Status: console.AgentRunStatusPending,

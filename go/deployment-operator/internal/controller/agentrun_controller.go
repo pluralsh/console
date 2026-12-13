@@ -484,6 +484,9 @@ func (r *AgentRunReconciler) reconcilePod(ctx context.Context, run *v1alpha1.Age
 		if err = ensureWorkloadServiceAccount(ctx, r.Client, federation.KindAgentRun, run.Namespace, &pod.Spec); err != nil {
 			return nil, fmt.Errorf("failed to ensure service account: %w", err)
 		}
+		if err = registerWorkloadIdentity(r.ConsoleClient, federation.KindAgentRun, run.GetAgentRunID(), run.Namespace, &pod.Spec, pod.Name, ""); err != nil {
+			return nil, fmt.Errorf("failed to register the run's identity: %w", err)
+		}
 		if err = r.Create(ctx, pod); err != nil {
 			return nil, fmt.Errorf("failed to create pod: %w", err)
 		}

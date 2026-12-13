@@ -2,12 +2,17 @@ package controller
 
 import (
 	"context"
+	"strings"
 
 	"github.com/samber/lo"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	console "github.com/pluralsh/console/go/client"
+	consoleclient "github.com/pluralsh/console/go/deployment-operator/pkg/client"
 
 	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 )
@@ -104,4 +109,49 @@ func ensureWorkloadServiceAccount(ctx context.Context, c client.Client, kind, na
 		return err
 	}
 	return nil
+}
+
+// registerWorkloadIdentity tells the console the identity a workload is about to run as: its namespace, the service
+// account its pod runs as and the pod's name (or, for a job or deployment, the prefix of its pods' names).  The console
+// holds the workload's token to exactly this, so it never has to guess it from conventions shared with the operator.
+// It has to happen before the pod exists, as the pod starts exchanging its token right away.
+//
+// Exactly one of podName and podPrefix is set, and a prefix is the job or deployment's name and the dash which its pods'
+// names carry on.
+func registerWorkloadIdentity(c consoleclient.Client, kind, id, namespace string, spec *corev1.PodSpec, podName, podPrefix string) error {
+	return registerWorkloadIdentityWith(c.RegisterWorkloadIdentity, kind, id, namespace, spec, podName, podPrefix)
+}
+
+func registerWorkloadIdentityWith(register func(console.WorkloadIdentityAttributes) error, kind, id, namespace string, spec *corev1.PodSpec, podName, podPrefix string) error {
+	sa := workloadServiceAccounts[kind]
+	if spec != nil && spec.ServiceAccountName != "" {
+		sa = spec.ServiceAccountName
+	}
+
+	attrs := console.WorkloadIdentityAttributes{
+		Kind:           kind,
+		ID:             id,
+		Namespace:      namespace,
+		ServiceAccount: sa,
+	}
+	if podName != "" {
+		attrs.PodName = lo.ToPtr(podName)
+	}
+	if podPrefix != "" {
+		attrs.PodPrefix = lo.ToPtr(podPrefix)
+	}
+
+	err := register(attrs)
+	if err != nil && consoleLacksWorkloadIdentities(err) {
+		// a console from before this existed verifies workloads against the names it derives itself, which the pods
+		// keep carrying, so there is nothing to register with it
+		klog.V(1).InfoS("the console does not take workload identities, relying on its defaults", "kind", kind, "id", id)
+		return nil
+	}
+	return err
+}
+
+func consoleLacksWorkloadIdentities(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "registerWorkloadIdentity") && strings.Contains(msg, "Cannot query field")
 }

@@ -82,6 +82,9 @@ func (r *SentinelRunJobReconciler) reconcileRunJob(ctx context.Context, srj *v1a
 		if err := ensureWorkloadServiceAccount(ctx, r.Client, federation.KindSentinelRun, srj.Namespace, &job.Spec.Template.Spec); err != nil {
 			return nil, fmt.Errorf("failed to ensure service account: %w", err)
 		}
+		if err := registerWorkloadIdentity(r.ConsoleClient, federation.KindSentinelRun, srj.Spec.RunID, srj.Namespace, &job.Spec.Template.Spec, "", job.Name+"-"); err != nil {
+			return nil, fmt.Errorf("failed to register the run's identity: %w", err)
+		}
 		if err := r.Create(ctx, job); err != nil {
 			return nil, err
 		}

@@ -473,6 +473,10 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(env.client.Get(ctx, client.ObjectKey{Name: devboxGatewayName, Namespace: devboxTestNamespace}, deployment)).To(Succeed())
 		g.Expect(deployment.Spec.Template.Spec.Containers[0].Image).To(Equal("ghcr.io/pluralsh/devbox-gateway:" + devboxTestVersion))
 		g.Expect(deployment.Spec.Template.Spec.ServiceAccountName).To(Equal(devboxGatewayName))
+		g.Expect(env.console.identities).To(ContainElement(SatisfyAll(
+			HaveField("Kind", "devbox-gateway"), HaveField("ID", "cluster-id"), HaveField("Namespace", devboxTestNamespace),
+			HaveField("ServiceAccount", devboxGatewayName), HaveField("PodPrefix", HaveValue(Equal(devboxGatewayName+"-"))),
+		)), "the console is told the identity the gateway runs as")
 		platform := env.get(t, "platform")
 		g.Expect(deployment.GetOwnerReferences()).To(ContainElement(SatisfyAll(
 			HaveField("UID", platform.UID), HaveField("Kind", "DevboxRunner"), HaveField("Controller", BeNil()),

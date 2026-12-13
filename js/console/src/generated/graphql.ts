@@ -12005,6 +12005,8 @@ export type RootMutationType = {
   registerGithubApp?: Maybe<ScmConnection>;
   /** registers a list of runtime services discovered for the current cluster */
   registerRuntimeServices?: Maybe<Scalars['Int']['output']>;
+  /** registers the identity the deployment operator gave a workload as it creates it, see Console.Federation.Registry */
+  registerWorkloadIdentity?: Maybe<Scalars['Boolean']['output']>;
   /** Rejects a pending workbench activity. Requires read access to the job's workbench. */
   rejectWorkbenchJobActivity?: Maybe<WorkbenchJobActivity>;
   /** deletes every access token of the user the management cluster's console controller acts as (console@plural.sh by default), the static credential it used before federation */
@@ -13389,6 +13391,11 @@ export type RootMutationTypeRegisterRuntimeServicesArgs = {
   layout?: InputMaybe<OperationalLayoutAttributes>;
   serviceId?: InputMaybe<Scalars['ID']['input']>;
   services?: InputMaybe<Array<InputMaybe<RuntimeServiceAttributes>>>;
+};
+
+
+export type RootMutationTypeRegisterWorkloadIdentityArgs = {
+  attributes: WorkloadIdentityAttributes;
 };
 
 
@@ -22212,6 +22219,20 @@ export type WorkbenchWebhookMatchesAttributes = {
   regex?: InputMaybe<Scalars['String']['input']>;
   /** substring to match in webhook body */
   substring?: InputMaybe<Scalars['String']['input']>;
+};
+
+/** the kubernetes identity the deployment operator gave a workload it created, which the workload's service account token is then held to */
+export type WorkloadIdentityAttributes = {
+  /** the id of the run, or of the cluster for the devbox gateway */
+  id: Scalars['ID']['input'];
+  /** one of stack-run, sentinel-run, agent-run or devbox-gateway */
+  kind: Scalars['String']['input'];
+  namespace: Scalars['String']['input'];
+  /** the exact name of the pod, set this or pod_prefix */
+  podName?: InputMaybe<Scalars['String']['input']>;
+  /** the prefix, ending in a dash, of the names of the pods of a job or deployment */
+  podPrefix?: InputMaybe<Scalars['String']['input']>;
+  serviceAccount: Scalars['String']['input'];
 };
 
 /** a description of a yaml-merge operation on a file */

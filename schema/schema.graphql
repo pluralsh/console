@@ -1357,6 +1357,9 @@ type RootMutationType {
 
   ingestClusterCost(costs: CostIngestAttributes!): Boolean
 
+  "registers the identity the deployment operator gave a workload as it creates it, see Console.Federation.Registry"
+  registerWorkloadIdentity(attributes: WorkloadIdentityAttributes!): Boolean
+
   "registers a list of runtime services discovered for the current cluster"
   registerRuntimeServices(
     services: [RuntimeServiceAttributes], layout: OperationalLayoutAttributes, deprecated: [DeprecatedCustomResourceAttributes], serviceId: ID
@@ -15817,6 +15820,25 @@ input KubeconfigAttributes {
 input TagAttributes {
   name: String!
   value: String!
+}
+
+"the kubernetes identity the deployment operator gave a workload it created, which the workload's service account token is then held to"
+input WorkloadIdentityAttributes {
+  "one of stack-run, sentinel-run, agent-run or devbox-gateway"
+  kind: String!
+
+  "the id of the run, or of the cluster for the devbox gateway"
+  id: ID!
+
+  namespace: String!
+
+  serviceAccount: String!
+
+  "the exact name of the pod, set this or pod_prefix"
+  podName: String
+
+  "the prefix, ending in a dash, of the names of the pods of a job or deployment"
+  podPrefix: String
 }
 
 input ClusterPing {

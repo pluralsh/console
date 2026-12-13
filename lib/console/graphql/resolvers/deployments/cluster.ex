@@ -317,6 +317,10 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
   def create_runtime_services(args, %{context: %{cluster: cluster}}),
     do: Clusters.create_runtime_services(args, args[:service_id], cluster)
 
+  def register_workload_identity(%{attributes: attrs}, %{context: %{cluster: cluster}}) do
+    with {:ok, _} <- Console.Federation.Registry.register(cluster, attrs), do: {:ok, true}
+  end
+
   def create_agent_migration(%{attributes: attrs}, %{context: %{current_user: user}}),
     do: Clusters.create_agent_migration(attrs, user)
 

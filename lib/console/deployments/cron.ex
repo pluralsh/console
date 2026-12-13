@@ -74,6 +74,11 @@ defmodule Console.Deployments.Cron do
     |> Repo.delete_all(timeout: 300_000)
   end
 
+  def prune_workload_identities() do
+    Logger.info "pruning the identities registered for finished workloads"
+    Console.Federation.Registry.prune()
+  end
+
   def prune_preview_environments() do
     Logger.info "pruning expired preview environments"
     PreviewEnvironmentInstance.expired()

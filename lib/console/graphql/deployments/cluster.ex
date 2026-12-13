@@ -79,6 +79,16 @@ defmodule Console.GraphQl.Deployments.Cluster do
     field :value, non_null(:string)
   end
 
+  @desc "the kubernetes identity the deployment operator gave a workload it created, which the workload's service account token is then held to"
+  input_object :workload_identity_attributes do
+    field :kind,            non_null(:string), description: "one of stack-run, sentinel-run, agent-run or devbox-gateway"
+    field :id,              non_null(:id), description: "the id of the run, or of the cluster for the devbox gateway"
+    field :namespace,       non_null(:string)
+    field :service_account, non_null(:string)
+    field :pod_name,        :string, description: "the exact name of the pod, set this or pod_prefix"
+    field :pod_prefix,      :string, description: "the prefix, ending in a dash, of the names of the pods of a job or deployment"
+  end
+
   input_object :cluster_ping do
     field :current_version,    non_null(:string)
     field :kubelet_version,    :string
@@ -1539,6 +1549,14 @@ defmodule Console.GraphQl.Deployments.Cluster do
       arg :costs, non_null(:cost_ingest_attributes)
 
       resolve &Deployments.cost_ingest/2
+    end
+
+    @desc "registers the identity the deployment operator gave a workload as it creates it, see Console.Federation.Registry"
+    field :register_workload_identity, :boolean do
+      middleware ClusterAuthenticated
+      arg :attributes, non_null(:workload_identity_attributes)
+
+      resolve &Deployments.register_workload_identity/2
     end
 
     @desc "registers a list of runtime services discovered for the current cluster"

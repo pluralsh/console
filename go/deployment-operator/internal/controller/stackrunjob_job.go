@@ -85,6 +85,9 @@ func (r *StackRunJobReconciler) reconcileJob(ctx context.Context, run *v1alpha1.
 		if err := ensureWorkloadServiceAccount(ctx, r.Client, federation.KindStackRun, run.Namespace, &job.Spec.Template.Spec); err != nil {
 			return nil, fmt.Errorf("failed to ensure service account: %w", err)
 		}
+		if err := registerWorkloadIdentity(r.ConsoleClient, federation.KindStackRun, stackRun.ID, run.Namespace, &job.Spec.Template.Spec, "", job.Name+"-"); err != nil {
+			return nil, fmt.Errorf("failed to register the run's identity: %w", err)
+		}
 		if err := r.Create(ctx, job); err != nil {
 			return nil, err
 		}

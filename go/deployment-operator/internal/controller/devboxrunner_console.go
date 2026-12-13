@@ -24,6 +24,8 @@ type DevboxConsoleClient interface {
 	GetDevboxByName(ctx context.Context, name string) (*console.DevboxFragment, error)
 	// DeleteDevbox returns ErrDevboxSnapshotsRemain while workbench snapshots of the box exist.
 	DeleteDevbox(ctx context.Context, id string) error
+	// RegisterWorkloadIdentity tells the console the identity the gateway runs as, see registerWorkloadIdentity.
+	RegisterWorkloadIdentity(ctx context.Context, attrs console.WorkloadIdentityAttributes) error
 }
 
 var ErrDevboxSnapshotsRemain = errors.New("devbox snapshots remain")
@@ -49,6 +51,11 @@ func (c *GraphQLDevboxConsoleClient) UpsertDevbox(ctx context.Context, attrs con
 		return nil, err
 	}
 	return res.GetUpsertDevbox(), nil
+}
+
+func (c *GraphQLDevboxConsoleClient) RegisterWorkloadIdentity(ctx context.Context, attrs console.WorkloadIdentityAttributes) error {
+	_, err := c.client.RegisterWorkloadIdentity(ctx, attrs)
+	return err
 }
 
 func (c *GraphQLDevboxConsoleClient) HeartbeatDevbox(ctx context.Context, id string, attrs console.DevboxHeartbeatAttributes) error {

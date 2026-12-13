@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/samber/lo"
@@ -13,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	console "github.com/pluralsh/console/go/client"
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 )
@@ -148,4 +150,43 @@ func TestWorkloadIdentitiesAreTheOnesPodsGet(t *testing.T) {
 	assert.Equal(t, r.Config.OperatorNamespace, gw.Namespace)
 	assert.Equal(t, devboxGatewayName+"-", gw.PodPrefix)
 	assert.Empty(t, ids[federation.KindAgentRun].Namespace, "agent runs go in their runtime's namespace")
+}
+
+func TestRegisterWorkloadIdentity(t *testing.T) {
+	t.Run("sends the identity the pod will have", func(t *testing.T) {
+		var got console.WorkloadIdentityAttributes
+		spec := &corev1.PodSpec{ServiceAccountName: "irsa-runner"}
+		err := registerWorkloadIdentityWith(func(a console.WorkloadIdentityAttributes) error {
+			got = a
+			return nil
+		}, federation.KindStackRun, "run-1", "stacks", spec, "", "stack-run-1-")
+
+		require.NoError(t, err)
+		assert.Equal(t, console.WorkloadIdentityAttributes{
+			Kind: "stack-run", ID: "run-1", Namespace: "stacks", ServiceAccount: "irsa-runner", PodPrefix: lo.ToPtr("stack-run-1-"),
+		}, got)
+	})
+
+	t.Run("a pod name goes as a name and the default service account fills in", func(t *testing.T) {
+		var got console.WorkloadIdentityAttributes
+		err := registerWorkloadIdentityWith(func(a console.WorkloadIdentityAttributes) error {
+			got = a
+			return nil
+		}, federation.KindAgentRun, "run-2", "agents", &corev1.PodSpec{}, "run-2", "")
+
+		require.NoError(t, err)
+		assert.Equal(t, "plrl-agent-run", got.ServiceAccount)
+		assert.Equal(t, "run-2", lo.FromPtr(got.PodName))
+		assert.Nil(t, got.PodPrefix)
+	})
+
+	t.Run("a console without the mutation is not an error, anything else is", func(t *testing.T) {
+		old := errors.New(`graphql: Cannot query field "registerWorkloadIdentity" on type "RootMutationType".`)
+		assert.NoError(t, registerWorkloadIdentityWith(func(console.WorkloadIdentityAttributes) error { return old },
+			federation.KindStackRun, "r", "ns", &corev1.PodSpec{}, "", "stack-r-"))
+
+		boom := errors.New("workload not found or no longer running")
+		assert.ErrorIs(t, registerWorkloadIdentityWith(func(console.WorkloadIdentityAttributes) error { return boom },
+			federation.KindStackRun, "r", "ns", &corev1.PodSpec{}, "", "stack-r-"), boom)
+	})
 }

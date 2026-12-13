@@ -79,6 +79,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 
 		It("should create secret and job for StackRunJob", func() {
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetStackRun", runID).Return(&console.StackRunMinimalFragment{
 				ID:     stackRunName,
 				Type:   console.StackTypeTerraform,
@@ -124,6 +125,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 
 		It("should update status to successful when job completes", func() {
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetStackRun", runID).Return(&console.StackRunMinimalFragment{
 				ID:     stackRunName,
 				Type:   console.StackTypeTerraform,
@@ -195,6 +197,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 			Expect(kClient.Create(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetStackRun", failedRunID).Return(&console.StackRunMinimalFragment{
 				ID:     "stack-failed-123",
 				Type:   console.StackTypeTerraform,
@@ -507,6 +510,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 			Expect(kClient.Create(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetStackRun", timeoutRunID).Return(&console.StackRunMinimalFragment{
 				ID:     "stack-timeout-123",
 				Type:   console.StackTypeTerraform,
@@ -586,6 +590,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 			Expect(kClient.Create(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetStackRun", maxLifetimeRunID).Return(&console.StackRunMinimalFragment{
 				ID:     "stack-max-lifetime-123",
 				Type:   console.StackTypeTerraform,
@@ -676,6 +681,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 			Expect(kClient.Create(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			// Return a not found error
 			notFoundErr := clientv2.ErrorResponse{
 				GqlErrors: &gqlerror.List{
@@ -722,6 +728,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 			Expect(kClient.Create(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetStackRun", runningID).Return(&console.StackRunMinimalFragment{
 				ID:     "stack-running-456",
 				Type:   console.StackTypeTerraform,
@@ -787,6 +794,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 			Expect(kClient.Create(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetStackRun", activeID).Return(&console.StackRunMinimalFragment{
 				ID:     activeStackID,
 				Type:   console.StackTypeTerraform,

@@ -3253,6 +3253,52 @@ func (_c *ClientMock_PingCluster_Call) RunAndReturn(run func(goclient.ClusterPin
 	return _c
 }
 
+// RegisterWorkloadIdentity provides a mock function with given fields: attributes
+func (_m *ClientMock) RegisterWorkloadIdentity(attributes goclient.WorkloadIdentityAttributes) error {
+	ret := _m.Called(attributes)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RegisterWorkloadIdentity")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(goclient.WorkloadIdentityAttributes) error); ok {
+		r0 = rf(attributes)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// ClientMock_RegisterWorkloadIdentity_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RegisterWorkloadIdentity'
+type ClientMock_RegisterWorkloadIdentity_Call struct {
+	*mock.Call
+}
+
+// RegisterWorkloadIdentity is a helper method to define mock.On call
+//   - attributes goclient.WorkloadIdentityAttributes
+func (_e *ClientMock_Expecter) RegisterWorkloadIdentity(attributes interface{}) *ClientMock_RegisterWorkloadIdentity_Call {
+	return &ClientMock_RegisterWorkloadIdentity_Call{Call: _e.mock.On("RegisterWorkloadIdentity", attributes)}
+}
+
+func (_c *ClientMock_RegisterWorkloadIdentity_Call) Run(run func(attributes goclient.WorkloadIdentityAttributes)) *ClientMock_RegisterWorkloadIdentity_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(goclient.WorkloadIdentityAttributes))
+	})
+	return _c
+}
+
+func (_c *ClientMock_RegisterWorkloadIdentity_Call) Return(_a0 error) *ClientMock_RegisterWorkloadIdentity_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *ClientMock_RegisterWorkloadIdentity_Call) RunAndReturn(run func(goclient.WorkloadIdentityAttributes) error) *ClientMock_RegisterWorkloadIdentity_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RegisterRuntimeServices provides a mock function with given fields: svcs, deprecated, serviceId, serviceMesh
 func (_m *ClientMock) RegisterRuntimeServices(svcs map[string]client.NamespaceVersion, deprecated []goclient.DeprecatedCustomResourceAttributes, serviceId *string, serviceMesh *goclient.ServiceMesh) error {
 	ret := _m.Called(svcs, deprecated, serviceId, serviceMesh)

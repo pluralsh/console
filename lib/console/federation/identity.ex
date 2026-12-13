@@ -7,11 +7,14 @@ defmodule Console.Federation.Identity do
   (`Console.Federation.exchange_workload/3`) is checked against what the console expects rather than anything the workload
   claims.
 
-  What the console knows from its own records comes from there: pod names derived from run ids, and the namespace and
-  service account a stack or sentinel job spec, or an agent runtime, chose.  Everything else is the operator's choice, so
-  the operator reports it: the namespace and service account each kind of workload runs as by default, and the pod name
-  prefix of the gateway, sent with every exchange and kept on the cluster's federation (`workloads`).  The built in
-  defaults below only apply until an operator has reported its own.
+  The operator registers the identity it gave each workload, namespace, service account and pod name, as it creates it
+  (`Console.Federation.Registry`), and that is exactly what the workload's token is held to.  The console and the operator
+  share that API rather than naming conventions.
+
+  A workload which was never registered, because its operator predates registration, falls back to what the console can
+  work out: pod names derived from run ids, the namespace and service account a stack or sentinel job spec or an agent
+  runtime chose, and the defaults the operator reported on its exchange (`Console.Federation.Workloads`), then the
+  built in ones below.  That fallback exists for mixed versions, and goes away once every operator registers.
 
   | kind             | service account                     | namespace                         | pod                            |
   |------------------|-------------------------------------|-----------------------------------|--------------------------------|
@@ -20,13 +23,13 @@ defmodule Console.Federation.Identity do
   | `agent-run`      | the runtime's, else the default     | the runtime's                     | exactly the run id             |
   | `devbox-gateway` | the default                         | the default                       | the reported prefix            |
 
-  A default namespace is the operator's own unless the operator reported another.
+  The table is the fallback.  A default namespace is the operator's own unless the operator reported another.
   """
   require Console.Schema.Stack
   require Console.Schema.SentinelRunJob
   require Console.Schema.AgentRun
   alias Console.Repo
-  alias Console.Schema.{StackRun, Stack, SentinelRunJob, AgentRun}
+  alias Console.Schema.{StackRun, Stack, SentinelRunJob, AgentRun, WorkloadIdentity}
 
   @kinds ~w(stack-run sentinel-run agent-run devbox-gateway)
 
@@ -67,7 +70,16 @@ defmodule Console.Federation.Identity do
   gateway).
   """
   @spec resolve(binary, binary) :: {:ok, t} | {:error, binary}
-  def resolve("stack-run", id) do
+  def resolve(kind, id) do
+    with {:ok, exp} <- base(kind, id), do: registered(exp)
+  end
+
+  @doc """
+  The records the console holds about a workload, without what the operator registered for it.  Errors unless the
+  workload is live.
+  """
+  @spec base(binary, binary) :: {:ok, t} | {:error, binary}
+  def base("stack-run", id) do
     with {:ok, id} <- uuid(id),
          %StackRun{status: status} = run when not Stack.is_terminal(status) <- Repo.get(StackRun, id) || :missing do
       {:ok, %__MODULE__{
@@ -85,7 +97,7 @@ defmodule Console.Federation.Identity do
     end
   end
 
-  def resolve("sentinel-run", id) do
+  def base("sentinel-run", id) do
     with {:ok, id} <- uuid(id),
          %SentinelRunJob{status: status} = job when not SentinelRunJob.is_terminal(status) <- Repo.get(SentinelRunJob, id) || :missing do
       {:ok, %__MODULE__{
@@ -103,28 +115,26 @@ defmodule Console.Federation.Identity do
     end
   end
 
-  def resolve("agent-run", id) do
+  def base("agent-run", id) do
     with {:ok, id} <- uuid(id),
          %AgentRun{status: status, runtime: runtime} = _run when not AgentRun.is_terminal(status) <-
-           (Repo.get(AgentRun, id) |> preload_runtime()) || :missing,
-         {:ok, ns} <- runtime_namespace(runtime) do
+           (Repo.get(AgentRun, id) |> preload_runtime()) || :missing do
       {:ok, %__MODULE__{
         kind: "agent-run",
         id: id,
         cluster_id: runtime.cluster_id,
-        namespace: ns,
+        namespace: runtime_namespace(runtime),
         service_account: runtime_service_account(runtime),
         pod: {:exact, id},
         scopes: ["agent_run.write", "agent_run.ai_proxy", "agent_run.workbench"],
         ids: [id]
       }}
     else
-      {:error, _} = err -> err
       err -> not_live(err, "agent run")
     end
   end
 
-  def resolve("devbox-gateway", id) do
+  def base("devbox-gateway", id) do
     with {:ok, id} <- uuid(id),
          true <- Console.Federation.federated?(id) || {:error, "cluster is not federated"} do
       {:ok, %__MODULE__{
@@ -138,7 +148,23 @@ defmodule Console.Federation.Identity do
     end
   end
 
-  def resolve(kind, _), do: {:error, "unknown workload kind #{kind}"}
+  def base(kind, _), do: {:error, "unknown workload kind #{kind}"}
+
+  # the operator registers the identity it gave each workload as it creates it (`Console.Federation.Registry`), which is
+  # what the workload is held to.  A workload created by an operator which doesn't register falls back to the job spec,
+  # runtime and reported defaults, until that operator is upgraded.
+  defp registered(%__MODULE__{kind: kind, id: id, cluster_id: cluster_id} = exp) do
+    case Repo.one(WorkloadIdentity.for_workload(kind, id, cluster_id)) do
+      %WorkloadIdentity{namespace: ns, service_account: sa} = w ->
+        {:ok, %{exp | namespace: ns, service_account: sa, pod: registered_pod(w)}}
+      nil when kind == "agent-run" and is_nil(exp.namespace) ->
+        {:error, "the agent runtime hasn't reported its namespace yet"}
+      nil -> {:ok, exp}
+    end
+  end
+
+  defp registered_pod(%WorkloadIdentity{pod_name: name}) when is_binary(name), do: {:exact, name}
+  defp registered_pod(%WorkloadIdentity{pod_prefix: prefix}), do: {:prefix, prefix}
 
   # runs which let users shape their job (see `Console.Schema.Gates.JobSpec`) may pick the namespace and service account
   # their pod runs as, which is the identity its token has
@@ -168,8 +194,8 @@ defmodule Console.Federation.Identity do
   defp runtime_service_account(%{target_service_account: sa}) when is_binary(sa) and sa != "", do: sa
   defp runtime_service_account(_), do: nil
 
-  defp runtime_namespace(%{target_namespace: ns}) when is_binary(ns) and ns != "", do: {:ok, ns}
-  defp runtime_namespace(_), do: {:error, "the agent runtime hasn't reported its namespace yet"}
+  defp runtime_namespace(%{target_namespace: ns}) when is_binary(ns) and ns != "", do: ns
+  defp runtime_namespace(_), do: nil
 
   defp not_live({:error, _} = err, _), do: err
   defp not_live(_, what), do: {:error, "#{what} not found or no longer running"}

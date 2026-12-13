@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
+	console "github.com/pluralsh/console/go/client"
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
 	"github.com/pluralsh/console/go/deployment-operator/internal/utils"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/common"
@@ -147,12 +148,21 @@ func (r *DevboxRunnerReconciler) reconcileGateway(ctx context.Context, runner *v
 		return err
 	}
 
+	// the console holds the gateway's token to the identity registered here, which is the cluster's, so it has to be
+	// there before the gateway's pods start, and is renewed on every reconcile
+	tpl := r.gatewayPodTemplate(checksum, env)
+	if err := registerWorkloadIdentityWith(func(attrs console.WorkloadIdentityAttributes) error {
+		return r.Console.RegisterWorkloadIdentity(ctx, attrs)
+	}, federation.KindDevboxGateway, r.Config.ClusterID, ns, &tpl.Spec, "", devboxGatewayName+"-"); err != nil {
+		return fmt.Errorf("registering the gateway's identity: %w", err)
+	}
+
 	deployment := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: devboxGatewayName, Namespace: ns}}
 	if _, err := controllerutil.CreateOrPatch(ctx, r.Client, deployment, func() error {
 		deployment.Labels = lo.Assign(deployment.Labels, devboxGatewayLabels())
 		deployment.Spec.Replicas = lo.ToPtr(r.Config.GatewayReplicas)
 		deployment.Spec.Selector = &metav1.LabelSelector{MatchLabels: devboxGatewaySelector()}
-		deployment.Spec.Template = r.gatewayPodTemplate(checksum, env)
+		deployment.Spec.Template = tpl
 		return r.ownGateway(runner, deployment)
 	}); err != nil {
 		return fmt.Errorf("reconciling gateway Deployment: %w", err)

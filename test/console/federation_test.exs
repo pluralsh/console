@@ -1,7 +1,7 @@
 defmodule Console.FederationTest do
   use Console.DataCase, async: true
   alias Console.Federation
-  alias Console.Federation.{Keys, Workload, Identity}
+  alias Console.Federation.{Keys, Workload, Identity, Registry}
   alias Console.Schema.{Cluster, ClusterFederation}
 
   @ns "plrl-deploy"
@@ -700,6 +700,104 @@ defmodule Console.FederationTest do
       assert Workload.bound?(scoped, "x")
       refute Workload.bound?(scoped, "y")
       assert Workload.bound?(cluster, "y")
+    end
+  end
+
+  describe "Registry.register/2 and registered identities" do
+    setup :setup_cluster
+
+    setup ctx do
+      federate(ctx)
+      {:ok, ctx}
+    end
+
+    defp reg(kind, id, attrs), do: Map.merge(%{kind: kind, id: id, namespace: "ns-a", service_account: "sa-a"}, Map.new(attrs))
+
+    test "a stack run is held to what the operator registered, not to conventions", %{cluster: cluster} = ctx do
+      run = insert(:stack_run, cluster: cluster, stack: insert(:stack, cluster: cluster), status: :running)
+      assert {:ok, _} = Registry.register(cluster, reg("stack-run", run.id, pod_prefix: "stack-#{run.id}-"))
+
+      good = sign(ctx.signing, "k1", sa_claims(ns: "ns-a", sa: "sa-a", pod: "stack-#{run.id}-xk2lq", aud: "plural-stack-run"))
+      assert {:ok, _} = Federation.exchange_workload("stack-run", run.id, good)
+
+      for bad <- [
+        sa_claims(sa: "plrl-stack-run", pod: "stack-#{run.id}-xk2lq", aud: "plural-stack-run"),
+        sa_claims(ns: "ns-a", sa: "sa-a", pod: "stack-#{Ecto.UUID.generate()}-xk2lq", aud: "plural-stack-run")
+      ] do
+        assert {:error, :unauthorized, _} = Federation.exchange_workload("stack-run", run.id, sign(ctx.signing, "k1", bad))
+      end
+    end
+
+    test "registering again replaces the identity", %{cluster: cluster} = ctx do
+      run = insert(:stack_run, cluster: cluster, stack: insert(:stack, cluster: cluster), status: :running)
+      {:ok, _} = Registry.register(cluster, reg("stack-run", run.id, pod_prefix: "stack-#{run.id}-"))
+      {:ok, _} = Registry.register(cluster, reg("stack-run", run.id, pod_prefix: "stack-#{run.id}-", service_account: "sa-b"))
+
+      assert Console.Repo.aggregate(Console.Schema.WorkloadIdentity, :count) == 1
+      moved = sign(ctx.signing, "k1", sa_claims(ns: "ns-a", sa: "sa-b", pod: "stack-#{run.id}-xk2lq", aud: "plural-stack-run"))
+      assert {:ok, _} = Federation.exchange_workload("stack-run", run.id, moved)
+    end
+
+    test "sentinel runs", %{cluster: cluster} = ctx do
+      job = insert(:sentinel_run_job, cluster: cluster, status: :pending)
+      assert {:ok, _} = Registry.register(cluster, reg("sentinel-run", job.id, pod_prefix: "sentinel-#{job.id}-"))
+
+      good = sign(ctx.signing, "k1", sa_claims(ns: "ns-a", sa: "sa-a", pod: "sentinel-#{job.id}-q", aud: "plural-sentinel-run"))
+      assert {:ok, _} = Federation.exchange_workload("sentinel-run", job.id, good)
+    end
+
+    test "agent runs need no namespace on their runtime once registered", %{cluster: cluster} = ctx do
+      runtime = insert(:agent_runtime, cluster: cluster, target_namespace: nil, target_service_account: nil)
+      run = insert(:agent_run, runtime: runtime, status: :running)
+      sa = sign(ctx.signing, "k1", sa_claims(ns: "ns-a", sa: "sa-a", pod: run.id, aud: "plural-agent-run"))
+
+      assert {:error, :forbidden, _} = Federation.exchange_workload("agent-run", run.id, sa)
+      assert {:ok, _} = Registry.register(cluster, reg("agent-run", run.id, pod_name: run.id))
+      assert {:ok, _} = Federation.exchange_workload("agent-run", run.id, sa)
+
+      other = sign(ctx.signing, "k1", sa_claims(ns: "ns-a", sa: "sa-a", pod: "#{run.id}-2", aud: "plural-agent-run"))
+      assert {:error, :unauthorized, _} = Federation.exchange_workload("agent-run", run.id, other)
+    end
+
+    test "the devbox gateway", %{cluster: cluster} = ctx do
+      assert {:ok, _} = Registry.register(cluster, reg("devbox-gateway", cluster.id, namespace: "devboxes", service_account: "gw", pod_prefix: "my-gateway-"))
+
+      good = sign(ctx.signing, "k1", sa_claims(ns: "devboxes", sa: "gw", pod: "my-gateway-5d8f-x2", aud: "plural-devbox-gateway"))
+      assert {:ok, _} = Federation.exchange_workload("devbox-gateway", cluster.id, good)
+    end
+
+    test "only the owning cluster can register a live workload", %{cluster: cluster} do
+      other = insert(:cluster)
+      run = insert(:stack_run, cluster: cluster, stack: insert(:stack, cluster: cluster), status: :running)
+      done = insert(:stack_run, cluster: cluster, stack: insert(:stack, cluster: cluster), status: :successful)
+
+      assert {:error, _} = Registry.register(other, reg("stack-run", run.id, pod_prefix: "stack-#{run.id}-"))
+      assert {:error, _} = Registry.register(cluster, reg("stack-run", done.id, pod_prefix: "stack-#{done.id}-"))
+      assert {:error, _} = Registry.register(cluster, reg("stack-run", Ecto.UUID.generate(), pod_prefix: "stack-x-"))
+      assert {:error, _} = Registry.register(cluster, reg("nope", run.id, pod_prefix: "x-"))
+    end
+
+    test "rejects malformed names and ambiguous pod rules", %{cluster: cluster} do
+      run = insert(:stack_run, cluster: cluster, stack: insert(:stack, cluster: cluster), status: :running)
+
+      for attrs <- [
+        [pod_prefix: "no-dash"], [],
+        [pod_prefix: "stack-", pod_name: "stack-x"], [pod_name: "Not_Valid"],
+        [pod_prefix: "stack-", namespace: "Bad_NS"], [pod_prefix: "stack-", service_account: ""]
+      ] do
+        assert {:error, _} = Registry.register(cluster, reg("stack-run", run.id, attrs)), inspect(attrs)
+      end
+    end
+
+    test "prune drops old run registrations but never the gateway's", %{cluster: cluster} do
+      run = insert(:stack_run, cluster: cluster, stack: insert(:stack, cluster: cluster), status: :running)
+      {:ok, a} = Registry.register(cluster, reg("stack-run", run.id, pod_prefix: "stack-#{run.id}-"))
+      {:ok, b} = Registry.register(cluster, reg("devbox-gateway", cluster.id, pod_prefix: "gw-"))
+      old = DateTime.add(DateTime.utc_now(), -8 * 86_400, :second)
+      for w <- [a, b], do: Console.Repo.update_all(from(x in Console.Schema.WorkloadIdentity, where: x.id == ^w.id), set: [updated_at: old])
+
+      Registry.prune()
+      assert [%{kind: "devbox-gateway"}] = Console.Repo.all(Console.Schema.WorkloadIdentity)
     end
   end
 

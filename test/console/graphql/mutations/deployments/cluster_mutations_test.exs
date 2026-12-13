@@ -130,6 +130,37 @@ defmodule Console.GraphQl.Deployments.ClusterMutationsTest do
     end
   end
 
+  describe "registerWorkloadIdentity" do
+    test "a cluster can register the identity of its own workload" do
+      cluster = insert(:cluster)
+      run = insert(:stack_run, cluster: cluster, stack: insert(:stack, cluster: cluster), status: :running)
+
+      {:ok, %{data: %{"registerWorkloadIdentity" => true}}} = run_query("""
+        mutation Register($attrs: WorkloadIdentityAttributes!) {
+          registerWorkloadIdentity(attributes: $attrs)
+        }
+      """, %{"attrs" => %{
+        "kind" => "stack-run", "id" => run.id, "namespace" => "stacks", "serviceAccount" => "runner", "podPrefix" => "stack-#{run.id}-"
+      }}, %{cluster: cluster})
+
+      assert %{namespace: "stacks", service_account: "runner"} = Console.Repo.get_by!(Console.Schema.WorkloadIdentity, ref_id: run.id)
+    end
+
+    test "but not another cluster's, or as a user" do
+      run = insert(:stack_run, stack: insert(:stack), status: :running)
+      query = """
+        mutation Register($attrs: WorkloadIdentityAttributes!) {
+          registerWorkloadIdentity(attributes: $attrs)
+        }
+      """
+      vars = %{"attrs" => %{"kind" => "stack-run", "id" => run.id, "namespace" => "stacks", "serviceAccount" => "runner", "podPrefix" => "stack-"}}
+
+      {:ok, %{errors: [_ | _]}} = run_query(query, vars, %{cluster: insert(:cluster)})
+      {:ok, %{errors: [_ | _]}} = run_query(query, vars, %{current_user: insert(:user)})
+      refute Console.Repo.get_by(Console.Schema.WorkloadIdentity, ref_id: run.id)
+    end
+  end
+
   describe "registerRuntimeServices" do
     @tag :skip
     test "it can upsert a set of runtime services" do

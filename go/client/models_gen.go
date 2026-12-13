@@ -14631,6 +14631,20 @@ type WorkbenchWebhookMatchesAttributes struct {
 	CaseInsensitive *bool `json:"caseInsensitive,omitempty"`
 }
 
+// the kubernetes identity the deployment operator gave a workload it created, which the workload's service account token is then held to
+type WorkloadIdentityAttributes struct {
+	// one of stack-run, sentinel-run, agent-run or devbox-gateway
+	Kind string `json:"kind"`
+	// the id of the run, or of the cluster for the devbox gateway
+	ID             string `json:"id"`
+	Namespace      string `json:"namespace"`
+	ServiceAccount string `json:"serviceAccount"`
+	// the exact name of the pod, set this or pod_prefix
+	PodName *string `json:"podName,omitempty"`
+	// the prefix, ending in a dash, of the names of the pods of a job or deployment
+	PodPrefix *string `json:"podPrefix,omitempty"`
+}
+
 // a description of a yaml-merge operation on a file
 type YamlOverlay struct {
 	Yaml string `json:"yaml"`
