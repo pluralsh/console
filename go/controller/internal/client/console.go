@@ -14,6 +14,8 @@ type client struct {
 	url                   string
 	insecureSkipTLSVerify bool
 	consoleClient         console.ConsoleClient
+	// the client which authenticates as the controller itself, asking for its token on every request, see UseCredentials
+	defaultClient console.ConsoleClient
 }
 
 type ConsoleClient interface {
@@ -262,8 +264,10 @@ func NewWithSource(url string, tokens http.TokenSource, datadogEnabled, insecure
 		interceptors = append(interceptors, console.DatadogTracingInterceptor)
 	}
 
+	renewing := console.New(http.NewHttpClientWithSource(tokens, insecureSkipTLSVerify), url, nil, interceptors...)
 	return &client{
-		consoleClient:         console.New(http.NewHttpClientWithSource(tokens, insecureSkipTLSVerify), url, nil, interceptors...),
+		consoleClient:         renewing,
+		defaultClient:         renewing,
 		url:                   url,
 		insecureSkipTLSVerify: insecureSkipTLSVerify,
 		ctx:                   context.Background(),

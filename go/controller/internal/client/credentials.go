@@ -14,6 +14,14 @@ func (c *client) UseCredentials(namespace string, credentialsCache credentials.N
 		return nc.NamespaceCredentials, fmt.Errorf("cannot use %s namespace credentials, got error: %s", nc.NamespaceCredentials, nc.Err.Error())
 	}
 
+	// The controller's own credentials are renewed (see the federation package), so a namespace which uses them gets the
+	// client which asks for the current token on every request.  A client built from the token read here would hold that
+	// one token after it expires, and every call through it would be unauthenticated.
+	if nc.NamespaceCredentials == credentials.DefaultCredentialsKey && c.defaultClient != nil {
+		c.consoleClient = c.defaultClient
+		return nc.NamespaceCredentials, nil
+	}
+
 	c.consoleClient = console.New(http.NewHttpClient(nc.Token, c.insecureSkipTLSVerify), c.url, nil)
 	return nc.NamespaceCredentials, nil
 }
