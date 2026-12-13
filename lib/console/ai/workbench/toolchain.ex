@@ -134,9 +134,11 @@ defmodule Console.AI.Workbench.Toolchain do
   defp allowed_tools(:traces), do: @traces_tools
   defp allowed_tools(:labels), do: @label_tools
 
+  # Only the core observability tools can run on the fly (see the allowed lists above), so there's no need to build
+  # the job's full agent toolset, which would start and list every attached MCP server on each call.
   defp execution(%WorkbenchJob{} = job, user) do
     environment = env(job)
-    {Subagents.Observability.tools(environment, user), environment}
+    {Subagents.Observability.core_tools(job, environment, user), environment}
   end
 
   defp execution(%Workbench{} = workbench, user) when is_nil(user) or is_struct(user, User) do
@@ -148,7 +150,7 @@ defmodule Console.AI.Workbench.Toolchain do
 
   defp env(%WorkbenchJob{} = job) do
     job = Repo.preload(job, [workbench: [tools: :mcp_server]])
-    Environment.new(job, job.workbench.tools, [])
+    Environment.new(job, job.workbench.tools, [], mcp: false)
   end
 
   defp normalize_error({:error, %GRPC.RPCError{message: message}}) when is_binary(message),
