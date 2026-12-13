@@ -7,7 +7,7 @@ defmodule Console.Federation.Keys do
   """
   alias Console.Schema.ClusterFederation
 
-  @max_keys 12
+  @max_keys 64
   @allowed_algs ["RS256", "ES256", "ES384"]
   @private_params ~w(d p q dp dq qi oth k)
   @min_rsa_bits 2048

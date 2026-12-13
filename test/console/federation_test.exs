@@ -96,7 +96,7 @@ defmodule Console.FederationTest do
       {_, rsa} = JOSE.JWK.generate_key({:rsa, 1024}) |> JOSE.JWK.to_public_map()
       assert {:error, _} = Keys.sanitize(%{"keys" => [Map.put(rsa, "kid", "a")]})
 
-      keys = Enum.map(1..13, & public(ec_key(), "k#{&1}"))
+      keys = Enum.map(1..65, & public(ec_key(), "k#{&1}"))
       assert {:error, _} = Keys.sanitize(%{"keys" => keys})
     end
   end
