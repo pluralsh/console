@@ -29,7 +29,7 @@ defmodule Console.Federation.Identity do
   require Console.Schema.SentinelRunJob
   require Console.Schema.AgentRun
   alias Console.Repo
-  alias Console.Schema.{StackRun, Stack, SentinelRunJob, AgentRun, WorkloadIdentity}
+  alias Console.Schema.{StackRun, Stack, SentinelRunJob, AgentRun, PodIdentity}
 
   @kinds ~w(stack-run sentinel-run agent-run devbox-gateway)
 
@@ -44,7 +44,7 @@ defmodule Console.Federation.Identity do
   @cache Console.conf(:local_cache)
   @live_ttl :timer.seconds(30)
 
-  defstruct [:kind, :id, :cluster_id, :namespace, :service_account, :pod, :scopes, :ids]
+  defstruct [:kind, :id, :cluster_id, :namespace, :service_account, :pod, :scopes, :ids, :record]
 
   # nil namespace, service account or gateway prefix: the kind's default, as the operator reported it
   @type pod_match :: {:prefix, binary} | {:exact, binary} | :gateway
@@ -56,7 +56,9 @@ defmodule Console.Federation.Identity do
     service_account: binary | nil,
     pod: pod_match,
     scopes: [binary],
-    ids: [binary]
+    ids: [binary],
+    # the run the identity belongs to, nil for the gateway, which belongs to the cluster
+    record: struct | nil
   }
 
   def kinds(), do: @kinds
@@ -90,7 +92,8 @@ defmodule Console.Federation.Identity do
         service_account: job_service_account(run.job_spec),
         pod: {:prefix, "stack-#{id}-"},
         scopes: ["stack_run.write", "stack_run.state"],
-        ids: [id, run.stack_id]
+        ids: [id, run.stack_id],
+        record: run
       }}
     else
       err -> not_live(err, "stack run")
@@ -108,7 +111,8 @@ defmodule Console.Federation.Identity do
         service_account: job_service_account(job.job),
         pod: {:prefix, "sentinel-#{id}-"},
         scopes: ["sentinel_run_job.write"],
-        ids: [id]
+        ids: [id],
+        record: job
       }}
     else
       err -> not_live(err, "sentinel run")
@@ -117,7 +121,7 @@ defmodule Console.Federation.Identity do
 
   def base("agent-run", id) do
     with {:ok, id} <- uuid(id),
-         %AgentRun{status: status, runtime: runtime} = _run when not AgentRun.is_terminal(status) <-
+         %AgentRun{status: status, runtime: runtime} = run when not AgentRun.is_terminal(status) <-
            (Repo.get(AgentRun, id) |> preload_runtime()) || :missing do
       {:ok, %__MODULE__{
         kind: "agent-run",
@@ -127,7 +131,8 @@ defmodule Console.Federation.Identity do
         service_account: runtime_service_account(runtime),
         pod: {:exact, id},
         scopes: ["agent_run.write", "agent_run.ai_proxy", "agent_run.workbench"],
-        ids: [id]
+        ids: [id],
+        record: run
       }}
     else
       err -> not_live(err, "agent run")
@@ -150,21 +155,19 @@ defmodule Console.Federation.Identity do
 
   def base(kind, _), do: {:error, "unknown workload kind #{kind}"}
 
-  # the operator registers the identity it gave each workload as it creates it (`Console.Federation.Registry`), which is
-  # what the workload is held to.  A workload created by an operator which doesn't register falls back to the job spec,
-  # runtime and reported defaults, until that operator is upgraded.
-  defp registered(%__MODULE__{kind: kind, id: id, cluster_id: cluster_id} = exp) do
-    case Repo.one(WorkloadIdentity.for_workload(kind, id, cluster_id)) do
-      %WorkloadIdentity{namespace: ns, service_account: sa} = w ->
-        {:ok, %{exp | namespace: ns, service_account: sa, pod: registered_pod(w)}}
-      nil when kind == "agent-run" and is_nil(exp.namespace) ->
-        {:error, "the agent runtime hasn't reported its namespace yet"}
-      nil -> {:ok, exp}
-    end
+  # the operator registers the identity it gave a run's pods as it creates them (`Console.Federation.Registry`), which is
+  # what the run is held to.  A run created by an operator which doesn't register falls back to the job spec, runtime
+  # and reported defaults, until that operator is upgraded.  The gateway's is the cluster's, which it reports as one of
+  # its `workloads`.
+  defp registered(%__MODULE__{record: %{pod_identity: %PodIdentity{} = pi}} = exp) do
+    {:ok, %{exp | namespace: pi.namespace, service_account: pi.service_account, pod: registered_pod(pi)}}
   end
+  defp registered(%__MODULE__{kind: "agent-run", namespace: nil}),
+    do: {:error, "the agent runtime hasn't reported its namespace yet"}
+  defp registered(exp), do: {:ok, exp}
 
-  defp registered_pod(%WorkloadIdentity{pod_name: name}) when is_binary(name), do: {:exact, name}
-  defp registered_pod(%WorkloadIdentity{pod_prefix: prefix}), do: {:prefix, prefix}
+  defp registered_pod(%PodIdentity{pod_name: name}) when is_binary(name), do: {:exact, name}
+  defp registered_pod(%PodIdentity{pod_prefix: prefix}), do: {:prefix, prefix}
 
   # runs which let users shape their job (see `Console.Schema.Gates.JobSpec`) may pick the namespace and service account
   # their pod runs as, which is the identity its token has

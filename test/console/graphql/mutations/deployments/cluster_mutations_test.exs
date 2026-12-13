@@ -143,7 +143,7 @@ defmodule Console.GraphQl.Deployments.ClusterMutationsTest do
         "kind" => "stack-run", "id" => run.id, "namespace" => "stacks", "serviceAccount" => "runner", "podPrefix" => "stack-#{run.id}-"
       }}, %{cluster: cluster})
 
-      assert %{namespace: "stacks", service_account: "runner"} = Console.Repo.get_by!(Console.Schema.WorkloadIdentity, ref_id: run.id)
+      assert %{namespace: "stacks", service_account: "runner"} = Console.Repo.reload(run).pod_identity
     end
 
     test "but not another cluster's, or as a user" do
@@ -157,7 +157,7 @@ defmodule Console.GraphQl.Deployments.ClusterMutationsTest do
 
       {:ok, %{errors: [_ | _]}} = run_query(query, vars, %{cluster: insert(:cluster)})
       {:ok, %{errors: [_ | _]}} = run_query(query, vars, %{current_user: insert(:user)})
-      refute Console.Repo.get_by(Console.Schema.WorkloadIdentity, ref_id: run.id)
+      refute Console.Repo.reload(run).pod_identity
     end
   end
 

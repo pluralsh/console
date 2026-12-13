@@ -733,7 +733,7 @@ defmodule Console.FederationTest do
       {:ok, _} = Registry.register(cluster, reg("stack-run", run.id, pod_prefix: "stack-#{run.id}-"))
       {:ok, _} = Registry.register(cluster, reg("stack-run", run.id, pod_prefix: "stack-#{run.id}-", service_account: "sa-b"))
 
-      assert Console.Repo.aggregate(Console.Schema.WorkloadIdentity, :count) == 1
+      assert %{service_account: "sa-b", pod_name: nil} = Console.Repo.reload(run).pod_identity
       moved = sign(ctx.signing, "k1", sa_claims(ns: "ns-a", sa: "sa-b", pod: "stack-#{run.id}-xk2lq", aud: "plural-stack-run"))
       assert {:ok, _} = Federation.exchange_workload("stack-run", run.id, moved)
     end
@@ -789,15 +789,25 @@ defmodule Console.FederationTest do
       end
     end
 
-    test "prune drops old run registrations but never the gateway's", %{cluster: cluster} do
+    test "a run's identity lives on the run, and the gateway's with its cluster", %{cluster: cluster} do
       run = insert(:stack_run, cluster: cluster, stack: insert(:stack, cluster: cluster), status: :running)
-      {:ok, a} = Registry.register(cluster, reg("stack-run", run.id, pod_prefix: "stack-#{run.id}-"))
-      {:ok, b} = Registry.register(cluster, reg("devbox-gateway", cluster.id, pod_prefix: "gw-"))
-      old = DateTime.add(DateTime.utc_now(), -8 * 86_400, :second)
-      for w <- [a, b], do: Console.Repo.update_all(from(x in Console.Schema.WorkloadIdentity, where: x.id == ^w.id), set: [updated_at: old])
+      {:ok, _} = Registry.register(cluster, reg("stack-run", run.id, pod_prefix: "stack-#{run.id}-"))
+      {:ok, _} = Registry.register(cluster, reg("devbox-gateway", cluster.id, namespace: "devboxes", service_account: "gw", pod_prefix: "gw-"))
 
-      Registry.prune()
-      assert [%{kind: "devbox-gateway"}] = Console.Repo.all(Console.Schema.WorkloadIdentity)
+      assert %{namespace: "ns-a", service_account: "sa-a", pod_prefix: pre} = Console.Repo.reload(run).pod_identity
+      assert pre == "stack-#{run.id}-"
+      assert %{"devbox-gateway" => %{"namespace" => "devboxes", "service_account" => "gw", "pod_prefix" => "gw-"}} =
+        Federation.get(cluster.id).workloads
+    end
+
+    test "the operator reporting its defaults leaves the registered gateway alone", %{cluster: cluster} = ctx do
+      {:ok, _} = Registry.register(cluster, reg("devbox-gateway", cluster.id, namespace: "devboxes", service_account: "gw", pod_prefix: "gw-"))
+
+      lease = Federation.get(cluster.id).lease_id
+      op = sign(ctx.signing, "k1", sa_claims([]))
+      assert {:ok, _} = Federation.exchange(cluster.id, op, %{"lease_id" => lease, "workloads" => %{"stack-run" => %{"service_account" => "x"}}})
+
+      assert %{"devbox-gateway" => %{"service_account" => "gw"}, "stack-run" => _} = Federation.get(cluster.id).workloads
     end
   end
 

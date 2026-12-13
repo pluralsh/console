@@ -412,7 +412,7 @@ defmodule Console.Federation do
   # the operator reports its workloads' identities with every exchange, an older one which doesn't leaves them as they are
   defp renew(fed, workloads, now) do
     attrs = lease(now) |> Map.delete(:lease_id)
-    attrs = if is_map(workloads), do: Map.put(attrs, :workloads, workloads), else: attrs
+    attrs = if is_map(workloads), do: Map.put(attrs, :workloads, Map.merge(fed.workloads || %{}, workloads)), else: attrs
     attrs = activate(attrs, fed, workloads, now)
 
     fed
