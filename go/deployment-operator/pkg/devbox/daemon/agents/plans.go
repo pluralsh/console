@@ -3,11 +3,28 @@ package agents
 import (
 	"context"
 	"path/filepath"
+	"slices"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/acp"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/plans"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/workspace"
 )
+
+// notePlansLocked remembers the plan files a tool call touched on the thread it belongs to, so they outlive the
+// store's eviction of old entities and a daemon restart.
+func (m *Manager) notePlansLocked(s *session, e *acp.Entity) {
+	t := m.rootThreadLocked(s)
+	if t == nil {
+		return
+	}
+	for _, p := range plans.FromToolCall(m.opts.Home, e.Body) {
+		if !slices.Contains(t.planPaths, p) {
+			t.planPaths = append(t.planPaths, p)
+			t.dirty = true
+		}
+	}
+}
 
 // ListPlans implements the RPC: the plan documents threads wrote, newest first. Agents keep plans in shared
 // directories (~/.claude/plans), so a plan belongs to the thread, or one of its subagents, whose tool calls touched
@@ -31,6 +48,10 @@ func (m *Manager) ListPlans(_ context.Context, req *devboxv1.ListPlansRequest) (
 		if t.deleted || (req.GetThreadId() != "" && t.id != req.GetThreadId()) {
 			continue
 		}
+		for _, p := range t.planPaths {
+			add(p, t)
+		}
+		// threads recorded before plans were indexed still have them in their transcript
 		for _, s := range m.threadSessionsLocked(t) {
 			for _, e := range s.store.Entities() {
 				if e.Type != devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL {
@@ -63,7 +84,7 @@ func (m *Manager) ListPlans(_ context.Context, req *devboxv1.ListPlansRequest) (
 
 	resp := &devboxv1.ListPlansResponse{}
 	for i, f := range paths {
-		if doc, ok := plans.Describe(f.path, owners[i].id, owners[i].agent); ok {
+		if doc, ok := plans.Describe(m.opts.Home, f.path, owners[i].id, owners[i].agent); ok {
 			resp.Plans = append(resp.Plans, doc)
 		}
 	}

@@ -160,3 +160,31 @@ func TestListPlansAttributesPlansToTheirThread(t *testing.T) {
 		t.Fatalf("thread a's plans %v", got)
 	}
 }
+
+func TestListPlansSurvivesEvictionAndRestart(t *testing.T) {
+	var home string
+	h := newManagerWith(t, 4, devboxv1.BillingMode_BILLING_MODE_PROXY, func(o *Options) { home = o.Home })
+	a := h.create(t, "a")
+	plan := filepath.Join(home, ".claude", "plans", "kept.md")
+	if err := os.MkdirAll(filepath.Dir(plan), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(plan, []byte("# Kept"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	h.m.mu.Lock()
+	sess := h.m.sessions[a.GetSessionId()]
+	h.m.applyEntityLocked(sess, acp.Change{
+		Kind: acp.ChangePatch, SessionID: sess.id, EntityType: devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL, EntityID: "write",
+		Patch: acp.Object{"locations": []any{map[string]any{"path": plan}}},
+	})
+	// the store forgets the entity, as it does for old ones and after a restart
+	sess.store = acp.NewStore(sess.id, sess.store.NextPosition())
+	h.m.mu.Unlock()
+
+	resp, err := h.m.ListPlans(context.Background(), &devboxv1.ListPlansRequest{ThreadId: "a"})
+	if err != nil || len(resp.GetPlans()) != 1 || resp.GetPlans()[0].GetPath() != plan {
+		t.Fatalf("plans %v err %v, want the one the thread wrote", resp.GetPlans(), err)
+	}
+}

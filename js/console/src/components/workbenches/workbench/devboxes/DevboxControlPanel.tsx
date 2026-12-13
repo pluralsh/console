@@ -58,7 +58,7 @@ import { DevboxFilesTab } from './DevboxFilesTab'
 import { isInstanceLive } from './devboxIdle'
 import { pullRequestsStatus, useDevboxPullRequests } from './devboxPullRequests'
 import { DevboxPlansTab } from './DevboxPlansTab'
-import { useDevboxPlans } from './devboxPlansStore'
+import { useDevboxThreadPlans } from './useDevboxThreadPlans'
 import { DevboxPullRequestsTab } from './DevboxPullRequestsTab'
 import { DevboxTerminalTab } from './DevboxTerminalTab'
 import { selectedThread } from './devboxThreads'
@@ -269,9 +269,10 @@ export function DevboxPanelRail({
 }) {
   const { isOpen, setOpen, setTab, browserInMain, browserToPanel, threadId } =
     useDevboxPanel()
-  const plans = useDevboxPlans(
+  const plans = useDevboxThreadPlans(
     instance.id,
-    selectedThread(instance.threads, threadId)?.sessionId
+    selectedThread(instance.threads, threadId),
+    isInstanceLive(instance.status)
   )
   const changes = useDevboxChangeStat(
     isOpen ? null : instance.id,
@@ -343,9 +344,10 @@ export function DevboxPanelContent() {
 
   const changes = useDevboxChangeStat(instanceId || null, live)
   const { pullRequests } = useDevboxPullRequests(instanceId || null)
-  const plans = useDevboxPlans(
+  const plans = useDevboxThreadPlans(
     instanceId,
-    selectedThread(instance?.threads, threadId)?.sessionId
+    selectedThread(instance?.threads, threadId),
+    live
   )
   const tabs = usePanelTabs(instanceId, instance, plans.length > 0)
   // with the browser in the main view the panel keeps to its other tabs, and

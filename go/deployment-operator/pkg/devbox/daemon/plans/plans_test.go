@@ -48,7 +48,8 @@ func TestFromToolCall(t *testing.T) {
 }
 
 func TestDescribeAndScan(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), Dir)
+	home := t.TempDir()
+	dir := filepath.Join(home, Dir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -67,17 +68,48 @@ func TestDescribeAndScan(t *testing.T) {
 	if len(scanned) != 2 {
 		t.Fatalf("scanned %v, want the two markdown files", scanned)
 	}
-	doc, ok := Describe(a, "t1", devboxv1.AgentType_AGENT_TYPE_CLAUDE)
+	doc, ok := Describe(home, a, "t1", devboxv1.AgentType_AGENT_TYPE_CLAUDE)
 	if !ok || doc.GetTitle() != "Token federation" || doc.GetThreadId() != "t1" || doc.GetSize() == 0 {
 		t.Fatalf("doc %v ok=%v", doc, ok)
 	}
-	if doc, _ := Describe(b, "t1", 0); doc.GetTitle() != "humble otter" {
+	if doc, _ := Describe(home, b, "t1", 0); doc.GetTitle() != "humble otter" {
 		t.Fatalf("an empty plan is titled from its name, got %q", doc.GetTitle())
 	}
-	if _, ok := Describe(filepath.Join(dir, "gone.md"), "t1", 0); ok {
+	if _, ok := Describe(home, filepath.Join(dir, "gone.md"), "t1", 0); ok {
 		t.Fatal("a missing plan is reported")
 	}
-	if _, ok := Describe(dir, "t1", 0); ok {
+	if _, ok := Describe(home, dir, "t1", 0); ok {
 		t.Fatal("a directory is reported as a plan")
+	}
+}
+
+func TestDescribeRefusesLinksOutOfHome(t *testing.T) {
+	base := t.TempDir()
+	home, outside := filepath.Join(base, "home"), filepath.Join(base, "outside")
+	for _, d := range []string{filepath.Join(home, Dir), outside} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secret := filepath.Join(outside, "secret.md")
+	inside := filepath.Join(home, "notes.md")
+	for p, body := range map[string]string{secret: "api-key-123", inside: "# Inside"} {
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	escape, within := filepath.Join(home, Dir, "escape.md"), filepath.Join(home, Dir, "within.md")
+	if err := os.Symlink(secret, escape); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(inside, within); err != nil {
+		t.Fatal(err)
+	}
+
+	if doc, ok := Describe(home, escape, "t1", 0); ok {
+		t.Fatalf("a link out of home was described: %v", doc)
+	}
+	if doc, ok := Describe(home, within, "t1", 0); !ok || doc.GetTitle() != "Inside" {
+		t.Fatalf("a link within home: %v ok=%v", doc, ok)
 	}
 }

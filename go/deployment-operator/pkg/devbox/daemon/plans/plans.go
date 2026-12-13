@@ -107,14 +107,20 @@ func Scan(dirs []string) []string {
 	return out
 }
 
-// Describe reads a plan's file into a PlanDoc, or reports false when it's gone or isn't a regular file.
-func Describe(path, threadID string, agent devboxv1.AgentType) (*devboxv1.PlanDoc, bool) {
-	info, err := os.Stat(path)
+// Describe reads a plan's file into a PlanDoc, or reports false when it's gone, isn't a regular file, or resolves
+// (through a symlink) to somewhere outside home: a plan directory is written by agents, and its title is read
+// into a response any workbench reader gets, so it must never come from a file the file API wouldn't serve.
+func Describe(home, path, threadID string, agent devboxv1.AgentType) (*devboxv1.PlanDoc, bool) {
+	real, err := fsutil.ResolveWithin(home, path)
+	if err != nil {
+		return nil, false
+	}
+	info, err := os.Stat(real)
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, false
 	}
 	return &devboxv1.PlanDoc{
-		Path: path, Title: title(path), ThreadId: threadID, Agent: agent,
+		Path: path, Title: title(real), ThreadId: threadID, Agent: agent,
 		Size: info.Size(), ModifiedAt: timestamppb.New(info.ModTime()),
 	}, true
 }
