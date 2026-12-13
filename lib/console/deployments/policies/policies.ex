@@ -59,6 +59,17 @@ defmodule Console.Deployments.Policies do
     can?(cluster, step, action)
   end
 
+  # and a stack's terraform state through the stack, whose id the scope has, not the state's own.  Once the scope is
+  # satisfied the state is held to its own rules as any cluster is, a lock included
+  def can?(%Cluster{scopes: [_ | _]} = cluster, %TerraformState{} = state, action) do
+    %{stack: stack} = Repo.preload(state, [:stack])
+
+    case can?(cluster, stack, action) do
+      :pass -> can?(%{cluster | scopes: nil, api: nil}, state, action)
+      err -> err
+    end
+  end
+
   def can?(%Cluster{scopes: [_ | _] = scopes, api: api} = cluster, res, action) do
     res = resource(res)
     case Console.Users.AccessTokens.scopes_match?(scopes, api, Map.get(res, :id)) do

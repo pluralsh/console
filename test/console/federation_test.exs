@@ -671,6 +671,35 @@ defmodule Console.FederationTest do
   describe "Workload tokens" do
     setup :setup_cluster
 
+    test "a stack run reaches its stack's terraform state, whether or not there is one yet", %{cluster: cluster} do
+      alias Console.Deployments.Stacks.State
+      stack = insert(:stack, cluster: cluster)
+      other = insert(:stack, cluster: cluster)
+      run = insert(:stack_run, cluster: cluster, stack: stack, status: :running)
+
+      {:ok, token, _} = Workload.mint(cluster, "stack-run", run.id, ["stack_run.write", "stack_run.state"], [run.id, stack.id])
+      {:ok, principal} = Workload.principal(token)
+      # what the state controller does with the run's principal
+      actor = %{principal | api: ["stack_run.state"]}
+
+      # nothing stored yet
+      assert {:ok, nil} = State.get_terraform_state(stack.id, actor)
+      assert {:ok, _} = State.update_terraform_state("{}", nil, stack.id, actor)
+
+      # and once it is, which is the state a destroy reads
+      assert {:ok, %{state: "{}"}} = State.get_terraform_state(stack.id, actor)
+      assert {:ok, _} = State.update_terraform_state("{\"v\": 2}", nil, stack.id, actor)
+      assert {:ok, _} = State.lock_terraform_state(%{"id" => "lock-1"}, stack.id, actor)
+      # a held lock still keeps out writes which don't carry it
+      assert {:error, {:locked, _}} = State.update_terraform_state("{}", "someone-else", stack.id, actor)
+      assert {:ok, _} = State.update_terraform_state("{\"v\": 3}", "lock-1", stack.id, actor)
+      assert {:ok, _} = State.unlock_terraform_state(stack.id, actor)
+
+      # never another stack's
+      assert {:error, _} = State.get_terraform_state(other.id, actor)
+      assert {:error, _} = State.update_terraform_state("{}", nil, other.id, actor)
+    end
+
     # the git controller's scope plugs set the route's api on the principal, which is what these apply
     test "a stack or sentinel run can read the tarball of its own run, and only that", %{cluster: cluster} do
       run = insert(:stack_run, cluster: cluster, stack: insert(:stack, cluster: cluster), status: :running)
