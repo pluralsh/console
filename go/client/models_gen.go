@@ -9915,11 +9915,15 @@ type Secret struct {
 type SecuritySettings struct {
 	// whether api requests to create static access tokens are refused
 	ProhibitStaticTokens *bool `json:"prohibitStaticTokens,omitempty"`
+	// whether api requests to create access tokens without scopes are refused
+	ProhibitUnscopedTokens *bool `json:"prohibitUnscopedTokens,omitempty"`
 }
 
 type SecuritySettingsAttributes struct {
 	// refuse api requests to create static access tokens, leaving federated identities as the way in
 	ProhibitStaticTokens *bool `json:"prohibitStaticTokens,omitempty"`
+	// refuse api requests to create access tokens without scopes
+	ProhibitUnscopedTokens *bool `json:"prohibitUnscopedTokens,omitempty"`
 }
 
 type Sentinel struct {

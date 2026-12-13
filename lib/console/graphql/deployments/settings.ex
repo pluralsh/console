@@ -120,6 +120,8 @@ defmodule Console.GraphQl.Deployments.Settings do
   input_object :security_settings_attributes do
     field :prohibit_static_tokens, :boolean,
       description: "refuse api requests to create static access tokens, leaving federated identities as the way in"
+    field :prohibit_unscoped_tokens, :boolean,
+      description: "refuse api requests to create access tokens without scopes"
   end
 
   input_object :siem_settings_attributes do
@@ -880,6 +882,8 @@ defmodule Console.GraphQl.Deployments.Settings do
   object :security_settings do
     field :prohibit_static_tokens, :boolean,
       description: "whether api requests to create static access tokens are refused"
+    field :prohibit_unscoped_tokens, :boolean,
+      description: "whether api requests to create access tokens without scopes are refused"
   end
 
   object :siem_settings do

@@ -26,7 +26,18 @@ export function SecuritySettings() {
         direction="column"
         gap="medium"
       >
-        <ProhibitStaticTokens disabled={!isAdmin} />
+        <SecurityToggle
+          field="prohibitStaticTokens"
+          title="Prohibit static tokens"
+          description="Refuse requests to create access tokens, leaving federated credentials and service account identities as the way in. Existing tokens keep working until they're deleted."
+          disabled={!isAdmin}
+        />
+        <SecurityToggle
+          field="prohibitUnscopedTokens"
+          title="Prohibit unscoped tokens"
+          description="Refuse requests to create access tokens without scopes, so every new token is limited to the apis it names. Existing tokens keep working until they're deleted."
+          disabled={!isAdmin}
+        />
         <Card css={{ padding: spacing.large }}>
           <Flex
             direction="column"
@@ -48,11 +59,23 @@ export function SecuritySettings() {
   )
 }
 
-function ProhibitStaticTokens({ disabled }: { disabled: boolean }) {
+type SecurityToggleField = 'prohibitStaticTokens' | 'prohibitUnscopedTokens'
+
+function SecurityToggle({
+  field,
+  title,
+  description,
+  disabled,
+}: {
+  field: SecurityToggleField
+  title: string
+  description: string
+  disabled: boolean
+}) {
   const { spacing } = useTheme()
   const { popToast } = useSimpleToast()
   const { security } = useDeploymentSettings()
-  const prohibited = !!security?.prohibitStaticTokens
+  const enabled = !!security?.[field]
 
   const [mutation, { loading, error }] = useUpdateDeploymentSettingsMutation({
     onCompleted: () =>
@@ -66,19 +89,17 @@ function ProhibitStaticTokens({ disabled }: { disabled: boolean }) {
       {error && <GqlError error={error} />}
       <StretchedFlex>
         <StackedText
-          first="Prohibit static tokens"
+          first={title}
           firstPartialType="body2Bold"
           firstColor="text"
-          second="Refuse requests to create access tokens, leaving federated credentials and service account identities as the way in. Existing tokens keep working until they're deleted."
+          second={description}
         />
         <Switch
-          checked={prohibited}
+          checked={enabled}
           disabled={disabled || loading}
           onChange={(checked) =>
             mutation({
-              variables: {
-                attributes: { security: { prohibitStaticTokens: checked } },
-              },
+              variables: { attributes: { security: { [field]: checked } } },
             })
           }
         />

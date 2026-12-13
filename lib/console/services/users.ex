@@ -357,12 +357,14 @@ defmodule Console.Services.Users do
 
   @spec create_access_token(map, User.t) :: token_resp
   @doc """
-  Creates an access token on behalf of an api caller, refused when static tokens are prohibited (see the security
-  deployment settings).  Tokens the console mints for itself go through `create_access_token/2` directly.
+  Creates an access token on behalf of an api caller, refused when static tokens are prohibited, or when unscoped ones are
+  and it has no scopes (see the security deployment settings).  Tokens the console mints for itself go through
+  `create_access_token/2` directly.
   """
   @spec create_api_access_token(map, User.t) :: token_resp
   def create_api_access_token(args, %User{} = user) do
     with :ok <- static_tokens_allowed(),
+         :ok <- unscoped_token_allowed(args),
       do: create_access_token(args, user)
   end
 
@@ -371,6 +373,16 @@ defmodule Console.Services.Users do
   def static_tokens_allowed() do
     case Console.Deployments.Settings.fetch() do
       %{security: %{prohibit_static_tokens: true}} -> {:error, "static access tokens are prohibited, use a federated credential instead"}
+      _ -> :ok
+    end
+  end
+
+  @doc "Errors when the token requested has no scopes and the security deployment settings prohibit unscoped tokens"
+  @spec unscoped_token_allowed(map) :: :ok | error
+  def unscoped_token_allowed(args) do
+    case {Enum.filter(args[:scopes] || [], &is_map/1), Console.Deployments.Settings.fetch()} do
+      {[_ | _], _} -> :ok
+      {_, %{security: %{prohibit_unscoped_tokens: true}}} -> {:error, "access tokens must have scopes, unscoped tokens are prohibited"}
       _ -> :ok
     end
   end

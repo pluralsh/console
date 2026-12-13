@@ -42,6 +42,51 @@ defmodule Console.GraphQl.SecurityMutationsTest do
     end
   end
 
+  describe "prohibitUnscopedTokens" do
+    test "admins can prohibit unscoped tokens, which refuses api requests to create a token without scopes" do
+      {:ok, %{data: %{"updateDeploymentSettings" => %{"security" => security}}}} = run_query("""
+        mutation { updateDeploymentSettings(attributes: {security: {prohibitUnscopedTokens: true}}) { security { prohibitStaticTokens prohibitUnscopedTokens } } }
+      """, %{}, %{current_user: admin_user()})
+      Console.Cache.delete(:deployment_settings)
+
+      assert security == %{"prohibitStaticTokens" => false, "prohibitUnscopedTokens" => true}
+
+      user = insert(:user)
+      {:ok, %{errors: [%{message: msg}]}} = run_query("""
+        mutation { createAccessToken { id } }
+      """, %{}, %{current_user: user})
+      assert msg =~ "scopes"
+
+      {:ok, %{errors: [_ | _]}} = run_query("""
+        mutation { createAccessToken(scopes: []) { id } }
+      """, %{}, %{current_user: user})
+
+      sa = insert(:user, service_account: true)
+      {:ok, %{errors: [_ | _]}} = run_query("""
+        mutation Create($id: ID!) { createServiceAccountToken(id: $id) { id } }
+      """, %{"id" => sa.id}, %{current_user: admin_user()})
+
+      refute Console.Repo.exists?(AccessToken)
+
+      {:ok, %{data: %{"createAccessToken" => %{"id" => id, "scopes" => [_]}}}} = run_query("""
+        mutation { createAccessToken(scopes: [{apis: ["updateServiceDeployment"]}]) { id scopes { apis } } }
+      """, %{}, %{current_user: user})
+      assert id
+
+      {:ok, %{data: %{"createServiceAccountToken" => %{"id" => _}}}} = run_query("""
+        mutation Create($id: ID!) { createServiceAccountToken(id: $id, scopes: [{api: "updateServiceDeployment"}]) { id } }
+      """, %{"id" => sa.id}, %{current_user: admin_user()})
+
+      # the console's own tokens aren't api requests
+      assert {:ok, _} = Users.create_access_token(%{}, user)
+    end
+
+    test "unscoped tokens are allowed while it's off" do
+      assert {:ok, _} = Users.create_api_access_token(%{}, insert(:user))
+      assert {:ok, _} = Users.create_api_access_token(%{scopes: []}, insert(:user))
+    end
+  end
+
   describe "removeRootCredentials" do
     test "admins can wipe the management controller's user's tokens, and only those" do
       bot = insert(:user, email: "console@plural.sh")

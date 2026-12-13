@@ -5023,6 +5023,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `prohibitStaticTokens` _boolean_ | ProhibitStaticTokens refuses api requests to create static access tokens, leaving federated identities<br />(federated credentials, and the service account tokens of deployment operators and their workloads) as the way in. |  | Optional: \{\} <br /> |
+| `prohibitUnscopedTokens` _boolean_ | ProhibitUnscopedTokens refuses api requests to create access tokens without scopes, so every new token is limited<br />to the apis it names. |  | Optional: \{\} <br /> |
 
 
 #### Sentinel

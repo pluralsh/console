@@ -590,6 +590,12 @@ type SecuritySettings struct {
 	//
 	// +kubebuilder:validation:Optional
 	ProhibitStaticTokens *bool `json:"prohibitStaticTokens,omitempty"`
+
+	// ProhibitUnscopedTokens refuses api requests to create access tokens without scopes, so every new token is limited
+	// to the apis it names.
+	//
+	// +kubebuilder:validation:Optional
+	ProhibitUnscopedTokens *bool `json:"prohibitUnscopedTokens,omitempty"`
 }
 
 func (in *SecuritySettings) Attributes() *console.SecuritySettingsAttributes {
@@ -597,7 +603,10 @@ func (in *SecuritySettings) Attributes() *console.SecuritySettingsAttributes {
 		return nil
 	}
 
-	return &console.SecuritySettingsAttributes{ProhibitStaticTokens: in.ProhibitStaticTokens}
+	return &console.SecuritySettingsAttributes{
+		ProhibitStaticTokens:   in.ProhibitStaticTokens,
+		ProhibitUnscopedTokens: in.ProhibitUnscopedTokens,
+	}
 }
 
 type CostSettings struct {

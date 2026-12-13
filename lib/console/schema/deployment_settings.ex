@@ -416,6 +416,8 @@ defmodule Console.Schema.DeploymentSettings do
     embeds_one :security, Security, on_replace: :update do
       # refuses api requests to create static access tokens, federated identities are the way in
       field :prohibit_static_tokens, :boolean, default: false
+      # refuses api requests to create access tokens without scopes, so every new token is limited to the apis it names
+      field :prohibit_unscoped_tokens, :boolean, default: false
     end
 
     embeds_one :stacks, Stacks, on_replace: :update do
@@ -646,7 +648,7 @@ defmodule Console.Schema.DeploymentSettings do
 
   defp siem_changeset(model, attrs), do: Siem.changeset(model, Siem.replace_sinks(attrs))
 
-  defp security_changeset(model, attrs), do: cast(model, attrs, ~w(prohibit_static_tokens)a)
+  defp security_changeset(model, attrs), do: cast(model, attrs, ~w(prohibit_static_tokens prohibit_unscoped_tokens)a)
 
   defp stacks_changeset(model, attrs) do
     model

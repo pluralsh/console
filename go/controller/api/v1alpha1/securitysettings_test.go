@@ -16,4 +16,9 @@ func TestSecuritySettingsAttributes(t *testing.T) {
 	if attrs == nil || !lo.FromPtr(attrs.ProhibitStaticTokens) {
 		t.Fatalf("expected prohibitStaticTokens to be sent, got %+v", attrs)
 	}
+
+	attrs = (&SecuritySettings{ProhibitUnscopedTokens: lo.ToPtr(true)}).Attributes()
+	if attrs == nil || !lo.FromPtr(attrs.ProhibitUnscopedTokens) || attrs.ProhibitStaticTokens != nil {
+		t.Fatalf("expected only prohibitUnscopedTokens to be sent, got %+v", attrs)
+	}
 }

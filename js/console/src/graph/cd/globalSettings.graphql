@@ -141,6 +141,7 @@ fragment DeploymentSettings on DeploymentSettings {
   selfManaged
   security {
     prohibitStaticTokens
+    prohibitUnscopedTokens
   }
   insertedAt
   updatedAt

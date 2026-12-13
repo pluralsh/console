@@ -2559,6 +2559,7 @@ export const DeploymentSettingsFragmentDoc = /*#__PURE__*/ gql`
   selfManaged
   security {
     prohibitStaticTokens
+    prohibitUnscopedTokens
   }
   insertedAt
   updatedAt

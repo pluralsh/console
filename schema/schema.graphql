@@ -9549,6 +9549,9 @@ input LoggingSettingsAttributes {
 input SecuritySettingsAttributes {
   "refuse api requests to create static access tokens, leaving federated identities as the way in"
   prohibitStaticTokens: Boolean
+
+  "refuse api requests to create access tokens without scopes"
+  prohibitUnscopedTokens: Boolean
 }
 
 input SiemSettingsAttributes {
@@ -10496,6 +10499,9 @@ type LoggingSettings {
 type SecuritySettings {
   "whether api requests to create static access tokens are refused"
   prohibitStaticTokens: Boolean
+
+  "whether api requests to create access tokens without scopes are refused"
+  prohibitUnscopedTokens: Boolean
 }
 
 type SiemSettings {
