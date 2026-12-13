@@ -49,7 +49,9 @@ defmodule Console.Federation.Keys do
 
     case Enum.uniq_by(keys, & &1["kid"]) do
       ^keys -> {:ok, keys}
-      _ -> {:error, "jwks key ids must be unique"}
+      _ ->
+        dups = keys |> Enum.frequencies_by(& &1["kid"]) |> Enum.filter(fn {_, n} -> n > 1 end) |> Enum.map(&elem(&1, 0))
+        {:error, "jwks key ids must be unique, but different keys share #{Enum.join(dups, ", ")}"}
     end
   end
 
