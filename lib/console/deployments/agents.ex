@@ -721,7 +721,7 @@ defmodule Console.Deployments.Agents do
     run = Repo.preload(run, [:user])
     with {:ok, %AgentRun{user: %User{} = user}} <- allow(run, actor, :creds),
          {:ok, token, _} <- Console.Guardian.encode_and_sign(user, %{}, ttl: {4, :hour}),
-      do: {:ok, %{token: token, url: Console.graphql_endpoint()}}
+      do: {:ok, %{token: token, url: Console.GraphQl.RunApi.url()}}
   end
 
   def workbench_mcp_url(%AgentRun{} = run) do

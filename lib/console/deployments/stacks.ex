@@ -126,7 +126,7 @@ defmodule Console.Deployments.Stacks do
   def plural_creds(%StackRun{} = run) do
     with {:actor, %StackRun{actor: %User{} = actor}} <- {:actor, Repo.preload(run, [:actor])},
          {:ok, token, _} <- Console.Guardian.encode_and_sign(actor, %{run_id: run.id}, ttl: {1, :day}) do
-      {:ok, %{token: token, url: Console.graphql_endpoint()}}
+      {:ok, %{token: token, url: Console.GraphQl.RunApi.url()}}
     else
       {:actor, _} -> {:ok, nil}
       err -> err

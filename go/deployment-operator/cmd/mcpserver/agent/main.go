@@ -72,7 +72,7 @@ func run() error {
 	if err = credentials.updateSCMCredentials(runCredentials); err != nil {
 		return fmt.Errorf("could not configure SCM credentials: %w", err)
 	}
-	client := console.New(args.ConsoleApiURL(), *runCredentials.PluralCreds.Token)
+	client := console.New(userApiURL(runCredentials.PluralCreds, args.ConsoleApiURL()), *runCredentials.PluralCreds.Token)
 	mcpServer := agent.NewServer(
 		client,
 		createServerOptions(client, extClient, agentRun, runCredentials.ScmCreds, credentials)...,
@@ -131,6 +131,17 @@ func run() error {
 	}
 
 	return nil
+}
+
+// userApiURL is where the run calls the console as its user: the url the console hands out with the token, which on a
+// console whose main host is private is its external run api, or the main api of the configured console url when an older
+// console doesn't say.
+func userApiURL(creds *consoleclient.PluralCredsFragment, fallback string) string {
+	if creds != nil && creds.URL != nil && *creds.URL != "" {
+		return *creds.URL
+	}
+
+	return fallback
 }
 
 func ensureCredentials(runCredentials *consoleclient.AgentRunCredentialsFragment) error {

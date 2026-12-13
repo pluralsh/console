@@ -116,6 +116,17 @@ defmodule ConsoleWeb.Router do
           analyze_complexity: true,
           max_complexity: 650,
           token_limit: 5_000
+
+        ## the part of the main api run workloads call as their user, for consoles whose main host is private,
+        ## see Console.GraphQl.RunApi
+        forward "/run/gql", Absinthe.Plug,
+          schema: Console.GraphQl,
+          json_codec: Console.JSON,
+          pipeline: {Console.GraphQl.RunApi, :pipeline},
+          document_providers: [Console.GraphQl.PersistedQuery, Absinthe.Plug.DocumentProvider.Default],
+          analyze_complexity: true,
+          max_complexity: 650,
+          token_limit: 5_000
       end
 
       scope "/v1", ConsoleWeb do

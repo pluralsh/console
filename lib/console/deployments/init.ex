@@ -436,7 +436,7 @@ defmodule Console.Deployments.Init do
         elastic: elastic_ingest(inst, user, pass),
         vmetrics: vmetrics_ingest(user, pass),
         loki: %{
-          url: Console.url("/ext/v1/ingest/loki/api/v1/push"),
+          url: Services.api_url("v1/ingest/loki/api/v1/push"),
           query_url: lurl,
           user: user,
           password: pass
@@ -449,7 +449,7 @@ defmodule Console.Deployments.Init do
 
   defp elastic_ingest(inst, user, pass) do
     %{
-      url: ensure_port(Console.url("/ext/v1/ingest/elastic")),
+      url: ensure_port(Services.api_url("v1/ingest/elastic")),
       user: user,
       password: pass,
       # Logstash write target (ILM rollover alias). Query pattern stays plrl-#{inst}-logs-*.
@@ -459,8 +459,8 @@ defmodule Console.Deployments.Init do
 
   defp vmetrics_ingest(user, pass) do
     %{
-      query_url: Console.url("/ext/v1/query/prometheus"),
-      url: Console.url("/ext/v1/ingest/prometheus"),
+      query_url: Services.api_url("v1/query/prometheus"),
+      url: Services.api_url("v1/ingest/prometheus"),
       user: user,
       password: pass
     }
