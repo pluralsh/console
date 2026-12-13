@@ -40,7 +40,7 @@ defmodule Console.Devboxes.Control.Grpc do
   # safe to send again when the connection drops before they answer
   @retryable ~w(
     resume_instance resume_thread open_stream get_timeline get_sessions list_threads list_commands
-    list_repositories list_files read_file get_changes
+    list_repositories list_files list_plans read_file get_changes
   )a
 
   def adapter, do: GRPC.Client.Adapters.Gun
@@ -356,6 +356,13 @@ defmodule Console.Devboxes.Control.Grpc do
   end
 
   @impl true
+  def list_plans(inst, thread_id) do
+    req = %V1.ListPlansRequest{instance_id: inst.id, thread_id: Proto.str(thread_id)}
+    with {:ok, %V1.ListPlansResponse{plans: plans}} <- call(cluster_id(inst), :list_plans, req),
+      do: {:ok, Enum.map(plans, &plan_doc/1)}
+  end
+
+  @impl true
   def read_file(inst, path, opts) do
     req = %V1.ReadFileRequest{instance_id: inst.id, path: path, offset: opts[:offset] || 0, limit: opts[:limit] || 0}
     with {:ok, %V1.ReadFileResponse{} = resp} <- call(cluster_id(inst), :read_file, req) do
@@ -618,6 +625,11 @@ defmodule Console.Devboxes.Control.Grpc do
   defp file_entry(%V1.FileEntry{} = entry) do
     entry = Proto.to_map(entry)
     %{entry | type: Ingest.enum(entry.type, "file_type_")}
+  end
+
+  defp plan_doc(%V1.PlanDoc{} = plan) do
+    plan = Proto.to_map(plan)
+    %{plan | agent: Ingest.enum(plan.agent, "agent_type_")}
   end
 
   defp content_block(%{"type" => "text"} = b), do: %V1.ContentBlock{block: {:text, %V1.TextContent{text: b["text"] || ""}}}

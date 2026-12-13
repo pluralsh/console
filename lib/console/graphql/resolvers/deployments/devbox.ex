@@ -355,6 +355,9 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
   def devbox_files(%{instance_id: id} = args, %{context: %{current_user: user}}),
     do: Workspace.list_files(id, args[:path], args, user)
 
+  def devbox_plan_documents(%{instance_id: id} = args, %{context: %{current_user: user}}),
+    do: Workspace.list_plans(id, args[:thread_id], user)
+
   def devbox_file(%{instance_id: id, path: path}, %{context: %{current_user: user}}) do
     with {:ok, file} <- Workspace.read_file(id, path, user),
       do: {:ok, text_file(file)}

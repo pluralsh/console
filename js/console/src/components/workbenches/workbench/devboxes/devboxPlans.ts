@@ -1,6 +1,9 @@
 import unescape from 'lodash/unescape'
 import { isNonNullable } from 'utils/isNonNullable'
-import { DevboxEntityFragment } from 'generated/graphql'
+import {
+  DevboxEntityFragment,
+  DevboxPlanDocumentFragment,
+} from 'generated/graphql'
 import { DEVBOX_PLAN_TAG } from 'components/ai/chatbot/devboxChips'
 
 // Where each coding agent keeps the plan documents it writes (a plan is a
@@ -154,3 +157,28 @@ export function extractPlans(
     .sort((a, b) => b.order - a.order)
     .map(({ order: _order, ...plan }) => plan)
 }
+
+/**
+ * A thread's plans as the daemon lists them (it knows every plan the thread's tool calls touched, and its own
+ * plan directories) plus any the timeline has shown that the list hasn't caught up with yet, newest first.
+ */
+export function mergePlans(
+  listed: Nullable<Nullable<DevboxPlanDocumentFragment>[]>,
+  seen: DevboxPlan[]
+): DevboxPlan[] {
+  const merged = new Map<string, DevboxPlan>()
+  // the timeline's own order is by when the thread touched them, which the plans it saw keep
+  for (const plan of seen) merged.set(plan.path, plan)
+  for (const doc of (listed ?? []).filter(isNonNullable)) {
+    merged.set(doc.path, {
+      path: doc.path,
+      title: doc.title || planNameFromPath(doc.path),
+      updatedAt: doc.modifiedAt,
+    })
+  }
+  return [...merged.values()].sort(
+    (a, b) => time(b.updatedAt) - time(a.updatedAt)
+  )
+}
+
+const time = (at: Nullable<string>) => (at ? new Date(at).getTime() : 0)

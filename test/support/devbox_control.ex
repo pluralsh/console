@@ -63,6 +63,9 @@ defmodule Console.Devboxes.Control.Test do
   def list_files(_, path, %{brief: true}), do: {:ok, [%{path: "/home/devbox/#{path}/lib", name: "lib", type: :directory}]}
   def list_files(_, _, _), do: {:ok, []}
   @impl true
+  def list_plans(_, nil), do: {:ok, [plan("a"), plan("b")]}
+  def list_plans(_, thread_id), do: {:ok, [plan(thread_id)]}
+  @impl true
   def read_file(_, path, _), do: {:ok, %{entry: %{path: path, name: Path.basename(path), type: :file}, content: "", sha256: nil, truncated: false, binary: false}}
   @impl true
   def write_file(_, path, content, _),
@@ -81,5 +84,10 @@ defmodule Console.Devboxes.Control.Test do
       subprotocols: [],
       terminal: opts[:terminal_id] && %{terminal_id: opts[:terminal_id]}
     }}
+  end
+
+  defp plan(thread_id) do
+    %{path: "/home/devbox/.claude/plans/#{thread_id}.md", title: "Plan #{thread_id}", thread_id: thread_id, agent: :claude,
+      size: 12, modified_at: ~U[2026-12-13 00:00:00Z]}
   end
 end

@@ -3,11 +3,14 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/acp"
@@ -100,5 +103,60 @@ func TestThreadsGetTheirOwnWorktrees(t *testing.T) {
 	msg := h.entities(s.GetSessionId())["ENTITY_TYPE_USER_MESSAGE/prompt-p1"]
 	if msg == nil || msg.GetMessage().GetContent()[0].GetText().GetText() != mention {
 		t.Fatalf("the stored message isn't what the user wrote: %v", msg)
+	}
+}
+
+func TestListPlansAttributesPlansToTheirThread(t *testing.T) {
+	var home string
+	h := newManagerWith(t, 4, devboxv1.BillingMode_BILLING_MODE_PROXY, func(o *Options) { home = o.Home })
+	a, b := h.create(t, "a"), h.create(t, "b")
+
+	// a shared plan directory: only the thread whose tool call touched a plan owns it
+	shared := filepath.Join(home, ".claude", "plans")
+	mine, theirs, stray := filepath.Join(shared, "mine.md"), filepath.Join(shared, "theirs.md"), filepath.Join(shared, "stray.md")
+	if err := os.MkdirAll(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for p, body := range map[string]string{mine: "# Mine", theirs: "# Theirs", stray: "# Nobody's"} {
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// a thread's own .plans needs no tool call
+	own := filepath.Join(home, ".threads", "b", ".plans")
+	if err := os.MkdirAll(own, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(own, "own.md"), []byte("# Own"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	h.m.mu.Lock()
+	for sid, path := range map[string]string{a.GetSessionId(): mine, b.GetSessionId(): theirs} {
+		h.m.sessions[sid].store.Apply(acp.Change{
+			Kind: acp.ChangePatch, SessionID: sid, EntityType: devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL, EntityID: "call-" + sid,
+			Patch: acp.Object{"locations": []any{map[string]any{"path": path}}},
+		}, time.Now())
+	}
+	h.m.mu.Unlock()
+
+	owners := func(threadID string) map[string]string {
+		resp, err := h.m.ListPlans(context.Background(), &devboxv1.ListPlansRequest{ThreadId: threadID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, p := range resp.GetPlans() {
+			out[filepath.Base(p.GetPath())] = p.GetThreadId() + ":" + p.GetTitle()
+		}
+		return out
+	}
+	all := owners("")
+	want := map[string]string{"mine.md": "a:Mine", "theirs.md": "b:Theirs", "own.md": "b:Own"}
+	if !maps.Equal(all, want) {
+		t.Fatalf("all plans %v, want %v (stray.md belongs to no thread)", all, want)
+	}
+	if got := owners("a"); !maps.Equal(got, map[string]string{"mine.md": "a:Mine"}) {
+		t.Fatalf("thread a's plans %v", got)
 	}
 }

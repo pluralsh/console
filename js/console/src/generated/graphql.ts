@@ -4666,6 +4666,8 @@ export type DeploymentSettings = {
   readBindings?: Maybe<Array<Maybe<PolicyBinding>>>;
   /** whether the byok cluster has been brought under self-management */
   selfManaged?: Maybe<Scalars['Boolean']['output']>;
+  /** configuration for exporting audit events to SIEM providers */
+  siem?: Maybe<SiemSettings>;
   /** smtp server configuration for email notifications */
   smtp?: Maybe<SmtpSettings>;
   /** global settings for stack configuration */
@@ -4697,6 +4699,8 @@ export type DeploymentSettingsAttributes = {
   /** connection details for a prometheus instance to use */
   prometheusConnection?: InputMaybe<HttpConnectionAttributes>;
   readBindings?: InputMaybe<Array<InputMaybe<PolicyBindingAttributes>>>;
+  /** configuration for exporting audit events to SIEM providers */
+  siem?: InputMaybe<SiemSettingsAttributes>;
   /** configuration for smtp message delivery */
   smtp?: InputMaybe<SmtpSettingsAttributes>;
   /** global configuration for stack execution */
@@ -5600,6 +5604,19 @@ export type DevboxPlan = {
   entries?: Maybe<Array<Maybe<DevboxPlanEntry>>>;
   meta?: Maybe<Scalars['Map']['output']>;
   planId?: Maybe<Scalars['String']['output']>;
+};
+
+export type DevboxPlanDocument = {
+  __typename?: 'DevboxPlanDocument';
+  agent?: Maybe<DevboxAgentType>;
+  modifiedAt?: Maybe<Scalars['DateTime']['output']>;
+  /** absolute path in the box; read and edit it as a file */
+  path: Scalars['String']['output'];
+  size?: Maybe<Scalars['Long']['output']>;
+  /** the thread that wrote or read the plan */
+  threadId?: Maybe<Scalars['ID']['output']>;
+  /** the plan's first heading, else its file name */
+  title?: Maybe<Scalars['String']['output']>;
 };
 
 export type DevboxPlanEntry = {
@@ -14127,6 +14144,8 @@ export type RootQueryType = {
   devboxImportableSessions?: Maybe<Array<Maybe<DevboxImportableSession>>>;
   devboxInstance?: Maybe<DevboxInstance>;
   devboxInstanceCommands?: Maybe<Array<Maybe<DevboxCommand>>>;
+  /** The plan documents agents wrote on an instance, newest first */
+  devboxPlanDocuments?: Maybe<Array<Maybe<DevboxPlanDocument>>>;
   devboxRepositories?: Maybe<Array<Maybe<DevboxRepository>>>;
   devboxSessions?: Maybe<Array<Maybe<DevboxSessionSummary>>>;
   devboxSnapshot?: Maybe<DevboxSnapshot>;
@@ -14845,6 +14864,12 @@ export type RootQueryTypeDevboxInstanceArgs = {
 
 export type RootQueryTypeDevboxInstanceCommandsArgs = {
   threadId: Scalars['ID']['input'];
+};
+
+
+export type RootQueryTypeDevboxPlanDocumentsArgs = {
+  instanceId: Scalars['ID']['input'];
+  threadId?: InputMaybe<Scalars['ID']['input']>;
 };
 
 
@@ -16429,6 +16454,8 @@ export type Sentinel = {
   description?: Maybe<Scalars['String']['output']>;
   /** the git location for rules files from the associated repository */
   git?: Maybe<GitRef>;
+  /** whether this sentinel may target clusters outside of its project, otherwise it's confined to the clusters of its own project */
+  global?: Maybe<Scalars['Boolean']['output']>;
   /** the id of the sentinel */
   id: Scalars['String']['output'];
   insertedAt?: Maybe<Scalars['DateTime']['output']>;
@@ -16466,6 +16493,8 @@ export type SentinelAttributes = {
   description?: InputMaybe<Scalars['String']['input']>;
   /** the git repository to use for this sentinel */
   git?: InputMaybe<GitRefAttributes>;
+  /** whether this sentinel may target clusters outside of its project, which requires global write access to create or change */
+  global?: InputMaybe<Scalars['Boolean']['input']>;
   /** the name of the sentinel */
   name?: InputMaybe<Scalars['String']['input']>;
   /** the project to use for this sentinel */
@@ -16953,7 +16982,7 @@ export type SentinelRunJobUpdateAttributes = {
 };
 
 export type SentinelRunOverrides = {
-  /** the tags to apply to the sentinel run integration test cases */
+  /** extra tags the clusters an integration test runs on must have. These can only narrow the clusters a sentinel targets, so one that conflicts with a tag the test already has is rejected */
   tags?: InputMaybe<Scalars['Json']['input']>;
 };
 
@@ -17612,6 +17641,45 @@ export type SharedSecretAttributes = {
   secret: Scalars['String']['input'];
 };
 
+export enum SiemProvider {
+  Splunk = 'SPLUNK'
+}
+
+/** Settings for exporting audit events to external SIEM providers */
+export type SiemSettings = {
+  __typename?: 'SiemSettings';
+  enabled?: Maybe<Scalars['Boolean']['output']>;
+  sinks?: Maybe<Array<Maybe<SiemSink>>>;
+};
+
+export type SiemSettingsAttributes = {
+  /** whether audit events are exported to the configured sinks */
+  enabled?: InputMaybe<Scalars['Boolean']['input']>;
+  /** the destinations audit events are exported to.  This replaces the existing list, so omit it (or pass an empty list) to remove every sink */
+  sinks?: InputMaybe<Array<InputMaybe<SiemSinkAttributes>>>;
+};
+
+/** A SIEM destination audit events are exported to */
+export type SiemSink = {
+  __typename?: 'SiemSink';
+  enabled?: Maybe<Scalars['Boolean']['output']>;
+  id: Scalars['ID']['output'];
+  name: Scalars['String']['output'];
+  provider: SiemProvider;
+  splunk?: Maybe<SplunkSink>;
+};
+
+export type SiemSinkAttributes = {
+  /** whether to export to this sink, defaults to true */
+  enabled?: InputMaybe<Scalars['Boolean']['input']>;
+  /** a unique name for this sink */
+  name: Scalars['String']['input'];
+  /** the SIEM provider this sink delivers to */
+  provider: SiemProvider;
+  /** configuration for a splunk http event collector, required for the splunk provider */
+  splunk?: InputMaybe<SplunkSinkAttributes>;
+};
+
 export type SinkConfiguration = {
   __typename?: 'SinkConfiguration';
   id: Scalars['ID']['output'];
@@ -17667,6 +17735,31 @@ export enum SortDirection {
   Asc = 'ASC',
   Desc = 'DESC'
 }
+
+/** A splunk http event collector, its token is write-only */
+export type SplunkSink = {
+  __typename?: 'SplunkSink';
+  endpoint: Scalars['String']['output'];
+  host?: Maybe<Scalars['String']['output']>;
+  index?: Maybe<Scalars['String']['output']>;
+  source?: Maybe<Scalars['String']['output']>;
+  sourceType?: Maybe<Scalars['String']['output']>;
+};
+
+export type SplunkSinkAttributes = {
+  /** the base url of the HEC endpoint, eg https://splunk.example.com:8088 */
+  endpoint: Scalars['String']['input'];
+  /** the host to attribute events to */
+  host?: InputMaybe<Scalars['String']['input']>;
+  /** the splunk index to write events to, defaults to the token's default index */
+  index?: InputMaybe<Scalars['String']['input']>;
+  /** the event source, defaults to plural */
+  source?: InputMaybe<Scalars['String']['input']>;
+  /** the event source type, defaults to plural:audit */
+  sourceType?: InputMaybe<Scalars['String']['input']>;
+  /** the HEC token events are authenticated with */
+  token: Scalars['String']['input'];
+};
 
 export enum SplunkTokenType {
   Bearer = 'BEARER',
@@ -24707,6 +24800,16 @@ export type DevboxFilesQueryVariables = Exact<{
 
 
 export type DevboxFilesQuery = { __typename?: 'RootQueryType', devboxFiles?: Array<{ __typename?: 'DevboxFileEntry', path: string, name?: string | null, type?: string | null, size?: any | null, modifiedAt?: string | null, symlinkTarget?: string | null, repository?: string | null, gitStatus?: string | null } | null> | null };
+
+export type DevboxPlanDocumentFragment = { __typename?: 'DevboxPlanDocument', path: string, title?: string | null, threadId?: string | null, agent?: DevboxAgentType | null, size?: any | null, modifiedAt?: string | null };
+
+export type DevboxPlanDocumentsQueryVariables = Exact<{
+  instanceId: Scalars['ID']['input'];
+  threadId?: InputMaybe<Scalars['ID']['input']>;
+}>;
+
+
+export type DevboxPlanDocumentsQuery = { __typename?: 'RootQueryType', devboxPlanDocuments?: Array<{ __typename?: 'DevboxPlanDocument', path: string, title?: string | null, threadId?: string | null, agent?: DevboxAgentType | null, size?: any | null, modifiedAt?: string | null } | null> | null };
 
 export type DevboxFileQueryVariables = Exact<{
   instanceId: Scalars['ID']['input'];
@@ -36030,6 +36133,43 @@ export type DevboxFilesSuspenseQueryHookResult = ReturnType<typeof useDevboxFile
 export type DevboxFilesQueryResult = Apollo.QueryResult<DevboxFilesQuery, DevboxFilesQueryVariables>;
 
 /**
+ * __useDevboxPlanDocumentsQuery__
+ *
+ * To run a query within a React component, call `useDevboxPlanDocumentsQuery` and pass it any options that fit your needs.
+ * When your component renders, `useDevboxPlanDocumentsQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useDevboxPlanDocumentsQuery({
+ *   variables: {
+ *      instanceId: // value for 'instanceId'
+ *      threadId: // value for 'threadId'
+ *   },
+ * });
+ */
+export function useDevboxPlanDocumentsQuery(baseOptions: Apollo.QueryHookOptions<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables> & ({ variables: DevboxPlanDocumentsQueryVariables; skip?: boolean; } | { skip: boolean; }) ) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useQuery<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>(Operations.DevboxPlanDocuments, options);
+      }
+export function useDevboxPlanDocumentsLazyQuery(baseOptions?: Apollo.LazyQueryHookOptions<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return Apollo.useLazyQuery<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>(Operations.DevboxPlanDocuments, options);
+        }
+// @ts-ignore
+export function useDevboxPlanDocumentsSuspenseQuery(baseOptions?: Apollo.SuspenseQueryHookOptions<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>): Apollo.UseSuspenseQueryResult<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>;
+export function useDevboxPlanDocumentsSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>): Apollo.UseSuspenseQueryResult<DevboxPlanDocumentsQuery | undefined, DevboxPlanDocumentsQueryVariables>;
+export function useDevboxPlanDocumentsSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>) {
+          const options = baseOptions === Apollo.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return Apollo.useSuspenseQuery<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>(Operations.DevboxPlanDocuments, options);
+        }
+export type DevboxPlanDocumentsQueryHookResult = ReturnType<typeof useDevboxPlanDocumentsQuery>;
+export type DevboxPlanDocumentsLazyQueryHookResult = ReturnType<typeof useDevboxPlanDocumentsLazyQuery>;
+export type DevboxPlanDocumentsSuspenseQueryHookResult = ReturnType<typeof useDevboxPlanDocumentsSuspenseQuery>;
+export type DevboxPlanDocumentsQueryResult = Apollo.QueryResult<DevboxPlanDocumentsQuery, DevboxPlanDocumentsQueryVariables>;
+
+/**
  * __useDevboxFileQuery__
  *
  * To run a query within a React component, call `useDevboxFileQuery` and pass it any options that fit your needs.
@@ -47286,6 +47426,7 @@ export const namedOperations = {
     DevboxImportableSessions: 'DevboxImportableSessions',
     DevboxPullRequests: 'DevboxPullRequests',
     DevboxFiles: 'DevboxFiles',
+    DevboxPlanDocuments: 'DevboxPlanDocuments',
     DevboxFile: 'DevboxFile',
     DevboxChanges: 'DevboxChanges',
     AgentCredentials: 'AgentCredentials',
@@ -47929,6 +48070,7 @@ export const namedOperations = {
     DevboxPullRequest: 'DevboxPullRequest',
     DevboxThreadUsage: 'DevboxThreadUsage',
     DevboxMcpTool: 'DevboxMcpTool',
+    DevboxPlanDocument: 'DevboxPlanDocument',
     DevboxPullRequestJob: 'DevboxPullRequestJob',
     ClusterRegistration: 'ClusterRegistration',
     Tag: 'Tag',

@@ -60,6 +60,15 @@ defmodule Console.Devboxes.Workspace do
   end
 
   @doc """
+  The plan documents agents wrote on the instance, newest first, for one thread or all of them.
+  """
+  @spec list_plans(binary, binary | nil, User.t) :: {:ok, [map]} | error
+  def list_plans(instance_id, thread_id, %User{} = user) do
+    with {:ok, inst} <- readable(instance_id, user),
+      do: Control.list_plans(inst, thread_id) |> Error.control_ok()
+  end
+
+  @doc """
   A file's content.  Binary or truncated content is flagged, text is returned as is.
   """
   @spec read_file(binary, binary, User.t) :: {:ok, map} | error

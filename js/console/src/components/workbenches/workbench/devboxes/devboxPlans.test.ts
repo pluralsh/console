@@ -3,6 +3,7 @@ import { DevboxEntityFragment } from 'generated/graphql'
 import { describe, expect, it } from 'vitest'
 import {
   extractPlans,
+  mergePlans,
   isPlanPath,
   planNameFromPath,
   planTitleFromText,
@@ -154,6 +155,52 @@ describe('plan tag spellings', () => {
     expect(mention('<plrl-devbox-plan title="x"></plrl-devbox-plan>')).toEqual(
       []
     )
+  })
+})
+
+describe('mergePlans', () => {
+  const doc = (path: string, title: string | null, modifiedAt: string) =>
+    ({ path, title, modifiedAt }) as never
+
+  it('lists what the daemon knows, newest first, with its titles', () => {
+    expect(
+      mergePlans(
+        [
+          doc('/p/old.md', 'Old', '2026-12-01T00:00:00Z'),
+          doc('/p/new.md', null, '2026-12-02T00:00:00Z'),
+        ],
+        []
+      ).map((p) => [p.path, p.title])
+    ).toEqual([
+      ['/p/new.md', 'new'],
+      ['/p/old.md', 'Old'],
+    ])
+  })
+
+  it('keeps plans the timeline saw before the list caught up, and prefers the daemon for the rest', () => {
+    const merged = mergePlans(
+      [doc('/p/a.md', 'From daemon', '2026-12-02T00:00:00Z')],
+      [
+        {
+          path: '/p/a.md',
+          title: 'From timeline',
+          updatedAt: '2026-12-01T00:00:00Z',
+        },
+        {
+          path: '/p/fresh.md',
+          title: 'Fresh',
+          updatedAt: '2026-12-03T00:00:00Z',
+        },
+      ]
+    )
+    expect(merged.map((p) => [p.path, p.title])).toEqual([
+      ['/p/fresh.md', 'Fresh'],
+      ['/p/a.md', 'From daemon'],
+    ])
+  })
+
+  it('copes with no list yet', () => {
+    expect(mergePlans(undefined, [])).toEqual([])
   })
 })
 

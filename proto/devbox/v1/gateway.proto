@@ -63,6 +63,7 @@ service Gateway {
   rpc ListRepositories(ListRepositoriesRequest) returns (ListRepositoriesResponse);
   rpc ListFiles(ListFilesRequest) returns (ListFilesResponse);
   rpc ReadFile(ReadFileRequest) returns (ReadFileResponse);
+  rpc ListPlans(ListPlansRequest) returns (ListPlansResponse);
   rpc WriteFile(WriteFileRequest) returns (WriteFileResponse);
   rpc GetChanges(GetChangesRequest) returns (GetChangesResponse);
   rpc PreparePullRequest(PreparePullRequestRequest) returns (PreparePullRequestResponse);

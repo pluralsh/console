@@ -67,6 +67,7 @@ const (
 	Daemon_ListFiles_FullMethodName             = "/devbox.v1.Daemon/ListFiles"
 	Daemon_StatFile_FullMethodName              = "/devbox.v1.Daemon/StatFile"
 	Daemon_ReadFile_FullMethodName              = "/devbox.v1.Daemon/ReadFile"
+	Daemon_ListPlans_FullMethodName             = "/devbox.v1.Daemon/ListPlans"
 	Daemon_WriteFile_FullMethodName             = "/devbox.v1.Daemon/WriteFile"
 	Daemon_WatchFiles_FullMethodName            = "/devbox.v1.Daemon/WatchFiles"
 	Daemon_GetChanges_FullMethodName            = "/devbox.v1.Daemon/GetChanges"
@@ -134,6 +135,7 @@ type DaemonClient interface {
 	ListFiles(ctx context.Context, in *ListFilesRequest, opts ...grpc.CallOption) (*ListFilesResponse, error)
 	StatFile(ctx context.Context, in *StatFileRequest, opts ...grpc.CallOption) (*StatFileResponse, error)
 	ReadFile(ctx context.Context, in *ReadFileRequest, opts ...grpc.CallOption) (*ReadFileResponse, error)
+	ListPlans(ctx context.Context, in *ListPlansRequest, opts ...grpc.CallOption) (*ListPlansResponse, error)
 	WriteFile(ctx context.Context, in *WriteFileRequest, opts ...grpc.CallOption) (*WriteFileResponse, error)
 	WatchFiles(ctx context.Context, in *WatchFilesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[FileEvent], error)
 	GetChanges(ctx context.Context, in *GetChangesRequest, opts ...grpc.CallOption) (*GetChangesResponse, error)
@@ -495,6 +497,16 @@ func (c *daemonClient) ReadFile(ctx context.Context, in *ReadFileRequest, opts .
 	return out, nil
 }
 
+func (c *daemonClient) ListPlans(ctx context.Context, in *ListPlansRequest, opts ...grpc.CallOption) (*ListPlansResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPlansResponse)
+	err := c.cc.Invoke(ctx, Daemon_ListPlans_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *daemonClient) WriteFile(ctx context.Context, in *WriteFileRequest, opts ...grpc.CallOption) (*WriteFileResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(WriteFileResponse)
@@ -686,6 +698,7 @@ type DaemonServer interface {
 	ListFiles(context.Context, *ListFilesRequest) (*ListFilesResponse, error)
 	StatFile(context.Context, *StatFileRequest) (*StatFileResponse, error)
 	ReadFile(context.Context, *ReadFileRequest) (*ReadFileResponse, error)
+	ListPlans(context.Context, *ListPlansRequest) (*ListPlansResponse, error)
 	WriteFile(context.Context, *WriteFileRequest) (*WriteFileResponse, error)
 	WatchFiles(*WatchFilesRequest, grpc.ServerStreamingServer[FileEvent]) error
 	GetChanges(context.Context, *GetChangesRequest) (*GetChangesResponse, error)
@@ -810,6 +823,9 @@ func (UnimplementedDaemonServer) StatFile(context.Context, *StatFileRequest) (*S
 }
 func (UnimplementedDaemonServer) ReadFile(context.Context, *ReadFileRequest) (*ReadFileResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReadFile not implemented")
+}
+func (UnimplementedDaemonServer) ListPlans(context.Context, *ListPlansRequest) (*ListPlansResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListPlans not implemented")
 }
 func (UnimplementedDaemonServer) WriteFile(context.Context, *WriteFileRequest) (*WriteFileResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method WriteFile not implemented")
@@ -1429,6 +1445,24 @@ func _Daemon_ReadFile_Handler(srv interface{}, ctx context.Context, dec func(int
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Daemon_ListPlans_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPlansRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServer).ListPlans(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Daemon_ListPlans_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServer).ListPlans(ctx, req.(*ListPlansRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Daemon_WriteFile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(WriteFileRequest)
 	if err := dec(in); err != nil {
@@ -1782,6 +1816,10 @@ var Daemon_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReadFile",
 			Handler:    _Daemon_ReadFile_Handler,
+		},
+		{
+			MethodName: "ListPlans",
+			Handler:    _Daemon_ListPlans_Handler,
 		},
 		{
 			MethodName: "WriteFile",
