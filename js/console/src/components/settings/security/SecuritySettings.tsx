@@ -108,6 +108,9 @@ function SecurityToggle({
   )
 }
 
+// the actions share one width, so their buttons line up instead of stepping with their labels
+const ACTION_BUTTON_WIDTH = 150
+
 function useDeletedToast() {
   const { popToast } = useSimpleToast()
   return (deleted: Nullable<number>) =>
@@ -190,9 +193,11 @@ function DestructiveAction({
         second={description}
       />
       <Button
+        small
         destructive
         disabled={disabled}
         onClick={() => setOpen(true)}
+        style={{ width: ACTION_BUTTON_WIDTH, flexShrink: 0 }}
       >
         {label}
       </Button>
