@@ -135,10 +135,11 @@ defmodule Console.AI.Workbench.Toolchain do
   defp allowed_tools(:labels), do: @label_tools
 
   # Only the core observability tools can run on the fly (see the allowed lists above), so there's no need to build
-  # the job's full agent toolset, which would start and list every attached MCP server on each call.
+  # the job's full agent toolset, which would start and list every attached MCP server on each call.  Build them from
+  # environment.job, since env/1 preloads the workbench that the native plrl tools are gated on.
   defp execution(%WorkbenchJob{} = job, user) do
     environment = env(job)
-    {Subagents.Observability.core_tools(job, environment, user), environment}
+    {Subagents.Observability.core_tools(environment.job, environment, user), environment}
   end
 
   defp execution(%Workbench{} = workbench, user) when is_nil(user) or is_struct(user, User) do
