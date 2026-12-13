@@ -7,6 +7,7 @@ import { COLORS } from 'utils/color'
 import {
   niceAxis,
   seriesExtent,
+  windowedValues,
   type TickBase,
   xAxisOverhang,
   yAxisLabelsWidth,
@@ -77,9 +78,6 @@ function dataWindow(series: GraphSeries[]): TimeWindow | null {
     : null
 }
 
-const inWindow = (x: Date, window?: TimeWindow) =>
-  !window || (x >= window.start && x <= window.end)
-
 export const Graph = memo(function Graph({
   data,
   yFormat,
@@ -110,9 +108,11 @@ export const Graph = memo(function Graph({
   }, [data, selected])
   const yAxis = useMemo(() => {
     const { min, max } = seriesExtent([
-      // points outside a pinned window are clipped, so they don't get a say
+      // points outside a pinned window are clipped, so only what shows counts
       ...graph.flatMap(({ data }) =>
-        data.filter(({ x }) => inWindow(x, timeWindow)).map(({ y }) => y)
+        timeWindow
+          ? [...windowedValues(data, timeWindow)]
+          : data.map(({ y }) => y)
       ),
       ...(markers ?? []).filter(({ axis }) => axis === 'y').map((m) => m.value),
     ])

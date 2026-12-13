@@ -1,5 +1,6 @@
 import {
   seriesExtent,
+  windowedValues,
   xAxisOverhang,
   yAxisLabelsWidth,
 } from 'components/utils/axisTicks'
@@ -23,11 +24,9 @@ import { formatUnitValue, unitAxis } from './dashboardUnits'
 // tick (5) + tick padding (5) + an 11px label line
 const X_AXIS_HEIGHT_PX = 24
 
-// points outside the window are clipped, so they don't get a say in the y axis
+// only what shows inside the window counts for the y axis
 function* seriesValues(series: MetricSeries[], window: TimeWindow) {
-  for (const { data } of series)
-    for (const { x, y } of data)
-      if (x >= window.start && x <= window.end) yield y
+  for (const { data } of series) yield* windowedValues(data, window)
 }
 
 /** Metrics chart pinned to the dashboard window, with drag-to-zoom. */

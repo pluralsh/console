@@ -1,3 +1,4 @@
+import unescape from 'lodash/unescape'
 import { isNonNullable } from 'utils/isNonNullable'
 import { DevboxEntityFragment } from 'generated/graphql'
 import { DEVBOX_PLAN_TAG } from 'components/ai/chatbot/devboxChips'
@@ -27,10 +28,17 @@ export type DevboxPlan = {
   updatedAt?: Nullable<string>
 }
 
-const TAG = new RegExp(
-  `<${DEVBOX_PLAN_TAG}\\s+path="([^"]*)"(?:\\s+title="([^"]*)")?\\s*(?:/>|></${DEVBOX_PLAN_TAG}>)`,
-  'g'
-)
+// the tag however the agent spelled it: attributes in any order, either quote
+const TAG = new RegExp(`<${DEVBOX_PLAN_TAG}\\b([^>]*?)/?>`, 'g')
+const ATTRIBUTE = /([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
+
+// the attributes the markdown renderer would hand the chip, entities decoded
+function tagAttributes(source: string) {
+  const attrs: Record<string, string> = {}
+  for (const [, name, double, single] of source.matchAll(ATTRIBUTE))
+    attrs[name.toLowerCase()] = unescape(double ?? single)
+  return attrs
+}
 
 // "2026-1-3-token-federation.md" -> "token federation"
 export function planNameFromPath(path: string) {
@@ -84,7 +92,10 @@ function mentionedPlans(entity: DevboxEntityFragment) {
   return blocks.flatMap((b) => {
     const text = b && 'text' in b ? b.text : null
     return text
-      ? [...text.matchAll(TAG)].map(([, path, title]) => ({ path, title }))
+      ? [...text.matchAll(TAG)].flatMap(([, source]) => {
+          const { path, title } = tagAttributes(source)
+          return path ? [{ path, title }] : []
+        })
       : []
   })
 }

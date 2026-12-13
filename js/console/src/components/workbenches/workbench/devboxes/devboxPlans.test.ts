@@ -1,3 +1,4 @@
+import { act, renderHook } from '@testing-library/react'
 import { DevboxEntityFragment } from 'generated/graphql'
 import { describe, expect, it } from 'vitest'
 import {
@@ -6,7 +7,7 @@ import {
   planNameFromPath,
   planTitleFromText,
 } from './devboxPlans'
-import { publishDevboxPlans } from './devboxPlansStore'
+import { publishDevboxPlans, useDevboxPlans } from './devboxPlansStore'
 
 const entity = (
   id: string,
@@ -122,11 +123,66 @@ describe('extractPlans', () => {
   })
 })
 
+describe('plan tag spellings', () => {
+  const mention = (text: string) =>
+    extractPlans([
+      entity('1', {
+        message: { content: [{ type: 'TEXT', text }] },
+      } as unknown as Partial<DevboxEntityFragment>),
+    ])
+
+  it('reads attributes in any order, with either quote', () => {
+    expect(
+      mention(
+        `<plrl-devbox-plan title='Order' path='/h/.claude/plans/a.md'></plrl-devbox-plan>`
+      )
+    ).toMatchObject([{ path: '/h/.claude/plans/a.md', title: 'Order' }])
+    expect(
+      mention('<plrl-devbox-plan path="/h/.claude/plans/b.md" />')
+    ).toMatchObject([{ path: '/h/.claude/plans/b.md', title: 'b' }])
+  })
+
+  it('decodes entities the way the renderer does', () => {
+    expect(
+      mention(
+        '<plrl-devbox-plan path="/h/.claude/plans/a&amp;b.md" title="R&amp;D &quot;x&quot;"></plrl-devbox-plan>'
+      )
+    ).toMatchObject([{ path: '/h/.claude/plans/a&b.md', title: 'R&D "x"' }])
+  })
+
+  it('skips a tag without a path', () => {
+    expect(mention('<plrl-devbox-plan title="x"></plrl-devbox-plan>')).toEqual(
+      []
+    )
+  })
+})
+
 describe('plans store', () => {
-  it('keeps unchanged arrays so subscribers stay still', () => {
-    const a = [{ path: '/p.md', title: 'P' }]
-    publishDevboxPlans('i', { s: a })
+  it('keeps unchanged arrays, updates changed ones, and clears', () => {
     publishDevboxPlans('i', { s: [{ path: '/p.md', title: 'P' }] })
-    publishDevboxPlans(null, {})
+    const { result } = renderHook(() => useDevboxPlans('i', 's'))
+    const first = result.current
+    expect(first).toEqual([{ path: '/p.md', title: 'P' }])
+
+    act(() => publishDevboxPlans('i', { s: [{ path: '/p.md', title: 'P' }] }))
+    expect(result.current).toBe(first)
+
+    act(() =>
+      publishDevboxPlans('i', {
+        s: [
+          { path: '/q.md', title: 'Q' },
+          { path: '/p.md', title: 'P' },
+        ],
+      })
+    )
+    expect(result.current.map((p) => p.path)).toEqual(['/q.md', '/p.md'])
+
+    // another instance's plans are never shown
+    expect(
+      renderHook(() => useDevboxPlans('other', 's')).result.current
+    ).toEqual([])
+
+    act(() => publishDevboxPlans(null, {}))
+    expect(result.current).toEqual([])
   })
 })

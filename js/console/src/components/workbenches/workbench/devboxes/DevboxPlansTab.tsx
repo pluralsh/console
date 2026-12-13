@@ -61,7 +61,7 @@ const RowSC = styled.button<{ $selected: boolean }>(({ theme, $selected }) => ({
   display: 'flex',
   alignItems: 'center',
   gap: theme.spacing.small,
-  padding: `${theme.spacing.xsmall}px ${theme.spacing.small}px`,
+  padding: `${theme.spacing.xsmall} ${theme.spacing.small}`,
   borderRadius: theme.borderRadiuses.medium,
   cursor: 'pointer',
   textAlign: 'left',

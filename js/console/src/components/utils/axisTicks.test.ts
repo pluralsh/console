@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { niceAxis } from './axisTicks'
+import { niceAxis, windowedValues } from './axisTicks'
 
 const MI = 1024 ** 2
 const GI = 1024 ** 3
@@ -67,5 +67,25 @@ describe('niceAxis', () => {
     expect(niceAxis(13, 97, { includeZero: false }).ticks.length).toBeLessThan(
       7
     )
+  })
+})
+
+describe('windowedValues', () => {
+  const at = (sec: number, y: number) => ({ x: new Date(sec * 1000), y })
+  const win = { start: new Date(10_000), end: new Date(50_000) }
+
+  it('includes samples in the window and where lines cross its edges', () => {
+    // a flat line between two samples both outside the window still shows
+    expect([...windowedValues([at(0, 100), at(60, 100)], win)]).toEqual([
+      100, 100,
+    ])
+    // a rising line crosses the left edge at 10s and the right edge at 50s
+    expect([...windowedValues([at(0, 0), at(60, 60)], win)]).toEqual([10, 50])
+    // in-window samples count once
+    expect([...windowedValues([at(20, 1), at(30, 2)], win)]).toEqual([1, 2])
+  })
+
+  it('has nothing for a window the series never reaches', () => {
+    expect([...windowedValues([at(100, 1), at(200, 2)], win)]).toEqual([])
   })
 })
