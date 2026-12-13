@@ -250,7 +250,7 @@ export function DevboxThreadPane({
     !sessionId &&
     !subagent &&
     thread.foregroundState === DevboxForegroundState.Running
-  const { openFile, isOpen, tab, browserToMain } = useDevboxPanel()
+  const { openFile, showPlan, isOpen, tab, browserToMain } = useDevboxPanel()
   // a vnc ticket with a url opens it in the box's browser, which is then shown
   // where it already is, or in the main view
   const openUrl =
@@ -286,7 +286,11 @@ export function DevboxThreadPane({
         </Flex>
       )}
       <DevboxFileOpenContext
-        value={live ? { openFile, cwd: thread.cwd, openUrl } : null}
+        value={
+          live
+            ? { openFile, openPlan: showPlan, cwd: thread.cwd, openUrl }
+            : null
+        }
       >
         <ScrollSC ref={scrollRef}>
           <ContentSC ref={contentRef}>

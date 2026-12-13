@@ -241,6 +241,9 @@ func (m *Manager) applyEntityLocked(s *session, ch acp.Change) bool {
 	m.externalizeImagesLocked(&ch)
 	now := m.clock.Now()
 	e, created := s.store.Apply(ch, now)
+	if e.Type == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL {
+		m.notePlansLocked(s, e)
+	}
 	op := devboxv1.DeltaOp_DELTA_OP_PATCH
 	if ch.Kind == acp.ChangeAppend {
 		op = devboxv1.DeltaOp_DELTA_OP_APPEND

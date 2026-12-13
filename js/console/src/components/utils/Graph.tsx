@@ -1,8 +1,4 @@
-import {
-  Line,
-  type LineCustomSvgLayerProps,
-  type LineSvgProps,
-} from '@nivo/line'
+import { Line, type LineSvgProps } from '@nivo/line'
 import { type PartialTheme as NivoThemeType } from '@nivo/theming'
 import dayjs from 'dayjs'
 import { memo, useMemo, useState } from 'react'
@@ -11,10 +7,12 @@ import { COLORS } from 'utils/color'
 import {
   niceAxis,
   seriesExtent,
+  windowedValues,
   type TickBase,
   xAxisOverhang,
   yAxisLabelsWidth,
 } from './axisTicks'
+import { ClippedAreas, ClippedLines } from './clipToPlot'
 import { SliceHover } from './SliceHover'
 import { ChartRangeSelect } from './timerange/ChartRangeSelect'
 import type { TimeWindow } from './timerange/timeRange'
@@ -30,50 +28,6 @@ export type GraphSeries = {
 }
 
 type GraphMarkers = LineSvgProps<GraphSeries>['markers']
-
-function AreasWithoutDashedSeries({
-  areaBlendMode,
-  areaGenerator,
-  areaOpacity,
-  series,
-}: LineCustomSvgLayerProps<GraphSeries>) {
-  return (
-    <g>
-      {series
-        .filter(({ dashed }) => !dashed)
-        .map(({ color, data, id }) => (
-          <path
-            key={id}
-            d={areaGenerator(data.map(({ position }) => position)) ?? undefined}
-            fill={color}
-            fillOpacity={areaOpacity}
-            style={{ mixBlendMode: areaBlendMode }}
-          />
-        ))}
-    </g>
-  )
-}
-
-function StyledLines({
-  lineGenerator,
-  lineWidth,
-  series,
-}: LineCustomSvgLayerProps<GraphSeries>) {
-  return (
-    <g>
-      {series.map(({ color, dashed, data, id }) => (
-        <path
-          key={id}
-          d={lineGenerator(data.map(({ position }) => position)) ?? undefined}
-          fill="none"
-          stroke={color}
-          strokeDasharray={dashed ? '6 4' : undefined}
-          strokeWidth={lineWidth}
-        />
-      ))}
-    </g>
-  )
-}
 
 export function dateFormat(date) {
   return dayjs(date).format('MM/DD h:mm:ss a')
@@ -154,11 +108,16 @@ export const Graph = memo(function Graph({
   }, [data, selected])
   const yAxis = useMemo(() => {
     const { min, max } = seriesExtent([
-      ...graph.flatMap(({ data }) => data.map(({ y }) => y)),
+      // points outside a pinned window are clipped, so only what shows counts
+      ...graph.flatMap(({ data }) =>
+        timeWindow
+          ? [...windowedValues(data, timeWindow)]
+          : data.map(({ y }) => y)
+      ),
       ...(markers ?? []).filter(({ axis }) => axis === 'y').map((m) => m.value),
     ])
     return niceAxis(min, max, { base: yTickBase })
-  }, [graph, markers, yTickBase])
+  }, [graph, markers, timeWindow, yTickBase])
   const [plotRef, { width: chartWidth, height: chartHeight }] =
     useChartSize<HTMLDivElement>()
   const left = useMemo(
@@ -190,7 +149,6 @@ export const Graph = memo(function Graph({
   if (graph.length === 0) return <CaptionP>no data</CaptionP>
 
   const toggleSelected = (id: string) => setSelected(selected ? null : id)
-  const hasDashedSeries = graph.some(({ dashed }) => dashed)
   // Sized from our own measurement: ResponsiveLine would measure the same
   // box again and render once at zero size first.
   const chart = chartWidth > 0 && chartHeight > 0 && (
@@ -224,27 +182,17 @@ export const Graph = memo(function Graph({
       yFormat={yFormat}
       xFormat={dateFormat}
       markers={markers}
-      layers={
-        hasDashedSeries
-          ? [
-              'grid',
-              'markers',
-              'axes',
-              AreasWithoutDashedSeries,
-              'crosshair',
-              StyledLines,
-              SliceHover,
-            ]
-          : [
-              'grid',
-              'markers',
-              'axes',
-              'areas',
-              'crosshair',
-              'lines',
-              SliceHover,
-            ]
-      }
+      // our own area and line layers keep series inside the plot when the
+      // time window is narrower than the data
+      layers={[
+        'grid',
+        'markers',
+        'axes',
+        ClippedAreas,
+        'crosshair',
+        ClippedLines,
+        SliceHover,
+      ]}
       axisLeft={{
         tickSize: 0,
         tickValues: yAxis.ticks,

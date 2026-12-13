@@ -306,6 +306,14 @@ func (g *Gateway) ReadFile(ctx context.Context, req *devboxv1.ReadFileRequest) (
 	return d.ReadFile(ctx, req)
 }
 
+func (g *Gateway) ListPlans(ctx context.Context, req *devboxv1.ListPlansRequest) (*devboxv1.ListPlansResponse, error) {
+	_, d, err := g.running(ctx, req.GetInstanceId(), false)
+	if err != nil {
+		return nil, err
+	}
+	return d.ListPlans(ctx, req)
+}
+
 func (g *Gateway) WriteFile(ctx context.Context, req *devboxv1.WriteFileRequest) (*devboxv1.WriteFileResponse, error) {
 	_, d, err := g.running(ctx, req.GetInstanceId(), false)
 	if err != nil {

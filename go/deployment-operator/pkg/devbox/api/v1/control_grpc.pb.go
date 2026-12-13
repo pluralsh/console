@@ -63,6 +63,7 @@ const (
 	Control_ListRepositories_FullMethodName      = "/devbox.v1.Control/ListRepositories"
 	Control_ListFiles_FullMethodName             = "/devbox.v1.Control/ListFiles"
 	Control_ReadFile_FullMethodName              = "/devbox.v1.Control/ReadFile"
+	Control_ListPlans_FullMethodName             = "/devbox.v1.Control/ListPlans"
 	Control_WriteFile_FullMethodName             = "/devbox.v1.Control/WriteFile"
 	Control_GetChanges_FullMethodName            = "/devbox.v1.Control/GetChanges"
 	Control_PreparePullRequest_FullMethodName    = "/devbox.v1.Control/PreparePullRequest"
@@ -134,6 +135,7 @@ type ControlClient interface {
 	ListRepositories(ctx context.Context, in *ListRepositoriesRequest, opts ...grpc.CallOption) (*ListRepositoriesResponse, error)
 	ListFiles(ctx context.Context, in *ListFilesRequest, opts ...grpc.CallOption) (*ListFilesResponse, error)
 	ReadFile(ctx context.Context, in *ReadFileRequest, opts ...grpc.CallOption) (*ReadFileResponse, error)
+	ListPlans(ctx context.Context, in *ListPlansRequest, opts ...grpc.CallOption) (*ListPlansResponse, error)
 	WriteFile(ctx context.Context, in *WriteFileRequest, opts ...grpc.CallOption) (*WriteFileResponse, error)
 	GetChanges(ctx context.Context, in *GetChangesRequest, opts ...grpc.CallOption) (*GetChangesResponse, error)
 	// PreparePullRequest readies a checkout for a pull request in the box (see PreparePullRequestRequest).
@@ -444,6 +446,16 @@ func (c *controlClient) ReadFile(ctx context.Context, in *ReadFileRequest, opts 
 	return out, nil
 }
 
+func (c *controlClient) ListPlans(ctx context.Context, in *ListPlansRequest, opts ...grpc.CallOption) (*ListPlansResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPlansResponse)
+	err := c.cc.Invoke(ctx, Control_ListPlans_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *controlClient) WriteFile(ctx context.Context, in *WriteFileRequest, opts ...grpc.CallOption) (*WriteFileResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(WriteFileResponse)
@@ -558,6 +570,7 @@ type ControlServer interface {
 	ListRepositories(context.Context, *ListRepositoriesRequest) (*ListRepositoriesResponse, error)
 	ListFiles(context.Context, *ListFilesRequest) (*ListFilesResponse, error)
 	ReadFile(context.Context, *ReadFileRequest) (*ReadFileResponse, error)
+	ListPlans(context.Context, *ListPlansRequest) (*ListPlansResponse, error)
 	WriteFile(context.Context, *WriteFileRequest) (*WriteFileResponse, error)
 	GetChanges(context.Context, *GetChangesRequest) (*GetChangesResponse, error)
 	// PreparePullRequest readies a checkout for a pull request in the box (see PreparePullRequestRequest).
@@ -664,6 +677,9 @@ func (UnimplementedControlServer) ListFiles(context.Context, *ListFilesRequest) 
 }
 func (UnimplementedControlServer) ReadFile(context.Context, *ReadFileRequest) (*ReadFileResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReadFile not implemented")
+}
+func (UnimplementedControlServer) ListPlans(context.Context, *ListPlansRequest) (*ListPlansResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListPlans not implemented")
 }
 func (UnimplementedControlServer) WriteFile(context.Context, *WriteFileRequest) (*WriteFileResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method WriteFile not implemented")
@@ -1223,6 +1239,24 @@ func _Control_ReadFile_Handler(srv interface{}, ctx context.Context, dec func(in
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Control_ListPlans_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPlansRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServer).ListPlans(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Control_ListPlans_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServer).ListPlans(ctx, req.(*ListPlansRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Control_WriteFile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(WriteFileRequest)
 	if err := dec(in); err != nil {
@@ -1435,6 +1469,10 @@ var Control_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReadFile",
 			Handler:    _Control_ReadFile_Handler,
+		},
+		{
+			MethodName: "ListPlans",
+			Handler:    _Control_ListPlans_Handler,
 		},
 		{
 			MethodName: "WriteFile",

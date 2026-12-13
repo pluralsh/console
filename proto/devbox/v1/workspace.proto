@@ -182,6 +182,32 @@ enum ChangeStatus {
   CHANGE_STATUS_TYPE_CHANGED = 8;
 }
 
+// A plan document an agent wrote: markdown the agent keeps outside the repositories (Claude's ~/.claude/plans,
+// OpenCode's .opencode/plans, Gemini's project temp plans, or ~/.threads/<id>/.plans). The daemon attributes each to
+// the thread whose tool calls touched it. Read and edit one with ReadFile and WriteFile on its path.
+message PlanDoc {
+  // Absolute path inside the sandbox.
+  string path = 1;
+  // The plan's first heading, else its file name without the extension.
+  string title = 2;
+  // The thread that wrote or read the plan.
+  string thread_id = 3;
+  AgentType agent = 4;
+  int64 size = 5;
+  google.protobuf.Timestamp modified_at = 6;
+}
+
+message ListPlansRequest {
+  string instance_id = 1;
+  // Only this thread's plans (and its subagents'); every thread's when empty.
+  string thread_id = 2;
+}
+
+message ListPlansResponse {
+  // Newest modified first.
+  repeated PlanDoc plans = 1;
+}
+
 message GetChangesRequest {
   string instance_id = 1;
   // Restrict to a thread's worktrees. Empty means the main checkouts under ~.

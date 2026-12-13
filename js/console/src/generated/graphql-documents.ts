@@ -4242,6 +4242,16 @@ export const DevboxMcpToolFragmentDoc = /*#__PURE__*/ gql`
   workbenchToolName
 }
     ` as unknown as DocumentNode<Types.DevboxMcpToolFragment, unknown>;
+export const DevboxPlanDocumentFragmentDoc = /*#__PURE__*/ gql`
+    fragment DevboxPlanDocument on DevboxPlanDocument {
+  path
+  title
+  threadId
+  agent
+  size
+  modifiedAt
+}
+    ` as unknown as DocumentNode<Types.DevboxPlanDocumentFragment, unknown>;
 export const DevboxPullRequestJobFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxPullRequestJob on DevboxPullRequestJob {
   id
@@ -10045,6 +10055,13 @@ export const DevboxFilesDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxFileEntryFragmentDoc}` as unknown as DocumentNode<Types.DevboxFilesQuery, Types.DevboxFilesQueryVariables>;
+export const DevboxPlanDocumentsDocument = /*#__PURE__*/ gql`
+    query DevboxPlanDocuments($instanceId: ID!, $threadId: ID) {
+  devboxPlanDocuments(instanceId: $instanceId, threadId: $threadId) {
+    ...DevboxPlanDocument
+  }
+}
+    ${DevboxPlanDocumentFragmentDoc}` as unknown as DocumentNode<Types.DevboxPlanDocumentsQuery, Types.DevboxPlanDocumentsQueryVariables>;
 export const DevboxFileDocument = /*#__PURE__*/ gql`
     query DevboxFile($instanceId: ID!, $path: String!) {
   devboxFile(instanceId: $instanceId, path: $path) {

@@ -73,6 +73,11 @@ defmodule Console.Devboxes.Control do
   `{:ok, [%{path, name, type, size, modified_at, repository, git_status}]}`
   """
   @callback list_files(instance, path :: binary, opts :: map) :: result
+  @doc """
+  The plan documents threads wrote, newest first (a thread's own when `thread_id` is given); resolves to
+  `{:ok, [%{path, title, thread_id, agent, size, modified_at}]}`
+  """
+  @callback list_plans(instance, thread_id :: binary | nil) :: result
   @doc "Resolves to `{:ok, %{entry, content, sha256, truncated, mime_type, binary}}`"
   @callback read_file(instance, path :: binary, opts :: map) :: result
   @doc "Writes a file, compare-and-swap on `opts.expected_sha256`; resolves to `{:ok, %{entry, sha256}}`"
@@ -121,6 +126,7 @@ defmodule Console.Devboxes.Control do
     add_repository: 2,
     list_repositories: 1,
     list_files: 3,
+    list_plans: 2,
     read_file: 3,
     write_file: 4,
     get_changes: 2,

@@ -78,6 +78,9 @@ type thread struct {
 	turnCancel func()
 	prompts    map[string]string
 	promptIDs  []string
+	// planPaths are the plan files the thread's tool calls (and its subagents') have touched, in order, kept apart
+	// from the transcript because its store forgets old entities and a restart empties it.
+	planPaths []string
 	// recentPrompts are the text of the last few prompts, context for the reviewer; not persisted.
 	recentPrompts []string
 
@@ -285,6 +288,7 @@ type persistedThread struct {
 	Model     string            `json:"model,omitempty"`
 	Autonomy  int32             `json:"autonomy,omitempty"`
 	Revision  uint64            `json:"revision"`
+	Plans     []string          `json:"plans,omitempty"`
 	PromptIDs []string          `json:"promptIds,omitempty"`
 	Messages  []string          `json:"messages,omitempty"`
 	Queue     []persistedPrompt `json:"queue,omitempty"`
@@ -413,6 +417,7 @@ func (m *Manager) encodeStateLocked() ([]byte, error) {
 		pt := persistedThread{
 			ID: t.id, Agent: int32(t.agent), Cwd: t.cwd, Worktrees: t.worktrees, CreatedAt: t.createdAt, Title: t.title,
 			Imported: t.imported, Closed: t.closed, Deleted: t.deleted, Model: t.model, Autonomy: int32(t.autonomy), Revision: t.rev,
+			Plans: t.planPaths,
 		}
 		if t.createdBy != nil {
 			pt.CreatedBy, _ = protojson.Marshal(t.createdBy)
@@ -463,7 +468,7 @@ func (m *Manager) load() error {
 	m.aggRevision = st.AggRevision
 	for _, pt := range st.Threads {
 		t := &thread{
-			id: pt.ID, agent: devboxv1.AgentType(pt.Agent), cwd: pt.Cwd, worktrees: pt.Worktrees, createdAt: pt.CreatedAt,
+			id: pt.ID, agent: devboxv1.AgentType(pt.Agent), cwd: pt.Cwd, worktrees: pt.Worktrees, planPaths: pt.Plans, createdAt: pt.CreatedAt,
 			title: pt.Title, imported: pt.Imported, closed: pt.Closed, deleted: pt.Deleted, model: pt.Model,
 			autonomy: devboxv1.Autonomy(pt.Autonomy), rev: pt.Revision,
 		}

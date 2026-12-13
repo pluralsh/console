@@ -384,6 +384,29 @@ defmodule Console.GraphQl.Deployments.DevboxQueriesTest do
     end
   end
 
+  describe "devboxPlanDocuments" do
+    test "it lists a thread's plans, newest first as the daemon sorts them" do
+      user = insert(:user)
+      inst = insert(:devbox_instance, workbench: insert(:workbench, read_bindings: [%{user_id: user.id}]))
+
+      {:ok, %{data: %{"devboxPlanDocuments" => plans}}} = run_query("""
+        query Plans($id: ID!, $thread: ID) {
+          devboxPlanDocuments(instanceId: $id, threadId: $thread) { path title threadId agent size modifiedAt }
+        }
+      """, %{"id" => inst.id, "thread" => "t1"}, %{current_user: user})
+
+      assert [%{"path" => "/home/devbox/.claude/plans/t1.md", "title" => "Plan t1", "threadId" => "t1", "agent" => "CLAUDE"}] = plans
+    end
+
+    test "it needs read access to the workbench" do
+      inst = insert(:devbox_instance)
+
+      {:ok, %{errors: [_ | _]}} = run_query("""
+        query Plans($id: ID!) { devboxPlanDocuments(instanceId: $id) { path } }
+      """, %{"id" => inst.id}, %{current_user: insert(:user)})
+    end
+  end
+
   describe "devboxFile" do
     test "a whole image comes back as a data url, read past the default limit" do
       user = insert(:user)
