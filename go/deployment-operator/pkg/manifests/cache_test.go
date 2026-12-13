@@ -166,3 +166,29 @@ func TestManifestCacheImportRejectsPathsOutsideCache(t *testing.T) {
 	})
 	require.Empty(t, empty.Export())
 }
+
+// a federated token is short lived and renewed, so the cache has to present the current one on every request instead
+// of the one it was made with
+func TestManifestCacheAsksForTheTokenOnEveryRequest(t *testing.T) {
+	var seen []string
+	digestServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Header.Get("Authorization"))
+		_, err := w.Write([]byte("sha"))
+		require.NoError(t, err)
+	}))
+	t.Cleanup(digestServer.Close)
+
+	current := "first"
+	cache := NewCacheWithTokens(time.Hour, func() string { return current }, digestServer.URL, "")
+	svc := &console.ServiceDeploymentForAgent{ID: "svc-1"}
+
+	// there's no tarball to fetch, which is fine, the digest request is what's asserted
+	_, _ = cache.Fetch(svc)
+	current = "second"
+	_, _ = cache.Fetch(svc)
+
+	require.Len(t, seen, 2)
+	require.Contains(t, seen[0], "first")
+	require.Contains(t, seen[1], "second")
+	require.NotEqual(t, seen[0], seen[1])
+}
