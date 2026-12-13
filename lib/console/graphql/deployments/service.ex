@@ -639,6 +639,13 @@ defmodule Console.GraphQl.Deployments.Service do
   delta :service_deployment
 
   object :public_service_queries do
+    field :service_tarball, list_of(:service_file) do
+      middleware Authenticated
+      arg :id, non_null(:id)
+
+      resolve &Deployments.service_files/2
+    end
+
     @desc "the services deployed in the current cluster, to be polled by the deploy operator"
     field :cluster_services, list_of(:service_deployment) do
       middleware ClusterAuthenticated
@@ -764,13 +771,6 @@ defmodule Console.GraphQl.Deployments.Service do
       arg :id, non_null(:id)
 
       resolve &Deployments.fetch_manifests/2
-    end
-
-    field :service_tarball, list_of(:service_file) do
-      middleware Authenticated
-      arg :id, non_null(:id)
-
-      resolve &Deployments.service_files/2
     end
   end
 

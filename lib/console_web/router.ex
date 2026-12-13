@@ -65,6 +65,19 @@ defmodule ConsoleWeb.Router do
   end
 
   scope "/ext" do
+    ## workload identity issuers, also served here so cloud providers reach them through the external host when the
+    ## console's own host is private, see Console.WorkloadIdentity.issuer_url/2
+    scope "/oidc/:scope_type/:scope_id", ConsoleWeb do
+      get "/.well-known/openid-configuration", OIDCController, :discovery
+      get "/jwks", OIDCController, :jwks
+      get "/jwks.json", OIDCController, :jwks
+    end
+
+    ## signed workbench file downloads, handed to agent runs on remote clusters, see Console.Deployments.WorkbenchFiles
+    scope "/v1", ConsoleWeb do
+      get "/workbenches/files/download", WorkbenchFileController, :download
+    end
+
     ## the workbench MCP, also served here so agents on remote clusters reach it through the external host
     ## when the console's own host is private (the /mcp mount stays for URLs already handed out)
     scope "/mcp", ConsoleWeb do
@@ -112,17 +125,6 @@ defmodule ConsoleWeb.Router do
         forward "/gql", Console.ExternalGraphQl.Plug,
           schema: Console.ExternalGraphQl,
           json_codec: Console.JSON,
-          document_providers: [Console.GraphQl.PersistedQuery, Absinthe.Plug.DocumentProvider.Default],
-          analyze_complexity: true,
-          max_complexity: 650,
-          token_limit: 5_000
-
-        ## the part of the main api run workloads call as their user, for consoles whose main host is private,
-        ## see Console.GraphQl.RunApi
-        forward "/run/gql", Absinthe.Plug,
-          schema: Console.GraphQl,
-          json_codec: Console.JSON,
-          pipeline: {Console.GraphQl.RunApi, :pipeline},
           document_providers: [Console.GraphQl.PersistedQuery, Absinthe.Plug.DocumentProvider.Default],
           analyze_complexity: true,
           max_complexity: 650,
