@@ -1147,6 +1147,13 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(home.GetDurableDir()).NotTo(BeNil())
 		g.Expect(home.GetExternal()).To(BeNil())
 		g.Expect(runner.Status.WorkerPoolZones).To(BeEmpty(), "homes on the node aren't zonal")
+
+		// /tmp is a directory on disk, not the memory backed tmpfs Substrate mounts at it otherwise
+		tmp, found := lo.Find(tmpl.Volumes, func(v *ateapi.Volume) bool { return v.Name == devboxTmpVolume })
+		g.Expect(found).To(BeTrue())
+		g.Expect(tmp.GetDurableDir()).NotTo(BeNil())
+		g.Expect(tmpl.Containers[0].VolumeMounts).To(ContainElement(
+			SatisfyAll(HaveField("Name", devboxTmpVolume), HaveField("MountPath", "/tmp"))))
 	})
 
 	t.Run("delete skips the drain once console no longer knows the devbox", func(t *testing.T) {
