@@ -207,7 +207,7 @@ describe('mergePlans', () => {
 describe('plans store', () => {
   it('keeps unchanged arrays, updates changed ones, and clears', () => {
     publishDevboxPlans('i', { s: [{ path: '/p.md', title: 'P' }] })
-    const { result } = renderHook(() => useDevboxPlans('i', 's'))
+    const { result } = renderHook(() => useDevboxPlans('i', ['s']))
     const first = result.current
     expect(first).toEqual([{ path: '/p.md', title: 'P' }])
 
@@ -226,7 +226,7 @@ describe('plans store', () => {
 
     // another instance's plans are never shown
     expect(
-      renderHook(() => useDevboxPlans('other', 's')).result.current
+      renderHook(() => useDevboxPlans('other', ['s'])).result.current
     ).toEqual([])
 
     act(() => publishDevboxPlans(null, {}))

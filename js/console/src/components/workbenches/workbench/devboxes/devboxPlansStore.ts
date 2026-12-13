@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { DevboxPlan } from './devboxPlans'
 
 // The plans of every session of the open instance. The workspace derives them
@@ -48,14 +48,32 @@ const subscribe = (listener: () => void) => {
   }
 }
 
-/** The plans one session of an instance has written, newest first. */
+/**
+ * The plans the given sessions of an instance have written (a thread's own and
+ * its subagents'), newest touched first; a plan several of them touched once.
+ */
 export function useDevboxPlans(
   instanceId: Nullable<string>,
-  sessionId: Nullable<string>
+  sessionIds: Nullable<string>[]
 ): DevboxPlan[] {
-  return useSyncExternalStore(subscribe, () =>
-    instanceId && sessionId && current.instanceId === instanceId
-      ? (current.sessions[sessionId] ?? NONE)
-      : NONE
-  )
+  // the snapshot only changes when plans are published
+  const published = useSyncExternalStore(subscribe, () => current)
+  const key = sessionIds.filter(Boolean).join('|')
+  return useMemo(() => {
+    if (!instanceId || published.instanceId !== instanceId) return NONE
+    const lists = (key ? key.split('|') : [])
+      .map((id) => published.sessions[id])
+      .filter((plans): plans is DevboxPlan[] => !!plans?.length)
+    if (lists.length === 0) return NONE
+    if (lists.length === 1) return lists[0]
+    const byPath = new Map<string, DevboxPlan>()
+    for (const plan of lists.flat()) {
+      const prev = byPath.get(plan.path)
+      if (!prev || (plan.updatedAt ?? '') > (prev.updatedAt ?? ''))
+        byPath.set(plan.path, plan)
+    }
+    return [...byPath.values()].sort((a, b) =>
+      (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')
+    )
+  }, [instanceId, published, key])
 }

@@ -83,7 +83,8 @@ func FromToolCall(home string, body map[string]any) []string {
 // ThreadDirs are the directories only one thread writes plans to: its own .plans, and each worktree's
 // .opencode/plans. worktrees are absolute.
 func ThreadDirs(home, threadDir string, worktrees []string) []string {
-	dirs := []string{filepath.Join(threadDir, Dir)}
+	dirs := make([]string, 0, 1+len(worktrees))
+	dirs = append(dirs, filepath.Join(threadDir, Dir))
 	for _, w := range worktrees {
 		dirs = append(dirs, filepath.Join(w, ".opencode", "plans"))
 	}

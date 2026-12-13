@@ -6,7 +6,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { publishDevboxPlans } from './devboxPlansStore'
 import { useDevboxThreadPlans } from './useDevboxThreadPlans'
 
-const thread = { id: 't1', sessionId: 's1' }
+const thread = { id: 't1', sessionId: 's1', kind: 'THREAD' } as never
+const sub = {
+  id: 'sub1',
+  sessionId: 's2',
+  kind: 'SUBAGENT',
+  parent: { id: 't1' },
+} as never
+const other = { id: 't2', sessionId: 's3', kind: 'THREAD' } as never
 
 const listed = (instanceId: string): MockedResponse => ({
   request: {
@@ -50,7 +57,7 @@ describe('useDevboxThreadPlans', () => {
       ],
     })
     const { result } = renderHook(
-      () => useDevboxThreadPlans('i1', thread, true),
+      () => useDevboxThreadPlans('i1', thread, [thread], true),
       { wrapper: wrap([listed('i1'), listed('i1')]) }
     )
 
@@ -64,9 +71,30 @@ describe('useDevboxThreadPlans', () => {
     )
   })
 
+  it("includes a subagent's plans, and no other thread's", () => {
+    const at = (path: string, updatedAt: string) => ({
+      path,
+      title: path,
+      updatedAt,
+    })
+    publishDevboxPlans('i3', {
+      s1: [at('/p/parent.md', '2026-12-01T00:00:00Z')],
+      s2: [at('/p/sub.md', '2026-12-02T00:00:00Z')],
+      s3: [at('/p/other.md', '2026-12-03T00:00:00Z')],
+    })
+    const { result } = renderHook(
+      () => useDevboxThreadPlans('i3', thread, [thread, sub, other], false),
+      { wrapper: wrap([]) }
+    )
+    expect(result.current.map((p) => p.path)).toEqual([
+      '/p/sub.md',
+      '/p/parent.md',
+    ])
+  })
+
   it('asks nothing of a box that is not running', async () => {
     const { result } = renderHook(
-      () => useDevboxThreadPlans('i2', thread, false),
+      () => useDevboxThreadPlans('i2', thread, [thread], false),
       { wrapper: wrap([]) }
     )
     await new Promise((r) => setTimeout(r, 20))

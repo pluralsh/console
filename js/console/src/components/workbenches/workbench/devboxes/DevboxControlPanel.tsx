@@ -272,6 +272,7 @@ export function DevboxPanelRail({
   const plans = useDevboxThreadPlans(
     instance.id,
     selectedThread(instance.threads, threadId),
+    instance.threads,
     isInstanceLive(instance.status)
   )
   const changes = useDevboxChangeStat(
@@ -347,6 +348,7 @@ export function DevboxPanelContent() {
   const plans = useDevboxThreadPlans(
     instanceId,
     selectedThread(instance?.threads, threadId),
+    instance?.threads,
     live
   )
   const tabs = usePanelTabs(instanceId, instance, plans.length > 0)
