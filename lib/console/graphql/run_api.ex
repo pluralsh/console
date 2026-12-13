@@ -1,56 +1,33 @@
 defmodule Console.GraphQl.RunApi do
   @moduledoc """
-  The slice of the main GraphQL api that run workloads call with the user token they're given (`plural_creds`), served on
+  The few operations of the main GraphQL api an agent run makes with the user token it's given (`plural_creds`), served on
   the external host at `/ext/run/gql` too.
 
   It exists for split horizon consoles, whose main host (and `/gql`) is private while the external host serving `/ext`
-  is public: stack and agent runs on remote clusters can only reach the external host, so without it every call they make
-  as their user fails.  Requests are authenticated exactly as on `/gql`, with a user token, and the user's own permissions
+  is public: agent runs on remote clusters can only reach the external host, so without it every call they make as their
+  user fails.  Requests are authenticated exactly as on `/gql`, with a user token, and the user's own permissions
   apply, but only operations whose root fields are listed here run; everything else is refused before resolution.
 
-  The lists are the operations of the agent run mcp server and harness (`go/deployment-operator`) and the terraform
-  provider a stack run's terraform uses (`terraform-provider-plural`, through `PLURAL_CONSOLE_URL`).  A workload which
-  starts calling something new needs it added here.
+  The lists are exactly the user token operations of the agent run mcp server and harness (`go/deployment-operator`): todos,
+  analysis, agent pull requests and reviews, service manifests and `me`.  An agent run tool which starts calling something
+  new needs it added here.
   """
   alias Absinthe.Blueprint
   alias Absinthe.Blueprint.Document.{Field, Fragment}
 
-  # the agent run mcp server's tools and the harness, as the run's user
   @agent_queries ~w(agentRun me serviceDeployment serviceTarball)
   @agent_mutations ~w(agentPullRequest agentPrReview updateAgentRunAnalysis updateAgentRunTodos)
 
-  # terraform-provider-plural's resources and data sources
-  @terraform_queries ~w(
-    agentRuntime bindingPolicy cloudConnection cluster customStackRun deploymentSettings gitRepository group
-    infrastructureStack monitor observabilityWebhook policy prAutomation project scmWebhook serviceContext
-    serviceDeployment user workbench workbenchDashboard workbenchTool
-  )
-  @terraform_mutations ~w(
-    createBindingPolicy createCluster createCustomStackRun createDashboard createGitRepository createGlobalService
-    createGroup createGroupMember createMonitor createOidcProvider createPolicy createProject createPullRequest
-    createScmWebhookPointer createServiceAccount createServiceDeployment createStack createWorkbench createWorkbenchCron
-    createWorkbenchTool createWorkbenchWebhook deleteBindingPolicy deleteCloudConnection deleteCluster
-    deleteCustomStackRun deleteDashboard deleteGitRepository deleteGlobalService deleteGroup deleteGroupMember
-    deleteMonitor deleteObservabilityWebhook deleteOidcProvider deletePolicy deleteScmWebhook deleteServiceContext
-    deleteServiceDeployment deleteStack deleteWorkbench deleteWorkbenchCron deleteWorkbenchTool deleteWorkbenchWebhook
-    detachCluster detachStack saveServiceContext shareSecret triggerRun updateBindingPolicy updateCluster
-    updateCustomStackRun updateDashboard updateGitRepository updateGlobalService updateGroup updateMonitor
-    updateOidcProvider updatePolicy updateProject updateRbac updateServiceAccount updateServiceDeployment updateStack
-    updateUser updateWorkbench updateWorkbenchCron updateWorkbenchTool updateWorkbenchWebhook upsertCloudConnection
-    upsertObservabilityWebhook upsertUser
-    getWorkbenchWebhook workbenchCron
-  )
-
   @allowed %{
-    query: MapSet.new(@agent_queries ++ @terraform_queries ++ ["__typename"]),
-    mutation: MapSet.new(@agent_mutations ++ @terraform_mutations ++ ["__typename"])
+    query: MapSet.new(@agent_queries ++ ["__typename"]),
+    mutation: MapSet.new(@agent_mutations ++ ["__typename"])
   }
 
   @doc "The root fields allowed for each operation type"
   def allowed(), do: @allowed
 
   @doc """
-  The url run workloads should call as their user: the main api when the console has a single host, `/ext/run/gql` on the
+  The url agent runs should call as their user: the main api when the console has a single host, `/ext/run/gql` on the
   external host when the main one is kept separate (and possibly private).
   """
   @spec url() :: binary

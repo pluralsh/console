@@ -15,18 +15,6 @@ defmodule ConsoleWeb.RunGqlTest do
       assert me["id"] == user.id
     end
 
-    test "it also answers on a path with /gql appended, as the terraform provider builds from PLURAL_CONSOLE_URL", %{conn: conn} do
-      user = insert(:user)
-
-      %{"data" => %{"me" => me}} =
-        conn
-        |> add_auth_headers(user)
-        |> post("/ext/run/gql/gql", %{query: "query { me { id } }"})
-        |> json_response(200)
-
-      assert me["id"] == user.id
-    end
-
     test "it applies the user's own permissions", %{conn: conn} do
       user = insert(:user)
       run = insert(:agent_run)
