@@ -671,6 +671,26 @@ defmodule Console.FederationTest do
   describe "Workload tokens" do
     setup :setup_cluster
 
+    # the git controller's scope plugs set the route's api on the principal, which is what these apply
+    test "a stack or sentinel run can read the tarball of its own run, and only that", %{cluster: cluster} do
+      run = insert(:stack_run, cluster: cluster, stack: insert(:stack, cluster: cluster), status: :running)
+      other_run = insert(:stack_run, cluster: cluster, stack: insert(:stack, cluster: cluster), status: :running)
+      job = insert(:sentinel_run_job, cluster: cluster, status: :pending)
+      other_job = insert(:sentinel_run_job, cluster: cluster, status: :pending)
+
+      {:ok, t1, _} = Workload.mint(cluster, "stack-run", run.id, ["stack_run.write", "stack_run.state"], [run.id, run.stack_id])
+      {:ok, t2, _} = Workload.mint(cluster, "sentinel-run", job.id, ["sentinel_run_job.write"], [job.id])
+      {:ok, stack} = Workload.principal(t1)
+      {:ok, sentinel} = Workload.principal(t2)
+      stack = %{stack | api: ~w(stack_run.read stack_run.write)}
+      sentinel = %{sentinel | api: ~w(sentinel_run_job.read sentinel_run_job.write)}
+
+      assert {:ok, _} = Console.Deployments.Stacks.authorized(run.id, stack)
+      refute match?({:ok, _}, Console.Deployments.Stacks.authorized(other_run.id, stack))
+      assert {:ok, _} = Console.Deployments.Sentinels.authorized_job(job.id, sentinel)
+      refute match?({:ok, _}, Console.Deployments.Sentinels.authorized_job(other_job.id, sentinel))
+    end
+
     test "unscoped workload tokens can't be minted", %{cluster: cluster} do
       assert {:error, _} = Workload.mint(cluster, "stack-run", "id", nil, nil)
       assert {:error, _} = Workload.mint(cluster, "stack-run", "id", [], nil)
