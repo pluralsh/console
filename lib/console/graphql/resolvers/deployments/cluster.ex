@@ -84,7 +84,8 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
     with [id, token] <- String.split(token, ":"),
          {:ok, _} <- Uniq.UUID.parse(id),
          %Cluster{} <- Clusters.get_cluster(id),
-         {:token, %User{} = user} <- {:token, Console.authed_user(token)} do
+         {:token, %User{} = user} <- {:token, Console.authed_user(token)},
+         {:token, :ok} <- {:token, internal_only(user, token)} do
       {:ok, user}
     else
       nil -> {:error, "cluster does not exist"}
@@ -92,7 +93,21 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
       _ -> {:error, "invalid token"}
     end
   end
+
   def token_exchange(_, _), do: {:error, "invalid token"}
+
+  # KAS asks this when it can't check a token itself.  The console's own user only gets in with a jwt the console minted
+  # to reach the cluster itself, never with an access token or a federated credential's, which can't carry the claim.
+  defp internal_only(%User{email: email}, token) do
+    case email == Console.Services.Users.console_email() do
+      false -> :ok
+      true ->
+        case Console.Guardian.decode_and_verify(token) do
+          {:ok, claims} -> if Console.Guardian.internal?(claims), do: :ok, else: :error
+          _ -> :error
+        end
+    end
+  end
 
   def list_clusters(args, %{context: %{current_user: user}}) do
     Cluster.ordered()

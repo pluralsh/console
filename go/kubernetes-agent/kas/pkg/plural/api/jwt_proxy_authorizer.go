@@ -13,6 +13,16 @@ import (
 
 var (
 	ErrUnsupportedProxyJWTToken = errors.New("unsupported proxy token format")
+	// ErrNotInternal is a jwt of the console's own user which the console didn't mint to reach a cluster itself.
+	ErrNotInternal = errors.New("the console's user is only let in with a jwt the console minted for itself")
+)
+
+// ConsoleUserEmail is the console's own user, which it reaches clusters as.  KAS only lets it in with a jwt carrying
+// InternalClaim, which only the console's own path to KAS mints (Console.Deployments.Clusters.control_plane/3), so a token
+// for that user from anywhere else, an access token, a federated credential's exchange, can't be used against a cluster.
+const (
+	ConsoleUserEmail = "console@plural.sh"
+	InternalClaim    = "plrl.internal"
 )
 
 type proxyJWTClaims struct {
@@ -22,6 +32,8 @@ type proxyJWTClaims struct {
 	Groups []string `json:"groups"`
 	Salt   string   `json:"plrl.salt"`
 	SaltTs int64    `json:"plrl.ts"`
+	// Internal marks a jwt the console minted to reach a cluster itself, see InternalClaim
+	Internal bool `json:"plrl.internal"`
 }
 
 type JWTProxyAuthorizer struct {
@@ -78,6 +90,9 @@ func (a *JWTProxyAuthorizer) Authorize(ctx context.Context, token string) (*Auth
 	email := claims.Email
 	if userID == "" || email == "" {
 		return nil, fmt.Errorf("required user claims are missing")
+	}
+	if strings.EqualFold(email, ConsoleUserEmail) && !claims.Internal {
+		return nil, ErrNotInternal
 	}
 
 	saltClaims := SaltClaims{UserID: userID, Timestamp: claims.SaltTs, Salt: claims.Salt}

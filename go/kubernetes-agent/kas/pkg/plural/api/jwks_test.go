@@ -259,3 +259,44 @@ func TestJWTProxyAuthorizerWithKeysChecksTheSalt(t *testing.T) {
 	_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", userClaims("user-1")))
 	require.ErrorIs(t, err, ErrInvalidSalt)
 }
+
+func TestJWTProxyAuthorizerOnlyLetsTheConsolesUserInWhenTheConsoleMintedIt(t *testing.T) {
+	ctx := context.Background()
+	key := rsaKey(t)
+	source, _ := newJwksSource(&fakeJwksClient{doc: jwksDoc(t, map[string]*rsa.PrivateKey{"k1": key})})
+	authorizer := NewJWTProxyAuthorizer(zap.NewNop(), nil, nil, source)
+
+	bot := func(internal any) jwt.MapClaims {
+		claims := userClaims("bot")
+		claims["user.email"] = ConsoleUserEmail
+		if internal != nil {
+			claims[InternalClaim] = internal
+		}
+		return claims
+	}
+
+	resp, err := authorizer.Authorize(ctx, signRS256(t, key, "k1", bot(true)))
+	require.NoError(t, err, "what the console mints to reach a cluster itself")
+	assert.Equal(t, ConsoleUserEmail, resp.GetUser().GetEmail())
+
+	// the same user, by any other path: an exchanged federated credential, a login, or a claim which isn't the real one
+	for _, internal := range []any{nil, false} {
+		_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", bot(internal)))
+		require.ErrorIs(t, err, ErrNotInternal, "%v", internal)
+		assert.NotErrorIs(t, err, ErrUnsupportedProxyJWTToken, "so kas asks console, which refuses it as well")
+	}
+	// a claim which isn't a boolean isn't one the console minted, and the jwt doesn't even parse
+	for _, internal := range []any{"true", 1} {
+		_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", bot(internal)))
+		require.Error(t, err, "%v", internal)
+	}
+
+	upper := bot(nil)
+	upper["user.email"] = "Console@Plural.sh"
+	_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", upper))
+	require.ErrorIs(t, err, ErrNotInternal)
+
+	// nobody else needs it
+	_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", userClaims("someone")))
+	require.NoError(t, err)
+}

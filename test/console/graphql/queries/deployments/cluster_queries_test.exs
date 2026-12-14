@@ -1011,6 +1011,46 @@ defmodule Console.GraphQl.Deployments.ClusterQueriesTest do
   end
 
   describe "tokenExchange" do
+    # what KAS asks when it can't check a token itself
+    defp exchange(cluster, token) do
+      run_query("""
+        query Exchange($token: String!) {
+          tokenExchange(token: $token) { id email }
+        }
+      """, %{"token" => "plrl:#{cluster.id}:#{token}"})
+    end
+
+    test "the console's own user only gets in with what the console minted to reach the cluster itself" do
+      bot = insert(:user, email: "console@plural.sh")
+      cluster = insert(:cluster)
+
+      # the console's own path to KAS
+      %Kazan.Server{auth: %{token: "plrl:" <> rest}} = Console.Deployments.Clusters.control_plane(cluster)
+      [_, internal] = String.split(rest, ":", parts: 2)
+      assert {:ok, %{data: %{"tokenExchange" => %{"email" => "console@plural.sh"}}}} = exchange(cluster, internal)
+
+      # the same user by every other way in
+      {:ok, exchanged, _} = Console.Guardian.encode_and_sign(bot, %{"scopes" => []}, ttl: {1, :hour})
+      {:ok, forged, _} = Console.Guardian.encode_and_sign(bot, %{"plrl.internal" => true})
+      access = insert(:access_token, user: bot)
+
+      for token <- [exchanged, forged, access.token] do
+        assert {:ok, %{errors: [_ | _]}} = exchange(cluster, token)
+      end
+    end
+
+    test "nobody else needs it" do
+      user = insert(:user)
+      cluster = insert(:cluster, read_bindings: [%{user_id: user.id}])
+      {:ok, jwt, _} = Console.Guardian.encode_and_sign(user)
+      access = insert(:access_token, user: user)
+
+      for token <- [jwt, access.token] do
+        assert {:ok, %{data: %{"tokenExchange" => %{"email" => email}}}} = exchange(cluster, token)
+        assert email == user.email
+      end
+    end
+
     test "it can exchange a kubeconfig token for a user if they have access to the given cluster" do
       user = insert(:user)
       cluster = insert(:cluster, read_bindings: [%{user_id: user.id}])

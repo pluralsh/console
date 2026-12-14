@@ -186,7 +186,8 @@ defmodule Console.Deployments.Clusters do
   def control_plane(%Cluster{} = cluster), do: control_plane(cluster, Users.console(), %{"cached" => true})
 
   def control_plane(%Cluster{id: id}, %User{} = user, claims \\ %{}) do
-    with {:ok, token, _} <- Console.Guardian.encode_and_sign(user, Map.merge(claims, user_claims(user))) do
+    # the console reaching the cluster itself, which is the only way KAS lets its own user in, see Console.Guardian.internal_claim/0
+    with {:ok, token, _} <- Console.Guardian.encode_and_sign(user, Map.merge(claims, user_claims(user)), internal: true) do
       kas_service = Console.conf(:kas_service)
 
       {kas_url, tls?} =

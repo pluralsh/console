@@ -20,15 +20,40 @@ defmodule Console.Guardian do
     do: {:ok, "workload:#{kind}:#{id}"}
   def subject_for_token(_, _), do: {:error, :invalid_argument}
 
-  def build_claims(%{} = claims, %User{} = user, _) do
+  def build_claims(%{} = claims, %User{} = user, opts) do
     user = Console.Services.Rbac.preload(user)
     Map.put(claims, "user.email", user.email)
     |> Map.put("email", user.email)
     |> Map.put("groups", groups(user))
     |> Salt.add(user.id)
+    |> internal(opts)
     |> then(& {:ok, &1})
   end
-  def build_claims(claims, _, _), do: {:ok, claims}
+  def build_claims(claims, _, opts), do: {:ok, internal(claims, opts)}
+
+  @internal "plrl.internal"
+
+  @doc """
+  The claim marking a jwt the console minted for its own use, reaching a cluster through KAS as itself (see
+  `Console.Deployments.Clusters.control_plane/3`).  KAS only lets the console's user (`console@plural.sh`) in with it, so
+  a token of that user from anywhere else, an access token, a federated credential's exchange, is refused.
+  """
+  @spec internal_claim() :: binary
+  def internal_claim(), do: @internal
+
+  @doc "Whether a jwt's claims mark it as minted by the console for its own use"
+  @spec internal?(map) :: boolean
+  def internal?(%{@internal => true}), do: true
+  def internal?(_), do: false
+
+  # Only a token minted with `internal: true` carries the claim, whatever the claims it was given ask for, so no other
+  # caller can set it, now or later.
+  defp internal(claims, opts) do
+    case Keyword.get(opts || [], :internal) do
+      true -> Map.put(claims, @internal, true)
+      _ -> Map.delete(claims, @internal)
+    end
+  end
 
   # a user jwt is only valid with the `plrl.salt` claim derived from the build-time salt, see `Console.JWT.Salt`
   def verify_claims(claims, _opts), do: Salt.verify(claims)

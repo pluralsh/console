@@ -49,7 +49,13 @@ defmodule Console.Services.Users do
   def get_refresh_token(_), do: nil
 
   @decorate cacheable(cache: @cache_adapter, key: :console_bot, opts: [ttl: @ttl])
-  def console(), do: Repo.get_by(User, email: "console@plural.sh")
+  @console_email "console@plural.sh"
+
+  @doc "The console's own user, which it reaches clusters as through KAS"
+  def console(), do: Repo.get_by(User, email: @console_email)
+
+  @spec console_email() :: binary
+  def console_email(), do: @console_email
 
   # caches are keyed by the token's hash, so they never hold a usable credential and can be evicted given only a
   # stored row (which holds the hash, or for legacy rows the plaintext)
