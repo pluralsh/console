@@ -470,6 +470,9 @@ function PendingUserMessage({ entity }: { entity: DevboxEntityFragment }) {
     >
       <div
         css={{
+          // the message sizes itself against the full row, like any other
+          // message: shrunk to fit, its bubble wraps a word per line
+          alignSelf: 'stretch',
           opacity: unsent && prompt?.state !== 'failed' ? 0.6 : 1,
           transition: 'opacity 0.15s ease-out',
         }}
