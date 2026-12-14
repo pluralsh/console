@@ -94,13 +94,38 @@ defmodule ConsoleWeb.ExternalGraphqlWSSocket do
       _ -> {:stop, :normal, socket}
     end
   end
+  # the operator's lives as long as its cluster is federated, however many of its short lived tokens that takes
+  def handle_message({:operator_check, cluster_id}, socket) do
+    case Federation.federated?(cluster_id) do
+      true -> {:ok, socket}
+      false -> {:stop, :normal, socket}
+    end
+  end
   def handle_message(_message, socket), do: {:ok, socket}
 
-  defp watch_workload(%Cluster{workload: %{exp: exp}}, _) when is_integer(exp) do
-    :timer.send_interval(@workload_check_interval, :workload_check)
-    Process.send_after(self(), :workload_expired, max(exp * 1000 - System.system_time(:millisecond), 0))
+  @doc """
+  How long a connection lasts, by what authenticated it.
+
+    * `:token` - a scoped workload (a stack run, an agent run...) is let in for as long as its token and the run it is bound to
+    * `:federation` - the deployment operator authenticates once, with a token which lasts minutes, and then holds this
+      connection for as long as its cluster stays federated.  Ending it with the token would end it every few minutes, and
+      the operator only opens another when it next polls, which is time it is told of nothing, such as new stack runs
+    * `:none` - a deploy token, which doesn't expire
+  """
+  @spec lifetime(Cluster.t) :: :token | :federation | :none
+  def lifetime(%Cluster{scopes: [_ | _], workload: %{exp: exp}}) when is_integer(exp), do: :token
+  def lifetime(%Cluster{scopes: nil, workload: %{kind: "operator"}}), do: :federation
+  def lifetime(_), do: :none
+
+  defp watch_workload(%Cluster{} = cluster, _) do
+    case lifetime(cluster) do
+      :token ->
+        :timer.send_interval(@workload_check_interval, :workload_check)
+        Process.send_after(self(), :workload_expired, max(cluster.workload.exp * 1000 - System.system_time(:millisecond), 0))
+      :federation -> :timer.send_interval(@workload_check_interval, {:operator_check, cluster.id})
+      :none -> :ok
+    end
   end
-  defp watch_workload(_, _), do: :ok
 
   def fetch_token(%{"Authorization" => "Bearer " <> token}), do: {:ok, token}
   def fetch_token(%{"token" => "Bearer " <> token}), do: {:ok, token}

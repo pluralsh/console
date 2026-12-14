@@ -81,6 +81,32 @@ defmodule Console.Federation.KubernetesTest do
       assert {:error, _} = credential(user, user, cluster)
     end
 
+    test "is made as the controller asks, with neither an issuer nor scopes", %{admin: admin, user: user, cluster: cluster, key: key} do
+      serve_apiserver(fn -> [public(key, "k1")] end)
+
+      # what go/client sends for a NamespaceCredentials' federation: both left out, as an empty list is, and claimsLike "{}"
+      {:ok, %{data: %{"createFederatedCredential" => %{"id" => id, "scopes" => scopes, "kubernetes" => kube}} = data}} =
+        run_query("""
+          mutation Create($attributes: FederatedCredentialAttributes!) {
+            createFederatedCredential(attributes: $attributes) { id scopes kubernetes { clusterId namespace serviceAccount } }
+          }
+        """, %{"attributes" => %{
+          "aud" => "plural-console",
+          "claimsLike" => "{}",
+          "userId" => user.id,
+          "kubernetes" => %{"clusterId" => cluster.id, "namespace" => "plrl-console", "serviceAccount" => "controller"}
+        }}, %{current_user: admin})
+        |> then(fn {:ok, res} -> {:ok, %{data: res.data, errors: Map.get(res, :errors)}} end)
+
+      refute data["errors"]
+      assert scopes == []
+      assert kube == %{"clusterId" => cluster.id, "namespace" => "plrl-console", "serviceAccount" => "controller"}
+      assert Console.Repo.get(FederatedCredential, id)
+
+      # and it works, which is what a NamespaceCredentials needs of it
+      assert {:ok, _} = Settings.exchange_token(sa_token(key, "k1"), "team-a@example.com")
+    end
+
     test "other credentials can't claim kubernetes keys", %{admin: admin, user: user} do
       assert {:error, _} = Settings.create_federated_credential(
         %{user_id: user.id, scopes: [], issuer: "https://x", claims_like: %{}, jwks_source: :kubernetes}, admin)

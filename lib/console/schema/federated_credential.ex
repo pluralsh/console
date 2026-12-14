@@ -134,6 +134,9 @@ defmodule Console.Schema.FederatedCredential do
 
         cs
         |> put_change(:jwks_source, :kubernetes)
+        # none means the user's own permissions, which is what a NamespaceCredentials' federation asks for, and the
+        # controller's client leaves an empty list out of what it sends
+        |> put_change(:scopes, get_field(cs, :scopes) || [])
         |> put_change(:claims_like, Map.put(get_field(cs, :claims_like) || %{}, "sub", sub))
         # whatever was read from a cluster before is forgotten, it may not be this one
         |> put_change(:issuer, @placeholder_issuer)

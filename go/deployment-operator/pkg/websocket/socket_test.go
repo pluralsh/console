@@ -1,10 +1,13 @@
 package websocket
 
 import (
+	"context"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	graphql "github.com/hasura/go-graphql-client"
 	cmap "github.com/orcaman/concurrent-map/v2"
@@ -224,4 +227,68 @@ func mustWebsocketURL(t *testing.T) *url.URL {
 	}
 
 	return endpoint
+}
+
+// a connection which drops is reopened by the socket itself, not left for the manager's next poll to notice
+func TestDroppedConnectionIsReopenedWithoutWaitingForAPoll(t *testing.T) {
+	// nothing listens here, so a client which is started has nothing to talk to
+	s := newSocket("cluster-id", &url.URL{Scheme: "ws", Host: "127.0.0.1:1", Path: graphqlWebsocketPath}, federation.StaticToken("token"), false)
+	s.backoff = func(int) time.Duration { return 5 * time.Millisecond }
+
+	var attempts atomic.Int64
+	s.subscribe = func(*graphql.SubscriptionClient, uint64) error {
+		attempts.Add(1)
+		return nil
+	}
+
+	// a connection which was up, and ended without being closed
+	handle := &subscriptionHandle{cancel: func() {}}
+	s.clientGen.Store(1)
+	s.clientHandle.Store(handle)
+	s.connected.Store(true)
+
+	s.clientEnded(1, handle, nil)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for attempts.Load() < 1 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := attempts.Load(); got < 1 {
+		t.Fatalf("expected the socket to reopen the connection, it never tried")
+	}
+	_ = s.Close()
+}
+
+func TestConnectionClosedOnPurposeStaysClosed(t *testing.T) {
+	s := newSocket("cluster-id", &url.URL{Scheme: "ws", Host: "127.0.0.1:1", Path: graphqlWebsocketPath}, federation.StaticToken("token"), false)
+	s.backoff = func(int) time.Duration { return 5 * time.Millisecond }
+
+	var attempts atomic.Int64
+	s.subscribe = func(*graphql.SubscriptionClient, uint64) error {
+		attempts.Add(1)
+		return nil
+	}
+
+	handle := &subscriptionHandle{cancel: func() {}}
+	s.clientGen.Store(1)
+	s.clientHandle.Store(handle)
+
+	_ = s.Close()
+	// the client's run ends with the cancelled context, or without one, either way it was closed
+	s.clientEnded(1, handle, nil)
+	s.clientEnded(1, handle, context.Canceled)
+
+	time.Sleep(200 * time.Millisecond)
+	if got := attempts.Load(); got != 0 {
+		t.Fatalf("expected a socket closed on purpose to stay closed, it tried %d times", got)
+	}
+}
+
+func TestReconnectBackoffGrowsToALimit(t *testing.T) {
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 30 * time.Second, 30 * time.Second}
+	for attempt, expected := range want {
+		if got := reconnectBackoff(attempt); got != expected {
+			t.Fatalf("attempt %d: expected %v, got %v", attempt, expected, got)
+		}
+	}
 }

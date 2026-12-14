@@ -33,7 +33,12 @@ type socket struct {
 	clientGen    atomic.Uint64
 	joining      atomic.Bool
 	closed       atomic.Bool
-	connected    atomic.Bool
+	// stopped is a Close, on purpose, as opposed to a connection which dropped, which the socket reopens by itself.
+	stopped   atomic.Bool
+	connected atomic.Bool
+
+	// backoff is how long to wait before reopening a connection which dropped, the attempt being how many have failed since.
+	backoff func(attempt int) time.Duration
 
 	// subscribe registers the socket's subscription on a fresh client.
 	subscribe func(client *graphql.SubscriptionClient, gen uint64) error
@@ -96,6 +101,7 @@ func newSocket(clusterID string, endpoint *url.URL, tokens federation.TokenSourc
 		publishers: cmap.New[Publisher](),
 	}
 	s.subscribe = s.subscribeNotifications
+	s.backoff = reconnectBackoff
 	s.closed.Store(closed)
 	return s
 }
@@ -132,6 +138,7 @@ func (s *socket) Join() error {
 	if !s.joining.CompareAndSwap(false, true) {
 		return nil
 	}
+	s.stopped.Store(false)
 
 	defer func() {
 		if s.closed.Load() {
@@ -209,6 +216,11 @@ func (s *socket) runSubscriptionClient(ctx context.Context, gen uint64, handle *
 		"ctxErr", ctxErr,
 	)
 
+	s.clientEnded(gen, handle, ctxErr)
+}
+
+// clientEnded is what follows a client's run ending, which is the connection dropping unless it was closed on purpose.
+func (s *socket) clientEnded(gen uint64, handle *subscriptionHandle, ctxErr error) {
 	if gen != s.clientGen.Load() {
 		return
 	}
@@ -221,6 +233,43 @@ func (s *socket) runSubscriptionClient(ctx context.Context, gen uint64, handle *
 		// Mark as closed so manager poll can trigger a clean recreate.
 		s.closed.Store(true)
 	}
+
+	// The connection dropped, it wasn't closed.  Notifications of new work, a stack run for one, only arrive over it, so
+	// waiting for the manager's next poll to open another leaves the operator to find out by polling for itself, which
+	// takes minutes.
+	if ctxErr == nil && !s.stopped.Load() {
+		go s.rejoin(gen)
+	}
+}
+
+// rejoin reopens a connection which dropped, with a growing wait between attempts, until it has, or the socket was closed
+// on purpose.  A client which already reopened it, the manager's poll for one, ends it too.
+func (s *socket) rejoin(gen uint64) {
+	for attempt := 0; ; attempt++ {
+		time.Sleep(s.backoff(attempt))
+
+		if s.stopped.Load() || s.clientGen.Load() != gen {
+			return
+		}
+
+		err := s.Join()
+		if err == nil {
+			return
+		}
+		klog.V(log.LogLevelDefault).InfoS("could not reopen the graphql websocket, will try again", "clusterID", s.clusterID, "error", err)
+	}
+}
+
+// reconnectBackoff waits a second, then doubles up to half a minute.
+func reconnectBackoff(attempt int) time.Duration {
+	const (
+		first = time.Second
+		limit = 30 * time.Second
+	)
+	if attempt >= 5 {
+		return limit
+	}
+	return min(first<<attempt, limit)
 }
 
 func (s *socket) newSubscriptionClient(gen uint64, token string) *graphql.SubscriptionClient {
@@ -321,6 +370,7 @@ func (s *socket) isStaleOrClosed(gen uint64) bool {
 }
 
 func (s *socket) Close() error {
+	s.stopped.Store(true)
 	if !s.closed.CompareAndSwap(false, true) {
 		return nil
 	}
