@@ -1807,7 +1807,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `cluster` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core)_ | Cluster is the Cluster resource of the cluster the service account is in. |  | Required: \{\} <br /> |
+| `cluster` _string_ | Cluster is the handle of the cluster the service account is in, as it is known to the Console. |  | MinLength: 1 <br />Required: \{\} <br /> |
 | `namespace` _string_ | Namespace of the service account. |  | MinLength: 1 <br />Required: \{\} <br /> |
 | `serviceAccount` _string_ | ServiceAccount is the name of the service account. |  | MinLength: 1 <br />Required: \{\} <br /> |
 
@@ -2987,7 +2987,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `user` _string_ | User is the email of the console user, or service account, the namespaces are reconciled as. |  | MinLength: 1 <br />Required: \{\} <br /> |
-| `kubernetes` _[FederatedCredentialKubernetes](#federatedcredentialkubernetes)_ | Kubernetes is the service account the controller runs as, which its token is for: the Cluster it is in (the<br />management cluster) and the namespace and name of the account. |  | Required: \{\} <br /> |
+| `kubernetes` _[FederatedCredentialKubernetes](#federatedcredentialkubernetes)_ | Kubernetes is the service account the controller runs as, which its token is for: the handle of the cluster it is in (the<br />management cluster) and the namespace and name of the account. |  | Required: \{\} <br /> |
 | `scopes` _string array_ | Scopes limit the tokens the user is given, as FederatedCredential scopes do. Leave empty for the user's own permissions. |  | Optional: \{\} <br /> |
 
 

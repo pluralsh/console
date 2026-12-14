@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -24,7 +23,7 @@ func federatedNamespaceCredentials() *v1alpha1.NamespaceCredentials {
 				User:   "team-a@example.com",
 				Scopes: []string{"cluster.read"},
 				Kubernetes: v1alpha1.FederatedCredentialKubernetes{
-					Cluster:        corev1.ObjectReference{Name: "mgmt", Namespace: "infra"},
+					Cluster:        "mgmt",
 					Namespace:      "plrl-console",
 					ServiceAccount: "controller",
 				},
@@ -52,8 +51,7 @@ func TestNamespaceCredentialsMaterializeAFederatedCredential(t *testing.T) {
 	require.Empty(t, got.Spec.Issuer)
 	require.Equal(t, "plrl-console", got.Spec.Kubernetes.Namespace)
 	require.Equal(t, "controller", got.Spec.Kubernetes.ServiceAccount)
-	require.Equal(t, "mgmt", got.Spec.Kubernetes.Cluster.Name)
-	require.Equal(t, "infra", got.Spec.Kubernetes.Cluster.Namespace)
+	require.Equal(t, "mgmt", got.Spec.Kubernetes.Cluster)
 
 	// owned, so it goes with the NamespaceCredentials
 	require.Len(t, got.OwnerReferences, 1)

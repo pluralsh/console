@@ -80,7 +80,7 @@ type NamespaceCredentialsFederation struct {
 	// +kubebuilder:validation:MinLength=1
 	User string `json:"user"`
 
-	// Kubernetes is the service account the controller runs as, which its token is for: the Cluster it is in (the
+	// Kubernetes is the service account the controller runs as, which its token is for: the handle of the cluster it is in (the
 	// management cluster) and the namespace and name of the account.
 	// +kubebuilder:validation:Required
 	Kubernetes FederatedCredentialKubernetes `json:"kubernetes"`

@@ -2,7 +2,6 @@ package v1alpha1
 
 import (
 	"github.com/samber/lo"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -126,9 +125,10 @@ type FederatedCredentialSpec struct {
 
 // FederatedCredentialKubernetes is a service account of a kubernetes cluster.
 type FederatedCredentialKubernetes struct {
-	// Cluster is the Cluster resource of the cluster the service account is in.
+	// Cluster is the handle of the cluster the service account is in, as it is known to the Console.
 	// +kubebuilder:validation:Required
-	Cluster corev1.ObjectReference `json:"cluster"`
+	// +kubebuilder:validation:MinLength=1
+	Cluster string `json:"cluster"`
 
 	// Namespace of the service account.
 	// +kubebuilder:validation:Required

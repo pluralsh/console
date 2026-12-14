@@ -6,6 +6,7 @@ import (
 
 	"github.com/pluralsh/console/go/controller/internal/common"
 	"github.com/pluralsh/console/go/controller/internal/identity"
+	"github.com/pluralsh/console/go/controller/internal/plural"
 	"github.com/samber/lo"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -130,14 +131,14 @@ func (in *FederatedCredentialReconciler) sync(ctx context.Context, credential *v
 
 	var clusterID *string
 	if credential.Spec.Kubernetes != nil {
-		cluster, err := utils.GetCluster(ctx, in.Client, &credential.Spec.Kubernetes.Cluster)
+		id, err := plural.Cache().GetClusterID(credential.Spec.Kubernetes.Cluster)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("could not find cluster %s: %w", credential.Spec.Kubernetes.Cluster, err)
 		}
-		if !cluster.Status.HasID() {
-			return nil, fmt.Errorf("cluster %s/%s is not ready", cluster.Namespace, cluster.Name)
+		if id == nil {
+			return nil, fmt.Errorf("could not find cluster %s", credential.Spec.Kubernetes.Cluster)
 		}
-		clusterID = lo.ToPtr(cluster.Status.GetID())
+		clusterID = id
 	}
 
 	attributes := credential.Attributes(userID, clusterID)

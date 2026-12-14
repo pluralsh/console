@@ -5,7 +5,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
-	corev1 "k8s.io/api/core/v1"
 )
 
 func TestFederatedCredentialAttributesForAKubernetesServiceAccount(t *testing.T) {
@@ -13,7 +12,7 @@ func TestFederatedCredentialAttributesForAKubernetesServiceAccount(t *testing.T)
 		User: "team-a@example.com",
 		Aud:  "plural-console",
 		Kubernetes: &FederatedCredentialKubernetes{
-			Cluster:        corev1.ObjectReference{Name: "mgmt", Namespace: "infra"},
+			Cluster:        "mgmt",
 			Namespace:      "plrl-console",
 			ServiceAccount: "controller",
 		},
