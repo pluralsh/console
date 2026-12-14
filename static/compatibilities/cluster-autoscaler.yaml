@@ -24,6 +24,12 @@ versions:
         relying on it.]
   chart_version: 9.61.0
   images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.37.0']
+- version: 1.36.2
+  kube: ['1.36']
+  requirements: []
+  incompatibilities: []
+  summary: null
+  images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.2']
 - version: 1.35.0
   kube: ['1.35']
   requirements: []
@@ -295,6 +301,12 @@ versions:
         and any allowlists accordingly.']
   chart_version: 9.28.0
   images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.26.2']
+- version: 1.25.3
+  kube: ['1.25']
+  requirements: []
+  incompatibilities: []
+  summary: null
+  images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.25.3']
 - version: 1.24.0
   kube: ['1.24']
   requirements: []
@@ -348,6 +360,12 @@ versions:
         images/plugins and should be migrated to TemplateNodeInfoProvider.]
   chart_version: 9.24.0
   images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.23.0']
+- version: 1.22.2
+  kube: ['1.22']
+  requirements: []
+  incompatibilities: []
+  summary: null
+  images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.22.2']
 - version: 1.21.1
   kube: ['1.21']
   requirements: []
@@ -394,6 +412,12 @@ versions:
         k8s-artifacts-prod registries; update any pinned image repos accordingly.']
   chart_version: 9.9.2
   images: ['k8s.gcr.io/autoscaling/cluster-autoscaler:v1.20.0']
+- version: 1.19.3
+  kube: ['1.19']
+  requirements: []
+  incompatibilities: []
+  summary: null
+  images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.19.3']
 - version: 1.18.1
   kube: ['1.18']
   requirements: []
@@ -401,3 +425,27 @@ versions:
   summary: null
   chart_version: 9.4.0
   images: ['us.gcr.io/k8s-artifacts-prod/autoscaling/cluster-autoscaler:v1.18.1']
+- version: 1.17.4
+  kube: ['1.17']
+  requirements: []
+  incompatibilities: []
+  summary: null
+  images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.17.4']
+- version: 1.16.7
+  kube: ['1.16']
+  requirements: []
+  incompatibilities: []
+  summary: null
+  images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.16.7']
+- version: 1.15.7
+  kube: ['1.15']
+  requirements: []
+  incompatibilities: []
+  summary: null
+  images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.15.7']
+- version: 1.14.8
+  kube: ['1.14']
+  requirements: []
+  incompatibilities: []
+  summary: null
+  images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.14.8']
