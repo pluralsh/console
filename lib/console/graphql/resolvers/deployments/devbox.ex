@@ -265,7 +265,10 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
     do: Threads.rename_thread(id, title, user)
 
   def prompt_devbox_thread(%{id: id} = args, %{context: %{current_user: user}}),
-    do: Console.Devboxes.AgentRuns.user_prompt(id, prompt(args), user, args[:attachments])
+    do: Console.Devboxes.AgentRuns.user_prompt(id, prompt(args), user, args[:attachments], prompt_opts(args))
+
+  defp prompt_opts(%{prompt_id: id}) when is_binary(id) and id != "", do: [prompt_id: id]
+  defp prompt_opts(_), do: []
 
   defp prompt(%{content: [_ | _] = blocks}), do: blocks
   defp prompt(%{prompt: text}) when is_binary(text), do: text

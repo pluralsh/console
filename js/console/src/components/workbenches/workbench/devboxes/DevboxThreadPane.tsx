@@ -73,6 +73,12 @@ import { PillSelect } from './DevboxPromptPills'
 import { DevboxUsageMeter } from './DevboxUsageMeter'
 import { DevboxBackgroundCommands } from './DevboxBackgroundCommands'
 import { DevboxQueuedPrompts } from './DevboxQueuedPrompts'
+import {
+  PendingPromptContext,
+  settledPromptIds,
+  withPendingPrompts,
+} from './devboxPendingPrompts'
+import { usePendingPrompts } from './usePendingPrompts'
 import { DevboxSubagentActivity } from './DevboxSubagents'
 import {
   latestToolCall,
@@ -129,11 +135,31 @@ export function DevboxThreadPane({
   }, [ended, live, ensureSession, sessionId])
   useRetryWhileStarting(timeline, sessionId, ended)
 
-  const { opening, entities } = openingTranscript(
+  const [prompt, promptState] = usePromptDevboxThreadMutation()
+  // a sent prompt is shown at once, and swapped for the box's message when it arrives
+  const pendingPrompts = usePendingPrompts(thread.id, (p) =>
+    prompt({
+      variables: {
+        id: thread.id,
+        prompt: p.text || null,
+        promptId: p.promptId,
+        ...(p.files.length > 0 ? { attachments: p.files } : {}),
+      },
+    }).then(({ errors }) => {
+      if (errors?.length) throw new Error(errors[0].message)
+    })
+  )
+  const { opening, entities: opened } = openingTranscript(
     thread,
     session,
     selectOrderedEntities(session)
   )
+  const { settle } = pendingPrompts
+  useEffect(
+    () => settle(settledPromptIds(thread, opened)),
+    [settle, thread, opened]
+  )
+  const entities = withPendingPrompts(thread, opened, pendingPrompts.pending)
   const threads = (instance.threads ?? []).filter(isNonNullable)
   const subagents = threads.filter(
     (t) => t.kind === DevboxThreadKind.Subagent && t.parent?.id === thread.id
@@ -234,7 +260,6 @@ export function DevboxThreadPane({
     thread.availableCommands ??
     agent?.commands
 
-  const [prompt, promptState] = usePromptDevboxThreadMutation()
   const [cancel, cancelState] = useCancelDevboxPromptMutation()
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [setOption] = useSetDevboxThreadConfigOptionMutation()
@@ -336,79 +361,82 @@ export function DevboxThreadPane({
               </Button>
             )}
             <McpToolIndexContext value={mcpTools}>
-              <DevboxTranscript
-                entities={entities}
-                terminal={(id) => selectTerminalOutput(session, id)}
-                approvalFor={(id) => {
-                  const approval = inlineApprovals.get(id)
-                  if (approval)
-                    return <DevboxInlineApproval interaction={approval} />
-                  const question = questions.get(id)
-                  return question ? (
-                    <DevboxInteraction
-                      interaction={question}
-                      toolCall={toolCall(id) ?? question.toolCall}
-                    />
-                  ) : null
-                }}
-                subagents={subagents}
-                complete={!!session?.loaded && !session.hasMore}
-                running={
-                  thread.foregroundState === DevboxForegroundState.Running
-                }
-                renderSubagent={(s, spawner) => (
-                  <SubagentCard
-                    subagent={s}
-                    spawner={spawner}
-                    timeline={timeline}
-                    ended={ended}
-                    interactions={interactions}
-                    toolCall={toolCall}
-                    onOpen={() => openThread(s.id)}
-                  />
-                )}
-                empty={
-                  ended ? (
-                    <DevboxUnavailable
-                      title="Transcript unavailable"
-                      message="This instance has ended, so its transcript isn't available anymore."
-                    />
-                  ) : starting ? (
-                    <DevboxUnavailable
-                      title="Starting the session"
-                      message="Your prompt runs as soon as it's ready."
-                    />
-                  ) : session?.loaded || !sessionId ? (
-                    <DevboxUnavailable
-                      title="No messages yet"
-                      message="Send a prompt to start working with the agent."
-                    />
-                  ) : (
-                    <Flex
-                      direction="column"
-                      gap="medium"
-                    >
-                      <RectangleSkeleton $height="xlarge" />
-                      <RectangleSkeleton
-                        $height="xxxlarge"
-                        $width="70%"
+              <PendingPromptContext value={pendingPrompts.lookup}>
+                <DevboxTranscript
+                  entities={entities}
+                  terminal={(id) => selectTerminalOutput(session, id)}
+                  approvalFor={(id) => {
+                    const approval = inlineApprovals.get(id)
+                    if (approval)
+                      return <DevboxInlineApproval interaction={approval} />
+                    const question = questions.get(id)
+                    return question ? (
+                      <DevboxInteraction
+                        interaction={question}
+                        toolCall={toolCall(id) ?? question.toolCall}
                       />
-                      <RectangleSkeleton $height="xlarge" />
-                    </Flex>
-                  )
-                }
-                renderUnplaced={(placed) =>
-                  unplacedInteractions(placed).map((interaction) => (
-                    <DevboxInteraction
-                      key={interaction.id}
-                      interaction={interaction}
-                      toolCall={
-                        toolCall(interaction.toolCallId) ?? interaction.toolCall
-                      }
+                    ) : null
+                  }}
+                  subagents={subagents}
+                  complete={!!session?.loaded && !session.hasMore}
+                  running={
+                    thread.foregroundState === DevboxForegroundState.Running
+                  }
+                  renderSubagent={(s, spawner) => (
+                    <SubagentCard
+                      subagent={s}
+                      spawner={spawner}
+                      timeline={timeline}
+                      ended={ended}
+                      interactions={interactions}
+                      toolCall={toolCall}
+                      onOpen={() => openThread(s.id)}
                     />
-                  ))
-                }
-              />
+                  )}
+                  empty={
+                    ended ? (
+                      <DevboxUnavailable
+                        title="Transcript unavailable"
+                        message="This instance has ended, so its transcript isn't available anymore."
+                      />
+                    ) : starting ? (
+                      <DevboxUnavailable
+                        title="Starting the session"
+                        message="Your prompt runs as soon as it's ready."
+                      />
+                    ) : session?.loaded || !sessionId ? (
+                      <DevboxUnavailable
+                        title="No messages yet"
+                        message="Send a prompt to start working with the agent."
+                      />
+                    ) : (
+                      <Flex
+                        direction="column"
+                        gap="medium"
+                      >
+                        <RectangleSkeleton $height="xlarge" />
+                        <RectangleSkeleton
+                          $height="xxxlarge"
+                          $width="70%"
+                        />
+                        <RectangleSkeleton $height="xlarge" />
+                      </Flex>
+                    )
+                  }
+                  renderUnplaced={(placed) =>
+                    unplacedInteractions(placed).map((interaction) => (
+                      <DevboxInteraction
+                        key={interaction.id}
+                        interaction={interaction}
+                        toolCall={
+                          toolCall(interaction.toolCallId) ??
+                          interaction.toolCall
+                        }
+                      />
+                    ))
+                  }
+                />
+              </PendingPromptContext>
             </McpToolIndexContext>
           </ContentSC>
         </ScrollSC>
@@ -417,18 +445,9 @@ export function DevboxThreadPane({
         thread={thread}
         instance={instance}
       />
-      {promptState.error &&
-        (isInstanceStartingError(promptState.error) ? (
-          <Callout
-            severity="info"
-            title="The box is still starting"
-          >
-            Your message wasn&apos;t sent and is still in the composer. Send it
-            again once the box is running.
-          </Callout>
-        ) : (
-          <GqlError error={promptState.error} />
-        ))}
+      {thread.agentRunId && promptState.error && (
+        <GqlError error={promptState.error} />
+      )}
       {cancelState.error && <GqlError error={cancelState.error} />}
       {confirmCancel && thread.agentRunId && (
         <CancelDevboxRunDialog
@@ -520,16 +539,22 @@ export function DevboxThreadPane({
               }
               onSubmit={(text, attachments) => {
                 followBottom()
-                return prompt({
-                  variables: {
-                    id: thread.id,
-                    prompt: text || null,
-                    ...(attachments.length > 0 ? { attachments } : {}),
-                  },
-                }).then(
-                  ({ errors }) => !errors?.length,
-                  () => false
-                )
+                // The harness assigns its own turn ID, so a client prompt ID
+                // would never be echoed to settle an optimistic message.
+                if (thread.agentRunId)
+                  return prompt({
+                    variables: {
+                      id: thread.id,
+                      prompt: text || null,
+                      ...(attachments.length > 0 ? { attachments } : {}),
+                    },
+                  }).then(
+                    ({ errors }) => !errors?.length,
+                    () => false
+                  )
+                // the composer clears now; a send that fails is kept on its message to retry
+                pendingPrompts.submit(text, attachments)
+                return true
               }}
               onCancel={() =>
                 thread.agentRunId

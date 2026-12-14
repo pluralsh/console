@@ -326,7 +326,7 @@ defmodule Console.Devboxes.AgentRuns do
     end
   end
 
-  def user_prompt(id, prompt, %User{} = user, attachments) do
+  def user_prompt(id, prompt, %User{} = user, attachments, opts \\ []) do
     case run_for_thread(id) do
       %AgentRun{} = run ->
         with {:ok, _} <- allow(Threads.get_thread!(id), user, :prompt),
@@ -334,7 +334,7 @@ defmodule Console.Devboxes.AgentRuns do
              text = attachment_prompt(text, attachments),
              {:ok, _} <- Agents.create_prompt(text, run.id, user, attachments),
           do: {:ok, Threads.get_thread!(id)}
-      nil -> Threads.send_prompt(id, prompt, user, attachments)
+      nil -> Threads.send_prompt(id, prompt, user, attachments, opts)
     end
   end
 

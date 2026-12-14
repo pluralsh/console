@@ -1473,6 +1473,8 @@ defmodule Console.GraphQl.Deployments.Devbox do
       arg :content, list_of(:devbox_prompt_block_attributes)
       arg :attachments, list_of(:upload),
         description: "files to attach (at most 10, 24MB in total); they're written into the devbox and linked from the prompt, and images are also sent inline to agents that accept them"
+      arg :prompt_id, :string,
+        description: "a client-chosen id for the prompt; sending the same id again is a no-op, and the message it becomes carries it, so a client can match the two"
 
       resolve &Deployments.prompt_devbox_thread/2
     end
