@@ -50,6 +50,8 @@ defmodule Console.Devboxes.PullRequestsTest do
       insert(:agent_run, user: inst.user, runner_type: :devbox, devbox_instance_id: inst.id,
         devbox_instance_session_id: thread.id, followup: true, followup_pr_url: "https://github.com/pluralsh/console/pull/42")
 
+      reject(&PullRequests.spawn_job/1)
+      assert {:error, _} = PullRequests.create(inst.id, %{repository: "console"}, inst.user)
       assert {:error, reason} = PullRequests.managed_run(inst, thread, nil, :mcp)
       assert reason =~ "already has a pull request"
     end

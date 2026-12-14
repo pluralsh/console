@@ -844,7 +844,7 @@ func (d *Daemon) hydrate(req *devboxv1.InitializeRequest) {
 	status := StatusReady
 	d.writeGitAuth()
 	d.ws.ReconcileWorktrees(ctx, d.agents.KnowsThread)
-	if err := d.ws.Hydrate(ctx, req.GetRepositories()); err != nil {
+	if err := d.ws.Hydrate(ctx, req.GetInstanceId(), req.GetRepositories()); err != nil {
 		d.log.Error("hydration", "err", err)
 		status = StatusDegraded
 	}

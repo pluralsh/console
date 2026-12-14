@@ -82,6 +82,11 @@ defmodule Console.Deployments.Policies do
   def can?(%User{}, %WorkbenchJobActivity{}, :approve),
     do: {:error, "activity must be in needs approval status to be approved"}
 
+  # A terminal reprompt sets followup even before the first PR. Both devbox entry points
+  # check for an existing target in PullRequests.managed_run/4 after authorizing the owner.
+  def can?(%User{id: id}, %AgentRun{user_id: id, runner_type: :devbox, followup: true, followup_pr_url: nil,
+                                    devbox_instance_id: iid, devbox_instance_session_id: sid}, :pr)
+    when is_binary(iid) and is_binary(sid), do: :pass
   def can?(%User{}, %AgentRun{followup: true}, :pr),
     do: {:error, "follow up agent runs cannot create additional pull requests"}
   def can?(%Cluster{id: id}, %AgentRun{} = run, _) do

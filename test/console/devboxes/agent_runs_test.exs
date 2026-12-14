@@ -268,10 +268,18 @@ defmodule Console.Devboxes.AgentRunsTest do
 
     assert {:ok, _} = Agents.create_prompt("open a pull request", run.id, c.user)
     assert {:ok, %{followup: true, approved_at: nil}} = Agents.update_agent_run(%{status: :running}, run.id, c.cluster)
+    attrs = %{repository: "console", thread_id: thread.id}
+    assert {:error, reason} = PullRequests.create(inst.id, attrs, c.user)
+    assert reason =~ "must be approved"
     assert {:error, reason} = PullRequests.managed_run(inst, thread, nil, :mcp)
     assert reason =~ "must be approved"
     assert {:ok, _} = Agents.approve_agent_run(run.id, c.user)
+    assert {:error, _} = PullRequests.managed_run(inst, thread, insert(:user))
+    expect(PullRequests, :spawn_job, fn fun when is_function(fun, 0) -> {:ok, self()} end)
+    assert {:ok, %{status: :running}} = PullRequests.create(inst.id, attrs, c.user)
     assert_first_pr(run, inst, c.cluster)
+    assert {:error, reason} = PullRequests.create(inst.id, attrs, c.user)
+    assert reason =~ "already has a pull request"
     assert {:error, reason} = PullRequests.managed_run(inst, thread, nil, :mcp)
     assert reason =~ "already has a pull request"
   end
