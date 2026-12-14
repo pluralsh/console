@@ -66,9 +66,9 @@ jobs:
       env:
         IDENTITY_PROVIDER_ID: ${{ vars.OPENAI_IDENTITY_PROVIDER_ID }}
         SERVICE_ACCOUNT_ID: ${{ vars.OPENAI_SERVICE_ACCOUNT_ID }}
-        # must be exactly the audience on the OpenAI workload identity provider, which
-        # OpenAI sets (trailing period included); a mismatch fails as invalid_subject_token
-        AUDIENCE: ${{ vars.OPENAI_WIF_AUDIENCE || 'https://api.openai.com/v1.' }}
+        # must be exactly the audience on the OpenAI workload identity provider; a mismatch
+        # fails as invalid_subject_token
+        AUDIENCE: ${{ vars.OPENAI_WIF_AUDIENCE || 'https://api.openai.com/v1' }}
       run: |
         set -euo pipefail
         audience_param=$(jq -rn --arg a "$AUDIENCE" '$a | @uri')
