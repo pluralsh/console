@@ -1,6 +1,7 @@
 defmodule Console.AI.Vertex do
   @moduledoc """
-  Implements our basic llm behaviour against the OpenAI api
+  Vertex AI with default credentials, a service account key or direct workload
+  identity federation using a projected JWT at /var/run/secrets/gcp/token.
   """
   @behaviour Console.AI.Provider
   import Console.AI.Provider.Base
@@ -10,6 +11,14 @@ defmodule Console.AI.Vertex do
   defstruct [:service_account_json, :model, :tool_model, :embedding_model, :project, :location, :endpoint, :stream, :proxy]
 
   @type t :: %__MODULE__{}
+
+  @workload_audience ~r|\A//iam\.googleapis\.com/projects/\d+/locations/global/workloadIdentityPools/[^/\s]+/providers/[^/\s]+\z|
+  @token_file "/var/run/secrets/gcp/token"
+  @wif_fields ~w(type token_url audience subject_token_type credential_source universe_domain)
+  @file_sources [
+    %{"file" => @token_file},
+    %{"file" => @token_file, "format" => %{"type" => "text"}}
+  ]
 
   def defaults(), do: Console.AI.Provider.model_defaults(:vertex)
 
@@ -74,14 +83,39 @@ defmodule Console.AI.Vertex do
 
   def tools?(), do: true
 
-  defp client(%__MODULE__{service_account_json: json}) when is_binary(json) do
-    with {:ok, json} <- Jason.decode(json),
-      do: GothManager.fetch(source: {:service_account, json})
+  @doc false
+  def goth_options(nil), do: {:ok, []}
+  def goth_options(json) when is_binary(json) do
+    with {:ok, credentials} <- Jason.decode(json),
+         {:ok, source} <- source(credentials) do
+      {:ok, [source: source]}
+    else
+      _ -> {:error, "invalid or unsupported Vertex credentials"}
+    end
   end
-  defp client(_), do: GothManager.fetch([])
+
+  # Goth reads the configured file and posts its contents to the token URL.
+  # Only allow the projected token and direct exchange with Google STS.
+  defp source(%{
+    "type" => "external_account",
+    "token_url" => "https://sts.googleapis.com/v1/token",
+    "subject_token_type" => "urn:ietf:params:oauth:token-type:jwt",
+    "audience" => audience,
+    "credential_source" => source
+  } = creds) when source in @file_sources and is_binary(audience) and not is_map_key(creds, "service_account_impersonation_url") do
+    with true <- Regex.match?(@workload_audience, audience),
+      do: {:ok, {:workload_identity, Map.take(creds, @wif_fields)}}
+  end
+  defp source(%{"private_key" => key, "client_email" => email} = creds)
+       when is_binary(key) and key != "" and is_binary(email) and email != "" do
+    with "service_account" <- Map.get(creds, "type", "service_account"),
+      do: {:ok, {:service_account, creds}}
+  end
+  defp source(_), do: :error
 
   defp provider_options(%__MODULE__{project: p, location: l} = vertex) do
-    with {:ok, %{token: token}} <- client(vertex) do
+    with {:ok, opts} <- goth_options(vertex.service_account_json),
+         {:ok, %{token: token}} <- GothManager.fetch(opts) do
       {:ok, [project_id: p, region: l, access_token: token] ++ http_options(vertex)}
     end
   end
