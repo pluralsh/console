@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/gorilla/mux"
+	"github.com/spf13/pflag"
 	"k8s.io/klog/v2"
 
 	"github.com/pluralsh/console/go/ai-proxy/api"
@@ -79,8 +80,15 @@ func SetupProviderServer(handlers map[string]http.HandlerFunc) (*httptest.Server
 		}
 	}))
 
-	l, err := net.Listen("tcp", args.ProviderHost())
+	// Wherever it lands, so test packages running in parallel never fight over a port.  The proxies under test are
+	// pointed at it through the provider host, which is why this has to run before SetupServer.
+	l, err := net.Listen("tcp", "localhost:0")
 	if err != nil {
+		return nil, err
+	}
+	// spelled as the hosts these tests have always used, which is the form the proxies take a local provider in
+	if err := pflag.Set("provider-host", fmt.Sprintf("localhost:%d", l.Addr().(*net.TCPAddr).Port)); err != nil {
+		_ = l.Close()
 		return nil, err
 	}
 
