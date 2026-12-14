@@ -3,6 +3,7 @@
 Mimic.copy(Console.Commands.Plural)
 Mimic.copy(Console.Commands.Command)
 Mimic.copy(Console.Plural.Repositories)
+Mimic.copy(Console.JWT.Keys.Store)
 Mimic.copy(Console.Plural.Incidents)
 Mimic.copy(Console.Plural.Manifest)
 Mimic.copy(Console.Plural.Context)

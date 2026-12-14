@@ -1,6 +1,7 @@
 defmodule Console.JWT.KeysTest do
   # the keys are cached once per node, and rotation changes what every test would be told, so these run alone
   use Console.DataCase, async: false
+  use Mimic
   alias Console.JWT.Keys
   alias Console.Schema.JwtSigningKey
 
@@ -182,6 +183,116 @@ defmodule Console.JWT.KeysTest do
       {:ok, new_token, _} = Console.Guardian.encode_and_sign(user)
       assert header(new_token)["kid"] == fresh.kid
       assert {:ok, _} = Console.Guardian.decode_and_verify(new_token)
+    end
+  end
+
+  describe "the cache" do
+    setup do
+      prior = Application.get_env(:console, :jwt_keys_cache_ttl)
+      on_exit(fn -> Application.put_env(:console, :jwt_keys_cache_ttl, prior) end)
+      :ok
+    end
+
+    defp eventually(fun, left \\ 2_000) do
+      cond do
+        fun.() -> true
+        left <= 0 -> false
+        true ->
+          Process.sleep(10)
+          eventually(fun, left - 10)
+      end
+    end
+
+    defp concurrently(n, fun) do
+      1..n
+      |> Enum.map(fn _ -> Task.async(fun) end)
+      |> Task.await_many(10_000)
+    end
+
+    test "callers which find nothing cached read it once between them" do
+      before = Keys.reloads()
+
+      results = concurrently(40, fn -> Keys.signing_jwk() end)
+
+      assert Enum.all?(results, &match?({:ok, %JOSE.JWK{}}, &1))
+      assert Keys.reloads() - before == 1
+    end
+
+    test "stale keys are served at once, and read again in the background, once", %{user: user} do
+      Application.put_env(:console, :jwt_keys_cache_ttl, 50)
+      {:ok, _, _} = Console.Guardian.encode_and_sign(user)
+      [first] = Keys.cached_kids()
+
+      # a key published since, which only a read picks up
+      {:ok, next} = Repo.insert(JwtSigningKey.changeset(%JwtSigningKey{}, Map.merge(JwtSigningKey.generate(), %{state: :pending})))
+      Process.sleep(60)
+      before = Keys.reloads()
+
+      results = concurrently(40, fn -> Keys.signing_jwk() end)
+
+      assert Enum.all?(results, &match?({:ok, %JOSE.JWK{}}, &1)), "served from what was cached"
+      assert eventually(fn -> next.kid in Keys.cached_kids() end), "and read again behind them"
+      assert Keys.reloads() - before == 1
+      assert first in Keys.cached_kids()
+    end
+
+    test "a read which changes nothing leaves the cache as it was", %{user: user} do
+      {:ok, _, _} = Console.Guardian.encode_and_sign(user)
+      cached = :persistent_term.get({Keys, :keys})
+
+      Application.put_env(:console, :jwt_keys_cache_ttl, 1)
+      Process.sleep(5)
+      before = Keys.reloads()
+      {:ok, _} = Keys.signing_jwk()
+      assert eventually(fn -> Keys.reloads() > before end)
+
+      assert :erts_debug.same(cached, :persistent_term.get({Keys, :keys})), "not written again, which is a global gc"
+    end
+  end
+
+  describe "when the keys can't be read" do
+    setup :set_mimic_global
+
+    setup do
+      prior = Application.get_env(:console, :jwt_keys_cache_ttl)
+      on_exit(fn -> Application.put_env(:console, :jwt_keys_cache_ttl, prior) end)
+      :ok
+    end
+
+    test "the node keeps signing and verifying with the keys it has", %{user: user} do
+      {:ok, token, _} = Console.Guardian.encode_and_sign(user)
+
+      Application.put_env(:console, :jwt_keys_cache_ttl, 1)
+      stub(Keys.Store, :published_with_active, fn -> raise DBConnection.ConnectionError, "the database is down" end)
+      Process.sleep(5)
+      before = Keys.reloads()
+
+      assert {:ok, _} = Console.Guardian.decode_and_verify(token)
+      assert {:ok, again, _} = Console.Guardian.encode_and_sign(user)
+      assert {:ok, _} = Console.Guardian.decode_and_verify(again)
+
+      # it did try, and failing kept what it had, without trying on every request
+      Process.sleep(50)
+      assert Keys.reloads() - before == 1
+      for _ <- 1..20, do: assert({:ok, _} = Keys.signing_jwk())
+      assert Keys.reloads() - before == 1
+    end
+
+    test "a jwt naming a key the node doesn't have is refused, not an error", %{user: user} do
+      {:ok, token, _} = Console.Guardian.encode_and_sign(user)
+      stub(Keys.Store, :published_with_active, fn -> raise DBConnection.ConnectionError, "the database is down" end)
+      Process.sleep(10)
+
+      assert {:error, :unknown_kid} = Keys.verifying_jwk("never-published")
+      assert {:ok, _} = Console.Guardian.decode_and_verify(token)
+    end
+
+    test "with nothing read yet, signing fails rather than crashing" do
+      Keys.invalidate()
+      stub(Keys.Store, :published_with_active, fn -> raise DBConnection.ConnectionError, "the database is down" end)
+
+      assert {:error, :no_signing_key} = Keys.signing_jwk()
+      assert {:error, _} = Console.Guardian.encode_and_sign(insert(:user))
     end
   end
 end

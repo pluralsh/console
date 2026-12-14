@@ -18,9 +18,10 @@ defmodule Console.JWT.Keys do
   seconds, so a key published on one node is picked up by the rest without anything to restart.  Tokens signed with the
   console's old HMAC secret are still accepted while that secret is set, see `legacy_secret/0`.
   """
-  import Ecto.Query, only: [from: 2]
+  import Bitwise, only: [<<<: 2]
   require Logger
   alias Console.Repo
+  alias Console.JWT.Keys.Store
   alias Console.Schema.JwtSigningKey
 
   @rotate_after 7 * 24 * 60 * 60
@@ -30,7 +31,11 @@ defmodule Console.JWT.Keys do
   @skew 10 * 60
   @reload_interval 5_000
   @cache_key {__MODULE__, :keys}
+  @clock_key {__MODULE__, :clock}
   @lock 7_464_201_001
+
+  @doc false
+  def lock(), do: @lock
 
   @type error :: {:error, term}
 
@@ -41,23 +46,16 @@ defmodule Console.JWT.Keys do
   def signing_jwk() do
     case state() do
       %{signing: %JOSE.JWK{} = jwk} -> {:ok, jwk}
-      _ -> reload() |> signing()
+      _ -> {:error, :no_signing_key}
     end
   end
-
-  defp signing(%{signing: %JOSE.JWK{} = jwk}), do: {:ok, jwk}
-  defp signing(_), do: {:error, :no_signing_key}
 
   @doc "The public key a `kid` names, reloading the keys once if this node hasn't seen it"
   @spec verifying_jwk(binary) :: {:ok, JOSE.JWK.t} | error
   def verifying_jwk(kid) when is_binary(kid) do
     with :error <- fetch_verifying(state(), kid),
-         true <- reloadable?(),
-         :error <- fetch_verifying(reload(), kid) do
+         :error <- fetch_verifying(reload_for_unknown(), kid) do
       {:error, :unknown_kid}
-    else
-      {:ok, _} = ok -> ok
-      _ -> {:error, :unknown_kid}
     end
   end
   def verifying_jwk(_), do: {:error, :unknown_kid}
@@ -70,14 +68,7 @@ defmodule Console.JWT.Keys do
   def jwks() do
     # there is always a key to publish, even before anything has been signed
     _ = state()
-
-    keys =
-      JwtSigningKey.published()
-      |> JwtSigningKey.ordered()
-      |> Repo.all()
-      |> Enum.map(& &1.public_jwk)
-
-    %{"keys" => keys}
+    %{"keys" => Enum.map(Store.published(), & &1.public_jwk)}
   end
 
   @doc """
@@ -95,75 +86,208 @@ defmodule Console.JWT.Keys do
   end
 
   # -- the cache ----------------------------------------------------------------------------------------------------
+  #
+  # The keys are held in `:persistent_term`, which costs nothing to read and a global garbage collection to write, so it
+  # is only written when the keys have actually changed.  The bookkeeping, when they were last read and whether a read is
+  # in flight, is in an `:atomics` array beside them, which is cheap to change:
+  #
+  #   * fresh: served as they are;
+  #   * stale: served as they are, and one process reads them again in the background, so a slow or unreachable database
+  #     never holds a request up, and the node keeps using the keys it has until a read succeeds;
+  #   * not read yet: read by one caller, which every other waits on, rather than all of them reading at once.
 
-  defp state() do
-    case :persistent_term.get(@cache_key, nil) do
-      %{loaded_at: at} = state -> if fresh?(at), do: state, else: reload()
-      _ -> reload()
-    end
-  end
-
-  defp fresh?(at), do: cache_ttl() == :infinity or now_ms() - at < cache_ttl()
+  @loading 1
+  @attempted_at 2
+  @loaded_at 3
+  @loading_since 4
+  @reloads 5
+  @never -(1 <<< 62)
+  # a read in flight for longer than this is taken to have died, and another may start
+  @stuck_after 30_000
+  @cold_wait 5_000
+  @cold_poll 20
 
   @doc "How long a node keeps the keys before reading them again, in milliseconds"
   @spec cache_ttl() :: pos_integer | :infinity
   def cache_ttl(), do: Application.get_env(:console, :jwt_keys_cache_ttl, :timer.seconds(30))
 
-  # a flood of tokens naming keys which don't exist mustn't become a flood of queries
-  defp reloadable?() do
-    case :persistent_term.get(@cache_key, nil) do
-      %{loaded_at: at} -> now_ms() - at >= @reload_interval
-      _ -> true
-    end
-  end
-
   @doc "Forgets what this node knows, so the next use reads the keys again"
   @spec invalidate() :: :ok
   def invalidate() do
     :persistent_term.erase(@cache_key)
+    %{ref: ref} = clock()
+    :atomics.put(ref, @loaded_at, @never)
+    :atomics.put(ref, @attempted_at, @never)
     :ok
   end
 
-  defp reload() do
-    keys = load_published()
+  @doc false
+  # how many times this node has read the keys, for tests
+  def reloads(), do: :atomics.get(clock().ref, @reloads)
 
-    keys =
-      case Enum.any?(keys, & &1.state == :active) do
-        true -> keys
-        false -> ensure_active() |> then(fn _ -> load_published() end)
+  @doc false
+  # the kids this node holds right now, without reading anything, for tests
+  def cached_kids() do
+    case :persistent_term.get(@cache_key, nil) do
+      %{verifying: keys} -> Map.keys(keys)
+      _ -> []
+    end
+  end
+
+  defp state() do
+    case :persistent_term.get(@cache_key, nil) do
+      nil -> load_cold()
+      state ->
+        if stale?(), do: refresh_in_background()
+        state
+    end
+  end
+
+  defp stale?() do
+    case cache_ttl() do
+      :infinity -> false
+      ttl -> now() - :atomics.get(clock().ref, @loaded_at) >= ttl
+    end
+  end
+
+  # nothing to serve yet: one caller reads, the rest wait for it
+  defp load_cold() do
+    case acquire() do
+      true ->
+        try do
+          read() |> current()
+        after
+          release()
+        end
+      false -> await_cold(@cold_wait)
+    end
+  end
+
+  defp await_cold(left) when left <= 0, do: read() |> current()
+  defp await_cold(left) do
+    case :persistent_term.get(@cache_key, nil) do
+      nil ->
+        Process.sleep(@cold_poll)
+        await_cold(left - @cold_poll)
+      state -> state
+    end
+  end
+
+  # the keys a node has are served while it reads them again, by one process at a time, and after a read which failed,
+  # no more often than it can be retried
+  defp refresh_in_background() do
+    if (last_read_succeeded?() or retry_allowed?()) and acquire() do
+      Task.start(fn ->
+        try do
+          read()
+        after
+          release()
+        end
+      end)
+    end
+  end
+
+  # a jwt naming a key this node doesn't have: one read, at most every few seconds, so a flood of tokens naming keys
+  # which don't exist isn't a flood of queries
+  defp reload_for_unknown() do
+    if retry_allowed?() and acquire() do
+      try do
+        read()
+      after
+        release()
+      end
+    end
+
+    current(:ok)
+  end
+
+  defp current(_), do: :persistent_term.get(@cache_key, nil) || %{}
+
+  defp retry_allowed?(), do: now() - :atomics.get(clock().ref, @attempted_at) >= @reload_interval
+
+  defp last_read_succeeded?() do
+    %{ref: ref} = clock()
+    :atomics.get(ref, @loaded_at) >= :atomics.get(ref, @attempted_at)
+  end
+
+  defp acquire() do
+    %{ref: ref} = clock()
+
+    case :atomics.compare_exchange(ref, @loading, 0, 1) do
+      :ok ->
+        :atomics.put(ref, @loading_since, now())
+        true
+      _ ->
+        # whoever took it died without letting go
+        if now() - :atomics.get(ref, @loading_since) > @stuck_after do
+          :atomics.put(ref, @loading_since, now())
+          true
+        else
+          false
+        end
+    end
+  end
+
+  defp release(), do: :atomics.put(clock().ref, @loading, 0)
+
+  # reads the keys, and writes them to the cache only if they've changed.  A failure leaves the cache as it was, and is
+  # retried no sooner than `@reload_interval`.
+  defp read() do
+    %{ref: ref} = clock()
+    :atomics.put(ref, @attempted_at, now())
+    :atomics.add(ref, @reloads, 1)
+
+    try do
+      state = build(Store.published_with_active())
+
+      case :persistent_term.get(@cache_key, nil) do
+        %{fingerprint: fingerprint} when fingerprint == state.fingerprint -> :ok
+        _ -> :persistent_term.put(@cache_key, state)
       end
 
+      :atomics.put(ref, @loaded_at, now())
+      :ok
+    rescue
+      e ->
+        Logger.error("could not read the jwt signing keys, keeping the ones this node has: #{Exception.message(e)}")
+        {:error, e}
+    catch
+      :exit, reason ->
+        Logger.error("could not read the jwt signing keys, keeping the ones this node has: #{inspect(reason)}")
+        {:error, reason}
+    end
+  end
+
+  defp build(keys) do
     active =
       keys
       |> Enum.filter(& &1.state == :active)
       |> Enum.sort_by(&(&1.activated_at || &1.inserted_at), {:desc, DateTime})
       |> List.first()
 
-    state = %{
-      loaded_at: now_ms(),
+    %{
+      fingerprint: {active && active.kid, keys |> Enum.map(& &1.kid) |> Enum.sort()},
       signing: active && JwtSigningKey.private(active),
       verifying: Map.new(keys, &{&1.kid, JwtSigningKey.public(&1)})
     }
-
-    :persistent_term.put(@cache_key, state)
-    state
   end
 
-  defp load_published(), do: JwtSigningKey.published() |> Repo.all()
-
-  defp now_ms(), do: System.monotonic_time(:millisecond)
-
-  # the first key, made once however many nodes boot together
-  defp ensure_active() do
-    Repo.transaction(fn ->
-      Repo.query!("SELECT pg_advisory_xact_lock($1)", [@lock])
-
-      case Repo.one(from(k in JwtSigningKey, where: k.state == ^:active, limit: 1)) do
-        %JwtSigningKey{} = key -> key
-        nil -> create(:active) |> unwrap!()
-      end
-    end)
+  # the array the cache keeps its bookkeeping in, made once per node.  Times are milliseconds since it was, so they are
+  # never negative, whatever the monotonic clock's origin
+  defp clock() do
+    case :persistent_term.get(@clock_key, nil) do
+      %{ref: _} = clock -> clock
+      nil ->
+        ref = :atomics.new(5, signed: true)
+        :atomics.put(ref, @attempted_at, @never)
+        :atomics.put(ref, @loaded_at, @never)
+        clock = %{ref: ref, base: System.monotonic_time(:millisecond)}
+        :persistent_term.put(@clock_key, clock)
+        clock
+    end
   end
+
+  defp now(), do: System.monotonic_time(:millisecond) - clock().base
 
   # -- rotating -----------------------------------------------------------------------------------------------------
 
@@ -271,7 +395,9 @@ defmodule Console.JWT.Keys do
     |> Repo.update()
   end
 
-  defp create(state) do
+  @doc false
+  # a new key, for `Console.JWT.Keys.Store` too
+  def create(state) do
     now = DateTime.utc_now()
 
     %JwtSigningKey{}
