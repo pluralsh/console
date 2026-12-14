@@ -65,6 +65,10 @@ export {
   DiffMethod,
   type DiffViewerProps,
 } from './components/DiffViewer'
+export {
+  getDiffViewerColors,
+  type DiffViewerColors,
+} from './components/diffViewerColors'
 export { default as Divider } from './components/Divider'
 export { default as EmptyState } from './components/EmptyState'
 export { default as Flex } from './components/Flex'

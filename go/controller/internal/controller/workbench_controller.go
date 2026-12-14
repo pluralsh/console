@@ -345,7 +345,7 @@ func (in *WorkbenchReconciler) handleAgentRuntime(ctx context.Context, workbench
 }
 
 func (in *WorkbenchReconciler) handleWorkbenchTools(ctx context.Context, workbench *v1alpha1.Workbench) ([]string, *ctrl.Result, error) {
-	if len(workbench.Spec.ToolRefs) == 0 {
+	if workbench.Spec.ToolRefs == nil {
 		return nil, nil, nil
 	}
 
