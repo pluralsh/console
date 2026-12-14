@@ -66,13 +66,20 @@ jobs:
       env:
         IDENTITY_PROVIDER_ID: ${{ vars.OPENAI_IDENTITY_PROVIDER_ID }}
         SERVICE_ACCOUNT_ID: ${{ vars.OPENAI_SERVICE_ACCOUNT_ID }}
-        AUDIENCE: ${{ vars.OPENAI_WIF_AUDIENCE || 'https://api.openai.com/v1' }}
+        # must be exactly the audience on the OpenAI workload identity provider, which
+        # OpenAI sets (trailing period included); a mismatch fails as invalid_subject_token
+        AUDIENCE: ${{ vars.OPENAI_WIF_AUDIENCE || 'https://api.openai.com/v1.' }}
       run: |
         set -euo pipefail
         audience_param=$(jq -rn --arg a "$AUDIENCE" '$a | @uri')
         oidc_token=$(curl -sSf -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
           "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${audience_param}" | jq -r '.value')
         echo "::add-mask::${oidc_token}"
+
+        # the claims OpenAI matches against the provider and mapping (never the token itself),
+        # so a rejected exchange shows which one is off
+        claims=$(echo "$oidc_token" | cut -d. -f2 | tr '_-' '/+' | awk '{ while (length($0) % 4) $0 = $0 "="; print }' | base64 -d)
+        echo "OIDC claims: $(echo "$claims" | jq -c '{iss, aud, sub, repository, ref, workflow_ref, job_workflow_ref}')"
 
         if ! response=$(curl -sS --fail-with-body https://auth.openai.com/oauth/token \
           --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
