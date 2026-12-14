@@ -223,22 +223,12 @@ defmodule Console.Services.Users do
 
   def bootstrap_user_impl(%{"email" => email} = attrs) when is_binary(email) do
     email = sanitize_email(email)
-    attrs = token_attrs(attrs)
-            |> clean_profile()
-            |> Map.put("email", email)
 
-    groups = group_attrs(attrs)
-
-    start_transaction()
-    |> add_operation(:user, fn _ ->
-      case get_user_by_email(email) do
-        %User{} = u -> User.changeset(u, attrs) |> Repo.update()
-        _ -> create_user(attrs)
-      end
-    end)
-    |> hydrate_groups(groups)
-    |> add_refresh_token()
-    |> execute(extract: :hydrated)
+    # an identity provider vouching for the console's own user, or a lookalike of it, doesn't sign anyone in as it
+    case String.downcase(email) do
+      @console_email -> {:error, "the console's own user can't sign in"}
+      _ -> do_bootstrap_user(email, attrs)
+    end
   end
 
   def bootstrap_user_impl(%{"emails" => [email | _]} = attrs) do
@@ -257,6 +247,25 @@ defmodule Console.Services.Users do
   end
 
   def bootstrap_user_impl(_), do: {:error, "Failed to bootstrap user, email and sub claims are required in OIDC id token"}
+
+  defp do_bootstrap_user(email, attrs) do
+    attrs = token_attrs(attrs)
+            |> clean_profile()
+            |> Map.put("email", email)
+
+    groups = group_attrs(attrs)
+
+    start_transaction()
+    |> add_operation(:user, fn _ ->
+      case get_user_by_email(email) do
+        %User{} = u -> User.changeset(u, attrs) |> Repo.update()
+        _ -> create_user(attrs)
+      end
+    end)
+    |> hydrate_groups(groups)
+    |> add_refresh_token()
+    |> execute(extract: :hydrated)
+  end
 
   defp to_email(sub) do
     sub
@@ -369,10 +378,16 @@ defmodule Console.Services.Users do
   """
   @spec create_api_access_token(map, User.t) :: token_resp
   def create_api_access_token(args, %User{} = user) do
-    with :ok <- static_tokens_allowed(),
+    with :ok <- not_the_console(user),
+         :ok <- static_tokens_allowed(),
          :ok <- unscoped_token_allowed(args),
       do: create_access_token(args, user)
   end
+
+  # the console's own user is only ever the console, reaching clusters with jwts it mints for itself (see
+  # Console.Guardian.internal_claim/0), never something anyone holds a credential for
+  defp not_the_console(%User{email: @console_email}), do: {:error, "access tokens can't be created for the console's own user"}
+  defp not_the_console(_), do: :ok
 
   @doc "Errors when the security deployment settings prohibit api callers from creating static access tokens"
   @spec static_tokens_allowed() :: :ok | error
@@ -788,6 +803,8 @@ defmodule Console.Services.Users do
   defp read_timestamp(:build), do: :build_timestamp
   defp read_timestamp(_), do: :read_timestamp
 
+  # the console's own user never signs in, whatever password it was ever given
+  defp validate_password(%User{email: @console_email}, _), do: {:error, :invalid_password}
   defp validate_password(%User{deleted_at: nil} = user, pwd) do
     case Argon2.verify_pass(pwd, user.password_hash) do
       true -> {:ok, user}
