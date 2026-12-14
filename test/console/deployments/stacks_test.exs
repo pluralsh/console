@@ -1945,13 +1945,14 @@ defmodule Console.Deployments.StacksSyncTest do
       assert actor.id == user.id
     end
 
-    test "tokens are short lived, they're renewed for as long as the run lasts" do
+    test "tokens last as long as a run can, since its tools are handed them once" do
       run  = insert(:stack_run, actor: insert(:user))
 
       {:ok, %{token: token}} = Stacks.plural_creds(run)
 
+      # the deployment operator ends a stack run job after 12 hours, and no sooner than that may the token stop working
       %{"exp" => exp, "iat" => iat} = Console.Guardian.peek(token).claims
-      assert exp - iat <= 30 * 60
+      assert exp - iat == 12 * 60 * 60
     end
 
     test "tokens cannot validate if the stack run has completed" do

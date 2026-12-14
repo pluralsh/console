@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"time"
 
 	"k8s.io/klog/v2"
 
@@ -33,7 +32,7 @@ func main() {
 		helpers.FetchWithTokenSource(run),
 		helpers.FetchToDir(args.WorkingDir()),
 	)
-	proxy := startProxyOrDie(consoleClient, run)
+	proxy := startProxyOrDie(run)
 	ctx := signals.NewCancelableContext(
 		signals.SetupSignalHandler(signals.ExitCodeTerminated),
 		signals.NewConsoleSignal(consoleClient, args.StackRunID(), cancellationSocket(run)),
@@ -43,8 +42,9 @@ func main() {
 		controller.WithStackRun(args.StackRunID()),
 		controller.WithConsoleClient(consoleClient),
 		controller.WithProxy(proxy),
+		// the state backend's credential, which the proxy replaces with the run's current token
 		controller.WithConsoleToken(federation.Placeholder),
-		controller.WithConsoleURL(proxy.Rewrite(args.ConsoleUrl())),
+		controller.WithConsoleURL(args.ConsoleUrl()),
 		controller.WithFetchClient(fetchClient),
 		controller.WithWorkingDir(args.WorkingDir()),
 		controller.WithSinkOptions(
@@ -102,25 +102,11 @@ func handleFatalError(err error) {
 	os.Exit(signals.ExitCodeOther.Int())
 }
 
-// actorTokenTTL is how often the token the run's steps act with is fetched again, it is valid for much longer than that.
-const actorTokenTTL = 10 * time.Minute
-
-// startProxyOrDie starts the loopback proxy the run's tools reach the console through.  Their credentials are static for
-// the whole run, but the tokens a run holds are short lived, so the proxy supplies them: the run's own token for its
-// terraform state, and the token of the user the run acts as for everything its steps do.
-func startProxyOrDie(consoleClient client.Client, run federation.TokenSource) *federation.Proxy {
-	actor := federation.NewCachedSource(actorTokenTTL, func(context.Context) (string, error) {
-		stackRun, err := consoleClient.GetStackRunBase(args.StackRunID())
-		if err != nil {
-			return "", err
-		}
-		if stackRun.ConsoleToken == "" {
-			return "", fmt.Errorf("stack run has no actor to act as")
-		}
-		return stackRun.ConsoleToken, nil
-	})
-
-	proxy, err := federation.NewProxy(args.ConsoleUrl(), run, actor)
+// startProxyOrDie starts the loopback proxy the run's terraform state backend reaches the console through.  The backend's
+// credential is static for the whole run, but the run's own token is short lived, so the proxy supplies it, see
+// StackRun.UseProxyForState.  Nothing else is pointed at it.
+func startProxyOrDie(run federation.TokenSource) *federation.Proxy {
+	proxy, err := federation.NewProxy(args.ConsoleUrl(), run, nil)
 	if err == nil {
 		err = proxy.Start(context.Background())
 	}

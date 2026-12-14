@@ -83,8 +83,19 @@ defmodule Console.FederationScopingTest do
       assert {:ok, %{data: %{"stackRun" => %{"pluralCreds" => %{"token" => token}}}} = res} =
                gql("query($id: ID!) { stackRun(id: $id) { pluralCreds { token url } } }", p, %{"id" => run.id})
       refute res[:errors]
-      assert {:ok, actor, _} = Console.Guardian.resource_from_token(token)
+      assert {:ok, actor, claims} = Console.Guardian.resource_from_token(token)
       assert actor.id == user.id
+
+      # the run's tools are handed it once, so it lasts as long as the operator lets a run, and the url is the console's
+      # own, which the terraform provider passes on to the operators of the clusters it creates
+      assert claims["exp"] - claims["iat"] >= 12 * 60 * 60
+      %{"url" => url} = res.data["stackRun"]["pluralCreds"]
+      assert url == Console.graphql_endpoint()
+      refute url =~ "127.0.0.1"
+
+      # and it stops being accepted as soon as the run is over
+      {:ok, _} = run |> Ecto.Changeset.change(status: :successful) |> Console.Repo.update()
+      assert {:error, _} = Console.Guardian.resource_from_token(token)
     end
 
     test "fail closed on fields nobody scoped for them", %{principal: p} do

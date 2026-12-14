@@ -26,8 +26,9 @@ defmodule Console.JWT.Keys do
 
   @rotate_after 7 * 24 * 60 * 60
   @publish_ahead 24 * 60 * 60
-  # the longest jwt the console mints, an agent run's, plus clock skew between nodes
-  @max_token_ttl 4 * 60 * 60
+  # the longest jwt the console mints, a stack run's credentials (Console.Deployments.Stacks.plural_creds/1), which the key
+  # that signed it has to stay published for
+  @max_token_ttl 12 * 60 * 60
   @skew 10 * 60
   @reload_interval 5_000
   @cache_key {__MODULE__, :keys}

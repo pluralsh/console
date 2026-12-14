@@ -15,7 +15,6 @@ import (
 	"github.com/pluralsh/console/go/polly/algorithms"
 	"k8s.io/klog/v2"
 
-	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/environment"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/exec"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/security"
@@ -290,7 +289,7 @@ func (in *stackRunController) init() (Controller, error) {
 		klog.V(log.LogLevelInfo).InfoS("found stack run", "id", stackRun.ID, "status", stackRun.Status, "type", stackRun.Type)
 		in.stackRun = stackRun
 		if in.proxy != nil {
-			in.stackRun.UseProxy(in.proxy, federation.Placeholder)
+			in.stackRun.UseProxyForState(in.proxy)
 		}
 	}
 

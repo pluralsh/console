@@ -118,21 +118,15 @@ type Endpoint interface {
 	Rewrite(rawURL string) string
 }
 
-// UseProxy points the run's tools at a proxy which supplies their credentials, in place of the tokens they were given,
-// which are short lived and renewed by the proxy.  Everything the tools were told about the console is rewritten.
-func (in *StackRun) UseProxy(proxy Endpoint, placeholder string) {
-	in.ConsoleToken = placeholder
-	in.ConsoleURL = proxy.Rewrite(in.ConsoleURL)
-
-	if in.Creds != nil {
-		creds := *in.Creds
-		creds.Token = lo.ToPtr(placeholder)
-		if creds.URL != nil {
-			creds.URL = lo.ToPtr(proxy.Rewrite(*creds.URL))
-		}
-		in.Creds = &creds
-	}
-
+// UseProxyForState points the run's terraform state backend at a proxy which supplies its credential.  The backend is
+// configured once for the whole run, and authenticates as the run, whose token is short lived, so the proxy renews it
+// underneath.
+//
+// Only the state backend.  The tools the run executes, the plural terraform provider for one, are given the console's
+// real url and the token of the user the run acts as (see FromStackRunBaseFragment), which lasts as long as the run.
+// They pass that url on: the provider installs the deployment operator of a cluster it creates with it, so it can't be
+// one only this pod can reach.
+func (in *StackRun) UseProxyForState(proxy Endpoint) {
 	if in.StateUrls != nil && in.StateUrls.Terraform != nil {
 		urls := *in.StateUrls.Terraform
 		urls.Address = rewritePtr(proxy, urls.Address)
