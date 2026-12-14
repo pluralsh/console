@@ -132,7 +132,7 @@ var _ = Describe("Workbench Cron Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("CreateWorkbenchCron", mock.Anything, workbenchID, mock.Anything).Return(test.workbenchCronFragment, nil)
 
 			reconciler := &controller.WorkbenchCronReconciler{
@@ -173,7 +173,7 @@ var _ = Describe("Workbench Cron Controller", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsWorkbenchCronExists", mock.Anything, id).Return(true, nil)
 			fakeConsoleClient.On("DeleteWorkbenchCron", mock.Anything, id).Return(nil)
 

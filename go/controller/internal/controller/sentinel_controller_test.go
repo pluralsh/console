@@ -184,7 +184,7 @@ var _ = Describe("Sentinel Controller", Ordered, func() {
 		//	}
 		//
 		//	fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-		//	fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+		//	fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 		//	fakeConsoleClient.On("CreateSentinel", mock.Anything, mock.Anything).Return(test.fragment, nil)
 		//
 		//	nr := &controller.SentinelReconciler{
@@ -334,7 +334,7 @@ var _ = Describe("Sentinel Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetSentinelByName", mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, integrationTestName))
 			fakeConsoleClient.On("CreateSentinel", mock.Anything, mock.Anything).Return(test.fragment, nil)
 
@@ -374,7 +374,7 @@ var _ = Describe("Sentinel Controller", Ordered, func() {
 			Expect(common.MaybeCreate(k8sClient, resource, nil)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetSentinelByName", mock.Anything, adoptName).Return(&gqlclient.SentinelFragment{ID: "adopted-id"}, nil)
 			fakeConsoleClient.On("UpdateSentinel", mock.Anything, "adopted-id", mock.Anything).Return(&gqlclient.SentinelFragment{ID: "adopted-id"}, nil)
 

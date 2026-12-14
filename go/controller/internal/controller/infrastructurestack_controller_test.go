@@ -396,7 +396,7 @@ var _ = Describe("Infrastructure Stack Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetStackByName", mock.Anything, mock.Anything).Return(nil, nil)
 			fakeConsoleClient.On("CreateStack", mock.Anything, mock.MatchedBy(func(attributes gqlclient.StackAttributes) bool {
 				return attributes.Configuration != nil &&
@@ -493,7 +493,7 @@ var _ = Describe("Infrastructure Stack Controller", Ordered, func() {
 			})).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetStackByName", mock.Anything, mock.Anything).Return(test.returnResource, nil)
 			fakeConsoleClient.On("UpdateStack", mock.Anything, mock.Anything, mock.Anything).Return(test.returnCreateStack, nil)
 			fakeConsoleClient.On("GetStackStatus", mock.Anything, mock.Anything).Return(&gqlclient.InfrastructureStackStatusFragment{
@@ -540,7 +540,7 @@ var _ = Describe("Infrastructure Stack Controller", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetFullStackByName", mock.Anything, mock.Anything).Return(test.returnResource, nil)
 			fakeConsoleClient.On("DeleteStack", mock.Anything, mock.Anything).Return(nil)
 			reconciler := &controller.InfrastructureStackReconciler{
@@ -568,7 +568,7 @@ var _ = Describe("Infrastructure Stack Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetStackByName", mock.Anything, mock.Anything).Return(nil, nil)
 			fakeConsoleClient.On("CreateStack", mock.Anything, mock.Anything).Return(returnCreateStack, nil)
 			reconciler := &controller.InfrastructureStackReconciler{
@@ -626,7 +626,7 @@ var _ = Describe("Infrastructure Stack Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetStackByName", mock.Anything, mock.Anything).Return(returnStackID, nil)
 			fakeConsoleClient.On("UpdateStack", mock.Anything, mock.Anything, mock.Anything).Return(returnStack, nil)
 			fakeConsoleClient.On("GetStackStatus", mock.Anything, mock.Anything).Return(&gqlclient.InfrastructureStackStatusFragment{
@@ -672,7 +672,7 @@ var _ = Describe("Infrastructure Stack Controller", Ordered, func() {
 			returnStackID := &gqlclient.InfrastructureStackIDFragment{ID: lo.ToPtr(id)}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetStackByName", mock.Anything, mock.Anything).Return(returnStackID, nil)
 			fakeConsoleClient.On("UpdateStack", mock.Anything, mock.Anything, mock.Anything).Return(returnStack, nil)
 			fakeConsoleClient.On("GetStackStatus", mock.Anything, mock.Anything).Return(&gqlclient.InfrastructureStackStatusFragment{
@@ -738,7 +738,7 @@ var _ = Describe("Infrastructure Stack Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("CreateStack", mock.Anything, mock.Anything).Return(test.returnCreateStack, nil)
 			reconciler := &controller.InfrastructureStackReconciler{
 				Client:        k8sClient,
@@ -768,7 +768,7 @@ var _ = Describe("Infrastructure Stack Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetStackByName", mock.Anything, mock.Anything).Return(nil, nil)
 			fakeConsoleClient.On("CreateStack", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 				captured = args.Get(1).(gqlclient.StackAttributes)
@@ -815,7 +815,7 @@ var _ = Describe("Infrastructure Stack Controller", Ordered, func() {
 
 			var captured []gqlclient.StackAttributes
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetStackByName", mock.Anything, mock.Anything).Return(nil, nil)
 			fakeConsoleClient.On("CreateStack", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 				captured = append(captured, args.Get(1).(gqlclient.StackAttributes))
@@ -872,7 +872,7 @@ var _ = Describe("Infrastructure Stack Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("CreateStack", mock.Anything, mock.Anything).Return(test.returnCreateStack, nil)
 			reconciler := &controller.InfrastructureStackReconciler{
 				Client:        k8sClient,

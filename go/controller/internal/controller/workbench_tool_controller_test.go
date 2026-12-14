@@ -71,7 +71,7 @@ var _ = Describe("Workbench Tool Controller", Ordered, func() {
 
 		It("should successfully reconcile the resource", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetWorkbenchToolTiny", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("GetWorkbenchTool", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("CreateWorkbenchTool", mock.Anything, mock.Anything).Return(&gqlclient.WorkbenchToolFragment{ID: id}, nil)
@@ -134,7 +134,7 @@ var _ = Describe("Workbench Tool Controller", Ordered, func() {
 			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsWorkbenchToolExists", mock.Anything, mock.Anything, mock.Anything).Return(true, nil)
 			fakeConsoleClient.On("DeleteWorkbenchTool", mock.Anything, mock.Anything).Return(nil)
 
@@ -225,7 +225,7 @@ var _ = Describe("Workbench Tool Controller", Ordered, func() {
 
 		It("should successfully reconcile with secret resolution", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetWorkbenchToolTiny", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("GetWorkbenchTool", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("CreateWorkbenchTool", mock.Anything, mock.Anything).Return(&gqlclient.WorkbenchToolFragment{ID: id}, nil)
@@ -308,7 +308,7 @@ var _ = Describe("Workbench Tool Controller", Ordered, func() {
 
 		It("should resolve MCPServerRef and reconcile successfully", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetWorkbenchToolTiny", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("GetWorkbenchTool", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("CreateWorkbenchTool", mock.Anything, mock.MatchedBy(func(attrs gqlclient.WorkbenchToolAttributes) bool {
@@ -420,7 +420,7 @@ var _ = Describe("Workbench Tool Controller", Ordered, func() {
 
 		It("should resolve CloudConnectionRef and reconcile successfully", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetWorkbenchToolTiny", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("GetWorkbenchTool", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("CreateWorkbenchTool", mock.Anything, mock.MatchedBy(func(attrs gqlclient.WorkbenchToolAttributes) bool {
@@ -463,7 +463,7 @@ var _ = Describe("Workbench Tool Controller", Ordered, func() {
 			})).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetWorkbenchTool", mock.Anything, mock.Anything, mock.Anything).Return(&gqlclient.WorkbenchToolFragment{
 				ID: id,
 				CloudConnection: &gqlclient.CloudConnectionFragment{
@@ -564,7 +564,7 @@ var _ = Describe("Workbench Tool Controller", Ordered, func() {
 
 		It("should resolve Docker auth, proxy, approval and own the secret", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetWorkbenchToolTiny", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("GetWorkbenchTool", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("CreateWorkbenchTool", mock.Anything, mock.MatchedBy(func(attrs gqlclient.WorkbenchToolAttributes) bool {
@@ -625,7 +625,7 @@ var _ = Describe("Workbench Tool Controller", Ordered, func() {
 			})).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetWorkbenchTool", mock.Anything, mock.Anything, mock.Anything).Return(&gqlclient.WorkbenchToolFragment{ID: id}, nil)
 			fakeConsoleClient.On("UpdateWorkbenchTool", mock.Anything, id, mock.MatchedBy(func(attrs gqlclient.WorkbenchToolAttributes) bool {
 				return attrs.Configuration != nil &&
@@ -749,7 +749,7 @@ var _ = Describe("Workbench Tool Controller", Ordered, func() {
 
 		It("should resolve ScmConnectionRef, bindings and GitHub configuration", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetWorkbenchToolTiny", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("GetWorkbenchTool", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("CreateWorkbenchTool", mock.Anything, mock.MatchedBy(func(attrs gqlclient.WorkbenchToolAttributes) bool {
@@ -851,7 +851,7 @@ var _ = Describe("Workbench Tool Controller", Ordered, func() {
 
 		It("should create with resolved Prometheus secrets and AWS SigV4 fields", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetWorkbenchToolTiny", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("GetWorkbenchTool", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("CreateWorkbenchTool", mock.Anything, mock.MatchedBy(func(attrs gqlclient.WorkbenchToolAttributes) bool {
@@ -894,7 +894,7 @@ var _ = Describe("Workbench Tool Controller", Ordered, func() {
 			})).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetWorkbenchTool", mock.Anything, mock.Anything, mock.Anything).Return(&gqlclient.WorkbenchToolFragment{ID: id}, nil)
 			fakeConsoleClient.On("UpdateWorkbenchTool", mock.Anything, id, mock.MatchedBy(func(attrs gqlclient.WorkbenchToolAttributes) bool {
 				return attrs.Configuration != nil &&

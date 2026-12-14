@@ -159,7 +159,7 @@ var _ = Describe("Global Service Controller", Ordered, func() {
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
 			fakeConsoleClient.On("GetGlobalServiceByName", mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, serviceName))
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("CreateGlobalService", mock.Anything, mock.Anything).Return(test.returnCreateService, nil)
 			fakeConsoleClient.On("GetGlobalService", mock.Anything).Return(test.returnCreateService, nil)
 
@@ -231,7 +231,7 @@ var _ = Describe("Global Service Controller", Ordered, func() {
 			Expect(k8sClient.Update(ctx, gs)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			serviceReconciler := &controller.GlobalServiceReconciler{
 				Client:           k8sClient,
 				Scheme:           k8sClient.Scheme(),
@@ -307,7 +307,7 @@ var _ = Describe("Global Service Controller", Ordered, func() {
 			Expect(k8sClient.Create(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			serviceReconciler := &controller.GlobalServiceReconciler{
 				Client:           k8sClient,
 				Scheme:           k8sClient.Scheme(),
@@ -351,7 +351,7 @@ var _ = Describe("Global Service Controller", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetGlobalServiceByName", mock.Anything).Return(test.returnCreateService, nil)
 			fakeConsoleClient.On("DeleteGlobalService", mock.Anything).Return(nil)
 			serviceReconciler := &controller.GlobalServiceReconciler{
@@ -417,7 +417,7 @@ var _ = Describe("Global Service Controller", Ordered, func() {
 			}, nil)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetGlobalServiceByName", mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, serviceName))
 			fakeConsoleClient.On("CreateGlobalServiceFromTemplate", mock.Anything, mock.Anything).Return(test.returnCreateService, nil)
 			fakeConsoleClient.On("GetGlobalService", mock.Anything).Return(test.returnCreateService, nil)
@@ -485,7 +485,7 @@ var _ = Describe("Global Service Controller", Ordered, func() {
 			}()
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetGlobalServiceByName", mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, templateName))
 			fakeConsoleClient.On("CreateGlobalServiceFromTemplate", mock.Anything, mock.Anything).Return(&gqlclient.GlobalServiceFragment{ID: "456"}, nil)
 			fakeConsoleClient.On("GetGlobalService", mock.Anything).Return(&gqlclient.GlobalServiceFragment{ID: "456"}, nil)

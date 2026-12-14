@@ -69,7 +69,7 @@ var _ = Describe("Context Pipeline Controller", Ordered, func() {
 		})
 		It("should successfully create pipeline context", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("CreatePipelineContext", mock.Anything, mock.Anything, mock.Anything).Return(&gqlclient.CreatePipelineContext{CreatePipelineContext: &gqlclient.PipelineContextFragment{ID: pipelineContextID}}, nil)
 
 			controllerReconciler := &controller.PipelineContextReconciler{

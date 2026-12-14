@@ -14,7 +14,7 @@ type client struct {
 	url                   string
 	insecureSkipTLSVerify bool
 	consoleClient         console.ConsoleClient
-	// the client which authenticates as the controller itself, asking for its token on every request, see UseCredentials
+	// the client which authenticates as the controller itself, asking for its token on every request, see ForNamespace
 	defaultClient console.ConsoleClient
 }
 
@@ -128,7 +128,9 @@ type ConsoleClient interface {
 	GetHelmRepository(ctx context.Context, url string) (*console.HelmRepositoryFragment, error)
 	IsHelmRepositoryExists(ctx context.Context, url string) (bool, error)
 	DeleteProject(ctx context.Context, id string) error
-	UseCredentials(namespace string, credentialsCache credentials.NamespaceCredentialsCache) (string, error)
+	// ForNamespace is the client for the credentials a namespace uses, and the name of the NamespaceCredentials they are
+	// from, if any.  It is a client of its own, not the one the reconciler shares between its workers.
+	ForNamespace(namespace string, credentialsCache credentials.NamespaceCredentialsCache) (ConsoleClient, string, error)
 	CreateStackDefinition(ctx context.Context, attributes console.StackDefinitionAttributes) (*console.StackDefinitionFragment, error)
 	UpdateStackDefinition(ctx context.Context, id string, attributes console.StackDefinitionAttributes) (*console.StackDefinitionFragment, error)
 	DeleteStackDefinition(ctx context.Context, id string) error

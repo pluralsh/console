@@ -111,7 +111,7 @@ var _ = Describe("Group Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetGroup", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("IsGroupExists", mock.Anything, mock.Anything, mock.Anything).Return(false, nil)
 			fakeConsoleClient.On("CreateGroup", mock.Anything, mock.Anything).Return(test.groupFragment, nil)
@@ -170,7 +170,7 @@ var _ = Describe("Group Controller", Ordered, func() {
 
 		It("should successfully reconcile readonly group", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsGroupExists", mock.Anything, mock.Anything, mock.Anything).Return(true, nil)
 			fakeConsoleClient.On("GetGroup", mock.Anything, mock.Anything, mock.Anything).Return(
 				&gqlclient.GroupFragment{ID: readonlyGroupId}, nil)
