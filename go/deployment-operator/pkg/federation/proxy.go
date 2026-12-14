@@ -63,11 +63,13 @@ type Proxy struct {
 	listener net.Listener
 	server   *http.Server
 
-	// interception, which makes the proxy an https forward proxy for the console's hosts, see Intercept
+	// interception, which makes the proxy an https forward proxy for the console's hosts, see Intercept.  It is set while
+	// the proxy is already serving, so it and the transport are only ever read and written under mu
 	interceptOnce sync.Once
-	interception  *interception
 	interceptEnv  []string
 	interceptErr  error
+	mu            sync.RWMutex
+	interception  *interception
 	// transport is how the proxy reaches the console, http.DefaultTransport unless a test says otherwise
 	transport http.RoundTripper
 	// dial opens the connections of the tunnels it doesn't send through the run's own proxy, for tests

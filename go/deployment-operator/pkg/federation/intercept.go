@@ -221,13 +221,15 @@ func (p *Proxy) Intercept(env []string, consoleURLs ...string) ([]string, bool) 
 			return
 		}
 
+		p.mu.Lock()
 		p.interception = in
 		if p.transport == nil {
 			p.transport = transport
 		}
+		p.mu.Unlock()
 		p.interceptEnv = interceptEnv(p.URL(), bundle, ca)
 	})
-	if p.interceptErr != nil || p.interception == nil {
+	if p.interceptErr != nil || p.intercepting() == nil {
 		return nil, false
 	}
 	return p.interceptEnv, true
@@ -322,7 +324,7 @@ func (p *Proxy) serveForward(w http.ResponseWriter, r *http.Request) {
 
 	// plain http, to a console served over it or anything else
 	target := &url.URL{Scheme: r.URL.Scheme, Host: r.URL.Host}
-	if p.interception != nil && p.interception.intercepts(hostPort(r.URL)) {
+	if in := p.intercepting(); in != nil && in.intercepts(hostPort(r.URL)) {
 		p.forward(w, r, target)
 		return
 	}
@@ -341,10 +343,13 @@ func (p *Proxy) serveConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	intercept := p.interception != nil && p.interception.intercepts(host)
+	in := p.intercepting()
+	intercept := in != nil && in.intercepts(host)
 	var upstream net.Conn
 	if !intercept {
-		conn, err := p.dialTunnel(r.Context(), host)
+		// not the request's context, which the server cancels when it sees the client half close, which a client sending
+		// all it has with its CONNECT may well do before the tunnel is even open.  The dial has a timeout of its own
+		conn, err := p.dialTunnel(context.WithoutCancel(r.Context()), host)
 		if err != nil {
 			http.Error(w, fmt.Sprintf("could not reach %s: %v", host, err), http.StatusBadGateway)
 			return
@@ -377,13 +382,15 @@ func (p *Proxy) serveConnect(w http.ResponseWriter, r *http.Request) {
 		MinVersion: tls.VersionTLS12,
 		NextProtos: []string{"http/1.1"},
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-			return p.interception.certificate(hostname)
+			return in.certificate(hostname)
 		},
 	})
 	target := &url.URL{Scheme: "https", Host: host}
 	server := &http.Server{
 		Handler:           http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { p.forward(w, r, target) }),
 		ReadHeaderTimeout: 30 * time.Second,
+		// a tool holding a kept alive connection open without using it doesn't hold this forever
+		IdleTimeout: interceptIdleTimeout,
 	}
 	_ = server.Serve(newSingleConnListener(tlsConn))
 }
@@ -425,7 +432,16 @@ func (p *Proxy) passThrough(w http.ResponseWriter, r *http.Request, target *url.
 	}).ServeHTTP(w, r)
 }
 
+// intercepting is the interception the proxy is doing, if it is.
+func (p *Proxy) intercepting() *interception {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.interception
+}
+
 func (p *Proxy) upstreamTransport() http.RoundTripper {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
 	if p.transport != nil {
 		return p.transport
 	}
@@ -458,8 +474,8 @@ func (p *Proxy) dialTunnel(ctx context.Context, host string) (net.Conn, error) {
 	dialer := &net.Dialer{Timeout: 30 * time.Second}
 
 	var upstream *url.URL
-	if p.interception != nil && p.interception.upstream != nil {
-		u, err := p.interception.upstream(&url.URL{Scheme: "https", Host: host})
+	if in := p.intercepting(); in != nil && in.upstream != nil {
+		u, err := in.upstream(&url.URL{Scheme: "https", Host: host})
 		if err != nil {
 			return nil, err
 		}
@@ -514,7 +530,7 @@ func (p *Proxy) dialTunnel(ctx context.Context, host string) (net.Conn, error) {
 }
 
 func (p *Proxy) upstreamRoots() *x509.CertPool {
-	if t, ok := p.transport.(*http.Transport); ok && t.TLSClientConfig != nil {
+	if t, ok := p.upstreamTransport().(*http.Transport); ok && t.TLSClientConfig != nil {
 		return t.TLSClientConfig.RootCAs
 	}
 	return nil
@@ -560,6 +576,10 @@ func single(ip net.IP) *net.IPNet {
 	return &net.IPNet{IP: ip, Mask: net.CIDRMask(128, 128)}
 }
 
+// interceptIdleTimeout is how long an intercepted connection is kept with no request on it, as long as go's own clients keep
+// idle connections.
+var interceptIdleTimeout = 90 * time.Second
+
 // bufferedConn is a hijacked connection with whatever the server had already read off it.
 type bufferedConn struct {
 	net.Conn
@@ -567,6 +587,14 @@ type bufferedConn struct {
 }
 
 func (c *bufferedConn) Read(b []byte) (int, error) { return c.r.Read(b) }
+
+// CloseWrite passes a half close on to the connection underneath, which wrapping it would otherwise hide.
+func (c *bufferedConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return nil
+}
 
 func withBuffered(conn net.Conn, rw *bufio.ReadWriter) net.Conn {
 	if rw != nil && rw.Reader.Buffered() > 0 {

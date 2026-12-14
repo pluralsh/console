@@ -1,10 +1,12 @@
 package federation
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -16,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -135,12 +138,24 @@ func runProvider(t *testing.T, env []string, consoleURL, otherURL string) string
 	return string(out)
 }
 
-func startProxy(t *testing.T, consoleURL string) *Proxy {
+// startProxy starts a proxy, configured by opts before it serves anything.
+func startProxy(t *testing.T, consoleURL string, opts ...func(*Proxy)) *Proxy {
 	t.Helper()
-	counter := 0
-	actor := TokenFunc(func(context.Context) (string, error) { counter++; return fmt.Sprintf("actor-%d", counter), nil })
+	var (
+		mu      sync.Mutex
+		counter int
+	)
+	actor := TokenFunc(func(context.Context) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		counter++
+		return fmt.Sprintf("actor-%d", counter), nil
+	})
 	proxy, err := NewProxy(consoleURL, StaticToken("run-token"), actor)
 	require.NoError(t, err)
+	for _, opt := range opts {
+		opt(proxy)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	require.NoError(t, proxy.Start(ctx))
@@ -159,11 +174,7 @@ func TestInterceptStandsInForTheConsoleWithoutChangingItsURL(t *testing.T) {
 	defer func() { systemRootBundles = prior }()
 
 	consoleURL := "https://" + consoleHost + ":" + port(console)
-	proxy := startProxy(t, consoleURL+"/ext/gql")
-	transport := console.Client().Transport.(*http.Transport).Clone()
-	transport.DialContext = toLoopback
-	proxy.transport = transport
-	proxy.dial = toLoopback
+	proxy := startProxy(t, consoleURL+"/ext/gql", toConsole(console), func(p *Proxy) { p.dial = toLoopback })
 
 	env, ok := proxy.Intercept(nil, consoleURL+"/gql", consoleURL+"/ext/gql")
 	require.True(t, ok)
@@ -240,8 +251,7 @@ func TestInterceptChainsToTheRunsOwnProxyAndTrust(t *testing.T) {
 	defer func() { systemRootBundles = prior }()
 
 	consoleURL := "https://" + consoleHost + ":" + port(console)
-	proxy := startProxy(t, consoleURL+"/ext/gql")
-	proxy.dial = toLoopback
+	proxy := startProxy(t, consoleURL+"/ext/gql", func(p *Proxy) { p.dial = toLoopback })
 
 	upstreamURL := strings.Replace(upstream.URL, "http://", "http://user:secret@", 1)
 	runEnv := []string{
@@ -349,4 +359,146 @@ func parseLeaf(cert *tls.Certificate) (*x509.Certificate, error) {
 
 func verifyOptions(pool *x509.CertPool, name string) x509.VerifyOptions {
 	return x509.VerifyOptions{Roots: pool, DNSName: name, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+}
+
+// a half close is passed on both ways.  The client sends the start of what it tunnels with its CONNECT, so the proxy holds
+// it buffered and wraps the client's connection: the server says all it has and half closes, and the client, which reads
+// until it sees that end, still has more to send after it.
+func TestTunnelPassesOnAHalfClose(t *testing.T) {
+	clearProxyEnv(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer listener.Close()
+	received := make(chan string, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = conn.Write([]byte("greetings"))
+		_ = conn.(*net.TCPConn).CloseWrite()
+		read, _ := io.ReadAll(conn)
+		received <- string(read)
+	}()
+
+	proxy := startProxy(t, "https://console.example.com/ext/gql")
+	conn, err := net.Dial("tcp", strings.TrimPrefix(proxy.URL(), "http://"))
+	require.NoError(t, err)
+	defer conn.Close()
+
+	target := listener.Addr().String()
+	_, err = fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\nhello ", target, target)
+	require.NoError(t, err)
+
+	// the server's end, which only arrives if the proxy passed its half close on to the wrapped connection
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
+	reply, err := io.ReadAll(conn)
+	require.NoError(t, err, "the server's half close was never passed on")
+	assert.True(t, strings.HasSuffix(string(reply), "greetings"), string(reply))
+
+	// and the connection is still open the other way
+	_, err = conn.Write([]byte("there"))
+	require.NoError(t, err)
+	require.NoError(t, conn.(*net.TCPConn).CloseWrite())
+	select {
+	case got := <-received:
+		assert.Equal(t, "hello there", got)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server never saw the client's end")
+	}
+}
+
+// an intercepted connection left open with no request on it is closed, rather than held for as long as the tool likes
+func TestInterceptedConnectionsIdleOut(t *testing.T) {
+	clearProxyEnv(t)
+	prior := interceptIdleTimeout
+	interceptIdleTimeout = 100 * time.Millisecond
+	defer func() { interceptIdleTimeout = prior }()
+
+	console := tlsServer(&recorded{})
+	defer console.Close()
+	priorRoots := systemRootBundles
+	systemRootBundles = []string{roots(t, console)}
+	defer func() { systemRootBundles = priorRoots }()
+
+	consoleURL := "https://" + consoleHost + ":" + port(console)
+	proxy := startProxy(t, consoleURL+"/ext/gql", toConsole(console))
+	_, ok := proxy.Intercept(nil, consoleURL+"/gql")
+	require.True(t, ok)
+
+	raw, err := net.Dial("tcp", strings.TrimPrefix(proxy.URL(), "http://"))
+	require.NoError(t, err)
+	defer raw.Close()
+	host := consoleHost + ":" + port(console)
+	_, err = fmt.Fprintf(raw, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", host, host)
+	require.NoError(t, err)
+	reader := bufio.NewReader(raw)
+	resp, err := http.ReadResponse(reader, &http.Request{Method: http.MethodConnect})
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	conn := tls.Client(raw, &tls.Config{ServerName: consoleHost, RootCAs: x509Pool(proxy.intercepting())})
+	require.NoError(t, conn.Handshake())
+
+	// one request, kept alive
+	_, err = fmt.Fprintf(conn, "GET /gql HTTP/1.1\r\nHost: %s\r\nAuthorization: Token %s\r\n\r\n", consoleHost, Placeholder)
+	require.NoError(t, err)
+	got, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	require.NoError(t, err)
+	_, _ = io.ReadAll(got.Body)
+	_ = got.Body.Close()
+	require.Equal(t, http.StatusOK, got.StatusCode)
+
+	// then nothing, until the proxy hangs up
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(3*time.Second)))
+	_, err = conn.Read(make([]byte, 1))
+	require.Error(t, err)
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		require.False(t, netErr.Timeout(), "the proxy should have closed the idle connection well before this")
+	}
+}
+
+// toConsole has the proxy reach the tests' console, whose certificate it trusts, at the name the tools use.
+func toConsole(console *httptest.Server) func(*Proxy) {
+	return func(p *Proxy) {
+		transport := console.Client().Transport.(*http.Transport).Clone()
+		transport.DialContext = toLoopback
+		p.transport = transport
+	}
+}
+
+// a client which sends all it has with its CONNECT and half closes straight away, before the tunnel is even open, still
+// gets one: the server cancels the request's context when it sees that half close, so the dial mustn't depend on it
+func TestTunnelOpensWhenTheClientHalfClosesStraightAway(t *testing.T) {
+	clearProxyEnv(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer listener.Close()
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		read, _ := io.ReadAll(conn)
+		_, _ = fmt.Fprintf(conn, "got %d bytes", len(read))
+	}()
+
+	proxy := startProxy(t, "https://console.example.com/ext/gql")
+	conn, err := net.Dial("tcp", strings.TrimPrefix(proxy.URL(), "http://"))
+	require.NoError(t, err)
+	defer conn.Close()
+
+	target := listener.Addr().String()
+	_, err = fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\nhello there", target, target)
+	require.NoError(t, err)
+	require.NoError(t, conn.(*net.TCPConn).CloseWrite())
+
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
+	reply, err := io.ReadAll(conn)
+	require.NoError(t, err)
+	assert.Contains(t, string(reply), "200 Connection Established")
+	assert.True(t, strings.HasSuffix(string(reply), "got 11 bytes"), string(reply))
 }
