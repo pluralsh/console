@@ -10368,12 +10368,13 @@ export const RenameDevboxThreadDocument = /*#__PURE__*/ gql`
 }
     ${DevboxThreadFragmentDoc}` as unknown as DocumentNode<Types.RenameDevboxThreadMutation, Types.RenameDevboxThreadMutationVariables>;
 export const PromptDevboxThreadDocument = /*#__PURE__*/ gql`
-    mutation PromptDevboxThread($id: ID!, $prompt: String, $content: [DevboxPromptBlockAttributes], $attachments: [Upload]) {
+    mutation PromptDevboxThread($id: ID!, $prompt: String, $content: [DevboxPromptBlockAttributes], $attachments: [Upload], $promptId: String) {
   promptDevboxThread(
     id: $id
     prompt: $prompt
     content: $content
     attachments: $attachments
+    promptId: $promptId
   ) {
     ...DevboxThread
   }
