@@ -80,7 +80,12 @@ func (in *Workbench) ConsoleName() string {
 
 // Diff compares the current Workbench spec with its last known state.
 func (in *Workbench) Diff(hasher Hasher) (changed bool, sha string, err error) {
-	currentSha, err := hasher(in.Spec)
+	// A spec change from an omitted list to [] advances generation even when
+	// omitempty makes the serialized specs identical.
+	currentSha, err := hasher(struct {
+		WorkbenchSpec
+		Generation int64 `json:"generation,omitempty"`
+	}{in.Spec, in.Generation})
 	if err != nil {
 		return false, "", err
 	}
@@ -93,7 +98,7 @@ func (in *Workbench) SetCondition(condition metav1.Condition) {
 }
 
 func (in *Workbench) Attributes(projectID, repositoryID, agentRuntimeID *string, toolIDs []string, readBindings, writeBindings []*console.PolicyBindingAttributes) console.WorkbenchAttributes {
-	return console.WorkbenchAttributes{
+	attrs := console.WorkbenchAttributes{
 		Name:           in.ConsoleName(),
 		Description:    in.Spec.Description,
 		SystemPrompt:   in.Spec.SystemPrompt,
@@ -104,10 +109,13 @@ func (in *Workbench) Attributes(projectID, repositoryID, agentRuntimeID *string,
 		Skills:         in.Spec.Skills.Attributes(),
 		ReadBindings:   readBindings,
 		WriteBindings:  writeBindings,
-		ToolAssociations: lo.Map(toolIDs, func(id string, _ int) *console.WorkbenchToolAssociationAttributes {
-			return &console.WorkbenchToolAssociationAttributes{ToolID: id}
-		}),
 	}
+	if toolIDs != nil {
+		attrs.ToolAssociations = lo.Map(toolIDs, func(id string, _ int) *console.WorkbenchToolAssociationAttributes {
+			return &console.WorkbenchToolAssociationAttributes{ToolID: id}
+		})
+	}
+	return attrs
 }
 
 // WorkbenchSpec defines the desired state of a Workbench.
