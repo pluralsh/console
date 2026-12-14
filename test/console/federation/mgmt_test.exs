@@ -153,6 +153,8 @@ defmodule Console.Federation.MgmtTest do
     end
 
     test "the keys are read through KAS as the bot, which is let read them by a group", %{key: key} do
+      # never the apiserver this console is running in
+      reject(&Kazan.Server.in_cluster/0)
       test = self()
       stub(HTTPoison, :get, fn url, headers, _opts ->
         send(test, {:fetched, url, headers})

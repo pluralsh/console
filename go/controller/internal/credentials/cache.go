@@ -18,7 +18,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/pluralsh/console/go/controller/api/v1alpha1"
-	"github.com/pluralsh/console/go/controller/internal/federation"
 )
 
 const (
@@ -119,38 +118,28 @@ func (in *namespaceCredentialsCache) AddNamespaceCredentials(namespaceCredential
 	return token, err
 }
 
-// credentialsFor is how a NamespaceCredentials authenticates: by federation when it asks for it and the controller can,
-// falling back to the token in its secret while the console can't be federated with, and by that token alone otherwise.
-// The token in its secret is respected wherever it is there to be.
+// credentialsFor is how a NamespaceCredentials authenticates, by exactly one of two ways.  A token in a secret is used as
+// it is, it is never exchanged and federation has no part in it.  Federation is the controller's own service account
+// token exchanged for the user's, with no token to keep.
 func (in *namespaceCredentialsCache) credentialsFor(nc *v1alpha1.NamespaceCredentials) (string, pollyhttp.TokenSource, error) {
-	var (
-		token     string
-		secretErr error
-	)
-	if nc.Spec.SecretRef != nil {
-		token, secretErr = in.getNamespaceCredentialsToken(nc)
-	}
-
-	if nc.Spec.Federation == nil {
-		if nc.Spec.SecretRef == nil {
-			return "", nil, fmt.Errorf("set secretRef or federation")
+	switch {
+	case nc.Spec.SecretRef != nil && nc.Spec.Federation != nil:
+		return "", nil, fmt.Errorf("set secretRef or federation, not both")
+	case nc.Spec.SecretRef != nil:
+		token, err := in.getNamespaceCredentialsToken(nc)
+		return token, nil, err
+	case nc.Spec.Federation != nil:
+		var source pollyhttp.TokenSource
+		if in.federated != nil {
+			source = in.federated(nc.Spec.Federation.User)
 		}
-		return token, nil, secretErr
-	}
-
-	var source pollyhttp.TokenSource
-	if in.federated != nil {
-		source = in.federated(nc.Spec.Federation.User)
-	}
-	if source == nil {
-		if nc.Spec.SecretRef != nil {
-			return token, nil, secretErr
+		if source == nil {
+			return "", nil, fmt.Errorf("federation needs the controller to be federated itself, give it a federation token file")
 		}
-		return "", nil, fmt.Errorf("federation needs the controller to be federated itself, give it a federation token file")
+		return "", source, nil
+	default:
+		return "", nil, fmt.Errorf("set secretRef or federation")
 	}
-
-	// a secret which can't be read only matters if the console can't be federated with
-	return token, federation.WithFallback(source, token), nil
 }
 
 func (in *namespaceCredentialsCache) getNamespaceCredentialsToken(nc *v1alpha1.NamespaceCredentials) (string, error) {

@@ -2,7 +2,6 @@ package credentials
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	cmap "github.com/orcaman/concurrent-map/v2"
@@ -64,74 +63,55 @@ func federatedAs(token string, err error) FederatedTokens {
 func TestNamespaceCredentialsAuthenticate(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("a token secret alone is respected, as it always was", func(t *testing.T) {
-		c := newCache(t, nil, tokenSecret("static"))
-		_, err := c.AddNamespaceCredentials(credentialsFor(true, ""))
-		require.NoError(t, err)
+	t.Run("a token secret is used as it is, whether or not the controller can federate", func(t *testing.T) {
+		for _, federated := range []FederatedTokens{nil, federatedAs("federated", nil)} {
+			c := newCache(t, federated, tokenSecret("static"))
+			_, err := c.AddNamespaceCredentials(credentialsFor(true, ""))
+			require.NoError(t, err)
 
+			got := c.GetNamespaceCredentials("team-a")
+			require.NoError(t, got.Err)
+			require.Equal(t, "static", got.Token)
+			require.Nil(t, got.Source, "a token is never exchanged")
+		}
+	})
+
+	t.Run("a token which can't be read is an error, not a fall back to federation", func(t *testing.T) {
+		c := newCache(t, federatedAs("federated", nil))
+		_, err := c.AddNamespaceCredentials(credentialsFor(true, ""))
+		require.Error(t, err)
 		got := c.GetNamespaceCredentials("team-a")
-		require.NoError(t, got.Err)
-		require.Equal(t, "static", got.Token)
+		require.Error(t, got.Err)
 		require.Nil(t, got.Source)
 	})
 
-	t.Run("federation is used when the controller can, and the secret is only its fallback", func(t *testing.T) {
-		c := newCache(t, federatedAs("federated", nil), tokenSecret("static"))
-		_, err := c.AddNamespaceCredentials(credentialsFor(true, "team-a@example.com"))
-		require.NoError(t, err)
-
-		got := c.GetNamespaceCredentials("team-a")
-		require.NoError(t, got.Err)
-		require.NotNil(t, got.Source)
-		token, err := got.Source(ctx)
-		require.NoError(t, err)
-		require.Equal(t, "federated", token)
-
-		// the console can't be federated with, the secret's token stands in
-		c = newCache(t, federatedAs("", errors.New("console refused")), tokenSecret("static"))
-		_, err = c.AddNamespaceCredentials(credentialsFor(true, "team-a@example.com"))
-		require.NoError(t, err)
-		token, err = c.GetNamespaceCredentials("team-a").Source(ctx)
-		require.NoError(t, err)
-		require.Equal(t, "static", token)
-	})
-
-	t.Run("federation alone needs no secret", func(t *testing.T) {
+	t.Run("federation exchanges the controller's token, and holds none", func(t *testing.T) {
 		c := newCache(t, federatedAs("federated", nil))
 		_, err := c.AddNamespaceCredentials(credentialsFor(false, "team-a@example.com"))
 		require.NoError(t, err)
 
 		got := c.GetNamespaceCredentials("team-a")
 		require.NoError(t, got.Err)
+		require.Empty(t, got.Token)
 		token, err := got.Source(ctx)
 		require.NoError(t, err)
 		require.Equal(t, "federated", token)
 	})
 
-	t.Run("a federated controller's secret which is missing doesn't matter", func(t *testing.T) {
-		c := newCache(t, federatedAs("federated", nil))
-		_, err := c.AddNamespaceCredentials(credentialsFor(true, "team-a@example.com"))
-		require.NoError(t, err)
-		require.NoError(t, c.GetNamespaceCredentials("team-a").Err)
-	})
-
-	t.Run("a controller which isn't federated falls back to the secret, or says what is missing", func(t *testing.T) {
+	t.Run("federation without a federated controller is an error, never a token", func(t *testing.T) {
 		c := newCache(t, nil, tokenSecret("static"))
-		_, err := c.AddNamespaceCredentials(credentialsFor(true, "team-a@example.com"))
-		require.NoError(t, err)
-		got := c.GetNamespaceCredentials("team-a")
-		require.Equal(t, "static", got.Token)
-		require.Nil(t, got.Source)
-
-		c = newCache(t, nil)
-		_, err = c.AddNamespaceCredentials(credentialsFor(false, "team-a@example.com"))
+		_, err := c.AddNamespaceCredentials(credentialsFor(false, "team-a@example.com"))
 		require.Error(t, err)
-		require.Error(t, c.GetNamespaceCredentials("team-a").Err)
+		got := c.GetNamespaceCredentials("team-a")
+		require.Error(t, got.Err)
+		require.Empty(t, got.Token)
 	})
 
-	t.Run("one of them is required", func(t *testing.T) {
-		c := newCache(t, nil)
-		_, err := c.AddNamespaceCredentials(credentialsFor(false, ""))
+	t.Run("exactly one of them", func(t *testing.T) {
+		c := newCache(t, federatedAs("federated", nil), tokenSecret("static"))
+		_, err := c.AddNamespaceCredentials(credentialsFor(true, "team-a@example.com"))
+		require.Error(t, err)
+		_, err = c.AddNamespaceCredentials(credentialsFor(false, ""))
 		require.Error(t, err)
 	})
 }

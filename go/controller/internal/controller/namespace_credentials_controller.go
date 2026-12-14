@@ -80,15 +80,11 @@ func (r *NamespaceCredentialsReconciler) Reconcile(ctx context.Context, req reco
 		return ctrl.Result{}, nil
 	}
 
-	// The user's token is exchanged for rather than stored, which takes a credential saying the controller's service
-	// account may act as them.  It is made here, owned by this resource so it goes with it.  The secret, if there is
-	// one, is what's used until that works.
+	// Federation is a credential saying the controller's service account may act as the user, made here and owned by this
+	// resource so it goes with it.  A token in a secret is used as it is, and needs none.
 	if nc.Spec.Federation != nil && r.CredentialsCache.CanFederate() {
 		if err := r.materializeFederatedCredential(ctx, nc); err != nil {
-			if nc.Spec.SecretRef == nil {
-				return common.HandleRequeue(nil, err, nc.SetCondition)
-			}
-			logger.Error(err, "could not federate, using the secret's token", "user", nc.Spec.Federation.User)
+			return common.HandleRequeue(nil, err, nc.SetCondition)
 		}
 	}
 

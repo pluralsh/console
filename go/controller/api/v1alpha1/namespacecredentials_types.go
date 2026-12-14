@@ -45,7 +45,7 @@ func (in *NamespaceCredentials) SetCondition(condition metav1.Condition) {
 }
 
 // NamespaceCredentialsSpec defines the desired state of the NamespaceCredentials resource.
-// +kubebuilder:validation:XValidation:rule="has(self.secretRef) || has(self.federation)",message="set secretRef, federation or both"
+// +kubebuilder:validation:XValidation:rule="has(self.secretRef) != has(self.federation)",message="set exactly one of secretRef and federation"
 type NamespaceCredentialsSpec struct {
 	// Namespaces specifies the list of Kubernetes namespaces that will use these credentials
 	// during resource reconciliation, enabling namespace-level credential isolation.
@@ -54,14 +54,14 @@ type NamespaceCredentialsSpec struct {
 
 	// SecretRef references a Secret containing a console access token that operators will use
 	// when reconciling resources within the specified namespaces, overriding default operator credentials.
-	// Optional when Federation is set, in which case it is only used while the controller can't federate.
+	// The token is used as it is, never exchanged. Set this or Federation, not both.
 	// +kubebuilder:validation:Optional
 	SecretRef *corev1.SecretReference `json:"secretRef,omitempty"`
 
 	// Federation authenticates these namespaces as a console user with the controller's own service account token,
 	// which the console exchanges for a short lived token of that user, so no static token has to be created, stored
 	// or rotated. The controller materializes a FederatedCredential for it, see NamespaceCredentialsFederation.
-	// It needs the controller to be federated itself (a federation token file), and takes precedence over SecretRef.
+	// It needs the controller to be federated itself (a federation token file). Set this or SecretRef, not both.
 	// +kubebuilder:validation:Optional
 	Federation *NamespaceCredentialsFederation `json:"federation,omitempty"`
 
