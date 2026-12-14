@@ -247,8 +247,6 @@ type RootQueryType {
 
   scmWebhooks(after: String, first: Int, before: String, last: Int): ScmWebhookConnection
 
-  dependencyManagementServices(after: String, first: Int, before: String, last: Int): DependencyManagementServiceConnection
-
   observer(id: ID, name: String): Observer
 
   observers(after: String, first: Int, before: String, last: Int, projectId: ID): ObserverConnection
@@ -1109,21 +1107,6 @@ type RootMutationType {
 
   "deletes a governance controller"
   deletePrGovernance(id: ID!): PrGovernance
-
-  "creates the service to enable self-hosted renovate in one pass"
-  setupRenovate(
-    connectionId: ID!
-
-    repos: [String]
-
-    "the name of the owning service"
-    name: String
-
-    "the namespace of the owning service"
-    namespace: String
-  ): ServiceDeployment
-
-  reconfigureRenovate(repos: [String], serviceId: ID!): ServiceDeployment
 
   createPullRequest(
     "the id of the PR automation instance to use"
@@ -19313,15 +19296,6 @@ type ScmWebhook {
   updatedAt: DateTime
 }
 
-"A representation to a service which configures renovate for a scm connection"
-type DependencyManagementService {
-  id: ID!
-  connection: ScmConnection
-  service: ServiceDeployment
-  insertedAt: DateTime
-  updatedAt: DateTime
-}
-
 "An observer is a mechanism to poll an external helm, oci or other datasources and perform a list of actions in response"
 type Observer {
   id: ID!
@@ -19621,11 +19595,6 @@ type PullRequestConnection {
 type ScmWebhookConnection {
   pageInfo: PageInfo!
   edges: [ScmWebhookEdge]
-}
-
-type DependencyManagementServiceConnection {
-  pageInfo: PageInfo!
-  edges: [DependencyManagementServiceEdge]
 }
 
 type ObserverConnection {
@@ -21875,11 +21844,6 @@ type CatalogEdge {
 
 type ObserverEdge {
   node: Observer
-  cursor: String
-}
-
-type DependencyManagementServiceEdge {
-  node: DependencyManagementService
   cursor: String
 }
 

@@ -4599,28 +4599,6 @@ export enum Delta {
   Update = 'UPDATE'
 }
 
-/** A representation to a service which configures renovate for a scm connection */
-export type DependencyManagementService = {
-  __typename?: 'DependencyManagementService';
-  connection?: Maybe<ScmConnection>;
-  id: Scalars['ID']['output'];
-  insertedAt?: Maybe<Scalars['DateTime']['output']>;
-  service?: Maybe<ServiceDeployment>;
-  updatedAt?: Maybe<Scalars['DateTime']['output']>;
-};
-
-export type DependencyManagementServiceConnection = {
-  __typename?: 'DependencyManagementServiceConnection';
-  edges?: Maybe<Array<Maybe<DependencyManagementServiceEdge>>>;
-  pageInfo: PageInfo;
-};
-
-export type DependencyManagementServiceEdge = {
-  __typename?: 'DependencyManagementServiceEdge';
-  cursor?: Maybe<Scalars['String']['output']>;
-  node?: Maybe<DependencyManagementService>;
-};
-
 export type Deployment = {
   __typename?: 'Deployment';
   events?: Maybe<Array<Maybe<Event>>>;
@@ -12019,7 +11997,6 @@ export type RootMutationType = {
   promptDevboxThread?: Maybe<DevboxThread>;
   readAppNotifications?: Maybe<Scalars['Int']['output']>;
   readNotifications?: Maybe<User>;
-  reconfigureRenovate?: Maybe<ServiceDeployment>;
   /** Refreshes an insight, which will trigger a new AI insight generation in the background */
   refreshInsight?: Maybe<AiInsight>;
   registerGithubApp?: Maybe<ScmConnection>;
@@ -12062,8 +12039,6 @@ export type RootMutationType = {
   /** Switches one agent of your instance between the AI proxy and your subscription */
   setDevboxAgentBilling?: Maybe<DevboxInstance>;
   setDevboxThreadConfigOption?: Maybe<DevboxThread>;
-  /** creates the service to enable self-hosted renovate in one pass */
-  setupRenovate?: Maybe<ServiceDeployment>;
   shareAgentRun?: Maybe<AgentRun>;
   /** Shares a one-time-viewable secret to a list of eligible users */
   shareSecret?: Maybe<SharedSecret>;
@@ -13389,12 +13364,6 @@ export type RootMutationTypePromptDevboxThreadArgs = {
 };
 
 
-export type RootMutationTypeReconfigureRenovateArgs = {
-  repos?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
-  serviceId: Scalars['ID']['input'];
-};
-
-
 export type RootMutationTypeRefreshInsightArgs = {
   insightId: Scalars['ID']['input'];
 };
@@ -13548,14 +13517,6 @@ export type RootMutationTypeSetDevboxThreadConfigOptionArgs = {
   configId: Scalars['String']['input'];
   id: Scalars['ID']['input'];
   value: Scalars['String']['input'];
-};
-
-
-export type RootMutationTypeSetupRenovateArgs = {
-  connectionId: Scalars['ID']['input'];
-  name?: InputMaybe<Scalars['String']['input']>;
-  namespace?: InputMaybe<Scalars['String']['input']>;
-  repos?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
 };
 
 
@@ -14222,7 +14183,6 @@ export type RootQueryType = {
   dashboards?: Maybe<Array<Maybe<Dashboard>>>;
   /** The model defaults for each configurable provider */
   defaultModels?: Maybe<Array<Maybe<ModelDefault>>>;
-  dependencyManagementServices?: Maybe<DependencyManagementServiceConnection>;
   deployment?: Maybe<Deployment>;
   deploymentSettings?: Maybe<DeploymentSettings>;
   devbox?: Maybe<Devbox>;
@@ -14890,14 +14850,6 @@ export type RootQueryTypeDashboardArgs = {
 
 export type RootQueryTypeDashboardsArgs = {
   repo: Scalars['String']['input'];
-};
-
-
-export type RootQueryTypeDependencyManagementServicesArgs = {
-  after?: InputMaybe<Scalars['String']['input']>;
-  before?: InputMaybe<Scalars['String']['input']>;
-  first?: InputMaybe<Scalars['Int']['input']>;
-  last?: InputMaybe<Scalars['Int']['input']>;
 };
 
 
@@ -23055,16 +23007,6 @@ export type DeleteScmConnectionMutationVariables = Exact<{
 
 export type DeleteScmConnectionMutation = { __typename?: 'RootMutationType', deleteScmConnection?: { __typename?: 'ScmConnection', id: string, name: string, insertedAt?: string | null, updatedAt?: string | null, type: ScmType, username?: string | null, baseUrl?: string | null, apiUrl?: string | null, azure?: { __typename?: 'AzureDevopsConfiguration', username: string, organization: string, project: string } | null } | null };
 
-export type SetupRenovateMutationVariables = Exact<{
-  connectionId: Scalars['ID']['input'];
-  repos: Array<InputMaybe<Scalars['String']['input']>> | InputMaybe<Scalars['String']['input']>;
-  name?: InputMaybe<Scalars['String']['input']>;
-  namespace?: InputMaybe<Scalars['String']['input']>;
-}>;
-
-
-export type SetupRenovateMutation = { __typename?: 'RootMutationType', setupRenovate?: { __typename?: 'ServiceDeployment', id: string } | null };
-
 export type ScmWebhookFragment = { __typename?: 'ScmWebhook', id: string, name: string, owner: string, type: ScmType, url: string, insertedAt?: string | null, updatedAt?: string | null };
 
 export type ScmWebhooksQueryVariables = Exact<{
@@ -30872,35 +30814,6 @@ export function useDeleteScmConnectionMutation(baseOptions?: Apollo.MutationHook
 export type DeleteScmConnectionMutationHookResult = ReturnType<typeof useDeleteScmConnectionMutation>;
 export type DeleteScmConnectionMutationResult = Apollo.MutationResult<DeleteScmConnectionMutation>;
 export type DeleteScmConnectionMutationOptions = Apollo.BaseMutationOptions<DeleteScmConnectionMutation, DeleteScmConnectionMutationVariables>;
-export type SetupRenovateMutationFn = Apollo.MutationFunction<SetupRenovateMutation, SetupRenovateMutationVariables>;
-
-/**
- * __useSetupRenovateMutation__
- *
- * To run a mutation, you first call `useSetupRenovateMutation` within a React component and pass it any options that fit your needs.
- * When your component renders, `useSetupRenovateMutation` returns a tuple that includes:
- * - A mutate function that you can call at any time to execute the mutation
- * - An object with fields that represent the current status of the mutation's execution
- *
- * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
- *
- * @example
- * const [setupRenovateMutation, { data, loading, error }] = useSetupRenovateMutation({
- *   variables: {
- *      connectionId: // value for 'connectionId'
- *      repos: // value for 'repos'
- *      name: // value for 'name'
- *      namespace: // value for 'namespace'
- *   },
- * });
- */
-export function useSetupRenovateMutation(baseOptions?: Apollo.MutationHookOptions<SetupRenovateMutation, SetupRenovateMutationVariables>) {
-        const options = {...defaultOptions, ...baseOptions}
-        return Apollo.useMutation<SetupRenovateMutation, SetupRenovateMutationVariables>(Operations.SetupRenovate, options);
-      }
-export type SetupRenovateMutationHookResult = ReturnType<typeof useSetupRenovateMutation>;
-export type SetupRenovateMutationResult = Apollo.MutationResult<SetupRenovateMutation>;
-export type SetupRenovateMutationOptions = Apollo.BaseMutationOptions<SetupRenovateMutation, SetupRenovateMutationVariables>;
 
 /**
  * __useScmWebhooksQuery__
@@ -47825,7 +47738,6 @@ export const namedOperations = {
     CreateScmConnection: 'CreateScmConnection',
     UpdateScmConnection: 'UpdateScmConnection',
     DeleteScmConnection: 'DeleteScmConnection',
-    SetupRenovate: 'SetupRenovate',
     CreateScmWebhook: 'CreateScmWebhook',
     DeleteScmWebhook: 'DeleteScmWebhook',
     CreateScmWebhookPointer: 'CreateScmWebhookPointer',

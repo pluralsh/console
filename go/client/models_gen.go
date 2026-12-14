@@ -3773,25 +3773,6 @@ type DatadogCredentialsAttributes struct {
 	AppKey string `json:"appKey"`
 }
 
-// A representation to a service which configures renovate for a scm connection
-type DependencyManagementService struct {
-	ID         string             `json:"id"`
-	Connection *ScmConnection     `json:"connection,omitempty"`
-	Service    *ServiceDeployment `json:"service,omitempty"`
-	InsertedAt *string            `json:"insertedAt,omitempty"`
-	UpdatedAt  *string            `json:"updatedAt,omitempty"`
-}
-
-type DependencyManagementServiceConnection struct {
-	PageInfo PageInfo                           `json:"pageInfo"`
-	Edges    []*DependencyManagementServiceEdge `json:"edges,omitempty"`
-}
-
-type DependencyManagementServiceEdge struct {
-	Node   *DependencyManagementService `json:"node,omitempty"`
-	Cursor *string                      `json:"cursor,omitempty"`
-}
-
 type Deployment struct {
 	Metadata Metadata         `json:"metadata"`
 	Status   DeploymentStatus `json:"status"`

@@ -417,11 +417,6 @@
          "name": "DeleteScmConnection",
          "body": "mutation DeleteScmConnection($id: ID!) {\n  deleteScmConnection(id: $id) {\n    ...ScmConnection\n    __typename\n  }\n}\n\nfragment ScmConnection on ScmConnection {\n  id\n  name\n  insertedAt\n  updatedAt\n  type\n  username\n  baseUrl\n  apiUrl\n  azure {\n    username\n    organization\n    project\n    __typename\n  }\n  __typename\n}"
       },
-      "sha256:ef3e4da1494f5a9f052793bf14790bbd33cd713e13e118da196c754c3dab6aa5": {
-         "type": "mutation",
-         "name": "SetupRenovate",
-         "body": "mutation SetupRenovate($connectionId: ID!, $repos: [String]!, $name: String, $namespace: String) {\n  setupRenovate(\n    connectionId: $connectionId\n    repos: $repos\n    name: $name\n    namespace: $namespace\n  ) {\n    id\n    __typename\n  }\n}"
-      },
       "sha256:dbc997e3ed36ae1c8725a895d0b2b8c341826952c967cccd0036f4afddfeeab5": {
          "type": "query",
          "name": "ScmWebhooks",

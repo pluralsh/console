@@ -8328,18 +8328,6 @@ export const DeleteScmConnectionDocument = /*#__PURE__*/ gql`
   }
 }
     ${ScmConnectionFragmentDoc}` as unknown as DocumentNode<Types.DeleteScmConnectionMutation, Types.DeleteScmConnectionMutationVariables>;
-export const SetupRenovateDocument = /*#__PURE__*/ gql`
-    mutation SetupRenovate($connectionId: ID!, $repos: [String]!, $name: String, $namespace: String) {
-  setupRenovate(
-    connectionId: $connectionId
-    repos: $repos
-    name: $name
-    namespace: $namespace
-  ) {
-    id
-  }
-}
-    ` as unknown as DocumentNode<Types.SetupRenovateMutation, Types.SetupRenovateMutationVariables>;
 export const ScmWebhooksDocument = /*#__PURE__*/ gql`
     query ScmWebhooks($after: String, $before: String, $first: Int, $last: Int) {
   scmWebhooks(after: $after, before: $before, first: $first, last: $last) {

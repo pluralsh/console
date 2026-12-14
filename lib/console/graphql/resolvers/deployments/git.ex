@@ -11,7 +11,6 @@ defmodule Console.GraphQl.Resolvers.Deployments.Git do
     HelmRepository,
     Observer,
     Catalog,
-    DependencyManagementService,
     AgentSession
   }
 
@@ -105,11 +104,6 @@ defmodule Console.GraphQl.Resolvers.Deployments.Git do
     |> paginate(args)
   end
 
-  def list_dependency_management_services(args, _) do
-    DependencyManagementService.ordered()
-    |> paginate(args)
-  end
-
   def list_observers(args, _) do
     Observer.ordered()
     |> filter_proj(Observer, args)
@@ -192,12 +186,6 @@ defmodule Console.GraphQl.Resolvers.Deployments.Git do
 
   def delete_scm_webhook(%{id: id}, %{context: %{current_user: user}}),
     do: Git.delete_scm_webhook(id, user)
-
-  def setup_renovate(%{connection_id: id, repos: repos} = args, %{context: %{current_user: user}}),
-    do: Git.setup_renovate(args, id, repos, user)
-
-  def reconfigure_renovate(%{repos: repos, service_id: svc_id}, %{context: %{current_user: user}}),
-    do: Git.reconfigure_renovate(%{repositories: repos}, svc_id, user)
 
   def upsert_helm_repository(%{attributes: attrs, url: url}, %{context: %{current_user: user}}),
     do: Git.upsert_helm_repository(attrs, url, user)
