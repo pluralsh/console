@@ -4,7 +4,6 @@ import {
   ReturnIcon,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
-import { getAIBreadcrumbs } from 'components/ai/AI'
 import { SendSentinelRunToWorkbenchButton } from 'components/ai/sentinels/SendSentinelToWorkbench'
 import { POLL_INTERVAL } from 'components/cd/ContinuousDeployment'
 import { GqlError } from 'components/utils/Alert'
@@ -20,11 +19,12 @@ import { groupBy } from 'lodash'
 import { useMemo } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  AI_SENTINELS_RUNS_PARAM_RUN_ID,
+  SENTINELS_RUNS_PARAM_RUN_ID,
   getSentinelAbsPath,
   getSentinelRunAbsPath,
-} from 'routes/aiRoutesConsts'
+} from 'routes/cdRoutesConsts'
 import { isNonNullable } from 'utils/isNonNullable'
+import { getSentinelsBreadcrumbs } from '../../Sentinels'
 import { SentinelStatusChip } from '../../SentinelsTableCols'
 import { DetailsPageWithSidecarWrapper } from '../Sentinel'
 import { getRunNameFromId } from '../SentinelRunsTables'
@@ -44,7 +44,7 @@ export const getSentinelRunBreadcrumbs = ({
   sentinel: Nullable<Pick<SentinelFragment, 'id' | 'name'>>
   runId: Nullable<string>
 }) => [
-  ...getAIBreadcrumbs('sentinels'),
+  ...getSentinelsBreadcrumbs(),
   { label: sentinel?.name ?? '', url: getSentinelAbsPath(sentinel?.id ?? '') },
   {
     label: `run-${runId?.slice(0, 8) ?? ''}`,
@@ -56,7 +56,7 @@ export const getSentinelRunBreadcrumbs = ({
 ]
 
 export function SentinelRun() {
-  const id = useParams()[AI_SENTINELS_RUNS_PARAM_RUN_ID]
+  const id = useParams()[SENTINELS_RUNS_PARAM_RUN_ID]
 
   const { data, error, loading } = useSentinelRunQuery({
     variables: { id: id ?? '' },

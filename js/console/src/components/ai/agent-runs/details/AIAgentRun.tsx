@@ -33,15 +33,13 @@ import { truncate } from 'lodash'
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  AI_AGENT_RUNS_ABS_PATH,
   AI_AGENT_RUNS_PARAM_RUN_ID,
-  AI_AGENT_RUNS_REL_PATH,
   getAgentRunAbsPath,
 } from 'routes/aiRoutesConsts'
+import { WORKBENCHES_ABS_PATH } from 'routes/workbenchesRoutesConsts'
 import styled, { useTheme } from 'styled-components'
 import { useLogin } from 'components/contexts'
 import { usePollWhileRunning } from 'components/workbenches/workbench/job/usePollWhileRunning'
-import { getAIBreadcrumbs } from '../../AI.tsx'
 import {
   ChatInputSimple,
   ChatInputSimpleRef,
@@ -70,7 +68,7 @@ export const getAgentRunBreadcrumbs = (
 ) => {
   const prefix = getAgentRunAbsPath({ agentRunId: runId })
   return [
-    ...getAIBreadcrumbs(AI_AGENT_RUNS_REL_PATH),
+    { label: 'agent runs' },
     { label: prompt ? truncate(prompt, { length: 20 }) : '', url: prefix },
     ...(tab
       ? [{ label: tab, url: tab === 'pods' ? undefined : `${prefix}/${tab}` }]
@@ -233,10 +231,10 @@ export function AIAgentRun() {
                   action={
                     <Button
                       as={Link}
-                      to={AI_AGENT_RUNS_ABS_PATH}
+                      to={WORKBENCHES_ABS_PATH}
                       endIcon={<ArrowTopRightIcon />}
                     >
-                      Return to agent runs
+                      Return to workbenches
                     </Button>
                   }
                 />

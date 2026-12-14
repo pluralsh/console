@@ -13,7 +13,7 @@ import { useWorkbenchOptions } from 'components/workbenches/useWorkbenchOptions.
 import { AiInsightFragment, AiRole, ChatMessage } from 'generated/graphql.ts'
 import { ComponentPropsWithRef } from 'react'
 import { Link } from 'react-router-dom'
-import { AI_ABS_PATH } from 'routes/aiRoutesConsts.tsx'
+import { AI_SETTINGS_AI_PROVIDER_ABS_PATH } from 'routes/settingsRoutesConst.tsx'
 import styled from 'styled-components'
 import { useChatbot } from '../AIContext.tsx'
 
@@ -91,7 +91,7 @@ export function ChatWithAIButton({
         ? { onClick: handleClick, startIcon: <ChatOutlineIcon /> }
         : {
             as: Link,
-            to: AI_ABS_PATH,
+            to: AI_SETTINGS_AI_PROVIDER_ABS_PATH,
             onClick: closeChatbot,
             endIcon: <ArrowTopRightIcon />,
           })}

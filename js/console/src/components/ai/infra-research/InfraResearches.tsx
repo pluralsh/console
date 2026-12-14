@@ -22,17 +22,17 @@ import { InfraResearchesDocument } from 'generated/graphql-documents'
 import { isEmpty } from 'lodash'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AI_INFRA_RESEARCH_REL_PATH } from 'routes/aiRoutesConsts'
+import { AI_INFRA_RESEARCH_ABS_PATH } from 'routes/aiRoutesConsts'
 import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
 import { mapExistingNodes } from 'utils/graphql'
-import { getAIBreadcrumbs } from '../AI'
 import { AIExampleCard, infraResearchExamples } from '../AIExampleCard'
 import { InfraResearchInput } from './InfraResearchInput'
 import { RunStatusChip } from './details/InfraResearch'
 
-export const getInfraResearchesBreadcrumbs = () =>
-  getAIBreadcrumbs(AI_INFRA_RESEARCH_REL_PATH)
+export const getInfraResearchesBreadcrumbs = () => [
+  { label: 'infra research', url: AI_INFRA_RESEARCH_ABS_PATH },
+]
 
 export function InfraResearches() {
   const [published, setPublished] = useState<Nullable<boolean>>(true)
@@ -59,6 +59,7 @@ export function InfraResearches() {
       direction="column"
       gap="xlarge"
       overflow="auto"
+      padding="large"
     >
       <PromptSectionSC>
         <StackedText
