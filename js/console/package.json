@@ -66,7 +66,6 @@
     "@xyflow/react": "12.12.0",
     "algoliasearch": "5.60.0",
     "anser": "2.3.5",
-    "apollo-absinthe-upload-link": "1.7.0",
     "axios": "1.20.0",
     "chroma-js": "2.6.0",
     "classnames": "2.5.1",
