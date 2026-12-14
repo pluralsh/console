@@ -108,7 +108,8 @@ func (m *Manager) applyUpdateLocked(c *agentConn, sid string, update acp.Object)
 				m.spawnerDoneLocked(s, ch.EntityID)
 			}
 			if s.inferredTurn && ch.EntityType == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL {
-				if ch.Complete {
+				// an update without a status after the end (claude-agent-acp's compaction stats) leaves the call ended
+				if ch.Complete || toolCallEnded(s, ch.EntityID) {
 					delete(s.inferredTools, ch.EntityID)
 				} else {
 					s.inferredTools[ch.EntityID] = true
@@ -154,6 +155,16 @@ func (m *Manager) agentStartsTurnLocked(c *agentConn, s *session, update acp.Obj
 		return true
 	}
 	return false
+}
+
+// toolCallEnded is whether s's tool call id has reached completed or failed.
+func toolCallEnded(s *session, id string) bool {
+	e := s.store.Get(devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL, id)
+	if e == nil {
+		return false
+	}
+	status := acp.Str(e.Body, "status")
+	return status == acp.StatusCompleted || status == acp.StatusFailed
 }
 
 // endInferredTurnLocked ends an inferred turn, if s has one.
