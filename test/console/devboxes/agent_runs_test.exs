@@ -1,8 +1,10 @@
 defmodule Console.Devboxes.AgentRunsTest do
   use Console.DataCase, async: true
   use Mimic
+  alias Console.AI.Tool
+  alias Console.AI.Tools.Workbench.CodingAgent
   alias Console.Devboxes
-  alias Console.Devboxes.{AgentRuns, Control}
+  alias Console.Devboxes.{AgentRuns, Control, Ingest, PullRequests}
   alias Console.Deployments.Agents
   alias Console.Schema.{AgentPrompt, Attachment, DevboxAgentRunTurn, DevboxInstance, DevboxInstanceSession, DevboxSnapshot}
 
@@ -89,6 +91,43 @@ defmodule Console.Devboxes.AgentRunsTest do
     assert {:ok, %{followup_pr_url: ^target}} = create_run(c, %{mode: :review, followup_pr_url: target})
   end
 
+  test "a workbench write task without followup can open its first pull request", c do
+    Tool.context(user: c.user, runtime: c.runtime)
+    tool = %CodingAgent{activity: c.activity, workbench: c.wb, job: c.activity.workbench_job}
+    assert {:ok, task} = Tool.validate(tool, %{"mode" => "write", "repository" => @repo, "prompt" => "update the readme"})
+    assert {:ok, run} = CodingAgent.implement(task)
+    assert refetch(run).followup == false
+    inst = running(run)
+    checkout()
+    assert {:ok, _} = Agents.update_agent_run(%{status: :running}, run.id, c.cluster)
+    assert {:ok, %{state: "running"}} = AgentRuns.turn(run.id, "initial", run.prompt, c.cluster)
+
+    attrs = %{title: "Update the readme", repository: @repo, base_branch: "main", head_branch: "devbox/run-#{run.id}"}
+    expect(Console.Deployments.Pr.Dispatcher, :pr, fn _, _, _, _, _, _, _ ->
+      {:ok, %{url: "https://github.com/pluralsh/console/pull/42", title: attrs.title}}
+    end)
+    assert {:ok, pr} = Ingest.devbox_pull_request(attrs, inst.id, refetch(run).devbox_instance_session_id, c.cluster)
+    assert pr.agent_run_id == run.id
+  end
+
+  test "cluster status updates cannot grant, disable or clear user approval", c do
+    {:ok, run} = create_run(c, %{approval: true})
+    inst = running(run)
+    checkout()
+    assert {:ok, %{state: "running"}} = AgentRuns.turn(run.id, "initial", "start", c.cluster)
+    attrs = %{status: :pending_approval, approval: false, approved_at: DateTime.utc_now()}
+    assert {:ok, %{status: :pending_approval, approval: true, approved_at: nil}} =
+      Agents.update_agent_run(attrs, run.id, c.cluster)
+    head = "devbox/run-#{run.id}"
+    assert {:error, reason} = PullRequests.authorize_push(inst.id, @repo, head, c.cluster)
+    assert reason =~ "must be approved"
+
+    assert {:ok, %{approved_at: approved_at}} = Agents.approve_agent_run(run.id, c.user)
+    assert {:ok, %{status: :running, approval: true, approved_at: ^approved_at}} =
+      Agents.update_agent_run(%{status: :running, approved_at: nil}, run.id, c.cluster)
+    assert {:ok, _} = PullRequests.authorize_push(inst.id, @repo, head, c.cluster)
+  end
+
   test "lost responses reuse one instance, thread and immutable prompt, and only its exact completion settles it", c do
     {:ok, run} = create_run(c)
     assert {:error, _} = AgentRuns.turn(run.id, "initial", "spoof", insert(:cluster))
@@ -129,6 +168,38 @@ defmodule Console.Devboxes.AgentRunsTest do
       :ok
     end)
     assert {:ok, %{state: "running"}} = AgentRuns.turn(run.id, "babysit:new", "next", c.cluster)
+  end
+
+  test "a revert fails the running turn even if the prompt result arrives later", c do
+    {:ok, run} = create_run(c)
+    inst = running(run)
+    checkout()
+    assert {:ok, %{state: "running"} = turn} = AgentRuns.turn(run.id, "initial", "start", c.cluster)
+    thread_id = refetch(run).devbox_instance_session_id
+    report = %{instance_id: inst.id, status: :suspended, generation: 2}
+    assert {:ok, _} = Ingest.report_instance_status(report, c.cluster)
+    assert {:ok, _} = Ingest.report_instance_status(Map.merge(report, %{index_reset: true, generation: 1}), c.cluster)
+    assert refetch(turn).state == "running"
+
+    assert {:ok, _} = Ingest.report_instance_status(Map.merge(report, %{index_reset: true, generation: 3}), c.cluster)
+    assert {:ok, %{state: "failed", error: error}} = AgentRuns.turn(run.id, "initial", "start", c.cluster)
+    assert error =~ "reverted"
+    :ok = DevboxAgentRunTurn.settle(inst.id, thread_id, turn.id, :successful, nil)
+    assert refetch(turn).state == "failed"
+  end
+
+  test "a reset while waking the devbox preserves completed and undelivered turns", c do
+    {:ok, run} = create_run(c)
+    inst = running(run)
+    checkout()
+    {:ok, initial} = AgentRuns.turn(run.id, "initial", "start", c.cluster)
+    :ok = DevboxAgentRunTurn.settle(inst.id, refetch(run).devbox_instance_session_id, initial.id, :successful, nil)
+    expect(Control.Test, :send_prompt, fn _, _, _, _, _ -> {:error, :starting} end)
+    assert {:ok, %{state: "pending", id: id}} = AgentRuns.turn(run.id, "analysis:1", "summarize", c.cluster)
+    assert {:ok, _} = Ingest.report_instance_status(%{instance_id: inst.id, status: :running, index_reset: true}, c.cluster)
+    assert refetch(initial).state == "successful"
+    expect(Control.Test, :send_prompt, fn _, _, _, [], [prompt_id: ^id] -> :ok end)
+    assert {:ok, %{state: "running", id: ^id}} = AgentRuns.turn(run.id, "analysis:1", "summarize", c.cluster)
   end
 
   test "refuses a restored checkout on a different branch and retains its failure", c do

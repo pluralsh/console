@@ -215,7 +215,9 @@ defmodule Console.Deployments.Agents do
     |> add_operation(:update, fn %{run: run} ->
       case run do
         %AgentRun{runner_type: :devbox, status: status} when is_terminal(status) -> {:ok, run}
-        %AgentRun{runner_type: :devbox} -> update_devbox_run(run, Map.drop(attrs, [:usage, :repository, :branch, :head_branch, :followup_pr_url]))
+        %AgentRun{runner_type: :devbox} ->
+          attrs = Map.drop(attrs, ~w(usage repository branch head_branch followup_pr_url approval approved_at)a)
+          update_devbox_run(run, attrs)
         _ -> AgentRun.changeset(run, attrs) |> Repo.update()
       end
     end)

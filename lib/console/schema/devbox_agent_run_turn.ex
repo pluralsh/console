@@ -40,6 +40,12 @@ defmodule Console.Schema.DevboxAgentRunTurn do
     from(t in __MODULE__, where: t.agent_run_id == ^run_id and t.state in ["pending", "running"], limit: 1)
   end
 
+  # A revert loses the running prompt. A pending prompt may still be waking the instance for delivery.
+  def fail_running(run_id, reason) do
+    from(t in __MODULE__, where: t.agent_run_id == ^run_id and t.state == "running")
+    |> Repo.update_all(set: [state: "failed", error: reason, updated_at: DateTime.utc_now()])
+  end
+
   def finish(%__MODULE__{id: id} = turn, state, error \\ nil) do
     from(t in __MODULE__, where: t.id == ^id and t.state in ["pending", "running"])
     |> Repo.update_all(set: [state: state, error: error, updated_at: DateTime.utc_now()])

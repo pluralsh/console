@@ -22,6 +22,7 @@ defmodule Console.Devboxes.Ingest do
     AgentRun,
     Cluster,
     Devbox,
+    DevboxAgentRunTurn,
     DevboxInstance,
     DevboxInstanceSession,
     DevboxInstanceInteraction,
@@ -140,7 +141,7 @@ defmodule Console.Devboxes.Ingest do
 
   @doc """
   Resets an instance's index after its box was reverted to an earlier snapshot, which kills its agents and restarts
-  its revisions from what its home last persisted: threads go idle with nothing queued, pending interactions expire,
+  its revisions from what its home last persisted: running turns fail, threads go idle, pending interactions expire,
   the aggregate clears, and every revision drops to zero so the box's next index applies whatever it reports.
   Returns the updated instance and the threads and interactions whose state changed.
   """
@@ -160,6 +161,10 @@ defmodule Console.Devboxes.Ingest do
       |> Repo.all()
 
     with {:ok, sessions} <- upsert_rows(stuck, &unstick/1) do
+      if inst.managed_run_id do
+        DevboxAgentRunTurn.fail_running(inst.managed_run_id, "the devbox reverted to a snapshot during the turn")
+      end
+
       Repo.update_all(DevboxInstanceSession.for_instance(id), set: [revision: 0])
       DevboxInstanceInteraction.for_instance(id)
       |> DevboxInstanceInteraction.from_daemon()
@@ -358,7 +363,7 @@ defmodule Console.Devboxes.Ingest do
         "cancelled" -> {:cancelled, nil}
         reason -> {:failed, result[:error] || reason || "devbox turn ended without a stop reason"}
       end
-      Console.Schema.DevboxAgentRunTurn.settle(instance_id, thread, prompt, state, error)
+      DevboxAgentRunTurn.settle(instance_id, thread, prompt, state, error)
     end
   end
   defp settle_turn(_, _), do: :ok
