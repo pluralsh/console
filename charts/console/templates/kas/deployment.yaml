@@ -18,6 +18,9 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/kas/configmap.yaml") . | sha256sum }}
+        {{- with .Values.console.config.internalHost }}
+        checksum/console-host: {{ . | sha256sum }}
+        {{- end }}
         {{- with include "console.certs.checksum" . }}
         checksum/certs: {{ . }}
         {{- end }}

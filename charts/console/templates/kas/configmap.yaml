@@ -24,7 +24,7 @@ data:
         level: {{ .Values.kas.logging.level }}
     redis:
       server:
-        address: "{{ printf "%s-master" (include "redis.fullname" .) }}:{{ .Values.kas.redis.master.service.ports.redis }}"
+        address: "{{ .Values.kas.redis.address | default (printf "%s-master:%v" (include "redis.fullname" .) .Values.kas.redis.master.service.ports.redis) }}"
       key_prefix: {{ include "kas.name" . }}
       password_file: "/etc/kas/redis_server_secret"
     api:

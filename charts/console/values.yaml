@@ -164,6 +164,11 @@ console:
 
     kasHost: ~
 
+    # internalHost overrides the in-cluster host:port other components (KAS api, etc.) use to reach the console,
+    # stored as CONSOLE_HOST in the console-env secret. Defaults to console.<namespace>:<service.port>.
+    # Ex: console.plrl-console.svc.cluster.local:4000
+    internalHost: ~
+
     # groupsWhitelist is used to configure the set of groups plural syncs from OIDC.
     groupsWhitelist: []
 
@@ -1149,6 +1154,10 @@ kas:
       nginx.ingress.kubernetes.io/proxy-read-timeout: '3600'
       nginx.ingress.kubernetes.io/proxy-send-timeout: '3600'
   redis:
+    # address overrides the host:port KAS uses to reach redis, e.g. for a fully qualified cluster fqdn.
+    # Defaults to <redis fullname>-master:<master.service.ports.redis>.
+    # Ex: kas-redis-master.plrl-console.svc.cluster.local:6379
+    address: ~
     # Simplified Redis deployment using standalone mode, without sentinel support and other unused features.
     #
     # Copyright Broadcom, Inc. All Rights Reserved.
