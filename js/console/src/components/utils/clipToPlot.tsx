@@ -39,15 +39,20 @@ export function PlotClip({
   )
 }
 
-/** Area layer that stays inside the plot; dashed (reference) series get none. */
+/**
+ * Area layer that stays inside the plot; dashed (reference) series get none.
+ * Like nivo's own `areas` layer, it draws nothing unless `enableArea` is set.
+ */
 export function ClippedAreas<S extends ClippableSeries>({
   areaBlendMode,
   areaGenerator,
   areaOpacity,
+  enableArea,
   innerHeight,
   innerWidth,
   series,
 }: LineCustomSvgLayerProps<S>) {
+  if (!enableArea) return null
   return (
     <PlotClip
       innerWidth={innerWidth}
