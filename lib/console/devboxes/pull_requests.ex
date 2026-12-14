@@ -86,8 +86,18 @@ defmodule Console.Devboxes.PullRequests do
   defp authorize_thread(%AgentRun{devbox_instance_id: iid, devbox_instance_session_id: tid}, %DevboxInstanceSession{instance_id: iid, id: tid}, _), do: :ok
   defp authorize_thread(_, _, _), do: {:error, "the thread does not belong to this agent run"}
 
-  defp writable_run(%AgentRun{mode: :write, followup: false, status: status}) when status in [:running, :pending_approval, :babysitting], do: :ok
+  defp writable_run(%AgentRun{mode: :write, status: status} = run) when status in [:running, :pending_approval, :babysitting] do
+    case existing_target?(run) do
+      true -> {:error, "this agent run already has a pull request"}
+      false -> :ok
+    end
+  end
   defp writable_run(_), do: {:error, "only an active write-mode agent run can create a new pull request"}
+
+  # A terminal reprompt also sets followup so the harness resumes the thread, even before its first PR.
+  defp existing_target?(%AgentRun{followup_pr_url: url}) when is_binary(url), do: true
+  defp existing_target?(%AgentRun{followup: true, id: id}), do: Repo.exists?(PullRequest.for_agent_run(id))
+  defp existing_target?(_), do: false
 
   def push_branch(%{head_branch: head}) when is_binary(head), do: head
   def push_branch(run), do: "devbox/run-#{run.id}"

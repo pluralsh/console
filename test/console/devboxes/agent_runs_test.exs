@@ -101,13 +101,7 @@ defmodule Console.Devboxes.AgentRunsTest do
     checkout()
     assert {:ok, _} = Agents.update_agent_run(%{status: :running}, run.id, c.cluster)
     assert {:ok, %{state: "running"}} = AgentRuns.turn(run.id, "initial", run.prompt, c.cluster)
-
-    attrs = %{title: "Update the readme", repository: @repo, base_branch: "main", head_branch: "devbox/run-#{run.id}"}
-    expect(Console.Deployments.Pr.Dispatcher, :pr, fn _, _, _, _, _, _, _ ->
-      {:ok, %{url: "https://github.com/pluralsh/console/pull/42", title: attrs.title}}
-    end)
-    assert {:ok, pr} = Ingest.devbox_pull_request(attrs, inst.id, refetch(run).devbox_instance_session_id, c.cluster)
-    assert pr.agent_run_id == run.id
+    assert_first_pr(run, inst, c.cluster)
   end
 
   test "cluster status updates cannot grant, disable or clear user approval", c do
@@ -264,6 +258,24 @@ defmodule Console.Devboxes.AgentRunsTest do
     assert {:error, _} = AgentRuns.user_prompt(thread.id, "late", c.user, [])
   end
 
+  test "a reprompted write run can open its first PR after fresh approval but cannot open a second", c do
+    {:ok, run} = create_run(c, %{approval: true})
+    inst = running(run)
+    thread = insert(:devbox_instance_session, instance: inst, user: c.user)
+    run
+    |> Ecto.Changeset.change(status: :successful, devbox_instance_session_id: thread.id, approved_at: DateTime.utc_now())
+    |> Repo.update!()
+
+    assert {:ok, _} = Agents.create_prompt("open a pull request", run.id, c.user)
+    assert {:ok, %{followup: true, approved_at: nil}} = Agents.update_agent_run(%{status: :running}, run.id, c.cluster)
+    assert {:error, reason} = PullRequests.managed_run(inst, thread, nil, :mcp)
+    assert reason =~ "must be approved"
+    assert {:ok, _} = Agents.approve_agent_run(run.id, c.user)
+    assert_first_pr(run, inst, c.cluster)
+    assert {:error, reason} = PullRequests.managed_run(inst, thread, nil, :mcp)
+    assert reason =~ "already has a pull request"
+  end
+
   test "an idle bound thread survives cancellation, can be reprompted, and a stale cancel leaves a finished run intact", c do
     {:ok, run} = create_run(c)
     inst = running(run)
@@ -357,6 +369,15 @@ defmodule Console.Devboxes.AgentRunsTest do
 
   defp create_run(c, attrs \\ %{}) do
     Agents.create_agent_run(Map.merge(%{repository: @repo, branch: "main", prompt: "task", activity: c.activity}, attrs), c.runtime.id, c.user)
+  end
+
+  defp assert_first_pr(run, inst, cluster) do
+    attrs = %{title: "Update the readme", repository: @repo, base_branch: "main", head_branch: "devbox/run-#{run.id}"}
+    expect(Console.Deployments.Pr.Dispatcher, :pr, fn _, _, _, _, _, _, _ ->
+      {:ok, %{url: "https://github.com/pluralsh/console/pull/42", title: attrs.title}}
+    end)
+    assert {:ok, pr} = Ingest.devbox_pull_request(attrs, inst.id, refetch(run).devbox_instance_session_id, cluster)
+    assert pr.agent_run_id == run.id
   end
 
   defp snapshot(c) do

@@ -44,6 +44,16 @@ defmodule Console.Devboxes.PullRequestsTest do
       assert refetch(run).status == :cancelled
     end
 
+    test "an assigned follow-up PR blocks creation even without a local PR record" do
+      inst = readable_instance()
+      thread = insert(:devbox_instance_session, instance: inst)
+      insert(:agent_run, user: inst.user, runner_type: :devbox, devbox_instance_id: inst.id,
+        devbox_instance_session_id: thread.id, followup: true, followup_pr_url: "https://github.com/pluralsh/console/pull/42")
+
+      assert {:error, reason} = PullRequests.managed_run(inst, thread, nil, :mcp)
+      assert reason =~ "already has a pull request"
+    end
+
     test "a managed instance can read only its recorded PRs and its active follow-up target" do
       inst = readable_instance()
       target = "https://github.com/pluralsh/console/pull/42"
