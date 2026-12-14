@@ -6,6 +6,8 @@ defmodule Console.JWT.KeysTest do
   alias Console.Schema.JwtSigningKey
 
   setup do
+    # every test starts from no keys: the one made up front for the rest of the suite goes too, until the rollback
+    Repo.delete_all(JwtSigningKey)
     Keys.invalidate()
     on_exit(fn -> Keys.invalidate() end)
     {:ok, user: insert(:user)}
