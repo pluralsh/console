@@ -18,6 +18,10 @@ const (
 	StreamIDMetadataKey   = "devbox-stream-id"
 	// RequestTokenMetadataKey carries the console-signed per-request token the daemon validates.
 	RequestTokenMetadataKey = "devbox-request-token"
+	// TimeoutMetadataKey carries the time left until console's deadline for a call, in milliseconds, from the
+	// gateway's tunnel client to its gRPC server. KAS sends it as TunnelRequestInfo.timeout: grpc-timeout doesn't
+	// cross the tunnel. Only the tunnel client sets it, replacing any value the caller sent.
+	TimeoutMetadataKey = "devbox-timeout-ms"
 	// ThreadHeader is the HTTP header the daemon adds to each thread's devbox MCP server entry.
 	ThreadHeader = "X-Devbox-Thread"
 )

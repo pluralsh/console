@@ -357,6 +357,9 @@ func (c *Config) Spec(launch *devboxv1.AgentLaunch, endpoints *devboxv1.HarnessE
 		set("GEMINI_CLI_TRUST_WORKSPACE", "true", "GEMINI_SANDBOX", "false")
 		if aiProxy != "" {
 			set("GEMINI_API_KEY", PlaceholderKey, "GOOGLE_GEMINI_BASE_URL", aiProxy+"/gemini")
+			// A base URL puts gemini-cli on its gateway auth, which sends the key only as x-goog-api-key. Egress
+			// replaces an Authorization header that's present, so send the placeholder as one too.
+			set("GEMINI_CLI_CUSTOM_HEADERS", geminiAuthHeaders(env))
 		}
 		// the proxy's Gemini route takes the model from a URL path segment, so it can't carry a provider prefix
 		if model = strings.TrimPrefix(model, "vertex/"); model != "" {
@@ -974,6 +977,21 @@ func (c *Config) LinkInstructions() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// geminiAuthHeaders is GEMINI_CLI_CUSTOM_HEADERS ("Name: value" pairs, comma separated) from env with any
+// Authorization entry replaced by the placeholder bearer.
+func geminiAuthHeaders(env []string) string {
+	auth := "Authorization: Bearer " + PlaceholderKey
+	cur, _ := EnvValue(env, "GEMINI_CLI_CUSTOM_HEADERS")
+	headers := []string{auth}
+	for _, h := range strings.Split(cur, ",") {
+		name, _, _ := strings.Cut(h, ":")
+		if h = strings.TrimSpace(h); h != "" && !strings.EqualFold(strings.TrimSpace(name), "Authorization") {
+			headers = append(headers, h)
+		}
+	}
+	return strings.Join(headers, ", ")
 }
 
 func setEnv(env []string, k, v string) []string {

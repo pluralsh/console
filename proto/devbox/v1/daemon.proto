@@ -93,6 +93,7 @@ service Daemon {
   rpc ListFiles(ListFilesRequest) returns (ListFilesResponse);
   rpc StatFile(StatFileRequest) returns (StatFileResponse);
   rpc ReadFile(ReadFileRequest) returns (ReadFileResponse);
+  rpc ListPlans(ListPlansRequest) returns (ListPlansResponse);
   rpc WriteFile(WriteFileRequest) returns (WriteFileResponse);
   rpc WatchFiles(WatchFilesRequest) returns (stream FileEvent);
   rpc GetChanges(GetChangesRequest) returns (GetChangesResponse);

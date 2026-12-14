@@ -162,6 +162,7 @@ Message is a gRPC message data.
 | ----- | ---- | ----- | ----------- |
 | method_name | [string](#string) |  |  |
 | meta | [RequestInfo.MetaEntry](#plural-agent-reverse_tunnel-rpc-RequestInfo-MetaEntry) | repeated |  |
+| timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | Time left until the incoming call&#39;s deadline when it was sent down the tunnel, if it has one. gRPC turns grpc-timeout into the server&#39;s deadline rather than metadata, so meta doesn&#39;t carry it. A duration and not an instant, so the clocks of both ends don&#39;t have to agree. Agents may ignore it. |
 
 
 

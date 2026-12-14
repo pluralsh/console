@@ -21,7 +21,7 @@ const MessageSC = styled.p(({ theme }) => ({
 }))
 const DescriptionSC = styled.p(({ theme }) => ({
   ...theme.partials.text.body1,
-  color: 'text-light',
+  color: theme.colors['text-light'],
   margin: 0,
   textAlign: 'center',
 }))

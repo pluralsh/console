@@ -2043,6 +2043,96 @@ spec:
                 - name
                 - namespace
                 type: object
+              siem:
+                description: SIEM settings for exporting audit events to external
+                  SIEM providers
+                properties:
+                  enabled:
+                    description: Enabled defines whether audit events are exported
+                      to the configured sinks.
+                    type: boolean
+                  sinks:
+                    description: Sinks are the destinations audit events are exported
+                      to, each delivering to one SIEM provider.
+                    items:
+                      properties:
+                        enabled:
+                          description: Enabled defines whether events are exported
+                            to this sink, defaults to true.
+                          type: boolean
+                        name:
+                          description: Name uniquely identifies this sink.
+                          pattern: ^[A-Za-z0-9\-_.]{1,64}$
+                          type: string
+                        provider:
+                          description: Provider is the SIEM provider this sink delivers
+                            to.
+                          enum:
+                          - SPLUNK
+                          type: string
+                        splunk:
+                          description: Splunk configures a Splunk HTTP Event Collector,
+                            required for the SPLUNK provider.
+                          properties:
+                            endpoint:
+                              description: Endpoint is the base url of the HTTP Event
+                                Collector, eg https://splunk.example.com:8088.
+                              pattern: ^https?://.+
+                              type: string
+                            host:
+                              description: Host is the host to attribute events to.
+                              type: string
+                            index:
+                              description: Index is the splunk index to write events
+                                to, defaults to the token's default index.
+                              type: string
+                            source:
+                              description: Source is the event source, defaults to
+                                plural.
+                              type: string
+                            sourceType:
+                              description: SourceType is the event source type, defaults
+                                to plural:audit.
+                              type: string
+                            tokenSecretRef:
+                              description: TokenSecretRef is a reference to a secret
+                                containing the HEC token events are authenticated
+                                with.
+                              properties:
+                                key:
+                                  description: The key of the secret to select from.  Must
+                                    be a valid secret key.
+                                  type: string
+                                name:
+                                  default: ""
+                                  description: |-
+                                    Name of the referent.
+                                    This field is effectively required, but due to backwards compatibility is
+                                    allowed to be empty. Instances of this type with an empty value here are
+                                    almost certainly wrong.
+                                    More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                                  type: string
+                                optional:
+                                  description: Specify whether the Secret or its key
+                                    must be defined
+                                  type: boolean
+                              required:
+                              - key
+                              type: object
+                              x-kubernetes-map-type: atomic
+                          required:
+                          - endpoint
+                          - tokenSecretRef
+                          type: object
+                      required:
+                      - name
+                      - provider
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                type: object
               stacks:
                 description: Stacks global configuration for stack execution.
                 properties:

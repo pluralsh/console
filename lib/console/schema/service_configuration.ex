@@ -4,7 +4,7 @@ defmodule Console.Schema.ServiceConfiguration do
 
   schema "service_configuration" do
     field :name,  :string
-    field :value, Piazza.Ecto.EncryptedString
+    field :value, Console.Schema.EncryptedString
 
     belongs_to :revision, Revision
 

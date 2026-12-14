@@ -322,7 +322,7 @@ func (r *GlobalServiceReconciler) addConfigurationSecretRefs(ctx context.Context
 		return nil
 	}
 
-	configurationSecret, err := utils.GetSecret(ctx, r.Client, globalService.Spec.Template.ConfigurationRef)
+	configurationSecret, err := utils.GetSecretFrom(ctx, r.Client, globalService.Spec.Template.ConfigurationRef, globalService.Namespace, "spec.template.configurationRef")
 	if err != nil {
 		return err
 	}

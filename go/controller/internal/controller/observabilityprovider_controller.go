@@ -245,9 +245,9 @@ func (in *ObservabilityProviderReconciler) credentials(
 
 	switch provider.Spec.Type {
 	case console.ObservabilityProviderTypeDatadog:
-		datadog, err = in.datadogCredentials(ctx, provider.Spec.Credentials.Datadog)
+		datadog, err = in.datadogCredentials(ctx, provider.Namespace, provider.Spec.Credentials.Datadog)
 	case console.ObservabilityProviderTypeNewrelic:
-		newrelic, err = in.newrelicCredentials(ctx, provider.Spec.Credentials.Datadog)
+		newrelic, err = in.newrelicCredentials(ctx, provider.Namespace, provider.Spec.Credentials.Datadog)
 	}
 
 	return console.ObservabilityProviderCredentialsAttributes{
@@ -256,8 +256,8 @@ func (in *ObservabilityProviderReconciler) credentials(
 	}, err
 }
 
-func (in *ObservabilityProviderReconciler) datadogCredentials(ctx context.Context, secretRef *v1.SecretReference) (*console.DatadogCredentialsAttributes, error) {
-	secret, err := utils.GetSecret(ctx, in.Client, secretRef)
+func (in *ObservabilityProviderReconciler) datadogCredentials(ctx context.Context, namespace string, secretRef *v1.SecretReference) (*console.DatadogCredentialsAttributes, error) {
+	secret, err := utils.GetSecretFrom(ctx, in.Client, secretRef, namespace, "spec.credentials.datadog")
 	if err != nil {
 		return nil, err
 	}
@@ -274,8 +274,8 @@ func (in *ObservabilityProviderReconciler) datadogCredentials(ctx context.Contex
 	}, nil
 }
 
-func (in *ObservabilityProviderReconciler) newrelicCredentials(ctx context.Context, secretRef *v1.SecretReference) (*console.NewRelicCredentialsAttributes, error) {
-	secret, err := utils.GetSecret(ctx, in.Client, secretRef)
+func (in *ObservabilityProviderReconciler) newrelicCredentials(ctx context.Context, namespace string, secretRef *v1.SecretReference) (*console.NewRelicCredentialsAttributes, error) {
+	secret, err := utils.GetSecretFrom(ctx, in.Client, secretRef, namespace, "spec.credentials.newrelic")
 	if err != nil {
 		return nil, err
 	}

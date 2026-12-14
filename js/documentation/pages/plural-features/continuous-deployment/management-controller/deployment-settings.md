@@ -184,6 +184,47 @@ spec:
         key: password
 ```
 
+### `siem`
+
+Exports Plural's audit events to external SIEM providers. Each entry in `sinks` delivers to one provider, so you can fan the same events out to several destinations. Nothing runs in Console until a sink is configured and enabled.
+
+Two kinds of events are exported:
+
+- **API write actions**, such as creating, updating or deleting services, clusters, stacks, pipelines, git repositories, workbenches and the `DeploymentSettings` themselves, along with who performed them and where from.
+- **Cluster proxy requests**, meaning every request a user makes against a cluster's Kubernetes API through the Plural dashboard and KAS.
+
+Events are batched and flushed to each sink every few seconds, or as soon as a batch fills up. If a sink is unreachable the batch is retried on the next interval. Changes to this block can take up to a minute to reach every Console node.
+
+```yaml
+spec:
+  siem:
+    enabled: true
+    sinks:
+      - name: splunk-prod
+        provider: SPLUNK
+        splunk:
+          endpoint: https://splunk.company.com:8088
+          tokenSecretRef:
+            name: splunk-hec
+            key: token
+          index: plural_audit
+```
+
+The `tokenSecretRef` is read by the controller and the token is stored encrypted in Console. It is never returned by the API.
+
+| Field | Description |
+| --- | --- |
+| `sinks[].name` | A unique name for the sink (letters, numbers, `-`, `_` and `.`). |
+| `sinks[].provider` | The SIEM provider. Currently `SPLUNK`. |
+| `sinks[].enabled` | Set to `false` to pause a sink without removing it. Defaults to `true`. |
+| `sinks[].splunk.endpoint` | The base URL of your [HTTP Event Collector](https://help.splunk.com/en/splunk-cloud-platform/get-started/get-data-in/10.8/get-data-with-http-event-collector/http-event-collector-examples), e.g. `https://splunk.company.com:8088`. Events are posted to `/services/collector/event`. |
+| `sinks[].splunk.tokenSecretRef` | Reference to a secret holding the HEC token. |
+| `sinks[].splunk.index` | The index to write to. Defaults to the token's default index. |
+| `sinks[].splunk.source` / `sourceType` | Overrides for the event `source` (default `plural`) and `sourcetype` (default `plural:audit`). |
+| `sinks[].splunk.host` | The host to attribute events to. |
+
+Each event carries an `id`, `timestamp`, `category` (`api` or `kas`), the resource `type` and `action`, the `actor`, the affected `item`, and request `context` such as the client IP and geolocation.
+
 ### `cost`
 
 Tuning knobs for Kubecost-based rightsizing recommendations surfaced in the Console.

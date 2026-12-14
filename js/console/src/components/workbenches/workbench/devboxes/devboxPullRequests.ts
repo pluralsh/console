@@ -41,10 +41,10 @@ export function pullRequestsStatus(
   )
 }
 
-// open pull requests by the thread they were opened from
-export function openPullRequestsByThread(prs: DevboxPullRequestFragment[]) {
+// pull requests, whatever their state, by the thread they were opened from
+export function pullRequestsByThread(prs: DevboxPullRequestFragment[]) {
   const byThread = new Map<string, DevboxPullRequestFragment[]>()
-  for (const pr of openPullRequests(prs)) {
+  for (const pr of prs) {
     const id = pr.devboxThread?.id
     if (id) byThread.set(id, [...(byThread.get(id) ?? []), pr])
   }

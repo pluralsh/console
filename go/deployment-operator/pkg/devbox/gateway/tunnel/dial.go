@@ -18,6 +18,8 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
+
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/utf8safe"
 )
 
 const (
@@ -55,6 +57,10 @@ func Dial(cfg DialConfig) (*grpc.ClientConn, error) {
 	opts := []grpc.DialOption{
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: keepaliveTime, PermitWithoutStream: true}),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxMessageSize), grpc.MaxCallSendMsgSize(maxMessageSize)),
+		// Ingest reports and tunnel frames carry text the gateway doesn't control. One string with invalid UTF-8
+		// would fail the report, or fail the tunnel and leave console with "context canceled".
+		grpc.WithChainUnaryInterceptor(utf8safe.UnaryClientInterceptor),
+		grpc.WithChainStreamInterceptor(utf8safe.StreamClientInterceptor),
 	}
 	if cfg.UserAgent != "" {
 		opts = append(opts, grpc.WithUserAgent(cfg.UserAgent))

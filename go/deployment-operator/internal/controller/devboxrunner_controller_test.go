@@ -20,8 +20,10 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	clientv2 "github.com/gqlgo/gqlgenc/clientv2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 	"google.golang.org/protobuf/encoding/protojson"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -43,6 +45,7 @@ import (
 	console "github.com/pluralsh/console/go/client"
 
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
+	internalerrors "github.com/pluralsh/console/go/deployment-operator/internal/errors"
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/block"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/guest"
@@ -1044,7 +1047,12 @@ func TestDevboxRunnerController(t *testing.T) {
 		runner := env.get(t, "platform")
 		atespace := *runner.Status.Atespace
 		consoleID := *runner.Status.ID
-		env.substrate.addActor(atespace, "busy", "platform-r2", ateapi.ActorState_ACTOR_STATE_RUNNING)
+		env.substrate.addActor(atespace, "dbx-busy", "platform-r2", ateapi.ActorState_ACTOR_STATE_RUNNING)
+		env.substrate.addActor(atespace, "dbx-ended", "platform-r2", ateapi.ActorState_ACTOR_STATE_RUNNING)
+		env.substrate.addActor(atespace, "warm-platform", "platform-r2", ateapi.ActorState_ACTOR_STATE_RUNNING)
+		record := instanceRecordConfigMap(devboxTestNamespace, "busy", atespace, devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING)
+		g.Expect(env.client.Create(ctx, record)).To(Succeed())
+		g.Expect(env.client.Create(ctx, instanceRecordConfigMap(devboxTestNamespace, "ended", atespace, devboxv1.InstanceStatus_INSTANCE_STATUS_CANCELLED))).To(Succeed())
 		g.Expect(env.client.Delete(ctx, runner)).To(Succeed())
 
 		runner = env.reconcile(t, "platform", 1)
@@ -1054,7 +1062,15 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(*env.console.lastHeartbeat().Status).To(Equal(console.DevboxStatusDegraded))
 		g.Expect(env.console.deleted).To(BeEmpty())
 
-		env.substrate.addActor(atespace, "busy", "platform-r2", ateapi.ActorState_ACTOR_STATE_SUSPENDED)
+		// A gateway rolling out (no ready pods) changes nothing: the records are what the drain reads.
+		gateway := &appsv1.Deployment{}
+		g.Expect(env.client.Get(ctx, client.ObjectKey{Name: devboxGatewayName, Namespace: devboxTestNamespace}, gateway)).To(Succeed())
+		gateway.Spec.Replicas = lo.ToPtr(int32(0))
+		g.Expect(env.client.Update(ctx, gateway)).To(Succeed())
+		runner = env.reconcile(t, "platform", 1)
+		g.Expect(condition(runner, v1alpha1.DevboxDrainingConditionType).Message).To(ContainSubstring("1 running instances"))
+
+		env.substrate.addActor(atespace, "dbx-busy", "platform-r2", ateapi.ActorState_ACTOR_STATE_SUSPENDED)
 		env.console.snapshotsRemain = true
 		runner = env.reconcile(t, "platform", 1)
 		g.Expect(condition(runner, v1alpha1.DevboxDrainingConditionType).Reason).To(Equal(string(v1alpha1.DevboxSnapshotsRemainReason)))
@@ -1076,7 +1092,7 @@ func TestDevboxRunnerController(t *testing.T) {
 		pool.SetGroupVersionKind(workerPoolGVK)
 		err = env.client.Get(ctx, client.ObjectKey{Name: "devbox-platform", Namespace: devboxTestNamespace}, pool)
 		g.Expect(apierrors.IsNotFound(err)).To(BeTrue())
-		gateway := &appsv1.Deployment{}
+		gateway = &appsv1.Deployment{}
 		g.Expect(env.client.Get(ctx, client.ObjectKey{Name: devboxGatewayName, Namespace: devboxTestNamespace}, gateway)).
 			To(Succeed(), "other runners still need the gateway")
 		g.Expect(lo.Map(gateway.GetOwnerReferences(), func(ref metav1.OwnerReference, _ int) string { return ref.Name })).
@@ -1129,9 +1145,28 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(runner.Status.WorkerPoolZones).To(BeEmpty(), "homes on the node aren't zonal")
 	})
 
+	t.Run("delete skips the drain once console no longer knows the devbox", func(t *testing.T) {
+		g := NewWithT(t)
+		runner := env.get(t, "elastic")
+		atespace := *runner.Status.Atespace
+		consoleID := *runner.Status.ID
+		env.substrate.addActor(atespace, "dbx-live", "elastic-r1", ateapi.ActorState_ACTOR_STATE_RUNNING)
+		record := instanceRecordConfigMap(devboxTestNamespace, "live", atespace, devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING)
+		g.Expect(env.client.Create(ctx, record)).To(Succeed())
+		env.console.heartbeatErr = &clientv2.ErrorResponse{GqlErrors: &gqlerror.List{{Message: internalerrors.ErrNotFound.String()}}}
+		t.Cleanup(func() { env.console.heartbeatErr = nil })
+
+		g.Expect(env.client.Delete(ctx, runner)).To(Succeed())
+		_, err := env.r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKey{Name: "elastic"}})
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(env.substrate.hasAtespace(atespace)).To(BeFalse(), "the live-looking instance no longer exists in console")
+		g.Expect(env.console.deleted).NotTo(ContainElement(consoleID), "there's nothing left to delete in console")
+		g.Expect(apierrors.IsNotFound(env.client.Get(ctx, client.ObjectKey{Name: "elastic"}, &v1alpha1.DevboxRunner{}))).To(BeTrue())
+	})
+
 	t.Run("deleting the last runner removes the gateway", func(t *testing.T) {
 		g := NewWithT(t)
-		for _, name := range []string{"custom", "old", "scheduled", "elastic", "rebuild", "mismatch", "zoned", "local"} {
+		for _, name := range []string{"custom", "old", "scheduled", "rebuild", "mismatch", "zoned", "local"} {
 			g.Expect(env.client.Delete(ctx, env.get(t, name))).To(Succeed())
 			_, err := env.r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKey{Name: name}})
 			g.Expect(err).NotTo(HaveOccurred())

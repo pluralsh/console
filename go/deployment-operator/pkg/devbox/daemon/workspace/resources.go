@@ -22,11 +22,28 @@ type Resources struct {
 	// MemoryCap is the memory.max of the workload cgroup agents, terminals and Docker run in (package cgroup), or 0
 	// when the box has no cap.
 	MemoryCap uint64
+	// TmpInMemory is whether /tmp is a tmpfs, so what's written there takes memory rather than disk.
+	TmpInMemory bool
 }
 
-// DetectResources reads the box's CPU and memory limits (cgroup v2, else the machine's) and its home disk's size.
+// tmpfsMagic is statfs's f_type for tmpfs (linux/magic.h TMPFS_MAGIC).
+const tmpfsMagic = 0x01021994
+
+// tmpDir is the directory the instructions steer agents away from.
+const tmpDir = "/tmp"
+
+// DetectResources reads the box's CPU and memory limits (cgroup v2, else the machine's), its home disk's size and whether
+// /tmp is held in memory.
 func DetectResources(home string) Resources {
-	return detectResources("/sys/fs/cgroup", "/proc", home)
+	res := detectResources("/sys/fs/cgroup", "/proc", home)
+	// /tmp itself, not os.TempDir(): the instructions are about /tmp, whatever TMPDIR the daemon happens to have
+	res.TmpInMemory = isTmpfs(tmpDir)
+	return res
+}
+
+func isTmpfs(path string) bool {
+	var st syscall.Statfs_t
+	return syscall.Statfs(path, &st) == nil && int64(st.Type) == tmpfsMagic
 }
 
 func detectResources(root, proc, home string) Resources {
@@ -119,8 +136,21 @@ Memory is the limit that bites. Package installs, compilers, test suites with th
 each take several GiB, so run them one at a time, not in parallel or together in the background, and check ` +
 		"`free -g`" + ` before starting another. ` + memoryConsequence(res) + `
 
+` + scratchSpace(res) + `
+
 If a task needs more than the box has, say so instead of letting it run out of memory or disk.
 `
+}
+
+// scratchSpace steers build caches and scratch files onto the home disk: agents reach for /tmp by habit, and it isn't
+// where the box's disk is.
+func scratchSpace(res Resources) string {
+	why := "it isn't the box's disk and isn't sized for them"
+	if res.TmpInMemory {
+		why = "on this box it's a tmpfs, so everything written there is held in memory and counts against the limit above"
+	}
+	return "The box's disk is mounted at ~. Keep build caches, build output, scratch files and downloads under it (for " +
+		"example ~/.cache, or a directory like ~/.tmp passed as TMPDIR), not in /tmp: " + why + "."
 }
 
 // memoryConsequence says what running out of memory does, which is what makes agents take the advice above seriously.

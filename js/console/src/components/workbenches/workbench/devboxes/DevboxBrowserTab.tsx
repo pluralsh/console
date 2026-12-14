@@ -14,7 +14,8 @@ import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { Body2P, CaptionP } from 'components/utils/typography/Text'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import styled, { ThemeProvider } from 'styled-components'
-import { DevboxUnavailable } from './DevboxUnavailable'
+import { DevboxNotRunning, DevboxUnavailable } from './DevboxUnavailable'
+import { isInstanceStartingError } from './devboxErrors'
 import {
   devboxStreamSocketUrl,
   DevboxWorkspaceApi,
@@ -53,6 +54,8 @@ const REOPEN_TIMEOUT_MS = 15_000
 const REOPEN_REFIT_MS = [1000, 2500, 5000]
 // how an older box's unanswered reopen fails; the tab still opens
 const UNANSWERED_REOPEN = /dropped mid-request/
+// how long to wait before opening the browser again while the box wakes
+const STARTING_RETRY_MS = 5000
 
 export type DevboxBrowserPlacement = 'panel' | 'main'
 
@@ -171,12 +174,14 @@ function ChromiumMark() {
 
 // the box's browser lives in the side panel, and can move to the main view and back
 export function DevboxBrowserView({
+  instanceId,
   api,
   live,
   placement,
   onMove,
   onPick,
 }: {
+  instanceId: string
   api: DevboxWorkspaceApi
   live: boolean
   placement: DevboxBrowserPlacement
@@ -188,14 +193,17 @@ export function DevboxBrowserView({
   if (!stream || !live)
     return (
       <DesktopChrome>
-        <DevboxUnavailable
-          title={stream ? "Instance isn't running" : 'Browser unavailable'}
-          message={
-            stream
-              ? 'Resume the instance to view its browser.'
-              : "Console doesn't serve devbox streams yet (openDevboxStream)."
-          }
-        />
+        {stream ? (
+          <DevboxNotRunning
+            instanceId={instanceId}
+            action="view its browser"
+          />
+        ) : (
+          <DevboxUnavailable
+            title="Browser unavailable"
+            message="The browser isn't available for this devbox yet."
+          />
+        )}
       </DesktopChrome>
     )
 
@@ -308,6 +316,7 @@ function DevboxVnc({
 
   useEffect(() => {
     let disposed = false
+    let retry: ReturnType<typeof setTimeout> | undefined
     const target = targetRef.current
     if (target)
       connectBrowser(
@@ -345,11 +354,24 @@ function DevboxVnc({
           else clientRef.current = client
         })
         .catch((e) => {
-          if (!disposed)
-            setState({ kind: 'disconnected', error: (e as Error).message })
+          if (disposed) return
+          // a waking box answers before it's up: wait and open again
+          if (isInstanceStartingError(e as Error)) {
+            setState({
+              kind: 'disconnected',
+              error: 'the box is still starting; trying again shortly',
+            })
+            retry = setTimeout(
+              () => setAttempt((a) => a + 1),
+              STARTING_RETRY_MS
+            )
+            return
+          }
+          setState({ kind: 'disconnected', error: (e as Error).message })
         })
     return () => {
       disposed = true
+      clearTimeout(retry)
       clientRef.current?.disconnect()
       clientRef.current = null
     }

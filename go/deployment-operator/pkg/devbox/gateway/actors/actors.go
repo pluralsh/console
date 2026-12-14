@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
@@ -64,6 +65,8 @@ type Client struct {
 	backoff      time.Duration
 	capacityWait time.Duration
 	demand       Demand
+	// resuming counts the instances (not warm actors) inside Resume.
+	resuming atomic.Int64
 }
 
 // Demand records actors waiting for a worker in the zone they're pinned to, which the operator's autoscaler
@@ -119,6 +122,12 @@ func (c *Client) WithPollInterval(d time.Duration) *Client {
 func (c *Client) WithCapacityWait(d time.Duration) *Client {
 	c.capacityWait = d
 	return c
+}
+
+// InstanceResuming reports whether an instance (not a warm actor) is being resumed, or waiting for a worker with
+// room, through this client.
+func (c *Client) InstanceResuming() bool {
+	return c.resuming.Load() > 0
 }
 
 // WithDemand records the actors Resume waits on a zone for.
@@ -326,6 +335,10 @@ func (c *Client) Resume(ctx context.Context, ref Ref) error {
 
 // ResumeReverting is Resume calling beforeRevert, when not nil, each time before it reverts the actor.
 func (c *Client) ResumeReverting(ctx context.Context, ref Ref, beforeRevert func()) error {
+	if !substrate.IsWarmActor(ref.Name) {
+		c.resuming.Add(1)
+		defer c.resuming.Add(-1)
+	}
 	var full time.Time
 	var exhausted error
 	zone, waiting := "", false

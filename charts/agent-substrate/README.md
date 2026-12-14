@@ -441,6 +441,7 @@ Every value is documented in [`values.yaml`](values.yaml) and typed in
 | `image.registry` | `ghcr.io/pluralsh/substrate` | image prefix |
 | `image.tag` / `images.<name>.{repository,tag,digest}` | | per-image overrides |
 | `logLevel` | `info` | default log level |
+| `jobTTLSecondsAfterFinished` | `86400` | how long finished Jobs and their pods stay, so a failed run's logs stay readable; `null` keeps them |
 | `previewGates` | `[]` | `--preview` gates |
 | `privilegedActors` | `true` | let WorkerPools opt into privileged containers; `false` passes `--disable-privileged-actors` to ate-api-server and ate-controller |
 | `clusterSize` | `size0` | `size0` or `size10` |

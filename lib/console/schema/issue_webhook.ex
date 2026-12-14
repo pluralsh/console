@@ -9,9 +9,9 @@ defmodule Console.Schema.IssueWebhook do
     field :provider,    Provider
     field :external_id, :string
     field :name,        :string
-    field :secret,      Piazza.Ecto.EncryptedString
+    field :secret,      Console.Schema.EncryptedString
     # set by the provider during a webhook handshake (Asana's X-Hook-Secret), never by users
-    field :handshake_secret, Piazza.Ecto.EncryptedString
+    field :handshake_secret, Console.Schema.EncryptedString
 
     field :read_policy_id, :binary_id
     field :write_policy_id, :binary_id

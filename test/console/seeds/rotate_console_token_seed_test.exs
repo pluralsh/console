@@ -29,8 +29,8 @@ defmodule Console.Seeds.RotateConsoleTokenSeedTest do
     assert {:ok, {:ok, %{tokens_deleted: 2}}} = run_seed()
 
     [fresh] = Console.Repo.all(AccessToken.for_user(bot.id))
-    assert %{"tokenSecretRef" => %{"token" => token}} = Jason.decode!(refetch(svc).helm.values)
-    assert token == fresh.token
+    assert %{"tokenSecretRef" => %{"token" => token}} = Jason.decode!(Console.Schema.Service.Helm.values(refetch(svc).helm))
+    assert Console.Schema.TokenHash.hash(token) == fresh.token
 
     # recorded, so it doesn't run again
     assert {:repeat, _} = run_seed()
@@ -50,6 +50,7 @@ defmodule Console.Seeds.RotateConsoleTokenSeedTest do
     assert Console.Repo.all(AccessToken.for_user(bot.id)) |> Enum.map(& &1.id) == [old.id]
   end
 
+  @tag :capture_log
   test "the seed stays unrecorded while the console-controller service isn't there yet" do
     bot = insert(:user, email: "console@plural.sh", bot_name: "console", roles: %{admin: true})
     insert(:cluster, self: true)

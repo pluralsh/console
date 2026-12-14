@@ -130,6 +130,17 @@ var (
 	inferredTurnMax   = 30 * time.Minute
 )
 
+// Backstops for async task ends that never arrive, which otherwise leave a thread running and the box awake for good:
+// claude-agent-acp drops a session's tasks unannounced when it replaces the session's Claude Code process, and Claude
+// Code reports no end for a Monitor that times out. asyncTaskMax is how long a task may go unreported, well past the
+// Claude Code limits on a background command (2h) and a Monitor (1h); a real command still busy past it keeps the box
+// awake through its CPU use. autonomousTurnQuiet is how long a turn the agent started itself may go without an update
+// in its session or subagents before it counts as ended.
+var (
+	asyncTaskMax        = 3 * time.Hour
+	autonomousTurnQuiet = 30 * time.Minute
+)
+
 // agentStartsTurnLocked is whether an update is a v1 agent starting a turn of its own on a thread's session: the
 // agent's output with no prompt running and no announced turn. v2 adapters report their own state_update.
 func (m *Manager) agentStartsTurnLocked(c *agentConn, s *session, update acp.Object) bool {
@@ -230,6 +241,9 @@ func (m *Manager) applyEntityLocked(s *session, ch acp.Change) bool {
 	m.externalizeImagesLocked(&ch)
 	now := m.clock.Now()
 	e, created := s.store.Apply(ch, now)
+	if e.Type == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL {
+		m.notePlansLocked(s, e)
+	}
 	op := devboxv1.DeltaOp_DELTA_OP_PATCH
 	if ch.Kind == acp.ChangeAppend {
 		op = devboxv1.DeltaOp_DELTA_OP_APPEND
@@ -287,6 +301,74 @@ func (m *Manager) settleQuiet() {
 			(quiet >= inferredTurnQuiet && len(s.inferredTools) == 0 || quiet >= inferredTurnMax) {
 			m.endInferredTurnLocked(s, "end_turn")
 		}
+		m.expireAgentWorkLocked(s, now)
+	}
+}
+
+// expireAgentWorkLocked drops the async tasks and the autonomous turn of s whose end never came (see asyncTaskMax).
+func (m *Manager) expireAgentWorkLocked(s *session, now time.Time) {
+	expired := false
+	for id, seen := range s.taskSeen {
+		if now.Sub(seen) < asyncTaskMax {
+			continue
+		}
+		m.log.Warn("background task reported no end; dropping it", "session", s.id, "task", id, "label", s.tasks[id])
+		delete(s.tasks, id)
+		delete(s.taskSeen, id)
+		expired = true
+	}
+	if expired {
+		m.markDirtyLocked(s)
+		m.busyChanged()
+	}
+	if s.autonomousTurn != "" && now.Sub(m.lastActivityTreeLocked(s)) >= autonomousTurnQuiet {
+		m.log.Warn("agent-started turn reported no end; ending it", "session", s.id, "task", s.autonomousTurn)
+		s.autonomousTurn = ""
+		m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE,
+			StopReason: "end_turn", UpdatedAt: timestamppb.New(now)})
+	}
+}
+
+// lastActivityTreeLocked is the last activity of s or any of its subagents.
+func (m *Manager) lastActivityTreeLocked(s *session) time.Time {
+	return m.lastActivityBelowLocked(s, len(m.sessions))
+}
+
+func (m *Manager) lastActivityBelowLocked(s *session, depth int) time.Time {
+	last := s.lastActivity
+	if depth <= 0 {
+		return last
+	}
+	for _, child := range m.childrenLocked(s.id) {
+		if t := m.lastActivityBelowLocked(child, depth-1); t.After(last) {
+			last = t
+		}
+	}
+	return last
+}
+
+// dropAgentWorkLocked forgets the work the agent ran for s and its subagents once no agent process runs it any more
+// (the process exited, or the thread closed): background tasks, and turns the agent started on its own or without
+// announcing. The rows go out again so console stops showing the thread running.
+func (m *Manager) dropAgentWorkLocked(s *session, stop string) {
+	if s.autonomousTurn != "" {
+		m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE,
+			StopReason: stop, UpdatedAt: timestamppb.New(m.clock.Now())})
+	}
+	s.tasks, s.taskSeen, s.autonomousTurn = nil, nil, ""
+	m.endInferredTurnLocked(s, stop)
+	m.markDirtyLocked(s)
+	m.busyChanged()
+}
+
+// dropTreeWorkLocked is dropAgentWorkLocked for s and its subagents.
+func (m *Manager) dropTreeWorkLocked(s *session, stop string, depth int) {
+	m.dropAgentWorkLocked(s, stop)
+	if depth <= 0 {
+		return
+	}
+	for _, child := range m.childrenLocked(s.id) {
+		m.dropTreeWorkLocked(child, stop, depth-1)
 	}
 }
 
@@ -339,7 +421,9 @@ func (m *Manager) applyStateLocked(s *session, ch acp.Change) {
 			s.meta["agent"] = meta
 		}
 	case acp.StateUsageUpdate:
-		s.usage = usageOf(p)
+		u := usageOf(p)
+		carryTokens(u, s.usage)
+		s.usage = u
 		if s.thread != nil {
 			if c := m.conns[s.agent]; c != nil {
 				s.usage.Billing = c.spec.Billing
@@ -402,11 +486,21 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 	}
 	if acp.AsyncTaskEnded(state) {
 		delete(s.tasks, id)
+		delete(s.taskSeen, id)
 		m.markDirtyLocked(s)
 		m.busyChanged()
 		return
 	}
-	if _, ok := s.tasks[id]; ok || !spawned {
+	_, known := s.tasks[id]
+	if !known && !spawned {
+		return
+	}
+	// a running update proves the task alive (see asyncTaskMax)
+	if s.taskSeen == nil {
+		s.taskSeen = map[string]time.Time{}
+	}
+	s.taskSeen[id] = m.clock.Now()
+	if known {
 		return
 	}
 	label := acp.Str(p, "description")
@@ -522,6 +616,55 @@ func usageOf(p acp.Object) *devboxv1.Usage {
 		u.Cost = &devboxv1.Cost{Amount: amt, Currency: acp.Str(c, "currency")}
 	}
 	return u
+}
+
+// carryTokens keeps the session's consumed tokens across a usage_update, which only reports the context window
+// and cost.
+func carryTokens(u, prev *devboxv1.Usage) {
+	if prev == nil {
+		return
+	}
+	u.InputTokens, u.OutputTokens, u.CachedTokens = prev.GetInputTokens(), prev.GetOutputTokens(), prev.GetCachedTokens()
+	u.ReasoningTokens, u.TotalTokens = prev.GetReasoningTokens(), prev.GetTotalTokens()
+}
+
+// addTurnTokens adds a prompt response's usage (the tokens of that turn) to the session's totals, normalized to
+// one meaning whatever convention the agent reports in (see turnTokens).
+func addTurnTokens(u *devboxv1.Usage, turn acp.Object) {
+	t := turnTokens(turn)
+	u.InputTokens += t.input
+	u.OutputTokens += t.output
+	u.ReasoningTokens += t.reasoning
+	u.CachedTokens += t.cacheRead
+	u.TotalTokens += t.total
+}
+
+type tokens struct{ input, output, reasoning, cacheRead, total int64 }
+
+// turnTokens reads a prompt response's usage as: input is every prompt token the turn sent, whether new or served
+// from the cache (so the user's prompts, tool results and the agent's own earlier replies, which the agent caches as
+// it sends them, are all input); cacheRead is the part of input read back from the cache, so it never exceeds input;
+// and the total is input + output. That's how billing counts them too.
+//
+// ACP leaves open whether inputTokens includes cached tokens, and agents differ: OpenAI-style agents (codex) report
+// it inclusive of cache reads with totalTokens = input + output, while Anthropic-style agents (claude) report only
+// the uncached remainder, with cache reads and writes beside it and totalTokens = input + output + both.  A turn
+// whose total covers its cache counters beside its input is the second kind; one with no total is taken to be the
+// second kind when its cache reads exceed its input, which the first kind's can't.
+func turnTokens(turn acp.Object) tokens {
+	count := func(k string) int64 {
+		v, _ := acp.Int(turn, k)
+		return max(v, 0)
+	}
+	input, output, thought := count("inputTokens"), count("outputTokens"), count("thoughtTokens")
+	read, write, total := count("cachedReadTokens"), count("cachedWriteTokens"), count("totalTokens")
+
+	cacheBeside := read+write > 0 && (total >= input+output+read+write || (total == 0 && read > input))
+	if cacheBeside {
+		input += read + write
+	}
+	read = min(read, input)
+	return tokens{input: input, output: output, reasoning: thought, cacheRead: read, total: max(total, input+output)}
 }
 
 // mergeConfigOptions replaces the agent-reported options and keeps synthetic (v1 models/modes) options the agent

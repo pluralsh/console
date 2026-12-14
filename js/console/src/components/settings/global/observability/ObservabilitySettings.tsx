@@ -5,7 +5,11 @@ import styled, { useTheme } from 'styled-components'
 
 import { useUpdateState } from 'components/hooks/useUpdateState'
 import { GqlError } from 'components/utils/Alert'
-import { useUpdateDeploymentSettingsMutation } from 'generated/graphql'
+import {
+  DeploymentSettingsFragment,
+  LogDriver,
+  useUpdateDeploymentSettingsMutation,
+} from 'generated/graphql'
 
 import { useGlobalSettingsContext } from '../GlobalSettings'
 
@@ -31,6 +35,7 @@ export default function ObservabilitySettings() {
     useUpdateDeploymentSettingsMutation()
 
   const allowSubmit = formState.hasUpdates
+  const logStore = logStoreOf(deploymentSettings.logging)
 
   const onSubmit = useCallback<FormEventHandler>(
     (e) => {
@@ -97,13 +102,17 @@ export default function ObservabilitySettings() {
             formState.update({ prometheusConnection })
           }
         />
-        <HttpForm
-          name="Loki connection"
-          connection={formState.state.lokiConnection}
-          setConnection={(lokiConnection) =>
-            formState.update({ lokiConnection })
-          }
-        />
+        {logStore ? (
+          <LogStoreConnection store={logStore} />
+        ) : (
+          <HttpForm
+            name="Loki connection"
+            connection={formState.state.lokiConnection}
+            setConnection={(lokiConnection) =>
+              formState.update({ lokiConnection })
+            }
+          />
+        )}
       </form>
     </ObservabilitySettingsCardSC>
   )
@@ -168,12 +177,81 @@ const FormRowSC = styled.div(({ theme }) => ({
   },
 }))
 
+// an unset host stays empty, so the input shows its placeholder rather than a made-up URL
 function prune(connection) {
   return {
-    host: connection?.host || 'https://example.com',
+    host: connection?.host || '',
     user: connection?.user,
     password: connection?.password,
   }
+}
+
+const LOG_DRIVER_NAMES: Record<LogDriver, string> = {
+  [LogDriver.Loki]: 'Loki',
+  [LogDriver.Elastic]: 'Elasticsearch',
+  [LogDriver.Opensearch]: 'OpenSearch',
+  [LogDriver.Victoria]: 'VictoriaLogs',
+}
+
+type LogStore = {
+  provider: string
+  host?: Nullable<string>
+  details: { label: string; value: string }[]
+}
+
+// The connection console reads logs through: the one of the configured log driver, which the legacy top-level loki
+// connection doesn't reflect. Nothing when log aggregation isn't set up.
+function logStoreOf(
+  logging: Nullable<DeploymentSettingsFragment['logging']>
+): Nullable<LogStore> {
+  const driver = logging?.driver
+  if (!logging?.enabled || !driver) return null
+  const conn =
+    driver === LogDriver.Loki
+      ? logging.loki
+      : driver === LogDriver.Elastic
+        ? logging.elastic
+        : driver === LogDriver.Opensearch
+          ? logging.opensearch
+          : logging.victoria
+  const details = [
+    { label: 'User', value: conn && 'user' in conn ? conn.user : null },
+    { label: 'Index', value: conn && 'index' in conn ? conn.index : null },
+    {
+      label: 'AWS region',
+      value: conn && 'awsRegion' in conn ? conn.awsRegion : null,
+    },
+  ].filter((d): d is { label: string; value: string } => !!d.value)
+
+  return { provider: LOG_DRIVER_NAMES[driver], host: conn?.host, details }
+}
+
+function LogStoreConnection({ store }: { store: LogStore }) {
+  return (
+    <FormWrapperSC>
+      <StepHeaderSC>{store.provider} connection</StepHeaderSC>
+      <FormRowSC>
+        <FormField label="URL">
+          <Input
+            disabled
+            value={store.host || ''}
+            placeholder={`No ${store.provider} URL configured`}
+          />
+        </FormField>
+        {store.details.map(({ label, value }) => (
+          <FormField
+            key={label}
+            label={label}
+          >
+            <Input
+              disabled
+              value={value}
+            />
+          </FormField>
+        ))}
+      </FormRowSC>
+    </FormWrapperSC>
+  )
 }
 
 function SubmitRow({ allowSubmit, loading, formState }) {

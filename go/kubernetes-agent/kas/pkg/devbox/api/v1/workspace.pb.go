@@ -1274,6 +1274,194 @@ func (x *FileEvent) GetEntry() *FileEntry {
 	return nil
 }
 
+// A plan document an agent wrote: markdown the agent keeps outside the repositories (Claude's ~/.claude/plans,
+// OpenCode's .opencode/plans, Gemini's project temp plans, or ~/.threads/<id>/.plans). The daemon attributes each to
+// the thread whose tool calls touched it. Read and edit one with ReadFile and WriteFile on its path.
+type PlanDoc struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Absolute path inside the sandbox.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// The plan's first heading, else its file name without the extension.
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// The thread that wrote or read the plan.
+	ThreadId      string                 `protobuf:"bytes,3,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`
+	Agent         AgentType              `protobuf:"varint,4,opt,name=agent,proto3,enum=devbox.v1.AgentType" json:"agent,omitempty"`
+	Size          int64                  `protobuf:"varint,5,opt,name=size,proto3" json:"size,omitempty"`
+	ModifiedAt    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=modified_at,json=modifiedAt,proto3" json:"modified_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlanDoc) Reset() {
+	*x = PlanDoc{}
+	mi := &file_devbox_v1_workspace_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanDoc) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanDoc) ProtoMessage() {}
+
+func (x *PlanDoc) ProtoReflect() protoreflect.Message {
+	mi := &file_devbox_v1_workspace_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanDoc.ProtoReflect.Descriptor instead.
+func (*PlanDoc) Descriptor() ([]byte, []int) {
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *PlanDoc) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *PlanDoc) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *PlanDoc) GetThreadId() string {
+	if x != nil {
+		return x.ThreadId
+	}
+	return ""
+}
+
+func (x *PlanDoc) GetAgent() AgentType {
+	if x != nil {
+		return x.Agent
+	}
+	return AgentType_AGENT_TYPE_UNSPECIFIED
+}
+
+func (x *PlanDoc) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *PlanDoc) GetModifiedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ModifiedAt
+	}
+	return nil
+}
+
+type ListPlansRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	InstanceId string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	// Only this thread's plans (and its subagents'); every thread's when empty.
+	ThreadId      string `protobuf:"bytes,2,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPlansRequest) Reset() {
+	*x = ListPlansRequest{}
+	mi := &file_devbox_v1_workspace_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPlansRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPlansRequest) ProtoMessage() {}
+
+func (x *ListPlansRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_devbox_v1_workspace_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPlansRequest.ProtoReflect.Descriptor instead.
+func (*ListPlansRequest) Descriptor() ([]byte, []int) {
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ListPlansRequest) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *ListPlansRequest) GetThreadId() string {
+	if x != nil {
+		return x.ThreadId
+	}
+	return ""
+}
+
+type ListPlansResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Newest modified first.
+	Plans         []*PlanDoc `protobuf:"bytes,1,rep,name=plans,proto3" json:"plans,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPlansResponse) Reset() {
+	*x = ListPlansResponse{}
+	mi := &file_devbox_v1_workspace_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPlansResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPlansResponse) ProtoMessage() {}
+
+func (x *ListPlansResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_devbox_v1_workspace_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPlansResponse.ProtoReflect.Descriptor instead.
+func (*ListPlansResponse) Descriptor() ([]byte, []int) {
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ListPlansResponse) GetPlans() []*PlanDoc {
+	if x != nil {
+		return x.Plans
+	}
+	return nil
+}
+
 type GetChangesRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	InstanceId string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
@@ -1293,7 +1481,7 @@ type GetChangesRequest struct {
 
 func (x *GetChangesRequest) Reset() {
 	*x = GetChangesRequest{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[15]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1305,7 +1493,7 @@ func (x *GetChangesRequest) String() string {
 func (*GetChangesRequest) ProtoMessage() {}
 
 func (x *GetChangesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[15]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1318,7 +1506,7 @@ func (x *GetChangesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetChangesRequest.ProtoReflect.Descriptor instead.
 func (*GetChangesRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{15}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GetChangesRequest) GetInstanceId() string {
@@ -1383,7 +1571,7 @@ type BranchDiffStatRequest struct {
 
 func (x *BranchDiffStatRequest) Reset() {
 	*x = BranchDiffStatRequest{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[16]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1395,7 +1583,7 @@ func (x *BranchDiffStatRequest) String() string {
 func (*BranchDiffStatRequest) ProtoMessage() {}
 
 func (x *BranchDiffStatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[16]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1408,7 +1596,7 @@ func (x *BranchDiffStatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BranchDiffStatRequest.ProtoReflect.Descriptor instead.
 func (*BranchDiffStatRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{16}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *BranchDiffStatRequest) GetInstanceId() string {
@@ -1452,7 +1640,7 @@ type BranchDiffStatResponse struct {
 
 func (x *BranchDiffStatResponse) Reset() {
 	*x = BranchDiffStatResponse{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[17]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1464,7 +1652,7 @@ func (x *BranchDiffStatResponse) String() string {
 func (*BranchDiffStatResponse) ProtoMessage() {}
 
 func (x *BranchDiffStatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[17]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1477,7 +1665,7 @@ func (x *BranchDiffStatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BranchDiffStatResponse.ProtoReflect.Descriptor instead.
 func (*BranchDiffStatResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{17}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *BranchDiffStatResponse) GetAdditions() int32 {
@@ -1539,7 +1727,7 @@ type PreparePullRequestRequest struct {
 
 func (x *PreparePullRequestRequest) Reset() {
 	*x = PreparePullRequestRequest{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[18]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1551,7 +1739,7 @@ func (x *PreparePullRequestRequest) String() string {
 func (*PreparePullRequestRequest) ProtoMessage() {}
 
 func (x *PreparePullRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[18]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1564,7 +1752,7 @@ func (x *PreparePullRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreparePullRequestRequest.ProtoReflect.Descriptor instead.
 func (*PreparePullRequestRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{18}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *PreparePullRequestRequest) GetInstanceId() string {
@@ -1645,7 +1833,7 @@ type PreparePullRequestResponse struct {
 
 func (x *PreparePullRequestResponse) Reset() {
 	*x = PreparePullRequestResponse{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[19]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1657,7 +1845,7 @@ func (x *PreparePullRequestResponse) String() string {
 func (*PreparePullRequestResponse) ProtoMessage() {}
 
 func (x *PreparePullRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[19]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1670,7 +1858,7 @@ func (x *PreparePullRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreparePullRequestResponse.ProtoReflect.Descriptor instead.
 func (*PreparePullRequestResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{19}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *PreparePullRequestResponse) GetRemoteUrl() string {
@@ -1766,7 +1954,7 @@ type GetChangesResponse struct {
 
 func (x *GetChangesResponse) Reset() {
 	*x = GetChangesResponse{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[20]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1778,7 +1966,7 @@ func (x *GetChangesResponse) String() string {
 func (*GetChangesResponse) ProtoMessage() {}
 
 func (x *GetChangesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[20]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1791,7 +1979,7 @@ func (x *GetChangesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetChangesResponse.ProtoReflect.Descriptor instead.
 func (*GetChangesResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{20}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *GetChangesResponse) GetRepositories() []*RepositoryChanges {
@@ -1815,7 +2003,7 @@ type RepositoryChanges struct {
 
 func (x *RepositoryChanges) Reset() {
 	*x = RepositoryChanges{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[21]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1827,7 +2015,7 @@ func (x *RepositoryChanges) String() string {
 func (*RepositoryChanges) ProtoMessage() {}
 
 func (x *RepositoryChanges) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[21]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1840,7 +2028,7 @@ func (x *RepositoryChanges) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepositoryChanges.ProtoReflect.Descriptor instead.
 func (*RepositoryChanges) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{21}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *RepositoryChanges) GetCheckout() *Checkout {
@@ -1903,7 +2091,7 @@ type FileChange struct {
 
 func (x *FileChange) Reset() {
 	*x = FileChange{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[22]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1915,7 +2103,7 @@ func (x *FileChange) String() string {
 func (*FileChange) ProtoMessage() {}
 
 func (x *FileChange) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[22]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1928,7 +2116,7 @@ func (x *FileChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChange.ProtoReflect.Descriptor instead.
 func (*FileChange) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{22}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *FileChange) GetPath() string {
@@ -2015,7 +2203,7 @@ type TerminalInfo struct {
 
 func (x *TerminalInfo) Reset() {
 	*x = TerminalInfo{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[23]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2027,7 +2215,7 @@ func (x *TerminalInfo) String() string {
 func (*TerminalInfo) ProtoMessage() {}
 
 func (x *TerminalInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[23]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2040,7 +2228,7 @@ func (x *TerminalInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalInfo.ProtoReflect.Descriptor instead.
 func (*TerminalInfo) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{23}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *TerminalInfo) GetTerminalId() string {
@@ -2140,7 +2328,7 @@ type CreateTerminalRequest struct {
 
 func (x *CreateTerminalRequest) Reset() {
 	*x = CreateTerminalRequest{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[24]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2152,7 +2340,7 @@ func (x *CreateTerminalRequest) String() string {
 func (*CreateTerminalRequest) ProtoMessage() {}
 
 func (x *CreateTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[24]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2165,7 +2353,7 @@ func (x *CreateTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTerminalRequest.ProtoReflect.Descriptor instead.
 func (*CreateTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{24}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *CreateTerminalRequest) GetInstanceId() string {
@@ -2240,7 +2428,7 @@ type ListTerminalsRequest struct {
 
 func (x *ListTerminalsRequest) Reset() {
 	*x = ListTerminalsRequest{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[25]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2252,7 +2440,7 @@ func (x *ListTerminalsRequest) String() string {
 func (*ListTerminalsRequest) ProtoMessage() {}
 
 func (x *ListTerminalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[25]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2265,7 +2453,7 @@ func (x *ListTerminalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTerminalsRequest.ProtoReflect.Descriptor instead.
 func (*ListTerminalsRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{25}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ListTerminalsRequest) GetInstanceId() string {
@@ -2284,7 +2472,7 @@ type ListTerminalsResponse struct {
 
 func (x *ListTerminalsResponse) Reset() {
 	*x = ListTerminalsResponse{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[26]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2296,7 +2484,7 @@ func (x *ListTerminalsResponse) String() string {
 func (*ListTerminalsResponse) ProtoMessage() {}
 
 func (x *ListTerminalsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[26]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2309,7 +2497,7 @@ func (x *ListTerminalsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTerminalsResponse.ProtoReflect.Descriptor instead.
 func (*ListTerminalsResponse) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{26}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ListTerminalsResponse) GetTerminals() []*TerminalInfo {
@@ -2331,7 +2519,7 @@ type ResizeTerminalRequest struct {
 
 func (x *ResizeTerminalRequest) Reset() {
 	*x = ResizeTerminalRequest{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[27]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2343,7 +2531,7 @@ func (x *ResizeTerminalRequest) String() string {
 func (*ResizeTerminalRequest) ProtoMessage() {}
 
 func (x *ResizeTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[27]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2356,7 +2544,7 @@ func (x *ResizeTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResizeTerminalRequest.ProtoReflect.Descriptor instead.
 func (*ResizeTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{27}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ResizeTerminalRequest) GetInstanceId() string {
@@ -2399,7 +2587,7 @@ type CloseTerminalRequest struct {
 
 func (x *CloseTerminalRequest) Reset() {
 	*x = CloseTerminalRequest{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[28]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2411,7 +2599,7 @@ func (x *CloseTerminalRequest) String() string {
 func (*CloseTerminalRequest) ProtoMessage() {}
 
 func (x *CloseTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[28]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2424,7 +2612,7 @@ func (x *CloseTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseTerminalRequest.ProtoReflect.Descriptor instead.
 func (*CloseTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{28}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CloseTerminalRequest) GetInstanceId() string {
@@ -2463,7 +2651,7 @@ type TerminalInput struct {
 
 func (x *TerminalInput) Reset() {
 	*x = TerminalInput{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[29]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2475,7 +2663,7 @@ func (x *TerminalInput) String() string {
 func (*TerminalInput) ProtoMessage() {}
 
 func (x *TerminalInput) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[29]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2488,7 +2676,7 @@ func (x *TerminalInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalInput.ProtoReflect.Descriptor instead.
 func (*TerminalInput) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{29}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *TerminalInput) GetInput() isTerminalInput_Input {
@@ -2558,7 +2746,7 @@ type TerminalAttach struct {
 
 func (x *TerminalAttach) Reset() {
 	*x = TerminalAttach{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[30]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2570,7 +2758,7 @@ func (x *TerminalAttach) String() string {
 func (*TerminalAttach) ProtoMessage() {}
 
 func (x *TerminalAttach) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[30]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2583,7 +2771,7 @@ func (x *TerminalAttach) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalAttach.ProtoReflect.Descriptor instead.
 func (*TerminalAttach) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{30}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *TerminalAttach) GetTerminalId() string {
@@ -2610,7 +2798,7 @@ type TerminalSize struct {
 
 func (x *TerminalSize) Reset() {
 	*x = TerminalSize{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[31]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2622,7 +2810,7 @@ func (x *TerminalSize) String() string {
 func (*TerminalSize) ProtoMessage() {}
 
 func (x *TerminalSize) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[31]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2635,7 +2823,7 @@ func (x *TerminalSize) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalSize.ProtoReflect.Descriptor instead.
 func (*TerminalSize) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{31}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *TerminalSize) GetCols() int32 {
@@ -2666,7 +2854,7 @@ type TerminalOutput struct {
 
 func (x *TerminalOutput) Reset() {
 	*x = TerminalOutput{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[32]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2678,7 +2866,7 @@ func (x *TerminalOutput) String() string {
 func (*TerminalOutput) ProtoMessage() {}
 
 func (x *TerminalOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[32]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2691,7 +2879,7 @@ func (x *TerminalOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalOutput.ProtoReflect.Descriptor instead.
 func (*TerminalOutput) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{32}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *TerminalOutput) GetOutput() isTerminalOutput_Output {
@@ -2761,7 +2949,7 @@ type TerminalData struct {
 
 func (x *TerminalData) Reset() {
 	*x = TerminalData{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[33]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2773,7 +2961,7 @@ func (x *TerminalData) String() string {
 func (*TerminalData) ProtoMessage() {}
 
 func (x *TerminalData) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[33]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2786,7 +2974,7 @@ func (x *TerminalData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalData.ProtoReflect.Descriptor instead.
 func (*TerminalData) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{33}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *TerminalData) GetData() []byte {
@@ -2813,7 +3001,7 @@ type TerminalExit struct {
 
 func (x *TerminalExit) Reset() {
 	*x = TerminalExit{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[34]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2825,7 +3013,7 @@ func (x *TerminalExit) String() string {
 func (*TerminalExit) ProtoMessage() {}
 
 func (x *TerminalExit) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[34]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2838,7 +3026,7 @@ func (x *TerminalExit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminalExit.ProtoReflect.Descriptor instead.
 func (*TerminalExit) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{34}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *TerminalExit) GetExitCode() int32 {
@@ -2868,7 +3056,7 @@ type StartBrowserRequest struct {
 
 func (x *StartBrowserRequest) Reset() {
 	*x = StartBrowserRequest{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[35]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2880,7 +3068,7 @@ func (x *StartBrowserRequest) String() string {
 func (*StartBrowserRequest) ProtoMessage() {}
 
 func (x *StartBrowserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[35]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2893,7 +3081,7 @@ func (x *StartBrowserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartBrowserRequest.ProtoReflect.Descriptor instead.
 func (*StartBrowserRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{35}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *StartBrowserRequest) GetInstanceId() string {
@@ -2933,7 +3121,7 @@ type StopBrowserRequest struct {
 
 func (x *StopBrowserRequest) Reset() {
 	*x = StopBrowserRequest{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[36]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2945,7 +3133,7 @@ func (x *StopBrowserRequest) String() string {
 func (*StopBrowserRequest) ProtoMessage() {}
 
 func (x *StopBrowserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[36]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2958,7 +3146,7 @@ func (x *StopBrowserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopBrowserRequest.ProtoReflect.Descriptor instead.
 func (*StopBrowserRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{36}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *StopBrowserRequest) GetInstanceId() string {
@@ -2977,7 +3165,7 @@ type GetBrowserRequest struct {
 
 func (x *GetBrowserRequest) Reset() {
 	*x = GetBrowserRequest{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[37]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2989,7 +3177,7 @@ func (x *GetBrowserRequest) String() string {
 func (*GetBrowserRequest) ProtoMessage() {}
 
 func (x *GetBrowserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[37]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3002,7 +3190,7 @@ func (x *GetBrowserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBrowserRequest.ProtoReflect.Descriptor instead.
 func (*GetBrowserRequest) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{37}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *GetBrowserRequest) GetInstanceId() string {
@@ -3028,7 +3216,7 @@ type BrowserInfo struct {
 
 func (x *BrowserInfo) Reset() {
 	*x = BrowserInfo{}
-	mi := &file_devbox_v1_workspace_proto_msgTypes[38]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3040,7 +3228,7 @@ func (x *BrowserInfo) String() string {
 func (*BrowserInfo) ProtoMessage() {}
 
 func (x *BrowserInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_devbox_v1_workspace_proto_msgTypes[38]
+	mi := &file_devbox_v1_workspace_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3053,7 +3241,7 @@ func (x *BrowserInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserInfo.ProtoReflect.Descriptor instead.
 func (*BrowserInfo) Descriptor() ([]byte, []int) {
-	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{38}
+	return file_devbox_v1_workspace_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *BrowserInfo) GetRunning() bool {
@@ -3189,7 +3377,21 @@ const file_devbox_v1_workspace_proto_rawDesc = "" +
 	"\x04type\x18\x01 \x01(\x0e2\x18.devbox.v1.FileEventTypeR\x04type\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x19\n" +
 	"\bold_path\x18\x03 \x01(\tR\aoldPath\x12*\n" +
-	"\x05entry\x18\x04 \x01(\v2\x14.devbox.v1.FileEntryR\x05entry\"\xfe\x01\n" +
+	"\x05entry\x18\x04 \x01(\v2\x14.devbox.v1.FileEntryR\x05entry\"\xcd\x01\n" +
+	"\aPlanDoc\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1b\n" +
+	"\tthread_id\x18\x03 \x01(\tR\bthreadId\x12*\n" +
+	"\x05agent\x18\x04 \x01(\x0e2\x14.devbox.v1.AgentTypeR\x05agent\x12\x12\n" +
+	"\x04size\x18\x05 \x01(\x03R\x04size\x12;\n" +
+	"\vmodified_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"modifiedAt\"P\n" +
+	"\x10ListPlansRequest\x12\x1f\n" +
+	"\vinstance_id\x18\x01 \x01(\tR\n" +
+	"instanceId\x12\x1b\n" +
+	"\tthread_id\x18\x02 \x01(\tR\bthreadId\"=\n" +
+	"\x11ListPlansResponse\x12(\n" +
+	"\x05plans\x18\x01 \x03(\v2\x12.devbox.v1.PlanDocR\x05plans\"\xfe\x01\n" +
 	"\x11GetChangesRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12\x1b\n" +
@@ -3403,7 +3605,7 @@ func file_devbox_v1_workspace_proto_rawDescGZIP() []byte {
 }
 
 var file_devbox_v1_workspace_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_devbox_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_devbox_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
 var file_devbox_v1_workspace_proto_goTypes = []any{
 	(FileType)(0),                      // 0: devbox.v1.FileType
 	(FileEventType)(0),                 // 1: devbox.v1.FileEventType
@@ -3424,73 +3626,79 @@ var file_devbox_v1_workspace_proto_goTypes = []any{
 	(*WriteFileResponse)(nil),          // 16: devbox.v1.WriteFileResponse
 	(*WatchFilesRequest)(nil),          // 17: devbox.v1.WatchFilesRequest
 	(*FileEvent)(nil),                  // 18: devbox.v1.FileEvent
-	(*GetChangesRequest)(nil),          // 19: devbox.v1.GetChangesRequest
-	(*BranchDiffStatRequest)(nil),      // 20: devbox.v1.BranchDiffStatRequest
-	(*BranchDiffStatResponse)(nil),     // 21: devbox.v1.BranchDiffStatResponse
-	(*PreparePullRequestRequest)(nil),  // 22: devbox.v1.PreparePullRequestRequest
-	(*PreparePullRequestResponse)(nil), // 23: devbox.v1.PreparePullRequestResponse
-	(*GetChangesResponse)(nil),         // 24: devbox.v1.GetChangesResponse
-	(*RepositoryChanges)(nil),          // 25: devbox.v1.RepositoryChanges
-	(*FileChange)(nil),                 // 26: devbox.v1.FileChange
-	(*TerminalInfo)(nil),               // 27: devbox.v1.TerminalInfo
-	(*CreateTerminalRequest)(nil),      // 28: devbox.v1.CreateTerminalRequest
-	(*ListTerminalsRequest)(nil),       // 29: devbox.v1.ListTerminalsRequest
-	(*ListTerminalsResponse)(nil),      // 30: devbox.v1.ListTerminalsResponse
-	(*ResizeTerminalRequest)(nil),      // 31: devbox.v1.ResizeTerminalRequest
-	(*CloseTerminalRequest)(nil),       // 32: devbox.v1.CloseTerminalRequest
-	(*TerminalInput)(nil),              // 33: devbox.v1.TerminalInput
-	(*TerminalAttach)(nil),             // 34: devbox.v1.TerminalAttach
-	(*TerminalSize)(nil),               // 35: devbox.v1.TerminalSize
-	(*TerminalOutput)(nil),             // 36: devbox.v1.TerminalOutput
-	(*TerminalData)(nil),               // 37: devbox.v1.TerminalData
-	(*TerminalExit)(nil),               // 38: devbox.v1.TerminalExit
-	(*StartBrowserRequest)(nil),        // 39: devbox.v1.StartBrowserRequest
-	(*StopBrowserRequest)(nil),         // 40: devbox.v1.StopBrowserRequest
-	(*GetBrowserRequest)(nil),          // 41: devbox.v1.GetBrowserRequest
-	(*BrowserInfo)(nil),                // 42: devbox.v1.BrowserInfo
-	nil,                                // 43: devbox.v1.CreateTerminalRequest.EnvEntry
-	(*Checkout)(nil),                   // 44: devbox.v1.Checkout
-	(*RepositorySpec)(nil),             // 45: devbox.v1.RepositorySpec
-	(*Principal)(nil),                  // 46: devbox.v1.Principal
-	(*timestamppb.Timestamp)(nil),      // 47: google.protobuf.Timestamp
-	(AgentType)(0),                     // 48: devbox.v1.AgentType
+	(*PlanDoc)(nil),                    // 19: devbox.v1.PlanDoc
+	(*ListPlansRequest)(nil),           // 20: devbox.v1.ListPlansRequest
+	(*ListPlansResponse)(nil),          // 21: devbox.v1.ListPlansResponse
+	(*GetChangesRequest)(nil),          // 22: devbox.v1.GetChangesRequest
+	(*BranchDiffStatRequest)(nil),      // 23: devbox.v1.BranchDiffStatRequest
+	(*BranchDiffStatResponse)(nil),     // 24: devbox.v1.BranchDiffStatResponse
+	(*PreparePullRequestRequest)(nil),  // 25: devbox.v1.PreparePullRequestRequest
+	(*PreparePullRequestResponse)(nil), // 26: devbox.v1.PreparePullRequestResponse
+	(*GetChangesResponse)(nil),         // 27: devbox.v1.GetChangesResponse
+	(*RepositoryChanges)(nil),          // 28: devbox.v1.RepositoryChanges
+	(*FileChange)(nil),                 // 29: devbox.v1.FileChange
+	(*TerminalInfo)(nil),               // 30: devbox.v1.TerminalInfo
+	(*CreateTerminalRequest)(nil),      // 31: devbox.v1.CreateTerminalRequest
+	(*ListTerminalsRequest)(nil),       // 32: devbox.v1.ListTerminalsRequest
+	(*ListTerminalsResponse)(nil),      // 33: devbox.v1.ListTerminalsResponse
+	(*ResizeTerminalRequest)(nil),      // 34: devbox.v1.ResizeTerminalRequest
+	(*CloseTerminalRequest)(nil),       // 35: devbox.v1.CloseTerminalRequest
+	(*TerminalInput)(nil),              // 36: devbox.v1.TerminalInput
+	(*TerminalAttach)(nil),             // 37: devbox.v1.TerminalAttach
+	(*TerminalSize)(nil),               // 38: devbox.v1.TerminalSize
+	(*TerminalOutput)(nil),             // 39: devbox.v1.TerminalOutput
+	(*TerminalData)(nil),               // 40: devbox.v1.TerminalData
+	(*TerminalExit)(nil),               // 41: devbox.v1.TerminalExit
+	(*StartBrowserRequest)(nil),        // 42: devbox.v1.StartBrowserRequest
+	(*StopBrowserRequest)(nil),         // 43: devbox.v1.StopBrowserRequest
+	(*GetBrowserRequest)(nil),          // 44: devbox.v1.GetBrowserRequest
+	(*BrowserInfo)(nil),                // 45: devbox.v1.BrowserInfo
+	nil,                                // 46: devbox.v1.CreateTerminalRequest.EnvEntry
+	(*Checkout)(nil),                   // 47: devbox.v1.Checkout
+	(*RepositorySpec)(nil),             // 48: devbox.v1.RepositorySpec
+	(*Principal)(nil),                  // 49: devbox.v1.Principal
+	(*timestamppb.Timestamp)(nil),      // 50: google.protobuf.Timestamp
+	(AgentType)(0),                     // 51: devbox.v1.AgentType
 }
 var file_devbox_v1_workspace_proto_depIdxs = []int32{
-	44, // 0: devbox.v1.ListRepositoriesResponse.checkouts:type_name -> devbox.v1.Checkout
-	45, // 1: devbox.v1.AddRepositoryRequest.repository:type_name -> devbox.v1.RepositorySpec
-	46, // 2: devbox.v1.AddRepositoryRequest.requested_by:type_name -> devbox.v1.Principal
-	44, // 3: devbox.v1.AddRepositoryResponse.checkout:type_name -> devbox.v1.Checkout
+	47, // 0: devbox.v1.ListRepositoriesResponse.checkouts:type_name -> devbox.v1.Checkout
+	48, // 1: devbox.v1.AddRepositoryRequest.repository:type_name -> devbox.v1.RepositorySpec
+	49, // 2: devbox.v1.AddRepositoryRequest.requested_by:type_name -> devbox.v1.Principal
+	47, // 3: devbox.v1.AddRepositoryResponse.checkout:type_name -> devbox.v1.Checkout
 	0,  // 4: devbox.v1.FileEntry.type:type_name -> devbox.v1.FileType
-	47, // 5: devbox.v1.FileEntry.modified_at:type_name -> google.protobuf.Timestamp
+	50, // 5: devbox.v1.FileEntry.modified_at:type_name -> google.protobuf.Timestamp
 	8,  // 6: devbox.v1.ListFilesResponse.entries:type_name -> devbox.v1.FileEntry
 	8,  // 7: devbox.v1.StatFileResponse.entry:type_name -> devbox.v1.FileEntry
 	8,  // 8: devbox.v1.ReadFileResponse.entry:type_name -> devbox.v1.FileEntry
-	46, // 9: devbox.v1.WriteFileRequest.written_by:type_name -> devbox.v1.Principal
+	49, // 9: devbox.v1.WriteFileRequest.written_by:type_name -> devbox.v1.Principal
 	8,  // 10: devbox.v1.WriteFileResponse.entry:type_name -> devbox.v1.FileEntry
 	1,  // 11: devbox.v1.FileEvent.type:type_name -> devbox.v1.FileEventType
 	8,  // 12: devbox.v1.FileEvent.entry:type_name -> devbox.v1.FileEntry
-	2,  // 13: devbox.v1.GetChangesRequest.base:type_name -> devbox.v1.ChangesBase
-	48, // 14: devbox.v1.PreparePullRequestRequest.agent:type_name -> devbox.v1.AgentType
-	25, // 15: devbox.v1.GetChangesResponse.repositories:type_name -> devbox.v1.RepositoryChanges
-	44, // 16: devbox.v1.RepositoryChanges.checkout:type_name -> devbox.v1.Checkout
-	26, // 17: devbox.v1.RepositoryChanges.files:type_name -> devbox.v1.FileChange
-	3,  // 18: devbox.v1.FileChange.status:type_name -> devbox.v1.ChangeStatus
-	47, // 19: devbox.v1.TerminalInfo.created_at:type_name -> google.protobuf.Timestamp
-	46, // 20: devbox.v1.TerminalInfo.created_by:type_name -> devbox.v1.Principal
-	43, // 21: devbox.v1.CreateTerminalRequest.env:type_name -> devbox.v1.CreateTerminalRequest.EnvEntry
-	46, // 22: devbox.v1.CreateTerminalRequest.created_by:type_name -> devbox.v1.Principal
-	27, // 23: devbox.v1.ListTerminalsResponse.terminals:type_name -> devbox.v1.TerminalInfo
-	34, // 24: devbox.v1.TerminalInput.attach:type_name -> devbox.v1.TerminalAttach
-	35, // 25: devbox.v1.TerminalInput.resize:type_name -> devbox.v1.TerminalSize
-	37, // 26: devbox.v1.TerminalOutput.data:type_name -> devbox.v1.TerminalData
-	27, // 27: devbox.v1.TerminalOutput.info:type_name -> devbox.v1.TerminalInfo
-	38, // 28: devbox.v1.TerminalOutput.exit:type_name -> devbox.v1.TerminalExit
-	47, // 29: devbox.v1.BrowserInfo.started_at:type_name -> google.protobuf.Timestamp
-	30, // [30:30] is the sub-list for method output_type
-	30, // [30:30] is the sub-list for method input_type
-	30, // [30:30] is the sub-list for extension type_name
-	30, // [30:30] is the sub-list for extension extendee
-	0,  // [0:30] is the sub-list for field type_name
+	51, // 13: devbox.v1.PlanDoc.agent:type_name -> devbox.v1.AgentType
+	50, // 14: devbox.v1.PlanDoc.modified_at:type_name -> google.protobuf.Timestamp
+	19, // 15: devbox.v1.ListPlansResponse.plans:type_name -> devbox.v1.PlanDoc
+	2,  // 16: devbox.v1.GetChangesRequest.base:type_name -> devbox.v1.ChangesBase
+	51, // 17: devbox.v1.PreparePullRequestRequest.agent:type_name -> devbox.v1.AgentType
+	28, // 18: devbox.v1.GetChangesResponse.repositories:type_name -> devbox.v1.RepositoryChanges
+	47, // 19: devbox.v1.RepositoryChanges.checkout:type_name -> devbox.v1.Checkout
+	29, // 20: devbox.v1.RepositoryChanges.files:type_name -> devbox.v1.FileChange
+	3,  // 21: devbox.v1.FileChange.status:type_name -> devbox.v1.ChangeStatus
+	50, // 22: devbox.v1.TerminalInfo.created_at:type_name -> google.protobuf.Timestamp
+	49, // 23: devbox.v1.TerminalInfo.created_by:type_name -> devbox.v1.Principal
+	46, // 24: devbox.v1.CreateTerminalRequest.env:type_name -> devbox.v1.CreateTerminalRequest.EnvEntry
+	49, // 25: devbox.v1.CreateTerminalRequest.created_by:type_name -> devbox.v1.Principal
+	30, // 26: devbox.v1.ListTerminalsResponse.terminals:type_name -> devbox.v1.TerminalInfo
+	37, // 27: devbox.v1.TerminalInput.attach:type_name -> devbox.v1.TerminalAttach
+	38, // 28: devbox.v1.TerminalInput.resize:type_name -> devbox.v1.TerminalSize
+	40, // 29: devbox.v1.TerminalOutput.data:type_name -> devbox.v1.TerminalData
+	30, // 30: devbox.v1.TerminalOutput.info:type_name -> devbox.v1.TerminalInfo
+	41, // 31: devbox.v1.TerminalOutput.exit:type_name -> devbox.v1.TerminalExit
+	50, // 32: devbox.v1.BrowserInfo.started_at:type_name -> google.protobuf.Timestamp
+	33, // [33:33] is the sub-list for method output_type
+	33, // [33:33] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_devbox_v1_workspace_proto_init() }
@@ -3500,25 +3708,25 @@ func file_devbox_v1_workspace_proto_init() {
 	}
 	file_devbox_v1_common_proto_init()
 	file_devbox_v1_workspace_proto_msgTypes[11].OneofWrappers = []any{}
-	file_devbox_v1_workspace_proto_msgTypes[23].OneofWrappers = []any{}
-	file_devbox_v1_workspace_proto_msgTypes[29].OneofWrappers = []any{
+	file_devbox_v1_workspace_proto_msgTypes[26].OneofWrappers = []any{}
+	file_devbox_v1_workspace_proto_msgTypes[32].OneofWrappers = []any{
 		(*TerminalInput_Attach)(nil),
 		(*TerminalInput_Data)(nil),
 		(*TerminalInput_Resize)(nil),
 	}
-	file_devbox_v1_workspace_proto_msgTypes[32].OneofWrappers = []any{
+	file_devbox_v1_workspace_proto_msgTypes[35].OneofWrappers = []any{
 		(*TerminalOutput_Data)(nil),
 		(*TerminalOutput_Info)(nil),
 		(*TerminalOutput_Exit)(nil),
 	}
-	file_devbox_v1_workspace_proto_msgTypes[34].OneofWrappers = []any{}
+	file_devbox_v1_workspace_proto_msgTypes[37].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_devbox_v1_workspace_proto_rawDesc), len(file_devbox_v1_workspace_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   40,
+			NumMessages:   43,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

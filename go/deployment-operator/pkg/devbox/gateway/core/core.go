@@ -99,7 +99,8 @@ func (c *Config) defaults() {
 		}
 	}
 	set(&c.HeartbeatInterval, 30*time.Second)
-	set(&c.ReadyTimeout, 5*time.Minute)
+	// A cold resume on a device (image pull plus restore) took about 4 minutes in testing.
+	set(&c.ReadyTimeout, 10*time.Minute)
 	set(&c.SuspendTimeout, 10*time.Minute)
 	set(&c.PrepareTimeout, 30*time.Second)
 	set(&c.DrainTimeout, 30*time.Second)

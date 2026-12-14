@@ -4,6 +4,7 @@ import {
   Flex,
   IconFrame,
   ListBoxItem,
+  PlayFilledIcon,
   ReturnIcon,
 } from '@pluralsh/design-system'
 import { DevboxFileOpenContext } from 'components/ai/chatbot/DevboxFileChip'
@@ -11,6 +12,7 @@ import { CancelDevboxRunDialog } from 'components/ai/agent-runs/details/CancelDe
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
+import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { CaptionP } from 'components/utils/typography/Text'
 import {
   DevboxContentBlockType,
@@ -28,6 +30,8 @@ import {
   useCancelDevboxPromptMutation,
   useDevboxInstanceCommandsQuery,
   usePromptDevboxThreadMutation,
+  useResumeDevboxInstanceMutation,
+  useResumeDevboxThreadMutation,
   useSetDevboxThreadConfigOptionMutation,
 } from 'generated/graphql'
 import { useEffect, useRef, useState } from 'react'
@@ -39,16 +43,18 @@ import {
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
 import { isNonNullable } from 'utils/isNonNullable'
+import { WorkbenchEmptyState } from 'components/workbenches/common/WorkbenchEmptyState'
 import {
   AI_SUBSCRIPTIONS_ABS_PATH,
   useSwitchBilling,
 } from './devboxCredentials'
+import { DevboxUnavailable } from './DevboxUnavailable'
 import { attributeInteractions, findToolCall } from './devboxApprovals'
 import { useFollowBottom } from './useFollowBottom'
 import { DevboxAgentIcon, DevboxAgentLabel } from './DevboxChips'
 import { DevboxComposer } from './DevboxComposer'
 import { useDevboxPanel } from './DevboxControlPanel'
-import { describeThreadError } from './devboxErrors'
+import { describeThreadError, isInstanceStartingError } from './devboxErrors'
 import { McpToolIndexContext, useMcpToolIndex } from './devboxIntegrations'
 import {
   isInstanceLive,
@@ -60,9 +66,11 @@ import {
   DevboxInteraction,
   isAnswerable,
   isExpired,
+  inlineQuestions,
   isInlineApproval,
 } from './DevboxInteractionCard'
 import { PillSelect } from './DevboxPromptPills'
+import { DevboxUsageMeter } from './DevboxUsageMeter'
 import { DevboxBackgroundCommands } from './DevboxBackgroundCommands'
 import { DevboxQueuedPrompts } from './DevboxQueuedPrompts'
 import { DevboxSubagentActivity } from './DevboxSubagents'
@@ -72,7 +80,11 @@ import {
   subagentSummary,
   subtreeIds,
 } from './devboxSubagentState'
-import { threadTitle } from './devboxThreads'
+import {
+  availableThreadActions,
+  capabilitiesFor,
+  threadTitle,
+} from './devboxThreads'
 import {
   agentLabel,
   findAgent,
@@ -110,9 +122,12 @@ export function DevboxThreadPane({
   })
 
   const { ensureSession } = timeline
+  // `live` is a dependency so a load that failed while the box was waking
+  // (INSTANCE_STARTING) runs again once it's running
   useEffect(() => {
     if (!ended) ensureSession(sessionId)
-  }, [ended, ensureSession, sessionId])
+  }, [ended, live, ensureSession, sessionId])
+  useRetryWhileStarting(timeline, sessionId, ended)
 
   const { opening, entities } = openingTranscript(
     thread,
@@ -155,6 +170,15 @@ export function DevboxThreadPane({
           transcriptCalls.has(i.toolCallId)
       )
       .map((i) => [i.toolCallId ?? '', i])
+  )
+  // a question (a form, like Claude's AskUserQuestion, or a link) sits in the
+  // history at the tool call that asked it, answered or not, so the choices
+  // made read as part of the conversation rather than trailing after it
+  const questions = inlineQuestions(
+    interactions,
+    ownThread,
+    transcriptCalls,
+    new Set(inlineApprovals.keys())
   )
   // the transcript answers what it can place, under the tool call or on the
   // subagent's card; every other request gets a card of its own
@@ -233,7 +257,7 @@ export function DevboxThreadPane({
     !sessionId &&
     !subagent &&
     thread.foregroundState === DevboxForegroundState.Running
-  const { openFile, isOpen, tab, browserToMain } = useDevboxPanel()
+  const { openFile, showPlan, isOpen, tab, browserToMain } = useDevboxPanel()
   // a vnc ticket with a url opens it in the box's browser, which is then shown
   // where it already is, or in the main view
   const openUrl =
@@ -280,11 +304,26 @@ export function DevboxThreadPane({
         </Flex>
       )}
       <DevboxFileOpenContext
-        value={live ? { openFile, cwd: thread.cwd, openUrl } : null}
+        value={
+          live
+            ? { openFile, openPlan: showPlan, cwd: thread.cwd, openUrl }
+            : null
+        }
       >
         <ScrollSC ref={scrollRef}>
           <ContentSC ref={contentRef}>
-            {sessionError && <GqlError error={sessionError} />}
+            {sessionError &&
+              (isInstanceStartingError(sessionError) ? (
+                <Callout
+                  severity="info"
+                  title="The box is waking up"
+                >
+                  The transcript loads once it&apos;s running. A cold start can
+                  take a few minutes.
+                </Callout>
+              ) : (
+                <GqlError error={sessionError} />
+              ))}
             {session?.hasMore && sessionId && (
               <Button
                 small
@@ -301,9 +340,15 @@ export function DevboxThreadPane({
                 entities={entities}
                 terminal={(id) => selectTerminalOutput(session, id)}
                 approvalFor={(id) => {
-                  const interaction = inlineApprovals.get(id)
-                  return interaction ? (
-                    <DevboxInlineApproval interaction={interaction} />
+                  const approval = inlineApprovals.get(id)
+                  if (approval)
+                    return <DevboxInlineApproval interaction={approval} />
+                  const question = questions.get(id)
+                  return question ? (
+                    <DevboxInteraction
+                      interaction={question}
+                      toolCall={toolCall(id) ?? question.toolCall}
+                    />
                   ) : null
                 }}
                 subagents={subagents}
@@ -323,15 +368,34 @@ export function DevboxThreadPane({
                   />
                 )}
                 empty={
-                  <CaptionP $color="text-xlight">
-                    {ended
-                      ? "This instance has ended, so its transcript isn't available anymore."
-                      : starting
-                        ? 'Starting the session, your prompt runs as soon as it is ready…'
-                        : session?.loaded || !sessionId
-                          ? 'Nothing here yet. Send a prompt to get started.'
-                          : 'Loading transcript…'}
-                  </CaptionP>
+                  ended ? (
+                    <DevboxUnavailable
+                      title="Transcript unavailable"
+                      message="This instance has ended, so its transcript isn't available anymore."
+                    />
+                  ) : starting ? (
+                    <DevboxUnavailable
+                      title="Starting the session"
+                      message="Your prompt runs as soon as it's ready."
+                    />
+                  ) : session?.loaded || !sessionId ? (
+                    <DevboxUnavailable
+                      title="No messages yet"
+                      message="Send a prompt to start working with the agent."
+                    />
+                  ) : (
+                    <Flex
+                      direction="column"
+                      gap="medium"
+                    >
+                      <RectangleSkeleton $height="xlarge" />
+                      <RectangleSkeleton
+                        $height="xxxlarge"
+                        $width="70%"
+                      />
+                      <RectangleSkeleton $height="xlarge" />
+                    </Flex>
+                  )
                 }
                 renderUnplaced={(placed) =>
                   unplacedInteractions(placed).map((interaction) => (
@@ -353,7 +417,18 @@ export function DevboxThreadPane({
         thread={thread}
         instance={instance}
       />
-      {promptState.error && <GqlError error={promptState.error} />}
+      {promptState.error &&
+        (isInstanceStartingError(promptState.error) ? (
+          <Callout
+            severity="info"
+            title="The box is still starting"
+          >
+            Your message wasn&apos;t sent and is still in the composer. Send it
+            again once the box is running.
+          </Callout>
+        ) : (
+          <GqlError error={promptState.error} />
+        ))}
       {cancelState.error && <GqlError error={cancelState.error} />}
       {confirmCancel && thread.agentRunId && (
         <CancelDevboxRunDialog
@@ -362,84 +437,111 @@ export function DevboxThreadPane({
           close={() => setConfirmCancel(false)}
         />
       )}
-      {!subagent && (
-        <ComposerStackSC>
-          <DevboxBackgroundCommands
-            commands={threadCommands(instance.idleState, thread.id)}
-          />
-          {!opening && (
-            <DevboxQueuedPrompts
-              thread={thread}
-              running={thread.foregroundState === DevboxForegroundState.Running}
+      {!subagent &&
+      !canResumeWithPrompt &&
+      instance.status === DevboxInstanceStatus.Suspended ? (
+        <ResumeInstance instanceId={instance.id} />
+      ) : !subagent &&
+        !canResumeWithPrompt &&
+        live &&
+        thread.status === DevboxThreadStatus.Closed ? (
+        <ResumeSession
+          threadId={thread.id}
+          canResume={availableThreadActions(
+            thread,
+            capabilitiesFor(instance.devbox?.agents, thread.agent)
+          ).includes('resume')}
+        />
+      ) : (
+        !subagent && (
+          <ComposerStackSC>
+            <DevboxBackgroundCommands
+              commands={threadCommands(instance.idleState, thread.id)}
             />
-          )}
-          <DevboxComposer
-            draftKey={thread.id}
-            insertsFor={live ? instance.id : null}
-            commands={commands}
-            configOptions={thread.configOptions}
-            autonomyPolicy={instance.devbox?.autonomy}
-            proxyBilled={proxyBilled}
-            proxyModels={proxyBilled ? proxyModelIds : null}
-            switchModels={proxyBilled ? null : proxyModelIds}
-            onSwitchModel={(configId, value) =>
-              setSwitchingModel({ configId, value })
-            }
-            listFiles={listFiles}
-            searchFiles={searchFiles}
-            toolbar={
-              thread.agent && (
-                <PillSelect
-                  label="Agent"
-                  selectedKey={thread.agent}
-                  onSelect={() => {}}
-                  disabled
-                  title={`${agentLabel(thread.agent)}, fixed for this session`}
-                  trigger={<DevboxAgentLabel agent={thread.agent} />}
-                >
-                  <ListBoxItem
-                    key={thread.agent}
-                    label={agentLabel(thread.agent)}
-                    leftContent={<DevboxAgentIcon agent={thread.agent} />}
-                  />
-                </PillSelect>
-              )
-            }
-            modelSwitchable={agent?.modelSwitchable !== false}
-            running={thread.foregroundState === DevboxForegroundState.Running}
-            disabled={(closed || !live) && !canResumeWithPrompt}
-            placeholder={
-              canResumeWithPrompt && (closed || !live)
-                ? 'Send a follow-up to resume this agent run'
-                : closed
-                  ? 'This thread is closed; resume it to continue'
-                  : !live
-                    ? 'Resume the instance to continue'
-                    : undefined
-            }
-            onSubmit={(text, attachments) => {
-              followBottom()
-              return prompt({
-                variables: {
-                  id: thread.id,
-                  prompt: text || null,
-                  ...(attachments.length > 0 ? { attachments } : {}),
-                },
-              }).then(
-                ({ errors }) => !errors?.length,
-                () => false
-              )
-            }}
-            onCancel={() =>
-              thread.agentRunId
-                ? setConfirmCancel(true)
-                : cancel({ variables: { id: thread.id } })
-            }
-            onSetConfigOption={(configId, value) =>
-              setOption({ variables: { id: thread.id, configId, value } })
-            }
-          />
-        </ComposerStackSC>
+            {!opening && (
+              <DevboxQueuedPrompts
+                thread={thread}
+                running={
+                  thread.foregroundState === DevboxForegroundState.Running
+                }
+              />
+            )}
+            <DevboxComposer
+              draftKey={thread.id}
+              insertsFor={live ? instance.id : null}
+              commands={commands}
+              configOptions={thread.configOptions}
+              autonomyPolicy={instance.devbox?.autonomy}
+              proxyBilled={proxyBilled}
+              proxyModels={proxyBilled ? proxyModelIds : null}
+              switchModels={proxyBilled ? null : proxyModelIds}
+              onSwitchModel={(configId, value) =>
+                setSwitchingModel({ configId, value })
+              }
+              listFiles={listFiles}
+              searchFiles={searchFiles}
+              toolbar={
+                thread.agent && (
+                  <PillSelect
+                    label="Agent"
+                    selectedKey={thread.agent}
+                    onSelect={() => {}}
+                    disabled
+                    title={`${agentLabel(thread.agent)}, fixed for this session`}
+                    trigger={<DevboxAgentLabel agent={thread.agent} />}
+                  >
+                    <ListBoxItem
+                      key={thread.agent}
+                      label={agentLabel(thread.agent)}
+                      leftContent={<DevboxAgentIcon agent={thread.agent} />}
+                    />
+                  </PillSelect>
+                )
+              }
+              meter={
+                <DevboxUsageMeter
+                  usage={thread.usage}
+                  billing={thread.billing}
+                />
+              }
+              modelSwitchable={agent?.modelSwitchable !== false}
+              running={thread.foregroundState === DevboxForegroundState.Running}
+              disabled={(closed || !live) && !canResumeWithPrompt}
+              placeholder={
+                canResumeWithPrompt && (closed || !live)
+                  ? 'Send a follow-up to resume this agent run'
+                  : ended
+                    ? 'This instance has ended. Start a new instance to keep working'
+                    : !live
+                      ? "This instance is starting. You can send a prompt once it's running"
+                      : closed
+                        ? 'This session has been deleted'
+                        : undefined
+              }
+              onSubmit={(text, attachments) => {
+                followBottom()
+                return prompt({
+                  variables: {
+                    id: thread.id,
+                    prompt: text || null,
+                    ...(attachments.length > 0 ? { attachments } : {}),
+                  },
+                }).then(
+                  ({ errors }) => !errors?.length,
+                  () => false
+                )
+              }}
+              onCancel={() =>
+                thread.agentRunId
+                  ? setConfirmCancel(true)
+                  : cancel({ variables: { id: thread.id } })
+              }
+              onSetConfigOption={(configId, value) =>
+                setOption({ variables: { id: thread.id, configId, value } })
+              }
+            />
+          </ComposerStackSC>
+        )
       )}
       <Confirm
         open={!!switchingModel}
@@ -467,6 +569,26 @@ export function DevboxThreadPane({
   )
 }
 
+const STARTING_RETRY_MS = 5000
+
+// The gateway can answer INSTANCE_STARTING while console already shows the box
+// running (it's adopting the box after a restart, or finishing a snapshot), so
+// nothing the effects above depend on changes: retry on a timer while it lasts.
+function useRetryWhileStarting(
+  timeline: DevboxTimelineStoreApi,
+  sessionId: Nullable<string>,
+  ended: boolean
+) {
+  const error = sessionId ? timeline.errors[sessionId] : undefined
+  const waking = !ended && isInstanceStartingError(error)
+  const { ensureSession } = timeline
+  useEffect(() => {
+    if (!waking) return
+    const timer = setTimeout(() => ensureSession(sessionId), STARTING_RETRY_MS)
+    return () => clearTimeout(timer)
+  }, [waking, error, ensureSession, sessionId])
+}
+
 // loads the subagent's own session, so its card can say what it's doing
 function SubagentCard({
   subagent,
@@ -492,6 +614,7 @@ function SubagentCard({
   useEffect(() => {
     if (!ended) ensureSession(subagent.sessionId)
   }, [ended, ensureSession, subagent.sessionId])
+  useRetryWhileStarting(timeline, subagent.sessionId, ended)
   const entities = selectOrderedEntities(session)
   // its transcript still streaming counts too: async subagents work past the
   // turn that spawned them
@@ -587,6 +710,74 @@ const PaneSC = styled.div(({ theme }) => ({
   minHeight: 0,
   [`& > :first-child:not(${ScrollSC})`]: { marginTop: theme.spacing.large },
 }))
+
+// takes the composer's place while the instance is suspended: resuming is the
+// next step, so it's the main view's primary action
+function ResumeInstance({ instanceId }: { instanceId: string }) {
+  const { popToast } = useSimpleToast()
+  const [resume, { loading }] = useResumeDevboxInstanceMutation({
+    variables: { id: instanceId },
+    onError: (e) => popToast({ content: e.message, severity: 'danger' }),
+  })
+  return (
+    <ComposerEmptyStateSC
+      inset={false}
+      message="Instance is suspended"
+      description="Resume it to send a prompt."
+    >
+      <Button
+        small
+        startIcon={<PlayFilledIcon />}
+        loading={loading}
+        onClick={() => resume()}
+      >
+        Resume
+      </Button>
+    </ComposerEmptyStateSC>
+  )
+}
+
+// takes the composer's place in a closed session of a running instance; agents
+// that can neither resume nor load a session get the message without the button
+function ResumeSession({
+  threadId,
+  canResume,
+}: {
+  threadId: string
+  canResume: boolean
+}) {
+  const { popToast } = useSimpleToast()
+  const [resume, { loading }] = useResumeDevboxThreadMutation({
+    variables: { id: threadId },
+    onError: (e) => popToast({ content: e.message, severity: 'danger' }),
+  })
+  return (
+    <ComposerEmptyStateSC
+      inset={false}
+      message="This session is closed"
+      description={
+        canResume
+          ? 'Resume it to keep working with the agent.'
+          : "This agent can't reopen closed sessions. Start a new session to keep working."
+      }
+    >
+      {canResume && (
+        <Button
+          small
+          startIcon={<PlayFilledIcon />}
+          loading={loading}
+          onClick={() => resume()}
+        >
+          Resume session
+        </Button>
+      )}
+    </ComposerEmptyStateSC>
+  )
+}
+
+// sits where the composer goes, so it keeps its content height instead of
+// growing into the transcript like a full-view empty state
+const ComposerEmptyStateSC = styled(WorkbenchEmptyState)({ flex: 'none' })
 
 const ComposerStackSC = styled.div({
   display: 'flex',

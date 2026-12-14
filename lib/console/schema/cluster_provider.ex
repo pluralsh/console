@@ -7,7 +7,7 @@ defmodule Console.Schema.ClusterProvider do
 
   defmodule CloudSettings do
     use Console.Schema.Base
-    alias Piazza.Ecto.EncryptedString
+    alias Console.Schema.EncryptedString
 
     embedded_schema do
       embeds_one :aws, Aws, on_replace: :update do

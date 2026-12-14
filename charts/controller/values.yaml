@@ -24,6 +24,9 @@ tokenSecretRef:
 controllerManager:
   podLabels: {}
   podAnnotations: {}
+  # Resources may only reference secrets in their own namespace, so a controller shared between namespaces can't be used
+  # to read another namespace's secrets.  Set this to allow references to secrets in other namespaces.
+  allowCrossNamespaceSecrets: false
 
   manager:
     args:

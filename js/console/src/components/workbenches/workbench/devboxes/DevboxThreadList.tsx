@@ -10,12 +10,12 @@ import {
   Input,
   ListBoxItem,
   Modal,
-  PlayIcon,
-  Tooltip,
+  PlayFilledIcon,
   TrashCanIcon,
   WarningIcon,
 } from '@pluralsh/design-system'
-import { PrStatusIcon } from 'components/workbenches/common/WorkbenchJobPrIcon'
+import { WorkbenchEmptyText } from 'components/workbenches/common/WorkbenchEmptyState'
+import { WorkbenchJobPrChip } from 'components/workbenches/common/WorkbenchJobPrIcon'
 import { ApolloError } from '@apollo/client'
 import usePersistedState from 'components/hooks/usePersistedState'
 import { ProgressRingGlyph } from 'components/workbenches/common/IssueStatusGlyph'
@@ -32,10 +32,10 @@ import { CaptionP } from 'components/utils/typography/Text'
 import {
   DevboxAgentType,
   DevboxInstanceFragment,
+  DevboxInstanceStatus,
   DevboxPullRequestFragment,
   DevboxThreadFragment,
   DevboxThreadStage,
-  PrStatus,
   useCloseDevboxThreadMutation,
   useDeleteDevboxThreadMutation,
   useDevboxImportableSessionsQuery,
@@ -51,8 +51,10 @@ import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
 import { isUnsupportedError } from './devboxErrors'
+import { isInstanceTerminal } from './devboxIdle'
 import {
-  openPullRequestsByThread,
+  pullRequestsByThread,
+  pullRequestsStatus,
   useDevboxPullRequests,
 } from './devboxPullRequests'
 import { attributeInteractions } from './devboxApprovals'
@@ -71,6 +73,7 @@ import {
   threadState,
   threadTitle,
 } from './devboxThreads'
+import { useStableOrder } from './useStableOrder'
 
 const COLLAPSED_STAGES_KEY = 'plural-devbox-collapsed-thread-stages'
 
@@ -123,7 +126,7 @@ const ACTION_ICONS: Record<DevboxThreadAction, ReactNode> = {
   rename: <EditIcon size={ICON_FRAME_ICON_SIZE.small} />,
   fork: <GitForkIcon size={ICON_FRAME_ICON_SIZE.small} />,
   close: <CloseIcon size={ICON_FRAME_ICON_SIZE.small} />,
-  resume: <PlayIcon size={ICON_FRAME_ICON_SIZE.small} />,
+  resume: <PlayFilledIcon size={ICON_FRAME_ICON_SIZE.small} />,
   delete: (
     <TrashCanIcon
       size={ICON_FRAME_ICON_SIZE.small}
@@ -147,7 +150,8 @@ export function DevboxThreadList({
 }) {
   const { popToast } = useSimpleToast()
   const agents = instance.devbox?.agents
-  const tree = buildThreadTree(instance.threads)
+  // threads sort by last activity, which two busy ones keep trading
+  const tree = useStableOrder(buildThreadTree(instance.threads))
   const interactions = attributeInteractions(
     (instance.interactions ?? []).filter(isNonNullable),
     (instance.threads ?? []).filter(isNonNullable),
@@ -160,8 +164,8 @@ export function DevboxThreadList({
     selectedThreadId
   )
   const { pullRequests } = useDevboxPullRequests(instance.id)
-  const openPrs = useMemo(
-    () => openPullRequestsByThread(pullRequests),
+  const threadPrs = useMemo(
+    () => pullRequestsByThread(pullRequests),
     [pullRequests]
   )
   const [renaming, setRenaming] = useState<Nullable<DevboxThreadFragment>>(null)
@@ -219,7 +223,7 @@ export function DevboxThreadList({
   }
 
   if (!tree.length)
-    return <EmptySC $color="text-xlight">No threads yet</EmptySC>
+    return <WorkbenchEmptyText>No sessions yet</WorkbenchEmptyText>
 
   const renderThread = (thread: DevboxThreadNode) => {
     const actions = availableThreadActions(
@@ -227,6 +231,10 @@ export function DevboxThreadList({
       capabilitiesFor(agents, thread.agent),
       thread.agent ? unsupported[thread.agent] : undefined
     )
+    // only renaming works without a running instance
+    const blocked: DevboxThreadAction[] = disabled
+      ? actions.filter((a) => a !== 'rename')
+      : []
     return (
       <div key={thread.id}>
         <ThreadRow
@@ -234,24 +242,34 @@ export function DevboxThreadList({
           state={stateOf(thread)}
           selected={thread.id === selectedThreadId}
           unread={unread.has(thread.id)}
-          openPrs={openPrs.get(thread.id)}
+          prs={threadPrs.get(thread.id)}
           onSelect={() => onSelect(thread.id)}
           actions={
-            actions.length && !disabled ? (
+            actions.length ? (
               <MoreMenu
                 triggerProps={{ size: 'small' }}
-                onSelectionChange={(key) =>
-                  run(thread, key as DevboxThreadAction)
-                }
+                // ListBoxItem's disabled only greys it out; this blocks selecting it
+                disabledKeys={blocked}
+                onSelectionChange={(key) => {
+                  const action = key as DevboxThreadAction
+                  if (!blocked.includes(action)) run(thread, action)
+                }}
               >
-                {actions.map((action) => (
-                  <ListBoxItem
-                    key={action}
-                    label={ACTION_LABELS[action]}
-                    leftContent={ACTION_ICONS[action]}
-                    destructive={action === 'delete'}
-                  />
-                ))}
+                {actions.map((action) => {
+                  const isBlocked = blocked.includes(action)
+                  return (
+                    <ListBoxItem
+                      key={action}
+                      label={ACTION_LABELS[action]}
+                      leftContent={ACTION_ICONS[action]}
+                      destructive={action === 'delete'}
+                      disabled={isBlocked}
+                      description={
+                        isBlocked ? blockedReason(instance.status) : undefined
+                      }
+                    />
+                  )
+                })}
               </MoreMenu>
             ) : null
           }
@@ -264,7 +282,7 @@ export function DevboxThreadList({
             state={stateOf(child)}
             selected={child.id === selectedThreadId}
             unread={unread.has(child.id)}
-            openPrs={openPrs.get(child.id)}
+            prs={threadPrs.get(child.id)}
             onSelect={() => onSelect(child.id)}
           />
         ))}
@@ -375,7 +393,7 @@ export function ThreadRow({
   selected,
   unread,
   nested = false,
-  openPrs,
+  prs,
   onSelect,
   actions,
 }: {
@@ -384,7 +402,7 @@ export function ThreadRow({
   selected: boolean
   unread: boolean
   nested?: boolean
-  openPrs?: DevboxPullRequestFragment[]
+  prs?: DevboxPullRequestFragment[]
   onSelect: () => void
   actions?: React.ReactNode
 }) {
@@ -432,26 +450,13 @@ export function ThreadRow({
           </MetaTextSC>
         </ThreadMetaSC>
       </ThreadButtonSC>
-      {openPrs?.map((pr) => (
-        <Tooltip
-          key={pr.id}
-          label={`Open pull request: ${pr.title}`}
-        >
-          <PrBadgeSC
-            href={pr.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`Open pull request: ${pr.title}`}
-            // the badge sits on the thread's row: opening the PR shouldn't also select the thread
-            onClick={(e) => e.stopPropagation()}
-          >
-            <PrStatusIcon
-              status={PrStatus.Open}
-              size={12}
-            />
-          </PrBadgeSC>
-        </Tooltip>
-      ))}
+      {/* beside the thread's button, so opening a PR doesn't also select the thread */}
+      <WorkbenchJobPrChip
+        pullRequests={prs}
+        status={prs && pullRequestsStatus(prs)}
+        fillLevel={0}
+        iconOnly
+      />
       {actions}
     </ThreadRowSC>
   )
@@ -607,10 +612,6 @@ const GroupHeaderWrapSC = styled.div(({ theme }) => ({
   backgroundColor: theme.colors['fill-accent'],
 }))
 
-const EmptySC = styled(CaptionP)(({ theme }) => ({
-  padding: `${theme.spacing.xsmall} ${theme.spacing.medium}`,
-}))
-
 const ThreadRowSC = styled.div<{ $selected: boolean; $nested: boolean }>(
   ({ theme, $selected, $nested }) => ({
     display: 'flex',
@@ -659,15 +660,6 @@ const AgentIconSC = styled.span({ display: 'flex', flexShrink: 0 })
 
 const MetaTextSC = styled.span({ ...TRUNCATE, minWidth: 0 })
 
-const PrBadgeSC = styled.a(({ theme }) => ({
-  display: 'flex',
-  flexShrink: 0,
-  padding: theme.spacing.xxsmall,
-  borderRadius: theme.borderRadiuses.medium,
-  '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
-  '&:focus-visible': { outline: theme.borders['outline-focused'] },
-}))
-
 const UnreadDotSC = styled.span(({ theme }) => ({
   width: 6,
   height: 6,
@@ -675,3 +667,11 @@ const UnreadDotSC = styled.span(({ theme }) => ({
   flexShrink: 0,
   backgroundColor: theme.colors['icon-info'],
 }))
+
+// why a session action can't run, worded by the instance's status
+function blockedReason(status: DevboxInstanceStatus) {
+  if (isInstanceTerminal(status)) return 'The instance has ended'
+  if (status === DevboxInstanceStatus.Suspended)
+    return 'Resume the instance first'
+  return 'Available once the instance is running'
+}

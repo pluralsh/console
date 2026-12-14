@@ -1,4 +1,4 @@
-FROM golang:1.27.2-alpine AS builder
+FROM golang:1.27.4-alpine AS builder
 
 ARG TARGETARCH
 ARG TARGETOS
@@ -32,10 +32,14 @@ RUN CGO_ENABLED=0 \
     -o /sentinel-harness \
     cmd/sentinel-harness/main.go
 
-FROM golang:1.27.2-alpine AS final
+FROM golang:1.27.4-alpine AS final
 
 ARG TARGETARCH
 ARG TARGETOS
+
+# The toolchain's own std module file pins golang.org/x/net at a release-branch pseudo-version below 0.57.0, which
+# scanners read as CVE-2026-39821 though Go 1.27.x carries the fix. Builds don't read it.
+RUN rm -f /usr/local/go/src/go.mod
 
 # Install runtime dependencies + kubectl
 RUN apk add --no-cache curl ca-certificates && \

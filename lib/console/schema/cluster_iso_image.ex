@@ -7,7 +7,7 @@ defmodule Console.Schema.ClusterISOImage do
     field :image,       :string
     field :registry,    :string
     field :user,        :string
-    field :password,    Piazza.Ecto.EncryptedString
+    field :password,    Console.Schema.EncryptedString
 
     belongs_to :project, Project
     belongs_to :creator, User

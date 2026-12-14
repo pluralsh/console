@@ -1,6 +1,6 @@
 defmodule Console.Schema.ObjectStore do
   use Console.Schema.Base
-  alias Piazza.Ecto.EncryptedString
+  alias Console.Schema.EncryptedString
 
   schema "object_stores" do
     field :name, :string

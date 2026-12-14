@@ -3775,7 +3775,7 @@ const file_devbox_v1_control_proto_rawDesc = "" +
 	"\x17STREAM_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14STREAM_KIND_TERMINAL\x10\x01\x12\x13\n" +
 	"\x0fSTREAM_KIND_VNC\x10\x02\x12\x17\n" +
-	"\x13STREAM_KIND_PREVIEW\x10\x032\x95\x17\n" +
+	"\x13STREAM_KIND_PREVIEW\x10\x032\xdd\x17\n" +
 	"\aControl\x12U\n" +
 	"\x0eCreateInstance\x12 .devbox.v1.CreateInstanceRequest\x1a!.devbox.v1.CreateInstanceResponse\x12[\n" +
 	"\x11StartFromSnapshot\x12#.devbox.v1.StartFromSnapshotRequest\x1a!.devbox.v1.CreateInstanceResponse\x12U\n" +
@@ -3807,6 +3807,7 @@ const file_devbox_v1_control_proto_rawDesc = "" +
 	"\x10ListRepositories\x12\".devbox.v1.ListRepositoriesRequest\x1a#.devbox.v1.ListRepositoriesResponse\x12F\n" +
 	"\tListFiles\x12\x1b.devbox.v1.ListFilesRequest\x1a\x1c.devbox.v1.ListFilesResponse\x12C\n" +
 	"\bReadFile\x12\x1a.devbox.v1.ReadFileRequest\x1a\x1b.devbox.v1.ReadFileResponse\x12F\n" +
+	"\tListPlans\x12\x1b.devbox.v1.ListPlansRequest\x1a\x1c.devbox.v1.ListPlansResponse\x12F\n" +
 	"\tWriteFile\x12\x1b.devbox.v1.WriteFileRequest\x1a\x1c.devbox.v1.WriteFileResponse\x12I\n" +
 	"\n" +
 	"GetChanges\x12\x1c.devbox.v1.GetChangesRequest\x1a\x1d.devbox.v1.GetChangesResponse\x12a\n" +
@@ -3911,16 +3912,18 @@ var file_devbox_v1_control_proto_goTypes = []any{
 	(*ListRepositoriesRequest)(nil),       // 77: devbox.v1.ListRepositoriesRequest
 	(*ListFilesRequest)(nil),              // 78: devbox.v1.ListFilesRequest
 	(*ReadFileRequest)(nil),               // 79: devbox.v1.ReadFileRequest
-	(*WriteFileRequest)(nil),              // 80: devbox.v1.WriteFileRequest
-	(*GetChangesRequest)(nil),             // 81: devbox.v1.GetChangesRequest
-	(*PreparePullRequestRequest)(nil),     // 82: devbox.v1.PreparePullRequestRequest
-	(*AddRepositoryResponse)(nil),         // 83: devbox.v1.AddRepositoryResponse
-	(*ListRepositoriesResponse)(nil),      // 84: devbox.v1.ListRepositoriesResponse
-	(*ListFilesResponse)(nil),             // 85: devbox.v1.ListFilesResponse
-	(*ReadFileResponse)(nil),              // 86: devbox.v1.ReadFileResponse
-	(*WriteFileResponse)(nil),             // 87: devbox.v1.WriteFileResponse
-	(*GetChangesResponse)(nil),            // 88: devbox.v1.GetChangesResponse
-	(*PreparePullRequestResponse)(nil),    // 89: devbox.v1.PreparePullRequestResponse
+	(*ListPlansRequest)(nil),              // 80: devbox.v1.ListPlansRequest
+	(*WriteFileRequest)(nil),              // 81: devbox.v1.WriteFileRequest
+	(*GetChangesRequest)(nil),             // 82: devbox.v1.GetChangesRequest
+	(*PreparePullRequestRequest)(nil),     // 83: devbox.v1.PreparePullRequestRequest
+	(*AddRepositoryResponse)(nil),         // 84: devbox.v1.AddRepositoryResponse
+	(*ListRepositoriesResponse)(nil),      // 85: devbox.v1.ListRepositoriesResponse
+	(*ListFilesResponse)(nil),             // 86: devbox.v1.ListFilesResponse
+	(*ReadFileResponse)(nil),              // 87: devbox.v1.ReadFileResponse
+	(*ListPlansResponse)(nil),             // 88: devbox.v1.ListPlansResponse
+	(*WriteFileResponse)(nil),             // 89: devbox.v1.WriteFileResponse
+	(*GetChangesResponse)(nil),            // 90: devbox.v1.GetChangesResponse
+	(*PreparePullRequestResponse)(nil),    // 91: devbox.v1.PreparePullRequestResponse
 }
 var file_devbox_v1_control_proto_depIdxs = []int32{
 	50,  // 0: devbox.v1.CreateInstanceRequest.owner:type_name -> devbox.v1.Principal
@@ -4024,49 +4027,51 @@ var file_devbox_v1_control_proto_depIdxs = []int32{
 	77,  // 98: devbox.v1.Control.ListRepositories:input_type -> devbox.v1.ListRepositoriesRequest
 	78,  // 99: devbox.v1.Control.ListFiles:input_type -> devbox.v1.ListFilesRequest
 	79,  // 100: devbox.v1.Control.ReadFile:input_type -> devbox.v1.ReadFileRequest
-	80,  // 101: devbox.v1.Control.WriteFile:input_type -> devbox.v1.WriteFileRequest
-	81,  // 102: devbox.v1.Control.GetChanges:input_type -> devbox.v1.GetChangesRequest
-	82,  // 103: devbox.v1.Control.PreparePullRequest:input_type -> devbox.v1.PreparePullRequestRequest
-	46,  // 104: devbox.v1.Control.OpenStream:input_type -> devbox.v1.OpenStreamRequest
-	48,  // 105: devbox.v1.Control.InvalidateAllowlist:input_type -> devbox.v1.InvalidateAllowlistRequest
-	6,   // 106: devbox.v1.Control.CreateAgentRunInstance:input_type -> devbox.v1.StartFromSnapshotRequest
-	4,   // 107: devbox.v1.Control.CreateInstance:output_type -> devbox.v1.CreateInstanceResponse
-	4,   // 108: devbox.v1.Control.StartFromSnapshot:output_type -> devbox.v1.CreateInstanceResponse
-	8,   // 109: devbox.v1.Control.CancelInstance:output_type -> devbox.v1.InstanceActionResponse
-	8,   // 110: devbox.v1.Control.SuspendInstance:output_type -> devbox.v1.InstanceActionResponse
-	8,   // 111: devbox.v1.Control.ResumeInstance:output_type -> devbox.v1.InstanceActionResponse
-	10,  // 112: devbox.v1.Control.SnapshotInstance:output_type -> devbox.v1.SnapshotInstanceResponse
-	12,  // 113: devbox.v1.Control.DeleteSnapshot:output_type -> devbox.v1.DeleteSnapshotResponse
-	14,  // 114: devbox.v1.Control.SetAgentBilling:output_type -> devbox.v1.SetAgentBillingResponse
-	17,  // 115: devbox.v1.Control.CreateThread:output_type -> devbox.v1.ThreadResponse
-	19,  // 116: devbox.v1.Control.ListThreads:output_type -> devbox.v1.ListThreadsResponse
-	17,  // 117: devbox.v1.Control.ImportThread:output_type -> devbox.v1.ThreadResponse
-	22,  // 118: devbox.v1.Control.SeedAgentSession:output_type -> devbox.v1.SeedAgentSessionResponse
-	17,  // 119: devbox.v1.Control.ResumeThread:output_type -> devbox.v1.ThreadResponse
-	17,  // 120: devbox.v1.Control.CloseThread:output_type -> devbox.v1.ThreadResponse
-	25,  // 121: devbox.v1.Control.DeleteThread:output_type -> devbox.v1.DeleteThreadResponse
-	17,  // 122: devbox.v1.Control.ForkThread:output_type -> devbox.v1.ThreadResponse
-	29,  // 123: devbox.v1.Control.Prompt:output_type -> devbox.v1.PromptResponse
-	31,  // 124: devbox.v1.Control.CancelPrompt:output_type -> devbox.v1.CancelPromptResponse
-	33,  // 125: devbox.v1.Control.UpdateQueuedPrompt:output_type -> devbox.v1.UpdateQueuedPromptResponse
-	35,  // 126: devbox.v1.Control.SetThreadConfigOption:output_type -> devbox.v1.SetThreadConfigOptionResponse
-	37,  // 127: devbox.v1.Control.RespondInteraction:output_type -> devbox.v1.RespondInteractionResponse
-	39,  // 128: devbox.v1.Control.ListCommands:output_type -> devbox.v1.ListCommandsResponse
-	41,  // 129: devbox.v1.Control.GetTimeline:output_type -> devbox.v1.GetTimelineResponse
-	43,  // 130: devbox.v1.Control.GetSessions:output_type -> devbox.v1.GetSessionsResponse
-	45,  // 131: devbox.v1.Control.SetInstanceLeases:output_type -> devbox.v1.SetInstanceLeasesResponse
-	83,  // 132: devbox.v1.Control.AddRepository:output_type -> devbox.v1.AddRepositoryResponse
-	84,  // 133: devbox.v1.Control.ListRepositories:output_type -> devbox.v1.ListRepositoriesResponse
-	85,  // 134: devbox.v1.Control.ListFiles:output_type -> devbox.v1.ListFilesResponse
-	86,  // 135: devbox.v1.Control.ReadFile:output_type -> devbox.v1.ReadFileResponse
-	87,  // 136: devbox.v1.Control.WriteFile:output_type -> devbox.v1.WriteFileResponse
-	88,  // 137: devbox.v1.Control.GetChanges:output_type -> devbox.v1.GetChangesResponse
-	89,  // 138: devbox.v1.Control.PreparePullRequest:output_type -> devbox.v1.PreparePullRequestResponse
-	47,  // 139: devbox.v1.Control.OpenStream:output_type -> devbox.v1.OpenStreamResponse
-	49,  // 140: devbox.v1.Control.InvalidateAllowlist:output_type -> devbox.v1.InvalidateAllowlistResponse
-	4,   // 141: devbox.v1.Control.CreateAgentRunInstance:output_type -> devbox.v1.CreateInstanceResponse
-	107, // [107:142] is the sub-list for method output_type
-	72,  // [72:107] is the sub-list for method input_type
+	80,  // 101: devbox.v1.Control.ListPlans:input_type -> devbox.v1.ListPlansRequest
+	81,  // 102: devbox.v1.Control.WriteFile:input_type -> devbox.v1.WriteFileRequest
+	82,  // 103: devbox.v1.Control.GetChanges:input_type -> devbox.v1.GetChangesRequest
+	83,  // 104: devbox.v1.Control.PreparePullRequest:input_type -> devbox.v1.PreparePullRequestRequest
+	46,  // 105: devbox.v1.Control.OpenStream:input_type -> devbox.v1.OpenStreamRequest
+	48,  // 106: devbox.v1.Control.InvalidateAllowlist:input_type -> devbox.v1.InvalidateAllowlistRequest
+	6,   // 107: devbox.v1.Control.CreateAgentRunInstance:input_type -> devbox.v1.StartFromSnapshotRequest
+	4,   // 108: devbox.v1.Control.CreateInstance:output_type -> devbox.v1.CreateInstanceResponse
+	4,   // 109: devbox.v1.Control.StartFromSnapshot:output_type -> devbox.v1.CreateInstanceResponse
+	8,   // 110: devbox.v1.Control.CancelInstance:output_type -> devbox.v1.InstanceActionResponse
+	8,   // 111: devbox.v1.Control.SuspendInstance:output_type -> devbox.v1.InstanceActionResponse
+	8,   // 112: devbox.v1.Control.ResumeInstance:output_type -> devbox.v1.InstanceActionResponse
+	10,  // 113: devbox.v1.Control.SnapshotInstance:output_type -> devbox.v1.SnapshotInstanceResponse
+	12,  // 114: devbox.v1.Control.DeleteSnapshot:output_type -> devbox.v1.DeleteSnapshotResponse
+	14,  // 115: devbox.v1.Control.SetAgentBilling:output_type -> devbox.v1.SetAgentBillingResponse
+	17,  // 116: devbox.v1.Control.CreateThread:output_type -> devbox.v1.ThreadResponse
+	19,  // 117: devbox.v1.Control.ListThreads:output_type -> devbox.v1.ListThreadsResponse
+	17,  // 118: devbox.v1.Control.ImportThread:output_type -> devbox.v1.ThreadResponse
+	22,  // 119: devbox.v1.Control.SeedAgentSession:output_type -> devbox.v1.SeedAgentSessionResponse
+	17,  // 120: devbox.v1.Control.ResumeThread:output_type -> devbox.v1.ThreadResponse
+	17,  // 121: devbox.v1.Control.CloseThread:output_type -> devbox.v1.ThreadResponse
+	25,  // 122: devbox.v1.Control.DeleteThread:output_type -> devbox.v1.DeleteThreadResponse
+	17,  // 123: devbox.v1.Control.ForkThread:output_type -> devbox.v1.ThreadResponse
+	29,  // 124: devbox.v1.Control.Prompt:output_type -> devbox.v1.PromptResponse
+	31,  // 125: devbox.v1.Control.CancelPrompt:output_type -> devbox.v1.CancelPromptResponse
+	33,  // 126: devbox.v1.Control.UpdateQueuedPrompt:output_type -> devbox.v1.UpdateQueuedPromptResponse
+	35,  // 127: devbox.v1.Control.SetThreadConfigOption:output_type -> devbox.v1.SetThreadConfigOptionResponse
+	37,  // 128: devbox.v1.Control.RespondInteraction:output_type -> devbox.v1.RespondInteractionResponse
+	39,  // 129: devbox.v1.Control.ListCommands:output_type -> devbox.v1.ListCommandsResponse
+	41,  // 130: devbox.v1.Control.GetTimeline:output_type -> devbox.v1.GetTimelineResponse
+	43,  // 131: devbox.v1.Control.GetSessions:output_type -> devbox.v1.GetSessionsResponse
+	45,  // 132: devbox.v1.Control.SetInstanceLeases:output_type -> devbox.v1.SetInstanceLeasesResponse
+	84,  // 133: devbox.v1.Control.AddRepository:output_type -> devbox.v1.AddRepositoryResponse
+	85,  // 134: devbox.v1.Control.ListRepositories:output_type -> devbox.v1.ListRepositoriesResponse
+	86,  // 135: devbox.v1.Control.ListFiles:output_type -> devbox.v1.ListFilesResponse
+	87,  // 136: devbox.v1.Control.ReadFile:output_type -> devbox.v1.ReadFileResponse
+	88,  // 137: devbox.v1.Control.ListPlans:output_type -> devbox.v1.ListPlansResponse
+	89,  // 138: devbox.v1.Control.WriteFile:output_type -> devbox.v1.WriteFileResponse
+	90,  // 139: devbox.v1.Control.GetChanges:output_type -> devbox.v1.GetChangesResponse
+	91,  // 140: devbox.v1.Control.PreparePullRequest:output_type -> devbox.v1.PreparePullRequestResponse
+	47,  // 141: devbox.v1.Control.OpenStream:output_type -> devbox.v1.OpenStreamResponse
+	49,  // 142: devbox.v1.Control.InvalidateAllowlist:output_type -> devbox.v1.InvalidateAllowlistResponse
+	4,   // 143: devbox.v1.Control.CreateAgentRunInstance:output_type -> devbox.v1.CreateInstanceResponse
+	108, // [108:144] is the sub-list for method output_type
+	72,  // [72:108] is the sub-list for method input_type
 	72,  // [72:72] is the sub-list for extension type_name
 	72,  // [72:72] is the sub-list for extension extendee
 	0,   // [0:72] is the sub-list for field type_name

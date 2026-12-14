@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"strconv"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -18,6 +19,7 @@ import (
 	"google.golang.org/grpc/mem"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 )
@@ -318,7 +320,9 @@ func (c *conn) attempt(ctx context.Context) error {
 					return status.Error(codes.Internal, "unexpected second request_info on a tunnel")
 				}
 				c.onActive()
-				outCtx := metadata.NewOutgoingContext(ctx, toMD(m.RequestInfo.GetMeta()))
+				md := toMD(m.RequestInfo.GetMeta())
+				setReplyTimeout(md, m.RequestInfo.GetTimeout())
+				outCtx := metadata.NewOutgoingContext(ctx, md)
 				stream, err = c.cfg.Internal.NewStream(outCtx, &proxyStreamDesc, m.RequestInfo.GetMethodName())
 				if err != nil {
 					return fmt.Errorf("internal NewStream: %w", err)
@@ -426,6 +430,19 @@ func propagateUntil(ctx context.Context) (context.Context, context.CancelFunc, f
 	}()
 	var once sync.Once
 	return inner, cancel, func() { once.Do(func() { close(stop) }) }
+}
+
+// setReplyTimeout passes the time console has left, which KAS measured as it sent the call down the tunnel, to
+// the gateway's server as devboxv1.TimeoutMetadataKey. Only the tunnel sets it: a value in the call's own metadata
+// is dropped. Without one (an older KAS, a call without a deadline) the call carries none.
+func setReplyTimeout(md metadata.MD, timeout *durationpb.Duration) {
+	md.Delete(devboxv1.TimeoutMetadataKey)
+	if timeout == nil || timeout.CheckValid() != nil {
+		return
+	}
+	if d := timeout.AsDuration(); d > 0 {
+		md.Set(devboxv1.TimeoutMetadataKey, strconv.FormatInt(max(d.Milliseconds(), 1), 10))
+	}
 }
 
 func toMD(m map[string]*devboxv1.MetadataValues) metadata.MD {

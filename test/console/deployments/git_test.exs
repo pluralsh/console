@@ -870,7 +870,7 @@ defmodule Console.Deployments.GitTest do
       assert access.user_id == bot.id
 
       assert conf["renovateToken"] == scm.token
-      assert conf["consoleToken"] == access.token
+      assert Console.Schema.TokenHash.hash(conf["consoleToken"]) == access.token
       assert conf["platform"] == "#{scm.type}"
       assert conf["repositories"] == "some/repo,other/repo"
       assert conf["consoleUrl"] == Console.url("/gql")

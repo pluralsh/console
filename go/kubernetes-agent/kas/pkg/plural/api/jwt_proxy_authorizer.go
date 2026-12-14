@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"go.uber.org/zap"
@@ -18,22 +20,27 @@ type proxyJWTClaims struct {
 
 	Email  string   `json:"user.email"`
 	Groups []string `json:"groups"`
+	Salt   string   `json:"plrl.salt"`
+	SaltTs int64    `json:"plrl.ts"`
 }
 
 type JWTProxyAuthorizer struct {
 	log    *zap.Logger
 	secret []byte
+	salt   SaltSource
 }
 
-func NewJWTProxyAuthorizer(logger *zap.Logger, secret []byte) *JWTProxyAuthorizer {
+// NewJWTProxyAuthorizer validates console jwts locally with the jwt secret. If salt is set, jwts must also carry a
+// valid `plrl.salt` claim, so the secret alone isn't enough to forge one.
+func NewJWTProxyAuthorizer(logger *zap.Logger, secret []byte, salt SaltSource) *JWTProxyAuthorizer {
 	if len(secret) == 0 {
 		return nil
 	}
 
-	return &JWTProxyAuthorizer{log: logger, secret: secret}
+	return &JWTProxyAuthorizer{log: logger, secret: secret, salt: salt}
 }
 
-func (a *JWTProxyAuthorizer) Authorize(token string) (*AuthorizeProxyUserResponse, error) {
+func (a *JWTProxyAuthorizer) Authorize(ctx context.Context, token string) (*AuthorizeProxyUserResponse, error) {
 	// A quick format check avoids expensive parser work for non-JWT opaque tokens.
 	if strings.Count(token, ".") != 2 {
 		return nil, ErrUnsupportedProxyJWTToken
@@ -56,6 +63,14 @@ func (a *JWTProxyAuthorizer) Authorize(token string) (*AuthorizeProxyUserRespons
 	email := claims.Email
 	if userID == "" || email == "" {
 		return nil, fmt.Errorf("required user claims are missing")
+	}
+
+	saltClaims := SaltClaims{UserID: userID, Timestamp: claims.SaltTs, Salt: claims.Salt}
+	if claims.ExpiresAt != nil {
+		saltClaims.ExpiresAt = &claims.ExpiresAt.Time
+	}
+	if err := VerifySaltClaim(ctx, a.salt, saltClaims, time.Now()); err != nil {
+		return nil, fmt.Errorf("could not verify jwt salt: %w", err)
 	}
 
 	a.log.Debug("authorized proxy user",

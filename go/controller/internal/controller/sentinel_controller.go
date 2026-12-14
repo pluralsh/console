@@ -179,6 +179,7 @@ func (r *SentinelReconciler) attributes(ctx context.Context, sentinel *v1alpha1.
 		Name:        lo.ToPtr(sentinel.ConsoleName()),
 		Description: sentinel.Spec.Description,
 		Crontab:     sentinel.Spec.Crontab,
+		Global:      sentinel.Spec.Global,
 	}
 	if repositoryId != nil {
 		attr.RepositoryID = repositoryId

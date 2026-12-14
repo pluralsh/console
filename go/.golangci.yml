@@ -4,7 +4,8 @@ run:
   allow-parallel-runners: true
   concurrency: 4
   tests: false
-  timeout: 10m
+  # A cold analysis cache (e.g. after repo-wide dependency bumps) takes ~11m; warm runs take ~2m.
+  timeout: 20m
 linters:
   default: none
   enable:

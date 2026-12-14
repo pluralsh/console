@@ -3,7 +3,7 @@ defmodule Console.Schema.ScmWebhook do
 
   schema "scm_webhooks" do
     field :type,        Console.Schema.ScmConnection.Type
-    field :hmac,        Piazza.Ecto.EncryptedString
+    field :hmac,        Console.Schema.EncryptedString
     field :owner,       :string
     field :external_id, :string
 

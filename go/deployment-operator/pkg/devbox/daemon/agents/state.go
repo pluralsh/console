@@ -79,6 +79,9 @@ type thread struct {
 	turnCancel     func()
 	prompts        map[string]string
 	promptIDs      []string
+	// planPaths are the plan files the thread's tool calls (and its subagents') have touched, in order, kept apart
+	// from the transcript because its store forgets old entities and a restart empties it.
+	planPaths []string
 	// recentPrompts are the text of the last few prompts, context for the reviewer; not persisted.
 	recentPrompts []string
 
@@ -183,6 +186,9 @@ type session struct {
 	// tasks are the agent's running background tasks (acp.StateAsyncTask, or a v2 state_update's background
 	// items), by ID, with what each runs. They die with the agent process.
 	tasks map[string]string
+	// taskSeen is when each async task (not the v2 background items, which every update lists in full) was last
+	// reported running: one whose end never arrives expires asyncTaskMax after that.
+	taskSeen map[string]time.Time
 	// autonomousTurn is the async task standing for a turn the agent started itself (after a background task
 	// ended), which runs the session's foreground until it ends.
 	autonomousTurn string
@@ -263,6 +269,7 @@ type persistedSession struct {
 	Options      []acp.Object    `json:"options,omitempty"`
 	Synthetic    []string        `json:"synthetic,omitempty"`
 	Commands     json.RawMessage `json:"commands,omitempty"`
+	Usage        json.RawMessage `json:"usage,omitempty"`
 	CreatedAt    time.Time       `json:"createdAt"`
 	LastActivity time.Time       `json:"lastActivity"`
 }
@@ -283,6 +290,7 @@ type persistedThread struct {
 	Model          string            `json:"model,omitempty"`
 	Autonomy       int32             `json:"autonomy,omitempty"`
 	Revision       uint64            `json:"revision"`
+	Plans          []string          `json:"plans,omitempty"`
 	PromptIDs      []string          `json:"promptIds,omitempty"`
 	Messages       []string          `json:"messages,omitempty"`
 	Queue          []persistedPrompt `json:"queue,omitempty"`
@@ -353,6 +361,9 @@ func persistSession(s *session) *persistedSession {
 		}
 		ps.Commands, _ = json.Marshal(arr)
 	}
+	if s.usage != nil {
+		ps.Usage, _ = protojson.Marshal(s.usage)
+	}
 	return ps
 }
 
@@ -381,6 +392,12 @@ func restoreSession(ps *persistedSession) *session {
 			}
 		}
 	}
+	if len(ps.Usage) > 0 {
+		u := &devboxv1.Usage{}
+		if protojson.Unmarshal(ps.Usage, u) == nil {
+			s.usage = u
+		}
+	}
 	return s
 }
 
@@ -403,6 +420,7 @@ func (m *Manager) encodeStateLocked() ([]byte, error) {
 			ActivePromptID: t.activePromptID,
 			ID:             t.id, Agent: int32(t.agent), Cwd: t.cwd, Worktrees: t.worktrees, CreatedAt: t.createdAt, Title: t.title,
 			Imported: t.imported, Closed: t.closed, Deleted: t.deleted, Model: t.model, Autonomy: int32(t.autonomy), Revision: t.rev,
+			Plans: t.planPaths,
 		}
 		if t.createdBy != nil {
 			pt.CreatedBy, _ = protojson.Marshal(t.createdBy)
@@ -453,7 +471,7 @@ func (m *Manager) load() error {
 	m.aggRevision = st.AggRevision
 	for _, pt := range st.Threads {
 		t := &thread{
-			id: pt.ID, agent: devboxv1.AgentType(pt.Agent), cwd: pt.Cwd, worktrees: pt.Worktrees, createdAt: pt.CreatedAt,
+			id: pt.ID, agent: devboxv1.AgentType(pt.Agent), cwd: pt.Cwd, worktrees: pt.Worktrees, planPaths: pt.Plans, createdAt: pt.CreatedAt,
 			title: pt.Title, imported: pt.Imported, closed: pt.Closed, deleted: pt.Deleted, model: pt.Model,
 			autonomy: devboxv1.Autonomy(pt.Autonomy), rev: pt.Revision,
 		}

@@ -64,8 +64,10 @@ import { isNonNullable } from 'utils/isNonNullable'
 
 import { WorkbenchEmptyState } from 'components/workbenches/common/WorkbenchEmptyState'
 import { FillLevelDiv } from 'components/utils/FillLevelDiv'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
+  WORKBENCH_EDIT_DEVBOXES_STEP,
+  WORKBENCH_EDIT_STEP_QUERY_PARAM,
   WORKBENCHES_TOOLS_ABS_PATH,
   WORKBENCHES_TOOLS_ADD_ABS_PATH,
 } from 'routes/workbenchesRoutesConsts'
@@ -667,7 +669,12 @@ function GitRepositoryImportSubStep({
 
 export function WorkbenchCodingAgentStep(props: WorkbenchFormStepProps) {
   const { setTabs } = useWorkbenchFormCardTabs()
-  const [subTab, setSubTab] = useState<'runtime' | 'devboxes'>('runtime')
+  const [params] = useSearchParams()
+  const [subTab, setSubTab] = useState<'runtime' | 'devboxes'>(() =>
+    params.get(WORKBENCH_EDIT_STEP_QUERY_PARAM) === WORKBENCH_EDIT_DEVBOXES_STEP
+      ? 'devboxes'
+      : 'runtime'
+  )
 
   useEffect(() => {
     setTabs(

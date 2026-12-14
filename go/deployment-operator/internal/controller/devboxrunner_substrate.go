@@ -1011,13 +1011,14 @@ func (r *DevboxRunnerReconciler) gcRevisions(ctx context.Context, api substrate.
 		if referenced[rev.Name] {
 			continue
 		}
-		if rev.GoldenTag != nil {
-			if err := api.DeleteTag(ctx, atespace, *rev.GoldenTag); err != nil {
-				return fmt.Errorf("deleting golden tag %s: %w", *rev.GoldenTag, err)
-			}
-		}
+		// Substrate refuses to delete a golden tag while its template exists, and removes it with the template.
 		if err := api.DeleteActorTemplate(ctx, atespace, rev.Name); err != nil {
 			return fmt.Errorf("deleting ActorTemplate %s: %w", rev.Name, err)
+		}
+		if rev.GoldenTag != nil {
+			if err := api.DeleteTag(ctx, atespace, *rev.GoldenTag); err != nil && !substrate.IsNotFound(err) {
+				return fmt.Errorf("deleting golden tag %s: %w", *rev.GoldenTag, err)
+			}
 		}
 		if lo.FromPtr(rev.HomeStorage).External() {
 			if err := r.deleteHomeStorageClass(ctx, atespace, rev.Name); err != nil {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
@@ -19,8 +20,9 @@ import (
 const stopReasonError = "error"
 
 // cancelGrace is how long a cancelled turn may take to return its `cancelled` stop reason before the daemon
-// abandons the request.
-const cancelGrace = 15 * time.Second
+// abandons the request.  It outlasts claude-agent-acp's own 30s ceiling for forcing a wedged turn to return, since a
+// response the daemon abandons takes the turn's usage with it, so a slow but healthy cancel would lose its tokens.
+const cancelGrace = 40 * time.Second
 
 // promptMessageID is the user_message entity ID for a prompt: deterministic, so a retried prompt maps to the
 // same entity.
@@ -235,10 +237,16 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 	default:
 		fg.StopReason = acp.Str(res, "stopReason")
 		if u := acp.Obj(res, "usage"); u != nil {
-			if s.usage == nil {
-				s.usage = &devboxv1.Usage{}
+			// a new message, never an edit: rows already handed out (Threads, emitted events) share the old one
+			usage := &devboxv1.Usage{}
+			if s.usage != nil {
+				usage = proto.Clone(s.usage).(*devboxv1.Usage)
 			}
-			s.usage.Meta = acp.StructOf(acp.Object{"lastTurn": u})
+			usage.Meta = acp.StructOf(acp.Object{"lastTurn": u})
+			addTurnTokens(usage, u)
+			// an agent may never send a usage_update, and unmarked usage is charged to the workbench budget
+			usage.Billing = c.spec.Billing
+			s.usage = usage
 		}
 		fg.Meta = acp.MetaStruct(res)
 	}

@@ -150,6 +150,7 @@ defmodule Console.AI.Workbench.FilesystemTest do
       assert {:error, :value_error, "invalid yaml" <> _} = call("read_yaml", [], %{"text" => "a: ["})
     end
 
+    @tag :capture_log
     test "extract_archive unpacks a zip next to it, sanitizing entry paths" do
       {:ok, {_, zip}} = :zip.create(~c"bundle.zip", [
         {~c"logs/app.log", "boom"},

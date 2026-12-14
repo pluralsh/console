@@ -9,11 +9,13 @@ import (
 	"google.golang.org/grpc/status"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/utf8safe"
 )
 
 // statusError returns a gRPC status carrying an ErrorDetail, the form console maps to user-facing reasons.
 func statusError(code codes.Code, reason devboxv1.ErrorReason, format string, args ...any) error {
-	msg := fmt.Sprintf(format, args...)
+	// Fixed here too, or WithDetails can't marshal the detail and drops it, and with it the reason console reads.
+	msg := utf8safe.String(fmt.Sprintf(format, args...))
 	st := status.New(code, msg)
 	if withDetail, err := st.WithDetails(&devboxv1.ErrorDetail{Reason: reason, Message: msg}); err == nil {
 		return withDetail.Err()
@@ -42,13 +44,15 @@ func errRecord(err error) error {
 // ServerOptions are the options of the server console's calls reach the gateway through. Console reads an
 // Unavailable without an ErrorDetail as KAS failing to reach the cluster, so every Unavailable the gateway answers
 // (a daemon behind an actor that won't resume, say) carries one with its message.
+// The utf8safe interceptors run outermost, so they also fix the messages explainUnavailable builds: a string with
+// invalid UTF-8 in any response or error would fail to marshal and fail the call.
 func ServerOptions() []grpc.ServerOption {
 	return []grpc.ServerOption{
-		grpc.ChainUnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		grpc.ChainUnaryInterceptor(utf8safe.UnaryServerInterceptor, replyByUnary, func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 			resp, err := handler(ctx, req)
 			return resp, explainUnavailable(err)
 		}),
-		grpc.ChainStreamInterceptor(func(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		grpc.ChainStreamInterceptor(utf8safe.StreamServerInterceptor, replyByStream, func(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 			return explainUnavailable(handler(srv, ss))
 		}),
 	}

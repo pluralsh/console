@@ -7,6 +7,9 @@ Mimic.copy(Console.Plural.Incidents)
 Mimic.copy(Console.Plural.Manifest)
 Mimic.copy(Console.Plural.Context)
 Mimic.copy(Console.Buffers.TokenAudit)
+Mimic.copy(Console.Siem)
+Mimic.copy(Console.Siem.Sink)
+Mimic.copy(Console.Buffer.Orchestrator)
 Mimic.copy(Console.Buffers.PolicyEvaluation)
 Mimic.copy(Console.Deployments.Git.Discovery)
 Mimic.copy(Console.Deployments.Helm.Discovery)
@@ -106,5 +109,9 @@ ExUnit.start(exclude: [:external]
   ++ if(System.get_env("PSEUDOFS_TEST_ADDR"), do: [], else: [:pseudofs])
   ++ if(System.get_env("GCS_TEST_URL"), do: [], else: [:gcs]))
 Ecto.Adapters.SQL.Sandbox.mode(Console.Repo, :manual)
+
+# the jwt salt is generated once and cached for the whole node, so create it for real up front instead of letting
+# concurrent tests each generate (and cache) their own inside a sandbox transaction that's later rolled back
+Ecto.Adapters.SQL.Sandbox.unboxed_run(Console.Repo, fn -> Console.JWT.Salt.salt() end)
 
 {:ok, _} = Application.ensure_all_started(:ex_machina)

@@ -494,6 +494,10 @@ func (d *Daemon) ReadFile(ctx context.Context, req *devboxv1.ReadFileRequest) (*
 	return d.files.Read(ctx, req)
 }
 
+func (d *Daemon) ListPlans(ctx context.Context, req *devboxv1.ListPlansRequest) (*devboxv1.ListPlansResponse, error) {
+	return d.agents.ListPlans(ctx, req)
+}
+
 func (d *Daemon) WriteFile(ctx context.Context, req *devboxv1.WriteFileRequest) (*devboxv1.WriteFileResponse, error) {
 	return d.files.Write(ctx, req)
 }

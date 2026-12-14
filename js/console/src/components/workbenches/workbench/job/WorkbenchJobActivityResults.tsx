@@ -36,6 +36,12 @@ import {
   type GraphLegendLayout,
 } from 'components/utils/GraphLegend'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
+import {
+  ClippedAreas,
+  ClippedLines,
+  endCanvasClip,
+  startCanvasClip,
+} from 'components/utils/clipToPlot'
 import { SliceHover } from 'components/utils/SliceHover'
 import { Body1P, Body2P, CaptionP } from 'components/utils/typography/Text'
 import {
@@ -417,6 +423,20 @@ export function JobActivityMetricsChart({
             width={size.width}
             height={size.height}
             {...sharedProps}
+            layers={[
+              'grid',
+              'markers',
+              'axes',
+              startCanvasClip,
+              'areas',
+              'crosshair',
+              'lines',
+              endCanvasClip,
+              'points',
+              'slices',
+              'mesh',
+              'legends',
+            ]}
             {...lineProps}
           />
         ) : (
@@ -431,9 +451,9 @@ export function JobActivityMetricsChart({
               'grid',
               'markers',
               'axes',
-              'areas',
+              ClippedAreas,
               'crosshair',
-              'lines',
+              ClippedLines,
               SliceHover,
             ]}
             {...lineProps}

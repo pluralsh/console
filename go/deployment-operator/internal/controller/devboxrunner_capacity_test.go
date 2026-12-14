@@ -82,6 +82,21 @@ func TestDevboxInstanceCapacity(t *testing.T) {
 		g.Expect(c.PerWorker).To(Equal(int64(4)), "160Gi over 36Gi")
 	})
 
+	t.Run("a microVM's Docker image on the root filesystem is budgeted per running and suspended instance", func(t *testing.T) {
+		g := NewWithT(t)
+		runner := capacityRunner("128", "256Gi", lo.ToPtr("400Gi"))
+		c, err := devboxInstanceCapacity(runner, v1alpha1.DevboxSandboxMicroVM)
+		g.Expect(err).NotTo(HaveOccurred())
+		// 320Gi over a 20Gi home plus two snapshots of 4Gi memory and a 20Gi Docker image: 68Gi.
+		g.Expect(c.PerWorker).To(Equal(int64(4)))
+
+		runner.Spec.Home = &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeBlock)}
+		c, err = devboxInstanceCapacity(runner, v1alpha1.DevboxSandboxMicroVM)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(c.PerWorker).To(Equal(int64(40)), "a Block home holds the image, and takes none of the node's disk: 320Gi over 8Gi")
+		g.Expect(c.LimitedBy).To(Equal(devboxLimitedByDisk))
+	})
+
 	t.Run("a ZeroFS home's cache is budgeted at the home's size", func(t *testing.T) {
 		g := NewWithT(t)
 		runner := capacityRunner("64", "256Gi", lo.ToPtr("200Gi"))

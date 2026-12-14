@@ -7,6 +7,7 @@ defmodule Console.FeaturesTest do
   setup :set_mimic_global
 
   describe "available?/1" do
+    @tag :capture_log
     test "it can fetch features and cache them locally" do
       body = Jason.encode!(%{
         query: Queries.account_query(),
@@ -28,6 +29,7 @@ defmodule Console.FeaturesTest do
       assert res.vpn
     end
 
+    @tag :capture_log
     test "it falls back to the core account query if the plural api rejects the full one" do
       full = Jason.encode!(%{query: Queries.account_query(), variables: %{}})
       core = Jason.encode!(%{query: Queries.account_core_query(), variables: %{}})

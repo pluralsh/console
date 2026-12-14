@@ -351,6 +351,26 @@ defmodule Plrl.MeterAiUsageResponse do
   field :success, 1, type: :bool
 end
 
+defmodule Plrl.JwtSaltRequest do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "plrl.JwtSaltRequest",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+end
+
+defmodule Plrl.JwtSaltResponse do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "plrl.JwtSaltResponse",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :salt, 1, type: :string
+end
+
 defmodule Plrl.PluralServer.Service do
   @moduledoc false
 
@@ -367,6 +387,8 @@ defmodule Plrl.PluralServer.Service do
   rpc :ProxyAuthentication, Plrl.ProxyAuthenticationRequest, Plrl.ProxyAuthenticationResponse
 
   rpc :VerifyCluster, Plrl.VerifyClusterRequest, Plrl.VerifyClusterResponse
+
+  rpc :GetJwtSalt, Plrl.JwtSaltRequest, Plrl.JwtSaltResponse
 end
 
 defmodule Plrl.PluralServer.Stub do

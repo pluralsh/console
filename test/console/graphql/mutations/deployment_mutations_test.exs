@@ -204,8 +204,15 @@ defmodule Console.GraphQl.DeploymentMutationsTest do
     test "it will install cd" do
       user = admin_user()
       insert(:deployment_settings)
-      %{deploy_token: token} = insert(:cluster, self: true)
-      expect(Console.Commands.Plural, :install_cd, fn _, ^token -> {:ok, ""} end)
+      bot("console")
+      %{deploy_token: old} = cluster = insert(:cluster, self: true)
+      # tokens are hashed at rest, so a fresh one is minted to install with
+      expect(Console.Commands.Plural, :install_cd, fn _, "deploy-" <> _ = token ->
+        refute token == old
+        %{id: id} = Console.Deployments.Clusters.get_by_deploy_token(token)
+        ^id = cluster.id
+        {:ok, ""}
+      end)
 
       {:ok, %{data: %{"enableDeployments" => settings}}} = run_query("""
         mutation {

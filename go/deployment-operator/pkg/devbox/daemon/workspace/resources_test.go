@@ -49,6 +49,30 @@ func TestResourcesSection(t *testing.T) {
 	}
 }
 
+func TestResourcesSectionKeepsScratchSpaceOffTmp(t *testing.T) {
+	disk := resourcesSection(Resources{CPUs: 2, Memory: 4 << 30})
+	if !strings.Contains(disk, "The box's disk is mounted at ~") || !strings.Contains(disk, "not in /tmp") {
+		t.Fatalf("section: %q", disk)
+	}
+	if strings.Contains(disk, "tmpfs") {
+		t.Fatalf("a disk backed /tmp is called a tmpfs: %q", disk)
+	}
+	if mem := resourcesSection(Resources{CPUs: 2, Memory: 4 << 30, TmpInMemory: true}); !strings.Contains(mem, "it's a tmpfs, so everything written there is held in memory") {
+		t.Fatalf("tmpfs section: %q", mem)
+	}
+}
+
+func TestDetectResourcesChecksTmpNotTMPDIR(t *testing.T) {
+	want := isTmpfs("/tmp")
+	t.Setenv("TMPDIR", t.TempDir())
+	if got := DetectResources("").TmpInMemory; got != want {
+		t.Fatalf("TmpInMemory = %v with TMPDIR elsewhere, /tmp is tmpfs: %v", got, want)
+	}
+	if isTmpfs(filepath.Join(t.TempDir(), "missing")) {
+		t.Fatal("a missing path is reported as tmpfs")
+	}
+}
+
 func TestResourcesSectionSaysWhatRunningOutOfMemoryDoes(t *testing.T) {
 	uncapped := resourcesSection(Resources{CPUs: 4, Memory: 12 << 30})
 	if !strings.Contains(uncapped, "one at a time") || !strings.Contains(uncapped, "kills the whole box") {

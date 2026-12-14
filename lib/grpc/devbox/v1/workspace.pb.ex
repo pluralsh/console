@@ -272,6 +272,45 @@ defmodule Devbox.V1.FileEvent do
   field :entry, 4, type: Devbox.V1.FileEntry
 end
 
+defmodule Devbox.V1.PlanDoc do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.PlanDoc",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :path, 1, type: :string
+  field :title, 2, type: :string
+  field :thread_id, 3, type: :string, json_name: "threadId"
+  field :agent, 4, type: Devbox.V1.AgentType, enum: true
+  field :size, 5, type: :int64
+  field :modified_at, 6, type: Google.Protobuf.Timestamp, json_name: "modifiedAt"
+end
+
+defmodule Devbox.V1.ListPlansRequest do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.ListPlansRequest",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :instance_id, 1, type: :string, json_name: "instanceId"
+  field :thread_id, 2, type: :string, json_name: "threadId"
+end
+
+defmodule Devbox.V1.ListPlansResponse do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.ListPlansResponse",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :plans, 1, repeated: true, type: Devbox.V1.PlanDoc
+end
+
 defmodule Devbox.V1.GetChangesRequest do
   @moduledoc false
 

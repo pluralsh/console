@@ -41,6 +41,7 @@ import (
 	"github.com/pluralsh/console/go/controller/cmd/args"
 	"github.com/pluralsh/console/go/controller/internal/credentials"
 	"github.com/pluralsh/console/go/controller/internal/types"
+	"github.com/pluralsh/console/go/controller/internal/utils"
 
 	_ "github.com/pluralsh/console/go/controller/internal/identity"
 )
@@ -62,6 +63,7 @@ func init() {
 
 func main() {
 	args.Init()
+	utils.AllowCrossNamespaceSecrets(args.AllowCrossNamespaceSecrets())
 	config := ctrl.GetConfigOrDie()
 	ctrl.SetLogger(setupLog)
 	ctx := ctrl.LoggerInto(ctrl.SetupSignalHandler(), setupLog)

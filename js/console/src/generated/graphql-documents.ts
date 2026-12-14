@@ -2577,6 +2577,23 @@ export const DeploymentSettingsFragmentDoc = /*#__PURE__*/ gql`
     enabled
     driver
     levels
+    loki {
+      host
+      user
+    }
+    elastic {
+      host
+      index
+      user
+    }
+    opensearch {
+      host
+      index
+      awsRegion
+    }
+    victoria {
+      ...HttpConnection
+    }
   }
   latestK8sVsn
   lokiConnection {
@@ -4117,7 +4134,6 @@ export const DevboxEntityFragmentDoc = /*#__PURE__*/ gql`
   settled
   createdAt
   updatedAt
-  raw
   message {
     messageId
     promptId
@@ -4214,6 +4230,21 @@ export const DevboxPullRequestFragmentDoc = /*#__PURE__*/ gql`
   }
 }
     ${PullRequestBasicFragmentDoc}` as unknown as DocumentNode<Types.DevboxPullRequestFragment, unknown>;
+export const DevboxThreadUsageFragmentDoc = /*#__PURE__*/ gql`
+    fragment DevboxThreadUsage on DevboxThread {
+  id
+  kind
+  title
+  agentTitle
+  status
+  parent {
+    id
+  }
+  usage {
+    ...DevboxUsage
+  }
+}
+    ${DevboxUsageFragmentDoc}` as unknown as DocumentNode<Types.DevboxThreadUsageFragment, unknown>;
 export const DevboxMcpToolFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxMcpTool on DevboxMcpTool {
   name
@@ -4223,6 +4254,16 @@ export const DevboxMcpToolFragmentDoc = /*#__PURE__*/ gql`
   workbenchToolName
 }
     ` as unknown as DocumentNode<Types.DevboxMcpToolFragment, unknown>;
+export const DevboxPlanDocumentFragmentDoc = /*#__PURE__*/ gql`
+    fragment DevboxPlanDocument on DevboxPlanDocument {
+  path
+  title
+  threadId
+  agent
+  size
+  modifiedAt
+}
+    ` as unknown as DocumentNode<Types.DevboxPlanDocumentFragment, unknown>;
 export const DevboxPullRequestJobFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxPullRequestJob on DevboxPullRequestJob {
   id
@@ -9935,6 +9976,16 @@ export const DevboxInstanceDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxInstanceFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceQuery, Types.DevboxInstanceQueryVariables>;
+export const DevboxInstanceUsageDocument = /*#__PURE__*/ gql`
+    query DevboxInstanceUsage($id: ID!) {
+  devboxInstance(id: $id) {
+    id
+    usageThreads: threads(includeDeleted: true) {
+      ...DevboxThreadUsage
+    }
+  }
+}
+    ${DevboxThreadUsageFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceUsageQuery, Types.DevboxInstanceUsageQueryVariables>;
 export const DevboxMcpToolsDocument = /*#__PURE__*/ gql`
     query DevboxMcpTools($id: ID!) {
   devboxInstance(id: $id) {
@@ -10041,6 +10092,13 @@ export const DevboxFilesDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxFileEntryFragmentDoc}` as unknown as DocumentNode<Types.DevboxFilesQuery, Types.DevboxFilesQueryVariables>;
+export const DevboxPlanDocumentsDocument = /*#__PURE__*/ gql`
+    query DevboxPlanDocuments($instanceId: ID!, $threadId: ID) {
+  devboxPlanDocuments(instanceId: $instanceId, threadId: $threadId) {
+    ...DevboxPlanDocument
+  }
+}
+    ${DevboxPlanDocumentFragmentDoc}` as unknown as DocumentNode<Types.DevboxPlanDocumentsQuery, Types.DevboxPlanDocumentsQueryVariables>;
 export const DevboxFileDocument = /*#__PURE__*/ gql`
     query DevboxFile($instanceId: ID!, $path: String!) {
   devboxFile(instanceId: $instanceId, path: $path) {

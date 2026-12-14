@@ -19,6 +19,7 @@ import {
   inputShareOfTotal,
   outputShareOfTotal,
   reasoningShareOfOutput,
+  TokenUsageCounts,
 } from '../../common/workbenchUsage'
 import { useMemo } from 'react'
 
@@ -95,10 +96,12 @@ export function WorkbenchJobUsage({
   )
 }
 
-function TokenBreakdown({
+export function TokenBreakdown({
   usage,
+  subject = 'job',
 }: {
-  usage?: Nullable<WorkbenchJobUsageFragment>
+  usage?: Nullable<TokenUsageCounts>
+  subject?: string
 }) {
   const theme = useTheme()
 
@@ -116,7 +119,7 @@ function TokenBreakdown({
       <WorkbenchEmptyState
         inset={false}
         message="Token usage unavailable"
-        description="This job didn't report token counts."
+        description={`This ${subject} didn't report token counts.`}
       />
     )
   }
@@ -287,7 +290,7 @@ function CostBreakdown({
   )
 }
 
-function UsageMetricCard({
+export function UsageMetricCard({
   label,
   value,
   footer,
@@ -327,7 +330,7 @@ type BreakdownRow = {
 }
 
 function deriveTokenRows(
-  usage: Nullable<WorkbenchJobUsageFragment>,
+  usage: Nullable<TokenUsageCounts>,
   theme: DefaultTheme
 ): Array<BreakdownRow> {
   return [

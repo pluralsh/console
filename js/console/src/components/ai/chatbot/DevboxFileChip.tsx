@@ -1,4 +1,9 @@
-import { CameraIcon, FolderIcon, Tooltip } from '@pluralsh/design-system'
+import {
+  CameraIcon,
+  DocumentIcon,
+  FolderIcon,
+  Tooltip,
+} from '@pluralsh/design-system'
 import { FileTypeIcon } from 'components/utils/fileTree'
 import { SelectElementIcon } from 'components/utils/icons/SelectElementIcon'
 import { InlineA } from 'components/utils/typography/Text'
@@ -8,13 +13,20 @@ import type { ExtraProps } from 'react-markdown'
 import styled from 'styled-components'
 import { ChipBody } from './input/autocomplete/PlrlChipMdRenderers'
 
-import { DEVBOX_ELEMENT_TAG, DEVBOX_FILE_TAG, devboxChip } from './devboxChips'
+import {
+  DEVBOX_ELEMENT_TAG,
+  DEVBOX_FILE_TAG,
+  DEVBOX_PLAN_TAG,
+  devboxChip,
+} from './devboxChips'
 
 export {
   DEVBOX_ELEMENT_ATTRIBUTES,
   DEVBOX_ELEMENT_TAG,
   DEVBOX_FILE_ATTRIBUTES,
   DEVBOX_FILE_TAG,
+  DEVBOX_PLAN_ATTRIBUTES,
+  DEVBOX_PLAN_TAG,
 } from './devboxChips'
 
 // opens a path in the devbox files panel, unset outside a devbox transcript;
@@ -22,6 +34,8 @@ export {
 // `openUrl` opens a url in the box's browser, set when the box runs one.
 export type DevboxFileOpener = {
   openFile: (path: string) => void
+  // opens a plan in the plans panel, falling back to the files panel
+  openPlan?: (path: string) => void
   cwd?: Nullable<string>
   openUrl?: (url: string) => void
 }
@@ -306,7 +320,41 @@ function DevboxElementChip({
   )
 }
 
+// a plan the agent wrote, opening in the plans panel
+function DevboxPlanChip({
+  path,
+  title,
+}: { path?: string; title?: string; children?: ReactNode } & ExtraProps) {
+  const opener = useContext(DevboxFileOpenContext)
+  const chip = path ? devboxChip(DEVBOX_PLAN_TAG, { path, title }) : null
+  if (!path || !chip) return null
+  const open = opener && (opener.openPlan ?? opener.openFile)
+  const body = (
+    <ChipBody icon={<DocumentIcon size={12} />}>{chip.label}</ChipBody>
+  )
+
+  return (
+    <Tooltip
+      label={chip.title}
+      placement="top"
+    >
+      {open ? (
+        <ChipButtonSC
+          type="button"
+          aria-label={`Open plan ${chip.label}`}
+          onClick={() => open(path)}
+        >
+          {body}
+        </ChipButtonSC>
+      ) : (
+        <span>{body}</span>
+      )}
+    </Tooltip>
+  )
+}
+
 export const devboxFileChipComponents = {
+  [DEVBOX_PLAN_TAG]: DevboxPlanChip,
   [DEVBOX_FILE_TAG]: DevboxFileChip,
   [DEVBOX_ELEMENT_TAG]: DevboxElementChip,
   [DEVBOX_COMMAND_TAG]: DevboxCommandChip,

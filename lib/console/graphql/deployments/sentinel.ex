@@ -18,6 +18,7 @@ defmodule Console.GraphQl.Deployments.Sentinel do
     field :git,           :git_ref_attributes, description: "the git repository to use for this sentinel"
     field :crontab,       :string, description: "the crontab schedule for the sentinel"
     field :checks,        list_of(:sentinel_check_attributes), description: "the checks to run for this sentinel"
+    field :global,        :boolean, description: "whether this sentinel may target clusters outside of its project, which requires global write access to create or change"
   end
 
   input_object :sentinel_check_attributes do
@@ -77,7 +78,7 @@ defmodule Console.GraphQl.Deployments.Sentinel do
   end
 
   input_object :sentinel_run_overrides do
-    field :tags, :json, description: "the tags to apply to the sentinel run integration test cases"
+    field :tags, :json, description: "extra tags the clusters an integration test runs on must have. These can only narrow the clusters a sentinel targets, so one that conflicts with a tag the test already has is rejected"
   end
 
   input_object :sentinel_run_job_update_attributes do
@@ -143,6 +144,7 @@ defmodule Console.GraphQl.Deployments.Sentinel do
     field :repository,  :git_repository, resolve: dataloader(Deployments), description: "the git repository to use for fetching rules files for AI enabled analysis"
     field :project,     :project, resolve: dataloader(Deployments), description: "the project of this sentinel"
     field :checks,      list_of(:sentinel_check), description: "the checks to run for this sentinel"
+    field :global,      :boolean, description: "whether this sentinel may target clusters outside of its project, otherwise it's confined to the clusters of its own project"
     field :last_run_at, :datetime, description: "the last time this sentinel was run"
 
     @desc "the runs of this sentinel, do not query w/in list fields"

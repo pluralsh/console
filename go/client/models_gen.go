@@ -3812,6 +3812,8 @@ type DeploymentSettings struct {
 	Ai *AiSettings `json:"ai,omitempty"`
 	// settings for cost management
 	Cost *CostSettings `json:"cost,omitempty"`
+	// configuration for exporting audit events to SIEM providers
+	Siem *SiemSettings `json:"siem,omitempty"`
 	// settings for connections to log aggregation datastores
 	Logging *LoggingSettings `json:"logging,omitempty"`
 	// settings for OpenTelemetry metrics export
@@ -3856,7 +3858,9 @@ type DeploymentSettingsAttributes struct {
 	// connection details for a loki instance to use
 	LokiConnection *HTTPConnectionAttributes  `json:"lokiConnection,omitempty"`
 	Logging        *LoggingSettingsAttributes `json:"logging,omitempty"`
-	MgmtRepo       *string                    `json:"mgmtRepo,omitempty"`
+	// configuration for exporting audit events to SIEM providers
+	Siem     *SiemSettingsAttributes `json:"siem,omitempty"`
+	MgmtRepo *string                 `json:"mgmtRepo,omitempty"`
 	// configuration for smtp message delivery
 	SMTP *SMTPSettingsAttributes `json:"smtp,omitempty"`
 	// configuration for LLM provider clients
@@ -4599,6 +4603,18 @@ type DevboxPlan struct {
 	PlanID  *string            `json:"planId,omitempty"`
 	Entries []*DevboxPlanEntry `json:"entries,omitempty"`
 	Meta    map[string]any     `json:"meta,omitempty"`
+}
+
+type DevboxPlanDocument struct {
+	// absolute path in the box; read and edit it as a file
+	Path string `json:"path"`
+	// the plan's first heading, else its file name
+	Title *string `json:"title,omitempty"`
+	// the thread that wrote or read the plan
+	ThreadID   *string          `json:"threadId,omitempty"`
+	Agent      *DevboxAgentType `json:"agent,omitempty"`
+	Size       *string          `json:"size,omitempty"`
+	ModifiedAt *string          `json:"modifiedAt,omitempty"`
 }
 
 type DevboxPlanEntry struct {
@@ -9909,6 +9925,8 @@ type Sentinel struct {
 	Project *Project `json:"project,omitempty"`
 	// the checks to run for this sentinel
 	Checks []*SentinelCheck `json:"checks,omitempty"`
+	// whether this sentinel may target clusters outside of its project, otherwise it's confined to the clusters of its own project
+	Global *bool `json:"global,omitempty"`
 	// the last time this sentinel was run
 	LastRunAt *string `json:"lastRunAt,omitempty"`
 	// the runs of this sentinel, do not query w/in list fields
@@ -9932,6 +9950,8 @@ type SentinelAttributes struct {
 	Crontab *string `json:"crontab,omitempty"`
 	// the checks to run for this sentinel
 	Checks []*SentinelCheckAttributes `json:"checks,omitempty"`
+	// whether this sentinel may target clusters outside of its project, which requires global write access to create or change
+	Global *bool `json:"global,omitempty"`
 }
 
 type SentinelCheck struct {
@@ -10352,7 +10372,7 @@ type SentinelRunJobUpdateAttributes struct {
 }
 
 type SentinelRunOverrides struct {
-	// the tags to apply to the sentinel run integration test cases
+	// extra tags the clusters an integration test runs on must have. These can only narrow the clusters a sentinel targets, so one that conflicts with a tag the test already has is rejected
 	Tags *string `json:"tags,omitempty"`
 }
 
@@ -10862,6 +10882,39 @@ type SharedSecretAttributes struct {
 	NotificationBindings []*PolicyBindingAttributes `json:"notificationBindings,omitempty"`
 }
 
+// Settings for exporting audit events to external SIEM providers
+type SiemSettings struct {
+	Enabled *bool       `json:"enabled,omitempty"`
+	Sinks   []*SiemSink `json:"sinks,omitempty"`
+}
+
+type SiemSettingsAttributes struct {
+	// whether audit events are exported to the configured sinks
+	Enabled *bool `json:"enabled,omitempty"`
+	// the destinations audit events are exported to.  This replaces the existing list, so omit it (or pass an empty list) to remove every sink
+	Sinks []*SiemSinkAttributes `json:"sinks,omitempty"`
+}
+
+// A SIEM destination audit events are exported to
+type SiemSink struct {
+	ID       string       `json:"id"`
+	Name     string       `json:"name"`
+	Provider SiemProvider `json:"provider"`
+	Enabled  *bool        `json:"enabled,omitempty"`
+	Splunk   *SplunkSink  `json:"splunk,omitempty"`
+}
+
+type SiemSinkAttributes struct {
+	// a unique name for this sink
+	Name string `json:"name"`
+	// the SIEM provider this sink delivers to
+	Provider SiemProvider `json:"provider"`
+	// whether to export to this sink, defaults to true
+	Enabled *bool `json:"enabled,omitempty"`
+	// configuration for a splunk http event collector, required for the splunk provider
+	Splunk *SplunkSinkAttributes `json:"splunk,omitempty"`
+}
+
 type SinkConfiguration struct {
 	ID     string                   `json:"id"`
 	Slack  *URLSinkConfiguration    `json:"slack,omitempty"`
@@ -10902,6 +10955,30 @@ type SMTPSettingsAttributes struct {
 	User     string `json:"user"`
 	Password string `json:"password"`
 	Ssl      bool   `json:"ssl"`
+}
+
+// A splunk http event collector, its token is write-only
+type SplunkSink struct {
+	Endpoint   string  `json:"endpoint"`
+	Index      *string `json:"index,omitempty"`
+	Source     *string `json:"source,omitempty"`
+	SourceType *string `json:"sourceType,omitempty"`
+	Host       *string `json:"host,omitempty"`
+}
+
+type SplunkSinkAttributes struct {
+	// the base url of the HEC endpoint, eg https://splunk.example.com:8088
+	Endpoint string `json:"endpoint"`
+	// the HEC token events are authenticated with
+	Token string `json:"token"`
+	// the splunk index to write events to, defaults to the token's default index
+	Index *string `json:"index,omitempty"`
+	// the event source, defaults to plural
+	Source *string `json:"source,omitempty"`
+	// the event source type, defaults to plural:audit
+	SourceType *string `json:"sourceType,omitempty"`
+	// the host to attribute events to
+	Host *string `json:"host,omitempty"`
 }
 
 type StackAttributes struct {
@@ -22498,6 +22575,59 @@ func (e *Severity) UnmarshalJSON(b []byte) error {
 }
 
 func (e Severity) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type SiemProvider string
+
+const (
+	SiemProviderSplunk SiemProvider = "SPLUNK"
+)
+
+var AllSiemProvider = []SiemProvider{
+	SiemProviderSplunk,
+}
+
+func (e SiemProvider) IsValid() bool {
+	switch e {
+	case SiemProviderSplunk:
+		return true
+	}
+	return false
+}
+
+func (e SiemProvider) String() string {
+	return string(e)
+}
+
+func (e *SiemProvider) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = SiemProvider(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid SiemProvider", str)
+	}
+	return nil
+}
+
+func (e SiemProvider) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *SiemProvider) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e SiemProvider) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

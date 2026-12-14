@@ -67,6 +67,7 @@
       "additionalProperties": false
     },
     "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"] },
+    "jobTTLSecondsAfterFinished": { "type": ["integer", "null"], "minimum": 0 },
     "previewGates": { "$ref": "#/definitions/stringList" },
     "privilegedActors": { "type": "boolean" },
     "clusterSize": { "type": "string", "enum": ["size0", "size10"] },

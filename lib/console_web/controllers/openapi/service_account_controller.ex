@@ -81,6 +81,11 @@ defmodule ConsoleWeb.OpenAPI.ServiceAccountController do
     refresh = Map.get(conn.private.oaskit.query_params, :refresh, false)
 
     Users.create_service_account_token(attrs, refresh, id, user)
+    |> case do
+      # tokens are hashed at rest, so this response is the only place the real token is ever available
+      {:ok, token} -> {:ok, %{token | token: Console.Schema.TokenHash.reveal(token)}}
+      err -> err
+    end
     |> successful(conn, OpenAPI.AccessToken)
   end
 

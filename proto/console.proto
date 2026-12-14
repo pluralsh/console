@@ -192,6 +192,17 @@ message MeterAiUsageResponse {
   bool success = 1;
 }
 
+message JwtSaltRequest {}
+
+// The secret salt console mixes into the jwts it mints, so a leaked signing secret alone can't forge them.
+// Every user jwt carries the unix time it was minted at as `plrl.ts`, and a `plrl.salt` claim of lowercase hex
+// `sha256("{user_id}:{ts}:{salt}")`, where user_id is the subject without its `user:` prefix.  The timestamp must be
+// at most 24h old (plus clock skew), and the jwt can't expire more than 24h after it.  An empty salt (from a console
+// predating it) means the claims aren't required.  It must only be served over a trusted network.
+message JwtSaltResponse {
+  string salt = 1;
+}
+
 // The AI configuration service definition.
 service PluralServer {
   rpc MeterMetrics (MeterMetricsRequest) returns (MeterMetricsResponse);
@@ -200,4 +211,5 @@ service PluralServer {
   rpc GetObservabilityConfig (ObservabilityConfigRequest) returns (ObservabilityConfig);
   rpc ProxyAuthentication (ProxyAuthenticationRequest) returns (ProxyAuthenticationResponse);
   rpc VerifyCluster (VerifyClusterRequest) returns (VerifyClusterResponse);
+  rpc GetJwtSalt (JwtSaltRequest) returns (JwtSaltResponse);
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/prebake"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/tool/gemini/events"
 	v1 "github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/tool/v1"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/common"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/exec"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/log"
 )
@@ -299,11 +300,21 @@ func (in *Gemini) providerPath() string {
 }
 
 func (in *Gemini) env() []string {
-	return []string{
-		fmt.Sprintf("GEMINI_API_KEY=%s", in.apiKey),
+	env := []string{
 		fmt.Sprintf("GEMINI_CLI_TRUST_WORKSPACE=%s", "true"),
 		fmt.Sprintf("GEMINI_CLI_HOME=%s", in.Config.WorkDir),
 	}
+	if !in.Config.Run.IsProxyEnabled() {
+		return append(env, fmt.Sprintf("GEMINI_API_KEY=%s", in.apiKey))
+	}
+
+	// The sidecar swaps the placeholder key for the run's token. A base URL alone makes the CLI
+	// pick the "gateway" auth type, which it rejects in non-interactive mode, so pin the API-key type.
+	return append(env,
+		fmt.Sprintf("GEMINI_API_KEY=%s", common.AgentAIProxyAPIKey),
+		fmt.Sprintf("GOOGLE_GEMINI_BASE_URL=%s/ext/ai/gemini", common.AgentConsoleProxyURL),
+		"GEMINI_CLI_AUTH_OVERRIDE=gemini-api-key",
+	)
 }
 
 func (in *Gemini) recordSessionID(line []byte, eventType events.EventType) {
@@ -337,6 +348,7 @@ func New(config v1.Config) v1.Tool {
 	return &Gemini{
 		DefaultTool: v1.DefaultTool{Config: config},
 		apiKey:      config.Run.Runtime.Config.Gemini.APIKey,
-		model:       EnsureModel(config.Run.Runtime.Config.Gemini.Model),
+		// the proxy's Gemini route takes the model from a URL path segment, so it can't carry a provider prefix
+		model: EnsureModel(strings.TrimPrefix(config.Run.Runtime.Config.Gemini.Model, "vertex/")),
 	}
 }

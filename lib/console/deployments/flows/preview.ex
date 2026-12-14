@@ -195,12 +195,13 @@ defmodule Console.Deployments.Flows.Preview do
   defp scm_connection(%PreviewEnvironmentTemplate{connection: %ScmConnection{} = conn}), do: conn
   defp scm_connection(_), do: Git.default_scm_connection()
 
-  defp template_helm_vals(%Service{} = svc, %ServiceTemplate{helm: %{values: v}} = tpl, ctx) do
-    with {:ok, svc_values}  <- safe_yaml(Console.deep_get(svc, ~w(helm values)a)),
+  defp template_helm_vals(%Service{} = svc, %ServiceTemplate{helm: %Service.Helm{} = helm} = tpl, ctx) do
+    with v <- Service.Helm.values(helm),
+         {:ok, svc_values}  <- safe_yaml(Service.Helm.values(svc.helm)),
          {:ok, tpl_values}  <- render_liquid(v, ctx),
          {:ok, new_values}  <- safe_yaml(tpl_values),
          {:ok, vals}        <- DeepMerge.deep_merge(svc_values, new_values) |> Jason.encode(),
-      do: {:ok, put_in(tpl.helm.values, vals)}
+      do: {:ok, %{tpl | helm: Service.Helm.put_values(helm, vals)}}
   end
   defp template_helm_vals(_, %ServiceTemplate{} = tpl, _), do: {:ok, tpl}
 

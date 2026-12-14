@@ -1,7 +1,7 @@
 defmodule Console.Schema.PrGovernance do
   use Console.Schema.Base
   alias Console.Schema.{ScmConnection}
-  alias Piazza.Ecto.EncryptedString
+  alias Console.Schema.EncryptedString
 
   defenum Type, service_now: 1, webhook: 0
 

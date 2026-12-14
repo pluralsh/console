@@ -47,7 +47,8 @@ defmodule Console.Deployments.ClustersTest do
       assert secrets["version"] == cluster.version
       assert secrets["operatorNamespace"] == "plrl-deploy-operator"
       assert secrets["consoleUrl"] == Path.join(Console.conf(:ext_url), "ext/gql")
-      assert secrets["deployToken"] == cluster.deploy_token
+      assert secrets["deployToken"] == cluster.plain_deploy_token
+      assert cluster.deploy_token == Console.Schema.TokenHash.hash(cluster.plain_deploy_token)
       assert secrets["clusterId"] == cluster.id
       [node_pool] = Jason.decode!(secrets["nodePools"])
       assert node_pool["name"] == pool.name
@@ -63,7 +64,8 @@ defmodule Console.Deployments.ClustersTest do
       assert svc.templated
 
       {:ok, %{"deployToken" => token, "url" => url} = secrets} = Services.configuration(svc)
-      assert token == cluster.deploy_token
+      assert token == cluster.plain_deploy_token
+      assert Clusters.get_by_deploy_token(token).id == cluster.id
       assert url == Path.join(Console.conf(:ext_url), "ext/gql")
       assert secrets["clusterId"] == cluster.id
       assert secrets["kasAddress"] == "wss://kas.example.com"
@@ -96,7 +98,7 @@ defmodule Console.Deployments.ClustersTest do
       assert svc.helm.chart == "controller"
       assert svc.helm.version == "x.x.x"
 
-      vals = Jason.decode!(svc.helm.values)
+      vals = Jason.decode!(Console.Schema.Service.Helm.values(svc.helm))
       assert vals["consoleUrl"]
       assert vals["tokenSecretRef"]["create"]
       assert vals["tokenSecretRef"]["token"]
@@ -130,7 +132,8 @@ defmodule Console.Deployments.ClustersTest do
       assert svc.templated
 
       {:ok, %{"deployToken" => token, "url" => url} = secrets} = Services.configuration(svc)
-      assert token == cluster.deploy_token
+      assert token == cluster.plain_deploy_token
+      assert Clusters.get_by_deploy_token(token).id == cluster.id
       assert url == Path.join(Console.conf(:ext_url), "ext/gql")
       assert secrets["clusterId"] == cluster.id
       assert secrets["kasAddress"] == "wss://kas.example.com"
@@ -272,7 +275,7 @@ defmodule Console.Deployments.ClustersTest do
       assert secrets["version"] == cluster.version
       assert secrets["operatorNamespace"] == "plrl-deploy-operator"
       assert secrets["consoleUrl"] == Path.join(Console.conf(:ext_url), "ext/gql")
-      assert secrets["deployToken"] == cluster.deploy_token
+      assert secrets["deployToken"] == cluster.plain_deploy_token
       assert secrets["clusterId"] == cluster.id
       assert Jason.decode!(secrets["credential"])["name"] == cred.name
       [node_pool] = Jason.decode!(secrets["nodePools"])
@@ -294,7 +297,7 @@ defmodule Console.Deployments.ClustersTest do
       assert svc.repository_id == git.id
       assert svc.git.ref == Console.Deployments.Settings.agent_ref()
       assert svc.git.folder == "charts/deployment-operator"
-      assert svc.helm.values == "bogus: values"
+      assert Console.Schema.Service.Helm.values(svc.helm) == "bogus: values"
     end
 
     test "it can template agent helm values if configured" do
@@ -314,7 +317,7 @@ defmodule Console.Deployments.ClustersTest do
       assert svc.repository_id == git.id
       assert svc.git.ref == Console.Deployments.Settings.agent_ref()
       assert svc.git.folder == "charts/deployment-operator"
-      assert svc.helm.values == "cluster:\n  name: test\n"
+      assert Console.Schema.Service.Helm.values(svc.helm) == "cluster:\n  name: test\n"
     end
 
     test "it can template agent helm values with cluster tags, metadata and distro" do
@@ -341,7 +344,7 @@ defmodule Console.Deployments.ClustersTest do
 
       [svc] = Clusters.services(cluster)
 
-      assert svc.helm.values == "env: prod\nregion: us-east-1\ndistro: OPENSHIFT\nopenshift: true\n"
+      assert Console.Schema.Service.Helm.values(svc.helm) == "env: prod\nregion: us-east-1\ndistro: OPENSHIFT\nopenshift: true\n"
     end
 
     test "it will error if the cluster limit is exceeded" do
@@ -445,7 +448,7 @@ defmodule Console.Deployments.ClustersTest do
       insert(:cluster, self: true)
       insert(:git_repository, url: "https://github.com/pluralsh/deployment-operator.git")
 
-      {:ok, cluster} = Clusters.create_cluster(%{
+      {:ok, %{plain_deploy_token: plain} = cluster} = Clusters.create_cluster(%{
         name: "test",
         version: "1.25",
         provider_id: provider.id,
@@ -467,8 +470,10 @@ defmodule Console.Deployments.ClustersTest do
       assert pool.min_size == 2
       %{service: svc} = Console.Repo.preload(cluster, [:service])
 
-      {:ok, %{"version" => vsn, "nodePools" => pools, "clusterName" => name}} = Services.configuration(svc)
+      {:ok, %{"version" => vsn, "nodePools" => pools, "clusterName" => name} = conf} = Services.configuration(svc)
       assert name == cluster.name
+      # the token is hashed at rest, so updates must leave the plaintext the service was created with alone
+      assert conf["deployToken"] == plain
       assert vsn == cluster.version
       [node_pool] = Jason.decode!(pools)
       assert node_pool["name"] == pool.name
@@ -878,13 +883,77 @@ defmodule Console.Deployments.ClustersTest do
       {:ok, updated} = Clusters.rotate_deploy_token(cluster)
 
       refute updated.deploy_token == cluster.deploy_token
-      assert Clusters.get_by_deploy_token(cluster.deploy_token).id == cluster.id
+      assert updated.deploy_token == Console.Schema.TokenHash.hash(updated.plain_deploy_token)
+      assert Clusters.get_by_deploy_token(cluster.plain_deploy_token).id == cluster.id
+      assert Clusters.get_by_deploy_token(updated.plain_deploy_token).id == cluster.id
+      refute Clusters.get_by_deploy_token(updated.deploy_token)
 
       [svc] = Clusters.services(updated)
       {:ok, secrets} = Services.configuration(svc)
-      assert secrets["deployToken"] == updated.deploy_token
+      assert secrets["deployToken"] == updated.plain_deploy_token
 
       assert_receive {:event, %PubSub.ServiceUpdated{}}
+    end
+  end
+
+  describe "#rotate_deploy_token/1 concurrency" do
+    test "rotations from the same stale cluster don't collide, and every minted token stays valid" do
+      bot("console")
+      %{deploy_token: original} = cluster = insert(:cluster)
+      stale = Console.Repo.get!(Console.Schema.Cluster, cluster.id)
+
+      # both callers loaded the cluster before either rotated, eg two concurrent `deployToken` reads
+      {:ok, first} = Clusters.rotate_deploy_token(stale)
+      {:ok, second} = Clusters.rotate_deploy_token(stale)
+
+      refute first.plain_deploy_token == second.plain_deploy_token
+      for token <- [original, first.plain_deploy_token, second.plain_deploy_token],
+        do: assert Clusters.get_by_deploy_token(token).id == cluster.id
+
+      assert refetch(cluster).deploy_token == Console.Schema.TokenHash.hash(second.plain_deploy_token)
+      retired = Console.Repo.all(Console.Schema.DeployToken.for_cluster(cluster.id)) |> Enum.map(& &1.token) |> Enum.sort()
+      assert retired == Enum.sort([Console.Schema.TokenHash.hash(original), first.deploy_token])
+    end
+  end
+
+  describe "deploy operator configuration" do
+    setup do
+      bot("console")
+      insert(:cluster, self: true)
+      insert(:git_repository, url: "https://github.com/pluralsh/deployment-operator.git")
+      :ok
+    end
+
+    test "it refuses to update the operator's config without a plaintext token, leaving it intact" do
+      {:ok, %{plain_deploy_token: plain} = cluster} = Clusters.create_cluster(%{name: "test", version: "1.25"}, admin_user())
+      [svc] = Clusters.services(cluster)
+
+      # a cluster read back from the db only has the hash
+      stored = Console.Repo.get!(Console.Schema.Cluster, cluster.id)
+      {:error, _} = Services.update_operator_service(stored, admin_user())
+
+      {:ok, %{"deployToken" => token}} = Services.configuration(refetch(svc))
+      assert token == plain
+    end
+
+    test "it never writes a hashed token into the operator's config" do
+      {:ok, cluster} = Clusters.create_cluster(%{name: "test", version: "1.25"}, admin_user())
+      [svc] = Clusters.services(cluster)
+
+      {:error, _} = Services.update_operator_service(%{cluster | plain_deploy_token: cluster.deploy_token}, admin_user())
+
+      {:ok, %{"deployToken" => token}} = Services.configuration(refetch(svc))
+      assert token == cluster.plain_deploy_token
+    end
+
+    test "creating the operator service for a stored cluster mints a usable token" do
+      cluster = insert(:cluster)
+
+      {:ok, svc} = Services.operator_service(Console.Repo.get!(Console.Schema.Cluster, cluster.id), admin_user())
+
+      {:ok, %{"deployToken" => token}} = Services.configuration(svc)
+      assert "deploy-" <> _ = token
+      assert Clusters.get_by_deploy_token(token).id == cluster.id
     end
   end
 
@@ -1438,9 +1507,9 @@ defmodule Console.Deployments.ClustersTest do
                         |> Console.Repo.all()
 
       assert first.git.ref == Settings.agent_ref()
-      assert first.helm.values == "bogus: val"
+      assert Console.Schema.Service.Helm.values(first.helm) == "bogus: val"
       assert second.git.ref == Settings.agent_ref()
-      assert second.helm.values == "bogus: val"
+      assert Console.Schema.Service.Helm.values(second.helm) == "bogus: val"
     end
 
     test "it can template helm vals migrations" do
@@ -1474,8 +1543,8 @@ defmodule Console.Deployments.ClustersTest do
         |> Console.Repo.preload([:cluster])
         |> Map.new(fn svc -> {svc.cluster.name, svc} end)
 
-      assert services["test"].helm.values == "migrated:\n  cluster: test\n"
-      assert services["test2"].helm.values == "migrated:\n  cluster: test2\n"
+      assert Console.Schema.Service.Helm.values(services["test"].helm) == "migrated:\n  cluster: test\n"
+      assert Console.Schema.Service.Helm.values(services["test2"].helm) == "migrated:\n  cluster: test2\n"
     end
 
     test "it can template helm vals migrations with cluster tags and distro" do
@@ -1501,7 +1570,7 @@ defmodule Console.Deployments.ClustersTest do
 
       [svc] = Console.Repo.all(Console.Schema.Service.agent())
 
-      assert svc.helm.values == "env: prod\ndistro: EKS\n"
+      assert Console.Schema.Service.Helm.values(svc.helm) == "env: prod\ndistro: EKS\n"
     end
 
     test "it can migrate helm vals and ref" do
@@ -1522,9 +1591,9 @@ defmodule Console.Deployments.ClustersTest do
                         |> Console.Repo.all()
 
       assert first.git.ref == "some/ref"
-      assert first.helm.values == "bogus: val"
+      assert Console.Schema.Service.Helm.values(first.helm) == "bogus: val"
       assert second.git.ref == "some/ref"
-      assert second.helm.values == "bogus: val"
+      assert Console.Schema.Service.Helm.values(second.helm) == "bogus: val"
     end
   end
 
@@ -1650,14 +1719,17 @@ defmodule Console.Deployments.ClustersTest do
 
   describe "#install/1" do
     test "it can install the operator in a ready cluster" do
-      %{name: n, provider: %{namespace: ns}, deploy_token: t} = cluster =
+      bot("console")
+      %{name: n, provider: %{namespace: ns}, deploy_token: old} = cluster =
           insert(:cluster, provider: insert(:cluster_provider))
+      me = self()
       kubeconf_secret = "#{n}-kubeconfig"
       expect(Console.Cached.Cluster, :get, fn ^ns, ^n -> cluster(n) end)
       expect(Kube.Utils, :get_secret, fn ^ns, ^kubeconf_secret ->
         {:ok, %CoreV1.Secret{data: %{"value" => Base.encode64("kubeconfig")}}}
       end)
-      expect(Console.Commands.Command, :cmd_tee, fn "plural", ["deployments", "install", "--url", _, "--token", ^t, "--force", "--chart-loc", _], _, [{"KUBECONFIG", f}, {"PLURAL_INSTALL_AGENT_CONFIRM", "true"}] ->
+      expect(Console.Commands.Command, :cmd_tee, fn "plural", ["deployments", "install", "--url", _, "--token", t, "--force", "--chart-loc", _], _, [{"KUBECONFIG", f}, {"PLURAL_INSTALL_AGENT_CONFIRM", "true"}] ->
+        send(me, {:token, t})
         case File.read(f) do
           {:ok, "kubeconfig"} -> {:ok, "yay"}
           err -> {:error, err}
@@ -1668,18 +1740,25 @@ defmodule Console.Deployments.ClustersTest do
 
       assert installed.installed
 
+      # deploy tokens are hashed at rest, so install mints a fresh one, keeping the old one valid for a grace period
+      assert_receive {:token, t}
+      refute t == old
+      assert Clusters.get_by_deploy_token(t).id == cluster.id
+      assert Clusters.get_by_deploy_token(old).id == cluster.id
+
       %{service_errors: []} = Repo.preload(installed, [:service_errors])
     end
 
     test "it will persist errors if any" do
-      %{name: n, provider: %{namespace: ns}, deploy_token: t} = cluster =
+      bot("console")
+      %{name: n, provider: %{namespace: ns}} = cluster =
         insert(:cluster, provider: insert(:cluster_provider))
       kubeconf_secret = "#{n}-kubeconfig"
       expect(Console.Cached.Cluster, :get, fn ^ns, ^n -> cluster(n) end)
       expect(Kube.Utils, :get_secret, fn ^ns, ^kubeconf_secret ->
         {:ok, %CoreV1.Secret{data: %{"value" => Base.encode64("kubeconfig")}}}
       end)
-      expect(Console.Commands.Plural, :install_cd, fn _, ^t, _, "kubeconfig" ->
+      expect(Console.Commands.Plural, :install_cd, fn _, "deploy-" <> _, _, "kubeconfig" ->
         {:error, %Console.Commands.Tee{stdo: ["helm failure"]}}
       end)
 

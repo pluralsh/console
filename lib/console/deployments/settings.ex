@@ -622,10 +622,10 @@ defmodule Console.Deployments.Settings do
       |> when_ok(:update)
     end)
     |> add_operation(:install, fn _ ->
-      cluster = Clusters.local_cluster()
-
-      Services.api_url("gql")
-      |> Plural.install_cd(cluster.deploy_token)
+      with {:ok, %{plain_deploy_token: token}} <- Clusters.ensure_deploy_token(Clusters.local_cluster()) do
+        Services.api_url("gql")
+        |> Plural.install_cd(token)
+      end
     end)
     |> execute(extract: :settings)
     |> notify(:update, user)

@@ -56,15 +56,51 @@ jobs:
       with:
         version: latest
     
+    - name: Install compatibility updater dependencies
+      run: pip install -r utils/compatibility/requirements.txt
+
+    # Exchange the job's GitHub OIDC token for a short-lived OpenAI access token
+    # (workload identity federation) instead of using a stored API key.
+    - name: Get OpenAI workload identity token
+      id: openai
+      env:
+        IDENTITY_PROVIDER_ID: ${{ vars.OPENAI_IDENTITY_PROVIDER_ID }}
+        SERVICE_ACCOUNT_ID: ${{ vars.OPENAI_SERVICE_ACCOUNT_ID }}
+        AUDIENCE: ${{ vars.OPENAI_WIF_AUDIENCE || 'https://api.openai.com/v1' }}
+      run: |
+        set -euo pipefail
+        audience_param=$(jq -rn --arg a "$AUDIENCE" '$a | @uri')
+        oidc_token=$(curl -sSf -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+          "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${audience_param}" | jq -r '.value')
+        echo "::add-mask::${oidc_token}"
+
+        if ! response=$(curl -sS --fail-with-body https://auth.openai.com/oauth/token \
+          --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
+          --data-urlencode "subject_token_type=urn:ietf:params:oauth:token-type:jwt" \
+          --data-urlencode "subject_token=${oidc_token}" \
+          --data-urlencode "identity_provider_id=${IDENTITY_PROVIDER_ID}" \
+          --data-urlencode "service_account_id=${SERVICE_ACCOUNT_ID}"); then
+          echo "::error::OpenAI token exchange failed: ${response}"
+          exit 1
+        fi
+
+        access_token=$(echo "$response" | jq -r '.access_token // empty')
+        if [ -z "$access_token" ]; then
+          echo "::error::OpenAI token exchange returned no access_token"
+          exit 1
+        fi
+        echo "::add-mask::${access_token}"
+        echo "OpenAI access token expires in $(echo "$response" | jq -r '.expires_in // "unknown"')s"
+        echo "access-token=${access_token}" >> "$GITHUB_OUTPUT"
+
     - name: Run compatibility matrix updater
       env:
         EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
-        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        OPENAI_API_KEY: ${{ steps.openai.outputs.access-token }}
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         cd utils/compatibility
-        pip install -r requirements.txt
-        python main.py  
+        python main.py
 
     - name: Get current date
       id: date

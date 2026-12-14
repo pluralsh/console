@@ -5,7 +5,7 @@ defmodule Console.Schema.SharedSecret do
   schema "shared_secrets" do
     field :name,       :string
     field :handle,     :string
-    field :secret,     Piazza.Ecto.EncryptedString
+    field :secret,     Console.Schema.EncryptedString
     field :expires_at, :utc_datetime_usec
 
     has_many :notification_bindings, PolicyBinding,

@@ -25,6 +25,7 @@ const (
 	PluralServer_GetObservabilityConfig_FullMethodName = "/plrl.PluralServer/GetObservabilityConfig"
 	PluralServer_ProxyAuthentication_FullMethodName    = "/plrl.PluralServer/ProxyAuthentication"
 	PluralServer_VerifyCluster_FullMethodName          = "/plrl.PluralServer/VerifyCluster"
+	PluralServer_GetJwtSalt_FullMethodName             = "/plrl.PluralServer/GetJwtSalt"
 )
 
 // PluralServerClient is the client API for PluralServer service.
@@ -39,6 +40,7 @@ type PluralServerClient interface {
 	GetObservabilityConfig(ctx context.Context, in *ObservabilityConfigRequest, opts ...grpc.CallOption) (*ObservabilityConfig, error)
 	ProxyAuthentication(ctx context.Context, in *ProxyAuthenticationRequest, opts ...grpc.CallOption) (*ProxyAuthenticationResponse, error)
 	VerifyCluster(ctx context.Context, in *VerifyClusterRequest, opts ...grpc.CallOption) (*VerifyClusterResponse, error)
+	GetJwtSalt(ctx context.Context, in *JwtSaltRequest, opts ...grpc.CallOption) (*JwtSaltResponse, error)
 }
 
 type pluralServerClient struct {
@@ -109,6 +111,16 @@ func (c *pluralServerClient) VerifyCluster(ctx context.Context, in *VerifyCluste
 	return out, nil
 }
 
+func (c *pluralServerClient) GetJwtSalt(ctx context.Context, in *JwtSaltRequest, opts ...grpc.CallOption) (*JwtSaltResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(JwtSaltResponse)
+	err := c.cc.Invoke(ctx, PluralServer_GetJwtSalt_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PluralServerServer is the server API for PluralServer service.
 // All implementations must embed UnimplementedPluralServerServer
 // for forward compatibility.
@@ -121,6 +133,7 @@ type PluralServerServer interface {
 	GetObservabilityConfig(context.Context, *ObservabilityConfigRequest) (*ObservabilityConfig, error)
 	ProxyAuthentication(context.Context, *ProxyAuthenticationRequest) (*ProxyAuthenticationResponse, error)
 	VerifyCluster(context.Context, *VerifyClusterRequest) (*VerifyClusterResponse, error)
+	GetJwtSalt(context.Context, *JwtSaltRequest) (*JwtSaltResponse, error)
 	mustEmbedUnimplementedPluralServerServer()
 }
 
@@ -148,6 +161,9 @@ func (UnimplementedPluralServerServer) ProxyAuthentication(context.Context, *Pro
 }
 func (UnimplementedPluralServerServer) VerifyCluster(context.Context, *VerifyClusterRequest) (*VerifyClusterResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method VerifyCluster not implemented")
+}
+func (UnimplementedPluralServerServer) GetJwtSalt(context.Context, *JwtSaltRequest) (*JwtSaltResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetJwtSalt not implemented")
 }
 func (UnimplementedPluralServerServer) mustEmbedUnimplementedPluralServerServer() {}
 func (UnimplementedPluralServerServer) testEmbeddedByValue()                      {}
@@ -278,6 +294,24 @@ func _PluralServer_VerifyCluster_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PluralServer_GetJwtSalt_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(JwtSaltRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PluralServerServer).GetJwtSalt(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PluralServer_GetJwtSalt_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PluralServerServer).GetJwtSalt(ctx, req.(*JwtSaltRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PluralServer_ServiceDesc is the grpc.ServiceDesc for PluralServer service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -308,6 +342,10 @@ var PluralServer_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "VerifyCluster",
 			Handler:    _PluralServer_VerifyCluster_Handler,
+		},
+		{
+			MethodName: "GetJwtSalt",
+			Handler:    _PluralServer_GetJwtSalt_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -170,7 +170,7 @@ func TestHelmConfigAttributesClearOmittedScriptFields(t *testing.T) {
 	expectField(t, helm, "pythonFile", pythonFile)
 	for _, key := range []string{
 		"luaScript", "luaFile", "luaFolder",
-		"pythonScript", "pythonFolder",
+		"pythonScript", "pythonFolder", "kustomizePostrender",
 	} {
 		expectField(t, helm, key, nil)
 	}

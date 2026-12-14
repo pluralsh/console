@@ -1,9 +1,12 @@
 defmodule Console.Schema.AccessToken do
   use Console.Schema.Base
-  alias Console.Schema.User
+  alias Console.Schema.{User, TokenHash}
 
   schema "access_tokens" do
+    # stored as `sha256:{digest}`, older rows may still hold the plaintext token
     field :token,        :string
+    # only set on a freshly created token, it is never persisted
+    field :plain_token,  :string, virtual: true
     field :last_used_at, :utc_datetime_usec
     field :expires_at,   :utc_datetime_usec
 
@@ -22,6 +25,8 @@ defmodule Console.Schema.AccessToken do
   def for_user(query \\ __MODULE__, user_id) do
     from(t in query, where: t.user_id == ^user_id)
   end
+
+  def by_token(query \\ __MODULE__, token), do: TokenHash.by_token(query, token)
 
   def excluding(query \\ __MODULE__, id) do
     from(t in query, where: t.id != ^id)
@@ -42,7 +47,7 @@ defmodule Console.Schema.AccessToken do
     |> cast(attrs, @valid)
     |> foreign_key_constraint(:user_id)
     |> cast_embed(:scopes, with: &scope_changeset/2)
-    |> put_new_change(:token, fn -> "console-#{Console.rand_alphanum(30)}" end)
+    |> TokenHash.put_token(:token, :plain_token, fn -> "console-#{Console.rand_alphanum(30)}" end)
     |> save_expiry(attrs)
     |> validate_required(~w(user_id token)a)
   end

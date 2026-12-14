@@ -81,6 +81,16 @@ func (s *Store) Get(t devboxv1.EntityType, id string) *Entity {
 	return s.live[entityKey{t, id}]
 }
 
+// Entities returns the live entities in timeline order.
+func (s *Store) Entities() []*Entity {
+	out := make([]*Entity, 0, len(s.live))
+	for _, e := range s.live {
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Position < out[j].Position })
+	return out
+}
+
 // Apply applies a ChangeAppend or ChangePatch and returns the entity and whether it is new.
 func (s *Store) Apply(c Change, now time.Time) (*Entity, bool) {
 	k := entityKey{c.EntityType, c.EntityID}
