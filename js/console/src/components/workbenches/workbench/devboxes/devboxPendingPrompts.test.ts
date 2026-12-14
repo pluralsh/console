@@ -10,6 +10,7 @@ import {
 const thread = { id: 't1', sessionId: 's1', queuedPrompts: [] }
 
 const pending = (promptId: string, text = 'hello'): PendingPrompt => ({
+  threadId: 't1',
   promptId,
   text,
   files: [],

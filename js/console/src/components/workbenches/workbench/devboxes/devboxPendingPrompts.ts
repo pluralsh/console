@@ -16,6 +16,7 @@ import { v4 } from 'uuid'
 export type PendingPromptState = 'sending' | 'sent' | 'failed'
 
 export type PendingPrompt = {
+  threadId: string
   promptId: string
   text: string
   files: File[]

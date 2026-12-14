@@ -19,14 +19,16 @@ export function usePendingPrompts(
     files: File[]
   }) => Promise<unknown>
 ) {
-  const [pending, setPending] = useState<PendingPrompt[]>([])
+  const [all, setPending] = useState<PendingPrompt[]>([])
+  // the list belongs to a thread: another one starts empty
+  const pending = useMemo(
+    () => all.filter((p) => p.threadId === threadId),
+    [all, threadId]
+  )
   const sendRef = useRef(send)
   useEffect(() => {
     sendRef.current = send
   }, [send])
-
-  // the list belongs to a thread: another one starts empty
-  useEffect(() => setPending([]), [threadId])
 
   const update = useCallback(
     (promptId: string, patch: Partial<PendingPrompt>) =>
@@ -55,6 +57,7 @@ export function usePendingPrompts(
   const submit = useCallback(
     (text: string, files: File[]) => {
       const prompt: PendingPrompt = {
+        threadId,
         promptId: newPromptId(),
         text,
         files,
@@ -63,7 +66,7 @@ export function usePendingPrompts(
       setPending((cur) => [...cur, prompt])
       void run(prompt)
     },
-    [run]
+    [run, threadId]
   )
 
   const lookup: PendingPromptLookup = useMemo(
