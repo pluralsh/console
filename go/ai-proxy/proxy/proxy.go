@@ -26,10 +26,10 @@ func NewOllamaTranslationProxy(p api.Provider, host, serviceAccount string, toke
 	return nil, fmt.Errorf("invalid provider: %s", p)
 }
 
-func NewOpenAIProxy(p api.Provider, host, region string, tokenRotator *helpers.RoundRobinTokenRotator, mantleConfig api.MantleConfig) (api.OpenAIProxy, error) {
+func NewOpenAIProxy(p api.Provider, host, region string, tokenRotator *helpers.RoundRobinTokenRotator, overlays api.Overlays) (api.OpenAIProxy, error) {
 	switch p {
 	case api.ProviderOpenAI:
-		return openai.NewOpenAIProxy(host, tokenRotator, mantleConfig)
+		return openai.NewOpenAIProxy(host, tokenRotator, overlays)
 	case api.ProviderBedrock:
 		return bedrock.NewBedrockProxy(region)
 	case api.ProviderOllama:
@@ -38,10 +38,10 @@ func NewOpenAIProxy(p api.Provider, host, region string, tokenRotator *helpers.R
 	return nil, fmt.Errorf("invalid provider: %s", p)
 }
 
-func NewOpenAIEmbeddingsProxy(p api.Provider, host, region string, tokenRotator *helpers.RoundRobinTokenRotator, _ api.MantleConfig) (api.OpenAIProxy, error) {
+func NewOpenAIEmbeddingsProxy(p api.Provider, host, region string, tokenRotator *helpers.RoundRobinTokenRotator, overlays api.Overlays) (api.OpenAIProxy, error) {
 	switch p {
 	case api.ProviderOpenAI:
-		return openai.NewOpenAIEmbeddingsProxy(host, tokenRotator)
+		return openai.NewOpenAIEmbeddingsProxy(host, tokenRotator, overlays)
 	case api.ProviderBedrock:
 		return bedrock.NewBedrockEmbeddingsProxy(region)
 	case api.ProviderOllama:
