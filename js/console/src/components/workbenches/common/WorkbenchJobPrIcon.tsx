@@ -12,8 +12,8 @@ import {
 import { createColumnHelper } from '@tanstack/react-table'
 import {
   ColInsertedAt,
-  ColLinkout,
   ColTitle,
+  getColLinkout,
 } from 'components/self-service/pr/queue/PrQueueColumns'
 import {
   PrStatus,
@@ -139,7 +139,12 @@ const ColPrStatus = createColumnHelper<Edge<PullRequestFragment>>().accessor(
   }
 )
 
-const PR_TABLE_COLUMNS = [ColTitle, ColPrStatus, ColInsertedAt, ColLinkout]
+const PR_TABLE_COLUMNS = [
+  ColTitle,
+  ColPrStatus,
+  ColInsertedAt,
+  getColLinkout('small'),
+]
 
 // A job's PRs as a chip: a single one by its number, opening it; several by
 // their count, listed in a modal. Nothing renders without any.
