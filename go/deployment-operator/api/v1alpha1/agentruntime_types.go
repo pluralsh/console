@@ -145,6 +145,14 @@ type AgentRuntimeSpec struct {
 	// +kubebuilder:validation:Optional
 	ScmConnection *string `json:"scmConnection,omitempty"`
 
+	// AdditionalScmConnections are names of further ScmConnections in Console, for agent runs against repositories
+	// ScmConnection doesn't serve. A run uses the first connection whose url its repository sits under: ScmConnection
+	// (or the default connection when it isn't set) is always searched first, then these in order. When none of them
+	// serve the repository, the run uses ScmConnection.
+	// +kubebuilder:validation:Optional
+	// +listType=atomic
+	AdditionalScmConnections []string `json:"additionalScmConnections,omitempty"`
+
 	// ExaConnection enables Exa web search and content retrieval tools on the Plural MCP server.
 	ExaConnection *ExaConnection `json:"exaConnection,omitempty"`
 
@@ -1086,6 +1094,10 @@ func (in *AgentRuntime) Attributes() console.AgentRuntimeAttributes {
 	}
 	if in.Spec.ScmConnection != nil && len(*in.Spec.ScmConnection) > 0 {
 		attrs.ScmConnection = in.Spec.ScmConnection
+	}
+	// the console takes the list as the whole of them, so leaving it out clears any set before
+	if len(in.Spec.AdditionalScmConnections) > 0 {
+		attrs.AdditionalScmConnections = lo.ToSlicePtr(in.Spec.AdditionalScmConnections)
 	}
 	if model := in.modelAttributes(); model != nil {
 		attrs.Model = model

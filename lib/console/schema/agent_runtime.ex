@@ -1,6 +1,6 @@
 defmodule Console.Schema.AgentRuntime do
   use Console.Schema.Base
-  alias Console.Schema.{Cluster, PolicyBinding, ScmConnection, WorkbenchJob.Modes}
+  alias Console.Schema.{AgentRuntimeScmConnection, Cluster, PolicyBinding, ScmConnection, WorkbenchJob.Modes}
   alias Console.Deployments.{Policies.Rbac, Pr.Git}
 
   defenum Type, claude: 0, opencode: 1, gemini: 3, custom: 4, codex: 5, pi: 6
@@ -22,6 +22,12 @@ defmodule Console.Schema.AgentRuntime do
 
     belongs_to :cluster,    Cluster
     belongs_to :connection, ScmConnection
+
+    # connections searched after `connection`, in order, for runs against repositories it doesn't serve
+    has_many :scm_connections, AgentRuntimeScmConnection,
+      foreign_key: :runtime_id,
+      on_replace: :delete,
+      preload_order: [asc: :position]
 
     has_many :create_bindings, PolicyBinding,
       on_replace: :delete,
@@ -80,5 +86,6 @@ defmodule Console.Schema.AgentRuntime do
     |> validate_required([:name, :type])
     |> put_new_change(:create_policy_id, &Ecto.UUID.generate/0)
     |> cast_assoc(:create_bindings)
+    |> cast_assoc(:scm_connections)
   end
 end

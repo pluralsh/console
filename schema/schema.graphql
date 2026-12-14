@@ -4204,6 +4204,9 @@ input AgentRuntimeAttributes {
   "the name of the scm connection to use for this runtime"
   scmConnection: String
 
+  "names of further scm connections for runs against repositories the runtime's own connection doesn't serve, searched in order after it"
+  additionalScmConnections: [String]
+
   "default model override for runs on this runtime"
   model: WorkbenchJobModelAttributes
 

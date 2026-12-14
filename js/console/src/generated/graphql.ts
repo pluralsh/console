@@ -851,6 +851,8 @@ export type AgentRuntimePendingRunsArgs = {
 };
 
 export type AgentRuntimeAttributes = {
+  /** names of further scm connections for runs against repositories the runtime's own connection doesn't serve, searched in order after it */
+  additionalScmConnections?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
   /** whether this runtime uses the built-in Plural AI proxy */
   aiProxy?: InputMaybe<Scalars['Boolean']['input']>;
   /** the git repositories allowed to be used with this runtime */

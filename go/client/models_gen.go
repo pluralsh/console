@@ -716,6 +716,8 @@ type AgentRuntimeAttributes struct {
 	BabysitInterval *int64 `json:"babysitInterval,omitempty"`
 	// the name of the scm connection to use for this runtime
 	ScmConnection *string `json:"scmConnection,omitempty"`
+	// names of further scm connections for runs against repositories the runtime's own connection doesn't serve, searched in order after it
+	AdditionalScmConnections []*string `json:"additionalScmConnections,omitempty"`
 	// default model override for runs on this runtime
 	Model *WorkbenchJobModelAttributes `json:"model,omitempty"`
 	// the service account this runtime's agent run pods run as when its pod template chooses one, reported by the operator so the console can verify their workload identity
