@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"k8s.io/klog/v2"
 
@@ -32,7 +33,7 @@ func main() {
 		helpers.FetchWithTokenSource(run),
 		helpers.FetchToDir(args.WorkingDir()),
 	)
-	proxy := startProxyOrDie(run)
+	proxy := startProxyOrDie(consoleClient, run)
 	ctx := signals.NewCancelableContext(
 		signals.SetupSignalHandler(signals.ExitCodeTerminated),
 		signals.NewConsoleSignal(consoleClient, args.StackRunID(), cancellationSocket(run)),
@@ -102,11 +103,25 @@ func handleFatalError(err error) {
 	os.Exit(signals.ExitCodeOther.Int())
 }
 
-// startProxyOrDie starts the loopback proxy the run's terraform state backend reaches the console through.  The backend's
-// credential is static for the whole run, but the run's own token is short lived, so the proxy supplies it, see
-// StackRun.UseProxyForState.  Nothing else is pointed at it.
-func startProxyOrDie(run federation.TokenSource) *federation.Proxy {
-	proxy, err := federation.NewProxy(args.ConsoleUrl(), run, nil)
+// actorTokenTTL is how often the token the run's steps act with is fetched again, it is valid for much longer than that.
+const actorTokenTTL = 10 * time.Minute
+
+// startProxyOrDie starts the loopback proxy the run's tools reach the console through, see StackRun.UseProxy.  Their
+// credentials are static for the whole run, so the proxy supplies them: the run's own token for its terraform state, and
+// the token of the user the run acts as for everything its steps do.
+func startProxyOrDie(consoleClient client.Client, run federation.TokenSource) *federation.Proxy {
+	actor := federation.NewCachedSource(actorTokenTTL, func(context.Context) (string, error) {
+		stackRun, err := consoleClient.GetStackRunBase(args.StackRunID())
+		if err != nil {
+			return "", err
+		}
+		if stackRun.ConsoleToken == "" {
+			return "", fmt.Errorf("stack run has no actor to act as")
+		}
+		return stackRun.ConsoleToken, nil
+	})
+
+	proxy, err := federation.NewProxy(args.ConsoleUrl(), run, actor)
 	if err == nil {
 		err = proxy.Start(context.Background())
 	}

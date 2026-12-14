@@ -62,6 +62,16 @@ type Proxy struct {
 	upstream *httputil.ReverseProxy
 	listener net.Listener
 	server   *http.Server
+
+	// interception, which makes the proxy an https forward proxy for the console's hosts, see Intercept
+	interceptOnce sync.Once
+	interception  *interception
+	interceptEnv  []string
+	interceptErr  error
+	// transport is how the proxy reaches the console, http.DefaultTransport unless a test says otherwise
+	transport http.RoundTripper
+	// dial opens the connections of the tunnels it doesn't send through the run's own proxy, for tests
+	dial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // NewProxy creates a proxy to the console.  `actor` may be nil, in which case everything is authenticated as the run.
@@ -86,6 +96,9 @@ func NewProxy(consoleURL string, run, actor TokenSource) (*Proxy, error) {
 		Transport:    http.DefaultTransport,
 		ErrorHandler: errorHandler,
 	}
+	p.upstream.Transport = roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		return p.upstreamTransport().RoundTrip(r)
+	})
 	p.server = &http.Server{Handler: p, ReadHeaderTimeout: 10 * time.Second}
 	return p, nil
 }
@@ -128,14 +141,23 @@ func (p *Proxy) Rewrite(raw string) string {
 	return u.String()
 }
 
-// ServeHTTP swaps the placeholder credential of a request for a current token, and forwards it to the console.
+// sourceFor is what authenticates a request: the run's own token for its terraform state, the actor's for the rest.
+func (p *Proxy) sourceFor(path string) TokenSource {
+	if strings.HasPrefix(path, statePath) {
+		return p.run
+	}
+	return p.actor
+}
+
+// ServeHTTP swaps the placeholder credential of a request for a current token, and forwards it to the console.  A request
+// made to it as a forward proxy, which a tool told to use it with HTTPS_PROXY makes, is handled by serveForward.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	source := p.actor
-	if strings.HasPrefix(r.URL.Path, statePath) {
-		source = p.run
+	if r.Method == http.MethodConnect || r.URL.IsAbs() {
+		p.serveForward(w, r)
+		return
 	}
 
-	token, err := source.Token(r.Context())
+	token, err := p.sourceFor(r.URL.Path).Token(r.Context())
 	if err != nil {
 		http.Error(w, fmt.Sprintf("could not get a console token: %v", err), http.StatusBadGateway)
 		return
@@ -158,3 +180,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func errorHandler(w http.ResponseWriter, r *http.Request, err error) {
 	http.Error(w, fmt.Sprintf("could not reach the console: %v", err), http.StatusBadGateway)
 }
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
