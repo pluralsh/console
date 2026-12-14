@@ -1264,12 +1264,14 @@ mutation PromptDevboxThread(
   $prompt: String
   $content: [DevboxPromptBlockAttributes]
   $attachments: [Upload]
+  $promptId: String
 ) {
   promptDevboxThread(
     id: $id
     prompt: $prompt
     content: $content
     attachments: $attachments
+    promptId: $promptId
   ) {
     ...DevboxThread
   }

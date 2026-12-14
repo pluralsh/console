@@ -265,6 +265,23 @@ defmodule Console.GraphQl.Deployments.DevboxMutationsTest do
       assert id == thread.id
     end
 
+    test "it forwards a client chosen prompt id" do
+      inst = owned_instance()
+      thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
+      expect(Control.Test, :send_prompt, fn _, _, [%{"type" => "text", "text" => "hi"}], [], opts ->
+        assert opts[:prompt_id] == "client-prompt-1"
+        :ok
+      end)
+
+      {:ok, %{data: %{"promptDevboxThread" => %{"id" => id}}}} = run_query("""
+        mutation Prompt($id: ID!, $prompt: String, $promptId: String) {
+          promptDevboxThread(id: $id, prompt: $prompt, promptId: $promptId) { id }
+        }
+      """, %{"id" => thread.id, "prompt" => "hi", "promptId" => "client-prompt-1"}, %{current_user: inst.user})
+
+      assert id == thread.id
+    end
+
     @tag :tmp_dir
     test "it forwards uploaded attachments", %{tmp_dir: dir} do
       inst = owned_instance()

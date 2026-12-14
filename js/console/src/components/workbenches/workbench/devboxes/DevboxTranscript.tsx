@@ -1,5 +1,6 @@
 import {
   ExpandableImage,
+  Button,
   Chip,
   Code,
   FailedFilledIcon,
@@ -50,6 +51,11 @@ import { DevboxFileDiff } from './DevboxFileDiff'
 import { McpToolIndexContext, toolIntegration } from './devboxIntegrations'
 import { DevboxContentBlock, DevboxToolCallContent } from './devboxTimeline'
 import { subagentsBySpawner } from './devboxSubagentState'
+import {
+  isPendingEntity,
+  PendingPrompt,
+  PendingPromptContext,
+} from './devboxPendingPrompts'
 
 type TerminalLookup = (
   terminalId: Nullable<string>
@@ -328,7 +334,9 @@ export function DevboxEntityView({
   switch (entity.type) {
     case DevboxEntityType.UserMessage:
       if (!entity.message) break
-      return (
+      return isPendingEntity(entity) ? (
+        <PendingUserMessage entity={entity} />
+      ) : (
         <MessageView
           role={AiRole.User}
           blocks={entity.message.content}
@@ -433,6 +441,96 @@ export function DevboxEntityView({
       label={`${entity.type ?? 'Unknown'} entity`}
       raw={null}
     />
+  )
+}
+
+// A prompt the user just sent. While the box hasn't taken it, it reads as unsent (dimmed, with its status below);
+// once the box has, it looks like any other message until the box's own replaces it.
+function PendingUserMessage({ entity }: { entity: DevboxEntityFragment }) {
+  const pending = use(PendingPromptContext)
+  const prompt = pending?.get(entity.message?.promptId ?? '')
+  const unsent = !prompt || prompt.state !== 'sent'
+  return (
+    <Flex
+      direction="column"
+      gap="xxsmall"
+      align="flex-end"
+      data-entity="pending-user-message"
+      data-state={prompt?.state ?? 'sending'}
+    >
+      <div
+        css={{
+          opacity: unsent && prompt?.state !== 'failed' ? 0.6 : 1,
+          transition: 'opacity 0.15s ease-out',
+        }}
+      >
+        <MessageView
+          role={AiRole.User}
+          blocks={entity.message?.content}
+          data-entity="user-message"
+        />
+      </div>
+      {prompt?.state === 'sending' && <PendingStatus>Sending…</PendingStatus>}
+      {prompt?.state === 'failed' && (
+        <PendingFailure
+          prompt={prompt}
+          onRetry={() => pending?.retry(prompt.promptId)}
+          onDismiss={() => pending?.dismiss(prompt.promptId)}
+        />
+      )}
+    </Flex>
+  )
+}
+
+function PendingStatus({ children }: { children: ReactNode }) {
+  return (
+    <Body2P
+      as="span"
+      $color="text-xlight"
+      css={{ fontSize: 12 }}
+    >
+      {children}
+    </Body2P>
+  )
+}
+
+function PendingFailure({
+  prompt,
+  onRetry,
+  onDismiss,
+}: {
+  prompt: PendingPrompt
+  onRetry: () => void
+  onDismiss: () => void
+}) {
+  return (
+    <Flex
+      align="center"
+      gap="small"
+      role="alert"
+    >
+      <Body2P
+        as="span"
+        $color="text-danger"
+        css={{ fontSize: 12 }}
+      >
+        Not sent{prompt.error ? `: ${prompt.error}` : ''}
+      </Body2P>
+      <Button
+        small
+        tertiary
+        onClick={onRetry}
+      >
+        Retry
+      </Button>
+      <Button
+        small
+        tertiary
+        onClick={onDismiss}
+      >
+        Dismiss
+      </Button>
+    </Flex>
   )
 }
 

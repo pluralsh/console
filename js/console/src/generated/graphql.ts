@@ -13311,6 +13311,7 @@ export type RootMutationTypePromptDevboxThreadArgs = {
   content?: InputMaybe<Array<InputMaybe<DevboxPromptBlockAttributes>>>;
   id: Scalars['ID']['input'];
   prompt?: InputMaybe<Scalars['String']['input']>;
+  promptId?: InputMaybe<Scalars['String']['input']>;
 };
 
 
@@ -25064,6 +25065,7 @@ export type PromptDevboxThreadMutationVariables = Exact<{
   prompt?: InputMaybe<Scalars['String']['input']>;
   content?: InputMaybe<Array<InputMaybe<DevboxPromptBlockAttributes>> | InputMaybe<DevboxPromptBlockAttributes>>;
   attachments?: InputMaybe<Array<InputMaybe<Scalars['Upload']['input']>> | InputMaybe<Scalars['Upload']['input']>>;
+  promptId?: InputMaybe<Scalars['String']['input']>;
 }>;
 
 
@@ -37084,6 +37086,7 @@ export type PromptDevboxThreadMutationFn = Apollo.MutationFunction<PromptDevboxT
  *      prompt: // value for 'prompt'
  *      content: // value for 'content'
  *      attachments: // value for 'attachments'
+ *      promptId: // value for 'promptId'
  *   },
  * });
  */

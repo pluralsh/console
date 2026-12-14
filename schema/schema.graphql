@@ -1970,6 +1970,9 @@ type RootMutationType {
 
     "files to attach (at most 10, 24MB in total); they're written into the devbox and linked from the prompt, and images are also sent inline to agents that accept them"
     attachments: [Upload]
+
+    "a client-chosen id for the prompt; sending the same id again is a no-op, and the message it becomes carries it, so a client can match the two"
+    promptId: String
   ): DevboxThread
 
   cancelDevboxPrompt(id: ID!): DevboxThread
