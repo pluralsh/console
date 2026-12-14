@@ -1330,3 +1330,28 @@ func TestFlushWritesOutsideTheManagerLock(t *testing.T) {
 		t.Fatalf("inflight after the write: %v", h.m.inflight)
 	}
 }
+
+// a live view matches the message the box streams for a prompt to the prompt it sent, so the delta carries the
+// prompt id, not just the message id
+func TestPromptMessageDeltaCarriesThePromptID(t *testing.T) {
+	h := newManager(t, 4)
+	s := h.create(t, "t1")
+	h.prompt(t, s, "p1", "hello")
+	eventually(t, "echo", func() bool { return contains(h.agentText(s.GetSessionId()), "echo:hello") })
+	h.m.Flush()
+	for _, ev := range h.rec.snapshot() {
+		d := ev.GetDelta()
+		if d == nil || d.GetEntityType() != devboxv1.EntityType_ENTITY_TYPE_USER_MESSAGE {
+			continue
+		}
+		var payload map[string]any
+		if err := json.Unmarshal([]byte(d.GetPayloadJson()), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload["messageId"] != "prompt-p1" || payload["promptId"] != "p1" {
+			t.Fatalf("user message delta %v", payload)
+		}
+		return
+	}
+	t.Fatal("no user message delta")
+}
