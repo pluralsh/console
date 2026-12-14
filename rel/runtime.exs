@@ -142,7 +142,12 @@ config :console, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY", "consol
 
 config :console, Console.Guardian,
   issuer: get_env("HOST"),
+  # the secret jwts were signed with before they had keys, only for as long as those are still accepted
   secret_key: get_env("JWT_SECRET")
+
+# whether jwts signed with JWT_SECRET are still accepted.  They're all minted with keys now and expire within hours, so once
+# a deploy has gone by this can be turned off, and JWT_SECRET removed
+config :console, :jwt_legacy_hmac, get_env("JWT_LEGACY_HMAC") not in ["false", "0"]
 
 [_ | rest] = get_env("HOST") |> String.split(".")
 

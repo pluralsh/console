@@ -103,6 +103,7 @@ config :console, Console.Cron.Scheduler,
     {"*/5 * * * *",    {Console.Devboxes.Cron, :deliver_late_answers, []}},
     {"* * * * *",      {Console.Devboxes.Cron, :sweep_mcp_approvals, []}},
     {"0 * * * *",      {Console.Devboxes.Cron, :rotate_workload_identity_keys, []}},
+    {"7 * * * *",      {Console.JWT.Keys, :rotate_scheduled, []}},
     {"30 9 * * *",     {Console.Devboxes.Cron, :warn_expiring_credentials, []}},
   ]
 
@@ -126,3 +127,6 @@ config :console, Console.PromEx,
 config :console,
   prometheus: "http://monitoring-prometheus.monitoring:9090",
   loki: "http://monitoring-loki.monitoring:3100"
+
+# the signing keys are made when a node boots, not by whoever signs in first
+config :console, :warm_jwt_keys, true

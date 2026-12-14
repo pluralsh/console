@@ -247,7 +247,10 @@ console:
 secrets:
   # cluster_name is used to set CLUSTER_NAME
   cluster_name: test
-  # jwt is used to set JWT_SECRET if not null
+  # jwt is used to set JWT_SECRET if not null.  Console signs its jwts with asymmetric keys it generates and rotates every
+  # week, and publishes them as a JWKS, so this is only the secret jwts were signed with before that, accepted until they have
+  # expired (a few hours), and as the source of SECRET_KEY_BASE if that isn't set.  Set console.config.jwtLegacyHmac to
+  # false once a deploy has gone by, and this can go
   jwt: REPLACEME
   # secret_key_base is used to set SECRET_KEY_BASE if not null, which signs file download links and session cookies.
   # Must be at least 64 characters (eg `openssl rand -base64 64`).  If unset, the console derives one from the jwt secret
@@ -1107,7 +1110,9 @@ kas:
     # targetCPUUtilizationPercentage: 75
     # targetMemoryUtilizationPercentage: 75
 
-  # jwtSecretName is used to set the name of the secret that contains the JWT secret, usually the default `console-env` secret
+  # jwtSecretName is used to set the name of the secret that contains the legacy JWT secret, usually the default `console-env`
+  # secret.  KAS validates console's jwts with the keys it publishes, and only reads this to accept what was signed before them,
+  # so it is optional, and nothing is mounted without it
   jwtSecret:
     name: console-env
     key: JWT_SECRET

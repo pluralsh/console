@@ -21,6 +21,7 @@ defmodule Console.Bootstrapper do
 
     write_token_file!()
     send self(), :seed_federation
+    if Application.get_env(:console, :warm_jwt_keys, false), do: send(self(), :jwt_keys)
     {:ok, %State{}}
   end
 
@@ -47,6 +48,17 @@ defmodule Console.Bootstrapper do
       {:ok, %{}} -> {:noreply, state}
       _ -> {:noreply, state}
     end
+  end
+
+  # the first key is made here rather than by whoever is first to sign in, so it's there, and published, before anything is
+  def handle_info(:jwt_keys, state) do
+    case Console.JWT.Keys.signing_jwk() do
+      {:ok, _} -> :ok
+      err -> Logger.error("could not load the jwt signing keys: #{inspect(err)}")
+    end
+    {:noreply, state}
+  rescue
+    e -> Logger.error("could not load the jwt signing keys: #{Exception.message(e)}"); {:noreply, state}
   end
 
   def handle_info(:seed_federation, state) do

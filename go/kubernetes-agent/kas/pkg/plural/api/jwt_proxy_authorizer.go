@@ -27,17 +27,20 @@ type proxyJWTClaims struct {
 type JWTProxyAuthorizer struct {
 	log    *zap.Logger
 	secret []byte
+	jwks   JwksSource
 	salt   SaltSource
 }
 
-// NewJWTProxyAuthorizer validates console jwts locally with the jwt secret. If salt is set, jwts must also carry a
-// valid `plrl.salt` claim, so the secret alone isn't enough to forge one.
-func NewJWTProxyAuthorizer(logger *zap.Logger, secret []byte, salt SaltSource) *JWTProxyAuthorizer {
-	if len(secret) == 0 {
+// NewJWTProxyAuthorizer validates console jwts locally: the RS256 ones console signs with its keys, whose public half is read
+// from its JWKS by the jwt's kid, and, only if a secret is given, the HS256-512 ones it signed with a shared secret before
+// it had keys.  If salt is set, jwts must also carry a valid `plrl.salt` claim, so a leaked key alone isn't enough to forge
+// one.  It is nil if there is nothing to validate with, and jwts are then checked by console.
+func NewJWTProxyAuthorizer(logger *zap.Logger, secret []byte, salt SaltSource, jwks JwksSource) *JWTProxyAuthorizer {
+	if len(secret) == 0 && jwks == nil {
 		return nil
 	}
 
-	return &JWTProxyAuthorizer{log: logger, secret: secret, salt: salt}
+	return &JWTProxyAuthorizer{log: logger, secret: secret, salt: salt, jwks: jwks}
 }
 
 func (a *JWTProxyAuthorizer) Authorize(ctx context.Context, token string) (*AuthorizeProxyUserResponse, error) {
@@ -48,13 +51,25 @@ func (a *JWTProxyAuthorizer) Authorize(ctx context.Context, token string) (*Auth
 
 	claims := &proxyJWTClaims{}
 	_, err := jwt.ParseWithClaims(token, claims, func(t *jwt.Token) (interface{}, error) {
-		// Validate signing method
-		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+		switch t.Method.(type) {
+		case *jwt.SigningMethodRSA:
+			if a.jwks == nil {
+				return nil, errors.New("no jwks to validate the signature with")
+			}
+			kid, _ := t.Header["kid"].(string)
+			if kid == "" {
+				return nil, errors.New("jwt names no key")
+			}
+			return a.jwks.Key(ctx, kid)
+		case *jwt.SigningMethodHMAC:
+			if len(a.secret) == 0 {
+				return nil, errors.New("hmac signed jwts are no longer accepted")
+			}
+			return a.secret, nil
+		default:
 			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
 		}
-
-		return a.secret, nil
-	}, jwt.WithValidMethods([]string{"HS256", "HS384", "HS512"}))
+	}, jwt.WithValidMethods([]string{"RS256", "HS256", "HS384", "HS512"}))
 	if err != nil {
 		return nil, fmt.Errorf("could not parse jwt: %w", err)
 	}

@@ -143,6 +143,11 @@ defmodule ConsoleWeb.Router do
         post "/federation/bootstrap", FederationController, :bootstrap
       end
 
+      # the keys console's jwts are verified with, for anyone it has authenticated
+      scope "/v1", ConsoleWeb do
+        get "/jwks", JWKSController, :index
+      end
+
       scope "/v1", ConsoleWeb do
         pipe_through [:tarball_rate_limit]
 
@@ -189,6 +194,10 @@ defmodule ConsoleWeb.Router do
 
   scope "/" do
     pipe_through [:auth]
+
+    scope "/v1", ConsoleWeb do
+      get "/jwks", JWKSController, :index
+    end
 
     scope "/v1", ConsoleWeb do
       pipe_through [:tarball_rate_limit]

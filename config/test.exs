@@ -579,3 +579,6 @@ config :console,
 config :console, federation_qps: 100_000
 # deploy tokens narrow as soon as a cluster federates in tests, unless a test says otherwise
 config :console, federation_narrow_grace: 0
+
+# keys are made once per node, as every test would otherwise wait on its own
+config :console, :jwt_keys_cache_ttl, :infinity

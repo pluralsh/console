@@ -182,7 +182,7 @@ func TestJWTProxyAuthorizerWithSalt(t *testing.T) {
 	ctx := context.Background()
 	client := &fakeSaltClient{salt: "build-salt"}
 	source, _ := newTestSource(client)
-	authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, source)
+	authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, source, nil)
 
 	t.Run("accepts a jwt with a valid salt claim", func(t *testing.T) {
 		claims := userClaims("user-1")
@@ -255,7 +255,7 @@ func TestJWTProxyAuthorizerRefetchesSaltAfterConsoleUpgrade(t *testing.T) {
 	ctx := context.Background()
 	client := &fakeSaltClient{salt: "old-salt"}
 	source, clock := newTestSource(client)
-	authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, source)
+	authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, source, nil)
 
 	claims := userClaims("user-1")
 	claims = salted(claims, "user-1", "old-salt")
@@ -274,21 +274,21 @@ func TestJWTProxyAuthorizerWithoutSalt(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("no salt source skips the check", func(t *testing.T) {
-		authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, nil)
+		authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, nil, nil)
 		_, err := authorizer.Authorize(ctx, signToken(t, userClaims("user-1")))
 		require.NoError(t, err)
 	})
 
 	t.Run("console without a salt skips the check", func(t *testing.T) {
 		source, _ := newTestSource(&fakeSaltClient{salt: ""})
-		authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, source)
+		authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, source, nil)
 		_, err := authorizer.Authorize(ctx, signToken(t, userClaims("user-1")))
 		require.NoError(t, err)
 	})
 
 	t.Run("fails closed when the salt can't be fetched", func(t *testing.T) {
 		source, _ := newTestSource(&fakeSaltClient{err: errors.New("unavailable")})
-		authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, source)
+		authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, source, nil)
 		_, err := authorizer.Authorize(ctx, signToken(t, userClaims("user-1")))
 		require.Error(t, err)
 	})
