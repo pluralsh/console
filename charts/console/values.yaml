@@ -281,6 +281,34 @@ secrets:
   # exaApiKey is used to set EXA_API_KEY if not null
   exaApiKey: ~
 
+# secretStore opts the console into loading its core secrets (aes key, jwt, oidc client, erlang cookie, admin password,
+# postgres url, ...) from a cloud secret manager instead of the kubernetes secret.  The managed secret must be a flat json
+# object keyed by the console's env var names, eg AES_KEY, JWT_SECRET, ERLANG_COOKIE, ADMIN_PASSWORD, POSTGRES_URL,
+# OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_DISCOVERY_URL, SECRET_KEY_BASE.  Values present there win over the
+# kubernetes secret; the console crashes at boot if the secret cannot be fetched.
+# Authentication is federated only (IRSA/pod identity, GKE workload identity or external_account federation, AKS
+# workload identity, vault kubernetes auth) so annotate the service account accordingly.
+# When enabled, secrets unset in `secrets.*` are backfilled with placeholders in the kubernetes secret, which the
+# console treats as unset.  When disabled (default) the chart and the kubernetes-first loading are unchanged.
+secretStore:
+  enabled: false
+  # aws | gcp | azure | vault
+  provider: ~
+  # aws: secret name or arn.  gcp: projects/<p>/secrets/<s>[/versions/<v>] or a bare name.
+  # azure: secret name, or the full https://<vault>.vault.azure.net/secrets/<name> url.  vault: api path, eg secret/data/console
+  name: ~
+  # aws: region, defaults to AWS_REGION or the arn's region
+  region: ~
+  # gcp: project id for bare names, defaults to the metadata server's project
+  project: ~
+  # azure: key vault url, only needed when name isn't a full url
+  vaultUrl: ~
+  # vault: server address (or VAULT_ADDR), kubernetes auth role, auth mount path (default kubernetes) and enterprise namespace
+  address: ~
+  role: ~
+  authPath: ~
+  namespace: ~
+
 # image is used to configure the image for the console container as follows: "{{ .Values.global.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
 image:
   repository: console

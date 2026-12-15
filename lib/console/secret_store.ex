@@ -1,0 +1,135 @@
+defmodule Console.SecretStore do
+  @moduledoc """
+  Optional cloud secret manager integration for the console's core secrets (aes key, jwt, oidc client, erlang cookie,
+  admin password, postgres url, ...).
+
+  When opted in (`SECRET_STORE_ENABLED=true`, set by the chart's `secretStore` values), a single managed secret holding
+  a flat JSON object keyed by the same names as the console's env vars is fetched from one of the supported
+  providers (see `Console.SecretStore.Provider`) at boot, using federated identity (workload identity / IRSA /
+  kubernetes auth).  If it cannot be fetched or is not a json object, boot crashes with a clear error rather than
+  silently running on placeholder values.
+
+  `get/1` is the lookup `rel/runtime.exs` uses for those secrets: the store wins, then the env var (ie the k8s secret).
+  The chart writes `placeholder/0` into the k8s secret when the store is enabled, which is treated as unset.
+  """
+  alias Console.SecretStore.{AWS, GCP, Azure, Vault}
+
+  @placeholder "__PLRL_SECRET_STORE_PLACEHOLDER__"
+  @key {__MODULE__, :secrets}
+
+  @providers %{"aws" => AWS, "gcp" => GCP, "azure" => Azure, "vault" => Vault}
+
+  @doc "The value the chart backfills into the k8s secret when the store is enabled, always treated as unset"
+  def placeholder(), do: @placeholder
+
+  def providers(), do: @providers
+
+  @doc """
+  Fetches and caches the secret if the store is enabled, crashing if that fails.  No-op otherwise.
+  """
+  @spec load!(map) :: :ok
+  def load!(env \\ System.get_env()) do
+    case config(env) do
+      nil -> :persistent_term.put(@key, %{})
+      {mod, name, opts} -> :persistent_term.put(@key, fetch!(mod, name, opts))
+    end
+  end
+
+  @doc """
+  Resolves a secret, preferring the secret store, then falling back to the env var.  Placeholders and empty strings are nil.
+  """
+  @spec get(binary) :: binary | nil
+  def get(name) do
+    with nil <- usable(Map.get(:persistent_term.get(@key, %{}), name)),
+      do: usable(System.get_env(name))
+  end
+
+  @doc """
+  Like `get/1` but raises if the secret is not resolvable
+  """
+  @spec get!(binary) :: binary
+  def get!(name) do
+    case get(name) do
+      nil -> raise ArgumentError, "required secret #{name} is not set in the secret store or the environment"
+      val -> val
+    end
+  end
+
+  @doc """
+  Parses the opt-in configuration from env vars.
+  """
+  @spec config(map) :: {module, binary, map} | nil
+  def config(env) do
+    case {env["SECRET_STORE_ENABLED"], env["SECRET_STORE_PROVIDER"], env["SECRET_STORE_NAME"]} do
+      {"true", provider, name} when is_binary(name) and byte_size(name) > 0 ->
+        {provider!(provider), name, options(env)}
+      {"true", _, _} ->
+        raise ArgumentError, "SECRET_STORE_NAME must be set when the secret store is enabled"
+      _ -> nil
+    end
+  end
+
+  @doc """
+  Fetches a provider's raw secret payload and decodes it into a flat string map.
+  """
+  @spec fetch!(module, binary, map) :: %{binary => binary}
+  def fetch!(mod, name, opts) do
+    with :ok <- start(mod),
+         {:ok, raw} <- mod.fetch(name, opts),
+         {:ok, secrets} <- decode(raw) do
+      secrets
+    else
+      {:error, err} -> raise "failed to load secrets from #{inspect(mod)} secret #{name}: #{format(err)}"
+    end
+  end
+
+  # runtime.exs is evaluated before any app is started, so bring up just what the provider's sdk needs
+  defp start(mod) do
+    Enum.reduce_while(mod.apps(), :ok, fn app, :ok ->
+      case Application.ensure_all_started(app) do
+        {:ok, _} -> {:cont, :ok}
+        {:error, err} -> {:halt, {:error, "could not start #{app}: #{inspect(err)}"}}
+      end
+    end)
+  end
+
+  @spec decode(binary | map) :: {:ok, %{binary => binary}} | {:error, binary}
+  def decode(%{} = map), do: {:ok, stringify(map)}
+  def decode(raw) when is_binary(raw) do
+    case Jason.decode(raw) do
+      {:ok, %{} = map} -> {:ok, stringify(map)}
+      {:ok, _} -> {:error, "secret must be a json object"}
+      {:error, _} -> {:error, "secret is not valid json"}
+    end
+  end
+
+  defp stringify(map) do
+    Map.new(map, fn
+      {k, v} when is_binary(v) -> {to_string(k), v}
+      {k, nil} -> {to_string(k), nil}
+      {k, v} when is_number(v) or is_boolean(v) -> {to_string(k), to_string(v)}
+      {k, v} -> {to_string(k), Jason.encode!(v)}
+    end)
+  end
+
+  defp usable(@placeholder), do: nil
+  defp usable(""), do: nil
+  defp usable(val), do: val
+
+  defp provider!(provider) do
+    case Map.fetch(@providers, provider || "") do
+      {:ok, mod} -> mod
+      :error -> raise ArgumentError, "unknown SECRET_STORE_PROVIDER #{inspect(provider)}, expected one of #{Enum.join(Map.keys(@providers), ", ")}"
+    end
+  end
+
+  defp options(env) do
+    Map.new(
+      ~w(region project vault_url address role auth_path namespace),
+      & {String.to_atom(&1), env["SECRET_STORE_#{String.upcase(&1)}"]}
+    )
+  end
+
+  defp format(err) when is_binary(err), do: err
+  defp format(err), do: inspect(err)
+end

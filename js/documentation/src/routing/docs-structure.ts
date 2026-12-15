@@ -78,6 +78,10 @@ export const docsStructure: DocSection[] = [
             title: 'Split Agent/Admin APIs',
           },
           { path: 'private-ca', title: 'Handling private CAs' },
+          {
+            path: 'external-secret-providers',
+            title: 'External secret providers',
+          },
         ],
       },
     ],
