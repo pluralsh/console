@@ -33,6 +33,37 @@ jobs:
           fetch-depth: 0
       - uses: azure/setup-helm@v5.0.1
       - run: helm template ${{ matrix.chart }} --set dashboard.app.security.csrfKey=dummycsrfkey
+      - name: Check console-env for duplicate keys and URL overrides
+        if: startsWith(matrix.chart, 'charts/console')
+        env:
+          CHART: ${{ matrix.chart }}
+        run: |
+          npm install --ignore-scripts --no-save --no-package-lock js-yaml@4.3.2
+          node <<'JS'
+          const assert = require('node:assert/strict')
+          const { execFileSync } = require('node:child_process')
+          const { loadAll } = require('js-yaml')
+          const deployOperatorUrl = 'https://example.com/op.git'
+          const artifactsUrl = 'https://example.com/art.git'
+          const args = [
+            'template', 'console', process.env.CHART, '--show-only', 'templates/secrets.yaml',
+            '--set', 'dashboard.app.security.csrfKey=dummycsrfkey', '-f', '-',
+          ]
+          for (const airgap of [undefined, true]) {
+            const fallback = repo => airgap && `http://git-server.plrl-console:23232/${repo}.git`
+            for (const urls of [{}, { deployOperatorUrl }, { artifactsUrl }, { deployOperatorUrl, artifactsUrl }]) {
+              const input = JSON.stringify({ console: { config: { airgap, ...urls } } })
+              const output = execFileSync('helm', args, { input, encoding: 'utf8' })
+              const secrets = loadAll(output).filter(doc => doc?.kind === 'Secret' && doc.metadata.name === 'console-env')
+              assert.equal(secrets.length, 1)
+              const { data } = secrets[0]
+              const env = key => data[key] && Buffer.from(data[key], 'base64').toString()
+              assert.equal(env('CONSOLE_AIRGAP'), airgap && 'true')
+              assert.equal(env('CONSOLE_DEPLOY_OPERATOR_URL'), urls.deployOperatorUrl ?? fallback('deployment-operator'))
+              assert.equal(env('CONSOLE_ARTIFACTS_URL'), urls.artifactsUrl ?? fallback('scaffolds'))
+            }
+          }
+          JS
 
   agent-substrate:
     needs: [vouch]
