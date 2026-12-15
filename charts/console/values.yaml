@@ -958,6 +958,13 @@ cloudQuery:
   database:
     enabled: true
 
+    # Resources for the cloud-query-db sidecar. Requests are needed for pod-level
+    # utilization metrics and scheduling to behave when autoscaling is enabled.
+    resources:
+      requests:
+        memory: 128Mi
+        cpu: 50m
+
     # aws config is used to configure the cloud-query to use AWS credentials for querying AWS resources.
     # It is required by the cloud-query AWS provider to allow usage of the assume role functionality.
     aws:
