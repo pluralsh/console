@@ -5,9 +5,13 @@ defmodule Console.PubSub.Consumers.Rtc do
     protocol: Console.PubSub.Rtc
   alias Console.PubSub.Rtc
 
+  require Console.Devboxes.LiveRows
+
   # each event runs in its own task, so a devbox's live deltas (message chunks a client applies by offset) would
-  # race each other; `Console.Devboxes.Ingest` publishes those itself, in order
+  # race each other; `Console.Devboxes.Ingest` publishes those itself, in order.  So would its instance, thread and
+  # index rows, where the last one a client gets sticks: `Console.PubSub.Consumers.DevboxRtc` publishes those
   def select?(%Console.PubSub.DevboxInstanceDeltaCreated{}), do: false
+  def select?(%mod{}) when mod in Console.Devboxes.LiveRows.events(), do: false
   def select?(event), do: implemented(@proto, @any_proto, event)
 
   def handle_event(event) do

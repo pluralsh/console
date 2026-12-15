@@ -204,6 +204,7 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 	m.settleLocked(s, e)
 	s.lastActivity = m.clock.Now()
 	s.inferredTurn, s.inferredTools = false, nil
+	s.promptTurn = true
 	m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING, UpdatedAt: timestamppb.New(m.clock.Now())})
 	sid := s.id
 	m.mu.Unlock()
@@ -216,6 +217,7 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	s.promptTurn = false
 	fg := &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, UpdatedAt: timestamppb.New(m.clock.Now())}
 	switch {
 	case err != nil && (errors.Is(err, context.Canceled) || ctx.Err() != nil):

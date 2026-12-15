@@ -93,6 +93,10 @@ defmodule Console.Schema.DevboxInstanceInteraction do
     from(i in query, where: not is_nil(i.late_answer_pending_at) and i.late_answer_pending_at < ^before)
   end
 
+  def with_ids(query \\ __MODULE__, ids) do
+    from(i in query, where: i.id in ^ids)
+  end
+
   def ordered(query \\ __MODULE__, order \\ [desc: :inserted_at]) do
     from(i in query, order_by: ^order)
   end

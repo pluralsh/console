@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
@@ -335,8 +336,10 @@ func (m *Manager) expireAgentWorkLocked(s *session, now time.Time) {
 	if s.autonomousTurn != "" && now.Sub(m.lastActivityTreeLocked(s)) >= autonomousTurnQuiet {
 		m.log.Warn("agent-started turn reported no end; ending it", "session", s.id, "task", s.autonomousTurn)
 		s.autonomousTurn = ""
-		m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE,
-			StopReason: "end_turn", UpdatedAt: timestamppb.New(now)})
+		if !promptTurnRunning(s) {
+			m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE,
+				StopReason: "end_turn", UpdatedAt: timestamppb.New(now)})
+		}
 	}
 }
 
@@ -453,6 +456,24 @@ func (m *Manager) applyStateLocked(s *session, ch acp.Change) {
 	m.emitDeltaLocked(&devboxv1.Delta{SessionId: s.id, Op: devboxv1.DeltaOp_DELTA_OP_STATE, StateKind: ch.StateKind, PayloadJson: acp.MustJSON(p)})
 }
 
+// promptTurnRunning is whether a prompt of ours is in flight on s. That turn runs until session/prompt returns
+// (runTurn): nothing the agent says about turns it started on its own ends it sooner.
+func promptTurnRunning(s *session) bool { return s != nil && s.promptTurn }
+
+// reportedForeground is the foreground a session's row and the instance aggregate report: running while a prompt of
+// ours is in flight, whatever an agent update set meanwhile, so console can't show a running thread as finished.
+func reportedForeground(s *session, fg *devboxv1.ForegroundState) *devboxv1.ForegroundState {
+	if !promptTurnRunning(s) || fg.GetState() != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE {
+		return fg
+	}
+	out := &devboxv1.ForegroundState{}
+	if fg != nil {
+		out = proto.Clone(fg).(*devboxv1.ForegroundState)
+	}
+	out.State, out.StopReason, out.Error = devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING, "", nil
+	return out
+}
+
 // setForegroundLocked records a session's foreground state and emits a v2 state_update delta. Entering
 // requires_action or idle settles everything in flight (section 4.6a item 4).
 func (m *Manager) setForegroundLocked(s *session, fg *devboxv1.ForegroundState) {
@@ -484,6 +505,11 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 			m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING, UpdatedAt: timestamppb.New(m.clock.Now())})
 		case acp.AsyncTaskEnded(state):
 			s.autonomousTurn = ""
+			if promptTurnRunning(s) {
+				// claude-agent-acp ends the task when a prompt of ours folds into the turn: the prompt's turn goes on
+				m.markDirtyLocked(s)
+				return
+			}
 			stop := "end_turn"
 			switch state {
 			case acp.StatusFailed:

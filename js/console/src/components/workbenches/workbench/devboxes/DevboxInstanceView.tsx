@@ -32,7 +32,11 @@ import { DevboxChangesViewer } from './DevboxChangesViewer'
 import { DevboxFileViewer } from './DevboxFileViewer'
 import { DevboxInstanceSummary } from './DevboxInstanceSummary'
 import { DevboxCrashNotice } from './DevboxCrashNotice'
-import { effectiveMaxDeferral, isInstanceLive } from './devboxIdle'
+import {
+  effectiveMaxDeferral,
+  hydrationProgress,
+  isInstanceLive,
+} from './devboxIdle'
 import { DevboxInstanceHeader } from './DevboxInstanceHeader'
 import { DevboxNewSession } from './DevboxNewSession'
 import { DEVBOX_HEADER_HEIGHT } from './DevboxSessionsSidebar'
@@ -155,10 +159,13 @@ export function DevboxInstanceView({
   })
   const resuming = resumeState.loading || (!!resumeState.data && suspended)
   useStatusFallback(query, {
+    // workspace setup reports progress in bursts, and its last report is what
+    // ends the launch screen, so it's polled for too in case a delta is lost
     settling:
       resuming ||
       instance?.status === DevboxInstanceStatus.Pending ||
-      instance?.status === DevboxInstanceStatus.Provisioning,
+      instance?.status === DevboxInstanceStatus.Provisioning ||
+      (live && !!hydrationProgress(instance?.idleState)),
     live,
   })
 

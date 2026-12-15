@@ -88,6 +88,27 @@ defmodule Console.Devboxes.IngestTest do
       Ingest.heartbeat(%{instances: [%{instance_id: inst.id, idle: %{idle: false, busy_reasons: []}}]}, cluster)
       assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{idle_state: %{busy_reasons: []}}}}
     end
+
+    test "a heartbeat carrying an idle state older than the stored one doesn't take it back" do
+      inst = insert(:devbox_instance, status: :running, status_generation: 1)
+      cluster = inst.devbox.cluster
+      now = Timex.now()
+      hydrating = %{kind: :BUSY_REASON_KIND_TERMINAL_JOB, terminal_id: "workspace-hydration", detail: "Preparing worktrees 23/25"}
+
+      {:ok, _} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_RUNNING, generation: 2,
+        idle: %{idle: false, busy_reasons: [], evaluated_at: now}}, cluster)
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{}}
+
+      Ingest.heartbeat(%{instances: [%{instance_id: inst.id,
+        idle: %{idle: false, busy_reasons: [hydrating], evaluated_at: Timex.shift(now, seconds: -1)}}]}, cluster)
+      assert refetch(inst).idle_state.busy_reasons == []
+      refute_receive {:event, %PubSub.DevboxInstanceUpdated{}}
+
+      Ingest.heartbeat(%{instances: [%{instance_id: inst.id,
+        idle: %{idle: true, busy_reasons: [], evaluated_at: Timex.shift(now, seconds: 1)}}]}, cluster)
+      assert refetch(inst).idle_state.idle
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{}}
+    end
   end
 
   describe "late answers" do
@@ -118,6 +139,15 @@ defmodule Console.Devboxes.IngestTest do
       assert updated.actor_ref == "actor-1"
       assert updated.started_at
       assert_receive {:event, %PubSub.DevboxInstanceUpdated{}}
+    end
+
+    test "a report that changes no status still broadcasts the idle state it records" do
+      inst = insert(:devbox_instance, status: :snapshotting, status_generation: 1)
+
+      {:ok, _} = Ingest.report_instance_status(%{instance_id: inst.id, generation: 2,
+        idle: %{idle: false, busy_reasons: [%{kind: :BUSY_REASON_KIND_TERMINAL_JOB, terminal_id: "bg-1"}]}}, inst.devbox.cluster)
+
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{idle_state: %{busy_reasons: [%{"terminal_id" => "bg-1"}]}}}}
     end
 
     test "a running report broadcasts the busy reasons it carries" do

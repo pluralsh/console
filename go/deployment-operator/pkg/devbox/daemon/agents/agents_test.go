@@ -417,7 +417,8 @@ func TestResolvingAfterTheTurnEndedLeavesTheThreadIdle(t *testing.T) {
 
 	h.m.mu.Lock()
 	for _, in := range h.m.interactions {
-		in.session.thread.running = false
+		// the turn's end as runTurn has it: no prompt in flight, and the thread no longer running
+		in.session.thread.running, in.session.thread.session.promptTurn = false, false
 		h.m.resolveInteractionLocked(in, devboxv1.InteractionState_INTERACTION_STATE_CANCELLED, nil, nil)
 	}
 	h.m.mu.Unlock()
@@ -1356,4 +1357,49 @@ func TestPromptMessageDeltaCarriesThePromptID(t *testing.T) {
 		return
 	}
 	t.Fatal("no user message delta")
+}
+
+// Rows go out before the state recording their revisions is written. A daemon that crashed between the two restarts
+// from the older revisions, and its rows must still be newer than any console got before the crash.
+func TestRevisionsStayAheadOfEmittedRowsAcrossCrashes(t *testing.T) {
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tr := transcript.Memory()
+	shared := func(o *Options) { o.StateDir, o.Home, o.Transcript = filepath.Join(dir, "state"), home, tr }
+
+	h := newManagerWith(t, 2, devboxv1.BillingMode_BILLING_MODE_PROXY, shared)
+	s := h.create(t, "t1")
+	h.prompt(t, s, "p1", "first")
+	eventually(t, "idle", func() bool { return h.idle("t1") })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	h.m.Stop(ctx)
+	var sent uint64
+	for _, ev := range h.rec.snapshot() {
+		if ev.GetSession().GetThreadId() == "t1" {
+			sent = max(sent, ev.GetSession().GetRevision())
+		}
+	}
+
+	// the state as a crash right after the last rows went out would leave it
+	path := filepath.Join(dir, "state", "threads.json")
+	var st persistedState
+	raw, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(raw, &st) != nil {
+		t.Fatalf("reading state: %v", err)
+	}
+	st.Threads[0].Revision = 1
+	raw, _ = json.Marshal(st)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h = newManagerWith(t, 2, devboxv1.BillingMode_BILLING_MODE_PROXY, shared)
+	h.m.Flush()
+	if got := lastRow(h).GetRevision(); got <= sent {
+		t.Fatalf("the restarted daemon's row has revision %d, not past %d which console already has", got, sent)
+	}
 }

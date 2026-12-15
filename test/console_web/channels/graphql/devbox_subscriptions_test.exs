@@ -1,6 +1,7 @@
 defmodule ConsoleWeb.GraphQl.DevboxSubscriptionsTest do
   use ConsoleWeb.ChannelCase, async: false
-  alias Console.{PubSub.Consumers.Rtc, PubSub}
+  alias Console.{PubSub.Consumers.Rtc, PubSub.Consumers.DevboxRtc, PubSub}
+  alias Console.Devboxes.LiveRows
   alias Console.Schema.DevboxInstance
 
   describe "devboxInstanceStatusDelta" do
@@ -55,6 +56,56 @@ defmodule ConsoleWeb.GraphQl.DevboxSubscriptionsTest do
 
       assert_push("subscription:data", %{result: %{data: %{"devboxThreadDelta" => delta}}})
       assert delta["payload"]["id"] == thread.id
+    end
+
+    test "a thread is published as it stands now, however late its event runs" do
+      user = insert(:user)
+      inst = insert(:devbox_instance, workbench: insert(:workbench, read_bindings: [%{user_id: user.id}]))
+      thread = insert(:devbox_instance_session, instance: inst, foreground_state: :running)
+
+      {:ok, socket} = establish_socket(user)
+
+      ref = push_doc(socket, """
+        subscription Threads($id: ID!) { devboxThreadDelta(instanceId: $id) { payload { id stage } } }
+      """, variables: %{"id" => inst.id})
+      assert_reply(ref, :ok, %{subscriptionId: _})
+
+      # the turn ended and the next one started: the event of the first change runs last
+      stale = %{thread | foreground_state: :idle}
+      LiveRows.deliver(%PubSub.DevboxThreadUpdated{item: stale})
+
+      assert_push("subscription:data", %{result: %{data: %{"devboxThreadDelta" => delta}}})
+      assert delta["payload"]["stage"] == "RUNNING"
+    end
+  end
+
+  describe "LiveRows" do
+    test "the generic consumer leaves devbox rows to the ordered one" do
+      inst = insert(:devbox_instance)
+      refute Rtc.select?(%PubSub.DevboxInstanceUpdated{item: inst})
+      refute Rtc.select?(%PubSub.DevboxThreadUpdated{item: inst})
+      assert DevboxRtc.select?(%PubSub.DevboxInstanceUpdated{item: inst})
+      assert DevboxRtc.select?(%PubSub.DevboxInstanceIndexUpdated{item: inst})
+      refute DevboxRtc.select?(%PubSub.DevboxSnapshotUpdated{item: inst})
+    end
+
+    test "an instance's index delta carries its rows as they stand now" do
+      user = insert(:user)
+      inst = insert(:devbox_instance, workbench: insert(:workbench, read_bindings: [%{user_id: user.id}]))
+      thread = insert(:devbox_instance_session, instance: inst, foreground_state: :running)
+
+      {:ok, socket} = establish_socket(user)
+
+      ref = push_doc(socket, """
+        subscription Index($id: ID!) { devboxInstanceIndexDelta(instanceId: $id) { payload { threads { id stage } } } }
+      """, variables: %{"id" => inst.id})
+      assert_reply(ref, :ok, %{subscriptionId: _})
+
+      LiveRows.deliver(%PubSub.DevboxInstanceIndexUpdated{item: %DevboxInstance.IndexDelta{
+        instance_id: inst.id, sessions: [%{thread | foreground_state: :idle}]}})
+
+      assert_push("subscription:data", %{result: %{data: %{"devboxInstanceIndexDelta" => delta}}})
+      assert [%{"stage" => "RUNNING"}] = delta["payload"]["threads"]
     end
   end
 
