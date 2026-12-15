@@ -25,22 +25,36 @@ defmodule Console.SecretStore do
   def providers(), do: @providers
 
   @doc """
-  Fetches and caches the secret if the store is enabled, crashing if that fails.  No-op otherwise.
+  Fetches and caches the secret if the store is enabled, crashing if that fails.  Otherwise marks the store disabled,
+  so lookups are plain env reads exactly as before the store existed.
   """
   @spec load!(map) :: :ok
   def load!(env \\ System.get_env()), do: :persistent_term.put(@key, secrets!(config(env)))
 
   defp secrets!({mod, name, opts}), do: fetch!(mod, name, opts)
-  defp secrets!(nil), do: %{}
+  defp secrets!(nil), do: nil
 
   @doc """
-  Resolves a secret, preferring the secret store, then falling back to the env var.  Placeholders and empty strings are nil.
+  Resolves a secret.  With the store disabled this is exactly `System.get_env/1`.  With it enabled the store wins,
+  then the env var, and placeholders and empty strings are nil.
   """
   @spec get(binary) :: binary | nil
-  def get(name) do
-    with nil <- usable(Map.get(:persistent_term.get(@key, %{}), name)),
+  def get(name), do: lookup(:persistent_term.get(@key, nil), name)
+
+  defp lookup(nil, name), do: System.get_env(name)
+  defp lookup(%{} = store, name) do
+    with nil <- usable(store[name]),
       do: usable(System.get_env(name))
   end
+
+  @doc """
+  The value of a secret only if the store provided it, nil when disabled or absent from the store
+  """
+  @spec stored(binary) :: binary | nil
+  def stored(name), do: stored(:persistent_term.get(@key, nil), name)
+
+  defp stored(%{} = store, name), do: usable(store[name])
+  defp stored(nil, _), do: nil
 
   @doc """
   Like `get/1` but raises if the secret is not resolvable

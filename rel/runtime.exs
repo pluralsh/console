@@ -7,9 +7,10 @@ import Console, only: [is_set: 1]
 Console.SecretStore.load!()
 secret = &Console.SecretStore.get/1
 
-# the release cookie is read from env before the vm boots, so a store managed cookie has to be applied once it's loaded
+# the release cookie is read from env before the vm boots, so a store managed cookie has to be applied once it's loaded.
+# Only a cookie the store provided is applied, the env one is already in use.
 with true <- Node.alive?(),
-     cookie when is_binary(cookie) <- secret.("ERLANG_COOKIE") do
+     cookie when is_binary(cookie) <- Console.SecretStore.stored("ERLANG_COOKIE") do
   Node.set_cookie(String.to_atom(cookie))
 end
 

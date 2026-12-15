@@ -50,15 +50,22 @@ defmodule Console.SecretStoreTest do
       assert SecretStore.get("SS_TEST_OVERRIDE") == "from-store"
       assert SecretStore.get("SS_TEST_FALLBACK") == "from-env"
       assert SecretStore.get("PORT") == "5432"
+      assert SecretStore.stored("SS_TEST_OVERRIDE") == "from-store"
+      refute SecretStore.stored("SS_TEST_FALLBACK")
       refute SecretStore.get("SS_TEST_PLACEHOLDER")
       assert_raise ArgumentError, fn -> SecretStore.get!("SS_TEST_PLACEHOLDER") end
     end
 
-    test "it is env only when not opted in" do
+    test "it is exactly System.get_env when not opted in" do
       SecretStore.load!(%{})
       System.put_env("SS_TEST_ENV_ONLY", "v")
-      on_exit(fn -> System.delete_env("SS_TEST_ENV_ONLY") end)
+      System.put_env("SS_TEST_ENV_EMPTY", "")
+      on_exit(fn -> Enum.each(~w(SS_TEST_ENV_ONLY SS_TEST_ENV_EMPTY), &System.delete_env/1) end)
+
       assert SecretStore.get("SS_TEST_ENV_ONLY") == "v"
+      assert SecretStore.get("SS_TEST_ENV_EMPTY") == ""
+      refute SecretStore.get("SS_TEST_ENV_UNSET")
+      refute SecretStore.stored("SS_TEST_ENV_ONLY")
     end
 
     test "it crashes with a clear error if the secret can't be fetched" do
