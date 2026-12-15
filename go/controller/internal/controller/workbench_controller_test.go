@@ -270,7 +270,7 @@ var _ = Describe("Workbench Controller list updates", func() {
 		fragment := &gqlclient.WorkbenchFragment{ID: "workbench-id"}
 		notFound := errors.NewNotFound(schema.GroupResource{Resource: "workbenches"}, workbench.Name)
 		consoleClient := mocks.NewConsoleClientMock(GinkgoT())
-		consoleClient.On("UseCredentials", namespace, mock.Anything).Return("", nil)
+		consoleClient.On("ForNamespace", namespace, mock.Anything).Return(consoleClient, "", nil)
 		consoleClient.On("GetClusterByHandle", lo.ToPtr(clusterHandle)).Return(&gqlclient.ClusterFragment{ID: "cluster-id"}, nil)
 		consoleClient.On("GetAgentRuntime", mock.Anything, runtimeName, "cluster-id").Return(&gqlclient.AgentRuntimeFragment{ID: "runtime-id"}, nil)
 		consoleClient.On("GetWorkbenchTiny", mock.Anything, (*string)(nil), &workbench.Name).Return(nil, notFound).Once()
