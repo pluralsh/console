@@ -159,6 +159,19 @@ These steps move a standard install, where secrets live in `secrets.*` (and `con
 
 To roll back, set `secretStore.enabled: false` and restore the `secrets.*` values.
 
-{% callout severity="warning" %}
-Because the release cookie is read from the environment before the Erlang VM boots, a store-managed `ERLANG_COOKIE` is applied right after the secret loads. Replicas cluster with it, but `bin/console remote` shells inside a pod still use the cookie from the Kubernetes secret. Keep `secrets.erlang` set if you rely on remote shells.
+## Erlang cookie and remote shells
+
+The Erlang release reads its cookie from the environment before the VM boots, so a store-managed `ERLANG_COOKIE` is handled in two steps:
+
+1. As soon as the secret loads, the Console sets the store cookie on the running node, before it clusters with any other replica.
+2. It also writes the cookie to `/tmp/.erlang-cookie` (an `emptyDir`, readable only by the Console user). The release's `env.sh` prefers that file over `ERLANG_COOKIE`, so `bin/console remote`, `rpc` and `eval` run from `kubectl exec` use the live cookie without any extra steps:
+
+   ```sh
+   kubectl exec -it deploy/console -n plrl-console -c console -- /opt/app/bin/console remote
+   ```
+
+Set `CONSOLE_COOKIE_FILE` through `extraEnv` to write the cookie somewhere else. When the store doesn't provide `ERLANG_COOKIE`, no file is written and the cookie from the Kubernetes secret is used exactly as before.
+
+{% callout severity="info" %}
+Rotating the cookie in your secret store has the same effect as rotating `secrets.erlang`: during a rollout, pods started with the old and new cookies can't cluster with each other until every pod is replaced.
 {% /callout %}

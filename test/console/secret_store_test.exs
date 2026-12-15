@@ -85,6 +85,26 @@ defmodule Console.SecretStoreTest do
     end
   end
 
+  describe "#persist_cookie/2" do
+    test "it writes the cookie owner-only, replacing any previous one" do
+      path = Path.join(System.tmp_dir!(), "ss-cookie-#{System.unique_integer([:positive])}")
+      on_exit(fn -> File.rm(path) end)
+
+      assert SecretStore.persist_cookie("old", path) == :ok
+      assert SecretStore.persist_cookie("live-cookie", path) == :ok
+      assert File.read!(path) == "live-cookie"
+      assert File.stat!(path).mode |> Bitwise.band(0o777) == 0o600
+      assert Path.wildcard("#{path}.*") == []
+    end
+
+    test "it returns an error rather than crashing on an unwritable path" do
+      warning = ExUnit.CaptureIO.capture_io(:stderr, fn ->
+        assert {:error, :enoent} = SecretStore.persist_cookie("c", "/nonexistent-dir/cookie")
+      end)
+      assert warning =~ "could not persist the secret store erlang cookie"
+    end
+  end
+
   describe "AWS" do
     test "it derives the region from an arn" do
       assert AWS.region("arn:aws:secretsmanager:eu-west-1:123:secret:console", %{}) == {:ok, "eu-west-1"}

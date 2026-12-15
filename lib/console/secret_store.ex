@@ -57,6 +57,27 @@ defmodule Console.SecretStore do
   defp stored(nil, _), do: nil
 
   @doc """
+  Writes a store provided erlang cookie to `CONSOLE_COOKIE_FILE` (default `/tmp/.erlang-cookie`, an emptyDir in the
+  chart), owner-only, where `rel/env.sh` picks it up as `RELEASE_COOKIE` for `bin/console remote`/`rpc`/`eval`.  It's
+  written atomically so a concurrent shell never reads a partial cookie.  Failing to write only warns, since the node
+  itself already has the cookie.
+  """
+  @spec persist_cookie(binary, binary) :: :ok | {:error, term}
+  def persist_cookie(cookie, path \\ System.get_env("CONSOLE_COOKIE_FILE", "/tmp/.erlang-cookie")) do
+    tmp = "#{path}.#{System.unique_integer([:positive])}"
+    with :ok <- File.write(tmp, cookie),
+         :ok <- File.chmod(tmp, 0o600),
+         :ok <- File.rename(tmp, path) do
+      :ok
+    else
+      {:error, reason} = err ->
+        File.rm(tmp)
+        IO.warn("could not persist the secret store erlang cookie to #{path}: #{:file.format_error(reason)}, bin/console remote will need ERLANG_COOKIE")
+        err
+    end
+  end
+
+  @doc """
   Like `get/1` but raises if the secret is not resolvable
   """
   @spec get!(binary) :: binary
