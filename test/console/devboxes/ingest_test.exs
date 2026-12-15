@@ -778,6 +778,43 @@ defmodule Console.Devboxes.IngestTest do
       assert_receive {:event, %PubSub.DevboxInstanceDeltaCreated{item: %{op: :pull_request}}}
     end
 
+    test "it claims a record the scm webhook created first, keeping its flow" do
+      insert(:scm_connection, default: true)
+      inst = insert(:devbox_instance)
+      thread = insert(:devbox_instance_session, instance: inst)
+      flow = insert(:flow)
+      url = "https://github.com/pluralsh/console/pull/3"
+
+      # the webhook for a pr whose body links a flow lands before the dispatcher call returns
+      expect(Console.Deployments.Pr.Dispatcher, :pr, fn _, _, _, _, _, _, _ ->
+        {:ok, webhook} = Console.Deployments.Git.upsert_pull_request(%{flow_id: flow.id, title: "a pr", status: :open}, url)
+        refute webhook.devbox_instance_id
+        {:ok, %{url: url, title: "a pr"}}
+      end)
+
+      {:ok, pr} = Ingest.devbox_pull_request(%{
+        attributes: %{
+          repository: "https://github.com/pluralsh/console.git",
+          title: "a pr",
+          body: "Plural Flow: console",
+          base_branch: "main",
+          head_branch: "devbox/branch"
+        },
+        tool_call_id: "tc-2"
+      }, inst.id, thread.id, inst.devbox.cluster)
+
+      assert pr.url == url
+      assert pr.flow_id == flow.id
+      assert pr.source == :mcp
+      assert pr.devbox_id == inst.devbox_id
+      assert pr.devbox_instance_id == inst.id
+      assert pr.devbox_instance_session_id == thread.id
+      assert pr.metadata["tool_call_id"] == "tc-2"
+      assert Console.Repo.aggregate(Console.Schema.PullRequest, :count) == 1
+      assert {:ok, [%{url: ^url}]} = Ingest.list_devbox_pull_requests(inst.id, nil, inst.devbox.cluster)
+      assert_receive {:event, %PubSub.DevboxInstanceDeltaCreated{item: %{op: :pull_request}}}
+    end
+
     test "it enforces the repository allowlist" do
       inst = insert(:devbox_instance, devbox: insert(:devbox, allowed_repositories: ["https://github.com/pluralsh/other"]))
 

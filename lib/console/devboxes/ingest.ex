@@ -860,8 +860,7 @@ defmodule Console.Devboxes.Ingest do
          conn = %{conn | commit_shas: commit_shas(pr[:commit_shas])},
          {:ok, pr_info} <- Dispatcher.pr(conn, title, pr[:body] || "", to_http(conn, repo), base, head,
                                          draft: !!pr[:draft], labels: pr[:labels] || []) do
-      %PullRequest{fresh: true}
-      |> PullRequest.changeset(
+      attrs =
         pr_info
         |> Map.merge(attribution(inst, thread))
         |> Map.merge(drop_nils(%{labels: blank_list(pr[:labels]), difficulty: difficulty(pr[:difficulty])}))
@@ -869,14 +868,36 @@ defmodule Console.Devboxes.Ingest do
           source: extra[:source],
           metadata: drop_nils(Map.merge(extra[:metadata] || %{}, %{related_urls: pr[:related_urls]}))
         })
-      )
+
+      %PullRequest{fresh: true}
+      |> PullRequest.changeset(attrs)
       |> Repo.insert()
-      |> notify_pr()
+      |> adopt_pr(attrs)
     else
       nil -> {:error, "no scm connection found for this repository"}
       err -> err
     end
   end
+
+  # the scm webhook for a just opened pr (eg one whose body links a flow) or the egress observer can record it before
+  # the dispatcher call returns, so a url conflict claims that record for the devbox instead of failing
+  defp adopt_pr({:ok, %PullRequest{}} = res, _), do: notify_pr(res)
+  defp adopt_pr({:error, %Ecto.Changeset{errors: errors}} = err, %{url: url} = attrs) do
+    with {_, opts} <- Keyword.get(errors, :url),
+         :unique <- opts[:constraint],
+         %PullRequest{} = existing <- Repo.get_by(PullRequest, url: url) do
+      existing
+      |> PullRequest.changeset(Map.put(attrs, :metadata, Map.merge(existing.metadata || %{}, stringify_keys(attrs[:metadata]))))
+      |> Repo.update()
+      |> publish_pr_delta()
+    else
+      _ -> err
+    end
+  end
+  defp adopt_pr(err, _), do: err
+
+  defp stringify_keys(%{} = map), do: Map.new(map, fn {k, v} -> {to_string(k), v} end)
+  defp stringify_keys(_), do: %{}
 
   defp commit_shas(shas) when is_list(shas),
     do: Map.new(Enum.filter(shas, & &1[:branch] && &1[:sha]), & {&1.branch, &1.sha})
@@ -954,8 +975,13 @@ defmodule Console.Devboxes.Ingest do
   defp observed_title(%{number: n, repository: repo}) when is_integer(n) and n > 0, do: "#{repo || "pull request"} ##{n}"
   defp observed_title(%{url: url}), do: url
 
-  defp notify_pr({:ok, %PullRequest{} = pr}) do
+  defp notify_pr({:ok, %PullRequest{} = pr} = res) do
     handle_notify(PubSub.PullRequestCreated, pr)
+    publish_pr_delta(res)
+  end
+  defp notify_pr(pass), do: pass
+
+  defp publish_pr_delta({:ok, %PullRequest{} = pr}) do
     publish_delta(%{
       instance_id: pr.devbox_instance_id,
       thread_id: pr.devbox_instance_session_id,
@@ -964,7 +990,7 @@ defmodule Console.Devboxes.Ingest do
     }, nil, self())
     {:ok, pr}
   end
-  defp notify_pr(pass), do: pass
+  defp publish_pr_delta(pass), do: pass
 
   @doc """
   Checks an instance belongs to a cluster (cached, an instance's box never changes).
