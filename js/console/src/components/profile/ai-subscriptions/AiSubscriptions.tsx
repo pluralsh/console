@@ -52,11 +52,13 @@ import {
 const breadcrumbs = [...PROFILE_BREADCRUMBS, { label: 'ai subscriptions' }]
 
 const PROVIDER_AGENT: Record<AgentCredentialProvider, string> = {
+  [AgentCredentialProvider.Agy]: 'Antigravity CLI',
   [AgentCredentialProvider.Claude]: 'Claude Code',
   [AgentCredentialProvider.Codex]: 'Codex',
 }
 
 const KIND_LABELS: Record<AgentCredentialKind, string> = {
+  [AgentCredentialKind.GeminiApiKey]: 'API key',
   [AgentCredentialKind.ClaudeOauthToken]: 'setup token',
   [AgentCredentialKind.CodexChatgptAuth]: 'ChatGPT login',
   [AgentCredentialKind.CodexAccessToken]: 'access token',
@@ -77,14 +79,16 @@ export function AiSubscriptionsView({ api }: { api: AgentCredentialsApi }) {
       gap="large"
     >
       <CaptionP $color="text-light">
-        Link your own Claude or ChatGPT plan to run devbox agents on it instead
-        of the Plural AI proxy. Credentials are only used for instances you
-        start, in workbenches that allow personal subscriptions, and
-        subscription traffic skips the AI proxy's audit and budgets.
+        Link a Gemini API key or your own Claude or ChatGPT plan to run devbox
+        agents on it instead of the Plural AI proxy. Credentials are only used
+        for instances you start, in workbenches that allow personal
+        subscriptions, and subscription traffic skips the AI proxy's audit and
+        budgets.
       </CaptionP>
       <LinkedCredentials api={api} />
       <LinkClaude api={api} />
       <LinkChatGpt api={api} />
+      <LinkGeminiKey api={api} />
     </Flex>
   )
 }
@@ -143,24 +147,26 @@ function LinkedCredentials({ api }: { api: AgentCredentialsApi }) {
                 gap="medium"
                 align="center"
               >
-                <Switch
-                  checked={!!c.defaultBilling}
-                  disabled={busy === c.id}
-                  onChange={(enabled) => {
-                    setBusy(c.id)
-                    api
-                      .setDefaultBilling(c.provider, enabled)
-                      .catch((e) =>
-                        popToast({
-                          content: (e as Error).message,
-                          severity: 'danger',
-                        })
-                      )
-                      .then(() => setBusy(null))
-                  }}
-                >
-                  Default for new instances
-                </Switch>
+                {c.provider !== AgentCredentialProvider.Agy && (
+                  <Switch
+                    checked={!!c.defaultBilling}
+                    disabled={busy === c.id}
+                    onChange={(enabled) => {
+                      setBusy(c.id)
+                      api
+                        .setDefaultBilling(c.provider, enabled)
+                        .catch((e) =>
+                          popToast({
+                            content: (e as Error).message,
+                            severity: 'danger',
+                          })
+                        )
+                        .then(() => setBusy(null))
+                    }}
+                  >
+                    Default for new instances
+                  </Switch>
+                )}
                 <Chip
                   size="small"
                   severity={
@@ -196,9 +202,11 @@ function LinkedCredentials({ api }: { api: AgentCredentialsApi }) {
         title="Remove credential"
         error={removeError ?? undefined}
         text={
-          removing?.provider === AgentCredentialProvider.Claude
-            ? 'Plural stops using this token, but it stays valid at Anthropic until it expires. Treat it like a password.'
-            : 'Plural stops using this login. Running instances on it fail auth until you relink or switch them to the AI proxy.'
+          removing?.provider === AgentCredentialProvider.Agy
+            ? 'Antigravity instances using this key will lose access. Removing it here leaves the key active at Google.'
+            : removing?.provider === AgentCredentialProvider.Claude
+              ? 'Plural stops using this token, but it stays valid at Anthropic until it expires. Treat it like a password.'
+              : 'Plural stops using this login. Running instances on it fail auth until you relink or switch them to the AI proxy.'
         }
         submit={() => {
           if (!removing) return
@@ -259,6 +267,42 @@ function LinkFormFrame({
     </Flex>
   )
   return bare ? body : <Card css={{ padding: 24 }}>{body}</Card>
+}
+
+function LinkGeminiKey({ api }: LinkFormProps) {
+  const [key, setKey] = useState('')
+  const { link, saving, error } = useLink(api)
+  return (
+    <LinkFormFrame title="Link Gemini API key">
+      <CaptionP $color="text-light">
+        Use a Google AI Studio key restricted to the Gemini API. Choose this key
+        when starting a devbox to bill Antigravity directly to your Google
+        project. Linking another key replaces this one for active instances.
+      </CaptionP>
+      <FormField label="Gemini API key">
+        <InputRevealer
+          inputProps={{ autoComplete: 'off', spellCheck: false }}
+          placeholder="Google AI Studio API key"
+          value={key}
+          onChange={(e) => setKey(e.currentTarget.value.trim())}
+        />
+      </FormField>
+      {error && <CaptionP $color="text-danger">{error}</CaptionP>}
+      <Button
+        small
+        css={{ alignSelf: 'flex-start' }}
+        disabled={!/^[A-Za-z0-9_.-]{20,256}$/.test(key)}
+        loading={saving}
+        onClick={() =>
+          link({ kind: AgentCredentialKind.GeminiApiKey, secret: key }, () =>
+            setKey('')
+          )
+        }
+      >
+        Link Gemini key
+      </Button>
+    </LinkFormFrame>
+  )
 }
 
 export function LinkClaude({ api, onLinked, bare }: LinkFormProps) {

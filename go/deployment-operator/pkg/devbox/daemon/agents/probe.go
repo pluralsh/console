@@ -71,15 +71,23 @@ func probeOne(ctx context.Context, opts ProbeOptions, spec *devboxv1.AgentProbeS
 
 	ctx, cancel := context.WithTimeout(ctx, ProbeTimeout)
 	defer cancel()
+	endpoints := opts.Endpoints
+	launch := &devboxv1.AgentLaunch{Agent: spec.GetType(), Billing: devboxv1.BillingMode_BILLING_MODE_PROXY, AcpV2: spec.GetAcpV2()}
+	policy := &devboxv1.AutonomyPolicy{Default: devboxv1.Autonomy_AUTONOMY_MANUAL, Max: devboxv1.Autonomy_AUTONOMY_FULL}
+	if spec.GetType() == devboxv1.AgentType_AGENT_TYPE_AGY {
+		// Golden images have no installation model catalog. Negotiate ACP offline without a turn.
+		endpoints = &devboxv1.HarnessEndpoints{AiProxyUrl: "http://127.0.0.1:1"}
+		launch.ProxyModels = &devboxv1.ProxyModels{Models: []string{"vertex/gemini-3.5-flash"}}
+		policy.Default = devboxv1.Autonomy_AUTONOMY_FULL
+	}
 	pm := New(Options{
 		Home: dir, Launcher: opts.Launcher, Supervisor: opts.Supervisor, Log: opts.Log,
-		Endpoints: func() *devboxv1.HarnessEndpoints { return opts.Endpoints },
+		Endpoints: func() *devboxv1.HarnessEndpoints { return endpoints },
 	})
 	defer pm.Stop(context.Background())
-	launch := &devboxv1.AgentLaunch{Agent: spec.GetType(), Billing: devboxv1.BillingMode_BILLING_MODE_PROXY, AcpV2: spec.GetAcpV2()}
 	pm.Configure("probe", spec.GetType(), "", nil, []*devboxv1.AgentLaunch{launch}, 1)
 	// The catalog lists every level the agent supports; console narrows it to each runner's cap.
-	pm.SetAutonomy(&devboxv1.AutonomyPolicy{Default: devboxv1.Autonomy_AUTONOMY_MANUAL, Max: devboxv1.Autonomy_AUTONOMY_FULL})
+	pm.SetAutonomy(policy)
 	pm.probe = true
 	row, err := pm.CreateThread(ctx, &devboxv1.CreateThreadRequest{ThreadId: "probe", Agent: spec.GetType(), Cwd: dir})
 	if err != nil {
@@ -112,6 +120,11 @@ func probeOne(ctx context.Context, opts ProbeOptions, spec *devboxv1.AgentProbeS
 		}
 		entry.ModelSwitchable = true
 		entry.ModelConfigOptionId = o.GetId()
+		if spec.GetType() == devboxv1.AgentType_AGENT_TYPE_AGY {
+			// The probe model is a fixture. Console supplies the actual catalog at launch.
+			o.CurrentValue, o.Options = "", nil
+			break
+		}
 		entry.CurrentModel = o.GetCurrentValue()
 		entry.Models = o.GetOptions()
 		break

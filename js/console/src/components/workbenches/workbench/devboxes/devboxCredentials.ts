@@ -57,6 +57,7 @@ export const AGENT_PROVIDER: Partial<
 }
 
 export const PROVIDER_PLAN: Record<AgentCredentialProvider, string> = {
+  [AgentCredentialProvider.Agy]: 'Gemini API key',
   [AgentCredentialProvider.Claude]: 'Claude plan',
   [AgentCredentialProvider.Codex]: 'ChatGPT plan',
 }
@@ -107,6 +108,10 @@ export function useSwitchBilling() {
       agent: DevboxAgentType,
       billing: DevboxBilling = 'proxy'
     ) => {
+      if (agent === DevboxAgentType.Agy || billing === 'api_key')
+        throw new Error(
+          'Choose Antigravity billing when starting a new devbox.'
+        )
       await mutation({
         variables: {
           instanceId,
@@ -219,6 +224,11 @@ export function billingBadgeLabel(
   billing: Pick<DevboxAgentBillingFragment, 'agent' | 'billing'>,
   ownerName?: Nullable<string>
 ) {
+  if (billing.agent === DevboxAgentType.Agy) {
+    if (billing.billing === DevboxBillingMode.ApiKey) return 'Gemini API key'
+    if (billing.billing === DevboxBillingMode.Subscription)
+      return 'Personal Google account'
+  }
   const provider = billing.agent && AGENT_PROVIDER[billing.agent]
   if (billing.billing !== DevboxBillingMode.Subscription || !provider)
     return null
@@ -227,8 +237,10 @@ export function billingBadgeLabel(
 
 // agentConnections[].billing is a string ("proxy" or "subscription")
 export const toBillingMode = (billing: Nullable<string>) =>
-  billing?.toLowerCase().startsWith('subscription')
-    ? DevboxBillingMode.Subscription
-    : billing
-      ? DevboxBillingMode.Proxy
-      : null
+  billing?.toLowerCase() === 'api_key'
+    ? DevboxBillingMode.ApiKey
+    : billing?.toLowerCase().startsWith('subscription')
+      ? DevboxBillingMode.Subscription
+      : billing
+        ? DevboxBillingMode.Proxy
+        : null

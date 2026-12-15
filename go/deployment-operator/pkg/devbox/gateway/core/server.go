@@ -83,6 +83,11 @@ func (g *Gateway) SnapshotInstance(_ context.Context, req *devboxv1.SnapshotInst
 	if inst == nil {
 		return nil, errNotFound(req.GetInstanceId())
 	}
+	for _, launch := range inst.request().GetAgents() {
+		if launch.GetAgent() == devboxv1.AgentType_AGENT_TYPE_AGY && (launch.GetBilling() == devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION || launch.GetBilling() == devboxv1.BillingMode_BILLING_MODE_API_KEY) {
+			return nil, status.Error(codes.FailedPrecondition, "personal Antigravity instances cannot be snapshotted")
+		}
+	}
 	if req.GetSnapshotId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "snapshot_id is required")
 	}
@@ -121,6 +126,9 @@ func (g *Gateway) DeleteSnapshot(ctx context.Context, req *devboxv1.DeleteSnapsh
 }
 
 func (g *Gateway) SetAgentBilling(ctx context.Context, req *devboxv1.SetAgentBillingRequest) (*devboxv1.SetAgentBillingResponse, error) {
+	if req.GetAgent().GetAgent() == devboxv1.AgentType_AGENT_TYPE_AGY {
+		return nil, status.Error(codes.FailedPrecondition, "choose Antigravity billing when creating the instance")
+	}
 	inst := g.get(req.GetInstanceId())
 	if inst == nil {
 		return nil, errNotFound(req.GetInstanceId())

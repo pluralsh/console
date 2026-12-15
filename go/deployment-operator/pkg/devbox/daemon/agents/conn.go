@@ -169,8 +169,24 @@ func (m *Manager) launchForLocked(t devboxv1.AgentType) *devboxv1.AgentLaunch {
 func (m *Manager) connection(ctx context.Context, t devboxv1.AgentType) (*agentConn, error) {
 	for {
 		m.mu.Lock()
+		// Recheck on every use, including import, resume and queued turns after a policy change.
+		if t == devboxv1.AgentType_AGENT_TYPE_AGY {
+			if err := m.checkAutonomyLocked(t); err != nil {
+				m.mu.Unlock()
+				return nil, err
+			}
+		}
 		if c, ok := m.conns[t]; ok && c.alive() {
 			m.mu.Unlock()
+			// A terminal logout can invalidate an otherwise live ACP process.
+			if t == devboxv1.AgentType_AGENT_TYPE_AGY {
+				if err := checkAgyLogin(ctx, c.spec); err != nil {
+					if ctx.Err() == nil {
+						c.stop(0)
+					}
+					return nil, err
+				}
+			}
 			return c, nil
 		}
 		if wait, ok := m.starting[t]; ok {
@@ -200,6 +216,11 @@ func (m *Manager) connection(ctx context.Context, t devboxv1.AgentType) (*agentC
 			m.mu.Unlock()
 			return nil, err
 		}
+		if t == devboxv1.AgentType_AGENT_TYPE_AGY && !m.agyCurrentLocked(c) {
+			m.mu.Unlock()
+			c.stop(0)
+			return nil, derr.InvalidAgentOrModel("Antigravity configuration changed during startup")
+		}
 		if old := m.conns[t]; old != nil && old != c {
 			m.detachSessionsLocked(t)
 		}
@@ -220,6 +241,9 @@ func (m *Manager) startConn(ctx context.Context, launch *devboxv1.AgentLaunch, b
 	spec, err := m.opts.Launcher.Spec(launch, m.opts.Endpoints(), bootModel)
 	if err != nil {
 		return nil, derr.InvalidAgentOrModel(err.Error())
+	}
+	if err := checkAgyLogin(ctx, spec); err != nil {
+		return nil, err
 	}
 	c := &agentConn{m: m, agent: launch.GetAgent(), spec: spec, launch: launch, state: "starting"}
 	cmd := exec.Command(spec.Path, spec.Args...)
@@ -282,7 +306,11 @@ func (m *Manager) startConn(ctx context.Context, launch *devboxv1.AgentLaunch, b
 		opts = append(opts, acp.TranscriptTool(spec.TranscriptTool))
 	}
 	c.norm = acp.NewNormalizer(c.caps.protocolVersion, spec.Lineage, opts...)
-	if id := spec.AuthMethodID; id != "" && hasAuthMethod(c.caps.authMethods, id) {
+	if id := spec.AuthMethodID; id != "" {
+		if !hasAuthMethod(c.caps.authMethods, id) {
+			c.stop(time.Second)
+			return nil, agentFailure(errors.New("agent does not support the selected authentication method"), "authenticate")
+		}
 		if _, err := c.call(ictx, acp.MethodAuthenticate, map[string]any{"methodId": id}); err != nil {
 			c.stop(time.Second)
 			return nil, agentFailure(err, "authenticate")
@@ -297,6 +325,20 @@ func (m *Manager) startConn(ctx context.Context, launch *devboxv1.AgentLaunch, b
 	m.log.Info("agent connected", "agent", harness.AgentName(c.agent), "protocol", c.caps.protocolVersion,
 		"adapter", c.caps.agentName, "adapterVersion", c.caps.agentVersion, "billing", spec.Billing.String())
 	return c, nil
+}
+
+func checkAgyLogin(ctx context.Context, spec *harness.Spec) error {
+	if spec.Agent == devboxv1.AgentType_AGENT_TYPE_AGY && spec.Billing == devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION {
+		// Check the native cache without opening a browser, logging account details or accepting ADC.
+		checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		check := exec.CommandContext(checkCtx, spec.Path, "login", "--status")
+		check.Env, check.Dir = spec.Env, spec.Dir
+		if err := check.Run(); err != nil {
+			return agentFailure(errors.New("Google login required: run agy-devbox-login in the devbox terminal, then retry"), "authenticate")
+		}
+	}
+	return nil
 }
 
 func hasAuthMethod(methods []acp.Object, id string) bool {

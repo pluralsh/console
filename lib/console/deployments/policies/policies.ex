@@ -137,7 +137,17 @@ defmodule Console.Deployments.Policies do
   def can?(user, %DevboxInstance{} = inst, action) when action in ~w(create pr prompt keep_awake)a,
     do: can?(user, inst, :read)
   def can?(%User{id: id}, %DevboxInstance{user_id: id}, :cancel), do: :pass
-  def can?(user, %DevboxInstance{} = inst, :cancel), do: can?(user, inst, :write)
+  def can?(%User{roles: %{admin: true}}, %DevboxInstance{}, :cancel), do: :pass
+  def can?(user, %DevboxInstance{} = inst, :cancel) do
+    # Workbench writers can stop a private box without opening it.
+    can?(user, Repo.preload(inst, :workbench).workbench, :write)
+  end
+  def can?(%User{roles: %{admin: true}} = user, %DevboxInstance{} = inst, _) do
+    with :ok <- Console.Devboxes.Billing.check_personal_access(inst, user), do: :pass
+  end
+  def can?(%User{roles: %{admin: true}} = user, %type{} = resource, action)
+      when type in [DevboxInstanceSession, DevboxInstanceInteraction],
+      do: can?(user, Repo.preload(resource, :instance).instance, action)
   def can?(user, %DevboxSnapshot{} = snap, :create), do: can?(user, snap, :read)
   def can?(%User{id: id}, %DevboxSnapshot{user_id: id}, :delete), do: :pass
   def can?(user, %DevboxInstanceSession{} = thread, action) when action in ~w(create prompt)a,

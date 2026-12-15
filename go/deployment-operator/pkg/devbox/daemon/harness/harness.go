@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -89,7 +90,7 @@ func ParseAgent(s string) (devboxv1.AgentType, bool) {
 // AllAgents lists the supported harnesses.
 var AllAgents = []devboxv1.AgentType{
 	devboxv1.AgentType_AGENT_TYPE_CLAUDE, devboxv1.AgentType_AGENT_TYPE_CODEX, devboxv1.AgentType_AGENT_TYPE_OPENCODE,
-	devboxv1.AgentType_AGENT_TYPE_GEMINI, devboxv1.AgentType_AGENT_TYPE_PI,
+	devboxv1.AgentType_AGENT_TYPE_GEMINI, devboxv1.AgentType_AGENT_TYPE_PI, devboxv1.AgentType_AGENT_TYPE_AGY,
 }
 
 type agentDefaults struct {
@@ -118,6 +119,7 @@ var defaults = map[devboxv1.AgentType]agentDefaults{
 	devboxv1.AgentType_AGENT_TYPE_CODEX:    {command: "codex-acp", binary: "codex", proxyProvider: "openai", lineage: acp.NoLineage{}, v2: true, nativeSubagents: true},
 	devboxv1.AgentType_AGENT_TYPE_OPENCODE: {command: "opencode", args: []string{"acp"}, binary: "opencode", proxyProvider: "openai", lineage: acp.NoLineage{}},
 	devboxv1.AgentType_AGENT_TYPE_GEMINI:   {command: "gemini", args: []string{"--experimental-acp"}, binary: "gemini", modelArg: "--model", proxyProvider: "vertex", lineage: acp.NoLineage{}},
+	devboxv1.AgentType_AGENT_TYPE_AGY:      {command: "agy", args: []string{"acp", "--disable-telemetry"}, binary: "agy", proxyProvider: "vertex", lineage: acp.NoLineage{}},
 	devboxv1.AgentType_AGENT_TYPE_PI:       {command: "pi-acp", binary: "pi", proxyProvider: "openai", lineage: acp.NoLineage{}, transcriptTool: piSubagentTool},
 }
 
@@ -186,15 +188,14 @@ func (c *Config) CodexHome() string { return filepath.Join(c.Home, ".codex") }
 // CodexAuthDir is the tmpfs CODEX_HOME holding auth.json for subscription billing.
 func (c *Config) CodexAuthDir() string { return filepath.Join(c.AgentAuthDir, "codex") }
 
-// Present reports whether the agent's ACP command is on PATH.
+// Present resolves the ACP command or returns its configured name and false.
 func (c *Config) Present(t devboxv1.AgentType) (string, bool) {
 	path, _ := c.command(t)
-	if filepath.IsAbs(path) {
-		_, err := os.Stat(path)
-		return path, err == nil
-	}
 	p, err := exec.LookPath(path)
-	return p, err == nil
+	if err != nil {
+		return path, false
+	}
+	return p, true
 }
 
 // AdapterVersion is the pinned adapter version from image.json, if known.
@@ -281,7 +282,7 @@ func ModelIDs(t devboxv1.AgentType, model string) []string {
 		if strings.Contains(model, "/") && !strings.HasPrefix(model, "plural/") {
 			add("plural/" + model)
 		}
-	case devboxv1.AgentType_AGENT_TYPE_GEMINI:
+	case devboxv1.AgentType_AGENT_TYPE_GEMINI, devboxv1.AgentType_AGENT_TYPE_AGY:
 		add(strings.TrimPrefix(model, defaults[t].proxyProvider+"/"))
 	}
 	return ids
@@ -353,6 +354,56 @@ func (c *Config) Spec(launch *devboxv1.AgentLaunch, endpoints *devboxv1.HarnessE
 			spec.Args = append(spec.Args, "--hostname", "127.0.0.1", "--port", strconv.Itoa(port))
 			spec.OpenCodeServer = srv
 		}
+	case devboxv1.AgentType_AGENT_TYPE_AGY:
+		// Inherited credentials or gateway overrides must never change who pays for a turn.
+		env = slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+			return strings.HasPrefix(kv, "AGY_") || strings.HasPrefix(kv, "GEMINI_")
+		})
+		// Keep the devbox's OIDC identity (GOOGLE_APPLICATION_CREDENTIALS) available to tools.
+		env = unsetEnv(env, "GOOGLE_API_KEY", "GOOGLE_GEMINI_BASE_URL", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_VERTEX_BASE_URL")
+		if !slices.Contains(spec.Args, "--disable-telemetry") {
+			spec.Args = append(spec.Args, "--disable-telemetry")
+		}
+		set("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+		switch billing {
+		case devboxv1.BillingMode_BILLING_MODE_PROXY:
+			models, err := agyModels(aiProxy, proxyModels, bootModel)
+			if err != nil {
+				return nil, err
+			}
+			set("AGY_LLM_GATEWAY_URL", aiProxy+"/gemini", "AGY_LLM_GATEWAY_API_KEY", PlaceholderKey, "AGY_LLM_GATEWAY_MODELS", models)
+		case devboxv1.BillingMode_BILLING_MODE_API_KEY, devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION:
+			if launch.GetAllowCollaborators() || len(launch.GetProxyModels().GetModels()) == 0 {
+				return nil, errors.New("personal Antigravity requires an owner-only devbox and explicit models")
+			}
+			for _, id := range launch.GetProxyModels().GetModels() {
+				if !agyModelID.MatchString(id) {
+					return nil, errors.New("personal Antigravity requires native Gemini model IDs")
+				}
+			}
+			if !AgyAllowsModel(launch, bootModel) && bootModel != "" {
+				return nil, errors.New("Antigravity default model is outside the runner's allowed models")
+			}
+			if subscription {
+				if launch.GetCredentialKind() != "agy_oauth" || launch.GetCredentialId() != "" || !filepath.IsAbs(c.AgentAuthDir) {
+					return nil, errors.New("Antigravity requires a private Google sign-in directory")
+				}
+				// Match agy-devbox-login. Keep native OAuth state away from the persisted workspace.
+				home := filepath.Join(c.AgentAuthDir, "agy")
+				env = unsetEnv(env, "DBUS_SESSION_BUS_ADDRESS", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_QUOTA_PROJECT", "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE")
+				set("GIT_CONFIG_GLOBAL", filepath.Join(c.Home, ".gitconfig"))
+				set("HOME", home, "XDG_CONFIG_HOME", filepath.Join(home, ".config"), "XDG_DATA_HOME", filepath.Join(home, ".local", "share"), "XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+			} else {
+				if launch.GetCredentialKind() != "gemini_api_key" || launch.GetCredentialId() == "" {
+					return nil, errors.New("link a Gemini API key before starting Antigravity")
+				}
+				// ACP sends this placeholder as x-goog-api-key. Egress replaces it only on Google's API host.
+				spec.AuthMethodID = "gemini-api-key"
+				set("GEMINI_API_KEY", PlaceholderKey, "GOOGLE_GEMINI_BASE_URL", "https://generativelanguage.googleapis.com")
+			}
+		default:
+			return nil, errors.New("unsupported Antigravity billing mode")
+		}
 	case devboxv1.AgentType_AGENT_TYPE_GEMINI:
 		set("GEMINI_CLI_TRUST_WORKSPACE", "true", "GEMINI_SANDBOX", "false")
 		if aiProxy != "" {
@@ -379,6 +430,45 @@ func (c *Config) Spec(launch *devboxv1.AgentLaunch, endpoints *devboxv1.HarnessE
 	}
 	spec.Env = env
 	return spec, nil
+}
+
+var agyModelID = regexp.MustCompile(`^gemini-[a-zA-Z0-9._-]+$`)
+
+// AgyAllowsModel checks the IDs for the selected billing source. Only proxy IDs carry a Vertex prefix.
+func AgyAllowsModel(launch *devboxv1.AgentLaunch, model string) bool {
+	switch launch.GetBilling() {
+	case devboxv1.BillingMode_BILLING_MODE_UNSPECIFIED, devboxv1.BillingMode_BILLING_MODE_PROXY:
+		model = ProxyModel(devboxv1.AgentType_AGENT_TYPE_AGY, model)
+	}
+	return slices.Contains(launch.GetProxyModels().GetModels(), model)
+}
+
+// agyModels supplies an explicit gateway catalog. Without one agy discovers its own models,
+// including a separate model for background work. The first entry is its default.
+func agyModels(proxy string, catalog *devboxv1.ProxyModels, boot string) (string, error) {
+	if proxy == "" || len(catalog.GetModels()) == 0 {
+		return "", errors.New("configure the AI proxy and allow at least one Vertex Gemini model for Antigravity CLI")
+	}
+	preferred := strings.TrimPrefix(boot, "vertex/")
+	if preferred == "" {
+		preferred = strings.TrimPrefix(catalog.GetDefaultModel(), "vertex/")
+	}
+	models := make([]string, 0, len(catalog.GetModels()))
+	for _, id := range catalog.GetModels() {
+		model, ok := strings.CutPrefix(id, "vertex/")
+		if !ok || !agyModelID.MatchString(model) {
+			return "", errors.New("Antigravity CLI needs Vertex Gemini model IDs")
+		}
+		models = append(models, model)
+	}
+	if preferred != "" {
+		i := slices.Index(models, preferred)
+		if i < 0 {
+			return "", errors.New("Antigravity CLI default model is outside the allowed proxy models")
+		}
+		models[0], models[i] = models[i], models[0]
+	}
+	return strings.Join(models, ","), nil
 }
 
 // claudeSpec sets Claude Code's environment and syncs its model list.

@@ -206,7 +206,7 @@ export type AgentBindingAttributes = {
   userEmail?: InputMaybe<Scalars['String']['input']>;
 };
 
-/** A linked coding agent subscription.  The secret is write-only and never returned. */
+/** A linked coding agent subscription or API key. The secret is write-only. */
 export type AgentCredential = {
   __typename?: 'AgentCredential';
   defaultBilling?: Maybe<Scalars['Boolean']['output']>;
@@ -230,21 +230,23 @@ export type AgentCredential = {
 export type AgentCredentialAttributes = {
   /** bill new instances' agents of this provider to it by default */
   defaultBilling?: InputMaybe<Scalars['Boolean']['input']>;
-  /** when the access token expires, for expiry warnings */
+  /** when to warn about expiration and stop delivering a Gemini API key */
   expiresAt?: InputMaybe<Scalars['DateTime']['input']>;
   kind: AgentCredentialKind;
   label?: InputMaybe<Scalars['String']['input']>;
-  /** the setup-token, auth.json contents or access token, write-only */
+  /** the setup token, auth.json contents, access token or Gemini API key, write-only */
   secret: Scalars['String']['input'];
 };
 
 export enum AgentCredentialKind {
   ClaudeOauthToken = 'CLAUDE_OAUTH_TOKEN',
   CodexAccessToken = 'CODEX_ACCESS_TOKEN',
-  CodexChatgptAuth = 'CODEX_CHATGPT_AUTH'
+  CodexChatgptAuth = 'CODEX_CHATGPT_AUTH',
+  GeminiApiKey = 'GEMINI_API_KEY'
 }
 
 export enum AgentCredentialProvider {
+  Agy = 'AGY',
   Claude = 'CLAUDE',
   Codex = 'CODEX'
 }
@@ -4875,13 +4877,14 @@ export type DevboxAgentConnection = {
   adapterName?: Maybe<Scalars['String']['output']>;
   adapterVersion?: Maybe<Scalars['String']['output']>;
   agent?: Maybe<DevboxAgentType>;
-  /** proxy or subscription */
+  /** proxy, subscription or api_key */
   billing?: Maybe<Scalars['String']['output']>;
   capabilities?: Maybe<Scalars['Map']['output']>;
   protocolVersion?: Maybe<Scalars['Int']['output']>;
 };
 
 export enum DevboxAgentType {
+  Agy = 'AGY',
   Claude = 'CLAUDE',
   Codex = 'CODEX',
   Gemini = 'GEMINI',
@@ -4953,9 +4956,11 @@ export type DevboxAutonomyPolicy = {
 };
 
 export enum DevboxBillingMode {
+  /** billed directly to the owner's Gemini API key */
+  ApiKey = 'API_KEY',
   /** billed through the Plural AI proxy against the workbench budget */
   Proxy = 'PROXY',
-  /** billed to the instance owner's linked subscription */
+  /** billed to the instance owner's personal account */
   Subscription = 'SUBSCRIPTION'
 }
 
@@ -11975,7 +11980,7 @@ export type RootMutationType = {
   /** refresh the source repo of this stack, and potentially create a fresh run for this pr */
   kickStackPullRequest?: Maybe<StackRun>;
   leaveDevboxInstance?: Maybe<DevboxInstance>;
-  /** Links (or relinks) your coding agent subscription, verifying it once with the vendor */
+  /** Verifies and saves your coding agent subscription or API key */
   linkAgentCredential?: Maybe<AgentCredential>;
   loginLink?: Maybe<User>;
   logout?: Maybe<User>;
@@ -14100,7 +14105,7 @@ export type RootQueryType = {
   accessToken?: Maybe<AccessToken>;
   accessTokens?: Maybe<AccessTokenConnection>;
   account?: Maybe<Account>;
-  /** Your linked coding agent subscriptions */
+  /** Your linked coding agent subscriptions and API keys */
   agentCredentials?: Maybe<Array<Maybe<AgentCredential>>>;
   agentRun?: Maybe<AgentRun>;
   agentRunRepositories?: Maybe<AgentRunRepositoryConnection>;

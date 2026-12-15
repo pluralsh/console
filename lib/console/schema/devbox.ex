@@ -4,7 +4,7 @@ defmodule Console.Schema.Devbox do
   alias Console.Deployments.Pr.Git
 
   defenum Status, pending: 0, ready: 1, degraded: 2, failed: 3
-  defenum AgentType, claude: 0, codex: 1, opencode: 2, gemini: 3, pi: 4
+  defenum AgentType, claude: 0, codex: 1, opencode: 2, gemini: 3, pi: 4, agy: 5
   defenum ProbeStatus, pending: 0, ok: 1, failed: 2, missing: 3
   defenum CloudProvider, aws: 0, gcp: 1, azure: 2
   defenum Autonomy, manual: 0, auto: 1, full: 2

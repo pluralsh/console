@@ -59,13 +59,19 @@ export function DevboxNewSession({
   simulateSend?: (text: string) => void
 }) {
   const box = instance.devbox
-  const agents = agentsOf(box)
+  const agyMode = instanceBilling(instance, DevboxAgentType.Agy)
+  const agents = agentsOf(box, agyMode)
   // the model and autonomy reset with the agent, as both are per agent
   const [picks, setPicks] = useState<{
     agent: Nullable<DevboxAgentType>
     model?: Nullable<string>
     autonomy?: Nullable<string>
-  }>(() => ({ agent: instance.agent ?? defaultAgentOf(box)?.type ?? null }))
+  }>(() => ({
+    agent:
+      agents.find((a) => a.type === instance.agent)?.type ??
+      defaultAgentOf(box, agyMode)?.type ??
+      null,
+  }))
   const { agent } = picks
   useEffect(() => onAgentChange?.(agent), [agent, onAgentChange])
   const agentEntry = findAgent(box, agent)
@@ -194,6 +200,13 @@ export function DevboxNewSession({
               }
               onCancelQueued={sendingQueued ? undefined : cancelQueued}
             />
+          )}
+          {agent === DevboxAgentType.Agy && billing === 'subscription' && (
+            <CaptionP $color="text-light">
+              Sign in with your personal Google account by running{' '}
+              <code>agy-devbox-login</code> in the devbox terminal before your
+              first prompt.
+            </CaptionP>
           )}
           <DevboxComposer
             key={composerKey}

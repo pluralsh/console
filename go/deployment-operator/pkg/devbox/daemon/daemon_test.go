@@ -560,3 +560,13 @@ func TestSecretEnvStaysInMemory(t *testing.T) {
 		t.Fatalf("API_KEY after reinitialize = %q, want rotated", got)
 	}
 }
+
+func TestAntigravityProbeDefault(t *testing.T) {
+	img := &harness.ImageInfo{Agents: map[string]harness.ImageAgent{"agy": {}, "claude": {}}}
+	for _, def := range []string{"", "agy"} {
+		specs := ImageProbeSpecs(img, def)
+		if len(specs) != 2 || specs[0].GetIsDefault() != (def == "agy") || specs[1].GetIsDefault() != (def == "") {
+			t.Fatalf("default %q: %v", def, specs)
+		}
+	}
+}

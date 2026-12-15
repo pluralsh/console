@@ -7,7 +7,7 @@
 // Instance credentials (sections 4.8, 4.9 and 4.11).
 //
 // Console is the source of truth and mints everything (Ingest.GetInstanceCredentials). The gateway caches it:
-//   * scm, ai-proxy, console and claude-oauth are injected by atenet-egress through the gateway's Plural
+//   * scm, ai-proxy, console, claude-oauth and gemini-api-key are injected by atenet-egress through the gateway's Plural
 //     credential provider (ate-secret://plural.sh/instances/<id>/<kind>) and never enter the sandbox;
 //   * oidc and codex must live in the sandbox; the daemon fetches them from the gateway's SandboxCredentials
 //     service through egress (actor-JWT auth), and the gateway may push refreshed Codex bundles with
@@ -48,6 +48,8 @@ const (
 	CredentialKind_CREDENTIAL_KIND_CLAUDE_OAUTH CredentialKind = 5
 	// The owner's Codex auth.json bundle or Enterprise access token, delivered to the sandbox's tmpfs.
 	CredentialKind_CREDENTIAL_KIND_CODEX CredentialKind = 6
+	// The owner's direct Gemini API key, injected only for generativelanguage.googleapis.com.
+	CredentialKind_CREDENTIAL_KIND_GEMINI_API_KEY CredentialKind = 7
 )
 
 // Enum value maps for CredentialKind.
@@ -60,15 +62,17 @@ var (
 		4: "CREDENTIAL_KIND_OIDC",
 		5: "CREDENTIAL_KIND_CLAUDE_OAUTH",
 		6: "CREDENTIAL_KIND_CODEX",
+		7: "CREDENTIAL_KIND_GEMINI_API_KEY",
 	}
 	CredentialKind_value = map[string]int32{
-		"CREDENTIAL_KIND_UNSPECIFIED":  0,
-		"CREDENTIAL_KIND_SCM":          1,
-		"CREDENTIAL_KIND_AI_PROXY":     2,
-		"CREDENTIAL_KIND_CONSOLE":      3,
-		"CREDENTIAL_KIND_OIDC":         4,
-		"CREDENTIAL_KIND_CLAUDE_OAUTH": 5,
-		"CREDENTIAL_KIND_CODEX":        6,
+		"CREDENTIAL_KIND_UNSPECIFIED":    0,
+		"CREDENTIAL_KIND_SCM":            1,
+		"CREDENTIAL_KIND_AI_PROXY":       2,
+		"CREDENTIAL_KIND_CONSOLE":        3,
+		"CREDENTIAL_KIND_OIDC":           4,
+		"CREDENTIAL_KIND_CLAUDE_OAUTH":   5,
+		"CREDENTIAL_KIND_CODEX":          6,
+		"CREDENTIAL_KIND_GEMINI_API_KEY": 7,
 	}
 )
 
@@ -938,7 +942,7 @@ const file_devbox_v1_credentials_proto_rawDesc = "" +
 	"\frefreshed_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\vrefreshedAt\"n\n" +
 	"\x19UpdateCodexBundleResponse\x12\x18\n" +
 	"\aapplied\x18\x01 \x01(\bR\aapplied\x127\n" +
-	"\acurrent\x18\x02 \x01(\v2\x1d.devbox.v1.InstanceCredentialR\acurrent*\xdc\x01\n" +
+	"\acurrent\x18\x02 \x01(\v2\x1d.devbox.v1.InstanceCredentialR\acurrent*\x80\x02\n" +
 	"\x0eCredentialKind\x12\x1f\n" +
 	"\x1bCREDENTIAL_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13CREDENTIAL_KIND_SCM\x10\x01\x12\x1c\n" +
@@ -946,7 +950,8 @@ const file_devbox_v1_credentials_proto_rawDesc = "" +
 	"\x17CREDENTIAL_KIND_CONSOLE\x10\x03\x12\x18\n" +
 	"\x14CREDENTIAL_KIND_OIDC\x10\x04\x12 \n" +
 	"\x1cCREDENTIAL_KIND_CLAUDE_OAUTH\x10\x05\x12\x19\n" +
-	"\x15CREDENTIAL_KIND_CODEX\x10\x06*\x8c\x01\n" +
+	"\x15CREDENTIAL_KIND_CODEX\x10\x06\x12\"\n" +
+	"\x1eCREDENTIAL_KIND_GEMINI_API_KEY\x10\a*\x8c\x01\n" +
 	"\x13CodexCredentialMode\x12%\n" +
 	"!CODEX_CREDENTIAL_MODE_UNSPECIFIED\x10\x00\x12&\n" +
 	"\"CODEX_CREDENTIAL_MODE_CHATGPT_AUTH\x10\x01\x12&\n" +

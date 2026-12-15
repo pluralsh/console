@@ -411,3 +411,26 @@ func TestAuthzRefusesGraphQLPullRequestMutations(t *testing.T) {
 		t.Fatalf("unexpected mode override %+v", out[0].GetModeOverride())
 	}
 }
+
+func TestAntigravityDirectModelPolicy(t *testing.T) {
+	info := testInstance()
+	info.AgentBilling = map[string]string{"AGENT_TYPE_AGY": "BILLING_MODE_API_KEY"}
+	info.GeminiModels = []string{"gemini-3.1-pro", "gemini-4-neon"}
+	f := newAuthzFixture(t, info)
+	for _, tc := range []struct {
+		method, path string
+		status       int
+	}{
+		{"POST", "/v1beta/models/gemini-3.1-pro-preview:streamGenerateContent?alt=sse", 0},
+		{"POST", "/v1beta/models/gemini-4-neon:streamGenerateContent", 0},
+		{"POST", "/v1beta/models/gemini-3.1-flash-lite:streamGenerateContent", 403},
+		{"POST", "/v1beta/models/gemini-4-carbon:streamGenerateContent", 403},
+		{"GET", "/v1beta/models/gemini-4-neon:streamGenerateContent", 403},
+		{"POST", "/v1beta/files", 403},
+	} {
+		out := f.process(t, requestHeaders(devboxWorker, tc.method, geminiAPIHost, tc.path))
+		if got, _ := verdict(out[0]); got != tc.status {
+			t.Errorf("%s %s: got %d, want %d", tc.method, tc.path, got, tc.status)
+		}
+	}
+}

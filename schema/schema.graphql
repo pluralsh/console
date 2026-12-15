@@ -896,7 +896,7 @@ type RootQueryType {
     includeDiff: Boolean
   ): [DevboxRepositoryChanges]
 
-  "Your linked coding agent subscriptions"
+  "Your linked coding agent subscriptions and API keys"
   agentCredentials: [AgentCredential]
 
   devbox(id: ID, name: String, clusterId: ID): Devbox
@@ -2040,7 +2040,7 @@ type RootMutationType {
   "Switches one agent of your instance between the AI proxy and your subscription"
   setDevboxAgentBilling(instanceId: ID!, attributes: DevboxAgentBillingAttributes!): DevboxInstance
 
-  "Links (or relinks) your coding agent subscription, verifying it once with the vendor"
+  "Verifies and saves your coding agent subscription or API key"
   linkAgentCredential(attributes: AgentCredentialAttributes!): AgentCredential
 
   deleteAgentCredential(id: ID!): AgentCredential
@@ -2308,6 +2308,7 @@ enum DevboxAgentType {
   OPENCODE
   GEMINI
   PI
+  AGY
 }
 
 enum DevboxProbeStatus {
@@ -2393,12 +2394,14 @@ enum DevboxAutonomy {
 enum AgentCredentialProvider {
   CLAUDE
   CODEX
+  AGY
 }
 
 enum AgentCredentialKind {
   CLAUDE_OAUTH_TOKEN
   CODEX_CHATGPT_AUTH
   CODEX_ACCESS_TOKEN
+  GEMINI_API_KEY
 }
 
 enum AgentCredentialStatus {
@@ -2411,8 +2414,11 @@ enum DevboxBillingMode {
   "billed through the Plural AI proxy against the workbench budget"
   PROXY
 
-  "billed to the instance owner's linked subscription"
+  "billed to the instance owner's personal account"
   SUBSCRIPTION
+
+  "billed directly to the owner's Gemini API key"
+  API_KEY
 }
 
 enum DevboxThreadStage {
@@ -2768,12 +2774,12 @@ input DevboxAgentBillingAttributes {
 input AgentCredentialAttributes {
   kind: AgentCredentialKind!
 
-  "the setup-token, auth.json contents or access token, write-only"
+  "the setup token, auth.json contents, access token or Gemini API key, write-only"
   secret: String!
 
   label: String
 
-  "when the access token expires, for expiry warnings"
+  "when to warn about expiration and stop delivering a Gemini API key"
   expiresAt: DateTime
 
   "bill new instances' agents of this provider to it by default"
@@ -3175,7 +3181,7 @@ type DevboxAgentConnection {
 
   capabilities: Map
 
-  "proxy or subscription"
+  "proxy, subscription or api_key"
   billing: String
 }
 
@@ -3299,7 +3305,7 @@ type DevboxFileChange {
   diffTruncated: Boolean
 }
 
-"A linked coding agent subscription.  The secret is write-only and never returned."
+"A linked coding agent subscription or API key. The secret is write-only."
 type AgentCredential {
   id: ID!
   provider: AgentCredentialProvider!

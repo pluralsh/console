@@ -7,6 +7,49 @@ defmodule Console.Devboxes.AgentCredentialsTest do
 
   @claude "sk-ant-oat01-" <> String.duplicate("x", 48)
 
+  test "Antigravity only delivers the owner's selected key, including rotation and unlink" do
+    owner = insert(:user)
+    wb = insert(:workbench, configuration: %Workbench.Configuration{devbox: %Workbench.Configuration.Devbox{allow_subscription_credentials: true}})
+    box = %Console.Schema.Devbox{agents: [%Console.Schema.Devbox.Agent{type: :agy, probe_status: :ok, allowed_models: ["gemini-a"]}],
+                                autonomy: %Console.Schema.Devbox.AutonomyPolicy{default: :full, max: :full}}
+    direct = %{agent: :agy, billing: :api_key}
+    assert {:error, _} = Billing.resolve(box, wb, owner, [direct])
+    assert {:ok, %{"agy" => %{"credential_kind" => "agy_oauth", "credential_id" => nil}}} =
+      Billing.resolve(box, wb, owner, [%{agent: :agy, billing: :subscription}])
+    {:ok, _} = AgentCredentials.link(%{kind: :gemini_api_key, secret: String.duplicate("a", 36)}, owner)
+    assert {:error, _} = Billing.resolve(box, %Workbench{}, owner, [direct])
+    assert {:error, _} = Billing.resolve(box, wb, owner, [Map.put(direct, :allow_collaborators, true)])
+    assert {:ok, billing} = Billing.resolve(box, wb, owner, [direct])
+    inst = insert(:devbox_instance, workbench: wb, user: owner, agent_billing: billing)
+    assert {:error, _} = AgentCredentials.deliver(%{inst | user_id: insert(:user).id}, :gemini_api_key)
+    assert {:error, _} = AgentCredentials.deliver(inst, :claude_oauth)
+    assert {:ok, [%{version: 1}]} = AgentCredentials.deliver(inst, :gemini_api_key)
+    rotated = String.duplicate("b", 36)
+    {:ok, cred} = AgentCredentials.link(%{kind: :gemini_api_key, secret: rotated}, owner)
+    assert {:ok, [%{token: ^rotated, version: 2}]} = AgentCredentials.deliver(inst, :gemini_api_key)
+    {:ok, _} = AgentCredentials.delete(cred.id, owner)
+    assert {:error, _} = AgentCredentials.deliver(inst, :gemini_api_key)
+  end
+
+  test "direct delivery rechecks key expiry and workbench permission on an existing instance" do
+    owner = insert(:user)
+    wb = insert(:workbench, configuration: %Workbench.Configuration{
+      devbox: %Workbench.Configuration.Devbox{allow_subscription_credentials: true}
+    })
+    cred = insert(:agent_credential, user: owner, provider: :agy, kind: :gemini_api_key, secret: String.duplicate("x", 36))
+    billing = %{"agy" => %{"billing" => "api_key", "credential_kind" => "gemini_api_key", "credential_id" => cred.id}}
+    inst = insert(:devbox_instance, workbench: wb, user: owner, agent_billing: billing)
+    assert {:ok, [_]} = AgentCredentials.deliver(inst, :gemini_api_key)
+
+    expired = cred |> change(expires_at: DateTime.add(DateTime.utc_now(), -60)) |> Repo.update!()
+    assert {:error, _} = AgentCredentials.deliver(inst, :gemini_api_key)
+    expired |> change(expires_at: nil) |> Repo.update!()
+    assert {:ok, [_]} = AgentCredentials.deliver(inst, :gemini_api_key)
+
+    wb |> change() |> put_embed(:configuration, %{devbox: %{allow_subscription_credentials: false}}) |> Repo.update!()
+    assert {:error, _} = AgentCredentials.deliver(inst, :gemini_api_key)
+  end
+
   describe "link/2" do
     test "it validates shape, verifies once and stores metadata" do
       user = insert(:user)

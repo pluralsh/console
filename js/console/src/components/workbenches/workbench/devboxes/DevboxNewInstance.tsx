@@ -11,6 +11,7 @@ import { Confirm } from 'components/utils/Confirm'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { Body1P, CaptionP, Title2H1 } from 'components/utils/typography/Text'
 import {
+  AgentCredentialKind,
   DevboxAgentType,
   DevboxInstanceFragment,
   DevboxSnapshotFidelity,
@@ -38,6 +39,7 @@ import {
   AGENT_PROVIDER,
   AI_SUBSCRIPTIONS_ABS_PATH,
   PROVIDER_PLAN,
+  isUsableCredential,
   personalPlans,
   useAgentCredentials,
   useWorkbenchAllowsSubscriptions,
@@ -45,6 +47,8 @@ import {
 import { devboxSizing } from './devboxSizing'
 import {
   agentLabel,
+  DevboxBilling,
+  findAgent,
   defaultStartValues,
   toInstanceAttributes,
   validateStartValues,
@@ -61,6 +65,10 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
   const preview = isLaunchPreview(params)
   const [previewing, setPreviewing] = useState(false)
   // the "use my personal subscriptions" switch, once the owner flips it; until then it follows their default plans
+  const [agyChoice, setAgyChoice] = useState<{
+    boxId: string
+    mode: DevboxBilling
+  }>()
   const [usePlansChoice, setUsePlans] = useState<Nullable<boolean>>(null)
 
   const { data, loading, error } = useWorkbenchDevboxesQuery({
@@ -133,24 +141,42 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
     allowsSubscriptions &&
     !!plans.covered.length &&
     (usePlansChoice ?? plans.defaultOn)
+  const agy = findAgent(box, DevboxAgentType.Agy)
+  const personalAgy =
+    allowsSubscriptions &&
+    !snapshotId &&
+    !!agy?.subscriptionModels?.some(isNonNullable)
+  const hasKey = credentials.credentials.some(
+    (c) => c.kind === AgentCredentialKind.GeminiApiKey && isUsableCredential(c)
+  )
+  const agyMode =
+    personalAgy && agyChoice?.boxId === box?.id
+      ? (agyChoice?.mode ?? 'proxy')
+      : 'proxy'
   const values = {
     ...defaultStartValues(
       box,
       data?.workbench?.configuration?.coding?.repositories,
       // explicit either way: with no entry the server falls back to the plan marked default, so switching it off
       // has to say proxy
-      Object.fromEntries(
-        allowsSubscriptions
-          ? plans.covered.map((a) => [
-              a,
-              usePlans ? ('subscription' as const) : ('proxy' as const),
-            ])
-          : []
-      )
+      {
+        ...Object.fromEntries(
+          allowsSubscriptions
+            ? plans.covered.map((a) => [
+                a,
+                usePlans ? ('subscription' as const) : ('proxy' as const),
+              ])
+            : []
+        ),
+        ...(personalAgy ? { [DevboxAgentType.Agy]: agyMode } : {}),
+      }
     ),
     snapshotId: snapshot?.id,
   }
-  const invalid = Object.values(validateStartValues(values, box)).find(Boolean)
+  const invalid =
+    agyMode === 'api_key' && !hasKey
+      ? 'Link a Gemini API key before starting.'
+      : Object.values(validateStartValues(values, box)).find(Boolean)
 
   const start = () => {
     if (preview) return setPreviewing(true)
@@ -289,6 +315,53 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
                 </Button>
               )}
             </Flex>
+          </FormField>
+        )}
+        {personalAgy && box && (
+          <FormField label="Antigravity billing">
+            <Select
+              label="Antigravity billing"
+              selectedKey={agyMode}
+              onSelectionChange={(key) =>
+                setAgyChoice({ boxId: box.id, mode: key as DevboxBilling })
+              }
+            >
+              <ListBoxItem
+                key="proxy"
+                label="Plural AI proxy"
+              />
+              <ListBoxItem
+                key="subscription"
+                label="Personal Google account"
+              />
+              <ListBoxItem
+                key="api_key"
+                label="Gemini API key"
+              />
+            </Select>
+            {agyMode !== 'proxy' && (
+              <CaptionP $color="text-light">
+                Only you can use this instance. Snapshots are disabled. Personal
+                usage bypasses the workbench budget.
+                {agyMode === 'subscription' ? (
+                  <>
+                    {' '}
+                    After launch, run <code>agy-devbox-login</code> in the
+                    devbox terminal before sending a prompt.
+                  </>
+                ) : (
+                  !hasKey && (
+                    <>
+                      {' '}
+                      <Link to={AI_SUBSCRIPTIONS_ABS_PATH}>
+                        Link a Gemini API key
+                      </Link>{' '}
+                      before starting.
+                    </>
+                  )
+                )}
+              </CaptionP>
+            )}
           </FormField>
         )}
         {allowsSubscriptions &&

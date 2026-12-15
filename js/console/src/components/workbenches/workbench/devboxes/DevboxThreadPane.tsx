@@ -14,6 +14,7 @@ import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { CaptionP } from 'components/utils/typography/Text'
 import {
+  DevboxAgentType,
   DevboxContentBlockType,
   DevboxEntityFragment,
   DevboxEntityType,
@@ -92,6 +93,7 @@ import {
 import {
   agentLabel,
   findAgent,
+  instanceBilling,
   isProxyBilled,
   proxyModelOf,
 } from './devboxStartForm'
@@ -241,7 +243,10 @@ export function DevboxThreadPane({
   }, [entities.length, position, scrolledTo, session?.loaded])
 
   const agent = findAgent(instance.devbox, thread.agent)
-  const proxyBilled = isProxyBilled(instance, thread.agent)
+  const agy = thread.agent === DevboxAgentType.Agy
+  const proxyBilled = agy
+    ? instanceBilling(instance, thread.agent) === 'proxy'
+    : isProxyBilled(instance, thread.agent)
   const proxyModelIds = agent?.models?.filter(isNonNullable).map((m) => m.id)
   const switchToProxy = useSwitchBilling()
   const { popToast } = useSimpleToast()
@@ -424,6 +429,7 @@ export function DevboxThreadPane({
         </ScrollSC>
       </DevboxFileOpenContext>
       <ThreadErrorBanner
+        lastEntity={entities.at(-1)}
         thread={thread}
         instance={instance}
       />
@@ -458,8 +464,16 @@ export function DevboxThreadPane({
               configOptions={thread.configOptions}
               autonomyPolicy={instance.devbox?.autonomy}
               proxyBilled={proxyBilled}
-              proxyModels={proxyBilled ? proxyModelIds : null}
-              switchModels={proxyBilled ? null : proxyModelIds}
+              proxyModels={
+                proxyBilled
+                  ? proxyModelIds
+                  : agy
+                    ? agent?.subscriptionModels
+                        ?.filter(isNonNullable)
+                        .map((m) => m.id)
+                    : null
+              }
+              switchModels={proxyBilled || agy ? null : proxyModelIds}
               onSwitchModel={(configId, value) =>
                 setSwitchingModel({ configId, value })
               }
@@ -607,16 +621,23 @@ function SubagentCard({
 }
 
 export function ThreadErrorBanner({
+  lastEntity,
   thread,
   instance,
 }: {
+  lastEntity?: DevboxEntityFragment
   thread: DevboxThreadFragment
   instance: DevboxInstanceFragment
 }) {
   const { popToast } = useSimpleToast()
   const switchToProxy = useSwitchBilling()
   const [switching, setSwitching] = useState(false)
-  const info = describeThreadError(thread)
+  const info = describeThreadError(
+    thread.agent === DevboxAgentType.Agy
+      ? { ...thread, billing: instanceBilling(instance, thread.agent) }
+      : thread,
+    lastEntity
+  )
   if (!info) return null
   return (
     <Callout

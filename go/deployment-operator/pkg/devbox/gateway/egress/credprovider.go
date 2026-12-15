@@ -43,7 +43,7 @@ func parseSecretURI(uri string) (secretRef, error) {
 		ref.host = canonicalSCMHost(parts[3])
 	}
 	switch ref.kind {
-	case KindSCM, KindAIProxy, KindConsole, KindClaudeOAuth:
+	case KindSCM, KindAIProxy, KindConsole, KindClaudeOAuth, KindGeminiAPIKey:
 	default:
 		return secretRef{}, fmt.Errorf("URI %q: unsupported credential kind %q", uri, ref.kind)
 	}
@@ -127,6 +127,10 @@ func authorizeCredential(info *InstanceInfo, ref secretRef) (credKey, error) {
 			return key, fmt.Errorf("instance %s has no SCM connection for %q", info.InstanceID, ref.host)
 		}
 		key.selector = host
+	case KindGeminiAPIKey:
+		if !billsTo(info.AgentBilling, "agy", "api_key") {
+			return key, fmt.Errorf("instance %s does not use a direct Gemini API key", info.InstanceID)
+		}
 	case KindClaudeOAuth:
 		if !subscriptionBilling(info.AgentBilling, "claude") {
 			return key, fmt.Errorf("instance %s doesn't bill Claude through a subscription", info.InstanceID)

@@ -191,6 +191,10 @@ defmodule Console.Devboxes do
     |> add_operation(:access, fn %{devbox: devbox} -> allow(devbox, user, :create) end)
     |> add_operation(:capacity, fn %{devbox: devbox} -> check_capacity(devbox) end)
     |> add_operation(:billing, fn %{devbox: devbox, workbench: wb} -> Billing.resolve(devbox, wb, user, attrs[:agent_billing]) end)
+    |> add_operation(:snapshot_billing, fn
+      %{snapshot: nil} -> {:ok, nil}
+      %{billing: billing} -> Billing.snapshot_allowed(%DevboxInstance{agent_billing: billing})
+    end)
     |> add_operation(:catalog, fn %{devbox: devbox, billing: billing} -> resolve_catalog(devbox, attrs, billing) end)
     |> add_operation(:repositories, fn %{devbox: devbox, workbench: wb} ->
       resolve_repositories(devbox, wb, attrs[:repositories])
@@ -300,13 +304,27 @@ defmodule Console.Devboxes do
          billing = Billing.for_agent(%DevboxInstance{agent_billing: agent_billing}, agent.type).billing,
          {:ok, model} <- resolve_model(agent, attrs[:model], billing),
          {:ok, opts} <- resolve_config_options(agent.config_options, attrs[:config_options]),
-         {:ok, opts} <- check_autonomy(devbox, opts) do
+         {:ok, opts} <- check_agent_options(devbox, agent.type, opts, agent.config_options, billing) do
       {:ok, %{agent: agent.type, model: model, config_options: opts}}
     else
       nil -> {:error, "agent #{attrs[:agent] || "default"} is not offered by devbox #{devbox.name}"}
       err -> err
     end
   end
+
+  @doc "Checks that the runner can start or import a session with this agent."
+  @spec check_agent(Devbox.t, Devbox.Agent.t) :: :ok | error
+  def check_agent(devbox, agent, billing \\ :proxy)
+  def check_agent(devbox, %Devbox.Agent{type: :agy} = agent, billing) do
+    cond do
+      agent.probe_status != :ok -> {:error, "Antigravity CLI has not passed the runner probe"}
+      Devbox.autonomy(devbox) != %{default: :full, max: :full} -> {:error, "Antigravity CLI requires a runner with full autonomy by default"}
+      billing != :proxy && offered_models(agent, billing) == [] -> {:error, "list the allowed Gemini models on the Antigravity runner"}
+      offered_models(agent, billing) == [] -> {:error, "allow a Vertex Gemini proxy model for Antigravity CLI"}
+      true -> :ok
+    end
+  end
+  def check_agent(_, _, _), do: :ok
 
   defp resolve_model(agent, nil, billing), do: {:ok, default_model(agent, billing)}
   defp resolve_model(%Devbox.Agent{model_switchable: false} = agent, model, billing) do
@@ -327,20 +345,55 @@ defmodule Console.Devboxes do
   The models offered for a box's agent under a billing mode.  On the AI proxy these are the proxy's models (see
   `ProxyModels.narrow/3`); on a subscription, the probed catalog narrowed by the runner's allowlist.
   """
-  @spec offered_models(Devbox.Agent.t, :proxy | :subscription) :: [binary]
+  @spec offered_models(Devbox.Agent.t, :proxy | :subscription | :api_key) :: [binary]
   def offered_models(agent, billing \\ :proxy)
+  # Personal catalogs use native ACP IDs. A Vertex route can name a different
+  # model even after removing its prefix, so require an explicit native ID.
+  def offered_models(%Devbox.Agent{type: :agy} = agent, mode) when mode in [:subscription, :api_key] do
+    (agent.allowed_models || [])
+    |> Enum.filter(&Regex.match?(~r/\Agemini-[a-zA-Z0-9._-]+\z/, &1))
+    # ACP configOptions has a separate thought_level. Legacy modelId values
+    # combining the model and effort are rejected by session/set_config_option.
+    |> Enum.reject(&String.ends_with?(&1, ~w(-low -medium -high -xhigh)))
+    |> Enum.uniq()
+    |> Enum.sort_by(&(&1 != agent.default_model))
+  end
+  def offered_models(_, :api_key), do: []
   def offered_models(%Devbox.Agent{} = agent, :subscription), do: Devbox.Agent.offered_models(agent)
   def offered_models(%Devbox.Agent{} = agent, _),
     do: ProxyModels.narrow(agent, Devbox.Agent.offered_models(agent), ProxyModels.for_agent(agent.type))
 
   @doc "The model preselected for a box's agent, kept within `offered_models/2`"
-  @spec default_model(Devbox.Agent.t, :proxy | :subscription) :: binary | nil
+  @spec default_model(Devbox.Agent.t, :proxy | :subscription | :api_key) :: binary | nil
   def default_model(%Devbox.Agent{} = agent, billing \\ :proxy) do
     case {Devbox.Agent.default_model(agent), offered_models(agent, billing)} do
+      {_, []} when agent.type == :agy -> nil
       {m, []} -> m
       {m, offered} -> if m in offered, do: m, else: hd(offered)
     end
   end
+
+  @doc "Validates the selected options against the current runner policy, including options from an older session."
+  @spec check_agent_options(Devbox.t, atom, map, [map] | nil) :: {:ok, map} | error
+  def check_agent_options(devbox, agent, opts, catalog, billing \\ :proxy)
+  def check_agent_options(devbox, :agy, opts, catalog, billing) do
+    with %Devbox.Agent{} = agent <- Devbox.agent(devbox, :agy),
+         :ok <- check_agent(devbox, agent, billing) do
+      model_ids = for %{category: "model", config_id: id} <- catalog || [], do: id
+      selected = Map.take(opts, ["model" | model_ids])
+      models = offered_models(agent, billing)
+      cond do
+        Map.get(opts, "autonomy", "full") != "full" -> {:error, "Antigravity CLI requires full autonomy"}
+        Enum.any?(selected, fn {_, m} -> m not in models && "vertex/#{m}" not in models end) ->
+          {:error, "select an allowed Antigravity model"}
+        true -> {:ok, opts}
+      end
+    else
+      nil -> {:error, "Antigravity CLI is not offered by this devbox"}
+      err -> err
+    end
+  end
+  def check_agent_options(devbox, _, opts, _, _), do: check_autonomy(devbox, opts)
 
   @doc """
   Rejects an `autonomy` config option value above the box's cap. The probed catalog lists every level an agent
@@ -654,6 +707,7 @@ defmodule Console.Devboxes do
   def create_snapshot(attrs, instance_id, %User{id: user_id} = user) do
     start_transaction()
     |> add_operation(:instance, fn _ -> ensure_status(get_instance!(instance_id), [:running, :suspended]) end)
+    |> add_operation(:snapshot_billing, fn %{instance: inst} -> Billing.snapshot_allowed(inst) end)
     |> add_operation(:snapshot, fn %{instance: inst} ->
       %DevboxSnapshot{
         workbench_id: inst.workbench_id,

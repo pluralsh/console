@@ -175,7 +175,7 @@ defmodule Console.Devboxes.Credentials do
 
   @doc """
   Mints the credentials the gateway's credential provider asked for (`Ingest.GetInstanceCredentials`).  Selectors
-  are maps with a `kind` (`:scm`, `:ai_proxy`, `:console`, `:oidc`, `:claude_oauth` or `:codex`) and, for scm, an
+  are maps with a `kind` (`:scm`, `:ai_proxy`, `:console`, `:oidc`, `:claude_oauth`, `:codex` or `:gemini_api_key`) and, for scm, an
   optional `host`, for oidc an optional cloud `identity` name.
   """
   @spec instance_credentials(DevboxInstance.t, [map]) :: {:ok, [credential]} | Console.error
@@ -233,7 +233,7 @@ defmodule Console.Devboxes.Credentials do
     end
   end
 
-  defp credentials(inst, %{kind: kind}) when kind in ~w(claude_oauth codex)a,
+  defp credentials(inst, %{kind: kind}) when kind in ~w(claude_oauth codex gemini_api_key)a,
     do: AgentCredentials.deliver(inst, kind)
 
   defp credentials(_, %{kind: kind}), do: Error.unsupported("#{kind} credentials are not supported for devboxes yet")

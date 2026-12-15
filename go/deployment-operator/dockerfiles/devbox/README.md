@@ -5,7 +5,7 @@ Dockerfiles for the devbox sandbox and gateway images (DBX-49). All builds use
 
 | Image | Dockerfile | Contents |
 |---|---|---|
-| `ghcr.io/pluralsh/devbox-minimal` | `minimal.Dockerfile` | `devbox-daemon` (PID 1), every harness and ACP adapter, Node, Chromium, Xvfb, voxl, Playwright MCP, shell tools, `mise` |
+| `ghcr.io/pluralsh/devbox-minimal` | `minimal.Dockerfile` | `devbox-daemon` (PID 1), the default harnesses and ACP adapters, Node, Chromium, Xvfb, voxl, Playwright MCP, shell tools, `mise` |
 | `ghcr.io/pluralsh/devbox-fat` | `fat.Dockerfile` | `devbox-minimal` plus language toolchains, DevOps tools, cloud CLIs, the Bitbucket CLI `bkt` (`gh` and `glab` come from `devbox-minimal`) Docker Engine (with buildx and compose) and kind, which run only on microVM runners whose Agent Substrate allows privileged actors; `docker` starts `dockerd` on first use, under a supervisor that restarts it and never runs a second one; its sockets live on tmpfs, since the root filesystem's snapshots drop sockets |
 | `ghcr.io/pluralsh/devbox-gateway` | `gateway.Dockerfile` | `devbox-gateway` on distroless |
 | `ghcr.io/pluralsh/devbox-voxl` | `voxl.Dockerfile` | a statically linked `voxl` at `/voxl` (amd64, arm64), which `devbox-minimal` copies |
@@ -14,6 +14,9 @@ Dockerfiles for the devbox sandbox and gateway images (DBX-49). All builds use
 voxl's version, from master (or a pull request that introduces a new version);
 bump `VOXL_IMAGE` in `minimal.Dockerfile` with `VOXL_VERSION`. Its build context
 is `dockerfiles/devbox`.
+
+Both `devbox-minimal` and `devbox-fat` support [Antigravity CLI](examples/README.md#antigravity-cli).
+The daemon installs it during golden boot only for runners that declare `agy`.
 
 Published by `.github/workflows/deployment-operator-cd-devbox.yaml` on
 `go/deployment-operator/v*` tags, with `X.Y.Z` and `X.Y` tags, cosign-signed by
@@ -35,13 +38,14 @@ tags), runs `test.sh` against each pushed digest (`MINIMAL_IMAGE`, `FAT_IMAGE`,
 - `tests/`: container-structure-test configs. `common.yaml` is the image
   contract and the minimal image's contents, so it also applies to `devbox-fat`
   and to custom images.
-- `examples/`: a sample custom image `FROM devbox-minimal`.
+- `examples/`: a sample custom image and the Antigravity runner.
 
 ## Testing
 
 ```bash
 ./test.sh                    # versions, lint, minimal, gateway, fat-check
 ./test.sh fat example        # full fat build and the example image (several GB)
+./test.sh agy                # download Antigravity at golden boot, then probe ACP offline
 DAEMON_SOURCE=stub ./test.sh minimal
 ```
 

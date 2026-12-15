@@ -58,7 +58,7 @@ import {
   useSwitchBilling,
   useWorkbenchAllowsSubscriptions,
 } from './devboxCredentials'
-import { agentLabel, DevboxBilling } from './devboxStartForm'
+import { agentLabel, DevboxBilling, instanceBilling } from './devboxStartForm'
 import { DevboxAttachPlanModal } from './DevboxAttachPlanModal'
 import { useDevboxChangeStat } from './devboxChanges'
 import { useDevboxPanel } from './DevboxControlPanel'
@@ -185,6 +185,13 @@ export function billingBadges(
   >,
   agent?: Nullable<DevboxAgentType>
 ): string[] {
+  // Console omits proxy defaults from agentBilling, including on mixed-billing boxes.
+  if (
+    agent === DevboxAgentType.Agy &&
+    instanceBilling(instance, agent) === 'proxy'
+  )
+    return ['Plural AI proxy']
+
   const billing = (instance.agentBilling ?? []).filter(isNonNullable)
   return (
     billing.length
@@ -377,16 +384,17 @@ export function DevboxInstanceHeader({
         icon: <ClockIcon size={ICON_FRAME_ICON_SIZE.small} />,
         right: <CaretRightIcon size={ICON_FRAME_ICON_SIZE.small} />,
       },
-      live && {
-        key: 'snapshot',
-        // says why it's greyed out while one is being taken
-        label:
-          instance.status === DevboxInstanceStatus.Snapshotting
-            ? 'Taking a snapshot…'
-            : 'Take snapshot',
-        icon: <CameraIcon size={ICON_FRAME_ICON_SIZE.small} />,
-        disabled: instance.status === DevboxInstanceStatus.Snapshotting,
-      },
+      live &&
+        instanceBilling(instance, DevboxAgentType.Agy) === 'proxy' && {
+          key: 'snapshot',
+          // says why it's greyed out while one is being taken
+          label:
+            instance.status === DevboxInstanceStatus.Snapshotting
+              ? 'Taking a snapshot…'
+              : 'Take snapshot',
+          icon: <CameraIcon size={ICON_FRAME_ICON_SIZE.small} />,
+          disabled: instance.status === DevboxInstanceStatus.Snapshotting,
+        },
       live &&
         onImportSession && {
           key: 'import',

@@ -7,7 +7,7 @@
 // Instance credentials (sections 4.8, 4.9 and 4.11).
 //
 // Console is the source of truth and mints everything (Ingest.GetInstanceCredentials). The gateway caches it:
-//   * scm, ai-proxy, console and claude-oauth are injected by atenet-egress through the gateway's Plural
+//   * scm, ai-proxy, console, claude-oauth and gemini-api-key are injected by atenet-egress through the gateway's Plural
 //     credential provider (ate-secret://plural.sh/instances/<id>/<kind>) and never enter the sandbox;
 //   * oidc and codex must live in the sandbox; the daemon fetches them from the gateway's SandboxCredentials
 //     service through egress (actor-JWT auth), and the gateway may push refreshed Codex bundles with

@@ -38,8 +38,7 @@ const (
 
 // authzServer is devbox-egress-authz, the Envoy ext_proc atenet-egress runs after its own policy (section 4.7). For
 // devbox actors it allows a request on an SCM host only when it can be tied to an allowlisted repository, and it
-// reports PRs created outside the devbox MCP (section 4.10). Requests from other actors, and requests to hosts that
-// aren't SCM hosts, pass untouched.
+// reports PRs created outside the devbox MCP (section 4.10). It also restricts direct Gemini keys to model generation.
 type authzServer struct {
 	extprocv3.UnimplementedExternalProcessorServer
 
@@ -160,10 +159,16 @@ func (s *authzServer) onRequestHeaders(ctx context.Context, req *extprocv3.Proce
 		host = normalizeHost(headers["host"])
 	}
 	if err != nil {
-		// Fail closed for devbox SCM traffic only; we can't tell which it is without the instance, so deny SCM
-		// lookalikes and let everything else through.
-		if scmpath.ProviderForHost(host, nil) != scmpath.Unknown {
+		// Without the instance we cannot evaluate SCM or direct Gemini policy.
+		if host == geminiAPIHost || scmpath.ProviderForHost(host, nil) != scmpath.Unknown {
 			return immediate(typev3.StatusCode_ServiceUnavailable, "can't resolve this devbox instance right now; retry shortly"), followUp{}
+		}
+		return continueRequest(), followUp{}
+	}
+
+	if host == geminiAPIHost && billsTo(info.AgentBilling, "agy", "api_key") {
+		if !allowedGeminiRequest(info.GeminiModels, headers[":method"], headers[":path"]) {
+			return immediate(typev3.StatusCode_Forbidden, "the runner does not allow this Gemini model or operation"), followUp{}
 		}
 		return continueRequest(), followUp{}
 	}
@@ -498,4 +503,22 @@ func (g *gitlabResolver) resolve(ctx context.Context, info *InstanceInfo, host, 
 		return "", err
 	}
 	return v.(string), nil
+}
+
+// Match the ACP model selector to the observed Gemini API route. The CLI
+// sends reasoning effort separately. Background calls follow the same policy.
+func allowedGeminiRequest(models []string, method, rawPath string) bool {
+	if method != http.MethodPost {
+		return false
+	}
+	path, _, _ := strings.Cut(rawPath, "?")
+	for _, name := range models {
+		if name == "gemini-3.1-pro" {
+			name = "gemini-3.1-pro-preview"
+		}
+		if strings.HasPrefix(name, "gemini-") && path == "/v1beta/models/"+name+":streamGenerateContent" {
+			return true
+		}
+	}
+	return false
 }

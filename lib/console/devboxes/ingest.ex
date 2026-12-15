@@ -452,10 +452,11 @@ defmodule Console.Devboxes.Ingest do
   end
   defp clear_foreground(session, _), do: session
 
-  # the daemon reports absolute paths under the home directory, threads store ~-relative ones
-  defp relative_cwd(nil), do: nil
-  defp relative_cwd("~" <> _ = cwd), do: cwd
-  defp relative_cwd(cwd) do
+  @doc "Converts a daemon workspace path to the home or checkout name stored on a thread."
+  @spec relative_cwd(binary | nil) :: binary | nil
+  def relative_cwd(nil), do: nil
+  def relative_cwd("~" <> _ = cwd), do: cwd
+  def relative_cwd(cwd) do
     case Regex.run(~r{^/home/[^/]+(/[^/]+)?$}, cwd) do
       [_] -> "~"
       [_, repo] -> "~#{repo}"
@@ -672,7 +673,7 @@ defmodule Console.Devboxes.Ingest do
 
   defp charge_budget(instance_id, sessions) do
     usage = Enum.reduce(sessions, %{total_cost: 0.0, total_tokens: 0}, fn
-      {%DevboxInstanceSession{billing: "subscription"}, _}, acc -> acc
+      {%DevboxInstanceSession{billing: mode}, _}, acc when mode in ["subscription", "api_key"] -> acc
       {%DevboxInstanceSession{usage: %{} = usage}, prior}, acc ->
         %{
           total_cost: acc.total_cost + max((usage.total_cost || 0) - prior.total_cost, 0),
@@ -776,7 +777,7 @@ defmodule Console.Devboxes.Ingest do
   defp ok_or(:error, err), do: {:error, err}
   defp ok_or(ok, _), do: ok
 
-  @credential_kinds Map.new(~w(scm ai_proxy console oidc claude_oauth codex)a, & {to_string(&1), &1})
+  @credential_kinds Map.new(~w(scm ai_proxy console oidc claude_oauth codex gemini_api_key)a, & {to_string(&1), &1})
 
   defp selector(%{kind: kind} = sel) do
     name = kind |> to_string() |> String.downcase() |> String.replace_prefix("credential_kind_", "")

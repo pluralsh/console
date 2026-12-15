@@ -197,7 +197,8 @@ type entityRef struct {
 // Configure applies the instance configuration from Initialize.
 func (m *Manager) Configure(instanceID string, agent devboxv1.AgentType, model string, options []*devboxv1.ConfigOptionSetting, launches []*devboxv1.AgentLaunch, maxRunning int) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	// Reinitialization may remove the agent or narrow its gateway catalog.
+	delete(m.launches, devboxv1.AgentType_AGENT_TYPE_AGY)
 	m.instanceID = instanceID
 	m.defaultAgent, m.defaultModel, m.defaultOpts = agent, model, options
 	for _, l := range launches {
@@ -207,6 +208,27 @@ func (m *Manager) Configure(instanceID string, agent devboxv1.AgentType, model s
 		m.opts.MaxRunning = maxRunning
 	}
 	m.dirty = true
+	old := m.detachStaleAgyLocked()
+	m.mu.Unlock()
+	if old != nil {
+		old.stop(0)
+	}
+}
+
+// The gateway model list (including the helper model) is fixed at process start.
+// Detach before stopping so no new session can use the superseded policy.
+func (m *Manager) detachStaleAgyLocked() *agentConn {
+	const agent = devboxv1.AgentType_AGENT_TYPE_AGY
+	if c := m.conns[agent]; c != nil && !m.agyCurrentLocked(c) {
+		delete(m.conns, agent)
+		m.detachSessionsLocked(agent)
+		return c
+	}
+	return nil
+}
+
+func (m *Manager) agyCurrentLocked(c *agentConn) bool {
+	return m.checkAutonomyLocked(c.agent) == nil && proto.Equal(c.launch, m.launches[c.agent])
 }
 
 // Start loads persisted threads, re-resumes open threads in the background and runs the settle sweeper and

@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	geminiAPIHost             = "generativelanguage.googleapis.com"
 	defaultActorJWTExpiration = 900
 	authorizationHeader       = rules.AuthorizationHeader
 	bearerPrefix              = "Bearer "
@@ -135,6 +136,16 @@ func BuildPolicy(info InstanceInfo) Policy {
 		b.Add(Rule{Host: "auth.openai.com", Scheme: SchemeHTTPS})
 	}
 
+	if billsTo(info.AgentBilling, "agy", "api_key") {
+		b.Add(Rule{Host: geminiAPIHost, Scheme: SchemeHTTPS, InjectHeader: "x-goog-api-key", SecretURI: SecretURI(id, KindGeminiAPIKey, "")})
+	}
+	if subscriptionBilling(info.AgentBilling, "agy") {
+		// Google OAuth stays in the CLI. The browser consent page opens on the owner's machine.
+		for _, host := range []string{"oauth2.googleapis.com", "cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com"} {
+			b.Add(Rule{Host: host, Scheme: SchemeHTTPS})
+		}
+	}
+
 	for _, h := range info.CloudIdentityHosts {
 		b.Add(Rule{Host: normalizeHost(h), Scheme: SchemeHTTPS})
 	}
@@ -161,10 +172,14 @@ func BuildGoldenPolicy(runner string, repositories []string) Policy {
 // RepositoryHosts are the distinct SCM hosts of repository URLs, in order.
 func RepositoryHosts(repositories []string) []string { return rules.RepositoryHosts(repositories) }
 
-// subscriptionBilling reports whether agent ("claude" or "codex") bills through the user's own plan.
+// subscriptionBilling reports whether the agent uses the owner’s personal account.
 func subscriptionBilling(billing map[string]string, agent string) bool {
+	return billsTo(billing, agent, "subscription")
+}
+
+func billsTo(billing map[string]string, agent, mode string) bool {
 	for k, v := range billing {
-		if normalizeAgent(k) == agent && normalizeBilling(v) == "subscription" {
+		if normalizeAgent(k) == agent && normalizeBilling(v) == mode {
 			return true
 		}
 	}

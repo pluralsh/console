@@ -614,20 +614,23 @@ defmodule Console.Devboxes.IngestTest do
       refute refetch(thread).title == "nope"
     end
 
-    test "it charges usage deltas to the workbench budget, skipping subscription billing" do
+    test "it charges only proxy usage deltas to the workbench budget" do
       wb = insert(:workbench, budget: %Workbench.Budget{enabled: true, maximum: 1_000, min_free: 1, unit: :token, last: 1_000, last_updated: DateTime.utc_now()})
       inst = insert(:devbox_instance, workbench: wb)
       thread = insert(:devbox_instance_session, instance: inst)
       sub = insert(:devbox_instance_session, instance: inst)
+      direct = insert(:devbox_instance_session, instance: inst, agent: :agy)
 
       {:ok, _} = Ingest.upsert_instance_index(%{
         instance_id: inst.id,
         sessions: [
           %{thread_id: thread.id, revision: 1, usage: %{total_tokens: 100, cost: %{amount: 0.5}}},
-          %{thread_id: sub.id, revision: 1, usage: %{total_tokens: 500, billing: :BILLING_MODE_SUBSCRIPTION}}
+          %{thread_id: sub.id, revision: 1, usage: %{total_tokens: 500, billing: :BILLING_MODE_SUBSCRIPTION}},
+          %{thread_id: direct.id, revision: 1, usage: %{total_tokens: 200, billing: :BILLING_MODE_API_KEY}}
         ]
       }, inst.devbox.cluster)
 
+      assert refetch(direct).billing == "api_key"
       assert refetch(wb).budget.last == 900
 
       second = %{instance_id: inst.id, sessions: [%{thread_id: thread.id, revision: 2, usage: %{total_tokens: 150, cost: %{amount: 0.75}}}]}

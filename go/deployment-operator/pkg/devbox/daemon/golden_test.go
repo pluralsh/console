@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -60,6 +62,123 @@ func TestGoldenBoot(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(cfg.Home, "api", "built.txt")); !os.IsNotExist(err) {
 		t.Fatal("the golden boot ran again")
+	}
+}
+
+func TestGoldenAntigravityBYOD(t *testing.T) {
+	cfg := testConfig(t, t.TempDir())
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+":"+filepath.Join(cfg.Home, ".local/bin")+":"+os.Getenv("PATH"))
+	cli := filepath.Join(bin, "agy")
+	if err := os.WriteFile(cli, []byte(`#!/bin/sh
+case "$*" in
+    --version) echo 1.2.3 ;;
+    "acp --help") echo checked >> "$HOME/checks" ;;
+    *) exit 1 ;;
+esac
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Guest = &guest.Config{
+		Agents:          []guest.Agent{{Type: "agy", AdapterVersion: "1.2.3"}},
+		BootstrapScript: "command -v agy-devbox-login && test -s checks",
+	}
+	r := start(t, cfg)
+	eventually(t, "golden boot", func() bool { return readyz(t, r.addr) == http.StatusOK })
+	r.stop()
+	r = start(t, cfg)
+	if readyz(t, r.addr) != http.StatusOK {
+		t.Fatal("restored home was not ready")
+	}
+	if b, err := os.ReadFile(filepath.Join(cfg.Home, "checks")); err != nil || string(b) != "checked\n" {
+		t.Fatalf("expected a single CLI check before bootstrap, got %q: %v", b, err)
+	}
+}
+
+func TestGoldenAntigravityImageCommand(t *testing.T) {
+	cfg := testConfig(t, t.TempDir())
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+":"+filepath.Join(cfg.Home, ".local/bin")+":"+os.Getenv("PATH"))
+	t.Setenv("DEVBOX_AGENT_AUTH_DIR", cfg.AgentAuthDir)
+	cli := filepath.Join(t.TempDir(), "vendor's cli")
+	if err := os.WriteFile(cli, []byte(`#!/bin/sh
+case "$*" in
+    --version) echo 1.2.3 ;;
+    "acp --help") exit 0 ;;
+    "login --status") echo "image login" ;;
+    *) exit 1 ;;
+esac
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A stale entry on PATH must not override image.json for either the probe or login.
+	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	image := fmt.Sprintf(`{"agents":{"agy":{"acp":{"command":%q,"args":["acp"]}}}}`, cli)
+	if err := os.WriteFile(cfg.ImageInfo, []byte(image), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Guest = &guest.Config{Agents: []guest.Agent{{Type: "agy"}}}
+	r := start(t, cfg)
+	eventually(t, "image CLI", func() bool { return readyz(t, r.addr) == http.StatusOK })
+	out, err := exec.CommandContext(t.Context(), "agy-devbox-login", "--status").CombinedOutput()
+	if err != nil || string(out) != "image login\n" {
+		t.Fatalf("image login: %q, %v", out, err)
+	}
+}
+
+func TestGoldenAntigravityRequiresReachableHelper(t *testing.T) {
+	cfg := testConfig(t, t.TempDir())
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte("#!/bin/sh\necho 1.5.30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Guest = &guest.Config{Agents: []guest.Agent{{Type: "agy"}}}
+	r := start(t, cfg)
+	ctx := ctxT(t)
+	eventually(t, "unreachable login helper", func() bool {
+		h, err := r.client.Health(ctx, &devboxv1.HealthRequest{})
+		return err == nil && h.GetStatus() == StatusBootstrapFailed
+	})
+	if _, err := os.Stat(filepath.Join(cfg.Home, ".local/bin/agy-devbox-login")); err != nil {
+		t.Fatalf("expected the helper to be installed but absent from PATH: %v", err)
+	}
+}
+
+func TestGoldenAntigravityRejectsInvalidArchive(t *testing.T) {
+	cfg := testConfig(t, t.TempDir())
+	// Isolate PATH from any developer-installed CLI. Never use a real network in this test.
+	bin := t.TempDir()
+	for _, name := range []string{"uname", "mkdir", "mktemp", "sha512sum", "rm"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(path, filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(bin, "curl"), []byte("#!/bin/sh\nfor dest do :; done\necho corrupt > \"$dest\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	cfg.Guest = &guest.Config{Agents: []guest.Agent{{Type: "agy"}}}
+	r := start(t, cfg)
+	ctx := ctxT(t)
+	eventually(t, "invalid archive rejected", func() bool {
+		h, err := r.client.Health(ctx, &devboxv1.HealthRequest{})
+		return err == nil && h.GetStatus() == StatusBootstrapFailed
+	})
+	if b, err := os.ReadFile(filepath.Join(cfg.StateDir, "golden.log")); err != nil || !strings.Contains(string(b), "FAILED") {
+		t.Fatalf("expected checksum failure, got %q: %v", b, err)
+	}
+	if files, err := os.ReadDir(filepath.Join(cfg.Home, ".local/bin")); err != nil || len(files) != 0 {
+		t.Fatalf("left installation files behind: %v, %v", files, err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.StateDir, "golden.json")); !os.IsNotExist(err) || readyz(t, r.addr) != http.StatusServiceUnavailable {
+		t.Fatal("failed download must block the snapshot")
 	}
 }
 
