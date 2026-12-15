@@ -556,8 +556,9 @@ func TestBackgroundTaskKeepsTheBoxAwakeAfterTheTurn(t *testing.T) {
 		return h.idle("t1") && contains(h.agentText(s.GetSessionId()), "started in the background")
 	})
 	got := tasks()
-	if len(got) != 1 || got[0].GetDetail() != "npm run build" || got[0].GetThreadId() != "t1" || got[0].GetTerminalId() != "bg-1" {
-		t.Fatalf("a background task outliving its turn isn't busy: %v", got)
+	if len(got) != 1 || got[0].GetDetail() != "npm run build" || got[0].GetThreadId() != "t1" || got[0].GetTerminalId() != "bg-1" ||
+		got[0].GetToolCallId() != "tc-bg" {
+		t.Fatalf("a background task outliving its turn isn't busy, with the tool call that started it: %v", got)
 	}
 	for key := range h.entities(s.GetSessionId()) {
 		if strings.HasPrefix(key, "ENTITY_TYPE_UNKNOWN/") {
@@ -655,8 +656,9 @@ func TestV2BackgroundItemsKeepTheBoxAwake(t *testing.T) {
 		"state": "idle", "background": []any{map[string]any{"type": "terminal", "terminalId": "term-9"}}}})
 	h.m.mu.Unlock()
 	got := h.m.BusyReasons(time.Now())
-	if len(got) != 1 || got[0].GetKind() != devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB || got[0].GetThreadId() != "t1" {
-		t.Fatalf("a v2 background terminal isn't busy: %v", got)
+	if len(got) != 1 || got[0].GetKind() != devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB || got[0].GetThreadId() != "t1" ||
+		got[0].GetTerminalId() != "term-9" {
+		t.Fatalf("a v2 background terminal isn't busy, under its terminal's id: %v", got)
 	}
 	h.m.mu.Lock()
 	h.m.applyStateLocked(sess, acp.Change{Kind: acp.ChangeState, StateKind: acp.StateUpdate, Payload: acp.Object{"state": "idle", "background": []any{}}})

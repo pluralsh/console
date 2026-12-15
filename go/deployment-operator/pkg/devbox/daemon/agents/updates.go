@@ -323,7 +323,7 @@ func (m *Manager) expireAgentWorkLocked(s *session, now time.Time) {
 		if now.Sub(seen) < asyncTaskMax {
 			continue
 		}
-		m.log.Warn("background task reported no end; dropping it", "session", s.id, "task", id, "label", s.tasks[id])
+		m.log.Warn("background task reported no end; dropping it", "session", s.id, "task", id, "label", s.tasks[id].label)
 		delete(s.tasks, id)
 		delete(s.taskSeen, id)
 		expired = true
@@ -521,16 +521,16 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 	if label == "" {
 		label = "background task"
 	}
-	setTask(s, id, label)
+	setTask(s, id, bgTask{label: label, toolCallID: acp.Str(p, "toolCallId")})
 	m.markDirtyLocked(s)
 	m.busyChanged()
 }
 
-func setTask(s *session, id, label string) {
+func setTask(s *session, id string, task bgTask) {
 	if s.tasks == nil {
-		s.tasks = map[string]string{}
+		s.tasks = map[string]bgTask{}
 	}
-	s.tasks[id] = label
+	s.tasks[id] = task
 }
 
 // v2BackgroundPrefix keys the tasks of a v2 state_update's background items, which each update lists in full.
@@ -550,16 +550,19 @@ func (m *Manager) backgroundLocked(s *session, items []any) {
 			continue
 		}
 		var id, label string
+		var task bgTask
 		switch acp.Str(o, "type") {
 		case "terminal":
 			id = acp.Str(o, "terminalId")
 			label = "background command"
+			task.terminalID = id
 			if e := s.store.Get(devboxv1.EntityType_ENTITY_TYPE_TERMINAL, id); e != nil && acp.Str(e.Body, "command") != "" {
 				label = acp.Str(e.Body, "command")
 			}
 		case "tool_call":
 			id = acp.Str(o, "toolCallId")
 			label = "background tool call"
+			task.toolCallID = id
 			if e := s.store.Get(devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL, id); e != nil && acp.Str(e.Body, "title") != "" {
 				label = acp.Str(e.Body, "title")
 			}
@@ -571,7 +574,8 @@ func (m *Manager) backgroundLocked(s *session, items []any) {
 			}
 		}
 		if id != "" {
-			setTask(s, v2BackgroundPrefix+acp.Str(o, "type")+":"+id, label)
+			task.label = label
+			setTask(s, v2BackgroundPrefix+acp.Str(o, "type")+":"+id, task)
 		}
 	}
 	m.busyChanged()

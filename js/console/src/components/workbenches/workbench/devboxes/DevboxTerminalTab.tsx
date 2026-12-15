@@ -2,7 +2,7 @@ import '@xterm/xterm/css/xterm.css'
 
 import {
   Chip,
-  CliIcon,
+  TerminalPromptIcon,
   CloseIcon,
   IconFrame,
   PlusIcon,
@@ -204,7 +204,7 @@ function DevboxTerminalSessions({
               title={t.title?.cwd}
               onClick={() => setSessions((s) => ({ ...s, active: t.key }))}
             >
-              <CliIcon size={12} />
+              <TerminalPromptIcon size={12} />
               {t.title ? (
                 <>
                   <span>{t.title.name}</span>

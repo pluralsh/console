@@ -183,8 +183,8 @@ type session struct {
 	foreground *devboxv1.ForegroundState
 	usage      *devboxv1.Usage
 	// tasks are the agent's running background tasks (acp.StateAsyncTask, or a v2 state_update's background
-	// items), by ID, with what each runs. They die with the agent process.
-	tasks map[string]string
+	// items), by ID. They die with the agent process.
+	tasks map[string]bgTask
 	// taskSeen is when each async task (not the v2 background items, which every update lists in full) was last
 	// reported running: one whose end never arrives expires asyncTaskMax after that.
 	taskSeen map[string]time.Time
@@ -528,4 +528,12 @@ func (m *Manager) load() error {
 	}
 	m.dirty = true
 	return nil
+}
+
+// bgTask is a background task a session's agent runs: what it runs, and where it shows in the transcript (the tool
+// call that started it, or the terminal it runs in), when the agent says.
+type bgTask struct {
+	label      string
+	toolCallID string
+	terminalID string
 }

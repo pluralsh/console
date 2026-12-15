@@ -554,7 +554,7 @@ func (m *Manager) subagentRowLocked(s *session) *devboxv1.Session {
 // withBackgroundTasks reports the commands a session still runs after its turn (background tasks and terminals)
 // as the foreground's background work, when the agent didn't report any itself (ACP v1 agents don't), so console
 // shows the thread as running rather than finished while they do.
-func withBackgroundTasks(fg *devboxv1.ForegroundState, tasks map[string]string) *devboxv1.ForegroundState {
+func withBackgroundTasks(fg *devboxv1.ForegroundState, tasks map[string]bgTask) *devboxv1.ForegroundState {
 	if len(tasks) == 0 || fg.GetBackgroundWork() != nil {
 		return fg
 	}
@@ -565,7 +565,7 @@ func withBackgroundTasks(fg *devboxv1.ForegroundState, tasks map[string]string) 
 	sort.Strings(ids)
 	items := make([]any, 0, len(ids))
 	for _, id := range ids {
-		items = append(items, map[string]any{"id": id, "label": tasks[id]})
+		items = append(items, map[string]any{"id": id, "label": tasks[id].label})
 	}
 	out := &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE}
 	if fg != nil {
@@ -647,8 +647,13 @@ func (m *Manager) busyChanged() {
 // command or a Monitor, after which the agent wakes itself) and terminals agents started through the client.
 func (m *Manager) commandReasonsLocked() []*devboxv1.BusyReason {
 	var out []*devboxv1.BusyReason
-	command := func(s *session, id, detail string) {
-		r := &devboxv1.BusyReason{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB, Detail: detail, TerminalId: id}
+	command := func(s *session, id string, task bgTask) {
+		r := &devboxv1.BusyReason{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB, Detail: task.label,
+			TerminalId: id, ToolCallId: task.toolCallID}
+		// a terminal's own id, so console can find its output in the transcript
+		if task.terminalID != "" {
+			r.TerminalId = task.terminalID
+		}
 		if s != nil && s.thread != nil {
 			r.ThreadId = s.thread.id
 		}
@@ -658,8 +663,8 @@ func (m *Manager) commandReasonsLocked() []*devboxv1.BusyReason {
 		if !s.attached {
 			continue
 		}
-		for id, label := range s.tasks {
-			command(s, id, label)
+		for id, task := range s.tasks {
+			command(s, id, task)
 		}
 	}
 	m.termMu.Lock()
@@ -668,7 +673,7 @@ func (m *Manager) commandReasonsLocked() []*devboxv1.BusyReason {
 		select {
 		case <-t.done:
 		default:
-			command(m.sessions[t.session], id, strings.Join(t.cmd.Args, " "))
+			command(m.sessions[t.session], id, bgTask{label: strings.Join(t.cmd.Args, " "), terminalID: id})
 		}
 	}
 	return out

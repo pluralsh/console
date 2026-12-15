@@ -139,7 +139,13 @@ export function busyReasonLabel(reason: Record<string, unknown>) {
   )
 }
 
-export type DevboxThreadCommand = { id: string; label: string }
+// `id` is the box's terminal id for the command (or its own id for a background task), `toolCallId` the tool call
+// that started it, where its output shows in the transcript, when the box knows it
+export type DevboxThreadCommand = {
+  id: string
+  label: string
+  toolCallId?: string
+}
 
 // commands a thread's agent has running, its background tasks included, as the box last reported them
 export function threadCommands(
@@ -158,6 +164,7 @@ export function threadCommands(
     .map((r, i) => ({
       id: `${r.terminal_id ?? i}`,
       label: `${r.detail || 'background command'}`,
+      ...(r.tool_call_id ? { toolCallId: `${r.tool_call_id}` } : {}),
     }))
 }
 
