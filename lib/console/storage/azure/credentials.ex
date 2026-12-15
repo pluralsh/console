@@ -60,7 +60,11 @@ defmodule Console.Storage.Azure.Credentials do
     end
   end
 
-  defp exchange() do
+  @doc """
+  Exchanges the federated workload identity token for an Entra access token for `scope`, uncached.
+  """
+  @spec exchange(binary) :: {:ok, binary, integer} | Console.error
+  def exchange(scope \\ @scope) do
     with {:ok, tenant} <- env("AZURE_TENANT_ID"),
          {:ok, client} <- env("AZURE_CLIENT_ID"),
          {:ok, file} <- env("AZURE_FEDERATED_TOKEN_FILE"),
@@ -68,7 +72,7 @@ defmodule Console.Storage.Azure.Credentials do
       req(base_url: authority())
       |> Req.post(url: "/#{tenant}/oauth2/v2.0/token", form: %{
         "client_id" => client,
-        "scope" => @scope,
+        "scope" => scope,
         "grant_type" => "client_credentials",
         "client_assertion_type" => @assertion_type,
         "client_assertion" => String.trim(assertion)
@@ -128,7 +132,7 @@ defmodule Console.Storage.Azure.Credentials do
   defp env(name) do
     case System.get_env(name) do
       v when is_binary(v) and byte_size(v) > 0 -> {:ok, v}
-      _ -> {:error, "#{name} is not set, azure storage requires an access key or workload identity"}
+      _ -> {:error, "#{name} is not set, azure workload identity is not configured for this pod"}
     end
   end
 
