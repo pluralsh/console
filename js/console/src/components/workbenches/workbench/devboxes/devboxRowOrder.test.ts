@@ -1,91 +1,147 @@
 import { gql, InMemoryCache } from '@apollo/client'
-import { describe, expect, it } from 'vitest'
 import {
-  freshDevboxRows,
-  isAtLeastAsNew,
-  isStaleDevboxRow,
-  writeDevboxDelta,
-} from './devboxRowOrder'
+  DevboxInstanceIndexDeltaDocument,
+  DevboxInstanceStatusDeltaDocument,
+} from 'generated/graphql-documents'
+import { describe, expect, it } from 'vitest'
+import { isAtLeastAsNew, writeDevboxRows } from './devboxRowOrder'
 
-const THREAD_DELTA = gql`
-  subscription ThreadDelta($instanceId: ID!) {
-    devboxThreadDelta(instanceId: $instanceId) {
-      payload {
-        id
-        stage
-        updatedAt
-      }
+const T1 = '2026-12-15T17:30:07.000001Z'
+const T2 = '2026-12-15T17:30:07.000002Z'
+const T3 = '2026-12-15T17:30:08.000000Z'
+
+const newCache = () => new InMemoryCache({ addTypename: true })
+
+const THREAD = gql`
+  fragment T on DevboxThread {
+    id
+    stage
+    foregroundState
+    updatedAt
+  }
+`
+
+const INSTANCE = gql`
+  fragment I on DevboxInstance {
+    id
+    summary
+    updatedAt
+    idleState {
+      busyReasons
     }
   }
 `
 
 const thread = (stage: string, updatedAt: string) => ({
-  devboxThreadDelta: {
-    __typename: 'DevboxThreadDelta',
-    payload: { __typename: 'DevboxThread', id: 't1', stage, updatedAt },
-  },
+  __typename: 'DevboxThread',
+  id: 't1',
+  stage,
+  foregroundState: stage === 'RUNNING' ? 'RUNNING' : 'IDLE',
+  updatedAt,
 })
 
-const readStage = (cache: InMemoryCache) =>
-  cache.readFragment<{ stage: string }>({
-    id: 'DevboxThread:t1',
-    fragment: gql`
-      fragment S on DevboxThread {
-        stage
-      }
-    `,
-  })?.stage
+const writeThreads = (
+  cache: InMemoryCache,
+  rows: ReturnType<typeof thread>[]
+) =>
+  writeDevboxRows(
+    cache,
+    DevboxInstanceIndexDeltaDocument,
+    ['devboxInstanceIndexDelta', 'payload', 'threads'],
+    'DevboxThread',
+    // the payload's other fields don't matter to the write
+    rows as any
+  )
 
-// what DevboxInstanceView does with each thread delta
-function apply(cache: InMemoryCache, data: ReturnType<typeof thread>) {
-  if (!isStaleDevboxRow(cache, 'DevboxThread', data.devboxThreadDelta.payload))
-    writeDevboxDelta(cache, THREAD_DELTA, { instanceId: 'i1' }, data)
-}
+const readThread = (cache: InMemoryCache) =>
+  cache.readFragment<ReturnType<typeof thread>>({
+    id: 'DevboxThread:t1',
+    fragment: THREAD,
+  })
 
 describe('isAtLeastAsNew', () => {
   it('orders by the microseconds Date.parse would drop', () => {
-    expect(
-      isAtLeastAsNew(
-        '2026-12-15T17:30:07.293124Z',
-        '2026-12-15T17:30:07.293123Z'
-      )
-    ).toBe(true)
-    expect(
-      isAtLeastAsNew(
-        '2026-12-15T17:30:07.293122Z',
-        '2026-12-15T17:30:07.293123Z'
-      )
-    ).toBe(false)
+    expect(isAtLeastAsNew(T2, T1)).toBe(true)
+    expect(isAtLeastAsNew(T1, T2)).toBe(false)
+    expect(isAtLeastAsNew(T2, T2)).toBe(true)
   })
 
   it('takes rows it cannot order', () => {
-    expect(isAtLeastAsNew(null, '2026-12-15T17:30:07.293123Z')).toBe(true)
-    expect(isAtLeastAsNew('2026-12-15T17:30:07.293123Z', null)).toBe(true)
+    expect(isAtLeastAsNew(null, T1)).toBe(true)
+    expect(isAtLeastAsNew(T1, null)).toBe(true)
   })
 })
 
-describe('devbox row deltas', () => {
+describe('writeDevboxRows', () => {
   it("an older delta arriving last doesn't overwrite the newer row", () => {
-    const cache = new InMemoryCache()
+    const cache = newCache()
 
     // the turn ended, then the next one started: their deltas arrive swapped
-    apply(cache, thread('RUNNING', '2026-12-15T17:30:07.000002Z'))
-    apply(cache, thread('COMPLETED', '2026-12-15T17:30:07.000001Z'))
-    expect(readStage(cache)).toBe('RUNNING')
+    writeThreads(cache, [thread('RUNNING', T2)])
+    const { current, stale } = writeThreads(cache, [thread('COMPLETED', T1)])
+    expect(readThread(cache)).toMatchObject({ stage: 'RUNNING', updatedAt: T2 })
+    expect(current).toHaveLength(0)
+    expect(stale).toHaveLength(1)
 
-    apply(cache, thread('COMPLETED', '2026-12-15T17:30:08.000000Z'))
-    expect(readStage(cache)).toBe('COMPLETED')
+    writeThreads(cache, [thread('COMPLETED', T3)])
+    expect(readThread(cache)).toMatchObject({
+      stage: 'COMPLETED',
+      foregroundState: 'IDLE',
+      updatedAt: T3,
+    })
   })
 
-  it('keeps only the rows the cache has nothing newer of', () => {
-    const cache = new InMemoryCache()
-    apply(cache, thread('RUNNING', '2026-12-15T17:30:07.000002Z'))
+  // a response selecting less of the row (DevboxInstanceTiny, from summarizing
+  // the instance) moved updatedAt on: an older delta's fields it didn't carry
+  // still land, the ones it did keep their newer values
+  it('fills in fields a newer write never carried from an older delta', () => {
+    const cache = newCache()
+    cache.writeFragment({
+      id: 'DevboxInstance:i1',
+      fragment: gql`
+        fragment Tiny on DevboxInstance {
+          id
+          summary
+          updatedAt
+        }
+      `,
+      data: {
+        __typename: 'DevboxInstance',
+        id: 'i1',
+        summary: 'newer summary',
+        updatedAt: T2,
+      },
+    })
 
-    const rows = freshDevboxRows(cache, 'DevboxThread', [
-      { id: 't1', updatedAt: '2026-12-15T17:30:07.000001Z' },
-      { id: 't2', updatedAt: '2026-12-15T17:30:07.000001Z' },
-      null,
-    ])
-    expect(rows.map((r) => r.id)).toEqual(['t2'])
+    writeDevboxRows(
+      cache,
+      DevboxInstanceStatusDeltaDocument,
+      ['devboxInstanceStatusDelta', 'payload'],
+      'DevboxInstance',
+      [
+        {
+          __typename: 'DevboxInstance',
+          id: 'i1',
+          summary: 'older summary',
+          updatedAt: T1,
+          idleState: { __typename: 'DevboxIdleState', busyReasons: [] },
+        } as any,
+      ]
+    )
+
+    expect(
+      cache.readFragment({ id: 'DevboxInstance:i1', fragment: INSTANCE })
+    ).toMatchObject({
+      summary: 'newer summary',
+      updatedAt: T2,
+      idleState: { busyReasons: [] },
+    })
+  })
+
+  it('writes rows the cache has never seen', () => {
+    const cache = newCache()
+    const { current } = writeThreads(cache, [thread('RUNNING', T1)])
+    expect(current.map((t) => t.id)).toEqual(['t1'])
+    expect(readThread(cache)).toMatchObject({ stage: 'RUNNING' })
   })
 })
