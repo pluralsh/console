@@ -80,6 +80,8 @@ function SubTab({
   disabled,
   children,
   textValue: _textValue,
+  // set by the TabList on every tab; a sub tab is laid out the same either way, and passed on it'd be a DOM attribute
+  vertical: _vertical,
   size = 'medium',
   ...props
 }: SubtabProps) {

@@ -262,7 +262,9 @@ function StatusItem({
       itemId={`${STATUS_PREFIX}${path}`}
       disabled
       label={
+        // a div: the loading label holds a spinner, which is a div itself
         <Body2P
+          as="div"
           $color={danger ? 'text-danger-light' : 'text-xlight'}
           css={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}
         >

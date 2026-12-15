@@ -1,16 +1,43 @@
 import { gql, InMemoryCache } from '@apollo/client'
-import {
-  DevboxInstanceIndexDeltaDocument,
-  DevboxInstanceStatusDeltaDocument,
-} from 'generated/graphql-documents'
 import { describe, expect, it } from 'vitest'
 import { isAtLeastAsNew, writeDevboxRows } from './devboxRowOrder'
+
+// subscriptions selecting just what the tests write, so every row is complete
+const INDEX_DELTA = gql`
+  subscription IndexDelta($instanceId: ID!) {
+    devboxInstanceIndexDelta(instanceId: $instanceId) {
+      payload {
+        threads {
+          id
+          stage
+          foregroundState
+          updatedAt
+        }
+      }
+    }
+  }
+`
+
+const STATUS_DELTA = gql`
+  subscription StatusDelta($id: ID) {
+    devboxInstanceStatusDelta(id: $id) {
+      payload {
+        id
+        summary
+        updatedAt
+        idleState {
+          busyReasons
+        }
+      }
+    }
+  }
+`
 
 const T1 = '2026-12-15T17:30:07.000001Z'
 const T2 = '2026-12-15T17:30:07.000002Z'
 const T3 = '2026-12-15T17:30:08.000000Z'
 
-const newCache = () => new InMemoryCache({ addTypename: true })
+const newCache = () => new InMemoryCache()
 
 const THREAD = gql`
   fragment T on DevboxThread {
@@ -46,7 +73,7 @@ const writeThreads = (
 ) =>
   writeDevboxRows(
     cache,
-    DevboxInstanceIndexDeltaDocument,
+    INDEX_DELTA,
     ['devboxInstanceIndexDelta', 'payload', 'threads'],
     'DevboxThread',
     // the payload's other fields don't matter to the write
@@ -115,7 +142,7 @@ describe('writeDevboxRows', () => {
 
     writeDevboxRows(
       cache,
-      DevboxInstanceStatusDeltaDocument,
+      STATUS_DELTA,
       ['devboxInstanceStatusDelta', 'payload'],
       'DevboxInstance',
       [

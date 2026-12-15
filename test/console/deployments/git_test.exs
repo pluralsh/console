@@ -2,7 +2,7 @@ defmodule Console.Deployments.GitTest do
   use Console.DataCase, async: true
   use Mimic
   alias Console.PubSub
-  alias Console.Deployments.{Git, Services, Settings}
+  alias Console.Deployments.{Git, Settings}
   alias Console.Commands.Plural
 
   describe "#create_repository/2" do

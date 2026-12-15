@@ -1,5 +1,5 @@
 import { styledThemeDark } from '@pluralsh/design-system'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import {
   DevboxContentBlockType,
   DevboxEntityFragment,
@@ -41,6 +41,9 @@ afterAll(() => vi.unstubAllGlobals())
 
 const renderTranscript = (node: ReactNode) =>
   render(<ThemeProvider theme={styledThemeDark}>{node}</ThemeProvider>)
+
+// a file edit's diff is computed asynchronously once it mounts
+const settleDiffs = () => act(async () => {})
 
 const entity = (
   e: Partial<DevboxEntityFragment> & Pick<DevboxEntityFragment, 'type'>
@@ -175,7 +178,7 @@ describe('DevboxTranscript', () => {
     expect(thoughtDuration({ createdAt: null, updatedAt: null })).toBeNull()
   })
 
-  it('renders each known entity kind', () => {
+  it('renders each known entity kind', async () => {
     const { container } = renderTranscript(
       <DevboxTranscript
         entities={[
@@ -246,6 +249,7 @@ describe('DevboxTranscript', () => {
         }
       />
     )
+    await settleDiffs()
     expect(kindsOf(container)).toEqual([
       'user-message',
       'agent-message',
@@ -324,7 +328,7 @@ describe('DevboxTranscript', () => {
     expect(container.textContent).not.toContain('Asking for your input')
   })
 
-  it('groups consecutive tool calls and keeps commands standalone', () => {
+  it('groups consecutive tool calls and keeps commands standalone', async () => {
     const tool = (
       position: number,
       kind: string,
@@ -358,6 +362,7 @@ describe('DevboxTranscript', () => {
         ]}
       />
     )
+    await settleDiffs()
     expect(screen.getByText('2 reads, 1 grep')).toBeTruthy()
     expect(screen.queryByText('a.ts')).toBeNull()
     expect(container.textContent).toContain('ls -la')

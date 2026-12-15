@@ -1,5 +1,5 @@
 import { MockedProvider, MockedResponse } from '@apollo/client/testing'
-import { renderHook, waitFor } from '@testing-library/react'
+import { cleanup, renderHook, waitFor } from '@testing-library/react'
 import { DevboxPlanDocumentsDocument } from 'generated/graphql-documents'
 import { ReactNode } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -43,7 +43,11 @@ const wrap =
     <MockedProvider mocks={mocks}>{children}</MockedProvider>
   )
 
-afterEach(() => publishDevboxPlans(null, {}))
+// unmounted first: clearing the store re-renders a hook still mounted, outside act
+afterEach(() => {
+  cleanup()
+  publishDevboxPlans(null, {})
+})
 
 describe('useDevboxThreadPlans', () => {
   it('lists the plans the daemon knows, beside the ones the timeline saw', async () => {

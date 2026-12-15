@@ -23,11 +23,13 @@ afterEach(() => {
   roots = []
 })
 
-function mount(count: number, theme = styledThemeDark) {
+// the viewer computes its diff asynchronously after mounting, so the mount
+// waits for that to settle too
+async function mount(count: number, theme = styledThemeDark) {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  act(() =>
+  await act(async () =>
     root.render(
       <ThemeProvider theme={theme}>
         {Array.from({ length: count }, (_, i) => (
@@ -52,12 +54,12 @@ function mount(count: number, theme = styledThemeDark) {
 describe('DiffViewer', () => {
   // the library computes and injects a stylesheet per viewer: if an upgrade
   // stops it using the shared one, every viewer injects its own again
-  it('shares one stylesheet between all viewers of a theme', () => {
-    mount(1)
+  it('shares one stylesheet between all viewers of a theme', async () => {
+    await mount(1)
     const afterOne = diffStyles()
     expect(afterOne).toBeGreaterThan(0)
 
-    const container = mount(20)
+    const container = await mount(20)
     expect(diffStyles()).toBe(afterOne)
 
     const classes = [...container.querySelectorAll('table')].map(
@@ -66,10 +68,10 @@ describe('DiffViewer', () => {
     expect(new Set(classes).size).toBe(1)
   })
 
-  it('styles another theme apart', () => {
-    mount(1, styledThemeDark)
+  it('styles another theme apart', async () => {
+    await mount(1, styledThemeDark)
     const dark = diffStyles()
-    mount(1, styledThemeLight)
+    await mount(1, styledThemeLight)
     expect(diffStyles()).toBeGreaterThan(dark)
   })
 })
