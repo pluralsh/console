@@ -4871,8 +4871,6 @@ type DevboxThreadAttributes struct {
 	Prompt *string `json:"prompt,omitempty"`
 	// an optional first prompt, as content blocks
 	Content []*DevboxPromptBlockAttributes `json:"content,omitempty"`
-	// a client-chosen id for the first prompt, which the message it becomes carries, so a client can match the two
-	PromptID *string `json:"promptId,omitempty"`
 }
 
 type DevboxThreadDelta struct {

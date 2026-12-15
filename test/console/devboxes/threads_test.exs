@@ -40,17 +40,6 @@ defmodule Console.Devboxes.ThreadsTest do
       assert [%{prompt_id: ^pid, text: "hi"}] = thread.queued_prompts
     end
 
-    test "a first prompt keeps the id its client chose" do
-      inst = owned_instance()
-      expect(Control.Test, :create_thread, fn _, _, %{prompt_id: "client-pid"} ->
-        {:ok, %{session_id: nil, background: true, prompt_accepted: true}}
-      end)
-
-      {:ok, thread} = Threads.create_thread(%{prompt: "hi", prompt_id: "client-pid"}, inst.id, inst.user)
-
-      assert [%{prompt_id: "client-pid", text: "hi"}] = thread.queued_prompts
-    end
-
     test "a thread waits for its session id if the agent hasn't returned one" do
       inst = owned_instance()
       expect(Control.Test, :create_thread, fn _, _, _ -> {:ok, %{}} end)

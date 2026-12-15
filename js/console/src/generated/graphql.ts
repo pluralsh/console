@@ -5937,8 +5937,6 @@ export type DevboxThreadAttributes = {
   model?: InputMaybe<Scalars['String']['input']>;
   /** an optional first prompt */
   prompt?: InputMaybe<Scalars['String']['input']>;
-  /** a client-chosen id for the first prompt, which the message it becomes carries, so a client can match the two */
-  promptId?: InputMaybe<Scalars['String']['input']>;
   title?: InputMaybe<Scalars['String']['input']>;
   /** repositories to give the thread its own worktree of */
   worktreeRepos?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
