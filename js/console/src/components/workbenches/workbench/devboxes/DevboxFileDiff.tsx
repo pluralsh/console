@@ -8,7 +8,6 @@ import {
 import { FileTypeIcon } from 'components/utils/fileTree'
 import { TRUNCATE_LEFT } from 'components/utils/truncate'
 import { diffLines } from 'diff'
-import { useSeenNearViewport } from 'components/hooks/useSeenNearViewport'
 import { ReactNode, useMemo } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { basename } from '../files/workbenchFilePaths'
@@ -30,10 +29,6 @@ export function DevboxFileDiff({
   )
   const theme = useTheme()
   const parentFill = useFillLevel()
-  // the diff viewer computes and injects a whole stylesheet per instance, so a
-  // transcript full of edits mounting them all at once took seconds: a diff
-  // renders once it nears the viewport, holding its place until then
-  const [setBodyEl, seen] = useSeenNearViewport()
   return (
     <Card
       fillLevel={
@@ -60,39 +55,16 @@ export function DevboxFileDiff({
           deletions={deletions}
         />
       </HeaderSC>
-      <BodySC
-        ref={setBodyEl}
-        style={
-          seen
-            ? undefined
-            : { height: estimatedBodyHeight(additions, deletions) }
-        }
-      >
-        {seen && (
-          <DiffViewer
-            asCard={false}
-            oldValue={diff.oldText}
-            newValue={diff.newText}
-            splitView={false}
-            extraLinesSurroundingDiff={CONTEXT_LINES}
-          />
-        )}
+      <BodySC>
+        <DiffViewer
+          asCard={false}
+          oldValue={diff.oldText}
+          newValue={diff.newText}
+          splitView={false}
+          extraLinesSurroundingDiff={3}
+        />
       </BodySC>
     </Card>
-  )
-}
-
-const CONTEXT_LINES = 3
-// the code text style's line height
-const ROW_HEIGHT = 24
-const MAX_BODY_HEIGHT = 420
-
-// about the height a diff of these changes renders at: its changed lines and
-// some context, up to the body's own cap
-export function estimatedBodyHeight(additions: number, deletions: number) {
-  return Math.min(
-    MAX_BODY_HEIGHT,
-    (additions + deletions + 2 * CONTEXT_LINES) * ROW_HEIGHT
   )
 }
 
@@ -134,4 +106,4 @@ const PathSC = styled.span({
   minWidth: 0,
 })
 
-const BodySC = styled.div({ maxHeight: MAX_BODY_HEIGHT, overflow: 'auto' })
+const BodySC = styled.div({ maxHeight: 420, overflow: 'auto' })
