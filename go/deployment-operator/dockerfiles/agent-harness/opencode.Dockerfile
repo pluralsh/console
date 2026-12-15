@@ -6,8 +6,9 @@ ARG AGENT_HARNESS_BASE_IMAGE_TAG=latest
 ARG AGENT_HARNESS_BASE_IMAGE_REPO=ghcr.io/pluralsh/agent-harness-base
 ARG AGENT_HARNESS_BASE_IMAGE=$AGENT_HARNESS_BASE_IMAGE_REPO:$AGENT_HARNESS_BASE_IMAGE_TAG
 
-# Stage 1: Install OpenCode CLI from npm in Chainguard Node image
+# Stage 1: Install the pinned OpenCode CLI via the official installer
 FROM $NODE_IMAGE AS node
+ARG AGENT_VERSION
 
 # Switch to root temporarily to install global packages
 USER root
@@ -15,10 +16,10 @@ USER root
 RUN apt update && apt install -y curl unzip
 
 # Install OpenCode CLI
-RUN VERSION=$AGENT_VERSION curl -fsSL https://opencode.ai/install | bash
+RUN curl -fsSL https://opencode.ai/install | bash -s -- --version "$AGENT_VERSION" --no-modify-path
 
 # Verify installation
-RUN /root/.opencode/bin/opencode --version
+RUN test "$(/root/.opencode/bin/opencode --version)" = "$AGENT_VERSION"
 
 # Stage 2: Copy OpenCode CLI into agent-harness base
 FROM $AGENT_HARNESS_BASE_IMAGE AS final
