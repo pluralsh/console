@@ -46,6 +46,10 @@ import { DevboxInstanceHeader } from './DevboxInstanceHeader'
 import { DevboxNewSession } from './DevboxNewSession'
 import { DEVBOX_HEADER_HEIGHT } from './DevboxSessionsSidebar'
 import { DevboxThreadPane } from './DevboxThreadPane'
+import {
+  DevboxThreadSwitchIndicator,
+  useBeginDevboxThreadSwitch,
+} from './DevboxThreadSwitch'
 import { ImportThreadModal } from './DevboxThreadList'
 import { selectedThread } from './devboxThreads'
 import { useSubscriptionRecovery } from 'components/hooks/useSubscriptionRecovery'
@@ -254,8 +258,11 @@ export function DevboxInstanceView({
       },
       { replace: true }
     )
-  const selectThread = (id: string) =>
+  const beginSwitch = useBeginDevboxThreadSwitch()
+  const selectThread = (id: string) => {
+    beginSwitch(id)
     setParam(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM, id)
+  }
 
   if (!instance) {
     if (loading)
@@ -403,6 +410,7 @@ export function DevboxInstanceView({
                 </Callout>
               )}
             <ConversationSC>
+              <DevboxThreadSwitchIndicator />
               {selected ? (
                 <DevboxThreadPane
                   key={selected.id}
@@ -505,6 +513,7 @@ const BodySC = styled.div(({ theme }) => ({
 }))
 
 const ConversationSC = styled.div({
+  position: 'relative',
   display: 'flex',
   flexDirection: 'column',
   flex: 1,
