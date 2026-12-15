@@ -163,7 +163,7 @@ defmodule Console.Deployments.Git.Cmd do
   end
 
   def url(%GitRepository{auth_method: :basic, username: nil, password: pwd} = git) when is_binary(pwd),
-    do: url(%{git | username: "apikey"})
+    do: url(%{git | username: git_username(git)})
   def url(%GitRepository{auth_method: :basic, username: username, url: url}) when is_binary(username) do
     uri = URI.parse(url)
     URI.to_string(%{uri | userinfo: username})
@@ -181,8 +181,8 @@ defmodule Console.Deployments.Git.Cmd do
 
   defp env(%GitRepository{connection: %ScmConnection{proxy: %ScmConnection.Proxy{enabled: enabled, url: url}}} = repo)
     when enabled != false and is_binary(url), do: [{"HTTP_PROXY", url}, {"HTTPS_PROXY", url} | env(%{repo | connection: nil})]
-  defp env(%GitRepository{auth_method: :basic, password: password}) when is_binary(password),
-    do: [{"GIT_ACCESS_TOKEN", password}, {"GIT_ASKPASS", git_askpass()}]
+  defp env(%GitRepository{auth_method: :basic, password: password} = git) when is_binary(password),
+    do: [{"GIT_ACCESS_TOKEN", password}, {"GIT_USERNAME", git_username(git)}, {"GIT_ASKPASS", git_askpass()}]
   defp env(%GitRepository{auth_method: :ssh, private_key_file: pk_file} = git) when is_binary(pk_file),
     do: [{"GIT_SSH_COMMAND", ssh_command(pk_file)}] ++ passphrase(git)
   defp env(_), do: []
@@ -193,6 +193,10 @@ defmodule Console.Deployments.Git.Cmd do
 
   defp maybe_recurse_submodules(%GitRepository{recurse_submodules: true}, args), do: ["--recurse-submodules" | args]
   defp maybe_recurse_submodules(_, args), do: args
+
+  # the username askpass answers with, which has to match the one in the clone url since newer git re-prompts for it
+  defp git_username(%GitRepository{username: username}) when is_binary(username), do: username
+  defp git_username(_), do: "apikey"
 
   defp git_askpass(), do: Console.conf(:git_askpass)
   defp ssh_askpass(), do: Console.conf(:ssh_askpass)
