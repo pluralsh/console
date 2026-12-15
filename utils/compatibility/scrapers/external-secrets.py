@@ -20,6 +20,12 @@ STABILITY_URL = "https://external-secrets.io/main/introduction/stability-support
 HELM_INDEX_URL = "https://charts.external-secrets.io/index.yaml"
 TARGET_FILE = f"../../static/compatibilities/{APP_NAME}.yaml"
 
+# ESO's docs list only the Kubernetes versions covered by their CI, which is
+# "tested", not "supported". ESO is a CRD-based controller on stable APIs, so we
+# also treat the N minors below the newest tested version as compatible
+# (2 matches Kubernetes' own three-minor support window; use 1 for n-1).
+KUBE_LOOSENING_MINORS = 2
+
 
 def _fetch_index():
     content = fetch_page(HELM_INDEX_URL)
@@ -105,6 +111,17 @@ def _parse_kube_versions(value: str) -> list[str]:
     return []
 
 
+def _loosen_kube_versions(kube_versions: list[str]) -> list[str]:
+    """Extend the tested versions down by KUBE_LOOSENING_MINORS minors."""
+    parsed = [tuple(int(p) for p in v.split(".")) for v in kube_versions]
+    major, minor = max(parsed)
+    widened = set(parsed)
+    for offset in range(1, KUBE_LOOSENING_MINORS + 1):
+        if minor - offset >= 0:
+            widened.add((major, minor - offset))
+    return [f"{ma}.{mi}" for ma, mi in sorted(widened, reverse=True)]
+
+
 def _normalize_series(value: str) -> str | None:
     match = re.search(r"(\d+)\.(\d+)", value)
     if not match:
@@ -152,6 +169,7 @@ def scrape() -> None:
         kube_versions = _parse_kube_versions(cells[kube_idx])
         if not series or not kube_versions:
             continue
+        kube_versions = _loosen_kube_versions(kube_versions)
 
         entry = latest_versions.get(series)
         if not entry:
