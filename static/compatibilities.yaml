@@ -18606,7 +18606,7 @@ addons:
   helm_repository_url: https://charts.external-secrets.io
   versions:
   - version: 2.15.0
-    kube: ['1.37']
+    kube: ['1.37', '1.36', '1.35']
     requirements: []
     incompatibilities: []
     summary:
@@ -18623,7 +18623,7 @@ addons:
     chart_version: 2.15.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.15.0']
   - version: 2.14.0
-    kube: ['1.37']
+    kube: ['1.37', '1.36', '1.35']
     requirements: []
     incompatibilities: []
     summary:
@@ -18638,7 +18638,7 @@ addons:
     chart_version: 2.14.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.14.0']
   - version: 2.13.0
-    kube: ['1.36']
+    kube: ['1.36', '1.35', '1.34']
     requirements: []
     incompatibilities: []
     summary:
@@ -18658,7 +18658,7 @@ addons:
     chart_version: 2.13.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.13.0']
   - version: 2.12.0
-    kube: ['1.36']
+    kube: ['1.36', '1.35', '1.34']
     requirements: []
     incompatibilities: []
     summary:
@@ -18689,7 +18689,7 @@ addons:
     chart_version: 2.12.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.12.0']
   - version: 2.11.0
-    kube: ['1.36']
+    kube: ['1.36', '1.35', '1.34']
     requirements: []
     incompatibilities: []
     summary:
@@ -18711,7 +18711,7 @@ addons:
     chart_version: 2.11.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.11.0']
   - version: 2.10.0
-    kube: ['1.36']
+    kube: ['1.36', '1.35', '1.34']
     requirements: []
     incompatibilities: []
     summary:
@@ -18731,7 +18731,7 @@ addons:
     chart_version: 2.10.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.10.0']
   - version: 2.9.0
-    kube: ['1.36']
+    kube: ['1.36', '1.35', '1.34']
     requirements: []
     incompatibilities: []
     summary:
@@ -18764,7 +18764,7 @@ addons:
     chart_version: 2.9.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.9.0']
   - version: 2.8.0
-    kube: ['1.36', '1.35']
+    kube: ['1.36', '1.35', '1.34']
     requirements: []
     incompatibilities: []
     summary:
@@ -18799,7 +18799,7 @@ addons:
     chart_version: 2.8.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.8.0']
   - version: 2.7.0
-    kube: ['1.35']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -18837,7 +18837,7 @@ addons:
     chart_version: 2.7.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.7.0']
   - version: 2.6.0
-    kube: ['1.35', '1.34']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -18854,7 +18854,7 @@ addons:
     chart_version: 2.6.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.6.0']
   - version: 2.5.0
-    kube: ['1.35', '1.34']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -18894,7 +18894,7 @@ addons:
     chart_version: 2.5.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.5.0']
   - version: 2.4.0
-    kube: ['1.35', '1.34']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -18915,7 +18915,7 @@ addons:
     chart_version: 2.4.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.4.0']
   - version: 2.3.0
-    kube: ['1.35', '1.34']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -18940,7 +18940,7 @@ addons:
     chart_version: 2.3.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.3.0']
   - version: 2.2.0
-    kube: ['1.35', '1.34']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -18973,7 +18973,7 @@ addons:
     chart_version: 2.2.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.2.0']
   - version: 2.1.0
-    kube: ['1.35', '1.34']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -19005,7 +19005,7 @@ addons:
     chart_version: 2.1.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.1.0']
   - version: 2.0.1
-    kube: ['1.35', '1.34']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -19026,7 +19026,7 @@ addons:
     chart_version: 2.0.1
     images: ['ghcr.io/external-secrets/external-secrets:v2.0.1']
   - version: 2.0.0
-    kube: ['1.34']
+    kube: ['1.34', '1.33', '1.32']
     requirements: []
     incompatibilities: []
     summary:
@@ -19056,7 +19056,7 @@ addons:
     chart_version: 2.0.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.0.0']
   - version: 1.3.2
-    kube: ['1.34']
+    kube: ['1.34', '1.33', '1.32']
     requirements: []
     incompatibilities: []
     summary:
@@ -19071,7 +19071,7 @@ addons:
     chart_version: 1.3.2
     images: ['ghcr.io/external-secrets/external-secrets:v1.3.2']
   - version: 1.2.1
-    kube: ['1.34']
+    kube: ['1.34', '1.33', '1.32']
     requirements: []
     incompatibilities: []
     summary:
@@ -19088,7 +19088,7 @@ addons:
     chart_version: 1.2.1
     images: ['ghcr.io/external-secrets/external-secrets:v1.2.1']
   - version: 1.1.1
-    kube: ['1.34']
+    kube: ['1.34', '1.33', '1.32']
     requirements: []
     incompatibilities: []
     summary:
@@ -19114,7 +19114,7 @@ addons:
     chart_version: 1.1.1
     images: ['ghcr.io/external-secrets/external-secrets:v1.1.1']
   - version: 1.0.0
-    kube: ['1.34']
+    kube: ['1.34', '1.33', '1.32']
     requirements: []
     incompatibilities: []
     summary:
@@ -19141,7 +19141,7 @@ addons:
     chart_version: 1.0.0
     images: ['oci.external-secrets.io/external-secrets/external-secrets:v1.0.0']
   - version: 0.20.4
-    kube: ['1.34']
+    kube: ['1.34', '1.33', '1.32']
     requirements: []
     incompatibilities: []
     summary:
@@ -19166,7 +19166,7 @@ addons:
     chart_version: 0.20.4
     images: ['oci.external-secrets.io/external-secrets/external-secrets:v0.20.4']
   - version: 0.19.2
-    kube: ['1.33']
+    kube: ['1.33', '1.32', '1.31']
     requirements: []
     incompatibilities: []
     summary:
@@ -19186,7 +19186,7 @@ addons:
     chart_version: 0.19.2
     images: ['oci.external-secrets.io/external-secrets/external-secrets:v0.19.2']
   - version: 0.18.2
-    kube: ['1.33']
+    kube: ['1.33', '1.32', '1.31']
     requirements: []
     incompatibilities: []
     summary:
@@ -19209,7 +19209,7 @@ addons:
     chart_version: 0.18.2
     images: ['oci.external-secrets.io/external-secrets/external-secrets:v0.18.2']
   - version: 0.17.0
-    kube: ['1.33']
+    kube: ['1.33', '1.32', '1.31']
     requirements: []
     incompatibilities: []
     summary:
@@ -19245,7 +19245,7 @@ addons:
     chart_version: 0.17.0
     images: ['oci.external-secrets.io/external-secrets/external-secrets:v0.17.0']
   - version: 0.16.2
-    kube: ['1.32']
+    kube: ['1.32', '1.31', '1.30']
     requirements: []
     incompatibilities: []
     summary:
@@ -19268,7 +19268,7 @@ addons:
     chart_version: 0.16.2
     images: ['oci.external-secrets.io/external-secrets/external-secrets:v0.16.2']
   - version: 0.15.1
-    kube: ['1.32']
+    kube: ['1.32', '1.31', '1.30']
     requirements: []
     incompatibilities: []
     summary:
@@ -19284,7 +19284,7 @@ addons:
     chart_version: 0.15.1
     images: ['oci.external-secrets.io/external-secrets/external-secrets:v0.15.1']
   - version: 0.14.4
-    kube: ['1.32']
+    kube: ['1.32', '1.31', '1.30']
     requirements: []
     incompatibilities: []
     summary:
