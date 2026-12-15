@@ -121,6 +121,46 @@ defmodule Console.SecretStoreTest do
   end
 
   describe "Vault" do
+    test "libvault unwraps a real kv v2 response into the secret's key/value map" do
+      Application.put_env(:console, :secret_store_tesla_adapter, {Tesla.Mock, []})
+      on_exit(fn -> Application.delete_env(:console, :secret_store_tesla_adapter) end)
+
+      Tesla.Mock.mock_global(fn
+        %{method: :post, url: "https://vault/v1/auth/k8s/login", body: body} ->
+          assert %{"role" => "console", "jwt" => "sa-jwt"} = Jason.decode!(body)
+          Tesla.Mock.json(%{"auth" => %{"client_token" => "t", "lease_duration" => 3600}})
+        %{method: :get, url: "https://vault/v1/secret/data/console", headers: headers} ->
+          assert {"X-Vault-Token", "t"} in headers
+          assert {"x-vault-namespace", "ns"} in headers
+          Tesla.Mock.json(%{
+            "data" => %{
+              "data" => %{"AES_KEY" => "k", "POSTGRES_URL" => "postgres://db"},
+              "metadata" => %{"version" => 3, "created_time" => "2026-12-15T00:00:00Z"}
+            }
+          })
+      end)
+
+      path = Path.join(System.tmp_dir!(), "ss-vault-jwt-real")
+      File.write!(path, "sa-jwt")
+      System.put_env("VAULT_JWT_FILE", path)
+      on_exit(fn -> System.delete_env("VAULT_JWT_FILE") end)
+
+      opts = %{address: "https://vault", role: "console", auth_path: "k8s", namespace: "ns"}
+      assert Console.SecretStore.Vault.fetch("secret/console", opts) == {:ok, %{"AES_KEY" => "k", "POSTGRES_URL" => "postgres://db"}}
+    end
+
+    test "an empty secret is an error" do
+      expect(Vault, :auth, fn v, _ -> {:ok, %{v | token: "t"}} end)
+      expect(Vault, :read, fn _, _ -> {:ok, %{}} end)
+
+      path = Path.join(System.tmp_dir!(), "ss-vault-jwt-empty")
+      File.write!(path, "sa-jwt")
+      System.put_env("VAULT_JWT_FILE", path)
+      on_exit(fn -> System.delete_env("VAULT_JWT_FILE") end)
+
+      assert Console.SecretStore.Vault.fetch("secret/console", %{address: "https://vault", role: "console"}) == {:error, "vault secret is empty"}
+    end
+
     test "it logs in with kubernetes auth and reads kv v2" do
       path = Path.join(System.tmp_dir!(), "ss-vault-jwt")
       File.write!(path, "sa-jwt\n")

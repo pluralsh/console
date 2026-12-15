@@ -28,12 +28,10 @@ defmodule Console.SecretStore do
   Fetches and caches the secret if the store is enabled, crashing if that fails.  No-op otherwise.
   """
   @spec load!(map) :: :ok
-  def load!(env \\ System.get_env()) do
-    case config(env) do
-      nil -> :persistent_term.put(@key, %{})
-      {mod, name, opts} -> :persistent_term.put(@key, fetch!(mod, name, opts))
-    end
-  end
+  def load!(env \\ System.get_env()), do: :persistent_term.put(@key, secrets!(config(env)))
+
+  defp secrets!({mod, name, opts}), do: fetch!(mod, name, opts)
+  defp secrets!(nil), do: %{}
 
   @doc """
   Resolves a secret, preferring the secret store, then falling back to the env var.  Placeholders and empty strings are nil.
@@ -116,12 +114,11 @@ defmodule Console.SecretStore do
   defp usable(""), do: nil
   defp usable(val), do: val
 
-  defp provider!(provider) do
-    case Map.fetch(@providers, provider || "") do
-      {:ok, mod} -> mod
-      :error -> raise ArgumentError, "unknown SECRET_STORE_PROVIDER #{inspect(provider)}, expected one of #{Enum.join(Map.keys(@providers), ", ")}"
-    end
+  for {provider, mod} <- @providers do
+    defp provider!(unquote(provider)), do: unquote(mod)
   end
+  defp provider!(provider),
+    do: raise(ArgumentError, "unknown SECRET_STORE_PROVIDER #{inspect(provider)}, expected one of #{Enum.join(Map.keys(@providers), ", ")}")
 
   defp options(env) do
     Map.new(

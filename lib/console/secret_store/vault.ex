@@ -19,12 +19,15 @@ defmodule Console.SecretStore.Vault do
   def fetch(name, opts) do
     with {:ok, vault} <- client(opts),
          {:ok, vault} <- authenticate(vault, opts) do
-      case Vault.read(vault, name) do
-        {:ok, %{} = data} -> {:ok, data}
-        {:error, err} -> {:error, "vault read failed: #{inspect(err)}"}
-      end
+      Vault.read(vault, name)
+      |> secret()
     end
   end
+
+  # the kv v2 engine unwraps the response to the secret's key/value map, an empty body (eg a deleted version) is `%{}`
+  defp secret({:ok, %{} = data}) when map_size(data) > 0, do: {:ok, data}
+  defp secret({:ok, _}), do: {:error, "vault secret is empty"}
+  defp secret({:error, err}), do: {:error, "vault read failed: #{inspect(err)}"}
 
   defp client(opts) do
     with {:ok, host} <- address(opts) do
