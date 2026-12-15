@@ -107,6 +107,36 @@ defmodule ConsoleWeb.GraphQl.DevboxSubscriptionsTest do
       assert_push("subscription:data", %{result: %{data: %{"devboxInstanceIndexDelta" => delta}}})
       assert [%{"stage" => "RUNNING"}] = delta["payload"]["threads"]
     end
+
+    test "an instance's pending index rows go out as one delta, as they stand now" do
+      user = insert(:user)
+      inst = insert(:devbox_instance, workbench: insert(:workbench, read_bindings: [%{user_id: user.id}]),
+                                      foreground_state: :running, index_revision: 7)
+      first = insert(:devbox_instance_session, instance: inst, foreground_state: :running)
+      second = insert(:devbox_instance_session, instance: inst, foreground_state: :idle)
+
+      {:ok, socket} = establish_socket(user)
+
+      ref = push_doc(socket, """
+        subscription Index($id: ID!) {
+          devboxInstanceIndexDelta(instanceId: $id) { payload { revision foregroundState threads { id stage } } }
+        }
+      """, variables: %{"id" => inst.id})
+      assert_reply(ref, :ok, %{subscriptionId: _})
+
+      LiveRows.deliver_rows([
+        {{:index, inst.id, {:session, first.id}}, %{first | foreground_state: :idle}},
+        {{:index, inst.id, {:session, second.id}}, second},
+        {{:index, inst.id, :aggregate}, true}
+      ])
+
+      assert_push("subscription:data", %{result: %{data: %{"devboxInstanceIndexDelta" => delta}}})
+      assert delta["payload"]["revision"] == "7"
+      assert delta["payload"]["foregroundState"] == "RUNNING"
+      stages = Map.new(delta["payload"]["threads"], &{&1["id"], &1["stage"]})
+      assert stages == %{first.id => "RUNNING", second.id => "COMPLETED"}
+      refute_push("subscription:data", _)
+    end
   end
 
   describe "devboxInstanceDelta" do

@@ -371,7 +371,7 @@ func persistSession(s *session) *persistedSession {
 func restoreSession(ps *persistedSession) *session {
 	s := &session{
 		id: ps.ID, kind: devboxv1.SessionKind(ps.Kind), parent: ps.Parent, agent: devboxv1.AgentType(ps.Agent), cwd: ps.Cwd,
-		title: ps.Title, parentToolCall: ps.ParentTool, store: acp.NewStore(ps.ID, ps.NextPosition), rev: ps.Revision + restartRevisionGap, createdAt: ps.CreatedAt,
+		title: ps.Title, parentToolCall: ps.ParentTool, store: acp.NewStore(ps.ID, ps.NextPosition), rev: ps.Revision, createdAt: ps.CreatedAt,
 		lastActivity: ps.LastActivity,
 		foreground:   &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, UpdatedAt: timestamppb.Now()},
 	}
@@ -455,9 +455,16 @@ func (m *Manager) encodeStateLocked() ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-// restartRevisionGap is how far a restart moves every revision past the persisted one: further than the rows a
-// crash between emitting them and persisting state can have sent.
+// restartRevisionGap is how far a restart moves every revision past the persisted one at least.
 const restartRevisionGap = 1024
+
+// restartRevision is a revision restored at startup: past the persisted one, and past every revision emitted before
+// the restart. Rows go out before the state recording their revisions is written, and that write can keep failing,
+// so the persisted revision alone can lag the emitted ones by any amount. A row goes out at most once a flush, far
+// less often than once a millisecond, so revisions counted up from the last start's clock stay below this one's.
+func restartRevision(persisted uint64, now time.Time) uint64 {
+	return max(persisted+restartRevisionGap, uint64(now.UnixMilli()))
+}
 
 // load restores threads after a daemon (re)start. Sessions are detached until re-resumed. Interactions that were
 // pending when the daemon stopped can't be answered any more (the harness process is gone): they expire.
@@ -474,12 +481,13 @@ func (m *Manager) load() error {
 	defer m.mu.Unlock()
 	// rows go out before the state recording their revisions is written, so a crash between the two would have
 	// this start reuse revisions console already holds, and console drops a row whose revision isn't newer
-	m.aggRevision = st.AggRevision + restartRevisionGap
+	started := m.clock.Now()
+	m.aggRevision = restartRevision(st.AggRevision, started)
 	for _, pt := range st.Threads {
 		t := &thread{
 			id: pt.ID, agent: devboxv1.AgentType(pt.Agent), cwd: pt.Cwd, worktrees: pt.Worktrees, planPaths: pt.Plans, createdAt: pt.CreatedAt,
 			title: pt.Title, imported: pt.Imported, closed: pt.Closed, deleted: pt.Deleted, model: pt.Model,
-			autonomy: devboxv1.Autonomy(pt.Autonomy), rev: pt.Revision + restartRevisionGap,
+			autonomy: devboxv1.Autonomy(pt.Autonomy), rev: restartRevision(pt.Revision, started),
 		}
 		if len(pt.CreatedBy) > 0 {
 			p := &devboxv1.Principal{}
@@ -499,6 +507,7 @@ func (m *Manager) load() error {
 		}
 		if pt.Session != nil {
 			s := restoreSession(pt.Session)
+			s.rev = restartRevision(s.rev, started)
 			s.thread = t
 			t.session = s
 			m.sessions[s.id] = s
@@ -507,6 +516,7 @@ func (m *Manager) load() error {
 	}
 	for i := range st.Subagents {
 		s := restoreSession(&st.Subagents[i])
+		s.rev = restartRevision(s.rev, started)
 		if parent := m.sessions[s.parent]; parent != nil {
 			s.thread = parent.thread
 		}
@@ -519,7 +529,7 @@ func (m *Manager) load() error {
 			continue
 		}
 		p.State = devboxv1.InteractionState_INTERACTION_STATE_EXPIRED
-		p.Revision += restartRevisionGap
+		p.Revision = restartRevision(p.Revision, started)
 		p.AnsweredAt = now
 		m.emitLocked(&devboxv1.DaemonEvent{Event: &devboxv1.DaemonEvent_Interaction{Interaction: p}})
 	}

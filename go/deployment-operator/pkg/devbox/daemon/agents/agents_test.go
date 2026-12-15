@@ -1403,3 +1403,17 @@ func TestRevisionsStayAheadOfEmittedRowsAcrossCrashes(t *testing.T) {
 		t.Fatalf("the restarted daemon's row has revision %d, not past %d which console already has", got, sent)
 	}
 }
+
+// State writes can keep failing while rows go out, so the persisted revision can lag the emitted ones by more than any
+// fixed gap; a restart still starts past them.
+func TestRestartRevisionOutrunsAnyPersistLag(t *testing.T) {
+	start := time.UnixMilli(1_800_000_000_000)
+	// a thread that emitted a row every millisecond of a day while none of its revisions were persisted
+	emitted := uint64(start.Add(-24*time.Hour).UnixMilli()) + uint64((24 * time.Hour).Milliseconds()) - 1
+	if got := restartRevision(1, start); got <= emitted {
+		t.Fatalf("restart revision %d isn't past %d already emitted", got, emitted)
+	}
+	if got := restartRevision(1<<50, start); got != 1<<50+restartRevisionGap {
+		t.Fatalf("restart revision %d didn't move past a persisted revision ahead of the clock", got)
+	}
+}

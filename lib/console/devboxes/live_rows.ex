@@ -9,9 +9,10 @@ defmodule Console.Devboxes.LiveRows do
   out of order and leave the stale one shown, as a box stuck preparing worktrees or a running thread listed as
   completed, until a refresh.
 
-  Instead each instance's changes run on its `Console.Devboxes.DeltaPublisher`, in the order they were broadcast, and
-  each re-reads its rows before publishing, so the last publish for a row carries what was committed last, even when
-  two writers committed in one order and broadcast in the other.
+  Instead each instance's changed rows go to its `Console.Devboxes.DeltaPublisher` (`publish_rows/3`), which
+  publishes them after everything queued before and coalesces a row changed again before it got to it, never dropping
+  one.  Each publish re-reads its rows, so the last publish for a row carries what was committed last, even when two
+  writers committed in one order and broadcast in the other.
   """
   alias Console.Repo
   alias Console.PubSub
@@ -30,19 +31,14 @@ defmodule Console.Devboxes.LiveRows do
   @doc "The events published here rather than by `Console.PubSub.Consumers.Rtc`."
   defmacro events(), do: @events
 
-  @doc """
-  Hands a batch of broadcast events to their instances' publishers, in order.  A row changed more than once in the
-  batch is published once, at its last change: it's re-read anyway.
-  """
+  @doc "Hands a batch of broadcast events to their instances' publishers."
   @spec publish([struct]) :: :ok
   def publish(events) do
     events
-    |> latest_changes()
-    |> Enum.each(fn event ->
-      case instance_id(event) do
-        id when is_binary(id) -> DeltaPublisher.publish(id, [event], &deliver/1, fn _ -> :ok end)
-        _ -> deliver(event)
-      end
+    |> Enum.group_by(&instance_id/1, &rows/1)
+    |> Enum.each(fn
+      {id, rows} when is_binary(id) -> DeltaPublisher.publish_rows(id, List.flatten(rows), &deliver_rows/1)
+      {_, rows} -> deliver_rows(List.flatten(rows))
     end)
   end
 
@@ -50,21 +46,38 @@ defmodule Console.Devboxes.LiveRows do
   @spec deliver(struct) :: any
   def deliver(%{item: item} = event), do: Rtc.handle_event(%{event | item: latest(item)})
 
-  defp latest_changes(events) do
-    events
-    |> Enum.reverse()
-    |> Enum.reduce({[], MapSet.new()}, fn event, {acc, seen} ->
-      case row_key(event) do
-        nil -> {[event | acc], seen}
-        key -> if MapSet.member?(seen, key), do: {acc, seen}, else: {[event | acc], MapSet.put(seen, key)}
-      end
-    end)
-    |> elem(0)
+  @doc false
+  # an instance's pending rows, as `rows/1` keys them, published as events again: an index delta's rows go out as one
+  def deliver_rows(rows) do
+    {index, others} = Enum.split_with(rows, fn {key, _} -> match?({:index, _, _}, key) end)
+
+    others
+    |> Enum.sort_by(fn {{mod, _}, _} -> Enum.find_index(@events, & &1 == mod) end)
+    |> Enum.each(fn {_, event} -> deliver(event) end)
+
+    case index do
+      [] -> :ok
+      [{{:index, id, _}, _} | _] -> deliver(%PubSub.DevboxInstanceIndexUpdated{item: index_delta(id, index)})
+    end
   end
 
-  defp row_key(%PubSub.DevboxInstanceIndexUpdated{}), do: nil
-  defp row_key(%mod{item: %{id: id}}) when is_binary(id), do: {mod, id}
-  defp row_key(_), do: nil
+  # an event as the rows it changed, keyed so a row's later change replaces one still pending
+  defp rows(%PubSub.DevboxInstanceIndexUpdated{item: %DevboxInstance.IndexDelta{instance_id: id} = delta}) do
+    Enum.map(delta.sessions, & {{:index, id, {:session, &1.id}}, &1}) ++
+    Enum.map(delta.interactions, & {{:index, id, {:interaction, &1.id}}, &1}) ++
+    (if delta.revision, do: [{{:index, id, :aggregate}, true}], else: [])
+  end
+  defp rows(%mod{item: %{id: id}} = event), do: [{{mod, id}, event}]
+  defp rows(event), do: [{{event.__struct__, make_ref()}, event}]
+
+  defp index_delta(id, rows) do
+    Enum.reduce(rows, %DevboxInstance.IndexDelta{instance_id: id}, fn
+      {{:index, _, {:session, _}}, s}, acc -> %{acc | sessions: [s | acc.sessions]}
+      {{:index, _, {:interaction, _}}, i}, acc -> %{acc | interactions: [i | acc.interactions]}
+      # set only to have `latest/1` read the aggregate as it stands
+      {{:index, _, :aggregate}, _}, acc -> %{acc | revision: 0}
+    end)
+  end
 
   defp instance_id(%{item: %DevboxInstance{id: id}}), do: id
   defp instance_id(%{item: %DevboxInstanceSession{instance_id: id}}), do: id
