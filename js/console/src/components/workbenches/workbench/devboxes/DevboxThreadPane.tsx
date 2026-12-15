@@ -72,8 +72,9 @@ import { DevboxUsageMeter } from './DevboxUsageMeter'
 import { DevboxBackgroundCommands } from './DevboxBackgroundCommands'
 import { DevboxQueuedPrompts } from './DevboxQueuedPrompts'
 import {
+  echoedPromptIds,
   PendingPromptContext,
-  settledPromptIds,
+  queuedPromptIds,
   withPendingPrompts,
 } from './devboxPendingPrompts'
 import { usePendingPrompts } from './usePendingPrompts'
@@ -154,7 +155,7 @@ export function DevboxThreadPane({
   )
   const { settle } = pendingPrompts
   useEffect(
-    () => settle(settledPromptIds(thread, opened)),
+    () => settle(echoedPromptIds(opened), queuedPromptIds(thread)),
     [settle, thread, opened]
   )
   const entities = withPendingPrompts(thread, opened, pendingPrompts.pending)

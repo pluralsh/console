@@ -290,6 +290,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :title,          :string
     field :prompt,         :string, description: "an optional first prompt"
     field :content,        list_of(:devbox_prompt_block_attributes), description: "an optional first prompt, as content blocks"
+    field :prompt_id,      :string, description: "a client-chosen id for the first prompt, which the message it becomes carries, so a client can match the two"
   end
 
   input_object :devbox_import_attributes do

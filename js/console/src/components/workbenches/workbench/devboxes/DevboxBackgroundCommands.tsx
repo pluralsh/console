@@ -59,7 +59,9 @@ const ItemSC = styled.button(({ theme }) => ({
   borderRadius: theme.borderRadiuses.medium,
   textAlign: 'left',
   '&:not(:disabled)': { cursor: 'pointer' },
-  '&:not(:disabled):hover': { backgroundColor: theme.colors['fill-zero-hover'] },
+  '&:not(:disabled):hover': {
+    backgroundColor: theme.colors['fill-zero-hover'],
+  },
   '&:focus-visible': { ...theme.partials.focus.default },
 }))
 

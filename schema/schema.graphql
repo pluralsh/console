@@ -2820,6 +2820,9 @@ input DevboxThreadAttributes {
 
   "an optional first prompt, as content blocks"
   content: [DevboxPromptBlockAttributes]
+
+  "a client-chosen id for the first prompt, which the message it becomes carries, so a client can match the two"
+  promptId: String
 }
 
 input DevboxImportAttributes {

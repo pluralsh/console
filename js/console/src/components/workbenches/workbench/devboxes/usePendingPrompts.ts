@@ -1,10 +1,12 @@
 import { ApolloError } from '@apollo/client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  heldFirstPrompt,
   newPromptId,
   PendingPrompt,
   PendingPromptLookup,
   pendingFailureMessage,
+  releaseFirstPrompt,
 } from './devboxPendingPrompts'
 import { isInstanceStartingError } from './devboxErrors'
 
@@ -19,7 +21,18 @@ export function usePendingPrompts(
     files: File[]
   }) => Promise<unknown>
 ) {
-  const [all, setPending] = useState<PendingPrompt[]>([])
+  const [all, setPending] = useState<PendingPrompt[]>(() => {
+    const first = heldFirstPrompt(threadId)
+    return first ? [first] : []
+  })
+  // a thread just started here brings its first prompt along
+  const [seededFor, setSeededFor] = useState(threadId)
+  if (seededFor !== threadId) {
+    setSeededFor(threadId)
+    const first = heldFirstPrompt(threadId)
+    if (first && !all.some((p) => p.promptId === first.promptId))
+      setPending((cur) => [...cur, first])
+  }
   // the list belongs to a thread: another one starts empty
   const pending = useMemo(
     () => all.filter((p) => p.threadId === threadId),
@@ -76,19 +89,24 @@ export function usePendingPrompts(
         const prompt = pending.find((p) => p.promptId === promptId)
         if (prompt) void run(prompt)
       },
-      dismiss: (promptId) =>
-        setPending((cur) => cur.filter((p) => p.promptId !== promptId)),
+      dismiss: (promptId) => {
+        releaseFirstPrompt(promptId)
+        setPending((cur) => cur.filter((p) => p.promptId !== promptId))
+      },
     }),
     [pending, run]
   )
 
-  // a prompt the transcript now shows no longer needs holding
+  // a prompt the transcript or the queue now shows no longer needs holding, except a first prompt, which only its
+  // message settles (see holdFirstPrompt)
   const settle = useCallback(
-    (settled: Set<string>) =>
+    (echoed: Set<string>, queued: Set<string>) =>
       setPending((cur) => {
-        const next = cur.filter(
-          (p) => !(p.state === 'sent' && settled.has(p.promptId))
-        )
+        const done = (p: PendingPrompt) =>
+          p.state === 'sent' &&
+          (echoed.has(p.promptId) || (!p.first && queued.has(p.promptId)))
+        cur.filter(done).forEach((p) => releaseFirstPrompt(p.promptId))
+        const next = cur.filter((p) => !done(p))
         return next.length === cur.length ? cur : next
       }),
     []

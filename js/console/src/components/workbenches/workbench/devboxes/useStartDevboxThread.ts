@@ -5,6 +5,7 @@ import {
   usePromptDevboxThreadMutation,
 } from 'generated/graphql'
 import { useCallback } from 'react'
+import { holdFirstPrompt, newPromptId } from './devboxPendingPrompts'
 import { mergeNewThreads } from './devboxThreadsCache'
 
 export type DevboxSessionStart = {
@@ -38,6 +39,8 @@ export function useStartDevboxThread(
         .filter((e): e is [string, string] => !!e[1])
         .map(([configId, value]) => ({ configId, value }))
       const inline = !files.length && !!text
+      // chosen here, so the thread can show the prompt as sent until the box's message carrying it arrives
+      const promptId = text || files.length ? newPromptId() : null
       const { data } = await create({
         variables: {
           instanceId,
@@ -45,7 +48,7 @@ export function useStartDevboxThread(
             agent,
             ...(model ? { model } : {}),
             ...(options.length ? { configOptions: options } : {}),
-            ...(inline ? { prompt: text } : {}),
+            ...(inline ? { prompt: text, promptId } : {}),
           },
         },
         // the view resolves the selected thread from the instance's threads:
@@ -58,14 +61,17 @@ export function useStartDevboxThread(
       })
       const id = data?.createDevboxThread?.id
       if (!id) return null
-      if (!inline && (text || files.length))
+      if (!promptId) return id
+      if (!inline)
         await prompt({
           variables: {
             id,
             prompt: text || null,
+            promptId,
             ...(files.length ? { attachments: files } : {}),
           },
         })
+      holdFirstPrompt({ threadId: id, promptId, text, files, state: 'sent' })
       return id
     },
     [create, instanceId, prompt]

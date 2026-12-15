@@ -70,7 +70,7 @@ defmodule Console.Devboxes.Threads do
       |> when_ok(:insert)
     end)
     |> execute()
-    |> start_thread(first_prompt(attrs[:prompt]), fn %{instance: inst, thread: thread, catalog: catalog}, first ->
+    |> start_thread(first_prompt(attrs), fn %{instance: inst, thread: thread, catalog: catalog}, first ->
       Control.create_thread(inst, thread, %{
         model: catalog.model,
         config_options: catalog.config_options,
@@ -82,13 +82,16 @@ defmodule Console.Devboxes.Threads do
     |> notify(:update)
   end
 
-  defp first_prompt(prompt) when is_binary(prompt) or is_list(prompt) do
+  defp first_prompt(%{prompt: prompt} = attrs) when is_binary(prompt) or is_list(prompt) do
     case Acp.prompt(prompt) do
-      [_ | _] = content -> %{content: content, prompt_id: Ecto.UUID.generate()}
+      [_ | _] = content -> %{content: content, prompt_id: first_prompt_id(attrs)}
       _ -> nil
     end
   end
   defp first_prompt(_), do: nil
+
+  defp first_prompt_id(%{prompt_id: id}) when is_binary(id) and id != "", do: id
+  defp first_prompt_id(_), do: Ecto.UUID.generate()
 
   # A daemon that predates background starts checks out every repository and opens the session before answering,
   # which can outlast the repo's transaction timeout, so the thread is committed first and dropped again if the
