@@ -345,8 +345,13 @@ aiProxy:
   # port the nexus container listens on
   containerPort: 8080
   service:
+    # type of the console-nexus service: ClusterIP, or NodePort (or LoadBalancer) to reach Nexus from outside the
+    # cluster without an ingress
+    type: ClusterIP
     # port the console-nexus service exposes
     port: 8080
+    # node port to expose it on when type is NodePort or LoadBalancer; leave empty to have Kubernetes pick one
+    nodePort: ~
   image:
     repository: nexus
     tag: ~
