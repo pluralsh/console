@@ -124,9 +124,9 @@ defmodule Console.Devboxes.IngestTest do
       inst = insert(:devbox_instance, status: :running, status_generation: 1)
 
       {:ok, _} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_RUNNING,
-        idle: %{idle: false, busy_reasons: [%{kind: :BUSY_REASON_KIND_TERMINAL_JOB, thread_id: "t1", terminal_id: "bg-1"}]}}, inst.devbox.cluster)
+        idle: %{idle: false, busy_reasons: [%{kind: :BUSY_REASON_KIND_TERMINAL_JOB, thread_id: "t1", terminal_id: "bg-1", tool_call_id: "tc-bg"}]}}, inst.devbox.cluster)
 
-      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{idle_state: %{busy_reasons: [%{"terminal_id" => "bg-1"}]}}}}
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{idle_state: %{busy_reasons: [%{"terminal_id" => "bg-1", "tool_call_id" => "tc-bg"}]}}}}
     end
 
     test "a suspend explains its reason, including ones console has no atom for" do

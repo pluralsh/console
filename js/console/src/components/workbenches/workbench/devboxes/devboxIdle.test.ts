@@ -76,6 +76,7 @@ describe('threadCommands', () => {
           kind: 'terminal_job',
           thread_id: 't1',
           terminal_id: 'bg-1',
+          tool_call_id: 'tc-1',
           detail: 'npm run build',
         },
         {
@@ -90,7 +91,8 @@ describe('threadCommands', () => {
       ],
     }
     expect(threadCommands(idleState, 't1')).toEqual([
-      { id: 'bg-1', label: 'npm run build' },
+      // the tool call that started it, where the click through finds its output
+      { id: 'bg-1', label: 'npm run build', toolCallId: 'tc-1' },
       { id: 'bg-3', label: 'background command' },
     ])
     expect(threadCommands(null, 't1')).toEqual([])

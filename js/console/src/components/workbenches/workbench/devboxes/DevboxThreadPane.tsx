@@ -57,6 +57,7 @@ import { McpToolIndexContext, useMcpToolIndex } from './devboxIntegrations'
 import {
   isInstanceLive,
   isInstanceTerminal,
+  DevboxThreadCommand,
   threadCommands,
 } from './devboxIdle'
 import {
@@ -244,25 +245,38 @@ export function DevboxThreadPane({
     }
   }, [entities.length, position, scrolledTo, session?.loaded])
 
-  // a background command's output, scrolled to once its row is on the page: older pages load until it is, or until
-  // the history runs out
-  const seekingCommand = useRef<Nullable<string>>(null)
+  // a background command's output, by the tool call that started it, or else the terminal it runs in, scrolled to
+  // once its row is on the page. Older pages load until it is, or the history runs out, but only for a tool call:
+  // a background task's own id, which the box reports in place of a terminal's, shows nowhere in the transcript
+  const seekingCommand = useRef<Nullable<DevboxThreadCommand>>(null)
   const { loadOlder } = timeline
   const loadingOlder = !!sessionId && !!timeline.loading[sessionId]
   const seekCommand = useCallback(() => {
-    const id = seekingCommand.current
-    if (!id || !session?.loaded) return
+    const command = seekingCommand.current
+    if (!command || !session?.loaded) return
     const row = scrollRef.current?.querySelector(
-      `[data-terminal-ids~="${CSS.escape(id)}"]`
+      [
+        command.toolCallId &&
+          `[data-tool-call-ids~="${CSS.escape(command.toolCallId)}"]`,
+        `[data-terminal-ids~="${CSS.escape(command.id)}"]`,
+      ]
+        .filter(Boolean)
+        .join(', ')
     )
     if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    if (row || !sessionId || !session.hasMore || sessionError)
+    if (
+      row ||
+      !command.toolCallId ||
+      !sessionId ||
+      !session.hasMore ||
+      sessionError
+    )
       seekingCommand.current = null
     else if (!loadingOlder) loadOlder(sessionId)
   }, [loadOlder, loadingOlder, session, sessionError, sessionId])
   useEffect(seekCommand, [entities.length, seekCommand])
-  const showCommand = (id: string) => {
-    seekingCommand.current = id
+  const showCommand = (command: DevboxThreadCommand) => {
+    seekingCommand.current = command
     seekCommand()
   }
 
@@ -467,7 +481,7 @@ export function DevboxThreadPane({
           <ComposerStackSC>
             <DevboxBackgroundCommands
               commands={threadCommands(instance.idleState, thread.id)}
-              onSelect={({ id }) => showCommand(id)}
+              onSelect={showCommand}
             />
             {!opening && (
               <DevboxQueuedPrompts

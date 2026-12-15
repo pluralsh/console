@@ -294,6 +294,13 @@ const terminalIdsAttr = (entities: DevboxEntityFragment[]) =>
     .filter(Boolean)
     .join(' ') || undefined
 
+// and of the tool calls it shows, which is where a background task started from a tool call shows
+const toolCallIdsAttr = (entities: DevboxEntityFragment[]) =>
+  entities
+    .map((e) => e.toolCall?.toolCallId)
+    .filter(Boolean)
+    .join(' ') || undefined
+
 const EntityRow = memo(
   function EntityRow({
     entity,
@@ -304,6 +311,7 @@ const EntityRow = memo(
       <div
         data-position={entity.position ?? undefined}
         data-terminal-ids={terminalIdsAttr([entity])}
+        data-tool-call-ids={toolCallIdsAttr([entity])}
       >
         <DevboxEntityView
           entity={entity}
@@ -329,6 +337,7 @@ const ToolsRow = memo(
       <div
         data-position={first.position ?? undefined}
         data-terminal-ids={terminalIdsAttr(entities)}
+        data-tool-call-ids={toolCallIdsAttr(entities)}
       >
         {entities.length === 1 ? (
           <ToolCallView

@@ -282,6 +282,7 @@ defmodule Devbox.V1.BusyReason do
   field :until, 3, type: Google.Protobuf.Timestamp
   field :thread_id, 4, type: :string, json_name: "threadId"
   field :terminal_id, 5, type: :string, json_name: "terminalId"
+  field :tool_call_id, 6, type: :string, json_name: "toolCallId"
 end
 
 defmodule Devbox.V1.IdleState do

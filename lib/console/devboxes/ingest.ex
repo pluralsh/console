@@ -1034,7 +1034,8 @@ defmodule Console.Devboxes.Ingest do
       "detail" => blank(Acp.get(reason, :detail)),
       "until" => Acp.timestamp(Acp.get(reason, :until)),
       "thread_id" => blank(Acp.get(reason, :thread_id)),
-      "terminal_id" => blank(Acp.get(reason, :terminal_id))
+      "terminal_id" => blank(Acp.get(reason, :terminal_id)),
+      "tool_call_id" => blank(Acp.get(reason, :tool_call_id))
     })
   end
 
