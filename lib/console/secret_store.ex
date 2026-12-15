@@ -57,13 +57,28 @@ defmodule Console.SecretStore do
   defp stored(nil, _), do: nil
 
   @doc """
+  Shares a store provided erlang cookie with in-pod release shells via `persist_cookie/2`, unless remote shells are
+  disabled with `SECRET_STORE_REMOTE_SHELL=false` (chart value `secretStore.remoteShell`).  Then no cookie file is
+  written, and any stale one is removed, so `bin/console remote`/`rpc`/`eval` from the pod can't connect to the node.
+  """
+  @spec share_cookie(binary, map) :: :ok | {:error, term}
+  def share_cookie(cookie, env \\ System.get_env())
+  def share_cookie(_, %{"SECRET_STORE_REMOTE_SHELL" => "false"} = env) do
+    File.rm(cookie_file(env))
+    :ok
+  end
+  def share_cookie(cookie, env), do: persist_cookie(cookie, cookie_file(env))
+
+  defp cookie_file(env), do: Map.get(env, "CONSOLE_COOKIE_FILE", "/tmp/.erlang-cookie")
+
+  @doc """
   Writes a store provided erlang cookie to `CONSOLE_COOKIE_FILE` (default `/tmp/.erlang-cookie`, an emptyDir in the
   chart), owner-only, where `rel/env.sh` picks it up as `RELEASE_COOKIE` for `bin/console remote`/`rpc`/`eval`.  It's
   written atomically so a concurrent shell never reads a partial cookie.  Failing to write only warns, since the node
   itself already has the cookie.
   """
   @spec persist_cookie(binary, binary) :: :ok | {:error, term}
-  def persist_cookie(cookie, path \\ System.get_env("CONSOLE_COOKIE_FILE", "/tmp/.erlang-cookie")) do
+  def persist_cookie(cookie, path \\ cookie_file(System.get_env())) do
     tmp = "#{path}.#{System.unique_integer([:positive])}"
     with :ok <- File.write(tmp, cookie),
          :ok <- File.chmod(tmp, 0o600),

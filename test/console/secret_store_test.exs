@@ -105,6 +105,29 @@ defmodule Console.SecretStoreTest do
     end
   end
 
+  describe "#share_cookie/2" do
+    setup do
+      path = Path.join(System.tmp_dir!(), "ss-cookie-#{System.unique_integer([:positive])}")
+      on_exit(fn -> File.rm(path) end)
+      {:ok, path: path}
+    end
+
+    test "it persists the cookie for remote shells by default", %{path: path} do
+      assert SecretStore.share_cookie("live-cookie", %{"CONSOLE_COOKIE_FILE" => path}) == :ok
+      assert File.read!(path) == "live-cookie"
+    end
+
+    test "it writes nothing, and removes a stale file, when remote shells are disabled", %{path: path} do
+      File.write!(path, "stale")
+      env = %{"CONSOLE_COOKIE_FILE" => path, "SECRET_STORE_REMOTE_SHELL" => "false"}
+
+      assert SecretStore.share_cookie("live-cookie", env) == :ok
+      refute File.exists?(path)
+      assert SecretStore.share_cookie("live-cookie", env) == :ok
+      refute File.exists?(path)
+    end
+  end
+
   describe "AWS" do
     test "it derives the region from an arn" do
       assert AWS.region("arn:aws:secretsmanager:eu-west-1:123:secret:console", %{}) == {:ok, "eu-west-1"}

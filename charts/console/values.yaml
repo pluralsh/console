@@ -308,6 +308,9 @@ secretStore:
   role: ~
   authPath: ~
   namespace: ~
+  # share a store managed erlang cookie with `bin/console remote`/`rpc`/`eval` run from a shell in the pod.  Set to false
+  # to disable remote shells into the node entirely: the cookie is never written to disk in the pod.
+  remoteShell: true
 
 # image is used to configure the image for the console container as follows: "{{ .Values.global.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
 image:

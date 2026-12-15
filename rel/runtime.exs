@@ -8,11 +8,12 @@ Console.SecretStore.load!()
 secret = &Console.SecretStore.get/1
 
 # the release cookie is read from env before the vm boots, so a store managed cookie has to be applied once it's loaded,
-# and persisted for env.sh so remote/rpc shells in the pod use it too.  Only a store provided cookie is applied.
+# and persisted for env.sh so remote/rpc shells in the pod use it too, unless remote shells are disabled with
+# SECRET_STORE_REMOTE_SHELL=false.  Only a store provided cookie is applied.
 with true <- Node.alive?(),
      cookie when is_binary(cookie) <- Console.SecretStore.stored("ERLANG_COOKIE") do
   Node.set_cookie(String.to_atom(cookie))
-  Console.SecretStore.persist_cookie(cookie)
+  Console.SecretStore.share_cookie(cookie)
 end
 
 case {get_env("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"), get_env("OTEL_EXPORTER_OTLP_ENDPOINT")} do
