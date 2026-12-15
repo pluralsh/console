@@ -319,7 +319,7 @@ describe('DevboxTranscript', () => {
     expect(asked.querySelector('[data-answer="option"]')?.textContent).toBe(
       'Restrict'
     )
-    expect(asked.textContent).toContain('Notes: for now')
+    expect(asked.textContent).toContain('for now')
     expect(asked.textContent).not.toContain('Read the answers carefully')
     expect(container.textContent).not.toContain('Asking for your input')
   })

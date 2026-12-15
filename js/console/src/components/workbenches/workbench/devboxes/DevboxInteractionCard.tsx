@@ -6,8 +6,6 @@ import {
   FormField,
   Input,
   LinkoutIcon,
-  ListBoxItem,
-  Select,
 } from '@pluralsh/design-system'
 import { GqlError } from 'components/utils/Alert'
 import { Body2BoldP, CaptionP } from 'components/utils/typography/Text'
@@ -27,6 +25,11 @@ import { isNonNullable } from 'utils/isNonNullable'
 import { DevboxApprovalPreview } from './DevboxApprovalPreview'
 import { DevboxMcpApproval, mcpApprovalId } from './DevboxMcpApproval'
 import { approvalPreview } from './devboxApprovals'
+import {
+  AnsweredQuestions,
+  ChoiceList,
+  type Choice,
+} from './DevboxQuestionList'
 
 export type DevboxRespond = (
   response: DevboxInteractionResponseAttributes
@@ -76,6 +79,38 @@ export function DevboxInteractionCard({
     answerable && interaction.kind === DevboxInteractionKind.Permission
       ? approvalPreview(toolCall ?? interaction.toolCall)
       : null
+  if (
+    !answerable &&
+    interaction.state === DevboxInteractionState.Answered &&
+    interaction.kind === DevboxInteractionKind.FormElicitation
+  ) {
+    const outcome = elicitationOutcome(
+      interaction.requestedSchema,
+      interaction.response
+    )
+    if (outcome.kind === 'answered' && outcome.answers.length) {
+      const policy = interaction.answeredByPolicy?.startsWith('autonomy:')
+        ? interaction.answeredByPolicy.slice('autonomy:'.length)
+        : null
+      return (
+        <AnsweredQuestions
+          data-interaction={interaction.kind}
+          data-answers
+          questions={outcome.answers.map(({ question, answers }) => ({
+            question,
+            answers: answers.map((label) => ({ label })),
+          }))}
+          footer={
+            policy && (
+              <CaptionP $color="text-xlight">
+                Answered by {policy} autonomy
+              </CaptionP>
+            )
+          }
+        />
+      )
+    }
+  }
   return (
     <InteractionSC
       $pending={answerable}
@@ -354,6 +389,8 @@ export function elicitationOutcome(
   return { kind: 'answered', answers }
 }
 
+// an answered form with no answers to list: declined, dismissed, or submitted empty (one with answers is shown as
+// just its questions and answers, see AnsweredQuestions)
 function AnsweredElicitation({
   interaction,
 }: {
@@ -363,38 +400,14 @@ function AnsweredElicitation({
     interaction.requestedSchema,
     interaction.response
   )
-  if (outcome.kind !== 'answered')
-    return (
-      <CaptionP $color="text-light">
-        {outcome.kind === 'declined'
-          ? 'Declined'
-          : 'Dismissed without an answer'}
-      </CaptionP>
-    )
-  if (!outcome.answers.length)
-    return <CaptionP $color="text-light">Submitted with no answers</CaptionP>
   return (
-    <AnswersSC data-answers>
-      {outcome.answers.map(({ key, question, answers }) => (
-        <AnswerSC key={key}>
-          <CaptionP $color="text-light">{question}</CaptionP>
-          <Flex
-            gap="xsmall"
-            wrap="wrap"
-          >
-            {answers.map((answer) => (
-              <Chip
-                key={answer}
-                size="small"
-                severity="info"
-              >
-                {answer}
-              </Chip>
-            ))}
-          </Flex>
-        </AnswerSC>
-      ))}
-    </AnswersSC>
+    <CaptionP $color="text-light">
+      {outcome.kind === 'declined'
+        ? 'Declined'
+        : outcome.kind === 'cancelled'
+          ? 'Dismissed without an answer'
+          : 'Submitted with no answers'}
+    </CaptionP>
   )
 }
 
@@ -478,8 +491,6 @@ type ElicitationSchema = {
 
 type FormValue = string | boolean | string[]
 type FormValues = Record<string, FormValue>
-
-type Choice = { value: string; label: string }
 
 // a single choice's options: enum (with enumNames) or oneOf
 function singleChoices(prop: SchemaProperty): Choice[] | undefined {
@@ -644,44 +655,55 @@ function ElicitationForm({
           const set = (v: FormValue) => setValues((s) => ({ ...s, [key]: v }))
           const label = prop.title || key
           const err = touched ? errors[key] : undefined
-          const choices = singleChoices(prop)
           const multi = multiChoices(prop)
-          if (multi) {
-            const picked = Array.isArray(values[key])
-              ? (values[key] as string[])
-              : []
-            const toggle = (v: string, on: boolean) =>
+          const choices = multi ?? singleChoices(prop)
+          if (choices) {
+            const current = values[key]
+            const picked = Array.isArray(current)
+              ? current
+              : typeof current === 'string' && current
+                ? [current]
+                : []
+            const pick = (v: string, on: boolean) =>
               set(
-                on
-                  ? multi
-                      .map((c) => c.value)
-                      .filter((c) => c === v || picked.includes(c))
-                  : picked.filter((c) => c !== v)
+                !multi
+                  ? v
+                  : on
+                    ? multi
+                        .map((c) => c.value)
+                        .filter((c) => c === v || picked.includes(c))
+                    : picked.filter((c) => c !== v)
               )
             return (
-              <FormField
+              <Flex
                 key={key}
-                label={label}
-                required={required.has(key)}
-                hint={err ?? prop.description}
-                error={!!err}
+                direction="column"
+                gap="xsmall"
               >
-                <Flex
-                  direction="column"
-                  gap="xsmall"
-                >
-                  {multi.map((c) => (
-                    <Checkbox
-                      key={c.value}
-                      small
-                      checked={picked.includes(c.value)}
-                      onChange={(e) => toggle(c.value, e.target.checked)}
+                <QuestionLabelSC>
+                  {label}
+                  {multi && (
+                    <CaptionP
+                      as="span"
+                      $color="text-xlight"
                     >
-                      {c.label}
-                    </Checkbox>
-                  ))}
-                </Flex>
-              </FormField>
+                      {' '}
+                      (pick any)
+                    </CaptionP>
+                  )}
+                </QuestionLabelSC>
+                {prop.description && prop.description !== label && (
+                  <CaptionP $color="text-xlight">{prop.description}</CaptionP>
+                )}
+                <ChoiceList
+                  label={label}
+                  choices={choices}
+                  picked={picked}
+                  multi={!!multi}
+                  onPick={pick}
+                />
+                {err && <CaptionP $color="text-danger">{err}</CaptionP>}
+              </Flex>
             )
           }
           if (prop.type === 'boolean')
@@ -703,35 +725,19 @@ function ElicitationForm({
               hint={err ?? prop.description}
               error={!!err}
             >
-              {choices ? (
-                <Select
-                  size="small"
-                  label={`Pick ${label.toLowerCase()}`}
-                  selectedKey={(values[key] as string) ?? null}
-                  onSelectionChange={(k) => set(`${k}`)}
-                >
-                  {choices.map((c) => (
-                    <ListBoxItem
-                      key={c.value}
-                      label={c.label}
-                    />
-                  ))}
-                </Select>
-              ) : (
-                <Input
-                  small
-                  inputProps={{ 'aria-label': label }}
-                  type={
-                    prop.type === 'number' || prop.type === 'integer'
-                      ? 'number'
-                      : prop.format === 'email'
-                        ? 'email'
-                        : 'text'
-                  }
-                  value={(values[key] as string) ?? ''}
-                  onChange={(e) => set(e.currentTarget.value)}
-                />
-              )}
+              <Input
+                small
+                inputProps={{ 'aria-label': label }}
+                type={
+                  prop.type === 'number' || prop.type === 'integer'
+                    ? 'number'
+                    : prop.format === 'email'
+                      ? 'email'
+                      : 'text'
+                }
+                value={(values[key] as string) ?? ''}
+                onChange={(e) => set(e.currentTarget.value)}
+              />
             </FormField>
           )
         })}
@@ -846,17 +852,9 @@ const InteractionSC = styled.div<{ $pending: boolean }>(
 
 const PreviewSC = styled.div({ minWidth: 0 })
 
-const AnswersSC = styled.div(({ theme }) => ({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: theme.spacing.small,
-}))
-
-const AnswerSC = styled.div(({ theme }) => ({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: theme.spacing.xxsmall,
-  minWidth: 0,
+const QuestionLabelSC = styled.div(({ theme }) => ({
+  ...theme.partials.text.body2,
+  color: theme.colors['text-light'],
 }))
 
 const UrlSC = styled.code(({ theme }) => ({
