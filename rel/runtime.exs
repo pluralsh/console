@@ -55,12 +55,12 @@ if secret.("PLURAL_CLIENT_ID") do
 
   config :console, :oidc_providers,
     plural: [
-      discovery_document_uri: get_env("PLURAL_DISCOVERY_URL") || "https://oidc.plural.sh/.well-known/openid-configuration",
+      discovery_document_uri: secret.("PLURAL_DISCOVERY_URL") || "https://oidc.plural.sh/.well-known/openid-configuration",
       client_id: secret.("PLURAL_CLIENT_ID"),
       client_secret: secret.("PLURAL_CLIENT_SECRET") || :unauthenticated,
       redirect_uri: "https://#{get_env("HOST")}/oauth/callback",
       response_type: "code",
-      pkce_enabled: get_env("OIDC_PKCE_ENABLED") == "true",
+      pkce_enabled: secret.("OIDC_PKCE_ENABLED") == "true",
       scope: "openid"
     ]
 end
@@ -74,18 +74,18 @@ if secret.("OIDC_CLIENT_ID") do
 
   config :console, :oidc_providers,
     plural: [
-      discovery_document_uri: get_env("OIDC_DISCOVERY_URL"),
+      discovery_document_uri: secret.("OIDC_DISCOVERY_URL"),
       client_id: secret.("OIDC_CLIENT_ID"),
       client_secret: secret.("OIDC_CLIENT_SECRET"),
       client_private_key: secret.("OIDC_CLIENT_PRIVATE_KEY"),
-      client_key_id: get_env("OIDC_CLIENT_KEY_ID"),
-      client_assertion_audience: get_env("OIDC_CLIENT_ASSERTION_AUDIENCE"),
-      auth_method: get_env("OIDC_AUTH_METHOD"),
+      client_key_id: secret.("OIDC_CLIENT_KEY_ID"),
+      client_assertion_audience: secret.("OIDC_CLIENT_ASSERTION_AUDIENCE"),
+      auth_method: secret.("OIDC_AUTH_METHOD"),
       redirect_uri: "https://#{get_env("HOST")}/oauth/callback",
       response_type: "code",
-      pkce_enabled: get_env("OIDC_PKCE_ENABLED") == "true",
-      scope: get_env("OIDC_SCOPES") || "openid email",
-      userinfo: get_env("OIDC_USERINFO") == "true"
+      pkce_enabled: secret.("OIDC_PKCE_ENABLED") == "true",
+      scope: secret.("OIDC_SCOPES") || "openid email",
+      userinfo: secret.("OIDC_USERINFO") == "true"
     ]
 end
 

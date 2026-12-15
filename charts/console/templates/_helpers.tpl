@@ -250,3 +250,14 @@ __PLRL_SECRET_STORE_PLACEHOLDER__
 {{- fail "secretStore.name is required when secretStore.enabled is true" -}}
 {{- end -}}
 {{- end -}}
+
+{{/* podLabels, plus the AKS workload identity label when azure secret store is enabled so the webhook injects its token */}}
+{{- define "console.podLabels" -}}
+{{- $labels := deepCopy (.Values.podLabels | default dict) -}}
+{{- if and .Values.secretStore.enabled (eq .Values.secretStore.provider "azure") -}}
+{{- $_ := set $labels "azure.workload.identity/use" "true" -}}
+{{- end -}}
+{{- if $labels -}}
+{{ toYaml $labels }}
+{{- end -}}
+{{- end -}}

@@ -39,7 +39,9 @@ When `secretStore.enabled` is `false`, which is the default, nothing changes: th
 | `POSTGRES_URL` | Full database connection url |
 | `POSTGRES_PASSWORD` | Database password, when you use discrete db settings instead of `POSTGRES_URL` |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` / `OIDC_CLIENT_PRIVATE_KEY` | Custom OIDC client credentials |
-| `PLURAL_CLIENT_ID` / `PLURAL_CLIENT_SECRET` | Plural OIDC client credentials |
+| `OIDC_DISCOVERY_URL` | Custom OIDC discovery document url, required with `OIDC_CLIENT_ID` |
+| `OIDC_SCOPES` / `OIDC_CLIENT_KEY_ID` / `OIDC_CLIENT_ASSERTION_AUDIENCE` / `OIDC_AUTH_METHOD` / `OIDC_PKCE_ENABLED` / `OIDC_USERINFO` | Optional custom OIDC settings, so the whole OIDC config can live in the store |
+| `PLURAL_CLIENT_ID` / `PLURAL_CLIENT_SECRET` / `PLURAL_DISCOVERY_URL` | Plural OIDC client credentials |
 
 For example:
 
@@ -51,7 +53,8 @@ For example:
   "ADMIN_PASSWORD": "...",
   "POSTGRES_URL": "postgresql://console:...@db.internal:5432/console",
   "OIDC_CLIENT_ID": "console",
-  "OIDC_CLIENT_SECRET": "..."
+  "OIDC_CLIENT_SECRET": "...",
+  "OIDC_DISCOVERY_URL": "https://idp.example.com/.well-known/openid-configuration"
 }
 ```
 
@@ -94,7 +97,7 @@ The Console uses the pod's service account identity in every case. Annotate it t
 ### Azure Key Vault
 
 - `name`: the full secret url (`https://<vault>.vault.azure.net/secrets/<name>`), or a bare secret name together with `vaultUrl`.
-- Identity: AKS workload identity. Label the pod and annotate the service account with `azure.workload.identity/client-id` so the webhook injects `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE`.
+- Identity: AKS workload identity. Annotate the service account (`serviceAccount.annotations`) with `azure.workload.identity/client-id`. With `provider: azure` the chart labels both the Console pods and the migration job pod with `azure.workload.identity/use: "true"`, so the webhook injects `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_FEDERATED_TOKEN_FILE` into both.
 - The identity needs the `Key Vault Secrets User` role on the vault, or a `get` secret access policy.
 
 ### HashiCorp Vault
@@ -114,7 +117,7 @@ These steps move a standard install, where secrets live in `secrets.*` (and `con
 
    ```sh
    kubectl get secret console-env -n plrl-console -o json \
-     | jq '.data | map_values(@base64d) | {AES_KEY, JWT_SECRET, SECRET_KEY_BASE, ERLANG_COOKIE, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, PLURAL_CLIENT_ID, PLURAL_CLIENT_SECRET} | with_entries(select(.value != null))' > console-secrets.json
+     | jq '.data | map_values(@base64d) | {AES_KEY, JWT_SECRET, SECRET_KEY_BASE, ERLANG_COOKIE, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_DISCOVERY_URL, PLURAL_CLIENT_ID, PLURAL_CLIENT_SECRET} | with_entries(select(.value != null))' > console-secrets.json
 
    kubectl get secret console-migration-env -n plrl-console -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d
    kubectl get secret postgres-dsn -n plrl-console -o jsonpath='{.data.dsn}' | base64 -d

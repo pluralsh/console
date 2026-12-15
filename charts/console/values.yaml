@@ -295,7 +295,7 @@ secretStore:
   # aws | gcp | azure | vault
   provider: ~
   # aws: secret name or arn.  gcp: projects/<p>/secrets/<s>[/versions/<v>] or a bare name.
-  # azure: secret name, or the full https://<vault>.vault.azure.net/secrets/<name> url.  vault: api path, eg secret/data/console
+  # azure: secret name, or the full https://<vault>.vault.azure.net/secrets/<name> url.  vault: kv v2 path including the mount, eg secret/console (libvault adds the data/ segment)
   name: ~
   # aws: region, defaults to AWS_REGION or the arn's region
   region: ~
