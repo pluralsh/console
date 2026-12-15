@@ -23,7 +23,6 @@ defmodule Console.Devboxes.DeltaPublisher do
   @registry Console.Devboxes.DeltaPublisher.Registry
   @supervisor Console.Devboxes.DeltaPublisher.Instances
   @pending Console.Devboxes.DeltaPublisher.Pending
-  @rows Console.Devboxes.DeltaPublisher.Rows
   @max_queue 2_000
 
   def start_link(_ \\ []), do: Supervisor.start_link(__MODULE__, :ok, name: __MODULE__)
@@ -32,8 +31,6 @@ defmodule Console.Devboxes.DeltaPublisher do
   def init(:ok) do
     # {{instance_id, session_id}} awaiting a resync, and {{:queued, instance_id}} while one is on its way
     :ets.new(@pending, [:set, :public, :named_table, write_concurrency: true])
-    # {{instance_id, key}, row} awaiting `publish_rows/3`, and {{:queued, instance_id}, true} while a flush is on its way
-    :ets.new(@rows, [:set, :public, :named_table, write_concurrency: true])
     Supervisor.init([
       {Registry, keys: :unique, name: @registry},
       {DynamicSupervisor, strategy: :one_for_one, name: @supervisor}
@@ -45,39 +42,6 @@ defmodule Console.Devboxes.DeltaPublisher do
 
   @doc false
   def pending_table(), do: @pending
-
-  @doc false
-  def rows_table(), do: @rows
-
-  @doc """
-  Hands an instance's changed rows, as `{key, row}`, to its publisher, which calls `deliver` with every row pending
-  for the instance once it has published what was queued before.  A row replaces any of its key still pending, and
-  none is ever dropped: unlike deltas, the last change of a row is what clients keep showing, so a backed up
-  publisher coalesces them instead.  Runs inline when the publisher isn't started.
-  """
-  @spec publish_rows(binary, [{term, any}], ([{term, any}] -> any)) :: :ok
-  def publish_rows(_, [], _), do: :ok
-  def publish_rows(instance_id, rows, deliver) do
-    case publisher(instance_id) do
-      {:ok, pid} ->
-        :ets.insert(@rows, Enum.map(rows, fn {key, row} -> {{instance_id, key}, row} end))
-        if :ets.insert_new(@rows, {{:queued, instance_id}, true}),
-          do: GenServer.cast(pid, {:rows, deliver})
-      _ -> deliver.(rows)
-    end
-    :ok
-  end
-
-  @doc false
-  # the rows of an instance awaiting publishing, taken off the table.  The flag goes first, so a row put in while
-  # they're taken queues another flush rather than waiting for one that's already running
-  def take_rows(instance_id) do
-    :ets.delete(@rows, {:queued, instance_id})
-    rows = :ets.match_object(@rows, {{instance_id, :_}, :_})
-    # an object, not a key: a newer row put in meanwhile stays for the flush it queued
-    Enum.each(rows, &:ets.delete_object(@rows, &1))
-    Enum.map(rows, fn {{_, key}, row} -> {key, row} end)
-  end
 
   @doc """
   Hands an instance's deltas, in order, to its publisher.  `fun` publishes one delta, and `resync` tells a session
@@ -150,9 +114,8 @@ defmodule Console.Devboxes.DeltaPublisher do
 
     @impl true
     def init(instance_id) do
-      # a publisher that died with a resync or flush queued leaves its flag behind, which would hold back the next one
+      # a publisher that died with a resync queued leaves its flag behind, which would hold back the next one
       :ets.delete(DeltaPublisher.pending_table(), {:queued, instance_id})
-      :ets.delete(DeltaPublisher.rows_table(), {:queued, instance_id})
       {:ok, %{id: instance_id, closing: false}, @idle}
     end
 
@@ -165,18 +128,6 @@ defmodule Console.Devboxes.DeltaPublisher do
           e -> Logger.error("publishing a devbox delta for instance #{state.id} failed: #{Exception.format(:error, e, __STACKTRACE__)}")
         end
       end)
-      {:noreply, state, timeout(state)}
-    end
-
-    def handle_cast({:rows, deliver}, %{id: id} = state) do
-      try do
-        case DeltaPublisher.take_rows(id) do
-          [] -> :ok
-          rows -> deliver.(rows)
-        end
-      rescue
-        e -> Logger.error("publishing devbox rows for instance #{id} failed: #{Exception.format(:error, e, __STACKTRACE__)}")
-      end
       {:noreply, state, timeout(state)}
     end
 

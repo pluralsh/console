@@ -73,44 +73,4 @@ defmodule Console.Devboxes.DeltaPublisherTest do
       refute_received {:published, _, :lost}
     end
   end
-
-  describe "#publish_rows/3" do
-    test "rows changed while the publisher is backed up are published once, at their last change, never dropped" do
-      me = self()
-      id = Ecto.UUID.generate()
-      deliver = &send(me, {:rows, &1})
-
-      :ok = DeltaPublisher.publish(id, [:block], fn _ ->
-        send(me, {:blocked, self()})
-        receive do: (:release -> :ok)
-      end, fn _ -> :ok end)
-      assert_receive {:blocked, pid}
-
-      # a full delta queue, which drops deltas, doesn't drop rows
-      for n <- 1..2_000, do: :ok = DeltaPublisher.publish(id, [n], fn _ -> :ok end, fn _ -> :ok end)
-      :ok = DeltaPublisher.publish_rows(id, [{:thread, :running}, {:instance, "23/25"}], deliver)
-      :ok = DeltaPublisher.publish_rows(id, [{:thread, :idle}], deliver)
-      :ok = DeltaPublisher.publish_rows(id, [{:instance, "ready"}], deliver)
-
-      send(pid, :release)
-      assert_receive {:rows, rows}, 5_000
-      assert Enum.sort(rows) == [{:instance, "ready"}, {:thread, :idle}]
-      refute_receive {:rows, _}
-    end
-
-    test "rows put in while a flush runs get a flush of their own" do
-      me = self()
-      id = Ecto.UUID.generate()
-
-      :ok = DeltaPublisher.publish_rows(id, [{:thread, 1}], fn rows ->
-        send(me, {:rows, self(), rows})
-        receive do: (:release -> :ok)
-      end)
-      assert_receive {:rows, pid, [{:thread, 1}]}
-
-      :ok = DeltaPublisher.publish_rows(id, [{:thread, 2}], &send(me, {:rows, self(), &1}))
-      send(pid, :release)
-      assert_receive {:rows, ^pid, [{:thread, 2}]}
-    end
-  end
 end

@@ -28,7 +28,6 @@ config :goth, json: {:system, "GCP_CREDENTIALS"}
 config :console, :consumers, [
   Console.PubSub.Consumers.Recurse,
   Console.PubSub.Consumers.Rtc,
-  Console.PubSub.Consumers.DevboxRtc,
   Console.PubSub.Consumers.Audit,
   Console.PubSub.Consumers.Siem,
   Console.Deployments.PubSub.Broadcast,

@@ -13,6 +13,11 @@ import {
   useResumeDevboxInstanceMutation,
   useWorkbenchDevboxesQuery,
 } from 'generated/graphql'
+import {
+  DevboxInstanceIndexDeltaDocument,
+  DevboxInstanceStatusDeltaDocument,
+  DevboxThreadDeltaDocument,
+} from 'generated/graphql-documents'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -20,7 +25,6 @@ import {
   WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
-import { isNonNullable } from 'utils/isNonNullable'
 import { WorkbenchEmptyState } from '../../common/WorkbenchEmptyState'
 import { DevboxBrowserView } from './DevboxBrowserTab'
 import { DevboxPanelRail, useDevboxPanel } from './DevboxControlPanel'
@@ -28,6 +32,11 @@ import { isClusterOfflineError } from './devboxErrors'
 import { useDevboxPullRequests } from './devboxPullRequests'
 import { mergePendingInteractions } from './devboxInteractions'
 import { mergeNewThreads } from './devboxThreadsCache'
+import {
+  freshDevboxRows,
+  isStaleDevboxRow,
+  writeDevboxDelta,
+} from './devboxRowOrder'
 import { DevboxChangesViewer } from './DevboxChangesViewer'
 import { DevboxFileViewer } from './DevboxFileViewer'
 import { DevboxInstanceSummary } from './DevboxInstanceSummary'
@@ -84,45 +93,80 @@ export function DevboxInstanceView({
     poll: true,
   })
 
+  // live deltas can arrive out of order, so each is written to the cache only
+  // where it isn't older than what the cache has (see devboxRowOrder)
   const statusDeltas = useDevboxInstanceStatusDeltaSubscription({
     variables: { id: instanceId },
     skip: !instanceId,
+    fetchPolicy: 'no-cache',
+    onData: ({ client: { cache }, data: { data } }) => {
+      const payload = data?.devboxInstanceStatusDelta?.payload
+      if (data && !isStaleDevboxRow(cache, 'DevboxInstance', payload))
+        writeDevboxDelta(
+          cache,
+          DevboxInstanceStatusDeltaDocument,
+          { id: instanceId },
+          data
+        )
+    },
   })
   const threadDeltas = useDevboxThreadDeltaSubscription({
     variables: { instanceId },
     skip: !instanceId,
-    onData: ({ data: { data } }) => {
+    fetchPolicy: 'no-cache',
+    onData: ({ client: { cache }, data: { data } }) => {
       const delta = data?.devboxThreadDelta?.delta
+      const payload = data?.devboxThreadDelta?.payload
+      if (data && !isStaleDevboxRow(cache, 'DevboxThread', payload))
+        writeDevboxDelta(cache, DevboxThreadDeltaDocument, { instanceId }, data)
       if (delta && delta !== Delta.Update) refetch()
     },
   })
 
   // approvals and questions the agent is blocked on arrive here, not as thread
   // deltas, as do the threads and subagents the agent starts itself
+  const indexRevision = useRef(-1)
   const indexDeltas = useDevboxInstanceIndexDeltaSubscription({
     variables: { instanceId },
     skip: !instanceId,
-    onData: ({ client, data: { data } }) => {
+    fetchPolicy: 'no-cache',
+    onData: ({ client: { cache }, data: { data } }) => {
       const payload = data?.devboxInstanceIndexDelta?.payload
-      const foregroundState = payload?.foregroundState
-      if (foregroundState)
-        client.cache.modify({
-          id: client.cache.identify({
+      if (!data || !payload) return
+      const threads = freshDevboxRows(cache, 'DevboxThread', payload.threads)
+      const interactions = freshDevboxRows(
+        cache,
+        'DevboxInteraction',
+        payload.interactions
+      )
+      // the aggregate is ordered by its revision, which only moves forward
+      const revision = Number(payload.revision ?? NaN)
+      const aggregateFresh =
+        Number.isFinite(revision) && revision >= indexRevision.current
+      if (aggregateFresh) indexRevision.current = revision
+      writeDevboxDelta(
+        cache,
+        DevboxInstanceIndexDeltaDocument,
+        { instanceId },
+        {
+          ...data,
+          devboxInstanceIndexDelta: {
+            ...data.devboxInstanceIndexDelta,
+            payload: { ...payload, threads, interactions },
+          },
+        }
+      )
+      const foregroundState = payload.foregroundState
+      if (foregroundState && aggregateFresh)
+        cache.modify({
+          id: cache.identify({
             __typename: 'DevboxInstance',
             id: instanceId,
           }),
           fields: { foregroundState: () => foregroundState },
         })
-      mergePendingInteractions(
-        client.cache,
-        instanceId,
-        (payload?.interactions ?? []).filter(isNonNullable)
-      )
-      mergeNewThreads(
-        client.cache,
-        instanceId,
-        (payload?.threads ?? []).filter(isNonNullable)
-      )
+      mergePendingInteractions(cache, instanceId, interactions)
+      mergeNewThreads(cache, instanceId, threads)
     },
   })
 
