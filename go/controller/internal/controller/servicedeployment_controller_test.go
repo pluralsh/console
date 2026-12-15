@@ -155,7 +155,7 @@ var _ = Describe("Service Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetService", mock.Anything, mock.Anything).Return(nil, nil).Once()
 			fakeConsoleClient.On("CreateService", mock.Anything, mock.Anything).Return(nil, nil)
 			fakeConsoleClient.On("GetService", mock.Anything, mock.Anything).Return(test.returnGetService, nil)
@@ -222,7 +222,7 @@ var _ = Describe("Service Controller", Ordered, func() {
 			})).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetService", mock.Anything, mock.Anything).Return(test.returnGetService, nil)
 			fakeConsoleClient.On("UpdateService", mock.Anything, mock.Anything).Return(nil)
 			serviceReconciler := &controller.ServiceDeploymentReconciler{
@@ -303,7 +303,7 @@ var _ = Describe("Service Controller", Ordered, func() {
 			})).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetService", mock.Anything, mock.Anything).Return(test.returnGetService, nil)
 			fakeConsoleClient.On("UpdateService", mock.Anything, mock.Anything).Return(nil)
 			serviceReconciler := &controller.ServiceDeploymentReconciler{
@@ -335,7 +335,7 @@ var _ = Describe("Service Controller", Ordered, func() {
 
 			// In the first reconcile, the service should be deleted from the console API.
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsServiceDeleting", mock.Anything).Return(false).Once()
 			fakeConsoleClient.On("IsServiceExisting", mock.Anything).Return(true, nil).Once()
 			fakeConsoleClient.On("DeleteService", mock.Anything).Return(nil).Once()
@@ -468,7 +468,7 @@ var _ = Describe("wait for resources", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetService", mock.Anything, mock.Anything).Return(nil, nil).Once()
 			serviceReconciler := &controller.ServiceDeploymentReconciler{
 				Client:           k8sClient,
@@ -556,7 +556,7 @@ var _ = Describe("Merge Helm Values", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			serviceReconciler := &controller.ServiceDeploymentReconciler{
 				Client:           k8sClient,
 				Scheme:           k8sClient.Scheme(),
@@ -592,7 +592,7 @@ var _ = Describe("Merge Helm Values", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			serviceReconciler := &controller.ServiceDeploymentReconciler{
 				Client:           k8sClient,
 				Scheme:           k8sClient.Scheme(),
@@ -624,7 +624,7 @@ var _ = Describe("Merge Helm Values", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			serviceReconciler := &controller.ServiceDeploymentReconciler{
 				Client:           k8sClient,
 				Scheme:           k8sClient.Scheme(),
@@ -663,7 +663,7 @@ m:
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			serviceReconciler := &controller.ServiceDeploymentReconciler{
 				Client:           k8sClient,
 				Scheme:           k8sClient.Scheme(),
@@ -814,7 +814,7 @@ var _ = Describe("Get DiffNormalizerAttributes", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetService", mock.Anything, mock.Anything).Return(nil, nil).Once()
 			fakeConsoleClient.On("CreateService", mock.Anything, mock.Anything).Return(nil, nil)
 			fakeConsoleClient.On("GetService", mock.Anything, mock.Anything).Return(test.returnGetService, nil)

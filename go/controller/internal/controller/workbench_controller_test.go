@@ -157,7 +157,7 @@ var _ = Describe("Workbench Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetWorkbenchTiny", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("GetWorkbench", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("GetClusterByHandle", lo.ToPtr(clusterHandle)).Return(&gqlclient.ClusterFragment{ID: clusterID, Handle: lo.ToPtr(clusterHandle)}, nil)
@@ -202,7 +202,7 @@ var _ = Describe("Workbench Controller", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsWorkbenchExists", mock.Anything, mock.Anything, mock.Anything).Return(true, nil)
 			fakeConsoleClient.On("DeleteWorkbench", mock.Anything, mock.Anything).Return(nil)
 
@@ -270,7 +270,7 @@ var _ = Describe("Workbench Controller list updates", func() {
 		fragment := &gqlclient.WorkbenchFragment{ID: "workbench-id"}
 		notFound := errors.NewNotFound(schema.GroupResource{Resource: "workbenches"}, workbench.Name)
 		consoleClient := mocks.NewConsoleClientMock(GinkgoT())
-		consoleClient.On("UseCredentials", namespace, mock.Anything).Return("", nil)
+		consoleClient.On("ForNamespace", namespace, mock.Anything).Return(consoleClient, "", nil)
 		consoleClient.On("GetClusterByHandle", lo.ToPtr(clusterHandle)).Return(&gqlclient.ClusterFragment{ID: "cluster-id"}, nil)
 		consoleClient.On("GetAgentRuntime", mock.Anything, runtimeName, "cluster-id").Return(&gqlclient.AgentRuntimeFragment{ID: "runtime-id"}, nil)
 		consoleClient.On("GetWorkbenchTiny", mock.Anything, (*string)(nil), &workbench.Name).Return(nil, notFound).Once()

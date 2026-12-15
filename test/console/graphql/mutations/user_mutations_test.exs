@@ -450,6 +450,16 @@ defmodule Console.GraphQl.UserMutationsTest do
   end
 
   describe "createAccessToken" do
+    test "the console's own user can't make one for itself" do
+      bot = insert(:user, email: "console@plural.sh", bot_name: "console")
+
+      {:ok, %{errors: [_ | _]}} = run_query("""
+        mutation { createAccessToken { id token } }
+      """, %{}, %{current_user: bot})
+
+      refute Console.Schema.AccessToken.for_user(bot.id) |> Console.Repo.exists?()
+    end
+
     test "it can create a new access token" do
       user = insert(:user)
 

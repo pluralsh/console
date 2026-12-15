@@ -74,7 +74,7 @@ var _ = Describe("Cluster Controller", Ordered, func() {
 
 		It("should successfully reconcile BYOK readonly cluster", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetClusterByHandle", mock.AnythingOfType("*string")).Return(&gqlclient.ClusterFragment{
 				ID:             byokReadonlyClusterConsoleID,
 				CurrentVersion: lo.ToPtr("1.24.11"),
@@ -148,7 +148,7 @@ var _ = Describe("Cluster Controller", Ordered, func() {
 			identity.ResetCache(cacheConsoleClient)
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetClusterByHandle", mock.AnythingOfType("*string")).Return(&gqlclient.ClusterFragment{
 				ID:             byokReadonlyClusterConsoleID,
 				CurrentVersion: lo.ToPtr("1.24.11"),
@@ -207,7 +207,7 @@ var _ = Describe("Cluster Controller", Ordered, func() {
 			identity.ResetCache(cacheConsoleClient)
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetClusterByHandle", mock.AnythingOfType("*string")).Return(&gqlclient.ClusterFragment{
 				ID:             byokReadonlyClusterConsoleID,
 				CurrentVersion: lo.ToPtr("1.24.11"),
@@ -318,7 +318,7 @@ var _ = Describe("Cluster Controller mergeTags", Ordered, func() {
 		It("should merge existing Console tags with CR tags when mergeTags is true", func() {
 			var captured gqlclient.ClusterUpdateAttributes
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetClusterByHandle", mock.AnythingOfType("*string")).Return(&gqlclient.ClusterFragment{
 				ID:             mergeTagsClusterConsoleID,
 				CurrentVersion: lo.ToPtr("1.24.11"),
@@ -362,7 +362,7 @@ var _ = Describe("Cluster Controller mergeTags", Ordered, func() {
 
 			var captured gqlclient.ClusterUpdateAttributes
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetClusterByHandle", mock.AnythingOfType("*string")).Return(&gqlclient.ClusterFragment{
 				ID:             mergeTagsClusterConsoleID,
 				CurrentVersion: lo.ToPtr("1.24.11"),
@@ -399,7 +399,7 @@ var _ = Describe("Cluster Controller mergeTags", Ordered, func() {
 		It("should replace tags when mergeTags is false", func() {
 			var captured gqlclient.ClusterUpdateAttributes
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetClusterByHandle", mock.AnythingOfType("*string")).Return(&gqlclient.ClusterFragment{
 				ID:             replaceTagsClusterConsoleID,
 				CurrentVersion: lo.ToPtr("1.24.11"),
@@ -432,7 +432,7 @@ var _ = Describe("Cluster Controller mergeTags", Ordered, func() {
 		It("should preserve existing Console tags when mergeTags is true and the CR has no tags", func() {
 			var captured gqlclient.ClusterUpdateAttributes
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetClusterByHandle", mock.AnythingOfType("*string")).Return(&gqlclient.ClusterFragment{
 				ID:             preserveTagsClusterConsoleID,
 				CurrentVersion: lo.ToPtr("1.24.11"),

@@ -26,6 +26,9 @@ defmodule ConsoleWeb do
       import Plug.Conn
       use Gettext, backend: ConsoleWeb.Gettext
       alias ConsoleWeb.Router.Helpers, as: Routes
+
+      # scoped workloads can only reach the actions allowed for them, see the plug
+      plug ConsoleWeb.Plugs.WorkloadGuard
     end
   end
 
@@ -75,6 +78,7 @@ defmodule ConsoleWeb do
 
       import Plug.Conn
 
+      plug ConsoleWeb.Plugs.WorkloadGuard
       plug Oaskit.Plugs.ValidateRequest
 
       action_fallback ConsoleWeb.FallbackController

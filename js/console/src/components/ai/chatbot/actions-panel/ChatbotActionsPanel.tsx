@@ -34,7 +34,7 @@ import { ServiceStatusChip } from '../../../cd/services/ServiceStatusChip.tsx'
 import { PrStatusChip } from '../../../self-service/pr/queue/PrQueueColumns.tsx'
 import { StackStatusChip } from '../../../stacks/common/StackStatusChip.tsx'
 import { GqlError } from '../../../utils/Alert.tsx'
-import { EmptyStateCompact } from '../../AIThreads.tsx'
+import { EmptyStateCompact } from '../../AIEmptyStates.tsx'
 import { ChatbotCreatePrButton } from '../ChatMessageContent.tsx'
 import { ActionsPanelResourceAccordion } from './ActionsPanelResourceAccordion.tsx'
 

@@ -1,6 +1,13 @@
 import { render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { endCanvasClip, PlotClip, startCanvasClip } from './clipToPlot'
+import { Line } from '@nivo/line'
+import {
+  ClippedAreas,
+  ClippedLines,
+  endCanvasClip,
+  PlotClip,
+  startCanvasClip,
+} from './clipToPlot'
 
 describe('PlotClip', () => {
   it('clips its children to the plot area', () => {
@@ -39,5 +46,44 @@ describe('canvas clip', () => {
     expect(ctx.clip).toHaveBeenCalled()
     endCanvasClip(ctx)
     expect(ctx.restore).toHaveBeenCalled()
+  })
+})
+
+describe('ClippedAreas', () => {
+  const chart = (enableArea?: boolean) =>
+    render(
+      <Line
+        width={400}
+        height={200}
+        animate={false}
+        enableArea={enableArea}
+        data={[
+          {
+            id: 'a',
+            data: [
+              { x: 0, y: 1 },
+              { x: 1, y: 2 },
+            ],
+          },
+        ]}
+        xScale={{ type: 'linear' }}
+        layers={[ClippedAreas, ClippedLines]}
+      />
+    ).container
+
+  it('fills nothing unless areas are enabled, like the layer it replaces', () => {
+    expect(
+      chart().querySelectorAll('path[fill]:not([fill="none"])')
+    ).toHaveLength(0)
+    expect(
+      chart(false).querySelectorAll('path[fill]:not([fill="none"])')
+    ).toHaveLength(0)
+    expect(
+      chart(true).querySelectorAll('path[fill]:not([fill="none"])')
+    ).toHaveLength(1)
+  })
+
+  it('still draws the lines', () => {
+    expect(chart().querySelectorAll('path[fill="none"]')).toHaveLength(1)
   })
 })

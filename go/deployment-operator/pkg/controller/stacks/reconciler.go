@@ -40,11 +40,10 @@ type StackReconciler struct {
 	stackCache    cache.Store[console.StackRunMinimalFragment]
 	namespace     string
 	consoleURL    string
-	deployToken   string
 	pollInterval  time.Duration
 }
 
-func NewStackReconciler(consoleClient client.Client, k8sClient ctrlclient.Client, scheme *runtime.Scheme, refresh, pollInterval time.Duration, namespace, consoleURL, deployToken string) *StackReconciler {
+func NewStackReconciler(consoleClient client.Client, k8sClient ctrlclient.Client, scheme *runtime.Scheme, refresh, pollInterval time.Duration, namespace, consoleURL string) *StackReconciler {
 	return &StackReconciler{
 		consoleClient: consoleClient,
 		k8sClient:     k8sClient,
@@ -54,7 +53,6 @@ func NewStackReconciler(consoleClient client.Client, k8sClient ctrlclient.Client
 			return consoleClient.GetStackRun(id)
 		}),
 		consoleURL:   consoleURL,
-		deployToken:  deployToken,
 		pollInterval: pollInterval,
 		namespace:    namespace,
 	}

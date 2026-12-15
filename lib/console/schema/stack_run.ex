@@ -40,6 +40,9 @@ defmodule Console.Schema.StackRun do
     embeds_one :policy_engine, Stack.PolicyEngine, on_replace: :update
     embeds_one :git,           Service.Git, on_replace: :update
     embeds_one :job_spec,      JobSpec, on_replace: :update
+
+    # what the operator registered for the run's pods, see `Console.Federation.Registry`
+    embeds_one :pod_identity, Console.Schema.PodIdentity, on_replace: :update
     embeds_one :configuration, Stack.Configuration, on_replace: :update
 
     embeds_one :scm_state, ScmState, on_replace: :update do

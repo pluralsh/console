@@ -851,6 +851,8 @@ export type AgentRuntimePendingRunsArgs = {
 };
 
 export type AgentRuntimeAttributes = {
+  /** names of further scm connections for runs against repositories the runtime's own connection doesn't serve, searched in order after it */
+  additionalScmConnections?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
   /** whether this runtime uses the built-in Plural AI proxy */
   aiProxy?: InputMaybe<Scalars['Boolean']['input']>;
   /** the git repositories allowed to be used with this runtime */
@@ -869,6 +871,10 @@ export type AgentRuntimeAttributes = {
   name: Scalars['String']['input'];
   /** the name of the scm connection to use for this runtime */
   scmConnection?: InputMaybe<Scalars['String']['input']>;
+  /** the namespace the deployment operator runs this runtime's agent run pods in, reported by the operator so the console can verify their workload identity */
+  targetNamespace?: InputMaybe<Scalars['String']['input']>;
+  /** the service account this runtime's agent run pods run as when its pod template chooses one, reported by the operator so the console can verify their workload identity */
+  targetServiceAccount?: InputMaybe<Scalars['String']['input']>;
   /** the type of this runtime */
   type: AgentRuntimeType;
 };
@@ -2611,7 +2617,6 @@ export type CloudSettingsAttributes = {
   gcp?: InputMaybe<GcpCloudAttributes>;
 };
 
-/** a representation of a cluster you can deploy to */
 export type Cluster = {
   __typename?: 'Cluster';
   /** The helm values for the agent installation */
@@ -2663,6 +2668,8 @@ export type Cluster = {
   editable?: Maybe<Scalars['Boolean']['output']>;
   /** information about the extended support status of this cluster */
   extendedSupport?: Maybe<ExtendedSupportInfo>;
+  /** the federated identity of this cluster's deployment operator, if it has federated */
+  federation?: Maybe<ClusterFederation>;
   /** a short, unique human readable name used to identify this cluster and does not necessarily map to the cloud resource name */
   handle?: Maybe<Scalars['String']['output']>;
   /** The health score of the cluster */
@@ -2784,7 +2791,6 @@ export type Cluster = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterAlertsArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   before?: InputMaybe<Scalars['String']['input']>;
@@ -2793,7 +2799,6 @@ export type ClusterAlertsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterAuditLogsArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   before?: InputMaybe<Scalars['String']['input']>;
@@ -2802,7 +2807,6 @@ export type ClusterAuditLogsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterClusterMetricsArgs = {
   start?: InputMaybe<Scalars['DateTime']['input']>;
   step?: InputMaybe<Scalars['String']['input']>;
@@ -2810,7 +2814,6 @@ export type ClusterClusterMetricsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterClusterNodeMetricsArgs = {
   node: Scalars['String']['input'];
   start?: InputMaybe<Scalars['DateTime']['input']>;
@@ -2819,7 +2822,6 @@ export type ClusterClusterNodeMetricsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterClusterUsageMetricsArgs = {
   groupBy?: InputMaybe<ClusterMetricsGrouping>;
   start?: InputMaybe<Scalars['DateTime']['input']>;
@@ -2828,7 +2830,6 @@ export type ClusterClusterUsageMetricsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterComponentMetricsArgs = {
   group: Scalars['String']['input'];
   kind: Scalars['String']['input'];
@@ -2841,7 +2842,6 @@ export type ClusterComponentMetricsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterDeprecatedCrdsArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   before?: InputMaybe<Scalars['String']['input']>;
@@ -2851,13 +2851,11 @@ export type ClusterDeprecatedCrdsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterHeatMapArgs = {
   flavor?: InputMaybe<HeatMapFlavor>;
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterLogsArgs = {
   end?: InputMaybe<Scalars['Long']['input']>;
   limit: Scalars['Int']['input'];
@@ -2866,14 +2864,12 @@ export type ClusterLogsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterNetworkGraphArgs = {
   namespace?: InputMaybe<Scalars['String']['input']>;
   time?: InputMaybe<Scalars['DateTime']['input']>;
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterNodeUsageMetricsArgs = {
   groupBy?: InputMaybe<NodeMetricsGrouping>;
   node: Scalars['String']['input'];
@@ -2883,7 +2879,6 @@ export type ClusterNodeUsageMetricsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterPolicyConstraintsArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   before?: InputMaybe<Scalars['String']['input']>;
@@ -2897,7 +2892,6 @@ export type ClusterPolicyConstraintsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterRevisionsArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   before?: InputMaybe<Scalars['String']['input']>;
@@ -2906,7 +2900,6 @@ export type ClusterRevisionsArgs = {
 };
 
 
-/** a representation of a cluster you can deploy to */
 export type ClusterViolationStatisticsArgs = {
   field: ConstraintViolationField;
 };
@@ -3049,6 +3042,26 @@ export type ClusterEdge = {
   __typename?: 'ClusterEdge';
   cursor?: Maybe<Scalars['String']['output']>;
   node?: Maybe<Cluster>;
+};
+
+/** The federated identity of a cluster's deployment operator, which authenticates with its service account tokens rather than a static deploy token */
+export type ClusterFederation = {
+  __typename?: 'ClusterFederation';
+  /** bumped every time the keys the console trusts for this cluster change */
+  generation: Scalars['Int']['output'];
+  id: Scalars['ID']['output'];
+  insertedAt?: Maybe<Scalars['DateTime']['output']>;
+  /** the issuer of the cluster's service account tokens, informational */
+  issuer?: Maybe<Scalars['String']['output']>;
+  /** while the lease is live the deploy token can't replace the federation */
+  leaseExpiresAt?: Maybe<Scalars['DateTime']['output']>;
+  /** the service account of the operator */
+  operatorSub: Scalars['String']['output'];
+  /** whether a recovery is waiting for approval */
+  pendingRecovery: Scalars['Boolean']['output'];
+  /** whether a recovery waits for approval */
+  recovery: FederationRecovery;
+  updatedAt?: Maybe<Scalars['DateTime']['output']>;
 };
 
 export type ClusterInfo = {
@@ -4588,28 +4601,6 @@ export enum Delta {
   Update = 'UPDATE'
 }
 
-/** A representation to a service which configures renovate for a scm connection */
-export type DependencyManagementService = {
-  __typename?: 'DependencyManagementService';
-  connection?: Maybe<ScmConnection>;
-  id: Scalars['ID']['output'];
-  insertedAt?: Maybe<Scalars['DateTime']['output']>;
-  service?: Maybe<ServiceDeployment>;
-  updatedAt?: Maybe<Scalars['DateTime']['output']>;
-};
-
-export type DependencyManagementServiceConnection = {
-  __typename?: 'DependencyManagementServiceConnection';
-  edges?: Maybe<Array<Maybe<DependencyManagementServiceEdge>>>;
-  pageInfo: PageInfo;
-};
-
-export type DependencyManagementServiceEdge = {
-  __typename?: 'DependencyManagementServiceEdge';
-  cursor?: Maybe<Scalars['String']['output']>;
-  node?: Maybe<DependencyManagementService>;
-};
-
 export type Deployment = {
   __typename?: 'Deployment';
   events?: Maybe<Array<Maybe<Event>>>;
@@ -4664,6 +4655,8 @@ export type DeploymentSettings = {
   prometheusConnection?: Maybe<HttpConnection>;
   /** read policy across all objects */
   readBindings?: Maybe<Array<Maybe<PolicyBinding>>>;
+  /** settings hardening how users and machines authenticate */
+  security?: Maybe<SecuritySettings>;
   /** whether the byok cluster has been brought under self-management */
   selfManaged?: Maybe<Scalars['Boolean']['output']>;
   /** configuration for exporting audit events to SIEM providers */
@@ -4699,6 +4692,8 @@ export type DeploymentSettingsAttributes = {
   /** connection details for a prometheus instance to use */
   prometheusConnection?: InputMaybe<HttpConnectionAttributes>;
   readBindings?: InputMaybe<Array<InputMaybe<PolicyBindingAttributes>>>;
+  /** settings hardening how users and machines authenticate */
+  security?: InputMaybe<SecuritySettingsAttributes>;
   /** configuration for exporting audit events to SIEM providers */
   siem?: InputMaybe<SiemSettingsAttributes>;
   /** configuration for smtp message delivery */
@@ -6188,6 +6183,12 @@ export type FederatedCredential = {
   id: Scalars['ID']['output'];
   insertedAt?: Maybe<Scalars['DateTime']['output']>;
   issuer: Scalars['String']['output'];
+  /** where the keys verifying this credential's tokens come from */
+  jwksSource?: Maybe<Scalars['String']['output']>;
+  /** the kubernetes service account this credential is for, if it is for one */
+  kubernetes?: Maybe<FederatedCredentialKubernetes>;
+  /** whether this is the credential the management cluster's console controller authenticates with */
+  mgmt?: Maybe<Scalars['Boolean']['output']>;
   scopes?: Maybe<Array<Maybe<Scalars['String']['output']>>>;
   updatedAt?: Maybe<Scalars['DateTime']['output']>;
   user?: Maybe<User>;
@@ -6198,10 +6199,47 @@ export type FederatedCredentialAttributes = {
   /** expected audience of tokens exchanged with this credential. When unset, any audience is accepted */
   aud?: InputMaybe<Scalars['String']['input']>;
   claimsLike?: InputMaybe<Scalars['Json']['input']>;
-  issuer: Scalars['String']['input'];
+  /** the issuer of the tokens, required unless the credential is for a kubernetes service account, whose cluster it is */
+  issuer?: InputMaybe<Scalars['String']['input']>;
+  /** the public keys to verify tokens with when jwks_source is STATIC, for issuers with no discovery document the console can reach */
+  jwks?: InputMaybe<Array<InputMaybe<Scalars['Map']['input']>>>;
+  /** where the keys verifying this credential's tokens come from, the issuer's discovery document by default */
+  jwksSource?: InputMaybe<FederatedJwksSource>;
+  /** a service account of a cluster this credential is for, whose keys the console reads from the cluster through KAS */
+  kubernetes?: InputMaybe<FederatedCredentialKubernetesAttributes>;
   scopes?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
   userId: Scalars['ID']['input'];
 };
+
+/** A service account of a kubernetes cluster, whose projected tokens a federated credential is for */
+export type FederatedCredentialKubernetes = {
+  __typename?: 'FederatedCredentialKubernetes';
+  clusterId: Scalars['ID']['output'];
+  namespace: Scalars['String']['output'];
+  serviceAccount: Scalars['String']['output'];
+};
+
+/** A service account of a kubernetes cluster, whose projected tokens a federated credential is for */
+export type FederatedCredentialKubernetesAttributes = {
+  clusterId: Scalars['ID']['input'];
+  namespace: Scalars['String']['input'];
+  serviceAccount: Scalars['String']['input'];
+};
+
+export enum FederatedJwksSource {
+  /** read from the issuer's openid discovery document */
+  Discovery = 'DISCOVERY',
+  /** the keys set on the credential */
+  Static = 'STATIC'
+}
+
+/** a representation of a cluster you can deploy to */
+export enum FederationRecovery {
+  /** a recovery waits for an admin to approve it */
+  Approve = 'APPROVE',
+  /** a recovery by deploy token is applied as it arrives */
+  Auto = 'AUTO'
+}
 
 export type Flow = {
   __typename?: 'Flow';
@@ -11693,6 +11731,8 @@ export type RootMutationType = {
   aiFixPr?: Maybe<PullRequest>;
   applyScalingRecommendation?: Maybe<PullRequest>;
   approveAgentRun?: Maybe<AgentRun>;
+  /** applies a recovery of a cluster's federation which was waiting for approval */
+  approveClusterFederation?: Maybe<ClusterFederation>;
   /** approves an approval pipeline gate */
   approveGate?: Maybe<PipelineGate>;
   approveStackRun?: Maybe<StackRun>;
@@ -11959,14 +11999,17 @@ export type RootMutationType = {
   promptDevboxThread?: Maybe<DevboxThread>;
   readAppNotifications?: Maybe<Scalars['Int']['output']>;
   readNotifications?: Maybe<User>;
-  reconfigureRenovate?: Maybe<ServiceDeployment>;
   /** Refreshes an insight, which will trigger a new AI insight generation in the background */
   refreshInsight?: Maybe<AiInsight>;
   registerGithubApp?: Maybe<ScmConnection>;
   /** registers a list of runtime services discovered for the current cluster */
   registerRuntimeServices?: Maybe<Scalars['Int']['output']>;
+  /** registers the identity the deployment operator gave a workload as it creates it, see Console.Federation.Registry */
+  registerWorkloadIdentity?: Maybe<Scalars['Boolean']['output']>;
   /** Rejects a pending workbench activity. Requires read access to the job's workbench. */
   rejectWorkbenchJobActivity?: Maybe<WorkbenchJobActivity>;
+  /** deletes every access token of the user the management cluster's console controller acts as (console@plural.sh by default), the static credential it used before federation */
+  removeRootCredentials?: Maybe<TokenWipe>;
   renameDevboxThread?: Maybe<DevboxThread>;
   resetObserver?: Maybe<Observer>;
   respondDevboxInteraction?: Maybe<DevboxInteraction>;
@@ -11991,13 +12034,13 @@ export type RootMutationType = {
   selfManage?: Maybe<ServiceDeployment>;
   /** This deprecates the `createServiceAccountToken` field, allowing for more options, like refreshing the token. */
   serviceAccountAccessToken?: Maybe<AccessToken>;
+  /** sets whether a recovery of a cluster's federation is applied as it arrives, or waits for approval */
+  setClusterFederationRecovery?: Maybe<ClusterFederation>;
   /** Sets whether new instances bill a provider's agent to your subscription by default */
   setDefaultAgentBilling?: Maybe<AgentCredential>;
   /** Switches one agent of your instance between the AI proxy and your subscription */
   setDevboxAgentBilling?: Maybe<DevboxInstance>;
   setDevboxThreadConfigOption?: Maybe<DevboxThread>;
-  /** creates the service to enable self-hosted renovate in one pass */
-  setupRenovate?: Maybe<ServiceDeployment>;
   shareAgentRun?: Maybe<AgentRun>;
   /** Shares a one-time-viewable secret to a list of eligible users */
   shareSecret?: Maybe<SharedSecret>;
@@ -12013,6 +12056,8 @@ export type RootMutationType = {
   threadPr?: Maybe<Chat>;
   /** start a new run from the newest sha in the stack's run history */
   triggerRun?: Maybe<StackRun>;
+  /** removes a cluster's federation, which restores its full deploy token.  The way to recover a lost operator, or to roll one back to a build which doesn't federate */
+  unfederateCluster?: Maybe<Cluster>;
   updateAgentMessage?: Maybe<AgentMessage>;
   updateAgentRun?: Maybe<AgentRun>;
   updateAgentRunAnalysis?: Maybe<AgentRun>;
@@ -12106,6 +12151,8 @@ export type RootMutationType = {
   upsertUser?: Maybe<User>;
   upsertVirtualCluster?: Maybe<Cluster>;
   upsertVulnerabilities?: Maybe<Scalars['Int']['output']>;
+  /** deletes every access token in the console, for every user */
+  wipeAccessTokens?: Maybe<TokenWipe>;
   /** Fetches a workbench cron by id. Requires read access to the workbench. */
   workbenchCron?: Maybe<WorkbenchCron>;
   workbenchEvalSkill?: Maybe<WorkbenchJob>;
@@ -12174,6 +12221,11 @@ export type RootMutationTypeApplyScalingRecommendationArgs = {
 
 
 export type RootMutationTypeApproveAgentRunArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type RootMutationTypeApproveClusterFederationArgs = {
   id: Scalars['ID']['input'];
 };
 
@@ -13315,12 +13367,6 @@ export type RootMutationTypePromptDevboxThreadArgs = {
 };
 
 
-export type RootMutationTypeReconfigureRenovateArgs = {
-  repos?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
-  serviceId: Scalars['ID']['input'];
-};
-
-
 export type RootMutationTypeRefreshInsightArgs = {
   insightId: Scalars['ID']['input'];
 };
@@ -13337,6 +13383,11 @@ export type RootMutationTypeRegisterRuntimeServicesArgs = {
   layout?: InputMaybe<OperationalLayoutAttributes>;
   serviceId?: InputMaybe<Scalars['ID']['input']>;
   services?: InputMaybe<Array<InputMaybe<RuntimeServiceAttributes>>>;
+};
+
+
+export type RootMutationTypeRegisterWorkloadIdentityArgs = {
+  attributes: WorkloadIdentityAttributes;
 };
 
 
@@ -13447,6 +13498,12 @@ export type RootMutationTypeServiceAccountAccessTokenArgs = {
 };
 
 
+export type RootMutationTypeSetClusterFederationRecoveryArgs = {
+  id: Scalars['ID']['input'];
+  recovery: FederationRecovery;
+};
+
+
 export type RootMutationTypeSetDefaultAgentBillingArgs = {
   enabled: Scalars['Boolean']['input'];
   provider: AgentCredentialProvider;
@@ -13463,14 +13520,6 @@ export type RootMutationTypeSetDevboxThreadConfigOptionArgs = {
   configId: Scalars['String']['input'];
   id: Scalars['ID']['input'];
   value: Scalars['String']['input'];
-};
-
-
-export type RootMutationTypeSetupRenovateArgs = {
-  connectionId: Scalars['ID']['input'];
-  name?: InputMaybe<Scalars['String']['input']>;
-  namespace?: InputMaybe<Scalars['String']['input']>;
-  repos?: InputMaybe<Array<InputMaybe<Scalars['String']['input']>>>;
 };
 
 
@@ -13529,6 +13578,11 @@ export type RootMutationTypeThreadPrArgs = {
 
 
 export type RootMutationTypeTriggerRunArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type RootMutationTypeUnfederateClusterArgs = {
   id: Scalars['ID']['input'];
 };
 
@@ -14132,7 +14186,6 @@ export type RootQueryType = {
   dashboards?: Maybe<Array<Maybe<Dashboard>>>;
   /** The model defaults for each configurable provider */
   defaultModels?: Maybe<Array<Maybe<ModelDefault>>>;
-  dependencyManagementServices?: Maybe<DependencyManagementServiceConnection>;
   deployment?: Maybe<Deployment>;
   deploymentSettings?: Maybe<DeploymentSettings>;
   devbox?: Maybe<Devbox>;
@@ -14800,14 +14853,6 @@ export type RootQueryTypeDashboardArgs = {
 
 export type RootQueryTypeDashboardsArgs = {
   repo: Scalars['String']['input'];
-};
-
-
-export type RootQueryTypeDependencyManagementServicesArgs = {
-  after?: InputMaybe<Scalars['String']['input']>;
-  before?: InputMaybe<Scalars['String']['input']>;
-  first?: InputMaybe<Scalars['Int']['input']>;
-  last?: InputMaybe<Scalars['Int']['input']>;
 };
 
 
@@ -16445,6 +16490,22 @@ export type Secret = {
   type?: Maybe<Scalars['String']['output']>;
 };
 
+/** Settings for exporting audit events to external SIEM providers */
+export type SecuritySettings = {
+  __typename?: 'SecuritySettings';
+  /** whether api requests to create static access tokens are refused */
+  prohibitStaticTokens?: Maybe<Scalars['Boolean']['output']>;
+  /** whether api requests to create access tokens without scopes are refused */
+  prohibitUnscopedTokens?: Maybe<Scalars['Boolean']['output']>;
+};
+
+export type SecuritySettingsAttributes = {
+  /** refuse api requests to create static access tokens, leaving federated identities as the way in */
+  prohibitStaticTokens?: InputMaybe<Scalars['Boolean']['input']>;
+  /** refuse api requests to create access tokens without scopes */
+  prohibitUnscopedTokens?: InputMaybe<Scalars['Boolean']['input']>;
+};
+
 export type Sentinel = {
   __typename?: 'Sentinel';
   /** the checks to run for this sentinel */
@@ -17646,7 +17707,6 @@ export enum SiemProvider {
   Splunk = 'SPLUNK'
 }
 
-/** Settings for exporting audit events to external SIEM providers */
 export type SiemSettings = {
   __typename?: 'SiemSettings';
   enabled?: Maybe<Scalars['Boolean']['output']>;
@@ -18612,6 +18672,12 @@ export type TerragruntConfigurationAttributes = {
   refresh?: InputMaybe<Scalars['Boolean']['input']>;
   /** whether to run terragrunt across every unit under the stack folder */
   runAll?: InputMaybe<Scalars['Boolean']['input']>;
+};
+
+export type TokenWipe = {
+  __typename?: 'TokenWipe';
+  /** how many access tokens were deleted */
+  deleted: Scalars['Int']['output'];
 };
 
 export type ToolConfigAttributes = {
@@ -22130,6 +22196,20 @@ export type WorkbenchWebhookMatchesAttributes = {
   substring?: InputMaybe<Scalars['String']['input']>;
 };
 
+/** the kubernetes identity the deployment operator gave a workload it created, which the workload's service account token is then held to */
+export type WorkloadIdentityAttributes = {
+  /** the id of the run, or of the cluster for the devbox gateway */
+  id: Scalars['ID']['input'];
+  /** one of stack-run, sentinel-run, agent-run or devbox-gateway */
+  kind: Scalars['String']['input'];
+  namespace: Scalars['String']['input'];
+  /** the exact name of the pod, set this or pod_prefix */
+  podName?: InputMaybe<Scalars['String']['input']>;
+  /** the prefix, ending in a dash, of the names of the pods of a job or deployment */
+  podPrefix?: InputMaybe<Scalars['String']['input']>;
+  serviceAccount: Scalars['String']['input'];
+};
+
 /** a description of a yaml-merge operation on a file */
 export type YamlOverlay = {
   __typename?: 'YamlOverlay';
@@ -22929,16 +23009,6 @@ export type DeleteScmConnectionMutationVariables = Exact<{
 
 
 export type DeleteScmConnectionMutation = { __typename?: 'RootMutationType', deleteScmConnection?: { __typename?: 'ScmConnection', id: string, name: string, insertedAt?: string | null, updatedAt?: string | null, type: ScmType, username?: string | null, baseUrl?: string | null, apiUrl?: string | null, azure?: { __typename?: 'AzureDevopsConfiguration', username: string, organization: string, project: string } | null } | null };
-
-export type SetupRenovateMutationVariables = Exact<{
-  connectionId: Scalars['ID']['input'];
-  repos: Array<InputMaybe<Scalars['String']['input']>> | InputMaybe<Scalars['String']['input']>;
-  name?: InputMaybe<Scalars['String']['input']>;
-  namespace?: InputMaybe<Scalars['String']['input']>;
-}>;
-
-
-export type SetupRenovateMutation = { __typename?: 'RootMutationType', setupRenovate?: { __typename?: 'ServiceDeployment', id: string } | null };
 
 export type ScmWebhookFragment = { __typename?: 'ScmWebhook', id: string, name: string, owner: string, type: ScmType, url: string, insertedAt?: string | null, updatedAt?: string | null };
 
@@ -23777,7 +23847,7 @@ export type SmtpSettingsFragment = { __typename?: 'SmtpSettings', server: string
 
 export type AiSettingsFragment = { __typename?: 'AiSettings', enabled?: boolean | null, toolsEnabled?: boolean | null, provider?: AiProvider | null, toolProvider?: AiProvider | null, embeddingProvider?: AiProvider | null, decisionProvider?: AiProvider | null, logAnalysis?: boolean | null, anthropic?: { __typename?: 'AnthropicSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, openai?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, openaiCompatible?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, xai?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, azure?: { __typename?: 'AzureOpenaiSettings', apiVersion?: string | null, endpoint: string, model?: string | null, embeddingModel?: string | null, toolModel?: string | null, decisionModel?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, ollama?: { __typename?: 'OllamaSettings', model: string, toolModel?: string | null, url: string, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, vertex?: { __typename?: 'VertexAiSettings', model?: string | null, embeddingModel?: string | null, toolModel?: string | null, decisionModel?: string | null, project: string, location: string, endpoint?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, bedrock?: { __typename?: 'BedrockAiSettings', modelId?: string | null, toolModelId?: string | null, decisionModel?: string | null, embeddingModel?: string | null, endpoint?: BedrockEndpoint | null, accessKeyId?: string | null, region?: string | null, modelSettings?: Array<{ __typename?: 'BedrockModelSettings', modelId?: string | null, inferenceProfileArn?: string | null } | null> | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, analysisRates?: { __typename?: 'AiAnalysisRates', fast?: number | null, slow?: number | null } | null, vectorStore?: { __typename?: 'VectorStoreSettings', enabled?: boolean | null, store?: VectorStore | null } | null };
 
-export type DeploymentSettingsFragment = { __typename?: 'DeploymentSettings', id: string, name: string, enabled: boolean, selfManaged?: boolean | null, insertedAt?: string | null, updatedAt?: string | null, onboarded?: boolean | null, agentHelmValues?: string | null, agentHelmValuesTemplateable?: boolean | null, latestK8sVsn: string, logging?: { __typename?: 'LoggingSettings', enabled?: boolean | null, driver?: LogDriver | null, levels?: boolean | null, loki?: { __typename?: 'LokiLoggingConnection', host: string, user?: string | null } | null, elastic?: { __typename?: 'ElasticsearchConnection', host: string, index: string, user?: string | null } | null, opensearch?: { __typename?: 'OpensearchConnection', host: string, index: string, awsRegion?: string | null } | null, victoria?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null } | null, lokiConnection?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null, prometheusConnection?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null, artifactRepository?: { __typename?: 'GitRepository', id: string, url: string, health?: GitHealth | null, authMethod?: AuthMethod | null, editable?: boolean | null, error?: string | null, insertedAt?: string | null, pulledAt?: string | null, updatedAt?: string | null, urlFormat?: string | null, httpsPath?: string | null, recurseSubmodules?: boolean | null } | null, deployerRepository?: { __typename?: 'GitRepository', id: string, url: string, health?: GitHealth | null, authMethod?: AuthMethod | null, editable?: boolean | null, error?: string | null, insertedAt?: string | null, pulledAt?: string | null, updatedAt?: string | null, urlFormat?: string | null, httpsPath?: string | null, recurseSubmodules?: boolean | null } | null, createBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, smtp?: { __typename?: 'SmtpSettings', server: string, port: number, sender: string, user: string, ssl: boolean } | null, ai?: { __typename?: 'AiSettings', enabled?: boolean | null, toolsEnabled?: boolean | null, provider?: AiProvider | null, toolProvider?: AiProvider | null, embeddingProvider?: AiProvider | null, decisionProvider?: AiProvider | null, logAnalysis?: boolean | null, anthropic?: { __typename?: 'AnthropicSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, openai?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, openaiCompatible?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, xai?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, azure?: { __typename?: 'AzureOpenaiSettings', apiVersion?: string | null, endpoint: string, model?: string | null, embeddingModel?: string | null, toolModel?: string | null, decisionModel?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, ollama?: { __typename?: 'OllamaSettings', model: string, toolModel?: string | null, url: string, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, vertex?: { __typename?: 'VertexAiSettings', model?: string | null, embeddingModel?: string | null, toolModel?: string | null, decisionModel?: string | null, project: string, location: string, endpoint?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, bedrock?: { __typename?: 'BedrockAiSettings', modelId?: string | null, toolModelId?: string | null, decisionModel?: string | null, embeddingModel?: string | null, endpoint?: BedrockEndpoint | null, accessKeyId?: string | null, region?: string | null, modelSettings?: Array<{ __typename?: 'BedrockModelSettings', modelId?: string | null, inferenceProfileArn?: string | null } | null> | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, analysisRates?: { __typename?: 'AiAnalysisRates', fast?: number | null, slow?: number | null } | null, vectorStore?: { __typename?: 'VectorStoreSettings', enabled?: boolean | null, store?: VectorStore | null } | null } | null, readBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, writeBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, gitBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null };
+export type DeploymentSettingsFragment = { __typename?: 'DeploymentSettings', id: string, name: string, enabled: boolean, selfManaged?: boolean | null, insertedAt?: string | null, updatedAt?: string | null, onboarded?: boolean | null, agentHelmValues?: string | null, agentHelmValuesTemplateable?: boolean | null, latestK8sVsn: string, security?: { __typename?: 'SecuritySettings', prohibitStaticTokens?: boolean | null, prohibitUnscopedTokens?: boolean | null } | null, logging?: { __typename?: 'LoggingSettings', enabled?: boolean | null, driver?: LogDriver | null, levels?: boolean | null, loki?: { __typename?: 'LokiLoggingConnection', host: string, user?: string | null } | null, elastic?: { __typename?: 'ElasticsearchConnection', host: string, index: string, user?: string | null } | null, opensearch?: { __typename?: 'OpensearchConnection', host: string, index: string, awsRegion?: string | null } | null, victoria?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null } | null, lokiConnection?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null, prometheusConnection?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null, artifactRepository?: { __typename?: 'GitRepository', id: string, url: string, health?: GitHealth | null, authMethod?: AuthMethod | null, editable?: boolean | null, error?: string | null, insertedAt?: string | null, pulledAt?: string | null, updatedAt?: string | null, urlFormat?: string | null, httpsPath?: string | null, recurseSubmodules?: boolean | null } | null, deployerRepository?: { __typename?: 'GitRepository', id: string, url: string, health?: GitHealth | null, authMethod?: AuthMethod | null, editable?: boolean | null, error?: string | null, insertedAt?: string | null, pulledAt?: string | null, updatedAt?: string | null, urlFormat?: string | null, httpsPath?: string | null, recurseSubmodules?: boolean | null } | null, createBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, smtp?: { __typename?: 'SmtpSettings', server: string, port: number, sender: string, user: string, ssl: boolean } | null, ai?: { __typename?: 'AiSettings', enabled?: boolean | null, toolsEnabled?: boolean | null, provider?: AiProvider | null, toolProvider?: AiProvider | null, embeddingProvider?: AiProvider | null, decisionProvider?: AiProvider | null, logAnalysis?: boolean | null, anthropic?: { __typename?: 'AnthropicSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, openai?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, openaiCompatible?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, xai?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, azure?: { __typename?: 'AzureOpenaiSettings', apiVersion?: string | null, endpoint: string, model?: string | null, embeddingModel?: string | null, toolModel?: string | null, decisionModel?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, ollama?: { __typename?: 'OllamaSettings', model: string, toolModel?: string | null, url: string, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, vertex?: { __typename?: 'VertexAiSettings', model?: string | null, embeddingModel?: string | null, toolModel?: string | null, decisionModel?: string | null, project: string, location: string, endpoint?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, bedrock?: { __typename?: 'BedrockAiSettings', modelId?: string | null, toolModelId?: string | null, decisionModel?: string | null, embeddingModel?: string | null, endpoint?: BedrockEndpoint | null, accessKeyId?: string | null, region?: string | null, modelSettings?: Array<{ __typename?: 'BedrockModelSettings', modelId?: string | null, inferenceProfileArn?: string | null } | null> | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, analysisRates?: { __typename?: 'AiAnalysisRates', fast?: number | null, slow?: number | null } | null, vectorStore?: { __typename?: 'VectorStoreSettings', enabled?: boolean | null, store?: VectorStore | null } | null } | null, readBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, writeBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, gitBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null };
 
 export type ObservabilityProviderFragment = { __typename?: 'ObservabilityProvider', id: string, name: string, type: ObservabilityProviderType, insertedAt?: string | null, updatedAt?: string | null };
 
@@ -23786,7 +23856,7 @@ export type ObservabilityWebhookFragment = { __typename?: 'ObservabilityWebhook'
 export type DeploymentSettingsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type DeploymentSettingsQuery = { __typename?: 'RootQueryType', deploymentSettings?: { __typename?: 'DeploymentSettings', id: string, name: string, enabled: boolean, selfManaged?: boolean | null, insertedAt?: string | null, updatedAt?: string | null, onboarded?: boolean | null, agentHelmValues?: string | null, agentHelmValuesTemplateable?: boolean | null, latestK8sVsn: string, logging?: { __typename?: 'LoggingSettings', enabled?: boolean | null, driver?: LogDriver | null, levels?: boolean | null, loki?: { __typename?: 'LokiLoggingConnection', host: string, user?: string | null } | null, elastic?: { __typename?: 'ElasticsearchConnection', host: string, index: string, user?: string | null } | null, opensearch?: { __typename?: 'OpensearchConnection', host: string, index: string, awsRegion?: string | null } | null, victoria?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null } | null, lokiConnection?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null, prometheusConnection?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null, artifactRepository?: { __typename?: 'GitRepository', id: string, url: string, health?: GitHealth | null, authMethod?: AuthMethod | null, editable?: boolean | null, error?: string | null, insertedAt?: string | null, pulledAt?: string | null, updatedAt?: string | null, urlFormat?: string | null, httpsPath?: string | null, recurseSubmodules?: boolean | null } | null, deployerRepository?: { __typename?: 'GitRepository', id: string, url: string, health?: GitHealth | null, authMethod?: AuthMethod | null, editable?: boolean | null, error?: string | null, insertedAt?: string | null, pulledAt?: string | null, updatedAt?: string | null, urlFormat?: string | null, httpsPath?: string | null, recurseSubmodules?: boolean | null } | null, createBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, smtp?: { __typename?: 'SmtpSettings', server: string, port: number, sender: string, user: string, ssl: boolean } | null, ai?: { __typename?: 'AiSettings', enabled?: boolean | null, toolsEnabled?: boolean | null, provider?: AiProvider | null, toolProvider?: AiProvider | null, embeddingProvider?: AiProvider | null, decisionProvider?: AiProvider | null, logAnalysis?: boolean | null, anthropic?: { __typename?: 'AnthropicSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, openai?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, openaiCompatible?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, xai?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, azure?: { __typename?: 'AzureOpenaiSettings', apiVersion?: string | null, endpoint: string, model?: string | null, embeddingModel?: string | null, toolModel?: string | null, decisionModel?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, ollama?: { __typename?: 'OllamaSettings', model: string, toolModel?: string | null, url: string, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, vertex?: { __typename?: 'VertexAiSettings', model?: string | null, embeddingModel?: string | null, toolModel?: string | null, decisionModel?: string | null, project: string, location: string, endpoint?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, bedrock?: { __typename?: 'BedrockAiSettings', modelId?: string | null, toolModelId?: string | null, decisionModel?: string | null, embeddingModel?: string | null, endpoint?: BedrockEndpoint | null, accessKeyId?: string | null, region?: string | null, modelSettings?: Array<{ __typename?: 'BedrockModelSettings', modelId?: string | null, inferenceProfileArn?: string | null } | null> | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, analysisRates?: { __typename?: 'AiAnalysisRates', fast?: number | null, slow?: number | null } | null, vectorStore?: { __typename?: 'VectorStoreSettings', enabled?: boolean | null, store?: VectorStore | null } | null } | null, readBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, writeBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, gitBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null } | null, availableModels?: Array<{ __typename?: 'AvailableModel', provider: AiProvider, model: string } | null> | null, defaultModels?: Array<{ __typename?: 'ModelDefault', provider: AiProvider, model?: string | null, toolModel?: string | null, embeddingModel?: string | null, decisionModel?: string | null } | null> | null };
+export type DeploymentSettingsQuery = { __typename?: 'RootQueryType', deploymentSettings?: { __typename?: 'DeploymentSettings', id: string, name: string, enabled: boolean, selfManaged?: boolean | null, insertedAt?: string | null, updatedAt?: string | null, onboarded?: boolean | null, agentHelmValues?: string | null, agentHelmValuesTemplateable?: boolean | null, latestK8sVsn: string, security?: { __typename?: 'SecuritySettings', prohibitStaticTokens?: boolean | null, prohibitUnscopedTokens?: boolean | null } | null, logging?: { __typename?: 'LoggingSettings', enabled?: boolean | null, driver?: LogDriver | null, levels?: boolean | null, loki?: { __typename?: 'LokiLoggingConnection', host: string, user?: string | null } | null, elastic?: { __typename?: 'ElasticsearchConnection', host: string, index: string, user?: string | null } | null, opensearch?: { __typename?: 'OpensearchConnection', host: string, index: string, awsRegion?: string | null } | null, victoria?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null } | null, lokiConnection?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null, prometheusConnection?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null, artifactRepository?: { __typename?: 'GitRepository', id: string, url: string, health?: GitHealth | null, authMethod?: AuthMethod | null, editable?: boolean | null, error?: string | null, insertedAt?: string | null, pulledAt?: string | null, updatedAt?: string | null, urlFormat?: string | null, httpsPath?: string | null, recurseSubmodules?: boolean | null } | null, deployerRepository?: { __typename?: 'GitRepository', id: string, url: string, health?: GitHealth | null, authMethod?: AuthMethod | null, editable?: boolean | null, error?: string | null, insertedAt?: string | null, pulledAt?: string | null, updatedAt?: string | null, urlFormat?: string | null, httpsPath?: string | null, recurseSubmodules?: boolean | null } | null, createBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, smtp?: { __typename?: 'SmtpSettings', server: string, port: number, sender: string, user: string, ssl: boolean } | null, ai?: { __typename?: 'AiSettings', enabled?: boolean | null, toolsEnabled?: boolean | null, provider?: AiProvider | null, toolProvider?: AiProvider | null, embeddingProvider?: AiProvider | null, decisionProvider?: AiProvider | null, logAnalysis?: boolean | null, anthropic?: { __typename?: 'AnthropicSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, openai?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, openaiCompatible?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, xai?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, azure?: { __typename?: 'AzureOpenaiSettings', apiVersion?: string | null, endpoint: string, model?: string | null, embeddingModel?: string | null, toolModel?: string | null, decisionModel?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, ollama?: { __typename?: 'OllamaSettings', model: string, toolModel?: string | null, url: string, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, vertex?: { __typename?: 'VertexAiSettings', model?: string | null, embeddingModel?: string | null, toolModel?: string | null, decisionModel?: string | null, project: string, location: string, endpoint?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, bedrock?: { __typename?: 'BedrockAiSettings', modelId?: string | null, toolModelId?: string | null, decisionModel?: string | null, embeddingModel?: string | null, endpoint?: BedrockEndpoint | null, accessKeyId?: string | null, region?: string | null, modelSettings?: Array<{ __typename?: 'BedrockModelSettings', modelId?: string | null, inferenceProfileArn?: string | null } | null> | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, analysisRates?: { __typename?: 'AiAnalysisRates', fast?: number | null, slow?: number | null } | null, vectorStore?: { __typename?: 'VectorStoreSettings', enabled?: boolean | null, store?: VectorStore | null } | null } | null, readBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, writeBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, gitBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null } | null, availableModels?: Array<{ __typename?: 'AvailableModel', provider: AiProvider, model: string } | null> | null, defaultModels?: Array<{ __typename?: 'ModelDefault', provider: AiProvider, model?: string | null, toolModel?: string | null, embeddingModel?: string | null, decisionModel?: string | null } | null> | null };
 
 export type ObservabilityProvidersQueryVariables = Exact<{
   first?: InputMaybe<Scalars['Int']['input']>;
@@ -23817,7 +23887,7 @@ export type UpdateDeploymentSettingsMutationVariables = Exact<{
 }>;
 
 
-export type UpdateDeploymentSettingsMutation = { __typename?: 'RootMutationType', updateDeploymentSettings?: { __typename?: 'DeploymentSettings', id: string, name: string, enabled: boolean, selfManaged?: boolean | null, insertedAt?: string | null, updatedAt?: string | null, onboarded?: boolean | null, agentHelmValues?: string | null, agentHelmValuesTemplateable?: boolean | null, latestK8sVsn: string, logging?: { __typename?: 'LoggingSettings', enabled?: boolean | null, driver?: LogDriver | null, levels?: boolean | null, loki?: { __typename?: 'LokiLoggingConnection', host: string, user?: string | null } | null, elastic?: { __typename?: 'ElasticsearchConnection', host: string, index: string, user?: string | null } | null, opensearch?: { __typename?: 'OpensearchConnection', host: string, index: string, awsRegion?: string | null } | null, victoria?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null } | null, lokiConnection?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null, prometheusConnection?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null, artifactRepository?: { __typename?: 'GitRepository', id: string, url: string, health?: GitHealth | null, authMethod?: AuthMethod | null, editable?: boolean | null, error?: string | null, insertedAt?: string | null, pulledAt?: string | null, updatedAt?: string | null, urlFormat?: string | null, httpsPath?: string | null, recurseSubmodules?: boolean | null } | null, deployerRepository?: { __typename?: 'GitRepository', id: string, url: string, health?: GitHealth | null, authMethod?: AuthMethod | null, editable?: boolean | null, error?: string | null, insertedAt?: string | null, pulledAt?: string | null, updatedAt?: string | null, urlFormat?: string | null, httpsPath?: string | null, recurseSubmodules?: boolean | null } | null, createBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, smtp?: { __typename?: 'SmtpSettings', server: string, port: number, sender: string, user: string, ssl: boolean } | null, ai?: { __typename?: 'AiSettings', enabled?: boolean | null, toolsEnabled?: boolean | null, provider?: AiProvider | null, toolProvider?: AiProvider | null, embeddingProvider?: AiProvider | null, decisionProvider?: AiProvider | null, logAnalysis?: boolean | null, anthropic?: { __typename?: 'AnthropicSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, openai?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, openaiCompatible?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, xai?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, azure?: { __typename?: 'AzureOpenaiSettings', apiVersion?: string | null, endpoint: string, model?: string | null, embeddingModel?: string | null, toolModel?: string | null, decisionModel?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, ollama?: { __typename?: 'OllamaSettings', model: string, toolModel?: string | null, url: string, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, vertex?: { __typename?: 'VertexAiSettings', model?: string | null, embeddingModel?: string | null, toolModel?: string | null, decisionModel?: string | null, project: string, location: string, endpoint?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, bedrock?: { __typename?: 'BedrockAiSettings', modelId?: string | null, toolModelId?: string | null, decisionModel?: string | null, embeddingModel?: string | null, endpoint?: BedrockEndpoint | null, accessKeyId?: string | null, region?: string | null, modelSettings?: Array<{ __typename?: 'BedrockModelSettings', modelId?: string | null, inferenceProfileArn?: string | null } | null> | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, analysisRates?: { __typename?: 'AiAnalysisRates', fast?: number | null, slow?: number | null } | null, vectorStore?: { __typename?: 'VectorStoreSettings', enabled?: boolean | null, store?: VectorStore | null } | null } | null, readBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, writeBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, gitBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null } | null };
+export type UpdateDeploymentSettingsMutation = { __typename?: 'RootMutationType', updateDeploymentSettings?: { __typename?: 'DeploymentSettings', id: string, name: string, enabled: boolean, selfManaged?: boolean | null, insertedAt?: string | null, updatedAt?: string | null, onboarded?: boolean | null, agentHelmValues?: string | null, agentHelmValuesTemplateable?: boolean | null, latestK8sVsn: string, security?: { __typename?: 'SecuritySettings', prohibitStaticTokens?: boolean | null, prohibitUnscopedTokens?: boolean | null } | null, logging?: { __typename?: 'LoggingSettings', enabled?: boolean | null, driver?: LogDriver | null, levels?: boolean | null, loki?: { __typename?: 'LokiLoggingConnection', host: string, user?: string | null } | null, elastic?: { __typename?: 'ElasticsearchConnection', host: string, index: string, user?: string | null } | null, opensearch?: { __typename?: 'OpensearchConnection', host: string, index: string, awsRegion?: string | null } | null, victoria?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null } | null, lokiConnection?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null, prometheusConnection?: { __typename?: 'HttpConnection', host: string, user?: string | null } | null, artifactRepository?: { __typename?: 'GitRepository', id: string, url: string, health?: GitHealth | null, authMethod?: AuthMethod | null, editable?: boolean | null, error?: string | null, insertedAt?: string | null, pulledAt?: string | null, updatedAt?: string | null, urlFormat?: string | null, httpsPath?: string | null, recurseSubmodules?: boolean | null } | null, deployerRepository?: { __typename?: 'GitRepository', id: string, url: string, health?: GitHealth | null, authMethod?: AuthMethod | null, editable?: boolean | null, error?: string | null, insertedAt?: string | null, pulledAt?: string | null, updatedAt?: string | null, urlFormat?: string | null, httpsPath?: string | null, recurseSubmodules?: boolean | null } | null, createBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, smtp?: { __typename?: 'SmtpSettings', server: string, port: number, sender: string, user: string, ssl: boolean } | null, ai?: { __typename?: 'AiSettings', enabled?: boolean | null, toolsEnabled?: boolean | null, provider?: AiProvider | null, toolProvider?: AiProvider | null, embeddingProvider?: AiProvider | null, decisionProvider?: AiProvider | null, logAnalysis?: boolean | null, anthropic?: { __typename?: 'AnthropicSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, openai?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, openaiCompatible?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, xai?: { __typename?: 'OpenaiSettings', baseUrl?: string | null, model?: string | null, toolModel?: string | null, decisionModel?: string | null, embeddingModel?: string | null, method?: OpenAiMethod | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, azure?: { __typename?: 'AzureOpenaiSettings', apiVersion?: string | null, endpoint: string, model?: string | null, embeddingModel?: string | null, toolModel?: string | null, decisionModel?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, ollama?: { __typename?: 'OllamaSettings', model: string, toolModel?: string | null, url: string, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, vertex?: { __typename?: 'VertexAiSettings', model?: string | null, embeddingModel?: string | null, toolModel?: string | null, decisionModel?: string | null, project: string, location: string, endpoint?: string | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, bedrock?: { __typename?: 'BedrockAiSettings', modelId?: string | null, toolModelId?: string | null, decisionModel?: string | null, embeddingModel?: string | null, endpoint?: BedrockEndpoint | null, accessKeyId?: string | null, region?: string | null, modelSettings?: Array<{ __typename?: 'BedrockModelSettings', modelId?: string | null, inferenceProfileArn?: string | null } | null> | null, proxy?: { __typename?: 'HttpProxyConfiguration', enabled: boolean, url: string, noproxy?: string | null } | null } | null, analysisRates?: { __typename?: 'AiAnalysisRates', fast?: number | null, slow?: number | null } | null, vectorStore?: { __typename?: 'VectorStoreSettings', enabled?: boolean | null, store?: VectorStore | null } | null } | null, readBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, writeBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null, gitBindings?: Array<{ __typename?: 'PolicyBinding', id?: string | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null, group?: { __typename?: 'Group', id: string, name: string } | null } | null> | null } | null };
 
 export type UpsertObservabilityProviderMutationVariables = Exact<{
   attributes: ObservabilityProviderAttributes;
@@ -23851,6 +23921,16 @@ export type DissmissOnboardingMutationVariables = Exact<{ [key: string]: never; 
 
 
 export type DissmissOnboardingMutation = { __typename?: 'RootMutationType', dismissOnboarding?: { __typename?: 'DeploymentSettings', onboarded?: boolean | null } | null };
+
+export type RemoveRootCredentialsMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type RemoveRootCredentialsMutation = { __typename?: 'RootMutationType', removeRootCredentials?: { __typename?: 'TokenWipe', deleted: number } | null };
+
+export type WipeAccessTokensMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type WipeAccessTokensMutation = { __typename?: 'RootMutationType', wipeAccessTokens?: { __typename?: 'TokenWipe', deleted: number } | null };
 
 export type ObserverFragment = { __typename?: 'Observer', id: string, insertedAt?: string | null, updatedAt?: string | null, name: string, crontab: string, status: ObserverStatus, lastRunAt: string, nextRunAt: string, lastValue?: string | null, agentRun?: { __typename?: 'AgentRun', id: string } | null, project?: { __typename?: 'Project', id: string, name: string, default?: boolean | null, description?: string | null } | null, target: { __typename?: 'ObserverTarget', target: ObserverTargetType, format?: string | null, order: ObserverTargetOrder, git?: { __typename?: 'ObserverGitRepo', type: ObserverGitTargetType, repositoryId: string } | null, helm?: { __typename?: 'ObserverHelmRepo', url: string, provider?: HelmAuthProvider | null, chart: string } | null, oci?: { __typename?: 'ObserverOciRepo', provider?: HelmAuthProvider | null, url: string } | null }, errors?: Array<{ __typename?: 'ServiceError', source: string, message: string, warning?: boolean | null } | null> | null };
 
@@ -30738,35 +30818,6 @@ export function useDeleteScmConnectionMutation(baseOptions?: Apollo.MutationHook
 export type DeleteScmConnectionMutationHookResult = ReturnType<typeof useDeleteScmConnectionMutation>;
 export type DeleteScmConnectionMutationResult = Apollo.MutationResult<DeleteScmConnectionMutation>;
 export type DeleteScmConnectionMutationOptions = Apollo.BaseMutationOptions<DeleteScmConnectionMutation, DeleteScmConnectionMutationVariables>;
-export type SetupRenovateMutationFn = Apollo.MutationFunction<SetupRenovateMutation, SetupRenovateMutationVariables>;
-
-/**
- * __useSetupRenovateMutation__
- *
- * To run a mutation, you first call `useSetupRenovateMutation` within a React component and pass it any options that fit your needs.
- * When your component renders, `useSetupRenovateMutation` returns a tuple that includes:
- * - A mutate function that you can call at any time to execute the mutation
- * - An object with fields that represent the current status of the mutation's execution
- *
- * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
- *
- * @example
- * const [setupRenovateMutation, { data, loading, error }] = useSetupRenovateMutation({
- *   variables: {
- *      connectionId: // value for 'connectionId'
- *      repos: // value for 'repos'
- *      name: // value for 'name'
- *      namespace: // value for 'namespace'
- *   },
- * });
- */
-export function useSetupRenovateMutation(baseOptions?: Apollo.MutationHookOptions<SetupRenovateMutation, SetupRenovateMutationVariables>) {
-        const options = {...defaultOptions, ...baseOptions}
-        return Apollo.useMutation<SetupRenovateMutation, SetupRenovateMutationVariables>(Operations.SetupRenovate, options);
-      }
-export type SetupRenovateMutationHookResult = ReturnType<typeof useSetupRenovateMutation>;
-export type SetupRenovateMutationResult = Apollo.MutationResult<SetupRenovateMutation>;
-export type SetupRenovateMutationOptions = Apollo.BaseMutationOptions<SetupRenovateMutation, SetupRenovateMutationVariables>;
 
 /**
  * __useScmWebhooksQuery__
@@ -33629,6 +33680,56 @@ export function useDissmissOnboardingMutation(baseOptions?: Apollo.MutationHookO
 export type DissmissOnboardingMutationHookResult = ReturnType<typeof useDissmissOnboardingMutation>;
 export type DissmissOnboardingMutationResult = Apollo.MutationResult<DissmissOnboardingMutation>;
 export type DissmissOnboardingMutationOptions = Apollo.BaseMutationOptions<DissmissOnboardingMutation, DissmissOnboardingMutationVariables>;
+export type RemoveRootCredentialsMutationFn = Apollo.MutationFunction<RemoveRootCredentialsMutation, RemoveRootCredentialsMutationVariables>;
+
+/**
+ * __useRemoveRootCredentialsMutation__
+ *
+ * To run a mutation, you first call `useRemoveRootCredentialsMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `useRemoveRootCredentialsMutation` returns a tuple that includes:
+ * - A mutate function that you can call at any time to execute the mutation
+ * - An object with fields that represent the current status of the mutation's execution
+ *
+ * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
+ *
+ * @example
+ * const [removeRootCredentialsMutation, { data, loading, error }] = useRemoveRootCredentialsMutation({
+ *   variables: {
+ *   },
+ * });
+ */
+export function useRemoveRootCredentialsMutation(baseOptions?: Apollo.MutationHookOptions<RemoveRootCredentialsMutation, RemoveRootCredentialsMutationVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useMutation<RemoveRootCredentialsMutation, RemoveRootCredentialsMutationVariables>(Operations.RemoveRootCredentials, options);
+      }
+export type RemoveRootCredentialsMutationHookResult = ReturnType<typeof useRemoveRootCredentialsMutation>;
+export type RemoveRootCredentialsMutationResult = Apollo.MutationResult<RemoveRootCredentialsMutation>;
+export type RemoveRootCredentialsMutationOptions = Apollo.BaseMutationOptions<RemoveRootCredentialsMutation, RemoveRootCredentialsMutationVariables>;
+export type WipeAccessTokensMutationFn = Apollo.MutationFunction<WipeAccessTokensMutation, WipeAccessTokensMutationVariables>;
+
+/**
+ * __useWipeAccessTokensMutation__
+ *
+ * To run a mutation, you first call `useWipeAccessTokensMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `useWipeAccessTokensMutation` returns a tuple that includes:
+ * - A mutate function that you can call at any time to execute the mutation
+ * - An object with fields that represent the current status of the mutation's execution
+ *
+ * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
+ *
+ * @example
+ * const [wipeAccessTokensMutation, { data, loading, error }] = useWipeAccessTokensMutation({
+ *   variables: {
+ *   },
+ * });
+ */
+export function useWipeAccessTokensMutation(baseOptions?: Apollo.MutationHookOptions<WipeAccessTokensMutation, WipeAccessTokensMutationVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useMutation<WipeAccessTokensMutation, WipeAccessTokensMutationVariables>(Operations.WipeAccessTokens, options);
+      }
+export type WipeAccessTokensMutationHookResult = ReturnType<typeof useWipeAccessTokensMutation>;
+export type WipeAccessTokensMutationResult = Apollo.MutationResult<WipeAccessTokensMutation>;
+export type WipeAccessTokensMutationOptions = Apollo.BaseMutationOptions<WipeAccessTokensMutation, WipeAccessTokensMutationVariables>;
 
 /**
  * __useObserversQuery__
@@ -47642,7 +47743,6 @@ export const namedOperations = {
     CreateScmConnection: 'CreateScmConnection',
     UpdateScmConnection: 'UpdateScmConnection',
     DeleteScmConnection: 'DeleteScmConnection',
-    SetupRenovate: 'SetupRenovate',
     CreateScmWebhook: 'CreateScmWebhook',
     DeleteScmWebhook: 'DeleteScmWebhook',
     CreateScmWebhookPointer: 'CreateScmWebhookPointer',
@@ -47673,6 +47773,8 @@ export const namedOperations = {
     DeleteObservabilityProvider: 'DeleteObservabilityProvider',
     DeleteObservabilityWebhook: 'DeleteObservabilityWebhook',
     DissmissOnboarding: 'DissmissOnboarding',
+    RemoveRootCredentials: 'RemoveRootCredentials',
+    WipeAccessTokens: 'WipeAccessTokens',
     UpsertObserver: 'UpsertObserver',
     DeleteObserver: 'DeleteObserver',
     KickObserver: 'KickObserver',

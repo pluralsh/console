@@ -235,13 +235,23 @@ defmodule Console.GraphQl.Resolvers.User do
 
   def create_access_token(%{id: id} = args, _) do
     case Users.get_user!(id) do
-      %User{service_account: true} = user -> Users.create_access_token(Map.take(args, [:scopes, :expiry]), user)
+      %User{service_account: true} = user -> Users.create_api_access_token(Map.take(args, [:scopes, :expiry]), user)
       _ -> {:error, "forbidden"}
     end
   end
 
   def create_access_token(args, %{context: %{current_user: user}}),
-    do: Users.create_access_token(args, user)
+    do: Users.create_api_access_token(args, user)
+
+  def remove_root_credentials(_, %{context: %{current_user: user}}) do
+    with {:ok, count} <- Users.remove_root_credentials(user),
+      do: {:ok, %{deleted: count}}
+  end
+
+  def wipe_access_tokens(_, %{context: %{current_user: user}}) do
+    with {:ok, count} <- Users.wipe_access_tokens(user),
+      do: {:ok, %{deleted: count}}
+  end
 
   def create_service_account_token(%{id: id} = args, %{context: %{current_user: user}}),
     do: Users.create_service_account_token(args[:attributes] || %{}, args[:refresh], id, user)

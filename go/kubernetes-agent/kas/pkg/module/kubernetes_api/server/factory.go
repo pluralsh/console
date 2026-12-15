@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -77,7 +78,7 @@ func (f *Factory) New(config *modserver.Config) (modserver.Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kubernetes_api.jwt_authentication_secret_file: %w", err)
 	}
-	saltConn, saltSource, err := newSaltSource(config)
+	saltConn, saltSource, jwksSource, err := newSaltSource(config)
 	if err != nil {
 		return nil, fmt.Errorf("jwt salt console connection: %w", err)
 	}
@@ -90,7 +91,7 @@ func (f *Factory) New(config *modserver.Config) (modserver.Module, error) {
 			kubernetesApiClient:         rpc.NewKubernetesApiClient(config.AgentConn),
 			pluralUrl:                   config.Config.PluralUrl,
 			pluralInsecureSkipTLSVerify: config.Config.PluralInsecureSkipTlsVerify,
-			jwtTokenAuthorizer:          api.NewJWTProxyAuthorizer(config.Log, jwtSecret, saltSource),
+			jwtTokenAuthorizer:          api.NewJWTProxyAuthorizer(config.Log, jwtSecret, saltSource, jwksSource),
 			auditLogger: api.NewAuditLogBatcher(
 				config.Log,
 				config.Config.PluralUrl,
@@ -172,15 +173,16 @@ func (f *Factory) StartStopPhase() modshared.ModuleStartStopPhase {
 
 // newSaltSource connects to console's gRPC server (devbox.console) for the jwt salt. Without one there is no source,
 // and locally validated jwts aren't checked for the salt claim.
-func newSaltSource(config *modserver.Config) (*grpc.ClientConn, api.SaltSource, error) {
+// newSaltSource connects to console's gRPC server, for the salt of its jwts and the keys it signs them with.
+func newSaltSource(config *modserver.Config) (*grpc.ClientConn, api.SaltSource, api.JwksSource, error) {
 	if config.Config.Devbox == nil || config.Config.Devbox.Console == nil {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	conn, err := devbox.DialConsole(config)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return conn, api.NewGrpcSaltSource(conn, 0), nil
+	return conn, api.NewGrpcSaltSource(conn, 0), api.NewGrpcJwksSource(conn, 0), nil
 }
 
 func readJWTToken(path string) ([]byte, error) {
@@ -189,7 +191,12 @@ func readJWTToken(path string) ([]byte, error) {
 	}
 
 	raw, err := os.ReadFile(path)
-	if err != nil {
+	switch {
+	// the secret jwts were signed with before console had keys is optional, so a deployment without it validates only what
+	// the keys signed
+	case errors.Is(err, os.ErrNotExist):
+		return nil, nil
+	case err != nil:
 		return nil, err
 	}
 	return bytes.TrimSpace(raw), nil

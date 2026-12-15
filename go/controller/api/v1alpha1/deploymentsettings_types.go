@@ -190,6 +190,11 @@ type DeploymentSettingsSpec struct {
 	// +kubebuilder:validation:Optional
 	Cost *CostSettings `json:"cost,omitempty"`
 
+	// Security settings hardening how users and machines authenticate to the console
+	//
+	// +kubebuilder:validation:Optional
+	Security *SecuritySettings `json:"security,omitempty"`
+
 	// Metrics settings for OpenTelemetry metrics export
 	//
 	// +kubebuilder:validation:Optional
@@ -576,6 +581,32 @@ type StackSettings struct {
 	//
 	// +kubebuilder:validation:Optional
 	ConnectionRef *corev1.ObjectReference `json:"connectionRef,omitempty"`
+}
+
+// SecuritySettings hardens how users and machines authenticate to the console.
+type SecuritySettings struct {
+	// ProhibitStaticTokens refuses api requests to create static access tokens, leaving federated identities
+	// (federated credentials, and the service account tokens of deployment operators and their workloads) as the way in.
+	//
+	// +kubebuilder:validation:Optional
+	ProhibitStaticTokens *bool `json:"prohibitStaticTokens,omitempty"`
+
+	// ProhibitUnscopedTokens refuses api requests to create access tokens without scopes, so every new token is limited
+	// to the apis it names.
+	//
+	// +kubebuilder:validation:Optional
+	ProhibitUnscopedTokens *bool `json:"prohibitUnscopedTokens,omitempty"`
+}
+
+func (in *SecuritySettings) Attributes() *console.SecuritySettingsAttributes {
+	if in == nil {
+		return nil
+	}
+
+	return &console.SecuritySettingsAttributes{
+		ProhibitStaticTokens:   in.ProhibitStaticTokens,
+		ProhibitUnscopedTokens: in.ProhibitUnscopedTokens,
+	}
 }
 
 type CostSettings struct {

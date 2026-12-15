@@ -315,27 +315,34 @@ export const ColActions = columnHelper.accessor(({ node }) => node, {
   },
 })
 
-export const ColLinkout = columnHelper.accessor(({ node }) => node?.url, {
-  id: 'linkout',
-  header: '',
-  cell: function Cell({ getValue }) {
-    const url = getValue()
+// small suits compact tables, like the pull request modals of agent runs and threads
+export const getColLinkout = (
+  size?: ComponentProps<typeof IconFrame>['size']
+) =>
+  columnHelper.accessor(({ node }) => node?.url, {
+    id: 'linkout',
+    header: '',
+    cell: function Cell({ getValue }) {
+      const url = getValue()
 
-    if (!url) return null
-    return (
-      <IconFrame
-        clickable
-        type="secondary"
-        tooltip="View pull request"
-        icon={<ArrowTopRightIcon color="icon-light" />}
-        as={Link}
-        to={url}
-        target="_blank"
-        rel="noopener noreferrer"
-      />
-    )
-  },
-})
+      if (!url) return null
+      return (
+        <IconFrame
+          clickable
+          size={size}
+          type="secondary"
+          tooltip="View pull request"
+          icon={<ArrowTopRightIcon color="icon-light" />}
+          as={Link}
+          to={url}
+          target="_blank"
+          rel="noopener noreferrer"
+        />
+      )
+    },
+  })
+
+export const ColLinkout = getColLinkout()
 
 export const prColumns = [
   ColTitle,

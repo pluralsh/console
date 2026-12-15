@@ -8,13 +8,14 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
 	"github.com/pluralsh/console/go/deployment-operator/cmd/agent/args"
 	"github.com/pluralsh/console/go/deployment-operator/internal/controller"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 )
 
 // registerDevboxRunner starts the DevboxRunner controller when the chart enabled devboxes and the CRD exists.
 // Substrate credentials are loaded per runner when it is reconciled, so the controller runs without Substrate and
 // reports the API errors on each runner.
-func registerDevboxRunner(manager ctrl.Manager, operatorNamespace, consoleURL, deployToken, clusterID string, agents controller.AgentsGate) {
-	cfg := controller.LoadDevboxConfig(operatorNamespace, consoleURL, deployToken, clusterID)
+func registerDevboxRunner(manager ctrl.Manager, operatorNamespace, consoleURL string, tokens federation.TokenSource, clusterID string, agents controller.AgentsGate) {
+	cfg := controller.LoadDevboxConfig(operatorNamespace, consoleURL, clusterID)
 	if !cfg.Enabled {
 		return
 	}
@@ -34,7 +35,7 @@ func registerDevboxRunner(manager ctrl.Manager, operatorNamespace, consoleURL, d
 		setupLog.Info("Substrate WorkerPool CRD is not installed, DevboxRunners will report errors until it is", "controller", "DevboxRunner")
 	}
 
-	consoleClient := controller.NewGraphQLDevboxConsoleClient(consoleURL, deployToken)
+	consoleClient := controller.NewGraphQLDevboxConsoleClient(consoleURL, tokens)
 	if err := (&controller.DevboxRunnerReconciler{
 		Client:    manager.GetClient(),
 		APIReader: manager.GetAPIReader(),

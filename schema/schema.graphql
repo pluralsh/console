@@ -247,8 +247,6 @@ type RootQueryType {
 
   scmWebhooks(after: String, first: Int, before: String, last: Int): ScmWebhookConnection
 
-  dependencyManagementServices(after: String, first: Int, before: String, last: Int): DependencyManagementServiceConnection
-
   observer(id: ID, name: String): Observer
 
   observers(after: String, first: Int, before: String, last: Int, projectId: ID): ObserverConnection
@@ -1038,6 +1036,12 @@ type RootMutationType {
     expiry: String
   ): AccessToken
 
+  "deletes every access token of the user the management cluster's console controller acts as (console@plural.sh by default), the static credential it used before federation"
+  removeRootCredentials: TokenWipe
+
+  "deletes every access token in the console, for every user"
+  wipeAccessTokens: TokenWipe
+
   createServiceAccountToken(
     id: ID!
 
@@ -1104,21 +1108,6 @@ type RootMutationType {
   "deletes a governance controller"
   deletePrGovernance(id: ID!): PrGovernance
 
-  "creates the service to enable self-hosted renovate in one pass"
-  setupRenovate(
-    connectionId: ID!
-
-    repos: [String]
-
-    "the name of the owning service"
-    name: String
-
-    "the namespace of the owning service"
-    namespace: String
-  ): ServiceDeployment
-
-  reconfigureRenovate(repos: [String], serviceId: ID!): ServiceDeployment
-
   createPullRequest(
     "the id of the PR automation instance to use"
     id: ID
@@ -1160,6 +1149,23 @@ type RootMutationType {
   deleteCatalog(id: ID!): Catalog
 
   registerGithubApp(name: String!, installationId: String!): ScmConnection
+
+  "removes a cluster's federation, which restores its full deploy token.  The way to recover a lost operator, or to roll one back to a build which doesn't federate"
+  unfederateCluster(id: ID!): Cluster
+
+  "applies a recovery of a cluster's federation which was waiting for approval"
+  approveClusterFederation(
+    "the cluster's id"
+    id: ID!
+  ): ClusterFederation
+
+  "sets whether a recovery of a cluster's federation is applied as it arrives, or waits for approval"
+  setClusterFederationRecovery(
+    "the cluster's id"
+    id: ID!
+
+    recovery: FederationRecovery!
+  ): ClusterFederation
 
   createCluster(attributes: ClusterAttributes!): Cluster
 
@@ -1333,6 +1339,9 @@ type RootMutationType {
   pingCluster(attributes: ClusterPing!): Cluster
 
   ingestClusterCost(costs: CostIngestAttributes!): Boolean
+
+  "registers the identity the deployment operator gave a workload as it creates it, see Console.Federation.Registry"
+  registerWorkloadIdentity(attributes: WorkloadIdentityAttributes!): Boolean
 
   "registers a list of runtime services discovered for the current cluster"
   registerRuntimeServices(
@@ -4195,8 +4204,17 @@ input AgentRuntimeAttributes {
   "the name of the scm connection to use for this runtime"
   scmConnection: String
 
+  "names of further scm connections for runs against repositories the runtime's own connection doesn't serve, searched in order after it"
+  additionalScmConnections: [String]
+
   "default model override for runs on this runtime"
   model: WorkbenchJobModelAttributes
+
+  "the service account this runtime's agent run pods run as when its pod template chooses one, reported by the operator so the console can verify their workload identity"
+  targetServiceAccount: String
+
+  "the namespace the deployment operator runs this runtime's agent run pods in, reported by the operator so the console can verify their workload identity"
+  targetNamespace: String
 }
 
 input AgentBindingAttributes {
@@ -9461,6 +9479,9 @@ input DeploymentSettingsAttributes {
   "configuration for exporting audit events to SIEM providers"
   siem: SiemSettingsAttributes
 
+  "settings hardening how users and machines authenticate"
+  security: SecuritySettingsAttributes
+
   mgmtRepo: String
 
   "configuration for smtp message delivery"
@@ -9540,6 +9561,14 @@ input LoggingSettingsAttributes {
   opensearch: OpensearchConnectionAttributes
 
   loki: LokiLoggingConnectionAttributes
+}
+
+input SecuritySettingsAttributes {
+  "refuse api requests to create static access tokens, leaving federated identities as the way in"
+  prohibitStaticTokens: Boolean
+
+  "refuse api requests to create access tokens without scopes"
+  prohibitUnscopedTokens: Boolean
 }
 
 input SiemSettingsAttributes {
@@ -10010,7 +10039,8 @@ input VsphereCloudConnectionAttributes {
 
 "A federated credential is a way to authenticate users from an external identity provider"
 input FederatedCredentialAttributes {
-  issuer: String!
+  "the issuer of the tokens, required unless the credential is for a kubernetes service account, whose cluster it is"
+  issuer: String
 
   "expected audience of tokens exchanged with this credential. When unset, any audience is accepted"
   aud: String
@@ -10020,6 +10050,30 @@ input FederatedCredentialAttributes {
   scopes: [String]
 
   userId: ID!
+
+  "where the keys verifying this credential's tokens come from, the issuer's discovery document by default"
+  jwksSource: FederatedJwksSource
+
+  "the public keys to verify tokens with when jwks_source is STATIC, for issuers with no discovery document the console can reach"
+  jwks: [Map]
+
+  "a service account of a cluster this credential is for, whose keys the console reads from the cluster through KAS"
+  kubernetes: FederatedCredentialKubernetesAttributes
+}
+
+"A service account of a kubernetes cluster, whose projected tokens a federated credential is for"
+input FederatedCredentialKubernetesAttributes {
+  clusterId: ID!
+  namespace: String!
+  serviceAccount: String!
+}
+
+enum FederatedJwksSource {
+  "read from the issuer's openid discovery document"
+  DISCOVERY
+
+  "the keys set on the credential"
+  STATIC
 }
 
 "A unit of organization to control permissions for a set of objects within your Console instance"
@@ -10089,6 +10143,9 @@ type DeploymentSettings {
 
   "configuration for exporting audit events to SIEM providers"
   siem: SiemSettings
+
+  "settings hardening how users and machines authenticate"
+  security: SecuritySettings
 
   "settings for connections to log aggregation datastores"
   logging: LoggingSettings
@@ -10467,6 +10524,14 @@ type LoggingSettings {
 }
 
 "Settings for exporting audit events to external SIEM providers"
+type SecuritySettings {
+  "whether api requests to create static access tokens are refused"
+  prohibitStaticTokens: Boolean
+
+  "whether api requests to create access tokens without scopes are refused"
+  prohibitUnscopedTokens: Boolean
+}
+
 type SiemSettings {
   enabled: Boolean
   sinks: [SiemSink]
@@ -10620,11 +10685,27 @@ type FederatedCredential {
 
   scopes: [String]
 
+  "whether this is the credential the management cluster's console controller authenticates with"
+  mgmt: Boolean
+
+  "the kubernetes service account this credential is for, if it is for one"
+  kubernetes: FederatedCredentialKubernetes
+
+  "where the keys verifying this credential's tokens come from"
+  jwksSource: String
+
   user: User
 
   insertedAt: DateTime
 
   updatedAt: DateTime
+}
+
+"A service account of a kubernetes cluster, whose projected tokens a federated credential is for"
+type FederatedCredentialKubernetes {
+  clusterId: ID!
+  namespace: String!
+  serviceAccount: String!
 }
 
 type AvailableModel {
@@ -15751,6 +15832,25 @@ input TagAttributes {
   value: String!
 }
 
+"the kubernetes identity the deployment operator gave a workload it created, which the workload's service account token is then held to"
+input WorkloadIdentityAttributes {
+  "one of stack-run, sentinel-run, agent-run or devbox-gateway"
+  kind: String!
+
+  "the id of the run, or of the cluster for the devbox gateway"
+  id: ID!
+
+  namespace: String!
+
+  serviceAccount: String!
+
+  "the exact name of the pod, set this or pod_prefix"
+  podName: String
+
+  "the prefix, ending in a dash, of the names of the pods of a job or deployment"
+  podPrefix: String
+}
+
 input ClusterPing {
   currentVersion: String!
 
@@ -16563,9 +16663,47 @@ type ClusterRemediation {
 }
 
 "a representation of a cluster you can deploy to"
+enum FederationRecovery {
+  "a recovery by deploy token is applied as it arrives"
+  AUTO
+
+  "a recovery waits for an admin to approve it"
+  APPROVE
+}
+
+"The federated identity of a cluster's deployment operator, which authenticates with its service account tokens rather than a static deploy token"
+type ClusterFederation {
+  id: ID!
+
+  "bumped every time the keys the console trusts for this cluster change"
+  generation: Int!
+
+  "the service account of the operator"
+  operatorSub: String!
+
+  "the issuer of the cluster's service account tokens, informational"
+  issuer: String
+
+  "while the lease is live the deploy token can't replace the federation"
+  leaseExpiresAt: DateTime
+
+  "whether a recovery waits for approval"
+  recovery: FederationRecovery!
+
+  "whether a recovery is waiting for approval"
+  pendingRecovery: Boolean!
+
+  insertedAt: DateTime
+
+  updatedAt: DateTime
+}
+
 type Cluster {
   "internal id of this cluster"
   id: ID!
+
+  "the federated identity of this cluster's deployment operator, if it has federated"
+  federation: ClusterFederation
 
   "whether this is the management cluster itself"
   self: Boolean
@@ -19164,15 +19302,6 @@ type ScmWebhook {
   updatedAt: DateTime
 }
 
-"A representation to a service which configures renovate for a scm connection"
-type DependencyManagementService {
-  id: ID!
-  connection: ScmConnection
-  service: ServiceDeployment
-  insertedAt: DateTime
-  updatedAt: DateTime
-}
-
 "An observer is a mechanism to poll an external helm, oci or other datasources and perform a list of actions in response"
 type Observer {
   id: ID!
@@ -19472,11 +19601,6 @@ type PullRequestConnection {
 type ScmWebhookConnection {
   pageInfo: PageInfo!
   edges: [ScmWebhookEdge]
-}
-
-type DependencyManagementServiceConnection {
-  pageInfo: PageInfo!
-  edges: [DependencyManagementServiceEdge]
 }
 
 type ObserverConnection {
@@ -21304,6 +21428,11 @@ type Notification {
   updatedAt: DateTime
 }
 
+type TokenWipe {
+  "how many access tokens were deleted"
+  deleted: Int!
+}
+
 type AccessToken {
   id: ID
   token: String
@@ -21721,11 +21850,6 @@ type CatalogEdge {
 
 type ObserverEdge {
   node: Observer
-  cursor: String
-}
-
-type DependencyManagementServiceEdge {
-  node: DependencyManagementService
   cursor: String
 }
 

@@ -10,7 +10,7 @@ import {
 } from '@pluralsh/design-system'
 import { PageColumnSC, PageWithSidecar } from 'components/layout/PageLayout'
 import { PageToolbar, ToolbarSearchInput } from 'components/layout/PageToolbar'
-import { EmptyStateCompact } from 'components/ai/AIThreads'
+import { EmptyStateCompact } from 'components/ai/AIEmptyStates'
 import { FlowCard } from 'components/flows/FlowCard'
 import { FlowsDisplayPanel } from 'components/flows/FlowsDisplayPanel'
 import { FlowsTable } from 'components/flows/FlowsTable'

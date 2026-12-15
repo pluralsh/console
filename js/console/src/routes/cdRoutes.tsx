@@ -4,6 +4,12 @@ import ContinuousDeployment, {
   useDefaultCDPath,
 } from 'components/cd/ContinuousDeployment'
 
+import { SentinelRunJob } from 'components/ai/sentinels/sentinel/run/jobs/job/SentinelRunJob.tsx'
+import { SentinelRunJobK8sJob } from 'components/ai/sentinels/sentinel/run/jobs/job/SentinelRunJobK8sJob.tsx'
+import { SentinelRunJobOutput } from 'components/ai/sentinels/sentinel/run/jobs/job/SentinelRunJobOutput.tsx'
+import { SentinelRun } from 'components/ai/sentinels/sentinel/run/SentinelRun.tsx'
+import { Sentinel } from 'components/ai/sentinels/sentinel/Sentinel.tsx'
+import { Sentinels } from 'components/ai/sentinels/Sentinels.tsx'
 import { GlobalServices } from 'components/cd/globalServices/GlobalServices.tsx'
 
 import { Pipelines } from 'components/cd/pipelines/Pipelines'
@@ -147,6 +153,14 @@ import {
   POD_PARAM_NAMESPACE,
   PODS_REL_PATH,
   REPOS_REL_PATH,
+  SENTINELS_PARAM_SENTINEL_ID,
+  SENTINELS_REL_PATH,
+  SENTINELS_RUNS_JOBS_K8S_JOB_REL_PATH,
+  SENTINELS_RUNS_JOBS_OUTPUT_REL_PATH,
+  SENTINELS_RUNS_JOBS_PARAM_JOB_ID,
+  SENTINELS_RUNS_JOBS_REL_PATH,
+  SENTINELS_RUNS_PARAM_RUN_ID,
+  SENTINELS_RUNS_REL_PATH,
   SERVICE_COMPONENTS_PATH,
   SERVICE_MONITOR_PARAM_ID,
   SERVICE_MONITORS_REL_PATH,
@@ -164,6 +178,7 @@ import {
   SERVICES_TREE_REL_PATH,
 } from './cdRoutesConsts'
 import { FLOW_PARAM_ID_OR_NAME } from './flowRoutesConsts.tsx'
+import { jobRoutes } from './jobRoutes.tsx'
 import { pipelineRoutes } from './pipelineRoutes'
 
 function CDRootRedirect() {
@@ -284,8 +299,53 @@ const mainRoutes = (
       path={GLOBAL_SERVICES_REL_PATH}
       element={<GlobalServices />}
     />
+    <Route
+      path={SENTINELS_REL_PATH}
+      element={<Sentinels />}
+    />
   </Route>
 )
+
+const SENTINEL_REL_PATH = `${SENTINELS_REL_PATH}/:${SENTINELS_PARAM_SENTINEL_ID}`
+const SENTINEL_RUN_REL_PATH = `${SENTINEL_REL_PATH}/${SENTINELS_RUNS_REL_PATH}/:${SENTINELS_RUNS_PARAM_RUN_ID}`
+
+const sentinelRoutes = [
+  <Route
+    key="sentinel"
+    path={SENTINEL_REL_PATH}
+    element={<Sentinel />}
+  />,
+  <Route
+    key="sentinel-run"
+    path={SENTINEL_RUN_REL_PATH}
+    element={<SentinelRun />}
+  />,
+  <Route
+    key="sentinel-run-job"
+    path={`${SENTINEL_RUN_REL_PATH}/${SENTINELS_RUNS_JOBS_REL_PATH}/:${SENTINELS_RUNS_JOBS_PARAM_JOB_ID}`}
+    element={<SentinelRunJob />}
+  >
+    <Route
+      index
+      element={
+        <Navigate
+          replace
+          to={SENTINELS_RUNS_JOBS_OUTPUT_REL_PATH}
+        />
+      }
+    />
+    <Route
+      path={SENTINELS_RUNS_JOBS_OUTPUT_REL_PATH}
+      element={<SentinelRunJobOutput />}
+    />
+    <Route
+      path={SENTINELS_RUNS_JOBS_K8S_JOB_REL_PATH}
+      element={<SentinelRunJobK8sJob />}
+    >
+      {jobRoutes}
+    </Route>
+  </Route>,
+]
 
 const globalServiceRoutes = (
   <Route
@@ -692,6 +752,7 @@ export const cdRoutes = [
     {getComponentRoutes('service')}
     {pipelineRoutes}
     {globalServiceRoutes}
+    {sentinelRoutes}
   </Route>,
 ]
 

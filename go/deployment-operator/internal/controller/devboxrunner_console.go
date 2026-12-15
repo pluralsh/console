@@ -12,6 +12,7 @@ import (
 
 	"github.com/pluralsh/console/go/deployment-operator/internal/helpers"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/probe"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 )
 
 // DevboxConsoleClient is the console API the DevboxRunner controller uses. It is kept narrow and local so
@@ -23,20 +24,22 @@ type DevboxConsoleClient interface {
 	GetDevboxByName(ctx context.Context, name string) (*console.DevboxFragment, error)
 	// DeleteDevbox returns ErrDevboxSnapshotsRemain while workbench snapshots of the box exist.
 	DeleteDevbox(ctx context.Context, id string) error
+	// RegisterWorkloadIdentity tells the console the identity the gateway runs as, see registerWorkloadIdentity.
+	RegisterWorkloadIdentity(ctx context.Context, attrs console.WorkloadIdentityAttributes) error
 }
 
 var ErrDevboxSnapshotsRemain = errors.New("devbox snapshots remain")
 
 // GraphQLDevboxConsoleClient implements DevboxConsoleClient with the generated go/client operations,
-// authenticated with the cluster deploy token.
+// authenticated as the operator.
 type GraphQLDevboxConsoleClient struct {
 	client console.ConsoleClient
 }
 
 var _ DevboxConsoleClient = &GraphQLDevboxConsoleClient{}
 
-func NewGraphQLDevboxConsoleClient(consoleURL, deployToken string) *GraphQLDevboxConsoleClient {
-	httpClient := &http.Client{Transport: helpers.NewAuthorizationTokenTransport(deployToken)}
+func NewGraphQLDevboxConsoleClient(consoleURL string, tokens federation.TokenSource) *GraphQLDevboxConsoleClient {
+	httpClient := &http.Client{Transport: helpers.NewTokenSourceTransport(tokens)}
 	return &GraphQLDevboxConsoleClient{
 		client: console.NewClient(httpClient, consoleURL, nil, console.PersistedQueryInterceptor, console.NewErrorInterceptor()),
 	}
@@ -48,6 +51,11 @@ func (c *GraphQLDevboxConsoleClient) UpsertDevbox(ctx context.Context, attrs con
 		return nil, err
 	}
 	return res.GetUpsertDevbox(), nil
+}
+
+func (c *GraphQLDevboxConsoleClient) RegisterWorkloadIdentity(ctx context.Context, attrs console.WorkloadIdentityAttributes) error {
+	_, err := c.client.RegisterWorkloadIdentity(ctx, attrs)
+	return err
 }
 
 func (c *GraphQLDevboxConsoleClient) HeartbeatDevbox(ctx context.Context, id string, attrs console.DevboxHeartbeatAttributes) error {

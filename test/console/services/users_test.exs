@@ -173,6 +173,39 @@ defmodule Console.Services.UsersTest do
     end
   end
 
+  describe "the console's own user" do
+    setup do
+      bot = insert(:user, email: "console@plural.sh", bot_name: "console", password_hash: Argon2.hash_pwd_salt("a password"))
+      {:ok, bot: bot}
+    end
+
+    test "never signs in with a password, even the right one", %{bot: bot} do
+      assert {:error, _} = Users.login_user("console@plural.sh", "a password")
+      refute Console.Schema.RefreshToken.for_user(bot.id) |> Console.Repo.exists?()
+    end
+
+    test "never signs in through an identity provider, nor is taken over by one", %{bot: bot} do
+      for email <- ["console@plural.sh", "Console@Plural.sh", "CONSOLE@PLURAL.SH"] do
+        assert {:error, _} = Users.bootstrap_user(%{"email" => email, "name" => "an attacker"})
+      end
+
+      assert %{name: name} = Console.Repo.reload(bot)
+      refute name == "an attacker"
+      refute Console.Schema.RefreshToken.for_user(bot.id) |> Console.Repo.exists?()
+    end
+
+    test "can't have access tokens made for it through the api", %{bot: bot} do
+      assert {:error, _} = Users.create_api_access_token(%{}, bot)
+      assert {:error, _} = Users.create_api_access_token(%{scopes: [%{api: "clusters"}]}, bot)
+      refute Console.Schema.AccessToken.for_user(bot.id) |> Console.Repo.exists?()
+    end
+
+    test "other users are unaffected" do
+      user = insert(:user)
+      assert {:ok, _} = Users.create_api_access_token(%{}, user)
+    end
+  end
+
   describe "#bootstrap_user/2" do
     setup do
       on_exit(fn ->

@@ -94,7 +94,7 @@ var _ = Describe("MCP Server Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetMCPServer", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("UpsertMCPServer", mock.Anything, mock.Anything).Return(test.mcpServerFragment, nil)
 
@@ -135,7 +135,7 @@ var _ = Describe("MCP Server Controller", Ordered, func() {
 				ID: id,
 			}
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetMCPServer", mock.Anything, mock.Anything, mock.Anything).Return(mcpServerFragment, nil)
 			fakeConsoleClient.On("DeleteMCPServer", mock.Anything, mock.Anything).Return(nil)
 
@@ -187,7 +187,7 @@ var _ = Describe("MCP Server Controller", Ordered, func() {
 
 		It("should mark the resource as failing to synchronize without upserting it", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 
 			reconciler := &controller.MCPServerReconciler{
 				Client:        k8sClient,

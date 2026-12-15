@@ -45,6 +45,19 @@ export const newPromptId = () => v4()
 export const isPendingEntity = (entity: Pick<DevboxEntityFragment, 'id'>) =>
   !!entity.id?.startsWith(PENDING_PREFIX)
 
+// The box names a prompt's message `prompt-<promptId>`. Its live update carries only that name, not the prompt
+// id (which only a full fetch adds), so the name is what matches it to the prompt shown here.
+const PROMPT_MESSAGE_PREFIX = 'prompt-'
+
+function promptOfMessage(
+  e: Pick<DevboxEntityFragment, 'id' | 'message'>
+): string | undefined {
+  for (const id of [e.message?.messageId, e.id])
+    if (id?.startsWith(PROMPT_MESSAGE_PREFIX))
+      return id.slice(PROMPT_MESSAGE_PREFIX.length)
+  return undefined
+}
+
 // the prompt ids the thread already shows: on its transcript, or on its queue
 export function settledPromptIds(
   thread: Pick<DevboxThreadFragment, 'queuedPrompts'>,
@@ -52,8 +65,9 @@ export function settledPromptIds(
 ): Set<string> {
   const ids = new Set<string>()
   for (const e of entities) {
-    const id = e.message?.promptId
-    if (e.type === DevboxEntityType.UserMessage && id) ids.add(id)
+    if (e.type !== DevboxEntityType.UserMessage) continue
+    const id = e.message?.promptId ?? promptOfMessage(e)
+    if (id) ids.add(id)
   }
   for (const q of thread.queuedPrompts ?? []) if (q) ids.add(q.promptId)
   return ids

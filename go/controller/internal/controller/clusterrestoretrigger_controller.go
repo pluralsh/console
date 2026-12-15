@@ -92,7 +92,13 @@ func (r *ClusterRestoreTriggerReconciler) Reconcile(ctx context.Context, req ctr
 	}()
 
 	// Switch to namespace credentials if configured. This has to be done before sending any request to the console.
-	nc, err := r.ConsoleClient.UseCredentials(req.Namespace, r.CredentialsCache)
+	scopedClient, nc, err := r.ConsoleClient.ForNamespace(req.Namespace, r.CredentialsCache)
+	if err == nil {
+		// this reconcile's client, never the one its workers share
+		scopedReconciler := *r
+		scopedReconciler.ConsoleClient = scopedClient
+		r = &scopedReconciler
+	}
 	credentials.SyncCredentialsInfo(trigger, trigger.SetCondition, nc, err)
 	if err != nil {
 		logger.Error(err, "failed to use namespace credentials", "namespaceCredentials", nc, "namespacedName", req.NamespacedName)

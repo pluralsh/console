@@ -3,6 +3,7 @@ package http
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -333,4 +334,46 @@ func TestNewHttpClient_InsecureSkipTLSVerify(t *testing.T) {
 	require.NoError(t, err)
 	defer response.Body.Close()
 	assert.Equal(t, http.StatusOK, response.StatusCode)
+}
+
+// TestTokenTransport_UsesTheCurrentTokenOfASource verifies that a source is asked for the token on every request.
+func TestTokenTransport_UsesTheCurrentTokenOfASource(t *testing.T) {
+	var captured []string
+	n := 0
+	transport := &tokenTransport{
+		source: func(context.Context) (string, error) {
+			n++
+			return fmt.Sprintf("token-%d", n), nil
+		},
+		wrapped: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			captured = append(captured, req.Header.Get("Authorization"))
+			return makeResponse(http.StatusOK, `{}`), nil
+		}),
+	}
+
+	for range 2 {
+		req, err := http.NewRequest(http.MethodGet, "http://example.com", nil)
+		require.NoError(t, err)
+		resp, err := transport.RoundTrip(req)
+		require.NoError(t, err)
+		resp.Body.Close()
+	}
+
+	assert.Equal(t, []string{"Token token-1", "Token token-2"}, captured)
+}
+
+// TestTokenTransport_FailsWhenTheSourceDoes verifies a request is never sent without a token.
+func TestTokenTransport_FailsWhenTheSourceDoes(t *testing.T) {
+	transport := &tokenTransport{
+		source: func(context.Context) (string, error) { return "", fmt.Errorf("no token") },
+		wrapped: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			t.Fatal("request should not have been sent")
+			return nil, nil
+		}),
+	}
+
+	req, err := http.NewRequest(http.MethodGet, "http://example.com", nil)
+	require.NoError(t, err)
+	_, err = transport.RoundTrip(req) //nolint:bodyclose
+	assert.Error(t, err)
 }

@@ -15,6 +15,38 @@ defmodule ConsoleWeb.GqlTest do
   """
 
   describe "POST /gql" do
+    # the console's upload link sends each file as its own part and puts the part's name where the file was,
+    # including inside lists
+    @tag :tmp_dir
+    test "it takes uploads in a list by their part names", %{conn: conn, tmp_dir: dir} do
+      user = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      inst = insert(:devbox_instance, user: user, workbench: wb, devbox: insert(:devbox))
+      thread = insert(:devbox_instance_session, instance: inst, user: user)
+      path = Path.join(dir, "notes.txt")
+      File.write!(path, "hello")
+      expect(Console.Devboxes.Control.Test, :send_prompt, fn _, _, _, [att], _ ->
+        assert att == %{name: "notes.txt", mime_type: "text/plain", data: "hello"}
+        :ok
+      end)
+
+      %{"data" => %{"promptDevboxThread" => %{"id" => id}}} =
+        conn
+        |> add_auth_headers(user)
+        |> post("/gql", %{
+          "query" => """
+            mutation Prompt($id: ID!, $prompt: String, $attachments: [Upload]) {
+              promptDevboxThread(id: $id, prompt: $prompt, attachments: $attachments) { id }
+            }
+          """,
+          "variables" => Jason.encode!(%{"id" => thread.id, "prompt" => "see", "attachments" => ["upload0"]}),
+          "upload0" => %Plug.Upload{path: path, filename: "notes.txt", content_type: "text/plain"}
+        })
+        |> json_response(200)
+
+      assert id == thread.id
+    end
+
     test "It can process graphql documents", %{conn: conn} do
       user = admin_user()
       services = insert_list(3, :service)

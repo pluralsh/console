@@ -203,6 +203,16 @@ message JwtSaltResponse {
   string salt = 1;
 }
 
+message JwksRequest {}
+
+// The public half of the keys console signs its jwts with, as a JWKS document (RFC 7517) in json: the active key, the keys
+// about to become active (so verifiers have them before anything is signed with them) and retired keys whose tokens may still
+// be live.  Verifiers pick a key by the `kid` in a jwt's header.  It must only be served over a trusted network, the document
+// at the console's http api requires authentication.
+message JwksResponse {
+  string jwks = 1;
+}
+
 // The AI configuration service definition.
 service PluralServer {
   rpc MeterMetrics (MeterMetricsRequest) returns (MeterMetricsResponse);
@@ -212,4 +222,5 @@ service PluralServer {
   rpc ProxyAuthentication (ProxyAuthenticationRequest) returns (ProxyAuthenticationResponse);
   rpc VerifyCluster (VerifyClusterRequest) returns (VerifyClusterResponse);
   rpc GetJwtSalt (JwtSaltRequest) returns (JwtSaltResponse);
+  rpc GetJwks (JwksRequest) returns (JwksResponse);
 }

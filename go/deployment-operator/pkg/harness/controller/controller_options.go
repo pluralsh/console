@@ -5,6 +5,7 @@ import (
 	console "github.com/pluralsh/console/go/deployment-operator/pkg/client"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/exec"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/sink"
+	stackrunv1 "github.com/pluralsh/console/go/deployment-operator/pkg/harness/stackrun/v1"
 )
 
 func WithStackRun(id string) Option {
@@ -46,6 +47,14 @@ func WithExecOptions(options ...exec.Option) Option {
 func WithConsoleToken(token string) Option {
 	return func(s *stackRunController) {
 		s.consoleToken = token
+	}
+}
+
+// WithProxy has the run's tools talk to the console through a proxy which authenticates them with current tokens, see
+// federation.Proxy.
+func WithProxy(proxy stackrunv1.Endpoint) Option {
+	return func(s *stackRunController) {
+		s.proxy = proxy
 	}
 }
 

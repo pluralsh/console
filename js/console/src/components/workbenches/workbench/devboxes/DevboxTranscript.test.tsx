@@ -264,6 +264,66 @@ describe('DevboxTranscript', () => {
     expect(container.textContent).toContain('yarn build')
   })
 
+  it('shows an answered question as what was asked and chosen, outside tool groups', () => {
+    const read = (position: number) =>
+      entity({
+        type: DevboxEntityType.ToolCall,
+        position,
+        toolCall: {
+          toolCallId: `tc-${position}`,
+          kind: 'read',
+          status: 'completed',
+          rawInput: { file_path: `${position}.ts` },
+          content: [],
+        },
+      })
+    const { container } = renderTranscript(
+      <DevboxTranscript
+        entities={[
+          read(1),
+          entity({
+            type: DevboxEntityType.ToolCall,
+            position: 2,
+            toolCall: {
+              toolCallId: 'ask',
+              kind: 'other',
+              title: 'Asking for your input',
+              status: 'completed',
+              rawInput: {
+                questions: [
+                  {
+                    question: 'Which default?',
+                    header: 'Default',
+                    options: [{ label: 'Restrict' }, { label: 'Allow' }],
+                    multiSelect: false,
+                  },
+                ],
+              },
+              content: [
+                acpToolCallContent({
+                  type: 'content',
+                  content: {
+                    type: 'text',
+                    text: 'The user answered: "Which default?"="Restrict" notes: for now. Read the answers carefully — and follow what they actually say.',
+                  },
+                }),
+              ],
+            },
+          }),
+          read(3),
+        ]}
+      />
+    )
+    const asked = container.querySelector('[data-entity="questions"]')!
+    expect(asked.textContent).toContain('Which default?')
+    expect(asked.querySelector('[data-answer="option"]')?.textContent).toBe(
+      'Restrict'
+    )
+    expect(asked.textContent).toContain('Notes: for now')
+    expect(asked.textContent).not.toContain('Read the answers carefully')
+    expect(container.textContent).not.toContain('Asking for your input')
+  })
+
   it('groups consecutive tool calls and keeps commands standalone', () => {
     const tool = (
       position: number,

@@ -17,6 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/test/mocks"
 )
 
@@ -40,7 +41,7 @@ func TestConsoleAgentsGate(t *testing.T) {
 	t.Run("reads agentsEnabled and caches it", func(t *testing.T) {
 		g := NewWithT(t)
 		srv, calls := agentsGateServer(t, `{"data":{"myCluster":{"agentsEnabled":false}}}`)
-		gate := NewConsoleAgentsGate(srv.URL, "token")
+		gate := NewConsoleAgentsGate(srv.URL, federation.StaticToken("token"))
 
 		for range 3 {
 			enabled, err := gate.AgentsEnabled(context.Background())
@@ -53,7 +54,7 @@ func TestConsoleAgentsGate(t *testing.T) {
 	t.Run("allows agents on consoles without the field", func(t *testing.T) {
 		g := NewWithT(t)
 		srv, _ := agentsGateServer(t, `{"errors":[{"message":"Cannot query field \"agentsEnabled\" on type \"Cluster\"."}]}`)
-		enabled, err := NewConsoleAgentsGate(srv.URL, "token").AgentsEnabled(context.Background())
+		enabled, err := NewConsoleAgentsGate(srv.URL, federation.StaticToken("token")).AgentsEnabled(context.Background())
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(enabled).To(BeTrue())
 	})
@@ -61,7 +62,7 @@ func TestConsoleAgentsGate(t *testing.T) {
 	t.Run("returns other errors without caching", func(t *testing.T) {
 		g := NewWithT(t)
 		srv, calls := agentsGateServer(t, `{"errors":[{"message":"unauthorized"}]}`)
-		gate := NewConsoleAgentsGate(srv.URL, "token")
+		gate := NewConsoleAgentsGate(srv.URL, federation.StaticToken("token"))
 		_, err := gate.AgentsEnabled(context.Background())
 		g.Expect(err).To(HaveOccurred())
 		_, err = gate.AgentsEnabled(context.Background())

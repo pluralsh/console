@@ -130,6 +130,10 @@ mutation DeleteClusterProvider($id: ID!) {
     }
 }
 
+mutation RegisterWorkloadIdentity($attributes: WorkloadIdentityAttributes!) {
+    registerWorkloadIdentity(attributes: $attributes)
+}
+
 mutation PingCluster($attributes: ClusterPing!) {
     pingCluster(attributes: $attributes) {
         id

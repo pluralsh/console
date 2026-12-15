@@ -187,8 +187,11 @@ spec:
                 items:
                   - key: redis-password
                     path: redis_server_secret
+            # the secret jwts were signed with before console had keys, only read while it is set (JWT_SECRET) and console still
+            # accepts what it signed.  KAS validates console's jwts with the keys it publishes, which it reads over gRPC
             - secret:
                 name: {{ .Values.kas.jwtSecret.name }}
+                optional: true
                 items:
                   - key: {{ .Values.kas.jwtSecret.key }}
                     path: jwt_secret

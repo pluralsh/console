@@ -31,6 +31,8 @@ type StackRun struct {
 	Steps       []*gqlclient.RunStepFragment
 	Files       []*gqlclient.StackFileFragment
 	Environment []*gqlclient.StackEnvironmentFragment
+	// ProxyEnv points the run's tools at the proxy which supplies their console credentials, see UseProxy
+	ProxyEnv []string
 
 	Parallelism  *int64
 	Parallel     *int64
@@ -113,6 +115,74 @@ func (in *StackRun) FromStackRunBaseFragment(fragment *gqlclient.StackRunBaseFra
 	return run
 }
 
+// Endpoint is a loopback proxy to the console, see federation.Proxy.
+type Endpoint interface {
+	Rewrite(rawURL string) string
+	// Intercept has the proxy stand in for the hosts of the console urls given, returning the environment which points a
+	// tool's https at it, or false if it can't.  The run's own environment is given too, whose proxy and trust settings
+	// the proxy follows.
+	Intercept(env []string, consoleURLs ...string) ([]string, bool)
+}
+
+// UseProxy has the run's tools reach the console through a proxy which supplies their credentials, in place of the tokens
+// they were given, which the proxy keeps current.
+//
+//   - The terraform state backend is configured once for the whole run, as the run, whose token is short lived, so its
+//     urls point at the proxy.
+//   - Everything else a tool is told about the console stays the console's real url: tools pass it on, the plural
+//     terraform provider installs the deployment operator of a cluster it creates with it, and downloads its chart from it.
+//     They reach it through the proxy as an https forward proxy (HTTPS_PROXY), which stands in for the console's hosts
+//     alone, and are given a placeholder for its token.
+//
+// A proxy or CA bundle the run configures itself (HTTPS_PROXY, HTTP_PROXY, NO_PROXY, SSL_CERT_FILE) still applies: the
+// proxy sends everything on through that proxy, trusting that bundle, and the tools trust it with the proxy's CA added.
+// If the proxy can't stand in for the console, the tools are given its url and a real token, which lasts as long as the
+// run can.
+func (in *StackRun) UseProxy(proxy Endpoint, placeholder string) {
+	if in.StateUrls != nil && in.StateUrls.Terraform != nil {
+		urls := *in.StateUrls.Terraform
+		urls.Address = rewritePtr(proxy, urls.Address)
+		urls.Lock = rewritePtr(proxy, urls.Lock)
+		urls.Unlock = rewritePtr(proxy, urls.Unlock)
+
+		state := *in.StateUrls
+		state.Terraform = &urls
+		in.StateUrls = &state
+	}
+
+	if in.Creds == nil || in.Creds.URL == nil {
+		return
+	}
+
+	env, ok := proxy.Intercept(in.environment(), *in.Creds.URL, in.ConsoleURL)
+	if !ok {
+		return
+	}
+
+	in.ProxyEnv = env
+	in.ConsoleToken = placeholder
+	creds := *in.Creds
+	creds.Token = lo.ToPtr(placeholder)
+	in.Creds = &creds
+}
+
+func (in *StackRun) environment() []string {
+	env := make([]string, 0, len(in.Environment))
+	for _, e := range in.Environment {
+		if e != nil {
+			env = append(env, e.Name+"="+e.Value)
+		}
+	}
+	return env
+}
+
+func rewritePtr(proxy Endpoint, raw *string) *string {
+	if raw == nil {
+		return nil
+	}
+	return lo.ToPtr(proxy.Rewrite(*raw))
+}
+
 // Env parses the StackRun.Environment as a list of strings.
 // Each entry is of the form "key=value". Automatically adds Plural env vars if creds were configured.
 func (in *StackRun) Env() []string {
@@ -126,6 +196,9 @@ func (in *StackRun) Env() []string {
 		env = append(env, fmt.Sprintf("PLURAL_ACCESS_TOKEN=%s", lo.FromPtr(in.Creds.Token)))
 		env = append(env, fmt.Sprintf("PLURAL_CONSOLE_URL=%s", lo.FromPtr(in.Creds.URL)))
 	}
+
+	// after the run's own, so they win: the proxy follows the run's proxy and trust settings itself, see UseProxy
+	env = append(env, in.ProxyEnv...)
 
 	return appendDefaultHelmCacheHome(env)
 }

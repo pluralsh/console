@@ -22,7 +22,7 @@ func TestFederatedCredentialAttributesAlwaysSendAud(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fc := FederatedCredential{Spec: FederatedCredentialSpec{Issuer: "https://issuer", Aud: tt.aud}}
 
-			raw, err := json.Marshal(fc.Attributes("user"))
+			raw, err := json.Marshal(fc.Attributes("user", nil))
 			require.NoError(t, err)
 
 			var body map[string]any

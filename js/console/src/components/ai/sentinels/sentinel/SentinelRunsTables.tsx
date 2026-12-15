@@ -19,7 +19,7 @@ import {
 import { SentinelRunsDocument } from 'generated/graphql-documents'
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { AI_SENTINELS_RUNS_REL_PATH } from 'routes/aiRoutesConsts'
+import { SENTINELS_RUNS_REL_PATH } from 'routes/cdRoutesConsts'
 import { fromNow } from 'utils/datetime'
 import { mapExistingNodes } from 'utils/graphql'
 import { SentinelStatusChip } from '../SentinelsTableCols'
@@ -117,7 +117,7 @@ function SentinelRunsTable({
       columns={runsCols}
       getRowLink={({ original }) => (
         <Link
-          to={`${AI_SENTINELS_RUNS_REL_PATH}/${(original as SentinelRunFragment).id}`}
+          to={`${SENTINELS_RUNS_REL_PATH}/${(original as SentinelRunFragment).id}`}
         />
       )}
       emptyStateProps={{ message: 'No runs found.' }}

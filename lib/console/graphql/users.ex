@@ -286,6 +286,10 @@ defmodule Console.GraphQl.Users do
     timestamps()
   end
 
+  object :token_wipe do
+    field :deleted, non_null(:integer), description: "how many access tokens were deleted"
+  end
+
   object :access_token do
     field :id,    :id
     # tokens are hashed at rest, so the usable token is only available on the response that minted it
@@ -814,6 +818,22 @@ defmodule Console.GraphQl.Users do
       arg :expiry, :string, description: "the ttl of the access token, e.g. 1h, 1d, 1w"
 
       safe_resolve &User.create_access_token/2
+    end
+
+    @desc "deletes every access token of the user the management cluster's console controller acts as (console@plural.sh by default), the static credential it used before federation"
+    field :remove_root_credentials, :token_wipe do
+      middleware Authenticated
+      middleware AdminRequired
+
+      safe_resolve &User.remove_root_credentials/2
+    end
+
+    @desc "deletes every access token in the console, for every user"
+    field :wipe_access_tokens, :token_wipe do
+      middleware Authenticated
+      middleware AdminRequired
+
+      safe_resolve &User.wipe_access_tokens/2
     end
 
     field :create_service_account_token, :access_token do

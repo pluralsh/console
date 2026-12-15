@@ -193,7 +193,11 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 		Patch: acp.Object{"content": blocks},
 	}, m.clock.Now())
 	e.PromptID, e.SentBy = qp.promptID, qp.sentBy
+	// the prompt id too, so a live view can match the message to the prompt it sent without a full fetch
 	payload := acp.Object{"sessionUpdate": "user_message", "messageId": qp.messageID, "content": blocks}
+	if qp.promptID != "" {
+		payload["promptId"] = qp.promptID
+	}
 	m.emitDeltaLocked(&devboxv1.Delta{
 		SessionId: s.id, EntityType: e.Type, EntityId: e.ID, Position: e.Position, Op: devboxv1.DeltaOp_DELTA_OP_PATCH, PayloadJson: acp.MustJSON(payload),
 	})

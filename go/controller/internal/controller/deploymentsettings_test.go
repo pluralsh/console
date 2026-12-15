@@ -110,7 +110,7 @@ var _ = Describe("DeploymentSettings Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetDeploymentSettings", mock.Anything).Return(test.returnResource, nil)
 			fakeConsoleClient.On("UpdateDeploymentSettings", mock.Anything, mock.MatchedBy(func(attr gqlclient.DeploymentSettingsAttributes) bool {
 				return attr.AgentHelmValuesTemplateable != nil && *attr.AgentHelmValuesTemplateable
@@ -181,7 +181,7 @@ var _ = Describe("DeploymentSettings Controller", Ordered, func() {
 			Expect(k8sClient.Update(ctx, ds)).NotTo(HaveOccurred())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetDeploymentSettings", mock.Anything).Return(test.returnResource, nil)
 
 			controllerReconciler := &controller.DeploymentSettingsReconciler{
@@ -247,7 +247,7 @@ var _ = Describe("DeploymentSettings Controller", Ordered, func() {
 			Expect(k8sClient.Update(ctx, ds)).NotTo(HaveOccurred())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetDeploymentSettings", mock.Anything).Return(test.returnResource, nil)
 
 			controllerReconciler := &controller.DeploymentSettingsReconciler{
@@ -316,7 +316,7 @@ var _ = Describe("DeploymentSettings Controller", Ordered, func() {
 			Expect(k8sClient.Update(ctx, ds)).NotTo(HaveOccurred())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetDeploymentSettings", mock.Anything).Return(test.returnResource, nil)
 
 			controllerReconciler := &controller.DeploymentSettingsReconciler{
@@ -414,7 +414,7 @@ var _ = Describe("DeploymentSettings Controller", Ordered, func() {
 			Expect(k8sClient.Update(ctx, ds)).NotTo(HaveOccurred())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetDeploymentSettings", mock.Anything).Return(test.returnResource, nil)
 
 			controllerReconciler := &controller.DeploymentSettingsReconciler{
@@ -469,7 +469,7 @@ var _ = Describe("DeploymentSettings Controller", Ordered, func() {
 			Expect(k8sClient.Update(ctx, ds)).NotTo(HaveOccurred())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetDeploymentSettings", mock.Anything).Return(&gqlclient.DeploymentSettingsFragment{ID: id}, nil)
 			fakeConsoleClient.On("UpdateDeploymentSettings", mock.Anything, mock.MatchedBy(func(attr gqlclient.DeploymentSettingsAttributes) bool {
 				if attr.Ai == nil || attr.Ai.Provider == nil || *attr.Ai.Provider != gqlclient.AiProviderXai {

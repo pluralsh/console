@@ -343,9 +343,11 @@ defmodule Console.Deployments.InitTest do
   describe "#setup/0" do
     test "it will setup some initial resources" do
       insert(:user, bot_name: "console", roles: %{admin: true})
-      expect(Kube.Utils, :get_secret, fn _, _ -> {:error, "not found"} end)
-      expect(Kube.Utils, :create_secret, fn "console", "console-auth-token", data -> {:ok, data} end)
+      reject(&Kube.Utils.create_secret/3)
       {:ok, res} = Init.setup()
+
+      refute Map.has_key?(res, :secret)
+      refute Console.Repo.exists?(Console.Schema.AccessToken)
 
       assert res.provider.name == "aws"
       assert res.provider.namespace == "bootstrap"
@@ -372,8 +374,7 @@ defmodule Console.Deployments.InitTest do
     test "it can properly init when byok" do
       expect(Console, :byok?, fn -> true end)
       insert(:user, bot_name: "console", roles: %{admin: true})
-      expect(Kube.Utils, :get_secret, fn _, _ -> {:error, "not found"} end)
-      expect(Kube.Utils, :create_secret, fn "console", "console-auth-token", data -> {:ok, data} end)
+      reject(&Kube.Utils.create_secret/3)
       {:ok, res} = Init.setup()
 
       refute res.provider.id
@@ -400,8 +401,7 @@ defmodule Console.Deployments.InitTest do
     test "it will bypass cluster limits" do
       expect(Console, :byok?, fn -> true end)
       insert(:user, bot_name: "console", roles: %{admin: true})
-      expect(Kube.Utils, :get_secret, fn _, _ -> {:error, "not found"} end)
-      expect(Kube.Utils, :create_secret, fn "console", "console-auth-token", data -> {:ok, data} end)
+      reject(&Kube.Utils.create_secret/3)
       reject(&Console.Features.cluster_max/0)
       {:ok, res} = Init.setup()
 
@@ -428,7 +428,7 @@ defmodule Console.Deployments.InitTest do
 
     test "it will set up openai provider when cloud" do
       expect(Console, :byok?, fn -> true end)
-      expect(Console, :cloud?, 5, fn -> true end)
+      expect(Console, :cloud?, 4, fn -> true end)
       insert(:user, bot_name: "console", roles: %{admin: true})
       {:ok, res} = Init.setup()
 
@@ -458,7 +458,7 @@ defmodule Console.Deployments.InitTest do
 
     test "it will set up elasticsearch bindings when cloud and specified" do
       expect(Console, :byok?, fn -> true end)
-      expect(Console, :cloud?, 5, fn -> true end)
+      expect(Console, :cloud?, 4, fn -> true end)
       expect(Console, :cloud_instance, 2, fn -> "test" end)
       expect(Console, :es_creds, 2, fn -> {:ok, "http://test.es.com", "test"} end)
       expect(Console, :vmetrics_creds, 2, fn -> {:ok, "http://vmetrics.vmetrics.com", "test"} end)

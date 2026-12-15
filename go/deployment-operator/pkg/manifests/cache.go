@@ -27,15 +27,23 @@ type cacheLine struct {
 }
 
 type ManifestCache struct {
-	cache      cmap.ConcurrentMap[string, *cacheLine]
-	token      string
+	cache cmap.ConcurrentMap[string, *cacheLine]
+	// token reads the current token for every request, since a federated one is short lived and renewed
+	token      func() string
 	consoleURL string
 	expiry     time.Duration
 	cacheDir   string
 	gate       *rateLimitGate
 }
 
+// NewCache makes a cache which authenticates with a fixed token.
 func NewCache(expiry time.Duration, token, consoleURL, cacheDir string) *ManifestCache {
+	return NewCacheWithTokens(expiry, func() string { return token }, consoleURL, cacheDir)
+}
+
+// NewCacheWithTokens makes a cache which asks for the token to present on every request, so one that is renewed
+// (see the federation package) never goes stale in it.
+func NewCacheWithTokens(expiry time.Duration, token func() string, consoleURL, cacheDir string) *ManifestCache {
 	return &ManifestCache{
 		cache:      cmap.New[*cacheLine](),
 		token:      token,
@@ -51,7 +59,7 @@ func (c *ManifestCache) Fetch(svc *console.ServiceDeploymentForAgent) (string, e
 		return "", err
 	}
 
-	sha, err := fetchSha(c.consoleURL, c.token, svc.ID)
+	sha, err := fetchSha(c.consoleURL, c.token(), svc.ID)
 	c.gate.observe(err)
 	if err != nil {
 		return "", err
@@ -84,7 +92,7 @@ func (c *ManifestCache) Fetch(svc *console.ServiceDeploymentForAgent) (string, e
 	}
 
 	log.V(2).Info("fetching fresh tarball", "url", tarballURL.String(), "sha", sha)
-	err = fetch(tarballURL.String(), c.token, sha, dir)
+	err = fetch(tarballURL.String(), c.token(), sha, dir)
 	c.gate.observe(err)
 	if err != nil {
 		os.RemoveAll(dir)

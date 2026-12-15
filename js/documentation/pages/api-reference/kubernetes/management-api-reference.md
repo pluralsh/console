@@ -1705,6 +1705,7 @@ _Appears in:_
 | `logging` _[LoggingSettings](#loggingsettings)_ | Logging settings for connections to log aggregation datastores |  | Optional: \{\} <br /> |
 | `siem` _[SiemSettings](#siemsettings)_ | SIEM settings for exporting audit events to external SIEM providers |  | Optional: \{\} <br /> |
 | `cost` _[CostSettings](#costsettings)_ | Cost settings for managing Plural's cost management features |  | Optional: \{\} <br /> |
+| `security` _[SecuritySettings](#securitysettings)_ | Security settings hardening how users and machines authenticate to the console |  | Optional: \{\} <br /> |
 | `metrics` _[MetricsSettings](#metricssettings)_ | Metrics settings for OpenTelemetry metrics export |  | Optional: \{\} <br /> |
 | `deploymentRepositoryRef` _[NamespacedName](#namespacedname)_ | DeploymentRepositoryRef is a pointer to the deployment GIT repository to use |  | Optional: \{\} <br /> |
 | `scaffoldsRepositoryRef` _[NamespacedName](#namespacedname)_ | ScaffoldsRepositoryRef is a pointer to the Scaffolds GIT repository to use |  | Optional: \{\} <br /> |
@@ -1792,6 +1793,25 @@ FederatedCredential is a way to authenticate users from an external identity pro
 | `spec` _[FederatedCredentialSpec](#federatedcredentialspec)_ |  |  |  |
 
 
+#### FederatedCredentialKubernetes
+
+
+
+FederatedCredentialKubernetes is a service account of a kubernetes cluster.
+
+
+
+_Appears in:_
+- [FederatedCredentialSpec](#federatedcredentialspec)
+- [NamespaceCredentialsFederation](#namespacecredentialsfederation)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `cluster` _string_ | Cluster is the handle of the cluster the service account is in, as it is known to the Console. |  | MinLength: 1 <br />Required: \{\} <br /> |
+| `namespace` _string_ | Namespace of the service account. |  | MinLength: 1 <br />Required: \{\} <br /> |
+| `serviceAccount` _string_ | ServiceAccount is the name of the service account. |  | MinLength: 1 <br />Required: \{\} <br /> |
+
+
 #### FederatedCredentialSpec
 
 
@@ -1805,7 +1825,8 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `issuer` _string_ | Issuer is the URL of the identity provider that issues the tokens. |  | Required: \{\} <br /> |
+| `issuer` _string_ | Issuer is the URL of the identity provider that issues the tokens. Leave it out for a service account of a<br />cluster (kubernetes), whose issuer is the cluster's. |  | Optional: \{\} <br /> |
+| `kubernetes` _[FederatedCredentialKubernetes](#federatedcredentialkubernetes)_ | Kubernetes makes the credential one for a service account of a cluster, whose projected tokens are exchanged for<br />the user's. The keys verifying them are read from the cluster's apiserver by the console, always through KAS, whether<br />it is the management cluster or not, so the cluster has to be one with a deployment operator. |  | Optional: \{\} <br /> |
 | `aud` _string_ | Audience is the expected aud of tokens exchanged with this credential. When unset, any audience is accepted. When set, the token aud must equal this value, or include it when aud is a list. |  | Optional: \{\} <br /> |
 | `scopes` _string array_ | Scopes are the scopes that the credential will request from the identity provider. |  | Optional: \{\} <br /> |
 | `claimsLike` _[RawExtension](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#rawextension-runtime-pkg)_ | ClaimsLike is a JSON expression that matches the claims in the token.<br />All the value strings should be a valid regular expression, which must match the entire claim value.<br />Example:<br />	...<br />	claimsLike:<br />		sub: "repo:myaccount/myrepo:ref:refs/heads/.*" |  | Optional: \{\} <br /> |
@@ -2950,6 +2971,26 @@ fleet management scenarios.
 | `spec` _[NamespaceCredentialsSpec](#namespacecredentialsspec)_ |  |  | Required: \{\} <br /> |
 
 
+#### NamespaceCredentialsFederation
+
+
+
+NamespaceCredentialsFederation is the console user a NamespaceCredentials' namespaces are reconciled as, without a token.
+The controller makes a FederatedCredential of it (named after the NamespaceCredentials and owned by it) for the
+service account the controller runs as, which is Kubernetes, and exchanges its own service account token for the user's.
+
+
+
+_Appears in:_
+- [NamespaceCredentialsSpec](#namespacecredentialsspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `user` _string_ | User is the email of the console user, or service account, the namespaces are reconciled as. |  | MinLength: 1 <br />Required: \{\} <br /> |
+| `kubernetes` _[FederatedCredentialKubernetes](#federatedcredentialkubernetes)_ | Kubernetes is the service account the controller runs as, which its token is for: the handle of the cluster it is in (the<br />management cluster) and the namespace and name of the account. |  | Required: \{\} <br /> |
+| `scopes` _string array_ | Scopes limit the tokens the user is given, as FederatedCredential scopes do. Leave empty for the user's own permissions. |  | Optional: \{\} <br /> |
+
+
 #### NamespaceCredentialsSpec
 
 
@@ -2963,8 +3004,9 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `namespaces` _string array_ | Namespaces specifies the list of Kubernetes namespaces that will use the credentials<br />from SecretRef during resource reconciliation, enabling namespace-level credential isolation. |  | Required: \{\} <br /> |
-| `secretRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | SecretRef references a Secret containing the credentials that operators will use<br />when reconciling resources within the specified namespaces, overriding default operator credentials. |  | Required: \{\} <br /> |
+| `namespaces` _string array_ | Namespaces specifies the list of Kubernetes namespaces that will use these credentials<br />during resource reconciliation, enabling namespace-level credential isolation. |  | Required: \{\} <br /> |
+| `secretRef` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core)_ | SecretRef references a Secret containing a console access token that operators will use<br />when reconciling resources within the specified namespaces, overriding default operator credentials.<br />The token is used as it is, never exchanged. Set this or Federation, not both. |  | Optional: \{\} <br /> |
+| `federation` _[NamespaceCredentialsFederation](#namespacecredentialsfederation)_ | Federation authenticates these namespaces as a console user with the controller's own service account token,<br />which the console exchanges for a short lived token of that user, so no static token has to be created, stored<br />or rotated. The controller materializes a FederatedCredential for it, see NamespaceCredentialsFederation.<br />It needs the controller to be federated itself (a federation token file). Set this or SecretRef, not both. |  | Optional: \{\} <br /> |
 | `reconciliation` _[Reconciliation](#reconciliation)_ | Reconciliation settings for this resource.<br />Controls drift detection and reconciliation intervals. |  | Optional: \{\} <br /> |
 
 
@@ -5006,6 +5048,23 @@ _Appears in:_
 | `appId` _string_ | The Github App ID to use for authentication (can be found on the Github Apps settings page) |  |  |
 | `installationId` _string_ | The installation ID of your install of the Github App (found on the Github Apps section of your github repo/organization, located in the url path) |  |  |
 | `privateKeyRef` _[SecretKeySelector](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretkeyselector-v1-core)_ |  |  | Optional: \{\} <br /> |
+
+
+#### SecuritySettings
+
+
+
+SecuritySettings hardens how users and machines authenticate to the console.
+
+
+
+_Appears in:_
+- [DeploymentSettingsSpec](#deploymentsettingsspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `prohibitStaticTokens` _boolean_ | ProhibitStaticTokens refuses api requests to create static access tokens, leaving federated identities<br />(federated credentials, and the service account tokens of deployment operators and their workloads) as the way in. |  | Optional: \{\} <br /> |
+| `prohibitUnscopedTokens` _boolean_ | ProhibitUnscopedTokens refuses api requests to create access tokens without scopes, so every new token is limited<br />to the apis it names. |  | Optional: \{\} <br /> |
 
 
 #### Sentinel

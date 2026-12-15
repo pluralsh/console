@@ -15,9 +15,9 @@ import { WorkbenchJobPrChip } from 'components/workbenches/common/WorkbenchJobPr
 import { createColumnHelper } from '@tanstack/react-table'
 import {
   ColInsertedAt,
-  ColLinkout,
   ColStatus,
   ColTitle,
+  getColLinkout,
 } from 'components/self-service/pr/queue/PrQueueColumns'
 import { AgentRuntimeIcon } from 'components/settings/ai/agent-runtimes/AIAgentRuntimeIcon'
 import { TRUNCATE } from 'components/utils/truncate'
@@ -153,7 +153,7 @@ export function PRsModalIcon({
   const [modalOpen, setModalOpen] = useState(false)
 
   const basicPrTableCols = useMemo(
-    () => [ColTitle, ColStatus, ColInsertedAt, ColLinkout],
+    () => [ColTitle, ColStatus, ColInsertedAt, getColLinkout('small')],
     []
   )
 

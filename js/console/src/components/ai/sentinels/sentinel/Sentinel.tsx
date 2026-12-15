@@ -11,9 +11,9 @@ import { StackedText } from 'components/utils/table/StackedText'
 import { useSentinelQuery } from 'generated/graphql'
 import { ReactNode, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { AI_SENTINELS_ABS_PATH } from 'routes/aiRoutesConsts'
+import { SENTINELS_ABS_PATH } from 'routes/cdRoutesConsts'
 import styled, { useTheme } from 'styled-components'
-import { getAIBreadcrumbs } from '../../AI'
+import { getSentinelsBreadcrumbs } from '../Sentinels'
 import { SentinelRunsTables } from './SentinelRunsTables'
 import { SentinelDetailsSidecar } from './SentinelSidecars'
 import { SentinelRunDialog } from '../SentinelsTableCols'
@@ -33,7 +33,7 @@ export function Sentinel() {
 
   useSetBreadcrumbs(
     useMemo(
-      () => [...getAIBreadcrumbs('sentinels'), { label: sentinel?.name ?? '' }],
+      () => [...getSentinelsBreadcrumbs(), { label: sentinel?.name ?? '' }],
       [sentinel?.name]
     )
   )
@@ -62,7 +62,7 @@ export function Sentinel() {
               <IconFrame
                 clickable
                 as={Link}
-                to={AI_SENTINELS_ABS_PATH}
+                to={SENTINELS_ABS_PATH}
                 type="secondary"
                 icon={<ReturnIcon />}
                 size="large"

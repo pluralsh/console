@@ -14,6 +14,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/dind"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/common"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/polly/algorithms"
 )
 
@@ -203,7 +204,7 @@ func buildAgentRunPod(run *v1alpha1.AgentRun, runtime *v1alpha1.AgentRuntime) *c
 
 	pod.Spec.Containers = ensureDefaultContainer(pod.Spec.Containers, run, runtime)
 	pod.Spec.RestartPolicy = corev1.RestartPolicyNever
-	// A shared PID namespace would expose the sidecar's environ (deploy token) via /proc.
+	// A shared PID namespace would expose the sidecar's process (and its in-memory token) via /proc.
 	pod.Spec.ShareProcessNamespace = lo.ToPtr(false)
 	if pod.Spec.TerminationGracePeriodSeconds == nil {
 		pod.Spec.TerminationGracePeriodSeconds = lo.ToPtr(defaultPodTerminationGracePeriodSeconds)
@@ -211,6 +212,9 @@ func buildAgentRunPod(run *v1alpha1.AgentRun, runtime *v1alpha1.AgentRuntime) *c
 	pod.Spec.Volumes = ensureDefaultVolumes(pod.Spec.Volumes)
 	enableAgentBootstrap(run, runtime, pod)
 	enableMCPServer(run, runtime, pod)
+
+	// only the bootstrap and the sidecar talk to the console, as the run, with a projected service account token
+	applyWorkloadIdentity(&pod.Spec, federation.KindAgentRun, agentBootstrapContainerName, mcpServerContainerName)
 
 	// Ensure automountServiceAccountToken is disabled by default for security
 	if pod.Spec.AutomountServiceAccountToken == nil {

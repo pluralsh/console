@@ -27,6 +27,7 @@ import {
   OBSERVERS_REL_PATH,
   PIPELINES_REL_PATH,
   REPOS_REL_PATH,
+  SENTINELS_REL_PATH,
   SERVICES_REL_PATH,
 } from 'routes/cdRoutesConsts'
 import { PluralErrorBoundary } from './PluralErrorBoundary'
@@ -174,6 +175,11 @@ function useDirectory({ filtered = true }: { filtered?: boolean } = {}) {
       {
         path: GLOBAL_SERVICES_REL_PATH,
         label: 'Global Services',
+        enabled: personaConfiguration?.all || config?.services,
+      },
+      {
+        path: SENTINELS_REL_PATH,
+        label: 'Sentinels',
         enabled: personaConfiguration?.all || config?.services,
       },
       {

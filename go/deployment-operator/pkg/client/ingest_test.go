@@ -9,6 +9,7 @@ import (
 
 	"github.com/gqlgo/gqlgenc/clientv2"
 	console "github.com/pluralsh/console/go/client"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -46,7 +47,7 @@ func newIngestClient(t *testing.T, handler http.HandlerFunc) (*client, *ingestCo
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	fake := &ingestConsoleClient{}
-	return &client{ctx: context.Background(), consoleClient: fake, url: srv.URL + "/ext/gql", token: "deploy-token"}, fake
+	return &client{ctx: context.Background(), consoleClient: fake, url: srv.URL + "/ext/gql", tokens: federation.StaticToken("deploy-token")}, fake
 }
 
 var (

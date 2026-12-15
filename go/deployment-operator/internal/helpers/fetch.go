@@ -11,6 +11,7 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/pluralsh/console/go/deployment-operator/pkg/errors"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/log"
 )
 
@@ -137,6 +138,13 @@ func (in *fetchClient) init() {
 func FetchWithToken(token string) FetchOption {
 	return func(client *fetchClient) {
 		client.transport = NewAuthorizationTokenTransport(token)
+	}
+}
+
+// FetchWithTokenSource authenticates every fetch with the current token of a source.
+func FetchWithTokenSource(source federation.TokenSource) FetchOption {
+	return func(client *fetchClient) {
+		client.transport = NewTokenSourceTransport(source)
 	}
 }
 

@@ -31,7 +31,12 @@ import {
 } from 'components/ai/chatbot/toolCallDisplay'
 import { useQuietToolCodeCss } from 'components/ai/chatbot/ToolCallContent'
 import { EaseIn } from 'components/utils/EaseIn'
-import { Body2P, shimmerWithinCss } from 'components/utils/typography/Text'
+import {
+  Body2BoldP,
+  Body2P,
+  CaptionP,
+  shimmerWithinCss,
+} from 'components/utils/typography/Text'
 import {
   AiRole,
   DevboxEntityFragment,
@@ -51,6 +56,7 @@ import { DevboxFileDiff } from './DevboxFileDiff'
 import { McpToolIndexContext, toolIntegration } from './devboxIntegrations'
 import { DevboxContentBlock, DevboxToolCallContent } from './devboxTimeline'
 import { subagentsBySpawner } from './devboxSubagentState'
+import { askedQuestions, questionAnswers } from './devboxQuestions'
 import {
   isPendingEntity,
   PendingPrompt,
@@ -216,10 +222,14 @@ export function DevboxTranscript({
                   gap="small"
                   data-position={row.entity.position ?? undefined}
                 >
-                  <ToolCallView
-                    entity={row.entity}
-                    terminal={terminal}
-                  />
+                  {!(
+                    row.entity.toolCall && askedQuestions(row.entity.toolCall)
+                  ) && (
+                    <ToolCallView
+                      entity={row.entity}
+                      terminal={terminal}
+                    />
+                  )}
                   {row.approval}
                 </Flex>
               )
@@ -460,6 +470,9 @@ function PendingUserMessage({ entity }: { entity: DevboxEntityFragment }) {
     >
       <div
         css={{
+          // the message sizes itself against the full row, like any other
+          // message: shrunk to fit, its bubble wraps a word per line
+          alignSelf: 'stretch',
           opacity: unsent && prompt?.state !== 'failed' ? 0.6 : 1,
           transition: 'opacity 0.15s ease-out',
         }}
@@ -718,6 +731,8 @@ function isGroupableToolCall(entity: DevboxEntityFragment) {
     return false
   // edits stay in the stream so their diffs can be read without expanding a rollup
   if (isFileEditToolCall(entity.toolCall)) return false
+  // and questions, so what was answered stays visible
+  if (askedQuestions(entity.toolCall)) return false
   const { name, arguments: args } = toolIdentity(entity.toolCall)
   return !isCmdToolKind(resolveToolCallKind(name, args))
 }
@@ -839,6 +854,15 @@ function ToolCallView({
       ? (getWorkbenchToolLabel(integration.type, integration.provider) ??
         integration.workbenchToolName)
       : undefined
+  const questions = review ? null : askedQuestions(toolCall)
+  if (questions)
+    return (
+      <QuestionsView
+        questions={questions}
+        output={rawOutput}
+        status={status}
+      />
+    )
   const diffs =
     !review && isFileEditToolCall(toolCall) ? toolCallDiffs(toolCall) : []
   if (diffs.length)
@@ -916,6 +940,120 @@ function ToolCallView({
     </div>
   )
 }
+
+// a question the agent asked: what was asked and what was chosen, rather than
+// the tool's raw input and prose output
+function QuestionsView({
+  questions,
+  output,
+  status,
+}: {
+  questions: NonNullable<ReturnType<typeof askedQuestions>>
+  output: string
+  status: string
+}) {
+  const pending = isPendingStatus(status)
+  const answers = pending ? null : questionAnswers(questions, output)
+  const unparsed = !pending && !answers
+  return (
+    <QuestionsSC data-entity="questions">
+      <Flex
+        justify="space-between"
+        align="center"
+        gap="small"
+      >
+        <Body2BoldP>
+          {questions.length > 1
+            ? 'Asked you questions'
+            : 'Asked you a question'}
+        </Body2BoldP>
+        <Chip
+          size="small"
+          severity={
+            pending
+              ? 'warning'
+              : status === 'failed' || unparsed
+                ? 'neutral'
+                : 'success'
+          }
+        >
+          {pending
+            ? 'Awaiting answer'
+            : status === 'failed'
+              ? 'Not answered'
+              : 'Answered'}
+        </Chip>
+      </Flex>
+      {questions.map((question, i) => {
+        const answer = answers?.find((a) => a.question === question)
+        return (
+          <QuestionSC
+            key={i}
+            data-question
+          >
+            <CaptionP $color="text-light">
+              {question.header && (
+                <CaptionP
+                  as="span"
+                  $color="text-xlight"
+                >
+                  {question.header} ·{' '}
+                </CaptionP>
+              )}
+              {question.question}
+            </CaptionP>
+            {answer?.answers.length ? (
+              <Flex
+                gap="xsmall"
+                wrap="wrap"
+              >
+                {answer.answers.map(({ label, other }, j) => (
+                  <Chip
+                    key={j}
+                    size="small"
+                    severity={other ? 'neutral' : 'info'}
+                    data-answer={other ? 'other' : 'option'}
+                    css={{ maxWidth: '100%', whiteSpace: 'normal' }}
+                  >
+                    {label}
+                  </Chip>
+                ))}
+              </Flex>
+            ) : answers ? (
+              <CaptionP $color="text-xlight">No answer</CaptionP>
+            ) : null}
+            {answer?.notes && (
+              <CaptionP $color="text-light">Notes: {answer.notes}</CaptionP>
+            )}
+          </QuestionSC>
+        )
+      })}
+      {unparsed && output && (
+        <SimplifiedMarkdown
+          text={output}
+          tone="meta"
+        />
+      )}
+    </QuestionsSC>
+  )
+}
+
+const QuestionsSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: theme.spacing.small,
+  padding: theme.spacing.medium,
+  borderRadius: theme.borderRadiuses.large,
+  border: theme.borders.default,
+  backgroundColor: theme.colors['fill-one'],
+}))
+
+const QuestionSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: theme.spacing.xxsmall,
+  minWidth: 0,
+}))
 
 function EditStatus({ status }: { status: string }) {
   if (status === 'failed')
