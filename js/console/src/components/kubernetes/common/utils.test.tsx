@@ -3,6 +3,7 @@ import { renderHook } from '@testing-library/react'
 import type { TypesObjectMeta, TypesTypeMeta } from 'generated/kubernetes'
 import { describe, expect, it } from 'vitest'
 
+import { usePersistentVolumeClaimListColumns } from '../storage/PersistentVolumeClaims'
 import { useCodeTabs, useDefaultColumns } from './utils'
 
 describe('Kubernetes table columns and code tabs', () => {
@@ -16,6 +17,23 @@ describe('Kubernetes table columns and code tabs', () => {
     rerender()
     expect(result.current).toBe(columns)
     expect(result.current.colAction.cell).toBe(columns.colAction.cell)
+  })
+
+  it('keeps persistent volume claim columns and inline cells stable across rerenders', () => {
+    const { result, rerender } = renderHook(usePersistentVolumeClaimListColumns)
+    const columns = result.current
+    const getCell = (id: string) =>
+      result.current.find((column) => column.id === id)?.cell
+    const ids = ['status', 'volume', 'storageClass', 'accessModes']
+    const cells = ids.map(getCell)
+
+    rerender()
+
+    expect(result.current).toBe(columns)
+    ids.forEach((id, index) => {
+      expect(cells[index]).toBeTypeOf('function')
+      expect(getCell(id)).toBe(cells[index])
+    })
   })
 
   it('reuses serialized tabs until the policy object changes', () => {
