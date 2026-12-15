@@ -95,6 +95,7 @@ function ArticlesInSection({
   const [expanded, setExpanded] = useState(false)
   const [clip, setClip] = useState<{ height: number; firstHidden: number }>()
 
+  // Depend on the source data and path because filtering creates a new array on each render.
   useLayoutEffect(() => {
     const list = listRef.current
 
@@ -121,7 +122,7 @@ function ArticlesInSection({
     observer.observe(list)
 
     return () => observer.disconnect()
-  }, [articles])
+  }, [navData, pathname])
 
   if (!articles || articles.length <= 0) {
     return null
