@@ -442,6 +442,11 @@ export function DevboxThreadPane({
           <ComposerStackSC>
             <DevboxBackgroundCommands
               commands={threadCommands(instance.idleState, thread.id)}
+              onSelect={({ id }) =>
+                scrollRef.current
+                  ?.querySelector(`[data-terminal-ids~="${CSS.escape(id)}"]`)
+                  ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+              }
             />
             {!opening && (
               <DevboxQueuedPrompts
@@ -781,15 +786,19 @@ const ContentSC = styled.div(({ theme }) => ({
 export function openingTranscript(
   thread: Pick<
     DevboxThreadFragment,
-    'id' | 'kind' | 'sessionId' | 'queuedPrompts'
+    'id' | 'kind' | 'sessionId' | 'queuedPrompts' | 'entityCount'
   >,
   session: Nullable<{ loaded: boolean; hasMore: boolean }>,
   transcript: DevboxEntityFragment[]
 ): { opening: boolean; entities: DevboxEntityFragment[] } {
+  // a thread the box reports no entities for yet is new, so its first page loading isn't
+  // a reason to swap the prompt for a skeleton and back
+  const fresh = thread.entityCount === 0 && !transcript.length
   const opening =
     thread.kind !== DevboxThreadKind.Subagent &&
     (!thread.sessionId ||
-      (!!session?.loaded && !session.hasMore && transcript.length === 0))
+      (!!session?.loaded && !session.hasMore && transcript.length === 0) ||
+      (!session?.loaded && fresh))
   if (!opening) return { opening, entities: transcript }
   const queued = (thread.queuedPrompts ?? []).filter(isNonNullable)
   return {

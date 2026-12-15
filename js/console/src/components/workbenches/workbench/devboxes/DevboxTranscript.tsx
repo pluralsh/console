@@ -282,6 +282,18 @@ type RowTerminals = {
   terminals: ReturnType<TerminalLookup>[]
 }
 
+// the ids of the terminals an entity shows, so a background command can be scrolled to
+const terminalIdsAttr = (entities: DevboxEntityFragment[]) =>
+  entities
+    .flatMap((e) => [
+      e.terminal?.terminalId,
+      ...(e.toolCall?.content ?? []).map((c) =>
+        c?.__typename === 'DevboxToolCallTerminal' ? c.terminalId : null
+      ),
+    ])
+    .filter(Boolean)
+    .join(' ') || undefined
+
 const EntityRow = memo(
   function EntityRow({
     entity,
@@ -289,7 +301,10 @@ const EntityRow = memo(
     streaming,
   }: RowTerminals & { entity: DevboxEntityFragment; streaming: boolean }) {
     return (
-      <div data-position={entity.position ?? undefined}>
+      <div
+        data-position={entity.position ?? undefined}
+        data-terminal-ids={terminalIdsAttr([entity])}
+      >
         <DevboxEntityView
           entity={entity}
           terminal={terminal}
@@ -311,7 +326,10 @@ const ToolsRow = memo(
   }: RowTerminals & { entities: DevboxEntityFragment[] }) {
     const [first] = entities
     return (
-      <div data-position={first.position ?? undefined}>
+      <div
+        data-position={first.position ?? undefined}
+        data-terminal-ids={terminalIdsAttr(entities)}
+      >
         {entities.length === 1 ? (
           <ToolCallView
             entity={first}
