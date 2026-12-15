@@ -812,6 +812,8 @@ defmodule Console.Devboxes.IngestTest do
       assert pr.metadata["tool_call_id"] == "tc-2"
       assert Console.Repo.aggregate(Console.Schema.PullRequest, :count) == 1
       assert {:ok, [%{url: ^url}]} = Ingest.list_devbox_pull_requests(inst.id, nil, inst.devbox.cluster)
+      assert_receive {:event, %PubSub.PullRequestUpdated{item: %{url: ^url, fresh: true, devbox_instance_id: id}}}
+      assert id == inst.id
       assert_receive {:event, %PubSub.DevboxInstanceDeltaCreated{item: %{op: :pull_request}}}
     end
 

@@ -889,12 +889,20 @@ defmodule Console.Devboxes.Ingest do
       existing
       |> PullRequest.changeset(Map.put(attrs, :metadata, Map.merge(existing.metadata || %{}, stringify_keys(attrs[:metadata]))))
       |> Repo.update()
-      |> publish_pr_delta()
+      |> notify_adopted()
     else
       _ -> err
     end
   end
   defp adopt_pr(err, _), do: err
+
+  # the webhook already announced the pr as created, so only an update goes out, fresh so the devbox review comment
+  # linking back to the instance and thread still gets posted
+  defp notify_adopted({:ok, %PullRequest{} = pr} = res) do
+    handle_notify(PubSub.PullRequestUpdated, %{pr | fresh: true})
+    publish_pr_delta(res)
+  end
+  defp notify_adopted(err), do: err
 
   defp stringify_keys(%{} = map), do: Map.new(map, fn {k, v} -> {to_string(k), v} end)
   defp stringify_keys(_), do: %{}
