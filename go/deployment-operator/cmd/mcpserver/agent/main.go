@@ -83,7 +83,9 @@ func run() error {
 	if err = credentials.updateSCMCredentials(runCredentials); err != nil {
 		return fmt.Errorf("could not configure SCM credentials: %w", err)
 	}
-	client := console.New(args.ConsoleApiURL(), *runCredentials.PluralCreds.Token)
+	// the run's user token against the external api, which serves everything the run's tools call as its user and, unlike
+	// the main api, is reachable from remote clusters when the console's own host is private
+	client := console.New(args.ConsoleExtApiURL(), *runCredentials.PluralCreds.Token)
 	mcpServer := agent.NewServer(
 		client,
 		createServerOptions(client, extClient, agentRun, runCredentials.ScmCreds, credentials, consoleToken)...,

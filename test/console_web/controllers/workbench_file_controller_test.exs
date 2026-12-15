@@ -134,6 +134,21 @@ defmodule ConsoleWeb.WorkbenchFileControllerTest do
       assert disposition =~ "attachment"
     end
 
+    test "pre-signed tokens also work on the external host, and only they do", %{conn: conn} do
+      user = insert(:user)
+      workbench = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      token = WorkbenchFiles.download_token(workbench.id, "/videos/clip.mp4", user)
+
+      assert build_conn()
+             |> get("/ext/v1/workbenches/files/download", %{"token" => token})
+             |> response(200) == @content
+
+      conn
+      |> add_auth_headers(user)
+      |> get("/ext/v1/workbenches/files/download", %{"id" => workbench.id, "path" => "/videos/clip.mp4"})
+      |> response(401)
+    end
+
     test "users without access are forbidden", %{conn: conn} do
       workbench = insert(:workbench)
 

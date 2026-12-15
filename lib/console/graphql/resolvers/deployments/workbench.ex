@@ -444,7 +444,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.Workbench do
       |> on_load(fn loader ->
         case Dataloader.get(loader, Console.GraphQl.Resolvers.Deployments, :runtime, run) do
           %Console.Schema.AgentRuntime{cluster_id: ^cluster_id} ->
-            {:ok, WorkbenchFiles.download_url(att.workbench_id, att.path, run.user_id)}
+            {:ok, WorkbenchFiles.download_url(att.workbench_id, att.path, run.user_id, remote: true)}
           _ -> {:ok, nil}
         end
       end)

@@ -503,6 +503,23 @@ defmodule Console.GraphQl.Deployments.Agent do
       resolve &Deployments.update_agent_run_todos/2
     end
 
+    # user token calls of an agent run's mcp server, public so runs on remote clusters reach them through the external host
+    field :agent_pull_request, :pull_request do
+      middleware Authenticated
+      arg :run_id,     non_null(:id)
+      arg :attributes, non_null(:agent_pull_request_attributes)
+
+      resolve &Deployments.agent_pull_request/2
+    end
+
+    field :agent_pr_review, :pull_request do
+      middleware Authenticated
+      arg :run_id, non_null(:id)
+      arg :attributes, non_null(:agent_pr_review_attributes)
+
+      resolve &Deployments.agent_pr_review/2
+    end
+
     field :create_agent_message, :agent_message do
       middleware ClusterAuthenticated
       middleware Scope, resource: :agent_run, action: :write
@@ -637,22 +654,6 @@ defmodule Console.GraphQl.Deployments.Agent do
       arg :shared, non_null(:boolean)
 
       resolve &Deployments.share_agent_run/2
-    end
-
-    field :agent_pull_request, :pull_request do
-      middleware Authenticated
-      arg :run_id,     non_null(:id)
-      arg :attributes, non_null(:agent_pull_request_attributes)
-
-      resolve &Deployments.agent_pull_request/2
-    end
-
-    field :agent_pr_review, :pull_request do
-      middleware Authenticated
-      arg :run_id, non_null(:id)
-      arg :attributes, non_null(:agent_pr_review_attributes)
-
-      resolve &Deployments.agent_pr_review/2
     end
   end
 

@@ -3,7 +3,8 @@ defmodule Console.WorkloadIdentity do
   Console as an OIDC identity provider that customers' cloud accounts federate with directly (plan section 4.9).
 
   Issuers are keyed by `(scope_type, scope_id)` and served at `https://<console>/oidc/<scope_type>/<scope_id>`
-  (`/.well-known/openid-configuration` and `/jwks`).  Each has its own RS256 keys, encrypted at rest.  Every scope
+  (`/.well-known/openid-configuration` and `/jwks`), and at `/ext/oidc/...` so a split horizon console's external host
+  serves them too (see `issuer_url/2`).  Each has its own RS256 keys, encrypted at rest.  Every scope
   type is registered in `scopes/0` with a `Console.WorkloadIdentity.Scope` that decides which subjects, audiences
   and claims it may mint and for how long.  Tokens are stateless JWTs; only the signing keys are stored.
 
@@ -38,8 +39,12 @@ defmodule Console.WorkloadIdentity do
     end
   end
 
+  @doc """
+  The issuer's url, which cloud providers fetch discovery and keys from.  On a split horizon console that's `/ext/oidc` on
+  the external host, since the main one usually isn't reachable from them.
+  """
   @spec issuer_url(binary, binary) :: binary
-  def issuer_url(scope_type, scope_id), do: Console.url("/oidc/#{scope_type}/#{scope_id}")
+  def issuer_url(scope_type, scope_id), do: Console.reachable_url("/oidc/#{scope_type}/#{scope_id}")
 
   @spec issuer_url(WorkloadIdentityIssuer.t) :: binary
   def issuer_url(%WorkloadIdentityIssuer{scope_type: t, scope_id: id}), do: issuer_url(t, id)

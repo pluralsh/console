@@ -64,6 +64,25 @@ defmodule Console do
 
   def cloud?(), do: !!Console.conf(:cloud)
 
+  @doc """
+  Whether the console serves `/ext` on a host of its own (`EXT_HOST`), which usually means its main host is private and
+  only the external one is reachable from remote clusters and the internet.
+  """
+  @spec split_horizon?() :: boolean
+  def split_horizon?(), do: host(conf(:ext_url)) != host(conf(:url))
+
+  @doc "`path` on the external host when the console is split horizon, on its main host otherwise"
+  @spec reachable_url(binary) :: binary
+  def reachable_url("/" <> path) do
+    case split_horizon?() do
+      true -> Path.join([conf(:ext_url), "ext", path])
+      false -> url("/" <> path)
+    end
+  end
+
+  defp host(url) when is_binary(url), do: URI.parse(url).host
+  defp host(_), do: nil
+
   def cloud_instance(), do: Console.conf(:cloud_instance)
 
   def es_creds() do

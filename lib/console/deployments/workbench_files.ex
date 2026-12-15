@@ -118,11 +118,15 @@ defmodule Console.Deployments.WorkbenchFiles do
       do: {:ok, {id, path, user_id}}
   end
 
-  @doc "the download url for a file, signed for the given user (or user id)"
-  @spec download_url(binary, binary, User.t | binary) :: binary
-  def download_url(id, path, user) do
+  @doc """
+  The download url for a file, signed for the given user (or user id).  `remote: true` is for callers on remote clusters,
+  like agent runs, who get it on the external host of a split horizon console.
+  """
+  @spec download_url(binary, binary, User.t | binary, keyword) :: binary
+  def download_url(id, path, user, opts \\ []) do
     query = URI.encode_query(%{token: download_token(id, path, user)})
-    Path.join(Console.url("/v1/workbenches/files/download"), "?#{query}")
+    base = if opts[:remote], do: Console.reachable_url("/v1/workbenches/files/download"), else: Console.url("/v1/workbenches/files/download")
+    Path.join(base, "?#{query}")
     |> String.replace("/?", "?")
   end
 

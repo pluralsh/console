@@ -24,6 +24,23 @@ defmodule ConsoleWeb.OIDCControllerTest do
       refute key["d"]
     end
 
+    test "they are also served under /ext, for the external host of a split horizon console", %{conn: conn} do
+      devbox = insert(:devbox)
+      {:ok, _} = WorkloadIdentity.ensure_issuer("devboxes", devbox.id)
+
+      doc =
+        conn
+        |> get("/ext/oidc/devboxes/#{devbox.id}/.well-known/openid-configuration")
+        |> json_response(200)
+
+      assert doc["issuer"] == WorkloadIdentity.issuer_url("devboxes", devbox.id)
+
+      %{"keys" => [_]} =
+        conn
+        |> get("/ext/oidc/devboxes/#{devbox.id}/jwks")
+        |> json_response(200)
+    end
+
     test "disabled and unknown issuers are not found", %{conn: conn} do
       devbox = insert(:devbox)
       {:ok, _} = WorkloadIdentity.ensure_issuer("devboxes", devbox.id)
