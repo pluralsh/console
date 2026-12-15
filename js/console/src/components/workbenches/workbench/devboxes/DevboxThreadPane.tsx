@@ -33,7 +33,7 @@ import {
   useResumeDevboxThreadMutation,
   useSetDevboxThreadConfigOptionMutation,
 } from 'generated/graphql'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   WORKBENCH_DEVBOX_POSITION_QUERY_PARAM,
@@ -117,6 +117,7 @@ export function DevboxThreadPane({
   const ended = isInstanceTerminal(instance.status)
   const sessionId = thread.sessionId
   const session = sessionId ? timeline.store.sessions[sessionId] : undefined
+  const sessionError = sessionId ? timeline.errors[sessionId] : undefined
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const [scrolledTo, setScrolledTo] = useState<Nullable<number>>(null)
@@ -148,15 +149,17 @@ export function DevboxThreadPane({
       if (errors?.length) throw new Error(errors[0].message)
     })
   )
+  const transcript = selectOrderedEntities(session)
   const { opening, entities: opened } = openingTranscript(
     thread,
     session,
-    selectOrderedEntities(session)
+    transcript
   )
   const { settle } = pendingPrompts
+  // the box's own messages: the opening ones built from the queue carry the prompt id too, and would settle it early
   useEffect(
-    () => settle(echoedPromptIds(opened), queuedPromptIds(thread)),
-    [settle, thread, opened]
+    () => settle(echoedPromptIds(transcript), queuedPromptIds(thread)),
+    [settle, thread, transcript]
   )
   const entities = withPendingPrompts(thread, opened, pendingPrompts.pending)
   const threads = (instance.threads ?? []).filter(isNonNullable)
@@ -241,6 +244,28 @@ export function DevboxThreadPane({
     }
   }, [entities.length, position, scrolledTo, session?.loaded])
 
+  // a background command's output, scrolled to once its row is on the page: older pages load until it is, or until
+  // the history runs out
+  const seekingCommand = useRef<Nullable<string>>(null)
+  const { loadOlder } = timeline
+  const loadingOlder = !!sessionId && !!timeline.loading[sessionId]
+  const seekCommand = useCallback(() => {
+    const id = seekingCommand.current
+    if (!id || !session?.loaded) return
+    const row = scrollRef.current?.querySelector(
+      `[data-terminal-ids~="${CSS.escape(id)}"]`
+    )
+    if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (row || !sessionId || !session.hasMore || sessionError)
+      seekingCommand.current = null
+    else if (!loadingOlder) loadOlder(sessionId)
+  }, [loadOlder, loadingOlder, session, sessionError, sessionId])
+  useEffect(seekCommand, [entities.length, seekCommand])
+  const showCommand = (id: string) => {
+    seekingCommand.current = id
+    seekCommand()
+  }
+
   const agent = findAgent(instance.devbox, thread.agent)
   const proxyBilled = isProxyBilled(instance, thread.agent)
   const proxyModelIds = agent?.models?.filter(isNonNullable).map((m) => m.id)
@@ -270,7 +295,6 @@ export function DevboxThreadPane({
   )
   const mcpTools = useMcpToolIndex(instance.id)
 
-  const sessionError = sessionId ? timeline.errors[sessionId] : undefined
   // the box starts a new thread's session in the background, with the first prompt queued on it
   const starting =
     !sessionId &&
@@ -443,11 +467,7 @@ export function DevboxThreadPane({
           <ComposerStackSC>
             <DevboxBackgroundCommands
               commands={threadCommands(instance.idleState, thread.id)}
-              onSelect={({ id }) =>
-                scrollRef.current
-                  ?.querySelector(`[data-terminal-ids~="${CSS.escape(id)}"]`)
-                  ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-              }
+              onSelect={({ id }) => showCommand(id)}
             />
             {!opening && (
               <DevboxQueuedPrompts
