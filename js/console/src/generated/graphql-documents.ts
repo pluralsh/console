@@ -2568,6 +2568,10 @@ export const DeploymentSettingsFragmentDoc = /*#__PURE__*/ gql`
   name
   enabled
   selfManaged
+  security {
+    prohibitStaticTokens
+    prohibitUnscopedTokens
+  }
   insertedAt
   updatedAt
   onboarded
@@ -8361,18 +8365,6 @@ export const DeleteScmConnectionDocument = /*#__PURE__*/ gql`
   }
 }
     ${ScmConnectionFragmentDoc}` as unknown as DocumentNode<Types.DeleteScmConnectionMutation, Types.DeleteScmConnectionMutationVariables>;
-export const SetupRenovateDocument = /*#__PURE__*/ gql`
-    mutation SetupRenovate($connectionId: ID!, $repos: [String]!, $name: String, $namespace: String) {
-  setupRenovate(
-    connectionId: $connectionId
-    repos: $repos
-    name: $name
-    namespace: $namespace
-  ) {
-    id
-  }
-}
-    ` as unknown as DocumentNode<Types.SetupRenovateMutation, Types.SetupRenovateMutationVariables>;
 export const ScmWebhooksDocument = /*#__PURE__*/ gql`
     query ScmWebhooks($after: String, $before: String, $first: Int, $last: Int) {
   scmWebhooks(after: $after, before: $before, first: $first, last: $last) {
@@ -9250,6 +9242,20 @@ export const DissmissOnboardingDocument = /*#__PURE__*/ gql`
   }
 }
     ` as unknown as DocumentNode<Types.DissmissOnboardingMutation, Types.DissmissOnboardingMutationVariables>;
+export const RemoveRootCredentialsDocument = /*#__PURE__*/ gql`
+    mutation RemoveRootCredentials {
+  removeRootCredentials {
+    deleted
+  }
+}
+    ` as unknown as DocumentNode<Types.RemoveRootCredentialsMutation, Types.RemoveRootCredentialsMutationVariables>;
+export const WipeAccessTokensDocument = /*#__PURE__*/ gql`
+    mutation WipeAccessTokens {
+  wipeAccessTokens {
+    deleted
+  }
+}
+    ` as unknown as DocumentNode<Types.WipeAccessTokensMutation, Types.WipeAccessTokensMutationVariables>;
 export const ObserversDocument = /*#__PURE__*/ gql`
     query Observers($first: Int, $last: Int, $before: String, $after: String, $projectId: ID) {
   observers(

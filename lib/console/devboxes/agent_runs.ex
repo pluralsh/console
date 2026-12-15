@@ -11,6 +11,7 @@ defmodule Console.Devboxes.AgentRuns do
   alias Console.AI.Workbench.Filesystem
   alias Console.Deployments.Pr.{Git, Target}
   alias Console.Deployments.{Agents, Clusters, Workbenches}
+  alias Console.Federation.Workload
   alias Console.Schema.{
     AgentPrompt, AgentRun, AgentRuntime, Cluster, Devbox, DevboxAgentRunTurn, DevboxInstance,
     DevboxInstanceSession, DevboxSnapshot, User, WorkbenchJob, WorkbenchJobActivity
@@ -160,6 +161,7 @@ defmodule Console.Devboxes.AgentRuns do
 
   def turn(id, key, prompt, %Cluster{} = cluster) do
     with {:ok, id} <- Ecto.UUID.cast(id),
+         true <- Workload.bound?(cluster, id),
          {:ok, %{run: run, turn: turn}} <- reserve_turn(id, key, prompt, cluster),
          {:ok, state} <- reconcile(run, turn) do
       case {turn.key, state} do
@@ -169,6 +171,7 @@ defmodule Console.Devboxes.AgentRuns do
       end
     else
       :error -> {:error, "invalid agent run ID"}
+      false -> {:error, "token scopes not satisfied"}
       err -> err
     end
   end

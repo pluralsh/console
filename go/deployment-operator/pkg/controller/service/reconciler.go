@@ -130,14 +130,16 @@ func NewServiceReconciler(consoleClient client.Client,
 }
 
 func (s *ServiceReconciler) init() (*ServiceReconciler, error) {
-	_, deployToken := s.consoleClient.GetCredentials()
-
 	// Create a bucket rate limiter
 	s.typedRateLimiter = workqueue.NewTypedMaxOfRateLimiter(workqueue.NewTypedItemExponentialFailureRateLimiter[string](s.workqueueBaseDelay, s.workqueueMaxDelay),
 		&workqueue.TypedBucketRateLimiter[string]{Limiter: rate.NewLimiter(rate.Limit(s.workqueueQPS), s.workqueueBurst)},
 	)
 	s.svcQueue = workqueue.NewTypedRateLimitingQueue(s.typedRateLimiter)
-	s.manifestCache = manis.NewCache(s.manifestTTL, deployToken, s.consoleURL, s.cacheDir)
+	s.manifestCache = manis.NewCacheWithTokens(s.manifestTTL, func() string {
+		// read on every request, the token is the federated one once the operator has one and it is renewed
+		_, token := s.consoleClient.GetCredentials()
+		return token
+	}, s.consoleURL, s.cacheDir)
 	s.applier = applier.NewApplier(s.dynamicClient, s.discoveryCache, s.store,
 		applier.WithWaveDelay(s.waveDelay),
 		applier.WithFilter(applier.FilterCache, applier.CacheFilter()),

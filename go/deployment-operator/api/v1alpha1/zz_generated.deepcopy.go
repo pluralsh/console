@@ -672,6 +672,11 @@ func (in *AgentRuntimeSpec) DeepCopyInto(out *AgentRuntimeSpec) {
 		*out = new(string)
 		**out = **in
 	}
+	if in.AdditionalScmConnections != nil {
+		in, out := &in.AdditionalScmConnections, &out.AdditionalScmConnections
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.ExaConnection != nil {
 		in, out := &in.ExaConnection, &out.ExaConnection
 		*out = new(ExaConnection)

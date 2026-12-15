@@ -262,6 +262,7 @@ type fakeDevboxConsole struct {
 	snapshotsRemain bool
 	heartbeatErr    error
 	mints           []string
+	identities      []console.WorkloadIdentityAttributes
 	tokenTTL        time.Duration
 }
 
@@ -269,6 +270,13 @@ var _ DevboxConsoleClient = &fakeDevboxConsole{}
 
 func newFakeDevboxConsole() *fakeDevboxConsole {
 	return &fakeDevboxConsole{devboxes: map[string]*console.DevboxFragment{}}
+}
+
+func (f *fakeDevboxConsole) RegisterWorkloadIdentity(_ context.Context, attrs console.WorkloadIdentityAttributes) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.identities = append(f.identities, attrs)
+	return nil
 }
 
 func (f *fakeDevboxConsole) UpsertDevbox(_ context.Context, attrs console.DevboxAttributes) (*console.DevboxFragment, error) {

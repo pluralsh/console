@@ -19,7 +19,6 @@ import (
 
 func init() {
 	_ = pflag.Set("provider", "bedrock")
-	_ = pflag.Set("provider-host", "localhost:8081")
 	_ = pflag.Set("provider-aws-region", "test")
 }
 
@@ -32,12 +31,13 @@ var (
 
 func TestMain(m *testing.M) {
 	var err error
-	server, err = helpers.SetupServer()
+	// the provider server picks its port and publishes it as the provider host, which the proxy is then built with
+	providerServer, err = helpers.SetupProviderServer(handlers)
 	if err != nil {
 		klog.Fatal(err)
 	}
 
-	providerServer, err = helpers.SetupProviderServer(handlers)
+	server, err = helpers.SetupServer()
 	if err != nil {
 		klog.Fatal(err)
 	}

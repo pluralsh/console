@@ -5,7 +5,7 @@ import {
   useAIEnabled,
   useLoadingDeploymentSettings,
 } from '../../contexts/DeploymentSettingsContext'
-import { AIDisabledState, EmptyStateCompact } from '../AIThreads'
+import { AIDisabledState, EmptyStateCompact } from '../AIEmptyStates'
 
 export function InsightMainContent({
   text,

@@ -46,6 +46,35 @@ defmodule Console.PseudoFSLiveTest do
       {:ok, false} = PseudoFS.exists(t, "/archive")
     end
 
+    test "it lists descendants depth first with depth and result limits" do
+      t = Ecto.UUID.generate()
+
+      {:ok, _} = PseudoFS.write_text(t, "/project/README.md", "readme")
+      {:ok, _} = PseudoFS.write_text(t, "/project/docs/guide.md", "guide")
+      {:ok, _} = PseudoFS.write_text(t, "/project/src/main.rs", "main")
+      {:ok, _} = PseudoFS.write_text(t, "/project/src/util/mod.rs", "utils")
+
+      {:ok, children} = PseudoFS.iterdir(t, "/project")
+      assert PseudoFS.tree(t, "/project", max_depth: 1) == {:ok, children}
+      assert Enum.map(children, & &1.path) == ["/project/README.md", "/project/docs", "/project/src"]
+
+      {:ok, entries} = PseudoFS.tree(t, "/project", max_depth: 3)
+      assert Enum.map(entries, & &1.path) == [
+        "/project/README.md",
+        "/project/docs",
+        "/project/docs/guide.md",
+        "/project/src",
+        "/project/src/main.rs",
+        "/project/src/util",
+        "/project/src/util/mod.rs"
+      ]
+
+      assert PseudoFS.tree(t, "/project", max_results: 2) == {:ok, Enum.take(entries, 2)}
+
+      {:error, error} = PseudoFS.tree(t, "/project/README.md")
+      assert PseudoFS.error_kind(error) == :not_directory
+    end
+
     test "it streams files larger than the unary limit" do
       t = Ecto.UUID.generate()
       chunk = :crypto.strong_rand_bytes(1024 * 1024)

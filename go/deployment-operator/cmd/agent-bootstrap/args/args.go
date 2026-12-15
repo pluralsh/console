@@ -11,21 +11,22 @@ import (
 
 	"github.com/pluralsh/console/go/deployment-operator/internal/helpers"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/common"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/log"
 )
 
 const (
-	EnvConsoleURL  = "CONSOLE_URL"
-	EnvDeployToken = "DEPLOY_TOKEN"
-	EnvAgentRunID  = "AGENT_RUN_ID"
-	EnvWorkingDir  = "WORKING_DIR"
+	EnvConsoleURL = "CONSOLE_URL"
+	EnvTokenFile  = "TOKEN_FILE"
+	EnvAgentRunID = "AGENT_RUN_ID"
+	EnvWorkingDir = "WORKING_DIR"
 )
 
 var (
-	argConsoleURL  = pflag.String("console-url", helpers.GetPluralEnv(EnvConsoleURL, ""), "URL to the Console API, i.e. https://console.onplural.sh/ext/gql")
-	argDeployToken = pflag.String("deploy-token", helpers.GetPluralEnv(EnvDeployToken, ""), "Deploy token to the Console API")
-	argAgentRunID  = pflag.String("agent-run-id", helpers.GetPluralEnv(EnvAgentRunID, ""), "ID of the Agent Run being executed")
-	argWorkingDir  = pflag.String("working-dir", helpers.GetPluralEnv(EnvWorkingDir, common.AgentRunSharedWorkDir), "Working directory used to prepare repository for shared pod workspace")
+	argConsoleURL = pflag.String("console-url", helpers.GetPluralEnv(EnvConsoleURL, ""), "URL to the Console API, i.e. https://console.onplural.sh/ext/gql")
+	argTokenFile  = pflag.String("token-file", helpers.GetPluralEnv(EnvTokenFile, federation.DefaultTokenFile), "Projected service account token the run exchanges for its Console API token")
+	argAgentRunID = pflag.String("agent-run-id", helpers.GetPluralEnv(EnvAgentRunID, ""), "ID of the Agent Run being executed")
+	argWorkingDir = pflag.String("working-dir", helpers.GetPluralEnv(EnvWorkingDir, common.AgentRunSharedWorkDir), "Working directory used to prepare repository for shared pod workspace")
 )
 
 func init() {
@@ -51,9 +52,8 @@ func ConsoleApiURL() string {
 	return fmt.Sprintf("%s/ext/gql", ConsoleURL())
 }
 
-func DeployToken() string {
-	ensureOrDie("deploy-token", argDeployToken)
-	return *argDeployToken
+func TokenFile() string {
+	return *argTokenFile
 }
 
 func AgentRunID() string {

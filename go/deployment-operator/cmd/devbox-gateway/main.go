@@ -1,5 +1,5 @@
 // devbox-gateway is the per-cluster DevBoxes gateway (sections 4.6 to 4.11 of the DevBoxes plan). It dials KAS
-// with the cluster deploy token and serves devbox.v1.Gateway through reverse tunnels, drives devbox instances on
+// with its federated token and serves devbox.v1.Gateway through reverse tunnels, drives devbox instances on
 // Substrate, keeps instance records in ConfigMaps, and serves the egress credential provider, ext_proc authz, devbox MCP and
 // SandboxCredentials. The operator deploys it (internal/controller/devboxrunner_gateway.go).
 //
@@ -46,6 +46,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/podcert"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/zones"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 )
 
 // version is set with -ldflags "-X main.version=...".
@@ -59,7 +60,7 @@ type options struct {
 	consoleURL     string
 	kasURL         string
 	clusterID      string
-	deployToken    string
+	tokenFile      string
 	operatorVer    string
 	podName        string
 	podNamespace   string
@@ -135,7 +136,7 @@ func register(fs *flag.FlagSet) *options {
 	fs.StringVar(&o.consoleURL, "console-url", env("CONSOLE_URL", ""), "console URL (CONSOLE_URL)")
 	fs.StringVar(&o.kasURL, "kas-url", env("DEVBOX_KAS_URL", ""), "KAS devbox listener, wss://<console host>/ext/devbox (DEVBOX_KAS_URL; default derived from CONSOLE_URL)")
 	fs.StringVar(&o.clusterID, "cluster-id", env("CLUSTER_ID", ""), "console cluster ID (CLUSTER_ID)")
-	fs.StringVar(&o.deployToken, "deploy-token", env("DEPLOY_TOKEN", ""), "cluster deploy token (DEPLOY_TOKEN)")
+	fs.StringVar(&o.tokenFile, "token-file", env("TOKEN_FILE", federation.DefaultTokenFile), "projected service account token the gateway exchanges for its console token (TOKEN_FILE)")
 	fs.StringVar(&o.operatorVer, "operator-version", env("DEVBOX_OPERATOR_VERSION", version), "operator version (DEVBOX_OPERATOR_VERSION)")
 	fs.StringVar(&o.podName, "gateway-id", env("POD_NAME", host), "replica ID reported to console (POD_NAME, default hostname)")
 	fs.StringVar(&o.podNamespace, "namespace", env("POD_NAMESPACE", "plrl-deploy-operator"), "gateway namespace (POD_NAMESPACE)")
@@ -211,7 +212,7 @@ func (o *options) resolve() error {
 		}
 	}
 	var missing []string
-	for name, v := range map[string]string{"DEVBOX_KAS_URL or CONSOLE_URL": o.kasURL, "DEPLOY_TOKEN": o.deployToken} {
+	for name, v := range map[string]string{"DEVBOX_KAS_URL": o.kasURL, "CONSOLE_URL": o.consoleURL, "CLUSTER_ID": o.clusterID} {
 		if v == "" {
 			missing = append(missing, name)
 		}
@@ -281,10 +282,12 @@ func run(ctx context.Context, o *options, log logr.Logger) error {
 		seeds = jfs
 	}
 
-	token := o.deployToken
+	// the gateway proves who it is with a projected service account token, which it exchanges for the token KAS
+	// authenticates it by, see federation.LeafSource
+	tokens := federation.NewLeaf(o.consoleURL, federation.KindDevboxGateway, o.clusterID, o.tokenFile)
 	kas, err := tunnel.Dial(tunnel.DialConfig{
 		URL:       o.kasURL,
-		Token:     func() (string, error) { return token, nil },
+		Token:     func() (string, error) { return tokens.Token(ctx) },
 		UserAgent: "devbox-gateway/" + version,
 	})
 	if err != nil {

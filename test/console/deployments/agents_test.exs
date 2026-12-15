@@ -74,6 +74,41 @@ defmodule Console.Deployments.AgentsTest do
       assert runtime.connection_id == conn.id
     end
 
+    test "it keeps additional scm connections in the order given, and replaces them on update" do
+      cluster = insert(:cluster, allow_agents: true)
+      gitlab = insert(:scm_connection, name: "gitlab", type: :gitlab)
+      ghe = insert(:scm_connection, name: "ghe", base_url: "https://ghe.example.com")
+
+      {:ok, runtime} = Agents.upsert_agent_runtime(%{
+        name: "test",
+        type: :claude,
+        additional_scm_connections: ["ghe", "gitlab", "ghe"]
+      }, cluster)
+
+      assert Enum.map(runtime.scm_connections, &{&1.connection_id, &1.position}) == [{ghe.id, 0}, {gitlab.id, 1}]
+
+      {:ok, runtime} = Agents.upsert_agent_runtime(%{name: "test", additional_scm_connections: ["gitlab"]}, cluster)
+      assert Enum.map(runtime.scm_connections, & &1.connection_id) == [gitlab.id]
+
+      # the spec is the whole list: leaving the field out clears them
+      {:ok, runtime} = Agents.upsert_agent_runtime(%{name: "test"}, cluster)
+      assert runtime.scm_connections == []
+      refute Console.Repo.exists?(Console.Schema.AgentRuntimeScmConnection)
+    end
+
+    test "it rejects unknown additional scm connection names" do
+      cluster = insert(:cluster, allow_agents: true)
+      insert(:scm_connection, name: "gitlab", type: :gitlab)
+
+      {:error, msg} = Agents.upsert_agent_runtime(%{
+        name: "test",
+        type: :claude,
+        additional_scm_connections: ["gitlab", "missing"]
+      }, cluster)
+
+      assert msg == "could not find scm connection missing"
+    end
+
     test "it rejects unknown scm connection names" do
       cluster = insert(:cluster, allow_agents: true)
 
@@ -740,6 +775,43 @@ defmodule Console.Deployments.AgentsTest do
       assert creds.proxy.noproxy == "github.internal"
       refute creds.token == default.token
       refute creds.expires_at
+    end
+
+    test "a run uses the first connection serving its repository, the runtime's own first" do
+      cluster = insert(:cluster, allow_agents: true)
+      base = insert(:scm_connection, name: "base", token: "base-token")
+      other_github = insert(:scm_connection, name: "other-github", token: "other-github-token")
+      gitlab = insert(:scm_connection, name: "gitlab", type: :gitlab, token: "gitlab-token")
+      self_hosted = insert(:scm_connection, name: "self-hosted", type: :gitlab, token: "self-hosted-token", base_url: "https://git.example.com")
+      runtime = insert(:agent_runtime, cluster: cluster, connection: base)
+      for {conn, position} <- Enum.with_index([other_github, gitlab, self_hosted]),
+        do: insert(:agent_runtime_scm_connection, runtime: runtime, connection: conn, position: position)
+
+      token = fn repo ->
+        {:ok, creds} = Agents.scm_creds(insert(:agent_run, runtime: runtime, repository: repo), cluster)
+        creds.token
+      end
+
+      assert token.("https://github.com/pluralsh/console.git") == "base-token"
+      assert token.("https://gitlab.com/pluralsh/console.git") == "gitlab-token"
+      assert token.("git@gitlab.com:pluralsh/console.git") == "gitlab-token"
+      assert token.("ssh://git@git.example.com:2222/team/app.git") == "self-hosted-token"
+      # nothing serves it: the runtime's own, as before
+      assert token.("https://bitbucket.org/team/app.git") == "base-token"
+    end
+
+    test "a runtime without its own connection searches the default first" do
+      cluster = insert(:cluster, allow_agents: true)
+      insert(:scm_connection, default: true, token: "default-token")
+      gitlab = insert(:scm_connection, type: :gitlab, token: "gitlab-token")
+      runtime = insert(:agent_runtime, cluster: cluster)
+      insert(:agent_runtime_scm_connection, runtime: runtime, connection: gitlab, position: 0)
+
+      {:ok, creds} = Agents.scm_creds(insert(:agent_run, runtime: runtime), cluster)
+      assert creds.token == "default-token"
+
+      {:ok, creds} = Agents.scm_creds(insert(:agent_run, runtime: runtime, repository: "https://gitlab.com/a/b.git"), cluster)
+      assert creds.token == "gitlab-token"
     end
 
     test "github app tokens carry github's expiry" do

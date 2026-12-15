@@ -3,6 +3,7 @@
 Mimic.copy(Console.Commands.Plural)
 Mimic.copy(Console.Commands.Command)
 Mimic.copy(Console.Plural.Repositories)
+Mimic.copy(Console.JWT.Keys.Store)
 Mimic.copy(Console.Plural.Incidents)
 Mimic.copy(Console.Plural.Manifest)
 Mimic.copy(Console.Plural.Context)
@@ -113,5 +114,11 @@ Ecto.Adapters.SQL.Sandbox.mode(Console.Repo, :manual)
 # the jwt salt is generated once and cached for the whole node, so create it for real up front instead of letting
 # concurrent tests each generate (and cache) their own inside a sandbox transaction that's later rolled back
 Ecto.Adapters.SQL.Sandbox.unboxed_run(Console.Repo, fn -> Console.JWT.Salt.salt() end)
+
+# Likewise the jwt signing keys: they're cached once for the whole node, so a key made inside one test's transaction is
+# one no other test can see, and they'd each make (and cache) their own, failing each other's tokens.  Make it for
+# real once.  The tests of the keys themselves run alone and start each test from none, inside their transaction.
+Ecto.Adapters.SQL.Sandbox.unboxed_run(Console.Repo, fn -> Console.JWT.Keys.Store.published_with_active() end)
+Console.JWT.Keys.invalidate()
 
 {:ok, _} = Application.ensure_all_started(:ex_machina)

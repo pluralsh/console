@@ -9,6 +9,7 @@ defmodule Console.Deployments.Agents do
   alias Console.Services.Users
   alias Console.Deployments.{Clusters, Pr.Dispatcher, Git, Workbenches, Attachments}
   alias Console.Devboxes.AgentRuns, as: DevboxRuns
+  alias Console.Federation.Workload
   alias Console.AI.Tool
   alias Console.PubSub
   alias Console.Prom.Tokens
@@ -92,15 +93,16 @@ defmodule Console.Deployments.Agents do
 
   @spec upsert_agent_runtime(map, Cluster.t | nil, User.t | Cluster.t | nil) :: agent_runtime_resp
   def upsert_agent_runtime(%{name: name} = attrs, %Cluster{id: cid}, actor) do
-    runtime = get_agent_runtime(cid, name) |> Repo.preload([:create_bindings])
+    runtime = get_agent_runtime(cid, name) |> Repo.preload([:create_bindings, :scm_connections])
 
     with {:ok, _} <- allow(runtime || %AgentRuntime{cluster_id: cid}, actor, :write),
          :ok <- Clusters.agents_allowed(cid),
          {:ok, attrs} <- resolve_scm_connection(attrs),
+         {:ok, attrs} <- resolve_additional_scm_connections(attrs),
          {:ok, attrs} <- DevboxRuns.resolve_runtime(attrs, runtime, cid) do
       case runtime do
         %AgentRuntime{} = runtime -> runtime
-        nil -> %AgentRuntime{cluster_id: cid}
+        nil -> %AgentRuntime{cluster_id: cid, scm_connections: []}
       end
       |> AgentRuntime.changeset(stabilize(attrs, runtime || %AgentRuntime{create_bindings: []}))
       |> Repo.insert_or_update()
@@ -122,6 +124,26 @@ defmodule Console.Deployments.Agents do
   end
 
   defp resolve_scm_connection(attrs), do: {:ok, attrs}
+
+  # The runtime's spec is the whole list: one that sends none (including an operator that predates the field, whose
+  # runtimes can't have any) clears them.
+  defp resolve_additional_scm_connections(attrs) do
+    {names, attrs} = Map.pop(attrs, :additional_scm_connections)
+    (names || [])
+    |> Enum.filter(&is_binary/1)
+    |> Enum.uniq()
+    |> Enum.with_index()
+    |> Enum.reduce_while([], fn {name, position}, acc ->
+      case Git.get_scm_connection_by_name(name) do
+        %ScmConnection{id: id} -> {:cont, [%{connection_id: id, position: position} | acc]}
+        nil -> {:halt, {:error, "could not find scm connection #{name}"}}
+      end
+    end)
+    |> case do
+      {:error, _} = err -> err
+      conns -> {:ok, Map.put(attrs, :scm_connections, Enum.reverse(conns))}
+    end
+  end
 
   defp stabilize(%{create_bindings: [_ | _] = bindings} = attrs, %AgentRuntime{create_bindings: old_bindings}) do
     Users.stabilize_bindings(bindings, old_bindings)
@@ -247,7 +269,8 @@ defmodule Console.Deployments.Agents do
 
   def message_output(%{message_id: message_id} = attrs, %Cluster{id: cluster_id} = cluster) do
     with %AgentMessage{agent_run: %{runtime: %{cluster_id: ^cluster_id}} = run} <-
-           cached_agent_message(message_id) do
+           cached_agent_message(message_id),
+         true <- Workload.bound?(cluster, run.id) do
       attrs
       |> Map.put(:agent_run_id, run.id)
       |> AgentMessage.Stdout.new(cluster)
@@ -354,9 +377,11 @@ defmodule Console.Deployments.Agents do
     end
   end
 
-  defp validate_run_owner(run_id, %Cluster{id: cluster_id}) do
-    case agent_run_cluster_id(run_id) do
-      ^cluster_id -> :ok
+  defp validate_run_owner(run_id, %Cluster{id: cluster_id} = cluster) do
+    with ^cluster_id <- agent_run_cluster_id(run_id),
+         true <- Workload.bound?(cluster, run_id) do
+      :ok
+    else
       _ -> {:error, "clusters can only update their own agent runs"}
     end
   end
@@ -370,12 +395,16 @@ defmodule Console.Deployments.Agents do
   defp agent_run_cluster_id(run_id),
     do: Repo.one(AgentRun.cluster_id(run_id))
 
-  defp validate_run(run_id, %Cluster{id: cluster_id}, preloads \\ [:runtime]) do
+  defp validate_run(run_id, %Cluster{id: cluster_id} = cluster, preloads \\ [:runtime]) do
     AgentRun.with_lock()
     |> Repo.get!(run_id)
     |> Repo.preload(preloads)
     |> case do
-      %AgentRun{runtime: %AgentRuntime{cluster_id: ^cluster_id}} = run -> {:ok, run}
+      %AgentRun{id: id, runtime: %AgentRuntime{cluster_id: ^cluster_id}} = run ->
+        case Workload.bound?(cluster, id) do
+          true -> {:ok, run}
+          false -> {:error, "clusters can only update their own agent runs"}
+        end
       _ -> {:error, "clusters can only update their own agent runs"}
     end
   end
@@ -822,6 +851,10 @@ defmodule Console.Deployments.Agents do
   @doc """
   Resolves the SCM connection for an agent runtime or run, preferring the runtime's
   bound connection before falling back to deployment settings / default.
+
+  A run picks the first connection serving its repository: the runtime's own (or the default) first, so it always
+  wins when it works, then the runtime's additional connections in order.  When none of them serve it, it gets the
+  runtime's own, as it always has.
   """
   @spec scm_connection(AgentRuntime.t() | AgentRun.t() | nil) :: ScmConnection.t() | nil
   def scm_connection(%AgentRun{runner_type: :devbox, repository: repo} = run) do
@@ -830,11 +863,11 @@ defmodule Console.Deployments.Agents do
       _ -> nil
     end
   end
-  def scm_connection(%AgentRun{} = run) do
-    run
-    |> Repo.preload([runtime: :connection])
-    |> Map.fetch!(:runtime)
-    |> scm_connection()
+  def scm_connection(%AgentRun{repository: repo} = run) do
+    %AgentRun{runtime: runtime} = Repo.preload(run, [runtime: [:connection, scm_connections: :connection]])
+    base = scm_connection(runtime)
+    additional = additional_scm_connections(runtime)
+    Enum.find([base | additional], base, &(match?(%ScmConnection{}, &1) and serves?(&1, repo)))
   end
   def scm_connection(%AgentRuntime{connection: %ScmConnection{} = conn}), do: conn
   def scm_connection(%AgentRuntime{connection_id: id}) when is_binary(id) do
@@ -845,6 +878,13 @@ defmodule Console.Deployments.Agents do
   end
   def scm_connection(%AgentRuntime{}), do: Tool.scm_connection()
   def scm_connection(nil), do: Tool.scm_connection()
+
+  defp additional_scm_connections(%AgentRuntime{scm_connections: [_ | _] = conns}),
+    do: Enum.map(conns, & &1.connection)
+  defp additional_scm_connections(_), do: []
+
+  defp serves?(%ScmConnection{} = conn, repo) when is_binary(repo), do: Console.Deployments.Pr.Git.serves?(conn, repo)
+  defp serves?(_, _), do: false
 
   def scm_creds(%AgentRun{} = run, actor) do
     with {:ok, _} <- allow(run, actor, :creds),

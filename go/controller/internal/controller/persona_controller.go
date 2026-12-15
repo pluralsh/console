@@ -72,7 +72,13 @@ func (in *PersonaReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	utils.MarkCondition(persona.SetCondition, v1alpha1.ReadyConditionType, v1.ConditionFalse, v1alpha1.ReadyConditionReason, "")
 
 	// Switch to namespace credentials if configured. This has to be done before sending any request to the console.
-	nc, err := in.ConsoleClient.UseCredentials(req.Namespace, in.CredentialsCache)
+	scopedClient, nc, err := in.ConsoleClient.ForNamespace(req.Namespace, in.CredentialsCache)
+	if err == nil {
+		// this reconcile's client, never the one its workers share
+		scopedReconciler := *in
+		scopedReconciler.ConsoleClient = scopedClient
+		in = &scopedReconciler
+	}
 	credentials.SyncCredentialsInfo(persona, persona.SetCondition, nc, err)
 	if err != nil {
 		logger.Error(err, "failed to use namespace credentials", "namespaceCredentials", nc, "namespacedName", req.NamespacedName)

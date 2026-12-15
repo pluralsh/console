@@ -17,18 +17,17 @@ const (
 
 func (r *StackRunJobReconciler) getRunSecretData(runID string) map[string]string {
 	return map[string]string{
-		envConsoleURL:   r.ConsoleURL,
-		envConsoleToken: r.DeployToken,
-		envStackRunID:   runID,
+		envConsoleURL: r.ConsoleURL,
+		envStackRunID: runID,
 	}
 }
 
 func (r *StackRunJobReconciler) hasRunSecretData(data map[string][]byte, runID string) bool {
-	token, hasToken := data[envConsoleToken]
 	url, hasUrl := data[envConsoleURL]
 	id, hasID := data[envStackRunID]
-	return hasToken && hasUrl && hasID &&
-		string(token) == r.DeployToken && string(url) == r.ConsoleURL && string(id) == runID
+	_, hasToken := data[envConsoleToken]
+	// a secret from before federation carries the cluster's deploy token, which no run should have any more
+	return !hasToken && hasUrl && hasID && string(url) == r.ConsoleURL && string(id) == runID
 }
 
 func (r *StackRunJobReconciler) reconcileSecret(ctx context.Context, run *v1alpha1.StackRunJob) (*corev1.Secret, error) {
@@ -55,6 +54,8 @@ func (r *StackRunJobReconciler) reconcileSecret(ctx context.Context, run *v1alph
 
 	if !r.hasRunSecretData(secret.Data, run.Spec.RunID) {
 		logger.V(2).Info("updating secret", "namespace", secret.Namespace, "name", secret.Name)
+		// replaced outright: updating through stringData alone would keep a deploy token an older secret has
+		secret.Data = nil
 		secret.StringData = r.getRunSecretData(run.Spec.RunID)
 		if err := r.Update(ctx, secret); err != nil {
 			logger.Error(err, "unable to update secret")

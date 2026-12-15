@@ -41,6 +41,31 @@ func DetectResources(home string) Resources {
 	return res
 }
 
+// EnsureSharedTmp gives /tmp the sticky, world writable mode it conventionally has.  A tmpfs is created that way, but the
+// directory a volume mounted at /tmp is created as is 0777, so any user could remove another's files and tools which
+// check for the sticky bit would complain.  A restore re-applies the mode a snapshot recorded, so it only has to be done
+// once.
+func EnsureSharedTmp() error { return ensureSharedTmp(tmpDir) }
+
+func ensureSharedTmp(path string) error {
+	if isTmpfs(path) {
+		return nil
+	}
+	return chmodShared(path)
+}
+
+func chmodShared(path string) error {
+	const want = os.ModeSticky | 0o777
+	st, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if st.Mode()&(os.ModeSticky|os.ModePerm) == want {
+		return nil
+	}
+	return os.Chmod(path, want)
+}
+
 func isTmpfs(path string) bool {
 	var st syscall.Statfs_t
 	return syscall.Statfs(path, &st) == nil && int64(st.Type) == tmpfsMagic

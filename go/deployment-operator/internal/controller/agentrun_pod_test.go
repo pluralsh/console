@@ -1083,6 +1083,11 @@ func TestPodUsesFrozenAgentRunRunner(t *testing.T) {
 	assert.Len(t, pod.Spec.InitContainers, 1)
 	assert.Equal(t, mcpServerContainerName, pod.Spec.InitContainers[0].Name)
 	assert.Len(t, pod.Spec.Containers, 1)
+	tokenMount := corev1.VolumeMount{Name: workloadTokenVolume, MountPath: workloadTokenMountPath, ReadOnly: true}
+	assert.Contains(t, pod.Spec.InitContainers[0].VolumeMounts, tokenMount)
+	for _, mount := range pod.Spec.Containers[0].VolumeMounts {
+		assert.NotEqual(t, workloadTokenVolume, mount.Name)
+	}
 	assert.Contains(t, pod.Spec.Containers[0].Image, "agent-harness-base:")
 	assert.Equal(t, true, lo.FromPtr(pod.Spec.Containers[0].SecurityContext.ReadOnlyRootFilesystem))
 	assert.Equal(t, false, lo.FromPtr(pod.Spec.ShareProcessNamespace))

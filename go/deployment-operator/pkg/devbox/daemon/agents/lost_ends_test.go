@@ -153,3 +153,35 @@ func TestReopenedThreadDoesNotResurrectItsTasks(t *testing.T) {
 		t.Fatal("the reopened thread's row shows the closed session's task")
 	}
 }
+
+// An idle compaction is a turn the adapter starts on its own: a compaction tool call, its completion, then an update
+// that carries only the compaction's stats, no status (as claude-agent-acp 0.112 reports it). That last update must
+// not reopen the finished call, or the turn runs on until inferredTurnMax.
+func TestIdleCompactionEndsAfterQuiet(t *testing.T) {
+	h, s := idleThread(t)
+	apply := func(u acp.Object) {
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		h.m.applyUpdateLocked(h.m.conns[claude], s.GetSessionId(), u)
+		h.m.flushLocked()
+	}
+	compaction := acp.Object{"jetbrains": map[string]any{"air": map[string]any{"version": 1, "contextCompaction": map[string]any{"version": 1}}}}
+	apply(acp.Object{"sessionUpdate": "tool_call", "toolCallId": "compact-1", "title": "Compact conversation", "kind": "think", "status": "in_progress", "_meta": compaction})
+	if st := h.thread("t1").GetForeground().GetState(); st != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
+		t.Fatalf("the agent's own compaction doesn't run the thread: %v", st)
+	}
+	apply(acp.Object{"sessionUpdate": "usage_update", "size": 1000000, "used": 337919})
+	apply(acp.Object{"sessionUpdate": "tool_call_update", "toolCallId": "compact-1", "status": "completed"})
+	apply(acp.Object{"sessionUpdate": "tool_call_update", "toolCallId": "compact-1", "_meta": acp.Object{"jetbrains": map[string]any{"air": map[string]any{
+		"contextCompaction": map[string]any{"version": 1, "trigger": "idle", "preTokens": 337919, "postTokens": 12358, "durationMs": 54902}}}}})
+	apply(acp.Object{"sessionUpdate": "usage_update", "size": 1000000, "used": 12358})
+
+	age(h, s, inferredTurnQuiet+time.Second)
+	h.m.settleQuiet()
+	if st := h.thread("t1").GetForeground().GetState(); st != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE {
+		t.Fatalf("a finished compaction still runs the thread after the quiet spell: %v", st)
+	}
+	if got := busy(h); len(got) != 0 {
+		t.Fatalf("still busy: %v", got)
+	}
+}

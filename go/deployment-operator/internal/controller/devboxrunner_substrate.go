@@ -64,10 +64,14 @@ var workerPodAnnotations = map[string]string{
 const (
 	devboxContainerName = "devbox"
 	devboxHomeVolume    = "home"
-	devboxTrustVolume   = "egress-trust"
-	devboxActorVolume   = "actor-metadata"
+	// devboxTmpVolume is /tmp. Substrate mounts a tmpfs there unless a volume is, which holds everything written to it
+	// in the box's memory, and in every snapshot's memory image.
+	devboxTmpVolume   = "tmp"
+	devboxTrustVolume = "egress-trust"
+	devboxActorVolume = "actor-metadata"
 	// devboxEgressTrustMount is the first of the daemon's DefaultEgressCAGlobs.
 	devboxEgressTrustMount = "/run/ate/egress-trust-bundle"
+	devboxTmpMount         = "/tmp"
 	devboxActorMetaMount   = "/run/ate/actor"
 	devboxReadyzPort       = 80
 	// devboxReadyzTimeout is how long a box without golden boot work may take to answer its wakeup probe.
@@ -538,6 +542,7 @@ func (r *DevboxRunnerReconciler) buildActorTemplate(runner *v1alpha1.DevboxRunne
 			},
 			VolumeMounts: []*ateapi.VolumeMount{
 				{Name: devboxHomeVolume, MountPath: "/home/dev"},
+				{Name: devboxTmpVolume, MountPath: devboxTmpMount},
 				{Name: devboxTrustVolume, MountPath: devboxEgressTrustMount},
 				{Name: devboxActorVolume, MountPath: devboxActorMetaMount},
 			},
@@ -545,6 +550,8 @@ func (r *DevboxRunnerReconciler) buildActorTemplate(runner *v1alpha1.DevboxRunne
 		}},
 		Volumes: []*ateapi.Volume{
 			devboxHomeVolumeSource(runner),
+			// a disk backed scratch directory, in place of Substrate's tmpfs, see devboxTmpVolume
+			{Name: devboxTmpVolume, DurableDir: &ateapi.DurableDirVolumeSource{}},
 			{Name: devboxTrustVolume, SystemInfo: &ateapi.SystemInfoVolumeSource{DataSources: []*ateapi.SystemInfoDataSource{{
 				TrustBundle: &ateapi.TrustBundleDataSource{Names: []string{"egress-mitm.ate.dev"}, Path: "egress-mitm.pem"},
 			}}}},

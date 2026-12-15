@@ -58,7 +58,7 @@ func TestExcludeFollowupToolsLeavesRegularRunTools(t *testing.T) {
 }
 
 func TestDevboxSidecarUsesOnlyBabysitterCredentials(t *testing.T) {
-	for name, value := range map[string]string{"console-url": "http://console.test", "deploy-token": "test-token"} {
+	for name, value := range map[string]string{"console-url": "http://console.test"} {
 		old, err := pflag.CommandLine.GetString(name)
 		require.NoError(t, err)
 		require.NoError(t, pflag.Set(name, value))
@@ -72,7 +72,7 @@ func TestDevboxSidecarUsesOnlyBabysitterCredentials(t *testing.T) {
 		}
 		server, credentials, err := serversForRun(t.Context(), c, &consoleclient.AgentRunFragment{
 			ID: "run", RunnerType: consoleclient.AgentRunnerTypeDevbox, Babysit: &babysit,
-		})
+		}, func() string { return "workload-token" })
 		require.NoError(t, err)
 		require.NotNil(t, server)
 		require.Empty(t, credentials.pluralToken.Load())

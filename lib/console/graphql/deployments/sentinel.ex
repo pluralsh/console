@@ -338,6 +338,7 @@ defmodule Console.GraphQl.Deployments.Sentinel do
 
     field :sentinel_run_job, :sentinel_run_job do
       middleware Authenticated, :cluster
+      middleware Scope, resource: :sentinel_run_job, action: :read
       arg :id, non_null(:id)
 
       resolve &Deployments.sentinel_run_job/2
@@ -347,6 +348,7 @@ defmodule Console.GraphQl.Deployments.Sentinel do
   object :public_sentinel_mutations do
     field :update_sentinel_run_job, :sentinel_run_job do
       middleware ClusterAuthenticated
+      middleware Scope, resource: :sentinel_run_job, action: :write
       arg :id, non_null(:id)
       arg :attributes, :sentinel_run_job_update_attributes
 

@@ -14,6 +14,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
 	"github.com/pluralsh/console/go/deployment-operator/internal/helpers"
 	"github.com/pluralsh/console/go/deployment-operator/internal/utils"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 )
 
 const (
@@ -41,8 +42,8 @@ type ConsoleAgentsGate struct {
 
 var _ AgentsGate = &ConsoleAgentsGate{}
 
-func NewConsoleAgentsGate(consoleURL, deployToken string) *ConsoleAgentsGate {
-	httpClient := &http.Client{Transport: helpers.NewAuthorizationTokenTransport(deployToken)}
+func NewConsoleAgentsGate(consoleURL string, tokens federation.TokenSource) *ConsoleAgentsGate {
+	httpClient := &http.Client{Transport: helpers.NewTokenSourceTransport(tokens)}
 	return &ConsoleAgentsGate{
 		client: console.NewClient(httpClient, consoleURL, nil, console.PersistedQueryInterceptor, console.NewErrorInterceptor()),
 		ttl:    agentsGateTTL,

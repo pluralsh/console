@@ -171,4 +171,37 @@ defmodule Console.Deployments.Pr.GitTest do
                "https://github.com/org/repo.git"
     end
   end
+
+  describe "serves?/2" do
+    test "hosted connections serve their host, in any url form" do
+      assert Git.serves?(github_conn(), "https://github.com/pluralsh/console.git")
+      assert Git.serves?(github_conn(), "https://GitHub.com/pluralsh/console")
+      assert Git.serves?(github_conn(), "git@github.com:pluralsh/console.git")
+      assert Git.serves?(github_conn(), "ssh://git@github.com/pluralsh/console.git")
+      refute Git.serves?(github_conn(), "https://gitlab.com/pluralsh/console.git")
+      refute Git.serves?(github_conn(), "https://github.company.com/pluralsh/console.git")
+      assert Git.serves?(%ScmConnection{type: :gitlab}, "git@gitlab.com:a/b.git")
+    end
+
+    test "self hosted connections serve what sits under their base url" do
+      conn = github_conn(base_url: "https://ghe.example.com/")
+      assert Git.serves?(conn, "https://ghe.example.com/team/app.git")
+      assert Git.serves?(conn, "ssh://git@ghe.example.com:2222/team/app.git")
+      refute Git.serves?(conn, "https://github.com/team/app.git")
+      refute Git.serves?(conn, "https://ghe.example.com.evil.io/team/app.git")
+    end
+
+    test "bitbucket datacenter serves both its /scm https urls and its ssh ones" do
+      conn = %ScmConnection{type: :bitbucket_datacenter, base_url: "https://bb.example.com/scm"}
+      assert Git.serves?(conn, "https://bb.example.com/scm/proj/app.git")
+      assert Git.serves?(conn, "ssh://git@bb.example.com:7999/proj/app.git")
+    end
+
+    test "azure devops connections serve their organization's project" do
+      conn = %ScmConnection{type: :azure_devops, azure: %ScmConnection.Azure{organization: "org", project: "proj"}}
+      assert Git.serves?(conn, "https://dev.azure.com/org/proj/_git/app")
+      refute Git.serves?(conn, "https://dev.azure.com/other/proj/_git/app")
+      refute Git.serves?(%ScmConnection{type: :azure_devops}, "https://dev.azure.com/org/proj/_git/app")
+    end
+  end
 end

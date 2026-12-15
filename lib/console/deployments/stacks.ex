@@ -123,9 +123,14 @@ defmodule Console.Deployments.Stacks do
       do: plural_creds(run)
   end
 
+  # The run's tools are handed this token once, the plural terraform provider for one, so it has to last as long as the run
+  # can: the deployment operator ends a stack run job after 12 hours.  It stops verifying as soon as the run is over
+  # anyway, the `run_id` claim being checked against a live run on every request.
+  @plural_creds_ttl 12 * 60
+
   def plural_creds(%StackRun{} = run) do
     with {:actor, %StackRun{actor: %User{} = actor}} <- {:actor, Repo.preload(run, [:actor])},
-         {:ok, token, _} <- Console.Guardian.encode_and_sign(actor, %{run_id: run.id}, ttl: {1, :day}) do
+         {:ok, token, _} <- Console.Guardian.encode_and_sign(actor, %{run_id: run.id}, ttl: {@plural_creds_ttl, :minute}) do
       {:ok, %{token: token, url: Console.graphql_endpoint()}}
     else
       {:actor, _} -> {:ok, nil}

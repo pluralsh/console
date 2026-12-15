@@ -6,6 +6,7 @@ defmodule Console.Devboxes.AgentRunsTest do
   alias Console.Devboxes
   alias Console.Devboxes.{AgentRuns, Control, Ingest, PullRequests}
   alias Console.Deployments.Agents
+  alias Console.Federation.Documents
   alias Console.Schema.{AgentPrompt, Attachment, DevboxAgentRunTurn, DevboxInstance, DevboxInstanceSession, DevboxSnapshot}
 
   @repo "https://github.com/pluralsh/console.git"
@@ -120,6 +121,31 @@ defmodule Console.Devboxes.AgentRunsTest do
     assert {:ok, %{status: :running, approval: true, approved_at: ^approved_at}} =
       Agents.update_agent_run(%{status: :running, approved_at: nil}, run.id, c.cluster)
     assert {:ok, _} = PullRequests.authorize_push(inst.id, @repo, head, c.cluster)
+  end
+
+  test "a workload can only start turns for its own run on the same cluster", c do
+    {:ok, run} = create_run(c)
+    scope = %Console.Schema.AccessToken.Scope{apis: ["agent_run.write"], ids: [run.id]}
+    principal = %{c.cluster | scopes: [scope]}
+    other = %{c.cluster | scopes: [%{scope | ids: [Ecto.UUID.generate()]}]}
+    {hash, mutation} =
+      File.read!("go/client/generated/persisted-queries/queries.json")
+      |> Jason.decode!()
+      |> Map.fetch!("operations")
+      |> Enum.find(fn {_, body} -> String.starts_with?(body, "mutation ReconcileDevboxAgentRunTurn ") end)
+
+    assert Documents.allowed_http?(scope.apis, hash, nil)
+    refute Documents.allowed_http?(["stack_run.write"], hash, nil)
+    variables = %{"id" => run.id, "key" => "initial", "prompt" => "start"}
+    turn = fn cluster ->
+      Absinthe.run(mutation, Console.ExternalGraphQl, context: %{cluster: cluster}, variables: variables)
+    end
+
+    assert {:ok, %{errors: [_ | _]}} = turn.(other)
+    assert {:ok, %{errors: [_ | _]}} = turn.(%{c.cluster | scopes: [%{scope | apis: ["stack_run.write"]}]})
+    refute Repo.get_by(DevboxAgentRunTurn, agent_run_id: run.id)
+    expect(Control.Test, :create_instance, fn _, _ -> {:error, :timeout} end)
+    assert {:ok, %{data: %{"devboxAgentRunTurn" => %{"state" => "pending"}}}} = turn.(principal)
   end
 
   test "lost responses reuse one instance, thread and immutable prompt, and only its exact completion settles it", c do

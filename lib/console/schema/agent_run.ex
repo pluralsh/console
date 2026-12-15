@@ -52,6 +52,9 @@ defmodule Console.Schema.AgentRun do
 
     embeds_one :pod_reference, NamespacedName, on_replace: :update
 
+    # what the operator registered for the run's pods, see `Console.Federation.Registry`
+    embeds_one :pod_identity, Console.Schema.PodIdentity, on_replace: :update
+
     embeds_one :usage, AIUsage, on_replace: :update
 
     embeds_many :skills, Skill, on_replace: :delete do

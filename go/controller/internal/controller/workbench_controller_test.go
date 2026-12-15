@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	gqlclient "github.com/pluralsh/console/go/client"
@@ -156,7 +157,7 @@ var _ = Describe("Workbench Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetWorkbenchTiny", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("GetWorkbench", mock.Anything, mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("GetClusterByHandle", lo.ToPtr(clusterHandle)).Return(&gqlclient.ClusterFragment{ID: clusterID, Handle: lo.ToPtr(clusterHandle)}, nil)
@@ -201,7 +202,7 @@ var _ = Describe("Workbench Controller", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsWorkbenchExists", mock.Anything, mock.Anything, mock.Anything).Return(true, nil)
 			fakeConsoleClient.On("DeleteWorkbench", mock.Anything, mock.Anything).Return(nil)
 
@@ -224,4 +225,91 @@ var _ = Describe("Workbench Controller", Ordered, func() {
 			Expect(err.Error()).To(Equal("workbenches.deployments.plural.sh \"test\" not found"))
 		})
 	})
+})
+
+var _ = Describe("Workbench Controller list updates", func() {
+	const (
+		namespace     = "default"
+		toolName      = "clear-lists-tool"
+		clusterHandle = "test-cluster"
+		runtimeName   = "test-agent-runtime"
+		clearToolRefs = `{"spec":{"toolRefs":[]}}`
+	)
+
+	emptyToolAssociations := func(attrs gqlclient.WorkbenchAttributes) bool {
+		return attrs.ToolAssociations != nil && len(attrs.ToolAssociations) == 0
+	}
+
+	DescribeTable("sends explicit empty lists to UpdateWorkbench", func(spec v1alpha1.WorkbenchSpec, patch string, matchesUpdate func(gqlclient.WorkbenchAttributes) bool) {
+		ctx := context.Background()
+		for _, ref := range spec.ToolRefs {
+			tool := &v1alpha1.WorkbenchTool{
+				ObjectMeta: metav1.ObjectMeta{Name: ref.Name, Namespace: namespace},
+				Spec:       v1alpha1.WorkbenchToolSpec{Tool: gqlclient.WorkbenchToolTypeHTTP},
+			}
+			Expect(common.MaybeCreate(k8sClient, tool, func(tool *v1alpha1.WorkbenchTool) {
+				tool.Status.ID = lo.ToPtr("tool-id")
+			})).To(Succeed())
+			DeferCleanup(func() { Expect(k8sClient.Delete(ctx, tool)).To(Succeed()) })
+		}
+
+		spec.AgentRuntime = lo.ToPtr(clusterHandle + "/" + runtimeName)
+		workbench := &v1alpha1.Workbench{
+			ObjectMeta: metav1.ObjectMeta{GenerateName: "clear-lists-", Namespace: namespace},
+			Spec:       spec,
+		}
+		Expect(k8sClient.Create(ctx, workbench)).To(Succeed())
+		req := reconcile.Request{NamespacedName: client.ObjectKeyFromObject(workbench)}
+		DeferCleanup(func() {
+			Expect(common.MaybePatchObject(k8sClient, workbench, func(w *v1alpha1.Workbench) {
+				w.Finalizers = nil
+			})).To(Succeed())
+			Expect(k8sClient.Delete(ctx, workbench)).To(Succeed())
+		})
+
+		fragment := &gqlclient.WorkbenchFragment{ID: "workbench-id"}
+		notFound := errors.NewNotFound(schema.GroupResource{Resource: "workbenches"}, workbench.Name)
+		consoleClient := mocks.NewConsoleClientMock(GinkgoT())
+		consoleClient.On("ForNamespace", namespace, mock.Anything).Return(consoleClient, "", nil)
+		consoleClient.On("GetClusterByHandle", lo.ToPtr(clusterHandle)).Return(&gqlclient.ClusterFragment{ID: "cluster-id"}, nil)
+		consoleClient.On("GetAgentRuntime", mock.Anything, runtimeName, "cluster-id").Return(&gqlclient.AgentRuntimeFragment{ID: "runtime-id"}, nil)
+		consoleClient.On("GetWorkbenchTiny", mock.Anything, (*string)(nil), &workbench.Name).Return(nil, notFound).Once()
+		consoleClient.On("GetWorkbench", mock.Anything, (*string)(nil), &workbench.Name).Return(nil, notFound).Once()
+		consoleClient.On("CreateWorkbench", mock.Anything, mock.Anything).Return(fragment, nil).Once()
+		reconciler := &controller.WorkbenchReconciler{
+			Client:        k8sClient,
+			Scheme:        k8sClient.Scheme(),
+			ConsoleClient: consoleClient,
+		}
+
+		_, err := reconciler.Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, req.NamespacedName, workbench)).To(Succeed())
+		Expect(workbench.Status.GetID()).To(Equal(fragment.ID))
+		Expect(workbench.Status.GetSHA()).NotTo(BeEmpty())
+		Expect(workbench.Spec.ToolRefs).To(Equal(spec.ToolRefs))
+		Expect(workbench.Spec.Bindings).To(Equal(spec.Bindings))
+
+		// A typed merge patch would omit empty slices because the spec fields use omitempty.
+		Expect(k8sClient.Patch(ctx, workbench, client.RawPatch(types.MergePatchType, []byte(patch)))).To(Succeed())
+		consoleClient.On("GetWorkbench", mock.Anything, (*string)(nil), &workbench.Name).Return(fragment, nil)
+		consoleClient.On("UpdateWorkbench", mock.Anything, fragment.ID, mock.MatchedBy(matchesUpdate)).Return(fragment, nil).Once()
+		_, err = reconciler.Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+	},
+		Entry("when omitted toolRefs becomes an empty list",
+			v1alpha1.WorkbenchSpec{}, clearToolRefs, emptyToolAssociations),
+		Entry("when a referenced tool is removed",
+			v1alpha1.WorkbenchSpec{ToolRefs: []corev1.ObjectReference{{Name: toolName}}},
+			clearToolRefs, emptyToolAssociations),
+		Entry("when read and write bindings are cleared",
+			v1alpha1.WorkbenchSpec{Bindings: &v1alpha1.Bindings{
+				Read: []v1alpha1.Binding{{UserID: lo.ToPtr("user-id")}},
+			}},
+			`{"spec":{"bindings":{"read":[],"write":[]}}}`,
+			func(attrs gqlclient.WorkbenchAttributes) bool {
+				return attrs.ReadBindings != nil && len(attrs.ReadBindings) == 0 &&
+					attrs.WriteBindings != nil && len(attrs.WriteBindings) == 0
+			}),
+	)
 })

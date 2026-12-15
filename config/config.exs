@@ -144,7 +144,11 @@ config :phoenix, :json_library, Console.JSON
 config :console, Console.Guardian,
   ttl: {30, :minutes},
   issuer: "console",
-  secret_key: "console_secret" # this gets overwritten in release config
+  # signed with the asymmetric keys of Console.JWT.Keys, the first of these being what a header says, and HS512 is only
+  # ever checked with the legacy secret below, see Console.JWT.SecretFetcher
+  allowed_algos: ["RS256", "HS512"],
+  secret_fetcher: Console.JWT.SecretFetcher,
+  secret_key: "console_secret" # the legacy hmac secret, overwritten in release config
 
 config :console, Console.Repo,
   types: Console.PostgrexTypes,

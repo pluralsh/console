@@ -147,7 +147,7 @@ var _ = Describe("Dashboard Controller", Ordered, func() {
 
 		It("should wait for the workbench to be ready", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 
 			result, err := newReconciler(fakeConsoleClient).Reconcile(ctx, reconcile.Request{NamespacedName: typeNamespacedName})
 			Expect(err).NotTo(HaveOccurred())
@@ -171,7 +171,7 @@ var _ = Describe("Dashboard Controller", Ordered, func() {
 			})).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("CreateDashboard", mock.Anything, mock.MatchedBy(func(attrs gqlclient.DashboardAttributes) bool {
 				if lo.FromPtr(attrs.WorkbenchID) != workbenchID ||
 					lo.FromPtr(attrs.Name) != dashboardName ||
@@ -231,7 +231,7 @@ var _ = Describe("Dashboard Controller", Ordered, func() {
 
 		It("should not update the dashboard when spec did not change", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetDashboard", mock.Anything, id).Return(&gqlclient.WorkbenchDashboardFragment{ID: id}, nil)
 
 			_, err := newReconciler(fakeConsoleClient).Reconcile(ctx, reconcile.Request{NamespacedName: typeNamespacedName})
@@ -249,7 +249,7 @@ var _ = Describe("Dashboard Controller", Ordered, func() {
 			})).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetDashboard", mock.Anything, id).Return(&gqlclient.WorkbenchDashboardFragment{ID: id}, nil)
 			fakeConsoleClient.On("UpdateDashboard", mock.Anything, id, mock.MatchedBy(func(attrs gqlclient.DashboardAttributes) bool {
 				return lo.FromPtr(attrs.Name) == "renamed-dashboard" && len(attrs.Graphs) == 2
@@ -268,7 +268,7 @@ var _ = Describe("Dashboard Controller", Ordered, func() {
 			const newID = "dashboard-789"
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetDashboard", mock.Anything, id).Return(nil, errors.NewNotFound(schema.GroupResource{}, id))
 			fakeConsoleClient.On("CreateDashboard", mock.Anything, mock.Anything).Return(&gqlclient.WorkbenchDashboardFragment{ID: newID}, nil)
 
@@ -316,7 +316,7 @@ var _ = Describe("Dashboard Controller", Ordered, func() {
 
 			By("failing to check if the dashboard exists")
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsDashboardExists", mock.Anything, id).Return(false, fmt.Errorf("console unavailable"))
 
 			_, err := newReconciler(fakeConsoleClient).Reconcile(ctx, reconcile.Request{NamespacedName: typeNamespacedName})
@@ -325,7 +325,7 @@ var _ = Describe("Dashboard Controller", Ordered, func() {
 
 			By("failing to delete the dashboard")
 			fakeConsoleClient = mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsDashboardExists", mock.Anything, id).Return(true, nil)
 			fakeConsoleClient.On("DeleteDashboard", mock.Anything, id).Return(fmt.Errorf("delete failed"))
 
@@ -349,7 +349,7 @@ var _ = Describe("Dashboard Controller", Ordered, func() {
 			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsDashboardExists", mock.Anything, id).Return(true, nil)
 			fakeConsoleClient.On("DeleteDashboard", mock.Anything, id).Return(nil)
 

@@ -30,7 +30,6 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 			namespace    = "default"
 			runID        = "test-run-123"
 			consoleURL   = "https://console.plural.sh"
-			deployToken  = "test-token"
 			stackRunName = "stack-test-run-123"
 		)
 
@@ -80,6 +79,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 
 		It("should create secret and job for StackRunJob", func() {
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetStackRun", runID).Return(&console.StackRunMinimalFragment{
 				ID:     stackRunName,
 				Type:   console.StackTypeTerraform,
@@ -95,7 +95,6 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    consoleURL,
-				DeployToken:   deployToken,
 			}
 
 			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: runNamespacedName})
@@ -105,7 +104,8 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 			secret := &corev1.Secret{}
 			Expect(kClient.Get(ctx, runNamespacedName, secret)).NotTo(HaveOccurred())
 			Expect(string(secret.Data[envConsoleURL])).Should(Equal(consoleURL))
-			Expect(string(secret.Data[envConsoleToken])).Should(Equal(deployToken))
+			// runs authenticate with their projected service account token, never the cluster's deploy token
+			Expect(secret.Data).ShouldNot(HaveKey(envConsoleToken))
 			Expect(string(secret.Data[envStackRunID])).Should(Equal(runID))
 
 			// Verify job was created
@@ -125,6 +125,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 
 		It("should update status to successful when job completes", func() {
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetStackRun", runID).Return(&console.StackRunMinimalFragment{
 				ID:     stackRunName,
 				Type:   console.StackTypeTerraform,
@@ -146,7 +147,6 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    consoleURL,
-				DeployToken:   deployToken,
 			}
 
 			// Update job to completed state
@@ -197,6 +197,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 			Expect(kClient.Create(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetStackRun", failedRunID).Return(&console.StackRunMinimalFragment{
 				ID:     "stack-failed-123",
 				Type:   console.StackTypeTerraform,
@@ -212,7 +213,6 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    consoleURL,
-				DeployToken:   deployToken,
 			}
 
 			// First reconcile to create resources
@@ -369,46 +369,49 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 	Context("Secret reconciliation", func() {
 		It("should create secret data correctly", func() {
 			reconciler := &StackRunJobReconciler{
-				ConsoleURL:  "https://console.test.com",
-				DeployToken: "test-token-123",
+				ConsoleURL: "https://console.test.com",
 			}
 			runID := "run-456"
 
 			data := reconciler.getRunSecretData(runID)
-			Expect(data).Should(HaveLen(3))
+			Expect(data).Should(HaveLen(2))
 			Expect(data[envConsoleURL]).Should(Equal("https://console.test.com"))
-			Expect(data[envConsoleToken]).Should(Equal("test-token-123"))
+			Expect(data).ShouldNot(HaveKey(envConsoleToken))
 			Expect(data[envStackRunID]).Should(Equal("run-456"))
 		})
 
 		It("should verify secret data correctly", func() {
 			reconciler := &StackRunJobReconciler{
-				ConsoleURL:  "https://console.test.com",
-				DeployToken: "test-token-123",
+				ConsoleURL: "https://console.test.com",
 			}
 			runID := "run-789"
 
 			secretData := map[string][]byte{
-				envConsoleURL:   []byte("https://console.test.com"),
-				envConsoleToken: []byte("test-token-123"),
-				envStackRunID:   []byte("run-789"),
+				envConsoleURL: []byte("https://console.test.com"),
+				envStackRunID: []byte("run-789"),
 			}
 
 			Expect(reconciler.hasRunSecretData(secretData, runID)).Should(BeTrue())
 
+			// A secret from before federation holds the cluster's deploy token, which is replaced
+			withToken := map[string][]byte{
+				envConsoleURL:   []byte("https://console.test.com"),
+				envConsoleToken: []byte("deploy-token"),
+				envStackRunID:   []byte("run-789"),
+			}
+			Expect(reconciler.hasRunSecretData(withToken, runID)).Should(BeFalse())
+
 			// Wrong URL
 			wrongSecretData := map[string][]byte{
-				envConsoleURL:   []byte("https://wrong.url.com"),
-				envConsoleToken: []byte("test-token-123"),
-				envStackRunID:   []byte("run-789"),
+				envConsoleURL: []byte("https://wrong.url.com"),
+				envStackRunID: []byte("run-789"),
 			}
 			Expect(reconciler.hasRunSecretData(wrongSecretData, runID)).Should(BeFalse())
 
 			// Wrong run ID
 			wrongRunIDData := map[string][]byte{
-				envConsoleURL:   []byte("https://console.test.com"),
-				envConsoleToken: []byte("test-token-123"),
-				envStackRunID:   []byte("wrong-run-id"),
+				envConsoleURL: []byte("https://console.test.com"),
+				envStackRunID: []byte("wrong-run-id"),
 			}
 			Expect(reconciler.hasRunSecretData(wrongRunIDData, runID)).Should(BeFalse())
 		})
@@ -507,6 +510,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 			Expect(kClient.Create(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetStackRun", timeoutRunID).Return(&console.StackRunMinimalFragment{
 				ID:     "stack-timeout-123",
 				Type:   console.StackTypeTerraform,
@@ -535,7 +539,6 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    "https://console.test.com",
-				DeployToken:   "test-token",
 			}
 
 			// First reconcile to create resources
@@ -587,6 +590,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 			Expect(kClient.Create(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetStackRun", maxLifetimeRunID).Return(&console.StackRunMinimalFragment{
 				ID:     "stack-max-lifetime-123",
 				Type:   console.StackTypeTerraform,
@@ -615,7 +619,6 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    "https://console.test.com",
-				DeployToken:   "test-token",
 			}
 
 			// First reconcile to create resources
@@ -678,6 +681,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 			Expect(kClient.Create(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			// Return a not found error
 			notFoundErr := clientv2.ErrorResponse{
 				GqlErrors: &gqlerror.List{
@@ -693,7 +697,6 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    "https://console.test.com",
-				DeployToken:   "test-token",
 			}
 
 			// Reconcile should requeue without error when stack run not found
@@ -725,6 +728,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 			Expect(kClient.Create(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetStackRun", runningID).Return(&console.StackRunMinimalFragment{
 				ID:     "stack-running-456",
 				Type:   console.StackTypeTerraform,
@@ -746,7 +750,6 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    "https://console.test.com",
-				DeployToken:   "test-token",
 			}
 
 			runningNamespacedName := types.NamespacedName{Name: runningName, Namespace: namespace}
@@ -791,6 +794,7 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 			Expect(kClient.Create(ctx, resource)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewClientMock(mocks.TestingT)
+			fakeConsoleClient.On("RegisterWorkloadIdentity", mock.Anything).Return(nil).Maybe()
 			fakeConsoleClient.On("GetStackRun", activeID).Return(&console.StackRunMinimalFragment{
 				ID:     activeStackID,
 				Type:   console.StackTypeTerraform,
@@ -819,7 +823,6 @@ var _ = Describe("StackRunJob Controller", Ordered, func() {
 				ConsoleClient: fakeConsoleClient,
 				Scheme:        kClient.Scheme(),
 				ConsoleURL:    "https://console.test.com",
-				DeployToken:   "test-token",
 			}
 
 			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: activeNamespacedName})

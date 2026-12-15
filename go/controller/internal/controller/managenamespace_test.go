@@ -126,7 +126,7 @@ var _ = Describe("ManagedNamespace Service Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("CreateNamespace", mock.Anything, mock.Anything).Return(test.returnCreateNamespace, nil)
 			namespaceReconciler := &controller.ManagedNamespaceReconciler{
 				Client:        k8sClient,
@@ -191,7 +191,7 @@ var _ = Describe("ManagedNamespace Service Controller", Ordered, func() {
 			})).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetNamespaceByName", mock.Anything, mock.Anything).Return(test.returnCreateNamespace, nil)
 			namespaceReconciler := &controller.ManagedNamespaceReconciler{
 				Client:        k8sClient,
@@ -236,7 +236,7 @@ var _ = Describe("ManagedNamespace Service Controller", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetNamespace", mock.Anything, mock.Anything).Return(test.returnGetNs, nil)
 			fakeConsoleClient.On("DeleteNamespace", mock.Anything, mock.Anything).Return(nil)
 			nsReconciler := &controller.ManagedNamespaceReconciler{

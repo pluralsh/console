@@ -6,6 +6,7 @@ import {
   settledPromptIds,
   withPendingPrompts,
 } from './devboxPendingPrompts'
+import { patchEntity } from './devboxTimeline'
 
 const thread = { id: 't1', sessionId: 's1', queuedPrompts: [] }
 
@@ -89,5 +90,40 @@ describe('settledPromptIds', () => {
       { ...userMessage('m2', 'agent'), type: DevboxEntityType.AgentMessage },
     ])
     expect([...ids].sort()).toEqual(['p1', 'q1'])
+  })
+})
+
+describe('a live user message', () => {
+  // what the box streams for a prompt it starts: its message id, never the prompt id
+  const streamed = patchEntity(
+    {
+      id: 'prompt-p1',
+      sessionId: 's1',
+      type: DevboxEntityType.UserMessage,
+      position: 4,
+    },
+    {
+      sessionUpdate: 'user_message',
+      messageId: 'prompt-p1',
+      content: [{ type: 'text', text: 'hello' }],
+    }
+  )
+
+  it('settles the prompt it was sent as, without a prompt id', () => {
+    expect(streamed.message?.promptId).toBeUndefined()
+    expect([...settledPromptIds(thread, [streamed])]).toEqual(['p1'])
+    expect(
+      withPendingPrompts(thread, [streamed], [pending('p1')]).filter(
+        isPendingEntity
+      )
+    ).toHaveLength(0)
+  })
+
+  it('leaves other prompts waiting', () => {
+    expect(
+      withPendingPrompts(thread, [streamed], [pending('p2')]).filter(
+        isPendingEntity
+      )
+    ).toHaveLength(1)
   })
 })

@@ -22,6 +22,10 @@ defmodule Console.Schema.AccessToken do
     timestamps()
   end
 
+  def select_token(query \\ __MODULE__) do
+    from(t in query, select: t.token)
+  end
+
   def for_user(query \\ __MODULE__, user_id) do
     from(t in query, where: t.user_id == ^user_id)
   end

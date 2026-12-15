@@ -143,7 +143,7 @@ var _ = Describe("Helm Repository Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetHelmRepository", mock.Anything, mock.Anything).Return(nil, errors.NewNotFound(schema.GroupResource{}, helmRepositoryName))
 			fakeConsoleClient.On("IsHelmRepositoryExists", mock.Anything, mock.Anything).Return(false, nil)
 			fakeConsoleClient.On("UpsertHelmRepository", mock.Anything, mock.Anything, mock.Anything).Return(test.returnedFragment, nil)
@@ -215,7 +215,7 @@ var _ = Describe("Helm Repository Controller", Ordered, func() {
 			})).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsHelmRepositoryExists", mock.Anything, mock.Anything).Return(true, nil)
 			fakeConsoleClient.On("GetHelmRepository", mock.Anything, mock.Anything).Return(test.returnedFragment, nil)
 			fakeConsoleClient.On("UpsertHelmRepository", mock.Anything, mock.Anything, mock.Anything).Return(test.returnedFragment, nil)

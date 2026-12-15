@@ -98,7 +98,7 @@ var _ = Describe("Persona Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsPersonaExists", mock.Anything, mock.Anything).Return(false, nil)
 			fakeConsoleClient.On("CreatePersona", mock.Anything, mock.Anything).Return(test.personaFragment, nil)
 
@@ -137,7 +137,7 @@ var _ = Describe("Persona Controller", Ordered, func() {
 			identity.ResetCache(cacheConsoleClient)
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsPersonaExists", mock.Anything, mock.Anything).Return(false, nil)
 
 			pr := &controller.PersonaReconciler{
@@ -207,7 +207,7 @@ var _ = Describe("Persona Controller", Ordered, func() {
 				ID: id,
 			}
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsPersonaExists", mock.Anything, mock.Anything).Return(true, nil)
 			fakeConsoleClient.On("GetUser", mock.Anything).Return(&gqlclient.UserFragment{ID: "id"}, nil)
 			fakeConsoleClient.On("UpdatePersona", mock.Anything, mock.Anything, mock.Anything).Return(personaFragment, nil)
@@ -240,7 +240,7 @@ var _ = Describe("Persona Controller", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsPersonaExists", mock.Anything, mock.Anything).Return(true, nil)
 			fakeConsoleClient.On("DeletePersona", mock.Anything, mock.Anything).Return(nil)
 

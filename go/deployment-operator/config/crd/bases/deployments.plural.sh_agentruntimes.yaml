@@ -44,6 +44,16 @@ spec:
           spec:
             description: AgentRuntimeSpec defines the desired state of AgentRuntime
             properties:
+              additionalScmConnections:
+                description: |-
+                  AdditionalScmConnections are names of further ScmConnections in Console, for agent runs against repositories
+                  ScmConnection doesn't serve. A run uses the first connection whose url its repository sits under: ScmConnection
+                  (or the default connection when it isn't set) is always searched first, then these in order. When none of them
+                  serve the repository, the run uses ScmConnection.
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: atomic
               agentTTL:
                 description: AgentTTL configures the maximum lifetime for agent run
                   pods on this runtime. When not provided, a default TTL of 12 hours

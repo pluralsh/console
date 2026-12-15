@@ -144,6 +144,46 @@ defmodule Console.Deployments.Pr.Git do
   def scm_authority(%ScmConnection{type: :azure_devops}), do: "dev.azure.com"
   def scm_authority(_), do: nil
 
+  @doc """
+  Whether a repository url belongs to the scm this connection talks to: it sits under the connection's base url
+  (github.com, gitlab.com etc. for the hosted ones), in any of http, ssh or scp form.
+  """
+  @spec serves?(ScmConnection.t, binary) :: boolean
+  def serves?(%ScmConnection{} = conn, repo) when is_binary(repo) do
+    case served_url(conn) do
+      base when is_binary(base) and base != "" ->
+        base = comparable(base)
+        target = comparable(repo)
+        base != "" and (target == base or String.starts_with?(target, base <> "/"))
+      _ -> false
+    end
+  end
+  def serves?(_, _), do: false
+
+  # bitbucket datacenter clones over https under /scm, but over ssh from the root
+  defp served_url(%ScmConnection{type: :bitbucket_datacenter, base_url: base}) when is_binary(base),
+    do: base |> String.trim_trailing("/") |> String.trim_trailing("/scm")
+  defp served_url(%ScmConnection{type: :azure_devops, azure: nil}), do: nil
+  defp served_url(%ScmConnection{} = conn), do: url(conn)
+
+  defp comparable(url) do
+    url
+    |> String.trim()
+    |> String.trim_trailing("/")
+    |> normalize_url()
+    |> String.trim_trailing("/")
+    |> drop_port()
+    |> String.downcase()
+  end
+
+  # ssh and https urls for the same server differ by port (7999 vs 443 for bitbucket datacenter, say)
+  defp drop_port(url) do
+    case String.split(url, "/", parts: 2) do
+      [host, path] -> "#{String.replace(host, ~r/:\d+$/, "")}/#{path}"
+      [host] -> String.replace(host, ~r/:\d+$/, "")
+    end
+  end
+
   def to_http(%ScmConnection{type: :azure_devops} = conn, url), do: String.trim_trailing(_to_http(conn, url), ".git")
   def to_http(conn, url), do: "#{String.trim_trailing(_to_http(conn, url), ".git")}.git"
 

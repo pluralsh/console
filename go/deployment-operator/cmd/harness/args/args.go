@@ -10,12 +10,13 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/pluralsh/console/go/deployment-operator/internal/helpers"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/log"
 )
 
 const (
 	EnvConsoleUrl         = "CONSOLE_URL"
-	EnvConsoleToken       = "CONSOLE_TOKEN"
+	EnvTokenFile          = "TOKEN_FILE"
 	EnvStackRunID         = "STACK_RUN_ID"
 	EnvWorkingDir         = "WORKING_DIR"
 	EnvTimeout            = "TIMEOUT"
@@ -36,7 +37,7 @@ const (
 
 var (
 	argConsoleUrl         = pflag.String("console-url", helpers.GetPluralEnv(EnvConsoleUrl, ""), "URL to the extended Console API, i.e. https://console.onplural.sh/ext/gql")
-	argConsoleToken       = pflag.String("console-token", helpers.GetPluralEnv(EnvConsoleToken, ""), "Deploy token to the Console API")
+	argTokenFile          = pflag.String("token-file", helpers.GetPluralEnv(EnvTokenFile, federation.DefaultTokenFile), "Projected service account token the run exchanges for its Console API token")
 	argStackRunID         = pflag.String("stack-run-id", helpers.GetPluralEnv(EnvStackRunID, ""), "ID of the Stack Run to execute")
 	argWorkingDir         = pflag.String("working-dir", helpers.GetPluralEnv(EnvWorkingDir, defaultWorkingDir), "Working directory used to prepare the environment")
 	argTimeout            = pflag.String("timeout", helpers.GetPluralEnv(EnvTimeout, defaultTimeout), "Timeout is the maximum time each stack run step can run before it will be cancelled")
@@ -64,10 +65,8 @@ func ConsoleUrl() string {
 	return *argConsoleUrl
 }
 
-func ConsoleToken() string {
-	ensureOrDie("console-token", argConsoleToken)
-
-	return *argConsoleToken
+func TokenFile() string {
+	return *argTokenFile
 }
 
 func StackRunID() string {

@@ -21,6 +21,32 @@ func (in DashboardAttributes) MarshalJSON() ([]byte, error) {
 	return marshalFullInput(reflect.ValueOf(in))
 }
 
+// MarshalJSON sends all coding attributes so an empty repositories list clears the stored value.
+func (in WorkbenchCodingAttributes) MarshalJSON() ([]byte, error) {
+	return marshalFullInput(reflect.ValueOf(in))
+}
+
+// MarshalJSON sends the full skills configuration, including empty file lists.
+func (in WorkbenchSkillsAttributes) MarshalJSON() ([]byte, error) {
+	return marshalFullInput(reflect.ValueOf(in))
+}
+
+// MarshalJSON omits nil associations and bindings and sends explicit empty lists to clear them.
+func (in WorkbenchAttributes) MarshalJSON() ([]byte, error) {
+	type alias WorkbenchAttributes
+	return json.Marshal(struct {
+		alias
+		ToolAssociations []*WorkbenchToolAssociationAttributes `json:"toolAssociations,omitzero"`
+		ReadBindings     []*PolicyBindingAttributes            `json:"readBindings,omitzero"`
+		WriteBindings    []*PolicyBindingAttributes            `json:"writeBindings,omitzero"`
+	}{
+		alias:            alias(in),
+		ToolAssociations: in.ToolAssociations,
+		ReadBindings:     in.ReadBindings,
+		WriteBindings:    in.WriteBindings,
+	})
+}
+
 // MarshalJSON keeps omitempty for most helm fields (sending null for nested
 // objects like "set"/"git"/"repository" is rejected by Console), but always
 // includes the lua/python script and kustomizePostrender fields so CR updates can clear them (e.g.

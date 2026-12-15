@@ -144,6 +144,10 @@ func New(cfg Config) (*Daemon, error) {
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return nil, err
 	}
+	// /tmp is a volume, not Substrate's tmpfs, so it needs the mode a tmpfs would have
+	if err := workspace.EnsureSharedTmp(); err != nil {
+		d.log.Warn("tmp dir mode", "err", err)
+	}
 
 	if cfg.TrustDir != "" {
 		if err := os.MkdirAll(cfg.TrustDir, 0o755); err != nil {

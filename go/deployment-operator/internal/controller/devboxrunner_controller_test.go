@@ -155,7 +155,6 @@ func startDevboxEnv(t *testing.T) *devboxEnv {
 			ActorJWTIssuer:      "https://idp.ate-system.svc",
 			ConsoleURL:          "https://console.example.com/ext/gql",
 			KasURL:              "wss://console.example.com/ext/devbox",
-			DeployToken:         "deploy-token",
 			ClusterID:           "cluster-id",
 			DrainTimeout:        time.Hour,
 			HeartbeatInterval:   time.Minute,
@@ -474,6 +473,10 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(env.client.Get(ctx, client.ObjectKey{Name: devboxGatewayName, Namespace: devboxTestNamespace}, deployment)).To(Succeed())
 		g.Expect(deployment.Spec.Template.Spec.Containers[0].Image).To(Equal("ghcr.io/pluralsh/devbox-gateway:" + devboxTestVersion))
 		g.Expect(deployment.Spec.Template.Spec.ServiceAccountName).To(Equal(devboxGatewayName))
+		g.Expect(env.console.identities).To(ContainElement(SatisfyAll(
+			HaveField("Kind", "devbox-gateway"), HaveField("ID", "cluster-id"), HaveField("Namespace", devboxTestNamespace),
+			HaveField("ServiceAccount", devboxGatewayName), HaveField("PodPrefix", HaveValue(Equal(devboxGatewayName+"-"))),
+		)), "the console is told the identity the gateway runs as")
 		platform := env.get(t, "platform")
 		g.Expect(deployment.GetOwnerReferences()).To(ContainElement(SatisfyAll(
 			HaveField("UID", platform.UID), HaveField("Kind", "DevboxRunner"), HaveField("Controller", BeNil()),
@@ -1097,10 +1100,11 @@ func TestDevboxRunnerController(t *testing.T) {
 			To(Succeed(), "other runners still need the gateway")
 		g.Expect(lo.Map(gateway.GetOwnerReferences(), func(ref metav1.OwnerReference, _ int) string { return ref.Name })).
 			To(ContainElements("custom", "old", "scheduled", "elastic"), "every runner sharing the gateway owns it")
+		// the gateway authenticates with its projected service account token, it is no longer handed a deploy token secret
+		g.Expect(apierrors.IsNotFound(env.client.Get(ctx, client.ObjectKey{Name: devboxGatewaySecretName, Namespace: devboxTestNamespace}, &corev1.Secret{}))).To(BeTrue())
 		for name, obj := range map[string]client.Object{
-			devboxGatewayName:       &corev1.ServiceAccount{},
-			devboxGatewaySecretName: &corev1.Secret{},
-			devboxEgressAuthzName:   &corev1.Service{},
+			devboxGatewayName:     &corev1.ServiceAccount{},
+			devboxEgressAuthzName: &corev1.Service{},
 		} {
 			g.Expect(env.client.Get(ctx, client.ObjectKey{Name: name, Namespace: devboxTestNamespace}, obj)).To(Succeed())
 			g.Expect(obj.GetOwnerReferences()).To(HaveLen(len(gateway.GetOwnerReferences())), "%T %s has the gateway's owners", obj, name)
@@ -1143,6 +1147,13 @@ func TestDevboxRunnerController(t *testing.T) {
 		g.Expect(home.GetDurableDir()).NotTo(BeNil())
 		g.Expect(home.GetExternal()).To(BeNil())
 		g.Expect(runner.Status.WorkerPoolZones).To(BeEmpty(), "homes on the node aren't zonal")
+
+		// /tmp is a directory on disk, not the memory backed tmpfs Substrate mounts at it otherwise
+		tmp, found := lo.Find(tmpl.Volumes, func(v *ateapi.Volume) bool { return v.Name == devboxTmpVolume })
+		g.Expect(found).To(BeTrue())
+		g.Expect(tmp.GetDurableDir()).NotTo(BeNil())
+		g.Expect(tmpl.Containers[0].VolumeMounts).To(ContainElement(
+			SatisfyAll(HaveField("Name", devboxTmpVolume), HaveField("MountPath", "/tmp"))))
 	})
 
 	t.Run("delete skips the drain once console no longer knows the devbox", func(t *testing.T) {

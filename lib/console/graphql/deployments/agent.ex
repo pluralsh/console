@@ -43,7 +43,11 @@ defmodule Console.GraphQl.Deployments.Agent do
     field :allowed_repositories, list_of(:string), description: "the git repositories allowed to be used with this runtime"
     field :babysit_interval,     :integer, description: "default interval in seconds between babysit checks for runs on this runtime"
     field :scm_connection,       :string, description: "the name of the scm connection to use for this runtime"
+    field :additional_scm_connections, list_of(:string),
+      description: "names of further scm connections for runs against repositories the runtime's own connection doesn't serve, searched in order after it"
     field :model,                :workbench_job_model_attributes, description: "default model override for runs on this runtime"
+    field :target_service_account, :string, description: "the service account this runtime's agent run pods run as when its pod template chooses one, reported by the operator so the console can verify their workload identity"
+    field :target_namespace,     :string, description: "the namespace the deployment operator runs this runtime's agent run pods in, reported by the operator so the console can verify their workload identity"
   end
 
   input_object :agent_binding_attributes do
@@ -467,6 +471,7 @@ defmodule Console.GraphQl.Deployments.Agent do
 
     field :agent_run, :agent_run do
       middleware Authenticated, :cluster
+      middleware Scope, resource: :agent_run, action: :read
       arg :id, non_null(:id)
 
       resolve &Deployments.agent_run/2
@@ -490,6 +495,7 @@ defmodule Console.GraphQl.Deployments.Agent do
 
     field :devbox_agent_run_turn, :devbox_agent_run_turn do
       middleware ClusterAuthenticated
+      middleware Scope, resource: :agent_run, action: :write
       arg :id, non_null(:id)
       arg :key, non_null(:string)
       arg :prompt, non_null(:string)
@@ -498,6 +504,7 @@ defmodule Console.GraphQl.Deployments.Agent do
 
     field :update_agent_run, :agent_run do
       middleware ClusterAuthenticated
+      middleware Scope, resource: :agent_run, action: :write
       arg :id, non_null(:id)
       arg :attributes, non_null(:agent_run_status_attributes)
 
@@ -522,6 +529,7 @@ defmodule Console.GraphQl.Deployments.Agent do
 
     field :create_agent_message, :agent_message do
       middleware ClusterAuthenticated
+      middleware Scope, resource: :agent_run, action: :write
       arg :run_id, non_null(:id)
       arg :attributes, non_null(:agent_message_attributes)
 
@@ -530,6 +538,7 @@ defmodule Console.GraphQl.Deployments.Agent do
 
     field :agent_message_output, :agent_message_output do
       middleware ClusterAuthenticated
+      middleware Scope, resource: :agent_run, action: :write
       arg :attributes, non_null(:agent_message_output_attributes)
 
       resolve &Deployments.agent_message_output/2
@@ -537,6 +546,7 @@ defmodule Console.GraphQl.Deployments.Agent do
 
     field :update_agent_message, :agent_message do
       middleware ClusterAuthenticated
+      middleware Scope, resource: :agent_run, action: :write
       arg :id, non_null(:id)
       arg :attributes, non_null(:agent_message_attributes)
 
@@ -545,6 +555,7 @@ defmodule Console.GraphQl.Deployments.Agent do
 
     field :create_agent_run_upload, :agent_run_upload do
       middleware ClusterAuthenticated
+      middleware Scope, resource: :agent_run, action: :write
       arg :run_id, non_null(:id)
       arg :attributes, non_null(:agent_run_upload_attributes)
 
@@ -686,9 +697,11 @@ defmodule Console.GraphQl.Deployments.Agent do
 
   object :public_agent_subscriptions do
     field :agent_run_delta, :agent_run_delta do
+      middleware Scope, resource: :agent_run, action: :read
       arg :id, non_null(:id)
 
       config fn args, ctx ->
+        ctx = Console.Middleware.Scope.scope_context(ctx, resource: :agent_run, action: :read)
         with {:ok, run} <- Deployments.agent_run(args, ctx),
           do: {:ok, topic: "agent_runs:#{run.id}"}
       end

@@ -70,6 +70,7 @@ type ConsoleClient interface {
 	CreateClusterProvider(ctx context.Context, attributes ClusterProviderAttributes, interceptors ...clientv2.RequestInterceptor) (*CreateClusterProvider, error)
 	UpdateClusterProvider(ctx context.Context, id string, attributes ClusterProviderUpdateAttributes, interceptors ...clientv2.RequestInterceptor) (*UpdateClusterProvider, error)
 	DeleteClusterProvider(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*DeleteClusterProvider, error)
+	RegisterWorkloadIdentity(ctx context.Context, attributes WorkloadIdentityAttributes, interceptors ...clientv2.RequestInterceptor) (*RegisterWorkloadIdentity, error)
 	PingCluster(ctx context.Context, attributes ClusterPing, interceptors ...clientv2.RequestInterceptor) (*PingCluster, error)
 	RegisterRuntimeServices(ctx context.Context, services []*RuntimeServiceAttributes, layout *OperationalLayoutAttributes, deprecated []*DeprecatedCustomResourceAttributes, serviceID *string, interceptors ...clientv2.RequestInterceptor) (*RegisterRuntimeServices, error)
 	ListClusters(ctx context.Context, cursor *string, before *string, last *int64, interceptors ...clientv2.RequestInterceptor) (*ListClusters, error)
@@ -52789,6 +52790,17 @@ func (t *DeleteClusterProvider) GetDeleteClusterProvider() *ClusterProviderFragm
 	return t.DeleteClusterProvider
 }
 
+type RegisterWorkloadIdentity struct {
+	RegisterWorkloadIdentity *bool "json:\"registerWorkloadIdentity,omitempty\" graphql:\"registerWorkloadIdentity\""
+}
+
+func (t *RegisterWorkloadIdentity) GetRegisterWorkloadIdentity() *bool {
+	if t == nil {
+		t = &RegisterWorkloadIdentity{}
+	}
+	return t.RegisterWorkloadIdentity
+}
+
 type PingCluster struct {
 	PingCluster *PingCluster_PingCluster "json:\"pingCluster,omitempty\" graphql:\"pingCluster\""
 }
@@ -60027,6 +60039,28 @@ func (c *Client) DeleteClusterProvider(ctx context.Context, id string, intercept
 
 	var res DeleteClusterProvider
 	if err := c.Client.Post(ctx, "DeleteClusterProvider", DeleteClusterProviderDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
+const RegisterWorkloadIdentityDocument = `mutation RegisterWorkloadIdentity ($attributes: WorkloadIdentityAttributes!) {
+	registerWorkloadIdentity(attributes: $attributes)
+}
+`
+
+func (c *Client) RegisterWorkloadIdentity(ctx context.Context, attributes WorkloadIdentityAttributes, interceptors ...clientv2.RequestInterceptor) (*RegisterWorkloadIdentity, error) {
+	vars := map[string]any{
+		"attributes": attributes,
+	}
+
+	var res RegisterWorkloadIdentity
+	if err := c.Client.Post(ctx, "RegisterWorkloadIdentity", RegisterWorkloadIdentityDocument, &res, vars, interceptors...); err != nil {
 		if c.Client.ParseDataWhenErrors {
 			return &res, err
 		}
@@ -85297,6 +85331,7 @@ var DocumentOperationNames = map[string]string{
 	CreateClusterProviderDocument:                     "CreateClusterProvider",
 	UpdateClusterProviderDocument:                     "UpdateClusterProvider",
 	DeleteClusterProviderDocument:                     "DeleteClusterProvider",
+	RegisterWorkloadIdentityDocument:                  "RegisterWorkloadIdentity",
 	PingClusterDocument:                               "PingCluster",
 	RegisterRuntimeServicesDocument:                   "RegisterRuntimeServices",
 	ListClustersDocument:                              "ListClusters",
