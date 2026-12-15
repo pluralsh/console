@@ -1044,6 +1044,28 @@ func (m *Manager) importableWorkspace(cwd string) bool {
 	return err == nil && fi.IsDir()
 }
 
+// Antigravity can only load a listed conversation in its original workspace on this devbox.
+func (m *Manager) importCwd(ctx context.Context, c *agentConn, req *devboxv1.ImportThreadRequest) (string, error) {
+	cwd := m.resolveCwd(req.GetCwd())
+	if c.agent != devboxv1.AgentType_AGENT_TYPE_AGY {
+		return cwd, nil
+	}
+	var listed string
+	if err := c.listSessions(ctx, func(so acp.Object) bool {
+		if acp.Str(so, "sessionId") != req.GetAgentSessionId() {
+			return false
+		}
+		listed = acp.Str(so, "cwd")
+		return true
+	}); err != nil {
+		return "", ToStatus(agentFailure(err, acp.MethodSessionList))
+	}
+	if !m.importableWorkspace(listed) || (req.GetCwd() != "" && cwd != filepath.Clean(listed)) {
+		return "", derr.InvalidAgentOrModel("choose an existing Antigravity session in its original devbox workspace")
+	}
+	return listed, nil
+}
+
 // ImportThread adopts a session the agent listed: `session/resume` with replay (or `session/load`), with the
 // replayed history kept as the new thread's transcript.
 func (m *Manager) ImportThread(ctx context.Context, req *devboxv1.ImportThreadRequest) (*devboxv1.Session, error) {
@@ -1070,23 +1092,9 @@ func (m *Manager) ImportThread(ctx context.Context, req *devboxv1.ImportThreadRe
 	if !c.caps.load && (!c.caps.resume || !c.caps.replay) {
 		return nil, derr.Unsupported("import")
 	}
-	cwd := m.resolveCwd(req.GetCwd())
-	if agent == devboxv1.AgentType_AGENT_TYPE_AGY {
-		// Only load the conversation from its original workspace in this devbox.
-		var listed string
-		if err := c.listSessions(ctx, func(so acp.Object) bool {
-			if acp.Str(so, "sessionId") != req.GetAgentSessionId() {
-				return false
-			}
-			listed = acp.Str(so, "cwd")
-			return true
-		}); err != nil {
-			return nil, ToStatus(agentFailure(err, acp.MethodSessionList))
-		}
-		if !m.importableWorkspace(listed) || (req.GetCwd() != "" && cwd != filepath.Clean(listed)) {
-			return nil, derr.InvalidAgentOrModel("choose an existing Antigravity session in its original devbox workspace")
-		}
-		cwd = listed
+	cwd, err := m.importCwd(ctx, c, req)
+	if err != nil {
+		return nil, err
 	}
 	m.mu.Lock()
 	if t, ok := m.threads[id]; ok && !t.deleted {

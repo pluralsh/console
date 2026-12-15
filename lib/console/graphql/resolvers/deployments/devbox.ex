@@ -213,13 +213,18 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
     |> Devboxes.create_instance(snapshot.workbench_id, user)
   end
 
-  def cancel_devbox_instance(%{id: id}, %{context: %{current_user: user}}) do
-    with {:ok, inst} <- Devboxes.cancel_instance(id, user) do
-      # Stopping a private instance grants no access to its summary or checkouts.
-      if Billing.personal_agy?(inst) && inst.user_id != user.id, do: {:ok, nil}, else: {:ok, inst}
-    end
-  end
-  def suspend_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.suspend_instance(id, user)
+  def cancel_devbox_instance(%{id: id}, %{context: %{current_user: user}}),
+    do: Devboxes.cancel_instance(id, user) |> stop_result(user)
+
+  def suspend_devbox_instance(%{id: id}, %{context: %{current_user: user}}),
+    do: Devboxes.suspend_instance(id, user) |> stop_result(user)
+
+  # Stopping a private instance grants no access to its summary or checkouts.
+  defp stop_result({:ok, %DevboxInstance{user_id: id}} = result, %User{id: id}) when is_binary(id), do: result
+  defp stop_result({:ok, %DevboxInstance{} = inst} = result, _),
+    do: if(Billing.personal_agy?(inst), do: {:ok, nil}, else: result)
+  defp stop_result(result, _), do: result
+
   def resume_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.resume_instance(id, user)
   def summarize_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Summary.summarize_instance(id, user)
   def ping_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.ping_instance(id, user)

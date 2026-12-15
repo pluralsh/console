@@ -678,6 +678,17 @@ func devboxTemplateNeedsPreview(template *ateapi.ActorTemplate) bool {
 	return lo.ContainsBy(template.Volumes, func(v *ateapi.Volume) bool { return v.External != nil })
 }
 
+const agyStorageHost = "storage.googleapis.com"
+
+func allowsAgyDownload(host string, port int32) bool {
+	switch strings.ToLower(host) {
+	case agyStorageHost, "*.googleapis.com", v1alpha1.PublicEgressHost:
+		return port == 443
+	default:
+		return false
+	}
+}
+
 // devboxGoldenEgressPolicy lets the golden boot reach what it needs: the hosts of spec.repositories with the box's
 // SCM credentials injected (through the gateway's credential provider), then for the bootstrap script and mise the
 // runner's HTTP allowlist, package servers and OCI registries (TLS passthrough, as for instances) and mise's own
@@ -715,18 +726,12 @@ func devboxGoldenEgressPolicy(runner *v1alpha1.DevboxRunner) *ateapi.EgressPolic
 	// If the only work is installing Antigravity, narrow the runner's existing
 	// permissions to the download host. Never override disabled package presets.
 	installOnly := len(repos) == 0 && !hasMise && lo.FromPtr(runner.Spec.BootstrapScript) == ""
-	const storageHost = "storage.googleapis.com"
 	add := func(hosts map[int32][]string, host string, port int32) {
 		if installOnly {
-			switch strings.ToLower(host) {
-			case storageHost, "*.googleapis.com", v1alpha1.PublicEgressHost:
-				host = storageHost
-			default:
+			if !allowsAgyDownload(host, port) {
 				return
 			}
-			if port != 443 {
-				return
-			}
+			host = agyStorageHost
 		}
 		if claim(host, port) {
 			hosts[port] = append(hosts[port], host)
@@ -759,7 +764,7 @@ func devboxGoldenEgressPolicy(runner *v1alpha1.DevboxRunner) *ateapi.EgressPolic
 		add(passthrough, host, 443)
 	}
 	if installOnly && runner.Spec.PublicEgress() {
-		add(passthrough, storageHost, 443)
+		add(passthrough, agyStorageHost, 443)
 	}
 
 	var rules []*ateapi.EgressRule

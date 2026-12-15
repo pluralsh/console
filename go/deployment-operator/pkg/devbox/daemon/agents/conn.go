@@ -335,7 +335,7 @@ func checkAgyLogin(ctx context.Context, spec *harness.Spec) error {
 		check := exec.CommandContext(checkCtx, spec.Path, "login", "--status")
 		check.Env, check.Dir = spec.Env, spec.Dir
 		if err := check.Run(); err != nil {
-			return agentFailure(errors.New("Google login required: run agy-devbox-login in the devbox terminal, then retry"), "authenticate")
+			return agentFailure(errors.New("sign in to Google with agy-devbox-login in the devbox terminal, then retry"), "authenticate")
 		}
 	}
 	return nil

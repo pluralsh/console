@@ -183,6 +183,53 @@ defmodule Console.GraphQl.Deployments.DevboxMutationsTest do
         mutation Cancel($id: ID!) { cancelDevboxInstance(id: $id) { status } }
       """, %{"id" => inst.id}, %{current_user: inst.user})
     end
+
+    test "an admin can cancel a personal box without seeing its contents" do
+      inst = owned_instance(agent_billing: %{"agy" => %{"billing" => "api_key"}})
+
+      assert {:ok, %{data: %{"cancelDevboxInstance" => nil}} = result} = run_query("""
+        mutation Cancel($id: ID!) { cancelDevboxInstance(id: $id) { id summary repositories } }
+      """, %{"id" => inst.id}, %{current_user: admin_user()})
+      refute Map.has_key?(result, :errors)
+      assert Repo.reload!(inst).status == :cancelled
+    end
+  end
+
+  describe "suspendDevboxInstance" do
+    test "a workbench writer still gets a proxy-billed box" do
+      writer = insert(:user)
+      wb = insert(:workbench, write_bindings: [%{user_id: writer.id}])
+      inst = insert(:devbox_instance, workbench: wb, agent_billing: %{"agy" => %{"billing" => "proxy"}})
+
+      assert {:ok, %{data: %{"suspendDevboxInstance" => %{"id" => id}}}} = run_query("""
+        mutation Suspend($id: ID!) { suspendDevboxInstance(id: $id) { id } }
+      """, %{"id" => inst.id}, %{current_user: writer})
+      assert id == inst.id
+    end
+
+    test "writers and admins can suspend a personal box but only its owner gets the instance" do
+      writer = insert(:user)
+      wb = insert(:workbench, write_bindings: [%{user_id: writer.id}])
+      query = """
+        mutation Suspend($id: ID!) { suspendDevboxInstance(id: $id) { id summary repositories } }
+      """
+
+      for mode <- ["api_key", "subscription"], actor <- [writer, admin_user()] do
+        inst = insert(:devbox_instance, workbench: wb, agent_billing: %{"agy" => %{"billing" => mode}},
+          summary: "Private work", repositories: ["private/repo"])
+        expect(Control.Test, :suspend_instance, 2, fn %{id: id} ->
+          assert id == inst.id
+          :ok
+        end)
+
+        assert {:ok, %{data: %{"suspendDevboxInstance" => nil}} = result} =
+          run_query(query, %{"id" => inst.id}, %{current_user: actor})
+        refute Map.has_key?(result, :errors)
+        assert {:ok, %{data: %{"suspendDevboxInstance" => box}}} =
+          run_query(query, %{"id" => inst.id}, %{current_user: inst.user})
+        assert box == %{"id" => inst.id, "summary" => inst.summary, "repositories" => inst.repositories}
+      end
+    end
   end
 
   describe "keepDevboxInstanceAwake" do
