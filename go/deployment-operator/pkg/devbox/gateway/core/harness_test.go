@@ -35,6 +35,8 @@ const (
 type fakeDaemon struct {
 	devboxv1.UnimplementedDaemonServer
 
+	// liveTerminals are the terminal ids ListTerminals reports.
+	liveTerminals []string
 	// browserPath is the browser stream path the daemon reports (default /browser/vnc).
 	browserPath string
 
@@ -129,6 +131,17 @@ func (d *fakeDaemon) CreateTerminal(_ context.Context, req *devboxv1.CreateTermi
 		id = "t1"
 	}
 	return &devboxv1.TerminalInfo{TerminalId: id}, nil
+}
+
+// ListTerminals reports the terminals CreateTerminal made, plus liveTerminals.
+func (d *fakeDaemon) ListTerminals(context.Context, *devboxv1.ListTerminalsRequest) (*devboxv1.ListTerminalsResponse, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []*devboxv1.TerminalInfo
+	for _, id := range d.liveTerminals {
+		out = append(out, &devboxv1.TerminalInfo{TerminalId: id})
+	}
+	return &devboxv1.ListTerminalsResponse{Terminals: out}, nil
 }
 
 func (d *fakeDaemon) streamPath() string {

@@ -45,21 +45,49 @@ func (in *NamespaceCredentials) SetCondition(condition metav1.Condition) {
 }
 
 // NamespaceCredentialsSpec defines the desired state of the NamespaceCredentials resource.
+// +kubebuilder:validation:XValidation:rule="has(self.secretRef) != has(self.federation)",message="set exactly one of secretRef and federation"
 type NamespaceCredentialsSpec struct {
-	// Namespaces specifies the list of Kubernetes namespaces that will use the credentials
-	// from SecretRef during resource reconciliation, enabling namespace-level credential isolation.
+	// Namespaces specifies the list of Kubernetes namespaces that will use these credentials
+	// during resource reconciliation, enabling namespace-level credential isolation.
 	// +kubebuilder:validation:Required
 	Namespaces []string `json:"namespaces"`
 
-	// SecretRef references a Secret containing the credentials that operators will use
+	// SecretRef references a Secret containing a console access token that operators will use
 	// when reconciling resources within the specified namespaces, overriding default operator credentials.
-	// +kubebuilder:validation:Required
-	SecretRef corev1.SecretReference `json:"secretRef,omitempty"`
+	// The token is used as it is, never exchanged. Set this or Federation, not both.
+	// +kubebuilder:validation:Optional
+	SecretRef *corev1.SecretReference `json:"secretRef,omitempty"`
+
+	// Federation authenticates these namespaces as a console user with the controller's own service account token,
+	// which the console exchanges for a short lived token of that user, so no static token has to be created, stored
+	// or rotated. The controller materializes a FederatedCredential for it, see NamespaceCredentialsFederation.
+	// It needs the controller to be federated itself (a federation token file). Set this or SecretRef, not both.
+	// +kubebuilder:validation:Optional
+	Federation *NamespaceCredentialsFederation `json:"federation,omitempty"`
 
 	// Reconciliation settings for this resource.
 	// Controls drift detection and reconciliation intervals.
 	// +kubebuilder:validation:Optional
 	Reconciliation *Reconciliation `json:"reconciliation,omitempty"`
+}
+
+// NamespaceCredentialsFederation is the console user a NamespaceCredentials' namespaces are reconciled as, without a token.
+// The controller makes a FederatedCredential of it (named after the NamespaceCredentials and owned by it) for the
+// service account the controller runs as, which is Kubernetes, and exchanges its own service account token for the user's.
+type NamespaceCredentialsFederation struct {
+	// User is the email of the console user, or service account, the namespaces are reconciled as.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	User string `json:"user"`
+
+	// Kubernetes is the service account the controller runs as, which its token is for: the handle of the cluster it is in (the
+	// management cluster) and the namespace and name of the account.
+	// +kubebuilder:validation:Required
+	Kubernetes FederatedCredentialKubernetes `json:"kubernetes"`
+
+	// Scopes limit the tokens the user is given, as FederatedCredential scopes do. Leave empty for the user's own permissions.
+	// +kubebuilder:validation:Optional
+	Scopes []string `json:"scopes,omitempty"`
 }
 
 type NamespaceCredentialsStatus struct {

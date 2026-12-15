@@ -40,6 +40,7 @@ import (
 	consoleclient "github.com/pluralsh/console/go/deployment-operator/pkg/client"
 	consolectrl "github.com/pluralsh/console/go/deployment-operator/pkg/controller"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/controller/service"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/insightpriority"
 )
 
@@ -138,7 +139,8 @@ func registerKubeReconcilersOrDie(
 	extConsoleClient consoleclient.Client,
 	discoveryCache discoverycache.Cache,
 	enableKubecostProxy bool,
-	consoleURL, deployToken string,
+	consoleURL string,
+	tokens federation.TokenSource,
 	userGroupCache cache.UserGroupCache,
 	insightRegistry *insightpriority.Registry,
 ) {
@@ -250,7 +252,6 @@ func registerKubeReconcilersOrDie(
 		Scheme:        manager.GetScheme(),
 		ConsoleClient: extConsoleClient,
 		ConsoleURL:    consoleURL,
-		DeployToken:   deployToken,
 	}).SetupWithManager(manager); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "StackRun")
 	}
@@ -283,7 +284,7 @@ func registerKubeReconcilersOrDie(
 
 	if err := (&controller.PipelineGateReconciler{
 		Client:        manager.GetClient(),
-		ConsoleClient: consoleclient.New(args.ConsoleUrl(), args.DeployToken()),
+		ConsoleClient: consoleclient.NewWithSource(args.ConsoleUrl(), tokens),
 		Scheme:        manager.GetScheme(),
 		GateCache:     cache.GateCache(),
 	}).SetupWithManager(manager); err != nil {
@@ -324,7 +325,7 @@ func registerKubeReconcilersOrDie(
 		setupLog.Error(err, "unable to create controller", "controller", "AgentConfiguration")
 	}
 
-	agentsGate := controller.NewConsoleAgentsGate(consoleURL, deployToken)
+	agentsGate := controller.NewConsoleAgentsGate(consoleURL, tokens)
 	agentRuntimeReconciler := &controller.AgentRuntimeReconciler{
 		Client:            manager.GetClient(),
 		Scheme:            manager.GetScheme(),
@@ -340,7 +341,7 @@ func registerKubeReconcilersOrDie(
 	}
 	consoleManager.Socket.AddPublisher("agent_run", agentRuntimeReconciler)
 
-	registerDevboxRunner(manager, operatorNamespace, consoleURL, deployToken, cluster.MyCluster.ID, agentsGate)
+	registerDevboxRunner(manager, operatorNamespace, consoleURL, tokens, cluster.MyCluster.ID, agentsGate)
 
 	if err := (&controller.ImageWarmerReconciler{
 		Client: manager.GetClient(),
@@ -354,7 +355,6 @@ func registerKubeReconcilersOrDie(
 		Scheme:           manager.GetScheme(),
 		ConsoleClient:    extConsoleClient,
 		ConsoleURL:       consoleURL,
-		DeployToken:      deployToken,
 		CacheSyncTimeout: args.PollInterval() * 3,
 	}).SetupWithManager(manager); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "AgentRun")
@@ -372,7 +372,6 @@ func registerKubeReconcilersOrDie(
 		Scheme:        manager.GetScheme(),
 		ConsoleClient: extConsoleClient,
 		ConsoleURL:    consoleURL,
-		DeployToken:   deployToken,
 	}).SetupWithManager(manager); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "SentinelRunJob")
 	}

@@ -150,7 +150,7 @@ var _ = Describe("Observer Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsObserverExists", mock.Anything, mock.Anything).Return(false, nil).Times(2)
 			fakeConsoleClient.On("UpsertObserver", mock.Anything, mock.Anything).Return(test.returnCreateObserver, nil)
 			reconciler := &controller.ObserverReconciler{
@@ -217,7 +217,7 @@ var _ = Describe("Observer Controller", Ordered, func() {
 			})).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsObserverExists", mock.Anything, mock.Anything).Return(true, nil).Times(2)
 			fakeConsoleClient.On("UpsertObserver", mock.Anything, mock.Anything).Return(test.returnCreateObserver, nil)
 			reconciler := &controller.ObserverReconciler{

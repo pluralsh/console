@@ -2,7 +2,7 @@ import { DevboxPullRequestFragment, PrStatus } from 'generated/graphql'
 import { describe, expect, it } from 'vitest'
 import {
   openPullRequests,
-  openPullRequestsByThread,
+  pullRequestsByThread,
   pullRequestsStatus,
 } from './devboxPullRequests'
 
@@ -41,10 +41,10 @@ describe('open pull requests', () => {
     expect(pullRequestsStatus([])).toBeUndefined()
   })
 
-  it('groups open ones by the thread that opened them', () => {
-    const byThread = openPullRequestsByThread(prs)
-    expect(byThread.get('t1')?.map((p) => p.id)).toEqual(['1', '3'])
-    expect(byThread.has('t2')).toBe(false)
-    expect(byThread.size).toBe(1)
+  it('groups every pull request by the thread that opened it', () => {
+    const byThread = pullRequestsByThread(prs)
+    expect(byThread.get('t1')?.map((p) => p.id)).toEqual(['1', '2', '3'])
+    expect(byThread.get('t2')?.map((p) => p.id)).toEqual(['4'])
+    expect(byThread.size).toBe(2)
   })
 })

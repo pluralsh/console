@@ -130,6 +130,40 @@ export function xAxisOverhang(labelChars: number) {
   return Math.max(Math.ceil((labelChars * AXIS_CHAR_PX) / 2) + 4, 16)
 }
 
+/**
+ * The y values of a series that show inside a time window: its samples in the
+ * window, plus where each line between samples crosses a window edge. Without
+ * the crossings, a window between two samples would see no values at all.
+ */
+export function* windowedValues(
+  data: { x: Date; y: number }[],
+  window: { start: Date; end: Date }
+) {
+  const start = window.start.getTime()
+  const end = window.end.getTime()
+  const crossing = (
+    a: { x: Date; y: number },
+    b: { x: Date; y: number },
+    at: number
+  ) => {
+    const x0 = a.x.getTime()
+    const x1 = b.x.getTime()
+    return a.y + ((b.y - a.y) * (at - x0)) / (x1 - x0)
+  }
+  for (let i = 0; i < data.length; i++) {
+    const point = data[i]
+    const t = point.x.getTime()
+    if (t >= start && t <= end) yield point.y
+    const next = data[i + 1]
+    if (!next) continue
+    const nt = next.x.getTime()
+    if (nt === t) continue
+    for (const edge of [start, end])
+      if ((t < edge && nt > edge) || (t > edge && nt < edge))
+        yield crossing(point, next, edge)
+  }
+}
+
 export function seriesExtent(values: Iterable<unknown>) {
   let min = Infinity
   let max = -Infinity

@@ -4,9 +4,10 @@ import { CaptionP } from 'components/utils/typography/Text'
 import {
   DevboxAgentType,
   DevboxInstanceFragment,
+  DevboxInstanceStatus,
   DevboxProbeStatus,
 } from 'generated/graphql'
-import { useState, useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
 import {
   autonomyChoices,
@@ -19,9 +20,11 @@ import {
   DevboxModelLabel,
   DevboxModelProviderIcon,
 } from './DevboxChips'
-import { DevboxComposer } from './DevboxComposer'
-import { DevboxCloneProgress } from './DevboxCloneProgress'
+import { DevboxComposer, persistComposerDraft } from './DevboxComposer'
+import { DevboxLaunching } from './DevboxLaunchCard'
+import { launchStage } from './devboxLaunch'
 import {
+  DevboxHydrationProgress,
   hydrationProgress,
   isInstanceLive,
   isInstanceTerminal,
@@ -46,11 +49,14 @@ export function DevboxNewSession({
   instance,
   onStarted,
   onAgentChange,
+  simulateSend,
 }: {
   instance: DevboxInstanceFragment
   onStarted: (threadId: string) => void
   /** the agent picked for the new session, so the header can show that agent's plan and switches */
   onAgentChange?: (agent: Nullable<DevboxAgentType>) => void
+  // dev preview only: takes the prompt instead of starting a real session
+  simulateSend?: (text: string) => void
 }) {
   const box = instance.devbox
   const agents = agentsOf(box)
@@ -88,9 +94,84 @@ export function DevboxNewSession({
   const live = isInstanceLive(instance.status)
   const terminal = isInstanceTerminal(instance.status)
   const hydrating = live ? hydrationProgress(instance.idleState) : null
+  // a suspended box is waiting to be resumed, not launching
+  const starting =
+    instance.status === DevboxInstanceStatus.Pending ||
+    instance.status === DevboxInstanceStatus.Provisioning ||
+    (live && !!hydrating)
+  const [sawLaunch, setSawLaunch] = useState(starting)
+  if (starting && !sawLaunch) setSawLaunch(true)
+  const settled = useWorkspaceSettled(instance, live, hydrating)
+  // a box this page watched start keeps launching until its repositories are
+  // confirmed in place, as Running arrives before the first setup report
+  const launching = starting || (sawLaunch && live && !settled)
+  const justLaunched = sawLaunch && live && !launching
+  const ready = live && !hydrating && !launching
+  const name = instance.name ?? instance.devbox?.name ?? 'your devbox'
   const { listFiles, searchFiles } = useDevboxWorkspaceApi(
-    live ? instance.id : null
+    live && !simulateSend ? instance.id : null
   )
+
+  const send = (text: string, files: File[]) =>
+    simulateSend
+      ? (simulateSend(text), true)
+      : agent
+        ? start({
+            agent,
+            model,
+            configOptions: autonomyOption
+              ? { [autonomyOption.configId]: autonomy }
+              : {},
+            text,
+            files,
+          }).then(
+            (id) => {
+              if (id) onStarted(id)
+              return !!id
+            },
+            () => false
+          )
+        : false
+
+  // a first prompt sent while the box launches, started once it's ready
+  const [queued, setQueued] = useState<Nullable<QueuedPrompt>>(null)
+  // remounting the composer is how a cancelled prompt goes back into it
+  const [composerKey, setComposerKey] = useState(0)
+  const draftKey = `new:${instance.id}`
+  // puts a prompt back in the composer, so no instructions are lost
+  const restoreToComposer = (prompt: QueuedPrompt) => {
+    persistComposerDraft(draftKey, prompt)
+    setComposerKey((k) => k + 1)
+  }
+  const cancelQueued = () => {
+    if (queued) restoreToComposer(queued)
+    setQueued(null)
+  }
+  // once the box is ready the queued prompt is on its way and can't be called
+  // back, so Cancel goes and the composer stays locked until it lands
+  const sendingQueued = !!queued && ready
+  const sendingRef = useRef(false)
+  // the latest picks, so the queued prompt runs with the agent shown now
+  const sendRef = useRef(send)
+  useEffect(() => {
+    sendRef.current = send
+  })
+  const restoreRef = useRef(restoreToComposer)
+  useEffect(() => {
+    restoreRef.current = restoreToComposer
+  })
+  useEffect(() => {
+    if (!ready || !queued || sendingRef.current) return
+    sendingRef.current = true
+    void Promise.resolve(sendRef.current(queued.text, queued.files)).then(
+      (ok) => {
+        sendingRef.current = false
+        // a failed send keeps the prompt, back in the composer to retry
+        if (!ok) restoreRef.current(queued)
+        setQueued(null)
+      }
+    )
+  }, [ready, queued])
 
   return (
     <CenterSC>
@@ -101,45 +182,43 @@ export function DevboxNewSession({
         </CaptionP>
       ) : (
         <>
-          {hydrating && <DevboxCloneProgress progress={hydrating} />}
+          {(launching || justLaunched) && (
+            <DevboxLaunching
+              name={name}
+              stage={launchStage(instance.status, hydrating)}
+              ready={!launching}
+              readyHint={`Give ${agentLabel(agent)} its first task below`}
+              queued={queued && queuedSummary(queued)}
+              queuedLabel={
+                sendingQueued ? 'Starting the session' : 'Starts when ready'
+              }
+              onCancelQueued={sendingQueued ? undefined : cancelQueued}
+            />
+          )}
           <DevboxComposer
-            draftKey={`new:${instance.id}`}
+            key={composerKey}
+            draftKey={draftKey}
             insertsFor={instance.id}
             commands={agentEntry?.commands}
             listFiles={listFiles}
             searchFiles={searchFiles}
             autoFocus
-            disabled={!live || !agent || !!hydrating}
+            disabled={!agent || !!queued || (!ready && !launching)}
             placeholder={
-              hydrating
-                ? hydrating.step === 'worktrees'
-                  ? 'Waiting for the worktrees to be set up'
-                  : hydrating.step === 'reading'
-                    ? 'Waiting for the repositories to be read'
-                    : 'Waiting for the repositories to finish cloning'
-                : live
-                  ? `Tell ${agentLabel(agent)} what to do, / for commands or @ for files`
-                  : 'You can start a session once the instance is running'
+              queued
+                ? `Your first task starts when ${name} is ready`
+                : launching
+                  ? `Give ${agentLabel(agent)} a first task now; it starts when ${name} is ready`
+                  : live
+                    ? `Tell ${agentLabel(agent)} what to do, / for commands or @ for files`
+                    : 'You can start a session once the instance is running'
             }
-            onSubmit={(text, files) =>
-              agent
-                ? start({
-                    agent,
-                    model,
-                    configOptions: autonomyOption
-                      ? { [autonomyOption.configId]: autonomy }
-                      : {},
-                    text,
-                    files,
-                  }).then(
-                    (id) => {
-                      if (id) onStarted(id)
-                      return !!id
-                    },
-                    () => false
-                  )
-                : false
-            }
+            onSubmit={(text, files) => {
+              if (ready) return send(text, files)
+              if (!text.trim() && !files.length) return false
+              setQueued({ text, files })
+              return true
+            }}
             toolbar={
               <>
                 {!!agents.length && (
@@ -207,14 +286,52 @@ export function DevboxNewSession({
           />
         </>
       )}
-      {!live && !terminal && (
-        <CaptionP $color="text-xlight">
-          {instance.devbox?.name ?? 'The devbox'} is starting up…
-        </CaptionP>
-      )}
     </CenterSC>
   )
 }
+
+type QueuedPrompt = { text: string; files: File[] }
+
+// what a queued prompt shows on the launch card; attachments count, as a
+// prompt can be files alone
+function queuedSummary({ text, files }: QueuedPrompt) {
+  const attached = files.length
+    ? `${files.length} attachment${files.length === 1 ? '' : 's'}`
+    : ''
+  return [text.trim(), attached].filter(Boolean).join(' · ')
+}
+
+// how long a box that came up waits for its repositories to be confirmed
+// before the page stops waiting, so a missed report can't hang the launch
+const SETTLE_TIMEOUT = 45_000
+
+// whether a box that came up has its requested repositories in place: it ran
+// its first-boot setup (seen in progress), or the repositories are checked
+// out, as with a snapshot restore. The box doesn't report setup finishing, so
+// this is the closest confirmation the page gets.
+function useWorkspaceSettled(
+  instance: Pick<DevboxInstanceFragment, 'repositories' | 'checkouts'>,
+  live: boolean,
+  hydrating: Nullable<DevboxHydrationProgress>
+) {
+  const requested = (instance.repositories ?? []).filter(Boolean).length
+  const checkedOut = (instance.checkouts ?? []).filter(Boolean).length
+  const [sawSetup, setSawSetup] = useState(!!hydrating)
+  if (hydrating && !sawSetup) setSawSetup(true)
+  const confirmed = !requested || sawSetup || checkedOut >= requested
+  const [gaveUp, setGaveUp] = useState(false)
+
+  useEffect(() => {
+    if (!live || hydrating || confirmed) return
+    const timer = setTimeout(() => setGaveUp(true), SETTLE_TIMEOUT)
+    return () => clearTimeout(timer)
+  }, [live, hydrating, confirmed])
+
+  return live && !hydrating && (confirmed || gaveUp)
+}
+
+// between the launch form's column and the old composer width
+export const NEW_SESSION_MAX_WIDTH = 640
 
 const unavailable = (status: Nullable<DevboxProbeStatus>) =>
   status === DevboxProbeStatus.Missing
@@ -225,7 +342,7 @@ const CenterSC = styled.div(({ theme }) => ({
   justifyContent: 'center',
   gap: theme.spacing.medium,
   width: '100%',
-  maxWidth: 760,
+  maxWidth: NEW_SESSION_MAX_WIDTH,
   height: '100%',
   margin: '0 auto',
 }))

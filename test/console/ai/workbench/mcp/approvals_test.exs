@@ -130,6 +130,24 @@ defmodule Console.AI.Workbench.MCP.ApprovalsTest do
     end
   end
 
+  describe "background handoff" do
+    test "an approval deleted before its outcome is handed to the thread is just skipped" do
+      thread = owned_thread()
+      approval = approval(thread.instance.workbench, session_id: thread.id, instance_id: thread.instance_id, user: thread.user)
+      reject(Control.Test, :send_prompt, 5)
+
+      log = ExUnit.CaptureLog.capture_log(fn ->
+        {:ok, _} = Approvals.deny(approval.id, admin_user())
+        # the handoff waits a moment for an inline call to take the outcome, so the approval can go first
+        Console.Repo.delete!(reload(approval))
+        Console.TestHelpers.drain_background_tasks(self())
+      end)
+
+      refute log =~ "terminating"
+      refute log =~ "NoResultsError"
+    end
+  end
+
   describe "thread delivery" do
     test "an expired approval isn't sent to its thread" do
       thread = owned_thread()

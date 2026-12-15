@@ -1,14 +1,23 @@
-import { Chip, Flex, SubTab, Table, TabList } from '@pluralsh/design-system'
-import { useDebounce } from '@react-hooks-library/core'
-import { POLL_INTERVAL } from 'components/cd/ContinuousDeployment.tsx'
 import {
-  PageToolbarPortal,
-  ToolbarSearchInput,
-} from 'components/layout/PageToolbar'
+  Chip,
+  Flex,
+  SubTab,
+  Table,
+  TabList,
+  useSetBreadcrumbs,
+} from '@pluralsh/design-system'
+import { useDebounce } from '@react-hooks-library/core'
+import {
+  CD_BASE_CRUMBS,
+  POLL_INTERVAL,
+  useSetPageHeaderContent,
+} from 'components/cd/ContinuousDeployment.tsx'
+import { ToolbarSearchInput } from 'components/layout/PageToolbar'
 import { StackedText } from 'components/utils/table/StackedText.tsx'
 import { capitalize } from 'lodash'
 import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { SENTINELS_ABS_PATH } from 'routes/cdRoutesConsts'
 import { isNonNullable } from 'utils/isNonNullable.ts'
 import {
   SentinelFragment,
@@ -23,6 +32,11 @@ import { useFetchPaginatedData } from '../../utils/table/useFetchPaginatedData.t
 import { sentinelsCols } from './SentinelsTableCols.tsx'
 
 type StatusFilterKey = 'All' | SentinelRunStatus
+
+export const getSentinelsBreadcrumbs = () => [
+  ...CD_BASE_CRUMBS,
+  { label: 'sentinels', url: SENTINELS_ABS_PATH },
+]
 
 export function Sentinels() {
   const tabStateRef = useRef<any>(null)
@@ -56,6 +70,15 @@ export function Sentinels() {
     sentinelStatistics?.filter(isNonNullable) ?? []
   )
 
+  useSetBreadcrumbs(getSentinelsBreadcrumbs())
+  useSetPageHeaderContent(
+    <ToolbarSearchInput
+      placeholder="Search by sentinel name"
+      value={filterString}
+      onChange={setFilterString}
+    />
+  )
+
   if (error) return <GqlError error={error} />
 
   return (
@@ -64,13 +87,6 @@ export function Sentinels() {
       gap="medium"
       overflow="hidden"
     >
-      <PageToolbarPortal>
-        <ToolbarSearchInput
-          placeholder="Search by sentinel name"
-          value={filterString}
-          onChange={setFilterString}
-        />
-      </PageToolbarPortal>
       <StackedText
         first="Registered sentinels"
         firstPartialType="body2Bold"

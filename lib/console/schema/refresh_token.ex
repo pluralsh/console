@@ -1,9 +1,12 @@
 defmodule Console.Schema.RefreshToken do
   use Console.Schema.Base
-  alias Console.Schema.User
+  alias Console.Schema.{User, TokenHash}
 
   schema "refresh_tokens" do
+    # stored as `sha256:{digest}`, older rows may still hold the plaintext token
     field :token, :string
+    # only set on a freshly created token, it is never persisted
+    field :plain_token, :string, virtual: true
     field :expires_at, :utc_datetime_usec
 
     belongs_to :user, User
@@ -27,6 +30,8 @@ defmodule Console.Schema.RefreshToken do
     |> put_new_change(:expires_at, &replacement_expiry/0)
   end
 
+  def by_token(query \\ __MODULE__, token), do: TokenHash.by_token(query, token)
+
   def for_user(query \\ __MODULE__, user_id) do
     from(rt in query, where: rt.user_id == ^user_id)
   end
@@ -36,7 +41,7 @@ defmodule Console.Schema.RefreshToken do
   def changeset(model, attrs \\ %{}) do
     model
     |> cast(attrs, @valid)
-    |> put_new_change(:token, fn -> Console.rand_alphanum(32) end)
+    |> TokenHash.put_token(:token, :plain_token, fn -> Console.rand_alphanum(32) end)
     |> foreign_key_constraint(:user_id)
     |> validate_required(~w(token user_id)a)
   end

@@ -44,7 +44,12 @@ defmodule ConsoleWeb.ChannelCase do
 
   setup tags do
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Console.Repo, shared: not tags[:async])
-    on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
+    test = self()
+
+    on_exit(fn ->
+      Console.TestHelpers.drain_background_tasks(test)
+      Ecto.Adapters.SQL.Sandbox.stop_owner(pid)
+    end)
     :ok
   end
 end

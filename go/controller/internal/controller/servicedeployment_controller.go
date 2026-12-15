@@ -95,7 +95,13 @@ func (r *ServiceDeploymentReconciler) Process(ctx context.Context, req ctrl.Requ
 	utils.MarkCondition(service.SetCondition, v1alpha1.ReadyConditionType, v1.ConditionFalse, v1alpha1.ReadyConditionReason, "")
 
 	// Switch to namespace credentials if configured. This has to be done before sending any request to the console.
-	nc, err := r.ConsoleClient.UseCredentials(req.Namespace, r.CredentialsCache)
+	scopedClient, nc, err := r.ConsoleClient.ForNamespace(req.Namespace, r.CredentialsCache)
+	if err == nil {
+		// this reconcile's client, never the one its workers share
+		scopedReconciler := *r
+		scopedReconciler.ConsoleClient = scopedClient
+		r = &scopedReconciler
+	}
 	credentials.SyncCredentialsInfo(service, service.SetCondition, nc, err)
 	if err != nil {
 		logger.Error(err, "failed to use namespace credentials", "namespaceCredentials", nc, "namespacedName", req.NamespacedName)
@@ -427,7 +433,7 @@ func (r *ServiceDeploymentReconciler) getHelmAttr(ctx context.Context, service *
 	}
 
 	if service.Spec.Helm.ValuesFrom != nil || service.Spec.Helm.Values != nil {
-		values, err := r.MergeHelmValues(ctx, service.Spec.Helm.ValuesFrom, service.Spec.Helm.Values)
+		values, err := r.MergeHelmValues(ctx, service.Namespace, service.Spec.Helm.ValuesFrom, service.Spec.Helm.Values)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -514,8 +520,13 @@ func (r *ServiceDeploymentReconciler) svcConfiguration(ctx context.Context, serv
 	configuration := make([]*console.ConfigAttributes, 0)
 	hasConfig := false
 	if service.Spec.ConfigurationRef != nil {
+		namespace, err := utils.ResolveSecretNamespace(service.Spec.ConfigurationRef, service.Namespace, "spec.configurationRef")
+		if err != nil {
+			return nil, false, err
+		}
+
 		secret := &corev1.Secret{}
-		if err := r.Get(ctx, types.NamespacedName{Name: service.Spec.ConfigurationRef.Name, Namespace: service.Spec.ConfigurationRef.Namespace}, secret); err != nil {
+		if err := r.Get(ctx, types.NamespacedName{Name: service.Spec.ConfigurationRef.Name, Namespace: namespace}, secret); err != nil {
 			return nil, false, fmt.Errorf("error while getting configuration secret: %s", err.Error())
 		}
 
@@ -548,12 +559,12 @@ func (r *ServiceDeploymentReconciler) getStackID(ctx context.Context, obj corev1
 	return stack.Status.ID, nil
 }
 
-func (r *ServiceDeploymentReconciler) MergeHelmValues(ctx context.Context, secretRef *corev1.SecretReference, values *runtime.RawExtension) (*string, error) {
+func (r *ServiceDeploymentReconciler) MergeHelmValues(ctx context.Context, namespace string, secretRef *corev1.SecretReference, values *runtime.RawExtension) (*string, error) {
 	valuesFromMap := map[string]interface{}{}
 	valuesMap := map[string]interface{}{}
 
 	if secretRef != nil {
-		valuesFromSecret, err := utils.GetSecret(ctx, r.Client, secretRef)
+		valuesFromSecret, err := utils.GetSecretFrom(ctx, r.Client, secretRef, namespace, "spec.helm.valuesFrom")
 		if err != nil {
 			return nil, err
 		}
@@ -587,7 +598,7 @@ func (r *ServiceDeploymentReconciler) addOwnerReferences(ctx context.Context, se
 	}
 
 	if service.Spec.Helm != nil && service.Spec.Helm.ValuesFrom != nil {
-		valuesSecret, err := utils.GetSecret(ctx, r.Client, service.Spec.Helm.ValuesFrom)
+		valuesSecret, err := utils.GetSecretFrom(ctx, r.Client, service.Spec.Helm.ValuesFrom, service.Namespace, "spec.helm.valuesFrom")
 		if err != nil {
 			return err
 		}
@@ -617,7 +628,7 @@ func (r *ServiceDeploymentReconciler) addConfigurationSecretRefs(ctx context.Con
 		return nil
 	}
 
-	configurationSecret, err := utils.GetSecret(ctx, r.Client, service.Spec.ConfigurationRef)
+	configurationSecret, err := utils.GetSecretFrom(ctx, r.Client, service.Spec.ConfigurationRef, service.Namespace, "spec.configurationRef")
 	if err != nil {
 		return err
 	}

@@ -265,7 +265,10 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
     do: Threads.rename_thread(id, title, user)
 
   def prompt_devbox_thread(%{id: id} = args, %{context: %{current_user: user}}),
-    do: Threads.send_prompt(id, prompt(args), user, args[:attachments])
+    do: Threads.send_prompt(id, prompt(args), user, args[:attachments], prompt_opts(args))
+
+  defp prompt_opts(%{prompt_id: id}) when is_binary(id) and id != "", do: [prompt_id: id]
+  defp prompt_opts(_), do: []
 
   defp prompt(%{content: [_ | _] = blocks}), do: blocks
   defp prompt(%{prompt: text}) when is_binary(text), do: text
@@ -354,6 +357,9 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
 
   def devbox_files(%{instance_id: id} = args, %{context: %{current_user: user}}),
     do: Workspace.list_files(id, args[:path], args, user)
+
+  def devbox_plan_documents(%{instance_id: id} = args, %{context: %{current_user: user}}),
+    do: Workspace.list_plans(id, args[:thread_id], user)
 
   def devbox_file(%{instance_id: id, path: path}, %{context: %{current_user: user}}) do
     with {:ok, file} <- Workspace.read_file(id, path, user),

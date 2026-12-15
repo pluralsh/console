@@ -16,7 +16,8 @@ defmodule Console.Services.Users do
     Persona,
     RefreshToken,
     ChatSequence,
-    PolicyBinding
+    PolicyBinding,
+    TokenHash
   }
   alias Console.Repo
 
@@ -44,14 +45,23 @@ defmodule Console.Services.Users do
   def get_persona(id), do: Repo.get(Persona, id)
 
   @spec get_refresh_token(binary) :: RefreshToken.t | nil
-  def get_refresh_token(token), do: Repo.get_by(RefreshToken, token: token)
+  def get_refresh_token(token) when is_binary(token), do: Repo.one(RefreshToken.by_token(token))
+  def get_refresh_token(_), do: nil
 
   @decorate cacheable(cache: @cache_adapter, key: :console_bot, opts: [ttl: @ttl])
-  def console(), do: Repo.get_by(User, email: "console@plural.sh")
+  @console_email "console@plural.sh"
 
-  def get_by_token(token) do
-    Console.Cache.fetch_or_store(Console.Cache, {:access, token}, fn ->
-      Repo.get_by(AccessToken, token: token)
+  @doc "The console's own user, which it reaches clusters as through KAS"
+  def console(), do: Repo.get_by(User, email: @console_email)
+
+  @spec console_email() :: binary
+  def console_email(), do: @console_email
+
+  # caches are keyed by the token's hash, so they never hold a usable credential and can be evicted given only a
+  # stored row (which holds the hash, or for legacy rows the plaintext)
+  def get_by_token(token) when is_binary(token) do
+    Console.Cache.fetch_or_store(Console.Cache, {:access, TokenHash.cache_key(token)}, fn ->
+      Repo.one(AccessToken.by_token(token))
       |> Repo.preload([:user])
       |> case do
         %AccessToken{user: %User{} = user, scopes: scopes} = token -> %{user | token: token, scopes: scopes}
@@ -59,10 +69,11 @@ defmodule Console.Services.Users do
       end
     end, ttl: @ttl, negative_ttl: :timer.minutes(1))
   end
+  def get_by_token(_), do: nil
 
-  def get_by_bootstrap_token(token) do
-    Console.Cache.fetch_or_store(Console.Cache, {:bootstrap, token}, fn ->
-      Repo.get_by(BootstrapToken, token: token)
+  def get_by_bootstrap_token(token) when is_binary(token) do
+    Console.Cache.fetch_or_store(Console.Cache, {:bootstrap, TokenHash.cache_key(token)}, fn ->
+      Repo.one(BootstrapToken.by_token(token))
       |> Repo.preload([:user])
       |> case do
         %BootstrapToken{user: %User{} = user} = token -> %{user | bootstrap: token}
@@ -70,6 +81,7 @@ defmodule Console.Services.Users do
       end
     end, ttl: @ttl, negative_ttl: :timer.minutes(1))
   end
+  def get_by_bootstrap_token(_), do: nil
 
   def get_user_by_email(email), do: Repo.get_by(User, email: email)
 
@@ -211,22 +223,12 @@ defmodule Console.Services.Users do
 
   def bootstrap_user_impl(%{"email" => email} = attrs) when is_binary(email) do
     email = sanitize_email(email)
-    attrs = token_attrs(attrs)
-            |> clean_profile()
-            |> Map.put("email", email)
 
-    groups = group_attrs(attrs)
-
-    start_transaction()
-    |> add_operation(:user, fn _ ->
-      case get_user_by_email(email) do
-        %User{} = u -> User.changeset(u, attrs) |> Repo.update()
-        _ -> create_user(attrs)
-      end
-    end)
-    |> hydrate_groups(groups)
-    |> add_refresh_token()
-    |> execute(extract: :hydrated)
+    # an identity provider vouching for the console's own user, or a lookalike of it, doesn't sign anyone in as it
+    case String.downcase(email) do
+      @console_email -> {:error, "the console's own user can't sign in"}
+      _ -> do_bootstrap_user(email, attrs)
+    end
   end
 
   def bootstrap_user_impl(%{"emails" => [email | _]} = attrs) do
@@ -245,6 +247,25 @@ defmodule Console.Services.Users do
   end
 
   def bootstrap_user_impl(_), do: {:error, "Failed to bootstrap user, email and sub claims are required in OIDC id token"}
+
+  defp do_bootstrap_user(email, attrs) do
+    attrs = token_attrs(attrs)
+            |> clean_profile()
+            |> Map.put("email", email)
+
+    groups = group_attrs(attrs)
+
+    start_transaction()
+    |> add_operation(:user, fn _ ->
+      case get_user_by_email(email) do
+        %User{} = u -> User.changeset(u, attrs) |> Repo.update()
+        _ -> create_user(attrs)
+      end
+    end)
+    |> hydrate_groups(groups)
+    |> add_refresh_token()
+    |> execute(extract: :hydrated)
+  end
 
   defp to_email(sub) do
     sub
@@ -350,6 +371,68 @@ defmodule Console.Services.Users do
   end
 
   @spec create_access_token(map, User.t) :: token_resp
+  @doc """
+  Creates an access token on behalf of an api caller, refused when static tokens are prohibited, or when unscoped ones are
+  and it has no scopes (see the security deployment settings).  Tokens the console mints for itself go through
+  `create_access_token/2` directly.
+  """
+  @spec create_api_access_token(map, User.t) :: token_resp
+  def create_api_access_token(args, %User{} = user) do
+    with :ok <- not_the_console(user),
+         :ok <- static_tokens_allowed(),
+         :ok <- unscoped_token_allowed(args),
+      do: create_access_token(args, user)
+  end
+
+  # the console's own user is only ever the console, reaching clusters with jwts it mints for itself (see
+  # Console.Guardian.internal_claim/0), never something anyone holds a credential for
+  defp not_the_console(%User{email: @console_email}), do: {:error, "access tokens can't be created for the console's own user"}
+  defp not_the_console(_), do: :ok
+
+  @doc "Errors when the security deployment settings prohibit api callers from creating static access tokens"
+  @spec static_tokens_allowed() :: :ok | error
+  def static_tokens_allowed() do
+    case Console.Deployments.Settings.fetch() do
+      %{security: %{prohibit_static_tokens: true}} -> {:error, "static access tokens are prohibited, use a federated credential instead"}
+      _ -> :ok
+    end
+  end
+
+  @doc "Errors when the token requested has no scopes and the security deployment settings prohibit unscoped tokens"
+  @spec unscoped_token_allowed(map) :: :ok | error
+  def unscoped_token_allowed(args) do
+    case {Enum.filter(args[:scopes] || [], &is_map/1), Console.Deployments.Settings.fetch()} do
+      {[_ | _], _} -> :ok
+      {_, %{security: %{prohibit_unscoped_tokens: true}}} -> {:error, "access tokens must have scopes, unscoped tokens are prohibited"}
+      _ -> :ok
+    end
+  end
+
+  @doc """
+  Deletes every access token of the user the management cluster's controller acts as (console@plural.sh unless it
+  impersonates another), the static credential it used before federation.  Admins only.
+  """
+  @spec remove_root_credentials(User.t) :: {:ok, integer} | error
+  def remove_root_credentials(%User{roles: %{admin: true}}) do
+    case get_user_by_email(Console.Federation.Mgmt.user_email()) do
+      %User{id: id} -> wipe_tokens(AccessToken.for_user(id))
+      nil -> {:ok, 0}
+    end
+  end
+  def remove_root_credentials(_), do: {:error, "forbidden"}
+
+  @doc "Deletes every access token in the console.  Admins only."
+  @spec wipe_access_tokens(User.t) :: {:ok, integer} | error
+  def wipe_access_tokens(%User{roles: %{admin: true}}), do: wipe_tokens(AccessToken)
+  def wipe_access_tokens(_), do: {:error, "forbidden"}
+
+  # tokens are cached by hash, so each is evicted as well as deleted, or it would keep working until its entry expired
+  defp wipe_tokens(query) do
+    {count, stored} = Repo.delete_all(AccessToken.select_token(query))
+    Enum.each(stored, &Console.Cache.delete({:access, TokenHash.stored_cache_key(&1)}))
+    {:ok, count}
+  end
+
   def create_access_token(args \\ %{}, %User{id: id} = user) do
     %AccessToken{user_id: id}
     |> AccessToken.changeset(args, user)
@@ -375,33 +458,39 @@ defmodule Console.Services.Users do
         _ -> {:ok, []}
       end
     end)
-    |> add_operation(:token, fn %{sa: sa} -> create_access_token(args, sa) end)
+    |> add_operation(:token, fn %{sa: sa} -> create_api_access_token(args, sa) end)
     |> execute(extract: :token)
   end
 
   @spec delete_access_token(binary, User.t) :: token_resp
-  @decorate cache_evict(cache: Console.Cache, keys: [{:access, token}])
-  def delete_access_token(token, %User{id: id}) do
-    case Repo.get_by!(AccessToken, token: token) do
-      %AccessToken{user_id: ^id} = token -> Repo.delete(token)
-      _ -> {:error, "not found"}
-    end
+  def delete_access_token(token, %User{} = user) when is_binary(token) do
+    AccessToken.by_token(token)
+    |> Repo.one!()
+    |> delete_owned_token(user)
   end
 
   @spec delete_access_token_by_id(binary, User.t) :: token_resp
   def delete_access_token_by_id(id, user) do
     case Repo.get(AccessToken, id) do
-      %AccessToken{token: token} -> delete_access_token(token, user)
+      %AccessToken{} = token -> delete_owned_token(token, user)
       _ -> {:error, "not found"}
     end
   end
+
+  defp delete_owned_token(%AccessToken{user_id: id, token: stored} = token, %User{id: id}) do
+    with {:ok, _} = res <- Repo.delete(token) do
+      Console.Cache.delete({:access, TokenHash.stored_cache_key(stored)})
+      res
+    end
+  end
+  defp delete_owned_token(_, _), do: {:error, "not found"}
 
   @doc """
   Introspects an access token and returns the token back if it is valid
   """
   @spec introspect_access_token(binary, User.t) :: token_resp
   def introspect_access_token(token, %User{id: id} = user) do
-    Repo.get_by(AccessToken, token: token)
+    Repo.one(AccessToken.by_token(token))
     |> Repo.preload([:user])
     |> case do
       %AccessToken{user: %User{id: ^id}} = token -> {:ok, token}
@@ -714,6 +803,8 @@ defmodule Console.Services.Users do
   defp read_timestamp(:build), do: :build_timestamp
   defp read_timestamp(_), do: :read_timestamp
 
+  # the console's own user never signs in, whatever password it was ever given
+  defp validate_password(%User{email: @console_email}, _), do: {:error, :invalid_password}
   defp validate_password(%User{deleted_at: nil} = user, pwd) do
     case Argon2.verify_pass(pwd, user.password_hash) do
       true -> {:ok, user}

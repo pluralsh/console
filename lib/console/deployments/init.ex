@@ -6,10 +6,8 @@ defmodule Console.Deployments.Init do
   alias Console.Services.Users
   alias Console.Schema.{AccessToken, Cluster, DeploymentSettings, Group, Service, User, Workbench, WorkbenchTool}
   alias Console.Utils.Yaml
-  alias Kube.Utils
   alias Console.Deployments.{Clusters, Git, Settings, Services, Workbenches}
 
-  @secret_name "console-auth-token"
   @controller_service "console-controller"
   @token_pod_annotation "plural.sh/console-token-id"
   @context_name "plrl/cloud/observability"
@@ -66,7 +64,6 @@ defmodule Console.Deployments.Init do
       %{provider: provider} -> {:ok, provider}
     end)
     |> add_operation(:context, fn _ -> maybe_setup_context(bot) end)
-    |> add_operation(:secret, fn _ -> ensure_secret(Console.cloud?()) end)
     |> execute()
   end
 
@@ -80,34 +77,6 @@ defmodule Console.Deployments.Init do
   end
   def setup_groups(_), do: {:ok, %{}}
 
-
-  def ensure_secret(ignore \\ false)
-  def ensure_secret(true), do: {:ok, %{}}
-  def ensure_secret(_) do
-    case Utils.get_secret(namespace(), @secret_name) do
-      {:ok, _} = res -> res
-      _ -> create_auth_secret()
-    end
-  end
-
-  def auth_token() do
-    with {:ok, %{data: %{"access-token" => token}}} <- Utils.get_secret(namespace(), @secret_name),
-      do: Base.decode64(token)
-  end
-
-  defp create_auth_secret() do
-    console = Users.get_bot!("console")
-    start_transaction()
-    |> add_operation(:token, fn _ ->
-      Users.create_access_token(console)
-    end)
-    |> add_operation(:secret, fn %{token: %AccessToken{token: token}} ->
-      Utils.create_secret(namespace(), @secret_name, %{"access-token" => token})
-    end)
-    |> execute(extract: :secret)
-  end
-
-  defp namespace(), do: System.get_env("NAMESPACE") || "console"
 
   defp maybe_ai(attrs) do
     case {Console.cloud?(), Console.conf(:provider)} do
@@ -505,7 +474,7 @@ defmodule Console.Deployments.Init do
          {:values, {:ok, %{"tokenSecretRef" => %{"token" => _}} = values}} <- {:values, controller_values(svc)} do
       start_transaction()
       |> add_operation(:token, fn _ -> Users.create_access_token(bot) end)
-      |> add_operation(:service, fn %{token: %AccessToken{id: id, token: token}} ->
+      |> add_operation(:service, fn %{token: %AccessToken{id: id, plain_token: token}} ->
         with {:ok, encoded} <- encode_controller_values(svc, rotated_values(values, id, token)),
           do: Services.update_service(%{helm: %{values: encoded}}, svc)
       end)
@@ -530,8 +499,12 @@ defmodule Console.Deployments.Init do
     end
   end
 
-  defp controller_values(%Service{helm: %{values: values}}) when is_binary(values) and values != "",
-    do: Yaml.decode(values)
+  defp controller_values(%Service{helm: %Service.Helm{} = helm}) do
+    case Service.Helm.values(helm) do
+      values when is_binary(values) and values != "" -> Yaml.decode(values)
+      _ -> {:ok, %{}}
+    end
+  end
   defp controller_values(_), do: {:ok, %{}}
 
   defp rotated_values(values, token_id, token) do
@@ -548,8 +521,8 @@ defmodule Console.Deployments.Init do
   end
 
   # written back the way it was stored: JSON stays JSON, anything else becomes YAML
-  defp encode_controller_values(%Service{helm: %{values: original}}, values) do
-    case Jason.decode(original) do
+  defp encode_controller_values(%Service{helm: %Service.Helm{} = helm}, values) do
+    case Jason.decode(Service.Helm.values(helm)) do
       {:ok, _} -> Jason.encode(values)
       _ -> Yaml.format(values)
     end

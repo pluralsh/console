@@ -40,11 +40,14 @@ import {
 } from './devboxLastInstance'
 import { DevboxInstanceView } from './DevboxInstanceView'
 import { DevboxNewInstance } from './DevboxNewInstance'
+import { extractPlans } from './devboxPlans'
+import { publishDevboxPlans } from './devboxPlansStore'
+import { selectOrderedEntities } from './devboxTimeline'
 import { useDevboxTimelineStore } from './useDevboxTimeline'
 import {
-  DEVBOX_SESSIONS_SIDEBAR_WIDTH,
   DEVBOX_SWITCHER_PAGE_SIZE,
   DevboxSessionsSidebar,
+  useDevboxSessionsSidebarPane,
   sortInstances,
 } from './DevboxSessionsSidebar'
 
@@ -55,17 +58,20 @@ const WIDE_PANEL_TABS = new Set<DevboxPanelTab>(['terminal', 'browser'])
 // start a new one
 export function DevboxWorkspace() {
   const { workbenchId } = useOutletContext<WorkbenchOutletContext>()
+  const pane = useDevboxSessionsSidebarPane()
 
   return (
     <WorkbenchPageLayout
       showEditWorkbenchButton={false}
       sidebar={{
         kind: 'custom',
-        width: DEVBOX_SESSIONS_SIDEBAR_WIDTH,
+        width: pane.calculatedPanelWidth,
+        resizing: pane.isDragging,
         content: (
           <DevboxSessionsSidebar
             workbenchId={workbenchId}
             instanceId={null}
+            pane={pane}
           />
         ),
       }}
@@ -119,9 +125,21 @@ export function DevboxInstancePage() {
       ? { minWidth: 360, maxWidthVw: 70, initialWidthVw: 40 }
       : null
   )
-  useDevboxPanelAutoOpen(instanceId)
+  useDevboxPanelAutoOpen(instanceId, !!instance)
   // shared so the sidebar files each approval under the thread it's for
   const timeline = useDevboxTimelineStore(instanceId)
+  const sidebarPane = useDevboxSessionsSidebarPane()
+  // the panel and rail sit outside this tree, so they read plans from a store
+  useEffect(() => {
+    const sessionPlans = Object.fromEntries(
+      Object.entries(timeline.store.sessions).map(([id, session]) => [
+        id,
+        extractPlans(selectOrderedEntities(session)),
+      ])
+    )
+    publishDevboxPlans(instanceId, sessionPlans)
+  }, [instanceId, timeline.store.sessions])
+  useEffect(() => () => publishDevboxPlans(null, {}), [])
 
   return (
     <PageSC>
@@ -129,6 +147,7 @@ export function DevboxInstancePage() {
         workbenchId={workbenchId}
         instanceId={instanceId}
         timeline={timeline}
+        pane={sidebarPane}
       />
       <DevboxInstanceView
         key={instanceId}

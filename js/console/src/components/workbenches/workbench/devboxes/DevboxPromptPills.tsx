@@ -41,7 +41,9 @@ export function PillSelect({
           disabled={disabled}
           aria-label={label}
           title={title ? `${label}: ${title}` : label}
-          css={{ height: 32, maxWidth: 220 }}
+          // compact, so a session's pills fit on one row beside the side panel
+          condensed
+          css={{ height: 28, maxWidth: 220 }}
         >
           {trigger}
         </ChatOptionPill>

@@ -1,11 +1,17 @@
 package args
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/pluralsh/console/go/controller/internal/credentials"
+	"github.com/pluralsh/console/go/controller/internal/federation"
+	pollyhttp "github.com/pluralsh/console/go/polly/http"
 
 	"github.com/samber/lo"
 	"k8s.io/klog/v2"
@@ -28,8 +34,16 @@ var (
 		"The url of the console api to fetch services from")
 	argConsoleToken = flag.String("console-token", utils.GetEnv("CONSOLE_TOKEN", ""),
 		"The console token to auth to console api with. Can also be set via CONSOLE_TOKEN environment variable.")
+	argFederationTokenFile = flag.String("federation-token-file", utils.GetEnv("FEDERATION_TOKEN_FILE", ""),
+		"A projected service account token (audience plural-console) to authenticate to the console api with, in place of "+
+			"--console-token. The console verifies it against its management cluster's own keys.")
+	argImpersonateUser = flag.String("impersonate-user", utils.GetEnv("IMPERSONATE_USER", "console@plural.sh"),
+		"The console user to act as when authenticating with --federation-token-file.")
 	argConsoleInsecureSkipTLSVerify = flag.Bool("console-insecure-skip-tls-verify", false,
 		"Skip verification of the Console TLS certificate.")
+	argAllowCrossNamespaceSecrets = flag.Bool("allow-cross-namespace-secrets", utils.GetEnv("ALLOW_CROSS_NAMESPACE_SECRETS", "") == "true",
+		"Allow resources to reference secrets in other namespaces. Off by default, so a controller shared between "+
+			"namespaces can't be used to read another namespace's secrets. Can also be set via ALLOW_CROSS_NAMESPACE_SECRETS=true.")
 	argMetricsBindAddress = flag.String("metrics-bind-address", defaultMetricsAddr,
 		"The address the metric endpoint binds to.")
 	argHealthProbeBindAddress = flag.String("health-probe-bind-address", defaultHealthProbeAddr,
@@ -117,8 +131,66 @@ func ConsoleToken() string {
 	return *argConsoleToken
 }
 
+var (
+	consoleTokens     pollyhttp.TokenSource
+	consoleTokensOnce sync.Once
+)
+
+// ImpersonateUser is the console user the controller acts as.
+func ImpersonateUser() string {
+	return *argImpersonateUser
+}
+
+// FederatedTokens gives the token source for acting as another console user with the controller's own service account
+// token, which a NamespaceCredentials asks for, or nil if the controller isn't federated.  Sources are kept, so each
+// renews its token rather than exchanging for one on every use.
+func FederatedTokens() credentials.FederatedTokens {
+	file := *argFederationTokenFile
+	if len(file) == 0 {
+		return nil
+	}
+
+	var (
+		mu      sync.Mutex
+		sources = map[string]pollyhttp.TokenSource{}
+	)
+	return func(email string) pollyhttp.TokenSource {
+		mu.Lock()
+		defer mu.Unlock()
+
+		if source, ok := sources[email]; ok {
+			return source
+		}
+		source := federation.NewSource(ConsoleUrl(), file, email, ConsoleInsecureSkipTLSVerify()).Token
+		sources[email] = source
+		return source
+	}
+}
+
+// ConsoleTokens is how the controller authenticates to the console: as the impersonated user with its federated service
+// account token when --federation-token-file is set, with the static --console-token otherwise.  With both, the static
+// token is a fallback for a console which isn't configured to federate its controller, eg while both are rolled out.
+func ConsoleTokens() pollyhttp.TokenSource {
+	consoleTokensOnce.Do(func() {
+		file, static := *argFederationTokenFile, *argConsoleToken
+		switch {
+		case len(file) > 0:
+			source := federation.NewSource(ConsoleUrl(), file, ImpersonateUser(), ConsoleInsecureSkipTLSVerify())
+			consoleTokens = federation.WithFallback(source.Token, static)
+		default:
+			token := ConsoleToken()
+			consoleTokens = func(context.Context) (string, error) { return token, nil }
+		}
+	})
+	return consoleTokens
+}
+
 func ConsoleInsecureSkipTLSVerify() bool {
 	return *argConsoleInsecureSkipTLSVerify
+}
+
+func AllowCrossNamespaceSecrets() bool {
+	return *argAllowCrossNamespaceSecrets
 }
 
 func MetricsBindAddress() string {

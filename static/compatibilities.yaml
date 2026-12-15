@@ -45,20 +45,13 @@ addons:
   release_url: https://github.com/argoproj/argo-rollouts/releases/tag/v{vsn}
   helm_repository_url: https://argoproj.github.io/argo-helm
   versions:
-  - version: 1.10.2
-    kube: ['1.35', '1.34', '1.33', '1.32']
+  - version: 1.11.0
+    kube: ['1.37', '1.36', '1.35', '1.34']
     requirements: []
     incompatibilities: []
-    summary:
-      helm_changes: ''
-      chart_updates: []
-      features: [v1.10.2 includes a security fix for CVE-2026-111943 (eMudhra private
-          keys exposure/handling)., 'Maintenance updates in v1.10.2 include CI/e2e
-          test harness improvements, reduced reliance on the GitHub API in tests,
-          and a Go toolchain bump to 1.26.10.']
-      breaking_changes: []
-    chart_version: 2.43.12
-    images: ['quay.io/argoproj/argo-rollouts:v1.10.2']
+    summary: null
+    chart_version: 2.44.1
+    images: ['quay.io/argoproj/argo-rollouts:v1.11.0']
   - version: 1.10.0
     kube: ['1.35', '1.34', '1.33', '1.32']
     requirements: []
@@ -246,6 +239,17 @@ addons:
   release_url: https://github.com/kubernetes-sigs/aws-ebs-csi-driver/releases/tag/v{vsn}
   helm_repository_url: https://kubernetes-sigs.github.io/aws-ebs-csi-driver
   versions:
+  - version: 1.70.0
+    kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29',
+      '1.28', '1.27', '1.26', '1.25', '1.24', '1.23', '1.22', '1.21', '1.20']
+    requirements: []
+    incompatibilities: []
+    summary: null
+    chart_version: 2.70.0
+    images: ['public.ecr.aws/csi-components/csi-attacher:v4.13.1-eksbuild.1', 'public.ecr.aws/csi-components/csi-node-driver-registrar:v2.18.1-eksbuild.1',
+      'public.ecr.aws/csi-components/csi-provisioner:v6.4.1-eksbuild.1', 'public.ecr.aws/csi-components/csi-resizer:v2.3.1-eksbuild.1',
+      'public.ecr.aws/csi-components/livenessprobe:v2.20.1-eksbuild.1', 'public.ecr.aws/ebs-csi-driver/aws-ebs-csi-driver:v1.70.0',
+      'us-central1-docker.pkg.dev/k8s-staging-test-infra/images/kubekins-e2e:v20261207-169851b161-master@sha256:be932fc7cd173a4390dec67bf05a1301c9f1a702a5e6fe389bd6aa4ecb215b2d']
   - version: 1.69.0
     kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29',
       '1.28', '1.27', '1.26', '1.25', '1.24', '1.23', '1.22', '1.21', '1.20']
@@ -1222,9 +1226,7 @@ addons:
           changes, but none are specified in the provided release-note excerpts; consult
           CHANGELOG-3.x.md for explicit breaking changes before upgrading.']
     chart_version: 4.0.0
-    images: ['public.ecr.aws/csi-components/csi-node-driver-registrar:v2.15.0-eksbuild.3',
-      'public.ecr.aws/csi-components/csi-provisioner:v6.1.0-eksbuild.2', 'public.ecr.aws/csi-components/livenessprobe:v2.17.0-eksbuild.3',
-      'public.ecr.aws/efs-csi-driver/amazon/aws-efs-csi-driver:v3.0.0']
+    images: []
   - version: 2.3.0
     kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29',
       '1.28', '1.27', '1.26', '1.25', '1.24', '1.23', '1.22', '1.21', '1.20', '1.19',
@@ -12129,6 +12131,7 @@ addons:
     requirements: []
     incompatibilities: []
     summary: null
+    chart_version: 1.23.4
   - version: 1.23.0
     kube: ['1.30', '1.29', '1.28', '1.27', '1.26', '1.25', '1.24', '1.23']
     requirements: []
@@ -17051,6 +17054,12 @@ addons:
           from relying on it.]
     chart_version: 9.61.0
     images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.37.0']
+  - version: 1.36.2
+    kube: ['1.36']
+    requirements: []
+    incompatibilities: []
+    summary: null
+    images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.2']
   - version: 1.35.0
     kube: ['1.35']
     requirements: []
@@ -17328,6 +17337,12 @@ addons:
           and any allowlists accordingly.']
     chart_version: 9.28.0
     images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.26.2']
+  - version: 1.25.3
+    kube: ['1.25']
+    requirements: []
+    incompatibilities: []
+    summary: null
+    images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.25.3']
   - version: 1.24.0
     kube: ['1.24']
     requirements: []
@@ -17381,6 +17396,12 @@ addons:
           images/plugins and should be migrated to TemplateNodeInfoProvider.]
     chart_version: 9.24.0
     images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.23.0']
+  - version: 1.22.2
+    kube: ['1.22']
+    requirements: []
+    incompatibilities: []
+    summary: null
+    images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.22.2']
   - version: 1.21.1
     kube: ['1.21']
     requirements: []
@@ -17427,6 +17448,12 @@ addons:
           reference k8s-artifacts-prod registries; update any pinned image repos accordingly.']
     chart_version: 9.9.2
     images: ['k8s.gcr.io/autoscaling/cluster-autoscaler:v1.20.0']
+  - version: 1.19.3
+    kube: ['1.19']
+    requirements: []
+    incompatibilities: []
+    summary: null
+    images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.19.3']
   - version: 1.18.1
     kube: ['1.18']
     requirements: []
@@ -17434,6 +17461,30 @@ addons:
     summary: null
     chart_version: 9.4.0
     images: ['us.gcr.io/k8s-artifacts-prod/autoscaling/cluster-autoscaler:v1.18.1']
+  - version: 1.17.4
+    kube: ['1.17']
+    requirements: []
+    incompatibilities: []
+    summary: null
+    images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.17.4']
+  - version: 1.16.7
+    kube: ['1.16']
+    requirements: []
+    incompatibilities: []
+    summary: null
+    images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.16.7']
+  - version: 1.15.7
+    kube: ['1.15']
+    requirements: []
+    incompatibilities: []
+    summary: null
+    images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.15.7']
+  - version: 1.14.8
+    kube: ['1.14']
+    requirements: []
+    incompatibilities: []
+    summary: null
+    images: ['registry.k8s.io/autoscaling/cluster-autoscaler:v1.14.8']
   name: cluster-autoscaler
 - icon: https://raw.githubusercontent.com/kubernetes-sigs/descheduler/master/assets/logo/descheduler-stacked-color.png
   git_url: https://github.com/kubernetes-sigs/descheduler
@@ -18606,7 +18657,7 @@ addons:
   helm_repository_url: https://charts.external-secrets.io
   versions:
   - version: 2.15.0
-    kube: ['1.37']
+    kube: ['1.37', '1.36', '1.35']
     requirements: []
     incompatibilities: []
     summary:
@@ -18623,7 +18674,7 @@ addons:
     chart_version: 2.15.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.15.0']
   - version: 2.14.0
-    kube: ['1.37']
+    kube: ['1.37', '1.36', '1.35']
     requirements: []
     incompatibilities: []
     summary:
@@ -18638,7 +18689,7 @@ addons:
     chart_version: 2.14.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.14.0']
   - version: 2.13.0
-    kube: ['1.36']
+    kube: ['1.36', '1.35', '1.34']
     requirements: []
     incompatibilities: []
     summary:
@@ -18658,7 +18709,7 @@ addons:
     chart_version: 2.13.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.13.0']
   - version: 2.12.0
-    kube: ['1.36']
+    kube: ['1.36', '1.35', '1.34']
     requirements: []
     incompatibilities: []
     summary:
@@ -18689,7 +18740,7 @@ addons:
     chart_version: 2.12.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.12.0']
   - version: 2.11.0
-    kube: ['1.36']
+    kube: ['1.36', '1.35', '1.34']
     requirements: []
     incompatibilities: []
     summary:
@@ -18711,7 +18762,7 @@ addons:
     chart_version: 2.11.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.11.0']
   - version: 2.10.0
-    kube: ['1.36']
+    kube: ['1.36', '1.35', '1.34']
     requirements: []
     incompatibilities: []
     summary:
@@ -18731,7 +18782,7 @@ addons:
     chart_version: 2.10.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.10.0']
   - version: 2.9.0
-    kube: ['1.36']
+    kube: ['1.36', '1.35', '1.34']
     requirements: []
     incompatibilities: []
     summary:
@@ -18764,7 +18815,7 @@ addons:
     chart_version: 2.9.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.9.0']
   - version: 2.8.0
-    kube: ['1.36', '1.35']
+    kube: ['1.36', '1.35', '1.34']
     requirements: []
     incompatibilities: []
     summary:
@@ -18799,7 +18850,7 @@ addons:
     chart_version: 2.8.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.8.0']
   - version: 2.7.0
-    kube: ['1.35']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -18837,7 +18888,7 @@ addons:
     chart_version: 2.7.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.7.0']
   - version: 2.6.0
-    kube: ['1.35', '1.34']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -18854,7 +18905,7 @@ addons:
     chart_version: 2.6.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.6.0']
   - version: 2.5.0
-    kube: ['1.35', '1.34']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -18894,7 +18945,7 @@ addons:
     chart_version: 2.5.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.5.0']
   - version: 2.4.0
-    kube: ['1.35', '1.34']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -18915,7 +18966,7 @@ addons:
     chart_version: 2.4.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.4.0']
   - version: 2.3.0
-    kube: ['1.35', '1.34']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -18940,7 +18991,7 @@ addons:
     chart_version: 2.3.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.3.0']
   - version: 2.2.0
-    kube: ['1.35', '1.34']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -18973,7 +19024,7 @@ addons:
     chart_version: 2.2.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.2.0']
   - version: 2.1.0
-    kube: ['1.35', '1.34']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -19005,7 +19056,7 @@ addons:
     chart_version: 2.1.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.1.0']
   - version: 2.0.1
-    kube: ['1.35', '1.34']
+    kube: ['1.35', '1.34', '1.33']
     requirements: []
     incompatibilities: []
     summary:
@@ -19026,7 +19077,7 @@ addons:
     chart_version: 2.0.1
     images: ['ghcr.io/external-secrets/external-secrets:v2.0.1']
   - version: 2.0.0
-    kube: ['1.34']
+    kube: ['1.34', '1.33', '1.32']
     requirements: []
     incompatibilities: []
     summary:
@@ -19056,7 +19107,7 @@ addons:
     chart_version: 2.0.0
     images: ['ghcr.io/external-secrets/external-secrets:v2.0.0']
   - version: 1.3.2
-    kube: ['1.34']
+    kube: ['1.34', '1.33', '1.32']
     requirements: []
     incompatibilities: []
     summary:
@@ -19071,7 +19122,7 @@ addons:
     chart_version: 1.3.2
     images: ['ghcr.io/external-secrets/external-secrets:v1.3.2']
   - version: 1.2.1
-    kube: ['1.34']
+    kube: ['1.34', '1.33', '1.32']
     requirements: []
     incompatibilities: []
     summary:
@@ -19088,7 +19139,7 @@ addons:
     chart_version: 1.2.1
     images: ['ghcr.io/external-secrets/external-secrets:v1.2.1']
   - version: 1.1.1
-    kube: ['1.34']
+    kube: ['1.34', '1.33', '1.32']
     requirements: []
     incompatibilities: []
     summary:
@@ -19114,7 +19165,7 @@ addons:
     chart_version: 1.1.1
     images: ['ghcr.io/external-secrets/external-secrets:v1.1.1']
   - version: 1.0.0
-    kube: ['1.34']
+    kube: ['1.34', '1.33', '1.32']
     requirements: []
     incompatibilities: []
     summary:
@@ -19141,7 +19192,7 @@ addons:
     chart_version: 1.0.0
     images: ['oci.external-secrets.io/external-secrets/external-secrets:v1.0.0']
   - version: 0.20.4
-    kube: ['1.34']
+    kube: ['1.34', '1.33', '1.32']
     requirements: []
     incompatibilities: []
     summary:
@@ -19166,7 +19217,7 @@ addons:
     chart_version: 0.20.4
     images: ['oci.external-secrets.io/external-secrets/external-secrets:v0.20.4']
   - version: 0.19.2
-    kube: ['1.33']
+    kube: ['1.33', '1.32', '1.31']
     requirements: []
     incompatibilities: []
     summary:
@@ -19186,7 +19237,7 @@ addons:
     chart_version: 0.19.2
     images: ['oci.external-secrets.io/external-secrets/external-secrets:v0.19.2']
   - version: 0.18.2
-    kube: ['1.33']
+    kube: ['1.33', '1.32', '1.31']
     requirements: []
     incompatibilities: []
     summary:
@@ -19209,7 +19260,7 @@ addons:
     chart_version: 0.18.2
     images: ['oci.external-secrets.io/external-secrets/external-secrets:v0.18.2']
   - version: 0.17.0
-    kube: ['1.33']
+    kube: ['1.33', '1.32', '1.31']
     requirements: []
     incompatibilities: []
     summary:
@@ -19245,7 +19296,7 @@ addons:
     chart_version: 0.17.0
     images: ['oci.external-secrets.io/external-secrets/external-secrets:v0.17.0']
   - version: 0.16.2
-    kube: ['1.32']
+    kube: ['1.32', '1.31', '1.30']
     requirements: []
     incompatibilities: []
     summary:
@@ -19268,7 +19319,7 @@ addons:
     chart_version: 0.16.2
     images: ['oci.external-secrets.io/external-secrets/external-secrets:v0.16.2']
   - version: 0.15.1
-    kube: ['1.32']
+    kube: ['1.32', '1.31', '1.30']
     requirements: []
     incompatibilities: []
     summary:
@@ -19284,7 +19335,7 @@ addons:
     chart_version: 0.15.1
     images: ['oci.external-secrets.io/external-secrets/external-secrets:v0.15.1']
   - version: 0.14.4
-    kube: ['1.32']
+    kube: ['1.32', '1.31', '1.30']
     requirements: []
     incompatibilities: []
     summary:
@@ -27652,6 +27703,7 @@ addons:
     chart_version: 3.22.2
     images: ['curlimages/curl:8.12.0', 'openpolicyagent/gatekeeper-crds:v3.22.2',
       'openpolicyagent/gatekeeper:v3.22.2']
+    eolAt: '2026-12-09'
   - version: 3.22.0
     kube: ['1.35', '1.34', '1.33']
     requirements: []
@@ -27702,6 +27754,7 @@ addons:
     chart_version: 3.22.0
     images: ['curlimages/curl:8.12.0', 'openpolicyagent/gatekeeper-crds:v3.22.0',
       'openpolicyagent/gatekeeper:v3.22.0']
+    eolAt: '2026-12-09'
   - version: 3.21.1
     kube: ['1.35', '1.34', '1.33']
     requirements: []
@@ -29625,7 +29678,7 @@ addons:
           quick-start manifests, SBOM) are updated to the v4.1.7 tag.']
       breaking_changes: [No breaking changes are called out in the provided notes;
           both versions defer to the upgrading guide/changelog without listing specifics.]
-    chart_version: 2.0.21
+    chart_version: 2.0.22
     images: ['quay.io/argoproj/argo-workflows-crdinstaller:v4.1.7', 'quay.io/argoproj/argocli:v4.1.7',
       'quay.io/argoproj/workflow-controller:v4.1.7']
   - version: 4.1.0
@@ -29780,24 +29833,8 @@ addons:
           for any late-breaking notes.]
     chart_version: 0.40.5
     images: ['quay.io/argoproj/argocli:v3.5.3', 'quay.io/argoproj/workflow-controller:v3.5.3']
-  - version: 3.5.2
-    kube: ['1.28', '1.27', '1.26']
-    requirements: []
-    incompatibilities: []
-    summary:
-      helm_changes: ''
-      chart_updates: []
-      features: [No functional changes are described in the provided v3.5.2 notes
-          beyond updated release artifacts and install manifests; treat this as a
-          patch release with unspecified fixes., 'Release artifacts (CLI binaries,
-          install.yaml, quick-start manifests, SBOM/checksums) are updated for v3.5.2.']
-      breaking_changes: [No breaking changes are listed in the provided notes; verify
-          against the upstream changelog/upgrading guide for any 3.5.1/3.5.2 patch-level
-          regressions or deprecations.]
-    chart_version: 0.40.4
-    images: ['quay.io/argoproj/argocli:v3.5.2', 'quay.io/argoproj/workflow-controller:v3.5.2']
   - version: 3.5.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -29813,7 +29850,7 @@ addons:
     chart_version: 0.37.1
     images: ['quay.io/argoproj/argocli:v3.5.0', 'quay.io/argoproj/workflow-controller:v3.5.0']
   - version: 3.4.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -29830,7 +29867,7 @@ addons:
     chart_version: 0.20.0
     images: ['quay.io/argoproj/argocli:v3.4.0', 'quay.io/argoproj/workflow-controller:v3.4.0']
   - version: 3.3.2
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -29847,7 +29884,7 @@ addons:
     chart_version: 0.15.1
     images: ['quay.io/argoproj/argocli:v3.3.2', 'quay.io/argoproj/workflow-controller:v3.3.2']
   - version: 3.2.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -29862,7 +29899,7 @@ addons:
     chart_version: 0.8.2
     images: ['quay.io/argoproj/argocli:v3.2.0', 'quay.io/argoproj/workflow-controller:v3.2.0']
   - version: 3.1.5
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30319,7 +30356,7 @@ addons:
       breaking_changes: [No breaking changes are mentioned in the provided notes for
           v0.40.1 (or v0.40.0) within the text supplied.]
     chart_version: 0.35.2
-    images: ['timberio/vector:0.40.1-distroless-libc']
+    images: []
   - version: 0.40.0
     kube: ['1.30', '1.29', '1.28']
     requirements: []
@@ -30417,15 +30454,8 @@ addons:
           notes; only release metadata and build artifacts were shown.]
     chart_version: 0.29.1
     images: ['timberio/vector:0.34.2-distroless-libc']
-  - version: 0.34.1
-    kube: ['1.28', '1.27', '1.26']
-    requirements: []
-    incompatibilities: []
-    summary: null
-    chart_version: 0.29.0
-    images: ['timberio/vector:0.34.1-distroless-libc']
   - version: 0.34.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30440,7 +30470,7 @@ addons:
     chart_version: 0.28.0
     images: ['timberio/vector:0.34.0-distroless-libc']
   - version: 0.33.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30456,7 +30486,7 @@ addons:
     chart_version: 0.26.0
     images: ['timberio/vector:0.33.0-distroless-libc']
   - version: 0.32.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30470,7 +30500,7 @@ addons:
     chart_version: 0.24.0
     images: ['timberio/vector:0.32.0-distroless-libc']
   - version: 0.31.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30485,7 +30515,7 @@ addons:
     chart_version: 0.23.0
     images: ['timberio/vector:0.31.0-distroless-libc']
   - version: 0.30.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30500,7 +30530,7 @@ addons:
     chart_version: 0.22.1
     images: ['timberio/vector:0.30.0-distroless-libc']
   - version: 0.29.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30511,7 +30541,7 @@ addons:
     chart_version: 0.21.0
     images: ['timberio/vector:0.29.0-distroless-libc']
   - version: 0.28.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30525,7 +30555,7 @@ addons:
     chart_version: 0.20.0
     images: ['timberio/vector:0.28.0-distroless-libc']
   - version: 0.27.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30538,7 +30568,7 @@ addons:
     chart_version: 0.19.0
     images: ['timberio/vector:0.27.0-distroless-libc']
   - version: 0.26.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30554,7 +30584,7 @@ addons:
     chart_version: 0.18.0
     images: ['timberio/vector:0.26.0-distroless-libc']
   - version: 0.25.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30569,7 +30599,7 @@ addons:
     chart_version: 0.17.0
     images: ['timberio/vector:0.25.1-distroless-libc']
   - version: 0.24.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30584,7 +30614,7 @@ addons:
     chart_version: 0.16.0
     images: ['timberio/vector:0.24.0-distroless-libc']
   - version: 0.23.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30600,7 +30630,7 @@ addons:
     chart_version: 0.15.0
     images: ['timberio/vector:0.23.0-distroless-libc']
   - version: 0.22.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30612,7 +30642,7 @@ addons:
     chart_version: 0.13.0
     images: ['timberio/vector:0.22.0-distroless-libc']
   - version: 0.21.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30627,7 +30657,7 @@ addons:
     chart_version: 0.10.0
     images: ['timberio/vector:0.21.0-distroless-libc']
   - version: 0.20.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30640,7 +30670,7 @@ addons:
     chart_version: 0.7.0
     images: ['timberio/vector:0.20.0-distroless-libc']
   - version: 0.19.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30657,7 +30687,7 @@ addons:
     chart_version: 0.4.0
     images: ['timberio/vector:0.19.0-distroless-libc']
   - version: 0.18.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30671,7 +30701,7 @@ addons:
     chart_version: 0.2.1
     images: ['timberio/vector:0.18.0-distroless-libc']
   - version: 0.17.3
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -30687,7 +30717,7 @@ addons:
     chart_version: 0.1.1
     images: ['timberio/vector:0.17.3-distroless-libc']
   - version: 0.16.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary: null
@@ -32048,22 +32078,8 @@ addons:
           when alerting rules are configured.']
     chart_version: 0.27.9
     images: ['victoriametrics/operator:v0.39.3']
-  - version: 0.39.2
-    kube: ['1.28', '1.27', '1.26']
-    requirements: []
-    incompatibilities: []
-    summary:
-      helm_changes: ''
-      chart_updates: []
-      features: [Improves StatefulSet claimTemplate metadata diffing so changes are
-          detected/applied correctly., Ensures StatefulSet pods are sorted by ordinal
-          for a predictable rolling update order., Optimizes StatefulSet update logic
-          to reduce unnecessary operations during reconciles/updates.]
-      breaking_changes: []
-    chart_version: 0.27.5
-    images: ['victoriametrics/operator:v0.39.2']
   - version: 0.39.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32080,7 +32096,7 @@ addons:
     chart_version: 0.27.3
     images: ['victoriametrics/operator:v0.39.0']
   - version: 0.38.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32092,7 +32108,7 @@ addons:
     chart_version: 0.27.1
     images: ['victoriametrics/operator:v0.38.0']
   - version: 0.37.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32112,7 +32128,7 @@ addons:
     chart_version: 0.26.0
     images: ['victoriametrics/operator:v0.37.0']
   - version: 0.36.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32138,7 +32154,7 @@ addons:
     chart_version: 0.25.0
     images: ['victoriametrics/operator:v0.36.0']
   - version: 0.35.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32154,7 +32170,7 @@ addons:
     chart_version: 0.24.0
     images: ['victoriametrics/operator:v0.35.0']
   - version: 0.34.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32173,7 +32189,7 @@ addons:
     chart_version: 0.23.0
     images: ['victoriametrics/operator:v0.34.0']
   - version: 0.33.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32191,7 +32207,7 @@ addons:
     chart_version: 0.21.0
     images: ['victoriametrics/operator:v0.33.0']
   - version: 0.32.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32209,7 +32225,7 @@ addons:
     chart_version: 0.20.0
     images: ['victoriametrics/operator:v0.32.0']
   - version: 0.31.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32225,7 +32241,7 @@ addons:
     chart_version: 0.19.0
     images: ['victoriametrics/operator:v0.31.0']
   - version: 0.30.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32244,7 +32260,7 @@ addons:
     chart_version: 0.17.0
     images: ['victoriametrics/operator:v0.30.0']
   - version: 0.29.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32263,7 +32279,7 @@ addons:
     chart_version: 0.15.0
     images: ['victoriametrics/operator:v0.29.0']
   - version: 0.28.3
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32279,7 +32295,7 @@ addons:
     chart_version: 0.14.0
     images: ['victoriametrics/operator:v0.28.3']
   - version: 0.27.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32297,7 +32313,7 @@ addons:
     chart_version: 0.12.0
     images: ['victoriametrics/operator:v0.27.0']
   - version: 0.26.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32323,7 +32339,7 @@ addons:
     chart_version: 0.11.1
     images: ['victoriametrics/operator:v0.26.0']
   - version: 0.25.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32344,7 +32360,7 @@ addons:
     chart_version: 0.10.0
     images: ['victoriametrics/operator:v0.25.0']
   - version: 0.24.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32366,7 +32382,7 @@ addons:
     chart_version: 0.9.0
     images: ['victoriametrics/operator:v0.24.0']
   - version: 0.23.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32382,7 +32398,7 @@ addons:
     chart_version: 0.7.1
     images: ['victoriametrics/operator:v0.23.0']
   - version: 0.22.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32399,7 +32415,7 @@ addons:
     chart_version: 0.6.0
     images: ['victoriametrics/operator:v0.22.0']
   - version: 0.21.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32423,7 +32439,7 @@ addons:
     chart_version: 0.5.1
     images: ['victoriametrics/operator:v0.21.0']
   - version: 0.20.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32442,7 +32458,7 @@ addons:
     chart_version: 0.4.0
     images: ['victoriametrics/operator:v0.20.0']
   - version: 0.19.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32460,7 +32476,7 @@ addons:
     chart_version: 0.3.0
     images: ['victoriametrics/operator:v0.19.0']
   - version: 0.18.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32495,7 +32511,7 @@ addons:
     chart_version: 0.2.0
     images: ['victoriametrics/operator:v0.18.0']
   - version: 0.17.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32513,7 +32529,7 @@ addons:
     chart_version: 0.1.18
     images: ['victoriametrics/operator:v0.17.1']
   - version: 0.16.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32529,7 +32545,7 @@ addons:
     chart_version: 0.1.17
     images: ['victoriametrics/operator:v0.16.0']
   - version: 0.15.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32545,7 +32561,7 @@ addons:
     chart_version: 0.1.14
     images: ['victoriametrics/operator:v0.15.0']
   - version: 0.14.2
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32557,7 +32573,7 @@ addons:
     chart_version: 0.1.13
     images: ['victoriametrics/operator:v0.14.2']
   - version: 0.13.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32569,7 +32585,7 @@ addons:
     chart_version: 0.1.12
     images: ['victoriametrics/operator:v0.13.0']
   - version: 0.12.2
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32582,7 +32598,7 @@ addons:
     chart_version: 0.1.10
     images: ['victoriametrics/operator:v0.12.2']
   - version: 0.11.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32599,7 +32615,7 @@ addons:
     chart_version: 0.1.9
     images: ['victoriametrics/operator:v0.11.0']
   - version: 0.9.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32616,7 +32632,7 @@ addons:
     chart_version: 0.1.8
     images: ['victoriametrics/operator:v0.9.1']
   - version: 0.8.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32634,7 +32650,7 @@ addons:
     chart_version: 0.1.7
     images: ['victoriametrics/operator:v0.8.0']
   - version: 0.7.3
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32646,7 +32662,7 @@ addons:
     chart_version: 0.1.5
     images: ['victoriametrics/operator:v0.7.3']
   - version: 0.6.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -32658,7 +32674,7 @@ addons:
     chart_version: 0.1.4
     images: ['victoriametrics/operator:v0.6.1']
   - version: 0.2.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary: null
@@ -32820,7 +32836,7 @@ addons:
     kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 23.9.0
-    images: ['nvcr.io/nvidia/gpu-operator:v23.9.0', 'registry.k8s.io/nfd/node-feature-discovery:v0.14.2']
+    images: []
     incompatibilities: []
   - version: 23.6.2
     kube: ['1.29', '1.28', '1.27']
@@ -32829,157 +32845,157 @@ addons:
     images: ['nvcr.io/nvidia/gpu-operator:v23.6.2', 'registry.k8s.io/nfd/node-feature-discovery:v0.13.1']
     incompatibilities: []
   - version: 23.6.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 23.6.1
     images: ['nvcr.io/nvidia/gpu-operator:v23.6.1', 'registry.k8s.io/nfd/node-feature-discovery:v0.13.1']
     incompatibilities: []
   - version: 23.6.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 23.6.0
     images: ['nvcr.io/nvidia/gpu-operator:v23.6.0', 'registry.k8s.io/nfd/node-feature-discovery:v0.13.1']
     incompatibilities: []
   - version: 23.3.2
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 23.3.2
     images: ['nvcr.io/nvidia/gpu-operator:v23.3.2', 'registry.k8s.io/nfd/node-feature-discovery:v0.12.1']
     incompatibilities: []
   - version: 23.3.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 23.3.1
     images: ['nvcr.io/nvidia/gpu-operator:v23.3.1', 'registry.k8s.io/nfd/node-feature-discovery:v0.12.1']
     incompatibilities: []
   - version: 23.3.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 23.3.0
     images: ['nvcr.io/nvidia/gpu-operator:v23.3.0', 'registry.k8s.io/nfd/node-feature-discovery:v0.12.1']
     incompatibilities: []
   - version: 22.9.2
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 22.9.2
     images: ['k8s.gcr.io/nfd/node-feature-discovery:v0.10.1', 'nvcr.io/nvidia/gpu-operator:v22.9.2']
     incompatibilities: []
   - version: 22.9.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 22.9.1
     images: ['k8s.gcr.io/nfd/node-feature-discovery:v0.10.1', 'nvcr.io/nvidia/gpu-operator:v22.9.1']
     incompatibilities: []
   - version: 22.9.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 22.9.0
     images: ['k8s.gcr.io/nfd/node-feature-discovery:v0.10.1', 'nvcr.io/nvidia/gpu-operator:v22.9.0']
     incompatibilities: []
   - version: 1.11.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.11.1
     images: ['k8s.gcr.io/nfd/node-feature-discovery:v0.10.1', 'nvcr.io/nvidia/gpu-operator:v1.11.1']
     incompatibilities: []
   - version: 1.11.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.11.0
     images: ['k8s.gcr.io/nfd/node-feature-discovery:v0.10.1', 'nvcr.io/nvidia/gpu-operator:v1.11.0']
     incompatibilities: []
   - version: 1.10.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.10.1
     images: ['k8s.gcr.io/nfd/node-feature-discovery:v0.10.1', 'nvcr.io/nvidia/gpu-operator:v1.10.1']
     incompatibilities: []
   - version: 1.10.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.10.0
     images: ['k8s.gcr.io/nfd/node-feature-discovery:v0.10.1', 'nvcr.io/nvidia/gpu-operator:v1.10.0']
     incompatibilities: []
   - version: 1.9.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.9.1
     images: ['k8s.gcr.io/nfd/node-feature-discovery:v0.8.2', 'nvcr.io/nvidia/gpu-operator:v1.9.1']
     incompatibilities: []
   - version: 1.9.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.9.0
     images: ['k8s.gcr.io/nfd/node-feature-discovery:v0.8.2', 'nvcr.io/nvidia/gpu-operator:v1.9.0']
     incompatibilities: []
   - version: 1.8.2
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.8.2
     images: ['k8s.gcr.io/nfd/node-feature-discovery:v0.8.2', 'nvcr.io/nvidia/gpu-operator:v1.8.2']
     incompatibilities: []
   - version: 1.8.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.8.1
     images: ['k8s.gcr.io/nfd/node-feature-discovery:v0.8.2', 'nvcr.io/nvidia/gpu-operator:v1.8.1']
     incompatibilities: []
   - version: 1.8.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.8.0
     images: ['k8s.gcr.io/nfd/node-feature-discovery:v0.8.2', 'nvcr.io/nvidia/gpu-operator:v1.8.0']
     incompatibilities: []
   - version: 1.7.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.7.1
     images: ['k8s.gcr.io/nfd/node-feature-discovery:v0.8.2', 'nvcr.io/nvidia/gpu-operator:v1.7.1']
     incompatibilities: []
   - version: 1.7.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.7.0
     images: ['nvcr.io/nvidia/gpu-operator:v1.7.0', 'quay.io/kubernetes_incubator/node-feature-discovery:v0.6.0']
     incompatibilities: []
   - version: 1.6.2
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.6.2
     images: ['nvcr.io/nvidia/gpu-operator:1.6.2', 'quay.io/kubernetes_incubator/node-feature-discovery:v0.6.0']
     incompatibilities: []
   - version: 1.6.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.6.1
     images: ['nvcr.io/nvidia/gpu-operator:1.6.1', 'quay.io/kubernetes_incubator/node-feature-discovery:v0.6.0']
     incompatibilities: []
   - version: 1.6.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.6.0
     images: ['nvcr.io/nvidia/gpu-operator:1.6.0', 'quay.io/kubernetes_incubator/node-feature-discovery:v0.6.0']
     incompatibilities: []
   - version: 1.5.2
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.5.2
     images: ['nvcr.io/nvidia/gpu-operator:1.5.2', 'quay.io/kubernetes_incubator/node-feature-discovery:v0.6.0']
     incompatibilities: []
   - version: 1.5.1
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.5.1
     images: ['nvcr.io/nvidia/gpu-operator:1.5.1', 'quay.io/kubernetes_incubator/node-feature-discovery:v0.6.0']
     incompatibilities: []
   - version: 1.5.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.5.0
     images: ['nvcr.io/nvidia/gpu-operator:1.5.0', 'quay.io/kubernetes_incubator/node-feature-discovery:v0.6.0']
     incompatibilities: []
   - version: 1.4.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     chart_version: 1.4.0
     images: ['nvcr.io/nvidia/gpu-operator:1.4.0', 'quay.io/kubernetes_incubator/node-feature-discovery:v0.6.0']
@@ -34884,41 +34900,8 @@ addons:
       breaking_changes: []
     chart_version: 1.16.5
     images: []
-  - version: 1.16.2
-    kube: ['1.28', '1.27', '1.26']
-    requirements: []
-    incompatibilities: []
-    summary:
-      helm_changes: ''
-      chart_updates: [Adds support for Continuous Scanning capability (new chart logic/values
-          likely introduced)., Introduces NetworkPolicies for components (new templates
-          and optional enforcement)., 'Removes `privileged: true` from the node-agent
-          Pod securityContext (hardening; may affect environments relying on privileged
-          access).', Adds VEX support in the Helm chart (new configuration/templates
-          for VEX ingestion/handling)., Adds AKS user-assigned cluster support (Azure-specific
-          configuration changes)., Fixes/adjusts resource limits and adds resources
-          to the discovery job., Makes BusyBox image configurable via values (busybox
-          image now sourced from values)., Ensures missing images include explicit
-          `docker.io` registry prefix., 'ServiceMonitor: adds configurable scrape
-          `interval` and likely `scrapeTimeout` via values.', 'Updates Helm NOTES.txt
-          output and includes a fix for issue #260 (unspecified in notes).']
-      features: [Continuous Scanning support is added so the operator can continuously
-          scan cluster workloads/resources rather than only point-in-time scans.,
-        Optional NetworkPolicies are added to restrict pod-to-pod/network access for
-          Kubescape components., 'Node-agent is hardened by removing privileged mode,
-          reducing host-level access requirements.', VEX support is added to improve
-          vulnerability exception/exposure handling workflows., Improved compatibility
-          with AKS clusters using user-assigned identities.]
-      breaking_changes: ['Node-agent no longer runs privileged; if your setup depended
-          on privileged host access (e.g., certain hostPath/device interactions),
-          you may need to adjust permissions or verify required capabilities still
-          work.', Enabling the new NetworkPolicies can block required traffic if your
-          cluster has custom DNS/egress/monitoring paths; validate connectivity before
-          enforcing them.]
-    chart_version: 1.16.2
-    images: []
   - version: 1.16.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:
@@ -34929,7 +34912,7 @@ addons:
     chart_version: 1.16.0
     images: []
   - version: 1.15.0
-    kube: ['1.27', '1.26', '1.25']
+    kube: ['1.28', '1.27', '1.26']
     requirements: []
     incompatibilities: []
     summary:

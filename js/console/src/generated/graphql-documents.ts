@@ -2557,6 +2557,10 @@ export const DeploymentSettingsFragmentDoc = /*#__PURE__*/ gql`
   name
   enabled
   selfManaged
+  security {
+    prohibitStaticTokens
+    prohibitUnscopedTokens
+  }
   insertedAt
   updatedAt
   onboarded
@@ -4122,7 +4126,6 @@ export const DevboxEntityFragmentDoc = /*#__PURE__*/ gql`
   settled
   createdAt
   updatedAt
-  raw
   message {
     messageId
     promptId
@@ -4219,6 +4222,21 @@ export const DevboxPullRequestFragmentDoc = /*#__PURE__*/ gql`
   }
 }
     ${PullRequestBasicFragmentDoc}` as unknown as DocumentNode<Types.DevboxPullRequestFragment, unknown>;
+export const DevboxThreadUsageFragmentDoc = /*#__PURE__*/ gql`
+    fragment DevboxThreadUsage on DevboxThread {
+  id
+  kind
+  title
+  agentTitle
+  status
+  parent {
+    id
+  }
+  usage {
+    ...DevboxUsage
+  }
+}
+    ${DevboxUsageFragmentDoc}` as unknown as DocumentNode<Types.DevboxThreadUsageFragment, unknown>;
 export const DevboxMcpToolFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxMcpTool on DevboxMcpTool {
   name
@@ -4228,6 +4246,16 @@ export const DevboxMcpToolFragmentDoc = /*#__PURE__*/ gql`
   workbenchToolName
 }
     ` as unknown as DocumentNode<Types.DevboxMcpToolFragment, unknown>;
+export const DevboxPlanDocumentFragmentDoc = /*#__PURE__*/ gql`
+    fragment DevboxPlanDocument on DevboxPlanDocument {
+  path
+  title
+  threadId
+  agent
+  size
+  modifiedAt
+}
+    ` as unknown as DocumentNode<Types.DevboxPlanDocumentFragment, unknown>;
 export const DevboxPullRequestJobFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxPullRequestJob on DevboxPullRequestJob {
   id
@@ -8300,18 +8328,6 @@ export const DeleteScmConnectionDocument = /*#__PURE__*/ gql`
   }
 }
     ${ScmConnectionFragmentDoc}` as unknown as DocumentNode<Types.DeleteScmConnectionMutation, Types.DeleteScmConnectionMutationVariables>;
-export const SetupRenovateDocument = /*#__PURE__*/ gql`
-    mutation SetupRenovate($connectionId: ID!, $repos: [String]!, $name: String, $namespace: String) {
-  setupRenovate(
-    connectionId: $connectionId
-    repos: $repos
-    name: $name
-    namespace: $namespace
-  ) {
-    id
-  }
-}
-    ` as unknown as DocumentNode<Types.SetupRenovateMutation, Types.SetupRenovateMutationVariables>;
 export const ScmWebhooksDocument = /*#__PURE__*/ gql`
     query ScmWebhooks($after: String, $before: String, $first: Int, $last: Int) {
   scmWebhooks(after: $after, before: $before, first: $first, last: $last) {
@@ -9189,6 +9205,20 @@ export const DissmissOnboardingDocument = /*#__PURE__*/ gql`
   }
 }
     ` as unknown as DocumentNode<Types.DissmissOnboardingMutation, Types.DissmissOnboardingMutationVariables>;
+export const RemoveRootCredentialsDocument = /*#__PURE__*/ gql`
+    mutation RemoveRootCredentials {
+  removeRootCredentials {
+    deleted
+  }
+}
+    ` as unknown as DocumentNode<Types.RemoveRootCredentialsMutation, Types.RemoveRootCredentialsMutationVariables>;
+export const WipeAccessTokensDocument = /*#__PURE__*/ gql`
+    mutation WipeAccessTokens {
+  wipeAccessTokens {
+    deleted
+  }
+}
+    ` as unknown as DocumentNode<Types.WipeAccessTokensMutation, Types.WipeAccessTokensMutationVariables>;
 export const ObserversDocument = /*#__PURE__*/ gql`
     query Observers($first: Int, $last: Int, $before: String, $after: String, $projectId: ID) {
   observers(
@@ -9915,6 +9945,16 @@ export const DevboxInstanceDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxInstanceFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceQuery, Types.DevboxInstanceQueryVariables>;
+export const DevboxInstanceUsageDocument = /*#__PURE__*/ gql`
+    query DevboxInstanceUsage($id: ID!) {
+  devboxInstance(id: $id) {
+    id
+    usageThreads: threads(includeDeleted: true) {
+      ...DevboxThreadUsage
+    }
+  }
+}
+    ${DevboxThreadUsageFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceUsageQuery, Types.DevboxInstanceUsageQueryVariables>;
 export const DevboxMcpToolsDocument = /*#__PURE__*/ gql`
     query DevboxMcpTools($id: ID!) {
   devboxInstance(id: $id) {
@@ -10021,6 +10061,13 @@ export const DevboxFilesDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxFileEntryFragmentDoc}` as unknown as DocumentNode<Types.DevboxFilesQuery, Types.DevboxFilesQueryVariables>;
+export const DevboxPlanDocumentsDocument = /*#__PURE__*/ gql`
+    query DevboxPlanDocuments($instanceId: ID!, $threadId: ID) {
+  devboxPlanDocuments(instanceId: $instanceId, threadId: $threadId) {
+    ...DevboxPlanDocument
+  }
+}
+    ${DevboxPlanDocumentFragmentDoc}` as unknown as DocumentNode<Types.DevboxPlanDocumentsQuery, Types.DevboxPlanDocumentsQueryVariables>;
 export const DevboxFileDocument = /*#__PURE__*/ gql`
     query DevboxFile($instanceId: ID!, $path: String!) {
   devboxFile(instanceId: $instanceId, path: $path) {
@@ -10321,12 +10368,13 @@ export const RenameDevboxThreadDocument = /*#__PURE__*/ gql`
 }
     ${DevboxThreadFragmentDoc}` as unknown as DocumentNode<Types.RenameDevboxThreadMutation, Types.RenameDevboxThreadMutationVariables>;
 export const PromptDevboxThreadDocument = /*#__PURE__*/ gql`
-    mutation PromptDevboxThread($id: ID!, $prompt: String, $content: [DevboxPromptBlockAttributes], $attachments: [Upload]) {
+    mutation PromptDevboxThread($id: ID!, $prompt: String, $content: [DevboxPromptBlockAttributes], $attachments: [Upload], $promptId: String) {
   promptDevboxThread(
     id: $id
     prompt: $prompt
     content: $content
     attachments: $attachments
+    promptId: $promptId
   ) {
     ...DevboxThread
   }

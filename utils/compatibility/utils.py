@@ -510,6 +510,9 @@ def reduce_versions(versions):
             if "chart_version" in data:
                 version_info["chart_version"] = data["chart_version"]
                 version_info["images"] = data.get("images", [])
+            elif data.get("images"):
+                # rows without a chart (eg an app version the chart repo never published) can still carry an image override
+                version_info["images"] = data["images"]
             if "eolAt" in data:
                 version_info["eolAt"] = data["eolAt"]
 

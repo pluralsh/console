@@ -11,10 +11,10 @@ defmodule Console.Schema.GitRepository do
     field :auth_method,        AuthMethod
     field :health,             Health
     field :pulled_at,          :utc_datetime_usec
-    field :private_key,        Piazza.Ecto.EncryptedString
+    field :private_key,        Console.Schema.EncryptedString
     field :passphrase,         :string
     field :username,           :string
-    field :password,           Piazza.Ecto.EncryptedString
+    field :password,           Console.Schema.EncryptedString
     field :error,              :string
     field :https_path,         :string
     field :url_format,         :string

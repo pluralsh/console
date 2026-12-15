@@ -70,7 +70,13 @@ func (r *SentinelReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_
 	utils.MarkCondition(sentinel.SetCondition, v1alpha1.ReadyConditionType, v1.ConditionFalse, v1alpha1.ReadyConditionReason, "")
 
 	// Switch to namespace credentials if configured. This has to be done before sending any request to the console.
-	nc, err := r.ConsoleClient.UseCredentials(req.Namespace, r.CredentialsCache)
+	scopedClient, nc, err := r.ConsoleClient.ForNamespace(req.Namespace, r.CredentialsCache)
+	if err == nil {
+		// this reconcile's client, never the one its workers share
+		scopedReconciler := *r
+		scopedReconciler.ConsoleClient = scopedClient
+		r = &scopedReconciler
+	}
 	credentials.SyncCredentialsInfo(sentinel, sentinel.SetCondition, nc, err)
 	if err != nil {
 		logger.Error(err, "failed to use namespace credentials", "namespaceCredentials", nc, "namespacedName", req.NamespacedName)
@@ -179,6 +185,7 @@ func (r *SentinelReconciler) attributes(ctx context.Context, sentinel *v1alpha1.
 		Name:        lo.ToPtr(sentinel.ConsoleName()),
 		Description: sentinel.Spec.Description,
 		Crontab:     sentinel.Spec.Crontab,
+		Global:      sentinel.Spec.Global,
 	}
 	if repositoryId != nil {
 		attr.RepositoryID = repositoryId

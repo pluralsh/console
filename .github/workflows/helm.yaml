@@ -45,10 +45,24 @@ jobs:
         with:
           version: v3.18.3
       - name: Install helm-unittest and kubeconform
+        env:
+          KUBECONFORM_VERSION: v0.8.0
+          KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+          HELM_UNITTEST_VERSION: 1.2.1
+          HELM_UNITTEST_SHA256: 48e86ecc1467b009630e5954375e5d8494139f73b466df5fe8c04fa45b634939
         run: |
-          helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.2.1
-          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz |
-            sudo tar -xz -C /usr/local/bin kubeconform
+          curl -fsSLo "$RUNNER_TEMP/kubeconform.tar.gz" \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  $RUNNER_TEMP/kubeconform.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/kubeconform.tar.gz" -C /usr/local/bin kubeconform
+          curl -fsSLo "$RUNNER_TEMP/helm-unittest.tgz" \
+            "https://github.com/helm-unittest/helm-unittest/releases/download/v${HELM_UNITTEST_VERSION}/helm-unittest-linux-amd64-${HELM_UNITTEST_VERSION}.tgz"
+          echo "${HELM_UNITTEST_SHA256}  $RUNNER_TEMP/helm-unittest.tgz" | sha256sum -c -
+          # Unpacked instead of `helm plugin install`, whose install hook downloads another binary unchecked.
+          plugin_dir="$(helm env HELM_PLUGINS)/helm-unittest"
+          mkdir -p "$plugin_dir"
+          tar -xzf "$RUNNER_TEMP/helm-unittest.tgz" -C "$plugin_dir"
+          helm plugin list | grep '^unittest' >/dev/null
       - name: Add repos
         run: helm repo add cnpg https://cloudnative-pg.github.io/charts
       - name: Lint, template, kubeconform, unittest
@@ -65,9 +79,23 @@ jobs:
         with:
           version: v3.18.3
       - name: Install helm-unittest and kubeconform
+        env:
+          KUBECONFORM_VERSION: v0.8.0
+          KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+          HELM_UNITTEST_VERSION: 1.2.1
+          HELM_UNITTEST_SHA256: 48e86ecc1467b009630e5954375e5d8494139f73b466df5fe8c04fa45b634939
         run: |
-          helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.2.1
-          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz |
-            sudo tar -xz -C /usr/local/bin kubeconform
+          curl -fsSLo "$RUNNER_TEMP/kubeconform.tar.gz" \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  $RUNNER_TEMP/kubeconform.tar.gz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/kubeconform.tar.gz" -C /usr/local/bin kubeconform
+          curl -fsSLo "$RUNNER_TEMP/helm-unittest.tgz" \
+            "https://github.com/helm-unittest/helm-unittest/releases/download/v${HELM_UNITTEST_VERSION}/helm-unittest-linux-amd64-${HELM_UNITTEST_VERSION}.tgz"
+          echo "${HELM_UNITTEST_SHA256}  $RUNNER_TEMP/helm-unittest.tgz" | sha256sum -c -
+          # Unpacked instead of `helm plugin install`, whose install hook downloads another binary unchecked.
+          plugin_dir="$(helm env HELM_PLUGINS)/helm-unittest"
+          mkdir -p "$plugin_dir"
+          tar -xzf "$RUNNER_TEMP/helm-unittest.tgz" -C "$plugin_dir"
+          helm plugin list | grep '^unittest' >/dev/null
       - name: Lint, template, kubeconform, unittest
         run: charts/devbox-runner/hack/test.sh

@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 )
@@ -35,9 +36,10 @@ type fakeKAS struct {
 }
 
 type call struct {
-	method string
-	req    proto.Message
-	meta   map[string]*devboxv1.MetadataValues
+	method  string
+	req     proto.Message
+	meta    map[string]*devboxv1.MetadataValues
+	timeout *durationpb.Duration
 }
 
 type result struct {
@@ -76,7 +78,7 @@ func (k *fakeKAS) Connect(stream devboxv1.Tunnel_ConnectServer) error {
 		return nil
 	}
 	data, _ := proto.Marshal(c.req)
-	_ = stream.Send(&devboxv1.TunnelConnectResponse{Msg: &devboxv1.TunnelConnectResponse_RequestInfo{RequestInfo: &devboxv1.TunnelRequestInfo{MethodName: c.method, Meta: c.meta}}})
+	_ = stream.Send(&devboxv1.TunnelConnectResponse{Msg: &devboxv1.TunnelConnectResponse_RequestInfo{RequestInfo: &devboxv1.TunnelRequestInfo{MethodName: c.method, Meta: c.meta, Timeout: c.timeout}}})
 	_ = stream.Send(&devboxv1.TunnelConnectResponse{Msg: &devboxv1.TunnelConnectResponse_Message{Message: &devboxv1.TunnelMessage{Data: data}}})
 	_ = stream.Send(&devboxv1.TunnelConnectResponse{Msg: &devboxv1.TunnelConnectResponse_CloseSend{CloseSend: &devboxv1.TunnelCloseSend{}}})
 
@@ -114,14 +116,16 @@ func first(v []string) string {
 
 type fakeGateway struct {
 	devboxv1.UnimplementedGatewayServer
-	mu   sync.Mutex
-	seen []string
+	mu       sync.Mutex
+	seen     []string
+	timeouts [][]string
 }
 
 func (g *fakeGateway) GetSessions(ctx context.Context, req *devboxv1.GetSessionsRequest) (*devboxv1.GetSessionsResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	g.mu.Lock()
 	g.seen = append(g.seen, first(md.Get("devbox-request-token")))
+	g.timeouts = append(g.timeouts, md.Get(devboxv1.TimeoutMetadataKey))
 	g.mu.Unlock()
 	if req.GetInstanceId() == "suspended" {
 		_ = grpc.SendHeader(ctx, metadata.Pairs("x-served-by", "fake"))
@@ -215,7 +219,11 @@ func TestTunnelReconnectsWithBackoffAndServesCalls(t *testing.T) {
 	k.calls <- call{
 		method: devboxv1.Gateway_GetSessions_FullMethodName,
 		req:    &devboxv1.GetSessionsRequest{InstanceId: "i1"},
-		meta:   map[string]*devboxv1.MetadataValues{"devbox-request-token": {Value: []string{"tok"}}},
+		meta: map[string]*devboxv1.MetadataValues{
+			"devbox-request-token":      {Value: []string{"tok"}},
+			devboxv1.TimeoutMetadataKey: {Value: []string{"999999"}}, // the caller's, not KAS's
+		},
+		timeout: durationpb.New(28 * time.Second),
 	}
 	r := waitResult(t, k)
 	if r.err != nil {
@@ -231,6 +239,9 @@ func TestTunnelReconnectsWithBackoffAndServesCalls(t *testing.T) {
 	gw.mu.Lock()
 	if len(gw.seen) != 1 || gw.seen[0] != "tok" {
 		t.Errorf("metadata not forwarded: %v", gw.seen)
+	}
+	if len(gw.timeouts) != 1 || len(gw.timeouts[0]) != 1 || gw.timeouts[0][0] != "28000" {
+		t.Errorf("timeouts = %v, want only KAS's [28000]", gw.timeouts)
 	}
 	gw.mu.Unlock()
 
@@ -312,5 +323,32 @@ func TestFromMDKeepsTrailersMarshalable(t *testing.T) {
 	}
 	if got := trailer.GetMeta(); len(got) != 1 || got["x-request-id"].GetValue()[0] != "abc" {
 		t.Fatalf("meta = %v", got)
+	}
+}
+
+func TestSetReplyTimeout(t *testing.T) {
+	get := func(md metadata.MD) []string { return md.Get(devboxv1.TimeoutMetadataKey) }
+
+	// KAS's measure replaces whatever the caller put in the call's metadata.
+	md := metadata.Pairs(devboxv1.TimeoutMetadataKey, "999999999")
+	setReplyTimeout(md, durationpb.New(28*time.Second))
+	if got := get(md); len(got) != 1 || got[0] != "28000" {
+		t.Fatalf("timeout = %v, want [28000]", got)
+	}
+
+	// Without one, from an older KAS or a call without a deadline, the call carries none.
+	for _, timeout := range []*durationpb.Duration{nil, durationpb.New(0), durationpb.New(-time.Second), {Seconds: 1, Nanos: -1}} {
+		md := metadata.Pairs(devboxv1.TimeoutMetadataKey, "5000")
+		setReplyTimeout(md, timeout)
+		if got := get(md); len(got) != 0 {
+			t.Errorf("timeout %v: carried %v, want none", timeout, got)
+		}
+	}
+
+	// Under a millisecond left still says the call is about to time out.
+	md = metadata.MD{}
+	setReplyTimeout(md, durationpb.New(time.Microsecond))
+	if got := get(md); len(got) != 1 || got[0] != "1" {
+		t.Errorf("timeout = %v, want [1]", got)
 	}
 }

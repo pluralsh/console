@@ -13,6 +13,8 @@ import {
   DEVBOX_ELEMENT_TAG,
   DEVBOX_FILE_ATTRIBUTES,
   DEVBOX_FILE_TAG,
+  DEVBOX_PLAN_ATTRIBUTES,
+  DEVBOX_PLAN_TAG,
   DevboxMarkdownLink,
   devboxFileChipComponents,
 } from './DevboxFileChip'
@@ -32,6 +34,7 @@ const chatSanitizeSchema = {
     DEVBOX_FILE_TAG,
     DEVBOX_ELEMENT_TAG,
     DEVBOX_COMMAND_TAG,
+    DEVBOX_PLAN_TAG,
   ],
   attributes: {
     ...markdownSanitizeSchema.attributes,
@@ -39,6 +42,7 @@ const chatSanitizeSchema = {
     [DEVBOX_FILE_TAG]: DEVBOX_FILE_ATTRIBUTES,
     [DEVBOX_ELEMENT_TAG]: DEVBOX_ELEMENT_ATTRIBUTES,
     [DEVBOX_COMMAND_TAG]: DEVBOX_COMMAND_ATTRIBUTES,
+    [DEVBOX_PLAN_TAG]: DEVBOX_PLAN_ATTRIBUTES,
   },
 }
 

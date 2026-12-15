@@ -665,41 +665,8 @@ versions:
     breaking_changes: []
   chart_version: 1.16.5
   images: []
-- version: 1.16.2
-  kube: ['1.28', '1.27', '1.26']
-  requirements: []
-  incompatibilities: []
-  summary:
-    helm_changes: ''
-    chart_updates: [Adds support for Continuous Scanning capability (new chart logic/values
-        likely introduced)., Introduces NetworkPolicies for components (new templates
-        and optional enforcement)., 'Removes `privileged: true` from the node-agent
-        Pod securityContext (hardening; may affect environments relying on privileged
-        access).', Adds VEX support in the Helm chart (new configuration/templates
-        for VEX ingestion/handling)., Adds AKS user-assigned cluster support (Azure-specific
-        configuration changes)., Fixes/adjusts resource limits and adds resources
-        to the discovery job., Makes BusyBox image configurable via values (busybox
-        image now sourced from values)., Ensures missing images include explicit `docker.io`
-        registry prefix., 'ServiceMonitor: adds configurable scrape `interval` and
-        likely `scrapeTimeout` via values.', 'Updates Helm NOTES.txt output and includes
-        a fix for issue #260 (unspecified in notes).']
-    features: [Continuous Scanning support is added so the operator can continuously
-        scan cluster workloads/resources rather than only point-in-time scans., Optional
-        NetworkPolicies are added to restrict pod-to-pod/network access for Kubescape
-        components., 'Node-agent is hardened by removing privileged mode, reducing
-        host-level access requirements.', VEX support is added to improve vulnerability
-        exception/exposure handling workflows., Improved compatibility with AKS clusters
-        using user-assigned identities.]
-    breaking_changes: ['Node-agent no longer runs privileged; if your setup depended
-        on privileged host access (e.g., certain hostPath/device interactions), you
-        may need to adjust permissions or verify required capabilities still work.',
-      Enabling the new NetworkPolicies can block required traffic if your cluster
-        has custom DNS/egress/monitoring paths; validate connectivity before enforcing
-        them.]
-  chart_version: 1.16.2
-  images: []
 - version: 1.16.0
-  kube: ['1.27', '1.26', '1.25']
+  kube: ['1.28', '1.27', '1.26']
   requirements: []
   incompatibilities: []
   summary:
@@ -710,7 +677,7 @@ versions:
   chart_version: 1.16.0
   images: []
 - version: 1.15.0
-  kube: ['1.27', '1.26', '1.25']
+  kube: ['1.28', '1.27', '1.26']
   requirements: []
   incompatibilities: []
   summary:

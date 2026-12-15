@@ -264,6 +264,7 @@ defmodule Console.GraphQl.Resolvers.Deployments do
   def query(Console.Schema.DevboxSnapshot, _), do: Console.Schema.DevboxSnapshot
   def query(Console.Schema.DevboxInstanceSession, _), do: Console.Schema.DevboxInstanceSession.ordered()
   def query(Console.Schema.DevboxInstanceInteraction, _), do: Console.Schema.DevboxInstanceInteraction.ordered()
+  def query(Console.Schema.ClusterFederation, _), do: Console.Schema.ClusterFederation
   def query(_, _), do: Cluster
 
   delegates Console.GraphQl.Resolvers.Deployments.Git

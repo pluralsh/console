@@ -23,7 +23,6 @@ const entity = (
   settled: true,
   createdAt: null,
   updatedAt: null,
-  raw: { messageId: id },
   message: {
     __typename: 'DevboxMessageEntity',
     messageId: id,

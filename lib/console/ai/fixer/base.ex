@@ -117,7 +117,9 @@ defmodule Console.AI.Fixer.Base do
     |> prepend({:user, @preface})
   end
 
-  defp maybe_add_values(contents, %Service.Helm{values: values}) do
+  defp maybe_add_values(contents, %Service.Helm{} = helm) do
+    values = Service.Helm.values(helm)
+
     append(contents, {:user, """
       The service also includes the following values overrides configured directly in the Plural ServiceDeployment:
 

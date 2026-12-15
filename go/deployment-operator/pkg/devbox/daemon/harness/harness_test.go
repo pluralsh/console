@@ -395,6 +395,33 @@ func TestHarnessesLeaveSandboxingToTheBox(t *testing.T) {
 	envIs(t, gemini.Env, "GEMINI_SANDBOX", "false")
 }
 
+func TestGeminiSendsThePlaceholderAsAnAuthorizationHeader(t *testing.T) {
+	launch := &devboxv1.AgentLaunch{Agent: devboxv1.AgentType_AGENT_TYPE_GEMINI}
+	bearer := "Authorization: Bearer " + PlaceholderKey
+
+	spec, err := testConfig(t).Spec(launch, proxyEndpoints, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	envIs(t, spec.Env, "GEMINI_CLI_CUSTOM_HEADERS", bearer)
+
+	// the runner's own headers are kept, and an Authorization of theirs can't replace the placeholder egress swaps
+	c := testConfig(t)
+	c.BaseEnv = func() []string {
+		return []string{"GEMINI_CLI_CUSTOM_HEADERS=X-Team: infra, authorization: Bearer theirs,X-Trace: on"}
+	}
+	if spec, err = c.Spec(launch, proxyEndpoints, ""); err != nil {
+		t.Fatal(err)
+	}
+	envIs(t, spec.Env, "GEMINI_CLI_CUSTOM_HEADERS", bearer+", X-Team: infra, X-Trace: on")
+
+	// without the proxy there's no placeholder to send
+	if spec, err = testConfig(t).Spec(launch, &devboxv1.HarnessEndpoints{}, ""); err != nil {
+		t.Fatal(err)
+	}
+	envIs(t, spec.Env, "GEMINI_CLI_CUSTOM_HEADERS", "")
+}
+
 func TestCodexKeepsAModelTheUserPicked(t *testing.T) {
 	c := testConfig(t)
 	launch := &devboxv1.AgentLaunch{

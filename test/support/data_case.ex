@@ -29,9 +29,11 @@ defmodule Console.DataCase do
 
   setup tags do
     owner = Ecto.Adapters.SQL.Sandbox.start_owner!(Console.Repo, shared: not tags[:async])
+    test = self()
 
     on_exit(fn ->
       stop_background_agents()
+      Console.TestHelpers.drain_background_tasks(test)
       Ecto.Adapters.SQL.Sandbox.stop_owner(owner)
     end)
 

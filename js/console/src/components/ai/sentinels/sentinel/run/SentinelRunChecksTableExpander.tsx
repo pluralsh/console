@@ -29,7 +29,7 @@ import { SentinelRunJobsDocument } from 'generated/graphql-documents'
 import { capitalize } from 'lodash'
 import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AI_SENTINELS_RUNS_JOBS_REL_PATH } from 'routes/aiRoutesConsts'
+import { SENTINELS_RUNS_JOBS_REL_PATH } from 'routes/cdRoutesConsts'
 import styled, { useTheme } from 'styled-components'
 import { deepOmitFalsy, mapExistingNodes } from 'utils/graphql'
 import { sentinelRunJobsCols } from './jobs/SentinelRunJobsCols'
@@ -190,7 +190,7 @@ function IntegrationTestExpander({
         emptyStateProps={{ message: 'No jobs found.' }}
         getRowLink={({ original }) => (
           <Link
-            to={`${AI_SENTINELS_RUNS_JOBS_REL_PATH}/${(original as SentinelRunJobTinyFragment).id}`}
+            to={`${SENTINELS_RUNS_JOBS_REL_PATH}/${(original as SentinelRunJobTinyFragment).id}`}
           />
         )}
       />

@@ -33,6 +33,11 @@ func (c *client) PingCluster(attributes console.ClusterPing) error {
 	return err
 }
 
+func (c *client) RegisterWorkloadIdentity(attributes console.WorkloadIdentityAttributes) error {
+	_, err := c.consoleClient.RegisterWorkloadIdentity(c.ctx, attributes)
+	return err
+}
+
 func (c *client) Ping(vsn string) error {
 	_, err := c.consoleClient.PingCluster(c.ctx, console.ClusterPing{CurrentVersion: vsn})
 	return err

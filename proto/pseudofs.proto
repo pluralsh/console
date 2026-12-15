@@ -18,6 +18,7 @@ service PseudoFS {
   rpc Unlink(MutationPathRequest) returns (Empty);
   rpc Rmdir(MutationPathRequest) returns (Empty);
   rpc Iterdir(PathRequest) returns (stream DirectoryEntry);
+  rpc Tree(TreeRequest) returns (stream DirectoryEntry);
   rpc Stat(PathRequest) returns (StatResponse);
   rpc Rename(RenameRequest) returns (PathResponse);
   rpc Resolve(PathRequest) returns (PathResponse);
@@ -139,6 +140,17 @@ message StreamFileRequest {
   uint64 offset = 3;
   // Maximum bytes to read. Unset reads to the end of the file.
   optional uint64 length = 4;
+}
+
+message TreeRequest {
+  string tenant = 1;
+  // Directory whose descendants are streamed in depth-first order.
+  string path = 2;
+  // Immediate children are at depth 1. Zero uses the server default;
+  // larger values are capped.
+  uint32 max_depth = 3;
+  // Zero uses the server default; larger values are capped.
+  uint32 max_results = 4;
 }
 
 message GlobRequest {

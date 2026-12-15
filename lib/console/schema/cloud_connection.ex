@@ -1,6 +1,6 @@
 defmodule Console.Schema.CloudConnection do
   use Console.Schema.Base
-  alias Piazza.Ecto.EncryptedString
+  alias Console.Schema.EncryptedString
   alias Console.Deployments.Policies.Rbac
   alias Console.Schema.{User, PolicyBinding}
 

@@ -87,20 +87,23 @@ defmodule Console.Services.UsersTest do
 
       assert hydrated.id == user.id
       assert hydrated.refresh_token.user_id == user.id
-      assert hydrated.refresh_token.token
-      refute hydrated.refresh_token.token == old.token
+      assert hydrated.refresh_token.plain_token
+      refute hydrated.refresh_token.plain_token == old.token
+      # only the hash is stored
+      assert hydrated.refresh_token.token == Console.Schema.TokenHash.hash(hydrated.refresh_token.plain_token)
+      refute Users.get_refresh_token(hydrated.refresh_token.token)
 
       persisted = Users.get_refresh_token(old.token)
       assert persisted
       assert persisted.expires_at
       assert Timex.after?(persisted.expires_at, Timex.now())
       assert Timex.before?(persisted.expires_at, Timex.shift(Timex.now(), hours: 2, minutes: 5))
-      refute Users.get_refresh_token(hydrated.refresh_token.token).expires_at
+      refute Users.get_refresh_token(hydrated.refresh_token.plain_token).expires_at
       assert refetch(keep)
 
-      {:ok, again} = Users.authorize_refresh(hydrated.refresh_token.token)
-      assert again.refresh_token.token != hydrated.refresh_token.token
-      assert Users.get_refresh_token(hydrated.refresh_token.token).expires_at
+      {:ok, again} = Users.authorize_refresh(hydrated.refresh_token.plain_token)
+      assert again.refresh_token.plain_token != hydrated.refresh_token.plain_token
+      assert Users.get_refresh_token(hydrated.refresh_token.plain_token).expires_at
     end
 
     test "concurrent tabs can still refresh the prior token during the grace period" do
@@ -110,14 +113,14 @@ defmodule Console.Services.UsersTest do
       {:ok, first} = Users.authorize_refresh(old.token)
       {:ok, second} = Users.authorize_refresh(old.token)
 
-      assert first.refresh_token.token != old.token
-      assert second.refresh_token.token != old.token
-      assert second.refresh_token.token != first.refresh_token.token
+      assert first.refresh_token.plain_token != old.token
+      assert second.refresh_token.plain_token != old.token
+      assert second.refresh_token.plain_token != first.refresh_token.plain_token
 
       persisted = Users.get_refresh_token(old.token)
       assert persisted.expires_at
-      assert Users.get_refresh_token(first.refresh_token.token)
-      assert Users.get_refresh_token(second.refresh_token.token)
+      assert Users.get_refresh_token(first.refresh_token.plain_token)
+      assert Users.get_refresh_token(second.refresh_token.plain_token)
     end
 
     test "reusing a rotated token does not extend its grace period" do
@@ -129,8 +132,8 @@ defmodule Console.Services.UsersTest do
 
       persisted = Users.get_refresh_token(old.token)
       assert Timex.equal?(persisted.expires_at, expires_at, :seconds)
-      refute hydrated.refresh_token.token == old.token
-      assert Users.get_refresh_token(hydrated.refresh_token.token)
+      refute hydrated.refresh_token.plain_token == old.token
+      assert Users.get_refresh_token(hydrated.refresh_token.plain_token)
     end
 
     test "it cannot refresh after the grace period expires" do
@@ -167,6 +170,39 @@ defmodule Console.Services.UsersTest do
       }, invite.secure_id)
 
       assert user.email == invite.email
+    end
+  end
+
+  describe "the console's own user" do
+    setup do
+      bot = insert(:user, email: "console@plural.sh", bot_name: "console", password_hash: Argon2.hash_pwd_salt("a password"))
+      {:ok, bot: bot}
+    end
+
+    test "never signs in with a password, even the right one", %{bot: bot} do
+      assert {:error, _} = Users.login_user("console@plural.sh", "a password")
+      refute Console.Schema.RefreshToken.for_user(bot.id) |> Console.Repo.exists?()
+    end
+
+    test "never signs in through an identity provider, nor is taken over by one", %{bot: bot} do
+      for email <- ["console@plural.sh", "Console@Plural.sh", "CONSOLE@PLURAL.SH"] do
+        assert {:error, _} = Users.bootstrap_user(%{"email" => email, "name" => "an attacker"})
+      end
+
+      assert %{name: name} = Console.Repo.reload(bot)
+      refute name == "an attacker"
+      refute Console.Schema.RefreshToken.for_user(bot.id) |> Console.Repo.exists?()
+    end
+
+    test "can't have access tokens made for it through the api", %{bot: bot} do
+      assert {:error, _} = Users.create_api_access_token(%{}, bot)
+      assert {:error, _} = Users.create_api_access_token(%{scopes: [%{api: "clusters"}]}, bot)
+      refute Console.Schema.AccessToken.for_user(bot.id) |> Console.Repo.exists?()
+    end
+
+    test "other users are unaffected" do
+      user = insert(:user)
+      assert {:ok, _} = Users.create_api_access_token(%{}, user)
     end
   end
 
@@ -729,6 +765,14 @@ defmodule Console.Services.UsersTest do
 
       assert token.token
       assert token.user_id == user.id
+
+      # only the hash is stored, and the plaintext is usable
+      assert "console-" <> _ = token.plain_token
+      assert token.token == Console.Schema.TokenHash.hash(token.plain_token)
+      assert Users.get_by_token(token.plain_token).id == user.id
+      refute Users.get_by_token(token.token)
+      {:ok, introspected} = Users.introspect_access_token(token.plain_token, user)
+      assert introspected.id == token.id
     end
 
     test "a user can create an access token with scopes" do
@@ -897,6 +941,61 @@ defmodule Console.Services.UsersTest do
       token = insert(:access_token)
 
       {:error, _} = Users.delete_access_token(token.token, insert(:user))
+    end
+
+    test "a user can delete a hashed token, evicting it from the cache" do
+      user = insert(:user)
+      {:ok, token} = Users.create_access_token(user)
+      assert Users.get_by_token(token.plain_token)
+
+      {:ok, deleted} = Users.delete_access_token(token.plain_token, user)
+
+      assert deleted.id == token.id
+      refute refetch(token)
+      refute Users.get_by_token(token.plain_token)
+    end
+
+    test "the stored hash can't be used to address a token" do
+      user = insert(:user)
+      {:ok, token} = Users.create_access_token(user)
+
+      assert_raise Ecto.NoResultsError, fn -> Users.delete_access_token(token.token, user) end
+      assert refetch(token)
+    end
+  end
+
+  describe "#delete_access_token_by_id/2" do
+    test "a user can delete a hashed token by id, evicting it from the cache" do
+      user = insert(:user)
+      {:ok, token} = Users.create_access_token(user)
+      assert Users.get_by_token(token.plain_token)
+
+      {:ok, deleted} = Users.delete_access_token_by_id(token.id, user)
+
+      assert deleted.id == token.id
+      refute refetch(token)
+      refute Users.get_by_token(token.plain_token)
+    end
+
+    test "you cannot delete others tokens by id" do
+      {:ok, token} = Users.create_access_token(insert(:user))
+
+      {:error, "not found"} = Users.delete_access_token_by_id(token.id, insert(:user))
+      assert refetch(token)
+    end
+  end
+
+  describe "#create_bootstrap_token/2 hashing" do
+    test "only the hash is stored, and the plaintext authenticates" do
+      user = admin_user()
+      project = insert(:project)
+
+      {:ok, token} = Users.create_bootstrap_token(%{project_id: project.id}, user)
+
+      assert "plrl-edge-" <> _ = token.plain_token
+      assert token.token == Console.Schema.TokenHash.hash(token.plain_token)
+      assert Users.get_by_bootstrap_token(token.plain_token).id == user.id
+      refute Users.get_by_bootstrap_token(token.token)
     end
   end
 

@@ -716,8 +716,14 @@ type AgentRuntimeAttributes struct {
 	BabysitInterval *int64 `json:"babysitInterval,omitempty"`
 	// the name of the scm connection to use for this runtime
 	ScmConnection *string `json:"scmConnection,omitempty"`
+	// names of further scm connections for runs against repositories the runtime's own connection doesn't serve, searched in order after it
+	AdditionalScmConnections []*string `json:"additionalScmConnections,omitempty"`
 	// default model override for runs on this runtime
 	Model *WorkbenchJobModelAttributes `json:"model,omitempty"`
+	// the service account this runtime's agent run pods run as when its pod template chooses one, reported by the operator so the console can verify their workload identity
+	TargetServiceAccount *string `json:"targetServiceAccount,omitempty"`
+	// the namespace the deployment operator runs this runtime's agent run pods in, reported by the operator so the console can verify their workload identity
+	TargetNamespace *string `json:"targetNamespace,omitempty"`
 }
 
 type AgentRuntimeConnection struct {
@@ -2165,10 +2171,11 @@ type CloudSettingsAttributes struct {
 	Azure *AzureCloudAttributes `json:"azure,omitempty"`
 }
 
-// a representation of a cluster you can deploy to
 type Cluster struct {
 	// internal id of this cluster
 	ID string `json:"id"`
+	// the federated identity of this cluster's deployment operator, if it has federated
+	Federation *ClusterFederation `json:"federation,omitempty"`
 	// whether this is the management cluster itself
 	Self *bool `json:"self,omitempty"`
 	// human readable name of this cluster, will also translate to cloud k8s name
@@ -2453,6 +2460,25 @@ type ClusterDelta struct {
 type ClusterEdge struct {
 	Node   *Cluster `json:"node,omitempty"`
 	Cursor *string  `json:"cursor,omitempty"`
+}
+
+// The federated identity of a cluster's deployment operator, which authenticates with its service account tokens rather than a static deploy token
+type ClusterFederation struct {
+	ID string `json:"id"`
+	// bumped every time the keys the console trusts for this cluster change
+	Generation int64 `json:"generation"`
+	// the service account of the operator
+	OperatorSub string `json:"operatorSub"`
+	// the issuer of the cluster's service account tokens, informational
+	Issuer *string `json:"issuer,omitempty"`
+	// while the lease is live the deploy token can't replace the federation
+	LeaseExpiresAt *string `json:"leaseExpiresAt,omitempty"`
+	// whether a recovery waits for approval
+	Recovery FederationRecovery `json:"recovery"`
+	// whether a recovery is waiting for approval
+	PendingRecovery bool    `json:"pendingRecovery"`
+	InsertedAt      *string `json:"insertedAt,omitempty"`
+	UpdatedAt       *string `json:"updatedAt,omitempty"`
 }
 
 type ClusterInfo struct {
@@ -3749,25 +3775,6 @@ type DatadogCredentialsAttributes struct {
 	AppKey string `json:"appKey"`
 }
 
-// A representation to a service which configures renovate for a scm connection
-type DependencyManagementService struct {
-	ID         string             `json:"id"`
-	Connection *ScmConnection     `json:"connection,omitempty"`
-	Service    *ServiceDeployment `json:"service,omitempty"`
-	InsertedAt *string            `json:"insertedAt,omitempty"`
-	UpdatedAt  *string            `json:"updatedAt,omitempty"`
-}
-
-type DependencyManagementServiceConnection struct {
-	PageInfo PageInfo                           `json:"pageInfo"`
-	Edges    []*DependencyManagementServiceEdge `json:"edges,omitempty"`
-}
-
-type DependencyManagementServiceEdge struct {
-	Node   *DependencyManagementService `json:"node,omitempty"`
-	Cursor *string                      `json:"cursor,omitempty"`
-}
-
 type Deployment struct {
 	Metadata Metadata         `json:"metadata"`
 	Status   DeploymentStatus `json:"status"`
@@ -3801,6 +3808,10 @@ type DeploymentSettings struct {
 	Ai *AiSettings `json:"ai,omitempty"`
 	// settings for cost management
 	Cost *CostSettings `json:"cost,omitempty"`
+	// configuration for exporting audit events to SIEM providers
+	Siem *SiemSettings `json:"siem,omitempty"`
+	// settings hardening how users and machines authenticate
+	Security *SecuritySettings `json:"security,omitempty"`
 	// settings for connections to log aggregation datastores
 	Logging *LoggingSettings `json:"logging,omitempty"`
 	// settings for OpenTelemetry metrics export
@@ -3845,7 +3856,11 @@ type DeploymentSettingsAttributes struct {
 	// connection details for a loki instance to use
 	LokiConnection *HTTPConnectionAttributes  `json:"lokiConnection,omitempty"`
 	Logging        *LoggingSettingsAttributes `json:"logging,omitempty"`
-	MgmtRepo       *string                    `json:"mgmtRepo,omitempty"`
+	// configuration for exporting audit events to SIEM providers
+	Siem *SiemSettingsAttributes `json:"siem,omitempty"`
+	// settings hardening how users and machines authenticate
+	Security *SecuritySettingsAttributes `json:"security,omitempty"`
+	MgmtRepo *string                     `json:"mgmtRepo,omitempty"`
 	// configuration for smtp message delivery
 	SMTP *SMTPSettingsAttributes `json:"smtp,omitempty"`
 	// configuration for LLM provider clients
@@ -4263,6 +4278,8 @@ type DevboxFile struct {
 	Truncated *bool   `json:"truncated,omitempty"`
 	MimeType  *string `json:"mimeType,omitempty"`
 	Binary    *bool   `json:"binary,omitempty"`
+	// a whole png, jpeg, gif or webp image as a data url, for showing it
+	DataURL *string `json:"dataUrl,omitempty"`
 }
 
 type DevboxFileChange struct {
@@ -4414,9 +4431,18 @@ type DevboxInstance struct {
 	AgentConnections []*DevboxAgentConnection `json:"agentConnections,omitempty"`
 	Checkouts        []*DevboxCheckout        `json:"checkouts,omitempty"`
 	IdleState        *DevboxIdleState         `json:"idleState,omitempty"`
-	ViewerCount      *int64                   `json:"viewerCount,omitempty"`
-	Leases           []*DevboxLease           `json:"leases,omitempty"`
-	AgentBilling     []*DevboxAgentBilling    `json:"agentBilling,omitempty"`
+	// an AI-written account of what the instance has been doing, from its threads' titles and its pull requests
+	Summary *string `json:"summary,omitempty"`
+	// the summary in one short sentence, for lists of instances
+	ShortSummary *string `json:"shortSummary,omitempty"`
+	// when the box last crashed (killed for running out of memory, say) and was restored to its last snapshot
+	CrashedAt *string `json:"crashedAt,omitempty"`
+	// why the box last crashed
+	CrashReason  *string               `json:"crashReason,omitempty"`
+	SummarizedAt *string               `json:"summarizedAt,omitempty"`
+	ViewerCount  *int64                `json:"viewerCount,omitempty"`
+	Leases       []*DevboxLease        `json:"leases,omitempty"`
+	AgentBilling []*DevboxAgentBilling `json:"agentBilling,omitempty"`
 	// the workbench MCP's integration tools, by the name agents call them
 	McpTools    []*DevboxMcpTool `json:"mcpTools,omitempty"`
 	Workbench   *Workbench       `json:"workbench,omitempty"`
@@ -4489,6 +4515,8 @@ type DevboxInteraction struct {
 	Instance   *DevboxInstance `json:"instance,omitempty"`
 	Thread     *DevboxThread   `json:"thread,omitempty"`
 	AnsweredBy *User           `json:"answeredBy,omitempty"`
+	// the workbench MCP approval a console-owned mcp_approval interaction asks for
+	McpApprovalID *string `json:"mcpApprovalId,omitempty"`
 	// set when the devbox answered by policy, e.g. autonomy:full
 	AnsweredByPolicy *string `json:"answeredByPolicy,omitempty"`
 	// the devbox reviewer's verdict at autonomy auto
@@ -4570,6 +4598,18 @@ type DevboxPlan struct {
 	PlanID  *string            `json:"planId,omitempty"`
 	Entries []*DevboxPlanEntry `json:"entries,omitempty"`
 	Meta    map[string]any     `json:"meta,omitempty"`
+}
+
+type DevboxPlanDocument struct {
+	// absolute path in the box; read and edit it as a file
+	Path string `json:"path"`
+	// the plan's first heading, else its file name
+	Title *string `json:"title,omitempty"`
+	// the thread that wrote or read the plan
+	ThreadID   *string          `json:"threadId,omitempty"`
+	Agent      *DevboxAgentType `json:"agent,omitempty"`
+	Size       *string          `json:"size,omitempty"`
+	ModifiedAt *string          `json:"modifiedAt,omitempty"`
 }
 
 type DevboxPlanEntry struct {
@@ -5023,19 +5063,46 @@ type FederatedCredential struct {
 	Aud        *string        `json:"aud,omitempty"`
 	ClaimsLike map[string]any `json:"claimsLike,omitempty"`
 	Scopes     []*string      `json:"scopes,omitempty"`
-	User       *User          `json:"user,omitempty"`
-	InsertedAt *string        `json:"insertedAt,omitempty"`
-	UpdatedAt  *string        `json:"updatedAt,omitempty"`
+	// whether this is the credential the management cluster's console controller authenticates with
+	Mgmt *bool `json:"mgmt,omitempty"`
+	// the kubernetes service account this credential is for, if it is for one
+	Kubernetes *FederatedCredentialKubernetes `json:"kubernetes,omitempty"`
+	// where the keys verifying this credential's tokens come from
+	JwksSource *string `json:"jwksSource,omitempty"`
+	User       *User   `json:"user,omitempty"`
+	InsertedAt *string `json:"insertedAt,omitempty"`
+	UpdatedAt  *string `json:"updatedAt,omitempty"`
 }
 
 // A federated credential is a way to authenticate users from an external identity provider
 type FederatedCredentialAttributes struct {
-	Issuer string `json:"issuer"`
+	// the issuer of the tokens, required unless the credential is for a kubernetes service account, whose cluster it is
+	Issuer *string `json:"issuer,omitempty"`
 	// expected audience of tokens exchanged with this credential. When unset, any audience is accepted
 	Aud        *string   `json:"aud,omitempty"`
 	ClaimsLike *string   `json:"claimsLike,omitempty"`
 	Scopes     []*string `json:"scopes,omitempty"`
 	UserID     string    `json:"userId"`
+	// where the keys verifying this credential's tokens come from, the issuer's discovery document by default
+	JwksSource *FederatedJwksSource `json:"jwksSource,omitempty"`
+	// the public keys to verify tokens with when jwks_source is STATIC, for issuers with no discovery document the console can reach
+	Jwks []map[string]any `json:"jwks,omitempty"`
+	// a service account of a cluster this credential is for, whose keys the console reads from the cluster through KAS
+	Kubernetes *FederatedCredentialKubernetesAttributes `json:"kubernetes,omitempty"`
+}
+
+// A service account of a kubernetes cluster, whose projected tokens a federated credential is for
+type FederatedCredentialKubernetes struct {
+	ClusterID      string `json:"clusterId"`
+	Namespace      string `json:"namespace"`
+	ServiceAccount string `json:"serviceAccount"`
+}
+
+// A service account of a kubernetes cluster, whose projected tokens a federated credential is for
+type FederatedCredentialKubernetesAttributes struct {
+	ClusterID      string `json:"clusterId"`
+	Namespace      string `json:"namespace"`
+	ServiceAccount string `json:"serviceAccount"`
 }
 
 type Flow struct {
@@ -9858,6 +9925,21 @@ type Secret struct {
 	Data     map[string]any `json:"data"`
 }
 
+// Settings for exporting audit events to external SIEM providers
+type SecuritySettings struct {
+	// whether api requests to create static access tokens are refused
+	ProhibitStaticTokens *bool `json:"prohibitStaticTokens,omitempty"`
+	// whether api requests to create access tokens without scopes are refused
+	ProhibitUnscopedTokens *bool `json:"prohibitUnscopedTokens,omitempty"`
+}
+
+type SecuritySettingsAttributes struct {
+	// refuse api requests to create static access tokens, leaving federated identities as the way in
+	ProhibitStaticTokens *bool `json:"prohibitStaticTokens,omitempty"`
+	// refuse api requests to create access tokens without scopes
+	ProhibitUnscopedTokens *bool `json:"prohibitUnscopedTokens,omitempty"`
+}
+
 type Sentinel struct {
 	// the id of the sentinel
 	ID string `json:"id"`
@@ -9879,6 +9961,8 @@ type Sentinel struct {
 	Project *Project `json:"project,omitempty"`
 	// the checks to run for this sentinel
 	Checks []*SentinelCheck `json:"checks,omitempty"`
+	// whether this sentinel may target clusters outside of its project, otherwise it's confined to the clusters of its own project
+	Global *bool `json:"global,omitempty"`
 	// the last time this sentinel was run
 	LastRunAt *string `json:"lastRunAt,omitempty"`
 	// the runs of this sentinel, do not query w/in list fields
@@ -9902,6 +9986,8 @@ type SentinelAttributes struct {
 	Crontab *string `json:"crontab,omitempty"`
 	// the checks to run for this sentinel
 	Checks []*SentinelCheckAttributes `json:"checks,omitempty"`
+	// whether this sentinel may target clusters outside of its project, which requires global write access to create or change
+	Global *bool `json:"global,omitempty"`
 }
 
 type SentinelCheck struct {
@@ -10322,7 +10408,7 @@ type SentinelRunJobUpdateAttributes struct {
 }
 
 type SentinelRunOverrides struct {
-	// the tags to apply to the sentinel run integration test cases
+	// extra tags the clusters an integration test runs on must have. These can only narrow the clusters a sentinel targets, so one that conflicts with a tag the test already has is rejected
 	Tags *string `json:"tags,omitempty"`
 }
 
@@ -10832,6 +10918,38 @@ type SharedSecretAttributes struct {
 	NotificationBindings []*PolicyBindingAttributes `json:"notificationBindings,omitempty"`
 }
 
+type SiemSettings struct {
+	Enabled *bool       `json:"enabled,omitempty"`
+	Sinks   []*SiemSink `json:"sinks,omitempty"`
+}
+
+type SiemSettingsAttributes struct {
+	// whether audit events are exported to the configured sinks
+	Enabled *bool `json:"enabled,omitempty"`
+	// the destinations audit events are exported to.  This replaces the existing list, so omit it (or pass an empty list) to remove every sink
+	Sinks []*SiemSinkAttributes `json:"sinks,omitempty"`
+}
+
+// A SIEM destination audit events are exported to
+type SiemSink struct {
+	ID       string       `json:"id"`
+	Name     string       `json:"name"`
+	Provider SiemProvider `json:"provider"`
+	Enabled  *bool        `json:"enabled,omitempty"`
+	Splunk   *SplunkSink  `json:"splunk,omitempty"`
+}
+
+type SiemSinkAttributes struct {
+	// a unique name for this sink
+	Name string `json:"name"`
+	// the SIEM provider this sink delivers to
+	Provider SiemProvider `json:"provider"`
+	// whether to export to this sink, defaults to true
+	Enabled *bool `json:"enabled,omitempty"`
+	// configuration for a splunk http event collector, required for the splunk provider
+	Splunk *SplunkSinkAttributes `json:"splunk,omitempty"`
+}
+
 type SinkConfiguration struct {
 	ID     string                   `json:"id"`
 	Slack  *URLSinkConfiguration    `json:"slack,omitempty"`
@@ -10872,6 +10990,30 @@ type SMTPSettingsAttributes struct {
 	User     string `json:"user"`
 	Password string `json:"password"`
 	Ssl      bool   `json:"ssl"`
+}
+
+// A splunk http event collector, its token is write-only
+type SplunkSink struct {
+	Endpoint   string  `json:"endpoint"`
+	Index      *string `json:"index,omitempty"`
+	Source     *string `json:"source,omitempty"`
+	SourceType *string `json:"sourceType,omitempty"`
+	Host       *string `json:"host,omitempty"`
+}
+
+type SplunkSinkAttributes struct {
+	// the base url of the HEC endpoint, eg https://splunk.example.com:8088
+	Endpoint string `json:"endpoint"`
+	// the HEC token events are authenticated with
+	Token string `json:"token"`
+	// the splunk index to write events to, defaults to the token's default index
+	Index *string `json:"index,omitempty"`
+	// the event source, defaults to plural
+	Source *string `json:"source,omitempty"`
+	// the event source type, defaults to plural:audit
+	SourceType *string `json:"sourceType,omitempty"`
+	// the host to attribute events to
+	Host *string `json:"host,omitempty"`
 }
 
 type StackAttributes struct {
@@ -11620,6 +11762,11 @@ type TerragruntConfigurationAttributes struct {
 	ApproveEmpty *bool `json:"approveEmpty,omitempty"`
 	// whether to run terragrunt across every unit under the stack folder
 	RunAll *bool `json:"runAll,omitempty"`
+}
+
+type TokenWipe struct {
+	// how many access tokens were deleted
+	Deleted int64 `json:"deleted"`
 }
 
 type ToolConfigAttributes struct {
@@ -12435,6 +12582,8 @@ type WorkbenchConfiguration struct {
 	Observability *WorkbenchObservability `json:"observability,omitempty"`
 	// limits for devbox instances
 	Devbox *WorkbenchDevboxConfig `json:"devbox,omitempty"`
+	// resource limits for the python sandbox
+	Sandbox *WorkbenchSandboxConfig `json:"sandbox,omitempty"`
 }
 
 type WorkbenchConfigurationAttributes struct {
@@ -12446,6 +12595,8 @@ type WorkbenchConfigurationAttributes struct {
 	Observability *WorkbenchObservabilityAttributes `json:"observability,omitempty"`
 	// limits for devbox instances started from this workbench
 	Devbox *WorkbenchDevboxConfigAttributes `json:"devbox,omitempty"`
+	// resource limits for the python sandbox used by this workbench's agents
+	Sandbox *WorkbenchSandboxConfigAttributes `json:"sandbox,omitempty"`
 }
 
 type WorkbenchConnection struct {
@@ -13361,6 +13512,48 @@ type WorkbenchKnowledgeEdge struct {
 	Cursor *string             `json:"cursor,omitempty"`
 }
 
+// A user's approval for one edit tool call made through the workbench MCP server
+type WorkbenchMcpApproval struct {
+	// the id of the approval
+	ID string `json:"id"`
+	// the MCP tool that was called
+	Tool string `json:"tool"`
+	// the validated arguments the tool would run with
+	Arguments map[string]any `json:"arguments,omitempty"`
+	// the caller's explanation of why it needs this action
+	Explanation *string `json:"explanation,omitempty"`
+	// whether the call is pending, approved, denied or expired
+	Status WorkbenchMcpApprovalStatus `json:"status"`
+	// whether the outcome goes back on the MCP call (inline) or to the devbox thread (async)
+	Delivery WorkbenchMcpApprovalDelivery `json:"delivery"`
+	// the approved call's output, once it ran
+	Result *string `json:"result,omitempty"`
+	// why the approved call failed, if it did
+	Error *string `json:"error,omitempty"`
+	// when console finished running the approved call
+	ExecutedAt *string `json:"executedAt,omitempty"`
+	// when the outcome reached the caller
+	DeliveredAt *string `json:"deliveredAt,omitempty"`
+	// why the outcome couldn't be delivered to the devbox thread, if it couldn't
+	DeliveryError *string `json:"deliveryError,omitempty"`
+	// when the approval was decided
+	DecidedAt *string `json:"decidedAt,omitempty"`
+	// when a pending approval expires
+	ExpiresAt *string `json:"expiresAt,omitempty"`
+	// the workbench the tool was called on
+	Workbench *Workbench `json:"workbench,omitempty"`
+	// the user the MCP session acts as
+	User *User `json:"user,omitempty"`
+	// the user who approved or denied the call
+	Approver *User `json:"approver,omitempty"`
+	// the devbox instance that made the call, if any
+	Instance *DevboxInstance `json:"instance,omitempty"`
+	// the devbox thread the approval was raised on, if any
+	Thread     *DevboxThread `json:"thread,omitempty"`
+	InsertedAt *string       `json:"insertedAt,omitempty"`
+	UpdatedAt  *string       `json:"updatedAt,omitempty"`
+}
+
 type WorkbenchMessageAttributes struct {
 	// the prompt for the message
 	Prompt string `json:"prompt"`
@@ -13479,6 +13672,16 @@ type WorkbenchPromptEdge struct {
 type WorkbenchResultAttributes struct {
 	// mermaid diagram text for the job result topology (only field clients may set via this mutation)
 	Topology string `json:"topology"`
+}
+
+type WorkbenchSandboxConfig struct {
+	// memory limit for each sandbox execution, the default is used if unset
+	Memory *string `json:"memory,omitempty"`
+}
+
+type WorkbenchSandboxConfigAttributes struct {
+	// memory limit for each sandbox execution as a kubernetes quantity, eg 512Mi (default 250Mi, max 1Gi)
+	Memory *string `json:"memory,omitempty"`
 }
 
 type WorkbenchSkill struct {
@@ -14428,6 +14631,20 @@ type WorkbenchWebhookMatchesAttributes struct {
 	Substring *string `json:"substring,omitempty"`
 	// whether matching is case insensitive
 	CaseInsensitive *bool `json:"caseInsensitive,omitempty"`
+}
+
+// the kubernetes identity the deployment operator gave a workload it created, which the workload's service account token is then held to
+type WorkloadIdentityAttributes struct {
+	// one of stack-run, sentinel-run, agent-run or devbox-gateway
+	Kind string `json:"kind"`
+	// the id of the run, or of the cluster for the devbox gateway
+	ID             string `json:"id"`
+	Namespace      string `json:"namespace"`
+	ServiceAccount string `json:"serviceAccount"`
+	// the exact name of the pod, set this or pod_prefix
+	PodName *string `json:"podName,omitempty"`
+	// the prefix, ending in a dash, of the names of the pods of a job or deployment
+	PodPrefix *string `json:"podPrefix,omitempty"`
 }
 
 // a description of a yaml-merge operation on a file
@@ -17304,6 +17521,8 @@ const (
 	DevboxDeltaOpSettle DevboxDeltaOp = "SETTLE"
 	// a pull request was created from the thread
 	DevboxDeltaOpPullRequest DevboxDeltaOp = "PULL_REQUEST"
+	// live deltas of the session were dropped: reload its newest page
+	DevboxDeltaOpResync DevboxDeltaOp = "RESYNC"
 )
 
 var AllDevboxDeltaOp = []DevboxDeltaOp{
@@ -17313,11 +17532,12 @@ var AllDevboxDeltaOp = []DevboxDeltaOp{
 	DevboxDeltaOpState,
 	DevboxDeltaOpSettle,
 	DevboxDeltaOpPullRequest,
+	DevboxDeltaOpResync,
 }
 
 func (e DevboxDeltaOp) IsValid() bool {
 	switch e {
-	case DevboxDeltaOpAppend, DevboxDeltaOpPatch, DevboxDeltaOpNotice, DevboxDeltaOpState, DevboxDeltaOpSettle, DevboxDeltaOpPullRequest:
+	case DevboxDeltaOpAppend, DevboxDeltaOpPatch, DevboxDeltaOpNotice, DevboxDeltaOpState, DevboxDeltaOpSettle, DevboxDeltaOpPullRequest, DevboxDeltaOpResync:
 		return true
 	}
 	return false
@@ -17614,17 +17834,19 @@ const (
 	DevboxInteractionKindPermission      DevboxInteractionKind = "PERMISSION"
 	DevboxInteractionKindFormElicitation DevboxInteractionKind = "FORM_ELICITATION"
 	DevboxInteractionKindURLElicitation  DevboxInteractionKind = "URL_ELICITATION"
+	DevboxInteractionKindMcpApproval     DevboxInteractionKind = "MCP_APPROVAL"
 )
 
 var AllDevboxInteractionKind = []DevboxInteractionKind{
 	DevboxInteractionKindPermission,
 	DevboxInteractionKindFormElicitation,
 	DevboxInteractionKindURLElicitation,
+	DevboxInteractionKindMcpApproval,
 }
 
 func (e DevboxInteractionKind) IsValid() bool {
 	switch e {
-	case DevboxInteractionKindPermission, DevboxInteractionKindFormElicitation, DevboxInteractionKindURLElicitation:
+	case DevboxInteractionKindPermission, DevboxInteractionKindFormElicitation, DevboxInteractionKindURLElicitation, DevboxInteractionKindMcpApproval:
 		return true
 	}
 	return false
@@ -18585,6 +18807,121 @@ func (e *EvidenceType) UnmarshalJSON(b []byte) error {
 }
 
 func (e EvidenceType) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type FederatedJwksSource string
+
+const (
+	// read from the issuer's openid discovery document
+	FederatedJwksSourceDiscovery FederatedJwksSource = "DISCOVERY"
+	// the keys set on the credential
+	FederatedJwksSourceStatic FederatedJwksSource = "STATIC"
+)
+
+var AllFederatedJwksSource = []FederatedJwksSource{
+	FederatedJwksSourceDiscovery,
+	FederatedJwksSourceStatic,
+}
+
+func (e FederatedJwksSource) IsValid() bool {
+	switch e {
+	case FederatedJwksSourceDiscovery, FederatedJwksSourceStatic:
+		return true
+	}
+	return false
+}
+
+func (e FederatedJwksSource) String() string {
+	return string(e)
+}
+
+func (e *FederatedJwksSource) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = FederatedJwksSource(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid FederatedJwksSource", str)
+	}
+	return nil
+}
+
+func (e FederatedJwksSource) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *FederatedJwksSource) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e FederatedJwksSource) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// a representation of a cluster you can deploy to
+type FederationRecovery string
+
+const (
+	// a recovery by deploy token is applied as it arrives
+	FederationRecoveryAuto FederationRecovery = "AUTO"
+	// a recovery waits for an admin to approve it
+	FederationRecoveryApprove FederationRecovery = "APPROVE"
+)
+
+var AllFederationRecovery = []FederationRecovery{
+	FederationRecoveryAuto,
+	FederationRecoveryApprove,
+}
+
+func (e FederationRecovery) IsValid() bool {
+	switch e {
+	case FederationRecoveryAuto, FederationRecoveryApprove:
+		return true
+	}
+	return false
+}
+
+func (e FederationRecovery) String() string {
+	return string(e)
+}
+
+func (e *FederationRecovery) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = FederationRecovery(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid FederationRecovery", str)
+	}
+	return nil
+}
+
+func (e FederationRecovery) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *FederationRecovery) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e FederationRecovery) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -22357,6 +22694,59 @@ func (e Severity) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+type SiemProvider string
+
+const (
+	SiemProviderSplunk SiemProvider = "SPLUNK"
+)
+
+var AllSiemProvider = []SiemProvider{
+	SiemProviderSplunk,
+}
+
+func (e SiemProvider) IsValid() bool {
+	switch e {
+	case SiemProviderSplunk:
+		return true
+	}
+	return false
+}
+
+func (e SiemProvider) String() string {
+	return string(e)
+}
+
+func (e *SiemProvider) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = SiemProvider(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid SiemProvider", str)
+	}
+	return nil
+}
+
+func (e SiemProvider) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *SiemProvider) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e SiemProvider) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
 type SinkType string
 
 const (
@@ -23852,6 +24242,120 @@ func (e *WorkbenchJobStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e WorkbenchJobStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type WorkbenchMcpApprovalDelivery string
+
+const (
+	WorkbenchMcpApprovalDeliveryInline WorkbenchMcpApprovalDelivery = "INLINE"
+	WorkbenchMcpApprovalDeliveryAsync  WorkbenchMcpApprovalDelivery = "ASYNC"
+)
+
+var AllWorkbenchMcpApprovalDelivery = []WorkbenchMcpApprovalDelivery{
+	WorkbenchMcpApprovalDeliveryInline,
+	WorkbenchMcpApprovalDeliveryAsync,
+}
+
+func (e WorkbenchMcpApprovalDelivery) IsValid() bool {
+	switch e {
+	case WorkbenchMcpApprovalDeliveryInline, WorkbenchMcpApprovalDeliveryAsync:
+		return true
+	}
+	return false
+}
+
+func (e WorkbenchMcpApprovalDelivery) String() string {
+	return string(e)
+}
+
+func (e *WorkbenchMcpApprovalDelivery) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = WorkbenchMcpApprovalDelivery(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid WorkbenchMcpApprovalDelivery", str)
+	}
+	return nil
+}
+
+func (e WorkbenchMcpApprovalDelivery) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *WorkbenchMcpApprovalDelivery) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e WorkbenchMcpApprovalDelivery) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type WorkbenchMcpApprovalStatus string
+
+const (
+	WorkbenchMcpApprovalStatusPending  WorkbenchMcpApprovalStatus = "PENDING"
+	WorkbenchMcpApprovalStatusApproved WorkbenchMcpApprovalStatus = "APPROVED"
+	WorkbenchMcpApprovalStatusDenied   WorkbenchMcpApprovalStatus = "DENIED"
+	WorkbenchMcpApprovalStatusExpired  WorkbenchMcpApprovalStatus = "EXPIRED"
+)
+
+var AllWorkbenchMcpApprovalStatus = []WorkbenchMcpApprovalStatus{
+	WorkbenchMcpApprovalStatusPending,
+	WorkbenchMcpApprovalStatusApproved,
+	WorkbenchMcpApprovalStatusDenied,
+	WorkbenchMcpApprovalStatusExpired,
+}
+
+func (e WorkbenchMcpApprovalStatus) IsValid() bool {
+	switch e {
+	case WorkbenchMcpApprovalStatusPending, WorkbenchMcpApprovalStatusApproved, WorkbenchMcpApprovalStatusDenied, WorkbenchMcpApprovalStatusExpired:
+		return true
+	}
+	return false
+}
+
+func (e WorkbenchMcpApprovalStatus) String() string {
+	return string(e)
+}
+
+func (e *WorkbenchMcpApprovalStatus) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = WorkbenchMcpApprovalStatus(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid WorkbenchMcpApprovalStatus", str)
+	}
+	return nil
+}
+
+func (e WorkbenchMcpApprovalStatus) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *WorkbenchMcpApprovalStatus) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e WorkbenchMcpApprovalStatus) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

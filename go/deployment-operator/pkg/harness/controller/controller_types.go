@@ -52,6 +52,9 @@ type stackRunController struct {
 	// consoleURL
 	consoleURL string
 
+	// proxy, when set, supplies the credentials of the run's tools
+	proxy stackrunv1.Endpoint
+
 	// dir
 	dir string
 

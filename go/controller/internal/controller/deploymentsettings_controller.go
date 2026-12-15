@@ -87,7 +87,13 @@ func (r *DeploymentSettingsReconciler) Reconcile(ctx context.Context, req ctrl.R
 	}
 
 	// Switch to namespace credentials if configured. This has to be done before sending any request to the console.
-	nc, err := r.ConsoleClient.UseCredentials(req.Namespace, r.CredentialsCache)
+	scopedClient, nc, err := r.ConsoleClient.ForNamespace(req.Namespace, r.CredentialsCache)
+	if err == nil {
+		// this reconcile's client, never the one its workers share
+		scopedReconciler := *r
+		scopedReconciler.ConsoleClient = scopedClient
+		r = &scopedReconciler
+	}
 	credentials.SyncCredentialsInfo(settings, settings.SetCondition, nc, err)
 	if err != nil {
 		logger.Error(err, "failed to use namespace credentials", "namespaceCredentials", nc, "namespacedName", req.NamespacedName)
@@ -105,9 +111,9 @@ func (r *DeploymentSettingsReconciler) Reconcile(ctx context.Context, req ctrl.R
 		return ctrl.Result{}, err
 	}
 
-	sha, err := utils.HashObject(settings.Spec)
+	sha, err := r.syncSHA(ctx, settings)
 	if err != nil {
-		return ctrl.Result{}, err
+		return common.HandleRequeue(nil, err, settings.SetCondition)
 	}
 	if !settings.Status.IsSHAEqual(sha) {
 		logger.Info("upsert deployment settings", "name", settings.Name)
@@ -129,6 +135,23 @@ func (r *DeploymentSettingsReconciler) Reconcile(ctx context.Context, req ctrl.R
 	return settings.Spec.Reconciliation.Requeue(), nil
 }
 
+// syncSHA is what decides whether the settings need syncing to Console: the spec's hash, plus the contents of the
+// secrets the siem sinks reference so a rotated token is picked up on the next reconcile.  Specs without a siem block
+// keep exactly the hash of their spec.
+func (r *DeploymentSettingsReconciler) syncSHA(ctx context.Context, settings *v1alpha1.DeploymentSettings) (string, error) {
+	sha, err := utils.HashObject(settings.Spec)
+	if err != nil {
+		return "", err
+	}
+
+	tokens, err := settings.Spec.Siem.Tokens(ctx, r.Client, settings.Namespace)
+	if err != nil || len(tokens) == 0 {
+		return sha, err
+	}
+
+	return utils.HashObject(map[string]any{"spec": sha, "siemTokens": tokens})
+}
+
 // SetupWithManager sets up the controller with the Manager.
 func (r *DeploymentSettingsReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
@@ -143,6 +166,7 @@ func (r *DeploymentSettingsReconciler) genDeploymentSettingsAttr(ctx context.Con
 		MgmtRepo: settings.Spec.ManagementRepo,
 		Cost:     settings.Spec.Cost.Attributes(),
 		Metrics:  settings.Spec.Metrics.Attributes(),
+		Security: settings.Spec.Security.Attributes(),
 	}
 
 	helmValues, templateable, err := agentHelmValuesAttributes(settings.Spec)
@@ -178,6 +202,13 @@ func (r *DeploymentSettingsReconciler) genDeploymentSettingsAttr(ctx context.Con
 			return nil, err
 		}
 		attr.Logging = logging
+	}
+	if settings.Spec.Siem != nil {
+		siem, err := settings.Spec.Siem.Attributes(ctx, r.Client, settings.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		attr.Siem = siem
 	}
 	if settings.Spec.Stacks != nil {
 		var jobSpec *console.GateJobAttributes

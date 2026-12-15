@@ -25,6 +25,9 @@ defmodule Console.Schema.SentinelRunJob do
 
     embeds_one :job, JobSpec, on_replace: :update
 
+    # what the operator registered for the run's pods, see `Console.Federation.Registry`
+    embeds_one :pod_identity, Console.Schema.PodIdentity, on_replace: :update
+
     embeds_one :reference, JobReference, on_replace: :update do
       field :namespace, :string
       field :name,      :string

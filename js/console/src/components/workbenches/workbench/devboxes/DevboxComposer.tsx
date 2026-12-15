@@ -109,7 +109,9 @@ type ComposerDraft = { text: string; files: File[] }
 // the composer; the draft has to outlive that or Back to session starts empty
 const composerDrafts = new Map<string, ComposerDraft>()
 
-function persistComposerDraft(key: string, draft: ComposerDraft) {
+// also puts a prompt back for a composer about to mount, such as a queued
+// prompt that was cancelled
+export function persistComposerDraft(key: string, draft: ComposerDraft) {
   if (!draft.text && draft.files.length === 0) composerDrafts.delete(key)
   else composerDrafts.set(key, draft)
 }
@@ -171,6 +173,7 @@ export function DevboxComposer({
   draftKey,
   insertsFor,
   toolbar,
+  meter,
   onSubmit,
   onCancel,
   onSetConfigOption,
@@ -203,6 +206,8 @@ export function DevboxComposer({
   insertsFor?: Nullable<string>
   // extra controls beside the attach button
   toolbar?: ReactNode
+  // sits at the end of the options row, beside the send button
+  meter?: ReactNode
   // resolving to false (a failed send) keeps the draft
   onSubmit: (
     prompt: string,
@@ -617,6 +622,7 @@ export function DevboxComposer({
             )
           })}
         </WorkbenchPromptOptionsGroup>
+        {meter}
       </OptionsRowSC>
       {running && onCancel ? (
         <Tooltip label="Stop the agent">
@@ -672,7 +678,12 @@ const PromptSC = styled(EditableDiv)(({ theme }) => ({
   },
 }))
 
-// leaves room for the absolutely positioned send button
+// leaves room for the absolutely positioned send button; the options wrap
+// on the left while anything after them stays beside the button
 const OptionsRowSC = styled.div(({ theme }) => ({
-  paddingRight: theme.spacing.xlarge,
+  display: 'flex',
+  alignItems: 'flex-end',
+  gap: theme.spacing.xsmall,
+  paddingRight: `calc(${theme.spacing.xlarge} + ${theme.spacing.xsmall})`,
+  '& > :first-child': { flex: 1 },
 }))

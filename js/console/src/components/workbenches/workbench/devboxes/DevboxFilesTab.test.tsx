@@ -29,6 +29,7 @@ function renderTab(
   render(
     <ThemeProvider theme={styledThemeDark}>
       <DevboxFilesTab
+        instanceId="inst"
         api={api}
         live
         selected={selected}

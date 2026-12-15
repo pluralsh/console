@@ -45,6 +45,39 @@ defmodule Console.Deployments.Policies do
     end
   end
 
+  def can?(%Cluster{scopes: [_ | _]} = cluster, %Ecto.Changeset{} = cs, action),
+    do: can?(cluster, apply_changes(cs), action)
+
+  # a scoped workload reaches steps and logs through the run it is bound to
+  def can?(%Cluster{scopes: [_ | _]} = cluster, %RunStep{} = step, action) do
+    %{run: run} = Repo.preload(step, [:run])
+    can?(cluster, run, action)
+  end
+
+  def can?(%Cluster{scopes: [_ | _]} = cluster, %RunLog{} = log, action) do
+    %{step: step} = Repo.preload(log, [step: :run])
+    can?(cluster, step, action)
+  end
+
+  # and a stack's terraform state through the stack, whose id the scope has, not the state's own.  Once the scope is
+  # satisfied the state is held to its own rules as any cluster is, a lock included
+  def can?(%Cluster{scopes: [_ | _]} = cluster, %TerraformState{} = state, action) do
+    %{stack: stack} = Repo.preload(state, [:stack])
+
+    case can?(cluster, stack, action) do
+      :pass -> can?(%{cluster | scopes: nil, api: nil}, state, action)
+      err -> err
+    end
+  end
+
+  def can?(%Cluster{scopes: [_ | _] = scopes, api: api} = cluster, res, action) do
+    res = resource(res)
+    case Console.Users.AccessTokens.scopes_match?(scopes, api, Map.get(res, :id)) do
+      true -> can?(%{cluster | scopes: nil}, res, action)
+      false -> {:error, "token scopes not satisfied"}
+    end
+  end
+
   def can?(user, %AiInsight{} = insight, action) do
     case Repo.preload(insight, [:stack, :service]) do
       %{stack: %Stack{} = stack} -> can?(user, stack, action)

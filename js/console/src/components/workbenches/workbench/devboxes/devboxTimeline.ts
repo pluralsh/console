@@ -369,7 +369,6 @@ function newLiveEntity(
     position: toNumber(position),
     revision: null,
     settled: false,
-    raw: {},
   }
   switch (type) {
     case DevboxEntityType.UserMessage:
@@ -420,14 +419,12 @@ export function patchEntity(
   entity: DevboxEntityFragment,
   patch: Record<string, unknown>
 ): DevboxEntityFragment {
-  const raw = { ...(entity.raw ?? {}), ...patch }
   switch (entity.type) {
     case DevboxEntityType.UserMessage:
     case DevboxEntityType.AgentMessage:
     case DevboxEntityType.AgentThought:
       return {
         ...entity,
-        raw,
         message: upsert(entity.message ?? {}, patch, {
           messageId: 'messageId',
           content: (v) => asArray(v).map(acpContentBlock),
@@ -438,7 +435,6 @@ export function patchEntity(
     case DevboxEntityType.SessionMessage:
       return {
         ...entity,
-        raw,
         sessionMessage: upsert(entity.sessionMessage ?? {}, patch, {
           fromSessionId: 'fromSessionId',
           toSessionId: 'toSessionId',
@@ -449,7 +445,6 @@ export function patchEntity(
     case DevboxEntityType.ToolCall:
       return {
         ...entity,
-        raw,
         toolCall: upsert(entity.toolCall ?? {}, patch, {
           toolCallId: 'toolCallId',
           title: 'title',
@@ -469,7 +464,6 @@ export function patchEntity(
     case DevboxEntityType.Plan:
       return {
         ...entity,
-        raw,
         plan: upsert(entity.plan ?? {}, patch, {
           planId: 'planId',
           entries: (v) =>
@@ -499,12 +493,11 @@ export function patchEntity(
         terminal.exitCode = (exit.exitCode as number) ?? null
         terminal.signal = (exit.signal as string) ?? null
       }
-      return { ...entity, raw, terminal }
+      return { ...entity, terminal }
     }
     case DevboxEntityType.Compaction:
       return {
         ...entity,
-        raw,
         compaction: upsert(entity.compaction ?? {}, patch, {
           compactionId: 'compactionId',
           status: 'status',
@@ -513,7 +506,7 @@ export function patchEntity(
         }),
       }
     default:
-      return { ...entity, raw }
+      return { ...entity }
   }
 }
 

@@ -32,6 +32,7 @@ defmodule Console.Devboxes.DeltaPublisherTest do
       send(stuck_pid, :release)
     end
 
+    @tag :capture_log
     test "a publisher's crash on one delta doesn't drop the rest" do
       me = self()
       id = Ecto.UUID.generate()

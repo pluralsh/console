@@ -158,6 +158,76 @@ func TestDashboardAttributesSendAllFields(t *testing.T) {
 	expectField(t, input, "datasource", nil)
 }
 
+func TestWorkbenchCodingAttributesSendEmptyRepositories(t *testing.T) {
+	mode := AgentRunModeWrite
+	attrs := encodeVariables(t, WorkbenchCodingAttributes{Mode: &mode, Repositories: []*string{}})
+	expectField(t, attrs, "mode", "WRITE")
+	expectField(t, attrs, "repositories", []any{})
+}
+
+func TestWorkbenchCodingRepositoriesInWorkbenchAttributes(t *testing.T) {
+	mode := AgentRunModeWrite
+	repository := "git@github.com:pluralsh/console.git"
+	tests := []struct {
+		name         string
+		repositories []*string
+		expected     []any
+	}{
+		{name: "empty", repositories: []*string{}, expected: []any{}},
+		{name: "nil", expected: []any{}},
+		{name: "populated", repositories: []*string{&repository}, expected: []any{repository}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			attrs := encodeVariables(t, WorkbenchAttributes{
+				Name: "workbench",
+				Configuration: &WorkbenchConfigurationAttributes{
+					Coding: &WorkbenchCodingAttributes{Mode: &mode, Repositories: tt.repositories},
+				},
+			})
+			coding := expectObject(t, expectObject(t, attrs, "configuration"), "coding")
+			expectField(t, coding, "repositories", tt.expected)
+		})
+	}
+}
+
+func TestWorkbenchAttributesPreserveExplicitEmptyLists(t *testing.T) {
+	tests := []struct {
+		name  string
+		input WorkbenchAttributes
+		key   string
+	}{
+		{name: "omitted"},
+		{name: "empty tools", input: WorkbenchAttributes{ToolAssociations: []*WorkbenchToolAssociationAttributes{}}, key: "toolAssociations"},
+		{name: "empty read bindings", input: WorkbenchAttributes{ReadBindings: []*PolicyBindingAttributes{}}, key: "readBindings"},
+		{name: "empty write bindings", input: WorkbenchAttributes{WriteBindings: []*PolicyBindingAttributes{}}, key: "writeBindings"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.input.Name = "workbench"
+			got := encodeVariables(t, tt.input)
+			want := map[string]any{"name": "workbench"}
+			if tt.key != "" {
+				want[tt.key] = []any{}
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("expected attributes %#v, got %#v", want, got)
+			}
+		})
+	}
+}
+
+func TestWorkbenchSkillsAttributesSendEmptyFiles(t *testing.T) {
+	skills := WorkbenchSkillsAttributes{Files: []*string{}}
+	expectField(t, encodeVariables(t, skills), "files", []any{})
+
+	skills.Ref = &GitRefAttributes{Ref: "main", Folder: "skills", Files: []string{}}
+	attrs := encodeVariables(t, WorkbenchAttributes{Skills: &skills})
+	nested := expectObject(t, attrs, "skills")
+	expectField(t, nested, "files", []any{})
+	expectField(t, nested, "ref", map[string]any{"ref": "main", "folder": "skills", "files": []any{}})
+}
+
 func TestHelmConfigAttributesClearOmittedScriptFields(t *testing.T) {
 	pythonFile := "values.py"
 	attrs := encodeVariables(t, ServiceUpdateAttributes{
@@ -170,7 +240,7 @@ func TestHelmConfigAttributesClearOmittedScriptFields(t *testing.T) {
 	expectField(t, helm, "pythonFile", pythonFile)
 	for _, key := range []string{
 		"luaScript", "luaFile", "luaFolder",
-		"pythonScript", "pythonFolder",
+		"pythonScript", "pythonFolder", "kustomizePostrender",
 	} {
 		expectField(t, helm, key, nil)
 	}
@@ -183,7 +253,9 @@ func TestHelmConfigAttributesClearOmittedScriptFields(t *testing.T) {
 }
 
 func TestOtherInputsStillOmitEmptyFields(t *testing.T) {
-	// Monitor, dashboard, and helm config attributes send full state; other inputs keep omitempty.
+	// Monitor, dashboard, and Workbench coding and skills inputs send full state.
+	// Helm config and Workbench attributes include selected fields so they can be cleared.
+	// Other inputs use the generated omitempty tags.
 	attrs := encodeVariables(t, WorkbenchJobModesAttributes{})
 	if len(attrs) != 0 {
 		t.Fatalf("expected empty fields to be omitted, got %v", attrs)

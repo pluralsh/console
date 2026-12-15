@@ -112,7 +112,13 @@ func TestTunnel_ForwardStream_IsUnblockedWhenIncomingStreamContextIsCancelledAft
 
 	gomock.InOrder( //
 		connectServer.EXPECT().
-			Send(gomock.Any()), // ConnectResponse_RequestInfo
+			Send(gomock.Any()). // ConnectResponse_RequestInfo
+			Do(func(resp *rpc.ConnectResponse) error {
+				timeout := resp.GetRequestInfo().GetTimeout()
+				assert.NotNil(t, timeout, "the incoming call's deadline travels with it")
+				assert.LessOrEqual(t, timeout.AsDuration(), 50*time.Millisecond)
+				return nil
+			}),
 		incomingStream.EXPECT().
 			RecvMsg(gomock.Any()).
 			Return(io.EOF),
@@ -142,4 +148,16 @@ func TestTunnel_ForwardStream_IsUnblockedWhenIncomingStreamContextIsCancelledAft
 	err = <-tunnelRetErr
 	assert.EqualError(t, err, "rpc error: code = DeadlineExceeded desc = Incoming stream closed: context deadline exceeded")
 	close(recvChan) // unblock recv
+}
+
+func TestTimeLeft(t *testing.T) {
+	assert.Nil(t, timeLeft(context.Background()), "no deadline, no timeout")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	assert.InDelta(t, 30*time.Second, timeLeft(ctx).AsDuration(), float64(time.Second))
+
+	past, cancelPast := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelPast()
+	assert.Equal(t, time.Millisecond, timeLeft(past).AsDuration(), "a call past its deadline still says so")
 }

@@ -138,7 +138,7 @@ var _ = Describe("Workbench Webhook Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetObservabilityWebhookByName", mock.Anything, observabilityWebhook).
 				Return(&gqlclient.ObservabilityWebhookFragment{ID: observabilityID}, nil)
 			fakeConsoleClient.On("CreateWorkbenchWebhook", mock.Anything, workbenchID, mock.Anything).
@@ -182,7 +182,7 @@ var _ = Describe("Workbench Webhook Controller", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsWorkbenchWebhookExists", mock.Anything, id).Return(true, nil)
 			fakeConsoleClient.On("DeleteWorkbenchWebhook", mock.Anything, id).Return(nil)
 

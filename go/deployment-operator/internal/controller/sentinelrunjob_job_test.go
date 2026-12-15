@@ -7,6 +7,7 @@ import (
 
 	console "github.com/pluralsh/console/go/client"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/common"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -245,7 +246,15 @@ func assertEnvFromContainsSecret(t *testing.T, envFrom []corev1.EnvFromSource, s
 	t.Fatalf("expected EnvFrom to reference secret %q", secretName)
 }
 
+// genDefaultSentinelJobSpec is the job a sentinel run gets: the default one, which proves who it is with its projected
+// service account token
 func genDefaultSentinelJobSpec(namespace, name, runID string) batchv1.JobSpec {
+	js := genBaseSentinelJobSpec(namespace, name, runID)
+	applyWorkloadIdentity(&js.Template.Spec, federation.KindSentinelRun, defaultJobContainer)
+	return js
+}
+
+func genBaseSentinelJobSpec(namespace, name, runID string) batchv1.JobSpec {
 	r := SentinelRunJobReconciler{}
 	return batchv1.JobSpec{
 		Template: corev1.PodTemplateSpec{

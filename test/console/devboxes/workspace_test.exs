@@ -92,6 +92,17 @@ defmodule Console.Devboxes.WorkspaceTest do
     end
   end
 
+  describe "#list_plans/3" do
+    test "readers list an instance's plans, or one thread's" do
+      inst = instance()
+
+      {:ok, [%{thread_id: "a"}, %{thread_id: "b"}]} = Workspace.list_plans(inst.id, nil, inst.user)
+      {:ok, [%{thread_id: "t1", title: "Plan t1", agent: :claude}]} = Workspace.list_plans(inst.id, "t1", inst.user)
+
+      {:error, _} = Workspace.list_plans(inst.id, nil, insert(:user))
+    end
+  end
+
   defp instance(attrs \\ []) do
     user = insert(:user)
     insert(:devbox_instance, Keyword.merge([user: user, workbench: build(:workbench, read_bindings: [%{user_id: user.id}])], attrs))

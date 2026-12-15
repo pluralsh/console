@@ -1,7 +1,7 @@
 defmodule Console.Schema.OCIAuth do
   use Console.Schema.Base
   alias Console.Schema.ScmConnection
-  alias Piazza.Ecto.EncryptedString
+  alias Console.Schema.EncryptedString
 
   embedded_schema do
     embeds_one :proxy, ScmConnection.Proxy, on_replace: :update

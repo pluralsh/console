@@ -101,7 +101,13 @@ func (r *GlobalServiceReconciler) Process(ctx context.Context, req ctrl.Request)
 	utils.MarkCondition(globalService.SetCondition, v1alpha1.ReadyConditionType, v1.ConditionFalse, v1alpha1.ReadyConditionReason, "")
 
 	// Switch to namespace credentials if configured. This has to be done before sending any request to the console.
-	nc, err := r.ConsoleClient.UseCredentials(req.Namespace, r.CredentialsCache)
+	scopedClient, nc, err := r.ConsoleClient.ForNamespace(req.Namespace, r.CredentialsCache)
+	if err == nil {
+		// this reconcile's client, never the one its workers share
+		scopedReconciler := *r
+		scopedReconciler.ConsoleClient = scopedClient
+		r = &scopedReconciler
+	}
 	credentials.SyncCredentialsInfo(globalService, globalService.SetCondition, nc, err)
 	if err != nil {
 		logger.Error(err, "failed to use namespace credentials", "namespaceCredentials", nc, "namespacedName", req.NamespacedName)
@@ -322,7 +328,7 @@ func (r *GlobalServiceReconciler) addConfigurationSecretRefs(ctx context.Context
 		return nil
 	}
 
-	configurationSecret, err := utils.GetSecret(ctx, r.Client, globalService.Spec.Template.ConfigurationRef)
+	configurationSecret, err := utils.GetSecretFrom(ctx, r.Client, globalService.Spec.Template.ConfigurationRef, globalService.Namespace, "spec.template.configurationRef")
 	if err != nil {
 		return err
 	}

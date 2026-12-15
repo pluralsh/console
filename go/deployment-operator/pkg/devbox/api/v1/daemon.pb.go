@@ -1759,7 +1759,7 @@ const file_devbox_v1_daemon_proto_rawDesc = "" +
 	"credential\x18\x01 \x01(\v2\x1d.devbox.v1.InstanceCredentialR\n" +
 	"credential\"2\n" +
 	"\x16PushCredentialResponse\x12\x18\n" +
-	"\aapplied\x18\x01 \x01(\bR\aapplied2\xe5\x1b\n" +
+	"\aapplied\x18\x01 \x01(\bR\aapplied2\xad\x1c\n" +
 	"\x06Daemon\x12=\n" +
 	"\x06Health\x12\x18.devbox.v1.HealthRequest\x1a\x19.devbox.v1.HealthResponse\x12I\n" +
 	"\n" +
@@ -1795,6 +1795,7 @@ const file_devbox_v1_daemon_proto_rawDesc = "" +
 	"\tListFiles\x12\x1b.devbox.v1.ListFilesRequest\x1a\x1c.devbox.v1.ListFilesResponse\x12C\n" +
 	"\bStatFile\x12\x1a.devbox.v1.StatFileRequest\x1a\x1b.devbox.v1.StatFileResponse\x12C\n" +
 	"\bReadFile\x12\x1a.devbox.v1.ReadFileRequest\x1a\x1b.devbox.v1.ReadFileResponse\x12F\n" +
+	"\tListPlans\x12\x1b.devbox.v1.ListPlansRequest\x1a\x1c.devbox.v1.ListPlansResponse\x12F\n" +
 	"\tWriteFile\x12\x1b.devbox.v1.WriteFileRequest\x1a\x1c.devbox.v1.WriteFileResponse\x12B\n" +
 	"\n" +
 	"WatchFiles\x12\x1c.devbox.v1.WatchFilesRequest\x1a\x14.devbox.v1.FileEvent0\x01\x12I\n" +
@@ -1894,45 +1895,47 @@ var file_devbox_v1_daemon_proto_goTypes = []any{
 	(*ListFilesRequest)(nil),              // 65: devbox.v1.ListFilesRequest
 	(*StatFileRequest)(nil),               // 66: devbox.v1.StatFileRequest
 	(*ReadFileRequest)(nil),               // 67: devbox.v1.ReadFileRequest
-	(*WriteFileRequest)(nil),              // 68: devbox.v1.WriteFileRequest
-	(*WatchFilesRequest)(nil),             // 69: devbox.v1.WatchFilesRequest
-	(*GetChangesRequest)(nil),             // 70: devbox.v1.GetChangesRequest
-	(*BranchDiffStatRequest)(nil),         // 71: devbox.v1.BranchDiffStatRequest
-	(*PreparePullRequestRequest)(nil),     // 72: devbox.v1.PreparePullRequestRequest
-	(*AddRepositoryRequest)(nil),          // 73: devbox.v1.AddRepositoryRequest
-	(*ListRepositoriesRequest)(nil),       // 74: devbox.v1.ListRepositoriesRequest
-	(*StartBrowserRequest)(nil),           // 75: devbox.v1.StartBrowserRequest
-	(*StopBrowserRequest)(nil),            // 76: devbox.v1.StopBrowserRequest
-	(*GetBrowserRequest)(nil),             // 77: devbox.v1.GetBrowserRequest
-	(*SetInstanceLeasesRequest)(nil),      // 78: devbox.v1.SetInstanceLeasesRequest
-	(*GetTimelineResponse)(nil),           // 79: devbox.v1.GetTimelineResponse
-	(*GetSessionsResponse)(nil),           // 80: devbox.v1.GetSessionsResponse
-	(*ThreadResponse)(nil),                // 81: devbox.v1.ThreadResponse
-	(*ListThreadsResponse)(nil),           // 82: devbox.v1.ListThreadsResponse
-	(*SeedAgentSessionResponse)(nil),      // 83: devbox.v1.SeedAgentSessionResponse
-	(*DeleteThreadResponse)(nil),          // 84: devbox.v1.DeleteThreadResponse
-	(*PromptResponse)(nil),                // 85: devbox.v1.PromptResponse
-	(*CancelPromptResponse)(nil),          // 86: devbox.v1.CancelPromptResponse
-	(*UpdateQueuedPromptResponse)(nil),    // 87: devbox.v1.UpdateQueuedPromptResponse
-	(*SetThreadConfigOptionResponse)(nil), // 88: devbox.v1.SetThreadConfigOptionResponse
-	(*RespondInteractionResponse)(nil),    // 89: devbox.v1.RespondInteractionResponse
-	(*ListCommandsResponse)(nil),          // 90: devbox.v1.ListCommandsResponse
-	(*SetAgentBillingResponse)(nil),       // 91: devbox.v1.SetAgentBillingResponse
-	(*TerminalInfo)(nil),                  // 92: devbox.v1.TerminalInfo
-	(*ListTerminalsResponse)(nil),         // 93: devbox.v1.ListTerminalsResponse
-	(*TerminalOutput)(nil),                // 94: devbox.v1.TerminalOutput
-	(*ListFilesResponse)(nil),             // 95: devbox.v1.ListFilesResponse
-	(*StatFileResponse)(nil),              // 96: devbox.v1.StatFileResponse
-	(*ReadFileResponse)(nil),              // 97: devbox.v1.ReadFileResponse
-	(*WriteFileResponse)(nil),             // 98: devbox.v1.WriteFileResponse
-	(*FileEvent)(nil),                     // 99: devbox.v1.FileEvent
-	(*GetChangesResponse)(nil),            // 100: devbox.v1.GetChangesResponse
-	(*BranchDiffStatResponse)(nil),        // 101: devbox.v1.BranchDiffStatResponse
-	(*PreparePullRequestResponse)(nil),    // 102: devbox.v1.PreparePullRequestResponse
-	(*AddRepositoryResponse)(nil),         // 103: devbox.v1.AddRepositoryResponse
-	(*ListRepositoriesResponse)(nil),      // 104: devbox.v1.ListRepositoriesResponse
-	(*BrowserInfo)(nil),                   // 105: devbox.v1.BrowserInfo
-	(*SetInstanceLeasesResponse)(nil),     // 106: devbox.v1.SetInstanceLeasesResponse
+	(*ListPlansRequest)(nil),              // 68: devbox.v1.ListPlansRequest
+	(*WriteFileRequest)(nil),              // 69: devbox.v1.WriteFileRequest
+	(*WatchFilesRequest)(nil),             // 70: devbox.v1.WatchFilesRequest
+	(*GetChangesRequest)(nil),             // 71: devbox.v1.GetChangesRequest
+	(*BranchDiffStatRequest)(nil),         // 72: devbox.v1.BranchDiffStatRequest
+	(*PreparePullRequestRequest)(nil),     // 73: devbox.v1.PreparePullRequestRequest
+	(*AddRepositoryRequest)(nil),          // 74: devbox.v1.AddRepositoryRequest
+	(*ListRepositoriesRequest)(nil),       // 75: devbox.v1.ListRepositoriesRequest
+	(*StartBrowserRequest)(nil),           // 76: devbox.v1.StartBrowserRequest
+	(*StopBrowserRequest)(nil),            // 77: devbox.v1.StopBrowserRequest
+	(*GetBrowserRequest)(nil),             // 78: devbox.v1.GetBrowserRequest
+	(*SetInstanceLeasesRequest)(nil),      // 79: devbox.v1.SetInstanceLeasesRequest
+	(*GetTimelineResponse)(nil),           // 80: devbox.v1.GetTimelineResponse
+	(*GetSessionsResponse)(nil),           // 81: devbox.v1.GetSessionsResponse
+	(*ThreadResponse)(nil),                // 82: devbox.v1.ThreadResponse
+	(*ListThreadsResponse)(nil),           // 83: devbox.v1.ListThreadsResponse
+	(*SeedAgentSessionResponse)(nil),      // 84: devbox.v1.SeedAgentSessionResponse
+	(*DeleteThreadResponse)(nil),          // 85: devbox.v1.DeleteThreadResponse
+	(*PromptResponse)(nil),                // 86: devbox.v1.PromptResponse
+	(*CancelPromptResponse)(nil),          // 87: devbox.v1.CancelPromptResponse
+	(*UpdateQueuedPromptResponse)(nil),    // 88: devbox.v1.UpdateQueuedPromptResponse
+	(*SetThreadConfigOptionResponse)(nil), // 89: devbox.v1.SetThreadConfigOptionResponse
+	(*RespondInteractionResponse)(nil),    // 90: devbox.v1.RespondInteractionResponse
+	(*ListCommandsResponse)(nil),          // 91: devbox.v1.ListCommandsResponse
+	(*SetAgentBillingResponse)(nil),       // 92: devbox.v1.SetAgentBillingResponse
+	(*TerminalInfo)(nil),                  // 93: devbox.v1.TerminalInfo
+	(*ListTerminalsResponse)(nil),         // 94: devbox.v1.ListTerminalsResponse
+	(*TerminalOutput)(nil),                // 95: devbox.v1.TerminalOutput
+	(*ListFilesResponse)(nil),             // 96: devbox.v1.ListFilesResponse
+	(*StatFileResponse)(nil),              // 97: devbox.v1.StatFileResponse
+	(*ReadFileResponse)(nil),              // 98: devbox.v1.ReadFileResponse
+	(*ListPlansResponse)(nil),             // 99: devbox.v1.ListPlansResponse
+	(*WriteFileResponse)(nil),             // 100: devbox.v1.WriteFileResponse
+	(*FileEvent)(nil),                     // 101: devbox.v1.FileEvent
+	(*GetChangesResponse)(nil),            // 102: devbox.v1.GetChangesResponse
+	(*BranchDiffStatResponse)(nil),        // 103: devbox.v1.BranchDiffStatResponse
+	(*PreparePullRequestResponse)(nil),    // 104: devbox.v1.PreparePullRequestResponse
+	(*AddRepositoryResponse)(nil),         // 105: devbox.v1.AddRepositoryResponse
+	(*ListRepositoriesResponse)(nil),      // 106: devbox.v1.ListRepositoriesResponse
+	(*BrowserInfo)(nil),                   // 107: devbox.v1.BrowserInfo
+	(*SetInstanceLeasesResponse)(nil),     // 108: devbox.v1.SetInstanceLeasesResponse
 }
 var file_devbox_v1_daemon_proto_depIdxs = []int32{
 	23,  // 0: devbox.v1.InitializeRequest.owner:type_name -> devbox.v1.Principal
@@ -2003,66 +2006,68 @@ var file_devbox_v1_daemon_proto_depIdxs = []int32{
 	65,  // 65: devbox.v1.Daemon.ListFiles:input_type -> devbox.v1.ListFilesRequest
 	66,  // 66: devbox.v1.Daemon.StatFile:input_type -> devbox.v1.StatFileRequest
 	67,  // 67: devbox.v1.Daemon.ReadFile:input_type -> devbox.v1.ReadFileRequest
-	68,  // 68: devbox.v1.Daemon.WriteFile:input_type -> devbox.v1.WriteFileRequest
-	69,  // 69: devbox.v1.Daemon.WatchFiles:input_type -> devbox.v1.WatchFilesRequest
-	70,  // 70: devbox.v1.Daemon.GetChanges:input_type -> devbox.v1.GetChangesRequest
-	71,  // 71: devbox.v1.Daemon.GetBranchDiffStat:input_type -> devbox.v1.BranchDiffStatRequest
-	72,  // 72: devbox.v1.Daemon.PreparePullRequest:input_type -> devbox.v1.PreparePullRequestRequest
-	73,  // 73: devbox.v1.Daemon.AddRepository:input_type -> devbox.v1.AddRepositoryRequest
-	74,  // 74: devbox.v1.Daemon.ListRepositories:input_type -> devbox.v1.ListRepositoriesRequest
-	75,  // 75: devbox.v1.Daemon.StartBrowser:input_type -> devbox.v1.StartBrowserRequest
-	76,  // 76: devbox.v1.Daemon.StopBrowser:input_type -> devbox.v1.StopBrowserRequest
-	77,  // 77: devbox.v1.Daemon.GetBrowser:input_type -> devbox.v1.GetBrowserRequest
-	78,  // 78: devbox.v1.Daemon.SetLeases:input_type -> devbox.v1.SetInstanceLeasesRequest
-	19,  // 79: devbox.v1.Daemon.GetIdleState:input_type -> devbox.v1.GetIdleStateRequest
-	20,  // 80: devbox.v1.Daemon.PushCredential:input_type -> devbox.v1.PushCredentialRequest
-	1,   // 81: devbox.v1.Daemon.Health:output_type -> devbox.v1.HealthResponse
-	4,   // 82: devbox.v1.Daemon.Initialize:output_type -> devbox.v1.InitializeResponse
-	6,   // 83: devbox.v1.Daemon.GetInfo:output_type -> devbox.v1.DaemonInfo
-	9,   // 84: devbox.v1.Daemon.ProbeAgents:output_type -> devbox.v1.ProbeAgentsResponse
-	11,  // 85: devbox.v1.Daemon.PrepareSuspend:output_type -> devbox.v1.PrepareSuspendResponse
-	13,  // 86: devbox.v1.Daemon.SubscribeEvents:output_type -> devbox.v1.DaemonEvent
-	18,  // 87: devbox.v1.Daemon.AckEvents:output_type -> devbox.v1.AckEventsResponse
-	79,  // 88: devbox.v1.Daemon.GetTimeline:output_type -> devbox.v1.GetTimelineResponse
-	80,  // 89: devbox.v1.Daemon.GetSessions:output_type -> devbox.v1.GetSessionsResponse
-	81,  // 90: devbox.v1.Daemon.CreateThread:output_type -> devbox.v1.ThreadResponse
-	82,  // 91: devbox.v1.Daemon.ListThreads:output_type -> devbox.v1.ListThreadsResponse
-	81,  // 92: devbox.v1.Daemon.ImportThread:output_type -> devbox.v1.ThreadResponse
-	83,  // 93: devbox.v1.Daemon.SeedAgentSession:output_type -> devbox.v1.SeedAgentSessionResponse
-	81,  // 94: devbox.v1.Daemon.ResumeThread:output_type -> devbox.v1.ThreadResponse
-	81,  // 95: devbox.v1.Daemon.CloseThread:output_type -> devbox.v1.ThreadResponse
-	84,  // 96: devbox.v1.Daemon.DeleteThread:output_type -> devbox.v1.DeleteThreadResponse
-	81,  // 97: devbox.v1.Daemon.ForkThread:output_type -> devbox.v1.ThreadResponse
-	85,  // 98: devbox.v1.Daemon.Prompt:output_type -> devbox.v1.PromptResponse
-	86,  // 99: devbox.v1.Daemon.CancelPrompt:output_type -> devbox.v1.CancelPromptResponse
-	87,  // 100: devbox.v1.Daemon.UpdateQueuedPrompt:output_type -> devbox.v1.UpdateQueuedPromptResponse
-	88,  // 101: devbox.v1.Daemon.SetThreadConfigOption:output_type -> devbox.v1.SetThreadConfigOptionResponse
-	89,  // 102: devbox.v1.Daemon.RespondInteraction:output_type -> devbox.v1.RespondInteractionResponse
-	90,  // 103: devbox.v1.Daemon.ListCommands:output_type -> devbox.v1.ListCommandsResponse
-	91,  // 104: devbox.v1.Daemon.SetAgentBilling:output_type -> devbox.v1.SetAgentBillingResponse
-	92,  // 105: devbox.v1.Daemon.CreateTerminal:output_type -> devbox.v1.TerminalInfo
-	93,  // 106: devbox.v1.Daemon.ListTerminals:output_type -> devbox.v1.ListTerminalsResponse
-	92,  // 107: devbox.v1.Daemon.ResizeTerminal:output_type -> devbox.v1.TerminalInfo
-	92,  // 108: devbox.v1.Daemon.CloseTerminal:output_type -> devbox.v1.TerminalInfo
-	94,  // 109: devbox.v1.Daemon.AttachTerminal:output_type -> devbox.v1.TerminalOutput
-	95,  // 110: devbox.v1.Daemon.ListFiles:output_type -> devbox.v1.ListFilesResponse
-	96,  // 111: devbox.v1.Daemon.StatFile:output_type -> devbox.v1.StatFileResponse
-	97,  // 112: devbox.v1.Daemon.ReadFile:output_type -> devbox.v1.ReadFileResponse
-	98,  // 113: devbox.v1.Daemon.WriteFile:output_type -> devbox.v1.WriteFileResponse
-	99,  // 114: devbox.v1.Daemon.WatchFiles:output_type -> devbox.v1.FileEvent
-	100, // 115: devbox.v1.Daemon.GetChanges:output_type -> devbox.v1.GetChangesResponse
-	101, // 116: devbox.v1.Daemon.GetBranchDiffStat:output_type -> devbox.v1.BranchDiffStatResponse
-	102, // 117: devbox.v1.Daemon.PreparePullRequest:output_type -> devbox.v1.PreparePullRequestResponse
-	103, // 118: devbox.v1.Daemon.AddRepository:output_type -> devbox.v1.AddRepositoryResponse
-	104, // 119: devbox.v1.Daemon.ListRepositories:output_type -> devbox.v1.ListRepositoriesResponse
-	105, // 120: devbox.v1.Daemon.StartBrowser:output_type -> devbox.v1.BrowserInfo
-	105, // 121: devbox.v1.Daemon.StopBrowser:output_type -> devbox.v1.BrowserInfo
-	105, // 122: devbox.v1.Daemon.GetBrowser:output_type -> devbox.v1.BrowserInfo
-	106, // 123: devbox.v1.Daemon.SetLeases:output_type -> devbox.v1.SetInstanceLeasesResponse
-	41,  // 124: devbox.v1.Daemon.GetIdleState:output_type -> devbox.v1.IdleState
-	21,  // 125: devbox.v1.Daemon.PushCredential:output_type -> devbox.v1.PushCredentialResponse
-	81,  // [81:126] is the sub-list for method output_type
-	36,  // [36:81] is the sub-list for method input_type
+	68,  // 68: devbox.v1.Daemon.ListPlans:input_type -> devbox.v1.ListPlansRequest
+	69,  // 69: devbox.v1.Daemon.WriteFile:input_type -> devbox.v1.WriteFileRequest
+	70,  // 70: devbox.v1.Daemon.WatchFiles:input_type -> devbox.v1.WatchFilesRequest
+	71,  // 71: devbox.v1.Daemon.GetChanges:input_type -> devbox.v1.GetChangesRequest
+	72,  // 72: devbox.v1.Daemon.GetBranchDiffStat:input_type -> devbox.v1.BranchDiffStatRequest
+	73,  // 73: devbox.v1.Daemon.PreparePullRequest:input_type -> devbox.v1.PreparePullRequestRequest
+	74,  // 74: devbox.v1.Daemon.AddRepository:input_type -> devbox.v1.AddRepositoryRequest
+	75,  // 75: devbox.v1.Daemon.ListRepositories:input_type -> devbox.v1.ListRepositoriesRequest
+	76,  // 76: devbox.v1.Daemon.StartBrowser:input_type -> devbox.v1.StartBrowserRequest
+	77,  // 77: devbox.v1.Daemon.StopBrowser:input_type -> devbox.v1.StopBrowserRequest
+	78,  // 78: devbox.v1.Daemon.GetBrowser:input_type -> devbox.v1.GetBrowserRequest
+	79,  // 79: devbox.v1.Daemon.SetLeases:input_type -> devbox.v1.SetInstanceLeasesRequest
+	19,  // 80: devbox.v1.Daemon.GetIdleState:input_type -> devbox.v1.GetIdleStateRequest
+	20,  // 81: devbox.v1.Daemon.PushCredential:input_type -> devbox.v1.PushCredentialRequest
+	1,   // 82: devbox.v1.Daemon.Health:output_type -> devbox.v1.HealthResponse
+	4,   // 83: devbox.v1.Daemon.Initialize:output_type -> devbox.v1.InitializeResponse
+	6,   // 84: devbox.v1.Daemon.GetInfo:output_type -> devbox.v1.DaemonInfo
+	9,   // 85: devbox.v1.Daemon.ProbeAgents:output_type -> devbox.v1.ProbeAgentsResponse
+	11,  // 86: devbox.v1.Daemon.PrepareSuspend:output_type -> devbox.v1.PrepareSuspendResponse
+	13,  // 87: devbox.v1.Daemon.SubscribeEvents:output_type -> devbox.v1.DaemonEvent
+	18,  // 88: devbox.v1.Daemon.AckEvents:output_type -> devbox.v1.AckEventsResponse
+	80,  // 89: devbox.v1.Daemon.GetTimeline:output_type -> devbox.v1.GetTimelineResponse
+	81,  // 90: devbox.v1.Daemon.GetSessions:output_type -> devbox.v1.GetSessionsResponse
+	82,  // 91: devbox.v1.Daemon.CreateThread:output_type -> devbox.v1.ThreadResponse
+	83,  // 92: devbox.v1.Daemon.ListThreads:output_type -> devbox.v1.ListThreadsResponse
+	82,  // 93: devbox.v1.Daemon.ImportThread:output_type -> devbox.v1.ThreadResponse
+	84,  // 94: devbox.v1.Daemon.SeedAgentSession:output_type -> devbox.v1.SeedAgentSessionResponse
+	82,  // 95: devbox.v1.Daemon.ResumeThread:output_type -> devbox.v1.ThreadResponse
+	82,  // 96: devbox.v1.Daemon.CloseThread:output_type -> devbox.v1.ThreadResponse
+	85,  // 97: devbox.v1.Daemon.DeleteThread:output_type -> devbox.v1.DeleteThreadResponse
+	82,  // 98: devbox.v1.Daemon.ForkThread:output_type -> devbox.v1.ThreadResponse
+	86,  // 99: devbox.v1.Daemon.Prompt:output_type -> devbox.v1.PromptResponse
+	87,  // 100: devbox.v1.Daemon.CancelPrompt:output_type -> devbox.v1.CancelPromptResponse
+	88,  // 101: devbox.v1.Daemon.UpdateQueuedPrompt:output_type -> devbox.v1.UpdateQueuedPromptResponse
+	89,  // 102: devbox.v1.Daemon.SetThreadConfigOption:output_type -> devbox.v1.SetThreadConfigOptionResponse
+	90,  // 103: devbox.v1.Daemon.RespondInteraction:output_type -> devbox.v1.RespondInteractionResponse
+	91,  // 104: devbox.v1.Daemon.ListCommands:output_type -> devbox.v1.ListCommandsResponse
+	92,  // 105: devbox.v1.Daemon.SetAgentBilling:output_type -> devbox.v1.SetAgentBillingResponse
+	93,  // 106: devbox.v1.Daemon.CreateTerminal:output_type -> devbox.v1.TerminalInfo
+	94,  // 107: devbox.v1.Daemon.ListTerminals:output_type -> devbox.v1.ListTerminalsResponse
+	93,  // 108: devbox.v1.Daemon.ResizeTerminal:output_type -> devbox.v1.TerminalInfo
+	93,  // 109: devbox.v1.Daemon.CloseTerminal:output_type -> devbox.v1.TerminalInfo
+	95,  // 110: devbox.v1.Daemon.AttachTerminal:output_type -> devbox.v1.TerminalOutput
+	96,  // 111: devbox.v1.Daemon.ListFiles:output_type -> devbox.v1.ListFilesResponse
+	97,  // 112: devbox.v1.Daemon.StatFile:output_type -> devbox.v1.StatFileResponse
+	98,  // 113: devbox.v1.Daemon.ReadFile:output_type -> devbox.v1.ReadFileResponse
+	99,  // 114: devbox.v1.Daemon.ListPlans:output_type -> devbox.v1.ListPlansResponse
+	100, // 115: devbox.v1.Daemon.WriteFile:output_type -> devbox.v1.WriteFileResponse
+	101, // 116: devbox.v1.Daemon.WatchFiles:output_type -> devbox.v1.FileEvent
+	102, // 117: devbox.v1.Daemon.GetChanges:output_type -> devbox.v1.GetChangesResponse
+	103, // 118: devbox.v1.Daemon.GetBranchDiffStat:output_type -> devbox.v1.BranchDiffStatResponse
+	104, // 119: devbox.v1.Daemon.PreparePullRequest:output_type -> devbox.v1.PreparePullRequestResponse
+	105, // 120: devbox.v1.Daemon.AddRepository:output_type -> devbox.v1.AddRepositoryResponse
+	106, // 121: devbox.v1.Daemon.ListRepositories:output_type -> devbox.v1.ListRepositoriesResponse
+	107, // 122: devbox.v1.Daemon.StartBrowser:output_type -> devbox.v1.BrowserInfo
+	107, // 123: devbox.v1.Daemon.StopBrowser:output_type -> devbox.v1.BrowserInfo
+	107, // 124: devbox.v1.Daemon.GetBrowser:output_type -> devbox.v1.BrowserInfo
+	108, // 125: devbox.v1.Daemon.SetLeases:output_type -> devbox.v1.SetInstanceLeasesResponse
+	41,  // 126: devbox.v1.Daemon.GetIdleState:output_type -> devbox.v1.IdleState
+	21,  // 127: devbox.v1.Daemon.PushCredential:output_type -> devbox.v1.PushCredentialResponse
+	82,  // [82:128] is the sub-list for method output_type
+	36,  // [36:82] is the sub-list for method input_type
 	36,  // [36:36] is the sub-list for extension type_name
 	36,  // [36:36] is the sub-list for extension extendee
 	0,   // [0:36] is the sub-list for field type_name

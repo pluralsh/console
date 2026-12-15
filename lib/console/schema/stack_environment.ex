@@ -4,7 +4,7 @@ defmodule Console.Schema.StackEnvironment do
 
   schema "stack_environment" do
     field :name,   :string
-    field :value,  Piazza.Ecto.EncryptedString
+    field :value,  Console.Schema.EncryptedString
     field :secret, :boolean
 
     belongs_to :stack, Stack

@@ -16,6 +16,38 @@ export const PIPELINES_ABS_PATH =
 export const OBSERVERS_REL_PATH = 'observers' as const
 export const OBSERVERS_ABS_PATH =
   `${CD_ABS_PATH}/${OBSERVERS_REL_PATH}` as const
+export const SENTINELS_REL_PATH = 'sentinels' as const
+export const SENTINELS_ABS_PATH =
+  `${CD_ABS_PATH}/${SENTINELS_REL_PATH}` as const
+export const SENTINELS_RUNS_REL_PATH = 'runs' as const
+export const SENTINELS_RUNS_JOBS_REL_PATH = 'jobs' as const
+export const SENTINELS_RUNS_JOBS_OUTPUT_REL_PATH = 'output' as const
+export const SENTINELS_RUNS_JOBS_K8S_JOB_REL_PATH = 'job' as const
+export const SENTINELS_PARAM_SENTINEL_ID = 'id' as const
+export const SENTINELS_RUNS_PARAM_RUN_ID = 'runId' as const
+export const SENTINELS_RUNS_JOBS_PARAM_JOB_ID = 'jobId' as const
+
+export const getSentinelAbsPath = (id: string) => `${SENTINELS_ABS_PATH}/${id}`
+
+export const getSentinelRunAbsPath = ({
+  sentinelId,
+  runId,
+}: {
+  sentinelId: string
+  runId: string
+}) => `${getSentinelAbsPath(sentinelId)}/${SENTINELS_RUNS_REL_PATH}/${runId}`
+
+export const getSentinelRunJobAbsPath = ({
+  sentinelId,
+  runId,
+  jobId,
+}: {
+  sentinelId: string
+  runId: string
+  jobId: string
+}) =>
+  `${getSentinelRunAbsPath({ sentinelId, runId })}/${SENTINELS_RUNS_JOBS_REL_PATH}/${jobId}`
+
 export const PROVIDERS_REL_PATH = 'providers' as const
 export const REPOS_REL_PATH = 'repos' as const
 export const CD_DEFAULT_REL_PATH = CLUSTERS_REL_PATH

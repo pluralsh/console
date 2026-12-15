@@ -1,5 +1,8 @@
+import {
+  type DiffViewerColors,
+  getDiffViewerColors,
+} from '@pluralsh/design-system'
 import { CaptionP } from 'components/utils/typography/Text'
-import chroma from 'chroma-js'
 import pluralize from 'pluralize'
 import { type ReactElement } from 'react'
 import {
@@ -100,20 +103,8 @@ export function AgentRunPatchView({ patch }: { patch: string }) {
     )
   }
 
-  const insertEditBackground =
-    theme.mode === 'dark'
-      ? chroma(theme.colors.green[600]).alpha(0.45).css()
-      : chroma(theme.colors.green[600]).alpha(0.25).css()
-  const deleteEditBackground =
-    theme.mode === 'dark'
-      ? chroma(theme.colors.red[500]).alpha(0.45).css()
-      : chroma(theme.colors.red[500]).alpha(0.2).css()
-
   return (
-    <PatchViewSC
-      $deleteEditBackground={deleteEditBackground}
-      $insertEditBackground={insertEditBackground}
-    >
+    <PatchViewSC $diff={getDiffViewerColors(theme)}>
       <Diff
         diffType={file.type}
         hunks={file.hunks}
@@ -141,30 +132,25 @@ const PatchRawSC = styled.pre(({ theme }) => ({
   wordBreak: 'break-word',
 }))
 
-const PatchViewSC = styled.div<{
-  $deleteEditBackground: string
-  $insertEditBackground: string
-}>(({ theme, $deleteEditBackground, $insertEditBackground }) => {
-  const insertBackground = chroma(theme.colors.green[850]).alpha(0.3).css()
-  const deleteBackground = chroma(theme.colors.red[800]).alpha(0.3).css()
-
-  return {
+// shares the design system DiffViewer's colors so diffs read the same everywhere
+const PatchViewSC = styled.div<{ $diff: DiffViewerColors }>(
+  ({ theme, $diff }) => ({
     '--diff-background-color': theme.colors['fill-accent'],
     '--diff-text-color': theme.colors['text-light'],
     '--diff-font-family': theme.fontFamilies.mono,
     fontVariantLigatures: 'none',
-    '--diff-gutter-insert-background-color': insertBackground,
+    '--diff-gutter-insert-background-color': $diff.addedLine,
     '--diff-gutter-insert-text-color': theme.colors['text-light'],
-    '--diff-gutter-delete-background-color': deleteBackground,
+    '--diff-gutter-delete-background-color': $diff.removedLine,
     '--diff-gutter-delete-text-color': theme.colors['text-light'],
-    '--diff-code-insert-background-color': insertBackground,
-    '--diff-code-insert-text-color': theme.colors['text-light'],
-    '--diff-code-delete-background-color': deleteBackground,
-    '--diff-code-delete-text-color': theme.colors['text-light'],
-    '--diff-code-insert-edit-background-color': $insertEditBackground,
-    '--diff-code-insert-edit-text-color': theme.colors['text-light'],
-    '--diff-code-delete-edit-background-color': $deleteEditBackground,
-    '--diff-code-delete-edit-text-color': theme.colors['text-light'],
+    '--diff-code-insert-background-color': $diff.addedLine,
+    '--diff-code-insert-text-color': $diff.text,
+    '--diff-code-delete-background-color': $diff.removedLine,
+    '--diff-code-delete-text-color': $diff.text,
+    '--diff-code-insert-edit-background-color': $diff.addedWord,
+    '--diff-code-insert-edit-text-color': $diff.text,
+    '--diff-code-delete-edit-background-color': $diff.removedWord,
+    '--diff-code-delete-edit-text-color': $diff.text,
     paddingTop: theme.spacing.medium,
     paddingBottom: theme.spacing.medium,
     width: '100%',
@@ -211,8 +197,8 @@ const PatchViewSC = styled.div<{
       padding: `${theme.spacing.xxsmall} ${theme.spacing.medium}`,
       textAlign: 'center',
     },
-  }
-})
+  })
+)
 
 const CollapsedLinesLabelSC = styled.span(({ theme }) => ({
   ...theme.partials.text.caption,

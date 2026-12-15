@@ -1,13 +1,19 @@
 package controller
 
 import (
+	"context"
 	"testing"
 
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	console "github.com/pluralsh/console/go/client"
 	"github.com/pluralsh/console/go/controller/api/v1alpha1"
+	"github.com/pluralsh/console/go/controller/internal/utils"
 )
 
 func TestAgentHelmValuesAttributes(t *testing.T) {
@@ -71,4 +77,67 @@ func TestAgentHelmValuesAttributes(t *testing.T) {
 			require.Equal(t, test.wantTemplateable, templateable)
 		})
 	}
+}
+
+func TestSyncSHAFollowsSiemTokenSecrets(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+
+	secret := func(token string) *corev1.Secret {
+		return &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "splunk-hec", Namespace: "plrl-deploy-operator"},
+			Data:       map[string][]byte{"token": []byte(token)},
+		}
+	}
+	settings := func(siem *v1alpha1.SiemSettings) *v1alpha1.DeploymentSettings {
+		return &v1alpha1.DeploymentSettings{
+			ObjectMeta: metav1.ObjectMeta{Name: "global", Namespace: "plrl-deploy-operator"},
+			Spec:       v1alpha1.DeploymentSettingsSpec{Siem: siem},
+		}
+	}
+	siem := &v1alpha1.SiemSettings{
+		Enabled: lo.ToPtr(true),
+		Sinks: []v1alpha1.SiemSink{{
+			Name:     "splunk",
+			Provider: console.SiemProviderSplunk,
+			Splunk: &v1alpha1.SplunkSink{
+				Endpoint:       "https://splunk.example.com:8088",
+				TokenSecretRef: corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: "splunk-hec"}, Key: "token"},
+			},
+		}},
+	}
+
+	t.Run("a spec without siem keeps the plain spec hash", func(t *testing.T) {
+		r := &DeploymentSettingsReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).Build()}
+		ds := settings(nil)
+
+		got, err := r.syncSHA(context.Background(), ds)
+		require.NoError(t, err)
+		want, err := utils.HashObject(ds.Spec)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	})
+
+	t.Run("rotating the token's secret changes the hash without any spec change", func(t *testing.T) {
+		ds := settings(siem)
+		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(secret("old")).Build()
+		r := &DeploymentSettingsReconciler{Client: c}
+
+		before, err := r.syncSHA(context.Background(), ds)
+		require.NoError(t, err)
+		again, err := r.syncSHA(context.Background(), ds)
+		require.NoError(t, err)
+		require.Equal(t, before, again, "stable while nothing changes")
+
+		require.NoError(t, c.Update(context.Background(), secret("new")))
+		after, err := r.syncSHA(context.Background(), ds)
+		require.NoError(t, err)
+		require.NotEqual(t, before, after)
+	})
+
+	t.Run("a missing token secret is an error, not a silently ignored one", func(t *testing.T) {
+		r := &DeploymentSettingsReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).Build()}
+		_, err := r.syncSHA(context.Background(), settings(siem))
+		require.Error(t, err)
+	})
 }

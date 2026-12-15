@@ -19,12 +19,12 @@ import {
 
 import { Link, Outlet, useParams } from 'react-router-dom'
 import {
-  AI_SENTINELS_RUNS_JOBS_K8S_JOB_REL_PATH,
-  AI_SENTINELS_RUNS_JOBS_OUTPUT_REL_PATH,
-  AI_SENTINELS_RUNS_JOBS_PARAM_JOB_ID,
+  SENTINELS_RUNS_JOBS_K8S_JOB_REL_PATH,
+  SENTINELS_RUNS_JOBS_OUTPUT_REL_PATH,
+  SENTINELS_RUNS_JOBS_PARAM_JOB_ID,
   getSentinelRunAbsPath,
   getSentinelRunJobAbsPath,
-} from 'routes/aiRoutesConsts'
+} from 'routes/cdRoutesConsts'
 import { getSentinelRunBreadcrumbs } from '../../SentinelRun'
 
 export type SentinelRunJobOutletCtxT = {
@@ -34,8 +34,8 @@ export type SentinelRunJobOutletCtxT = {
 }
 
 const directory: SubtabDirectory = [
-  { path: AI_SENTINELS_RUNS_JOBS_OUTPUT_REL_PATH, label: 'Output' },
-  { path: AI_SENTINELS_RUNS_JOBS_K8S_JOB_REL_PATH, label: 'Job' },
+  { path: SENTINELS_RUNS_JOBS_OUTPUT_REL_PATH, label: 'Output' },
+  { path: SENTINELS_RUNS_JOBS_K8S_JOB_REL_PATH, label: 'Job' },
 ]
 
 const getSentinelRunJobBreadcrumbs = ({
@@ -51,7 +51,7 @@ const getSentinelRunJobBreadcrumbs = ({
 
 export function SentinelRunJob() {
   const params = useParams()
-  const jobId = params[AI_SENTINELS_RUNS_JOBS_PARAM_JOB_ID] ?? ''
+  const jobId = params[SENTINELS_RUNS_JOBS_PARAM_JOB_ID] ?? ''
 
   const { data, loading, error } = useSentinelRunJobQuery({
     variables: { id: jobId },
@@ -67,7 +67,7 @@ export function SentinelRunJob() {
 
   const ctx: SentinelRunJobOutletCtxT = {
     job: runJob,
-    pathPrefix: `${getSentinelRunJobAbsPath({ sentinelId, runId, jobId })}/${AI_SENTINELS_RUNS_JOBS_K8S_JOB_REL_PATH}`,
+    pathPrefix: `${getSentinelRunJobAbsPath({ sentinelId, runId, jobId })}/${SENTINELS_RUNS_JOBS_K8S_JOB_REL_PATH}`,
     isLoading,
   }
   useSetBreadcrumbs(

@@ -41,12 +41,11 @@ type SentinelReconciler struct {
 	sentinelCache  cache.Store[console.SentinelRunJobFragment]
 	namespace      string
 	consoleURL     string
-	deployToken    string
 	pollInterval   time.Duration
 	namespaceCache streamline.NamespaceCache
 }
 
-func NewSentinelReconciler(namespaceCache streamline.NamespaceCache, consoleClient client.Client, k8sClient ctrlclient.Client, scheme *runtime.Scheme, refresh, pollInterval time.Duration, namespace, consoleURL, deployToken string) *SentinelReconciler {
+func NewSentinelReconciler(namespaceCache streamline.NamespaceCache, consoleClient client.Client, k8sClient ctrlclient.Client, scheme *runtime.Scheme, refresh, pollInterval time.Duration, namespace, consoleURL string) *SentinelReconciler {
 	return &SentinelReconciler{
 		consoleClient: consoleClient,
 		k8sClient:     k8sClient,
@@ -56,7 +55,6 @@ func NewSentinelReconciler(namespaceCache streamline.NamespaceCache, consoleClie
 			return consoleClient.GetSentinelRunJob(id)
 		}),
 		consoleURL:     consoleURL,
-		deployToken:    deployToken,
 		pollInterval:   pollInterval,
 		namespace:      namespace,
 		namespaceCache: namespaceCache,

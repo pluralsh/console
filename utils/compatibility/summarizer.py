@@ -102,7 +102,7 @@ def helm_summary(name, compatibility, from_vsn, to_vsn):
         prompt += f"\n\nComponent version changes in this upgrade:\n" + "\n".join(requirement_changes)
 
     response = _get_oai_client().responses.create(
-        model="gpt-5.2",
+        model="gpt-5.6-luna",
         instructions="You are an experienced devops engineer planning a helm upgrade.  You're given a changelog of a kubernetes component and asked to summarize it for a junior engineer to guide the upgrade process.",
         input=prompt,
         tool_choice="required",
@@ -137,7 +137,7 @@ def helm_summary(name, compatibility, from_vsn, to_vsn):
 
 def kube_summary(contents, version, schema):
     response = _get_oai_client().responses.create(
-        model="gpt-5.2",
+        model="gpt-5.6-luna",
         instructions="You are an experienced devops engineer planning a kubernetes upgrade.  You're given a changelog and asked to summarize it for use in an architecture review of the upgrade",
         input="Here is the current kubernetes changelog for version {version}:\n\n" + contents,
         tool_choice="required",

@@ -9,6 +9,7 @@ defmodule Console.GraphQl.Deployments.Settings do
   ecto_enum :vector_store, DeploymentSettings.VectorStore
   ecto_enum :open_ai_method, DeploymentSettings.OpenAIMethod
   ecto_enum :bedrock_endpoint, DeploymentSettings.BedrockEndpoint
+  ecto_enum :siem_provider, DeploymentSettings.SiemProvider
   ecto_enum :provider, CloudConnection.Provider
 
   @bedrock_model_id_doc "AWS Bedrock model or inference profile identifier. Use a foundation model ID (e.g. anthropic.claude-3-5-sonnet-20241022-v2:0) or a regional inference profile ID with three dot-separated segments (e.g. us.anthropic.claude-3-5-sonnet-20241022-v2:0, global.anthropic.claude-haiku-4-5-20251001-v1:0). Nexus registers the bare model ID for routing and auto-maps 3-part profile IDs to Bifrost aliases."
@@ -51,6 +52,8 @@ defmodule Console.GraphQl.Deployments.Settings do
       description: "connection details for a loki instance to use"
 
     field :logging, :logging_settings_attributes
+    field :siem, :siem_settings_attributes, description: "configuration for exporting audit events to SIEM providers"
+    field :security, :security_settings_attributes, description: "settings hardening how users and machines authenticate"
     field :mgmt_repo, :string
 
     field :smtp, :smtp_settings_attributes,
@@ -112,6 +115,35 @@ defmodule Console.GraphQl.Deployments.Settings do
     field :elastic, :elasticsearch_connection_attributes
     field :opensearch, :opensearch_connection_attributes
     field :loki, :loki_logging_connection_attributes
+  end
+
+  input_object :security_settings_attributes do
+    field :prohibit_static_tokens, :boolean,
+      description: "refuse api requests to create static access tokens, leaving federated identities as the way in"
+    field :prohibit_unscoped_tokens, :boolean,
+      description: "refuse api requests to create access tokens without scopes"
+  end
+
+  input_object :siem_settings_attributes do
+    field :enabled, :boolean, description: "whether audit events are exported to the configured sinks"
+    field :sinks,   list_of(:siem_sink_attributes),
+      description: "the destinations audit events are exported to.  This replaces the existing list, so omit it (or pass an empty list) to remove every sink"
+  end
+
+  input_object :siem_sink_attributes do
+    field :name,     non_null(:string), description: "a unique name for this sink"
+    field :provider, non_null(:siem_provider), description: "the SIEM provider this sink delivers to"
+    field :enabled,  :boolean, description: "whether to export to this sink, defaults to true"
+    field :splunk,   :splunk_sink_attributes, description: "configuration for a splunk http event collector, required for the splunk provider"
+  end
+
+  input_object :splunk_sink_attributes do
+    field :endpoint,    non_null(:string), description: "the base url of the HEC endpoint, eg https://splunk.example.com:8088"
+    field :token,       non_null(:string), description: "the HEC token events are authenticated with"
+    field :index,       :string, description: "the splunk index to write events to, defaults to the token's default index"
+    field :source,      :string, description: "the event source, defaults to plural"
+    field :source_type, :string, description: "the event source type, defaults to plural:audit"
+    field :host,        :string, description: "the host to attribute events to"
   end
 
   input_object :loki_logging_connection_attributes do
@@ -450,7 +482,7 @@ defmodule Console.GraphQl.Deployments.Settings do
 
   @desc "A federated credential is a way to authenticate users from an external identity provider"
   input_object :federated_credential_attributes do
-    field :issuer, non_null(:string)
+    field :issuer, :string, description: "the issuer of the tokens, required unless the credential is for a kubernetes service account, whose cluster it is"
 
     field :aud, :string,
       description: "expected audience of tokens exchanged with this credential. When unset, any audience is accepted"
@@ -458,6 +490,26 @@ defmodule Console.GraphQl.Deployments.Settings do
     field :claims_like, :json
     field :scopes, list_of(:string)
     field :user_id, non_null(:id)
+
+    field :jwks_source, :federated_jwks_source,
+      description: "where the keys verifying this credential's tokens come from, the issuer's discovery document by default"
+    field :jwks, list_of(:map),
+      description: "the public keys to verify tokens with when jwks_source is STATIC, for issuers with no discovery document the console can reach"
+
+    field :kubernetes, :federated_credential_kubernetes_attributes,
+      description: "a service account of a cluster this credential is for, whose keys the console reads from the cluster through KAS"
+  end
+
+  @desc "A service account of a kubernetes cluster, whose projected tokens a federated credential is for"
+  input_object :federated_credential_kubernetes_attributes do
+    field :cluster_id,      non_null(:id)
+    field :namespace,       non_null(:string)
+    field :service_account, non_null(:string)
+  end
+
+  enum :federated_jwks_source do
+    value :discovery, description: "read from the issuer's openid discovery document"
+    value :static,    description: "the keys set on the credential"
   end
 
   @desc "A unit of organization to control permissions for a set of objects within your Console instance"
@@ -514,6 +566,9 @@ defmodule Console.GraphQl.Deployments.Settings do
     field :smtp, :smtp_settings, description: "smtp server configuration for email notifications"
     field :ai, :ai_settings, description: "settings for LLM provider clients"
     field :cost, :cost_settings, description: "settings for cost management"
+
+    field :siem, :siem_settings, description: "configuration for exporting audit events to SIEM providers"
+    field :security, :security_settings, description: "settings hardening how users and machines authenticate"
 
     field :logging, :logging_settings,
       description: "settings for connections to log aggregation datastores"
@@ -833,6 +888,37 @@ defmodule Console.GraphQl.Deployments.Settings do
       description: "configures a connection to grafana loki for logging"
   end
 
+  @desc "Settings for exporting audit events to external SIEM providers"
+  object :security_settings do
+    field :prohibit_static_tokens, :boolean,
+      description: "whether api requests to create static access tokens are refused"
+    field :prohibit_unscoped_tokens, :boolean,
+      description: "whether api requests to create access tokens without scopes are refused"
+  end
+
+  object :siem_settings do
+    field :enabled, :boolean
+    field :sinks,   list_of(:siem_sink)
+  end
+
+  @desc "A SIEM destination audit events are exported to"
+  object :siem_sink do
+    field :id,       non_null(:id)
+    field :name,     non_null(:string)
+    field :provider, non_null(:siem_provider)
+    field :enabled,  :boolean
+    field :splunk,   :splunk_sink
+  end
+
+  @desc "A splunk http event collector, its token is write-only"
+  object :splunk_sink do
+    field :endpoint,    non_null(:string)
+    field :index,       :string
+    field :source,      :string
+    field :source_type, :string
+    field :host,        :string
+  end
+
   object :loki_logging_connection do
     field :host, non_null(:string)
     field :user, :string, description: "user to connect w/ for basic auth"
@@ -921,9 +1007,21 @@ defmodule Console.GraphQl.Deployments.Settings do
 
     field :claims_like, :map
     field :scopes, list_of(:string)
+    field :mgmt, :boolean, description: "whether this is the credential the management cluster's console controller authenticates with"
+    field :kubernetes, :federated_credential_kubernetes,
+      description: "the kubernetes service account this credential is for, if it is for one"
+    field :jwks_source, :string, description: "where the keys verifying this credential's tokens come from",
+      resolve: fn %{jwks_source: src}, _, _ -> {:ok, src && to_string(src)} end
     field :user, :user, resolve: dataloader(User)
 
     timestamps()
+  end
+
+  @desc "A service account of a kubernetes cluster, whose projected tokens a federated credential is for"
+  object :federated_credential_kubernetes do
+    field :cluster_id,      non_null(:id)
+    field :namespace,       non_null(:string)
+    field :service_account, non_null(:string)
   end
 
   object :available_model do

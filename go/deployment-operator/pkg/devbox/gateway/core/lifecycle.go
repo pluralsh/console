@@ -404,13 +404,44 @@ const replyMargin = 3 * time.Second
 // answerBy ends replyMargin before ctx's deadline. An answer sent at the deadline itself loses the race to the
 // proxy in between (KAS), which answers DeadlineExceeded in its place, so console never hears that the operation
 // carries on.
+//
+// The deadline is the earlier of ctx's own and the one console's call carries (replyBy), which KAS sends with the
+// call down the tunnel: calls through the tunnel otherwise have no deadline at all.
 func answerBy(ctx context.Context) (context.Context, context.CancelFunc) {
 	dl, ok := ctx.Deadline()
+	if by, set := replyBy(ctx); set && (!ok || by.Before(dl)) {
+		dl, ok = by, true
+	}
 	if !ok {
 		return context.WithCancel(ctx)
 	}
 	return context.WithDeadline(ctx, dl.Add(-min(replyMargin, time.Until(dl)/10)))
 }
+
+// waitOp waits for the operation in flight on inst (provisioning, a snapshot) to finish, giving up with errStarting
+// in time for the caller to hear that it carries on.
+func waitOp(ctx context.Context, inst *Instance) error {
+	wait, cancel := answerBy(ctx)
+	defer cancel()
+	// Polled rather than waited on in a goroutine, which a caller that gives up would leave parked on the lock
+	// until the operation ends: a client retrying through a long wake would pile them up.
+	tick := time.NewTicker(opPollInterval)
+	defer tick.Stop()
+	for {
+		if inst.op.TryLock() {
+			inst.op.Unlock()
+			return nil
+		}
+		select {
+		case <-tick.C:
+		case <-wait.Done():
+			return errStarting(inst.ID)
+		}
+	}
+}
+
+// opPollInterval is how often waitOp checks whether an instance's operation has finished.
+const opPollInterval = 50 * time.Millisecond
 
 func (g *Gateway) suspendLocked(ctx context.Context, inst *Instance, reason devboxv1.SuspendReason, final devboxv1.InstanceStatus) (devboxv1.InstanceStatus, error) {
 	st := inst.status()
@@ -673,6 +704,10 @@ func (g *Gateway) running(ctx context.Context, id string, resumeIfSuspended bool
 	if inst == nil {
 		return nil, nil, errNotFound(id)
 	}
+	// Its record may not match its actor until adoption has run, as for SuspendInstance and ResumeInstance.
+	if inst.isAdopting() {
+		return inst, nil, errStarting(inst.ID)
+	}
 	switch st := inst.status(); st {
 	case devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING:
 	case devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED:
@@ -688,8 +723,9 @@ func (g *Gateway) running(ctx context.Context, id string, resumeIfSuspended bool
 			return inst, nil, statusError(codes.Unavailable, devboxv1.ErrorReason_ERROR_REASON_INSTANCE_STARTING, "instance %s is %s", id, st)
 		}
 		// Wait for the operation in flight, then re-check.
-		inst.op.Lock()
-		inst.op.Unlock() // nolint: staticcheck
+		if err := waitOp(ctx, inst); err != nil {
+			return inst, nil, err
+		}
 		return g.running(ctx, id, false)
 	default:
 		return inst, nil, status.Errorf(codes.FailedPrecondition, "instance %s is %s", id, st)

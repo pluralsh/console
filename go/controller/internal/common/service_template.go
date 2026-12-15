@@ -111,10 +111,14 @@ func ServiceTemplateAttributes(ctx context.Context, c runtimeclient.Client, name
 	}
 
 	if srv.ConfigurationRef != nil {
-		secret := &corev1.Secret{}
-		name := types.NamespacedName{Name: srv.ConfigurationRef.Name, Namespace: srv.ConfigurationRef.Namespace}
-		err := c.Get(ctx, name, secret)
+		refNamespace, err := utils.ResolveSecretNamespace(srv.ConfigurationRef, namespace, "spec.template.configurationRef")
 		if err != nil {
+			return nil, err
+		}
+
+		secret := &corev1.Secret{}
+		name := types.NamespacedName{Name: srv.ConfigurationRef.Name, Namespace: refNamespace}
+		if err := c.Get(ctx, name, secret); err != nil {
 			return nil, err
 		}
 		for k, v := range secret.Data {

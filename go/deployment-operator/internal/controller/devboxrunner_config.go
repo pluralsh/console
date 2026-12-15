@@ -57,9 +57,8 @@ type DevboxConfig struct {
 	// ActorJWTIssuer is DEVBOX_ACTOR_JWT_ISSUER, Substrate's actor JWT issuer; defaults to the agent-substrate chart's https://idp.<SubstrateNamespace>.svc.
 	ActorJWTIssuer string
 
-	// ConsoleURL and DeployToken are the operator's own; the gateway gets the same.
-	ConsoleURL  string
-	DeployToken string
+	// ConsoleURL is the operator's own; the gateway gets the same.
+	ConsoleURL string
 	// KasURL is KAS's devbox listener, which the gateway tunnels through.
 	KasURL    string
 	ClusterID string
@@ -68,7 +67,7 @@ type DevboxConfig struct {
 	HeartbeatInterval time.Duration
 }
 
-func LoadDevboxConfig(operatorNamespace, consoleURL, deployToken, clusterID string) DevboxConfig {
+func LoadDevboxConfig(operatorNamespace, consoleURL, clusterID string) DevboxConfig {
 	version := os.Getenv("IMAGE_TAG")
 	cfg := DevboxConfig{
 		Enabled:                          envBool("DEVBOXES_ENABLED"),
@@ -87,7 +86,6 @@ func LoadDevboxConfig(operatorNamespace, consoleURL, deployToken, clusterID stri
 		SubstrateNamespace:  envOr("SUBSTRATE_NAMESPACE", defaultSubstrateNamespace),
 		SubstrateAddress:    envOr("ATE_API_ADDRESS", substrate.DefaultAddress),
 		ConsoleURL:          consoleURL,
-		DeployToken:         deployToken,
 		KasURL:              envOr("DEVBOX_KAS_URL", kasDevboxURL(consoleURL)),
 		ClusterID:           clusterID,
 		DrainTimeout:        envDuration("DEVBOX_DRAIN_TIMEOUT", defaultDrainTimeout),

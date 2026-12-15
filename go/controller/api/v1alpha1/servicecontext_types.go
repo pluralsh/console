@@ -32,6 +32,7 @@ type ServiceContextSpec struct {
 
 	// SecretRef references a Secret containing configuration data to merge into the Configuration.
 	// The keys and values from the Secret will be merged into the Configuration JSON.
+	// The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets.
 	// +kubebuilder:validation:Optional
 	SecretRef *v1.SecretReference `json:"secretRef,omitempty"`
 

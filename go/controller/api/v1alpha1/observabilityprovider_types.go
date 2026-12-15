@@ -137,6 +137,7 @@ type ObservabilityProviderCredentials struct {
 	// - 'apiKey': Your Datadog API key for authentication
 	// - 'appKey': Your Datadog application key for extended API access
 	// These keys are obtained from your Datadog account's API settings.
+	// The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets.
 	// +kubebuilder:validation:Optional
 	Datadog *v1.SecretReference `json:"datadog,omitempty"`
 
@@ -144,6 +145,7 @@ type ObservabilityProviderCredentials struct {
 	// The referenced secret must contain one key:
 	// - 'apiKey': Your New Relic API key for authentication and data access
 	// This key is obtained from your New Relic account's API settings.
+	// The secret must be in the same namespace as this resource, unless the controller runs with --allow-cross-namespace-secrets.
 	// +kubebuilder:validation:Optional
 	Newrelic *v1.SecretReference `json:"newrelic,omitempty"`
 }

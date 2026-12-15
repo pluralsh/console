@@ -1199,6 +1199,14 @@ defmodule Console.Factory do
     }
   end
 
+  def agent_runtime_scm_connection_factory do
+    %Schema.AgentRuntimeScmConnection{
+      runtime: build(:agent_runtime),
+      connection: build(:scm_connection),
+      position: 0
+    }
+  end
+
   def agent_run_factory do
     %Schema.AgentRun{
       runtime: build(:agent_runtime),

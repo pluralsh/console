@@ -450,6 +450,16 @@ defmodule Console.GraphQl.UserMutationsTest do
   end
 
   describe "createAccessToken" do
+    test "the console's own user can't make one for itself" do
+      bot = insert(:user, email: "console@plural.sh", bot_name: "console")
+
+      {:ok, %{errors: [_ | _]}} = run_query("""
+        mutation { createAccessToken { id token } }
+      """, %{}, %{current_user: bot})
+
+      refute Console.Schema.AccessToken.for_user(bot.id) |> Console.Repo.exists?()
+    end
+
     test "it can create a new access token" do
       user = insert(:user)
 
@@ -461,6 +471,20 @@ defmodule Console.GraphQl.UserMutationsTest do
 
       assert token["id"]
       assert token["token"]
+
+      # the response carries the plaintext, only its hash is stored, and listing never reveals the plaintext again
+      assert "console-" <> _ = token["token"]
+      assert Console.Services.Users.get_by_token(token["token"]).id == user.id
+      stored = Console.Repo.get!(Console.Schema.AccessToken, token["id"])
+      assert stored.token == Console.Schema.TokenHash.hash(token["token"])
+
+      {:ok, %{data: %{"accessTokens" => listed}}} = run_query("""
+        query { accessTokens(first: 5) { edges { node { id token } } } }
+      """, %{}, %{current_user: user})
+
+      assert [%{"node" => %{"id" => id, "token" => listed_token}}] = listed["edges"]
+      assert id == token["id"]
+      refute listed_token == token["token"]
     end
   end
 

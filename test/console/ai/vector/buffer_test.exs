@@ -107,6 +107,7 @@ defmodule Console.AI.Vector.BufferTest do
     assert_received {:bulk, :default, ["a"], :ok}
   end
 
+  @tag :capture_log
   test "it drops a batch that fails permanently", %{buffer: buffer, store: store} do
     {:ok, results} = Agent.start_link(fn -> [{:error, "invalid"}] end)
     store = %{store | max_count: 1, results: results}

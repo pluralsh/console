@@ -104,9 +104,11 @@ func TestUnconfirmedIndexResetIsKeptAndRetried(t *testing.T) {
 	if !h.ingest.lastStatus().GetIndexReset() || h.ingest.lastStatus().GetStatus() != devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED {
 		t.Fatalf("status = %v", h.ingest.lastStatus())
 	}
-	if rec, _ := h.records.Get(context.Background(), "inst-1"); rec.IndexReset {
-		t.Fatal("persisted record still has the reset pending")
-	}
+	// the retry runs in the background and persists after clearing the reset in memory
+	h.eventually("reset persisted", func() bool {
+		rec, err := h.records.Get(context.Background(), "inst-1")
+		return err == nil && !rec.IndexReset
+	})
 }
 
 // The forwarder of a restored box sends console nothing, and acknowledges nothing, until console has reset its

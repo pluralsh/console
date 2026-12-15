@@ -135,4 +135,39 @@ defmodule Console.TestHelpers do
       _ -> ""
     end)
   end
+
+  @drain_timeout 5_000
+  @task_supervisors [Console.AI.TaskSupervisor, Console.Cron.TaskSupervisor, Console.Devboxes.TaskSupervisor]
+
+  @doc """
+  Waits for the background tasks a test started on the app's task supervisors to finish, killing any still running
+  after a few seconds.  Call it before the test's sandbox owner stops: code like MCP approval handoffs fires work off
+  to that supervisor by design, and a task outliving its test would otherwise hit the database after the sandbox is
+  gone, failing in whichever test happens to be running.  Only `test`'s own tasks are touched (tasks record their
+  callers), so async tests never wait on or kill each other's.
+  """
+  def drain_background_tasks(test, timeout \\ @drain_timeout) do
+    deadline = System.monotonic_time(:millisecond) + timeout
+
+    @task_supervisors
+    |> Enum.flat_map(&Task.Supervisor.children/1)
+    |> Enum.filter(&started_by?(&1, test))
+    |> Enum.each(fn pid ->
+      ref = Process.monitor(pid)
+      receive do
+        {:DOWN, ^ref, :process, _, _} -> :ok
+      after
+        max(deadline - System.monotonic_time(:millisecond), 0) ->
+          Process.demonitor(ref, [:flush])
+          Process.exit(pid, :kill)
+      end
+    end)
+  end
+
+  defp started_by?(pid, test) do
+    case Process.info(pid, :dictionary) do
+      {:dictionary, dict} -> test in List.wrap(dict[:"$callers"])
+      _ -> false
+    end
+  end
 end

@@ -3,6 +3,7 @@ package tunnel
 import (
 	"context"
 	"io"
+	"time"
 
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -10,6 +11,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/pluralsh/console/go/kubernetes-agent/pkg/module/reverse_tunnel/info"
 	rpc2 "github.com/pluralsh/console/go/kubernetes-agent/pkg/module/reverse_tunnel/rpc"
@@ -111,6 +113,7 @@ func (t *tunnelImpl) forwardStream(log *zap.Logger, rpcApi RpcApi, incomingStrea
 				RequestInfo: &rpc2.RequestInfo{
 					MethodName: grpc.ServerTransportStreamFromContext(incomingCtx).Method(),
 					Meta:       grpctool2.MetaToValuesMap(md),
+					Timeout:    timeLeft(incomingCtx),
 				},
 			},
 		})
@@ -199,6 +202,16 @@ func (t *tunnelImpl) forwardStream(log *zap.Logger, rpcApi RpcApi, incomingStrea
 
 func (t *tunnelImpl) Done(ctx context.Context) {
 	t.onDone(ctx, t)
+}
+
+// timeLeft is the time until ctx's deadline, for RequestInfo.timeout, or nil without one. A call that's already
+// past it still says so, with the shortest time there is.
+func timeLeft(ctx context.Context) *durationpb.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return nil
+	}
+	return durationpb.New(max(time.Until(deadline), time.Millisecond))
 }
 
 type errPair struct {

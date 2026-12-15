@@ -84,7 +84,8 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
     with [id, token] <- String.split(token, ":"),
          {:ok, _} <- Uniq.UUID.parse(id),
          %Cluster{} <- Clusters.get_cluster(id),
-         {:token, %User{} = user} <- {:token, Console.authed_user(token)} do
+         {:token, %User{} = user} <- {:token, Console.authed_user(token)},
+         {:token, :ok} <- {:token, internal_only(user, token)} do
       {:ok, user}
     else
       nil -> {:error, "cluster does not exist"}
@@ -92,7 +93,20 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
       _ -> {:error, "invalid token"}
     end
   end
+
   def token_exchange(_, _), do: {:error, "invalid token"}
+
+  # KAS asks this when it can't check a token itself.  The console's own user only gets in with a jwt the console minted
+  # to reach the cluster itself, never with an access token or a federated credential's, which can't carry the claim.
+  @console_email Console.Services.Users.console_email()
+
+  defp internal_only(%User{email: @console_email}, token) do
+    case Console.Guardian.decode_and_verify(token) do
+      {:ok, claims} -> if Console.Guardian.internal?(claims), do: :ok, else: :error
+      _ -> :error
+    end
+  end
+  defp internal_only(_, _), do: :ok
 
   def list_clusters(args, %{context: %{current_user: user}}) do
     Cluster.ordered()
@@ -207,11 +221,12 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
 
   def cloud_addons(cluster, _, _), do: {:ok, Clusters.cloud_addons(cluster)}
 
-  def deploy_token(%{deploy_token: token} = cluster, _, %{context: %{current_user: user}}) do
-    case allow(cluster, user, :token) do
-      {:ok, _} -> {:ok, token}
-      error -> error
-    end
+  # deploy tokens are hashed at rest, so reading the token of an existing cluster rotates it to a fresh one (the old
+  # one stays valid through the rotation grace period, and the deploy operator's config is updated with the new one)
+  def deploy_token(cluster, _, %{context: %{current_user: user}}) do
+    with {:ok, cluster} <- allow(cluster, user, :token),
+         {:ok, %{plain_deploy_token: token}} <- Clusters.ensure_deploy_token(cluster),
+      do: {:ok, token}
   end
 
   def network_graph(parent, args, _),
@@ -273,6 +288,19 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
   def delete_cluster(%{id: id}, %{context: %{current_user: user}}),
     do: Clusters.delete_cluster(id, user)
 
+  def unfederate_cluster(%{id: id}, %{context: %{current_user: user}}) do
+    with {:ok, _} <- Console.Federation.unfederate(id, user),
+      do: {:ok, Clusters.get_cluster!(id)}
+  end
+
+  def approve_cluster_federation(%{id: id}, %{context: %{current_user: user}}) do
+    with {:ok, _} <- Console.Federation.approve(id, user),
+      do: {:ok, Console.Federation.get(id)}
+  end
+
+  def set_cluster_federation_recovery(%{id: id, recovery: recovery}, %{context: %{current_user: user}}),
+    do: Console.Federation.set_recovery(id, recovery, user)
+
   def detach_cluster(%{id: id}, %{context: %{current_user: user}}),
     do: Clusters.detach_cluster(id, user)
 
@@ -302,6 +330,10 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
 
   def create_runtime_services(args, %{context: %{cluster: cluster}}),
     do: Clusters.create_runtime_services(args, args[:service_id], cluster)
+
+  def register_workload_identity(%{attributes: attrs}, %{context: %{cluster: cluster}}) do
+    with {:ok, _} <- Console.Federation.Registry.register(cluster, attrs), do: {:ok, true}
+  end
 
   def create_agent_migration(%{attributes: attrs}, %{context: %{current_user: user}}),
     do: Clusters.create_agent_migration(attrs, user)
@@ -364,7 +396,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
   def add_cluster_audit(%{audits: audits}, %{context: %{current_user: user}}) do
     Enum.each(audits, fn audit ->
       Map.put(audit, :actor_id, user.id)
-      |> Console.Buffers.ClusterAudit.audit()
+      |> audit_cluster_request(user)
     end)
 
     {:ok, true}
@@ -372,9 +404,14 @@ defmodule Console.GraphQl.Resolvers.Deployments.Cluster do
 
   def add_cluster_audit(%{audit: audit}, %{context: %{current_user: user}}) do
     Map.put(audit, :actor_id, user.id)
-    |> Console.Buffers.ClusterAudit.audit()
+    |> audit_cluster_request(user)
 
     {:ok, true}
+  end
+
+  defp audit_cluster_request(audit, user) do
+    Console.Siem.kas_request(user, audit)
+    Console.Buffers.ClusterAudit.audit(audit)
   end
 
   defp cluster_filters(query, args) do

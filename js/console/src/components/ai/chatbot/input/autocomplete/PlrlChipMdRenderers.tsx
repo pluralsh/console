@@ -27,12 +27,10 @@ import type { ExtraProps } from 'react-markdown'
 import { Link } from 'react-router-dom'
 import {
   getClusterDetailsPath,
-  getServiceDetailsPath,
-} from 'routes/cdRoutesConsts'
-import {
   getSentinelRunAbsPath,
   getSentinelRunJobAbsPath,
-} from 'routes/aiRoutesConsts'
+  getServiceDetailsPath,
+} from 'routes/cdRoutesConsts'
 import { getStacksAbsPath } from 'routes/stacksRoutesConsts'
 import {
   getWorkbenchMonitoringDashboardAbsPath,

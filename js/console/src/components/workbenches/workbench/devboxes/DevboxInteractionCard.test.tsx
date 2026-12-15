@@ -14,6 +14,9 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   DevboxInteractionCard,
   elicitationContent,
+  elicitationOutcome,
+  inlineQuestions,
+  isQuestion,
   multiChoices,
   recommendedFirst,
   validateElicitation,
@@ -366,5 +369,205 @@ describe('multi-select questions', () => {
       question_0: ['UI'],
     })
     expect(elicitationContent(multiSchema, { question_0: [] })).toEqual({})
+  })
+})
+
+describe('answered questions', () => {
+  // what claude-agent-acp sends for an AskUserQuestion: one field per question, its options as oneOf (single) or
+  // items.anyOf (multiSelect)
+  const askSchema = {
+    properties: {
+      question_0: {
+        type: 'string',
+        title: 'Which default?',
+        oneOf: [
+          { const: 'opt-in', title: 'Opt-in flag (Recommended)' },
+          { const: 'restrict', title: 'Restrict by default' },
+        ],
+      },
+      question_1: {
+        type: 'array',
+        title: 'What should this include?',
+        items: {
+          anyOf: [
+            { const: 'elixir', title: 'Elixir core' },
+            { const: 'go', title: 'Go CRD' },
+            { const: 'docs', title: 'Docs' },
+          ],
+        },
+      },
+      question_2: { type: 'string', title: 'Anything else?' },
+    },
+  }
+
+  const answered = (response: Record<string, unknown>) =>
+    interaction({
+      kind: DevboxInteractionKind.FormElicitation,
+      state: DevboxInteractionState.Answered,
+      title: 'Asking for your input',
+      requestedSchema: askSchema,
+      response,
+    })
+
+  it('pairs each question with the labels of what was chosen', () => {
+    expect(
+      elicitationOutcome(askSchema, {
+        action: 'accept',
+        content: {
+          question_0: 'restrict',
+          question_1: ['elixir', 'docs'],
+          question_2: 'dual write for now',
+        },
+      })
+    ).toEqual({
+      kind: 'answered',
+      answers: [
+        {
+          key: 'question_0',
+          question: 'Which default?',
+          answers: ['Restrict by default'],
+        },
+        {
+          key: 'question_1',
+          question: 'What should this include?',
+          answers: ['Elixir core', 'Docs'],
+        },
+        {
+          key: 'question_2',
+          question: 'Anything else?',
+          answers: ['dual write for now'],
+        },
+      ],
+    })
+  })
+
+  it('reads content sent as json, skips unanswered questions and keeps answers outside the schema', () => {
+    expect(
+      elicitationOutcome(askSchema, {
+        action: 'ACCEPT',
+        content: JSON.stringify({ question_0: 'opt-in', notes: 'see thread' }),
+      })
+    ).toEqual({
+      kind: 'answered',
+      answers: [
+        {
+          key: 'question_0',
+          question: 'Which default?',
+          answers: ['Opt-in flag (Recommended)'],
+        },
+        { key: 'notes', question: 'notes', answers: ['see thread'] },
+      ],
+    })
+  })
+
+  it('reports a declined or dismissed question', () => {
+    expect(elicitationOutcome(askSchema, { action: 'decline' })).toEqual({
+      kind: 'declined',
+    })
+    expect(elicitationOutcome(askSchema, { action: 'cancel' })).toEqual({
+      kind: 'cancelled',
+    })
+    expect(elicitationOutcome(askSchema, null)).toEqual({
+      kind: 'answered',
+      answers: [],
+    })
+  })
+
+  it('shows the questions and the choices made once answered, with no form left to fill', () => {
+    renderCard(
+      answered({
+        action: 'accept',
+        content: { question_0: 'restrict', question_1: ['go', 'docs'] },
+      })
+    )
+
+    expect(screen.getByText('Which default?')).toBeTruthy()
+    expect(screen.getByText('Restrict by default')).toBeTruthy()
+    expect(screen.getByText('What should this include?')).toBeTruthy()
+    expect(screen.getByText('Go CRD')).toBeTruthy()
+    expect(screen.getByText('Docs')).toBeTruthy()
+    // the options that weren't chosen aren't shown as answers, and nothing is submittable
+    expect(screen.queryByText('Opt-in flag (Recommended)')).toBeNull()
+    expect(screen.queryByText('Elixir core')).toBeNull()
+    expect(screen.queryByRole('button', { name: /submit/i })).toBeNull()
+  })
+
+  it('says when a question was declined', () => {
+    renderCard(answered({ action: 'decline' }))
+    expect(screen.getByText('Declined')).toBeTruthy()
+  })
+
+  it('treats forms and links as questions, and approvals as not', () => {
+    expect(
+      isQuestion(interaction({ kind: DevboxInteractionKind.FormElicitation }))
+    ).toBe(true)
+    expect(
+      isQuestion(interaction({ kind: DevboxInteractionKind.UrlElicitation }))
+    ).toBe(true)
+    expect(
+      isQuestion(interaction({ kind: DevboxInteractionKind.Permission }))
+    ).toBe(false)
+    expect(
+      isQuestion(interaction({ kind: DevboxInteractionKind.McpApproval }))
+    ).toBe(false)
+  })
+})
+
+describe('inlineQuestions', () => {
+  const thread = { id: 't1', sessionId: 's1', title: null }
+  const q = (id: string, i: Partial<DevboxInteractionFragment>) =>
+    interaction({
+      id,
+      kind: DevboxInteractionKind.FormElicitation,
+      thread,
+      ...i,
+    })
+  const own = (i: DevboxInteractionFragment) =>
+    !i.thread?.id || i.thread.id === 't1'
+
+  it("places this thread's questions, answered or pending, at the tool call that asked them", () => {
+    const answered = q('a', {
+      toolCallId: 'call-a',
+      state: DevboxInteractionState.Answered,
+    })
+    const pending = q('p', {
+      toolCallId: 'call-p',
+      state: DevboxInteractionState.Pending,
+    })
+
+    const placed = inlineQuestions(
+      [answered, pending],
+      own,
+      new Set(['call-a', 'call-p']),
+      new Set()
+    )
+
+    expect(placed.get('call-a')).toBe(answered)
+    expect(placed.get('call-p')).toBe(pending)
+  })
+
+  it("leaves out questions it can't place, other threads' questions, approvals, and calls already answered as approvals", () => {
+    const notLoaded = q('n', { toolCallId: 'call-n' })
+    const noCall = q('x', { toolCallId: null })
+    const subagent = q('s', {
+      toolCallId: 'call-s',
+      thread: { id: 't2', sessionId: 's2', title: null },
+    })
+    const approval = interaction({
+      id: 'ap',
+      kind: DevboxInteractionKind.Permission,
+      toolCallId: 'call-ap',
+      thread,
+    })
+    const dupe = q('d', { toolCallId: 'call-d' })
+
+    const placed = inlineQuestions(
+      [notLoaded, noCall, subagent, approval, dupe],
+      own,
+      new Set(['call-s', 'call-ap', 'call-d']),
+      new Set(['call-d'])
+    )
+
+    expect(placed.size).toBe(0)
   })
 })

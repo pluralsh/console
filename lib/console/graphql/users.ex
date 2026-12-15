@@ -206,7 +206,8 @@ defmodule Console.GraphQl.Users do
 
   object :refresh_token do
     field :id,    non_null(:id)
-    field :token, non_null(:string), description: "the token to use to request a refresh"
+    # tokens are hashed at rest, so the usable token is only available on the response that minted it
+    field :token, non_null(:string), description: "the token to use to request a refresh", resolve: &User.reveal_token/3
 
     timestamps()
   end
@@ -285,9 +286,14 @@ defmodule Console.GraphQl.Users do
     timestamps()
   end
 
+  object :token_wipe do
+    field :deleted, non_null(:integer), description: "how many access tokens were deleted"
+  end
+
   object :access_token do
     field :id,    :id
-    field :token, :string
+    # tokens are hashed at rest, so the usable token is only available on the response that minted it
+    field :token, :string, resolve: &User.reveal_token/3
 
     field :scopes, list_of(:access_token_scope)
 
@@ -405,7 +411,8 @@ defmodule Console.GraphQl.Users do
   @desc "A restricted token meant only for use in registering clusters, esp for edge devices"
   object :bootstrap_token do
     field :id,       non_null(:id)
-    field :token,    non_null(:string), description: "the token to use when bootstrapping clusters"
+    # tokens are hashed at rest, so the usable token is only available on the response that minted it
+    field :token,    non_null(:string), description: "the token to use when bootstrapping clusters", resolve: &User.reveal_token/3
 
     field :user,    :user,    resolve: dataloader(User)
     field :project, :project, resolve: dataloader(Deployments), description: "the project for all clusters to live within"
@@ -811,6 +818,22 @@ defmodule Console.GraphQl.Users do
       arg :expiry, :string, description: "the ttl of the access token, e.g. 1h, 1d, 1w"
 
       safe_resolve &User.create_access_token/2
+    end
+
+    @desc "deletes every access token of the user the management cluster's console controller acts as (console@plural.sh by default), the static credential it used before federation"
+    field :remove_root_credentials, :token_wipe do
+      middleware Authenticated
+      middleware AdminRequired
+
+      safe_resolve &User.remove_root_credentials/2
+    end
+
+    @desc "deletes every access token in the console, for every user"
+    field :wipe_access_tokens, :token_wipe do
+      middleware Authenticated
+      middleware AdminRequired
+
+      safe_resolve &User.wipe_access_tokens/2
     end
 
     field :create_service_account_token, :access_token do

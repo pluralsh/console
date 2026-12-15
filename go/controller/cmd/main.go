@@ -41,6 +41,7 @@ import (
 	"github.com/pluralsh/console/go/controller/cmd/args"
 	"github.com/pluralsh/console/go/controller/internal/credentials"
 	"github.com/pluralsh/console/go/controller/internal/types"
+	"github.com/pluralsh/console/go/controller/internal/utils"
 
 	_ "github.com/pluralsh/console/go/controller/internal/identity"
 )
@@ -62,6 +63,7 @@ func init() {
 
 func main() {
 	args.Init()
+	utils.AllowCrossNamespaceSecrets(args.AllowCrossNamespaceSecrets())
 	config := ctrl.GetConfigOrDie()
 	ctrl.SetLogger(setupLog)
 	ctx := ctrl.LoggerInto(ctrl.SetupSignalHandler(), setupLog)
@@ -108,14 +110,14 @@ func main() {
 		os.Exit(1) //nolint:gocritic
 	}
 
-	credentialsCache, err := credentials.NewNamespaceCredentialsCache(args.ConsoleToken(), scheme)
+	credentialsCache, err := credentials.NewNamespaceCredentialsCache(args.ConsoleTokens(), args.FederatedTokens(), scheme)
 	if err != nil {
 		setupLog.Error(err, "unable to initialize credentials cache")
 		os.Exit(1) //nolint:gocritic
 	}
 
 	controllers, shardedControllers, err := args.Reconcilers().ToControllers(mgr, args.ConsoleUrl(),
-		args.ConsoleToken(), args.DatadogEnabled(), args.ConsoleInsecureSkipTLSVerify(), credentialsCache)
+		args.ConsoleTokens(), args.DatadogEnabled(), args.ConsoleInsecureSkipTLSVerify(), credentialsCache)
 	if err != nil {
 		setupLog.Error(err, "error when creating controllers")
 		os.Exit(1) //nolint:gocritic

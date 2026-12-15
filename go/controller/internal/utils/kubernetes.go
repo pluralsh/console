@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync/atomic"
 
 	"github.com/pluralsh/console/go/polly/containers"
 	corev1 "k8s.io/api/core/v1"
@@ -215,6 +216,62 @@ func AddFinalizer(obj metav1.Object, finalizers ...string) {
 	set := sets.NewString(obj.GetFinalizers()...)
 	set.Insert(finalizers...)
 	obj.SetFinalizers(set.List())
+}
+
+var allowCrossNamespaceSecrets atomic.Bool
+
+// AllowCrossNamespaceSecrets sets whether a resource may reference a Secret outside its own namespace.  It's off by
+// default, so a controller shared between namespaces can't be used to read another namespace's secrets with the
+// controller's own privileges.
+func AllowCrossNamespaceSecrets(allow bool) { allowCrossNamespaceSecrets.Store(allow) }
+
+// CrossNamespaceSecretError is returned when a reference names a Secret in a namespace its owner isn't allowed to read.
+type CrossNamespaceSecretError struct {
+	Field     string
+	Name      string
+	Namespace string
+	Owner     string
+}
+
+func (e *CrossNamespaceSecretError) Error() string {
+	return fmt.Sprintf(
+		"%s references secret %s/%s outside of its own namespace %q, cross-namespace secret references are restricted (set --allow-cross-namespace-secrets to allow them)",
+		e.Field, e.Namespace, e.Name, e.Owner)
+}
+
+// ResolveSecretNamespace returns the namespace a Secret reference on a resource in ownerNamespace is read from.
+//
+// While cross-namespace references are restricted that's always the owner's namespace: an empty namespace means "the
+// same namespace as the owner", and naming any other one is a *CrossNamespaceSecretError.  When they're allowed the
+// reference's namespace is returned as given, leaving defaulting to the caller as it always has.
+//
+// An owner without a namespace is cluster-scoped, so there's no namespace for it to be confined to and its references
+// always have to name one.  Those resources can only be created by someone with cluster wide access, so they're not
+// what this protects against, and they're returned as given too.
+func ResolveSecretNamespace(ref *corev1.SecretReference, ownerNamespace, field string) (string, error) {
+	if ref == nil {
+		return "", fmt.Errorf("%s: secret reference is nil", field)
+	}
+	if allowCrossNamespaceSecrets.Load() || ownerNamespace == "" {
+		return ref.Namespace, nil
+	}
+
+	switch ref.Namespace {
+	case "", ownerNamespace:
+		return ownerNamespace, nil
+	default:
+		return "", &CrossNamespaceSecretError{Field: field, Name: ref.Name, Namespace: ref.Namespace, Owner: ownerNamespace}
+	}
+}
+
+// GetSecretFrom reads the Secret a resource in ownerNamespace references, enforcing the cross-namespace restriction.
+func GetSecretFrom(ctx context.Context, client ctrlruntimeclient.Client, ref *corev1.SecretReference, ownerNamespace, field string) (*corev1.Secret, error) {
+	namespace, err := ResolveSecretNamespace(ref, ownerNamespace, field)
+	if err != nil {
+		return nil, err
+	}
+
+	return GetSecret(ctx, client, &corev1.SecretReference{Name: ref.Name, Namespace: namespace})
 }
 
 func GetSecret(ctx context.Context, client ctrlruntimeclient.Client, ref *corev1.SecretReference) (*corev1.Secret, error) {

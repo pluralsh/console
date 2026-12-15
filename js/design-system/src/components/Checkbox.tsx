@@ -80,6 +80,8 @@ const LabelSC = styled.label<{
   '.box': {
     width: $small ? theme.spacing.medium : theme.spacing.large,
     height: $small ? theme.spacing.medium : theme.spacing.large,
+    // A wrapping label would otherwise squash the box.
+    flexShrink: 0,
     position: 'relative',
     ...($isFocusVisible
       ? { ...theme.partials.focus.outline, border: 'none' }

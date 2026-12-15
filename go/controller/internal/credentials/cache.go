@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	pollyhttp "github.com/pluralsh/console/go/polly/http"
+
 	cmap "github.com/orcaman/concurrent-map/v2"
 	"github.com/pluralsh/console/go/controller/internal/utils"
 	corev1 "k8s.io/api/core/v1"
@@ -23,7 +25,14 @@ const (
 	DefaultCredentialsKey     = ""
 )
 
+// FederatedTokens gives the token source for acting as a console user with the controller's own service account token
+// (see the federation package), or nil when the controller isn't federated.
+type FederatedTokens func(email string) pollyhttp.TokenSource
+
 type NamespaceCredentialsCache interface {
+	// CanFederate is whether a NamespaceCredentials can authenticate its namespaces by federation, which takes the
+	// controller being federated itself.
+	CanFederate() bool
 	Init() error
 	Wipe()
 	Reset() error
@@ -32,18 +41,19 @@ type NamespaceCredentialsCache interface {
 	GetNamespaceCredentials(namespace string) NamespaceCredentials
 }
 
-func NewNamespaceCredentialsCache(defaultConsoleToken string, scheme *runtime.Scheme) (NamespaceCredentialsCache, error) {
+func NewNamespaceCredentialsCache(defaultConsoleTokens pollyhttp.TokenSource, federated FederatedTokens, scheme *runtime.Scheme) (NamespaceCredentialsCache, error) {
 	c, err := client.New(config.GetConfigOrDie(), client.Options{Scheme: scheme})
 	if err != nil {
 		return nil, err
 	}
 
 	cache := &namespaceCredentialsCache{
-		cache:               cmap.New[NamespaceCredentials](),
-		ctx:                 context.Background(),
-		client:              c,
-		scheme:              scheme,
-		defaultConsoleToken: defaultConsoleToken,
+		cache:                cmap.New[NamespaceCredentials](),
+		ctx:                  context.Background(),
+		client:               c,
+		scheme:               scheme,
+		defaultConsoleTokens: defaultConsoleTokens,
+		federated:            federated,
 	}
 
 	if err = cache.Init(); err != nil {
@@ -54,12 +64,16 @@ func NewNamespaceCredentialsCache(defaultConsoleToken string, scheme *runtime.Sc
 }
 
 type namespaceCredentialsCache struct {
-	cache               cmap.ConcurrentMap[string, NamespaceCredentials]
-	ctx                 context.Context
-	client              client.Client
-	scheme              *runtime.Scheme
-	defaultConsoleToken string
+	cache  cmap.ConcurrentMap[string, NamespaceCredentials]
+	ctx    context.Context
+	client client.Client
+	scheme *runtime.Scheme
+	// the controller's own credentials, which may be renewed, so they are read whenever they are used
+	defaultConsoleTokens pollyhttp.TokenSource
+	federated            FederatedTokens
 }
+
+func (in *namespaceCredentialsCache) CanFederate() bool { return in.federated != nil }
 
 func (in *namespaceCredentialsCache) Init() error {
 	list := new(v1alpha1.NamespaceCredentialsList)
@@ -87,21 +101,45 @@ func (in *namespaceCredentialsCache) Reset() error {
 // AddNamespaceCredentials registers custom namespace credentials.
 // Even if errors occur while reading token, namespaces will be registered as ones using custom credentials.
 func (in *namespaceCredentialsCache) AddNamespaceCredentials(namespaceCredentials *v1alpha1.NamespaceCredentials) (string, error) {
-	token, err := in.getNamespaceCredentialsToken(namespaceCredentials)
+	token, source, err := in.credentialsFor(namespaceCredentials)
 	for _, namespace := range namespaceCredentials.Spec.Namespaces {
 		nc, ok := in.cache.Get(namespace)
 		if ok && nc.NamespaceCredentials != namespaceCredentials.Name {
 			klog.Warningf("found conflicting credentials for %s namespace: %s and %s",
 				namespace, nc.NamespaceCredentials, namespaceCredentials.Name)
 		}
-
 		in.cache.Set(namespace, NamespaceCredentials{
 			NamespaceCredentials: namespaceCredentials.Name,
 			Token:                token,
+			Source:               source,
 			Err:                  err,
 		})
 	}
 	return token, err
+}
+
+// credentialsFor is how a NamespaceCredentials authenticates, by exactly one of two ways.  A token in a secret is used as
+// it is, it is never exchanged and federation has no part in it.  Federation is the controller's own service account
+// token exchanged for the user's, with no token to keep.
+func (in *namespaceCredentialsCache) credentialsFor(nc *v1alpha1.NamespaceCredentials) (string, pollyhttp.TokenSource, error) {
+	switch {
+	case nc.Spec.SecretRef != nil && nc.Spec.Federation != nil:
+		return "", nil, fmt.Errorf("set secretRef or federation, not both")
+	case nc.Spec.SecretRef != nil:
+		token, err := in.getNamespaceCredentialsToken(nc)
+		return token, nil, err
+	case nc.Spec.Federation != nil:
+		var source pollyhttp.TokenSource
+		if in.federated != nil {
+			source = in.federated(nc.Spec.Federation.User)
+		}
+		if source == nil {
+			return "", nil, fmt.Errorf("federation needs the controller to be federated itself, give it a federation token file")
+		}
+		return "", source, nil
+	default:
+		return "", nil, fmt.Errorf("set secretRef or federation")
+	}
 }
 
 func (in *namespaceCredentialsCache) getNamespaceCredentialsToken(nc *v1alpha1.NamespaceCredentials) (string, error) {
@@ -138,15 +176,19 @@ func (in *namespaceCredentialsCache) GetNamespaceCredentials(namespace string) N
 		return nc
 	}
 
-	return NamespaceCredentials{Token: in.defaultConsoleToken, NamespaceCredentials: DefaultCredentialsKey}
+	token, err := in.defaultConsoleTokens(in.ctx)
+	return NamespaceCredentials{Token: token, NamespaceCredentials: DefaultCredentialsKey, Err: err}
 }
 
 type NamespaceCredentials struct {
 	// NamespaceCredentials resource name for this namespace.
 	NamespaceCredentials string
 
-	// Token that controllers should use when reconciling objects from this namespace.
+	// Token that controllers should use when reconciling objects from this namespace, when Source is nil.
 	Token string
+
+	// Source gives the current token of credentials which are renewed, by federation. It takes precedence over Token.
+	Source pollyhttp.TokenSource
 
 	// Err stores error that may occur while reading credentials for this namespace.
 	Err error

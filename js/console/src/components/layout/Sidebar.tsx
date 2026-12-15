@@ -33,7 +33,6 @@ import { PersonaConfigurationFragment } from 'generated/graphql'
 import { SECURITY_ABS_PATH } from 'routes/securityRoutesConsts'
 
 import { SETTINGS_ABS_PATH } from 'routes/settingsRoutesConst'
-import { AI_ABS_PATH } from '../../routes/aiRoutesConsts.tsx'
 
 import { KUBERNETES_ROOT_PATH } from '../../routes/kubernetesRoutesConsts.tsx'
 import { getStacksAbsPath } from '../../routes/stacksRoutesConsts.tsx'
@@ -56,7 +55,6 @@ import { HelpLauncher } from 'components/help/HelpLauncher.tsx'
 import { ApplicationUpdateNavButton } from './ApplicationUpdateNavButton.tsx'
 import { useApplicationUpdateAvailable } from './applicationUpdate.ts'
 import { ProfileMenu } from './ProfileMenu.tsx'
-import { AINavIcon } from 'components/ai/AINavIcon'
 import { StacksNavIcon } from 'components/awaiting-review/StacksNavIcon'
 
 export const SIDEBAR_WIDTH = 64
@@ -167,14 +165,6 @@ function getMenuItems({
       path: `/${KUBERNETES_ROOT_PATH}`,
       enabled: !!(personaConfig?.all || personaConfig?.sidebar?.kubernetes),
       hotkeys: ['shift K'],
-    },
-    {
-      text: 'Plural AI',
-      expandedLabel: 'Plural AI',
-      icon: <AINavIcon />,
-      path: AI_ABS_PATH,
-      enabled: !!(personaConfig?.all || personaConfig?.sidebar?.ai),
-      hotkeys: ['shift A'],
     },
     ...(featureFlags.Edge
       ? [

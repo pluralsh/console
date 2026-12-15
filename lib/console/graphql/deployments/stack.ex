@@ -735,6 +735,7 @@ defmodule Console.GraphQl.Deployments.Stack do
 
     field :stack_run, :stack_run do
       middleware Authenticated, :cluster
+      middleware Scope, resource: :stack_run, action: :read
       arg :id, non_null(:id)
 
       resolve &Deployments.resolve_stack_run/2
@@ -744,6 +745,7 @@ defmodule Console.GraphQl.Deployments.Stack do
   object :public_stack_mutations do
     field :update_stack_run, :stack_run do
       middleware Authenticated, :cluster
+      middleware Scope, resource: :stack_run, action: :write
       arg :id,         non_null(:id)
       arg :attributes, non_null(:stack_run_attributes)
 
@@ -752,6 +754,7 @@ defmodule Console.GraphQl.Deployments.Stack do
 
     field :complete_stack_run, :stack_run do
       middleware Authenticated, :cluster
+      middleware Scope, resource: :stack_run, action: :write
       arg :id,         non_null(:id)
       arg :attributes, non_null(:stack_run_attributes)
 
@@ -760,6 +763,7 @@ defmodule Console.GraphQl.Deployments.Stack do
 
     field :update_run_step, :run_step do
       middleware ClusterAuthenticated
+      middleware Scope, resource: :stack_run, action: :write
       arg :id,         non_null(:id)
       arg :attributes, non_null(:run_step_attributes)
 
@@ -768,6 +772,7 @@ defmodule Console.GraphQl.Deployments.Stack do
 
     field :add_run_logs, :run_logs do
       middleware ClusterAuthenticated
+      middleware Scope, resource: :stack_run, action: :write
       arg :step_id,    non_null(:id)
       arg :attributes, non_null(:run_log_attributes)
 

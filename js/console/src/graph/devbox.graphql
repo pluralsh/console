@@ -576,7 +576,6 @@ fragment DevboxEntity on DevboxEntity {
   settled
   createdAt
   updatedAt
-  raw
   message {
     messageId
     promptId
@@ -790,6 +789,30 @@ query DevboxInstance($id: ID!) {
   }
 }
 
+fragment DevboxThreadUsage on DevboxThread {
+  id
+  kind
+  title
+  agentTitle
+  status
+  parent {
+    id
+  }
+  usage {
+    ...DevboxUsage
+  }
+}
+
+# every session's usage, deleted ones included, since their tokens and cost were still spent
+query DevboxInstanceUsage($id: ID!) {
+  devboxInstance(id: $id) {
+    id
+    usageThreads: threads(includeDeleted: true) {
+      ...DevboxThreadUsage
+    }
+  }
+}
+
 fragment DevboxMcpTool on DevboxMcpTool {
   name
   toolType
@@ -912,6 +935,21 @@ query DevboxFiles(
     brief: $brief
   ) {
     ...DevboxFileEntry
+  }
+}
+
+fragment DevboxPlanDocument on DevboxPlanDocument {
+  path
+  title
+  threadId
+  agent
+  size
+  modifiedAt
+}
+
+query DevboxPlanDocuments($instanceId: ID!, $threadId: ID) {
+  devboxPlanDocuments(instanceId: $instanceId, threadId: $threadId) {
+    ...DevboxPlanDocument
   }
 }
 
@@ -1226,12 +1264,14 @@ mutation PromptDevboxThread(
   $prompt: String
   $content: [DevboxPromptBlockAttributes]
   $attachments: [Upload]
+  $promptId: String
 ) {
   promptDevboxThread(
     id: $id
     prompt: $prompt
     content: $content
     attachments: $attachments
+    promptId: $promptId
   ) {
     ...DevboxThread
   }

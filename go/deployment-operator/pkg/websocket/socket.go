@@ -14,6 +14,7 @@ import (
 	"github.com/samber/lo"
 	"k8s.io/klog/v2"
 
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/log"
 )
 
@@ -26,13 +27,18 @@ type Publisher interface {
 type socket struct {
 	clusterID    string
 	endpoint     *url.URL
-	deployToken  string
+	tokens       federation.TokenSource
 	publishers   cmap.ConcurrentMap[string, Publisher]
 	clientHandle atomic.Pointer[subscriptionHandle]
 	clientGen    atomic.Uint64
 	joining      atomic.Bool
 	closed       atomic.Bool
-	connected    atomic.Bool
+	// stopped is a Close, on purpose, as opposed to a connection which dropped, which the socket reopens by itself.
+	stopped   atomic.Bool
+	connected atomic.Bool
+
+	// backoff is how long to wait before reopening a connection which dropped, the attempt being how many have failed since.
+	backoff func(attempt int) time.Duration
 
 	// subscribe registers the socket's subscription on a fresh client.
 	subscribe func(client *graphql.SubscriptionClient, gen uint64) error
@@ -50,7 +56,7 @@ type Socket interface {
 }
 
 func New(clusterID, consoleURL, deployToken string) (Socket, error) {
-	s, err := newSocketFromConsoleURL(clusterID, consoleURL, deployToken, false)
+	s, err := newSocketFromConsoleURL(clusterID, consoleURL, federation.StaticToken(deployToken), false)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +71,12 @@ func New(clusterID, consoleURL, deployToken string) (Socket, error) {
 // NewClosed creates a socket that starts in closed state and does not open
 // a websocket connection until Join() is called.
 func NewClosed(clusterID, consoleURL, deployToken string) (Socket, error) {
-	s, err := newSocketFromConsoleURL(clusterID, consoleURL, deployToken, true)
+	return NewClosedWithSource(clusterID, consoleURL, federation.StaticToken(deployToken))
+}
+
+// NewClosedWithSource is NewClosed for credentials which are renewed, the current token is read on every (re)connect.
+func NewClosedWithSource(clusterID, consoleURL string, tokens federation.TokenSource) (Socket, error) {
+	s, err := newSocketFromConsoleURL(clusterID, consoleURL, tokens, true)
 	if err != nil {
 		return nil, err
 	}
@@ -73,23 +84,24 @@ func NewClosed(clusterID, consoleURL, deployToken string) (Socket, error) {
 	return s, nil
 }
 
-func newSocketFromConsoleURL(clusterID, consoleURL, deployToken string, closed bool) (*socket, error) {
+func newSocketFromConsoleURL(clusterID, consoleURL string, tokens federation.TokenSource, closed bool) (*socket, error) {
 	endpoint, err := gqlWSUri(consoleURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build graphql websocket URI: %w", err)
 	}
 
-	return newSocket(clusterID, endpoint, deployToken, closed), nil
+	return newSocket(clusterID, endpoint, tokens, closed), nil
 }
 
-func newSocket(clusterID string, endpoint *url.URL, deployToken string, closed bool) *socket {
+func newSocket(clusterID string, endpoint *url.URL, tokens federation.TokenSource, closed bool) *socket {
 	s := &socket{
-		clusterID:   clusterID,
-		endpoint:    endpoint,
-		deployToken: deployToken,
-		publishers:  cmap.New[Publisher](),
+		clusterID:  clusterID,
+		endpoint:   endpoint,
+		tokens:     tokens,
+		publishers: cmap.New[Publisher](),
 	}
 	s.subscribe = s.subscribeNotifications
+	s.backoff = reconnectBackoff
 	s.closed.Store(closed)
 	return s
 }
@@ -126,6 +138,7 @@ func (s *socket) Join() error {
 	if !s.joining.CompareAndSwap(false, true) {
 		return nil
 	}
+	s.stopped.Store(false)
 
 	defer func() {
 		if s.closed.Load() {
@@ -142,7 +155,14 @@ func (s *socket) Join() error {
 	gen := s.clientGen.Add(1)
 	s.closed.Store(false)
 
-	client := s.newSubscriptionClient(gen)
+	token, err := s.tokens.Token(context.Background())
+	if err != nil {
+		s.joining.Store(false)
+		s.closed.Store(true)
+		return fmt.Errorf("could not get a console token: %w", err)
+	}
+
+	client := s.newSubscriptionClient(gen, token)
 
 	if err := s.subscribe(client, gen); err != nil {
 		s.joining.Store(false)
@@ -196,6 +216,11 @@ func (s *socket) runSubscriptionClient(ctx context.Context, gen uint64, handle *
 		"ctxErr", ctxErr,
 	)
 
+	s.clientEnded(gen, handle, ctxErr)
+}
+
+// clientEnded is what follows a client's run ending, which is the connection dropping unless it was closed on purpose.
+func (s *socket) clientEnded(gen uint64, handle *subscriptionHandle, ctxErr error) {
 	if gen != s.clientGen.Load() {
 		return
 	}
@@ -208,12 +233,49 @@ func (s *socket) runSubscriptionClient(ctx context.Context, gen uint64, handle *
 		// Mark as closed so manager poll can trigger a clean recreate.
 		s.closed.Store(true)
 	}
+
+	// The connection dropped, it wasn't closed.  Notifications of new work, a stack run for one, only arrive over it, so
+	// waiting for the manager's next poll to open another leaves the operator to find out by polling for itself, which
+	// takes minutes.
+	if ctxErr == nil && !s.stopped.Load() {
+		go s.rejoin(gen)
+	}
 }
 
-func (s *socket) newSubscriptionClient(gen uint64) *graphql.SubscriptionClient {
+// rejoin reopens a connection which dropped, with a growing wait between attempts, until it has, or the socket was closed
+// on purpose.  A client which already reopened it, the manager's poll for one, ends it too.
+func (s *socket) rejoin(gen uint64) {
+	for attempt := 0; ; attempt++ {
+		time.Sleep(s.backoff(attempt))
+
+		if s.stopped.Load() || s.clientGen.Load() != gen {
+			return
+		}
+
+		err := s.Join()
+		if err == nil {
+			return
+		}
+		klog.V(log.LogLevelDefault).InfoS("could not reopen the graphql websocket, will try again", "clusterID", s.clusterID, "error", err)
+	}
+}
+
+// reconnectBackoff waits a second, then doubles up to half a minute.
+func reconnectBackoff(attempt int) time.Duration {
+	const (
+		first = time.Second
+		limit = 30 * time.Second
+	)
+	if attempt >= 5 {
+		return limit
+	}
+	return min(first<<attempt, limit)
+}
+
+func (s *socket) newSubscriptionClient(gen uint64, token string) *graphql.SubscriptionClient {
 	return graphql.NewSubscriptionClient(s.endpoint.String()).
 		WithProtocol(graphql.GraphQLWS).
-		WithConnectionParams(map[string]any{"token": s.deployToken}).
+		WithConnectionParams(map[string]any{"token": token}).
 		WithRetryTimeout(0).
 		WithExitWhenNoSubscription(false).
 		WithSyncMode(true).
@@ -308,6 +370,7 @@ func (s *socket) isStaleOrClosed(gen uint64) bool {
 }
 
 func (s *socket) Close() error {
+	s.stopped.Store(true)
 	if !s.closed.CompareAndSwap(false, true) {
 		return nil
 	}

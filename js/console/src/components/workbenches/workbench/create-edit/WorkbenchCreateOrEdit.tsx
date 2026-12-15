@@ -8,7 +8,6 @@ import {
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
 import { GqlError } from 'components/utils/Alert'
-import { bindingToBindingAttributes } from 'components/utils/bindings'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { StackedText } from 'components/utils/table/StackedText'
 import { Title2H1 } from 'components/utils/typography/Text'
@@ -24,14 +23,15 @@ import {
   WorkbenchSkillSubagent,
 } from 'generated/graphql'
 import { createContext, ReactNode, useContext, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   getWorkbenchAbsPath,
+  WORKBENCH_EDIT_DEVBOXES_STEP,
+  WORKBENCH_EDIT_STEP_QUERY_PARAM,
   WORKBENCH_PARAM_ID,
   WORKBENCHES_ABS_PATH,
 } from 'routes/workbenchesRoutesConsts'
 import styled, { useTheme } from 'styled-components'
-import { deepOmitFalsy } from 'utils/graphql'
 import { isNonNullable } from 'utils/isNonNullable'
 import { getWorkbenchBreadcrumbs } from '../Workbench'
 import { modesFormValue } from '../WorkbenchPromptModeSelector/workbenchPromptModes'
@@ -45,6 +45,7 @@ import {
   WorkbenchStepLabel,
 } from './WorkbenchFormSteps'
 import { sandboxMemoryError } from './sandboxMemory'
+import { formStateToAttributes } from './workbenchFormAttributes'
 
 // Context lets individual form steps register card tabs and override footer actions
 // without the form needing to know which step is active or what UI they need.
@@ -214,8 +215,12 @@ function WorkbenchForm({
   const isCreateMode = mode === 'create'
   const [formState, setFormState] =
     useState<WorkbenchFormState>(initialFormState)
-  const [curStep, setCurStepState] =
-    useState<WorkbenchStepLabel>('Workbench setup')
+  const [params] = useSearchParams()
+  const [curStep, setCurStepState] = useState<WorkbenchStepLabel>(() =>
+    params.get(WORKBENCH_EDIT_STEP_QUERY_PARAM) === WORKBENCH_EDIT_DEVBOXES_STEP
+      ? 'Coding agent'
+      : 'Workbench setup'
+  )
   const [cardTabs, setCardTabs] = useState<ReactNode | null>(null)
   const [footerActions, setFooterActions] = useState<ReactNode | null>(null)
   const [rightContent, setRightContent] = useState<ReactNode | null>(null)
@@ -492,70 +497,6 @@ const validateForm = (formState: WorkbenchFormState) =>
   WORKBENCH_STEP_LABELS.every((label) =>
     validateStep(label as WorkbenchStepLabel, formState)
   )
-
-function formStateToAttributes(
-  state: WorkbenchFormState,
-  includeWorkbenchSkills: boolean
-): WorkbenchAttributes {
-  const {
-    name,
-    readBindings,
-    writeBindings,
-    modes,
-    workbenchSkills,
-    workbenchKnowledge: _workbenchKnowledge,
-    filesystemEnabled: _filesystemEnabled,
-    devboxes: _devboxes,
-    ...rest
-  } = state
-
-  const attrs = deepOmitFalsy(rest)
-
-  return {
-    ...attrs,
-    // sent explicitly, since a cleared limit is omitted by deepOmitFalsy and wouldn't reset to the default
-    configuration: {
-      ...attrs.configuration,
-      sandbox: { memory: rest.configuration?.sandbox?.memory || null },
-    },
-    name: name ?? '',
-    ...(includeWorkbenchSkills && {
-      workbenchSkills: (workbenchSkills ?? [])
-        .filter(isNonNullable)
-        .map(({ id: _id, ...skill }) => skill),
-    }),
-    // Keep explicit mode values so disabling an existing default persists.
-    ...(modes ? { modes: modesToAttributes(modes) } : {}),
-    ...(readBindings?.length && {
-      readBindings: readBindings.map(bindingToBindingAttributes),
-    }),
-    ...(writeBindings?.length && {
-      writeBindings: writeBindings.map(bindingToBindingAttributes),
-    }),
-  }
-}
-
-function modesToAttributes(
-  modes: NonNullable<WorkbenchFormState['modes']>
-): NonNullable<WorkbenchAttributes['modes']> {
-  return {
-    plan: modes.plan ?? false,
-    verification: modes.verification ?? false,
-    coding: modes.coding ?? null,
-    budget: modes.budget ?? null,
-    ...(modes.model && { model: modes.model }),
-    kubernetes: modes.kubernetes
-      ? {
-          update: modes.kubernetes.update ?? false,
-          delete: modes.kubernetes.delete ?? false,
-          exec: modes.kubernetes.exec ?? false,
-          drain: modes.kubernetes.drain ?? false,
-          requireNamespaces: modes.kubernetes.requireNamespaces ?? [],
-          excludeNamespaces: modes.kubernetes.excludeNamespaces ?? [],
-        }
-      : null,
-  }
-}
 
 // maps a WorkbenchFragment to form state
 // if WorkbenchAttributes gains a new field, this will fail to compile until the mapping is added here

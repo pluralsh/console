@@ -156,9 +156,9 @@ defmodule Console.Devboxes.Control.GrpcTest do
     {:ok, _} = Grpc.open_stream(inst, :terminal, %{cols: -1})
     assert_receive {:open_stream, %V1.OpenStreamRequest{create_terminal: %V1.CreateTerminalRequest{cols: 0, rows: 0}}}
 
-    # reattaching doesn't create, so it carries no size
+    # reattaching names the terminal, and still carries the size for the shell that replaces one the box lost
     {:ok, _} = Grpc.open_stream(inst, :terminal, %{terminal_id: "t1", cols: 97, rows: 41})
-    assert_receive {:open_stream, %V1.OpenStreamRequest{terminal_id: "t1", create_terminal: nil}}
+    assert_receive {:open_stream, %V1.OpenStreamRequest{terminal_id: "t1", create_terminal: %V1.CreateTerminalRequest{cols: 97, rows: 41}}}
   end
 
   test "timelines resume a suspended box and carry their cursor", %{inst: inst} do
@@ -172,10 +172,12 @@ defmodule Console.Devboxes.Control.GrpcTest do
     assert_receive {:timeline, %V1.GetTimelineRequest{cursor: {:after_position, 0}}}
   end
 
+  @tag :capture_log
   test "unavailable maps to not connected", %{inst: inst} do
     assert Grpc.cancel_instance(inst) == {:error, :not_connected}
   end
 
+  @tag :capture_log
   test "unimplemented maps to unsupported", %{inst: inst} do
     assert Grpc.resume_instance(inst) == {:error, :unsupported}
   end
@@ -185,6 +187,7 @@ defmodule Console.Devboxes.Control.GrpcTest do
       on_exit(fn -> :persistent_term.erase({FakeControl, :drops}) end)
     end
 
+    @tag :capture_log
     test "is retried once for calls that are safe to repeat", %{inst: inst} do
       :persistent_term.put({FakeControl, :drops}, 1)
       assert {:ok, _} = Grpc.get_sessions(inst)
@@ -192,11 +195,13 @@ defmodule Console.Devboxes.Control.GrpcTest do
       assert_receive :get_sessions
     end
 
+    @tag :capture_log
     test "is interrupted when the retry drops too", %{inst: inst} do
       :persistent_term.put({FakeControl, :drops}, 2)
       assert Grpc.get_sessions(inst) == {:error, :interrupted}
     end
 
+    @tag :capture_log
     test "isn't retried for calls that aren't safe to repeat", %{inst: inst} do
       :persistent_term.put({FakeControl, :drops}, 1)
       thread = insert(:devbox_instance_session, instance: inst, user: inst.user)

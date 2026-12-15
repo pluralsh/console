@@ -6,7 +6,7 @@ defmodule Console.Schema.WorkloadIdentityKey do
   every token it signed has expired) -> `revoked` (never published again, for emergency rotation).
   """
   use Console.Schema.Base
-  alias Piazza.Ecto.EncryptedString
+  alias Console.Schema.EncryptedString
   alias Console.Schema.WorkloadIdentityIssuer
 
   defenum State, pending: 0, active: 1, retired: 2, revoked: 3

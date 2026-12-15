@@ -84,7 +84,7 @@ const BUSY_REASON_LABELS: Record<string, string> = {
 // the daemon's workspace.HydrationReasonID: a first boot setting up until
 // sessions can start, "cloning repositories <done>/<total>", "reading
 // repositories <done>/<total>", then "preparing worktrees <done>/<total>"
-const HYDRATION_REASON_ID = 'workspace-hydration'
+export const HYDRATION_REASON_ID = 'workspace-hydration'
 
 export type DevboxHydrationProgress = {
   step: 'cloning' | 'reading' | 'worktrees'

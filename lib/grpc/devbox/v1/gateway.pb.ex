@@ -177,6 +177,7 @@ defmodule Devbox.V1.TunnelRequestInfo do
 
   field :method_name, 1, type: :string, json_name: "methodName"
   field :meta, 2, repeated: true, type: Devbox.V1.TunnelRequestInfo.MetaEntry, map: true
+  field :timeout, 3, type: Google.Protobuf.Duration
 end
 
 defmodule Devbox.V1.TunnelCloseSend do
@@ -463,6 +464,8 @@ defmodule Devbox.V1.Gateway.Service do
   rpc :ListFiles, Devbox.V1.ListFilesRequest, Devbox.V1.ListFilesResponse
 
   rpc :ReadFile, Devbox.V1.ReadFileRequest, Devbox.V1.ReadFileResponse
+
+  rpc :ListPlans, Devbox.V1.ListPlansRequest, Devbox.V1.ListPlansResponse
 
   rpc :WriteFile, Devbox.V1.WriteFileRequest, Devbox.V1.WriteFileResponse
 

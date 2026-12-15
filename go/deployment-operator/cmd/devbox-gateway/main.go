@@ -1,5 +1,5 @@
 // devbox-gateway is the per-cluster DevBoxes gateway (sections 4.6 to 4.11 of the DevBoxes plan). It dials KAS
-// with the cluster deploy token and serves devbox.v1.Gateway through reverse tunnels, drives devbox instances on
+// with its federated token and serves devbox.v1.Gateway through reverse tunnels, drives devbox instances on
 // Substrate, keeps instance records in ConfigMaps, and serves the egress credential provider, ext_proc authz, devbox MCP and
 // SandboxCredentials. The operator deploys it (internal/controller/devboxrunner_gateway.go).
 //
@@ -46,6 +46,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/podcert"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/zones"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/federation"
 )
 
 // version is set with -ldflags "-X main.version=...".
@@ -59,7 +60,7 @@ type options struct {
 	consoleURL     string
 	kasURL         string
 	clusterID      string
-	deployToken    string
+	tokenFile      string
 	operatorVer    string
 	podName        string
 	podNamespace   string
@@ -88,6 +89,7 @@ type options struct {
 	aiProxyURL     string
 	workbenchMCP   string
 	minIdle        int
+	readyTimeout   time.Duration
 	logLevel       string
 	insecureEgress bool
 	directPRs      bool
@@ -114,6 +116,13 @@ func envBoolOr(k string, def bool) bool {
 	return def
 }
 
+func envDuration(k string, def time.Duration) time.Duration {
+	if v, err := time.ParseDuration(os.Getenv(k)); err == nil && v > 0 {
+		return v
+	}
+	return def
+}
+
 func envInt(k string, def int) int {
 	if v, err := strconv.Atoi(os.Getenv(k)); err == nil {
 		return v
@@ -127,7 +136,7 @@ func register(fs *flag.FlagSet) *options {
 	fs.StringVar(&o.consoleURL, "console-url", env("CONSOLE_URL", ""), "console URL (CONSOLE_URL)")
 	fs.StringVar(&o.kasURL, "kas-url", env("DEVBOX_KAS_URL", ""), "KAS devbox listener, wss://<console host>/ext/devbox (DEVBOX_KAS_URL; default derived from CONSOLE_URL)")
 	fs.StringVar(&o.clusterID, "cluster-id", env("CLUSTER_ID", ""), "console cluster ID (CLUSTER_ID)")
-	fs.StringVar(&o.deployToken, "deploy-token", env("DEPLOY_TOKEN", ""), "cluster deploy token (DEPLOY_TOKEN)")
+	fs.StringVar(&o.tokenFile, "token-file", env("TOKEN_FILE", federation.DefaultTokenFile), "projected service account token the gateway exchanges for its console token (TOKEN_FILE)")
 	fs.StringVar(&o.operatorVer, "operator-version", env("DEVBOX_OPERATOR_VERSION", version), "operator version (DEVBOX_OPERATOR_VERSION)")
 	fs.StringVar(&o.podName, "gateway-id", env("POD_NAME", host), "replica ID reported to console (POD_NAME, default hostname)")
 	fs.StringVar(&o.podNamespace, "namespace", env("POD_NAMESPACE", "plrl-deploy-operator"), "gateway namespace (POD_NAMESPACE)")
@@ -156,6 +165,7 @@ func register(fs *flag.FlagSet) *options {
 	fs.StringVar(&o.aiProxyURL, "ai-proxy-url", env("DEVBOX_AI_PROXY_URL", ""), "AI proxy base URL (DEVBOX_AI_PROXY_URL; default <console>/ext/ai)")
 	fs.StringVar(&o.workbenchMCP, "workbench-mcp-url", env("DEVBOX_WORKBENCH_MCP_URL", ""), "workbench MCP base URL, each instance gets <base>/<workbench-id> (DEVBOX_WORKBENCH_MCP_URL; default <console>/ext/mcp/workbench)")
 	fs.IntVar(&o.minIdle, "min-idle-tunnels", envInt("DEVBOX_MIN_IDLE_TUNNELS", tunnel.DefaultMinIdle), "idle KAS tunnels to keep open (DEVBOX_MIN_IDLE_TUNNELS)")
+	fs.DurationVar(&o.readyTimeout, "ready-timeout", envDuration("DEVBOX_READY_TIMEOUT", 10*time.Minute), "how long a resume may take, image pull and restore included, before it fails (DEVBOX_READY_TIMEOUT)")
 	fs.StringVar(&o.logLevel, "log-level", env("DEVBOX_LOG_LEVEL", "info"), "debug, info, warn or error (DEVBOX_LOG_LEVEL)")
 	fs.BoolVar(&o.insecureEgress, "insecure-egress-listeners", envBool("DEVBOX_INSECURE_EGRESS_LISTENERS"), "serve the credential provider and ext_proc without mTLS; local development only")
 	fs.BoolVar(&o.directPRs, "allow-direct-pull-requests", envBool("DEVBOX_ALLOW_DIRECT_PULL_REQUESTS"), "let agents open pull requests through the SCM API (gh pr create) instead of refusing them in favour of the devbox MCP (DEVBOX_ALLOW_DIRECT_PULL_REQUESTS)")
@@ -202,7 +212,7 @@ func (o *options) resolve() error {
 		}
 	}
 	var missing []string
-	for name, v := range map[string]string{"DEVBOX_KAS_URL or CONSOLE_URL": o.kasURL, "DEPLOY_TOKEN": o.deployToken} {
+	for name, v := range map[string]string{"DEVBOX_KAS_URL": o.kasURL, "CONSOLE_URL": o.consoleURL, "CLUSTER_ID": o.clusterID} {
 		if v == "" {
 			missing = append(missing, name)
 		}
@@ -272,10 +282,12 @@ func run(ctx context.Context, o *options, log logr.Logger) error {
 		seeds = jfs
 	}
 
-	token := o.deployToken
+	// the gateway proves who it is with a projected service account token, which it exchanges for the token KAS
+	// authenticates it by, see federation.LeafSource
+	tokens := federation.NewLeaf(o.consoleURL, federation.KindDevboxGateway, o.clusterID, o.tokenFile)
 	kas, err := tunnel.Dial(tunnel.DialConfig{
 		URL:       o.kasURL,
-		Token:     func() (string, error) { return token, nil },
+		Token:     func() (string, error) { return tokens.Token(ctx) },
 		UserAgent: "devbox-gateway/" + version,
 	})
 	if err != nil {
@@ -324,6 +336,7 @@ func run(ctx context.Context, o *options, log logr.Logger) error {
 		WorkbenchMCPURL:              o.workbenchMCP,
 		GatewayURL:                   gatewayURL,
 		RequestTokenJWKS:             jwks,
+		ReadyTimeout:                 o.readyTimeout,
 	}, core.Deps{
 		Ingest:  ingest,
 		Actors:  ate,
@@ -409,7 +422,7 @@ func run(ctx context.Context, o *options, log logr.Logger) error {
 		g.Go(func() error { return prb.Run(gctx) })
 	}
 	if o.warmNodes {
-		wm := warmer.New(warmer.Config{}, warmer.Deps{Actors: ate, Runners: runners, Log: log.WithName("warmer")})
+		wm := warmer.New(warmer.Config{}, warmer.Deps{Actors: ate, Runners: runners, Log: log.WithName("warmer"), Busy: ate.InstanceResuming})
 		g.Go(func() error { return wm.Run(gctx) })
 	}
 	g.Go(func() error { return serveMetrics(gctx, o.metricsAddr) })

@@ -339,7 +339,12 @@ func (in *sentinelRunController) fetch() error {
 		return err
 	}
 
-	resp, _, err := manifests.GetReader(tarballUrl, in.consoleToken)
+	token, err := in.tokens.Token(context.Background())
+	if err != nil {
+		return err
+	}
+
+	resp, _, err := manifests.GetReader(tarballUrl, token)
 	if err != nil {
 		return err
 	}

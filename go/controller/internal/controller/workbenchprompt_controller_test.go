@@ -127,7 +127,7 @@ var _ = Describe("Workbench Prompt Controller", Ordered, func() {
 			}
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("CreateWorkbenchPrompt", mock.Anything, workbenchID, mock.Anything).Return(test.workbenchPromptFragment, nil)
 
 			reconciler := &controller.WorkbenchPromptReconciler{
@@ -162,7 +162,7 @@ var _ = Describe("Workbench Prompt Controller", Ordered, func() {
 			})).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetWorkbenchPrompt", mock.Anything, id).Return(&gqlclient.WorkbenchPromptFragment{ID: id}, nil)
 			fakeConsoleClient.On("UpdateWorkbenchPrompt", mock.Anything, id, mock.Anything).Return(&gqlclient.WorkbenchPromptFragment{ID: id}, nil)
 
@@ -182,7 +182,7 @@ var _ = Describe("Workbench Prompt Controller", Ordered, func() {
 
 		It("should restore the desired prompt fields when the API resource drifts", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("GetWorkbenchPrompt", mock.Anything, id).Return(&gqlclient.WorkbenchPromptFragment{
 				ID:       id,
 				Title:    "Changed externally",
@@ -221,7 +221,7 @@ var _ = Describe("Workbench Prompt Controller", Ordered, func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 			fakeConsoleClient.On("IsWorkbenchPromptExists", mock.Anything, id).Return(true, nil)
 			fakeConsoleClient.On("DeleteWorkbenchPrompt", mock.Anything, id).Return(nil)
 
@@ -275,7 +275,7 @@ var _ = Describe("Workbench Prompt Controller", Ordered, func() {
 
 		It("should wait for the workbench", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("UseCredentials", mock.Anything, mock.Anything).Return("", nil)
+			fakeConsoleClient.On("ForNamespace", mock.Anything, mock.Anything).Return(fakeConsoleClient, "", nil)
 
 			reconciler := &controller.WorkbenchPromptReconciler{
 				Client:           k8sClient,

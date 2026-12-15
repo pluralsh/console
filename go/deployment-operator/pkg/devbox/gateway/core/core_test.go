@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,9 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
@@ -1488,6 +1493,98 @@ func TestResumeAnswersBeforeTheCallersDeadline(t *testing.T) {
 	}
 	if left := time.Until(deadline); left < 50*time.Millisecond {
 		t.Fatalf("answered %s before the deadline, too late to make it back through a proxy", left)
+	}
+}
+
+// Calls through the KAS tunnel carry console's deadline as metadata, not as a context deadline: the gateway answers
+// by it, and the wake carries on.
+func TestResumeAnswersByTheTimeoutKASForwards(t *testing.T) {
+	h := newHarness(t, nil)
+	h.running("inst-1")
+	if _, err := h.g.SuspendInstance(context.Background(), &devboxv1.InstanceActionRequest{InstanceId: "inst-1"}); err != nil {
+		t.Fatal(err)
+	}
+	h.ate.FailResume = status.Error(codes.Unavailable, "worker gone")
+	h.ate.FailResumeTimes = 1 << 20
+
+	start := time.Now()
+	md := metadata.Pairs(devboxv1.TimeoutMetadataKey, "1000")
+	ctx := withReplyBy(metadata.NewIncomingContext(context.Background(), md), start)
+	_, err := h.g.ResumeInstance(ctx, &devboxv1.InstanceActionRequest{InstanceId: "inst-1"})
+	if reasonOf(err) != devboxv1.ErrorReason_ERROR_REASON_INSTANCE_STARTING {
+		t.Fatalf("resume = %v", err)
+	}
+	if took := time.Since(start); took > 950*time.Millisecond {
+		t.Fatalf("answered after %s, too late for a 1s timeout", took)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("the forwarded timeout must not cancel the call's context")
+	}
+}
+
+func TestReplyByIgnoresMissingAndMalformedTimeouts(t *testing.T) {
+	for _, md := range []metadata.MD{nil, metadata.Pairs(devboxv1.TimeoutMetadataKey, "soon"), metadata.Pairs(devboxv1.TimeoutMetadataKey, "-5")} {
+		ctx := withReplyBy(metadata.NewIncomingContext(context.Background(), md), time.Now())
+		if _, ok := replyBy(ctx); ok {
+			t.Fatalf("metadata %v set a reply deadline", md)
+		}
+	}
+
+	now := time.Now()
+	huge := withReplyBy(metadata.NewIncomingContext(context.Background(), metadata.Pairs(devboxv1.TimeoutMetadataKey, "9223372036854775807")), now)
+	if at, ok := replyBy(huge); !ok || !at.Equal(now.Add(maxReplyBy)) {
+		t.Fatalf("an overflowing timeout must be capped at %s, got %v", maxReplyBy, at)
+	}
+}
+
+// A server built with ServerOptions hands its handlers the timeout KAS forwards. An unknown method goes through the
+// stream interceptors to UnknownServiceHandler, which is enough to see what the chain put in the context.
+func TestServerOptionsInstallReplyBy(t *testing.T) {
+	seen := make(chan bool, 1)
+	lis := bufconn.Listen(1 << 20)
+	srv := grpc.NewServer(append(ServerOptions(), grpc.UnknownServiceHandler(func(_ any, stream grpc.ServerStream) error {
+		_, ok := replyBy(stream.Context())
+		seen <- ok
+		return status.Error(codes.Unimplemented, "test")
+	}))...)
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+
+	conn, err := grpc.NewClient("passthrough:///bufnet",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	ctx := metadata.AppendToOutgoingContext(context.Background(), devboxv1.TimeoutMetadataKey, "5000")
+	_ = conn.Invoke(ctx, "/test.Unknown/Call", &emptypb.Empty{}, &emptypb.Empty{})
+	if !<-seen {
+		t.Fatal("the handler didn't see the reply-by the server options should set")
+	}
+}
+
+// A call that has to wait for an operation in flight (here provisioning) answers that the instance is starting
+// before console gives up, rather than holding the call until the operation ends.
+func TestRunningAnswersStartingWhileAnOperationRuns(t *testing.T) {
+	h := newHarness(t, nil)
+	h.running("inst-1")
+	inst := h.g.get("inst-1")
+	inst.mu.Lock()
+	inst.rec.Status = devboxv1.InstanceStatus_INSTANCE_STATUS_PROVISIONING.String()
+	inst.mu.Unlock()
+	inst.op.Lock()
+	defer inst.op.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	start := time.Now()
+	_, _, err := h.g.running(ctx, "inst-1", true)
+	if reasonOf(err) != devboxv1.ErrorReason_ERROR_REASON_INSTANCE_STARTING {
+		t.Fatalf("running = %v", err)
+	}
+	if took := time.Since(start); took > 950*time.Millisecond {
+		t.Fatalf("answered after %s", took)
 	}
 }
 

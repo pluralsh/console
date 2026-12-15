@@ -79,6 +79,16 @@ defmodule Console.GraphQl.Deployments.Cluster do
     field :value, non_null(:string)
   end
 
+  @desc "the kubernetes identity the deployment operator gave a workload it created, which the workload's service account token is then held to"
+  input_object :workload_identity_attributes do
+    field :kind,            non_null(:string), description: "one of stack-run, sentinel-run, agent-run or devbox-gateway"
+    field :id,              non_null(:id), description: "the id of the run, or of the cluster for the devbox gateway"
+    field :namespace,       non_null(:string)
+    field :service_account, non_null(:string)
+    field :pod_name,        :string, description: "the exact name of the pod, set this or pod_prefix"
+    field :pod_prefix,      :string, description: "the prefix, ending in a dash, of the names of the pods of a job or deployment"
+  end
+
   input_object :cluster_ping do
     field :current_version,    non_null(:string)
     field :kubelet_version,    :string
@@ -575,8 +585,28 @@ defmodule Console.GraphQl.Deployments.Cluster do
   end
 
   @desc "a representation of a cluster you can deploy to"
+  enum :federation_recovery do
+    value :auto,    description: "a recovery by deploy token is applied as it arrives"
+    value :approve, description: "a recovery waits for an admin to approve it"
+  end
+
+  @desc "The federated identity of a cluster's deployment operator, which authenticates with its service account tokens rather than a static deploy token"
+  object :cluster_federation do
+    field :id,                non_null(:id)
+    field :generation,        non_null(:integer), description: "bumped every time the keys the console trusts for this cluster change"
+    field :operator_sub,      non_null(:string), description: "the service account of the operator"
+    field :issuer,            :string, description: "the issuer of the cluster's service account tokens, informational"
+    field :lease_expires_at,  :datetime, description: "while the lease is live the deploy token can't replace the federation"
+    field :recovery,          non_null(:federation_recovery), description: "whether a recovery waits for approval"
+    field :pending_recovery,  non_null(:boolean), description: "whether a recovery is waiting for approval",
+      resolve: fn %{pending: pending}, _, _ -> {:ok, is_map(pending)} end
+
+    timestamps()
+  end
+
   object :cluster do
     field :id,                non_null(:id), description: "internal id of this cluster"
+    field :federation,        :cluster_federation, resolve: dataloader(Deployments), description: "the federated identity of this cluster's deployment operator, if it has federated"
     field :self,              :boolean, description: "whether this is the management cluster itself"
     field :name,              non_null(:string), description: "human readable name of this cluster, will also translate to cloud k8s name"
     field :protect,           :boolean, description: "if true, this cluster cannot be deleted"
@@ -1521,6 +1551,14 @@ defmodule Console.GraphQl.Deployments.Cluster do
       resolve &Deployments.cost_ingest/2
     end
 
+    @desc "registers the identity the deployment operator gave a workload as it creates it, see Console.Federation.Registry"
+    field :register_workload_identity, :boolean do
+      middleware ClusterAuthenticated
+      arg :attributes, non_null(:workload_identity_attributes)
+
+      resolve &Deployments.register_workload_identity/2
+    end
+
     @desc "registers a list of runtime services discovered for the current cluster"
     field :register_runtime_services, :integer do
       middleware ClusterAuthenticated
@@ -1561,6 +1599,7 @@ defmodule Console.GraphQl.Deployments.Cluster do
     @desc "tells you what cluster a deploy token points to"
     field :my_cluster, :cluster do
       middleware ClusterAuthenticated
+      middleware Scope, api: "cluster.self"
 
       safe_resolve &Deployments.my_cluster/2
     end
@@ -1769,6 +1808,34 @@ defmodule Console.GraphQl.Deployments.Cluster do
   end
 
   object :cluster_mutations do
+    @desc "removes a cluster's federation, which restores its full deploy token.  The way to recover a lost operator, or to roll one back to a build which doesn't federate"
+    field :unfederate_cluster, :cluster do
+      middleware Authenticated
+      middleware Scope, resource: :cluster, action: :write, api: "unfederateCluster"
+      arg :id, non_null(:id)
+
+      safe_resolve &Deployments.unfederate_cluster/2
+    end
+
+    @desc "applies a recovery of a cluster's federation which was waiting for approval"
+    field :approve_cluster_federation, :cluster_federation do
+      middleware Authenticated
+      middleware Scope, resource: :cluster, action: :write, api: "approveClusterFederation"
+      arg :id, non_null(:id), description: "the cluster's id"
+
+      safe_resolve &Deployments.approve_cluster_federation/2
+    end
+
+    @desc "sets whether a recovery of a cluster's federation is applied as it arrives, or waits for approval"
+    field :set_cluster_federation_recovery, :cluster_federation do
+      middleware Authenticated
+      middleware Scope, resource: :cluster, action: :write, api: "setClusterFederationRecovery"
+      arg :id,       non_null(:id), description: "the cluster's id"
+      arg :recovery, non_null(:federation_recovery)
+
+      safe_resolve &Deployments.set_cluster_federation_recovery/2
+    end
+
     field :create_cluster, :cluster do
       middleware Authenticated
       middleware Feature, :cd

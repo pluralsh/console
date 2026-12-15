@@ -50,19 +50,3 @@ export const infraResearchExamples = [
     description: 'Learn about your clusters and their components',
   },
 ] as const
-
-export const agentRunExamples = [
-  {
-    title: 'Double the size of Grafana DB',
-    description: 'Double the size of Grafana DB',
-  },
-  {
-    title: 'Use m5.large node type',
-    description: 'Use m5.large node type for the dem-dev cluster',
-  },
-  {
-    title: 'Add a node label selector',
-    description:
-      'Add a “platform.plural.sh/role: metrics” node label selector to the Grafana DB',
-  },
-] as const

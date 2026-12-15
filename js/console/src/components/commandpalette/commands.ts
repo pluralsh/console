@@ -1,5 +1,4 @@
 import {
-  AiSparkleOutlineIcon,
   CatalogIcon,
   ChatOutlineIcon,
   ClusterIcon,
@@ -43,7 +42,6 @@ import {
   useClustersTinyQuery,
 } from '../../generated/graphql'
 import { ChatThreadsDocument } from '../../generated/graphql-documents'
-import { AI_ABS_PATH } from '../../routes/aiRoutesConsts'
 import {
   CD_ABS_PATH,
   CLUSTERS_REL_PATH,
@@ -243,15 +241,6 @@ export function useCommands({
           deps: [navigate],
           hotkeys: ['shift K'],
         },
-        {
-          id: 'plural-ai',
-          label: 'Plural AI',
-          icon: AiSparkleOutlineIcon,
-          callback: () => navigate(AI_ABS_PATH),
-          deps: [navigate],
-          hotkeys: ['shift A'],
-        },
-
         {
           id: 'flows',
           label: 'Flows',
