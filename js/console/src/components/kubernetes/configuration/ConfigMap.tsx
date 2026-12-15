@@ -1,7 +1,7 @@
 import { Code, useSetBreadcrumbs } from '@pluralsh/design-system'
 import { dump } from 'js-yaml'
 import { isEmpty } from 'lodash'
-import { ReactElement, useMemo } from 'react'
+import { ReactElement } from 'react'
 import { Outlet, useOutletContext, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AxiosInstance } from '../../../helpers/axios.ts'
@@ -46,29 +46,24 @@ export default function ConfigMap(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: namespace ?? '',
-          url: `${getConfigurationAbsPath(
-            cluster?.id
-          )}/${CONFIG_MAPS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
-        },
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(
-            clusterId,
-            Kind.ConfigMap,
-            name,
-            namespace
-          ),
-        },
-      ],
-      [cluster, clusterId, name, namespace]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: namespace ?? '',
+      url: `${getConfigurationAbsPath(
+        cluster?.id
+      )}/${CONFIG_MAPS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
+    },
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(
+        clusterId,
+        Kind.ConfigMap,
+        name,
+        namespace
+      ),
+    },
+  ])
 
   if (isLoading) return <LoadingIndicator />
 
@@ -86,23 +81,20 @@ export default function ConfigMap(): ReactElement<any> {
 
 export function ConfigMapData(): ReactElement<any> {
   const cm = useOutletContext() as ConfigmapConfigMapDetail
-  const tabs = useMemo(
-    () => [
-      {
-        key: 'yaml',
-        label: 'YAML',
-        language: 'yaml',
-        content: dump(cm?.data),
-      },
-      {
-        key: 'json',
-        label: 'JSON',
-        language: 'json',
-        content: JSON.stringify(cm?.data, null, 2),
-      },
-    ],
-    [cm?.data]
-  )
+  const tabs = [
+    {
+      key: 'yaml',
+      label: 'YAML',
+      language: 'yaml',
+      content: dump(cm?.data),
+    },
+    {
+      key: 'json',
+      label: 'JSON',
+      language: 'json',
+      content: JSON.stringify(cm?.data, null, 2),
+    },
+  ]
 
   return !isEmpty(cm?.data) ? (
     <Code tabs={tabs} />

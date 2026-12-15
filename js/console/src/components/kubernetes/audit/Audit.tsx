@@ -63,12 +63,7 @@ export default function Audit() {
     [data]
   )
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getBaseBreadcrumbs(cluster), { label: 'audit logs' }],
-      [cluster]
-    )
-  )
+  useSetBreadcrumbs([...getBaseBreadcrumbs(cluster), { label: 'audit logs' }])
 
   return (
     <Flex

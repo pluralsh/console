@@ -1,6 +1,6 @@
 import { K8sRunJob } from 'components/utils/run-job/RunJob'
 import { useStackRunJobQuery } from 'generated/graphql'
-import { useMemo } from 'react'
+
 import { useParams } from 'react-router-dom'
 import { getStackRunsAbsPath } from 'routes/stacksRoutesConsts'
 import { isNonNullable } from 'utils/isNonNullable'
@@ -14,10 +14,7 @@ export function StackRunJob() {
     pollInterval: 5_000,
   })
 
-  const pods = useMemo(
-    () => data?.stackRun?.job?.pods?.filter(isNonNullable) ?? [],
-    [data?.stackRun?.job?.pods]
-  )
+  const pods = data?.stackRun?.job?.pods?.filter(isNonNullable) ?? []
 
   return (
     <K8sRunJob

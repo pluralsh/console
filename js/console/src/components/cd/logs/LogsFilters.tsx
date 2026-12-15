@@ -181,10 +181,9 @@ export function LogsLabelsPicker({
   if (seen.source !== source || seenKeys.size !== seen.keys.size)
     setSeen({ source, keys: seenKeys })
 
-  const facetKeys = useMemo(() => {
-    const selectedSet = new Set<string>(selectedLabels.map(({ key }) => key))
-    return Array.from(seen.keys.difference(selectedSet)).sort()
-  }, [seen.keys, selectedLabels])
+  const selectedSet = new Set<string>(selectedLabels.map(({ key }) => key))
+
+  const facetKeys = Array.from(seen.keys.difference(selectedSet)).sort()
 
   const { data, loading } = useLogLabelsQuery({
     variables: { field, clusterId, serviceId, node, query, time, levels },

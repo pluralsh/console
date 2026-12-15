@@ -37,7 +37,7 @@ export default function NetworkPolicies() {
   const cluster = useCluster()
   const { hasNamespaceFilterActive } = useDataSelect()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   const { colAction, colName, colNamespace, colLabels, colCreationTimestamp } =
     useDefaultColumns(columnHelper)

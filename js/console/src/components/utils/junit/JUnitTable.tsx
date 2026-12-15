@@ -152,18 +152,14 @@ const cols = [
     cell: function Cell({ getValue, table: { options } }) {
       const suite = getValue()
       const { selectedFilter } = options.meta as JUnitTableMeta
-      const chips = useMemo(
-        () =>
-          Object.values(JUnitTestStatus)
-            .map((status) => ({
-              status,
-              value: getCountFromStatus(suite, status),
-            }))
-            .filter(({ status }) =>
-              selectedFilter ? status === selectedFilter : true
-            ),
-        [suite, selectedFilter]
-      )
+      const chips = Object.values(JUnitTestStatus)
+        .map((status) => ({
+          status,
+          value: getCountFromStatus(suite, status),
+        }))
+        .filter(({ status }) =>
+          selectedFilter ? status === selectedFilter : true
+        )
       return (
         <Flex gap="medium">
           {chips.map(({ value, status }) => (

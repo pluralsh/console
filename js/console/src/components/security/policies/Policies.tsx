@@ -1,6 +1,6 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
 import { SubtabDirectory } from 'components/utils/SubTabs'
-import { useMemo } from 'react'
+
 import { Outlet, useMatch } from 'react-router-dom'
 import {
   POLICIES_ABS_PATH,
@@ -19,7 +19,7 @@ export const POLICIES_TABS: SubtabDirectory = [
 export function Policies() {
   const { tab = '' } = useMatch(`${POLICIES_ABS_PATH}/:tab`)?.params ?? {}
 
-  useSetBreadcrumbs(useMemo(() => getPoliciesBreadcrumbs(tab), [tab]))
+  useSetBreadcrumbs(getPoliciesBreadcrumbs(tab))
 
   return <Outlet />
 }

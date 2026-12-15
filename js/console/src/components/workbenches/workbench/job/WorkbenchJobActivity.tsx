@@ -506,10 +506,7 @@ function WorkbenchJobMemo({
 
   const jobUpdate = result?.jobUpdate
   const newValue = jobUpdate?.workingTheory ?? jobUpdate?.conclusion ?? ''
-  const oldValue = useMemo(
-    () => getOldContentFromTextDiff(newValue, jobUpdate?.diff),
-    [newValue, jobUpdate?.diff]
-  )
+  const oldValue = getOldContentFromTextDiff(newValue, jobUpdate?.diff)
   const hasDiff = !!jobUpdate?.diff
 
   return (
@@ -577,11 +574,9 @@ function WorkbenchJobActivityResult({
 }) {
   const { spacing } = useTheme()
   const { id, agentRun, agentRuns, result } = activity
-  const otherAgentRuns = useMemo(
-    () =>
-      agentRuns?.filter(isNonNullable).filter(({ id }) => id !== agentRun?.id),
-    [agentRun?.id, agentRuns]
-  )
+  const otherAgentRuns = agentRuns
+    ?.filter(isNonNullable)
+    .filter(({ id }) => id !== agentRun?.id)
   const hasCanvasBlocks = !isEmpty((result?.canvas ?? []).filter(isNonNullable))
   return (
     <CollapseWhenEmptySC
@@ -807,10 +802,7 @@ function WorkbenchJobActivityThought({
   thought: WorkbenchJobThoughtFragment
 }) {
   const { id, content, toolName, toolArgs, attributes, tool } = thought
-  const series = useMemo(
-    () => getMetricSeriesFromResponses(attributes?.series),
-    [attributes?.series]
-  )
+  const series = getMetricSeriesFromResponses(attributes?.series)
   const logs = attributes?.logs?.filter(isNonNullable) ?? []
   const query = getSearchQuery(toolArgs)
   const toolIcon = thoughtToolIcon({ tool, toolName, toolArgs })

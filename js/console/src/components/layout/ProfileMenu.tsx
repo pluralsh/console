@@ -15,7 +15,7 @@ import { useServiceAccountImpersonation } from 'components/hooks/useServiceAccou
 import { SimplePopupMenu } from 'components/layout/HeaderPopupMenu'
 import { SidebarContext } from 'components/layout/Sidebar'
 import { SidebarItem } from 'components/utils/sidebar/SidebarItem'
-import { MouseEvent, use, useCallback, useRef, useState } from 'react'
+import { MouseEvent, use, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import styled, { useTheme } from 'styled-components'
 
@@ -34,10 +34,10 @@ export function ProfileMenu() {
   const menuBtnRef = useRef<HTMLDivElement>(null)
   useOutsideClick(menuBtnRef, () => setIsMenuOpen(false))
 
-  const handleLogout = useCallback(() => {
+  const handleLogout = () => {
     setIsMenuOpen(false)
     logout?.()
-  }, [logout])
+  }
 
   const profileLabel = impersonating
     ? `Impersonating service account${impersonatedEmail ? `: ${impersonatedEmail}` : ''}`

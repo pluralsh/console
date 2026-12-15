@@ -1,10 +1,4 @@
-import {
-  ComponentProps,
-  FormEvent,
-  useCallback,
-  useMemo,
-  useState,
-} from 'react'
+import { ComponentProps, FormEvent, useMemo, useState } from 'react'
 
 import styled, { useTheme } from 'styled-components'
 import { Button, GlobeIcon, ListBoxItemChipList } from '@pluralsh/design-system'
@@ -75,20 +69,17 @@ export function CreateGlobalServiceModal({
   const nameValueTags = useMemo(() => tagsToNameValue(tags), [tags])
 
   const { data } = useClusterProvidersQuery()
-  const clusterProviders = useMemo(
-    () => [
-      ...(data?.clusterProviders?.edges
-        ?.map((edge) => edge?.node)
-        .filter(isNonNullable) ?? []),
-      {
-        id: '',
-        cloud: '',
-        name: 'All providers',
-        icon: <GlobeIcon color={theme.colors['icon-xlight']} />,
-      },
-    ],
-    [data?.clusterProviders?.edges, theme.colors]
-  )
+  const clusterProviders = [
+    ...(data?.clusterProviders?.edges
+      ?.map((edge) => edge?.node)
+      .filter(isNonNullable) ?? []),
+    {
+      id: '',
+      cloud: '',
+      name: 'All providers',
+      icon: <GlobeIcon color={theme.colors['icon-xlight']} />,
+    },
+  ]
 
   const [mutation, { loading: mutationLoading, error: mutationError }] =
     useCreateGlobalServiceMutation({
@@ -108,16 +99,13 @@ export function CreateGlobalServiceModal({
 
   const allowCreate = name && serviceDeployment.id
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
 
-      if (allowCreate) {
-        mutation()
-      }
-    },
-    [allowCreate, mutation]
-  )
+    if (allowCreate) {
+      mutation()
+    }
+  }
 
   const initialLoading = false
 

@@ -13,7 +13,7 @@ import {
   IssueWebhooksDocument,
   ObservabilityWebhooksDocument,
 } from 'generated/graphql-documents'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { WEBHOOKS_SETTINGS_CREATE_ABS_PATH } from 'routes/settingsRoutesConst'
 import { mapExistingNodes } from 'utils/graphql'
@@ -65,69 +65,50 @@ export function WebhooksList() {
     pollInterval: WEBHOOKS_POLLING_INTERVAL,
   })
 
-  const observabilityWebhooks = useMemo(
-    () =>
-      mapExistingNodes(observabilityData?.observabilityWebhooks).map(
-        (webhook) => ({
-          kind: WorkbenchJobActivityType.Observability as const,
-          webhook,
-        })
-      ),
-    [observabilityData?.observabilityWebhooks]
-  )
-  const issueWebhooks = useMemo(
-    () =>
-      mapExistingNodes(issueData?.issueWebhooks).map((webhook) => ({
-        kind: WorkbenchJobActivityType.Ticketing as const,
-        webhook,
-      })),
-    [issueData?.issueWebhooks]
+  const observabilityWebhooks = mapExistingNodes(
+    observabilityData?.observabilityWebhooks
+  ).map((webhook) => ({
+    kind: WorkbenchJobActivityType.Observability as const,
+    webhook,
+  }))
+  const issueWebhooks = mapExistingNodes(issueData?.issueWebhooks).map(
+    (webhook) => ({
+      kind: WorkbenchJobActivityType.Ticketing as const,
+      webhook,
+    })
   )
   const webhooks = useMemo<WebhookListItem[]>(
     () => [...observabilityWebhooks, ...issueWebhooks],
     [issueWebhooks, observabilityWebhooks]
   )
 
-  const handleVirtualSliceChange = useCallback(
-    (slice: VirtualSlice) => {
-      const observabilityLength = observabilityWebhooks.length
+  const handleVirtualSliceChange = (slice: VirtualSlice) => {
+    const observabilityLength = observabilityWebhooks.length
 
-      setObservabilityVirtualSlice(
-        getListVirtualSlice(slice, {
-          startIndex: 0,
-          endIndex: observabilityLength - 1,
-          offset: 0,
-        })
-      )
-      setIssueVirtualSlice(
-        getListVirtualSlice(slice, {
-          startIndex: observabilityLength,
-          endIndex: observabilityLength + issueWebhooks.length - 1,
-          offset: observabilityLength,
-        })
-      )
-    },
-    [
-      issueWebhooks.length,
-      observabilityWebhooks.length,
-      setIssueVirtualSlice,
-      setObservabilityVirtualSlice,
-    ]
-  )
+    setObservabilityVirtualSlice(
+      getListVirtualSlice(slice, {
+        startIndex: 0,
+        endIndex: observabilityLength - 1,
+        offset: 0,
+      })
+    )
+    setIssueVirtualSlice(
+      getListVirtualSlice(slice, {
+        startIndex: observabilityLength,
+        endIndex: observabilityLength + issueWebhooks.length - 1,
+        offset: observabilityLength,
+      })
+    )
+  }
 
   const loading = observabilityLoading || issueLoading
   const error = observabilityError || issueError
   const hasNextPage =
     observabilityPageInfo?.hasNextPage || issuePageInfo?.hasNextPage
-  const fetchNextPage = useCallback(() => {
+  const fetchNextPage = () => {
     if (observabilityPageInfo?.hasNextPage) fetchNextObservabilityPage()
     if (issuePageInfo?.hasNextPage) fetchNextIssuePage()
-  }, [
-    fetchNextIssuePage,
-    fetchNextObservabilityPage,
-    issuePageInfo?.hasNextPage,
-    observabilityPageInfo?.hasNextPage,
-  ])
+  }
   const columns = useMemo(
     () => getWebhookColumns({ refetchIssue, refetchObservability }),
     [refetchIssue, refetchObservability]

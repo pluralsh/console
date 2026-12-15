@@ -9,7 +9,7 @@ import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { InlineLink } from 'components/utils/typography/InlineLink'
 import { useMcpServersQuery } from 'generated/graphql'
 import { isEmpty } from 'lodash'
-import { useEffect, useEffectEvent, useMemo } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   MCP_SERVER_SELECTED_QUERY_PARAM,
@@ -32,7 +32,7 @@ export function McpServerSelectField({
     fetchPolicy: 'cache-and-network',
   })
 
-  const servers = useMemo(() => mapExistingNodes(data?.mcpServers), [data])
+  const servers = mapExistingNodes(data?.mcpServers)
 
   const consumedSelectedParam = useEffectEvent((selectedParam: string) => {
     onChange(selectedParam)

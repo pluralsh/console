@@ -20,7 +20,7 @@ import { StackedText } from 'components/utils/table/StackedText'
 import { useFetchPaginatedData } from 'components/utils/table/useFetchPaginatedData'
 import { useUpdateWorkbenchMutation, WorkbenchQuery } from 'generated/graphql'
 import { WorkbenchToolsDocument } from 'generated/graphql-documents'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getWorkbenchToolsAddAbsPath } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
@@ -79,15 +79,11 @@ export function WorkbenchToolsEditModal({
     skip: !open,
   })
 
-  const configuredTools = useMemo(
-    () => mapExistingNodes(toolsData?.workbenchTools),
-    [toolsData]
-  )
+  const configuredTools = mapExistingNodes(toolsData?.workbenchTools)
 
-  const associatedToolIds = useMemo(
-    () => (workbench?.tools ?? []).filter(isNonNullable).map((tool) => tool.id),
-    [workbench?.tools]
-  )
+  const associatedToolIds = (workbench?.tools ?? [])
+    .filter(isNonNullable)
+    .map((tool) => tool.id)
   // a tool just created from this workbench starts out selected
   const defaultToolIds =
     addedToolId && !associatedToolIds.includes(addedToolId)
@@ -98,24 +94,17 @@ export function WorkbenchToolsEditModal({
     setSelectedToolIds(null)
     onClose()
   }
-  const configuredToolsById = useMemo(
-    () => new Map(configuredTools.map((tool) => [tool.id, tool])),
-    [configuredTools]
+  const configuredToolsById = new Map(
+    configuredTools.map((tool) => [tool.id, tool])
   )
-  const selectedTools = useMemo(
-    () =>
-      selectedToolIds
-        .map((toolId) => configuredToolsById.get(toolId))
-        .filter(isNonNullable),
-    [configuredToolsById, selectedToolIds]
-  )
+  const selectedTools = selectedToolIds
+    .map((toolId) => configuredToolsById.get(toolId))
+    .filter(isNonNullable)
 
-  const canSave = useMemo(() => {
-    if (associatedToolIds.length !== selectedToolIds.length) return true
-
-    const selectedToolIdsSet = new Set(selectedToolIds)
-    return !associatedToolIds.every((id) => selectedToolIdsSet.has(id))
-  }, [associatedToolIds, selectedToolIds])
+  const selectedToolIdsSet = new Set(selectedToolIds)
+  const canSave =
+    associatedToolIds.length !== selectedToolIds.length ||
+    !associatedToolIds.every((id) => selectedToolIdsSet.has(id))
 
   const [updateWorkbench, { loading: saveLoading, error: saveError }] =
     useUpdateWorkbenchMutation({

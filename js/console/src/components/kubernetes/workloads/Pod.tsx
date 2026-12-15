@@ -49,7 +49,7 @@ import { ContainerStatuses } from '../../cluster/ContainerStatuses'
 import LoadingIndicator from '../../utils/LoadingIndicator'
 import { SubTitle } from '../../utils/SubTitle'
 import { useCluster } from '../Cluster'
-import { useEventsColumns } from '../cluster/Events'
+import { eventColumns } from '../cluster/Events'
 import Conditions from '../common/Conditions'
 import Containers from '../common/Containers'
 import ImagePullSecrets from '../common/ImagePullSecrets'
@@ -90,24 +90,19 @@ export function Pod(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: namespace ?? '',
-          url: `${getWorkloadsAbsPath(
-            clusterId
-          )}/${PODS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
-        },
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(clusterId, Kind.Pod, name, namespace),
-        },
-      ],
-      [cluster, clusterId, name, namespace]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: namespace ?? '',
+      url: `${getWorkloadsAbsPath(
+        clusterId
+      )}/${PODS_REL_PATH}?${NAMESPACE_PARAM}=${namespace}`,
+    },
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(clusterId, Kind.Pod, name, namespace),
+    },
+  ])
 
   if (isLoading) {
     return <LoadingIndicator />
@@ -254,13 +249,10 @@ export function PodLogs(): ReactElement<any> {
   const { name = '', namespace = '', clusterId = '' } = useParams()
   const pod = useOutletContext() as Nullable<PodPodDetail>
   const theme = useTheme()
-  const containers: Array<string> = useMemo(
-    () => [
-      ...(pod?.initContainers?.map((c) => c!.name!) ?? []),
-      ...(pod?.containers?.map((c) => c!.name!) ?? []),
-    ],
-    [pod]
-  )
+  const containers: Array<string> = [
+    ...(pod?.initContainers?.map((c) => c!.name!) ?? []),
+    ...(pod?.containers?.map((c) => c!.name!) ?? []),
+  ]
   const [selected, setSelected] = useState<Nullable<Key>>(
     containers.at(0) ?? ''
   )
@@ -372,12 +364,11 @@ export function PodLogs(): ReactElement<any> {
 
 export function PodEvents(): ReactElement<any> {
   const { name = '', namespace = '' } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getPodEventsInfiniteOptions}
       pathParams={{ pod: name, namespace }}
       itemsKey="events"
@@ -394,13 +385,10 @@ export function PodExec(): ReactElement<any> {
   const [searchParams] = useSearchParams()
   const container = searchParams.get('container')
 
-  const containers: Array<string> = useMemo(
-    () => [
-      ...(pod?.initContainers?.map((c) => c!.name!) ?? []),
-      ...(pod?.containers?.map((c) => c!.name!) ?? []),
-    ],
-    [pod]
-  )
+  const containers: Array<string> = [
+    ...(pod?.initContainers?.map((c) => c!.name!) ?? []),
+    ...(pod?.containers?.map((c) => c!.name!) ?? []),
+  ]
   const selected = container ?? containers.at(0) ?? ''
 
   return (

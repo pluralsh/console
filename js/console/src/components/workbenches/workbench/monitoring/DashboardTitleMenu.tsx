@@ -1,7 +1,7 @@
 import { CaretDownIcon } from '@pluralsh/design-system'
 import { useOutsideClick } from 'components/hooks/useOutsideClick'
 import { Body2P, CaptionP } from 'components/utils/typography/Text'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
 
@@ -18,7 +18,7 @@ export function DashboardTitleMenu({
 }) {
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
-  const close = useCallback(() => setOpen(false), [])
+  const close = () => setOpen(false)
   useOutsideClick(wrapRef, close)
 
   useEffect(() => {

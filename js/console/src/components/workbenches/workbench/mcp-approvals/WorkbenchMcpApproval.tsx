@@ -11,7 +11,7 @@ import {
   useWorkbenchMcpApprovalQuery,
   WorkbenchMcpApprovalFragment,
 } from 'generated/graphql'
-import { ReactNode, useMemo } from 'react'
+import { ReactNode } from 'react'
 import { Link, useOutletContext, useParams } from 'react-router-dom'
 import {
   getWorkbenchDevboxInstanceAbsPath,
@@ -43,18 +43,13 @@ export function WorkbenchMcpApproval() {
   const approval = data?.workbenchMcpApproval
   useMcpApprovalPolling(approval, startPolling, stopPolling)
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getWorkbenchBreadcrumbs(workbench),
-        {
-          label: approval?.tool ?? 'mcp approval',
-          url: getWorkbenchMcpApprovalAbsPath({ workbenchId, approvalId }),
-        },
-      ],
-      [approval?.tool, approvalId, workbench, workbenchId]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getWorkbenchBreadcrumbs(workbench),
+    {
+      label: approval?.tool ?? 'mcp approval',
+      url: getWorkbenchMcpApprovalAbsPath({ workbenchId, approvalId }),
+    },
+  ])
 
   return (
     <Flex

@@ -76,7 +76,7 @@ export default function Raw(): ReactElement<any> {
   const { data, refetch, isLoading, error } = namespace
     ? namespacedQuery
     : clusterQuery
-  const current = useMemo(() => (data ? dump(data) : undefined), [data])
+  const current = data ? dump(data) : undefined
   const handleUpdateError = (error: unknown) => {
     setUpdating(false)
     setUpdateError(normalizeUpdateError(error))

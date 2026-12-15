@@ -8,7 +8,7 @@ import {
   useWorkbenchLinkCardPendingAgentRunsQuery,
   useWorkbenchLinkCardQuery,
 } from 'generated/graphql'
-import { ComponentProps, useMemo, useRef, useState } from 'react'
+import { ComponentProps, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getWorkbenchJobAbsPath } from 'routes/workbenchesRoutesConsts'
 import styled, { useTheme } from 'styled-components'
@@ -78,13 +78,10 @@ export function WorkbenchLinkChip({
     fetchPolicy: 'cache-first',
   })
 
-  const pendingAgentRuns = useMemo(
-    () =>
-      pendingData?.agentRuns?.edges?.filter(
-        (edge) => edge?.node?.workbenchJob?.workbench?.id === workbenchId
-      ).length ?? 0,
-    [pendingData, workbenchId]
-  )
+  const pendingAgentRuns =
+    pendingData?.agentRuns?.edges?.filter(
+      (edge) => edge?.node?.workbenchJob?.workbench?.id === workbenchId
+    ).length ?? 0
 
   const clearCloseTimer = () => {
     if (closeTimerRef.current) {

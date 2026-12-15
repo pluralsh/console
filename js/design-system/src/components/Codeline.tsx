@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import styled from 'styled-components'
 
 import Flex, { type FlexProps } from './Flex'
@@ -19,7 +19,7 @@ function Codeline({
 }: CodelineProps) {
   const [copied, setCopied] = useState(false)
 
-  const handleCopy = useCallback(() => {
+  const handleCopy = () => {
     if (onCopyClick) {
       onCopyClick(children as string).then(() => setCopied(true))
 
@@ -29,7 +29,7 @@ function Codeline({
     window.navigator.clipboard
       .writeText(children as string)
       .then(() => setCopied(true))
-  }, [children, onCopyClick])
+  }
 
   useEffect(() => {
     if (copied) {

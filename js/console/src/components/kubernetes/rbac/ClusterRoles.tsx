@@ -33,7 +33,7 @@ const columnHelper = createColumnHelper<ClusterroleClusterRole>()
 export default function ClusterRoles() {
   const cluster = useCluster()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   const { colAction, colName, colLabels, colCreationTimestamp } =
     useDefaultColumns(columnHelper)

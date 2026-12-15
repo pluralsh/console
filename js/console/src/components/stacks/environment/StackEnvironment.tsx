@@ -6,7 +6,7 @@ import {
   Table,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { useTheme } from 'styled-components'
 import { createColumnHelper } from '@tanstack/react-table'
@@ -127,12 +127,10 @@ export default function StackEnvironment() {
   const [filterString, setFilterString] = useState('')
   const debouncedFilterString = useDebounce(filterString, 100)
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getBreadcrumbs(stack.id, stack.name), { label: 'environment' }],
-      [stack]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(stack.id, stack.name),
+    { label: 'environment' },
+  ])
 
   return (
     <div css={{ overflow: 'hidden', height: '100%' }}>

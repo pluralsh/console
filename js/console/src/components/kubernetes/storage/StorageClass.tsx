@@ -57,18 +57,13 @@ export default function StorageClass(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(clusterId, Kind.StorageClass, name),
-        },
-      ],
-      [cluster, clusterId, name]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(clusterId, Kind.StorageClass, name),
+    },
+  ])
 
   if (error) {
     return <GqlError error={error} />

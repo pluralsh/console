@@ -1,6 +1,5 @@
 import classNames from 'classnames'
 import {
-  memo,
   type ComponentPropsWithRef,
   useContext,
   useId,
@@ -19,7 +18,7 @@ import { type RadioGroupState } from 'react-stately'
 
 import { RadioContext } from './RadioGroup'
 
-const CheckedIcon = memo(({ small }: { small: boolean }) => {
+const CheckedIcon = ({ small }: { small: boolean }) => {
   const checkWidth = small ? 10 : 16
   const checkRadius = checkWidth / 2
 
@@ -38,7 +37,7 @@ const CheckedIcon = memo(({ small }: { small: boolean }) => {
       />
     </svg>
   )
-})
+}
 
 const LabelSC = styled.label<{
   $small: boolean

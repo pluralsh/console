@@ -76,22 +76,15 @@ export function VulnerabilityReportDetails() {
       ),
     [data?.vulnerabilityReport?.vulnerabilities]
   )
-  const selectedVulns = useMemo(
-    () => vulnerabilities.filter((v) => rowSelection[v.id]),
-    [vulnerabilities, rowSelection]
-  )
+  const selectedVulns = vulnerabilities.filter((v) => rowSelection[v.id])
   const openFix = (vulns: VulnerabilityFragment[]) => {
     if (!vulns.length) return
     setFixVulns(vulns)
   }
 
-  const fixPrompt = useMemo(
-    () =>
-      fixVulns
-        ? buildVulnerabilityFixPrompt(fixVulns, data?.vulnerabilityReport)
-        : '',
-    [fixVulns, data?.vulnerabilityReport]
-  )
+  const fixPrompt = fixVulns
+    ? buildVulnerabilityFixPrompt(fixVulns, data?.vulnerabilityReport)
+    : ''
 
   const columns = useMemo(
     () => [
@@ -112,16 +105,12 @@ export function VulnerabilityReportDetails() {
   }
 
   useSetBreadcrumbs(
-    useMemo(
-      () =>
-        flowIdOrName
-          ? getFlowBreadcrumbs(
-              flowData?.flow?.name ?? '',
-              VULNERABILITY_REPORTS_REL_PATH
-            )
-          : securityVulnReportsCrumbs,
-      [flowIdOrName, flowData?.flow?.name]
-    )
+    flowIdOrName
+      ? getFlowBreadcrumbs(
+          flowData?.flow?.name ?? '',
+          VULNERABILITY_REPORTS_REL_PATH
+        )
+      : securityVulnReportsCrumbs
   )
 
   if (error) return <GqlError error={error} />

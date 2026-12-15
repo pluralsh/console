@@ -8,7 +8,6 @@ import {
   type RefObject,
   cloneElement,
   useLayoutEffect,
-  useMemo,
   useRef,
 } from 'react'
 import {
@@ -117,57 +116,55 @@ function useItemWrappedChildren(
   header?: ReactElement<any>,
   footer?: ReactElement<any>
 ) {
-  return useMemo(() => {
-    // Children.map() prefixes the key props in an undocumented and possibly
-    // unstable way, so using Children.forEach() to maintain original key values
-    const wrapped: JSX.Element[] = []
+  // Children.map() prefixes the key props in an undocumented and possibly
+  // unstable way, so using Children.forEach() to maintain original key values
+  const wrapped: JSX.Element[] = []
 
-    if (header) {
-      const { textValue: _, ...headerProps } = header.props
+  if (header) {
+    const { textValue: _, ...headerProps } = header.props
 
-      wrapped.push(
-        <Item
-          textValue={propsToTextValue(header.props)}
-          key={HEADER_KEY}
-        >
-          {cloneElement(header, headerProps)}
-        </Item>
-      )
-    }
-    Children.forEach(children, (child) => {
-      if (!child) {
-        return
-      }
-
-      const { textValue: _, ...passThruProps } = child.props || {}
-
-      const item = (
-        <Item
-          key={child.key}
-          textValue={propsToTextValue(child.props)}
-        >
-          {cloneElement(child, passThruProps)}
-        </Item>
-      )
-
-      wrapped.push(item)
-    })
-
-    if (footer) {
-      const { textValue: _, ...footerProps } = footer.props
-
-      wrapped.push(
-        <Item
-          textValue={propsToTextValue(footer.props)}
-          key={FOOTER_KEY}
-        >
-          {cloneElement(footer, footerProps)}
-        </Item>
-      )
+    wrapped.push(
+      <Item
+        textValue={propsToTextValue(header.props)}
+        key={HEADER_KEY}
+      >
+        {cloneElement(header, headerProps)}
+      </Item>
+    )
+  }
+  Children.forEach(children, (child) => {
+    if (!child) {
+      return
     }
 
-    return wrapped
-  }, [children, header, footer])
+    const { textValue: _, ...passThruProps } = child.props || {}
+
+    const item = (
+      <Item
+        key={child.key}
+        textValue={propsToTextValue(child.props)}
+      >
+        {cloneElement(child, passThruProps)}
+      </Item>
+    )
+
+    wrapped.push(item)
+  })
+
+  if (footer) {
+    const { textValue: _, ...footerProps } = footer.props
+
+    wrapped.push(
+      <Item
+        textValue={propsToTextValue(footer.props)}
+        key={FOOTER_KEY}
+      >
+        {cloneElement(footer, footerProps)}
+      </Item>
+    )
+  }
+
+  return wrapped
 }
 
 function ListBox({
@@ -183,10 +180,7 @@ function ListBox({
 }: ListBoxProps) {
   const nextFocusedKeyRef = useRef<Key>(null)
   const stateRef = useRef<ListState<object> | null>(null)
-  const selected = useMemo(
-    () => new Set(selectedKey ? [selectedKey] : null),
-    [selectedKey]
-  )
+  const selected = new Set(selectedKey ? [selectedKey] : null)
   const listStateProps: AriaListBoxProps<string> = {
     disallowEmptySelection,
     selectionMode: 'single',

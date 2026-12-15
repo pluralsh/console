@@ -35,9 +35,7 @@ import {
   createContext,
   type ReactNode,
   use,
-  useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -140,36 +138,30 @@ export function AgentRunPanelProvider({ children }: { children: ReactNode }) {
     useState<Nullable<AgentRunApprovalActions>>(null)
   const isOpen = sidePanel === SIDE_PANEL_TYPE
 
-  const clearRequestedTab = useCallback(() => setRequestedTab(null), [])
+  const clearRequestedTab = () => setRequestedTab(null)
 
-  const setOpen = useCallback(
-    (open: boolean, tab?: AgentRunPanelTab) => {
-      if (open && tab) {
-        setRequestedTab(tab)
-        setSelectedTab(tab)
-      }
-      if (open) setSidePanel(SIDE_PANEL_TYPE)
-      else {
-        setRequestedTab(null)
-        closeSidePanel(SIDE_PANEL_TYPE)
-      }
-    },
-    [setSidePanel, closeSidePanel]
-  )
+  const setOpen = (open: boolean, tab?: AgentRunPanelTab) => {
+    if (open && tab) {
+      setRequestedTab(tab)
+      setSelectedTab(tab)
+    }
+    if (open) setSidePanel(SIDE_PANEL_TYPE)
+    else {
+      setRequestedTab(null)
+      closeSidePanel(SIDE_PANEL_TYPE)
+    }
+  }
 
-  const ctx = useMemo(
-    () => ({
-      isOpen,
-      selectedTab,
-      setSelectedTab,
-      requestedTab,
-      clearRequestedTab,
-      setOpen,
-      approval,
-      setApproval,
-    }),
-    [isOpen, selectedTab, requestedTab, clearRequestedTab, setOpen, approval]
-  )
+  const ctx = {
+    isOpen,
+    selectedTab,
+    setSelectedTab,
+    requestedTab,
+    clearRequestedTab,
+    setOpen,
+    approval,
+    setApproval,
+  }
 
   return <AgentRunPanelContext value={ctx}>{children}</AgentRunPanelContext>
 }
@@ -214,13 +206,9 @@ export function AgentRunPanelContent() {
   const run = data?.agentRun
   const isLoading = loading && !run
 
-  const pullRequests = useMemo(
-    () =>
-      (run?.pullRequests ?? []).filter(
-        (pr): pr is NonNullable<typeof pr> =>
-          isNonNullable(pr) && Boolean(pr.id && pr.url)
-      ),
-    [run?.pullRequests]
+  const pullRequests = (run?.pullRequests ?? []).filter(
+    (pr): pr is NonNullable<typeof pr> =>
+      isNonNullable(pr) && Boolean(pr.id && pr.url)
   )
   const hasPullRequests = !isEmpty(pullRequests)
   const runTabs = getAgentRunPanelTabs(run)

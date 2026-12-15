@@ -21,7 +21,7 @@ import {
   useWorkbenchEvalSettingsQuery,
   useWorkbenchQuery,
 } from 'generated/graphql'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   WORKBENCH_PARAM_ID,
@@ -110,12 +110,10 @@ export function WorkbenchEvalSettings() {
   const saveError = createError ?? updateError ?? deleteError
   const saveLoading = createLoading || updateLoading || deleteLoading
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getWorkbenchBreadcrumbs(workbench), { label: 'eval settings' }],
-      [workbench]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getWorkbenchBreadcrumbs(workbench),
+    { label: 'eval settings' },
+  ])
 
   if (!workbenchId || error?.message?.includes('could not find resource')) {
     return (

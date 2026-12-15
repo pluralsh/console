@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { Button, Modal, PlusIcon } from '@pluralsh/design-system'
 import { useTheme } from 'styled-components'
 
@@ -43,16 +43,13 @@ export function CreateScmConnectionModal({
   })
 
   const allowSubmit = isValidScmForm(formState)
-  const onSubmit = useCallback(
-    (e) => {
-      e.preventDefault()
-      if (allowSubmit)
-        mutation({
-          variables: { attributes: sanitizeScmAttributes(formState) },
-        })
-    },
-    [allowSubmit, mutation, formState]
-  )
+  const onSubmit = (e) => {
+    e.preventDefault()
+    if (allowSubmit)
+      mutation({
+        variables: { attributes: sanitizeScmAttributes(formState) },
+      })
+  }
 
   return (
     <Modal

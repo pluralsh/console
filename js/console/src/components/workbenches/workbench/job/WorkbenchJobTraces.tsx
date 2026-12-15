@@ -20,14 +20,7 @@ import {
 } from '@pluralsh/design-system'
 import { DragHandleSC } from 'components/ai/chatbot/SidePanelShared'
 import { useResizablePane } from 'components/ai/chatbot/useResizeableChatPane'
-import {
-  type ReactNode,
-  type RefObject,
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { type ReactNode, type RefObject, useRef, useState } from 'react'
 import styled from 'styled-components'
 import { TraceTopology } from './WorkbenchJobTraceTopology'
 import { traceBarColor } from './workbenchJobTraceColors'
@@ -92,7 +85,7 @@ export function TraceWaterfall({
   summary?: Nullable<string>
   fullscreenControl?: TraceFullscreenControl
 }) {
-  const traceGroups = useMemo(() => groupTraces(traces), [traces])
+  const traceGroups = groupTraces(traces)
   const [selectedTraceId, setSelectedTraceId] = useState<string>()
   const [view, setView] = useState<TraceView>('timeline')
   const [ownFullscreen, setOwnFullscreen] = useState(false)
@@ -103,26 +96,23 @@ export function TraceWaterfall({
   const activeTrace =
     traceGroups.find(({ id }) => id === selectedTraceId) ?? traceGroups[0]
 
-  const rows = useMemo(
-    () => orderTraceSpans(activeTrace?.spans ?? []),
-    [activeTrace?.spans]
-  )
-  const tree = useMemo(() => traceTreeMeta(rows), [rows])
+  const rows = orderTraceSpans(activeTrace?.spans ?? [])
+  const tree = traceTreeMeta(rows)
   const [selectedSpanId, setSelectedSpanId] = useState<string>()
   const selectedRow =
     fullscreen && detailsOpen
       ? (rows.find(({ span }) => span.spanId === selectedSpanId) ?? rows[0])
       : undefined
-  const bounds = useMemo(() => traceBounds(rows), [rows])
-  const ticks = useMemo(() => (bounds ? traceTicks(bounds) : []), [bounds])
+  const bounds = traceBounds(rows)
+  const ticks = bounds ? traceTicks(bounds) : []
   const selectedParent = rows.find(
     ({ span }) => span.spanId === selectedRow?.span.parentId
   )
   const timelineRef = useRef<HTMLDivElement>(null)
   const [labelContainerWidth, setLabelContainerWidth] = useState(0)
-  const onLabelContainerWidth = useCallback((next: number) => {
+  const onLabelContainerWidth = (next: number) => {
     setLabelContainerWidth((current) => (current === next ? current : next))
-  }, [])
+  }
   useResizeObserver(timelineRef, ({ width }) =>
     onLabelContainerWidth(Math.floor(width))
   )

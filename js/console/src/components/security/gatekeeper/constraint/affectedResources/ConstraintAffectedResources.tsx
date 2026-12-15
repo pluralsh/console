@@ -11,7 +11,6 @@ import { ScrollablePage } from '../../../../utils/layout/ScrollablePage'
 
 import { getKubernetesResourcePath } from '../../../../../routes/kubernetesRoutesConsts'
 
-import { useMemo } from 'react'
 import {
   GATEKEEPER_ABS_PATH,
   GATEKEEPER_AFFECTED_RESOURCES_PATH,
@@ -35,17 +34,12 @@ export default function ConstraintAffectedResources() {
   const clusterId = policy?.cluster?.id
   const violations = policy?.violations
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        { label: `${SECURITY_REL_PATH}`, url: `${SECURITY_ABS_PATH}}` },
-        { label: GATEKEEPER_REL_PATH, url: `${GATEKEEPER_ABS_PATH}` },
-        { label: policy?.name || '' },
-        { label: GATEKEEPER_AFFECTED_RESOURCES_PATH },
-      ],
-      [policy?.name]
-    )
-  )
+  useSetBreadcrumbs([
+    { label: `${SECURITY_REL_PATH}`, url: `${SECURITY_ABS_PATH}}` },
+    { label: GATEKEEPER_REL_PATH, url: `${GATEKEEPER_ABS_PATH}` },
+    { label: policy?.name || '' },
+    { label: GATEKEEPER_AFFECTED_RESOURCES_PATH },
+  ])
 
   if (loading) return <LoadingIndicator />
 

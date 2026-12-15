@@ -13,7 +13,7 @@ import {
   useSlicePolling,
 } from 'components/utils/tableFetchHelpers'
 import { PageInfoFragment } from 'generated/graphql'
-import { Dispatch, useCallback, useMemo, useState } from 'react'
+import { Dispatch, useState } from 'react'
 
 export const DEFAULT_PAGE_SIZE = 100
 
@@ -67,10 +67,7 @@ export function useFetchPaginatedData<
 ): FetchPaginatedDataResult<TQueryType> {
   const [virtualSlice, setVirtualSlice] = useState<VirtualSlice | undefined>()
 
-  const queryKey = useMemo(
-    () => options.keyPath[options.keyPath.length - 1],
-    [options.keyPath]
-  )
+  const queryKey = options.keyPath[options.keyPath.length - 1]
 
   const queryResult = useQuery<TQueryType, TVariables>(options.query, {
     variables: {
@@ -96,14 +93,12 @@ export function useFetchPaginatedData<
 
   const data = currentData || previousData
   const fetchingMore = networkStatus === NetworkStatus.fetchMore
-  const { pageInfo, reducedQueryResult } = useMemo(() => {
-    const reducedData = reduceNestedData(options.keyPath, currentData)
+  const reducedData = reduceNestedData(options.keyPath, currentData)
 
-    return {
-      pageInfo: reducedData?.[queryKey]?.pageInfo,
-      reducedQueryResult: { ...queryResult, data: reducedData as TQueryType },
-    }
-  }, [currentData, options.keyPath, queryKey, queryResult])
+  const { pageInfo, reducedQueryResult } = {
+    pageInfo: reducedData?.[queryKey]?.pageInfo,
+    reducedQueryResult: { ...queryResult, data: reducedData as TQueryType },
+  }
 
   const { refetch } = useSlicePolling(reducedQueryResult, {
     virtualSlice,
@@ -114,20 +109,14 @@ export function useFetchPaginatedData<
     keepLoadedPages: options.keepLoadedPages,
   })
 
-  const fetchNextPage = useCallback(() => {
+  const fetchNextPage = () => {
     if (pageInfo?.hasNextPage) {
       fetchMore({
         variables: { after: pageInfo?.endCursor },
         updateQuery: appendPage(options.keyPath, observable),
       })
     }
-  }, [
-    pageInfo?.hasNextPage,
-    pageInfo?.endCursor,
-    fetchMore,
-    options.keyPath,
-    observable,
-  ])
+  }
 
   return {
     data,

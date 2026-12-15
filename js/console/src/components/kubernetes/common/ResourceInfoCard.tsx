@@ -3,7 +3,6 @@ import {
   PropsWithChildren,
   ReactElement,
   ReactNode,
-  useMemo,
 } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { isNullish } from '@apollo/client/cache/inmemory/helpers'
@@ -89,10 +88,7 @@ export default function ResourceInfoCard({
 }: ResourceInfoCardProps): ReactElement<any> {
   const parentFillLevel = useFillLevel()
   const theme = useTheme()
-  const content = useMemo(
-    () => (loading ? <Skeleton /> : children),
-    [children, loading]
-  )
+  const content = loading ? <Skeleton /> : children
 
   return (
     <Card fillLevel={toFillLevel(Math.min(parentFillLevel + 1, 2))}>
@@ -156,13 +152,9 @@ export function ResourceInfoCardSection({
   children,
 }: SectionProps): Nullable<ReactElement<any>> {
   const theme = useTheme()
-  const hasChildren = useMemo(
-    () =>
-      isArray(children)
-        ? children.some((c) => !isNullish(c.props?.children))
-        : !!children,
-    [children]
-  )
+  const hasChildren = isArray(children)
+    ? children.some((c) => !isNullish(c.props?.children))
+    : !!children
 
   if (!hasChildren) {
     return null

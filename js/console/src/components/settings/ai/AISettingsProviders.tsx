@@ -11,7 +11,7 @@ import {
 } from '@pluralsh/design-system'
 import { FileDrop, FileDropFile } from 'components/utils/FileDrop.tsx'
 import { isEmpty } from 'lodash'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { DropzoneOptions } from 'react-dropzone'
 import {
   AiProvider,
@@ -881,38 +881,35 @@ export function VertexSettings({
   const [fileName, setFileName] = useState<string | undefined>()
   const [fileError, setFileError] = useState<FileError>()
 
-  const readFile = useCallback<NonNullable<DropzoneOptions['onDrop']>>(
-    async (files) => {
-      if (isEmpty(files)) {
-        return
-      }
-      const file = files?.[0]
+  const readFile: NonNullable<DropzoneOptions['onDrop']> = async (files) => {
+    if (isEmpty(files)) {
+      return
+    }
+    const file = files?.[0]
 
-      setFileName(file.name)
+    setFileName(file.name)
 
-      if (file?.type !== 'application/json') {
-        setFileError(FileError.InvalidFormat)
-        updateSettings({ serviceAccountJson: '' })
+    if (file?.type !== 'application/json') {
+      setFileError(FileError.InvalidFormat)
+      updateSettings({ serviceAccountJson: '' })
 
-        return
-      }
-      const content = await file.text()
+      return
+    }
+    const content = await file.text()
 
-      try {
-        JSON.parse(content)
-      } catch (_) {
-        setFileError(FileError.InvalidFormat)
-        updateSettings({ serviceAccountJson: '' })
+    try {
+      JSON.parse(content)
+    } catch (_) {
+      setFileError(FileError.InvalidFormat)
+      updateSettings({ serviceAccountJson: '' })
 
-        return
-      }
+      return
+    }
 
-      setFileError(undefined)
-      updateSettings({ serviceAccountJson: content })
-      setFileName(file.name)
-    },
-    [updateSettings]
-  )
+    setFileError(undefined)
+    updateSettings({ serviceAccountJson: content })
+    setFileName(file.name)
+  }
 
   return (
     <>

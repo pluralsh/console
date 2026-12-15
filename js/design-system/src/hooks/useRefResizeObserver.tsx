@@ -1,4 +1,4 @@
-import { type RefCallback, type RefObject, useCallback, useRef } from 'react'
+import { type RefCallback, type RefObject, useRef } from 'react'
 
 export function useRefResizeObserver<T extends HTMLElement>(
   ref: RefObject<T | null>,
@@ -6,33 +6,29 @@ export function useRefResizeObserver<T extends HTMLElement>(
   options: ResizeObserverOptions = {}
 ) {
   const observerRef = useRef<ResizeObserver | null>(null)
-  const handleResize: ResizeObserverCallback = useCallback(
-    (entries, observer) => {
-      if (!Array.isArray(entries)) {
-        return
-      }
+  const handleResize: ResizeObserverCallback = (entries, observer) => {
+    if (!Array.isArray(entries)) {
+      return
+    }
 
-      const entry = entries[0]
+    const entry = entries[0]
 
-      if (callback) {
-        callback(entry, observer)
-      }
-    },
-    [callback]
-  )
+    if (callback) {
+      callback(entry, observer)
+    }
+  }
 
-  return useCallback<RefCallback<T>>(
-    (node) => {
-      observerRef.current?.disconnect?.()
-      ref.current = node
-      if (!node) {
-        observerRef.current = null
+  const refCallback: RefCallback<T> = (node) => {
+    observerRef.current?.disconnect?.()
+    ref.current = node
+    if (!node) {
+      observerRef.current = null
 
-        return
-      }
-      observerRef.current = new ResizeObserver(handleResize)
-      observerRef.current.observe(node, options)
-    },
-    [ref, handleResize, options]
-  )
+      return
+    }
+    observerRef.current = new ResizeObserver(handleResize)
+    observerRef.current.observe(node, options)
+  }
+
+  return refCallback
 }

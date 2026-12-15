@@ -1,14 +1,7 @@
 import { Button } from '@pluralsh/design-system'
 
 import isEmpty from 'lodash/isEmpty'
-import {
-  FormEvent,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useTheme } from 'styled-components'
 
 import {
@@ -133,21 +126,18 @@ export function ModalFormInner({
         onClose?.()
       },
     })
-  const closeModal = useCallback(() => {
+  const closeModal = () => {
     onClose?.()
-  }, [onClose])
+  }
 
   const disabled = !hasUpdates && !errors
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (disabled) {
-        return
-      }
-      updateService()
-    },
-    [disabled, updateService]
-  )
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (disabled) {
+      return
+    }
+    updateService()
+  }
 
   const inputRef = useRef<HTMLInputElement>(undefined)
 

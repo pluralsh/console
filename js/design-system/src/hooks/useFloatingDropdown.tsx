@@ -1,4 +1,4 @@
-import { type RefCallback, type RefObject, useMemo } from 'react'
+import { type RefCallback, type RefObject } from 'react'
 import { useTheme } from 'styled-components'
 import {
   type UseFloatingReturn,
@@ -111,10 +111,7 @@ export function useFloatingDropdown({
     ],
     whileElementsMounted: autoUpdate,
   })
-  const mergedRef = useMemo(
-    () => mergeRefs([floating.refs.setReference, triggerRef]),
-    [floating.refs.setReference, triggerRef]
-  )
+  const mergedRef = mergeRefs([floating.refs.setReference, triggerRef])
 
   return { floating, triggerRef: mergedRef }
 }

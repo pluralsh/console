@@ -2,7 +2,7 @@ import { Chip, Switch } from '@pluralsh/design-system'
 import { useLogin } from 'components/contexts'
 import { Confirm } from 'components/utils/Confirm'
 import { UserFragment, useUpdateUserMutation } from 'generated/graphql'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import styled from 'styled-components'
 
 export function UserAdminCell({ user }: { user: UserFragment }) {
@@ -14,13 +14,10 @@ export function UserAdminCell({ user }: { user: UserFragment }) {
   const editable = !!me?.roles?.admin
   const isAdmin = !!user.roles?.admin
   const isSelf = user.id === me?.id
-  const setAdmin = useCallback(
-    () =>
-      mutation({
-        variables: { id: user.id, attributes: { roles: { admin: !isAdmin } } },
-      }),
-    [mutation, user.id, isAdmin]
-  )
+  const setAdmin = () =>
+    mutation({
+      variables: { id: user.id, attributes: { roles: { admin: !isAdmin } } },
+    })
 
   return (
     <div onClick={(e) => e.stopPropagation()}>

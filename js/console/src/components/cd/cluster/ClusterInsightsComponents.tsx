@@ -73,71 +73,56 @@ export function ClusterInsightsComponents() {
   const loading = !cluster && clusterLoading
 
   useSetNavigationContent(
-    useMemo(
-      () => (
-        <StackedText
-          first={
-            <Flex
-              gap="small"
-              align="center"
-              height={40}
-            >
-              <ComponentsIcon size={16} />
-              <span>Component insights</span>
-            </Flex>
-          }
-          firstPartialType="body2Bold"
-          firstColor="text"
-          second="Real-time visibility into the health, resources, and configuration of every application deployed."
-          secondPartialType="body2"
-          secondColor="text-light"
-        />
-      ),
-      []
-    )
+    <StackedText
+      first={
+        <Flex
+          gap="small"
+          align="center"
+          height={40}
+        >
+          <ComponentsIcon size={16} />
+          <span>Component insights</span>
+        </Flex>
+      }
+      firstPartialType="body2Bold"
+      firstColor="text"
+      second="Real-time visibility into the health, resources, and configuration of every application deployed."
+      secondPartialType="body2"
+      secondColor="text-light"
+    />
   )
 
   useSetActionContent(
-    useMemo(
-      () => (
-        <Flex>
-          {priorityFilterValues.map((priorityName) => {
-            const priorityValue = priorityName === 'All' ? null : priorityName
+    <Flex>
+      {priorityFilterValues.map((priorityName) => {
+        const priorityValue = priorityName === 'All' ? null : priorityName
 
-            return (
-              <SubTab
-                key={priorityName}
-                active={priorityFilter === priorityValue}
-                onClick={() => setPriorityFilter(priorityValue)}
-              >
-                {capitalize(priorityName)}{' '}
-                <Chip
-                  size="small"
-                  severity={priorityToSeverity(priorityValue)}
-                >
-                  {priorityValue ? (counts[priorityValue] ?? 0) : total}
-                </Chip>
-              </SubTab>
-            )
-          })}
-        </Flex>
-      ),
-      [counts, priorityFilter, total]
-    )
+        return (
+          <SubTab
+            key={priorityName}
+            active={priorityFilter === priorityValue}
+            onClick={() => setPriorityFilter(priorityValue)}
+          >
+            {capitalize(priorityName)}{' '}
+            <Chip
+              size="small"
+              severity={priorityToSeverity(priorityValue)}
+            >
+              {priorityValue ? (counts[priorityValue] ?? 0) : total}
+            </Chip>
+          </SubTab>
+        )
+      })}
+    </Flex>
   )
 
   // same place and look as the list/tree switch of the cluster services
   useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <ButtonGroup
-          directory={viewDirectory}
-          tab={view}
-          onClick={(path) => setView(parseView(path))}
-        />
-      ),
-      [view, setView]
-    )
+    <ButtonGroup
+      directory={viewDirectory}
+      tab={view}
+      onClick={(path) => setView(parseView(path))}
+    />
   )
 
   if (loading && view === 'list')

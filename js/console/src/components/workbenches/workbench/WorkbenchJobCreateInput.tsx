@@ -32,7 +32,7 @@ import capitalize from 'lodash/capitalize'
 import groupBy from 'lodash/groupBy'
 import isEmpty from 'lodash/isEmpty'
 import type { ComponentProps } from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   getWorkbenchJobAbsPath,
@@ -293,10 +293,7 @@ function WorkbenchPillSelector({
     fetchPolicy: 'cache-and-network',
     skip: !!workbenchOptions,
   })
-  const workbenches = useMemo(
-    () => workbenchOptions ?? mapExistingNodes(data?.workbenches),
-    [data, workbenchOptions]
-  )
+  const workbenches = workbenchOptions ?? mapExistingNodes(data?.workbenches)
   const selectedWorkbench = workbenches.find((w) => w.id === workbenchId)
   const loaded = !!workbenchOptions || !!data
 
@@ -366,20 +363,11 @@ function WorkbenchSavedPrompts({
     skip: !workbenchId,
   })
 
-  const prompts = useMemo(
-    () => mapExistingNodes(data?.workbench?.prompts),
-    [data]
-  )
+  const prompts = mapExistingNodes(data?.workbench?.prompts)
 
-  const promptsById = useMemo(
-    () => new Map(prompts.map((prompt) => [prompt.id, prompt])),
-    [prompts]
-  )
+  const promptsById = new Map(prompts.map((prompt) => [prompt.id, prompt]))
 
-  const groupedPrompts = useMemo(
-    () => groupSavedPromptsByCategory(prompts),
-    [prompts]
-  )
+  const groupedPrompts = groupSavedPromptsByCategory(prompts)
 
   return (
     <Select

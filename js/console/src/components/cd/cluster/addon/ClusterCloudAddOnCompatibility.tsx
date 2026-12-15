@@ -77,19 +77,17 @@ export default function ClusterCloudAddOnCompatibility() {
   const { cloudAddon, kubeVersion } =
     useOutletContext<ClusterCloudAddOnOutletContextT>()
 
-  const kubeVersions = useMemo(() => {
-    const kubeVs = new Set<string>()
+  const kubeVs = new Set<string>()
 
-    cloudAddon?.info?.versions?.forEach((v) => {
-      v?.compatibilities?.forEach((k) => {
-        if (k) kubeVs.add(k.trim())
-      })
+  cloudAddon?.info?.versions?.forEach((v) => {
+    v?.compatibilities?.forEach((k) => {
+      if (k) kubeVs.add(k.trim())
     })
+  })
 
-    return [...kubeVs].sort(
-      (a, b) => -compare(coerce(a) || '', coerce(b) || '')
-    )
-  }, [cloudAddon?.info?.versions])
+  const kubeVersions = [...kubeVs].sort(
+    (a, b) => -compare(coerce(a) || '', coerce(b) || '')
+  )
 
   const columns = useMemo(
     () => [

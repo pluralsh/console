@@ -1,6 +1,6 @@
 import { Card } from '@pluralsh/design-system'
 import { ScrollablePage } from 'components/utils/layout/ScrollablePage'
-import { ReactNode, useMemo } from 'react'
+import { ReactNode } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import sortBy from 'lodash/sortBy'
 
@@ -27,10 +27,7 @@ function currentStep(steps: Array<RunStep>): string {
 
 export default function StackRunProgress(): ReactNode {
   const { stackRun } = useOutletContext<StackRunOutletContextT>()
-  const sorted = useMemo(
-    () => sortBy(stackRun.steps, (s) => s?.index),
-    [stackRun.steps]
-  )
+  const sorted = sortBy(stackRun.steps, (s) => s?.index)
   const openId = currentStep(sorted as Array<RunStep>)
   const live = !isRunFinished(stackRun.status)
 

@@ -30,15 +30,10 @@ export default function Providers() {
   useSetBreadcrumbs(PROVIDERS_CRUMBS)
 
   useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <CreateProvider
-          refetch={refetch}
-          providers={mapExistingNodes(data?.clusterProviders)}
-        />
-      ),
-      [data?.clusterProviders, refetch]
-    )
+    <CreateProvider
+      refetch={refetch}
+      providers={mapExistingNodes(data?.clusterProviders)}
+    />
   )
   const [tableFilters, _] = useState<
     Partial<Pick<TableState, 'globalFilter' | 'columnFilters'>>

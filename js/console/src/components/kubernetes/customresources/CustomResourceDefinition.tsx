@@ -57,22 +57,17 @@ export default function CustomResourceDefinition(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(
-            clusterId,
-            Kind.CustomResourceDefinition,
-            name
-          ),
-        },
-      ],
-      [cluster, clusterId, name]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(
+        clusterId,
+        Kind.CustomResourceDefinition,
+        name
+      ),
+    },
+  ])
 
   if (error) {
     return <GqlError error={error} />
@@ -141,7 +136,7 @@ export function CustomResourceDefinitionObjects() {
     dataSelect.setNamespaced(namespaced)
   }, [namespaced, dataSelect])
 
-  const headerContent = useMemo(() => <DataSelectInputs />, [])
+  const headerContent = <DataSelectInputs />
 
   useSetPageHeaderContent(headerContent)
 

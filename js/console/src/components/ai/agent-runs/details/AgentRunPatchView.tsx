@@ -4,7 +4,7 @@ import {
 } from '@pluralsh/design-system'
 import { CaptionP } from 'components/utils/typography/Text'
 import pluralize from 'pluralize'
-import { useMemo, type ReactElement } from 'react'
+import { type ReactElement } from 'react'
 import {
   Decoration,
   Diff,
@@ -89,10 +89,7 @@ function parsePatch(patch: string) {
 
 export function AgentRunPatchView({ patch }: { patch: string }) {
   const theme = useTheme()
-  const { file, tokens, parseFailed } = useMemo(
-    () => parsePatch(patch),
-    [patch]
-  )
+  const { file, tokens, parseFailed } = parsePatch(patch)
 
   if (parseFailed) {
     return <PatchRawSC>{patch}</PatchRawSC>

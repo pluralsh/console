@@ -7,10 +7,8 @@ import {
   type ReactElement,
   type Ref,
   type SetStateAction,
-  useCallback,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -228,15 +226,12 @@ function NavLinkUnstyled({
   toMenu?: MenuId
   onToggleOpen?: () => void
 } & Partial<ComponentProps<typeof StyledLink>>) {
-  const href = useMemo(() => removeTrailingSlashes(props.href), [props.href])
+  const href = removeTrailingSlashes(props.href)
   const { scrollRef, setMenuId, ...navContext } = useContext(NavContext)
   const optimisticPathname = removeTrailingSlashes(
     navContext.optimisticPathname
   )
-  const isSelectedOptimistic = useMemo(
-    () => optimisticPathname === href,
-    [optimisticPathname, href]
-  )
+  const isSelectedOptimistic = optimisticPathname === href
   const liRef = useRef<HTMLLIElement>(null)
   const theme = useTheme()
 
@@ -244,7 +239,7 @@ function NavLinkUnstyled({
   // scrolling when the actual pathname changes instead of using optimisticPathname
   // like everything else
   const pathname = removeTrailingSlashes(useRouter().pathname)
-  const isSelected = useMemo(() => pathname === href, [pathname, href])
+  const isSelected = pathname === href
   const wasSelected = usePrevious(isSelected)
 
   useEffect(() => {
@@ -415,9 +410,9 @@ function SubSection({
   toMenu,
 }: NavItem & { indentLevel?: number; defaultOpen: boolean }) {
   const [isOpen, setIsOpen] = useState(defaultOpen)
-  const toggleOpen = useCallback(() => {
+  const toggleOpen = () => {
     setIsOpen(!isOpen)
-  }, [isOpen])
+  }
   const [measureRef, { height }] = useMeasure()
   const prevHeight = usePrevious(height)
 
@@ -448,7 +443,9 @@ function SubSection({
         },
   })
 
-  const contextValue = useMemo(() => ({ keyboardNavigable: isOpen }), [isOpen])
+  const contextValue = {
+    keyboardNavigable: isOpen,
+  }
   const { desktop } = useContext(NavContext)
 
   return (
@@ -530,18 +527,16 @@ export function SideNav({
     null
   )
   const scrollRef = useRef<HTMLDivElement>(null)
-  const contextValue = useMemo(
-    () => ({
-      scrollRef,
-      desktop,
-      setMenuId,
-      optimisticPathname:
-        optimisticPathname === null
-          ? getBarePathFromPath(router.asPath)
-          : optimisticPathname,
-    }),
-    [desktop, setMenuId, optimisticPathname, router.asPath]
-  )
+  const contextValue = {
+    scrollRef,
+    desktop,
+    setMenuId,
+
+    optimisticPathname:
+      optimisticPathname === null
+        ? getBarePathFromPath(router.asPath)
+        : optimisticPathname,
+  }
 
   useEffect(() => {
     if (!router?.events?.on) {

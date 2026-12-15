@@ -86,10 +86,7 @@ export default function ClusterAddOns() {
     [isCloudAddon, data?.cluster?.cloudAddons, data?.cluster?.runtimeServices]
   )
 
-  const addOn = useMemo(
-    () => addOns.find((a) => a.id === addOnId),
-    [addOnId, addOns]
-  )
+  const addOn = addOns.find((a) => a.id === addOnId)
 
   const supportsCloudAddons = cluster?.distro === ClusterDistro.Eks
 
@@ -105,14 +102,14 @@ export default function ClusterAddOns() {
       )
   }, [addOns, addOnId, navigate, clusterId, isCloudAddon])
 
-  const context = useMemo(
-    () => ({
-      cluster,
-      cloudAddon: isCloudAddon ? addOn : undefined, // Update once there is a separate query to get a single cloud addon.
-      loading: isLoading,
-    }),
-    [addOn, cluster, isCloudAddon, isLoading]
-  )
+  const context = {
+    cluster,
+
+    // Update once there is a separate query to get a single cloud addon.
+    cloudAddon: isCloudAddon ? addOn : undefined,
+
+    loading: isLoading,
+  }
 
   if (error) return <GqlError error={error} />
 

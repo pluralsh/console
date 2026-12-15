@@ -17,7 +17,7 @@ import {
   MonitorOperator,
   useLogAggregationQuery,
 } from 'generated/graphql'
-import { useMemo } from 'react'
+
 import styled from 'styled-components'
 import { isNonNullable } from 'utils/isNonNullable'
 import type {
@@ -62,10 +62,7 @@ export function ServiceMonitorForm({
     variables: { serviceId: state.serviceId, limit: 100 },
     fetchPolicy: 'cache-and-network',
   })
-  const logs = useMemo(
-    () => logAggData?.logAggregation?.filter(isNonNullable) ?? [],
-    [logAggData]
-  )
+  const logs = logAggData?.logAggregation?.filter(isNonNullable) ?? []
 
   if (isLoading)
     return (

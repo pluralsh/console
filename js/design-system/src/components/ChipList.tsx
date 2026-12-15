@@ -4,7 +4,6 @@ import {
   type Dispatch,
   type JSX,
   type ReactElement,
-  useCallback,
 } from 'react'
 
 import Chip, { type ChipProps } from './Chip'
@@ -32,23 +31,20 @@ function ChipList<TValue = string>({
   onClick,
   ...props
 }: ChipListProps<TValue>): ReactElement<any> {
-  const chip = useCallback(
-    (v: TValue, i: number) => {
-      const clickable = onClickCondition?.(v) ?? false
+  const chip = (v: TValue, i: number) => {
+    const clickable = onClickCondition?.(v) ?? false
 
-      return (
-        <Chip
-          key={(v as any).key || i}
-          clickable={clickable}
-          onClick={() => clickable && onClick?.(v)}
-          {...props}
-        >
-          {transformValue ? transformValue(v) : `${v}`}
-        </Chip>
-      )
-    },
-    [onClick, onClickCondition, props, transformValue]
-  )
+    return (
+      <Chip
+        key={(v as any).key || i}
+        clickable={clickable}
+        onClick={() => clickable && onClick?.(v)}
+        {...props}
+      >
+        {transformValue ? transformValue(v) : `${v}`}
+      </Chip>
+    )
+  }
 
   return (
     <Flex

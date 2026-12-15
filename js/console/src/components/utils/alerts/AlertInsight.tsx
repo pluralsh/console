@@ -20,7 +20,7 @@ import { useCurrentFlow } from 'components/flows/hooks/useCurrentFlow'
 import { GqlError } from 'components/utils/Alert'
 import IconFrameRefreshButton from 'components/utils/RefreshIconFrame'
 import { StackedText } from 'components/utils/table/StackedText'
-import { ComponentPropsWithoutRef, use, useLayoutEffect, useMemo } from 'react'
+import { ComponentPropsWithoutRef, use, useLayoutEffect } from 'react'
 import {
   getClusterDetailsPath,
   getServiceDetailsPath,
@@ -47,15 +47,12 @@ export function AlertInsight({
   const insight = data?.aiInsight
   const alert = insight?.alert
 
-  const backButtonPath = useMemo(
-    () =>
-      type === 'cluster'
-        ? `${getClusterDetailsPath({ clusterId })}/alerts`
-        : type === 'service'
-          ? `${getServiceDetailsPath({ clusterId, serviceId, flowIdOrName })}/${SERVICE_OBSERVABILITY_REL_PATH}/alerts`
-          : `${getFlowDetailsPath({ flowIdOrName })}/alerts`,
-    [clusterId, flowIdOrName, serviceId, type]
-  )
+  const backButtonPath =
+    type === 'cluster'
+      ? `${getClusterDetailsPath({ clusterId })}/alerts`
+      : type === 'service'
+        ? `${getServiceDetailsPath({ clusterId, serviceId, flowIdOrName })}/${SERVICE_OBSERVABILITY_REL_PATH}/alerts`
+        : `${getFlowDetailsPath({ flowIdOrName })}/alerts`
 
   const pageHeaderCtx = type === 'service' ? use(PageHeaderContext) : null
   useLayoutEffect(() => {

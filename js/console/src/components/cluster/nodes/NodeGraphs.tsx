@@ -46,11 +46,10 @@ export function NodeGraphs({
     !!clusterId &&
     (data?.cluster?.clusterNodeMetrics?.cpuUsage?.length ?? 0) > 0
 
-  const { cpu: cpuReservations, memory: memoryReservations } = useMemo(() => {
-    const allContainers = getAllContainersFromPods(node?.pods)
+  const allContainers = getAllContainersFromPods(node?.pods)
 
-    return getPodResources(allContainers)
-  }, [node?.pods])
+  const { cpu: cpuReservations, memory: memoryReservations } =
+    getPodResources(allContainers)
 
   const chartData = useMemo(() => {
     const cpuUsed = Prometheus.toValues(

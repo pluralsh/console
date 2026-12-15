@@ -3,7 +3,7 @@
  * Uses Next.js Link for proper navigation and accessibility.
  */
 
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 
 import { Input, SearchIcon } from '@pluralsh/design-system'
 import NextLink from 'next/link'
@@ -167,25 +167,21 @@ export function SidebarNav({
 }) {
   const [filter, setFilter] = useState('')
 
-  const filteredSections = useMemo(
-    () =>
-      sections
-        .map((section) => ({
-          ...section,
-          endpoints: section.endpoints.filter((ep: Endpoint) => {
-            const q = filter.toLowerCase()
+  const filteredSections = sections
+    .map((section) => ({
+      ...section,
+      endpoints: section.endpoints.filter((ep: Endpoint) => {
+        const q = filter.toLowerCase()
 
-            return (
-              !q ||
-              ep.path.toLowerCase().includes(q) ||
-              (ep.name || '').toLowerCase().includes(q) ||
-              ep.method.toLowerCase().includes(q)
-            )
-          }),
-        }))
-        .filter((s) => !isEmpty(s.endpoints)),
-    [sections, filter]
-  )
+        return (
+          !q ||
+          ep.path.toLowerCase().includes(q) ||
+          (ep.name || '').toLowerCase().includes(q) ||
+          ep.method.toLowerCase().includes(q)
+        )
+      }),
+    }))
+    .filter((s) => !isEmpty(s.endpoints))
 
   const showAuthItem = !filter
 

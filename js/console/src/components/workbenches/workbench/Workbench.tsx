@@ -46,10 +46,8 @@ import {
   createContext,
   Key,
   ReactNode,
-  useCallback,
   useContext,
   useLayoutEffect,
-  useMemo,
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
@@ -279,10 +277,12 @@ export function WorkbenchTabs() {
   const [headerActionsEl, setHeaderActionsEl] = useState<HTMLDivElement | null>(
     null
   )
-  const tabsContext = useMemo(
-    () => ({ sidebarEl, sidecarEl, headerActionsEl, setLayout }),
-    [sidebarEl, sidecarEl, headerActionsEl]
-  )
+  const tabsContext = {
+    sidebarEl,
+    sidecarEl,
+    headerActionsEl,
+    setLayout,
+  }
   const { showEditWorkbenchButton, contentBackground } = layout
 
   const { tab = '' } =
@@ -291,119 +291,96 @@ export function WorkbenchTabs() {
 
   // set by the tabs rather than the parent route, so pages outside them (e.g.
   // a job) can set their own, deeper breadcrumbs
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getWorkbenchBreadcrumbs(workbench),
-        ...(!workbench
-          ? []
-          : tab
-            ? getTabCrumb(getWorkbenchAbsPath(workbench.id), tab)
-            : [{ label: 'launch', url: getWorkbenchAbsPath(workbench.id) }]),
-      ],
-      [workbench, tab]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getWorkbenchBreadcrumbs(workbench),
+    ...(!workbench
+      ? []
+      : tab
+        ? getTabCrumb(getWorkbenchAbsPath(workbench.id), tab)
+        : [{ label: 'launch', url: getWorkbenchAbsPath(workbench.id) }]),
+  ])
 
   const workbenchBasePath = getWorkbenchAbsPath(workbenchId)
   const jobsTabPath = `${workbenchBasePath}/${WORKBENCH_JOBS_REL_PATH}`
   const hasInProgressJobs = useWorkbenchHasInProgressJobs(workbenchId)
 
-  const subTabDirectory = useMemo(
-    () => [
-      { label: 'Launch', path: workbenchBasePath },
-      {
-        label: (
-          <Flex
-            align="center"
-            gap="xxsmall"
-          >
-            Jobs
-            {hasInProgressJobs && <InProgressDotSC />}
-          </Flex>
-        ),
-        path: jobsTabPath,
-      },
-      {
-        label: 'Devboxes',
-        path: `${workbenchBasePath}/${WORKBENCH_DEVBOXES_REL_PATH}`,
-      },
-      {
-        label: 'Monitoring',
-        path: `${workbenchBasePath}/${WORKBENCHES_MONITORING_REL_PATH}`,
-      },
-      ...(workbench?.filesystemEnabled
-        ? [
-            {
-              label: 'Files',
-              path: `${workbenchBasePath}/${WORKBENCHES_FILES_REL_PATH}`,
-            },
-          ]
-        : []),
-      {
-        label: 'Issues',
-        path: `${workbenchBasePath}/${WORKBENCHES_ISSUES_REL_PATH}`,
-      },
-      {
-        label: 'Alerts',
-        path: `${workbenchBasePath}/${WORKBENCHES_ALERTS_REL_PATH}`,
-      },
-      {
-        label: 'Evals',
-        path: `${workbenchBasePath}/${WORKBENCHES_EVALS_REL_PATH}`,
-      },
-    ],
-    [
-      workbenchBasePath,
-      jobsTabPath,
-      hasInProgressJobs,
-      workbench?.filesystemEnabled,
-    ]
-  )
-
-  const handleMoreMenuSelection = useCallback(
-    (selectedKey: Key) => {
-      switch (selectedKey) {
-        case WorkbenchMoreMenuKey.Edit:
-          navigate(`${workbenchBasePath}/${WORKBENCHES_EDIT_REL_PATH}`)
-          return
-        case WorkbenchMoreMenuKey.Cron:
-          navigate(getWorkbenchCronSchedulesAbsPath(workbenchId))
-          return
-        case WorkbenchMoreMenuKey.Webhook:
-          navigate(getWorkbenchWebhookTriggersAbsPath(workbenchId))
-          return
-        case WorkbenchMoreMenuKey.Chatbots:
-          navigate(getWorkbenchChatbotsAbsPath(workbenchId))
-          return
-        case WorkbenchMoreMenuKey.Tools:
-          openToolsEdit()
-          return
-        case WorkbenchMoreMenuKey.SavedPrompts:
-          navigate(getWorkbenchSavedPromptsAbsPath(workbenchId))
-          return
-        case WorkbenchMoreMenuKey.EvalSettings:
-          navigate(getWorkbenchEvalSettingsAbsPath(workbenchId))
-          return
-        case WorkbenchMoreMenuKey.Fork:
-          openFork()
-          break
-        case WorkbenchMoreMenuKey.Delete:
-          openDelete()
-          return
-        default:
-          return
-      }
+  const subTabDirectory = [
+    { label: 'Launch', path: workbenchBasePath },
+    {
+      label: (
+        <Flex
+          align="center"
+          gap="xxsmall"
+        >
+          Jobs
+          {hasInProgressJobs && <InProgressDotSC />}
+        </Flex>
+      ),
+      path: jobsTabPath,
     },
-    [
-      navigate,
-      workbenchBasePath,
-      workbenchId,
-      openToolsEdit,
-      openDelete,
-      openFork,
-    ]
-  )
+    {
+      label: 'Devboxes',
+      path: `${workbenchBasePath}/${WORKBENCH_DEVBOXES_REL_PATH}`,
+    },
+    {
+      label: 'Monitoring',
+      path: `${workbenchBasePath}/${WORKBENCHES_MONITORING_REL_PATH}`,
+    },
+    ...(workbench?.filesystemEnabled
+      ? [
+          {
+            label: 'Files',
+            path: `${workbenchBasePath}/${WORKBENCHES_FILES_REL_PATH}`,
+          },
+        ]
+      : []),
+    {
+      label: 'Issues',
+      path: `${workbenchBasePath}/${WORKBENCHES_ISSUES_REL_PATH}`,
+    },
+    {
+      label: 'Alerts',
+      path: `${workbenchBasePath}/${WORKBENCHES_ALERTS_REL_PATH}`,
+    },
+    {
+      label: 'Evals',
+      path: `${workbenchBasePath}/${WORKBENCHES_EVALS_REL_PATH}`,
+    },
+  ]
+
+  const handleMoreMenuSelection = (selectedKey: Key) => {
+    switch (selectedKey) {
+      case WorkbenchMoreMenuKey.Edit:
+        navigate(`${workbenchBasePath}/${WORKBENCHES_EDIT_REL_PATH}`)
+        return
+      case WorkbenchMoreMenuKey.Cron:
+        navigate(getWorkbenchCronSchedulesAbsPath(workbenchId))
+        return
+      case WorkbenchMoreMenuKey.Webhook:
+        navigate(getWorkbenchWebhookTriggersAbsPath(workbenchId))
+        return
+      case WorkbenchMoreMenuKey.Chatbots:
+        navigate(getWorkbenchChatbotsAbsPath(workbenchId))
+        return
+      case WorkbenchMoreMenuKey.Tools:
+        openToolsEdit()
+        return
+      case WorkbenchMoreMenuKey.SavedPrompts:
+        navigate(getWorkbenchSavedPromptsAbsPath(workbenchId))
+        return
+      case WorkbenchMoreMenuKey.EvalSettings:
+        navigate(getWorkbenchEvalSettingsAbsPath(workbenchId))
+        return
+      case WorkbenchMoreMenuKey.Fork:
+        openFork()
+        break
+      case WorkbenchMoreMenuKey.Delete:
+        openDelete()
+        return
+      default:
+        return
+    }
+  }
 
   return (
     <WorkbenchTabsContext.Provider value={tabsContext}>
@@ -552,15 +529,11 @@ function useWorkbenchHasInProgressJobs(workbenchId: string) {
     if (delta === Delta.Create || !isJobRunning(job.status)) refetch()
   })
 
-  return useMemo(
-    () =>
-      (data?.workbench?.runCounts?.statuses ?? []).some(
-        (entry) =>
-          !!entry?.count &&
-          (entry.status === WorkbenchJobStatus.Pending ||
-            entry.status === WorkbenchJobStatus.Running)
-      ),
-    [data]
+  return (data?.workbench?.runCounts?.statuses ?? []).some(
+    (entry) =>
+      !!entry?.count &&
+      (entry.status === WorkbenchJobStatus.Pending ||
+        entry.status === WorkbenchJobStatus.Running)
   )
 }
 
@@ -625,9 +598,9 @@ export function Workbench() {
 
   useWorkbenchJobsDelta(id)
 
-  const openToolsEdit = useCallback(() => setToolsEditOpen(true), [])
-  const openDelete = useCallback(() => setDeleteModalOpen(true), [])
-  const openFork = useCallback(() => setForkModalOpen(true), [])
+  const openToolsEdit = () => setToolsEditOpen(true)
+  const openDelete = () => setDeleteModalOpen(true)
+  const openFork = () => setForkModalOpen(true)
 
   const [deleteWorkbench, { loading: deleteLoading, error: deleteError }] =
     useDeleteWorkbenchMutation({
@@ -647,23 +620,17 @@ export function Workbench() {
   // states below render without it, so set them here instead
   const notFound = !id || !!error?.message?.includes('could not find resource')
   useSetBreadcrumbs(
-    useMemo(
-      () => (notFound || error ? getWorkbenchBreadcrumbs(null) : undefined),
-      [error, notFound]
-    )
+    notFound || error ? getWorkbenchBreadcrumbs(null) : undefined
   )
 
-  const outletContext = useMemo<WorkbenchOutletContext>(
-    () => ({
-      workbenchId: id ?? '',
-      isLoading,
-      workbench,
-      openToolsEdit,
-      openDelete,
-      openFork,
-    }),
-    [id, isLoading, workbench, openToolsEdit, openDelete, openFork]
-  )
+  const outletContext: WorkbenchOutletContext = {
+    workbenchId: id ?? '',
+    isLoading,
+    workbench,
+    openToolsEdit,
+    openDelete,
+    openFork,
+  }
 
   if (notFound)
     return (

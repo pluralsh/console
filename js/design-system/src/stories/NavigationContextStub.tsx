@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactNode, useMemo, useReducer } from 'react'
+import { type ComponentProps, type ReactNode, useReducer } from 'react'
 
 import { NavigationContextProvider } from '../components/contexts/NavigationContext'
 
@@ -29,16 +29,14 @@ const currentPathReducer = (_: string | null, newPath: string | null) => {
 export function NavContextProviderStub({ children }: { children: ReactNode }) {
   const [currentPath, setCurrentPath] = useReducer(currentPathReducer, '')
 
-  const value = useMemo(
-    () => ({
-      navigate: (location?: string) => {
-        setCurrentPath(location ?? null)
-      },
-      pathname: currentPath,
-      Link,
-    }),
-    [currentPath]
-  )
+  const value = {
+    navigate: (location?: string) => {
+      setCurrentPath(location ?? null)
+    },
+
+    pathname: currentPath,
+    Link,
+  }
 
   return (
     <NavigationContextProvider value={value}>

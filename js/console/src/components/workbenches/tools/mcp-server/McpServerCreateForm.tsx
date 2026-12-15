@@ -116,15 +116,11 @@ export function McpServerCreateForm({
   useEffect(() => () => onUnmount(), [])
   const isEditing = !!existingServer
 
-  const returnParams = useMemo(
-    () =>
-      withReturnWorkbenchParam(
-        new URLSearchParams({
-          [WORKBENCHES_TOOLS_TYPE_PARAM]: WorkbenchToolType.Mcp,
-        }),
-        searchParams
-      ),
-    [searchParams]
+  const returnParams = withReturnWorkbenchParam(
+    new URLSearchParams({
+      [WORKBENCHES_TOOLS_TYPE_PARAM]: WorkbenchToolType.Mcp,
+    }),
+    searchParams
   )
   const resolvedBackPath =
     backPath ?? `${WORKBENCHES_TOOLS_CREATE_ABS_PATH}?${returnParams}`

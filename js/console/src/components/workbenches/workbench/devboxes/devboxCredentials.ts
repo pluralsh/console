@@ -15,7 +15,6 @@ import {
 } from 'generated/graphql'
 import { AgentCredentialsDocument } from 'generated/graphql-documents'
 import dayjs from 'dayjs'
-import { useCallback } from 'react'
 import { isNonNullable } from 'utils/isNonNullable'
 import {
   agentsOf,
@@ -101,27 +100,24 @@ export function useWorkbenchAllowsSubscriptions(
 // restarts one agent's ACP process on the AI proxy or the owner's subscription and resumes its threads
 export function useSwitchBilling() {
   const [mutation] = useSetDevboxAgentBillingMutation()
-  return useCallback(
-    async (
-      instanceId: string,
-      agent: DevboxAgentType,
-      billing: DevboxBilling = 'proxy'
-    ) => {
-      await mutation({
-        variables: {
-          instanceId,
-          attributes: {
-            agent,
-            billing:
-              billing === 'subscription'
-                ? DevboxBillingMode.Subscription
-                : DevboxBillingMode.Proxy,
-          },
+  return async (
+    instanceId: string,
+    agent: DevboxAgentType,
+    billing: DevboxBilling = 'proxy'
+  ) => {
+    await mutation({
+      variables: {
+        instanceId,
+        attributes: {
+          agent,
+          billing:
+            billing === 'subscription'
+              ? DevboxBillingMode.Subscription
+              : DevboxBillingMode.Proxy,
         },
-      })
-    },
-    [mutation]
-  )
+      },
+    })
+  }
 }
 
 // the billing switches an instance's owner can make: subscription-billed agents back to the proxy, and the box's

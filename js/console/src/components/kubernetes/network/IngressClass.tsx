@@ -1,4 +1,4 @@
-import { ReactElement, useMemo } from 'react'
+import { ReactElement } from 'react'
 import { SidecarItem, useSetBreadcrumbs } from '@pluralsh/design-system'
 import { Outlet, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -34,18 +34,13 @@ export default function IngressClass(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(clusterId, Kind.IngressClass, name),
-        },
-      ],
-      [cluster, clusterId, name]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(clusterId, Kind.IngressClass, name),
+    },
+  ])
 
   if (error) {
     return <GqlError error={error} />

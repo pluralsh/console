@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useMemo, useState } from 'react'
+import { createContext, use, useState } from 'react'
 import { AccessTokensCreateModal } from './AccessTokensCreateModal'
 import { ModalMountTransition } from 'components/utils/ModalMountTransition'
 
@@ -12,8 +12,10 @@ const AccessTokenContext = createContext<ContextProps>({
 export function AccessTokenProvider({ children }) {
   const [isOpen, setIsOpen] = useState<boolean>(false)
 
-  const openModal = useCallback(() => setIsOpen(true), [setIsOpen])
-  const context = useMemo(() => ({ openModal }), [openModal])
+  const openModal = () => setIsOpen(true)
+  const context = {
+    openModal,
+  }
 
   return (
     <AccessTokenContext value={context}>

@@ -1,5 +1,5 @@
 import { PipelineFragment } from 'generated/graphql'
-import { ComponentType, useMemo } from 'react'
+import { ComponentType } from 'react'
 
 import { ReactFlowGraph } from '../../utils/reactflow/ReactFlowGraph'
 
@@ -27,10 +27,7 @@ const nodeTypes: Record<
 }
 
 export function Pipeline({ pipeline }: { pipeline: PipelineFragment }) {
-  const { nodes: baseNodes, edges: baseEdges } = useMemo(
-    () => getNodesAndEdges(pipeline),
-    [pipeline]
-  )
+  const { nodes: baseNodes, edges: baseEdges } = getNodesAndEdges(pipeline)
 
   return (
     <ReactFlowGraph

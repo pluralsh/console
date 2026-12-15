@@ -6,7 +6,7 @@ import {
   SemanticColorKey,
   Tooltip,
 } from '@pluralsh/design-system'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 type CopyButtonProps = {
   text?: string | null | undefined
@@ -33,13 +33,8 @@ function CopyButton({
     }
   }, [copied])
 
-  const handleCopy = useCallback(
-    () =>
-      window.navigator.clipboard
-        .writeText(text ?? '')
-        .then(() => setCopied(true)),
-    [text]
-  )
+  const handleCopy = () =>
+    window.navigator.clipboard.writeText(text ?? '').then(() => setCopied(true))
 
   return (
     <Tooltip

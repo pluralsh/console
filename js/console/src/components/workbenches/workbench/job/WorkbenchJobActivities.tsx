@@ -51,10 +51,7 @@ export function WorkbenchJobActivities({
 
   const job = data?.workbenchJob
   usePollWhileRunning(query, isJobRunning(job?.status))
-  const activities = useMemo(
-    () => mapExistingNodes(job?.activities),
-    [job?.activities]
-  )
+  const activities = mapExistingNodes(job?.activities)
   const activityGroups = useMemo(
     () => groupConsecutiveActivities(activities),
     [activities]
@@ -67,14 +64,13 @@ export function WorkbenchJobActivities({
     !!data
   )
 
-  const userPromptIndices = useMemo(() => {
-    const indices = [0] // 0 is initial user prompt in topContent
-    activityGroups.forEach(({ activities }, i) => {
-      if (activities[0]?.type === WorkbenchJobActivityType.User)
-        indices.push(i + 1)
-    })
-    return indices
-  }, [activityGroups])
+  const indices = [0] // 0 is initial user prompt in topContent
+  activityGroups.forEach(({ activities }, i) => {
+    if (activities[0]?.type === WorkbenchJobActivityType.User)
+      indices.push(i + 1)
+  })
+
+  const userPromptIndices = indices
 
   const showBottomLoader =
     isJobRunning(job?.status) &&
@@ -88,21 +84,18 @@ export function WorkbenchJobActivities({
       : showBottomLoader
         ? 'planning'
         : null
-  const bottomContent = useMemo(
-    () => (
-      <>
-        {bottomStatus && (
-          <WorkbenchJobJobLevelThinking
-            items={jobLevelThinking}
-            jobRunning={isJobRunning(job?.status)}
-            planning={bottomStatus === 'planning'}
-            jobId={jobId}
-          />
-        )}
-        <ChatEndSpaceSC />
-      </>
-    ),
-    [bottomStatus, job?.status, jobId, jobLevelThinking]
+  const bottomContent = (
+    <>
+      {bottomStatus && (
+        <WorkbenchJobJobLevelThinking
+          items={jobLevelThinking}
+          jobRunning={isJobRunning(job?.status)}
+          planning={bottomStatus === 'planning'}
+          jobId={jobId}
+        />
+      )}
+      <ChatEndSpaceSC />
+    </>
   )
 
   if (!data && loading)

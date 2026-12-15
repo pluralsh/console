@@ -143,18 +143,16 @@ export function useSortedTableOptions(
 ) {
   const [sorting, setSorting] = useState<SortingState>(initialSort ?? [])
 
-  return useMemo(
-    () => ({
-      sortBy: sorting.map((s) => `${s.desc ? 'd' : 'a'},${s.id}`).join(','),
-      reactTableOptions: {
-        onSortingChange: setSorting,
-        manualSorting: true,
-        state: { sorting },
-        ...options,
-      },
-    }),
-    [options, sorting, setSorting]
-  )
+  return {
+    sortBy: sorting.map((s) => `${s.desc ? 'd' : 'a'},${s.id}`).join(','),
+
+    reactTableOptions: {
+      onSortingChange: setSorting,
+      manualSorting: true,
+      state: { sorting },
+      ...options,
+    },
+  }
 }
 
 export function extendConnection(

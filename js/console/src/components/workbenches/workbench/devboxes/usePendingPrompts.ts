@@ -1,5 +1,5 @@
 import { ApolloError } from '@apollo/client'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   newPromptId,
   PendingPrompt,
@@ -21,78 +21,60 @@ export function usePendingPrompts(
 ) {
   const [all, setPending] = useState<PendingPrompt[]>([])
   // the list belongs to a thread: another one starts empty
-  const pending = useMemo(
-    () => all.filter((p) => p.threadId === threadId),
-    [all, threadId]
-  )
+  const pending = all.filter((p) => p.threadId === threadId)
   const sendRef = useRef(send)
   useEffect(() => {
     sendRef.current = send
   }, [send])
 
-  const update = useCallback(
-    (promptId: string, patch: Partial<PendingPrompt>) =>
-      setPending((cur) =>
-        cur.map((p) => (p.promptId === promptId ? { ...p, ...patch } : p))
-      ),
-    []
-  )
+  const update = (promptId: string, patch: Partial<PendingPrompt>) =>
+    setPending((cur) =>
+      cur.map((p) => (p.promptId === promptId ? { ...p, ...patch } : p))
+    )
 
-  const run = useCallback(
-    (prompt: PendingPrompt) => {
-      update(prompt.promptId, { state: 'sending', error: undefined })
-      return sendRef
-        .current(prompt)
-        .then(() => update(prompt.promptId, { state: 'sent' }))
-        .catch((e: ApolloError | Error) =>
-          update(prompt.promptId, {
-            state: 'failed',
-            error: pendingFailureMessage(e, isInstanceStartingError(e)),
-          })
-        )
+  const run = (prompt: PendingPrompt) => {
+    update(prompt.promptId, { state: 'sending', error: undefined })
+    return sendRef
+      .current(prompt)
+      .then(() => update(prompt.promptId, { state: 'sent' }))
+      .catch((e: ApolloError | Error) =>
+        update(prompt.promptId, {
+          state: 'failed',
+          error: pendingFailureMessage(e, isInstanceStartingError(e)),
+        })
+      )
+  }
+
+  const submit = (text: string, files: File[]) => {
+    const prompt: PendingPrompt = {
+      threadId,
+      promptId: newPromptId(),
+      text,
+      files,
+      state: 'sending',
+    }
+    setPending((cur) => [...cur, prompt])
+    void run(prompt)
+  }
+
+  const lookup: PendingPromptLookup = {
+    get: (promptId) => pending.find((p) => p.promptId === promptId),
+    retry: (promptId) => {
+      const prompt = pending.find((p) => p.promptId === promptId)
+      if (prompt) void run(prompt)
     },
-    [update]
-  )
-
-  const submit = useCallback(
-    (text: string, files: File[]) => {
-      const prompt: PendingPrompt = {
-        threadId,
-        promptId: newPromptId(),
-        text,
-        files,
-        state: 'sending',
-      }
-      setPending((cur) => [...cur, prompt])
-      void run(prompt)
-    },
-    [run, threadId]
-  )
-
-  const lookup: PendingPromptLookup = useMemo(
-    () => ({
-      get: (promptId) => pending.find((p) => p.promptId === promptId),
-      retry: (promptId) => {
-        const prompt = pending.find((p) => p.promptId === promptId)
-        if (prompt) void run(prompt)
-      },
-      dismiss: (promptId) =>
-        setPending((cur) => cur.filter((p) => p.promptId !== promptId)),
-    }),
-    [pending, run]
-  )
+    dismiss: (promptId) =>
+      setPending((cur) => cur.filter((p) => p.promptId !== promptId)),
+  }
 
   // a prompt the transcript now shows no longer needs holding
-  const settle = useCallback(
-    (settled: Set<string>) =>
-      setPending((cur) => {
-        const next = cur.filter(
-          (p) => !(p.state === 'sent' && settled.has(p.promptId))
-        )
-        return next.length === cur.length ? cur : next
-      }),
-    []
-  )
+  const settle = (settled: Set<string>) =>
+    setPending((cur) => {
+      const next = cur.filter(
+        (p) => !(p.state === 'sent' && settled.has(p.promptId))
+      )
+      return next.length === cur.length ? cur : next
+    })
 
   return { pending, submit, lookup, settle }
 }

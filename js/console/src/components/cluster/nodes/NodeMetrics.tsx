@@ -30,7 +30,7 @@ import {
   NodeMetricsGrouping,
   useNodeUsageMetricsQuery,
 } from 'generated/graphql'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import styled from 'styled-components'
 
 import { type NodeMetricGraph, nodeMetricSections } from './nodeMetricsGraphs'
@@ -65,7 +65,7 @@ export function NodeMetrics({
   const deploymentSettingsLoading = useLoadingDeploymentSettings()
   const timeRange = useTimeRange()
   const [grouping, setGrouping] = useState(NodeMetricsGrouping.Node)
-  const sections = useMemo(() => nodeMetricSections(grouping), [grouping])
+  const sections = nodeMetricSections(grouping)
 
   if (!(metricsEnabled || deploymentSettingsLoading))
     return <MetricsEmptyState />

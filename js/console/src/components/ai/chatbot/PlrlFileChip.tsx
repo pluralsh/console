@@ -61,14 +61,14 @@ export function PlrlFileChip({
     if (closeTimer.current) clearTimeout(closeTimer.current)
     closeTimer.current = null
   }, [])
-  const show = useCallback(() => {
+  const show = () => {
     cancelClose()
     setOpen(true)
-  }, [cancelClose])
-  const scheduleClose = useCallback(() => {
+  }
+  const scheduleClose = () => {
     cancelClose()
     closeTimer.current = setTimeout(() => setOpen(false), CLOSE_DELAY)
-  }, [cancelClose])
+  }
 
   useEffect(() => cancelClose, [cancelClose])
 

@@ -1,5 +1,4 @@
 import {
-  Breadcrumb,
   Button,
   EmptyState,
   SidePanelOpenIcon,
@@ -15,7 +14,7 @@ import {
   getWorkbenchToolSetupGuideMarkdownPath,
 } from 'components/workbenches/tools/workbenchToolSetupGuides'
 import { useMcpServerQuery, WorkbenchToolType } from 'generated/graphql'
-import { useEffect, useEffectEvent, useMemo, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   AI_SETTINGS_ABS_PATH,
@@ -45,17 +44,12 @@ export function McpServerEditSettings() {
   )
   const editPath = getAiSettingsMcpServerEditAbsPath({ mcpServerId })
 
-  useSetBreadcrumbs(
-    useMemo<Breadcrumb[]>(
-      () => [
-        ...SETTINGS_BREADCRUMBS,
-        { label: 'ai', url: AI_SETTINGS_ABS_PATH },
-        { label: 'mcp servers', url: AI_SETTINGS_MCP_SERVERS_ABS_PATH },
-        { label: 'edit mcp server', url: editPath },
-      ],
-      [editPath]
-    )
-  )
+  useSetBreadcrumbs([
+    ...SETTINGS_BREADCRUMBS,
+    { label: 'ai', url: AI_SETTINGS_ABS_PATH },
+    { label: 'mcp servers', url: AI_SETTINGS_MCP_SERVERS_ABS_PATH },
+    { label: 'edit mcp server', url: editPath },
+  ])
 
   const openedGuide = useRef(false)
   const openGuide = useEffectEvent(() => {

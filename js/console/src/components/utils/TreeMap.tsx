@@ -4,7 +4,7 @@ import {
   ResponsiveTreeMapHtml,
 } from '@nivo/treemap'
 
-import { ComponentPropsWithoutRef, memo } from 'react'
+import { ComponentPropsWithoutRef } from 'react'
 import { styled, useTheme } from 'styled-components'
 import { useGraphTheme } from './Graph'
 import { isEmpty, truncate } from 'lodash'
@@ -63,7 +63,7 @@ const commonTreeMapProps = {
 
 export const PARENT_NODE_NAME = 'overarching'
 
-export const TreeMap = memo(function TreeMap({
+export function TreeMap({
   data,
   loading,
   type,
@@ -129,7 +129,7 @@ export const TreeMap = memo(function TreeMap({
       )}
     </WrapperSC>
   )
-})
+}
 
 // just used to override nivo styles when rendered in html
 const WrapperSC = styled.div<{

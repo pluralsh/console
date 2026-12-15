@@ -3,7 +3,6 @@ import {
   type ReactNode,
   useContext,
   useEffect,
-  useMemo,
   useState,
 } from 'react'
 
@@ -26,7 +25,10 @@ const RestNavContext = createContext<RestNavContextValue>({
 
 export function RestNavProvider({ children }: { children: ReactNode }) {
   const [restNav, setRestNav] = useState<RestNavValue | null>(null)
-  const value = useMemo(() => ({ restNav, setRestNav }), [restNav])
+  const value = {
+    restNav,
+    setRestNav,
+  }
 
   return (
     <RestNavContext.Provider value={value}>{children}</RestNavContext.Provider>

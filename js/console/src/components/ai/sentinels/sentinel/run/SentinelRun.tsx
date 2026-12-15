@@ -84,11 +84,7 @@ export function SentinelRun() {
     )?.length ?? 0
 
   useSetBreadcrumbs(
-    useMemo(
-      () =>
-        getSentinelRunBreadcrumbs({ sentinel: run?.sentinel, runId: run?.id }),
-      [run]
-    )
+    getSentinelRunBreadcrumbs({ sentinel: run?.sentinel, runId: run?.id })
   )
 
   if (error)

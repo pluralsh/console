@@ -139,10 +139,7 @@ function IssueStatusGroup({
       },
       { id: workbenchId, status, ...filters }
     )
-  const issues = useMemo(
-    () => mapExistingNodes(data?.workbench?.issues),
-    [data]
-  )
+  const issues = mapExistingNodes(data?.workbench?.issues)
 
   return (
     <GroupedListBody

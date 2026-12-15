@@ -9,7 +9,7 @@ import { useThrottle } from 'components/hooks/useThrottle'
 import { Conjunction, TagType, useTagPairsLazyQuery } from 'generated/graphql'
 import isEqual from 'lodash/isEqual'
 import uniqWith from 'lodash/uniqWith'
-import { Dispatch, type Key, useMemo, useState } from 'react'
+import { Dispatch, type Key, useState } from 'react'
 import { tagToKey } from 'utils/clusterTags'
 
 export function TagsFilter({
@@ -44,21 +44,17 @@ export function TagsFilter({
     })
 
   const data = currentData || previousData
-  const searchResults = useMemo(
-    () =>
-      uniqWith(
-        data?.tagPairs?.edges?.flatMap((edge) => {
-          if (!edge?.node) return []
+  const searchResults = uniqWith(
+    data?.tagPairs?.edges?.flatMap((edge) => {
+      if (!edge?.node) return []
 
-          const tagName = tagToKey(edge?.node)
+      const tagName = tagToKey(edge?.node)
 
-          if (selectedTagKeys.has(tagName)) return []
+      if (selectedTagKeys.has(tagName)) return []
 
-          return tagName
-        }) || [],
-        isEqual
-      ),
-    [data?.tagPairs?.edges, selectedTagKeys]
+      return tagName
+    }) || [],
+    isEqual
   )
 
   return (

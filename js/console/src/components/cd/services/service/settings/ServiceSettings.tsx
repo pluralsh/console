@@ -8,7 +8,7 @@ import {
   ServiceDeploymentStatus,
 } from 'generated/graphql'
 import isEmpty from 'lodash/isEmpty'
-import { useMemo } from 'react'
+
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import {
   SERVICE_SETTINGS_CONTEXTS_REL_PATH,
@@ -93,11 +93,9 @@ export function ServiceSettings() {
 
   const personaType = useServicePersonaType()
 
-  const directory = useMemo(
-    () =>
-      ctx.service ? getDirectory({ service: ctx.service, personaType }) : [],
-    [ctx.service, personaType]
-  )
+  const directory = ctx.service
+    ? getDirectory({ service: ctx.service, personaType })
+    : []
 
   if (
     personaType === 'secrets-only' &&

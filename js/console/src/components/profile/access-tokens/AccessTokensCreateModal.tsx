@@ -1,5 +1,5 @@
 import { useTheme } from 'styled-components'
-import { FormEvent, useCallback, useState } from 'react'
+import { FormEvent, useState } from 'react'
 import { Button, Codeline, Modal } from '@pluralsh/design-system'
 
 import { useCreateAccessTokenMutation } from 'generated/graphql'
@@ -19,10 +19,10 @@ export function AccessTokensCreateModal({
   const theme = useTheme()
   const [selectedScopes, setSelectedScopes] = useState<string[]>([])
 
-  const close = useCallback(() => {
+  const close = () => {
     setOpen(false)
     setSelectedScopes([])
-  }, [setOpen, setSelectedScopes])
+  }
 
   const [mutation, { data, loading, error }] = useCreateAccessTokenMutation({
     variables: {
@@ -38,13 +38,10 @@ export function AccessTokensCreateModal({
       }),
   })
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (!loading) mutation()
-    },
-    [loading, mutation]
-  )
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!loading) mutation()
+  }
 
   return (
     <Modal

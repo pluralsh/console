@@ -89,18 +89,13 @@ export default function Services() {
   const [refetch, setRefetch] = useState(() => () => {})
   const [params, setParams] = useSearchParams()
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...CD_BASE_CRUMBS,
-        {
-          label: 'services',
-          url: `/${CD_REL_PATH}/${SERVICES_REL_PATH}`,
-        },
-      ],
-      []
-    )
-  )
+  useSetBreadcrumbs([
+    ...CD_BASE_CRUMBS,
+    {
+      label: 'services',
+      url: `/${CD_REL_PATH}/${SERVICES_REL_PATH}`,
+    },
+  ])
 
   const context: ServicesContextT = useMemo(() => {
     const clusterId = params.get('clusterId')
@@ -134,28 +129,23 @@ export default function Services() {
   )
 
   useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <>
-          {!tab && (
-            <ToolbarSearchInput
-              placeholder="Search services"
-              value={searchString}
-              onChange={setSearchString}
-            />
-          )}
-          <ButtonGroup
-            size="small"
-            iconSize={ICON_FRAME_ICON_SIZE.small}
-            directory={directory}
-            toPath={(path) => `/${CD_REL_PATH}/${SERVICES_REL_PATH}/${path}`}
-            tab={tab}
-          />
-          <DeployService refetch={refetch} />
-        </>
-      ),
-      [refetch, tab, searchString, setSearchString]
-    )
+    <>
+      {!tab && (
+        <ToolbarSearchInput
+          placeholder="Search services"
+          value={searchString}
+          onChange={setSearchString}
+        />
+      )}
+      <ButtonGroup
+        size="small"
+        iconSize={ICON_FRAME_ICON_SIZE.small}
+        directory={directory}
+        toPath={(path) => `/${CD_REL_PATH}/${SERVICES_REL_PATH}/${path}`}
+        tab={tab}
+      />
+      <DeployService refetch={refetch} />
+    </>
   )
 
   return <Outlet context={context} />

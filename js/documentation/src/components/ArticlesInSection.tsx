@@ -1,10 +1,4 @@
-import {
-  type ReactNode,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 
 import { DocumentIcon } from '@pluralsh/design-system'
 import { useRouter } from 'next/router'
@@ -93,18 +87,15 @@ function ArticlesInSection({
   const pathname = getBarePathFromPath(useRouter().asPath)
   const navData = useNavMenu()
 
-  const articles = useMemo(
-    () =>
-      findArticlesIn(pathname, navData)?.filter(
-        (article) => article.href !== pathname
-      ),
-    [navData, pathname]
+  const articles = findArticlesIn(pathname, navData)?.filter(
+    (article) => article.href !== pathname
   )
 
   const listRef = useRef<HTMLUListElement>(null)
   const [expanded, setExpanded] = useState(false)
   const [clip, setClip] = useState<{ height: number; firstHidden: number }>()
 
+  // Depend on the source data and path because filtering creates a new array on each render.
   useLayoutEffect(() => {
     const list = listRef.current
 
@@ -131,7 +122,7 @@ function ArticlesInSection({
     observer.observe(list)
 
     return () => observer.disconnect()
-  }, [articles])
+  }, [navData, pathname])
 
   if (!articles || articles.length <= 0) {
     return null

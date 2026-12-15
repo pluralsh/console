@@ -7,7 +7,7 @@ import {
   Modal,
   PlusIcon,
 } from '@pluralsh/design-system'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTheme } from 'styled-components'
 
 import {
@@ -54,22 +54,19 @@ export function CreateScmWebhookModal({
   const newWebHook = data?.createScmWebhookPointer
   const { hmac, owner, type } = formState
   const allowSubmit = hmac && owner && type
-  const onSubmit = useCallback(
-    (e) => {
-      e.preventDefault()
+  const onSubmit = (e) => {
+    e.preventDefault()
 
-      if (allowSubmit) {
-        const attributes: ScmWebhookAttributes = {
-          hmac,
-          owner,
-          type,
-        }
-
-        mutation({ variables: { attributes } })
+    if (allowSubmit) {
+      const attributes: ScmWebhookAttributes = {
+        hmac,
+        owner,
+        type,
       }
-    },
-    [hmac, owner, type, allowSubmit, mutation]
-  )
+
+      mutation({ variables: { attributes } })
+    }
+  }
 
   return (
     <Modal

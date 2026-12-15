@@ -50,7 +50,7 @@ import {
   WorkbenchMonitorDetailsFragment,
 } from 'generated/graphql'
 import { isEmpty, isNil, times, upperFirst } from 'lodash'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -106,25 +106,22 @@ const RECENT_JOBS_COUNT = 6
 
 function useThresholdLayer(value: number) {
   const { colors } = useTheme()
-  return useCallback(
-    ({
-      yScale,
-      innerWidth,
-    }: {
-      yScale: (v: number) => number
-      innerWidth: number
-    }) => (
-      <text
-        x={innerWidth}
-        y={yScale(value)}
-        dy="-0.5em"
-        textAnchor="end"
-        css={{ fill: colors['border-danger'], fontSize: '0.75rem' }}
-      >
-        Threshold {value}
-      </text>
-    ),
-    [colors, value]
+  return ({
+    yScale,
+    innerWidth,
+  }: {
+    yScale: (v: number) => number
+    innerWidth: number
+  }) => (
+    <text
+      x={innerWidth}
+      y={yScale(value)}
+      dy="-0.5em"
+      textAnchor="end"
+      css={{ fill: colors['border-danger'], fontSize: '0.75rem' }}
+    >
+      Threshold {value}
+    </text>
   )
 }
 
@@ -201,10 +198,7 @@ function MonitorDetailView({
   const [fullscreen, setFullscreen] = useState(false)
   const fullscreenTriggerRef = useRef<HTMLDivElement>(null)
   const containerRef = useDefinitionPanelContainer()
-  const definitionYaml = useMemo(
-    () => monitorDefinitionYaml(monitor),
-    [monitor]
-  )
+  const definitionYaml = monitorDefinitionYaml(monitor)
   const jobsQuery = useMonitorJobs(workbenchId, monitor.id)
   const investigatingJob = jobsQuery.jobs.find((job) =>
     INVESTIGATING_JOB_STATUSES.has(job.status)
@@ -762,7 +756,7 @@ function useMonitorJobs(workbenchId: string | undefined, monitorId: string) {
     if (delta === Delta.Create) refetch()
   })
   const data = result.data ?? result.previousData
-  const jobs = useMemo(() => mapExistingNodes(data?.workbench?.runs), [data])
+  const jobs = mapExistingNodes(data?.workbench?.runs)
 
   return { ...result, data, jobs }
 }

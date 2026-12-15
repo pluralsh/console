@@ -8,7 +8,7 @@ import {
 } from '@pluralsh/design-system'
 
 import { useProjectsTinyQuery } from 'generated/graphql'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import styled from 'styled-components'
 import { mapExistingNodes } from '../../utils/graphql'
 import { useSelectedProjectContext } from '../contexts/ProjectsContext'
@@ -25,10 +25,7 @@ export function HeaderProjectSelect() {
     fetchPolicy: 'cache-and-network',
   })
 
-  const projects = useMemo(
-    () => mapExistingNodes(data?.projects),
-    [data?.projects]
-  )
+  const projects = mapExistingNodes(data?.projects)
   const selected = projects.find(({ id }) => id === projectId)
   const normalizedQuery = query.trim().toLocaleLowerCase()
   const filteredProjects = normalizedQuery

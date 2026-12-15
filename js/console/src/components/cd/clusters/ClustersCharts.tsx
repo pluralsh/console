@@ -16,7 +16,7 @@ import {
   useClusterHealthScoresQuery,
   useUpgradeStatisticsQuery,
 } from 'generated/graphql'
-import { useMemo } from 'react'
+
 import styled, { useTheme } from 'styled-components'
 import { mapExistingNodes } from 'utils/graphql'
 
@@ -81,10 +81,7 @@ function ClusterChartsContent() {
     pollInterval: AGGREGATE_POLL_INTERVAL,
   })
 
-  const clusters = useMemo(
-    () => mapExistingNodes(healthScoresData?.clusters),
-    [healthScoresData?.clusters]
-  )
+  const clusters = mapExistingNodes(healthScoresData?.clusters)
 
   return (
     <WrapperSC>

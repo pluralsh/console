@@ -7,7 +7,7 @@ import {
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
 import { useTheme } from 'styled-components'
-import { useMemo } from 'react'
+
 import isEmpty from 'lodash/isEmpty'
 import { useNavigate } from 'react-router-dom'
 
@@ -58,10 +58,7 @@ export default function Clusters() {
 
   const clusters = data?.clusters
 
-  const headerActions = useMemo(
-    () => <ConfigureClusterBackups refetch={refetch} />,
-    [refetch]
-  )
+  const headerActions = <ConfigureClusterBackups refetch={refetch} />
 
   useSetPageHeaderContent(headerActions)
   useSetBreadcrumbs(BACKUPS_CLUSTERS_BASE_CRUMBS)

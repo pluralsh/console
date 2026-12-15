@@ -1,6 +1,6 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
 import { createColumnHelper } from '@tanstack/react-table'
-import { useMemo } from 'react'
+
 import { KubernetesClusterFragment } from '../../../generated/graphql'
 import { Maybe } from 'generated/graphql-plural'
 import {
@@ -72,19 +72,16 @@ export function useReplicaSetsColumns(): Array<object> {
   const { colAction, colName, colNamespace, colLabels, colCreationTimestamp } =
     useDefaultColumns(columnHelper)
 
-  return useMemo(
-    () => [
-      colName,
-      colNamespace,
-      colImages,
-      colPods,
-      colStatus,
-      colLabels,
-      colCreationTimestamp,
-      colAction,
-    ],
-    [colName, colNamespace, colLabels, colCreationTimestamp, colAction]
-  )
+  return [
+    colName,
+    colNamespace,
+    colImages,
+    colPods,
+    colStatus,
+    colLabels,
+    colCreationTimestamp,
+    colAction,
+  ]
 }
 
 export default function ReplicaSets() {
@@ -92,7 +89,7 @@ export default function ReplicaSets() {
   const { hasNamespaceFilterActive } = useDataSelect()
   const columns = useReplicaSetsColumns()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   return (
     <ResourceList<ReplicasetReplicaSetList, ReplicasetReplicaSet>

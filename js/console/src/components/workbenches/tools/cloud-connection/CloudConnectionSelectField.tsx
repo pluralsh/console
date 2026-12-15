@@ -12,7 +12,7 @@ import {
   WorkbenchToolType,
 } from 'generated/graphql'
 import { isEmpty } from 'lodash'
-import { useEffect, useEffectEvent, useMemo } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   CLOUD_CONNECTION_SELECTED_QUERY_PARAM,
@@ -38,10 +38,7 @@ export function CloudConnectionSelectField({
     fetchPolicy: 'cache-and-network',
   })
 
-  const connections = useMemo(
-    () => mapExistingNodes(data?.cloudConnections),
-    [data]
-  )
+  const connections = mapExistingNodes(data?.cloudConnections)
 
   // auto-select the newly-created connection when returning from the sub-wizard
   const consumedSelectedParam = useEffectEvent((selectedParam: string) => {

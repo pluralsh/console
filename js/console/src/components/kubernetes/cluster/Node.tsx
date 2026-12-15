@@ -37,7 +37,7 @@ import { Kind } from '../common/types'
 import { GqlError } from 'components/utils/Alert.tsx'
 import { MetadataSidecar, ResourceReadyChip } from '../common/utils'
 import { usePodsColumns } from '../workloads/Pods'
-import { useEventsColumns } from './Events'
+import { eventColumns } from './Events'
 import { getBreadcrumbs } from './Nodes'
 import {
   getNodeOptions,
@@ -83,18 +83,13 @@ export default function Node() {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(clusterId, Kind.Namespace, name),
-        },
-      ],
-      [cluster, clusterId, name]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(clusterId, Kind.Namespace, name),
+    },
+  ])
 
   if (!node)
     return error ? (
@@ -392,12 +387,11 @@ export function NodePods() {
 
 export function NodeEvents() {
   const { name } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getNodeEventsInfiniteOptions}
       pathParams={{ name }}
       itemsKey="events"

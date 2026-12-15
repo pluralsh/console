@@ -154,10 +154,7 @@ export function ComponentsTreeView({
     )
   }, [setComponents, data?.serviceDeployment?.components])
 
-  const { nodes: baseNodes, edges: baseEdges } = useMemo(
-    () => getNodesAndEdges(components),
-    [components]
-  )
+  const { nodes: baseNodes, edges: baseEdges } = getNodesAndEdges(components)
 
   if (error) return <GqlError error={error} />
   if (!data && loading)

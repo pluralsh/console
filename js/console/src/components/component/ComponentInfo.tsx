@@ -1,4 +1,4 @@
-import { useMemo, type JSX } from 'react'
+import { type JSX } from 'react'
 import { useOutletContext } from 'react-router-dom'
 
 import { useTheme } from 'styled-components'
@@ -64,7 +64,7 @@ export function ComponentInfo() {
   const { componentDetails, component, loading } =
     useOutletContext<ComponentDetailsContext>()
   const componentKind = component?.kind?.toLowerCase() ?? ''
-  const info = useMemo(() => getInfo(componentKind), [componentKind])
+  const info = getInfo(componentKind)
 
   return (
     <Flex

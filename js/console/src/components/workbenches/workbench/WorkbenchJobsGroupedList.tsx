@@ -32,15 +32,7 @@ import {
 } from 'generated/graphql'
 import { WorkbenchJobsForStatusDocument } from 'generated/graphql-documents'
 import { includes, startCase } from 'lodash'
-import {
-  memo,
-  ReactElement,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { memo, ReactElement, useEffect, useMemo, useRef, useState } from 'react'
 import { getWorkbenchJobAbsPath } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
 import { formatDateTime } from 'utils/datetime'
@@ -158,21 +150,18 @@ export function WorkbenchJobsGroupedList({
   const jobsByStatus = useRef(
     new Map<WorkbenchJobStatus, readonly WorkbenchJobTinyFragment[]>()
   )
-  const reportGroupJobs = useCallback(
-    (
-      status: WorkbenchJobStatus,
-      groupJobs: readonly WorkbenchJobTinyFragment[] | null
-    ) => {
-      if (groupJobs) jobsByStatus.current.set(status, groupJobs)
-      else jobsByStatus.current.delete(status)
-      if (!onLoadedJobs) return
+  const reportGroupJobs = (
+    status: WorkbenchJobStatus,
+    groupJobs: readonly WorkbenchJobTinyFragment[] | null
+  ) => {
+    if (groupJobs) jobsByStatus.current.set(status, groupJobs)
+    else jobsByStatus.current.delete(status)
+    if (!onLoadedJobs) return
 
-      const loaded: WorkbenchJobTinyFragment[] = []
-      for (const rows of jobsByStatus.current.values()) loaded.push(...rows)
-      onLoadedJobs(loaded)
-    },
-    [onLoadedJobs]
-  )
+    const loaded: WorkbenchJobTinyFragment[] = []
+    for (const rows of jobsByStatus.current.values()) loaded.push(...rows)
+    onLoadedJobs(loaded)
+  }
   const groups = useMemo(() => {
     if (!countsData) return undefined
     const counts = toCounts(
@@ -302,7 +291,7 @@ function JobStatusGroup({
       },
       { id: workbenchId, status, ...filters }
     )
-  const jobs = useMemo(() => mapExistingNodes(data?.workbench?.runs), [data])
+  const jobs = mapExistingNodes(data?.workbench?.runs)
 
   useEffect(() => {
     onGroupJobs?.(status, jobs)

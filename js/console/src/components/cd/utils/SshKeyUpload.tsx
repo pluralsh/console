@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { FillLevel, FormField, Input } from '@pluralsh/design-system'
 import { FileDrop, FileDropFile } from 'components/utils/FileDrop'
 import { InlineLink } from 'components/utils/typography/InlineLink'
@@ -25,27 +25,24 @@ function SshKeyUpload({
   const [fileError, setFileError] = useState<Nullable<string>>()
   const [manual, setManual] = useState(false)
 
-  const readFile = useCallback<NonNullable<DropzoneOptions['onDrop']>>(
-    async (files) => {
-      if (isEmpty(files)) {
-        return
-      }
-      const file = files?.[0]
-      const content = await file?.text()
+  const readFile: NonNullable<DropzoneOptions['onDrop']> = async (files) => {
+    if (isEmpty(files)) {
+      return
+    }
+    const file = files?.[0]
+    const content = await file?.text()
 
-      if (!content) {
-        setFileError('File is empty')
-        setFileName(file.name)
-        setPrivateKey('')
-
-        return
-      }
-      setFileError(undefined)
-      setPrivateKey(content)
+    if (!content) {
+      setFileError('File is empty')
       setFileName(file.name)
-    },
-    [setPrivateKey]
-  )
+      setPrivateKey('')
+
+      return
+    }
+    setFileError(undefined)
+    setPrivateKey(content)
+    setFileName(file.name)
+  }
 
   return (
     <FormField

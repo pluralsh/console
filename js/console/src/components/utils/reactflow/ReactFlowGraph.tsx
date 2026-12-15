@@ -16,7 +16,7 @@ import {
   useReactFlow,
   type Node,
 } from '@xyflow/react'
-import { ReactNode, useCallback, useEffect, useState } from 'react'
+import { ReactNode, useEffect, useState } from 'react'
 import FocusLock from 'react-focus-lock'
 import styled, { useTheme } from 'styled-components'
 
@@ -132,14 +132,11 @@ export function ReactFlowGraph({
     setEdges(baseEdges)
   }, [baseNodes, baseEdges, setNodes, setEdges])
 
-  const defaultResetView = useCallback(
-    () => fitView({ duration: 500 }),
-    [fitView]
-  )
-  const toggleFullscreen = useCallback(() => {
+  const defaultResetView = () => fitView({ duration: 500 })
+  const toggleFullscreen = () => {
     setFullscreen(!fullscreen)
     runAfterBrowserLayout(defaultResetView)
-  }, [defaultResetView, fullscreen])
+  }
 
   useKeyDown('Escape', () => fullscreen && toggleFullscreen())
 

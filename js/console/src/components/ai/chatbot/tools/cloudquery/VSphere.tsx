@@ -1,5 +1,5 @@
 import { DatabaseIcon, VSphereLogoIcon } from '@pluralsh/design-system'
-import { ReactElement, useMemo } from 'react'
+import { ReactElement } from 'react'
 import { useTheme } from 'styled-components'
 import { ProviderObjectType } from '../CloudObjectsCard.tsx'
 import CloudObject from './CloudObject.tsx'
@@ -44,16 +44,12 @@ function VSphereObjects({
 }: VSphereObjectsProps): ReactElement | null {
   const theme = useTheme()
 
-  const objectList = useMemo(
-    () =>
-      objects.map((item: VSphereObject) => ({
-        type: label(type),
-        id: item.name ?? item.moref,
-        icon: icon(type),
-        object: item,
-      })),
-    [objects, type]
-  )
+  const objectList = objects.map((item: VSphereObject) => ({
+    type: label(type),
+    id: item.name ?? item.moref,
+    icon: icon(type),
+    object: item,
+  }))
 
   return objectList.length === 0 ? null : (
     <div

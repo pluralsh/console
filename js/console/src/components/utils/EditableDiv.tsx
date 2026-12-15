@@ -5,7 +5,6 @@ import {
   ComponentPropsWithRef,
   FormEvent,
   KeyboardEvent,
-  useCallback,
   useEffect,
   useEffectEvent,
   useRef,
@@ -79,71 +78,62 @@ export function EditableDiv({
     hydrate()
   }, [])
 
-  const onInput = useCallback(
-    (e: FormEvent<HTMLDivElement>) => {
-      const node = e.currentTarget
-      const content = serializeEditableDiv(node)
-      // sometimes clearing the input manually leaves a straggler newline
-      setValue(content === '\n' ? '' : content)
-      if (content === '\n' || content === '') node.innerHTML = ''
-    },
-    [setValue]
-  )
+  const onInput = (e: FormEvent<HTMLDivElement>) => {
+    const node = e.currentTarget
+    const content = serializeEditableDiv(node)
+    // sometimes clearing the input manually leaves a straggler newline
+    setValue(content === '\n' ? '' : content)
+    if (content === '\n' || content === '') node.innerHTML = ''
+  }
 
-  const onKeyDown = useCallback(
-    (e: KeyboardEvent<HTMLDivElement>) => {
-      onKeyDownProp?.(e)
-      if (e.defaultPrevented) return
-      // for handling enter key when onEnter callback is defined
-      // if any modifier key is pressed, just allow default behavior (which is adding a new line usually)
-      if (e.key === 'Enter' && onEnter) {
-        if (e.shiftKey || e.ctrlKey || e.altKey) return
-        e.preventDefault()
-        onEnter?.()
-        return
-      }
-      if (e.key === 'Backspace' && internalRef.current) {
-        const chip = chipBeforeCaret(internalRef.current)
-        if (chip) {
-          e.preventDefault()
-          deleteChip(chip)
-          // dispatch input so React state syncs
-          internalRef.current.dispatchEvent(
-            new InputEvent('input', { bubbles: true })
-          )
-        }
-      }
-    },
-    [onEnter, onKeyDownProp]
-  )
-
-  const onPaste = useCallback(
-    (e: ClipboardEvent<HTMLDivElement>) => {
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    onKeyDownProp?.(e)
+    if (e.defaultPrevented) return
+    // for handling enter key when onEnter callback is defined
+    // if any modifier key is pressed, just allow default behavior (which is adding a new line usually)
+    if (e.key === 'Enter' && onEnter) {
+      if (e.shiftKey || e.ctrlKey || e.altKey) return
       e.preventDefault()
-      const files = Array.from(e.clipboardData?.files ?? [])
-      if (onPasteFiles && files.length > 0) {
-        onPasteFiles(files)
-        return
+      onEnter?.()
+      return
+    }
+    if (e.key === 'Backspace' && internalRef.current) {
+      const chip = chipBeforeCaret(internalRef.current)
+      if (chip) {
+        e.preventDefault()
+        deleteChip(chip)
+        // dispatch input so React state syncs
+        internalRef.current.dispatchEvent(
+          new InputEvent('input', { bubbles: true })
+        )
       }
-      const text = e.clipboardData?.getData('text/plain') ?? ''
-      const selection = document.getSelection()
-      if (!selection?.rangeCount || !text) return
-      selection.deleteFromDocument()
-      insertPlrlText(selection.getRangeAt(0), text)
-      const node = internalRef.current
-      setValue(node ? serializeEditableDiv(node) : '')
-    },
-    [setValue, onPasteFiles]
-  )
+    }
+  }
 
-  const onCopy = useCallback((e: ClipboardEvent<HTMLDivElement>) => {
+  const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const files = Array.from(e.clipboardData?.files ?? [])
+    if (onPasteFiles && files.length > 0) {
+      onPasteFiles(files)
+      return
+    }
+    const text = e.clipboardData?.getData('text/plain') ?? ''
+    const selection = document.getSelection()
+    if (!selection?.rangeCount || !text) return
+    selection.deleteFromDocument()
+    insertPlrlText(selection.getRangeAt(0), text)
+    const node = internalRef.current
+    setValue(node ? serializeEditableDiv(node) : '')
+  }
+
+  const onCopy = (e: ClipboardEvent<HTMLDivElement>) => {
     const sel = document.getSelection()
     if (!sel?.rangeCount || sel.isCollapsed) return
     e.clipboardData?.setData('text/plain', serializeRange(sel.getRangeAt(0)))
     e.preventDefault()
-  }, [])
+  }
 
-  const onCut = useCallback((e: ClipboardEvent<HTMLDivElement>) => {
+  const onCut = (e: ClipboardEvent<HTMLDivElement>) => {
     const sel = document.getSelection()
     if (!sel?.rangeCount || sel.isCollapsed) return
     const range = sel.getRangeAt(0)
@@ -153,7 +143,7 @@ export function EditableDiv({
     internalRef.current?.dispatchEvent(
       new InputEvent('input', { bubbles: true })
     )
-  }, [])
+  }
 
   // allows us to apply styles to highlighted chips
   useEffect(() => {

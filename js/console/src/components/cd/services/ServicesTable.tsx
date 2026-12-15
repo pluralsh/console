@@ -62,10 +62,7 @@ export default function ServicesTable() {
   })
   useServiceDeltas({ clusterId, refetchOnCreate: refetch })
 
-  const statusCounts = useMemo(
-    () => getServiceStatuses((aggData || aggPrev)?.serviceStatuses),
-    [aggData, aggPrev]
-  )
+  const statusCounts = getServiceStatuses((aggData || aggPrev)?.serviceStatuses)
 
   useEffect(() => {
     setRefetch?.(() => refetch)

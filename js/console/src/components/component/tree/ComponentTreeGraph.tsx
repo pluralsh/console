@@ -1,5 +1,3 @@
-import { useMemo } from 'react'
-
 import { pipelineElkOptions } from 'components/cd/pipelines/PipelineGraph'
 import {
   ComponentTreeFragment,
@@ -20,9 +18,9 @@ export function ComponentTreeGraph({
   tree: ComponentTreeFragment
   component: ServiceDeploymentComponentFragment
 }) {
-  const { nodes: baseNodes, edges: baseEdges } = useMemo(
-    () => getTreeNodesAndEdges(tree, component.kind.toLowerCase()),
-    [component, tree]
+  const { nodes: baseNodes, edges: baseEdges } = getTreeNodesAndEdges(
+    tree,
+    component.kind.toLowerCase()
   )
 
   return (

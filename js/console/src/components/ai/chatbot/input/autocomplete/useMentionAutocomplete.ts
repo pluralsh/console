@@ -147,7 +147,7 @@ export function useMentionAutocomplete({
 
   // After the editor's input event, decide whether to open a new mention
   // or update the existing one.
-  const onInput = useCallback(() => {
+  const onInput = () => {
     if (!enabled) return
     const sel = document.getSelection()
     if (!sel?.rangeCount || !sel.isCollapsed) return
@@ -178,7 +178,7 @@ export function useMentionAutocomplete({
     setQuery('')
     setHighlightedIndex(0)
     setAnchorRect(computeAnchorRect())
-  }, [enabled, containerRef, updateFromCaret, computeAnchorRect])
+  }
 
   // Track caret movements (arrow keys, clicks) that aren't input events.
   useEffect(() => {
@@ -188,78 +188,66 @@ export function useMentionAutocomplete({
     return () => document.removeEventListener('selectionchange', handler)
   }, [enabled, trigger, updateFromCaret])
 
-  const commit = useCallback(
-    ({ kind, ...attrs }: ChipAttrs) => {
-      const pos = triggerPosRef.current
-      const container = containerRef.current
-      if (!pos || !container) {
-        close()
-        return
-      }
-      const sel = document.getSelection()
-      if (!sel?.rangeCount) {
-        close()
-        return
-      }
-      const replaceRange = document.createRange()
-      try {
-        replaceRange.setStart(pos.textNode, pos.offset)
-        replaceRange.setEnd(
-          sel.getRangeAt(0).endContainer,
-          sel.getRangeAt(0).endOffset
-        )
-      } catch {
-        close()
-        return
-      }
-      insertChipAtRange(
-        container,
-        buildChipFromAttrs(kind, attrs),
-        replaceRange
-      )
-      // notify the editor so React state syncs
-      container.dispatchEvent(new InputEvent('input', { bubbles: true }))
+  const commit = ({ kind, ...attrs }: ChipAttrs) => {
+    const pos = triggerPosRef.current
+    const container = containerRef.current
+    if (!pos || !container) {
       close()
-    },
-    [close, containerRef]
-  )
+      return
+    }
+    const sel = document.getSelection()
+    if (!sel?.rangeCount) {
+      close()
+      return
+    }
+    const replaceRange = document.createRange()
+    try {
+      replaceRange.setStart(pos.textNode, pos.offset)
+      replaceRange.setEnd(
+        sel.getRangeAt(0).endContainer,
+        sel.getRangeAt(0).endOffset
+      )
+    } catch {
+      close()
+      return
+    }
+    insertChipAtRange(container, buildChipFromAttrs(kind, attrs), replaceRange)
+    // notify the editor so React state syncs
+    container.dispatchEvent(new InputEvent('input', { bubbles: true }))
+    close()
+  }
 
-  const onKeyDown = useCallback(
-    (e: KeyboardEvent<HTMLElement>): boolean => {
-      if (!trigger) return false
-      switch (e.key) {
-        case 'ArrowDown':
-          e.preventDefault()
-          setHighlightedIndex((i) =>
-            items.length ? (i + 1) % items.length : 0
-          )
-          return true
-        case 'ArrowUp':
-          e.preventDefault()
-          setHighlightedIndex((i) =>
-            items.length ? (i - 1 + items.length) % items.length : 0
-          )
-          return true
-        case 'Enter':
-        case 'Tab': {
-          const pick = items[highlightedIndex]
-          if (!pick) {
-            close()
-            return false
-          }
-          e.preventDefault()
-          commit(pick)
-          return true
-        }
-        case 'Escape':
-          e.preventDefault()
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>): boolean => {
+    if (!trigger) return false
+    switch (e.key) {
+      case 'ArrowDown':
+        e.preventDefault()
+        setHighlightedIndex((i) => (items.length ? (i + 1) % items.length : 0))
+        return true
+      case 'ArrowUp':
+        e.preventDefault()
+        setHighlightedIndex((i) =>
+          items.length ? (i - 1 + items.length) % items.length : 0
+        )
+        return true
+      case 'Enter':
+      case 'Tab': {
+        const pick = items[highlightedIndex]
+        if (!pick) {
           close()
-          return true
+          return false
+        }
+        e.preventDefault()
+        commit(pick)
+        return true
       }
-      return false
-    },
-    [trigger, items, highlightedIndex, commit, close]
-  )
+      case 'Escape':
+        e.preventDefault()
+        close()
+        return true
+    }
+    return false
+  }
 
   const state: MentionAutocompleteState = {
     isOpen: !!trigger,

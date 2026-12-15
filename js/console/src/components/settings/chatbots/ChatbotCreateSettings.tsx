@@ -6,7 +6,7 @@ import {
 import { PageToolbarPortal } from 'components/layout/PageToolbar'
 import { useWebhookSetupGuidePanel } from 'components/workbenches/workbench/webhooks/WebhookSetupGuidePanel'
 import { ChatProviderConnectionType } from 'generated/graphql'
-import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import {
   CHATBOTS_SETTINGS_ABS_PATH,
   CHATBOTS_SETTINGS_CREATE_ABS_PATH,
@@ -25,7 +25,7 @@ export function ChatbotCreateSettings() {
   const { isOpen, openSetupGuidePanel, closeSetupGuidePanel } =
     useWebhookSetupGuidePanel()
   const [type, setType] = useState(ChatProviderConnectionType.Slack)
-  const setupGuide = useMemo(() => chatbotSetupGuide(type), [type])
+  const setupGuide = chatbotSetupGuide(type)
 
   useSetBreadcrumbs(CHATBOTS_SETTINGS_CREATE_BREADCRUMBS)
 

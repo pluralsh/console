@@ -1,6 +1,6 @@
 import { Button, FormField, Modal } from '@pluralsh/design-system'
 import isEqual from 'lodash/isEqual'
-import { ComponentProps, useMemo } from 'react'
+import { ComponentProps } from 'react'
 import { useTheme } from 'styled-components'
 import {
   GlobalServiceFragment,
@@ -29,14 +29,10 @@ function TagsModalInner({
   globalService: Nullable<GlobalServiceFragment>
 }) {
   const theme = useTheme()
-  const initialTags: Record<string, string> = useMemo(
-    () =>
-      Object.fromEntries(
-        globalService?.tags
-          ?.map((tag) => [tag?.name, tag?.value || ''])
-          .filter((t) => !!t[0]) || []
-      ),
-    [globalService?.tags]
+  const initialTags: Record<string, string> = Object.fromEntries(
+    globalService?.tags
+      ?.map((tag) => [tag?.name, tag?.value || ''])
+      .filter((t) => !!t[0]) || []
   )
 
   const {

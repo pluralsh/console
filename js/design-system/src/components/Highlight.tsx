@@ -2,7 +2,6 @@ import {
   type ComponentPropsWithoutRef,
   type RefObject,
   useLayoutEffect,
-  useMemo,
   useRef,
 } from 'react'
 import hljs from '../hljs'
@@ -50,7 +49,7 @@ function Highlight({
     throw new Error('Highlight component expects a string as its children')
   const codeRef = useRef<HTMLPreElement | null>(null)
 
-  const lines = useMemo(() => children.split(/\r?\n/), [children])
+  const lines = children.split(/\r?\n/)
 
   useLayoutEffect(() => {
     if (language && hljs.getLanguage(language) && codeRef.current) {

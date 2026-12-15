@@ -31,7 +31,7 @@ import {
   PersonaConfigurationFragment,
   useFlowsQuery,
 } from 'generated/graphql'
-import { ReactNode, createContext, use, useMemo, useState } from 'react'
+import { ReactNode, createContext, use, useState } from 'react'
 import {
   Link,
   Outlet,
@@ -128,12 +128,10 @@ function FlowCrumbSelect({ flowName, tab }: { flowName: string; tab: string }) {
     variables: { first: 100 },
     fetchPolicy: 'cache-first',
   })
-  const flows = useMemo(() => {
-    const options = mapExistingNodes(data?.flows)
-    return options.some(({ name }) => name === flowName)
-      ? options
-      : [{ name: flowName, icon: null }, ...options]
-  }, [data?.flows, flowName])
+  const options = mapExistingNodes(data?.flows)
+  const flows = options.some(({ name }) => name === flowName)
+    ? options
+    : [{ name: flowName, icon: null }, ...options]
 
   return (
     <CrumbSelect
@@ -180,28 +178,22 @@ export function Flow() {
   const flow = flowData?.flow
 
   const [headerContent, setHeaderContent] = useState<ReactNode | null>(null)
-  const headerCtx = useMemo(() => ({ setHeaderContent }), [setHeaderContent])
-  const sidePanelCtx = useMemo(
-    () => ({ setSidePanelContent }),
-    [setSidePanelContent]
-  )
-  const outletCtx: FlowOutletContext = useMemo(() => ({ flow }), [flow])
+  const headerCtx = {
+    setHeaderContent,
+  }
+  const sidePanelCtx = {
+    setSidePanelContent,
+  }
+  const outletCtx: FlowOutletContext = {
+    flow,
+  }
   const flowPath = `${FLOWS_ABS_PATH}/${flowIdOrName}`
-  const tabs = useMemo(
-    () =>
-      getDirectory(personaConfiguration).map((entry) => ({
-        ...entry,
-        path: `${flowPath}/${entry.path}`,
-      })),
-    [personaConfiguration, flowPath]
-  )
+  const tabs = getDirectory(personaConfiguration).map((entry) => ({
+    ...entry,
+    path: `${flowPath}/${entry.path}`,
+  }))
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => getFlowBreadcrumbs(flow?.name || '', tab, true),
-      [flow?.name, tab]
-    )
-  )
+  useSetBreadcrumbs(getFlowBreadcrumbs(flow?.name || '', tab, true))
 
   if (error) return <GqlError error={error} />
   if (!flowData && loading) return <LoadingIndicator />

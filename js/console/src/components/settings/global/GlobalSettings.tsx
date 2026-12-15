@@ -5,8 +5,6 @@ import {
   useDeploymentSettingsQuery,
 } from 'generated/graphql'
 
-import { useMemo } from 'react'
-
 import { GLOBAL_SETTINGS_ABS_PATH } from 'routes/settingsRoutesConst'
 
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
@@ -48,26 +46,18 @@ export function GlobalSettings() {
   const { pathname } = useLocation()
   const { data, refetch } = useDeploymentSettingsQuery({})
 
-  const outletContext = useMemo(
-    () => ({
-      refetch,
-      ...data,
-      logsEnabled: !!data?.deploymentSettings?.lokiConnection,
-      metricsEnabled: !!data?.deploymentSettings?.prometheusConnection,
-    }),
-    [data, refetch]
-  )
+  const outletContext = {
+    refetch,
+    ...data,
+    logsEnabled: !!data?.deploymentSettings?.lokiConnection,
+    metricsEnabled: !!data?.deploymentSettings?.prometheusConnection,
+  }
 
   const currentTab = directory.find((tab) =>
     pathname?.startsWith(`${GLOBAL_SETTINGS_ABS_PATH}/${tab.path}`)
   )
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => getGlobalSettingsBreadcrumbs(currentTab?.path ?? ''),
-      [currentTab]
-    )
-  )
+  useSetBreadcrumbs(getGlobalSettingsBreadcrumbs(currentTab?.path ?? ''))
 
   return (
     <>

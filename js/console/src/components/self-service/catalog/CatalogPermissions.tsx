@@ -9,7 +9,7 @@ import {
   UpsertCatalogMutationVariables,
 } from 'generated/graphql'
 import { uniqWith, isEqual } from 'lodash'
-import { useState, useMemo, useCallback, FormEvent } from 'react'
+import { useState, FormEvent } from 'react'
 import { useTheme } from 'styled-components'
 import { isNonNullable } from 'utils/isNonNullable'
 import { Permissions } from 'components/cd/utils/PermissionsModal.tsx'
@@ -68,18 +68,9 @@ export function CatalogPermissionsModal({
     onClose()
   }
 
-  const uniqueCreateBindings = useMemo(
-    () => uniqWith(createBindings, isEqual),
-    [createBindings]
-  )
-  const uniqueReadBindings = useMemo(
-    () => uniqWith(readBindings, isEqual),
-    [readBindings]
-  )
-  const uniqueWriteBindings = useMemo(
-    () => uniqWith(writeBindings, isEqual),
-    [writeBindings]
-  )
+  const uniqueCreateBindings = uniqWith(createBindings, isEqual)
+  const uniqueReadBindings = uniqWith(readBindings, isEqual)
+  const uniqueWriteBindings = uniqWith(writeBindings, isEqual)
 
   const [mutation, { loading, error }] = useUpsertCatalogMutation({
     onCompleted: () => {
@@ -89,40 +80,30 @@ export function CatalogPermissionsModal({
   })
   const allowSubmit = readBindings && writeBindings
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
 
-      if (!allowSubmit) return
+    if (!allowSubmit) return
 
-      mutation({
-        variables: {
-          attributes: {
-            name: catalog.name,
-            author: catalog.author ?? '',
-            category: catalog.category,
-            createBindings: createBindings
-              ?.filter(isNonNullable)
-              .map(bindingToBindingAttributes),
-            readBindings: readBindings
-              ?.filter(isNonNullable)
-              .map(bindingToBindingAttributes),
-            writeBindings: writeBindings
-              ?.filter(isNonNullable)
-              .map(bindingToBindingAttributes),
-          },
-        } satisfies UpsertCatalogMutationVariables,
-      })
-    },
-    [
-      allowSubmit,
-      mutation,
-      catalog,
-      createBindings,
-      readBindings,
-      writeBindings,
-    ]
-  )
+    mutation({
+      variables: {
+        attributes: {
+          name: catalog.name,
+          author: catalog.author ?? '',
+          category: catalog.category,
+          createBindings: createBindings
+            ?.filter(isNonNullable)
+            .map(bindingToBindingAttributes),
+          readBindings: readBindings
+            ?.filter(isNonNullable)
+            .map(bindingToBindingAttributes),
+          writeBindings: writeBindings
+            ?.filter(isNonNullable)
+            .map(bindingToBindingAttributes),
+        },
+      } satisfies UpsertCatalogMutationVariables,
+    })
+  }
 
   return (
     <Modal

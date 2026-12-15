@@ -2,7 +2,7 @@ import { PageColumnSC } from 'components/layout/PageLayout'
 import { PageToolbar } from 'components/layout/PageToolbar'
 import { ResponsivePageFullWidth } from 'components/utils/layout/ResponsivePageFullWidth'
 import { Outlet, useMatch, useParams } from 'react-router-dom'
-import { ReactNode, Suspense, useMemo, useState } from 'react'
+import { ReactNode, Suspense, useState } from 'react'
 
 import {
   CLUSTER_ABS_PATH,
@@ -22,32 +22,23 @@ export default function Cluster() {
   const [headerContent, setHeaderContent] = useState<ReactNode>()
   const [scrollable, setScrollable] = useState(false)
 
-  const pageScrollableContext = useMemo(
-    () => ({
-      setScrollable,
-    }),
-    []
-  )
-  const pageHeaderContext = useMemo(
-    () => ({
-      setHeaderContent,
-    }),
-    []
-  )
+  const pageScrollableContext = {
+    setScrollable,
+  }
+  const pageHeaderContext = {
+    setHeaderContent,
+  }
 
-  const tabs = useMemo(
-    () => [
-      {
-        path: `${getBackupsClusterAbsPath(clusterId)}/${CLUSTER_BACKUPS_REL_PATH}`,
-        label: 'Backups',
-      },
-      {
-        path: `${getBackupsClusterAbsPath(clusterId)}/${CLUSTER_RESTORES_REL_PATH}`,
-        label: 'Restores',
-      },
-    ],
-    [clusterId]
-  )
+  const tabs = [
+    {
+      path: `${getBackupsClusterAbsPath(clusterId)}/${CLUSTER_BACKUPS_REL_PATH}`,
+      label: 'Backups',
+    },
+    {
+      path: `${getBackupsClusterAbsPath(clusterId)}/${CLUSTER_RESTORES_REL_PATH}`,
+      label: 'Restores',
+    },
+  ]
 
   const pathMatch = useMatch(`${CLUSTER_ABS_PATH}/:tab/*`)
   const tab = pathMatch?.params?.tab || ''

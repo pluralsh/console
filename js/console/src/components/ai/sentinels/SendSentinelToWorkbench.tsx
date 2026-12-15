@@ -6,7 +6,7 @@ import {
   SentinelRunJobStatus,
   SentinelRunStatus,
 } from 'generated/graphql'
-import { useMemo } from 'react'
+
 import {
   buildSentinelRunJobWorkbenchPrompt,
   buildSentinelRunWorkbenchPrompt,
@@ -16,10 +16,7 @@ export function SendSentinelRunJobToWorkbenchButton({
   job,
   ...props
 }: { job: Nullable<SentinelRunJobFragment> } & ButtonProps) {
-  const prompt = useMemo(
-    () => (job ? buildSentinelRunJobWorkbenchPrompt(job) : ''),
-    [job]
-  )
+  const prompt = job ? buildSentinelRunJobWorkbenchPrompt(job) : ''
 
   if (!job || (job.status !== SentinelRunJobStatus.Failed && !job.error))
     return null
@@ -38,10 +35,7 @@ export function SendSentinelRunToWorkbenchButton({
   run,
   ...props
 }: { run: Nullable<SentinelRunFragment> } & ButtonProps) {
-  const prompt = useMemo(
-    () => (run ? buildSentinelRunWorkbenchPrompt(run) : ''),
-    [run]
-  )
+  const prompt = run ? buildSentinelRunWorkbenchPrompt(run) : ''
 
   if (run?.status !== SentinelRunStatus.Failed) return null
 

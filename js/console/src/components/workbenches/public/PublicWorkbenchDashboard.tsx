@@ -12,7 +12,7 @@ import {
   usePublicWorkbenchDashboardQuery,
 } from 'generated/graphql'
 import { authlessClient } from 'helpers/client'
-import { useMemo } from 'react'
+
 import { useParams } from 'react-router-dom'
 import styled, { useTheme } from 'styled-components'
 import { isNonNullable } from 'utils/isNonNullable'
@@ -64,10 +64,7 @@ function PublicDashboardView({
   >
 }) {
   const theme = useTheme()
-  const graphs = useMemo(
-    () => dashboard.graphs?.filter(isNonNullable) ?? [],
-    [dashboard.graphs]
-  )
+  const graphs = dashboard.graphs?.filter(isNonNullable) ?? []
   const {
     range,
     now,
@@ -76,13 +73,10 @@ function PublicDashboardView({
     setRange,
     selectWindow: onRangeSelect,
   } = useTimeRange(DEFAULT_TIME_RANGE)
-  const timeRange = useMemo<DashboardTimeRangeAttributes>(
-    () => ({
-      start: timeWindow.start.toISOString(),
-      end: timeWindow.end.toISOString(),
-    }),
-    [timeWindow]
-  )
+  const timeRange: DashboardTimeRangeAttributes = {
+    start: timeWindow.start.toISOString(),
+    end: timeWindow.end.toISOString(),
+  }
 
   return (
     <PageSC>

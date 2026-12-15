@@ -19,7 +19,7 @@ import {
   OpenDevboxStreamDocument,
   WriteDevboxFileDocument,
 } from 'generated/graphql-documents'
-import { useMemo } from 'react'
+
 import { isNonNullable } from 'utils/isNonNullable'
 
 export type DevboxStreamKind = 'terminal' | 'vnc' | 'preview'
@@ -113,10 +113,7 @@ export function useDevboxWorkspaceApi(
   instanceId: Nullable<string>
 ): DevboxWorkspaceApi {
   const client = useApolloClient()
-  return useMemo(
-    () => (instanceId ? createWorkspaceApi(client, instanceId) : {}),
-    [client, instanceId]
-  )
+  return instanceId ? createWorkspaceApi(client, instanceId) : {}
 }
 
 export function createWorkspaceApi(

@@ -72,7 +72,7 @@ export default function CloudObjectsCard({
     }
   }, [provider, query])
 
-  const { objects, isValid } = useMemo(() => parseObjects(content), [content])
+  const { objects, isValid } = parseObjects(content)
 
   if (!provider || !objectType || !isValid) {
     return null

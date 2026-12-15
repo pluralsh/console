@@ -35,7 +35,7 @@ import { BasicLink } from 'components/utils/typography/BasicLink'
 import { filesize } from 'filesize'
 
 import { ClusterBasicFragment, ClustersRowFragment } from 'generated/graphql'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import semver from 'semver'
 import styled, { useTheme } from 'styled-components'
@@ -321,14 +321,11 @@ function ColClusterSizeContent({
   cluster: Nullable<ClustersRowFragment>
 }) {
   const theme = useTheme()
-  const isEmpty = useMemo(() => {
-    return (
-      !cluster?.nodeCount &&
-      !cluster?.podCount &&
-      !cluster?.namespaceCount &&
-      !cluster?.availabilityZones
-    )
-  }, [cluster])
+  const isEmpty =
+    !cluster?.nodeCount &&
+    !cluster?.podCount &&
+    !cluster?.namespaceCount &&
+    !cluster?.availabilityZones
 
   return isEmpty ? (
     <>—</>

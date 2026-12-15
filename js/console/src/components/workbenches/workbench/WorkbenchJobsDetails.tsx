@@ -40,7 +40,7 @@ import {
   WorkbenchJobTinyFragment,
 } from 'generated/graphql'
 import { isEmpty } from 'lodash'
-import { useMemo } from 'react'
+
 import styled from 'styled-components'
 import { formatShortAge, fromNow } from 'utils/datetime'
 import { ensureURLValidity } from 'utils/url'
@@ -199,7 +199,7 @@ function WorkbenchJobDetailsPanel({
 }) {
   const data = useWorkbenchJobTabsData(jobId, { inDetailsView: true })
   const { job, isLoading } = data
-  const tabs = useMemo(() => getDetailsTabs(data), [data])
+  const tabs = getDetailsTabs(data)
   const [selectedTab, setSelectedTab] = useSelectedJobTab<DetailsTab>(
     tabs,
     'Pull requests'

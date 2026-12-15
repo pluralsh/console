@@ -4,7 +4,6 @@ import {
   toggleListValue,
 } from 'components/utils/display/DisplayPanel'
 import { SortDirection, WorkbenchSort } from 'generated/graphql'
-import { useCallback } from 'react'
 
 export const WORKBENCHES_VIEW_STORAGE_KEY = 'workbenches-view'
 export const WORKBENCHES_FAVORITES_STORAGE_KEY = 'workbenches-favorites'
@@ -55,10 +54,8 @@ export function useWorkbenchFavorites() {
     0,
     parseFavoriteIds
   )
-  const toggleFavorite = useCallback(
-    (id: string) => setFavoriteIds((ids) => toggleListValue(ids, id)),
-    [setFavoriteIds]
-  )
+  const toggleFavorite = (id: string) =>
+    setFavoriteIds((ids) => toggleListValue(ids, id))
 
   return { favoriteIds, toggleFavorite }
 }

@@ -17,7 +17,6 @@ import {
   type RefObject,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -300,14 +299,10 @@ export function ToolCallContent({
 }
 
 function AnsiOutput({ text }: { text: string }) {
-  const blocks = useMemo(
-    () =>
-      ansiToJson(escapeCarriageReturn(text), {
-        json: true,
-        remove_empty: true,
-      }),
-    [text]
-  )
+  const blocks = ansiToJson(escapeCarriageReturn(text), {
+    json: true,
+    remove_empty: true,
+  })
 
   return (
     <AnsiOutputSC>

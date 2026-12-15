@@ -10,7 +10,6 @@ import {
 import {
   Dispatch,
   SetStateAction,
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -78,7 +77,7 @@ export default function ShareSecretModal({
     },
   })
 
-  const onSubmit = useCallback(() => {
+  const onSubmit = () => {
     if (disabled) return
 
     mutation({
@@ -92,12 +91,12 @@ export default function ShareSecretModal({
         },
       },
     })
-  }, [bindings, disabled, mutation, name, secret])
+  }
 
-  const onRestart = useCallback(() => {
+  const onRestart = () => {
     reset()
     setCompleted(false)
-  }, [reset, setCompleted])
+  }
 
   return (
     <>

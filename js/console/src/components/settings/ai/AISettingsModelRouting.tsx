@@ -9,7 +9,7 @@ import {
   useUpdateDeploymentSettingsMutation,
 } from 'generated/graphql'
 import { isEqual } from 'lodash'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import styled from 'styled-components'
 import {
   initialModelRoutingState,
@@ -26,15 +26,12 @@ export function AISettingsModelRouting() {
   const ai = deploymentSettings.deploymentSettings?.ai
   const { defaultsByProvider: modelDefaultsByProvider } = useAiModels()
 
-  const initialRouting = useMemo(() => initialModelRoutingState(ai), [ai])
+  const initialRouting = initialModelRoutingState(ai)
 
   const [routing, setRouting] = useState<ModelRoutingState>(initialRouting)
-  const configuredProviders = useMemo(() => getConfiguredProviders(ai), [ai])
+  const configuredProviders = getConfiguredProviders(ai)
 
-  const hasChanges = useMemo(
-    () => !isEqual(routing, initialRouting),
-    [routing, initialRouting]
-  )
+  const hasChanges = !isEqual(routing, initialRouting)
 
   const [mutation, { loading, error }] = useUpdateDeploymentSettingsMutation({
     onCompleted: (data) => {

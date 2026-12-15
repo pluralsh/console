@@ -1,5 +1,5 @@
 import { createColumnHelper } from '@tanstack/react-table'
-import { ReactElement, useMemo } from 'react'
+import { ReactElement } from 'react'
 import {
   HorizontalpodautoscalerHorizontalPodAutoscaler,
   HorizontalpodautoscalerHorizontalPodAutoscalerList,
@@ -51,24 +51,14 @@ export function useHorizontalPodAutoscalersColumns(): Array<object> {
     useDefaultColumns(columnHelper)
   const { colMinReplicas, colMaxReplicas, colReference } = COLUMNS
 
-  return useMemo(
-    () => [
-      colName,
-      colMinReplicas,
-      colMaxReplicas,
-      colReference,
-      colCreationTimestamp,
-      colAction,
-    ],
-    [
-      colName,
-      colMinReplicas,
-      colMaxReplicas,
-      colReference,
-      colCreationTimestamp,
-      colAction,
-    ]
-  )
+  return [
+    colName,
+    colMinReplicas,
+    colMaxReplicas,
+    colReference,
+    colCreationTimestamp,
+    colAction,
+  ]
 }
 
 export default function HorizontalPodAutoscalers(): ReactElement<any> {

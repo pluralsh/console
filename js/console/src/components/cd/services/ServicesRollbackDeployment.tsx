@@ -12,14 +12,7 @@ import {
   useServiceDeploymentRevisionsQuery,
 } from 'generated/graphql'
 import styled, { useTheme } from 'styled-components'
-import {
-  FormEvent,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { FormEvent, useEffect, useRef, useState } from 'react'
 import { GqlError } from 'components/utils/Alert'
 import { ModalMountTransition } from 'components/utils/ModalMountTransition'
 import LoadingIndicator from 'components/utils/LoadingIndicator'
@@ -37,7 +30,7 @@ export function ServicesRollbackDeployment({
   refetch: (() => void) | undefined
 }) {
   const [isOpen, setIsOpen] = useState(false)
-  const closeModal = useCallback(() => setIsOpen(false), [])
+  const closeModal = () => setIsOpen(false)
 
   return (
     <div
@@ -109,15 +102,12 @@ export function ModalForm({
     })
 
   const disabled = !data || !serviceDeployment.id || !revisionId
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (!disabled && !mutationLoading) {
-        mutation()
-      }
-    },
-    [disabled, mutationLoading, mutation]
-  )
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!disabled && !mutationLoading) {
+      mutation()
+    }
+  }
 
   const inputRef = useRef<HTMLInputElement>(undefined)
 
@@ -125,38 +115,35 @@ export function ModalForm({
     inputRef.current?.focus?.()
   }, [])
 
-  const actions = useMemo(
-    () => (
-      <div
-        css={{
-          display: 'flex',
-          width: '100%',
-          flexDirection: 'row-reverse',
-          gap: theme.spacing.medium,
-          justifyContent: 'flex-start',
+  const actions = (
+    <div
+      css={{
+        display: 'flex',
+        width: '100%',
+        flexDirection: 'row-reverse',
+        gap: theme.spacing.medium,
+        justifyContent: 'flex-start',
+      }}
+    >
+      <Button
+        type="submit"
+        disabled={disabled}
+        loading={mutationLoading}
+        primary
+      >
+        Roll back
+      </Button>
+      <Button
+        type="button"
+        secondary
+        onClick={(e) => {
+          e.preventDefault()
+          onClose?.()
         }}
       >
-        <Button
-          type="submit"
-          disabled={disabled}
-          loading={mutationLoading}
-          primary
-        >
-          Roll back
-        </Button>
-        <Button
-          type="button"
-          secondary
-          onClick={(e) => {
-            e.preventDefault()
-            onClose?.()
-          }}
-        >
-          Cancel
-        </Button>
-      </div>
-    ),
-    [disabled, mutationLoading, onClose, theme.spacing.medium]
+        Cancel
+      </Button>
+    </div>
   )
   const revisions = mapExistingNodes(data?.serviceDeployment?.revisions)
 

@@ -6,7 +6,7 @@ import {
 } from '@pluralsh/design-system'
 import { createColumnHelper } from '@tanstack/react-table'
 import { isEmpty } from 'lodash'
-import { ReactElement, useMemo } from 'react'
+import { ReactElement } from 'react'
 import { Outlet, useOutletContext, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AxiosInstance } from '../../../helpers/axios.ts'
@@ -33,7 +33,7 @@ import { ResourceList } from '../common/ResourceList.tsx'
 
 import { Kind } from '../common/types'
 import { MetadataSidecar } from '../common/utils'
-import { useEventsColumns } from './Events'
+import { eventColumns } from './Events'
 
 import { getBreadcrumbs } from './Namespaces'
 import { NamespacePhaseChip } from './utils'
@@ -58,18 +58,13 @@ export default function Namespace(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(clusterId, Kind.Namespace, name),
-        },
-      ],
-      [cluster, clusterId, name]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(clusterId, Kind.Namespace, name),
+    },
+  ])
 
   if (error) {
     return <GqlError error={error} />
@@ -177,12 +172,11 @@ export function NamespaceInfo(): ReactElement<any> {
 
 export function NamespaceEvents(): ReactElement<any> {
   const { name = '' } = useParams()
-  const columns = useEventsColumns()
 
   return (
     <ResourceList<CommonEventList, CommonEvent>
       namespaced
-      columns={columns}
+      columns={eventColumns}
       queryOptions={getNamespaceEventsInfiniteOptions}
       pathParams={{ name }}
       itemsKey="events"

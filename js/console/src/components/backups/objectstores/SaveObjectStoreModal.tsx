@@ -1,11 +1,4 @@
-import {
-  FormEvent,
-  ReactNode,
-  useCallback,
-  useMemo,
-  useReducer,
-  useState,
-} from 'react'
+import { FormEvent, ReactNode, useCallback, useReducer, useState } from 'react'
 import {
   Button,
   FormField,
@@ -65,15 +58,12 @@ export default function SaveObjectStoreModal({
 }) {
   const theme = useTheme()
 
-  const { editMode, initialName, initialCloud, initialCloudSettings } = useMemo(
-    () => ({
-      editMode: !!objectStore,
-      initialName: objectStore?.name ?? '',
-      initialCloud: getObjectStoreCloud(objectStore) ?? ObjectStoreCloud.S3,
-      initialCloudSettings: getObjectStoreCloudAttributes(objectStore),
-    }),
-    [objectStore]
-  )
+  const { editMode, initialName, initialCloud, initialCloudSettings } = {
+    editMode: !!objectStore,
+    initialName: objectStore?.name ?? '',
+    initialCloud: getObjectStoreCloud(objectStore) ?? ObjectStoreCloud.S3,
+    initialCloudSettings: getObjectStoreCloudAttributes(objectStore),
+  }
 
   const [name, setName] = useState<string>(initialName)
   const [cloud, setCloud] = useState<ObjectStoreCloud>(initialCloud)
@@ -172,16 +162,13 @@ export default function SaveObjectStoreModal({
       break
   }
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (!disabled && !loading) {
-        if (objectStore) updateMutation()
-        else createMutation()
-      }
-    },
-    [disabled, loading, objectStore, updateMutation, createMutation]
-  )
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!disabled && !loading) {
+      if (objectStore) updateMutation()
+      else createMutation()
+    }
+  }
 
   return (
     <ModalAlt

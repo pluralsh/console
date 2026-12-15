@@ -167,10 +167,10 @@ function AISuggestFix({
   })
 
   const [open, setOpen] = useState(false)
-  const showPanel = useCallback(() => {
+  const showPanel = () => {
     setOpen(true)
     getSuggestion()
-  }, [getSuggestion])
+  }
 
   if (!insight || !insight.text || workbenchesLoading || hasWorkbenches) {
     return null

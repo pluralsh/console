@@ -107,10 +107,7 @@ export function WorkbenchAccessibleUserSelect({
 
   const usersLoaded = data?.workbench?.id === workbenchId && !loading
 
-  const selectedResolved = useMemo(
-    () => accessibleUsers.find((u) => u.id === selectedUserId),
-    [accessibleUsers, selectedUserId]
-  )
+  const selectedResolved = accessibleUsers.find((u) => u.id === selectedUserId)
 
   const isOrphanSelection = !!selectedUserId && usersLoaded && !selectedResolved
 

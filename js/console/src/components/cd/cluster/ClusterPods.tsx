@@ -133,14 +133,12 @@ export function ClusterPods() {
     )
   }, [namespacesData?.namespaces, data?.pods])
 
-  //  Filter out namespaces that don't match search criteria
-  const filteredNamespaces = useMemo(() => {
-    const fuse = new Fuse(namespaces, searchOptions)
+  const fuse = new Fuse(namespaces, searchOptions)
 
-    return !isEmpty(namespace)
-      ? fuse.search(namespace).map(({ item }) => item)
-      : namespaces
-  }, [namespaces, namespace])
+  //  Filter out namespaces that don't match search criteria
+  const filteredNamespaces = !isEmpty(namespace)
+    ? fuse.search(namespace).map(({ item }) => item)
+    : namespaces
 
   const pods = useMemo(() => {
     if (isEmpty(data?.pods?.edges)) {
@@ -149,7 +147,10 @@ export function ClusterPods() {
     const pods = data?.pods?.edges
       ?.map(
         (edge) =>
-          ({ id: edge?.node?.metadata?.namespace, ...edge?.node }) as PodWithId
+          ({
+            id: edge?.node?.metadata?.namespace,
+            ...edge?.node,
+          }) as PodWithId
       )
       ?.filter((pod?: PodWithId): pod is PodWithId => !!pod) as PodWithId[]
 

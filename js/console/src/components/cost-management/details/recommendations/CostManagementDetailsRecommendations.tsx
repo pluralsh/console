@@ -46,9 +46,7 @@ export function CostManagementDetailsRecommendations() {
     clusterName,
   } = useOutletContext<CMContextType>()
 
-  useSetBreadcrumbs(
-    useMemo(() => getBreadcrumbs(clusterName ?? ''), [clusterName])
-  )
+  useSetBreadcrumbs(getBreadcrumbs(clusterName ?? ''))
 
   const { data, loading, error, fetchNextPage, setVirtualSlice } =
     recommendationsQuery

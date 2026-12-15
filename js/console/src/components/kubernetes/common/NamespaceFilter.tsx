@@ -3,8 +3,6 @@ import {
   Dispatch,
   KeyboardEvent,
   SetStateAction,
-  useCallback,
-  useMemo,
   useState,
 } from 'react'
 import Fuse from 'fuse.js'
@@ -38,33 +36,25 @@ export function NamespaceFilter({
 
   const trimmedValue = value?.trim() ?? ''
 
-  const filteredNamespaces = useMemo(() => {
-    const fuse = new Fuse(namespaces, { threshold: 0.25 })
+  const fuse = new Fuse(namespaces, { threshold: 0.25 })
 
-    return trimmedValue
-      ? fuse.search(trimmedValue).map(({ item }) => item)
-      : namespaces
-  }, [namespaces, trimmedValue])
+  const filteredNamespaces = trimmedValue
+    ? fuse.search(trimmedValue).map(({ item }) => item)
+    : namespaces
 
   const isCustomNamespace = !!trimmedValue && !namespaces.includes(trimmedValue)
 
-  const applyNamespace = useCallback(
-    (ns: string) => {
-      onChange(ns)
-      setDraft({ namespace: ns, value: ns })
-    },
-    [onChange]
-  )
+  const applyNamespace = (ns: string) => {
+    onChange(ns)
+    setDraft({ namespace: ns, value: ns })
+  }
 
-  const handleEnter = useCallback(
-    (event: KeyboardEvent<HTMLInputElement>) => {
-      if (event.key !== 'Enter' || !trimmedValue || !isCustomNamespace) return
+  const handleEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter' || !trimmedValue || !isCustomNamespace) return
 
-      event.preventDefault()
-      applyNamespace(trimmedValue)
-    },
-    [applyNamespace, trimmedValue, isCustomNamespace]
-  )
+    event.preventDefault()
+    applyNamespace(trimmedValue)
+  }
 
   return (
     <ComboBox

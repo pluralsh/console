@@ -83,20 +83,15 @@ export function AIDevboxDetail() {
   const issuer = devboxIssuerOf(box)
   const prs = mapExistingNodes(prsQuery.data?.pullRequests)
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...SETTINGS_BREADCRUMBS,
-        { label: 'ai', url: AI_SETTINGS_ABS_PATH },
-        { label: 'devboxes', url: AI_SETTINGS_DEVBOXES_ABS_PATH },
-        {
-          label: box?.name ?? devboxId,
-          url: getAiSettingsDevboxAbsPath(devboxId),
-        },
-      ],
-      [box?.name, devboxId]
-    )
-  )
+  useSetBreadcrumbs([
+    ...SETTINGS_BREADCRUMBS,
+    { label: 'ai', url: AI_SETTINGS_ABS_PATH },
+    { label: 'devboxes', url: AI_SETTINGS_DEVBOXES_ABS_PATH },
+    {
+      label: box?.name ?? devboxId,
+      url: getAiSettingsDevboxAbsPath(devboxId),
+    },
+  ])
 
   return (
     <ScrollSC>

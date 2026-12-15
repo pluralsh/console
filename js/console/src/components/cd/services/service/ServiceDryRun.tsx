@@ -5,7 +5,7 @@ import {
   getServiceDetailsPath,
 } from 'routes/cdRoutesConsts'
 import { ScrollablePage } from 'components/utils/layout/ScrollablePage'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import {
   DiffColumnIcon,
   DiffUnifiedIcon,
@@ -29,17 +29,14 @@ export default function ServiceDryRun() {
   const { service } = useServiceContext()
   const { flowIdOrName } = useParams()
 
-  const [live, desired] = useMemo(
-    () => [
-      service?.components
-        ?.map((c) => c?.content?.live?.replace(NEW_LINE_REGEXP, '') ?? '')
-        ?.join(SEPARATOR) ?? '',
-      service?.components
-        ?.map((c) => c?.content?.desired?.replace(NEW_LINE_REGEXP, '') ?? '')
-        ?.join(SEPARATOR) ?? '',
-    ],
-    [service]
-  )
+  const [live, desired] = [
+    service?.components
+      ?.map((c) => c?.content?.live?.replace(NEW_LINE_REGEXP, '') ?? '')
+      ?.join(SEPARATOR) ?? '',
+    service?.components
+      ?.map((c) => c?.content?.desired?.replace(NEW_LINE_REGEXP, '') ?? '')
+      ?.join(SEPARATOR) ?? '',
+  ]
 
   if (!service) {
     navigate(`${CD_ABS_PATH}/${SERVICES_REL_PATH}`)

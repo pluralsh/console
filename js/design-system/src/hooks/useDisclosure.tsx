@@ -1,12 +1,6 @@
 // Hook for implementing WAI-ARIA Disclosure pattern
 // https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/
-import {
-  type HTMLAttributes,
-  useCallback,
-  useId,
-  useMemo,
-  useState,
-} from 'react'
+import { type HTMLAttributes, useId, useState } from 'react'
 
 import { mergeProps, useKeyboard } from 'react-aria'
 
@@ -29,10 +23,10 @@ export function useDisclosure({
 
   const open = isOpen ?? isOpenControlled
 
-  const toggleOpen = useCallback(() => {
+  const toggleOpen = () => {
     setIsOpenControlled(!open)
     onOpenChange?.(!open)
-  }, [open, onOpenChange])
+  }
   const { keyboardProps } = useKeyboard({
     onKeyDown(e) {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -42,33 +36,23 @@ export function useDisclosure({
     },
   })
 
-  const triggerProps = useMemo<HTMLAttributes<HTMLElement>>(() => {
-    const myProps: HTMLAttributes<HTMLElement> = {
-      role: 'button',
-      tabIndex: 0,
-      'aria-controls': contentId,
-      'aria-expanded': !!open,
-      onClick: () => {
-        toggleOpen()
-      },
-    }
+  const triggerProps: HTMLAttributes<HTMLElement> = mergeProps(keyboardProps, {
+    role: 'button',
+    tabIndex: 0,
+    'aria-controls': contentId,
+    'aria-expanded': !!open,
+    onClick: () => {
+      toggleOpen()
+    },
+  } satisfies HTMLAttributes<HTMLElement>)
 
-    return mergeProps(keyboardProps, myProps)
-  }, [contentId, open, keyboardProps, toggleOpen])
+  const contentProps = {
+    id: contentId,
+  }
 
-  const contentProps = useMemo(
-    () => ({
-      id: contentId,
-    }),
-    [contentId]
-  )
-
-  return useMemo(
-    () => ({
-      triggerProps,
-      contentProps,
-      isOpen: open,
-    }),
-    [contentProps, open, triggerProps]
-  )
+  return {
+    triggerProps,
+    contentProps,
+    isOpen: open,
+  }
 }

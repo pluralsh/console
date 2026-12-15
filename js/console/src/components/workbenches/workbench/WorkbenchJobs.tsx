@@ -17,7 +17,7 @@ import {
   useWorkbenchJobsQuery,
 } from 'generated/graphql'
 import { WorkbenchJobsDocument } from 'generated/graphql-documents'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { mapExistingNodes } from 'utils/graphql'
 import { isNonNullable } from 'utils/isNonNullable'
@@ -67,15 +67,12 @@ export function WorkbenchJobs() {
     filters.direction === SortDirection.Desc ? undefined : filters.direction
   // the List view groups by status itself, one query per group
   const grouped = view === 'list'
-  const groupFilters = useMemo(
-    () => ({
-      q: query || undefined,
-      prStates: filterVars.prStates,
-      userIds: filterVars.userIds,
-      direction,
-    }),
-    [query, filterVars, direction]
-  )
+  const groupFilters = {
+    q: query || undefined,
+    prStates: filterVars.prStates,
+    userIds: filterVars.userIds,
+    direction,
+  }
 
   const { data, loading, error, pageInfo, fetchNextPage, fetchingMore } =
     useFetchPaginatedData(
@@ -103,14 +100,13 @@ export function WorkbenchJobs() {
     // its in-progress dot, keeping this cached result current
     fetchPolicy: 'cache-and-network',
   })
-  const statusCounts = useMemo(
-    () => toCounts(countsData?.workbench?.runCounts?.statuses, (e) => e.status),
-    [countsData]
+  const statusCounts = toCounts(
+    countsData?.workbench?.runCounts?.statuses,
+    (e) => e.status
   )
-  const prStateCounts = useMemo(
-    () =>
-      toCounts(countsData?.workbench?.runCounts?.pullRequests, (e) => e.state),
-    [countsData]
+  const prStateCounts = toCounts(
+    countsData?.workbench?.runCounts?.pullRequests,
+    (e) => e.state
   )
   // the list view loads jobs inside each status group, so those groups report
   // the rows they have; the other views use the page query (and recent jobs)
@@ -120,26 +116,19 @@ export function WorkbenchJobs() {
       user?: { id: string; name?: string | null } | null
     }[]
   >([])
-  const onGroupedJobs = useCallback(
-    (
-      next: readonly {
-        id: string
-        user?: { id: string; name?: string | null } | null
-      }[]
-    ) => {
-      setGroupedJobs((current) => (sameJobIds(current, next) ? current : next))
-    },
-    []
-  )
+  const onGroupedJobs = (
+    next: readonly {
+      id: string
+      user?: { id: string; name?: string | null } | null
+    }[]
+  ) => {
+    setGroupedJobs((current) => (sameJobIds(current, next) ? current : next))
+  }
 
   // searching shows the (unpaginated) search results in every view
-  const jobs = useMemo(
-    () =>
-      searching
-        ? (search.data?.workbenchJobSearch ?? []).filter(isNonNullable)
-        : mapExistingNodes(data?.workbench?.runs),
-    [data, search.data, searching]
-  )
+  const jobs = searching
+    ? (search.data?.workbenchJobSearch ?? []).filter(isNonNullable)
+    : mapExistingNodes(data?.workbench?.runs)
   // newest first, the list already starts with the recent jobs; otherwise
   // they're fetched on their own for the board
   const fetchRecent =
@@ -161,25 +150,17 @@ export function WorkbenchJobs() {
   useWorkbenchJobDeltaListener(workbenchId, (delta) => {
     if (fetchRecent && delta === Delta.Create) refetchRecent()
   })
-  const recentJobs = useMemo(
-    () =>
-      searching
-        ? undefined
-        : fetchRecent
-          ? mapExistingNodes(recentData?.workbench?.runs)
-          : jobs.slice(0, BOARD_RECENT_JOBS_COUNT),
-    [fetchRecent, jobs, recentData, searching]
-  )
-  const users = useMemo(
-    () =>
-      peopleFromLoadedJobs(
-        grouped
-          ? groupedJobs
-          : fetchRecent
-            ? [...jobs, ...(recentJobs ?? [])]
-            : jobs
-      ),
-    [fetchRecent, grouped, groupedJobs, jobs, recentJobs]
+  const recentJobs = searching
+    ? undefined
+    : fetchRecent
+      ? mapExistingNodes(recentData?.workbench?.runs)
+      : jobs.slice(0, BOARD_RECENT_JOBS_COUNT)
+  const users = peopleFromLoadedJobs(
+    grouped
+      ? groupedJobs
+      : fetchRecent
+        ? [...jobs, ...(recentJobs ?? [])]
+        : jobs
   )
   const list = searching
     ? {

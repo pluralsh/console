@@ -4,7 +4,7 @@ import {
   useMetricsEnabled,
 } from 'components/contexts/DeploymentSettingsContext'
 import { PageToolbarPortal, ToolbarTabs } from 'components/layout/PageToolbar'
-import { ReactNode, useMemo, useState } from 'react'
+import { ReactNode, useState } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import styled from 'styled-components'
 import { useServiceSubPageBreadcrumbs } from './ServiceDetails'
@@ -34,20 +34,16 @@ export function ServiceObservability() {
   const metricsEnabled = useMetricsEnabled()
   const { pathname } = useLocation()
 
-  const directory = useMemo(
-    () => [
-      ...(metricsEnabled ? [{ path: 'metrics', label: 'Metrics' }] : []),
-      { path: 'alerts', label: 'Alerts' },
-      { path: 'monitors', label: 'Monitors' },
-    ],
-    [metricsEnabled]
-  )
+  const directory = [
+    ...(metricsEnabled ? [{ path: 'metrics', label: 'Metrics' }] : []),
+    { path: 'alerts', label: 'Alerts' },
+    { path: 'monitors', label: 'Monitors' },
+  ]
 
   const [headerContent, setHeaderContent] = useState<ReactNode>()
-  const pageHeaderCtx = useMemo(
-    () => ({ setHeaderContent }),
-    [setHeaderContent]
-  )
+  const pageHeaderCtx = {
+    setHeaderContent,
+  }
 
   return (
     <WrapperSC>

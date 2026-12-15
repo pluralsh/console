@@ -1,6 +1,6 @@
 import { DeepPartial } from '@apollo/client/utilities'
 import isEqual from 'lodash/isEqual'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { isSubsetEqual } from 'utils/isSubsetEqual'
 
@@ -14,7 +14,7 @@ export function useUpdateState<T extends Record<string, unknown>>(
   const [state, setState] = useState({ ...initialState })
   const [errors, setErrors] = useState<Partial<Record<keyof T, boolean>>>({})
 
-  const update = useCallback((update: DeepPartial<T>) => {
+  const update = (update: DeepPartial<T>) => {
     setState((s) => {
       if (isSubsetEqual(s, update as Partial<T>)) {
         return s
@@ -22,17 +22,17 @@ export function useUpdateState<T extends Record<string, unknown>>(
 
       return { ...s, ...update }
     })
-  }, [])
+  }
 
-  const reset = useCallback(() => {
+  const reset = () => {
     setState({ ...initialState })
-  }, [initialState])
+  }
 
-  const updateErrors = useCallback((update: typeof errors) => {
+  const updateErrors = (update: typeof errors) => {
     setErrors((e) => ({ ...e, ...update }))
-  }, [])
+  }
 
-  const clearErrors = useCallback(() => setErrors({}), [])
+  const clearErrors = () => setErrors({})
 
   const hasUpdates = useMemo(() => {
     for (const [key, value] of Object.entries(state)) {

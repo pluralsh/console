@@ -1,6 +1,6 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
 import { createColumnHelper } from '@tanstack/react-table'
-import { useMemo } from 'react'
+
 import { KubernetesClusterFragment } from '../../../generated/graphql'
 
 import { Maybe } from 'generated/graphql-plural'
@@ -70,19 +70,16 @@ export function useJobsColumns(): Array<object> {
   const { colAction, colName, colNamespace, colLabels, colCreationTimestamp } =
     useDefaultColumns(columnHelper)
 
-  return useMemo(
-    () => [
-      colName,
-      colNamespace,
-      colImages,
-      colPods,
-      colStatus,
-      colLabels,
-      colCreationTimestamp,
-      colAction,
-    ],
-    [colName, colNamespace, colLabels, colCreationTimestamp, colAction]
-  )
+  return [
+    colName,
+    colNamespace,
+    colImages,
+    colPods,
+    colStatus,
+    colLabels,
+    colCreationTimestamp,
+    colAction,
+  ]
 }
 
 export default function Jobs() {
@@ -90,7 +87,7 @@ export default function Jobs() {
   const { hasNamespaceFilterActive } = useDataSelect()
   const columns = useJobsColumns()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   return (
     <ResourceList<JobJobList, JobJob>
