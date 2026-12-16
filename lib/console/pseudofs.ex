@@ -37,6 +37,7 @@ defmodule Console.PseudoFS do
   @type entry :: %{path: binary, name: binary, kind: :file | :directory}
 
   @chunk_size 1024 * 1024
+  @root_delete "cannot delete the root of the workbench filesystem"
 
   @doc "whether a pseudofs server has been configured for this console"
   @spec enabled?() :: boolean
@@ -187,11 +188,37 @@ defmodule Console.PseudoFS do
   def upload(tenant, path, local_path),
     do: write_file(tenant, path, File.stream!(local_path, @chunk_size))
 
-  @doc "deletes a file or directory tree"
+  @doc """
+  deletes a file or directory tree.  The root is refused up front: pseudofs only rejects `rmdir("/")`, which comes
+  after every entry beneath it has already been unlinked, so a recursive delete of the root would empty the tenant
+  and still fail.
+  """
   @spec delete(tenant, binary) :: :ok | error
   def delete(tenant, path) do
-    with {:ok, %StatResponse{kind: kind}} <- stat(tenant, path),
-      do: delete(tenant, path, kind)
+    with false <- root?(path),
+         {:ok, %StatResponse{kind: kind}} <- stat(tenant, path) do
+      delete(tenant, path, kind)
+    else
+      true -> {:error, @root_delete}
+      err -> err
+    end
+  end
+
+  @doc """
+  whether a path resolves to the tenant root, normalizing it lexically the way pseudofs does (empty, `.` and `..`
+  components collapse, and `..` can't climb above the root)
+  """
+  @spec root?(binary) :: boolean
+  def root?(path) when is_binary(path) do
+    path
+    |> String.split("/", trim: true)
+    |> Enum.reduce([], fn
+      ".", acc -> acc
+      "..", [_ | acc] -> acc
+      "..", [] -> []
+      component, acc -> [component | acc]
+    end)
+    |> Enum.empty?()
   end
 
   defp delete(tenant, path, :DIRECTORY) do
