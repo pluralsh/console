@@ -20,6 +20,42 @@ export type AgentTodosTimelineItem = {
   done: boolean
 }
 
+export function AgentTodoIcon({
+  state,
+  size = 16,
+}: {
+  state: 'done' | 'current' | 'notStarted'
+  size?: number
+}) {
+  const { colors } = useTheme()
+
+  switch (state) {
+    case 'done':
+      return (
+        <CheckOutlineIcon
+          color={colors['icon-success']}
+          size={size}
+        />
+      )
+    case 'current':
+      return (
+        <CurrentNodeSC $size={size}>
+          <ArrowRightIcon
+            color={colors['icon-light']}
+            size={Math.round(size * 0.6)}
+          />
+        </CurrentNodeSC>
+      )
+    case 'notStarted':
+      return (
+        <CircleDashIcon
+          color={colors['icon-light']}
+          size={size}
+        />
+      )
+  }
+}
+
 export function AgentTodosTimeline({
   todos,
   title,
@@ -27,7 +63,6 @@ export function AgentTodosTimeline({
   todos: AgentTodosTimelineItem[]
   title?: string
 }) {
-  const { colors } = useTheme()
   const activePendingIndex = todos.findIndex((todo) => !todo.done)
 
   if (isEmpty(todos)) return null
@@ -45,24 +80,15 @@ export function AgentTodosTimeline({
             <TimelineItemSC key={todoKey}>
               <SpineSC>
                 <NodeSC>
-                  {todo.done ? (
-                    <CheckOutlineIcon
-                      color={colors['icon-success']}
-                      size={16}
-                    />
-                  ) : isActivePending ? (
-                    <ActivePendingNodeSC>
-                      <ArrowRightIcon
-                        color={colors['icon-light']}
-                        size={10}
-                      />
-                    </ActivePendingNodeSC>
-                  ) : (
-                    <CircleDashIcon
-                      color={colors['icon-light']}
-                      size={16}
-                    />
-                  )}
+                  <AgentTodoIcon
+                    state={
+                      todo.done
+                        ? 'done'
+                        : isActivePending
+                          ? 'current'
+                          : 'notStarted'
+                    }
+                  />
                 </NodeSC>
                 {index < todos.length - 1 && <ConnectorSC />}
               </SpineSC>
@@ -178,12 +204,13 @@ const NodeSC = styled.div(() => ({
   height: 24,
 }))
 
-const ActivePendingNodeSC = styled.div(({ theme }) => ({
+const CurrentNodeSC = styled.div<{ $size: number }>(({ theme, $size }) => ({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  width: 16,
-  height: 16,
+  flexShrink: 0,
+  width: $size,
+  height: $size,
   border: `1px solid ${theme.colors['icon-light']}`,
   borderRadius: '50%',
 }))

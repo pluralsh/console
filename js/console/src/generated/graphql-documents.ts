@@ -3579,6 +3579,7 @@ export const DevboxInstanceTinyFragmentDoc = /*#__PURE__*/ gql`
     id
     name
     email
+    profile
   }
   insertedAt
   updatedAt
@@ -3824,6 +3825,7 @@ export const DevboxThreadFragmentDoc = /*#__PURE__*/ gql`
     id
     name
     email
+    profile
   }
   insertedAt
   updatedAt

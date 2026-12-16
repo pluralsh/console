@@ -8,10 +8,9 @@ import {
   Select,
 } from '@pluralsh/design-system'
 import { PAGE_TOOLBAR_HEIGHT } from 'components/layout/PageToolbar'
-import { DragHandleSC } from 'components/ai/chatbot/SidePanelShared'
-import { useResizablePane } from 'components/ai/chatbot/useResizeableChatPane'
 import { GqlError } from 'components/utils/Alert'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
+import { DETAILS_LIST_WIDTH } from 'components/workbenches/common/WorkbenchDetailsView'
 import { WorkbenchEmptyAddButton } from 'components/workbenches/common/WorkbenchEmptyState'
 import {
   DevboxForegroundState,
@@ -24,14 +23,16 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   getWorkbenchDevboxInstanceAbsPath,
   getWorkbenchDevboxStartAbsPath,
+  WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM,
   WORKBENCH_DEVBOX_POSITION_QUERY_PARAM,
   WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
 import { mapExistingNodes } from 'utils/graphql'
-import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
+import { isInstanceTerminal } from './devboxIdle'
 import { DevboxInstanceStatusIcon } from './DevboxInstanceStatusIcon'
+import { DevboxSessionsDisplay } from './devboxSessionsDisplay'
 import { DevboxThreadList } from './DevboxThreadList'
 import {
   useBeginDevboxThreadSwitch,
@@ -41,18 +42,6 @@ import { buildThreadTree, NEW_SESSION, selectedThread } from './devboxThreads'
 import { DevboxTimelineStoreApi } from './useDevboxTimeline'
 import { useDevboxWorkbenchDeltas } from './useDevboxWorkbenchDeltas'
 
-export const DEVBOX_SESSIONS_SIDEBAR_WIDTH = 280
-const DEVBOX_SESSIONS_SIDEBAR_MAX_WIDTH_VW = 50
-
-// owned by the page, which may hand the sidebar's width to its layout; one
-// stored width for every devbox page, so it stays put moving between them
-export const useDevboxSessionsSidebarPane = () =>
-  useResizablePane(
-    DEVBOX_SESSIONS_SIDEBAR_WIDTH,
-    DEVBOX_SESSIONS_SIDEBAR_MAX_WIDTH_VW,
-    undefined,
-    { storageKey: 'devbox-sessions-sidebar-width', handleEdge: 'right' }
-  )
 // shared by the sidebar's switcher and the instance header so their bottom edges line up
 export const DEVBOX_HEADER_HEIGHT = PAGE_TOOLBAR_HEIGHT
 
@@ -74,12 +63,12 @@ export function DevboxSessionsSidebar({
   workbenchId,
   instanceId,
   timeline,
-  pane: { calculatedPanelWidth, dragHandleProps, isDragging },
+  display,
 }: {
   workbenchId: string
   instanceId: Nullable<string>
   timeline?: DevboxTimelineStoreApi
-  pane: ReturnType<typeof useDevboxSessionsSidebarPane>
+  display?: DevboxSessionsDisplay
 }) {
   const navigate = useNavigate()
   // with no instances yet the main view is the new instance form (or, with no
@@ -102,16 +91,17 @@ export function DevboxSessionsSidebar({
     !!instancesData &&
     !mapExistingNodes(instancesData.workbench?.devboxInstances).length
   return (
-    <WrapperSC style={{ width: calculatedPanelWidth }}>
+    <WrapperSC>
       <InstanceSwitcher
         workbenchId={workbenchId}
         instanceId={instanceId}
         disabled={noInstances}
       />
-      {instanceId ? (
+      {instanceId && display ? (
         <InstanceSessions
           instanceId={instanceId}
           timeline={timeline}
+          display={display}
         />
       ) : (
         // like monitoring's empty sections: the next step, not a hint
@@ -132,29 +122,26 @@ export function DevboxSessionsSidebar({
           </WorkbenchEmptyAddButton>
         </PaddedSC>
       )}
-      <DragHandleSC
-        tabIndex={0}
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize sessions sidebar"
-        $isDragging={isDragging}
-        css={{ left: 'auto', right: 0 }}
-        {...dragHandleProps}
-      />
     </WrapperSC>
   )
 }
 
-function InstanceSwitcher({
+export function InstanceSwitcher({
   workbenchId,
   instanceId,
-  disabled,
+  disabled = false,
+  bare = false,
 }: {
   workbenchId: string
   instanceId: Nullable<string>
-  disabled: boolean
+  disabled?: boolean
+  // without the sidebar's header around it
+  bare?: boolean
 }) {
   const navigate = useNavigate()
+  // another instance opens in the same view
+  const display = useSearchParams()[0].get(WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM)
+  const Header = bare ? 'div' : HeaderSC
   const { data, error, refetch } = useWorkbenchDevboxInstancesQuery({
     variables: { id: workbenchId, first: DEVBOX_SWITCHER_PAGE_SIZE },
     skip: !workbenchId,
@@ -179,7 +166,7 @@ function InstanceSwitcher({
   // the error sits under the fixed-height header, which would clip it
   return (
     <>
-      <HeaderSC>
+      <Header>
         <Select
           label="Select an instance"
           size="small"
@@ -195,6 +182,7 @@ function InstanceSwitcher({
               getWorkbenchDevboxInstanceAbsPath({
                 workbenchId,
                 instanceId: `${key}`,
+                display,
               })
             )
           }
@@ -235,7 +223,7 @@ function InstanceSwitcher({
             />
           ))}
         </Select>
-      </HeaderSC>
+      </Header>
       {error && (
         <PaddedSC>
           <GqlError error={error} />
@@ -248,9 +236,11 @@ function InstanceSwitcher({
 function InstanceSessions({
   instanceId,
   timeline,
+  display,
 }: {
   instanceId: string
   timeline?: DevboxTimelineStoreApi
+  display: DevboxSessionsDisplay
 }) {
   const [params, setParams] = useSearchParams()
   const threadId = params.get(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM)
@@ -284,7 +274,6 @@ function InstanceSessions({
       </PaddedSC>
     ) : null
 
-  const live = isInstanceLive(instance.status)
   // without threads the instance view already shows the new-session composer
   const hasThreads = buildThreadTree(instance.threads).length > 0
   return (
@@ -311,7 +300,7 @@ function InstanceSessions({
             selectedThread(instance.threads, switching ?? threadId)?.id
           }
           onSelect={select}
-          disabled={!live}
+          display={display}
         />
       </ScrollSC>
     </>
@@ -330,8 +319,8 @@ const WrapperSC = styled.div(({ theme }) => ({
   height: '100%',
   minHeight: 0,
   overflow: 'hidden',
-  // the drag handle sits on the right edge
-  position: 'relative',
+  // as wide as the jobs, issues and alerts lists
+  width: DETAILS_LIST_WIDTH,
 }))
 
 const HeaderSC = styled.div(({ theme }) => ({

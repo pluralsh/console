@@ -57,6 +57,8 @@ export function DetailsListItem({
   title,
   subtitle,
   end,
+  actions,
+  nested = false,
 }: {
   selected: boolean
   onSelect: () => void
@@ -64,12 +66,18 @@ export function DetailsListItem({
   title: ReactNode
   subtitle?: ReactNode
   end?: ReactNode
+  // a menu that takes the age's place while the row is hovered or focused; it
+  // sits beside the row's button, as a button can't hold another
+  actions?: ReactNode
+  // belongs to the item above it
+  nested?: boolean
 }) {
-  return (
+  const item = (
     <ListItemSC
       type="button"
       aria-pressed={selected}
       $selected={selected}
+      $nested={nested}
       onClick={onSelect}
     >
       <GutterSC>{gutter}</GutterSC>
@@ -79,6 +87,13 @@ export function DetailsListItem({
       </ListItemTextSC>
       {end && <ListItemEndSC>{end}</ListItemEndSC>}
     </ListItemSC>
+  )
+  if (!actions) return item
+  return (
+    <ListItemWithActionsSC $selected={selected}>
+      {item}
+      <ListItemActionsSC>{actions}</ListItemActionsSC>
+    </ListItemWithActionsSC>
   )
 }
 
@@ -357,15 +372,15 @@ export const DetailsLinkSC = styled.span(({ theme }) => ({
   '&:hover': { textDecoration: 'underline' },
 }))
 
-const ListItemSC = styled.button<{ $selected: boolean }>(
-  ({ theme, $selected }) => ({
+const ListItemSC = styled.button<{ $selected: boolean; $nested: boolean }>(
+  ({ theme, $selected, $nested }) => ({
     all: 'unset',
     boxSizing: 'border-box',
     display: 'flex',
     alignItems: 'center',
     gap: theme.spacing.small,
     width: '100%',
-    padding: `${theme.spacing.small} ${theme.spacing.large} ${theme.spacing.small} ${theme.spacing.small}`,
+    padding: `${theme.spacing.small} ${theme.spacing.large} ${theme.spacing.small} ${$nested ? theme.spacing.xlarge : theme.spacing.small}`,
     cursor: 'pointer',
     // matches PageSidebarNav's active item, as in the stacks sidebar
     backgroundColor: $selected ? theme.colors['fill-zero-selected'] : undefined,
@@ -379,6 +394,42 @@ const ListItemSC = styled.button<{ $selected: boolean }>(
       outlineOffset: -1,
     },
   })
+)
+
+const ListItemActionsSC = styled.div(({ theme }) => ({
+  position: 'absolute',
+  top: 0,
+  bottom: 0,
+  right: theme.spacing.medium,
+  display: 'flex',
+  alignItems: 'center',
+  opacity: 0,
+}))
+
+const ListItemWithActionsSC = styled.div<{ $selected: boolean }>(
+  ({ theme, $selected }) => {
+    const shown = {
+      [`${ListItemActionsSC}`]: { opacity: 1 },
+      [`${DetailsListAgeSC}`]: { visibility: 'hidden' as const },
+    }
+    return {
+      position: 'relative',
+      '&:hover': {
+        ...shown,
+        // the row stays lit while the pointer is on its menu
+        [`${ListItemSC}`]: {
+          backgroundColor: $selected
+            ? theme.colors['fill-zero-selected']
+            : theme.colors['fill-zero-hover'],
+        },
+      },
+      '&:has(:focus-visible)': shown,
+      // the open menu takes the focus and the pointer elsewhere
+      '&:has([aria-expanded="true"])': shown,
+      // nothing to hover with on a touch screen
+      '@media (hover: none)': shown,
+    }
+  }
 )
 
 const GutterSC = styled.div({

@@ -1,12 +1,10 @@
 import {
-  AppIcon,
   CancelledFilledIcon,
   CheckOutlineIcon,
   ClockIcon,
   FailedFilledIcon,
-  PauseIcon,
+  PauseFilledIcon,
   SpinnerAlt,
-  Tooltip,
 } from '@pluralsh/design-system'
 import { WORKBENCH_JOB_FALLBACK_POLL_INTERVAL } from './job/usePollWhileRunning'
 import { truncateKeepingChips } from 'components/utils/contentEditableChips'
@@ -15,9 +13,10 @@ import { useFetchPaginatedData } from 'components/utils/table/useFetchPaginatedD
 import { EmptyListState } from 'components/workbenches/common/WorkbenchBoard'
 import {
   GroupedListBody,
+  GroupRowChipsSC,
   GroupRowDateSC,
   GroupRowLinkSC,
-  GroupRowRaisedSC,
+  GroupRowPerson,
   GroupRowSC,
   ListGroup,
   WorkbenchGroupedList,
@@ -83,18 +82,24 @@ const JOB_STATUS_ICONS: Record<
 > = {
   [WorkbenchJobStatus.Running]: ({ size }) => <SpinnerAlt size={size} />,
   [WorkbenchJobStatus.Pending]: (props) => <ClockIcon {...props} />,
-  [WorkbenchJobStatus.Paused]: (props) => <PauseIcon {...props} />,
+  [WorkbenchJobStatus.Paused]: (props) => <PauseFilledIcon {...props} />,
   [WorkbenchJobStatus.Failed]: (props) => <FailedFilledIcon {...props} />,
   [WorkbenchJobStatus.Successful]: (props) => <CheckOutlineIcon {...props} />,
   [WorkbenchJobStatus.Cancelled]: (props) => <CancelledFilledIcon {...props} />,
 }
 
-export function JobStatusIcon({ status }: { status: WorkbenchJobStatus }) {
+export function JobStatusIcon({
+  status,
+  size = 14,
+}: {
+  status: WorkbenchJobStatus
+  size?: number
+}) {
   const Icon = JOB_STATUS_ICONS[status]
 
   return (
     <Icon
-      size={14}
+      size={size}
       color={JOB_STATUS_COLORS[status]}
     />
   )
@@ -381,44 +386,18 @@ const JobRow = memo(function JobRow({
           clampLines={1}
         />
       </PromptSC>
-      <ChipsColumnSC>
+      <GroupRowChipsSC>
         <WorkbenchJobActionsRow
           job={job}
           showUsage
         />
-      </ChipsColumnSC>
-      <CreatorSC>
-        {job.user && (
-          <Tooltip
-            placement="top"
-            label={job.user.name}
-          >
-            <AppIcon
-              url={job.user.profile ?? undefined}
-              name={job.user.name}
-              size="xxxsmall"
-              spacing={job.user.profile ? 'none' : undefined}
-            />
-          </Tooltip>
-        )}
-      </CreatorSC>
+      </GroupRowChipsSC>
+      <GroupRowPerson user={job.user} />
       <GroupRowDateSC>
         {job.insertedAt ? formatDateTime(job.insertedAt, 'MMM D') : ''}
       </GroupRowDateSC>
     </GroupRowSC>
   )
-})
-
-// fixed width, so every row's prompt ends at the same point whatever its chips
-const ChipsColumnSC = styled(GroupRowRaisedSC)({
-  width: 420,
-  justifyContent: 'flex-end',
-})
-
-// always rendered, so rows without a creator keep the same columns
-const CreatorSC = styled(GroupRowRaisedSC)({
-  width: 24,
-  justifyContent: 'center',
 })
 
 const PromptSC = styled.div({

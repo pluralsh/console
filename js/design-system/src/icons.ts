@@ -228,6 +228,7 @@ export { default as PadlockLockedIcon } from './components/icons/PadlockLockedIc
 export { default as PagerdutyLogoIcon } from './components/icons/PagerdutyLogoIcon'
 export { default as PaperCheckIcon } from './components/icons/PaperCheckIcon'
 export { default as PaperclipIcon } from './components/icons/PaperclipIcon'
+export { default as PauseFilledIcon } from './components/icons/PauseFilledIcon'
 export { default as PauseIcon } from './components/icons/PauseIcon'
 export { default as PencilIcon } from './components/icons/PencilIcon'
 export { default as PendingOutlineIcon } from './components/icons/PendingOutlineIcon'

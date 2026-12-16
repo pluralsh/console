@@ -1,9 +1,18 @@
 import { styledThemeDark } from '@pluralsh/design-system'
 import { render, screen } from '@testing-library/react'
-import { DevboxForegroundState, DevboxInstanceStatus } from 'generated/graphql'
+import {
+  DevboxForegroundState,
+  DevboxInstanceStatus,
+  IssueStatus,
+  WorkbenchJobStatus,
+} from 'generated/graphql'
+import { AgentTodoIcon } from 'components/ai/common/AgentTodosTimeline'
+import { IssueStatusGlyph } from 'components/workbenches/common/IssueStatusGlyph'
+import { ReactElement } from 'react'
 import { ThemeProvider } from 'styled-components'
 import { describe, expect, it } from 'vitest'
 
+import { JobStatusIcon } from '../WorkbenchJobsGroupedList'
 import {
   DevboxInstanceStatusIcon,
   instanceCondition,
@@ -58,41 +67,48 @@ describe('DevboxInstanceStatusIcon', () => {
       </ThemeProvider>
     )
 
-  it('fills the ring further the closer the box is to running', () => {
-    const { container: suspended } = renderIcon(
-      instance(DevboxInstanceStatus.Suspended)
+  it('uses the icons issues, agent to-dos and jobs have', () => {
+    const html = (ui: ReactElement) =>
+      render(
+        <ThemeProvider theme={styledThemeDark}>{ui}</ThemeProvider>
+      ).container.querySelector('svg')?.outerHTML
+    const todo = (state: 'done' | 'notStarted') => (
+      <AgentTodoIcon
+        state={state}
+        size={14}
+      />
     )
-    // asleep: a dashed ring alone
-    expect(suspended.querySelectorAll('path, circle')).toHaveLength(1)
-    expect(
-      suspended.querySelector('circle')?.getAttribute('stroke-dasharray')
-    ).toBeTruthy()
 
-    // ended, stopped or completed: filled
-    for (const status of [
-      DevboxInstanceStatus.Cancelled,
-      DevboxInstanceStatus.Completed,
-    ]) {
-      const { container } = renderIcon(instance(status))
-      expect(container.querySelectorAll('circle')).toHaveLength(2)
-    }
-
-    const { container: running } = renderIcon(
-      instance(DevboxInstanceStatus.Running)
-    )
-    expect(running.querySelectorAll('circle')).toHaveLength(2)
-
-    const { container: needsYou } = renderIcon(
-      instance(
+    const expected: [DevboxInstanceStatus, ReactElement][] = [
+      [DevboxInstanceStatus.Provisioning, todo('notStarted')],
+      [
         DevboxInstanceStatus.Running,
-        null,
-        DevboxForegroundState.RequiresAction
+        <IssueStatusGlyph status={IssueStatus.InProgress} />,
+      ],
+      [DevboxInstanceStatus.Completed, todo('done')],
+      [
+        DevboxInstanceStatus.Suspended,
+        <JobStatusIcon status={WorkbenchJobStatus.Paused} />,
+      ],
+      [
+        DevboxInstanceStatus.Cancelled,
+        <JobStatusIcon status={WorkbenchJobStatus.Cancelled} />,
+      ],
+      [
+        DevboxInstanceStatus.Failed,
+        <JobStatusIcon status={WorkbenchJobStatus.Failed} />,
+      ],
+    ]
+    for (const [status, icon] of expected) {
+      const shown = html(
+        <DevboxInstanceStatusIcon instance={instance(status)} />
       )
-    )
-    expect(needsYou.querySelector('path')).toBeTruthy()
+      expect(shown).toBeTruthy()
+      expect(shown).toBe(html(icon))
+    }
   })
 
-  it('shows a spinner while resuming, including a resume the server has not reported yet', () => {
+  it('shows resuming, including a resume the server has not reported yet', () => {
     renderIcon(instance(DevboxInstanceStatus.Provisioning, 'resuming'))
     expect(screen.getByLabelText('Resuming')).toBeTruthy()
 
@@ -100,9 +116,6 @@ describe('DevboxInstanceStatusIcon', () => {
       instance(DevboxInstanceStatus.Suspended),
       true
     )
-    // waking states use the standard spinner rather than a glyph
-    const resumingIcon = container.querySelector('[data-condition="resuming"]')
-    expect(resumingIcon).toBeTruthy()
-    expect(resumingIcon?.querySelector('svg')).toBeNull()
+    expect(container.querySelector('[data-condition="resuming"]')).toBeTruthy()
   })
 })

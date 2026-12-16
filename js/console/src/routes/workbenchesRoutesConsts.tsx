@@ -301,6 +301,8 @@ export const WORKBENCH_DEVBOX_START_SNAPSHOT_QUERY_PARAM = 'snapshot'
 export const WORKBENCH_DEVBOX_THREAD_QUERY_PARAM = 'thread'
 export const WORKBENCH_DEVBOX_TAB_QUERY_PARAM = 'tab'
 export const WORKBENCH_DEVBOX_VIEW_QUERY_PARAM = 'view'
+// how the instance's sessions are shown: a list or board, else the open one
+export const WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM = 'display'
 export const WORKBENCH_DEVBOX_FILE_QUERY_PARAM = 'file'
 export const WORKBENCH_DEVBOX_IMAGE_QUERY_PARAM = 'image'
 export const WORKBENCH_DEVBOX_CHANGE_QUERY_PARAM = 'change'
@@ -336,18 +338,21 @@ export const getWorkbenchDevboxInstanceAbsPath = ({
   threadId,
   position,
   tab,
+  display,
 }: {
   workbenchId: Nullable<string>
   instanceId: Nullable<string>
   threadId?: Nullable<string>
   position?: Nullable<number | string>
   tab?: Nullable<string>
+  display?: Nullable<string>
 }) => {
   const params = new URLSearchParams()
   if (threadId) params.set(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM, threadId)
   if (position !== null && position !== undefined)
     params.set(WORKBENCH_DEVBOX_POSITION_QUERY_PARAM, `${position}`)
   if (tab) params.set(WORKBENCH_DEVBOX_TAB_QUERY_PARAM, tab)
+  if (display) params.set(WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM, display)
   const query = params.toString()
   return `${getWorkbenchDevboxesAbsPath(workbenchId)}/${WORKBENCH_DEVBOX_INSTANCES_REL_PATH}/${instanceId ?? ''}${query ? `?${query}` : ''}`
 }
