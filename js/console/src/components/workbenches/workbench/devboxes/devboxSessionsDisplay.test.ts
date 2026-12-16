@@ -13,6 +13,7 @@ import {
   sessionFilterEmptyKind,
   toggleStageChip,
   toSessionsView,
+  withSessionsView,
 } from './devboxSessionsDisplay'
 import { DevboxThreadNode } from './devboxThreads'
 
@@ -100,8 +101,30 @@ describe('session filters', () => {
   })
 })
 
-it('opens the session when the URL names no list or board', () => {
-  expect(toSessionsView(null)).toBe('details')
-  expect(toSessionsView('nonsense')).toBe('details')
-  expect(toSessionsView('board')).toBe('board')
+describe('the view in the URL', () => {
+  const view = (query: string) => toSessionsView(new URLSearchParams(query))
+  const switched = (query: string, to: 'list' | 'board' | 'details') =>
+    `${withSessionsView(new URLSearchParams(query), to)}`
+
+  it('opens an instance on its sessions list', () => {
+    expect(view('')).toBe('list')
+    expect(view('display=nonsense')).toBe('list')
+  })
+
+  it('opens a link to a session, or to something in one, on it', () => {
+    expect(view('thread=t1')).toBe('details')
+    expect(view('tab=prs')).toBe('details')
+    expect(view('file=%2Fa.ts')).toBe('details')
+  })
+
+  it('shows the view it names over the session it has', () => {
+    expect(view('thread=t1&display=board')).toBe('board')
+    expect(view('display=details')).toBe('details')
+  })
+
+  it('switches views, keeping the session', () => {
+    expect(switched('thread=t1', 'list')).toBe('thread=t1&display=list')
+    expect(switched('thread=t1&display=list', 'details')).toBe('thread=t1')
+    expect(switched('', 'details')).toBe('display=details')
+  })
 })

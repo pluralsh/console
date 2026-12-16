@@ -301,14 +301,14 @@ export const WORKBENCH_DEVBOX_START_SNAPSHOT_QUERY_PARAM = 'snapshot'
 export const WORKBENCH_DEVBOX_THREAD_QUERY_PARAM = 'thread'
 export const WORKBENCH_DEVBOX_TAB_QUERY_PARAM = 'tab'
 export const WORKBENCH_DEVBOX_VIEW_QUERY_PARAM = 'view'
-// how the instance's sessions are shown: a list or board, else the open one
+// how the instance's sessions are shown: list, board or details (the open one)
 export const WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM = 'display'
 export const WORKBENCH_DEVBOX_FILE_QUERY_PARAM = 'file'
 export const WORKBENCH_DEVBOX_IMAGE_QUERY_PARAM = 'image'
 export const WORKBENCH_DEVBOX_CHANGE_QUERY_PARAM = 'change'
 export const WORKBENCH_DEVBOX_PR_QUERY_PARAM = 'pr'
 export const WORKBENCH_DEVBOX_POSITION_QUERY_PARAM = 'position'
-// the devboxes root opens the latest live instance unless this asks to create one
+// the devboxes root lists the instances unless this asks to create one
 export const WORKBENCH_DEVBOX_NEW_QUERY_PARAM = 'new'
 
 export const getWorkbenchDevboxesAbsPath = (workbenchId: Nullable<string>) =>
