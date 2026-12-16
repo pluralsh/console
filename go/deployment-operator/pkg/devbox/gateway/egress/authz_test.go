@@ -434,3 +434,85 @@ func TestAntigravityDirectModelPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestAntigravityLoginEndpoints(t *testing.T) {
+	info := testInstance()
+	info.AgentBilling = map[string]string{"agy": "subscription"}
+	f := newAuthzFixture(t, info)
+	for _, tc := range []struct {
+		method, host, path string
+		status             int
+	}{
+		{"GET", "www.googleapis.com:443", "/oauth2/v2/userinfo", 0},
+		{"GET", "businessaicode.googleapis.com", "/v1beta:fetchLicenses", 0},
+		{"GET", "www.googleapis.com", "/drive/v3/files", 403},
+		{"POST", "www.googleapis.com", "/upload/storage/v1/b/bucket/o", 403},
+		{"POST", "www.googleapis.com", "/oauth2/v2/userinfo", 403},
+		{"GET", "www.googleapis.com", "/oauth2/v2/userinfo?alt=media", 403},
+		{"GET", "www.googleapis.com", "/oauth2/v2/userinfo/../other", 403},
+		{"GET", "businessaicode.googleapis.com", "/v1beta:other", 403},
+		{"POST", "businessaicode.googleapis.com", "/v1beta:fetchLicenses", 403},
+	} {
+		req := requestHeaders(devboxWorker, tc.method, tc.host, tc.path)
+		h := req.GetRequestHeaders().Headers
+		h.Headers = append(h.Headers, headerMap(":scheme", "https").Headers...)
+		out := f.process(t, req)
+		if got, _ := verdict(out[0]); got != tc.status {
+			t.Errorf("%s %s%s: got %d, want %d", tc.method, tc.host, tc.path, got, tc.status)
+		}
+	}
+}
+
+func TestAntigravityLoginRequiresHTTPS(t *testing.T) {
+	info := testInstance()
+	info.AgentBilling = map[string]string{"agy": "subscription"}
+	f := newAuthzFixture(t, info)
+	for _, extra := range [][]string{{":scheme", "http"}, {":scheme", "https", "x-http-method-override", "POST"}} {
+		req := requestHeaders(devboxWorker, "GET", agyUserInfoHost, "/oauth2/v2/userinfo")
+		h := req.GetRequestHeaders().Headers
+		h.Headers = append(h.Headers, headerMap(extra...).Headers...)
+		if status, _ := verdict(f.process(t, req)[0]); status != 403 {
+			t.Fatalf("expected 403, got %d", status)
+		}
+	}
+}
+
+func TestAntigravityLoginResolutionFailure(t *testing.T) {
+	f := newAuthzFixture(t, testInstance())
+	f.resolver.err = errors.New("temporary error")
+	out := f.process(t, requestHeaders(devboxWorker, "GET", "www.googleapis.com", "/drive/v3/files"))
+	if status, _ := verdict(out[0]); status != 503 {
+		t.Fatalf("expected 503, got %d", status)
+	}
+}
+
+func TestAntigravityRetainsRunnerAccess(t *testing.T) {
+	for _, tc := range []struct {
+		entry AllowEntry
+		want  int
+	}{
+		{AllowEntry{Host: "www.googleapis.com"}, 0},
+		{AllowEntry{Host: "*.googleapis.com", Port: 443}, 0},
+		{AllowEntry{Host: "*", Passthrough: true}, 0},
+		{AllowEntry{Host: "www.googleapis.com", Passthrough: true}, 0},
+		{AllowEntry{Host: "*.com"}, 403},
+		{AllowEntry{Host: "www.googleapis.com", Port: 8443}, 403},
+		{AllowEntry{Host: "www.googleapis.com", Cleartext: true}, 403},
+	} {
+		info := testInstance()
+		info.AgentBilling = map[string]string{"AGENT_TYPE_AGY": "BILLING_MODE_SUBSCRIPTION"}
+		info.HTTPAllowlist = []AllowEntry{tc.entry}
+		f := newAuthzFixture(t, info)
+		out := f.process(t, requestHeaders(devboxWorker, "GET", agyUserInfoHost, "/oauth2/v3/certs"))
+		if status, _ := verdict(out[0]); status != tc.want {
+			t.Errorf("%+v: got %d, want %d", tc.entry, status, tc.want)
+		}
+		if tc.entry.Passthrough {
+			for _, r := range BuildPolicy(*info).Rules {
+				if r.Host == agyUserInfoHost && r.Scheme != SchemeTLSPassthrough {
+					t.Errorf("%+v: login rule shadowed passthrough", tc.entry)
+				}
+			}
+		}
+	}
+}

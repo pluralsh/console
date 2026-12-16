@@ -12,6 +12,8 @@ import (
 
 const (
 	geminiAPIHost             = "generativelanguage.googleapis.com"
+	agyUserInfoHost           = "www.googleapis.com"
+	agyLicenseHost            = "businessaicode.googleapis.com"
 	defaultActorJWTExpiration = 900
 	authorizationHeader       = rules.AuthorizationHeader
 	bearerPrefix              = "Bearer "
@@ -140,7 +142,13 @@ func BuildPolicy(info InstanceInfo) Policy {
 		b.Add(Rule{Host: geminiAPIHost, Scheme: SchemeHTTPS, InjectHeader: "x-goog-api-key", SecretURI: SecretURI(id, KindGeminiAPIKey, "")})
 	}
 	if subscriptionBilling(info.AgentBilling, "agy") {
-		// Google OAuth stays in the CLI. The browser consent page opens on the owner's machine.
+		// After OAuth, agy reads the profile and available licenses. Use inspected HTTPS
+		// so authzServer can limit these shared hosts to the two exact GETs.
+		for _, host := range []string{agyUserInfoHost, agyLicenseHost} {
+			if !runnerAllowsHTTPS(&info, host) {
+				b.Add(Rule{Host: host, Scheme: SchemeHTTPS})
+			}
+		}
 		for _, host := range []string{"oauth2.googleapis.com", "cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com"} {
 			b.Add(Rule{Host: host, Scheme: SchemeHTTPS})
 		}
@@ -162,6 +170,27 @@ func BuildPolicy(info InstanceInfo) Policy {
 	}
 
 	return b.Policy()
+}
+
+// A login-specific rule must not replace a runner's broader grant or TLS
+// passthrough. Substrate's *.example.com matches exactly one DNS label.
+func runnerAllowsHTTPS(info *InstanceInfo, host string) bool {
+	_, suffix, _ := strings.Cut(host, ".")
+	matches := func(pattern string) bool {
+		h := normalizeHost(pattern)
+		return h == host || h == "*" || h == "*."+suffix
+	}
+	for _, e := range info.HTTPAllowlist {
+		if !e.Cleartext && (e.Port == 0 || e.Port == 443) && matches(e.Host) {
+			return true
+		}
+	}
+	for _, h := range info.CloudIdentityHosts {
+		if matches(h) {
+			return true
+		}
+	}
+	return false
 }
 
 // BuildGoldenPolicy is rules.BuildGoldenPolicy.

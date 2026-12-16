@@ -97,7 +97,7 @@ hosts are in addition to the usual Console and gateway endpoints.
 | Download at golden boot | `storage.googleapis.com` |
 | Plural AI proxy | Your configured AI proxy host. The proxy connects to Vertex. |
 | Direct Gemini API key | `generativelanguage.googleapis.com` |
-| Google account | `oauth2.googleapis.com`, `cloudcode-pa.googleapis.com`, `daily-cloudcode-pa.googleapis.com`. Browser consent happens on the user's machine. |
+| Google account | `oauth2.googleapis.com`, `cloudcode-pa.googleapis.com`, `daily-cloudcode-pa.googleapis.com`. Account and plan discovery also require `GET https://www.googleapis.com/oauth2/v2/userinfo` and `GET https://businessaicode.googleapis.com/v1beta:fetchLicenses`. Browser consent happens on the user's machine. |
 
 The default Go package preset includes the download host. On runners with
 `packageServers.go: false`, you can allow just that host. Network access at
@@ -151,7 +151,8 @@ one into it.
 **Personal Google account** uses the [CLI sign-in flow](https://antigravity.google/docs/install/?tab=cli).
 Open the devbox chat and select **Sign in with Google**. Select **Continue
 to Google**, sign in, then paste the one-time code into the Console dialog
-and select **Verify code**. Only the owner can open this dialog. Console
+and select **Verify code**. If the CLI prompts for a plan, select the plan
+you want to use on this devbox. Only the owner can open this dialog. Console
 checks the sign-in when you open a session or resume the devbox.
 For troubleshooting, use `agy-devbox-login --status` to check the session and
 `agy-devbox-login --logout` to sign out. Google determines the account's

@@ -158,10 +158,18 @@ func (s *authzServer) onRequestHeaders(ctx context.Context, req *extprocv3.Proce
 	if host == "" {
 		host = normalizeHost(headers["host"])
 	}
+	loginHost := host == agyUserInfoHost || host == agyLicenseHost
 	if err != nil {
-		// Without the instance we cannot evaluate SCM or direct Gemini policy.
-		if host == geminiAPIHost || scmpath.ProviderForHost(host, nil) != scmpath.Unknown {
+		// Without the instance we cannot evaluate SCM or Google policy.
+		if loginHost || host == geminiAPIHost || scmpath.ProviderForHost(host, nil) != scmpath.Unknown {
 			return immediate(typev3.StatusCode_ServiceUnavailable, "can't resolve this devbox instance right now; retry shortly"), followUp{}
+		}
+		return continueRequest(), followUp{}
+	}
+
+	if loginHost && subscriptionBilling(info.AgentBilling, "agy") && !runnerAllowsHTTPS(info, host) {
+		if !allowedAgyLoginRequest(host, headers) {
+			return immediate(typev3.StatusCode_Forbidden, "only Antigravity account and license lookups are allowed on this host"), followUp{}
 		}
 		return continueRequest(), followUp{}
 	}
@@ -383,6 +391,21 @@ func reportProvider(p scmpath.Provider) string {
 // actorSPIFFEID turns the worker-for-actor identity egress attaches into the actor's own SPIFFE ID.
 func actorSPIFFEID(id string) string {
 	return strings.Replace(id, "/worker-for-actor/", "/actor/", 1)
+}
+
+// The CLI sends no query or overrides. Never grant general Google API access
+// (including Drive or Storage uploads) to complete account sign-in.
+func allowedAgyLoginRequest(host string, headers map[string]string) bool {
+	if headers[":scheme"] != SchemeHTTPS || headers[":method"] != http.MethodGet || headers["x-http-method-override"] != "" {
+		return false
+	}
+	switch host {
+	case agyUserInfoHost:
+		return headers[":path"] == "/oauth2/v2/userinfo"
+	case agyLicenseHost:
+		return headers[":path"] == "/v1beta:fetchLicenses"
+	}
+	return false
 }
 
 func stripQuery(p string) string {

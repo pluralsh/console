@@ -1,9 +1,28 @@
 import { styledThemeDark } from '@pluralsh/design-system'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  DevboxInstanceFragment,
+  DevboxInstanceStatus,
+  DevboxAgentType,
+  DevboxAutonomy,
+  DevboxProbeStatus,
+  DevboxBillingMode,
+} from 'generated/graphql'
 import { ThemeProvider } from 'styled-components'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useDevboxGoogleLogin } from './DevboxGoogleLogin'
+
+import { DevboxNewSession } from './DevboxNewSession'
+
+vi.mock('./useStartDevboxThread', () => ({ useStartDevboxThread: () => ({}) }))
+vi.mock('./DevboxComposer', () => ({
+  DevboxComposer: () => <textarea aria-label="Prompt" />,
+}))
+vi.mock('./devboxWorkspaceApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./devboxWorkspaceApi')>()),
+  useDevboxWorkspaceApi: () => ({ openStream: open }),
+}))
 
 const consent =
   'https://accounts.google.com/o/oauth2/auth?redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&code_challenge_method=S256&code_challenge=fixture'
@@ -22,8 +41,8 @@ class Socket {
     sockets.push(this)
     queueMicrotask(() => this.onopen?.())
   }
-  reply(state: string, url?: string) {
-    act(() => this.onmessage?.({ data: JSON.stringify({ state, url }) }))
+  reply(state: string, url?: string, plans?: string[]) {
+    act(() => this.onmessage?.({ data: JSON.stringify({ state, url, plans }) }))
   }
 }
 
@@ -88,6 +107,103 @@ describe('Google sign-in for personal devboxes', () => {
     auth.reply('signed_in')
     expect(send.disabled).toBe(false)
     expect(auth.close).toHaveBeenCalledOnce()
+  })
+
+  it('keeps one sign-in action and the same dialog as cloning finishes', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    const view = (cloning: boolean) => (
+      <ThemeProvider theme={styledThemeDark}>
+        <div id={styledThemeDark.portals.default.id} />
+        <DevboxNewSession
+          onStarted={vi.fn()}
+          instance={
+            {
+              id: 'personal',
+              name: 'test-box',
+              status: DevboxInstanceStatus.Running,
+              agent: DevboxAgentType.Agy,
+              agentBilling: [
+                {
+                  agent: DevboxAgentType.Agy,
+                  billing: DevboxBillingMode.Subscription,
+                },
+              ],
+              devbox: {
+                autonomy: {
+                  default: DevboxAutonomy.Full,
+                  max: DevboxAutonomy.Full,
+                },
+                agents: [
+                  {
+                    type: DevboxAgentType.Agy,
+                    probeStatus: DevboxProbeStatus.Ok,
+                    subscriptionModels: [{ id: 'gemini-4-neon' }],
+                  },
+                ],
+              },
+              idleState: cloning
+                ? {
+                    busyReasons: [
+                      {
+                        terminal_id: 'workspace-hydration',
+                        detail: 'cloning 4/10',
+                      },
+                    ],
+                  }
+                : null,
+            } as DevboxInstanceFragment
+          }
+        />
+      </ThemeProvider>
+    )
+    const page = render(view(true))
+    const status = await socket(0, 'status')
+    status.reply('signed_out')
+    expect(screen.getByText(/Cloning repositories/)).toBeTruthy()
+    expect(screen.queryByLabelText('Prompt')).toBeNull()
+    fireEvent.click(screen.getByText(/Sign in with Google/i))
+    const auth = await socket(1, 'start')
+    auth.reply('authorize', consent)
+    const input = await screen.findByLabelText('One-time code')
+    fireEvent.change(input, { target: { value: 'fixture' } })
+    page.rerender(view(false))
+    expect(screen.getByText('test-box is ready')).toBeTruthy()
+    expect(screen.getByLabelText('One-time code')).toBe(input)
+    expect(screen.queryByLabelText('Prompt')).toBeNull()
+    fireEvent.click(screen.getByText('Verify code'))
+    auth.reply('signed_in')
+    expect(screen.getByLabelText('Prompt')).toBeTruthy()
+    expect(screen.queryByText(/Sign in with Google/i)).toBeNull()
+  })
+
+  it('waits for the owner to choose a plan on the original connection', async () => {
+    const auth = await start()
+    auth.reply('authorize', consent)
+    fireEvent.change(await screen.findByLabelText('One-time code'), {
+      target: { value: 'test-code' },
+    })
+    fireEvent.click(screen.getByText('Verify code'))
+    auth.reply('select_plan', undefined, ['Free', 'Google AI Pro'])
+    expect(screen.queryByLabelText('One-time code')).toBeNull()
+    expect(auth.send).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByText('Google AI Pro'))
+    expect(auth.send).toHaveBeenLastCalledWith(JSON.stringify({ plan: 2 }))
+    expect((screen.getByText('Send') as HTMLButtonElement).disabled).toBe(true)
+    auth.reply('signed_in')
+    expect((screen.getByText('Send') as HTMLButtonElement).disabled).toBe(false)
+    expect(sockets).toHaveLength(2)
+  })
+
+  it('lets the owner restart a failed verification without refreshing', async () => {
+    const auth = await start()
+    auth.reply('authorize', consent)
+    fireEvent.change(await screen.findByLabelText('One-time code'), {
+      target: { value: 'test-code' },
+    })
+    fireEvent.click(screen.getByText('Verify code'))
+    auth.reply('error')
+    fireEvent.click(screen.getByText('Try again'))
+    await socket(2, 'start')
   })
 
   it('cancels the process and discards late replies and entered text on retry', async () => {

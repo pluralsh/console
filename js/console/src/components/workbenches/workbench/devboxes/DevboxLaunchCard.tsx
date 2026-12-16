@@ -1,6 +1,6 @@
 import { Button, Card, CheckRoundedIcon } from '@pluralsh/design-system'
 import { Body1BoldP, CaptionP } from 'components/utils/typography/Text'
-import { useEffect, useRef, useState } from 'react'
+import { ReactNode, useEffect, useRef, useState } from 'react'
 import styled, { css, DefaultTheme, keyframes } from 'styled-components'
 import {
   CRUMBS,
@@ -28,6 +28,7 @@ export function DevboxLaunching({
   stage,
   ready = false,
   readyHint,
+  action,
   queued,
   queuedLabel = 'Starts when ready',
   onCancelQueued,
@@ -36,6 +37,7 @@ export function DevboxLaunching({
   stage: DevboxLaunchStage
   ready?: boolean
   readyHint?: string
+  action?: ReactNode
   queued?: Nullable<string>
   queuedLabel?: string
   onCancelQueued?: () => void
@@ -100,15 +102,18 @@ export function DevboxLaunching({
           {ready ? `${name} is ready` : `Launching ${name}`}
         </Body1BoldP>
         <SpacerSC />
-        <StatusSC
-          role="status"
-          $color="text-xlight"
-        >
-          {ready ? readyHint : stage.label}
-        </StatusSC>
+        {(!ready || !action) && (
+          <StatusSC
+            role="status"
+            $color="text-xlight"
+          >
+            {ready ? readyHint : stage.label}
+          </StatusSC>
+        )}
         {!ready && stage.hint && (
           <HintSC $color="text-xlight">{stage.hint}</HintSC>
         )}
+        {action && <ActionSC>{action}</ActionSC>}
       </FooterSC>
       {queued && (
         <FooterSC>
@@ -378,6 +383,12 @@ const FooterSC = styled.div(({ theme }) => ({
 }))
 
 const SpacerSC = styled.span({ flex: 1 })
+
+const ActionSC = styled.div(({ theme }) => ({
+  marginLeft: 'auto',
+  paddingBlock: theme.spacing.xxsmall,
+  maxWidth: '100%',
+}))
 
 const StatusSC = CaptionP
 

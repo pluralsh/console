@@ -1,4 +1,11 @@
-import { Button, Flex, FormField, Input, Modal } from '@pluralsh/design-system'
+import {
+  Button,
+  Flex,
+  FormField,
+  GoogleLogoIcon,
+  Input,
+  Modal,
+} from '@pluralsh/design-system'
 import { CaptionP } from 'components/utils/typography/Text'
 import { useEffect, useRef, useState } from 'react'
 import { DevboxWorkspaceApi, devboxStreamSocketUrl } from './devboxWorkspaceApi'
@@ -8,7 +15,8 @@ type LoginState =
   | { kind: 'checking' | 'signed_out' | 'starting' | 'verifying' }
   | { kind: 'signed_in'; refreshed?: boolean }
   | { kind: 'authorize'; url: string }
-  | { kind: 'error' | 'unavailable'; message: string }
+  | { kind: 'select_plan'; plans: string[] }
+  | { kind: 'error' | 'unavailable'; message: string; restart?: boolean }
 
 const failed = 'Could not verify Google sign-in. Please try again.'
 
@@ -21,7 +29,12 @@ function connect(
 ) {
   let socket: WebSocket | undefined
   let finished = false
-  let phase: 'opening' | 'authorize' | 'verifying' = 'opening'
+  let phase:
+    | 'opening'
+    | 'authorize'
+    | 'verifying'
+    | 'select_plan'
+    | 'confirming' = 'opening'
   let timer: ReturnType<typeof setTimeout>
   function close() {
     if (finished) return
@@ -38,6 +51,10 @@ function connect(
     finish({
       kind: action === 'status' ? 'unavailable' : 'error',
       message: failed,
+      restart:
+        phase === 'verifying' ||
+        phase === 'confirming' ||
+        phase === 'select_plan',
     })
   }
   function timeout(ms: number) {
@@ -64,7 +81,7 @@ function connect(
       ws.onmessage = ({ data }) => {
         if (finished) return
         try {
-          const { state, url } = JSON.parse(data)
+          const { state, url, plans } = JSON.parse(data)
           if (
             state === 'authorize' &&
             action === 'start' &&
@@ -90,12 +107,37 @@ function connect(
             timeout(5 * 60_000)
             update({ kind: 'authorize', url: link.href })
           } else if (
+            state === 'select_plan' &&
+            phase === 'verifying' &&
+            Array.isArray(plans) &&
+            plans.length > 0 &&
+            plans.length <= 10 &&
+            plans.every(
+              (label) =>
+                typeof label === 'string' &&
+                label.length > 0 &&
+                label.length <= 64
+            )
+          ) {
+            phase = 'select_plan'
+            timeout(2 * 60_000)
+            update({ kind: 'select_plan', plans })
+          } else if (
             state === 'signed_in' &&
-            (action === 'status' || phase === 'verifying')
+            (action === 'status' ||
+              phase === 'verifying' ||
+              phase === 'confirming')
           ) {
             finish({ kind: 'signed_in', refreshed: action === 'start' })
           } else if (state === 'signed_out' && action === 'status') {
             finish({ kind: state })
+          } else if (state === 'unsupported_plan' && phase === 'verifying') {
+            finish({
+              kind: 'error',
+              message:
+                'Console could not identify your Antigravity plan. Try another Google account.',
+              restart: true,
+            })
           } else if (state === 'busy') {
             finish({
               kind: 'error',
@@ -110,21 +152,20 @@ function connect(
     })
     .catch(fail)
 
-  return {
-    close,
-    submit(code: string) {
-      if (finished || phase !== 'authorize') return
-      if (socket?.readyState !== WebSocket.OPEN) return fail()
-      phase = 'verifying'
-      timeout(45_000)
-      update({ kind: 'verifying' })
-      try {
-        socket.send(JSON.stringify({ code }))
-      } catch {
-        fail()
-      }
-    },
+  function send(value: { code: string } | { plan: number }) {
+    if (finished || phase !== ('code' in value ? 'authorize' : 'select_plan'))
+      return
+    if (socket?.readyState !== WebSocket.OPEN) return fail()
+    phase = 'code' in value ? 'verifying' : 'confirming'
+    timeout(45_000)
+    update({ kind: 'verifying' })
+    try {
+      socket.send(JSON.stringify(value))
+    } catch {
+      fail()
+    }
   }
+  return { close, send }
 }
 
 export function useDevboxGoogleLogin(
@@ -186,23 +227,34 @@ export function useDevboxGoogleLogin(
             <Button
               small
               secondary
-              onClick={check}
+              onClick={state.restart ? start : check}
             >
-              Check again
+              {state.restart ? 'Try again' : 'Check again'}
             </Button>
           </>
         ) : (
           <>
-            <CaptionP $color="text-light">
-              {signedIn
-                ? 'Check your Google account and model access.'
-                : 'Connect your personal Google account to use Antigravity CLI.'}
-            </CaptionP>
+            {signedIn && (
+              <CaptionP $color="text-light">
+                Check your Google account and model access.
+              </CaptionP>
+            )}
             <Button
               small
+              secondary
+              startIcon={
+                <GoogleLogoIcon
+                  fullColor
+                  size={16}
+                />
+              }
               onClick={start}
               loading={busy}
-              disabled={busy || state.kind === 'authorize'}
+              disabled={
+                busy ||
+                state.kind === 'authorize' ||
+                state.kind === 'select_plan'
+              }
             >
               {signedIn ? 'Sign in again' : 'Sign in with Google'}
             </Button>
@@ -212,8 +264,44 @@ export function useDevboxGoogleLogin(
           <GoogleCodeDialog
             url={state.url}
             cancel={check}
-            submit={(code) => attempt.current?.submit(code)}
+            submit={(code) => attempt.current?.send({ code })}
           />
+        )}
+        {state.kind === 'select_plan' && (
+          <Modal
+            open
+            onClose={check}
+            header="Choose your Antigravity plan"
+            actions={
+              <Button
+                secondary
+                onClick={check}
+              >
+                Cancel
+              </Button>
+            }
+          >
+            <Flex
+              direction="column"
+              gap="small"
+            >
+              <CaptionP>
+                Choose which Google plan to use on this devbox.
+              </CaptionP>
+              {state.plans.map((label, index) => {
+                const plan = index + 1
+                return (
+                  <Button
+                    key={plan}
+                    secondary
+                    onClick={() => attempt.current?.send({ plan })}
+                  >
+                    {label}
+                  </Button>
+                )
+              })}
+            </Flex>
+          </Modal>
         )}
       </Flex>
     )

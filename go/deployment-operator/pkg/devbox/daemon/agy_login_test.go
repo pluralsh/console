@@ -110,3 +110,47 @@ func TestAgyLoginCLI(t *testing.T) {
 	require.True(t, strings.HasPrefix(reply.URL, "https://accounts.google.com/o/oauth2/auth?"))
 	require.NoError(t, c.CloseNow())
 }
+
+func TestAgyLoginSelectPlan(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agy")
+	require.NoError(t, os.WriteFile(path, []byte(`#!/bin/sh
+set -eu
+if [ "$2" = --status ]; then test -f "$HOME/authorized"; exit; fi
+echo '`+consentLink+`'
+read -r code
+[ "$code" = fixture ]
+echo 'Select a plan for private@example.invalid:'
+echo '  1. g1-pro-tier'
+printf 'Enter plan number (1-1, or q to cancel): '
+read -r plan
+[ "$plan" = 1 ]
+touch "$HOME/authorized"
+`), 0700))
+	box := loginBox(t, path)
+	for _, n := range []int{0, 2, 1} {
+		conn, _ := loginSocket(t, box, "start")
+		require.NoError(t, wsjson.Write(ctxT(t), conn, map[string]string{"code": "fixture"}))
+		var response map[string]any
+		require.NoError(t, wsjson.Read(ctxT(t), conn, &response))
+		require.Equal(t, map[string]any{"state": "select_plan", "plans": []any{"Google AI Pro"}}, response)
+		require.NoError(t, wsjson.Write(ctxT(t), conn, map[string]int{"plan": n}))
+		var result loginReply
+		require.NoError(t, wsjson.Read(ctxT(t), conn, &result))
+		if n == 1 {
+			require.Equal(t, "signed_in", result.State)
+		} else {
+			require.Equal(t, loginError, result.State)
+		}
+	}
+}
+
+func TestAgyPlanPrompt(t *testing.T) {
+	const prompt = "Paste the code: Select a plan for private@example.invalid:\r\n  1. Free\n  2. g1-pro-tier\n  Enter plan number (1-2, or q to cancel): "
+	require.Equal(t, []string{"Free", "Google AI Pro"}, agyPlanPrompt(strings.NewReader(prompt)))
+	for _, label := range []string{"private@example.invalid", "Free"} {
+		require.Equal(t, []string{"Free", ""}, agyPlanPrompt(strings.NewReader(strings.Replace(prompt, "g1-pro-tier", label, 1))))
+	}
+	for _, invalid := range []string{"1-3", "1-1"} {
+		require.Empty(t, agyPlanPrompt(strings.NewReader(strings.Replace(prompt, "1-2", invalid, 1))))
+	}
+}

@@ -124,6 +124,9 @@ export function DevboxNewSession({
     openStream,
     !!error?.message.match(/sign in with Google|Google sign-in/i)
   )
+  // Keep the agent picker available on boxes with more than one agent.
+  const showComposer =
+    agents.length > 1 || !personal || (!login.blocked && !launching)
   const ready = live && !hydrating && !launching && !login.blocked
 
   const send = (text: string, files: File[]) =>
@@ -196,16 +199,13 @@ export function DevboxNewSession({
         </CaptionP>
       ) : (
         <>
-          {(launching || justLaunched) && (
+          {(launching || justLaunched || login.panel) && (
             <DevboxLaunching
               name={name}
               stage={launchStage(instance.status, hydrating)}
               ready={!launching}
-              readyHint={
-                login.blocked
-                  ? 'Sign in with Google to get started'
-                  : `Give ${agentLabel(agent)} its first task below`
-              }
+              readyHint={`Give ${agentLabel(agent)} its first task below`}
+              action={login.panel}
               queued={queued && queuedSummary(queued)}
               queuedLabel={
                 sendingQueued ? 'Starting the session' : 'Starts when ready'
@@ -213,101 +213,104 @@ export function DevboxNewSession({
               onCancelQueued={sendingQueued ? undefined : cancelQueued}
             />
           )}
-          {login.panel}
-          <DevboxComposer
-            key={composerKey}
-            draftKey={draftKey}
-            insertsFor={instance.id}
-            commands={agentEntry?.commands}
-            listFiles={listFiles}
-            searchFiles={searchFiles}
-            autoFocus
-            disabled={
-              !agent || !!queued || (!ready && (!launching || personal))
-            }
-            placeholder={
-              login.blocked || (personal && !live)
-                ? 'Sign in with Google to send a prompt'
-                : queued
-                  ? `Your first task starts when ${name} is ready`
-                  : launching
-                    ? `Give ${agentLabel(agent)} a first task now; it starts when ${name} is ready`
-                    : live
-                      ? `Tell ${agentLabel(agent)} what to do, / for commands or @ for files`
-                      : 'You can start a session once the instance is running'
-            }
-            onSubmit={(text, files) => {
-              if (ready) return send(text, files)
-              if (personal) return false
-              if (!text.trim() && !files.length) return false
-              setQueued({ text, files })
-              return true
-            }}
-            toolbar={
-              <>
-                {!!agents.length && (
-                  <PillSelect
-                    label="Agent"
-                    selectedKey={agent}
-                    onSelect={(key) =>
-                      setPicks({ agent: key as DevboxAgentType })
-                    }
-                    showArrow={agents.length > 1}
-                    disabled={agents.length < 2}
-                    title={
-                      agents.length < 2
-                        ? `${agentLabel(agent)}, the only one this box offers`
-                        : undefined
-                    }
-                    trigger={<DevboxAgentLabel agent={agent} />}
-                  >
-                    {agents.map((a) => (
-                      <ListBoxItem
-                        key={a.type}
-                        label={agentLabel(a.type)}
-                        leftContent={<DevboxAgentIcon agent={a.type} />}
-                        disabled={unavailable(a.probeStatus)}
-                        description={
-                          unavailable(a.probeStatus)
-                            ? "Not installed in the box's image"
-                            : undefined
-                        }
-                      />
-                    ))}
-                  </PillSelect>
-                )}
-                {!!models.length && (
-                  <PillSelect
-                    label="Model"
-                    selectedKey={model}
-                    onSelect={(key) => setPicks({ ...picks, model: key })}
-                    trigger={
-                      <DevboxModelLabel
-                        model={model}
-                        label={modelDisplayNameOf(agentEntry, model) ?? 'Model'}
-                      />
-                    }
-                  >
-                    {models.map((m) => (
-                      <ListBoxItem
-                        key={m.id}
-                        label={modelDisplayName(m)}
-                        description={m.description ?? undefined}
-                        leftContent={<DevboxModelProviderIcon model={m.id} />}
-                      />
-                    ))}
-                  </PillSelect>
-                )}
-                {autonomyOption && !!autonomyLevels.length && (
-                  <AutonomyPillSelect
-                    levels={autonomyLevels}
-                    value={autonomy}
-                    onSelect={(key) => setPicks({ ...picks, autonomy: key })}
-                  />
-                )}
-              </>
-            }
-          />
+          {showComposer && (
+            <DevboxComposer
+              key={composerKey}
+              draftKey={draftKey}
+              insertsFor={instance.id}
+              commands={agentEntry?.commands}
+              listFiles={listFiles}
+              searchFiles={searchFiles}
+              autoFocus
+              disabled={
+                !agent || !!queued || (!ready && (!launching || personal))
+              }
+              placeholder={
+                personal && !ready
+                  ? 'Your prompt will be available when setup is complete'
+                  : queued
+                    ? `Your first task starts when ${name} is ready`
+                    : launching
+                      ? `Give ${agentLabel(agent)} a first task now; it starts when ${name} is ready`
+                      : live
+                        ? `Tell ${agentLabel(agent)} what to do, / for commands or @ for files`
+                        : 'You can start a session once the instance is running'
+              }
+              onSubmit={(text, files) => {
+                if (ready) return send(text, files)
+                if (personal) return false
+                if (!text.trim() && !files.length) return false
+                setQueued({ text, files })
+                return true
+              }}
+              toolbar={
+                <>
+                  {!!agents.length && (
+                    <PillSelect
+                      label="Agent"
+                      selectedKey={agent}
+                      onSelect={(key) =>
+                        setPicks({ agent: key as DevboxAgentType })
+                      }
+                      showArrow={agents.length > 1}
+                      disabled={agents.length < 2}
+                      title={
+                        agents.length < 2
+                          ? `${agentLabel(agent)}, the only one this box offers`
+                          : undefined
+                      }
+                      trigger={<DevboxAgentLabel agent={agent} />}
+                    >
+                      {agents.map((a) => (
+                        <ListBoxItem
+                          key={a.type}
+                          label={agentLabel(a.type)}
+                          leftContent={<DevboxAgentIcon agent={a.type} />}
+                          disabled={unavailable(a.probeStatus)}
+                          description={
+                            unavailable(a.probeStatus)
+                              ? "Not installed in the box's image"
+                              : undefined
+                          }
+                        />
+                      ))}
+                    </PillSelect>
+                  )}
+                  {!!models.length && (
+                    <PillSelect
+                      label="Model"
+                      selectedKey={model}
+                      onSelect={(key) => setPicks({ ...picks, model: key })}
+                      trigger={
+                        <DevboxModelLabel
+                          model={model}
+                          label={
+                            modelDisplayNameOf(agentEntry, model) ?? 'Model'
+                          }
+                        />
+                      }
+                    >
+                      {models.map((m) => (
+                        <ListBoxItem
+                          key={m.id}
+                          label={modelDisplayName(m)}
+                          description={m.description ?? undefined}
+                          leftContent={<DevboxModelProviderIcon model={m.id} />}
+                        />
+                      ))}
+                    </PillSelect>
+                  )}
+                  {autonomyOption && !!autonomyLevels.length && (
+                    <AutonomyPillSelect
+                      levels={autonomyLevels}
+                      value={autonomy}
+                      onSelect={(key) => setPicks({ ...picks, autonomy: key })}
+                    />
+                  )}
+                </>
+              }
+            />
+          )}
         </>
       )}
     </CenterSC>

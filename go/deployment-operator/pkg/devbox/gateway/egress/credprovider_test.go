@@ -696,7 +696,7 @@ func TestAntigravityKeyRotation(t *testing.T) {
 func TestAntigravityBillingPolicy(t *testing.T) {
 	for _, mode := range []string{"proxy", "subscription", "api_key"} {
 		info := InstanceInfo{InstanceID: "i1", AgentBilling: map[string]string{"agy": mode}}
-		var direct, oauth bool
+		var direct, oauth, userInfo, licenses bool
 		for _, rule := range BuildPolicy(info).Rules {
 			switch rule.Host {
 			case geminiAPIHost:
@@ -704,16 +704,16 @@ func TestAntigravityBillingPolicy(t *testing.T) {
 				if rule.Scheme != SchemeHTTPS || rule.InjectHeader != "x-goog-api-key" || rule.SecretURI != SecretURI("i1", KindGeminiAPIKey, "") || rule.Prefix != "" {
 					t.Fatal("invalid key injection")
 				}
-			case "oauth2.googleapis.com", "cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com":
+			case "oauth2.googleapis.com", "cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com", "www.googleapis.com", "businessaicode.googleapis.com":
 				oauth = true
+				userInfo = userInfo || rule.Host == "www.googleapis.com"
+				licenses = licenses || rule.Host == "businessaicode.googleapis.com"
 				if rule.Scheme != SchemeHTTPS || rule.SecretURI != "" || rule.InjectHeader != "" {
 					t.Fatal("unexpected OAuth credential injection")
 				}
-			case "www.googleapis.com":
-				t.Fatal("unrestricted Google API access")
 			}
 		}
-		if direct != (mode == "api_key") || oauth != (mode == "subscription") {
+		if direct != (mode == "api_key") || oauth != (mode == "subscription") || userInfo != oauth || licenses != oauth {
 			t.Fatalf("wrong policy for %s", mode)
 		}
 	}
