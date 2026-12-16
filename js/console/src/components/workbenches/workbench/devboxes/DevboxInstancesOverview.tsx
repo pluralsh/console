@@ -1,16 +1,18 @@
-import { TRUNCATE } from 'components/utils/truncate'
+import { Chip } from '@pluralsh/design-system'
 import {
   GroupedListBody,
+  GroupRowChipsSC,
   GroupRowDateSC,
   GroupRowLinkSC,
   GroupRowSC,
-  GroupRowTitleSC,
+  GroupRowPerson,
+  GroupRowTextSC,
   WorkbenchGroupedList,
 } from 'components/workbenches/common/WorkbenchGroupedList'
 import { DevboxInstanceTinyFragment, PageInfoFragment } from 'generated/graphql'
 import { getWorkbenchDevboxInstanceAbsPath } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
-import { formatShortAge } from 'utils/datetime'
+import { formatDateTime } from 'utils/datetime'
 import {
   groupInstances,
   instanceName,
@@ -93,8 +95,6 @@ function InstanceRow({
   to: string
 }) {
   const name = instanceName(instance)
-  const activity = sessionActivity(instance)
-  const owner = instance.user?.name || instance.user?.email
 
   return (
     <GroupRowSC>
@@ -102,36 +102,46 @@ function InstanceRow({
         to={to}
         aria-label={`Open instance: ${name}`}
       />
-      <GroupRowTitleSC>
+      <GroupRowTextSC>
         {name}
         {instance.shortSummary && (
           <SummarySC>{instance.shortSummary}</SummarySC>
         )}
-      </GroupRowTitleSC>
-      <RowMetaSC>
-        {activity && <span>{activity}</span>}
-        {instance.devbox?.name && <MetaSC>{instance.devbox.name}</MetaSC>}
-        {owner && <MetaSC>{owner}</MetaSC>}
-      </RowMetaSC>
-      <GroupRowDateSC>{formatShortAge(lastActive(instance))}</GroupRowDateSC>
+      </GroupRowTextSC>
+      <GroupRowChipsSC>
+        {sessionActivity(instance).map((label) => (
+          <Chip
+            key={label}
+            size="small"
+            css={CHIP_CSS}
+          >
+            {label}
+          </Chip>
+        ))}
+        {instance.devbox?.name && (
+          <Chip
+            size="small"
+            truncateWidth={160}
+            tooltip={`Devbox: ${instance.devbox.name}`}
+          >
+            {instance.devbox.name}
+          </Chip>
+        )}
+      </GroupRowChipsSC>
+      <GroupRowPerson user={instance.user} />
+      <GroupRowDateSC>
+        {formatDateTime(lastActive(instance), 'MMM D')}
+      </GroupRowDateSC>
     </GroupRowSC>
   )
 }
 
+const CHIP_CSS = {
+  flexShrink: 0,
+  '& .children': { whiteSpace: 'nowrap' },
+} as const
+
 const SummarySC = styled.span(({ theme }) => ({
-  ...theme.partials.text.caption,
   marginLeft: theme.spacing.small,
   color: theme.colors['text-xlight'],
 }))
-
-const RowMetaSC = styled.div(({ theme }) => ({
-  ...theme.partials.text.caption,
-  display: 'flex',
-  alignItems: 'center',
-  gap: theme.spacing.medium,
-  flexShrink: 0,
-  color: theme.colors['text-xlight'],
-  pointerEvents: 'none',
-}))
-
-const MetaSC = styled.span({ ...TRUNCATE, maxWidth: 160 })

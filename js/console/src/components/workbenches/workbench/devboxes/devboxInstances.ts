@@ -46,13 +46,13 @@ export function groupInstances(instances: DevboxInstanceTinyFragment[]) {
   })).filter((g) => g.instances.length > 0)
 }
 
-// what an instance's sessions are up to, eg "1 running, 2 waiting"
-export function sessionActivity(instance: DevboxInstanceTinyFragment) {
-  if (!isInstanceLive(instance.status)) return ''
+// what an instance's sessions are up to, eg "1 running" and "2 waiting"
+export function sessionActivity(
+  instance: DevboxInstanceTinyFragment
+): string[] {
+  if (!isInstanceLive(instance.status)) return []
   return [
-    instance.runningThreads && `${instance.runningThreads} running`,
-    instance.waitingThreads && `${instance.waitingThreads} waiting`,
-  ]
-    .filter(Boolean)
-    .join(', ')
+    { count: instance.runningThreads, state: 'running' },
+    { count: instance.waitingThreads, state: 'waiting' },
+  ].flatMap(({ count, state }) => (count ? [`${count} ${state}`] : []))
 }

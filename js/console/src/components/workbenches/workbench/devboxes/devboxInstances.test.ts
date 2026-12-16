@@ -56,11 +56,14 @@ describe('groupInstances', () => {
 
 it('counts sessions only while the instance is up', () => {
   const threads = { runningThreads: 1, waitingThreads: 2 }
-  expect(sessionActivity(instance('a', threads))).toBe('1 running, 2 waiting')
-  expect(sessionActivity(instance('a', { waitingThreads: 1 }))).toBe(
-    '1 waiting'
-  )
+  expect(sessionActivity(instance('a', threads))).toEqual([
+    '1 running',
+    '2 waiting',
+  ])
+  expect(sessionActivity(instance('a', { waitingThreads: 1 }))).toEqual([
+    '1 waiting',
+  ])
   expect(
     sessionActivity(instance('a', { ...threads, status: Suspended }))
-  ).toBe('')
+  ).toEqual([])
 })
