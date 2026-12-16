@@ -1,6 +1,7 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
 import { useSidePanelWidth } from 'components/layout/TopLevelSidePanel'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
+import { DETAILS_LIST_WIDTH } from 'components/workbenches/common/WorkbenchDetailsView'
 import {
   useDevboxInstanceQuery,
   useWorkbenchDevboxInstancesQuery,
@@ -49,7 +50,6 @@ import { useDevboxTimelineStore } from './useDevboxTimeline'
 import {
   DEVBOX_SWITCHER_PAGE_SIZE,
   DevboxSessionsSidebar,
-  useDevboxSessionsSidebarPane,
   sortInstances,
 } from './DevboxSessionsSidebar'
 
@@ -58,20 +58,17 @@ import {
 // start a new one
 export function DevboxWorkspace() {
   const { workbenchId } = useOutletContext<WorkbenchOutletContext>()
-  const pane = useDevboxSessionsSidebarPane()
 
   return (
     <WorkbenchPageLayout
       showEditWorkbenchButton={false}
       sidebar={{
         kind: 'custom',
-        width: pane.calculatedPanelWidth,
-        resizing: pane.isDragging,
+        width: DETAILS_LIST_WIDTH,
         content: (
           <DevboxSessionsSidebar
             workbenchId={workbenchId}
             instanceId={null}
-            pane={pane}
           />
         ),
       }}
@@ -81,7 +78,7 @@ export function DevboxWorkspace() {
   )
 }
 
-// an instance, outside the workbench tabs like a job: its sessions on the left,
+// an instance, under the workbench tabs: its sessions on the left,
 // the session (or the browser, a file, or a diff) in the middle, and the VM's
 // files, terminal and browser in the app's side panel on the right
 export function DevboxInstancePage() {
@@ -133,7 +130,6 @@ export function DevboxInstancePage() {
   useDevboxPanelAutoOpen(instanceId, !!instance)
   // shared so the sidebar files each approval under the thread it's for
   const timeline = useDevboxTimelineStore(instanceId)
-  const sidebarPane = useDevboxSessionsSidebarPane()
   // the panel and rail sit outside this tree, so they read plans from a store
   const sessionPlans = useMemo(
     () =>
@@ -152,19 +148,26 @@ export function DevboxInstancePage() {
 
   return (
     <DevboxThreadSwitchProvider>
-      <PageSC>
-        <DevboxSessionsSidebar
-          workbenchId={workbenchId}
-          instanceId={instanceId}
-          timeline={timeline}
-          pane={sidebarPane}
-        />
+      <WorkbenchPageLayout
+        showEditWorkbenchButton={false}
+        sidebar={{
+          kind: 'custom',
+          width: DETAILS_LIST_WIDTH,
+          content: (
+            <DevboxSessionsSidebar
+              workbenchId={workbenchId}
+              instanceId={instanceId}
+              timeline={timeline}
+            />
+          ),
+        }}
+      >
         <DevboxInstanceView
           key={instanceId}
           instanceId={instanceId}
           timeline={timeline}
         />
-      </PageSC>
+      </WorkbenchPageLayout>
     </DevboxThreadSwitchProvider>
   )
 }
@@ -237,14 +240,6 @@ export function DevboxLanding({ workbenchId }: { workbenchId: string }) {
     <DevboxNewInstance workbenchId={workbenchId} />
   )
 }
-
-const PageSC = styled.div({
-  display: 'flex',
-  alignItems: 'stretch',
-  height: '100%',
-  minHeight: 0,
-  minWidth: 0,
-})
 
 const PaddedSC = styled.div(({ theme }) => ({
   padding: theme.spacing.large,

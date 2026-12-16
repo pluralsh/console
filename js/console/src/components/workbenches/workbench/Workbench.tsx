@@ -73,6 +73,7 @@ import {
   WORKBENCH_JOBS_REL_PATH,
   WORKBENCH_PARAM_ID,
   WORKBENCHES_ABS_PATH,
+  WORKBENCH_DEVBOX_INSTANCE_ABS_PATH,
   WORKBENCH_DEVBOXES_REL_PATH,
   WORKBENCHES_ALERTS_REL_PATH,
   WORKBENCHES_EDIT_REL_PATH,
@@ -290,18 +291,28 @@ export function WorkbenchTabs() {
       ?.params ?? {}
 
   // set by the tabs rather than the parent route, so pages outside them (e.g.
-  // a job) can set their own, deeper breadcrumbs
+  // a job) can set their own, deeper breadcrumbs. A devbox instance is within
+  // them but names itself too
+  const onDevboxInstance = !!useMatch(WORKBENCH_DEVBOX_INSTANCE_ABS_PATH)
   useSetBreadcrumbs(
     useMemo(
-      () => [
-        ...getWorkbenchBreadcrumbs(workbench),
-        ...(!workbench
-          ? []
-          : tab
-            ? getTabCrumb(getWorkbenchAbsPath(workbench.id), tab)
-            : [{ label: 'launch', url: getWorkbenchAbsPath(workbench.id) }]),
-      ],
-      [workbench, tab]
+      () =>
+        onDevboxInstance
+          ? undefined
+          : [
+              ...getWorkbenchBreadcrumbs(workbench),
+              ...(!workbench
+                ? []
+                : tab
+                  ? getTabCrumb(getWorkbenchAbsPath(workbench.id), tab)
+                  : [
+                      {
+                        label: 'launch',
+                        url: getWorkbenchAbsPath(workbench.id),
+                      },
+                    ]),
+            ],
+      [workbench, tab, onDevboxInstance]
     )
   )
 

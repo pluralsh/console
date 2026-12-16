@@ -1,4 +1,5 @@
 import { Chip, Flex } from '@pluralsh/design-system'
+import { QuickFilterChip } from 'components/workbenches/common/QuickFilterChip'
 import { WorkbenchEmptyText } from 'components/workbenches/common/WorkbenchEmptyState'
 import { type ComponentProps, memo, useMemo, useState } from 'react'
 import styled, { useTheme } from 'styled-components'
@@ -102,9 +103,9 @@ export const WorkbenchEvalsSidePanel = memo(function WorkbenchEvalsSidePanel({
         css={{ borderBottom: theme.borders.default }}
       >
         {filterOptions.map(({ key, count, severity }) => (
-          <EvalFilterChip
+          <QuickFilterChip
             key={key}
-            filterKey={key}
+            label={key}
             active={activeFilter === key}
             count={count}
             severity={severity}
@@ -165,43 +166,6 @@ export const WorkbenchEvalsSidePanel = memo(function WorkbenchEvalsSidePanel({
     </Flex>
   )
 })
-
-function EvalFilterChip({
-  filterKey,
-  active,
-  count,
-  severity,
-  onClick,
-}: {
-  filterKey: EvalFilter
-  active: boolean
-  count: number
-  severity: ChipSeverity
-  onClick: () => void
-}) {
-  const theme = useTheme()
-  const hasItems = count > 0
-
-  return (
-    <Chip
-      size="small"
-      severity={severity}
-      clickable={hasItems}
-      $active={active}
-      inactive={!hasItems}
-      onClick={hasItems ? onClick : undefined}
-      css={{
-        borderRadius: theme.borderRadiuses.medium,
-        backgroundColor: active ? theme.colors['fill-two-selected'] : undefined,
-        height: 'fit-content',
-      }}
-    >
-      <span css={{ textTransform: 'capitalize' }}>
-        {filterKey} ({count})
-      </span>
-    </Chip>
-  )
-}
 
 const EvalLinkSC = styled.button<{ $active?: boolean }>(
   ({ theme, $active }) => ({

@@ -8,10 +8,9 @@ import {
   Select,
 } from '@pluralsh/design-system'
 import { PAGE_TOOLBAR_HEIGHT } from 'components/layout/PageToolbar'
-import { DragHandleSC } from 'components/ai/chatbot/SidePanelShared'
-import { useResizablePane } from 'components/ai/chatbot/useResizeableChatPane'
 import { GqlError } from 'components/utils/Alert'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
+import { DETAILS_LIST_WIDTH } from 'components/workbenches/common/WorkbenchDetailsView'
 import { WorkbenchEmptyAddButton } from 'components/workbenches/common/WorkbenchEmptyState'
 import {
   DevboxForegroundState,
@@ -41,18 +40,6 @@ import { buildThreadTree, NEW_SESSION, selectedThread } from './devboxThreads'
 import { DevboxTimelineStoreApi } from './useDevboxTimeline'
 import { useDevboxWorkbenchDeltas } from './useDevboxWorkbenchDeltas'
 
-export const DEVBOX_SESSIONS_SIDEBAR_WIDTH = 280
-const DEVBOX_SESSIONS_SIDEBAR_MAX_WIDTH_VW = 50
-
-// owned by the page, which may hand the sidebar's width to its layout; one
-// stored width for every devbox page, so it stays put moving between them
-export const useDevboxSessionsSidebarPane = () =>
-  useResizablePane(
-    DEVBOX_SESSIONS_SIDEBAR_WIDTH,
-    DEVBOX_SESSIONS_SIDEBAR_MAX_WIDTH_VW,
-    undefined,
-    { storageKey: 'devbox-sessions-sidebar-width', handleEdge: 'right' }
-  )
 // shared by the sidebar's switcher and the instance header so their bottom edges line up
 export const DEVBOX_HEADER_HEIGHT = PAGE_TOOLBAR_HEIGHT
 
@@ -74,12 +61,10 @@ export function DevboxSessionsSidebar({
   workbenchId,
   instanceId,
   timeline,
-  pane: { calculatedPanelWidth, dragHandleProps, isDragging },
 }: {
   workbenchId: string
   instanceId: Nullable<string>
   timeline?: DevboxTimelineStoreApi
-  pane: ReturnType<typeof useDevboxSessionsSidebarPane>
 }) {
   const navigate = useNavigate()
   // with no instances yet the main view is the new instance form (or, with no
@@ -102,7 +87,7 @@ export function DevboxSessionsSidebar({
     !!instancesData &&
     !mapExistingNodes(instancesData.workbench?.devboxInstances).length
   return (
-    <WrapperSC style={{ width: calculatedPanelWidth }}>
+    <WrapperSC>
       <InstanceSwitcher
         workbenchId={workbenchId}
         instanceId={instanceId}
@@ -132,15 +117,6 @@ export function DevboxSessionsSidebar({
           </WorkbenchEmptyAddButton>
         </PaddedSC>
       )}
-      <DragHandleSC
-        tabIndex={0}
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize sessions sidebar"
-        $isDragging={isDragging}
-        css={{ left: 'auto', right: 0 }}
-        {...dragHandleProps}
-      />
     </WrapperSC>
   )
 }
@@ -330,8 +306,8 @@ const WrapperSC = styled.div(({ theme }) => ({
   height: '100%',
   minHeight: 0,
   overflow: 'hidden',
-  // the drag handle sits on the right edge
-  position: 'relative',
+  // as wide as the jobs, issues and alerts lists
+  width: DETAILS_LIST_WIDTH,
 }))
 
 const HeaderSC = styled.div(({ theme }) => ({

@@ -1,5 +1,4 @@
 import {
-  BotIcon,
   Button,
   Chip,
   CloseIcon,
@@ -12,18 +11,21 @@ import {
   Modal,
   PlayFilledIcon,
   TrashCanIcon,
-  WarningIcon,
 } from '@pluralsh/design-system'
 import { WorkbenchEmptyText } from 'components/workbenches/common/WorkbenchEmptyState'
-import { WorkbenchJobPrChip } from 'components/workbenches/common/WorkbenchJobPrIcon'
-import { ApolloError } from '@apollo/client'
-import usePersistedState from 'components/hooks/usePersistedState'
-import { ProgressRingGlyph } from 'components/workbenches/common/IssueStatusGlyph'
 import {
-  ListGroup,
-  ListGroupHeader,
-} from 'components/workbenches/common/WorkbenchGroupedList'
+  DetailsListAgeSC,
+  DetailsListItem,
+  DetailsStatusGutter,
+} from 'components/workbenches/common/WorkbenchDetailsView'
+import {
+  PrStatusIcon,
+  WorkbenchJobPrIcon,
+} from 'components/workbenches/common/WorkbenchJobPrIcon'
+import { ApolloError } from '@apollo/client'
+import { QuickFilterChip } from 'components/workbenches/common/QuickFilterChip'
 import { GqlError } from 'components/utils/Alert'
+import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { Confirm } from 'components/utils/Confirm'
 import { MoreMenu } from 'components/utils/MoreMenu'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
@@ -36,6 +38,7 @@ import {
   DevboxPullRequestFragment,
   DevboxThreadFragment,
   DevboxThreadStage,
+  PrStatus,
   useCloseDevboxThreadMutation,
   useDeleteDevboxThreadMutation,
   useDevboxImportableSessionsQuery,
@@ -43,22 +46,19 @@ import {
   useImportDevboxThreadMutation,
   useRenameDevboxThreadMutation,
   useResumeDevboxThreadMutation,
-  WorkbenchJobStatus,
 } from 'generated/graphql'
-import { ReactNode, useMemo, useState } from 'react'
-import { JOB_STATUS_COLORS, JobStatusIcon } from '../WorkbenchJobsGroupedList'
+import { ComponentProps, ReactNode, useMemo, useState } from 'react'
 import styled from 'styled-components'
-import { fromNow } from 'utils/datetime'
+import { formatShortAge, fromNow } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
 import { isUnsupportedError } from './devboxErrors'
-import { isInstanceTerminal } from './devboxIdle'
+import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
 import {
   pullRequestsByThread,
   pullRequestsStatus,
   useDevboxPullRequests,
 } from './devboxPullRequests'
 import { attributeInteractions } from './devboxApprovals'
-import { DevboxAgentIcon } from './DevboxChips'
 import { agentLabel } from './devboxStartForm'
 import { DevboxTimelineStore } from './devboxTimeline'
 import { pendingInteractionsFor } from './devboxSubagentState'
@@ -75,44 +75,38 @@ import {
 } from './devboxThreads'
 import { useStableOrder } from './useStableOrder'
 
-const COLLAPSED_STAGES_KEY = 'plural-devbox-collapsed-thread-stages'
-
-// running and completed read like the matching job statuses; needs review is
-// Linear's In Review ring
-const STAGE_STYLES: Record<
+const STAGE_FILTERS: Record<
   DevboxThreadStage,
-  Pick<ListGroup<DevboxThreadStage>, 'icon' | 'color'>
+  { label: string; severity: ChipSeverity }
 > = {
-  [DevboxThreadStage.NeedsReview]: {
-    color: 'icon-warning',
-    icon: (
-      <ProgressRingGlyph
-        progress={0.75}
-        color="icon-warning"
-      />
-    ),
-  },
-  [DevboxThreadStage.Running]: {
-    color: JOB_STATUS_COLORS[WorkbenchJobStatus.Running],
-    icon: <JobStatusIcon status={WorkbenchJobStatus.Running} />,
-  },
-  [DevboxThreadStage.Completed]: {
-    color: JOB_STATUS_COLORS[WorkbenchJobStatus.Successful],
-    icon: <JobStatusIcon status={WorkbenchJobStatus.Successful} />,
-  },
+  [DevboxThreadStage.NeedsReview]: { label: 'Review', severity: 'warning' },
+  [DevboxThreadStage.Running]: { label: 'Running', severity: 'info' },
+  [DevboxThreadStage.Completed]: { label: 'Done', severity: 'success' },
 }
 
-// the group already says running, idle or closed; only these add anything
-const STATE_SEVERITY: Partial<
-  Record<DevboxThreadState, 'warning' | 'neutral'>
-> = {
-  'awaiting approval': 'warning',
-  'needs you': 'warning',
-  waiting: 'neutral',
-}
+type ChipSeverity = NonNullable<ComponentProps<typeof Chip>['severity']>
 
-const needsAttention = (state: DevboxThreadState) =>
-  state === 'awaiting approval' || state === 'needs you'
+// what a row says about its session; nothing once it's done. An instance that
+// stopped mid-turn leaves its sessions' states as they were, so they're read
+// against the instance's own
+function rowStatus(
+  { stage }: DevboxThreadFragment,
+  state: DevboxThreadState,
+  instanceStatus: DevboxInstanceStatus
+): Nullable<{ label: string; tone: 'attention' | 'running' | 'muted' }> {
+  if (isInstanceTerminal(instanceStatus)) return null
+  if (state === 'awaiting approval')
+    return { label: 'Awaiting approval', tone: 'attention' }
+  if (state === 'needs you') return { label: 'Needs you', tone: 'attention' }
+  if (state === 'waiting') return { label: 'Waiting', tone: 'muted' }
+  if (state === 'running' || stage === DevboxThreadStage.Running)
+    return isInstanceLive(instanceStatus)
+      ? { label: 'Running', tone: 'running' }
+      : { label: 'Paused', tone: 'muted' }
+  if (stage === DevboxThreadStage.NeedsReview)
+    return { label: 'Needs review', tone: 'attention' }
+  return null
+}
 
 const ACTION_LABELS: Record<DevboxThreadAction, string> = {
   rename: 'Rename',
@@ -170,10 +164,7 @@ export function DevboxThreadList({
   )
   const [renaming, setRenaming] = useState<Nullable<DevboxThreadFragment>>(null)
   const [deleting, setDeleting] = useState<Nullable<DevboxThreadFragment>>(null)
-  const [collapsed, setCollapsed] = usePersistedState<DevboxThreadStage[]>(
-    COLLAPSED_STAGES_KEY,
-    [DevboxThreadStage.Completed]
-  )
+  const [filter, setFilter] = useState<'all' | DevboxThreadStage>('all')
   // per agent: actions that came back UNSUPPORTED at runtime
   const [unsupported, setUnsupported] = useState<
     Partial<Record<DevboxAgentType, Set<DevboxThreadAction>>>
@@ -240,39 +231,14 @@ export function DevboxThreadList({
         <ThreadRow
           thread={thread}
           state={stateOf(thread)}
+          instanceStatus={instance.status}
           selected={thread.id === selectedThreadId}
           unread={unread.has(thread.id)}
           prs={threadPrs.get(thread.id)}
           onSelect={() => onSelect(thread.id)}
-          actions={
-            actions.length ? (
-              <MoreMenu
-                triggerProps={{ size: 'small' }}
-                // ListBoxItem's disabled only greys it out; this blocks selecting it
-                disabledKeys={blocked}
-                onSelectionChange={(key) => {
-                  const action = key as DevboxThreadAction
-                  if (!blocked.includes(action)) run(thread, action)
-                }}
-              >
-                {actions.map((action) => {
-                  const isBlocked = blocked.includes(action)
-                  return (
-                    <ListBoxItem
-                      key={action}
-                      label={ACTION_LABELS[action]}
-                      leftContent={ACTION_ICONS[action]}
-                      destructive={action === 'delete'}
-                      disabled={isBlocked}
-                      description={
-                        isBlocked ? blockedReason(instance.status) : undefined
-                      }
-                    />
-                  )
-                })}
-              </MoreMenu>
-            ) : null
-          }
+          actions={actions}
+          blocked={blocked}
+          onAction={(action) => run(thread, action)}
         />
         {thread.children.map((child) => (
           <ThreadRow
@@ -280,6 +246,7 @@ export function DevboxThreadList({
             nested
             thread={child}
             state={stateOf(child)}
+            instanceStatus={instance.status}
             selected={child.id === selectedThreadId}
             unread={unread.has(child.id)}
             prs={threadPrs.get(child.id)}
@@ -290,44 +257,41 @@ export function DevboxThreadList({
     )
   }
 
+  // nothing is running or waiting once the instance has ended
+  const ended = isInstanceTerminal(instance.status)
+  const groups = ended ? [] : groupThreadsByStage(tree)
+  // a filter whose last session moved on falls back to all
+  const activeFilter = groups.some((g) => g.stage === filter) ? filter : 'all'
+
   return (
     <ListSC>
-      {groupThreadsByStage(tree).map((group) => {
-        const holdsSelected = group.threads.some(
-          (t) =>
-            t.id === selectedThreadId ||
-            t.children.some((c) => c.id === selectedThreadId)
-        )
-        // a thread waiting on the user is never folded out of sight
-        const holdsAttention = group.threads.some((t) =>
-          [t, ...t.children].some((c) => needsAttention(stateOf(c)))
-        )
-        const open =
-          holdsSelected || holdsAttention || !collapsed.includes(group.stage)
-        return (
-          <div key={group.stage}>
-            <GroupHeaderWrapSC>
-              <ListGroupHeader
-                group={{
-                  key: group.stage,
-                  label: group.label,
-                  count: group.threads.length,
-                  ...STAGE_STYLES[group.stage],
-                }}
-                collapsed={!open}
-                onToggle={() =>
-                  setCollapsed(
-                    collapsed.includes(group.stage)
-                      ? collapsed.filter((s) => s !== group.stage)
-                      : [...collapsed, group.stage]
-                  )
-                }
-              />
-            </GroupHeaderWrapSC>
-            {open && group.threads.map(renderThread)}
-          </div>
-        )
-      })}
+      {groups.length > 1 && (
+        <FiltersSC>
+          <QuickFilterChip
+            label="All"
+            severity="neutral"
+            count={tree.length}
+            active={activeFilter === 'all'}
+            onClick={() => setFilter('all')}
+          />
+          {groups.map(({ stage, threads }) => (
+            <QuickFilterChip
+              key={stage}
+              label={STAGE_FILTERS[stage].label}
+              severity={STAGE_FILTERS[stage].severity}
+              count={threads.length}
+              active={activeFilter === stage}
+              onClick={() => setFilter(stage)}
+            />
+          ))}
+        </FiltersSC>
+      )}
+      {(ended
+        ? tree
+        : groups
+            .filter((g) => activeFilter === 'all' || g.stage === activeFilter)
+            .flatMap((g) => g.threads)
+      ).map(renderThread)}
       {renaming && (
         <RenameThreadModal
           thread={renaming}
@@ -387,79 +351,131 @@ function useUnreadThreads(
   )
 }
 
+// a session as a row of the list the jobs, issues and alerts views use
 export function ThreadRow({
   thread,
   state,
   selected,
   unread,
+  instanceStatus,
   nested = false,
-  prs,
+  prs = [],
   onSelect,
-  actions,
+  actions = [],
+  blocked = [],
+  onAction,
 }: {
   thread: DevboxThreadFragment
   state: DevboxThreadState
   selected: boolean
   unread: boolean
+  instanceStatus: DevboxInstanceStatus
   nested?: boolean
   prs?: DevboxPullRequestFragment[]
   onSelect: () => void
-  actions?: React.ReactNode
+  actions?: DevboxThreadAction[]
+  // actions shown but not available right now
+  blocked?: DevboxThreadAction[]
+  onAction?: (action: DevboxThreadAction) => void
 }) {
+  const status = rowStatus(thread, state, instanceStatus)
+  const running = status?.tone === 'running'
   return (
-    <ThreadRowSC
-      $selected={selected}
-      $nested={nested}
-    >
-      <ThreadButtonSC
-        type="button"
-        onClick={onSelect}
-        aria-current={selected}
-      >
-        <Flex
-          gap="xsmall"
-          align="center"
-          css={{ minWidth: 0 }}
-        >
-          {nested && <BotIcon size={10} />}
-          {unread && <UnreadDotSC aria-label="unread" />}
-          <ThreadTitleSC $unread={unread}>{threadTitle(thread)}</ThreadTitleSC>
-          {STATE_SEVERITY[state] && (
-            <Chip
-              size="small"
-              severity={STATE_SEVERITY[state]}
-              icon={needsAttention(state) ? <WarningIcon /> : undefined}
-              css={{ flexShrink: 0 }}
-            >
-              {state}
-            </Chip>
-          )}
-        </Flex>
-        <ThreadMetaSC>
-          <AgentIconSC>
-            <DevboxAgentIcon
-              agent={thread.agent}
-              size={12}
+    <DetailsListItem
+      nested={nested}
+      selected={selected}
+      onSelect={onSelect}
+      gutter={
+        running ? (
+          <GutterMarkSC
+            role="img"
+            aria-label="Running"
+          >
+            <DetailsStatusGutter status="running" />
+          </GutterMarkSC>
+        ) : unread ? (
+          <UnreadDotSC
+            role="img"
+            aria-label="Unread"
+          />
+        ) : null
+      }
+      title={threadTitle(thread)}
+      subtitle={
+        status && !running ? (
+          <StatusSC $attention={status.tone === 'attention'}>
+            {status.label}
+          </StatusSC>
+        ) : nested ? (
+          'Subagent'
+        ) : (
+          agentLabel(thread.agent)
+        )
+      }
+      end={
+        <>
+          {prs.length > 0 && (
+            <WorkbenchJobPrIcon
+              pullRequests={prs}
+              status={pullRequestsStatus(prs)}
             />
-          </AgentIconSC>
-          <MetaTextSC>
-            {agentLabel(thread.agent)}
-            {thread.lastActivityAt
-              ? ` · ${fromNow(thread.lastActivityAt)}`
-              : ''}
-          </MetaTextSC>
-        </ThreadMetaSC>
-      </ThreadButtonSC>
-      {/* beside the thread's button, so opening a PR doesn't also select the thread */}
-      <WorkbenchJobPrChip
-        pullRequests={prs}
-        status={prs && pullRequestsStatus(prs)}
-        fillLevel={0}
-        iconOnly
-      />
-      {actions}
-    </ThreadRowSC>
+          )}
+          <DetailsListAgeSC>
+            {formatShortAge(thread.lastActivityAt)}
+          </DetailsListAgeSC>
+        </>
+      }
+      actions={
+        actions.length + prs.length > 0 && (
+          <MoreMenu
+            triggerProps={{ size: 'small' }}
+            // ListBoxItem's disabled only greys it out; this blocks selecting it
+            disabledKeys={blocked}
+            onSelectionChange={(key) => {
+              const pr = prs.find(({ id }) => id === key)
+              if (pr) window.open(pr.url, '_blank', 'noopener,noreferrer')
+              else if (!blocked.includes(key)) onAction?.(key)
+            }}
+          >
+            {[
+              ...prs.map((pr) => (
+                <ListBoxItem
+                  key={pr.id}
+                  label={openPrLabel(pr)}
+                  leftContent={
+                    <PrStatusIcon
+                      status={pr.status ?? PrStatus.Open}
+                      size={ICON_FRAME_ICON_SIZE.small}
+                    />
+                  }
+                />
+              )),
+              ...actions.map((action) => {
+                const isBlocked = blocked.includes(action)
+                return (
+                  <ListBoxItem
+                    key={action}
+                    label={ACTION_LABELS[action]}
+                    leftContent={ACTION_ICONS[action]}
+                    destructive={action === 'delete'}
+                    disabled={isBlocked}
+                    description={
+                      isBlocked ? blockedReason(instanceStatus) : undefined
+                    }
+                  />
+                )
+              }),
+            ]}
+          </MoreMenu>
+        )
+      }
+    />
   )
+}
+
+function openPrLabel({ url }: DevboxPullRequestFragment) {
+  const number = url.match(/\/(?:pull|pulls|merge_requests)\/(\d+)/)?.[1]
+  return number ? `Open PR #${number}` : 'Open PR'
 }
 
 export function ImportThreadModal({
@@ -500,7 +516,12 @@ export function ImportThreadModal({
         </CaptionP>
         {error && <GqlError error={error} />}
         {importState.error && <GqlError error={importState.error} />}
-        {loading && <CaptionP $color="text-xlight">Loading sessions…</CaptionP>}
+        {loading && (
+          <>
+            <RectangleSkeleton $height="xlarge" />
+            <RectangleSkeleton $height="xlarge" />
+          </>
+        )}
         {!loading && !sessions.length && (
           <CaptionP $color="text-xlight">No importable sessions.</CaptionP>
         )}
@@ -514,17 +535,9 @@ export function ImportThreadModal({
             <Flex direction="column">
               <span>{s.title || s.sessionId}</span>
               <ThreadMetaSC>
-                <AgentIconSC>
-                  <DevboxAgentIcon
-                    agent={s.agent}
-                    size={12}
-                  />
-                </AgentIconSC>
-                <MetaTextSC>
-                  {agentLabel(s.agent)}
-                  {s.cwd ? ` · ${s.cwd}` : ''}
-                  {s.updatedAt ? ` · ${fromNow(s.updatedAt)}` : ''}
-                </MetaTextSC>
+                {agentLabel(s.agent)}
+                {s.cwd ? ` · ${s.cwd}` : ''}
+                {s.updatedAt ? ` · ${fromNow(s.updatedAt)}` : ''}
               </ThreadMetaSC>
             </Flex>
             <Button
@@ -602,63 +615,35 @@ function RenameThreadModal({
 
 const ListSC = styled.div({ display: 'flex', flexDirection: 'column' })
 
-const GroupHeaderWrapSC = styled.div(({ theme }) => ({
+// one line that scrolls when it has to, like the evals list's
+const FiltersSC = styled.div(({ theme }) => ({
   position: 'sticky',
   top: 0,
   zIndex: 1,
   display: 'flex',
-  flexDirection: 'column',
-  padding: `${theme.spacing.xsmall} ${theme.spacing.xsmall} 0`,
+  gap: theme.spacing.xxsmall,
+  padding: `${theme.spacing.xsmall} ${theme.spacing.medium} ${theme.spacing.small}`,
+  borderBottom: theme.borders.hairline,
+  overflowX: 'auto',
+  scrollbarWidth: 'none',
   backgroundColor: theme.colors['fill-accent'],
+  '& > *': { flexShrink: 0 },
 }))
-
-const ThreadRowSC = styled.div<{ $selected: boolean; $nested: boolean }>(
-  ({ theme, $selected, $nested }) => ({
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing.xxsmall,
-    paddingLeft: $nested ? theme.spacing.xlarge : theme.spacing.medium,
-    paddingRight: theme.spacing.xsmall,
-    backgroundColor: $selected
-      ? theme.colors['fill-zero-selected']
-      : 'transparent',
-    '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
-  })
-)
-
-const ThreadButtonSC = styled.button(({ theme }) => ({
-  ...theme.partials.reset.button,
-  flex: 1,
-  minWidth: 0,
-  display: 'flex',
-  flexDirection: 'column',
-  gap: theme.spacing.xxxsmall,
-  padding: `${theme.spacing.xsmall} 0`,
-  textAlign: 'left',
-  color: theme.colors.text,
-}))
-
-const ThreadTitleSC = styled.span<{ $unread: boolean }>(
-  ({ theme, $unread }) => ({
-    ...TRUNCATE,
-    ...($unread ? theme.partials.text.body2Bold : theme.partials.text.body2),
-    flex: 1,
-    minWidth: 0,
-  })
-)
 
 const ThreadMetaSC = styled.span(({ theme }) => ({
   ...theme.partials.text.caption,
-  display: 'flex',
-  alignItems: 'center',
-  gap: theme.spacing.xxsmall,
-  minWidth: 0,
+  ...TRUNCATE,
+  maxWidth: '100%',
   color: theme.colors['text-xlight'],
 }))
 
-const AgentIconSC = styled.span({ display: 'flex', flexShrink: 0 })
+const StatusSC = styled.span<{ $attention: boolean }>(
+  ({ theme, $attention }) => ({
+    color: $attention ? theme.colors['text-warning-light'] : 'inherit',
+  })
+)
 
-const MetaTextSC = styled.span({ ...TRUNCATE, minWidth: 0 })
+const GutterMarkSC = styled.span({ display: 'flex' })
 
 const UnreadDotSC = styled.span(({ theme }) => ({
   width: 6,

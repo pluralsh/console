@@ -76,8 +76,11 @@ export function PrStatusIcon({
 
 export function WorkbenchJobPrIcon({
   pullRequests,
+  status: statusProp,
 }: {
   pullRequests?: PullRequests
+  // the status shown, instead of the most advanced of the PRs'
+  status?: Nullable<PrStatus>
 }) {
   const prs = pullRequests?.filter(isNonNullable) ?? []
   if (prs.length === 0)
@@ -88,7 +91,7 @@ export function WorkbenchJobPrIcon({
       />
     )
 
-  const status = jobPrStatus(prs)
+  const status = statusProp ?? jobPrStatus(prs)
 
   return (
     <IconFrame
@@ -151,16 +154,9 @@ const PR_TABLE_COLUMNS = [
 export function WorkbenchJobPrChip({
   pullRequests,
   fillLevel,
-  status,
-  iconOnly = false,
 }: {
   pullRequests?: Nullable<ReadonlyArray<Nullable<PullRequestBasicFragment>>>
   fillLevel?: ChipProps['fillLevel']
-  // the status the chip shows, instead of the most advanced of the PRs'
-  status?: Nullable<PrStatus>
-  // a single PR shows just its status icon (several still show their count),
-  // for tight spaces; its number and title are in the tooltip
-  iconOnly?: boolean
 }) {
   const [modalOpen, setModalOpen] = useState(false)
   const prs = pullRequests?.filter(isNonNullable) ?? []
@@ -175,7 +171,6 @@ export function WorkbenchJobPrChip({
       ? `#${singleNumber}`
       : 'PR'
     : `${prs.length} PRs`
-  const showLabel = !(single && iconOnly)
 
   return (
     <>
@@ -183,14 +178,7 @@ export function WorkbenchJobPrChip({
         size="small"
         clickable
         fillLevel={fillLevel}
-        tooltip={
-          single
-            ? [showLabel ? null : label, single.title || single.url]
-                .filter(Boolean)
-                .join(' ')
-            : 'View pull requests'
-        }
-        aria-label={showLabel ? undefined : `Pull request ${label}`}
+        tooltip={single ? single.title || single.url : 'View pull requests'}
         onClick={(e) => {
           e.preventDefault()
           e.stopPropagation()
@@ -203,10 +191,10 @@ export function WorkbenchJobPrChip({
           align="center"
         >
           <PrStatusIcon
-            status={status ?? jobPrStatus(prs)}
+            status={jobPrStatus(prs)}
             size={12}
           />
-          {showLabel && <span css={{ whiteSpace: 'nowrap' }}>{label}</span>}
+          <span css={{ whiteSpace: 'nowrap' }}>{label}</span>
         </Flex>
       </Chip>
       {!single && (

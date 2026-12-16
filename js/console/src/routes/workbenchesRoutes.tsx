@@ -184,14 +184,14 @@ export const workbenchesRoutes = [
         path={WORKBENCH_DEVBOXES_REL_PATH}
         element={<DevboxWorkspace />}
       />
+      <Route
+        path={WORKBENCH_DEVBOX_INSTANCE_REL_PATH}
+        element={<DevboxInstancePage />}
+      />
     </Route>
     <Route
       path={`${WORKBENCH_JOBS_REL_PATH}/:${WORKBENCH_JOBS_PARAM_JOB}`}
       element={<WorkbenchJob />}
-    />
-    <Route
-      path={WORKBENCH_DEVBOX_INSTANCE_REL_PATH}
-      element={<DevboxInstancePage />}
     />
     <Route
       path={WORKBENCH_MCP_APPROVAL_REL_PATH}
