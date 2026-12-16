@@ -105,11 +105,7 @@ export function DevboxInteractionCard({
           data-interaction={interaction.kind}
           data-answers
           heading={answeredHeading(interaction, me?.id)}
-          questions={outcome.answers.map(({ question, answers, notes }) => ({
-            question,
-            answers: answers.map((label) => ({ label })),
-            notes,
-          }))}
+          questions={outcome.answers}
         />
       )
     }
@@ -351,8 +347,8 @@ export function reviewSummary(
 export type ElicitationAnswer = {
   key: string
   question: string
-  // the chosen options' labels, or what was typed
-  answers: string[]
+  // the chosen options' labels, or what was typed (`other`)
+  answers: { label: string; other: boolean }[]
   // free text added to a single choice's pick
   notes?: string
 }
@@ -375,10 +371,10 @@ function responseContent(raw: unknown): Record<string, unknown> {
   return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
 }
 
-const answerLabel = (value: unknown, choices?: Choice[]): string => {
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
-  const text = `${value}`
-  return choices?.find((c) => c.value === text)?.label ?? text
+const toAnswer = (value: unknown, choices?: Choice[]) => {
+  const text = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : `${value}`
+  const option = choices?.find((c) => c.value === text)
+  return { label: option?.label ?? text, other: !option }
 }
 
 export function elicitationOutcome(
@@ -411,7 +407,7 @@ export function elicitationOutcome(
     const picked = empty
       ? []
       : (Array.isArray(value) ? value : [value]).map((v) =>
-          answerLabel(v, choices)
+          toAnswer(v, choices)
         )
     if (!picked.length && !custom) continue
     // typed text joins a multi-select's picks, answers a single choice left unpicked, and is a note on one picked
@@ -419,7 +415,7 @@ export function elicitationOutcome(
     answers.push({
       key,
       question: prop.description || (lone && message) || prop.title || key,
-      answers: note || !custom ? picked : [...picked, custom],
+      answers: note || !custom ? picked : [...picked, toAnswer(custom)],
       ...(note ? { notes: custom } : {}),
     })
   }
@@ -431,7 +427,7 @@ export function elicitationOutcome(
       key,
       question: key,
       answers: (Array.isArray(value) ? value : [value]).map((v) =>
-        typeof v === 'object' ? JSON.stringify(v) : answerLabel(v)
+        toAnswer(typeof v === 'object' ? JSON.stringify(v) : v)
       ),
     })
   }

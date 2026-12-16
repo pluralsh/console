@@ -730,7 +730,7 @@ describe('the other option', () => {
         {
           key: 'question_0',
           question: 'Which kind of task?',
-          answers: ['write docs'],
+          answers: [{ label: 'write docs', other: true }],
         },
       ],
     })
@@ -745,7 +745,7 @@ describe('the other option', () => {
         {
           key: 'question_0',
           question: 'Task type',
-          answers: ['Fix a bug'],
+          answers: [{ label: 'Fix a bug', other: false }],
           notes: 'the flaky one',
         },
       ],
@@ -872,17 +872,20 @@ describe('answered questions', () => {
         {
           key: 'question_0',
           question: 'Which default?',
-          answers: ['Restrict by default'],
+          answers: [{ label: 'Restrict by default', other: false }],
         },
         {
           key: 'question_1',
           question: 'What should this include?',
-          answers: ['Elixir core', 'Docs'],
+          answers: [
+            { label: 'Elixir core', other: false },
+            { label: 'Docs', other: false },
+          ],
         },
         {
           key: 'question_2',
           question: 'Anything else?',
-          answers: ['dual write for now'],
+          answers: [{ label: 'dual write for now', other: true }],
         },
       ],
     })
@@ -900,9 +903,13 @@ describe('answered questions', () => {
         {
           key: 'question_0',
           question: 'Which default?',
-          answers: ['Opt-in flag (Recommended)'],
+          answers: [{ label: 'Opt-in flag (Recommended)', other: false }],
         },
-        { key: 'notes', question: 'notes', answers: ['see thread'] },
+        {
+          key: 'notes',
+          question: 'notes',
+          answers: [{ label: 'see thread', other: true }],
+        },
       ],
     })
   })
@@ -951,6 +958,34 @@ describe('answered questions', () => {
     )
     expect(screen.getAllByText('Agent asked')).toHaveLength(1)
     expect(screen.getAllByText('Answered')).toHaveLength(1)
+  })
+
+  it('drops the recommended tag from a picked option, but not from what was typed', () => {
+    const typed = 'Keep (Recommended) in the label'
+    const answer = (content: object) => {
+      renderCard(
+        interaction({
+          kind: DevboxInteractionKind.FormElicitation,
+          state: DevboxInteractionState.Answered,
+          message: 'Which default?',
+          requestedSchema: {
+            properties: {
+              question_0: {
+                type: 'string',
+                oneOf: [{ const: 'a', title: 'Opt-in (Recommended)' }],
+              },
+              question_0_custom: { type: 'string' },
+            },
+          },
+          response: { action: 'accept', content },
+        })
+      )
+      const text = document.querySelector('[data-answer]')?.textContent
+      cleanup()
+      return text
+    }
+    expect(answer({ question_0: 'a' })).toBe('Opt-in')
+    expect(answer({ question_0_custom: typed })).toBe(typed)
   })
 
   it('says who answered: you, a teammate, or the autonomy setting', () => {

@@ -32,6 +32,10 @@ export const RECOMMENDED = /\s*\(recommended\)\s*/i
 const withoutRecommended = (label: string) =>
   label.replace(RECOMMENDED, ' ').trim() || label
 
+// typed text is shown as written: only an option's label carries the tag
+const answerText = ({ label, other }: AnsweredQuestion['answers'][number]) =>
+  other ? label : withoutRecommended(label)
+
 export type AnsweredQuestion = {
   question: string
   // what was picked or typed, in order; `other` marks free text that isn't an option
@@ -69,18 +73,18 @@ export function AnsweredQuestions({
           )}
           {answers.length > 1 ? (
             <AnswersSC>
-              {answers.map(({ label, other }, j) => (
+              {answers.map((answer, j) => (
                 <li
                   key={j}
-                  data-answer={other ? 'other' : 'option'}
+                  data-answer={answer.other ? 'other' : 'option'}
                 >
-                  <TextWithCode text={withoutRecommended(label)} />
+                  <TextWithCode text={answerText(answer)} />
                 </li>
               ))}
             </AnswersSC>
           ) : answers.length ? (
             <AnswerSC data-answer={answers[0].other ? 'other' : 'option'}>
-              <TextWithCode text={withoutRecommended(answers[0].label)} />
+              <TextWithCode text={answerText(answers[0])} />
             </AnswerSC>
           ) : placeholder ? (
             <PlaceholderSC>{placeholder}</PlaceholderSC>
