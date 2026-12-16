@@ -31,11 +31,11 @@ defmodule Console.AI.Provider.BaseTest do
     test "it drops thinking from adaptive claude models" do
       {:ok, model} = ReqLLM.model("amazon-bedrock:us.anthropic.claude-opus-4-7")
 
-      if ReqLLM.ModelHelpers.adaptive_thinking_required?(model) do
-        %Context{messages: [_, msg]} = Base.strip_stale_thinking(ctx(), model)
-        assert msg.reasoning_details == nil
-        assert Enum.map(msg.content, & &1.type) == [:text]
-      end
+      assert ReqLLM.ModelHelpers.adaptive_thinking_required?(model)
+
+      %Context{messages: [_, msg]} = Base.strip_stale_thinking(ctx(), model)
+      assert msg.reasoning_details == nil
+      assert Enum.map(msg.content, & &1.type) == [:text]
     end
 
     test "it leaves other models alone" do
