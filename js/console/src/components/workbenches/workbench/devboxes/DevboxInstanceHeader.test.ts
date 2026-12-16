@@ -123,8 +123,11 @@ it('names the devbox owner and only a confirmed Google plan', () => {
   expect(
     billingBadges(personal, agent, { ...signedIn, plan: 'Google AI Ultra' })
   ).toEqual(["On Sam's Google AI Ultra plan"])
+  expect(
+    billingBadges(personal, agent, { ...signedIn, plan: 'Google AI Plus' })
+  ).toEqual(["On Sam's Google AI Plus plan"])
   expect(billingBadges(personal, agent, signedIn)).toEqual([
-    "On Sam's Google account",
+    "On Sam's Google plan",
   ])
   expect(
     billingBadges(personal, agent, { ...signedIn, status: 'signed_out' })

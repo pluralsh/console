@@ -244,7 +244,7 @@ export function billingBadgeLabel(
       const owner = ownerName ? `${ownerName}'s` : 'your'
       const plan = googleAccount.plan
       if (plan === 'Free') return `On ${owner} free Google plan`
-      return plan ? `On ${owner} ${plan} plan` : `On ${owner} Google account`
+      return `On ${owner} ${plan ?? 'Google'} plan`
     }
   }
   const provider = billing.agent && AGENT_PROVIDER[billing.agent]

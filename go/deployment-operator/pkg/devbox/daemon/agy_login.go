@@ -192,8 +192,8 @@ func runAgyLogin(parent context.Context, conn *websocket.Conn, spec *harness.Spe
 		return loginReply{State: failure}
 	}
 	if processErr != nil {
-		if result.noPlan {
-			return loginReply{State: "no_plan"}
+		if result.failure != "" {
+			return loginReply{State: result.failure}
 		}
 		return loginReply{State: "login_failed"}
 	}
@@ -253,8 +253,8 @@ func completeAgyLogin(ctx context.Context, conn *websocket.Conn, input io.WriteC
 // Keep only known labels from the final confirmation, never the account,
 // the code, or a proposed plan that the user may have declined.
 type agyLoginResult struct {
-	plan   string
-	noPlan bool
+	plan    string
+	failure string
 }
 
 // The plan prompt has no trailing newline. Keep reading after the user
@@ -303,8 +303,14 @@ func readAgyLoginResult(r io.Reader, menu chan<- []string) agyLoginResult {
 }
 
 func (r *agyLoginResult) observe(line string) {
-	if strings.HasSuffix(line, "Error: no plan found for this account; launch 'antigravity' for other billing options") {
-		r.noPlan = true
+	// A code prompt can precede the error on the same line. Only expose
+	// known outcomes. An arbitrary failure does not identify a Workspace user.
+	switch {
+	case strings.HasSuffix(line, "Error: no plan found for this account; launch 'antigravity' for other billing options"):
+		r.failure = "no_plan"
+	case strings.HasSuffix(line, "Error: This account is not eligible for Antigravity."),
+		strings.HasSuffix(line, "Error: Your account is not eligible for this service."):
+		r.failure = "account_ineligible"
 	}
 	if _, tail, ok := strings.Cut(line, "Signed in as "); ok {
 		if account, ok := strings.CutSuffix(tail, ")."); ok {
@@ -318,6 +324,8 @@ func (r *agyLoginResult) observe(line string) {
 // Keep account names, project IDs and unrecognized CLI output off the wire.
 func agyPlanName(label string) string {
 	switch label {
+	case "g1-plus-tier", "Google AI Plus":
+		return "Google AI Plus"
 	case "g1-pro-tier", "Google AI Pro":
 		return "Google AI Pro"
 	case "g1-ultra-tier", "Google AI Ultra":

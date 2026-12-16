@@ -22,6 +22,7 @@ export const GoogleAccountContext = createContext<
 >(null)
 
 const planNames = new Set([
+  'Google AI Plus',
   'Google AI Pro',
   'Google AI Ultra',
   'Google AI Ultra Lite',
@@ -51,10 +52,18 @@ const expired = 'Sign-in timed out. Start again with a new code.'
 
 function verificationFailure(reason: unknown): LoginState {
   switch (reason) {
+    case 'account_ineligible':
+      return {
+        kind: 'error',
+        message: 'This Google account is not eligible for Antigravity.',
+        restart: true,
+        switchAccount: true,
+      }
     case 'no_plan':
       return {
         kind: 'error',
-        message: 'Antigravity found no eligible plan for this Google account.',
+        message:
+          'Antigravity found no eligible plan. For a work account, check access with your administrator.',
         restart: true,
         switchAccount: true,
       }
@@ -78,7 +87,7 @@ function verificationFailure(reason: unknown): LoginState {
       return {
         kind: 'error',
         message:
-          'Antigravity could not complete Google sign-in. Try again with a new code.',
+          'Sign-in failed. Try a new code or another account. For Google Workspace, check Antigravity access with your admin.',
         restart: true,
       }
     default:

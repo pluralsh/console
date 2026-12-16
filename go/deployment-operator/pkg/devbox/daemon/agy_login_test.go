@@ -37,6 +37,7 @@ read -r code
 echo "$code" >&2
 case "$code" in
   no-plan) echo "Error: no plan found for this account; launch 'antigravity' for other billing options" >&2; exit 1 ;;
+  ineligible) echo "Error: This account is not eligible for Antigravity." >&2; exit 1 ;;
   unknown) echo 'Error: private@example.invalid' >&2; exit 1 ;;
   unverified) echo 'Signed in as private@example.invalid (g1-ultra-tier).'; exit 0 ;;
   fixture) ;;
@@ -76,7 +77,7 @@ func TestAgyLogin(t *testing.T) {
 	require.Equal(t, loginReply{State: "busy"}, reply)
 	require.NoError(t, c.CloseNow())
 	// Retry immediately, even while the daemon may still be reaping the old CLI.
-	for _, tc := range []struct{ code, state string }{{"bad\nsecond", "error"}, {"incorrect", "login_failed"}, {"unknown", "login_failed"}, {"no-plan", "no_plan"}, {"unverified", "status_failed"}, {"fixture", "signed_in"}} {
+	for _, tc := range []struct{ code, state string }{{"bad\nsecond", "error"}, {"incorrect", "login_failed"}, {"unknown", "login_failed"}, {"ineligible", "account_ineligible"}, {"no-plan", "no_plan"}, {"unverified", "status_failed"}, {"fixture", "signed_in"}} {
 		conn, auth := loginSocket(t, box, "start")
 		require.Equal(t, "authorize", auth.State)
 		require.NoError(t, wsjson.Write(ctxT(t), conn, map[string]string{"code": tc.code}))
@@ -176,6 +177,7 @@ func TestAgyPlanPrompt(t *testing.T) {
 	}
 	const prompt = "Paste the code: Select a plan for private@example.invalid:\r\n  1. Free\n  2. g1-pro-tier\n  Enter plan number (1-2, or q to cancel): "
 	require.Equal(t, []string{"Free", "Google AI Pro"}, agyPlanPrompt(strings.NewReader(prompt)))
+	require.Equal(t, []string{"Free", "Google AI Plus"}, agyPlanPrompt(strings.NewReader(strings.Replace(prompt, "g1-pro-tier", "g1-plus-tier", 1))))
 	for _, label := range []string{"private@example.invalid", "Free"} {
 		require.Equal(t, []string{"Free", ""}, agyPlanPrompt(strings.NewReader(strings.Replace(prompt, "g1-pro-tier", label, 1))))
 	}
@@ -184,9 +186,22 @@ func TestAgyPlanPrompt(t *testing.T) {
 	}
 }
 
+func TestAgyLoginEligibility(t *testing.T) {
+	for _, line := range []string{
+		"Paste code: Error: Your account is not eligible for this service.",
+		"Error: This account is not eligible for Antigravity.",
+	} {
+		result := readAgyLoginResult(strings.NewReader(line), make(chan []string, 1))
+		require.Equal(t, agyLoginResult{failure: "account_ineligible"}, result)
+	}
+}
+
 func TestAgyLoginConfirmation(t *testing.T) {
 	for _, tc := range []struct{ output, plan string }{
 		{"Signed in as private@example.invalid (g1-ultra-tier).", "Google AI Ultra"},
+		{"Signed in as private@example.invalid (g1-plus-tier).", "Google AI Plus"},
+		{"Signed in as private@example.invalid (Google AI Plus).", "Google AI Plus"},
+		{"Signed in as private@example.invalid (Google OAuth).", ""},
 		{"Signed in as private@example.invalid (unknown-tier).", ""},
 		{"Select a plan for private@example.invalid:\n  1. g1-pro-tier\nEnter plan number (1-1, or q to cancel): ", ""},
 		{"Error: private@example.invalid", ""},

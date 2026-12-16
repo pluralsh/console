@@ -188,10 +188,10 @@ describe('Google sign-in for personal devboxes', () => {
       target: { value: 'test-code' },
     })
     fireEvent.click(screen.getByText('Verify code'))
-    auth.reply('select_plan', undefined, ['Free', 'Google AI Pro'])
+    auth.reply('select_plan', undefined, ['Free', 'Google AI Plus'])
     expect(screen.queryByLabelText('One-time code')).toBeNull()
     expect(auth.send).toHaveBeenCalledTimes(2)
-    fireEvent.click(screen.getByText('Google AI Pro'))
+    fireEvent.click(screen.getByText('Google AI Plus'))
     expect(auth.send).toHaveBeenLastCalledWith(JSON.stringify({ plan: 2 }))
     expect((screen.getByText('Send') as HTMLButtonElement).disabled).toBe(true)
     auth.reply('signed_in')
@@ -203,7 +203,8 @@ describe('Google sign-in for personal devboxes', () => {
     ['no_plan', /no eligible plan/i, 'Switch account', 'start'],
     ['unsupported_plan', /could not identify/i, 'Switch account', 'start'],
     ['verification_timeout', /timed out/i, 'Try again', 'start'],
-    ['login_failed', /could not complete/i, 'Try again', 'start'],
+    ['account_ineligible', /not eligible/i, 'Switch account', 'start'],
+    ['login_failed', /Workspace/i, 'Try again', 'start'],
     ['status_failed', /could not confirm/i, 'Check again', 'status'],
     ['unexpected private error', /could not verify/i, 'Try again', 'start'],
   ] as const)(

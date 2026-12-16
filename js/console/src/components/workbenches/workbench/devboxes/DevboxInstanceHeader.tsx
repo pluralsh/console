@@ -4,7 +4,6 @@ import {
   CameraIcon,
   CaretLeftIcon,
   CaretRightIcon,
-  CheckRoundedIcon,
   ClockIcon,
   Chip,
   CpuIcon,
@@ -265,13 +264,10 @@ export function DevboxInstanceHeader({
 
   const forAgent = (a: Nullable<DevboxAgentType>) => !agent || a === agent
   const badges = billingBadges(instance, agent, googleAccount)
-
-  const googleBadge =
+  const personalGoogle =
     agent === DevboxAgentType.Agy &&
     instanceBilling(instance, agent) === 'subscription'
-      ? badges[0]
-      : null
-  const googleConnected = googleAccount?.status === 'signed_in'
+
   const box = instance.devbox
   const cluster = box?.cluster
   const uptime = instanceUptime(instance, now)
@@ -327,19 +323,28 @@ export function DevboxInstanceHeader({
           )
         ),
       },
-      !googleBadge &&
-        !!badges.length && {
-          key: 'billing',
-          items: badges.map((badge) => (
-            <Chip
-              key={badge}
-              size="small"
-              severity="info"
-            >
-              {badge}
-            </Chip>
-          )),
-        },
+      !!badges.length && {
+        key: 'billing',
+        items: badges.map((badge) => (
+          <Chip
+            key={badge}
+            size="small"
+            severity={
+              personalGoogle && googleAccount?.status !== 'signed_in'
+                ? 'neutral'
+                : 'info'
+            }
+            tooltip={
+              personalGoogle && googleAccount?.status === 'signed_in'
+                ? googleAccount.plan ||
+                  'Antigravity did not report a plan name.'
+                : undefined
+            }
+          >
+            {badge}
+          </Chip>
+        )),
+      },
     ] as (DetailGroup | '' | false | undefined)[]
   ).filter((g): g is DetailGroup => !!g)
   const keepAwakeActions = useKeepAwakeActions({
@@ -483,20 +488,6 @@ export function DevboxInstanceHeader({
           </DetailsSC>
         )}
       </TitleSC>
-      {googleBadge && (
-        <GoogleBadgeSC>
-          <Chip
-            size="small"
-            severity={googleConnected ? 'info' : 'neutral'}
-            icon={googleConnected ? <CheckRoundedIcon /> : undefined}
-            iconColor="icon-success"
-            truncateWidth={260}
-            tooltip={googleBadge}
-          >
-            {googleBadge}
-          </Chip>
-        </GoogleBadgeSC>
-      )}
       <Flex
         gap="xsmall"
         align="center"
@@ -658,14 +649,6 @@ export function CreatePrButton({
     />
   )
 }
-
-const GoogleBadgeSC = styled.div({
-  display: 'flex',
-  marginLeft: 'auto',
-  maxWidth: '40%',
-  minWidth: 0,
-  overflow: 'hidden',
-})
 
 // name, uptime, then where it runs, its size and what it's doing, on one line; the details give way first
 const TitleSC = styled.div(({ theme }) => ({
