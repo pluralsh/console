@@ -1,4 +1,10 @@
-import { CaretDownIcon, PlusIcon, Spinner } from '@pluralsh/design-system'
+import {
+  AppIcon,
+  CaretDownIcon,
+  PlusIcon,
+  Spinner,
+  Tooltip,
+} from '@pluralsh/design-system'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import chroma from 'chroma-js'
 import { PageInfoFragment } from 'generated/graphql'
@@ -426,3 +432,45 @@ export const GroupRowDateSC = styled.span(({ theme }) => ({
   color: theme.colors['text-xlight'],
   pointerEvents: 'none',
 }))
+
+// the row's main text, as muted as the jobs' prompts
+export const GroupRowTextSC = styled(GroupRowTitleSC)(({ theme }) => ({
+  ...theme.partials.text.caption,
+  color: theme.colors['text-light'],
+}))
+
+// fixed width, so every row's text ends at the same point whatever its chips
+export const GroupRowChipsSC = styled(GroupRowRaisedSC)({
+  width: 420,
+  justifyContent: 'flex-end',
+})
+
+// always rendered, so rows without a person keep the same columns
+export function GroupRowPerson({
+  user,
+}: {
+  user: Nullable<{ name: string; profile?: Nullable<string> }>
+}) {
+  return (
+    <PersonSC>
+      {user && (
+        <Tooltip
+          placement="top"
+          label={user.name}
+        >
+          <AppIcon
+            url={user.profile ?? undefined}
+            name={user.name}
+            size="xxxsmall"
+            spacing={user.profile ? 'none' : undefined}
+          />
+        </Tooltip>
+      )}
+    </PersonSC>
+  )
+}
+
+const PersonSC = styled(GroupRowRaisedSC)({
+  width: 24,
+  justifyContent: 'center',
+})

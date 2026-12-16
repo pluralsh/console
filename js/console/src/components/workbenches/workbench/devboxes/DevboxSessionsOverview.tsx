@@ -1,13 +1,14 @@
 import {
   Button,
-  Card,
+  Chip,
   Flex,
   ICON_FRAME_ICON_SIZE,
   PlusIcon,
-  SpinnerAlt,
   WarningIcon,
   BotIcon,
 } from '@pluralsh/design-system'
+import { RunStatusIcon } from 'components/ai/agent-runs/AgentRunInfoDisplays'
+import { StretchedFlex } from 'components/utils/StretchedFlex'
 import { TRUNCATE } from 'components/utils/truncate'
 import { CaptionP } from 'components/utils/typography/Text'
 import {
@@ -18,23 +19,31 @@ import {
   BoardTitle,
   CardRaisedSC,
   CardTargetLinkSC,
-  clickableCardStyles,
 } from 'components/workbenches/common/WorkbenchBoard'
 import { DETAILS_LIST_WIDTH } from 'components/workbenches/common/WorkbenchDetailsView'
 import {
   GroupedListBody,
+  GroupRowChipsSC,
   GroupRowDateSC,
   GroupRowLinkSC,
   GroupRowRaisedSC,
   GroupRowSC,
-  GroupRowTitleSC,
+  GroupRowPerson,
+  GroupRowTextSC,
   ListGroup,
   WorkbenchGroupedList,
 } from 'components/workbenches/common/WorkbenchGroupedList'
-import { WorkbenchJobPrIcon } from 'components/workbenches/common/WorkbenchJobPrIcon'
+import { WorkbenchJobPrChip } from 'components/workbenches/common/WorkbenchJobPrIcon'
+import {
+  WorkbenchUsageChips,
+  WorkbenchUsageSummaryChip,
+} from 'components/workbenches/common/WorkbenchUsageChips'
+import { WorkbenchQueuedPromptChip } from 'components/workbenches/common/WorkbenchQueuedPromptChip'
 import { WorkbenchMonitoringContent } from 'components/workbenches/common/WorkbenchMonitoringContent'
 import {
+  AgentRunStatus,
   DevboxInstanceFragment,
+  DevboxPullRequestFragment,
   DevboxThreadStage,
   WorkbenchJobStatus,
 } from 'generated/graphql'
@@ -50,11 +59,17 @@ import {
   WORKBENCH_DEVBOX_VIEW_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
-import { formatShortAge, fromNow } from 'utils/datetime'
+import { formatDateTime, fromNow } from 'utils/datetime'
+import {
+  JobCardActionsRowSC,
+  JobCardBottomSectionSC,
+  JobCardDividerSC,
+  JobCardSC,
+  JobCardUsageRowSC,
+} from '../WorkbenchJobCard'
 import { JOB_STATUS_COLORS, JobStatusIcon } from '../WorkbenchJobsGroupedList'
 import { DevboxAgentIcon } from './DevboxChips'
 import { isInstanceTerminal } from './devboxIdle'
-import { pullRequestsStatus } from './devboxPullRequests'
 import { SessionMenu, useSessionActions } from './DevboxSessionActions'
 import {
   arrangeSessions,
@@ -64,7 +79,7 @@ import {
   sessionFilterEmptyKind,
 } from './devboxSessionsDisplay'
 import { agentLabel } from './devboxStartForm'
-import { rowStatus, StatusSC, useSessions } from './DevboxThreadList'
+import { rowStatus, useSessions } from './DevboxThreadList'
 import {
   DevboxThreadNode,
   groupThreadsByStage,
@@ -96,6 +111,15 @@ const GROUPS: Record<
     icon: <JobStatusIcon status={WorkbenchJobStatus.Successful} />,
     color: JOB_STATUS_COLORS[WorkbenchJobStatus.Successful],
   },
+}
+
+const RUN_STATUS: Record<
+  DevboxThreadStage,
+  AgentRunStatus | WorkbenchJobStatus
+> = {
+  [DevboxThreadStage.NeedsReview]: AgentRunStatus.PendingApproval,
+  [DevboxThreadStage.Running]: WorkbenchJobStatus.Running,
+  [DevboxThreadStage.Completed]: WorkbenchJobStatus.Successful,
 }
 
 // opens a session in Details; back returns to the list or board
@@ -159,12 +183,10 @@ export function DevboxSessionsOverview({
       to: linkTo(thread.id),
       onClick: onLinkClick,
       status: rowStatus(thread, stateOf(thread), instance.status),
-      prIcon: prs.length > 0 && (
-        <WorkbenchJobPrIcon
-          pullRequests={prs}
-          status={pullRequestsStatus(prs)}
-        />
-      ),
+      prs,
+      runStatus: ended
+        ? WorkbenchJobStatus.Cancelled
+        : thread.stage && RUN_STATUS[thread.stage],
       menu: (
         <SessionMenu
           prs={prs}
@@ -274,18 +296,13 @@ type SessionProps = {
   to: string
   onClick: (e: MouseEvent) => void
   status: ReturnType<typeof rowStatus>
-  prIcon: ReactNode
+  // the same status, as a job's, for the card's icon
+  runStatus: Nullable<AgentRunStatus | WorkbenchJobStatus>
+  prs: DevboxPullRequestFragment[]
   menu: ReactNode
 }
 
-function SessionRow({
-  thread,
-  to,
-  onClick,
-  status,
-  prIcon,
-  menu,
-}: SessionProps) {
+function SessionRow({ thread, to, onClick, status, prs, menu }: SessionProps) {
   return (
     <GroupRowSC>
       <GroupRowLinkSC
@@ -293,19 +310,20 @@ function SessionRow({
         onClick={onClick}
         aria-label={`Open session: ${threadTitle(thread)}`}
       />
-      <GroupRowTitleSC>{threadTitle(thread)}</GroupRowTitleSC>
-      <RowMetaSC>
-        {/* the group already says what's running */}
-        {status && status.tone !== 'running' && (
-          <StatusSC $attention={status.tone === 'attention'}>
-            {status.label}
-          </StatusSC>
-        )}
-        <Subagents count={thread.children.length} />
-        <Agent thread={thread} />
-      </RowMetaSC>
-      {prIcon && <GroupRowRaisedSC>{prIcon}</GroupRowRaisedSC>}
-      <GroupRowDateSC>{formatShortAge(thread.lastActivityAt)}</GroupRowDateSC>
+      <GroupRowTextSC>{threadTitle(thread)}</GroupRowTextSC>
+      <GroupRowChipsSC>
+        <SessionChips
+          thread={thread}
+          status={status}
+          prs={prs}
+        />
+        {thread.usage && <WorkbenchUsageSummaryChip usage={thread.usage} />}
+        <QueuedPrompts thread={thread} />
+      </GroupRowChipsSC>
+      <GroupRowPerson user={thread.user} />
+      <GroupRowDateSC>
+        {formatDateTime(thread.lastActivityAt, 'MMM D')}
+      </GroupRowDateSC>
       <RowMenuSC>{menu}</RowMenuSC>
     </GroupRowSC>
   )
@@ -315,95 +333,138 @@ function SessionCard({
   thread,
   to,
   onClick,
+  runStatus,
   status,
-  prIcon,
+  prs,
   menu,
 }: SessionProps) {
   return (
-    <SessionCardSC>
+    <JobCardSC>
       <CardTargetLinkSC
         to={to}
         onClick={onClick}
         aria-label={`Open session: ${threadTitle(thread)}`}
       />
-      <Flex
-        align="center"
-        justify="space-between"
-        gap="small"
-      >
-        <CaptionP $color="text-xlight">
-          {fromNow(thread.lastActivityAt)}
-        </CaptionP>
-        <Flex
-          as={CardRaisedSC}
-          align="center"
-          gap="xsmall"
+      <StretchedFlex>
+        <CaptionP
+          $color="text-xlight"
+          css={TRUNCATE}
         >
-          {prIcon}
-          {menu}
-        </Flex>
-      </Flex>
+          {thread.user?.name}
+        </CaptionP>
+        <StretchedFlex
+          gap="small"
+          css={{ width: 'auto' }}
+        >
+          <CaptionP $color="text-xlight">
+            {fromNow(thread.lastActivityAt)}
+          </CaptionP>
+          <RunStatusIcon
+            fullColor
+            status={runStatus}
+          />
+        </StretchedFlex>
+      </StretchedFlex>
       <CardTitleSC>{threadTitle(thread)}</CardTitleSC>
-      <CardMetaSC>
-        <Agent thread={thread} />
-        <Subagents count={thread.children.length} />
-        {status && (
-          <StatusSC
-            $attention={status.tone === 'attention'}
-            css={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              marginLeft: 'auto',
-            }}
-          >
-            {status.tone === 'running' && <SpinnerAlt size={12} />}
-            {status.label}
-          </StatusSC>
-        )}
-      </CardMetaSC>
-    </SessionCardSC>
+      <JobCardUsageRowSC as={CardRaisedSC}>
+        <WorkbenchUsageChips usage={thread.usage} />
+      </JobCardUsageRowSC>
+      <JobCardBottomSectionSC>
+        <JobCardDividerSC />
+        <JobCardActionsRowSC
+          as={CardRaisedSC}
+          css={{ gap: 8 }}
+        >
+          <SessionChips
+            thread={thread}
+            status={status}
+            prs={prs}
+            fillLevel={2}
+          />
+          <QueuedPrompts
+            thread={thread}
+            fillLevel={2}
+          />
+          <div css={{ marginLeft: 'auto', flexShrink: 0 }}>{menu}</div>
+        </JobCardActionsRowSC>
+      </JobCardBottomSectionSC>
+    </JobCardSC>
   )
 }
 
-function Agent({ thread }: { thread: DevboxThreadNode }) {
+// what the session's group, or its card's icon, doesn't already say
+function SessionChips({
+  thread,
+  status,
+  prs,
+  fillLevel = 1,
+}: Pick<SessionProps, 'thread' | 'status' | 'prs'> & {
+  fillLevel?: 1 | 2
+}) {
+  const subagents = thread.children.length
+  const attention = status?.tone === 'attention'
+  const shown =
+    status && status.tone !== 'running' && status.label !== 'Needs review'
+
   return (
-    <MetaSC>
-      <DevboxAgentIcon agent={thread.agent} />
-      <span css={TRUNCATE}>{agentLabel(thread.agent)}</span>
-    </MetaSC>
+    <>
+      {shown && (
+        <Chip
+          size="small"
+          fillLevel={fillLevel}
+          icon={attention ? <WarningIcon /> : undefined}
+          iconColor="icon-warning"
+          css={CHIP_CSS}
+        >
+          {status.label}
+        </Chip>
+      )}
+      {subagents > 0 && (
+        <Chip
+          size="small"
+          fillLevel={fillLevel}
+          icon={<BotIcon />}
+          tooltip={`${subagents} ${subagents === 1 ? 'subagent' : 'subagents'}`}
+          css={CHIP_CSS}
+        >
+          {subagents}
+        </Chip>
+      )}
+      <Chip
+        size="small"
+        fillLevel={fillLevel}
+        icon={<DevboxAgentIcon agent={thread.agent} />}
+        css={CHIP_CSS}
+      >
+        {agentLabel(thread.agent)}
+      </Chip>
+      <WorkbenchJobPrChip
+        pullRequests={prs}
+        fillLevel={fillLevel}
+      />
+    </>
   )
 }
 
-function Subagents({ count }: { count: number }) {
+function QueuedPrompts({
+  thread,
+  fillLevel,
+}: {
+  thread: DevboxThreadNode
+  fillLevel?: 1 | 2
+}) {
   return (
-    count > 0 && (
-      <MetaSC>
-        <BotIcon size={12} />
-        {count} {count === 1 ? 'subagent' : 'subagents'}
-      </MetaSC>
-    )
+    <WorkbenchQueuedPromptChip
+      count={thread.queuedPrompts?.length}
+      fillLevel={fillLevel}
+    />
   )
 }
 
-const MetaSC = styled.span(({ theme }) => ({
-  ...theme.partials.text.caption,
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: theme.spacing.xsmall,
-  minWidth: 0,
-  whiteSpace: 'nowrap',
-  color: theme.colors['text-xlight'],
-}))
-
-const RowMetaSC = styled.div(({ theme }) => ({
-  ...theme.partials.text.caption,
-  display: 'flex',
-  alignItems: 'center',
-  gap: theme.spacing.medium,
+const CHIP_CSS = {
   flexShrink: 0,
-  pointerEvents: 'none',
-}))
+  '& .children': { whiteSpace: 'nowrap' },
+} as const
 
 // as wide with or without a menu, so every row's columns line up
 const RowMenuSC = styled(GroupRowRaisedSC)({
@@ -411,29 +472,12 @@ const RowMenuSC = styled(GroupRowRaisedSC)({
   justifyContent: 'center',
 })
 
-const SessionCardSC = styled(Card)(({ theme }) => ({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: theme.spacing.small,
-  minHeight: 120,
-  padding: theme.spacing.medium,
-  ...clickableCardStyles(theme),
-}))
-
+// as a job card's prompt
 const CardTitleSC = styled.span(({ theme }) => ({
   ...theme.partials.text.body2,
   display: '-webkit-box',
   WebkitBoxOrient: 'vertical',
   WebkitLineClamp: 2,
   overflow: 'hidden',
-  color: theme.colors.text,
-}))
-
-const CardMetaSC = styled.div(({ theme }) => ({
-  ...theme.partials.text.caption,
-  display: 'flex',
-  alignItems: 'center',
-  gap: theme.spacing.medium,
-  marginTop: 'auto',
-  minWidth: 0,
+  color: theme.colors['text-light'],
 }))
