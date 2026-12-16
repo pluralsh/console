@@ -726,6 +726,9 @@ function ElicitationForm({
                 ? [current]
                 : []
             const custom = customKey ? `${values[customKey] ?? ''}` : ''
+            // the Other field has no field of its own to show its error under
+            const customErr =
+              touched && customKey ? errors[customKey] : undefined
             const otherPicked = !!otherOn[key] || !!custom
             const setOther = (on: boolean, text = custom) => {
               if (!customKey) return
@@ -784,7 +787,9 @@ function ElicitationForm({
                       : undefined
                   }
                 />
-                {err && <CaptionP $color="text-danger">{err}</CaptionP>}
+                {(err || customErr) && (
+                  <CaptionP $color="text-danger">{err || customErr}</CaptionP>
+                )}
               </Flex>
             )
           }

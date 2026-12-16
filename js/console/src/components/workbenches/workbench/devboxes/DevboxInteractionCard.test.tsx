@@ -479,6 +479,29 @@ describe('the other option', () => {
     })
   })
 
+  it("shows the Other field's error, which has no field of its own to sit under", () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: {
+          properties: {
+            ...otherSchema.properties,
+            question_0_custom: {
+              ...otherSchema.properties.question_0_custom,
+              minLength: 5,
+            },
+          },
+        },
+      })
+    )
+    fireEvent.change(screen.getByRole('textbox', { name: 'Other' }), {
+      target: { value: 'ab' },
+    })
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).not.toHaveBeenCalled()
+    expect(screen.getByText('At least 5 characters')).toBeTruthy()
+  })
+
   it('shows what was typed as the answer, under the question the form asked', () => {
     expect(
       elicitationOutcome(

@@ -211,7 +211,8 @@ const ChoiceSC = styled.button<{ $on: boolean }>(({ theme, $on }) => ({
       : theme.colors['fill-one-hover'],
     color: theme.colors.text,
   },
-  '&:focus-visible': {
+  // the Other row is a div holding an input, so it's marked while its input has focus
+  '&:focus-visible, &:focus-within': {
     outline: `1px solid ${theme.colors['border-outline-focused']}`,
     outlineOffset: -1,
   },
