@@ -261,6 +261,7 @@ defmodule Console.JWT.KeysTest do
       :ok
     end
 
+    @tag :capture_log
     test "the node keeps signing and verifying with the keys it has", %{user: user} do
       {:ok, token, _} = Console.Guardian.encode_and_sign(user)
 
@@ -289,6 +290,7 @@ defmodule Console.JWT.KeysTest do
       assert {:ok, _} = Console.Guardian.decode_and_verify(token)
     end
 
+    @tag :capture_log
     test "with nothing read yet, signing fails rather than crashing" do
       Keys.invalidate()
       stub(Keys.Store, :published_with_active, fn -> raise DBConnection.ConnectionError, "the database is down" end)

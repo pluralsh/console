@@ -98,6 +98,7 @@ import {
   proxyModelOf,
 } from './devboxStartForm'
 import { selectOrderedEntities, selectTerminalOutput } from './devboxTimeline'
+import { useBeginDevboxThreadSwitch } from './DevboxThreadSwitch'
 import { DevboxTranscript, TranscriptPlacement } from './DevboxTranscript'
 import { useDevboxWorkspaceApi } from './devboxWorkspaceApi'
 import { DevboxTimelineStoreApi } from './useDevboxTimeline'
@@ -226,14 +227,17 @@ export function DevboxThreadPane({
     )
   const toolCall = (id: Nullable<string>) => findToolCall(timeline.store, id)
   const [, setParams] = useSearchParams()
+  const beginSwitch = useBeginDevboxThreadSwitch()
   // a history entry, so back returns to the thread it was opened from
-  const openThread = (id: string) =>
+  const openThread = (id: string) => {
+    beginSwitch(id)
     setParams((prev) => {
       const next = new URLSearchParams(prev)
       next.set(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM, id)
       next.delete(WORKBENCH_DEVBOX_POSITION_QUERY_PARAM)
       return next
     })
+  }
   useEffect(() => {
     const el = scrollRef.current
     if (!el || !session?.loaded || position == null || scrolledTo === position)

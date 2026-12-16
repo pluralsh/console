@@ -73,7 +73,9 @@ describe('DevboxInteractionCard', () => {
       })
     )
     expect(screen.getByText(/restarted before this was answered/)).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'go' } })
+    fireEvent.change(screen.getByLabelText('Note'), {
+      target: { value: 'go' },
+    })
     fireEvent.click(screen.getByText('Submit'))
     expect(onRespond).toHaveBeenCalled()
   })
@@ -329,7 +331,7 @@ describe('multi-select questions', () => {
     required: ['question_0'],
   }
 
-  it('offers the choices as checkboxes, recommended first', () => {
+  it('offers the choices as lettered toggles, recommended first', () => {
     expect(
       multiChoices(multiSchema.properties.question_0)?.map((c) => c.value)
     ).toEqual(['API (Recommended)', 'UI', 'Docs'])
@@ -339,8 +341,52 @@ describe('multi-select questions', () => {
         requestedSchema: multiSchema,
       })
     )
-    expect(screen.getAllByRole('checkbox')).toHaveLength(3)
+    expect(
+      screen
+        .getAllByRole('checkbox')
+        .map((c) => [c.textContent, c.getAttribute('aria-checked')])
+    ).toEqual([
+      ['AAPI (Recommended)', 'false'],
+      ['BUI', 'false'],
+      ['CDocs', 'false'],
+    ])
     expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('picks a single choice from its lettered options, one at a time', () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: {
+          properties: {
+            question_0: {
+              type: 'string',
+              title: 'Which env first?',
+              oneOf: [
+                { const: 'prod', title: 'Prod' },
+                { const: 'dev', title: 'Dev (Recommended)' },
+              ],
+            },
+          },
+          required: ['question_0'],
+        },
+      })
+    )
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual([
+      'ADev (Recommended)',
+      'BProd',
+    ])
+    fireEvent.click(screen.getByRole('radio', { name: 'Dev (Recommended)' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Prod' }))
+    expect(
+      screen.getAllByRole('radio').map((r) => r.getAttribute('aria-checked'))
+    ).toEqual(['false', 'true'])
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).toHaveBeenCalledWith({
+      action: DevboxElicitationAction.Accept,
+      content: JSON.stringify({ question_0: 'prod' }),
+    })
   })
 
   it('submits the picked choices as a list, and requires one', () => {
@@ -352,8 +398,11 @@ describe('multi-select questions', () => {
     )
     fireEvent.click(screen.getByText('Submit'))
     expect(onRespond).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByLabelText('Docs'))
-    fireEvent.click(screen.getByLabelText('UI'))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Docs' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'UI' }))
+    expect(
+      screen.getByRole('checkbox', { name: 'UI' }).getAttribute('aria-checked')
+    ).toBe('true')
     fireEvent.click(screen.getByText('Submit'))
     expect(onRespond).toHaveBeenCalledWith({
       action: DevboxElicitationAction.Accept,
@@ -490,6 +539,9 @@ describe('answered questions', () => {
     expect(screen.queryByText('Opt-in flag (Recommended)')).toBeNull()
     expect(screen.queryByText('Elixir core')).toBeNull()
     expect(screen.queryByRole('button', { name: /submit/i })).toBeNull()
+    // just the questions and answers: no title or status chip
+    expect(screen.queryByText('Asking for your input')).toBeNull()
+    expect(screen.queryByText(/answered/i)).toBeNull()
   })
 
   it('says when a question was declined', () => {

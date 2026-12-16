@@ -469,7 +469,7 @@ func (m *Manager) aggregateLocked() *devboxv1.InstanceAggregate {
 		if t.session == nil || !t.open() {
 			continue
 		}
-		switch t.session.foreground.GetState() {
+		switch reportedForeground(t.session, t.session.foreground).GetState() {
 		case devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_REQUIRES_ACTION:
 			agg.Foreground = devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_REQUIRES_ACTION
 		case devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING:
@@ -517,6 +517,7 @@ func (m *Manager) threadRowLocked(t *thread) *devboxv1.Session {
 	}
 	if s := t.session; s != nil {
 		fillSessionRow(row, s)
+		row.Foreground = reportedForeground(s, row.Foreground)
 	} else {
 		row.Foreground = startingForeground(t, m.clock.Now())
 	}

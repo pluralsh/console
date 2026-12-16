@@ -173,6 +173,7 @@ defmodule Console.Schema.DevboxInstance do
       field :busy_reasons, {:array, :map}
       field :suspends_at,  :utc_datetime_usec
       field :message,      :string
+      field :evaluated_at, :utc_datetime_usec
     end
 
     belongs_to :workbench,     Workbench
@@ -368,6 +369,6 @@ defmodule Console.Schema.DevboxInstance do
 
   defp idle_changeset(model, attrs) do
     model
-    |> cast(attrs, ~w(idle idle_since busy_reasons suspends_at message)a)
+    |> cast(attrs, ~w(idle idle_since busy_reasons suspends_at message evaluated_at)a)
   end
 end

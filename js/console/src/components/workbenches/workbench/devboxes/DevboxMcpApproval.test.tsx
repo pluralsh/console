@@ -42,6 +42,7 @@ const approvalMock = (
         expiresAt: null,
         executedAt: null,
         deliveredAt: null,
+        deliveryError: null,
         insertedAt: null,
         updatedAt: null,
         ...outcome,

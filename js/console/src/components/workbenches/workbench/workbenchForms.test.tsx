@@ -68,8 +68,9 @@ vi.mock('components/utils/Alert', () => ({ GqlError: 'div' }))
 vi.mock('components/utils/SimpleToastContext', () => ({
   useSimpleToast: () => ({ popToast: () => {} }),
 }))
+// a placeholder of its own: a bare 'div' would get the skeleton's styled props ($width, $height) as DOM attributes
 vi.mock('components/utils/SkeletonLoaders', () => ({
-  RectangleSkeleton: 'div',
+  RectangleSkeleton: () => <div data-testid="skeleton" />,
 }))
 vi.mock('components/utils/table/StackedText', () => ({
   StackedText: () => null,

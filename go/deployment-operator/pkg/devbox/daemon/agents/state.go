@@ -191,6 +191,9 @@ type session struct {
 	// autonomousTurn is the async task standing for a turn the agent started itself (after a background task
 	// ended), which runs the session's foreground until it ends.
 	autonomousTurn string
+	// promptTurn is whether a session/prompt of ours is in flight on the session (runTurn, from sending it until it
+	// returns). That turn runs the foreground: nothing the agent says meanwhile about turns it ran itself ends it.
+	promptTurn bool
 	// inferredTurn is a turn a v1 adapter started without announcing it (codex-acp's own runtime turns, pi's
 	// extension wake-ups): content with no prompt running. It has no end signal, so it ends after a quiet spell
 	// with none of its tool calls (inferredTools) still running.
@@ -452,6 +455,17 @@ func (m *Manager) encodeStateLocked() ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
+// restartRevisionGap is how far a restart moves every revision past the persisted one at least.
+const restartRevisionGap = 1024
+
+// restartRevision is a revision restored at startup: past the persisted one, and past every revision emitted before
+// the restart. Rows go out before the state recording their revisions is written, and that write can keep failing,
+// so the persisted revision alone can lag the emitted ones by any amount. A row goes out at most once a flush, far
+// less often than once a millisecond, so revisions counted up from the last start's clock stay below this one's.
+func restartRevision(persisted uint64, now time.Time) uint64 {
+	return max(persisted+restartRevisionGap, uint64(now.UnixMilli()))
+}
+
 // load restores threads after a daemon (re)start. Sessions are detached until re-resumed. Interactions that were
 // pending when the daemon stopped can't be answered any more (the harness process is gone): they expire.
 func (m *Manager) load() error {
@@ -465,12 +479,15 @@ func (m *Manager) load() error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.aggRevision = st.AggRevision
+	// rows go out before the state recording their revisions is written, so a crash between the two would have
+	// this start reuse revisions console already holds, and console drops a row whose revision isn't newer
+	started := m.clock.Now()
+	m.aggRevision = restartRevision(st.AggRevision, started)
 	for _, pt := range st.Threads {
 		t := &thread{
 			id: pt.ID, agent: devboxv1.AgentType(pt.Agent), cwd: pt.Cwd, worktrees: pt.Worktrees, planPaths: pt.Plans, createdAt: pt.CreatedAt,
 			title: pt.Title, imported: pt.Imported, closed: pt.Closed, deleted: pt.Deleted, model: pt.Model,
-			autonomy: devboxv1.Autonomy(pt.Autonomy), rev: pt.Revision,
+			autonomy: devboxv1.Autonomy(pt.Autonomy), rev: restartRevision(pt.Revision, started),
 		}
 		if len(pt.CreatedBy) > 0 {
 			p := &devboxv1.Principal{}
@@ -490,6 +507,7 @@ func (m *Manager) load() error {
 		}
 		if pt.Session != nil {
 			s := restoreSession(pt.Session)
+			s.rev = restartRevision(s.rev, started)
 			s.thread = t
 			t.session = s
 			m.sessions[s.id] = s
@@ -498,6 +516,7 @@ func (m *Manager) load() error {
 	}
 	for i := range st.Subagents {
 		s := restoreSession(&st.Subagents[i])
+		s.rev = restartRevision(s.rev, started)
 		if parent := m.sessions[s.parent]; parent != nil {
 			s.thread = parent.thread
 		}
@@ -510,7 +529,7 @@ func (m *Manager) load() error {
 			continue
 		}
 		p.State = devboxv1.InteractionState_INTERACTION_STATE_EXPIRED
-		p.Revision++
+		p.Revision = restartRevision(p.Revision, started)
 		p.AnsweredAt = now
 		m.emitLocked(&devboxv1.DaemonEvent{Event: &devboxv1.DaemonEvent_Interaction{Interaction: p}})
 	}
