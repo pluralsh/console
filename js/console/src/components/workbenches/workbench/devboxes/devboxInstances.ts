@@ -1,30 +1,29 @@
 import { DevboxInstanceTinyFragment } from 'generated/graphql'
-import { instanceCondition } from './DevboxInstanceStatusIcon'
+import { isInstanceLive } from './devboxIdle'
+import {
+  DevboxInstanceCondition,
+  instanceCondition,
+} from './DevboxInstanceStatusIcon'
 
-export type InstanceGroupKey = 'needsYou' | 'running' | 'suspended' | 'ended'
-
-// what needs someone first
-const GROUP_ORDER: InstanceGroupKey[] = [
+// what needs someone first, then in the order of the jobs list's statuses
+const GROUP_ORDER = [
   'needsYou',
   'running',
+  'starting',
   'suspended',
-  'ended',
-]
+  'completed',
+  'failed',
+  'stopped',
+] as const satisfies DevboxInstanceCondition[]
+
+type InstanceGroupKey = (typeof GROUP_ORDER)[number]
 
 function groupOf(instance: DevboxInstanceTinyFragment): InstanceGroupKey {
   const condition = instanceCondition(instance)
-  switch (condition) {
-    case 'needsYou':
-    case 'suspended':
-      return condition
-    case 'completed':
-    case 'stopped':
-    case 'failed':
-      return 'ended'
-    // on its way up, or saving a snapshot while up: the row's icon says which
-    default:
-      return 'running'
-  }
+  // passing states, too brief for groups of their own
+  if (condition === 'resuming') return 'starting'
+  if (condition === 'snapshotting') return 'running'
+  return condition
 }
 
 export const instanceName = ({
@@ -49,8 +48,7 @@ export function groupInstances(instances: DevboxInstanceTinyFragment[]) {
 
 // what an instance's sessions are up to, eg "1 running, 2 waiting"
 export function sessionActivity(instance: DevboxInstanceTinyFragment) {
-  const group = groupOf(instance)
-  if (group === 'suspended' || group === 'ended') return ''
+  if (!isInstanceLive(instance.status)) return ''
   return [
     instance.runningThreads && `${instance.runningThreads} running`,
     instance.waitingThreads && `${instance.waitingThreads} waiting`,

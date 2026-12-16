@@ -32,9 +32,10 @@ describe('groupInstances', () => {
     ])
     expect(groups.map((g) => [g.key, g.instances.map((i) => i.id)])).toEqual([
       ['needsYou', ['waiting']],
-      ['running', ['starting', 'up']],
+      ['running', ['up']],
+      ['starting', ['starting']],
       ['suspended', ['asleep']],
-      ['ended', ['ended']],
+      ['completed', ['ended']],
     ])
   })
 

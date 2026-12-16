@@ -1,18 +1,10 @@
-import {
-  CheckOutlineIcon,
-  MoonIcon,
-  StopIcon,
-  WarningIcon,
-} from '@pluralsh/design-system'
 import { TRUNCATE } from 'components/utils/truncate'
 import {
   GroupedListBody,
   GroupRowDateSC,
   GroupRowLinkSC,
-  GroupRowRaisedSC,
   GroupRowSC,
   GroupRowTitleSC,
-  ListGroup,
   WorkbenchGroupedList,
 } from 'components/workbenches/common/WorkbenchGroupedList'
 import { DevboxInstanceTinyFragment, PageInfoFragment } from 'generated/graphql'
@@ -21,58 +13,15 @@ import styled from 'styled-components'
 import { formatShortAge } from 'utils/datetime'
 import {
   groupInstances,
-  InstanceGroupKey,
   instanceName,
   lastActive,
   sessionActivity,
 } from './devboxInstances'
-import { DevboxInstanceStatusIcon } from './DevboxInstanceStatusIcon'
-
-const GROUPS: Record<
-  InstanceGroupKey,
-  Pick<ListGroup<string>, 'label' | 'icon' | 'color'>
-> = {
-  needsYou: {
-    label: 'Needs you',
-    icon: (
-      <WarningIcon
-        size={14}
-        color="icon-warning"
-      />
-    ),
-    color: 'icon-warning',
-  },
-  running: {
-    label: 'Running',
-    icon: (
-      <CheckOutlineIcon
-        size={14}
-        color="icon-success"
-      />
-    ),
-    color: 'icon-success',
-  },
-  suspended: {
-    label: 'Suspended',
-    icon: (
-      <MoonIcon
-        size={14}
-        color="icon-xlight"
-      />
-    ),
-    color: 'icon-xlight',
-  },
-  ended: {
-    label: 'Ended',
-    icon: (
-      <StopIcon
-        size={14}
-        color="icon-xlight"
-      />
-    ),
-    color: 'icon-xlight',
-  },
-}
+import {
+  CONDITION_LABEL,
+  conditionColor,
+  ConditionIcon,
+} from './DevboxInstanceStatusIcon'
 
 // a workbench's instances by what they're doing, like the jobs list: each opens
 // its sessions
@@ -99,7 +48,9 @@ export function DevboxInstancesOverview({
       groups={groups?.map(({ key, instances }) => ({
         key,
         count: instances.length,
-        ...GROUPS[key],
+        label: CONDITION_LABEL[key],
+        icon: <ConditionIcon condition={key} />,
+        color: conditionColor(key),
       }))}
       loading={loading}
       noun="instances"
@@ -151,9 +102,6 @@ function InstanceRow({
         to={to}
         aria-label={`Open instance: ${name}`}
       />
-      <GroupRowRaisedSC>
-        <DevboxInstanceStatusIcon instance={instance} />
-      </GroupRowRaisedSC>
       <GroupRowTitleSC>
         {name}
         {instance.shortSummary && (
