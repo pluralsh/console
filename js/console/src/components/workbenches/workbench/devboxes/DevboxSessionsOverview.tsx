@@ -1,12 +1,10 @@
 import {
   Button,
   Card,
-  CheckOutlineIcon,
   Flex,
   ICON_FRAME_ICON_SIZE,
   PlusIcon,
   SpinnerAlt,
-  StopIcon,
   WarningIcon,
   BotIcon,
 } from '@pluralsh/design-system'
@@ -35,7 +33,11 @@ import {
 } from 'components/workbenches/common/WorkbenchGroupedList'
 import { WorkbenchJobPrIcon } from 'components/workbenches/common/WorkbenchJobPrIcon'
 import { WorkbenchMonitoringContent } from 'components/workbenches/common/WorkbenchMonitoringContent'
-import { DevboxInstanceFragment, DevboxThreadStage } from 'generated/graphql'
+import {
+  DevboxInstanceFragment,
+  DevboxThreadStage,
+  WorkbenchJobStatus,
+} from 'generated/graphql'
 import { MouseEvent, ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -49,6 +51,7 @@ import {
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
 import { formatShortAge, fromNow } from 'utils/datetime'
+import { JOB_STATUS_COLORS, JobStatusIcon } from '../WorkbenchJobsGroupedList'
 import { DevboxAgentIcon } from './DevboxChips'
 import { isInstanceTerminal } from './devboxIdle'
 import { pullRequestsStatus } from './devboxPullRequests'
@@ -86,17 +89,12 @@ const GROUPS: Record<
     color: 'icon-warning',
   },
   [DevboxThreadStage.Running]: {
-    icon: <SpinnerAlt size={14} />,
-    color: 'icon-info',
+    icon: <JobStatusIcon status={WorkbenchJobStatus.Running} />,
+    color: JOB_STATUS_COLORS[WorkbenchJobStatus.Running],
   },
   [DevboxThreadStage.Completed]: {
-    icon: (
-      <CheckOutlineIcon
-        size={14}
-        color="icon-success"
-      />
-    ),
-    color: 'icon-success',
+    icon: <JobStatusIcon status={WorkbenchJobStatus.Successful} />,
+    color: JOB_STATUS_COLORS[WorkbenchJobStatus.Successful],
   },
 }
 
@@ -182,13 +180,8 @@ export function DevboxSessionsOverview({
         {
           key: ENDED,
           label: 'Ended',
-          icon: (
-            <StopIcon
-              size={14}
-              color="icon-xlight"
-            />
-          ),
-          color: 'icon-xlight' as const,
+          icon: <JobStatusIcon status={WorkbenchJobStatus.Cancelled} />,
+          color: JOB_STATUS_COLORS[WorkbenchJobStatus.Cancelled],
           count: sessions.length,
           threads: sessions,
         },
