@@ -42,6 +42,9 @@ def parse_table(table):
     min_map = {}
     for kube, required in zip(kube_headers, requirements):
         normalized = required.replace(">=", "").replace("v", "").strip()
+        # matrix uses e.g. "1.15.x" for the newest kube version
+        if normalized.endswith(".x"):
+            normalized = normalized[:-2] + ".0"
         semver = validate_semver(normalized)
         if semver:
             min_map[kube] = str(semver)
