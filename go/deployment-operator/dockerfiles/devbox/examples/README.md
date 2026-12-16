@@ -149,8 +149,11 @@ workbench budget. You cannot share the instance, take a snapshot or restore
 one into it.
 
 **Personal Google account** uses the [CLI sign-in flow](https://antigravity.google/docs/install/?tab=cli).
-Run `agy-devbox-login` in the devbox terminal and finish consent in your browser.
-Use `agy-devbox-login --status` to check the session and
+Open the devbox chat and select **Sign in with Google**. Select **Continue
+to Google**, sign in, then paste the one-time code into the Console dialog
+and select **Verify code**. Only the owner can open this dialog. Console
+checks the sign-in when you open a session or resume the devbox.
+For troubleshooting, use `agy-devbox-login --status` to check the session and
 `agy-devbox-login --logout` to sign out. Google determines the account's
 entitlements. Console does not verify a paid subscription. The CLI keeps
 its login and native conversation files in a private temporary home. If that

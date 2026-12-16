@@ -151,7 +151,7 @@ exec "$@"
 	h.m.SetAutonomy(autonomyPolicy(devboxv1.Autonomy_AUTONOMY_FULL, devboxv1.Autonomy_AUTONOMY_FULL))
 	ctx := t.Context()
 	_, err := h.m.connection(ctx, agy)
-	require.ErrorContains(t, err, "agy-devbox-login")
+	require.ErrorContains(t, err, "sign in with Google")
 	require.NoError(t, os.WriteFile(signedIn, nil, 0600))
 	row, err := h.m.CreateThread(ctx, &devboxv1.CreateThreadRequest{ThreadId: "google", Agent: agy, Cwd: h.m.opts.Home, Model: "fast"})
 	require.NoError(t, err)
@@ -162,13 +162,23 @@ exec "$@"
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(signedIn))
 	_, err = h.m.connection(ctx, agy)
-	require.ErrorContains(t, err, "agy-devbox-login")
+	require.ErrorContains(t, err, "sign in with Google")
 	require.False(t, prev.alive())
 	require.NoError(t, os.WriteFile(signedIn, nil, 0600))
 	next, err := h.m.connection(ctx, agy)
 	require.NoError(t, err)
 	require.NotSame(t, prev, next)
 	require.Equal(t, billing, next.spec.Billing)
+	require.True(t, h.m.BeginAgyLogin())
+	require.False(t, h.m.BeginAgyLogin())
+	require.Contains(t, busy(h), devboxv1.BusyReasonKind_BUSY_REASON_KIND_INTERACTIVE_STREAM)
+	_, err = h.m.connection(ctx, agy)
+	require.ErrorContains(t, err, "finish Google sign-in")
+	h.m.EndAgyLogin()
+	require.False(t, next.alive())
+	fresh, err := h.m.connection(ctx, agy)
+	require.NoError(t, err)
+	require.NotSame(t, next, fresh)
 }
 
 // AGY_BIN must point to the pinned CLI. Use disposable homes and a loopback gateway only.
@@ -522,7 +532,7 @@ func TestAntigravityPersonalACP(t *testing.T) {
 	models := &devboxv1.ProxyModels{Models: []string{model, secondModel}, DefaultModel: model}
 	m.Configure(instance, agy, model, nil, []*devboxv1.AgentLaunch{{Agent: agy, Billing: devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION, CredentialKind: "agy_oauth", ProxyModels: models}}, 1)
 	_, err := m.connection(ctx, agy)
-	require.ErrorContains(t, err, "agy-devbox-login")
+	require.ErrorContains(t, err, "sign in with Google")
 	require.False(t, requested.Load())
 	m.Configure(instance, agy, model, nil, []*devboxv1.AgentLaunch{{Agent: agy, Billing: devboxv1.BillingMode_BILLING_MODE_API_KEY, CredentialKind: "gemini_api_key", CredentialId: "fixture", ProxyModels: models}}, 1)
 	h := &harnessT{m: m}

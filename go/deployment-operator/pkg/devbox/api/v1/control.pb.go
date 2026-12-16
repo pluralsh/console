@@ -157,6 +157,9 @@ const (
 	StreamKind_STREAM_KIND_VNC StreamKind = 2
 	// HTTP(S)/WebSocket to a sandbox port (/preview/:port/*).
 	StreamKind_STREAM_KIND_PREVIEW StreamKind = 3
+	// Owner-only Google sign-in for a subscription-billed Antigravity instance.
+	// The authorization code travels only on this short-lived WebSocket.
+	StreamKind_STREAM_KIND_AGY_LOGIN StreamKind = 4
 )
 
 // Enum value maps for StreamKind.
@@ -166,12 +169,14 @@ var (
 		1: "STREAM_KIND_TERMINAL",
 		2: "STREAM_KIND_VNC",
 		3: "STREAM_KIND_PREVIEW",
+		4: "STREAM_KIND_AGY_LOGIN",
 	}
 	StreamKind_value = map[string]int32{
 		"STREAM_KIND_UNSPECIFIED": 0,
 		"STREAM_KIND_TERMINAL":    1,
 		"STREAM_KIND_VNC":         2,
 		"STREAM_KIND_PREVIEW":     3,
+		"STREAM_KIND_AGY_LOGIN":   4,
 	}
 )
 
@@ -3749,13 +3754,14 @@ const file_devbox_v1_control_proto_rawDesc = "" +
 	" QUEUED_PROMPT_ACTION_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19QUEUED_PROMPT_ACTION_EDIT\x10\x01\x12\x1f\n" +
 	"\x1bQUEUED_PROMPT_ACTION_CANCEL\x10\x02\x12!\n" +
-	"\x1dQUEUED_PROMPT_ACTION_SEND_NOW\x10\x03*q\n" +
+	"\x1dQUEUED_PROMPT_ACTION_SEND_NOW\x10\x03*\x8c\x01\n" +
 	"\n" +
 	"StreamKind\x12\x1b\n" +
 	"\x17STREAM_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14STREAM_KIND_TERMINAL\x10\x01\x12\x13\n" +
 	"\x0fSTREAM_KIND_VNC\x10\x02\x12\x17\n" +
-	"\x13STREAM_KIND_PREVIEW\x10\x032\xfb\x16\n" +
+	"\x13STREAM_KIND_PREVIEW\x10\x03\x12\x19\n" +
+	"\x15STREAM_KIND_AGY_LOGIN\x10\x042\xfb\x16\n" +
 	"\aControl\x12U\n" +
 	"\x0eCreateInstance\x12 .devbox.v1.CreateInstanceRequest\x1a!.devbox.v1.CreateInstanceResponse\x12[\n" +
 	"\x11StartFromSnapshot\x12#.devbox.v1.StartFromSnapshotRequest\x1a!.devbox.v1.CreateInstanceResponse\x12U\n" +

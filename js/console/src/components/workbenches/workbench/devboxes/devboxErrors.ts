@@ -33,7 +33,7 @@ export const isClusterOfflineError = (error: Nullable<ApolloError | Error>) =>
 export const isInstanceStartingError = (error: Nullable<ApolloError | Error>) =>
   devboxErrorCode(error) === 'INSTANCE_STARTING'
 
-export type DevboxThreadErrorAction = 'switchToProxy' | 'relink'
+export type DevboxThreadErrorAction = 'switchToProxy' | 'relink' | 'googleLogin'
 
 export type DevboxThreadErrorInfo = {
   title: string
@@ -89,10 +89,10 @@ export function describeThreadError(
           }
         : personal
           ? {
-              title: 'Google sign-in required',
+              title: 'Google account access denied',
               message:
-                'Run agy-devbox-login in the devbox terminal, then retry.',
-              actions: [],
+                'Check your Google sign-in and model access, then retry.',
+              actions: ['googleLogin'],
             }
           : {
               title:

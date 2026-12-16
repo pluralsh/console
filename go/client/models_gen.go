@@ -18421,17 +18421,19 @@ const (
 	DevboxStreamKindTerminal DevboxStreamKind = "TERMINAL"
 	DevboxStreamKindVnc      DevboxStreamKind = "VNC"
 	DevboxStreamKindPreview  DevboxStreamKind = "PREVIEW"
+	DevboxStreamKindAgyLogin DevboxStreamKind = "AGY_LOGIN"
 )
 
 var AllDevboxStreamKind = []DevboxStreamKind{
 	DevboxStreamKindTerminal,
 	DevboxStreamKindVnc,
 	DevboxStreamKindPreview,
+	DevboxStreamKindAgyLogin,
 }
 
 func (e DevboxStreamKind) IsValid() bool {
 	switch e {
-	case DevboxStreamKindTerminal, DevboxStreamKindVnc, DevboxStreamKindPreview:
+	case DevboxStreamKindTerminal, DevboxStreamKindVnc, DevboxStreamKindPreview, DevboxStreamKindAgyLogin:
 		return true
 	}
 	return false

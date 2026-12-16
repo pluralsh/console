@@ -141,12 +141,13 @@ export function WorkbenchDevboxesSubStep({
               )
             }
           >
-            Allow personal AI subscriptions
+            Allow personal AI subscriptions and API keys
           </Switch>
           <CaptionP $color="text-light">
-            Lets members bill devbox agents to their own Claude or ChatGPT plan.
-            That traffic goes straight to Anthropic or OpenAI, bypassing the
-            Plural AI proxy&apos;s audit, budgets and model policy.
+            Members can use their own Claude or ChatGPT plan. For Antigravity
+            CLI, they can sign in with a personal Google account or use a Gemini
+            API key. These requests go directly to the provider and bypass the
+            Plural AI proxy&apos;s audit logs, budgets and model policy.
           </CaptionP>
         </Flex>
       </FormField>

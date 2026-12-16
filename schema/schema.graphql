@@ -2447,6 +2447,7 @@ enum DevboxStreamKind {
   TERMINAL
   VNC
   PREVIEW
+  AGY_LOGIN
 }
 
 enum DevboxSnippetFormat {

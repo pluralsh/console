@@ -22,6 +22,7 @@ import {
 } from './DevboxChips'
 import { DevboxComposer, persistComposerDraft } from './DevboxComposer'
 import { DevboxLaunching } from './DevboxLaunchCard'
+import { useDevboxGoogleLogin } from './DevboxGoogleLogin'
 import { launchStage } from './devboxLaunch'
 import {
   DevboxHydrationProgress,
@@ -112,11 +113,18 @@ export function DevboxNewSession({
   // confirmed in place, as Running arrives before the first setup report
   const launching = starting || (sawLaunch && live && !settled)
   const justLaunched = sawLaunch && live && !launching
-  const ready = live && !hydrating && !launching
   const name = instance.name ?? instance.devbox?.name ?? 'your devbox'
-  const { listFiles, searchFiles } = useDevboxWorkspaceApi(
+  const { listFiles, searchFiles, openStream } = useDevboxWorkspaceApi(
     live && !simulateSend ? instance.id : null
   )
+  const personal =
+    !simulateSend && agent === DevboxAgentType.Agy && billing === 'subscription'
+  const login = useDevboxGoogleLogin(
+    live && personal ? instance.id : null,
+    openStream,
+    !!error?.message.match(/sign in with Google|Google sign-in/i)
+  )
+  const ready = live && !hydrating && !launching && !login.blocked
 
   const send = (text: string, files: File[]) =>
     simulateSend
@@ -193,7 +201,11 @@ export function DevboxNewSession({
               name={name}
               stage={launchStage(instance.status, hydrating)}
               ready={!launching}
-              readyHint={`Give ${agentLabel(agent)} its first task below`}
+              readyHint={
+                login.blocked
+                  ? 'Sign in with Google to get started'
+                  : `Give ${agentLabel(agent)} its first task below`
+              }
               queued={queued && queuedSummary(queued)}
               queuedLabel={
                 sendingQueued ? 'Starting the session' : 'Starts when ready'
@@ -201,13 +213,7 @@ export function DevboxNewSession({
               onCancelQueued={sendingQueued ? undefined : cancelQueued}
             />
           )}
-          {agent === DevboxAgentType.Agy && billing === 'subscription' && (
-            <CaptionP $color="text-light">
-              Sign in with your personal Google account by running{' '}
-              <code>agy-devbox-login</code> in the devbox terminal before your
-              first prompt.
-            </CaptionP>
-          )}
+          {login.panel}
           <DevboxComposer
             key={composerKey}
             draftKey={draftKey}
@@ -216,18 +222,23 @@ export function DevboxNewSession({
             listFiles={listFiles}
             searchFiles={searchFiles}
             autoFocus
-            disabled={!agent || !!queued || (!ready && !launching)}
+            disabled={
+              !agent || !!queued || (!ready && (!launching || personal))
+            }
             placeholder={
-              queued
-                ? `Your first task starts when ${name} is ready`
-                : launching
-                  ? `Give ${agentLabel(agent)} a first task now; it starts when ${name} is ready`
-                  : live
-                    ? `Tell ${agentLabel(agent)} what to do, / for commands or @ for files`
-                    : 'You can start a session once the instance is running'
+              login.blocked || (personal && !live)
+                ? 'Sign in with Google to send a prompt'
+                : queued
+                  ? `Your first task starts when ${name} is ready`
+                  : launching
+                    ? `Give ${agentLabel(agent)} a first task now; it starts when ${name} is ready`
+                    : live
+                      ? `Tell ${agentLabel(agent)} what to do, / for commands or @ for files`
+                      : 'You can start a session once the instance is running'
             }
             onSubmit={(text, files) => {
               if (ready) return send(text, files)
+              if (personal) return false
               if (!text.trim() && !files.length) return false
               setQueued({ text, files })
               return true

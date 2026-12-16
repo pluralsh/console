@@ -532,6 +532,9 @@ enum StreamKind {
   STREAM_KIND_VNC = 2;
   // HTTP(S)/WebSocket to a sandbox port (/preview/:port/*).
   STREAM_KIND_PREVIEW = 3;
+  // Owner-only Google sign-in for a subscription-billed Antigravity instance.
+  // The authorization code travels only on this short-lived WebSocket.
+  STREAM_KIND_AGY_LOGIN = 4;
 }
 
 message OpenStreamRequest {

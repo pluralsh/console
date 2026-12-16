@@ -25,12 +25,12 @@ describe('Antigravity billing errors', () => {
 
   it('never offers an automatic billing switch for personal account or key failures', () => {
     for (const [billing, recovery] of [
-      ['subscription', 'agy-devbox-login'],
+      ['subscription', 'Google sign-in'],
       ['api_key', 'Relink'],
     ]) {
       expect(describeThreadError({ agent, billing }, warning)).toMatchObject({
         message: expect.stringContaining(recovery),
-        actions: [],
+        actions: billing === 'subscription' ? ['googleLogin'] : [],
       })
     }
   })

@@ -109,6 +109,7 @@ type Manager struct {
 	cancel context.CancelFunc
 
 	mu           sync.Mutex
+	agyLoginDone chan struct{}
 	instanceID   string
 	defaultAgent devboxv1.AgentType
 	defaultModel string
@@ -623,6 +624,9 @@ func (m *Manager) BusyReasons(now time.Time) []*devboxv1.BusyReason {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*devboxv1.BusyReason
+	if m.agyLoginDone != nil {
+		out = append(out, &devboxv1.BusyReason{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_INTERACTIVE_STREAM, Detail: "Google sign-in"})
+	}
 	unanswered := map[*thread]bool{}
 	for _, in := range m.interactions {
 		if in.proto.GetState() != devboxv1.InteractionState_INTERACTION_STATE_PENDING {

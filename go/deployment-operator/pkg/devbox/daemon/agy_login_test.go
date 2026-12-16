@@ -1,0 +1,112 @@
+package daemon
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+	"github.com/stretchr/testify/require"
+
+	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/harness"
+)
+
+const consentLink = "https://accounts.google.com/o/oauth2/auth?redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&code_challenge_method=S256&code_challenge=fixture"
+
+func loginBox(t *testing.T, path string) *running {
+	t.Helper()
+	root := t.TempDir()
+	cfg := testConfig(t, root)
+	const agy = devboxv1.AgentType_AGENT_TYPE_AGY
+	if path == "" {
+		path = filepath.Join(root, "agy")
+		require.NoError(t, os.WriteFile(path, []byte(`#!/bin/sh
+set -eu
+[ "$1" = login ]
+if [ "$2" = --status ]; then
+  echo 'private account metadata'
+  test -f "$HOME/authorized"
+  exit
+fi
+[ "$2" = --no-browser ]
+echo '  `+consentLink+`' >&2
+read -r code
+echo "$code" >&2
+[ "$code" = fixture ] || exit 1
+touch "$HOME/authorized"
+`), 0700))
+	}
+	cfg.AgentOverrides[agy] = harness.Command{Path: path}
+	box := start(t, cfg)
+	box.d.agents.Configure("test", agy, "", nil, []*devboxv1.AgentLaunch{{
+		Agent: agy, Billing: devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION, CredentialKind: "agy_oauth",
+		ProxyModels: &devboxv1.ProxyModels{Models: []string{"gemini-4-neon"}},
+	}}, 1)
+	return box
+}
+
+func loginSocket(t *testing.T, box *running, action string) (*websocket.Conn, loginReply) {
+	t.Helper()
+	ctx := ctxT(t)
+	conn, _, err := websocket.Dial(ctx, "ws://"+box.addr+"/agy/login", nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	require.NoError(t, wsjson.Write(ctx, conn, map[string]string{"action": action}))
+	var reply loginReply
+	require.NoError(t, wsjson.Read(ctx, conn, &reply))
+	return conn, reply
+}
+
+func TestAgyLogin(t *testing.T) {
+	box := loginBox(t, "")
+	_, reply := loginSocket(t, box, "status")
+	require.Equal(t, loginReply{State: "signed_out"}, reply)
+	c, reply := loginSocket(t, box, "start")
+	require.Equal(t, loginReply{State: "authorize", URL: consentLink}, reply)
+	_, reply = loginSocket(t, box, "start")
+	require.Equal(t, loginReply{State: "busy"}, reply)
+	require.NoError(t, c.CloseNow())
+	// Retry immediately, even while the daemon may still be reaping the old CLI.
+	for _, tc := range []struct{ code, state string }{{"bad\nsecond", "error"}, {"incorrect", "error"}, {"fixture", "signed_in"}} {
+		conn, auth := loginSocket(t, box, "start")
+		require.Equal(t, "authorize", auth.State)
+		require.NoError(t, wsjson.Write(ctxT(t), conn, map[string]string{"code": tc.code}))
+		var result loginReply
+		require.NoError(t, wsjson.Read(ctxT(t), conn, &result))
+		require.Equal(t, loginReply{State: tc.state}, result)
+	}
+	_, reply = loginSocket(t, box, "status")
+	require.Equal(t, loginReply{State: "signed_in"}, reply)
+	require.FileExists(t, filepath.Join(box.d.cfg.AgentAuthDir, "agy", "authorized"))
+	require.NoFileExists(t, filepath.Join(box.d.cfg.Home, "authorized"))
+	box.d.agents.Configure("test", claude, "", nil, nil, 1)
+	_, resp, err := websocket.Dial(ctxT(t), "ws://"+box.addr+"/agy/login", nil)
+	require.Error(t, err)
+	require.Equal(t, 403, resp.StatusCode)
+}
+
+func TestAgyConsentURL(t *testing.T) {
+	for _, bad := range []string{"http://accounts.google.com", "https://accounts.google.com.invalid", "https://user@accounts.google.com", "https://accounts.google.com:443"} {
+		require.Empty(t, agyConsentURL(strings.NewReader(strings.Replace(consentLink, "https://accounts.google.com", bad, 1))))
+	}
+	require.Empty(t, agyConsentURL(strings.NewReader(consentLink+"&redirect_uri=other")))
+	require.Empty(t, agyConsentURL(strings.NewReader(strings.ReplaceAll(consentLink, "antigravity.google", "invalid.example"))))
+}
+
+func TestAgyLoginCLI(t *testing.T) {
+	bin := os.Getenv("AGY_BIN")
+	if bin == "" {
+		t.Skip("set AGY_BIN for the headless CLI handshake")
+	}
+	require.True(t, filepath.IsAbs(bin))
+	box := loginBox(t, bin)
+	_, status := loginSocket(t, box, "status")
+	require.Equal(t, "signed_out", status.State)
+	c, reply := loginSocket(t, box, "start")
+	require.Equal(t, "authorize", reply.State)
+	require.True(t, strings.HasPrefix(reply.URL, "https://accounts.google.com/o/oauth2/auth?"))
+	require.NoError(t, c.CloseNow())
+}

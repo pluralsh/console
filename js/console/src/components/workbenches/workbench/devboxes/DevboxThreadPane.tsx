@@ -52,6 +52,7 @@ import { attributeInteractions, findToolCall } from './devboxApprovals'
 import { useFollowBottom } from './useFollowBottom'
 import { DevboxAgentIcon, DevboxAgentLabel } from './DevboxChips'
 import { DevboxComposer } from './DevboxComposer'
+import { useDevboxGoogleLogin } from './DevboxGoogleLogin'
 import { useDevboxPanel } from './DevboxControlPanel'
 import { describeThreadError, isInstanceStartingError } from './devboxErrors'
 import { McpToolIndexContext, useMcpToolIndex } from './devboxIntegrations'
@@ -272,6 +273,18 @@ export function DevboxThreadPane({
   const { listFiles, searchFiles, openStream } = useDevboxWorkspaceApi(
     live ? instance.id : null
   )
+  const personal =
+    agy && instanceBilling(instance, thread.agent) === 'subscription'
+  const canSignIn = personal && live && !subagent
+  const login = useDevboxGoogleLogin(
+    canSignIn ? instance.id : null,
+    openStream,
+    personal &&
+      describeThreadError(
+        { ...thread, billing: 'subscription' },
+        entities.at(-1)
+      )?.actions.includes('googleLogin')
+  )
   const mcpTools = useMcpToolIndex(instance.id)
 
   const sessionError = sessionId ? timeline.errors[sessionId] : undefined
@@ -428,7 +441,9 @@ export function DevboxThreadPane({
           </ContentSC>
         </ScrollSC>
       </DevboxFileOpenContext>
+      {login.panel}
       <ThreadErrorBanner
+        hasLoginPanel={canSignIn}
         lastEntity={entities.at(-1)}
         thread={thread}
         instance={instance}
@@ -505,15 +520,17 @@ export function DevboxThreadPane({
               }
               modelSwitchable={agent?.modelSwitchable !== false}
               running={thread.foregroundState === DevboxForegroundState.Running}
-              disabled={closed || !live}
+              disabled={closed || !live || login.blocked}
               placeholder={
-                ended
-                  ? 'This instance has ended. Start a new instance to keep working'
-                  : !live
-                    ? "This instance is starting. You can send a prompt once it's running"
-                    : closed
-                      ? 'This session has been deleted'
-                      : undefined
+                login.blocked
+                  ? 'Sign in with Google to send a prompt'
+                  : ended
+                    ? 'This instance has ended. Start a new instance to keep working'
+                    : !live
+                      ? "This instance is starting. You can send a prompt once it's running"
+                      : closed
+                        ? 'This session has been deleted'
+                        : undefined
               }
               onSubmit={(text, attachments) => {
                 followBottom()
@@ -621,10 +638,12 @@ function SubagentCard({
 }
 
 export function ThreadErrorBanner({
+  hasLoginPanel,
   lastEntity,
   thread,
   instance,
 }: {
+  hasLoginPanel?: boolean
   lastEntity?: DevboxEntityFragment
   thread: DevboxThreadFragment
   instance: DevboxInstanceFragment
@@ -638,7 +657,8 @@ export function ThreadErrorBanner({
       : thread,
     lastEntity
   )
-  if (!info) return null
+  if (!info || (hasLoginPanel && info.actions.includes('googleLogin')))
+    return null
   return (
     <Callout
       severity="danger"
@@ -649,7 +669,7 @@ export function ThreadErrorBanner({
         gap="small"
       >
         {info.message && <span>{info.message}</span>}
-        {!!info.actions.length && (
+        {info.actions.some((action) => action !== 'googleLogin') && (
           <Flex gap="small">
             {info.actions.includes('switchToProxy') && (
               <Button

@@ -346,8 +346,8 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
                 {agyMode === 'subscription' ? (
                   <>
                     {' '}
-                    After launch, run <code>agy-devbox-login</code> in the
-                    devbox terminal before sending a prompt.
+                    After launch, sign in with Google and paste the one-time
+                    code into the devbox sign-in dialog.
                   </>
                 ) : (
                   !hasKey && (

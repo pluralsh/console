@@ -79,11 +79,14 @@ export function AiSubscriptionsView({ api }: { api: AgentCredentialsApi }) {
       gap="large"
     >
       <CaptionP $color="text-light">
-        Link a Gemini API key or your own Claude or ChatGPT plan to run devbox
-        agents on it instead of the Plural AI proxy. Credentials are only used
-        for instances you start, in workbenches that allow personal
-        subscriptions, and subscription traffic skips the AI proxy's audit and
-        budgets.
+        Link your Claude plan, ChatGPT plan or Gemini API key here. For
+        Antigravity CLI, you can also choose Personal Google account when
+        starting a devbox, then sign in with Google from the devbox chat.
+      </CaptionP>
+      <CaptionP $color="text-light">
+        Personal billing is available only for devboxes you start in workbenches
+        that allow it. These requests bypass the Plural AI proxy&apos;s audit
+        logs, budgets and model policy.
       </CaptionP>
       <LinkedCredentials api={api} />
       <LinkClaude api={api} />

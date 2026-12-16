@@ -5862,6 +5862,7 @@ export type DevboxStream = {
 };
 
 export enum DevboxStreamKind {
+  AgyLogin = 'AGY_LOGIN',
   Preview = 'PREVIEW',
   Terminal = 'TERMINAL',
   Vnc = 'VNC'

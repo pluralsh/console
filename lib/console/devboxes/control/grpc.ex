@@ -434,7 +434,7 @@ defmodule Console.Devboxes.Control.Grpc do
       port: opts[:port] || 0,
       start_browser: kind == :vnc && %V1.StartBrowserRequest{instance_id: inst.id, url: Proto.str(opts[:url])} || nil,
       requested_by: principal(opts[:principal]),
-      resume_if_suspended: true
+      resume_if_suspended: kind != :agy_login
     }
     with {:ok, %V1.OpenStreamResponse{} = resp} <- call(cluster_id(inst), :open_stream, req) do
       resp = Proto.to_map(resp)

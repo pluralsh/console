@@ -51,6 +51,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     value :terminal
     value :vnc
     value :preview
+    value :agy_login
   end
 
   enum :devbox_snippet_format do

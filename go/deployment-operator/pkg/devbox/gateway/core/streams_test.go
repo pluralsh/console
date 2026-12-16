@@ -332,3 +332,42 @@ func TestOpenStreamStartsAFreshShellWhenTheTerminalIsGone(t *testing.T) {
 		t.Fatalf("a terminal the daemon lost wasn't replaced with a new shell: %v", resp)
 	}
 }
+
+func TestAgyLoginStream(t *testing.T) {
+	h := newHarness(t, sandboxHTTP(t))
+	inst := h.running("inst-1")
+	req := &devboxv1.OpenStreamRequest{InstanceId: inst.ID, Kind: devboxv1.StreamKind_STREAM_KIND_AGY_LOGIN, RequestedBy: &devboxv1.Principal{UserId: "owner"}}
+	if _, err := h.g.OpenStream(t.Context(), req); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("nonpersonal login: %v", err)
+	}
+	inst.updateRequest(func(r *devboxv1.CreateInstanceRequest) {
+		r.Owner = &devboxv1.Principal{UserId: "owner"}
+		r.Agents = []*devboxv1.AgentLaunch{{Agent: devboxv1.AgentType_AGENT_TYPE_AGY, Billing: devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION}}
+	})
+	req.RequestedBy.UserId = "other"
+	if _, err := h.g.OpenStream(t.Context(), req); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("nonowner login: %v", err)
+	}
+	req.RequestedBy.UserId = "owner"
+	open, err := h.g.OpenStream(t.Context(), req)
+	if err != nil || open.GetDaemonPath() != "/agy/login" {
+		t.Fatalf("sign-in stream: %v %v", open, err)
+	}
+	target, ok := h.g.streams.get(open.StreamId, h.g.now())
+	if !ok {
+		t.Fatal("missing sign-in stream")
+	}
+	r, err := h.g.proxyRequest(t.Context(), inst, target, &devboxv1.HttpRequestLine{
+		Method: http.MethodGet, UrlPath: "/terminals/t1/ws",
+		Header: map[string]*devboxv1.MetadataValues{
+			"Origin":  {Value: []string{"https://console.example.com"}},
+			"Upgrade": {Value: []string{"websocket"}},
+		},
+	})
+	if err != nil || r.URL.Path != "/agy/login" || r.Header.Get("Origin") != "" || r.Header.Get("Upgrade") != "websocket" {
+		t.Fatalf("invalid sign-in proxy request: %v", err)
+	}
+	if _, ok := h.g.streams.get(open.StreamId, h.g.now()); ok {
+		t.Fatal("replayed sign-in stream")
+	}
+}
