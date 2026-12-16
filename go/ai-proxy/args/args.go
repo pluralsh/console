@@ -30,6 +30,7 @@ const (
 	envVertexProject          = "VERTEX_PROJECT"
 	envVertexLocation         = "VERTEX_LOCATION"
 	envVertexPrefixes         = "VERTEX_MODEL_PREFIXES"
+	envMaxRequestBodyBytes    = "MAX_REQUEST_BODY_BYTES"
 
 	defaultPort                   = 8000
 	defaultProvider               = api.ProviderOllama
@@ -55,6 +56,7 @@ var (
 	argVertexProject          = pflag.String("vertex-project", helpers.GetPluralEnv(envVertexProject, ""), "GCP project id for Vertex AI. Can be overridden via PLRL_VERTEX_PROJECT env var.")
 	argVertexLocation         = pflag.String("vertex-location", helpers.GetPluralEnv(envVertexLocation, ""), "Vertex AI location. Use global for the global endpoint. Can be overridden via PLRL_VERTEX_LOCATION env var.")
 	argVertexPrefixes         = pflag.StringSlice("vertex-model-prefixes", helpers.GetPluralEnvSlice(envVertexPrefixes, []string{"gemini-3"}), "Model prefixes routed to Vertex AI chat completions.")
+	argMaxRequestBodyBytes    = pflag.Int64("max-request-body-bytes", helpers.GetPluralEnvInt64(envMaxRequestBodyBytes, api.DefaultMaxRequestBodyBytes), "Maximum request body size, in bytes, buffered to choose an upstream. Larger requests are rejected. Can be overridden via PLRL_MAX_REQUEST_BODY_BYTES.")
 	argPort                   = pflag.Int("port", defaultPort, "The port to listen on. Defaults to port 8000.")
 	argAddress                = pflag.IP("address", net.ParseIP(defaultAddress), "The IP address to serve on. Defaults to 0.0.0.0 (all interfaces).")
 )
@@ -227,7 +229,15 @@ func Overlays() api.Overlays {
 			Location:           VertexLocation(),
 			ModelPrefixes:      VertexModelPrefixes(),
 		},
+		MaxRequestBodyBytes: MaxRequestBodyBytes(),
 	}
+}
+
+func MaxRequestBodyBytes() int64 {
+	if argMaxRequestBodyBytes == nil || *argMaxRequestBodyBytes <= 0 {
+		return api.DefaultMaxRequestBodyBytes
+	}
+	return *argMaxRequestBodyBytes
 }
 
 func Address() string {

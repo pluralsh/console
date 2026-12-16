@@ -43,6 +43,8 @@ config:
   vertexLocation: ""
   vertexModelPrefixes:
     - gemini-3
+  # Maximum request body buffered to choose an upstream. Larger requests are rejected.
+  maxRequestBodyBytes: 10485760
 
 secrets:
   token: ~

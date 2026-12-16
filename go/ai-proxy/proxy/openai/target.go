@@ -37,6 +37,7 @@ const (
 )
 
 var errVertexResponses = errors.New("Vertex AI does not serve the responses endpoint")
+var errBodyTooLarge = errors.New("request body exceeds the configured limit")
 
 type targetContextKey struct{}
 type vertexTokenContextKey struct{}
@@ -62,16 +63,24 @@ func (o *OpenAIProxy) needsClassification() bool {
 }
 
 func (o *OpenAIProxy) prepare(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-	body := readBody(r)
+	body, err := readBody(r, o.overlays.RequestBodyLimit())
+	if err != nil {
+		if errors.Is(err, errBodyTooLarge) {
+			http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+			return nil, false
+		}
+		http.Error(w, "failed to read request body", http.StatusBadRequest)
+		return nil, false
+	}
 
 	var (
 		kind targetKind
 		out  []byte
-		err  error
 	)
 	if o.embeddings {
 		kind, out = decideEmbeddings(body, o.overlays)
 	} else {
+		var err error
 		kind, out, err = decideChat(r.URL.Path, body, o.overlays)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -185,16 +194,32 @@ func vertexTokenFrom(ctx context.Context) string {
 	return token
 }
 
-func readBody(r *http.Request) []byte {
+func readBody(r *http.Request, limit int64) ([]byte, error) {
 	if r.Body == nil {
-		return nil
+		return nil, nil
 	}
-	body, err := io.ReadAll(r.Body)
-	_ = r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
+
+	// A declared length over the limit is rejected before the body is read.
+	if limit > 0 && r.ContentLength > limit {
+		return nil, errBodyTooLarge
+	}
+
+	reader := io.Reader(r.Body)
+	if limit > 0 {
+		// Read one extra byte so an undeclared body that exceeds the limit is
+		// rejected without buffering the rest of it.
+		reader = io.LimitReader(r.Body, limit+1)
+	}
+	body, err := io.ReadAll(reader)
 	if err != nil {
 		klog.ErrorS(err, "failed to read OpenAI request body")
+		return nil, err
 	}
-	return body
+	if limit > 0 && int64(len(body)) > limit {
+		return nil, errBodyTooLarge
+	}
+	return body, nil
 }
 
 func replaceBody(r *http.Request, body []byte) {

@@ -56,10 +56,26 @@ func (in VertexConfig) Enabled() bool {
 		strings.TrimSpace(in.Location) != ""
 }
 
+// DefaultMaxRequestBodyBytes is the request body size buffered to choose an
+// overlay when MaxRequestBodyBytes is unset. Ten mebibytes covers ordinary
+// chat and embedding batches without holding an unbounded request in memory.
+const DefaultMaxRequestBodyBytes int64 = 10 << 20
+
 // Overlays are optional upstreams for the OpenAI-compatible proxy.
 // Precedence is Mantle, then Azure, then Vertex. A disabled overlay is skipped.
 type Overlays struct {
 	Mantle MantleConfig
 	Azure  AzureConfig
 	Vertex VertexConfig
+	// MaxRequestBodyBytes limits how much of a request is buffered to choose an
+	// overlay. Zero uses DefaultMaxRequestBodyBytes. Larger requests are rejected
+	// before they are buffered.
+	MaxRequestBodyBytes int64
+}
+
+func (in Overlays) RequestBodyLimit() int64 {
+	if in.MaxRequestBodyBytes > 0 {
+		return in.MaxRequestBodyBytes
+	}
+	return DefaultMaxRequestBodyBytes
 }

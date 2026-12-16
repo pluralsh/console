@@ -81,6 +81,8 @@ spec:
               value: {{ .Values.config.vertexLocation | quote }}
             - name: PLRL_VERTEX_MODEL_PREFIXES
               value: {{ join "," .Values.config.vertexModelPrefixes | quote }}
+            - name: PLRL_MAX_REQUEST_BODY_BYTES
+              value: {{ .Values.config.maxRequestBodyBytes | quote }}
             {{- with .Values.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
