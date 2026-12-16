@@ -220,14 +220,32 @@ export const defaultBillingFrom = (credentials: AgentCredential[]) =>
     )
   )
 
+export type GoogleAccount = {
+  instanceId: string
+  status: 'signed_in' | 'signed_out' | 'checking' | 'signing_in' | 'unknown'
+  plan?: string
+}
+
 export function billingBadgeLabel(
   billing: Pick<DevboxAgentBillingFragment, 'agent' | 'billing'>,
-  ownerName?: Nullable<string>
+  ownerName?: Nullable<string>,
+  googleAccount?: Nullable<GoogleAccount>
 ) {
   if (billing.agent === DevboxAgentType.Agy) {
     if (billing.billing === DevboxBillingMode.ApiKey) return 'Gemini API key'
-    if (billing.billing === DevboxBillingMode.Subscription)
-      return 'Personal Google account'
+    if (billing.billing === DevboxBillingMode.Subscription) {
+      if (googleAccount?.status === 'signed_out') return 'Google · Signed out'
+      if (googleAccount?.status === 'checking')
+        return 'Google · Checking sign-in'
+      if (googleAccount?.status === 'signing_in') return 'Google · Signing in'
+      if (googleAccount?.status === 'unknown') return 'Google · Not verified'
+      if (googleAccount?.status !== 'signed_in')
+        return 'Personal Google account'
+      const owner = ownerName ? `${ownerName}'s` : 'your'
+      const plan = googleAccount.plan
+      if (plan === 'Free') return `On ${owner} free Google plan`
+      return plan ? `On ${owner} ${plan} plan` : `On ${owner} Google account`
+    }
   }
   const provider = billing.agent && AGENT_PROVIDER[billing.agent]
   if (billing.billing !== DevboxBillingMode.Subscription || !provider)

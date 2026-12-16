@@ -35,7 +35,13 @@ fi
 echo '  `+consentLink+`' >&2
 read -r code
 echo "$code" >&2
-[ "$code" = fixture ] || exit 1
+case "$code" in
+  no-plan) echo "Error: no plan found for this account; launch 'antigravity' for other billing options" >&2; exit 1 ;;
+  unknown) echo 'Error: private@example.invalid' >&2; exit 1 ;;
+  unverified) echo 'Signed in as private@example.invalid (g1-ultra-tier).'; exit 0 ;;
+  fixture) ;;
+  *) exit 1 ;;
+esac
 touch "$HOME/authorized"
 `), 0700))
 	}
@@ -70,7 +76,7 @@ func TestAgyLogin(t *testing.T) {
 	require.Equal(t, loginReply{State: "busy"}, reply)
 	require.NoError(t, c.CloseNow())
 	// Retry immediately, even while the daemon may still be reaping the old CLI.
-	for _, tc := range []struct{ code, state string }{{"bad\nsecond", "error"}, {"incorrect", "error"}, {"fixture", "signed_in"}} {
+	for _, tc := range []struct{ code, state string }{{"bad\nsecond", "error"}, {"incorrect", "login_failed"}, {"unknown", "login_failed"}, {"no-plan", "no_plan"}, {"unverified", "status_failed"}, {"fixture", "signed_in"}} {
 		conn, auth := loginSocket(t, box, "start")
 		require.Equal(t, "authorize", auth.State)
 		require.NoError(t, wsjson.Write(ctxT(t), conn, map[string]string{"code": tc.code}))
@@ -124,7 +130,10 @@ echo '  1. g1-pro-tier'
 printf 'Enter plan number (1-1, or q to cancel): '
 read -r plan
 [ "$plan" = 1 ]
+echo 'Signed in as private@example.invalid (g1-pro-tier).'
 touch "$HOME/authorized"
+mkdir -p "$HOME/.gemini/antigravity-cli"
+touch "$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified"
 `), 0700))
 	box := loginBox(t, path)
 	for _, n := range []int{0, 2, 1} {
@@ -137,7 +146,21 @@ touch "$HOME/authorized"
 		var result loginReply
 		require.NoError(t, wsjson.Read(ctxT(t), conn, &result))
 		if n == 1 {
-			require.Equal(t, "signed_in", result.State)
+			require.Equal(t, loginReply{State: "signed_in", Plan: "Google AI Pro"}, result)
+			_, status := loginSocket(t, box, "status")
+			require.Equal(t, result, status)
+			// A separate CLI login between status checks invalidates the hint.
+			file := filepath.Join(box.d.cfg.AgentAuthDir, "agy", ".gemini", "antigravity-cli", "antigravity-oauth-token-unified")
+			require.NoError(t, os.WriteFile(file, []byte("fixture"), 0600))
+			_, status = loginSocket(t, box, "status")
+			require.Equal(t, loginReply{State: "signed_in"}, status)
+			flag := filepath.Join(box.d.cfg.AgentAuthDir, "agy", "authorized")
+			require.NoError(t, os.Remove(flag))
+			_, status = loginSocket(t, box, "status")
+			require.Equal(t, loginReply{State: "signed_out"}, status)
+			require.NoError(t, os.WriteFile(flag, nil, 0600))
+			_, status = loginSocket(t, box, "status")
+			require.Equal(t, loginReply{State: "signed_in"}, status)
 		} else {
 			require.Equal(t, loginError, result.State)
 		}
@@ -145,6 +168,12 @@ touch "$HOME/authorized"
 }
 
 func TestAgyPlanPrompt(t *testing.T) {
+	agyPlanPrompt := func(r *strings.Reader) []string {
+		menu := make(chan []string, 1)
+		readAgyLoginResult(r, menu)
+		close(menu)
+		return <-menu
+	}
 	const prompt = "Paste the code: Select a plan for private@example.invalid:\r\n  1. Free\n  2. g1-pro-tier\n  Enter plan number (1-2, or q to cancel): "
 	require.Equal(t, []string{"Free", "Google AI Pro"}, agyPlanPrompt(strings.NewReader(prompt)))
 	for _, label := range []string{"private@example.invalid", "Free"} {
@@ -152,5 +181,17 @@ func TestAgyPlanPrompt(t *testing.T) {
 	}
 	for _, invalid := range []string{"1-3", "1-1"} {
 		require.Empty(t, agyPlanPrompt(strings.NewReader(strings.Replace(prompt, "1-2", invalid, 1))))
+	}
+}
+
+func TestAgyLoginConfirmation(t *testing.T) {
+	for _, tc := range []struct{ output, plan string }{
+		{"Signed in as private@example.invalid (g1-ultra-tier).", "Google AI Ultra"},
+		{"Signed in as private@example.invalid (unknown-tier).", ""},
+		{"Select a plan for private@example.invalid:\n  1. g1-pro-tier\nEnter plan number (1-1, or q to cancel): ", ""},
+		{"Error: private@example.invalid", ""},
+	} {
+		result := readAgyLoginResult(strings.NewReader(tc.output), make(chan []string, 1))
+		require.Equal(t, agyLoginResult{plan: tc.plan}, result)
 	}
 }

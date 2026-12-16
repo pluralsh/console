@@ -181,6 +181,10 @@ func (s *authzServer) onRequestHeaders(ctx context.Context, req *extprocv3.Proce
 		return continueRequest(), followUp{}
 	}
 
+	return s.authorizeSCM(ctx, info, identity, host, headers)
+}
+
+func (s *authzServer) authorizeSCM(ctx context.Context, info *InstanceInfo, identity, host string, headers map[string]string) (*extprocv3.ProcessingResponse, followUp) {
 	provider, ok := scmProviderFor(info, host)
 	if !ok {
 		return continueRequest(), followUp{}

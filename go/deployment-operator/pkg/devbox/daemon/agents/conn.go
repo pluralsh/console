@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -172,6 +173,29 @@ func (m *Manager) AgyLoginDone() <-chan struct{} {
 	return m.agyLoginDone
 }
 
+// The CLI reports only the authentication method on later status checks.
+// Forget the display hint if the login file has been replaced or rewritten
+// outside Console. Never open the file or use the hint for authorization.
+type agyPlanHint struct {
+	label string
+	file  os.FileInfo
+}
+
+// AgyLoginPlan returns a tier only for an unchanged, verified login.
+func (m *Manager) AgyLoginPlan(file os.FileInfo) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	h := m.agyPlan
+	if h == nil || m.agyLoginDone != nil {
+		return ""
+	}
+	if file == nil || h.file == nil || !os.SameFile(file, h.file) || file.Size() != h.file.Size() || !file.ModTime().Equal(h.file.ModTime()) {
+		m.agyPlan = nil
+		return ""
+	}
+	return h.label
+}
+
 // BeginAgyLogin reserves the personal account while the CLI writes credentials.
 // Never interrupt an active turn or let a second tab start an overlapping login.
 func (m *Manager) BeginAgyLogin() bool {
@@ -192,6 +216,7 @@ func (m *Manager) BeginAgyLogin() bool {
 			return false
 		}
 	}
+	m.agyPlan = &agyPlanHint{}
 	m.agyLoginDone = make(chan struct{})
 	m.busyChanged()
 	return true
@@ -199,11 +224,14 @@ func (m *Manager) BeginAgyLogin() bool {
 
 // EndAgyLogin discards cached ACP credentials even if the socket went away
 // during verification. Open threads reattach on their next prompt.
-func (m *Manager) EndAgyLogin() {
+func (m *Manager) EndAgyLogin(plan string, file os.FileInfo) {
 	m.StopAgents(func(agent devboxv1.AgentType, mode devboxv1.BillingMode) bool {
 		return agent == devboxv1.AgentType_AGENT_TYPE_AGY && mode == devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION
 	})
 	m.mu.Lock()
+	if m.agyPlan != nil {
+		m.agyPlan.label, m.agyPlan.file = plan, file
+	}
 	close(m.agyLoginDone)
 	m.agyLoginDone = nil
 	m.busyChanged()

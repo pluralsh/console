@@ -174,7 +174,7 @@ exec "$@"
 	require.Contains(t, busy(h), devboxv1.BusyReasonKind_BUSY_REASON_KIND_INTERACTIVE_STREAM)
 	_, err = h.m.connection(ctx, agy)
 	require.ErrorContains(t, err, "finish Google sign-in")
-	h.m.EndAgyLogin()
+	h.m.EndAgyLogin("", nil)
 	require.False(t, next.alive())
 	fresh, err := h.m.connection(ctx, agy)
 	require.NoError(t, err)

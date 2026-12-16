@@ -28,6 +28,7 @@ type loginReply struct {
 	State string   `json:"state"`
 	URL   string   `json:"url,omitempty"`
 	Plans []string `json:"plans,omitempty"`
+	Plan  string   `json:"plan,omitempty"`
 }
 
 // Each socket handles a status check or one login. Never forward a terminal,
@@ -52,51 +53,66 @@ func (d *Daemon) serveAgyLogin(w http.ResponseWriter, r *http.Request) {
 	// Allow five minutes for the code, two for plan selection and time for CLI calls.
 	ctx, cancel := context.WithTimeout(d.ctx, 9*time.Minute)
 	defer cancel()
-	state := d.agyLogin(ctx, conn, spec)
-	_ = wsjson.Write(ctx, conn, loginReply{State: state})
+	reply := d.agyLogin(ctx, conn, spec)
+	_ = wsjson.Write(ctx, conn, reply)
 	_ = conn.Close(websocket.StatusNormalClosure, "")
 }
 
-func (d *Daemon) agyLogin(ctx context.Context, conn *websocket.Conn, spec *harness.Spec) string {
+func (d *Daemon) agyLogin(ctx context.Context, conn *websocket.Conn, spec *harness.Spec) loginReply {
 	var req struct {
 		Action string `json:"action"`
 	}
 	first, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if wsjson.Read(first, conn, &req) != nil {
-		return loginError
+		return loginReply{State: loginError}
 	}
 	if prior := d.agents.AgyLoginDone(); prior != nil {
 		select {
 		case <-prior:
 		case <-time.After(2 * time.Second):
-			return "busy"
+			return loginReply{State: "busy"}
 		case <-ctx.Done():
-			return loginError
+			return loginReply{State: loginError}
 		}
 	}
 	switch req.Action {
 	case "status":
-		if ok, err := spec.AgySignedIn(ctx); err != nil {
-			return loginError
-		} else if !ok {
-			return "signed_out"
+		ok, err := spec.AgySignedIn(ctx)
+		if err != nil {
+			return loginReply{State: "status_failed"}
 		}
+		if !ok {
+			d.agents.AgyLoginPlan(nil)
+			return loginReply{State: "signed_out"}
+		}
+		return loginReply{State: "signed_in", Plan: d.agents.AgyLoginPlan(d.agyLoginFile())}
 	case "start":
 		if !d.agents.BeginAgyLogin() {
-			return "busy"
+			return loginReply{State: "busy"}
 		}
-		defer d.agents.EndAgyLogin()
-		return runAgyLogin(ctx, conn, spec)
+		var reply loginReply
+		defer func() { d.agents.EndAgyLogin(reply.Plan, d.agyLoginFile()) }()
+		reply = runAgyLogin(ctx, conn, spec)
+		return reply
 	default:
-		return loginError
+		return loginReply{State: loginError}
 	}
-	return "signed_in"
+}
+
+// agy 1.5.30 uses this file in its private home. Other storage layouts
+// fall back to the owner-only badge on the next status check.
+func (d *Daemon) agyLoginFile() os.FileInfo {
+	info, err := os.Lstat(filepath.Join(d.cfg.AgentAuthDir, "agy", ".gemini", "antigravity-cli", "antigravity-oauth-token-unified"))
+	if err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	return info
 }
 
 // Keep the PKCE verifier in the CLI that generated the URL. Only that process
 // receives the code, once, on stdin. The code is never an argument or env var.
-func runAgyLogin(parent context.Context, conn *websocket.Conn, spec *harness.Spec) string {
+func runAgyLogin(parent context.Context, conn *websocket.Conn, spec *harness.Spec) loginReply {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	cmd := proc.CommandContext(ctx, spec.Path, "login", "--no-browser")
@@ -104,28 +120,27 @@ func runAgyLogin(parent context.Context, conn *websocket.Conn, spec *harness.Spe
 	cmd.WaitDelay = time.Second
 	input, err := cmd.StdinPipe()
 	if err != nil {
-		return loginError
+		return loginReply{State: loginError}
 	}
 	defer input.Close()
 	output, err := cmd.StdoutPipe()
 	if err != nil {
-		return loginError
+		return loginReply{State: loginError}
 	}
 	cmd.Stderr = cmd.Stdout
 	if proc.Start(cmd, nil) != nil {
-		return loginError
+		return loginReply{State: loginError}
 	}
 	// Drain all output before Wait. A disconnect or a timeout must also reap
 	// the child when it is blocked waiting for the user.
 	var processErr error
+	var result agyLoginResult
 	done := make(chan struct{})
 	urls := make(chan string, 1)
 	plans := make(chan []string, 1)
 	go func() {
 		urls <- agyConsentURL(output)
-		if options := agyPlanPrompt(output); len(options) > 0 {
-			plans <- options
-		}
+		result = readAgyLoginResult(output, plans)
 		_, _ = io.Copy(io.Discard, output)
 		processErr = proc.Wait(cmd)
 		close(done)
@@ -139,12 +154,12 @@ func runAgyLogin(parent context.Context, conn *websocket.Conn, spec *harness.Spe
 	select {
 	case link := <-urls:
 		if link == "" || wsjson.Write(ctx, conn, loginReply{State: "authorize", URL: link}) != nil {
-			return loginError
+			return loginReply{State: loginError}
 		}
 	case <-time.After(15 * time.Second):
-		return loginError
+		return loginReply{State: loginError}
 	case <-ctx.Done():
-		return loginError
+		return loginReply{State: loginError}
 	}
 	var reply struct {
 		Code string `json:"code"`
@@ -152,10 +167,10 @@ func runAgyLogin(parent context.Context, conn *websocket.Conn, spec *harness.Spe
 	entry, stop := context.WithTimeout(ctx, 5*time.Minute)
 	defer stop()
 	if wsjson.Read(entry, conn, &reply) != nil || !validAgyCode(reply.Code) {
-		return loginError
+		return loginReply{State: loginError}
 	}
 	if _, err := io.WriteString(input, reply.Code+"\n"); err != nil {
-		return loginError
+		return loginReply{State: loginError}
 	}
 	// The socket reader lives through the final status check. Its read uses
 	// the handler context because cancelling a pending read closes the socket
@@ -174,16 +189,19 @@ func runAgyLogin(parent context.Context, conn *websocket.Conn, spec *harness.Spe
 		}
 	}()
 	if failure := completeAgyLogin(connected, conn, input, plans, choice, done); failure != "" {
-		return failure
+		return loginReply{State: failure}
 	}
 	if processErr != nil {
-		return loginError
+		if result.noPlan {
+			return loginReply{State: "no_plan"}
+		}
+		return loginReply{State: "login_failed"}
 	}
 	ok, err := spec.AgySignedIn(connected)
 	if err != nil || !ok {
-		return loginError
+		return loginReply{State: "status_failed"}
 	}
-	return "signed_in"
+	return loginReply{State: "signed_in", Plan: result.plan}
 }
 
 // Some accounts go straight to signed in. Others must select a billing plan,
@@ -197,9 +215,9 @@ func completeAgyLogin(ctx context.Context, conn *websocket.Conn, input io.WriteC
 	case <-choice:
 		return loginError
 	case <-time.After(30 * time.Second):
-		return loginError
+		return "verification_timeout"
 	case options := <-plans:
-		if slices.Contains(options, "") {
+		if len(options) == 0 || slices.Contains(options, "") {
 			return "unsupported_plan"
 		}
 		if wsjson.Write(ctx, conn, loginReply{State: "select_plan", Plans: options}) != nil {
@@ -216,7 +234,7 @@ func completeAgyLogin(ctx context.Context, conn *websocket.Conn, input io.WriteC
 		case <-ctx.Done():
 			return loginError
 		case <-time.After(2 * time.Minute):
-			return loginError
+			return "plan_timeout"
 		case <-done:
 			return loginError
 		}
@@ -228,33 +246,44 @@ func completeAgyLogin(ctx context.Context, conn *websocket.Conn, input io.WriteC
 	case <-ctx.Done():
 		return loginError
 	case <-time.After(30 * time.Second):
-		return loginError
+		return "verification_timeout"
 	}
 }
 
-// agy 1.5.30 prints the prompt without a trailing newline. Match its bounded,
-// numbered list, and only send known display names, never the account or raw output.
-func agyPlanPrompt(r io.Reader) []string {
+// Keep only known labels from the final confirmation, never the account,
+// the code, or a proposed plan that the user may have declined.
+type agyLoginResult struct {
+	plan   string
+	noPlan bool
+}
+
+// The plan prompt has no trailing newline. Keep reading after the user
+// chooses a plan to distinguish confirmation from a failed CLI exit.
+func readAgyLoginResult(r io.Reader, menu chan<- []string) agyLoginResult {
 	reader := bufio.NewReader(io.LimitReader(r, 32<<10))
+	var result agyLoginResult
 	var plans []string
 	var line strings.Builder
 	inMenu := false
 	for {
 		c, err := reader.ReadByte()
-		if err != nil {
-			return nil
-		}
-		if c != '\n' {
+		if err == nil && c != '\n' {
 			line.WriteByte(c)
-			if c == ':' && len(plans) > 0 && strings.TrimSpace(line.String()) == "Enter plan number (1-"+strconv.Itoa(len(plans))+", or q to cancel):" {
-				return plans
+			if c == ':' && inMenu && len(plans) > 0 && strings.TrimSpace(line.String()) == "Enter plan number (1-"+strconv.Itoa(len(plans))+", or q to cancel):" {
+				menu <- plans
+				inMenu = false
+				line.Reset()
 			}
 			continue
 		}
 		text := strings.TrimSpace(line.String())
 		line.Reset()
+		result.observe(text)
+		if err != nil {
+			return result
+		}
 		if !inMenu {
-			inMenu = strings.Contains(text, "Select a plan for ") && strings.HasSuffix(text, ":")
+			inMenu = len(plans) == 0 && strings.Contains(text, "Select a plan for ") && strings.HasSuffix(text, ":")
 			continue
 		}
 		if text == "" {
@@ -262,13 +291,27 @@ func agyPlanPrompt(r io.Reader) []string {
 		}
 		label, ok := strings.CutPrefix(text, strconv.Itoa(len(plans)+1)+". ")
 		if !ok || len(plans) >= 10 {
-			return nil
+			menu <- nil
+			return result
 		}
 		label = agyPlanName(label)
 		if slices.Contains(plans, label) {
 			label = ""
 		}
 		plans = append(plans, label)
+	}
+}
+
+func (r *agyLoginResult) observe(line string) {
+	if strings.HasSuffix(line, "Error: no plan found for this account; launch 'antigravity' for other billing options") {
+		r.noPlan = true
+	}
+	if _, tail, ok := strings.Cut(line, "Signed in as "); ok {
+		if account, ok := strings.CutSuffix(tail, ")."); ok {
+			if i := strings.LastIndex(account, " ("); i >= 0 {
+				r.plan = agyPlanName(account[i+2:])
+			}
+		}
 	}
 }
 

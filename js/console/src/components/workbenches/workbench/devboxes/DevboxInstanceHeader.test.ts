@@ -111,3 +111,22 @@ it('labels Antigravity by the explicit billing selection', () => {
     ).toEqual([label])
   }
 })
+
+it('names the devbox owner and only a confirmed Google plan', () => {
+  const agent = DevboxAgentType.Agy
+  const personal = {
+    ...instance,
+    user: { name: 'Sam' },
+    agentBilling: [{ agent, billing: DevboxBillingMode.Subscription }],
+  } as DevboxInstanceFragment
+  const signedIn = { instanceId: instance.id, status: 'signed_in' } as const
+  expect(
+    billingBadges(personal, agent, { ...signedIn, plan: 'Google AI Ultra' })
+  ).toEqual(["On Sam's Google AI Ultra plan"])
+  expect(billingBadges(personal, agent, signedIn)).toEqual([
+    "On Sam's Google account",
+  ])
+  expect(
+    billingBadges(personal, agent, { ...signedIn, status: 'signed_out' })
+  ).toEqual(['Google · Signed out'])
+})

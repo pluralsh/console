@@ -122,7 +122,8 @@ export function DevboxNewSession({
   const login = useDevboxGoogleLogin(
     live && personal ? instance.id : null,
     openStream,
-    !!error?.message.match(/sign in with Google|Google sign-in/i)
+    !!error?.message.match(/sign in with Google|Google sign-in/i),
+    launching
   )
   // Keep the agent picker available on boxes with more than one agent.
   const showComposer =

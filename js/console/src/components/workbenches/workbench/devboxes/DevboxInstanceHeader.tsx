@@ -4,6 +4,7 @@ import {
   CameraIcon,
   CaretLeftIcon,
   CaretRightIcon,
+  CheckRoundedIcon,
   ClockIcon,
   Chip,
   CpuIcon,
@@ -50,6 +51,7 @@ import {
   AGENT_PROVIDER,
   attachablePlans,
   billingBadgeLabel,
+  type GoogleAccount,
   billingSwitches,
   linkedAgentsFrom,
   PROVIDER_PLAN,
@@ -183,7 +185,8 @@ export function billingBadges(
     DevboxInstanceFragment,
     'agentBilling' | 'agentConnections' | 'user'
   >,
-  agent?: Nullable<DevboxAgentType>
+  agent?: Nullable<DevboxAgentType>,
+  googleAccount?: Nullable<GoogleAccount>
 ): string[] {
   // Console omits proxy defaults from agentBilling, including on mixed-billing boxes.
   if (
@@ -201,13 +204,14 @@ export function billingBadges(
           .map((c) => ({ agent: c.agent, billing: toBillingMode(c.billing) }))
   )
     .filter((b) => !agent || b.agent === agent)
-    .map((b) => billingBadgeLabel(b, instance.user?.name))
+    .map((b) => billingBadgeLabel(b, instance.user?.name, googleAccount))
     .filter(isNonNullable)
 }
 
 export function DevboxInstanceHeader({
   instance,
   agent,
+  googleAccount,
   maxDeferralSeconds,
   now,
   onResume,
@@ -219,6 +223,7 @@ export function DevboxInstanceHeader({
   instance: DevboxInstanceFragment
   /** the agent being worked with (the open thread's, or the new session's): its plan and switches are the ones shown */
   agent?: Nullable<DevboxAgentType>
+  googleAccount?: Nullable<GoogleAccount>
   maxDeferralSeconds: number
   now: Date
   onResume: () => void
@@ -259,8 +264,14 @@ export function DevboxInstanceHeader({
   })
 
   const forAgent = (a: Nullable<DevboxAgentType>) => !agent || a === agent
-  const badges = billingBadges(instance, agent)
+  const badges = billingBadges(instance, agent, googleAccount)
 
+  const googleBadge =
+    agent === DevboxAgentType.Agy &&
+    instanceBilling(instance, agent) === 'subscription'
+      ? badges[0]
+      : null
+  const googleConnected = googleAccount?.status === 'signed_in'
   const box = instance.devbox
   const cluster = box?.cluster
   const uptime = instanceUptime(instance, now)
@@ -316,18 +327,19 @@ export function DevboxInstanceHeader({
           )
         ),
       },
-      !!badges.length && {
-        key: 'billing',
-        items: badges.map((badge) => (
-          <Chip
-            key={badge}
-            size="small"
-            severity="info"
-          >
-            {badge}
-          </Chip>
-        )),
-      },
+      !googleBadge &&
+        !!badges.length && {
+          key: 'billing',
+          items: badges.map((badge) => (
+            <Chip
+              key={badge}
+              size="small"
+              severity="info"
+            >
+              {badge}
+            </Chip>
+          )),
+        },
     ] as (DetailGroup | '' | false | undefined)[]
   ).filter((g): g is DetailGroup => !!g)
   const keepAwakeActions = useKeepAwakeActions({
@@ -471,6 +483,20 @@ export function DevboxInstanceHeader({
           </DetailsSC>
         )}
       </TitleSC>
+      {googleBadge && (
+        <GoogleBadgeSC>
+          <Chip
+            size="small"
+            severity={googleConnected ? 'info' : 'neutral'}
+            icon={googleConnected ? <CheckRoundedIcon /> : undefined}
+            iconColor="icon-success"
+            truncateWidth={260}
+            tooltip={googleBadge}
+          >
+            {googleBadge}
+          </Chip>
+        </GoogleBadgeSC>
+      )}
       <Flex
         gap="xsmall"
         align="center"
@@ -632,6 +658,14 @@ export function CreatePrButton({
     />
   )
 }
+
+const GoogleBadgeSC = styled.div({
+  display: 'flex',
+  marginLeft: 'auto',
+  maxWidth: '40%',
+  minWidth: 0,
+  overflow: 'hidden',
+})
 
 // name, uptime, then where it runs, its size and what it's doing, on one line; the details give way first
 const TitleSC = styled.div(({ theme }) => ({

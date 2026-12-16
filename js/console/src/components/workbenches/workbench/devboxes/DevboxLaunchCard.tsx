@@ -1,5 +1,14 @@
-import { Button, Card, CheckRoundedIcon } from '@pluralsh/design-system'
-import { Body1BoldP, CaptionP } from 'components/utils/typography/Text'
+import {
+  Button,
+  Card,
+  CheckRoundedIcon,
+  FolderIcon,
+} from '@pluralsh/design-system'
+import {
+  Body1BoldP,
+  Body2BoldP,
+  CaptionP,
+} from 'components/utils/typography/Text'
 import { ReactNode, useEffect, useRef, useState } from 'react'
 import styled, { css, DefaultTheme, keyframes } from 'styled-components'
 import {
@@ -91,30 +100,53 @@ export function DevboxLaunching({
           </GroundSC>
         </StageSC>
       )}
-      <FooterSC>
-        {ready && (
-          <CheckRoundedIcon
-            size={16}
-            color="icon-success"
-          />
-        )}
-        <Body1BoldP as="h1">
-          {ready ? `${name} is ready` : `Launching ${name}`}
-        </Body1BoldP>
-        <SpacerSC />
-        {(!ready || !action) && (
+      {action ? (
+        <SetupSC>
+          {ready ? (
+            <CheckRoundedIcon
+              size={16}
+              color="icon-success"
+            />
+          ) : (
+            <FolderIcon size={16} />
+          )}
+          <div>
+            <Body2BoldP as="h1">
+              {ready ? `${name} is ready` : `Launching ${name}`}
+            </Body2BoldP>
+            <CaptionP
+              role="status"
+              title={ready ? undefined : stage.hint}
+              $color="text-light"
+            >
+              {ready ? 'Workspace setup complete' : stage.label}
+            </CaptionP>
+          </div>
+        </SetupSC>
+      ) : (
+        <FooterSC>
+          {ready && (
+            <CheckRoundedIcon
+              size={16}
+              color="icon-success"
+            />
+          )}
+          <Body1BoldP as="h1">
+            {ready ? `${name} is ready` : `Launching ${name}`}
+          </Body1BoldP>
+          <SpacerSC />
           <StatusSC
             role="status"
             $color="text-xlight"
           >
             {ready ? readyHint : stage.label}
           </StatusSC>
-        )}
-        {!ready && stage.hint && (
-          <HintSC $color="text-xlight">{stage.hint}</HintSC>
-        )}
-        {action && <ActionSC>{action}</ActionSC>}
-      </FooterSC>
+          {!ready && stage.hint && (
+            <HintSC $color="text-xlight">{stage.hint}</HintSC>
+          )}
+        </FooterSC>
+      )}
+      {action}
       {queued && (
         <FooterSC>
           <CaptionP $color="text-xlight">{queuedLabel}</CaptionP>
@@ -384,10 +416,14 @@ const FooterSC = styled.div(({ theme }) => ({
 
 const SpacerSC = styled.span({ flex: 1 })
 
-const ActionSC = styled.div(({ theme }) => ({
-  marginLeft: 'auto',
-  paddingBlock: theme.spacing.xxsmall,
-  maxWidth: '100%',
+const SetupSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  alignItems: 'center',
+  gap: theme.spacing.small,
+  padding: theme.spacing.medium,
+  borderTop: theme.borders['fill-one'],
+  overflowWrap: 'anywhere',
+  '& > svg': { flexShrink: 0 },
 }))
 
 const StatusSC = CaptionP

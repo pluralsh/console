@@ -11,7 +11,7 @@ import {
 import { ThemeProvider } from 'styled-components'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { useDevboxGoogleLogin } from './DevboxGoogleLogin'
+import { GoogleAccountContext, useDevboxGoogleLogin } from './DevboxGoogleLogin'
 
 import { DevboxNewSession } from './DevboxNewSession'
 
@@ -36,13 +36,16 @@ class Socket {
   send = vi.fn()
   close = vi.fn()
   onopen?: () => void
+  onclose?: () => void
   onmessage?: (event: { data: string }) => void
   constructor(readonly url: string) {
     sockets.push(this)
     queueMicrotask(() => this.onopen?.())
   }
-  reply(state: string, url?: string, plans?: string[]) {
-    act(() => this.onmessage?.({ data: JSON.stringify({ state, url, plans }) }))
+  reply(state: string, url?: string, plans?: string[], plan?: string) {
+    act(() =>
+      this.onmessage?.({ data: JSON.stringify({ state, url, plans, plan }) })
+    )
   }
 }
 
@@ -160,6 +163,8 @@ describe('Google sign-in for personal devboxes', () => {
     const status = await socket(0, 'status')
     status.reply('signed_out')
     expect(screen.getByText(/Cloning repositories/)).toBeTruthy()
+    expect(screen.getByText('Antigravity CLI')).toBeTruthy()
+    expect(screen.getByText('Sign in to start a session.')).toBeTruthy()
     expect(screen.queryByLabelText('Prompt')).toBeNull()
     fireEvent.click(screen.getByText(/Sign in with Google/i))
     const auth = await socket(1, 'start')
@@ -192,6 +197,116 @@ describe('Google sign-in for personal devboxes', () => {
     auth.reply('signed_in')
     expect((screen.getByText('Send') as HTMLButtonElement).disabled).toBe(false)
     expect(sockets).toHaveLength(2)
+  })
+
+  it.each([
+    ['no_plan', /no eligible plan/i, 'Switch account', 'start'],
+    ['unsupported_plan', /could not identify/i, 'Switch account', 'start'],
+    ['verification_timeout', /timed out/i, 'Try again', 'start'],
+    ['login_failed', /could not complete/i, 'Try again', 'start'],
+    ['status_failed', /could not confirm/i, 'Check again', 'status'],
+    ['unexpected private error', /could not verify/i, 'Try again', 'start'],
+  ] as const)(
+    'recovers from %s without exposing CLI output',
+    async (reason, message, label, action) => {
+      const auth = await start()
+      auth.reply('authorize', consent)
+      fireEvent.change(await screen.findByLabelText('One-time code'), {
+        target: { value: 'fixture' },
+      })
+      fireEvent.click(screen.getByText('Verify code'))
+      auth.reply(reason)
+      expect(screen.getByRole('alert').textContent).toMatch(message)
+      expect(screen.queryByText(/unexpected private error/)).toBeNull()
+      expect(screen.queryByLabelText('One-time code')).toBeNull()
+      fireEvent.click(screen.getByText(label))
+      expect((await socket(2, action)).send).toHaveBeenCalledOnce()
+    }
+  )
+
+  it('closes the plan picker when the daemon times out', async () => {
+    const auth = await start()
+    auth.reply('authorize', consent)
+    fireEvent.change(await screen.findByLabelText('One-time code'), {
+      target: { value: 'fixture' },
+    })
+    fireEvent.click(screen.getByText('Verify code'))
+    auth.reply('select_plan', undefined, ['Google AI Ultra'])
+    auth.reply('plan_timeout')
+    expect(screen.queryByText('Google AI Ultra')).toBeNull()
+    expect(screen.getByRole('alert').textContent).toMatch(/timed out/)
+    fireEvent.click(screen.getByText('Try again'))
+    await socket(2, 'start')
+  })
+
+  it('keeps chat available after a failed status probe and offers a recheck', async () => {
+    render(<Box id="personal" />)
+    const check = await socket(0, 'status')
+    check.reply('status_failed')
+    expect((screen.getByText('Send') as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(screen.getByText('Check again'))
+    const retry = await socket(1, 'status')
+    retry.reply('signed_out')
+    expect((screen.getByText('Send') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('only reports a confirmed plan for the current instance to the header', async () => {
+    const report = vi.fn()
+    const view = (id: string, authError = false) => (
+      <GoogleAccountContext.Provider value={report}>
+        <Box
+          id={id}
+          authError={authError}
+        />
+      </GoogleAccountContext.Provider>
+    )
+    const page = render(view('first'))
+    const check = await socket(0, 'status')
+    check.reply('signed_in', undefined, undefined, 'Google AI Ultra')
+    expect(report).toHaveBeenLastCalledWith({
+      instanceId: 'first',
+      status: 'signed_in',
+      plan: 'Google AI Ultra',
+    })
+    page.rerender(view('first', true))
+    expect(report).toHaveBeenLastCalledWith({
+      instanceId: 'first',
+      status: 'unknown',
+      plan: undefined,
+    })
+    page.rerender(view('second'))
+    expect(report).toHaveBeenLastCalledWith({
+      instanceId: 'second',
+      status: 'checking',
+      plan: undefined,
+    })
+    const second = await socket(1, 'status')
+    second.reply('signed_in', undefined, undefined, 'private@example.invalid')
+    expect(report).toHaveBeenLastCalledWith({
+      instanceId: 'second',
+      status: 'signed_in',
+      plan: undefined,
+    })
+    page.unmount()
+    expect(report).toHaveBeenLastCalledWith(null)
+  })
+
+  it('rechecks after a disconnect during verification without resending the code', async () => {
+    const auth = await start()
+    auth.reply('authorize', consent)
+    fireEvent.change(await screen.findByLabelText('One-time code'), {
+      target: { value: 'fixture' },
+    })
+    fireEvent.click(screen.getByText('Verify code'))
+    act(() => auth.onclose?.())
+    expect(screen.getByRole('alert').textContent).toMatch(
+      /lost the connection/i
+    )
+    fireEvent.click(screen.getByText('Check again'))
+    const check = await socket(2, 'status')
+    check.reply('signed_in')
+    expect(check.send).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('lets the owner restart a failed verification without refreshing', async () => {

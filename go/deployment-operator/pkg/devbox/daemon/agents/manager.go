@@ -110,6 +110,7 @@ type Manager struct {
 
 	mu           sync.Mutex
 	agyLoginDone chan struct{}
+	agyPlan      *agyPlanHint
 	instanceID   string
 	defaultAgent devboxv1.AgentType
 	defaultModel string
@@ -200,10 +201,16 @@ func (m *Manager) Configure(instanceID string, agent devboxv1.AgentType, model s
 	m.mu.Lock()
 	// Reinitialization may remove the agent or narrow its gateway catalog.
 	delete(m.launches, devboxv1.AgentType_AGENT_TYPE_AGY)
+	if m.instanceID != instanceID {
+		m.agyPlan = nil
+	}
 	m.instanceID = instanceID
 	m.defaultAgent, m.defaultModel, m.defaultOpts = agent, model, options
 	for _, l := range launches {
 		m.launches[l.GetAgent()] = l
+	}
+	if m.launches[devboxv1.AgentType_AGENT_TYPE_AGY].GetBilling() != devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION {
+		m.agyPlan = nil
 	}
 	if maxRunning > 0 {
 		m.opts.MaxRunning = maxRunning
