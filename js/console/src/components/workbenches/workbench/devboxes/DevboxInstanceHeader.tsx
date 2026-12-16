@@ -201,6 +201,7 @@ export function billingBadges(
 
 export function DevboxInstanceHeader({
   instance,
+  overview,
   agent,
   maxDeferralSeconds,
   now,
@@ -211,6 +212,8 @@ export function DevboxInstanceHeader({
   onToggleSummary,
 }: {
   instance: DevboxInstanceFragment
+  /** the session list or board is showing: no session's changes or PR to act on */
+  overview?: boolean
   /** the agent being worked with (the open thread's, or the new session's): its plan and switches are the ones shown */
   agent?: Nullable<DevboxAgentType>
   maxDeferralSeconds: number
@@ -471,12 +474,12 @@ export function DevboxInstanceHeader({
         align="center"
         css={{ flexShrink: 0 }}
       >
-        {live && (
+        {live && !overview && (
           <CollapsibleSC $below={360}>
             <ChangesButton instanceId={instance.id} />
           </CollapsibleSC>
         )}
-        {live && (
+        {live && !overview && (
           <CollapsibleSC $below={560}>
             <CreatePrButton instance={instance} />
           </CollapsibleSC>

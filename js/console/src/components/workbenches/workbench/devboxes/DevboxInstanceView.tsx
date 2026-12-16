@@ -65,10 +65,13 @@ export function DevboxInstanceView({
   instanceId,
   timeline,
   display,
+  onOpenSession,
 }: {
   instanceId: string
   timeline: DevboxTimelineStoreApi
   display: DevboxSessionsDisplay
+  // a session was opened from the list or board
+  onOpenSession?: () => void
 }) {
   const [params, setParams] = useSearchParams()
   const { popToast } = useSimpleToast()
@@ -359,12 +362,15 @@ export function DevboxInstanceView({
     </>
   )
 
+  const overview = display.state.view !== 'details'
+
   return (
     <ViewSC>
       <MainSC>
         <HeaderBarSC>
           <DevboxInstanceHeader
             instance={instance}
+            overview={overview}
             agent={currentAgent}
             maxDeferralSeconds={maxDeferral}
             now={now}
@@ -385,13 +391,14 @@ export function DevboxInstanceView({
           key={instance.id}
           instance={instance}
         />
-        {display.state.view !== 'details' ? (
+        {overview ? (
           <>
             <NoticesSC>{notices}</NoticesSC>
             <DevboxSessionsOverview
               instance={instance}
               timeline={timeline.store}
               display={display}
+              onOpen={onOpenSession}
               switcher={
                 <InstanceSwitcher
                   bare
@@ -452,7 +459,7 @@ export function DevboxInstanceView({
           </BodySC>
         )}
       </MainSC>
-      <DevboxPanelRail instance={instance} />
+      {!overview && <DevboxPanelRail instance={instance} />}
       {importOpen && (
         <ImportThreadModal
           instance={instance}

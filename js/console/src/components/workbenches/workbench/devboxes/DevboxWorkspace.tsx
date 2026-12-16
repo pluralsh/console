@@ -176,7 +176,12 @@ export function DevboxInstancePage() {
       ? { minWidth: 360, maxWidthVw: 70, initialWidthVw: 40 }
       : null
   )
-  useDevboxPanelAutoOpen(instanceId, !!instance)
+  // a session's panel: the list and board are an overview, and the display
+  // options take its place while they're open
+  useDevboxPanelAutoOpen(
+    instanceId,
+    !!instance && view === 'details' && !sidecar.isOpen
+  )
   // shared so the sidebar files each approval under the thread it's for
   const timeline = useDevboxTimelineStore(instanceId)
   // the panel and rail sit outside this tree, so they read plans from a store
@@ -240,6 +245,8 @@ export function DevboxInstancePage() {
           instanceId={instanceId}
           timeline={timeline}
           display={display}
+          // into the session, with its panel rather than the options
+          onOpenSession={() => sidecar.isOpen && sidecar.toggle()}
         />
       </WorkbenchPageLayout>
     </DevboxThreadSwitchProvider>

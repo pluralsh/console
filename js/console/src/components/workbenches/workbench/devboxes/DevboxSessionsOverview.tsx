@@ -36,7 +36,7 @@ import {
 import { WorkbenchJobPrIcon } from 'components/workbenches/common/WorkbenchJobPrIcon'
 import { WorkbenchMonitoringContent } from 'components/workbenches/common/WorkbenchMonitoringContent'
 import { DevboxInstanceFragment, DevboxThreadStage } from 'generated/graphql'
-import { ReactNode } from 'react'
+import { MouseEvent, ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   WORKBENCH_DEVBOX_CHANGE_QUERY_PARAM,
@@ -126,19 +126,26 @@ export function DevboxSessionsOverview({
   timeline,
   display: { state, onChange },
   switcher,
+  onOpen,
 }: {
   instance: DevboxInstanceFragment
   timeline?: DevboxTimelineStore
   display: DevboxSessionsDisplay
   // picks another instance, as the sidebar isn't there to
   switcher: ReactNode
+  // a session was opened here, not in a new tab
+  onOpen?: () => void
 }) {
   const navigate = useNavigate()
   const linkTo = useSessionLink()
   const { tree, stateOf, threadPrs } = useSessions(instance, timeline)
-  const { actionsFor, dialogs } = useSessionActions(instance, (id) =>
+  const { actionsFor, dialogs } = useSessionActions(instance, (id) => {
+    onOpen?.()
     navigate(linkTo(id))
-  )
+  })
+  const onLinkClick = (e: MouseEvent) => {
+    if (!e.metaKey && !e.ctrlKey && !e.shiftKey) onOpen?.()
+  }
   const ended = isInstanceTerminal(instance.status)
   const sessions = arrangeSessions(tree, state, ended)
   const onResetFilters = () => onChange(resetSessionFilters(state))
@@ -152,6 +159,7 @@ export function DevboxSessionsOverview({
     return {
       thread,
       to: linkTo(thread.id),
+      onClick: onLinkClick,
       status: rowStatus(thread, stateOf(thread), instance.status),
       prIcon: prs.length > 0 && (
         <WorkbenchJobPrIcon
@@ -211,6 +219,7 @@ export function DevboxSessionsOverview({
               secondary
               as={Link}
               to={linkTo(NEW_SESSION)}
+              onClick={onLinkClick}
               startIcon={<PlusIcon size={ICON_FRAME_ICON_SIZE.small} />}
             >
               New session
@@ -270,16 +279,25 @@ export function DevboxSessionsOverview({
 type SessionProps = {
   thread: DevboxThreadNode
   to: string
+  onClick: (e: MouseEvent) => void
   status: ReturnType<typeof rowStatus>
   prIcon: ReactNode
   menu: ReactNode
 }
 
-function SessionRow({ thread, to, status, prIcon, menu }: SessionProps) {
+function SessionRow({
+  thread,
+  to,
+  onClick,
+  status,
+  prIcon,
+  menu,
+}: SessionProps) {
   return (
     <GroupRowSC>
       <GroupRowLinkSC
         to={to}
+        onClick={onClick}
         aria-label={`Open session: ${threadTitle(thread)}`}
       />
       <GroupRowTitleSC>{threadTitle(thread)}</GroupRowTitleSC>
@@ -300,11 +318,19 @@ function SessionRow({ thread, to, status, prIcon, menu }: SessionProps) {
   )
 }
 
-function SessionCard({ thread, to, status, prIcon, menu }: SessionProps) {
+function SessionCard({
+  thread,
+  to,
+  onClick,
+  status,
+  prIcon,
+  menu,
+}: SessionProps) {
   return (
     <SessionCardSC>
       <CardTargetLinkSC
         to={to}
+        onClick={onClick}
         aria-label={`Open session: ${threadTitle(thread)}`}
       />
       <Flex
