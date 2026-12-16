@@ -1,10 +1,12 @@
-import { Spinner, Tooltip } from '@pluralsh/design-system'
+import { Tooltip, WarningIcon } from '@pluralsh/design-system'
 import {
   DevboxForegroundState,
   DevboxInstanceStatus,
   DevboxInstanceTinyFragment,
+  WorkbenchJobStatus,
 } from 'generated/graphql'
-import styled, { DefaultTheme, useTheme } from 'styled-components'
+import styled from 'styled-components'
+import { JOB_STATUS_COLORS, JobStatusIcon } from '../WorkbenchJobsGroupedList'
 import { RESUMING_REASON } from './devboxIdle'
 
 type StatusInput = Pick<
@@ -61,150 +63,70 @@ export const CONDITION_LABEL: Record<DevboxInstanceCondition, string> = {
   failed: 'Failed',
 }
 
-// Linear-style: a ring with a pie filled in to show how far along the box is
-// toward running, its color saying what kind of state it's in. Waking states
-// show the standard spinner instead.
-const GLYPH: Record<
-  DevboxInstanceCondition,
-  { fill: number; spin?: boolean; dashed?: boolean }
+// shown with the jobs' status icons, so a status looks the same on both
+const JOB_STATUS: Record<
+  Exclude<DevboxInstanceCondition, 'needsYou'>,
+  WorkbenchJobStatus
 > = {
-  // asleep: a dashed ring, resumable
-  suspended: { fill: 0, dashed: true },
-  starting: { fill: 0.25, spin: true },
-  resuming: { fill: 0.25, spin: true },
-  snapshotting: { fill: 0.5 },
-  needsYou: { fill: 0.75 },
-  running: { fill: 1 },
-  failed: { fill: 1 },
-  // ended, whether stopped by someone or completed after sitting suspended past
-  // its box's completeAfter: the same filled grey, told apart by the tooltip
-  completed: { fill: 1 },
-  stopped: { fill: 1 },
+  starting: WorkbenchJobStatus.Pending,
+  resuming: WorkbenchJobStatus.Pending,
+  running: WorkbenchJobStatus.Running,
+  snapshotting: WorkbenchJobStatus.Running,
+  suspended: WorkbenchJobStatus.Paused,
+  completed: WorkbenchJobStatus.Successful,
+  stopped: WorkbenchJobStatus.Cancelled,
+  failed: WorkbenchJobStatus.Failed,
 }
 
-export function conditionColor(
-  theme: DefaultTheme,
+export const conditionColor = (condition: DevboxInstanceCondition) =>
+  condition === 'needsYou'
+    ? 'icon-warning'
+    : JOB_STATUS_COLORS[JOB_STATUS[condition]]
+
+export function ConditionIcon({
+  condition,
+}: {
   condition: DevboxInstanceCondition
-) {
-  switch (condition) {
-    case 'needsYou':
-      return theme.colors['icon-warning']
-    case 'running':
-      return theme.colors['icon-success']
-    case 'starting':
-    case 'resuming':
-    case 'snapshotting':
-      return theme.colors['icon-info']
-    case 'failed':
-      return theme.colors['icon-danger']
-    case 'completed':
-    case 'stopped':
-      return theme.colors['icon-light']
-    default:
-      return theme.colors['icon-xlight']
-  }
-}
-
-const VIEWBOX = 14
-const CENTER = VIEWBOX / 2
-const RING = 6 // ring radius, drawn with a 1.5 stroke
-const PIE = 4 // the fill's radius, leaving a hairline gap inside the ring
-
-// the wedge from 12 o'clock clockwise through `fill` of a turn
-function wedge(fill: number) {
-  const angle = fill * 2 * Math.PI
-  const x = CENTER + PIE * Math.sin(angle)
-  const y = CENTER - PIE * Math.cos(angle)
-  return `M ${CENTER} ${CENTER} L ${CENTER} ${CENTER - PIE} A ${PIE} ${PIE} 0 ${fill > 0.5 ? 1 : 0} 1 ${x} ${y} Z`
+}) {
+  // as a job's action awaiting approval
+  if (condition === 'needsYou')
+    return (
+      <WarningIcon
+        size={14}
+        color="icon-warning"
+      />
+    )
+  return <JobStatusIcon status={JOB_STATUS[condition]} />
 }
 
 export function DevboxInstanceStatusIcon({
   instance,
   resuming = false,
-  size = 14,
 }: {
   instance: StatusInput
   // a resume asked for that the server hasn't reported yet
   resuming?: boolean
-  size?: number
 }) {
-  const theme = useTheme()
   const condition =
     resuming && instance.status === DevboxInstanceStatus.Suspended
       ? 'resuming'
       : instanceCondition(instance)
-  const color = conditionColor(theme, condition)
-  const { fill, spin, dashed } = GLYPH[condition]
   const label = CONDITION_LABEL[condition]
-
-  if (spin)
-    return (
-      <Tooltip
-        label={label}
-        placement="top"
-      >
-        <SpinnerFrameSC
-          role="img"
-          aria-label={label}
-          data-condition={condition}
-          $size={size}
-        >
-          <Spinner
-            color={color}
-            size={size - 2}
-          />
-        </SpinnerFrameSC>
-      </Tooltip>
-    )
 
   return (
     <Tooltip
       label={label}
       placement="top"
     >
-      <SvgSC
+      <IconSC
         role="img"
         aria-label={label}
         data-condition={condition}
-        width={size}
-        height={size}
-        viewBox={`0 0 ${VIEWBOX} ${VIEWBOX}`}
-        fill="none"
       >
-        <circle
-          cx={CENTER}
-          cy={CENTER}
-          r={RING}
-          stroke={color}
-          strokeWidth={1.5}
-          strokeDasharray={dashed ? '1.4 1.6' : undefined}
-        />
-        {fill >= 1 ? (
-          <circle
-            cx={CENTER}
-            cy={CENTER}
-            r={PIE}
-            fill={color}
-          />
-        ) : fill > 0 ? (
-          <path
-            d={wedge(fill)}
-            fill={color}
-          />
-        ) : null}
-      </SvgSC>
+        <ConditionIcon condition={condition} />
+      </IconSC>
     </Tooltip>
   )
 }
 
-const SvgSC = styled.svg({ display: 'block', flexShrink: 0 })
-
-// keeps the spinner on the same footprint as the glyphs so rows don't shift
-const SpinnerFrameSC = styled.span<{ $size: number }>(({ $size }) => ({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  flexShrink: 0,
-  width: $size,
-  height: $size,
-}))
+const IconSC = styled.span({ display: 'flex', flexShrink: 0 })
