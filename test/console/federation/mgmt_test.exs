@@ -102,6 +102,7 @@ defmodule Console.Federation.MgmtTest do
       refute_received {:fetched, "https://172.18.0.2:6443/openid/v1/jwks"}
     end
 
+    @tag :capture_log
     test "rejects other service accounts, audiences, issuers and keys", %{key: key} do
       assert {:error, _} = Settings.exchange_token(sa_token(key, "k1", sa: "someone-else"), "console@plural.sh")
       assert {:error, _} = Settings.exchange_token(sa_token(key, "k1", aud: "plural-federation"), "console@plural.sh")
@@ -109,6 +110,7 @@ defmodule Console.Federation.MgmtTest do
       assert {:error, _} = Settings.exchange_token(sa_token(JOSE.JWK.generate_key({:ec, "P-256"}), "k1"), "console@plural.sh")
     end
 
+    @tag :capture_log
     test "picks up a rotated key, at most once a minute", %{key: key} do
       {:ok, _} = Settings.exchange_token(sa_token(key, "k1"), "console@plural.sh")
 
@@ -137,6 +139,7 @@ defmodule Console.Federation.MgmtTest do
     end
   end
 
+  @tag :capture_log
   test "fails closed when the apiserver can't be reached", %{key: key} do
     stub(Kazan.Server, :in_cluster, fn -> %Kazan.Server{url: "https://10.0.0.1", auth: %Kazan.Server.TokenAuth{token: "t"}} end)
     stub(HTTPoison, :get, fn _, _, _ -> {:error, %HTTPoison.Error{reason: :econnrefused}} end)
@@ -200,6 +203,7 @@ defmodule Console.Federation.MgmtTest do
       assert {:error, _} = Settings.exchange_token(sa_token(key, "k1"), "console@plural.sh")
     end
 
+    @tag :capture_log
     test "changing the configured user takes a reseed", %{key: key} do
       Application.put_env(:console, :mgmt_controller_user, "console@plural.sh")
       assert {:error, _} = Settings.exchange_token(sa_token(key, "k1"), "console@plural.sh")

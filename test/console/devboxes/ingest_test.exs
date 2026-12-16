@@ -88,6 +88,27 @@ defmodule Console.Devboxes.IngestTest do
       Ingest.heartbeat(%{instances: [%{instance_id: inst.id, idle: %{idle: false, busy_reasons: []}}]}, cluster)
       assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{idle_state: %{busy_reasons: []}}}}
     end
+
+    test "a heartbeat carrying an idle state older than the stored one doesn't take it back" do
+      inst = insert(:devbox_instance, status: :running, status_generation: 1)
+      cluster = inst.devbox.cluster
+      now = Timex.now()
+      hydrating = %{kind: :BUSY_REASON_KIND_TERMINAL_JOB, terminal_id: "workspace-hydration", detail: "Preparing worktrees 23/25"}
+
+      {:ok, _} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_RUNNING, generation: 2,
+        idle: %{idle: false, busy_reasons: [], evaluated_at: now}}, cluster)
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{}}
+
+      Ingest.heartbeat(%{instances: [%{instance_id: inst.id,
+        idle: %{idle: false, busy_reasons: [hydrating], evaluated_at: Timex.shift(now, seconds: -1)}}]}, cluster)
+      assert refetch(inst).idle_state.busy_reasons == []
+      refute_receive {:event, %PubSub.DevboxInstanceUpdated{}}
+
+      Ingest.heartbeat(%{instances: [%{instance_id: inst.id,
+        idle: %{idle: true, busy_reasons: [], evaluated_at: Timex.shift(now, seconds: 1)}}]}, cluster)
+      assert refetch(inst).idle_state.idle
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{}}
+    end
   end
 
   describe "late answers" do
@@ -120,13 +141,22 @@ defmodule Console.Devboxes.IngestTest do
       assert_receive {:event, %PubSub.DevboxInstanceUpdated{}}
     end
 
+    test "a report that changes no status still broadcasts the idle state it records" do
+      inst = insert(:devbox_instance, status: :snapshotting, status_generation: 1)
+
+      {:ok, _} = Ingest.report_instance_status(%{instance_id: inst.id, generation: 2,
+        idle: %{idle: false, busy_reasons: [%{kind: :BUSY_REASON_KIND_TERMINAL_JOB, terminal_id: "bg-1"}]}}, inst.devbox.cluster)
+
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{idle_state: %{busy_reasons: [%{"terminal_id" => "bg-1"}]}}}}
+    end
+
     test "a running report broadcasts the busy reasons it carries" do
       inst = insert(:devbox_instance, status: :running, status_generation: 1)
 
       {:ok, _} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_RUNNING,
-        idle: %{idle: false, busy_reasons: [%{kind: :BUSY_REASON_KIND_TERMINAL_JOB, thread_id: "t1", terminal_id: "bg-1"}]}}, inst.devbox.cluster)
+        idle: %{idle: false, busy_reasons: [%{kind: :BUSY_REASON_KIND_TERMINAL_JOB, thread_id: "t1", terminal_id: "bg-1", tool_call_id: "tc-bg"}]}}, inst.devbox.cluster)
 
-      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{idle_state: %{busy_reasons: [%{"terminal_id" => "bg-1"}]}}}}
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %DevboxInstance{idle_state: %{busy_reasons: [%{"terminal_id" => "bg-1", "tool_call_id" => "tc-bg"}]}}}}
     end
 
     test "a suspend explains its reason, including ones console has no atom for" do
@@ -778,6 +808,45 @@ defmodule Console.Devboxes.IngestTest do
       assert pr.labels == ["devbox"]
       assert pr.metadata["tool_call_id"] || pr.metadata[:tool_call_id]
       assert_receive {:event, %PubSub.PullRequestCreated{}}
+      assert_receive {:event, %PubSub.DevboxInstanceDeltaCreated{item: %{op: :pull_request}}}
+    end
+
+    test "it claims a record the scm webhook created first, keeping its flow" do
+      insert(:scm_connection, default: true)
+      inst = insert(:devbox_instance)
+      thread = insert(:devbox_instance_session, instance: inst)
+      flow = insert(:flow)
+      url = "https://github.com/pluralsh/console/pull/3"
+
+      # the webhook for a pr whose body links a flow lands before the dispatcher call returns
+      expect(Console.Deployments.Pr.Dispatcher, :pr, fn _, _, _, _, _, _, _ ->
+        {:ok, webhook} = Console.Deployments.Git.upsert_pull_request(%{flow_id: flow.id, title: "a pr", status: :open}, url)
+        refute webhook.devbox_instance_id
+        {:ok, %{url: url, title: "a pr"}}
+      end)
+
+      {:ok, pr} = Ingest.devbox_pull_request(%{
+        attributes: %{
+          repository: "https://github.com/pluralsh/console.git",
+          title: "a pr",
+          body: "Plural Flow: console",
+          base_branch: "main",
+          head_branch: "devbox/branch"
+        },
+        tool_call_id: "tc-2"
+      }, inst.id, thread.id, inst.devbox.cluster)
+
+      assert pr.url == url
+      assert pr.flow_id == flow.id
+      assert pr.source == :mcp
+      assert pr.devbox_id == inst.devbox_id
+      assert pr.devbox_instance_id == inst.id
+      assert pr.devbox_instance_session_id == thread.id
+      assert pr.metadata["tool_call_id"] == "tc-2"
+      assert Console.Repo.aggregate(Console.Schema.PullRequest, :count) == 1
+      assert {:ok, [%{url: ^url}]} = Ingest.list_devbox_pull_requests(inst.id, nil, inst.devbox.cluster)
+      assert_receive {:event, %PubSub.PullRequestUpdated{item: %{url: ^url, fresh: true, devbox_instance_id: id}}}
+      assert id == inst.id
       assert_receive {:event, %PubSub.DevboxInstanceDeltaCreated{item: %{op: :pull_request}}}
     end
 

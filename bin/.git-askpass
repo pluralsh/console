@@ -1,2 +1,9 @@
 #!/bin/sh
-echo $GIT_ACCESS_TOKEN
+# git calls this once for "Username for ..." and once for "Password for ...". Newer git (2.52+) drops the username
+# embedded in the remote url after a 401 and prompts for both, so answering the token to both sends token:token,
+# which providers that need the real username (eg bitbucket datacenter) reject. Without GIT_USERNAME the token is
+# the answer to both, as before.
+case "$1" in
+  [Uu]sername*) printf '%s\n' "${GIT_USERNAME:-$GIT_ACCESS_TOKEN}" ;;
+  *) printf '%s\n' "$GIT_ACCESS_TOKEN" ;;
+esac

@@ -9,6 +9,11 @@ metadata:
     {{ include "console.labels" . | nindent 4 }}
 spec:
   template:
+    {{- if and .Values.secretStore.enabled (eq .Values.secretStore.provider "azure") }}
+    metadata:
+      labels:
+        {{- include "console.podLabels" . | nindent 8 }}
+    {{- end }}
     spec:
       serviceAccountName: console
       {{- with .Values.imagePullSecrets }}

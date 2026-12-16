@@ -237,6 +237,8 @@ message BusyReason {
   // Thread or terminal the signal belongs to, if any.
   string thread_id = 4;
   string terminal_id = 5;
+  // The tool call that started a background command, where its output shows in the thread's transcript.
+  string tool_call_id = 6;
 }
 
 // IdleState is what the daemon thinks about the box, shown in the instance status pill.

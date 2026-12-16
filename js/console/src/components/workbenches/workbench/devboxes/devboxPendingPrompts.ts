@@ -22,6 +22,8 @@ export type PendingPrompt = {
   files: File[]
   state: PendingPromptState
   error?: string
+  // a new thread's first prompt, sent with the create call (see holdFirstPrompt)
+  first?: boolean
 }
 
 export type PendingPromptActions = {
@@ -59,18 +61,41 @@ function promptOfMessage(
 }
 
 // the prompt ids the thread already shows: on its transcript, or on its queue
-export function settledPromptIds(
-  thread: Pick<DevboxThreadFragment, 'queuedPrompts'>,
-  entities: DevboxEntityFragment[]
-): Set<string> {
+// the prompts the box has echoed as messages
+export function echoedPromptIds(entities: DevboxEntityFragment[]): Set<string> {
   const ids = new Set<string>()
   for (const e of entities) {
     if (e.type !== DevboxEntityType.UserMessage) continue
     const id = e.message?.promptId ?? promptOfMessage(e)
     if (id) ids.add(id)
   }
-  for (const q of thread.queuedPrompts ?? []) if (q) ids.add(q.promptId)
   return ids
+}
+
+export const queuedPromptIds = (
+  thread: Pick<DevboxThreadFragment, 'queuedPrompts'>
+) =>
+  new Set((thread.queuedPrompts ?? []).flatMap((q) => (q ? [q.promptId] : [])))
+
+// the prompts shown already, as messages or on the queue
+export const settledPromptIds = (
+  thread: Pick<DevboxThreadFragment, 'queuedPrompts'>,
+  entities: DevboxEntityFragment[]
+) => new Set([...echoedPromptIds(entities), ...queuedPromptIds(thread)])
+
+// A new thread's first prompt, held from the create call for the thread's pane to pick up as pending. The box keeps
+// it on the thread's queue while it starts the session, then takes it off before its message exists, so the queue
+// can hide it but only the message settles it: otherwise the thread shows no messages in between.
+const firstPrompts = new Map<string, PendingPrompt>()
+
+export const holdFirstPrompt = (prompt: PendingPrompt) =>
+  firstPrompts.set(prompt.threadId, { ...prompt, first: true })
+
+export const heldFirstPrompt = (threadId: string) => firstPrompts.get(threadId)
+
+export const releaseFirstPrompt = (promptId: string) => {
+  for (const [threadId, p] of firstPrompts)
+    if (p.promptId === promptId) firstPrompts.delete(threadId)
 }
 
 // the prompts still waiting on the box, with the ones it has shown dropped

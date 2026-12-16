@@ -2,6 +2,20 @@ import Config
 import System, only: [get_env: 1, get_env: 2]
 import Console, only: [is_set: 1]
 
+# Core secrets resolve from the cloud secret store when it's opted into (SECRET_STORE_ENABLED), falling back to the
+# k8s-backed env.  Failing to fetch the store crashes boot.
+Console.SecretStore.load!()
+secret = &Console.SecretStore.get/1
+
+# the release cookie is read from env before the vm boots, so a store managed cookie has to be applied once it's loaded,
+# and persisted for env.sh so remote/rpc shells in the pod use it too, unless remote shells are disabled with
+# SECRET_STORE_REMOTE_SHELL=false.  Only a store provided cookie is applied.
+with true <- Node.alive?(),
+     cookie when is_binary(cookie) <- Console.SecretStore.stored("ERLANG_COOKIE") do
+  Node.set_cookie(String.to_atom(cookie))
+  Console.SecretStore.share_cookie(cookie)
+end
+
 case {get_env("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"), get_env("OTEL_EXPORTER_OTLP_ENDPOINT")} do
   {endpoint, _} when is_binary(endpoint) and byte_size(endpoint) > 0 ->
     config :opentelemetry,
@@ -36,25 +50,25 @@ config :arc,
 config :console,
   git_commit: get_env("GIT_COMMIT")
 
-config :piazza_core, aes_key: get_env("AES_KEY")
+config :piazza_core, aes_key: secret.("AES_KEY")
 
-if get_env("PLURAL_CLIENT_ID") do
+if secret.("PLURAL_CLIENT_ID") do
   config :console,
     plural_login: true
 
   config :console, :oidc_providers,
     plural: [
-      discovery_document_uri: get_env("PLURAL_DISCOVERY_URL") || "https://oidc.plural.sh/.well-known/openid-configuration",
-      client_id: get_env("PLURAL_CLIENT_ID"),
-      client_secret: get_env("PLURAL_CLIENT_SECRET") || :unauthenticated,
+      discovery_document_uri: secret.("PLURAL_DISCOVERY_URL") || "https://oidc.plural.sh/.well-known/openid-configuration",
+      client_id: secret.("PLURAL_CLIENT_ID"),
+      client_secret: secret.("PLURAL_CLIENT_SECRET") || :unauthenticated,
       redirect_uri: "https://#{get_env("HOST")}/oauth/callback",
       response_type: "code",
-      pkce_enabled: get_env("OIDC_PKCE_ENABLED") == "true",
+      pkce_enabled: secret.("OIDC_PKCE_ENABLED") == "true",
       scope: "openid"
     ]
 end
 
-if get_env("OIDC_CLIENT_ID") do
+if secret.("OIDC_CLIENT_ID") do
   config :console,
     plural_login: true,
     oidc_login: true
@@ -63,18 +77,18 @@ if get_env("OIDC_CLIENT_ID") do
 
   config :console, :oidc_providers,
     plural: [
-      discovery_document_uri: get_env("OIDC_DISCOVERY_URL"),
-      client_id: get_env("OIDC_CLIENT_ID"),
-      client_secret: get_env("OIDC_CLIENT_SECRET"),
-      client_private_key: get_env("OIDC_CLIENT_PRIVATE_KEY"),
-      client_key_id: get_env("OIDC_CLIENT_KEY_ID"),
-      client_assertion_audience: get_env("OIDC_CLIENT_ASSERTION_AUDIENCE"),
-      auth_method: get_env("OIDC_AUTH_METHOD"),
+      discovery_document_uri: secret.("OIDC_DISCOVERY_URL"),
+      client_id: secret.("OIDC_CLIENT_ID"),
+      client_secret: secret.("OIDC_CLIENT_SECRET"),
+      client_private_key: secret.("OIDC_CLIENT_PRIVATE_KEY"),
+      client_key_id: secret.("OIDC_CLIENT_KEY_ID"),
+      client_assertion_audience: secret.("OIDC_CLIENT_ASSERTION_AUDIENCE"),
+      auth_method: secret.("OIDC_AUTH_METHOD"),
       redirect_uri: "https://#{get_env("HOST")}/oauth/callback",
       response_type: "code",
-      pkce_enabled: get_env("OIDC_PKCE_ENABLED") == "true",
-      scope: get_env("OIDC_SCOPES") || "openid email",
-      userinfo: get_env("OIDC_USERINFO") == "true"
+      pkce_enabled: secret.("OIDC_PKCE_ENABLED") == "true",
+      scope: secret.("OIDC_SCOPES") || "openid email",
+      userinfo: secret.("OIDC_USERINFO") == "true"
     ]
 end
 
@@ -143,7 +157,7 @@ config :console, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY", "consol
 config :console, Console.Guardian,
   issuer: get_env("HOST"),
   # the secret jwts were signed with before they had keys, only for as long as those are still accepted
-  secret_key: get_env("JWT_SECRET")
+  secret_key: secret.("JWT_SECRET")
 
 # whether jwts signed with JWT_SECRET are still accepted.  They're all minted with keys now and expire within hours, so once
 # a deploy has gone by this can be turned off, and JWT_SECRET removed
@@ -183,7 +197,7 @@ config :console, ConsoleWeb.Endpoint,
   Keyword.merge(
     [
       url: endpoint_url,
-      secret_key_base: Console.secret_key_base(get_env("SECRET_KEY_BASE"), get_env("JWT_SECRET")),
+      secret_key_base: Console.secret_key_base(secret.("SECRET_KEY_BASE"), secret.("JWT_SECRET")),
       check_origin: [
         "//#{get_env("HOST")}",
         "//#{get_env("EXT_HOST") || get_env("HOST")}",
@@ -216,15 +230,15 @@ pool_size =
   end
 
 ssl_opts = case {get_env("PGROOTSSLCERT"), get_env("DB_CLOUD_PROVIDER")} do
-  {_, "aws"} -> Console.Repo.rds_ssl_opts(:aws, get_env("POSTGRES_URL"))
-  {_, "azure"} -> Console.Repo.rds_ssl_opts(:azure, get_env("POSTGRES_URL"))
+  {_, "aws"} -> Console.Repo.rds_ssl_opts(:aws, secret.("POSTGRES_URL"))
+  {_, "azure"} -> Console.Repo.rds_ssl_opts(:azure, secret.("POSTGRES_URL"))
   {cert, _} when is_binary(cert) and byte_size(cert) > 0 -> [cacertfile: cert]
   _ -> [verify: :verify_none]
 end
 
-if get_env("POSTGRES_URL") do
+if secret.("POSTGRES_URL") do
   config :console, Console.Repo,
-    url: get_env("POSTGRES_URL"),
+    url: secret.("POSTGRES_URL"),
     ssl: String.to_existing_atom(get_env("DBSSL") || "true"),
     ssl_opts: ssl_opts,
     pool_size: pool_size
@@ -232,7 +246,7 @@ else
   config :console, Console.Repo,
     database: get_env("POSTGRES_DB") || "console",
     username: get_env("POSTGRES_USER") || "console",
-    password: get_env("POSTGRES_PASSWORD"),
+    password: secret.("POSTGRES_PASSWORD"),
     hostname: get_env("DBHOST") || "console-postgresql",
     ssl: String.to_existing_atom(get_env("DBSSL") || "false"),
     ssl_opts: ssl_opts,

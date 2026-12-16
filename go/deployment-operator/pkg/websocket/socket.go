@@ -275,7 +275,10 @@ func reconnectBackoff(attempt int) time.Duration {
 func (s *socket) newSubscriptionClient(gen uint64, token string) *graphql.SubscriptionClient {
 	return graphql.NewSubscriptionClient(s.endpoint.String()).
 		WithProtocol(graphql.GraphQLWS).
-		WithConnectionParams(map[string]any{"token": token}).
+		// The library re-dials on its own when the connection drops, and it never gives up (see WithRetryTimeout), so the
+		// token has to be read on every dial.  One captured here would be replayed after it expired, and every re-dial
+		// would be refused for good.
+		WithConnectionParamsFn(s.connectionParams(token)).
 		WithRetryTimeout(0).
 		WithExitWhenNoSubscription(false).
 		WithSyncMode(true).
@@ -320,6 +323,27 @@ func (s *socket) newSubscriptionClient(gen uint64, token string) *graphql.Subscr
 			klog.V(log.LogLevelDefault).InfoS("graphql websocket client error", "error", err)
 			return nil
 		})
+}
+
+// connectionParams yields the connection init payload for each dial, with a fresh token from the source.  If the source
+// can't produce one the last good token is used, which at worst is refused and retried, instead of dialing without one.
+func (s *socket) connectionParams(initial string) func() map[string]any {
+	var last atomic.Value
+	last.Store(initial)
+
+	return func() map[string]any {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+
+		token, err := s.tokens.Token(ctx)
+		if err != nil || token == "" {
+			klog.V(log.LogLevelDefault).InfoS("could not refresh the console token for the graphql websocket, reusing the last one", "clusterID", s.clusterID, "error", err)
+			token = last.Load().(string)
+		} else {
+			last.Store(token)
+		}
+		return map[string]any{"token": token}
+	}
 }
 
 func (s *socket) subscriptionHandler(gen uint64) func([]byte, error) error {

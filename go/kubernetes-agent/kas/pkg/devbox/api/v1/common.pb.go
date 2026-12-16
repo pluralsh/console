@@ -1181,8 +1181,10 @@ type BusyReason struct {
 	// When this signal stops counting as busy if nothing else happens.
 	Until *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=until,proto3" json:"until,omitempty"`
 	// Thread or terminal the signal belongs to, if any.
-	ThreadId      string `protobuf:"bytes,4,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`
-	TerminalId    string `protobuf:"bytes,5,opt,name=terminal_id,json=terminalId,proto3" json:"terminal_id,omitempty"`
+	ThreadId   string `protobuf:"bytes,4,opt,name=thread_id,json=threadId,proto3" json:"thread_id,omitempty"`
+	TerminalId string `protobuf:"bytes,5,opt,name=terminal_id,json=terminalId,proto3" json:"terminal_id,omitempty"`
+	// The tool call that started a background command, where its output shows in the thread's transcript.
+	ToolCallId    string `protobuf:"bytes,6,opt,name=tool_call_id,json=toolCallId,proto3" json:"tool_call_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1248,6 +1250,13 @@ func (x *BusyReason) GetThreadId() string {
 func (x *BusyReason) GetTerminalId() string {
 	if x != nil {
 		return x.TerminalId
+	}
+	return ""
+}
+
+func (x *BusyReason) GetToolCallId() string {
+	if x != nil {
+		return x.ToolCallId
 	}
 	return ""
 }
@@ -1602,7 +1611,7 @@ const file_devbox_v1_common_proto_rawDesc = "" +
 	"\x06holder\x18\x02 \x01(\v2\x14.devbox.v1.PrincipalR\x06holder\x129\n" +
 	"\n" +
 	"expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12C\n" +
-	"\x0frequested_until\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x0erequestedUntil\"\xc3\x01\n" +
+	"\x0frequested_until\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x0erequestedUntil\"\xe5\x01\n" +
 	"\n" +
 	"BusyReason\x12-\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x19.devbox.v1.BusyReasonKindR\x04kind\x12\x16\n" +
@@ -1610,7 +1619,9 @@ const file_devbox_v1_common_proto_rawDesc = "" +
 	"\x05until\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\x12\x1b\n" +
 	"\tthread_id\x18\x04 \x01(\tR\bthreadId\x12\x1f\n" +
 	"\vterminal_id\x18\x05 \x01(\tR\n" +
-	"terminalId\"\x8e\x02\n" +
+	"terminalId\x12 \n" +
+	"\ftool_call_id\x18\x06 \x01(\tR\n" +
+	"toolCallId\"\x8e\x02\n" +
 	"\tIdleState\x12\x12\n" +
 	"\x04idle\x18\x01 \x01(\bR\x04idle\x129\n" +
 	"\n" +
