@@ -202,14 +202,19 @@ export function DevboxInstanceView({
     browserToPanel,
   } = useDevboxPanel()
   const api = useDevboxWorkspaceApi(instanceId)
-  useDevboxPresence(instanceId, instance?.status)
-
   const [resume, resumeState] = useResumeDevboxInstanceMutation({
     onError: (e) => popToast({ content: e.message, severity: 'danger' }),
   })
   const suspended = instance?.status === DevboxInstanceStatus.Suspended
+  const overview = display.state.view !== 'details'
+  // browsing the sessions leaves a suspended box asleep: a ping would wake it
+  useDevboxPresence(
+    instanceId,
+    overview && suspended ? undefined : instance?.status
+  )
   useResumeOnOpen({
     instanceId,
+    open: !overview,
     status: loading ? undefined : instance?.status,
     resume: () => resume({ variables: { id: instanceId } }),
   })
@@ -361,8 +366,6 @@ export function DevboxInstanceView({
         )}
     </>
   )
-
-  const overview = display.state.view !== 'details'
 
   return (
     <ViewSC>
