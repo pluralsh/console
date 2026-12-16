@@ -57,6 +57,7 @@ defmodule Console.AI.Provider.Base do
   def generate_text(messages, model, %Stream{} = s, opts) do
     {callback, opts} = Keyword.pop(opts, :usage_callback)
     with {:ok, model} <- model(model),
+         messages = strip_stale_thinking(messages, model),
          {:ok, result} <- RateLimit.retry(fn -> stream_result(model, messages, s, opts) end) do
       Stream.offset(1)
       usage_callback(result, callback, billing_target(model, opts))
@@ -67,6 +68,7 @@ defmodule Console.AI.Provider.Base do
   def generate_text(messages, model, _, opts) do
     {callback, opts} = Keyword.pop(opts, :usage_callback)
     with {:ok, model} <- model(model),
+         messages = strip_stale_thinking(messages, model),
          {:ok, result} <- RateLimit.retry(fn -> ReqLLM.generate_text(model, messages, opts) end) do
       usage_callback(result, callback, billing_target(model, opts))
       {:ok, result}
@@ -97,6 +99,29 @@ defmodule Console.AI.Provider.Base do
   defp meter_embedding(_, _, _), do: :ok
 
   defp embedding_model_id(%LLMDB.Model{} = model), do: Map.get(model, :id) || Map.get(model, :model)
+
+  @doc """
+  Anthropic binds each thinking block's signature to the prefix (tools, system prompt) it was generated under, and
+  rejects a replayed block with a 400 if that prefix changed (`Invalid signature in thinking block ... The tools list
+  differs`). Our agent loops change their tool list between turns, so for Claude models with adaptive thinking
+  (which is optional for previous turns) we drop thinking blocks from replayed assistant messages.
+  """
+  def strip_stale_thinking(%Context{messages: messages} = context, %LLMDB.Model{} = model) do
+    if claude_adaptive?(model),
+      do: %{context | messages: Enum.map(messages, &strip_thinking/1)},
+      else: context
+  end
+  def strip_stale_thinking(messages, _), do: messages
+
+  defp claude_adaptive?(%LLMDB.Model{provider: provider, id: id} = model) do
+    provider in [:anthropic, :amazon_bedrock] and is_binary(id) and String.contains?(id, "claude") and
+      ReqLLM.ModelHelpers.adaptive_thinking_required?(model)
+  end
+
+  defp strip_thinking(%ReqLLM.Message{role: :assistant, content: content} = msg) when is_list(content) do
+    %{msg | reasoning_details: nil, content: Enum.reject(content, &match?(%ReqLLM.Message.ContentPart{type: :thinking}, &1))}
+  end
+  defp strip_thinking(msg), do: msg
 
   defp stream_result(model, messages, s, opts) do
     with {:ok, stream} <- stream_retrier(model, messages, opts),
