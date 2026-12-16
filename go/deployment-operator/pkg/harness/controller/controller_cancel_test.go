@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,9 +20,9 @@ import (
 	v1 "github.com/pluralsh/console/go/deployment-operator/pkg/harness/stackrun/v1"
 )
 
-// Re-execute the test binary as Terraform so apply tests never touch infrastructure.
+// Re-execute the test binary as Terraform or OpenTofu so apply tests never touch infrastructure.
 func TestMain(m *testing.M) {
-	if filepath.Base(os.Args[0]) != "terraform" {
+	if cmd := filepath.Base(os.Args[0]); cmd != "terraform" && cmd != "tofu" {
 		os.Exit(m.Run())
 	}
 	switch os.Args[1] {
@@ -30,6 +31,9 @@ func TestMain(m *testing.M) {
 	case "apply":
 		interrupt := make(chan os.Signal, 1)
 		signal.Notify(interrupt, os.Interrupt)
+		if err := os.WriteFile("args", []byte(strings.Join(os.Args[1:], " ")), 0600); err != nil {
+			panic(err)
+		}
 		mark("running")
 		<-interrupt
 		mark("interrupted")
@@ -91,16 +95,19 @@ func startTestRun(t *testing.T, dir string, run *v1.StackRun, opts ...Option) (*
 	return c, cancel, done
 }
 
-func startTestApply(t *testing.T, approval bool, opts ...exec.Option) (string, *cancellationClient, context.CancelCauseFunc, <-chan error) {
+func startTestApply(t *testing.T, cmd string, approval bool, opts ...exec.Option) (string, *cancellationClient, context.CancelCauseFunc, <-chan error) {
 	t.Helper()
 	dir := t.TempDir()
 	binary, err := os.Executable()
 	require.NoError(t, err)
 	require.NoError(t, os.Symlink(binary, filepath.Join(dir, "terraform")))
+	require.NoError(t, os.Symlink(binary, filepath.Join(dir, "tofu")))
 	t.Setenv("PATH", dir)
+	t.Setenv("TF_CLI_ARGS", "")
+	t.Setenv("TF_CLI_ARGS_apply", "")
 	run := &v1.StackRun{
 		ID: "test", Type: gqlclient.StackTypeTerraform, Status: gqlclient.StackStatusRunning, Approval: approval,
-		Steps: []*gqlclient.RunStepFragment{{ID: "apply", Stage: gqlclient.StepStageApply, Cmd: "terraform", Args: []string{"apply", "terraform.tfplan"}}},
+		Steps: []*gqlclient.RunStepFragment{{ID: "apply", Stage: gqlclient.StepStageApply, Cmd: cmd, Args: []string{"apply", "terraform.tfplan"}}},
 	}
 	c, cancel, done := startTestRun(t, dir, run, WithExecOptions(opts...))
 	return dir, c, cancel, done
@@ -116,25 +123,31 @@ func waitForFile(t *testing.T, dir, name string) {
 
 func TestCancellationWaitsForTerraformApply(t *testing.T) {
 	for _, tc := range []struct {
+		cmd    string
 		cause  error
 		status gqlclient.StackStatus
 	}{
-		{harnesserrors.ErrRemoteCancel, gqlclient.StackStatusCancelled},
-		{harnesserrors.ErrTerminated, gqlclient.StackStatusFailed},
+		{"terraform", harnesserrors.ErrRemoteCancel, gqlclient.StackStatusCancelled},
+		{"terraform", harnesserrors.ErrTerminated, gqlclient.StackStatusFailed},
+		{"tofu", harnesserrors.ErrRemoteCancel, gqlclient.StackStatusCancelled},
+		{"tofu", harnesserrors.ErrTerminated, gqlclient.StackStatusFailed},
 	} {
-		t.Run(tc.cause.Error(), func(t *testing.T) {
-			dir, c, cancel, done := startTestApply(t, false)
+		t.Run(tc.cmd+"/"+tc.cause.Error(), func(t *testing.T) {
+			dir, c, cancel, done := startTestApply(t, tc.cmd, false)
 			waitForFile(t, dir, "running")
 			cancel(tc.cause)
 			waitForFile(t, dir, "interrupted")
 			select {
 			case status := <-c.completed:
-				t.Fatalf("run completed as %s while Terraform held the lock", status)
+				t.Errorf("run completed as %s while %s held the lock", status, tc.cmd)
 			case <-time.After(150 * time.Millisecond):
 			}
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "release"), nil, 0600))
 			require.ErrorIs(t, awaitResult(t, done), tc.cause)
 			require.FileExists(t, filepath.Join(dir, "unlocked"))
+			args, err := os.ReadFile(filepath.Join(dir, "args"))
+			require.NoError(t, err)
+			require.Equal(t, "apply -lock-timeout=1m terraform.tfplan", string(args))
 			select {
 			case status := <-c.completed:
 				require.Equal(t, tc.status, status)
@@ -146,7 +159,7 @@ func TestCancellationWaitsForTerraformApply(t *testing.T) {
 }
 
 func TestCancellationBoundsUnresponsiveTerraform(t *testing.T) {
-	dir, _, cancel, done := startTestApply(t, false, exec.WithCancelGracePeriod(250*time.Millisecond))
+	dir, _, cancel, done := startTestApply(t, "terraform", false, exec.WithCancelGracePeriod(250*time.Millisecond))
 	waitForFile(t, dir, "running")
 	cancel(harnesserrors.ErrRemoteCancel)
 	require.ErrorIs(t, awaitResult(t, done), harnesserrors.ErrRemoteCancel)
@@ -155,7 +168,7 @@ func TestCancellationBoundsUnresponsiveTerraform(t *testing.T) {
 }
 
 func TestCancellationDuringApprovalSkipsApply(t *testing.T) {
-	dir, c, cancel, done := startTestApply(t, true)
+	dir, c, cancel, done := startTestApply(t, "terraform", true)
 	select {
 	case <-c.pending:
 	case <-time.After(5 * time.Second):

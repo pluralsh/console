@@ -141,7 +141,8 @@ func (in *stackRunController) toExecutable(ctx context.Context, step *gqlclient.
 	var command exec.Executable
 	preStart := in.preExecHook(ctx, step)
 	options := in.execOptions
-	if in.stackRun.Type == gqlclient.StackTypeTerraform && path.Base(step.Cmd) == "terraform" {
+	cmd := path.Base(step.Cmd)
+	if in.stackRun.Type == gqlclient.StackTypeTerraform && (cmd == "terraform" || cmd == "tofu") {
 		args = terraform.WithLockTimeout(args, env)
 		options = append(options, exec.WithProcessWaiter(&in.terraform))
 	}
