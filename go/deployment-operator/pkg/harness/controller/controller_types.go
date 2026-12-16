@@ -20,7 +20,8 @@ type stackRunController struct {
 	sync.Mutex
 
 	// executor
-	executor exec.Executor
+	executor  exec.Executor
+	terraform exec.ProcessWaiter
 
 	// stackRun
 	stackRun *stackrunv1.StackRun

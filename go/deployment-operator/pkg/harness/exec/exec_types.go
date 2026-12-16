@@ -47,6 +47,8 @@ type executable struct {
 	// before it is killed and its output pipes are closed.
 	cancelGracePeriod time.Duration
 
+	waiter *ProcessWaiter
+
 	// logSink is a custom writer that can be used to forward
 	// executable output. It does not stop output from being forwarded
 	// to the [os.Stdout].
