@@ -13,6 +13,8 @@ on:
       - "go/deployment-operator/**"
       - "go/polly/**"
       - "go/client/**"
+      # its websocket tests check the console accepts every subscription it builds
+      - "priv/federation/**"
   pull_request:
     branches:
       - "**"
@@ -21,6 +23,8 @@ on:
       - "go/deployment-operator/**"
       - "go/polly/**"
       - "go/client/**"
+      # its websocket tests check the console accepts every subscription it builds
+      - "priv/federation/**"
 permissions:
   contents: read
 
