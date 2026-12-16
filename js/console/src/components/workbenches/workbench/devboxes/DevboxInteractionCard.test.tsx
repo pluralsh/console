@@ -346,9 +346,9 @@ describe('multi-select questions', () => {
         .getAllByRole('checkbox')
         .map((c) => [c.textContent, c.getAttribute('aria-checked')])
     ).toEqual([
-      ['AAPI (Recommended)', 'false'],
-      ['BUI', 'false'],
-      ['CDocs', 'false'],
+      ['aAPI (Recommended)', 'false'],
+      ['bUI', 'false'],
+      ['cDocs', 'false'],
     ])
     expect(screen.queryByRole('textbox')).toBeNull()
   })
@@ -374,8 +374,8 @@ describe('multi-select questions', () => {
     )
     expect(screen.queryByRole('combobox')).toBeNull()
     expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual([
-      'ADev (Recommended)',
-      'BProd',
+      'aDev (Recommended)',
+      'bProd',
     ])
     fireEvent.click(screen.getByRole('radio', { name: 'Dev (Recommended)' }))
     fireEvent.click(screen.getByRole('radio', { name: 'Prod' }))
@@ -418,6 +418,123 @@ describe('multi-select questions', () => {
       question_0: ['UI'],
     })
     expect(elicitationContent(multiSchema, { question_0: [] })).toEqual({})
+  })
+})
+
+describe('the other option', () => {
+  // claude-agent-acp pairs each question with an optional free text field
+  const otherSchema = {
+    properties: {
+      question_0: {
+        type: 'string',
+        title: 'Task type',
+        oneOf: [
+          { const: 'explore', title: 'Explore code' },
+          { const: 'fix', title: 'Fix a bug' },
+        ],
+      },
+      question_0_custom: {
+        type: 'string',
+        title: 'Other',
+        description:
+          'Type your own answer, or add a note to the option you chose above (optional).',
+      },
+    },
+  }
+
+  it('offers the free text field as the last lettered option, not a field of its own', () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        message: 'Which kind of task?',
+        requestedSchema: otherSchema,
+      })
+    )
+    expect(screen.getByText('Task type')).toBeTruthy()
+    expect(screen.getByText('Which kind of task?')).toBeTruthy()
+    expect(screen.queryByText(/Type your own answer/)).toBeNull()
+    const other = screen.getByRole('textbox', { name: 'Other' })
+    expect(other.getAttribute('placeholder')).toBe('Other…')
+    expect(
+      other.closest('[data-choice="other"]')?.textContent?.startsWith('c')
+    ).toBe(true)
+
+    // typing an answer of one's own unpicks the option, and picking one clears what was typed
+    fireEvent.click(screen.getByRole('radio', { name: 'Fix a bug' }))
+    fireEvent.change(other, { target: { value: 'write docs' } })
+    expect(
+      screen.getAllByRole('radio').map((r) => r.getAttribute('aria-checked'))
+    ).toEqual(['false', 'false'])
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).toHaveBeenLastCalledWith({
+      action: DevboxElicitationAction.Accept,
+      content: JSON.stringify({ question_0_custom: 'write docs' }),
+    })
+    fireEvent.click(screen.getByRole('radio', { name: 'Explore code' }))
+    expect((other as HTMLInputElement).value).toBe('')
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).toHaveBeenLastCalledWith({
+      action: DevboxElicitationAction.Accept,
+      content: JSON.stringify({ question_0: 'explore' }),
+    })
+  })
+
+  it("shows the Other field's error, which has no field of its own to sit under", () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: {
+          properties: {
+            ...otherSchema.properties,
+            question_0_custom: {
+              ...otherSchema.properties.question_0_custom,
+              minLength: 5,
+            },
+          },
+        },
+      })
+    )
+    fireEvent.change(screen.getByRole('textbox', { name: 'Other' }), {
+      target: { value: 'ab' },
+    })
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).not.toHaveBeenCalled()
+    expect(screen.getByText('At least 5 characters')).toBeTruthy()
+  })
+
+  it('shows what was typed as the answer, under the question the form asked', () => {
+    expect(
+      elicitationOutcome(
+        otherSchema,
+        { action: 'accept', content: { question_0_custom: 'write docs' } },
+        'Which kind of task?'
+      )
+    ).toEqual({
+      kind: 'answered',
+      answers: [
+        {
+          key: 'question_0',
+          question: 'Which kind of task?',
+          answers: ['write docs'],
+        },
+      ],
+    })
+    expect(
+      elicitationOutcome(otherSchema, {
+        action: 'accept',
+        content: { question_0: 'fix', question_0_custom: 'the flaky one' },
+      })
+    ).toEqual({
+      kind: 'answered',
+      answers: [
+        {
+          key: 'question_0',
+          question: 'Task type',
+          answers: ['Fix a bug'],
+          notes: 'the flaky one',
+        },
+      ],
+    })
   })
 })
 
