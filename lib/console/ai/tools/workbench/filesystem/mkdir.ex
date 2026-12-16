@@ -23,7 +23,8 @@ defmodule Console.AI.Tools.Workbench.Filesystem.Mkdir do
   def description(_), do: "Create a directory on the workbench filesystem, including any missing parents. Paths are under /workbench. Requires write access to the workbench."
 
   def implement(%__MODULE__{workbench: %Workbench{id: id}, user: %User{} = user, path: path}) do
-    with {:ok, path} <- Files.tenant_path(path),
+    with :ok <- Files.agent_file_action(id, :updates),
+         {:ok, path} <- Files.tenant_path(path),
          {:ok, file} <- WorkbenchFiles.create_directory(path, id, user),
       do: {:ok, Files.render_file(file)}
   end

@@ -44,9 +44,34 @@ export function fileDeletesAllowed(filesystem: FilesystemModes): boolean {
   return filesystem?.delete === true
 }
 
-/** Whether file actions differ from the defaults (updates on, deletes off). */
-export function fileActionsCustomized(filesystem: FilesystemModes): boolean {
-  return !fileUpdatesAllowed(filesystem) || fileDeletesAllowed(filesystem)
+/**
+ * The file actions a job gets by default: updates as far as its workbench
+ * allows them, and no deletes.
+ */
+export function defaultFilesystemModes(
+  workbenchFilesystem?: FilesystemModes
+): WorkbenchJobFilesystemModesAttributes {
+  return { update: fileUpdatesAllowed(workbenchFilesystem), delete: false }
+}
+
+/** Whether file actions differ from the defaults for the workbench. */
+export function fileActionsCustomized(
+  filesystem: FilesystemModes,
+  workbenchFilesystem?: FilesystemModes
+): boolean {
+  const defaults = defaultFilesystemModes(workbenchFilesystem)
+  return (
+    fileUpdatesAllowed(filesystem) !== defaults.update ||
+    fileDeletesAllowed(filesystem) !== defaults.delete
+  )
+}
+
+export function fileActionsPillLabel(filesystem: FilesystemModes): string {
+  const updates = fileUpdatesAllowed(filesystem)
+  const deletes = fileDeletesAllowed(filesystem)
+  if (!updates && !deletes) return 'Files: read only'
+  if (!updates) return 'Files: deletes only'
+  return 'Files'
 }
 
 export function fileActionsSummary(filesystem: FilesystemModes): string {

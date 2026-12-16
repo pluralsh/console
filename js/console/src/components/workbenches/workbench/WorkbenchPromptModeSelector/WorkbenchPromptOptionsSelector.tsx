@@ -54,9 +54,11 @@ import {
 } from './WorkbenchPromptModeSelector'
 import {
   CODING_AGENT_LABEL,
+  defaultFilesystemModes,
   disableKubernetesModes,
   FILE_ACTIONS_LABEL,
   fileActionsCustomized,
+  fileActionsPillLabel,
   fileActionsSummary,
   fileDeletesAllowed,
   fileUpdatesAllowed,
@@ -356,14 +358,20 @@ export function WorkbenchPromptOptionsSelector({
 export function WorkbenchPromptOptionPills({
   value,
   onChange,
+  workbenchModes,
 }: {
   value: WorkbenchJobModesAttributes | null
   onChange: (value: WorkbenchJobModesAttributes | null) => void
+  /** Caps the defaults a cleared option returns to */
+  workbenchModes?: WorkbenchJobModes | null
 }) {
   const budgetLabel = formatBudgetLimitLabel(value?.budget)
   const showRead = !!value?.plan
   const showCoding = !showRead && value?.coding != null
-  const showFiles = fileActionsCustomized(value?.filesystem)
+  const showFiles = fileActionsCustomized(
+    value?.filesystem,
+    workbenchModes?.filesystem
+  )
   const showKubernetes =
     !showRead &&
     (!!value?.kubernetes?.update ||
@@ -441,9 +449,7 @@ export function WorkbenchPromptOptionPills({
       )}
       {showFiles && (
         <SelectedOptionPill
-          label={
-            fileUpdatesAllowed(value?.filesystem) ? 'Files' : 'Files: read only'
-          }
+          label={fileActionsPillLabel(value?.filesystem)}
           icon={<FolderIcon size={12} />}
           optionIcons={
             <>
@@ -458,7 +464,9 @@ export function WorkbenchPromptOptionPills({
           onClear={() =>
             onChange({
               ...value,
-              filesystem: undefined,
+              // explicit, so the server can't fill the workbench's own
+              // flags back in behind a cleared pill
+              filesystem: defaultFilesystemModes(workbenchModes?.filesystem),
             })
           }
         />

@@ -78,6 +78,12 @@ defmodule Console.AI.Workbench.FilesystemSandboxTest do
     refute codemode.file_updates
     assert codemode.file_deletes
 
+    # a workbench restricted after the job was prompted caps it from the next sandbox call
+    restricted = %Console.Schema.Workbench{modes: %WorkbenchJob.Modes{filesystem: %WorkbenchJob.Modes.Filesystem{update: false}}}
+    capped = Codemode.new(%{job | workbench: restricted, modes: %WorkbenchJob.Modes{filesystem: %WorkbenchJob.Modes.Filesystem{update: true, delete: true}}})
+    refute capped.file_updates
+    refute capped.file_deletes
+
     stub(PseudoFS, :enabled?, fn -> true end)
     description = Codemode.description(codemode)
     assert description =~ "File updates are turned off"

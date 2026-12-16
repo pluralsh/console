@@ -32,12 +32,17 @@ defmodule Console.AI.Tools.Workbench.Codemode do
       tools: [],
       workbench_id: wid,
       max_memory: max_memory(job),
-      file_updates: WorkbenchJob.file_updates?(job),
-      file_deletes: WorkbenchJob.file_deletes?(job)
+      file_updates: WorkbenchJob.file_updates?(job) and workbench_allows?(job, &WorkbenchJob.file_updates?/1),
+      file_deletes: WorkbenchJob.file_deletes?(job) and workbench_allows?(job, &WorkbenchJob.file_deletes?/1)
     ]
 
     struct(__MODULE__, Keyword.merge(defaults, attrs))
   end
+
+  # a running job's modes were capped by its workbench when it was created or last prompted.  if the workbench has been
+  # restricted since, honor that from the next sandbox call rather than the next message
+  defp workbench_allows?(%WorkbenchJob{workbench: %Workbench{modes: modes}}, allowed?), do: allowed?.(modes)
+  defp workbench_allows?(_, _), do: true
 
   defp max_memory(%WorkbenchJob{workbench: %Workbench{} = workbench}), do: Workbench.sandbox_memory(workbench)
   defp max_memory(_), do: Workbench.sandbox_memory(nil)

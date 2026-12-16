@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import {
   attributesForPromptMode,
   disableKubernetesModes,
+  defaultFilesystemModes,
   enableKubernetesModes,
   fileActionsCustomized,
+  fileActionsPillLabel,
   fileActionsSummary,
   fileDeletesAllowed,
   fileUpdatesAllowed,
@@ -118,5 +120,31 @@ describe('workbench prompt modes', () => {
       modesFormValue({ filesystem: { update: false } } as WorkbenchJobModes)
         ?.filesystem
     ).toEqual({ update: false, delete: undefined })
+  })
+
+  it('measures file actions against what the workbench allows by default', () => {
+    expect(defaultFilesystemModes(null)).toEqual({
+      update: true,
+      delete: false,
+    })
+    expect(defaultFilesystemModes({ update: false, delete: true })).toEqual({
+      update: false,
+      delete: false,
+    })
+    // a read-only workbench makes read-only jobs the default, not a customization
+    expect(
+      fileActionsCustomized({ update: false, delete: false }, { update: false })
+    ).toBe(false)
+    expect(fileActionsCustomized({ delete: true }, { delete: true })).toBe(true)
+  })
+
+  it('labels the files pill by what agents can still do', () => {
+    expect(fileActionsPillLabel({ update: false, delete: false })).toBe(
+      'Files: read only'
+    )
+    expect(fileActionsPillLabel({ update: false, delete: true })).toBe(
+      'Files: deletes only'
+    )
+    expect(fileActionsPillLabel({ update: true, delete: true })).toBe('Files')
   })
 })

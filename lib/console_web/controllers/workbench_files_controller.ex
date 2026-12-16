@@ -2,8 +2,8 @@ defmodule ConsoleWeb.WorkbenchFilesController do
   use ConsoleWeb, :controller
   alias Console.AI.Tools.Workbench.Filesystem, as: Files
   alias Console.AI.Workbench.Filesystem, as: Mount
-  alias Console.Deployments.{WorkbenchFiles, Workbenches}
-  alias Console.Schema.{User, Workbench, WorkbenchJob}
+  alias Console.Deployments.WorkbenchFiles
+  alias Console.Schema.User
 
   @grep_opts ~w(fixed_string case_insensitive before_context after_context max_matches)a
 
@@ -145,25 +145,13 @@ defmodule ConsoleWeb.WorkbenchFilesController do
   # a devbox is an agent, so what it may change follows the workbench's file action modes, as the sandbox and the
   # workbench MCP tools do.  people calling with console credentials aren't restricted by them
   defp file_action(%Plug.Conn{assigns: %{devbox_instance: _}}, id, action) do
-    case Workbenches.get_workbench(id) do
-      %Workbench{modes: modes} -> file_action(modes, action)
-      nil -> {:error, "workbench not found"}
+    case Files.agent_file_action(id, action) do
+      {:error, "workbench not found"} = err -> err
+      {:error, msg} -> {:error, {:forbidden, msg}}
+      :ok -> :ok
     end
   end
   defp file_action(_, _, _), do: :ok
-
-  defp file_action(modes, :updates) do
-    case WorkbenchJob.file_updates?(modes) do
-      true -> :ok
-      false -> {:error, {:forbidden, "file updates are turned off for this workbench's agents"}}
-    end
-  end
-  defp file_action(modes, :deletes) do
-    case WorkbenchJob.file_deletes?(modes) do
-      true -> :ok
-      false -> {:error, {:forbidden, "file deletes are turned off for this workbench's agents"}}
-    end
-  end
 
   defp fetch_user(conn) do
     case Guardian.Plug.current_resource(conn) do

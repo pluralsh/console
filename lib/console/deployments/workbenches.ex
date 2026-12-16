@@ -1026,17 +1026,16 @@ defmodule Console.Deployments.Workbenches do
   end
   defp restrict_kubernetes_modes(modes, _), do: modes
 
-  # a job can't grant itself file access its workbench withholds.  both sides are resolved with the defaults (updates
-  # on, deletes off) and stored explicitly, so a job's access doesn't shift if the defaults ever change
-  defp restrict_filesystem_modes(%{filesystem: %{}} = modes, workbench_modes) do
-    filesystem = %{
+  # a job can't grant itself file access its workbench withholds.  applied whether or not the job's modes mention
+  # files, since a follow-up merges from modes saved before the workbench may have been restricted.  both sides are
+  # resolved with the defaults (updates on, deletes off) and stored explicitly, so a job's access doesn't shift if the
+  # defaults ever change
+  defp restrict_filesystem_modes(modes, workbench_modes) do
+    Map.put(modes, :filesystem, %{
       update: WorkbenchJob.file_updates?(modes) && WorkbenchJob.file_updates?(workbench_modes),
       delete: WorkbenchJob.file_deletes?(modes) && WorkbenchJob.file_deletes?(workbench_modes)
-    }
-
-    %{modes | filesystem: filesystem}
+    })
   end
-  defp restrict_filesystem_modes(modes, _), do: modes
 
   defp budget_available?(%Workbench{budget: %Budget{} = budget}), do: Budget.available?(budget)
   defp budget_available?(%Workbench{}), do: true

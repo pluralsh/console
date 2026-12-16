@@ -623,6 +623,31 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
       refute "http_integration_#{http.name}" in names
     end
 
+    test "an open session loses file actions the workbench turns off" do
+      user = admin()
+      bench = insert(:workbench, modes: %{filesystem: %{delete: true}})
+      reject(PseudoFS, :delete, 2)
+      reject(PseudoFS, :write_file, 3)
+
+      {user, bench, session} = handshake(user, bench)
+      %{"result" => %{"tools" => tools}} = call(user, bench, session, "tools/list", %{})
+      assert "workbench_delete_file" in Enum.map(tools, & &1["name"])
+
+      Console.Repo.get!(Console.Schema.Workbench, bench.id)
+      |> Ecto.Changeset.change()
+      |> Ecto.Changeset.put_embed(:modes, %{filesystem: %{update: false, delete: false}})
+      |> Console.Repo.update!()
+
+      for {name, args, message} <- [
+        {"workbench_delete_file", %{"path" => "/workbench/notes/a.md"}, "file deletes are turned off"},
+        {"workbench_write_file", %{"path" => "/workbench/notes/a.md", "content" => "x"}, "file updates are turned off"}
+      ] do
+        response = call(user, bench, session, "tools/call", %{"name" => name, "arguments" => args})
+        assert inspect(response) =~ message, inspect(response)
+        refute get_in(response, ["result", "isError"]) == false
+      end
+    end
+
     test "write tools follow the workbench's file action modes" do
       user = admin()
 

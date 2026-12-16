@@ -1321,6 +1321,24 @@ defmodule Console.Deployments.WorkbenchesTest do
       assert id == job.id
     end
 
+    test "a follow-up applies file restrictions added to the workbench since the job started" do
+      user = insert(:user)
+      workbench = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      # saved before file action modes existed, so it says nothing about files
+      job = insert(:workbench_job, user: user, workbench: workbench, modes: %WorkbenchJob.Modes{plan: false})
+
+      workbench
+      |> Ecto.Changeset.change()
+      |> Ecto.Changeset.put_embed(:modes, %{filesystem: %{update: false}})
+      |> Console.Repo.update!()
+
+      {:ok, _} = Workbenches.create_message(%{prompt: "follow-up"}, job.id, user)
+
+      job = Console.Repo.get!(WorkbenchJob, job.id)
+      assert job.modes.filesystem.update == false
+      assert job.modes.filesystem.delete == false
+    end
+
     test "job owner can create a message when passing the job struct" do
       user = insert(:user)
       workbench = insert(:workbench, read_bindings: [%{user_id: user.id}])

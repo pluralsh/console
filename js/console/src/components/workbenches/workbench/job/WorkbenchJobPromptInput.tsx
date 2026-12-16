@@ -184,6 +184,7 @@ export function WorkbenchJobPromptInput({
               <WorkbenchPromptOptionPills
                 value={effectivePromptModes}
                 onChange={setPromptModes}
+                workbenchModes={workbenchData?.workbench?.modes}
               />
             </WorkbenchPromptOptionsGroup>
           }
