@@ -63,6 +63,19 @@ defmodule Console.Federation.DocumentsRegistryTest do
       end
     end
 
+    test "resolve to their registered text, whatever text the request carries" do
+      for {name, hash} <- @pre_4819 do
+        assert Console.GraphQl.PersistedQuery.__absinthe_plug_doc__(:compiled, hash), "#{name} doesn't resolve"
+      end
+    end
+
+    test "naming an approved document with other text is refused" do
+      hash = @pre_4819["GetAgentRun"]
+      body = Registry.load()["documents"][hash]
+      assert Documents.allowed_http?(["agent_run.write"], hash, body)
+      refute Documents.allowed_http?(["agent_run.write"], hash, "query($id: ID!) { agentRun(id: $id) { runtime { cluster { id } } } }")
+    end
+
     test "a document nobody registered is still refused" do
       refute Documents.allowed_http?(["agent_run.write"], "sha256:" <> String.duplicate("0", 64), nil)
       refute Documents.allowed_http?(["agent_run.write"], nil, "query { agentRun(id: \"x\") { id user { email } } }")

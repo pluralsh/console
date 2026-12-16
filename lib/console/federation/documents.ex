@@ -51,10 +51,15 @@ defmodule Console.Federation.Documents do
   def hash(query), do: Registry.hash(query)
 
   @doc """
-  Whether a principal with `apis` may run an HTTP request naming `document_id` or carrying `query` verbatim.
+  Whether a principal with `apis` may run an HTTP request naming `document_id` or carrying `query` verbatim.  A request
+  naming a document and carrying text too must carry that document's own text: approving the name mustn't let other
+  text run if the document provider ever fails to resolve it (`Console.GraphQl.PersistedQuery` falls back to a
+  request's text when it can't).
   """
   @spec allowed_http?([binary], binary | nil, binary | nil) :: boolean
   def allowed_http?(apis, document_id, query)
+  def allowed_http?(apis, id, query) when is_binary(id) and is_binary(query),
+    do: hash(query) == id and covered?(apis, persisted_scopes(id))
   def allowed_http?(apis, id, _) when is_binary(id), do: covered?(apis, persisted_scopes(id))
   def allowed_http?(apis, nil, query) when is_binary(query), do: covered?(apis, persisted_scopes(hash(query)))
   def allowed_http?(_, _, _), do: false
