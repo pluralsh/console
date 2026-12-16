@@ -14,7 +14,7 @@ export function useDevboxPullRequests(
   instanceId: Nullable<string>,
   { poll = false }: { poll?: boolean } = {}
 ) {
-  const { data, refetch } = useDevboxPullRequestsQuery({
+  const { data, loading, error, refetch } = useDevboxPullRequestsQuery({
     variables: { devboxInstanceId: instanceId ?? '' },
     skip: !instanceId,
     fetchPolicy: 'cache-and-network',
@@ -26,7 +26,13 @@ export function useDevboxPullRequests(
     [data?.pullRequests]
   )
   const open = useMemo(() => openPullRequests(pullRequests), [pullRequests])
-  return { pullRequests, open, refetch }
+  return {
+    pullRequests,
+    open,
+    refetch,
+    loading: loading && !data,
+    error: data ? undefined : error,
+  }
 }
 
 export const openPullRequests = (prs: DevboxPullRequestFragment[]) =>

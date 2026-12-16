@@ -10,12 +10,11 @@ import {
   ReloadIcon,
 } from '@pluralsh/design-system'
 import { AgentRunPatchView } from 'components/ai/agent-runs/details/AgentRunPatchView'
-import { GqlError } from 'components/utils/Alert'
 import { FileTypeIcon } from 'components/utils/fileTree'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { TRUNCATE_LEFT } from 'components/utils/truncate'
 import { CaptionP } from 'components/utils/typography/Text'
-import { PathBreadcrumb } from 'components/workbenches/workbench/files/WorkbenchFileViewer'
+import { PathBreadcrumb } from 'components/workbenches/workbench/files/PathBreadcrumb'
 import pluralize from 'pluralize'
 import { ReactNode, useState } from 'react'
 import styled from 'styled-components'
@@ -26,7 +25,7 @@ import {
   findChange,
   useDevboxChanges,
 } from './devboxChanges'
-import { DevboxUnavailable } from './DevboxUnavailable'
+import { DevboxLoadError, DevboxUnavailable } from './DevboxUnavailable'
 import { DevboxChangedFile } from './devboxWorkspaceApi'
 
 const DIFFSTAT_BOXES = 5
@@ -53,7 +52,10 @@ export function DevboxChangesViewer({
   if (error && !groups)
     body = (
       <PaddedSC>
-        <GqlError error={error} />
+        <DevboxLoadError
+          what="changes"
+          error={error}
+        />
       </PaddedSC>
     )
   else if (!groups)

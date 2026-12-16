@@ -39,11 +39,12 @@ import {
   useKeepDevboxInstanceAwakeMutation,
   useSuspendDevboxInstanceMutation,
 } from 'generated/graphql'
-import { Fragment, ReactElement, ReactNode, useState } from 'react'
+import { ReactElement, ReactNode, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { getAiSettingsDevboxAbsPath } from 'routes/settingsRoutesConst'
 import { WORKBENCH_DEVBOX_THREAD_QUERY_PARAM } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
+import { TRUNCATE } from 'components/utils/truncate'
 import { formatDateTime, fromNow } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
 import {
@@ -103,7 +104,7 @@ export function instanceDetails(
 
   return [
     (running || waiting) && {
-      label: 'Threads',
+      label: 'Sessions',
       value: [running && `${running} running`, waiting && `${waiting} waiting`]
         .filter(Boolean)
         .join(', '),
@@ -416,7 +417,7 @@ export function DevboxInstanceHeader({
       justify="space-between"
       align="center"
       gap="medium"
-      css={{ minWidth: 0 }}
+      css={{ minWidth: 0, container: `${HEADER_CONTAINER} / inline-size` }}
     >
       <TitleSC>
         <TitleNameSC>
@@ -428,7 +429,9 @@ export function DevboxInstanceHeader({
               <TitleSlashSC>/</TitleSlashSC>
             </>
           )}
-          {instance.name || instance.id.slice(0, 8)}
+          <InstanceNameSC>
+            {instance.name || instance.id.slice(0, 8)}
+          </InstanceNameSC>
         </TitleNameSC>
         {onToggleSummary && (
           <IconFrame
@@ -455,10 +458,10 @@ export function DevboxInstanceHeader({
         {!!detailGroups.length && (
           <DetailsSC>
             {detailGroups.map(({ key, items }) => (
-              <Fragment key={key}>
+              <DetailGroupSC key={key}>
                 <DividerSC />
-                <DetailGroupSC>{items}</DetailGroupSC>
-              </Fragment>
+                {items}
+              </DetailGroupSC>
             ))}
           </DetailsSC>
         )}
@@ -468,8 +471,16 @@ export function DevboxInstanceHeader({
         align="center"
         css={{ flexShrink: 0 }}
       >
-        {live && <ChangesButton instanceId={instance.id} />}
-        {live && <CreatePrButton instance={instance} />}
+        {live && (
+          <CollapsibleSC $below={360}>
+            <ChangesButton instanceId={instance.id} />
+          </CollapsibleSC>
+        )}
+        {live && (
+          <CollapsibleSC $below={560}>
+            <CreatePrButton instance={instance} />
+          </CollapsibleSC>
+        )}
         {/* only while it needs a manual resume: the switcher's icon shows a
             wake in flight. Secondary like its neighbours: the primary Resume
             sits with the suspended message in the main view */}
@@ -530,7 +541,7 @@ export function DevboxInstanceHeader({
         title={
           switching ? billingSwitchLabel(switching.agent, switching.to) : ''
         }
-        text={`Switching restarts this instance's ${agentLabel(switching?.agent)} agent and resumes its open threads. ${
+        text={`Switching restarts this instance's ${agentLabel(switching?.agent)} agent and resumes its open sessions. ${
           switching?.to === 'subscription'
             ? 'Its usage then counts against your plan instead of the workbench budget.'
             : 'Its usage then goes through the Plural AI proxy and counts against the workbench budget.'
@@ -625,8 +636,23 @@ export function CreatePrButton({
   )
 }
 
-// name, uptime, then where it runs, its size and what it's doing, on one line; the details give way first
+const HEADER_CONTAINER = 'devbox-header'
+
+// a button that's also in the side panel, so a narrow header leaves it out
+// rather than cut the instance's name: creating a PR first, then the changes
+const CollapsibleSC = styled.div<{ $below: number }>(({ $below }) => ({
+  display: 'contents',
+  [`@container ${HEADER_CONTAINER} (max-width: ${$below}px)`]: {
+    display: 'none',
+  },
+}))
+
+// name, uptime, then where it runs, its size and what it's doing, on one line
+// what doesn't fit goes whole: the details, the box's name, then the uptime, so
+// the instance's own name is the last to be cut
 const TitleSC = styled.div(({ theme }) => ({
+  containerType: 'inline-size',
+  flex: 1,
   display: 'flex',
   alignItems: 'center',
   gap: theme.spacing.small,
@@ -635,49 +661,64 @@ const TitleSC = styled.div(({ theme }) => ({
 
 const TitleNameSC = styled.span(({ theme }) => ({
   ...theme.partials.text.body2Bold,
-  flexShrink: 0,
-  maxWidth: '50%',
-  overflow: 'hidden',
+  display: 'flex',
+  minWidth: 0,
   whiteSpace: 'nowrap',
-  textOverflow: 'ellipsis',
   color: theme.colors.text,
 }))
 
+const InstanceNameSC = styled.span({ ...TRUNCATE, minWidth: 0 })
+
+// gives way before the instance's own name
 const TitleBoxSC = styled(Link)(({ theme }) => ({
+  ...TRUNCATE,
+  flexShrink: 100,
+  minWidth: 0,
   color: theme.colors['text-light'],
   textDecoration: 'none',
   '&:hover': { color: theme.colors.text, textDecoration: 'underline' },
   '&:focus-visible': { outline: theme.borders['outline-focused'] },
+  '@container (max-width: 320px)': { display: 'none' },
 }))
 
 const TitleSlashSC = styled.span(({ theme }) => ({
+  '@container (max-width: 320px)': { display: 'none' },
   margin: `0 ${theme.spacing.xsmall}`,
   color: theme.colors['text-xlight'],
 }))
 
 const UptimeSC = styled.span(({ theme }) => ({
+  '@container (max-width: 200px)': { display: 'none' },
   ...theme.partials.text.caption,
   flexShrink: 0,
   whiteSpace: 'nowrap',
   color: theme.colors['text-xlight'],
 }))
 
-// ellipsized; items stay inline so the ellipsis can cut mid-item
+const DETAILS_HEIGHT = 20
+
+// one line high, so a group that doesn't fit wraps out of sight whole instead
+// of being cut to a stray dot; the details give way before the names do
 const DetailsSC = styled.div(({ theme }) => ({
   ...theme.partials.text.caption,
-  flex: '0 1 auto',
+  display: 'flex',
+  flexWrap: 'wrap',
+  flex: '1 1 0',
   minWidth: 0,
+  height: DETAILS_HEIGHT,
   overflow: 'hidden',
   whiteSpace: 'nowrap',
-  textOverflow: 'ellipsis',
   color: theme.colors['text-light'],
+  // holds the first line, so the first group can wrap off it too
+  '&::before': { content: '""', width: 0, height: DETAILS_HEIGHT },
 }))
 
 const DetailGroupSC = styled.span(({ theme }) => ({
   display: 'inline-flex',
   alignItems: 'center',
   gap: theme.spacing.xsmall,
-  verticalAlign: 'middle',
+  flexShrink: 0,
+  height: DETAILS_HEIGHT,
 }))
 
 const DetailSC = styled.span(({ theme }) => ({
@@ -691,13 +732,10 @@ const DetailLabelSC = styled.span(({ theme }) => ({
 }))
 
 const DividerSC = styled.span(({ theme }) => ({
-  display: 'inline-block',
   width: 1,
   height: 12,
-  margin: `0 ${theme.spacing.small}`,
-  verticalAlign: 'middle',
+  margin: `0 ${theme.spacing.xsmall}`,
   backgroundColor: theme.colors['border-hairline'],
-  '&:first-child': { marginLeft: 0 },
 }))
 
 function SnapshotModal({

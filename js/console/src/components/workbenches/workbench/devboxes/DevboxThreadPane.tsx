@@ -2,17 +2,19 @@ import {
   Button,
   Callout,
   Flex,
-  IconFrame,
   ListBoxItem,
   PlayFilledIcon,
-  ReturnIcon,
 } from '@pluralsh/design-system'
-import { DevboxFileOpenContext } from 'components/ai/chatbot/DevboxFileChip'
 import { CancelDevboxRunDialog } from 'components/ai/agent-runs/details/CancelDevboxRunDialog'
+import {
+  DevboxFileOpenContext,
+  isDevboxImagePath,
+} from 'components/ai/chatbot/DevboxFileChip'
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
+import { BackChip } from 'components/layout/BackChip'
 import { CaptionP } from 'components/utils/typography/Text'
 import {
   DevboxContentBlockType,
@@ -48,7 +50,7 @@ import {
   AI_SUBSCRIPTIONS_ABS_PATH,
   useSwitchBilling,
 } from './devboxCredentials'
-import { DevboxUnavailable } from './DevboxUnavailable'
+import { DevboxLoadError, DevboxUnavailable } from './DevboxUnavailable'
 import { attributeInteractions, findToolCall } from './devboxApprovals'
 import { useFollowBottom } from './useFollowBottom'
 import { DevboxAgentIcon, DevboxAgentLabel } from './DevboxChips'
@@ -325,7 +327,8 @@ export function DevboxThreadPane({
     !sessionId &&
     !subagent &&
     thread.foregroundState === DevboxForegroundState.Running
-  const { openFile, showPlan, isOpen, tab, browserToMain } = useDevboxPanel()
+  const { openFile, showImage, showPlan, isOpen, tab, browserToMain } =
+    useDevboxPanel()
   // a vnc ticket with a url opens it in the box's browser, which is then shown
   // where it already is, or in the main view
   const openUrl =
@@ -359,22 +362,29 @@ export function DevboxThreadPane({
           gap="small"
           align="center"
         >
-          <IconFrame
-            clickable
-            type="secondary"
-            icon={<ReturnIcon />}
-            tooltip={`Back to ${threadTitle(parent)}`}
+          <BackChip
+            label={threadTitle(parent)}
             onClick={() => openThread(parent.id)}
           />
-          <CaptionP $color="text-xlight">
-            Subagent of {threadTitle(parent)}
+          <CaptionP
+            $color="text-xlight"
+            css={{ flexShrink: 0 }}
+          >
+            Subagent
           </CaptionP>
         </Flex>
       )}
       <DevboxFileOpenContext
         value={
           live
-            ? { openFile, openPlan: showPlan, cwd: thread.cwd, openUrl }
+            ? {
+                // an image previews beside the conversation it came from
+                openFile: (path) =>
+                  isDevboxImagePath(path) ? showImage(path) : openFile(path),
+                openPlan: showPlan,
+                cwd: thread.cwd,
+                openUrl,
+              }
             : null
         }
       >
@@ -390,7 +400,12 @@ export function DevboxThreadPane({
                   take a few minutes.
                 </Callout>
               ) : (
-                <GqlError error={sessionError} />
+                <DevboxLoadError
+                  what="transcript"
+                  error={sessionError}
+                  retrying={!!sessionId && !!timeline.loading[sessionId]}
+                  onRetry={() => ensureSession(sessionId)}
+                />
               ))}
             {session?.hasMore && sessionId && (
               <Button
@@ -452,7 +467,8 @@ export function DevboxThreadPane({
                         title="No messages yet"
                         message="Send a prompt to start working with the agent."
                       />
-                    ) : (
+                    ) : sessionError &&
+                      !isInstanceStartingError(sessionError) ? null : (
                       <Flex
                         direction="column"
                         gap="medium"
@@ -617,7 +633,7 @@ export function DevboxThreadPane({
         close={() => setSwitchingModel(null)}
         label="Switch"
         title="Switch to the Plural AI proxy"
-        text={`${proxyModelOf(switchingModel?.value)?.slug ?? switchingModel?.value} runs on the Plural AI proxy, not your ${agentLabel(thread.agent)} subscription. Switching restarts this instance's ${agentLabel(thread.agent)} agent on the proxy, resuming its open threads there, and bills its usage to the proxy until you switch back.`}
+        text={`${proxyModelOf(switchingModel?.value)?.slug ?? switchingModel?.value} runs on the Plural AI proxy, not your ${agentLabel(thread.agent)} subscription. Switching restarts this instance's ${agentLabel(thread.agent)} agent on the proxy, resuming its open sessions there, and bills its usage to the proxy until you switch back.`}
         loading={switchState.loading}
         submit={() => {
           if (!switchingModel || !thread.agent) return

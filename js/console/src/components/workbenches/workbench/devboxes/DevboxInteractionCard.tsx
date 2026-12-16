@@ -6,6 +6,7 @@ import {
   FormField,
   Input,
   LinkoutIcon,
+  WarningIcon,
 } from '@pluralsh/design-system'
 import { GqlError } from 'components/utils/Alert'
 import { Body2BoldP, CaptionP } from 'components/utils/typography/Text'
@@ -177,7 +178,7 @@ export function DevboxInteractionCard({
       {answerable && !pending && (
         <CaptionP $color="text-warning-light">
           The agent restarted before this was answered. Answering now sends your
-          answer to the thread as a new message.
+          answer to the session as a new message.
         </CaptionP>
       )}
       {answerable &&
@@ -281,7 +282,15 @@ export function DevboxInlineApproval({
         align="center"
         wrap="wrap"
       >
-        {subject}
+        {subject ?? (
+          <ApprovalLabelSC>
+            <WarningIcon
+              size={12}
+              color="icon-warning"
+            />
+            Allow this?
+          </ApprovalLabelSC>
+        )}
         <PermissionForm
           interaction={interaction}
           loading={loading}
@@ -440,6 +449,14 @@ const defaultTitle = (kind: Nullable<DevboxInteractionKind>) =>
       ? 'Approval requested'
       : 'The agent needs input'
 
+const ApprovalLabelSC = styled.span(({ theme }) => ({
+  ...theme.partials.text.caption,
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: theme.spacing.xsmall,
+  color: theme.colors['text-light'],
+}))
+
 function PermissionForm({
   interaction,
   onRespond,
@@ -452,7 +469,7 @@ function PermissionForm({
   const options = (interaction.options ?? []).filter(isNonNullable)
   return (
     <Flex
-      gap="small"
+      gap="xsmall"
       wrap="wrap"
     >
       {options.map((option) => {

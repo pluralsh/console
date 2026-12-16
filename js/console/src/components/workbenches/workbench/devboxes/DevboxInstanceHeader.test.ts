@@ -38,7 +38,7 @@ const asMap = (i: DevboxInstanceFragment) =>
 describe('instanceDetails', () => {
   it('summarizes its work', () => {
     expect(asMap(instance)).toEqual({
-      Threads: '2 running',
+      Sessions: '2 running',
       'From snapshot': 'before-refactor',
     })
   })

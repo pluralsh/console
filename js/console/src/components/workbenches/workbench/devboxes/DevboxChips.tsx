@@ -207,7 +207,7 @@ export function prProvenance(pr: DevboxPullRequestFragment) {
     pr.devbox?.name && `devbox ${pr.devbox.name}`,
     pr.devboxInstance &&
       `instance ${pr.devboxInstance.name || pr.devboxInstance.id.slice(0, 8)}`,
-    pr.devboxThread && `thread ${threadTitle(pr.devboxThread)}`,
+    pr.devboxThread && `session ${threadTitle(pr.devboxThread)}`,
   ].filter(Boolean)
   if (!parts.length) return null
   const via =
@@ -272,7 +272,7 @@ export function DevboxPrChips({
                 to={threadLink}
                 severity="info"
               >
-                {pr.devboxThread ? 'View thread' : 'View instance'}
+                {pr.devboxThread ? 'View session' : 'View instance'}
               </Chip>
             )}
           </Flex>

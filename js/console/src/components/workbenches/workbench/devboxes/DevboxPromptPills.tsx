@@ -2,7 +2,7 @@ import { ListBoxItem, Select } from '@pluralsh/design-system'
 import { ChatOptionPill } from 'components/ai/chatbot/input/ChatInput'
 import { ComponentProps, ReactNode, useState } from 'react'
 import styled from 'styled-components'
-import { AutonomyChoice } from './devboxAutonomy'
+import { AutonomyChoice, FULL_AUTONOMY } from './devboxAutonomy'
 
 export function PillSelect({
   label,
@@ -65,6 +65,7 @@ export function AutonomyPillSelect({
   onSelect: (value: string) => void
   disabled?: boolean
 }) {
+  const level = levels.findIndex((c) => c.value === value)
   return (
     <PillSelect
       label="Autonomy"
@@ -72,11 +73,16 @@ export function AutonomyPillSelect({
       onSelect={onSelect}
       disabled={disabled}
       showArrow={false}
-      title={levels.find((c) => c.value === value)?.label}
+      title={levels[level]?.label}
       trigger={
         <>
-          <AutonomyBars level={levels.findIndex((c) => c.value === value)} />
-          Autonomy
+          <AutonomyBars
+            level={level}
+            of={levels.length}
+          />
+          <AutonomyLabelSC $risky={value === FULL_AUTONOMY}>
+            {levels[level]?.label ?? 'Autonomy'}
+          </AutonomyLabelSC>
         </>
       }
     >
@@ -87,7 +93,7 @@ export function AutonomyPillSelect({
           leftContent={
             <AutonomyBars
               level={i}
-              width={levels.length}
+              of={levels.length}
             />
           }
           disabled={!!c.unavailable}
@@ -98,34 +104,44 @@ export function AutonomyPillSelect({
   )
 }
 
-// one bar per level, so manual shows one, auto two and full three
-function AutonomyBars({ level, width }: { level: number; width?: number }) {
+// a bar per level, filled up to the current one; every bar filled is full
+// autonomy, which runs unchecked and so turns red
+function AutonomyBars({ level, of }: { level: number; of: number }) {
   return (
-    <BarsSC
-      aria-hidden
-      $width={width}
-    >
-      {Array.from({ length: Math.max(level, 0) + 1 }, (_, i) => (
-        <BarSC key={i} />
+    <BarsSC aria-hidden>
+      {Array.from({ length: of }, (_, i) => (
+        <BarSC
+          key={i}
+          $filled={i <= level}
+          $risky={level === of - 1}
+        />
       ))}
     </BarsSC>
   )
 }
 
-const BAR_WIDTH = 4
-const BAR_GAP = 2
-
-const BarsSC = styled.span<{ $width?: number }>(({ $width }) => ({
+const BarsSC = styled.span({
   display: 'inline-flex',
   alignItems: 'center',
-  gap: BAR_GAP,
+  gap: 2,
   flexShrink: 0,
-  ...($width && { width: $width * (BAR_WIDTH + BAR_GAP) - BAR_GAP }),
-}))
+})
 
-const BarSC = styled.span(({ theme }) => ({
-  width: BAR_WIDTH,
-  height: 12,
-  borderRadius: 1,
-  backgroundColor: theme.colors.orange[400],
-}))
+const BarSC = styled.span<{ $filled: boolean; $risky: boolean }>(
+  ({ theme, $filled, $risky }) => ({
+    width: 4,
+    height: 12,
+    borderRadius: 1,
+    backgroundColor: !$filled
+      ? theme.colors['fill-three']
+      : $risky
+        ? theme.colors['icon-danger']
+        : theme.colors.orange[400],
+  })
+)
+
+const AutonomyLabelSC = styled.span<{ $risky: boolean }>(
+  ({ theme, $risky }) => ({
+    color: $risky ? theme.colors['text-danger-light'] : undefined,
+  })
+)

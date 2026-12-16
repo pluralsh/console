@@ -7,6 +7,9 @@ export const AUTONOMY_CATEGORY = 'autonomy'
 // an agent's own permission modes, which autonomy drives when it's offered
 export const MODE_CATEGORY = 'mode'
 
+// approves everything without asking, so it's called out wherever it's shown
+export const FULL_AUTONOMY = 'full'
+
 export const AUTONOMY_LEVELS = [
   {
     value: 'manual',
@@ -20,7 +23,7 @@ export const AUTONOMY_LEVELS = [
       "The agent's reviewer approves safe actions and asks you about the rest",
   },
   {
-    value: 'full',
+    value: FULL_AUTONOMY,
     label: 'Full',
     description: 'Approve everything without asking',
   },

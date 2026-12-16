@@ -1,6 +1,6 @@
 import { ThemeProvider as MuiThemeProvider } from '@mui/material/styles'
 import { TreeItem, treeItemClasses } from '@mui/x-tree-view/TreeItem'
-import { Spinner, Tooltip } from '@pluralsh/design-system'
+import { Tooltip } from '@pluralsh/design-system'
 import {
   TreeFolderIcon,
   FILE_TREE_ICON_SIZE,
@@ -10,11 +10,16 @@ import {
   TreeItemIcon,
   TreeItemText,
 } from 'components/utils/fileTree'
+import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { Body2P } from 'components/utils/typography/Text'
 import { uniq } from 'lodash'
 import { ReactNode, useEffect, useState } from 'react'
 import styled from 'styled-components'
-import { DevboxNotRunning, DevboxUnavailable } from './DevboxUnavailable'
+import {
+  DevboxLoadError,
+  DevboxNotRunning,
+  DevboxUnavailable,
+} from './DevboxUnavailable'
 import {
   DevboxFileEntry,
   DevboxWorkspaceApi,
@@ -131,20 +136,34 @@ function DirectoryEntries({
     sortEntries(api.cachedFiles?.(path))
   )
   const [error, setError] = useState<Nullable<Error>>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let current = true
     api
       .listFiles?.(path)
-      .then((list) => current && setEntries(sortEntries(list)))
+      .then((list) => {
+        if (!current) return
+        setEntries(sortEntries(list))
+        setError(null)
+      })
       .catch((e) => current && setError(e))
     return () => {
       current = false
     }
-  }, [api, path])
+  }, [api, path, attempt])
 
   if (error && !entries)
-    return (
+    return path === ROOT ? (
+      <DevboxLoadError
+        what="files"
+        error={error}
+        onRetry={() => {
+          setError(null)
+          setAttempt((n) => n + 1)
+        }}
+      />
+    ) : (
       <StatusItem
         path={path}
         label="Couldn’t load"
@@ -156,9 +175,10 @@ function DirectoryEntries({
       <StatusItem
         path={path}
         label={
-          <>
-            <Spinner size={12} /> Loading…
-          </>
+          <RectangleSkeleton
+            $width={120}
+            aria-label="Loading files"
+          />
         }
       />
     )
@@ -262,7 +282,7 @@ function StatusItem({
       itemId={`${STATUS_PREFIX}${path}`}
       disabled
       label={
-        // a div: the loading label holds a spinner, which is a div itself
+        // a div: the loading label holds a skeleton, which is a div itself
         <Body2P
           as="div"
           $color={danger ? 'text-danger-light' : 'text-xlight'}

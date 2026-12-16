@@ -20,7 +20,7 @@ export function DevboxPlansTab({
     return (
       <EmptyState
         message="No plans yet"
-        description="Plans an agent writes in this thread show up here."
+        description="Plans an agent writes in this session show up here."
       />
     )
 

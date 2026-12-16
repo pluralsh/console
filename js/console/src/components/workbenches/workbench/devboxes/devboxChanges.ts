@@ -165,3 +165,15 @@ export const CHANGE_STATUS_LETTERS: Record<string, string> = {
   conflicted: '!',
   type_changed: 'T',
 }
+
+// what each letter means, for its tooltip
+export const CHANGE_STATUS_LABELS: Record<string, string> = {
+  added: 'Added',
+  modified: 'Modified',
+  deleted: 'Deleted',
+  renamed: 'Renamed',
+  copied: 'Copied',
+  untracked: 'New file, not tracked by git yet',
+  conflicted: 'Has merge conflicts',
+  type_changed: 'File type changed',
+}

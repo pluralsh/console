@@ -32,6 +32,8 @@ import {
   ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
 } from 'react'
 import { matchPath, useLocation, useSearchParams } from 'react-router-dom'
@@ -39,6 +41,7 @@ import {
   WORKBENCH_DEVBOX_CHANGE_QUERY_PARAM,
   WORKBENCH_DEVBOX_INSTANCE_ABS_PATH,
   WORKBENCH_DEVBOX_FILE_QUERY_PARAM,
+  WORKBENCH_DEVBOX_IMAGE_QUERY_PARAM,
   WORKBENCH_DEVBOX_INSTANCE_PARAM_ID,
   WORKBENCH_DEVBOX_PR_QUERY_PARAM,
   WORKBENCH_DEVBOX_TAB_QUERY_PARAM,
@@ -48,13 +51,10 @@ import {
 import styled from 'styled-components'
 import { DevboxBrowserView } from './DevboxBrowserTab'
 import { useDevboxChangeStat } from './devboxChanges'
-import {
-  DevboxDiffBlock,
-  DevboxDiffStat,
-  diffStatLabel,
-} from './DevboxDiffStat'
+import { DevboxDiffStat, diffStatLabel } from './DevboxDiffStat'
 import { DevboxDiffTab } from './DevboxDiffTab'
 import { DevboxFilesTab } from './DevboxFilesTab'
+import { DevboxFileViewer } from './DevboxFileViewer'
 import { isInstanceLive } from './devboxIdle'
 import { pullRequestsStatus, useDevboxPullRequests } from './devboxPullRequests'
 import { DevboxPlansTab } from './DevboxPlansTab'
@@ -155,6 +155,8 @@ export function useDevboxPanel() {
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev)
+        // an image preview gives way to whatever is opened next
+        next.delete(WORKBENCH_DEVBOX_IMAGE_QUERY_PARAM)
         for (const [key, value] of Object.entries(changes))
           if (value) next.set(key, value)
           else next.delete(key)
@@ -199,6 +201,16 @@ export function useDevboxPanel() {
     })
     setOpen(true)
   }
+  // an image previews over the files tab, leaving the main view as it was
+  const showImage = (path: string) => {
+    update({
+      [WORKBENCH_DEVBOX_TAB_QUERY_PARAM]: null,
+      [WORKBENCH_DEVBOX_PR_QUERY_PARAM]: null,
+      [WORKBENCH_DEVBOX_IMAGE_QUERY_PARAM]: path,
+    })
+    setOpen(true)
+  }
+  const closeImage = () => update({})
   // a plan opens in the main view with the plans tab beside it
   const showPlan = (path: string) => {
     update({
@@ -245,6 +257,9 @@ export function useDevboxPanel() {
     viewedFile: file && !file.endsWith('/') ? file : null,
     selectFile,
     openFile,
+    image: params.get(WORKBENCH_DEVBOX_IMAGE_QUERY_PARAM),
+    showImage,
+    closeImage,
     showPlan,
     change,
     selectChange,
@@ -293,7 +308,7 @@ export function DevboxPanelRail({
           return {
             ...t,
             label: `${t.label}: ${diffStatLabel(changes)}`,
-            badge: <DevboxDiffBlock stat={changes} />,
+            showDot: true,
           }
         if (t.key === 'plans') return { ...t, count: plans.length }
         if (t.key === 'prs')
@@ -336,6 +351,8 @@ export function DevboxPanelContent() {
     threadId,
     file: filePath,
     selectFile,
+    image,
+    closeImage,
     showPlan,
     change,
     selectChange,
@@ -356,6 +373,7 @@ export function DevboxPanelContent() {
     live
   )
   const tabs = usePanelTabs(instanceId, instance, plans.length > 0)
+  const { headerRef, labelledRef, labelled } = useTabLabelsFit()
   // with the browser in the main view the panel keeps to its other tabs, and
   // the browser tab moves it back
   const active =
@@ -371,10 +389,36 @@ export function DevboxPanelContent() {
 
   return (
     <SidePanelContent>
-      <PanelHeaderSC>
-        <TabStripSC role="tablist">
+      <PanelHeaderSC
+        ref={headerRef}
+        css={{ position: 'relative' }}
+      >
+        {/* the labelled tabs' width, measured whether or not they're shown */}
+        <MeasureSC
+          ref={labelledRef}
+          aria-hidden
+          inert
+        >
+          {tabs.map((t) => (
+            <TabSC
+              key={t.key}
+              as="span"
+              $selected={false}
+              $padded
+            >
+              {t.icon}
+              <span>{t.label}</span>
+              {t.key === 'changes' && <DevboxDiffStat stat={changes} />}
+            </TabSC>
+          ))}
+        </MeasureSC>
+        <TabStripSC
+          role="tablist"
+          $labelled={labelled}
+        >
           {tabs.map((t) => {
             const selected = t.key === active.key
+            const movesBrowser = t.key === 'browser' && browserInMain
             const button = (
               <TabSC
                 key={t.key}
@@ -383,27 +427,22 @@ export function DevboxPanelContent() {
                 aria-selected={selected}
                 aria-label={t.label}
                 $selected={selected}
+                $padded={labelled || (t.key === 'changes' && !!changes.files)}
                 onClick={() =>
-                  t.key === 'browser' && browserInMain
-                    ? browserToPanel()
-                    : setTab(t.key)
+                  movesBrowser ? browserToPanel() : setTab(t.key)
                 }
               >
                 {t.key === 'prs' ? prTabIcon(pullRequests, t.icon) : t.icon}
-                {selected && <span>{t.label}</span>}
+                {labelled && <span>{t.label}</span>}
                 {t.key === 'changes' && <DevboxDiffStat stat={changes} />}
               </TabSC>
             )
-            return selected ? (
+            return labelled && !movesBrowser ? (
               button
             ) : (
               <Tooltip
                 key={t.key}
-                label={
-                  t.key === 'browser' && browserInMain
-                    ? 'Move the browser here'
-                    : t.label
-                }
+                label={movesBrowser ? 'Move the browser here' : t.label}
                 placement="bottom"
               >
                 {button}
@@ -430,7 +469,15 @@ export function DevboxPanelContent() {
             active.key === 'browser'
           }
         >
-          {active.key === 'files' && (
+          {active.key === 'files' && live && image && (
+            <DevboxFileViewer
+              key={image}
+              api={api}
+              path={image}
+              onClose={closeImage}
+            />
+          )}
+          {active.key === 'files' && !(live && image) && (
             <DevboxFilesTab
               instanceId={instanceId}
               api={api}
@@ -510,17 +557,62 @@ export function DevboxPanelContent() {
   )
 }
 
-const TabStripSC = styled.div(({ theme }) => ({
+// room kept for the close button and a tab's own header actions, so the labels
+// don't come and go as the actions change with the tab
+const HEADER_ACTIONS_RESERVE = 96
+
+// labels show on every tab when they all fit and on none when they don't, so
+// picking a tab never moves the others
+function useTabLabelsFit() {
+  const headerRef = useRef<HTMLDivElement>(null)
+  const labelledRef = useRef<HTMLDivElement>(null)
+  const [labelled, setLabelled] = useState(false)
+  useLayoutEffect(() => {
+    const header = headerRef.current
+    const tabs = labelledRef.current
+    if (!header || !tabs) return
+    const measure = () =>
+      setLabelled(
+        tabs.offsetWidth + HEADER_ACTIONS_RESERVE <= header.clientWidth
+      )
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(header)
+    observer.observe(tabs)
+    return () => observer.disconnect()
+  }, [])
+  return { headerRef, labelledRef, labelled }
+}
+
+const MeasureSC = styled.div(({ theme }) => ({
+  position: 'absolute',
+  top: 0,
+  left: 0,
   display: 'flex',
-  alignItems: 'center',
-  gap: theme.spacing.small,
-  flex: 1,
-  minWidth: 0,
-  overflowX: 'auto',
+  gap: theme.spacing.xxsmall,
+  width: 'max-content',
+  height: 0,
+  overflow: 'hidden',
+  visibility: 'hidden',
 }))
 
-// matches the job panel's sub-tabs; only the selected one carries its name
-const TabSC = styled.button<{ $selected: boolean }>(({ theme, $selected }) => {
+const TabStripSC = styled.div<{ $labelled: boolean }>(
+  ({ theme, $labelled }) => ({
+    display: 'flex',
+    alignItems: 'center',
+    // labelled tabs bring their own padding
+    gap: $labelled ? theme.spacing.xxsmall : theme.spacing.small,
+    flex: 1,
+    minWidth: 0,
+    overflowX: 'auto',
+  })
+)
+
+// matches the job panel's sub-tabs
+const TabSC = styled.button<{
+  $selected: boolean
+  $padded: boolean
+}>(({ theme, $selected, $padded }) => {
   const selectedFill =
     theme.mode === 'light'
       ? theme.colors.grey[50]
@@ -535,7 +627,7 @@ const TabSC = styled.button<{ $selected: boolean }>(({ theme, $selected }) => {
     height: 28,
     minWidth: 28,
     justifyContent: 'center',
-    padding: `0 ${$selected ? theme.spacing.small : 0}`,
+    padding: `0 ${$padded ? theme.spacing.xsmall : 0}`,
     borderRadius: theme.borderRadiuses.medium,
     cursor: 'pointer',
     color: $selected ? theme.colors.text : theme.colors['icon-light'],

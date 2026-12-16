@@ -111,7 +111,7 @@ export const promptPreview = (text: string) =>
 
 export const threadTitle = (
   thread: Pick<DevboxThreadFragment, 'title' | 'agentTitle' | 'id'>
-) => promptPreview(thread.title || thread.agentTitle || 'Untitled thread')
+) => promptPreview(thread.title || thread.agentTitle || 'Untitled session')
 
 export function capabilitiesFor(
   agents: Nullable<Nullable<DevboxAgentFragment>[]>,

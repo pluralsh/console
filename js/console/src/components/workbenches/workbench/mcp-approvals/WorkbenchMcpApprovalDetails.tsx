@@ -170,14 +170,14 @@ export function McpApprovalOutcome({
         !approval.deliveredAt &&
         approval.deliveryError && (
           <CaptionP $color="text-warning-light">
-            Couldn't send the outcome to the devbox thread:{' '}
+            Couldn't send the outcome to the devbox session:{' '}
             {approval.deliveryError}
           </CaptionP>
         )}
       {approval.delivery === WorkbenchMcpApprovalDelivery.Async &&
         approval.deliveredAt && (
           <CaptionP $color="text-xlight">
-            The outcome was sent to the devbox thread
+            The outcome was sent to the devbox session
           </CaptionP>
         )}
     </Flex>
