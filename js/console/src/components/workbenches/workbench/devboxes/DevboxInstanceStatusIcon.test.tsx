@@ -3,9 +3,11 @@ import { render, screen } from '@testing-library/react'
 import {
   DevboxForegroundState,
   DevboxInstanceStatus,
+  IssueStatus,
   WorkbenchJobStatus,
 } from 'generated/graphql'
 import { AgentTodoIcon } from 'components/ai/common/AgentTodosTimeline'
+import { IssueStatusGlyph } from 'components/workbenches/common/IssueStatusGlyph'
 import { ReactElement } from 'react'
 import { ThemeProvider } from 'styled-components'
 import { describe, expect, it } from 'vitest'
@@ -65,12 +67,12 @@ describe('DevboxInstanceStatusIcon', () => {
       </ThemeProvider>
     )
 
-  it("uses the agent to-dos' icons, and the jobs' where they have none", () => {
+  it('uses the icons issues, agent to-dos and jobs have', () => {
     const html = (ui: ReactElement) =>
       render(
         <ThemeProvider theme={styledThemeDark}>{ui}</ThemeProvider>
       ).container.querySelector('svg')?.outerHTML
-    const todo = (state: 'done' | 'current' | 'notStarted') => (
+    const todo = (state: 'done' | 'notStarted') => (
       <AgentTodoIcon
         state={state}
         size={14}
@@ -79,7 +81,10 @@ describe('DevboxInstanceStatusIcon', () => {
 
     const expected: [DevboxInstanceStatus, ReactElement][] = [
       [DevboxInstanceStatus.Provisioning, todo('notStarted')],
-      [DevboxInstanceStatus.Running, todo('current')],
+      [
+        DevboxInstanceStatus.Running,
+        <IssueStatusGlyph status={IssueStatus.InProgress} />,
+      ],
       [DevboxInstanceStatus.Completed, todo('done')],
       [
         DevboxInstanceStatus.Suspended,

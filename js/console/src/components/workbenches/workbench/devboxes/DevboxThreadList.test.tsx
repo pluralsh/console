@@ -9,6 +9,7 @@ import type {
   DevboxThreadFragment,
 } from 'generated/graphql'
 import {
+  DevboxAgentType,
   DevboxInstanceStatus,
   DevboxThreadStage,
   PrStatus,
@@ -44,7 +45,12 @@ function renderRow(
       <ThemeProvider theme={styledThemeDark}>
         <ThreadRow
           thread={
-            { id: 't-1', title: 'Docker daemon', stage } as DevboxThreadFragment
+            {
+              id: 't-1',
+              title: 'Docker daemon',
+              agent: DevboxAgentType.Claude,
+              stage,
+            } as DevboxThreadFragment
           }
           state={state}
           instanceStatus={instanceStatus}
@@ -107,7 +113,18 @@ describe('ThreadRow', () => {
     expect(screen.getByLabelText('Running')).toBeTruthy()
   })
 
-  it('says nothing about the state of a completed session', () => {
+  it('shows the agent ahead of the title and the progress after it', () => {
+    renderRow([], { stage: DevboxThreadStage.Completed })
+    const agent = screen.getByLabelText('Claude Code')
+    const title = screen.getByText('Docker daemon')
+    const progress = screen.getByLabelText('Completed')
+    const { DOCUMENT_POSITION_FOLLOWING: after } = Node
+    expect(agent.compareDocumentPosition(title) & after).toBeTruthy()
+    expect(title.compareDocumentPosition(progress) & after).toBeTruthy()
+    expect(screen.queryByText('Claude Code')).toBeNull()
+  })
+
+  it('has no text about the state of a completed session', () => {
     renderRow([], { stage: DevboxThreadStage.Completed })
     expect(screen.queryByLabelText('Running')).toBeNull()
     expect(screen.queryByText(/completed|done|running|review/i)).toBeNull()

@@ -1,7 +1,8 @@
-import { Button, Chip, Flex, Modal } from '@pluralsh/design-system'
+import { Button, Chip, Flex, Modal, Tooltip } from '@pluralsh/design-system'
 import { WorkbenchEmptyText } from 'components/workbenches/common/WorkbenchEmptyState'
 import {
   DetailsListAgeSC,
+  DetailsIconTitleSC,
   DetailsListItem,
   DetailsStatusGutter,
 } from 'components/workbenches/common/WorkbenchDetailsView'
@@ -24,6 +25,11 @@ import { ComponentProps, useMemo, useState } from 'react'
 import styled from 'styled-components'
 import { formatShortAge, fromNow } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
+import { DevboxAgentMark } from './DevboxChips'
+import {
+  ConditionIcon,
+  DevboxInstanceCondition,
+} from './DevboxInstanceStatusIcon'
 import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
 import {
   pullRequestsByThread,
@@ -87,6 +93,21 @@ export function rowStatus(
   if (stage === DevboxThreadStage.NeedsReview)
     return { label: 'Needs review', tone: 'attention' }
   return null
+}
+
+const STAGE_CONDITION: Record<DevboxThreadStage, DevboxInstanceCondition> = {
+  [DevboxThreadStage.NeedsReview]: 'needsYou',
+  [DevboxThreadStage.Running]: 'running',
+  [DevboxThreadStage.Completed]: 'completed',
+}
+
+// how far along a session is, as its group in the list says
+export function sessionCondition(
+  { stage }: DevboxThreadFragment,
+  instanceStatus: DevboxInstanceStatus
+): Nullable<DevboxInstanceCondition> {
+  if (isInstanceTerminal(instanceStatus)) return 'stopped'
+  return stage ? STAGE_CONDITION[stage] : null
 }
 
 // an instance's sessions, latest activity first, with each one's live state and
@@ -282,6 +303,16 @@ export function ThreadRow({
 }) {
   const status = rowStatus(thread, state, instanceStatus)
   const running = status?.tone === 'running'
+  const condition =
+    status?.label === 'Paused'
+      ? 'suspended'
+      : status?.tone === 'attention'
+        ? 'needsYou'
+        : running
+          ? 'running'
+          : sessionCondition(thread, instanceStatus)
+  const progressLabel =
+    status?.label ?? (condition === 'stopped' ? 'Ended' : 'Completed')
   return (
     <DetailsListItem
       nested={nested}
@@ -289,10 +320,8 @@ export function ThreadRow({
       onSelect={onSelect}
       gutter={
         running ? (
-          <GutterMarkSC
-            role="img"
-            aria-label="Running"
-          >
+          // its progress icon says so too
+          <GutterMarkSC aria-hidden>
             <DetailsStatusGutter status="running" />
           </GutterMarkSC>
         ) : unread ? (
@@ -302,26 +331,40 @@ export function ThreadRow({
           />
         ) : null
       }
-      title={threadTitle(thread)}
+      title={
+        <DetailsIconTitleSC>
+          <DevboxAgentMark agent={thread.agent} />
+          <span>{threadTitle(thread)}</span>
+        </DetailsIconTitleSC>
+      }
       subtitle={
         status && !running ? (
           <StatusSC $attention={status.tone === 'attention'}>
             {status.label}
           </StatusSC>
-        ) : nested ? (
-          'Subagent'
-        ) : (
-          agentLabel(thread.agent)
-        )
+        ) : null
       }
       end={
         <>
-          {prs.length > 0 && (
-            <WorkbenchJobPrIcon
-              pullRequests={prs}
-              status={pullRequestsStatus(prs)}
-            />
-          )}
+          <WorkbenchJobPrIcon
+            pullRequests={prs}
+            status={pullRequestsStatus(prs)}
+          />
+          <ProgressSC>
+            {condition && (
+              <Tooltip
+                label={progressLabel}
+                placement="top"
+              >
+                <GutterMarkSC
+                  role="img"
+                  aria-label={progressLabel}
+                >
+                  <ConditionIcon condition={condition} />
+                </GutterMarkSC>
+              </Tooltip>
+            )}
+          </ProgressSC>
           <DetailsListAgeSC>
             {formatShortAge(thread.lastActivityAt)}
           </DetailsListAgeSC>
@@ -463,6 +506,14 @@ const StatusSC = styled.span<{ $attention: boolean }>(
 )
 
 const GutterMarkSC = styled.span({ display: 'flex' })
+
+// as wide as the pull request icon beside it, with or without a status
+const ProgressSC = styled.span({
+  display: 'flex',
+  justifyContent: 'center',
+  flexShrink: 0,
+  width: 24,
+})
 
 const UnreadDotSC = styled.span(({ theme }) => ({
   width: 6,

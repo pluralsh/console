@@ -1,4 +1,10 @@
-import { Chip, ChipSeverity, Flex, PrOpenIcon } from '@pluralsh/design-system'
+import {
+  Chip,
+  ChipSeverity,
+  Flex,
+  PrOpenIcon,
+  Tooltip,
+} from '@pluralsh/design-system'
 import {
   AgentRuntimeType,
   DevboxAgentType,
@@ -27,17 +33,49 @@ const AGENT_RUNTIME: Record<DevboxAgentType, AgentRuntimeType> = {
 export function DevboxAgentIcon({
   agent,
   size = 14,
+  fullColor = true,
 }: {
   agent: Nullable<DevboxAgentType>
   size?: number
+  fullColor?: boolean
 }) {
   const Icon =
     runtimeToIcon[(agent && AGENT_RUNTIME[agent]) || AgentRuntimeType.Custom]
   return (
     <Icon
       size={size}
-      fullColor
+      fullColor={fullColor}
     />
+  )
+}
+
+// a session's agent ahead of its title, as an issue's provider is
+export function DevboxAgentMark({
+  agent,
+  size = 12,
+}: {
+  agent: Nullable<DevboxAgentType>
+  size?: number
+}) {
+  const label = agentLabel(agent)
+
+  return (
+    <Tooltip
+      label={label}
+      placement="top"
+    >
+      <span
+        role="img"
+        aria-label={label}
+        css={{ display: 'flex', flexShrink: 0 }}
+      >
+        <DevboxAgentIcon
+          agent={agent}
+          size={size}
+          fullColor={false}
+        />
+      </span>
+    </Tooltip>
   )
 }
 
