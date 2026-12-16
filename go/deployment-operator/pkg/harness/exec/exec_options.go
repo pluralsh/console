@@ -57,6 +57,12 @@ func WithCancelGracePeriod(gracePeriod time.Duration) Option {
 	}
 }
 
+func WithProcessWaiter(waiter *ProcessWaiter) Option {
+	return func(e *executable) {
+		e.waiter = waiter
+	}
+}
+
 func WithOutputAnalyzer(heuristics []OutputAnalyzerHeuristic, opts ...AnalyzerOption) Option {
 	return func(e *executable) {
 		e.outputAnalyzer = NewOutputAnalyzer(heuristics, opts...)

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	v1 "github.com/pluralsh/console/go/deployment-operator/pkg/harness/stackrun/v1"
 )
 
 var errTestCancel = errors.New("remote cancel")
@@ -75,4 +77,37 @@ func TestRunKillsCommandIgnoringInterruptAfterGracePeriod(t *testing.T) {
 
 	require.ErrorIs(t, err, errTestCancel)
 	require.Less(t, elapsed, 5*time.Second)
+}
+
+func TestProcessWaiterSkipsBlockedPostRunHook(t *testing.T) {
+	var waiter ProcessWaiter
+	reporting := make(chan struct{})
+	release := make(chan struct{})
+	exe := NewExecutable("true", WithProcessWaiter(&waiter), WithHook(v1.LifecyclePostStart, func() error {
+		close(reporting)
+		<-release
+		return nil
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- exe.Run(ctx) }()
+	select {
+	case <-reporting:
+	case err := <-done:
+		t.Fatalf("command finished before reporting: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("command did not reach reporting")
+	}
+
+	cancel()
+	stopped := make(chan struct{})
+	go func() { waiter.Wait(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Error("waiter blocked on reporting after the process exited")
+	}
+	close(release)
+	require.NoError(t, <-done)
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/stackrun"
 	v1 "github.com/pluralsh/console/go/deployment-operator/pkg/harness/stackrun/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/tool"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/tool/terraform"
 	toolv1 "github.com/pluralsh/console/go/deployment-operator/pkg/harness/tool/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/log"
 )
@@ -73,6 +74,8 @@ func (in *stackRunController) Start(ctx context.Context) (retErr error) {
 	// Stop the execution if provided context is done.
 	case <-ctx.Done():
 		retErr = context.Cause(ctx)
+		// Keep the state proxy alive until Terraform has finished unlocking.
+		in.terraform.Wait()
 	// In case of any error finish the execution and return error.
 	case err := <-in.errChan:
 		retErr = err
@@ -138,6 +141,11 @@ func (in *stackRunController) toExecutable(ctx context.Context, step *gqlclient.
 	var command exec.Executable
 	preStart := in.preExecHook(ctx, step)
 	options := in.execOptions
+	cmd := path.Base(step.Cmd)
+	if in.stackRun.Type == gqlclient.StackTypeTerraform && (cmd == "terraform" || cmd == "tofu") {
+		args = terraform.WithLockTimeout(args, env)
+		options = append(options, exec.WithProcessWaiter(&in.terraform))
+	}
 	options = append(
 		options,
 		exec.WithDir(in.execWorkDir()),
