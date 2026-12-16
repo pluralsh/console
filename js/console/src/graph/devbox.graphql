@@ -203,6 +203,7 @@ fragment DevboxThread on DevboxThread {
     id
     name
     email
+    profile
   }
   insertedAt
   updatedAt
@@ -311,6 +312,7 @@ fragment DevboxInstanceTiny on DevboxInstance {
     id
     name
     email
+    profile
   }
   insertedAt
   updatedAt

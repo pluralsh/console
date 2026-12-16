@@ -62,16 +62,16 @@ export const WorkbenchJobCard = memo(function WorkbenchJobCard({
         density="jobCard"
         clampLines={2}
       />
-      <UsageRowSC as={CardRaisedSC}>
+      <JobCardUsageRowSC as={CardRaisedSC}>
         <WorkbenchUsageChips
           usage={job.usage}
           budget={job.modes?.budget}
           error={job.error}
         />
-      </UsageRowSC>
-      <BottomSectionSC>
-        <DividerSC />
-        <CardActionsRowSC as={CardRaisedSC}>
+      </JobCardUsageRowSC>
+      <JobCardBottomSectionSC>
+        <JobCardDividerSC />
+        <JobCardActionsRowSC as={CardRaisedSC}>
           <WorkbenchJobActionsRow
             job={job}
             chipFillLevel={2}
@@ -80,13 +80,13 @@ export const WorkbenchJobCard = memo(function WorkbenchJobCard({
             color="icon-xlight"
             css={{ marginLeft: 'auto', flexShrink: 0 }}
           />
-        </CardActionsRowSC>
-      </BottomSectionSC>
+        </JobCardActionsRowSC>
+      </JobCardBottomSectionSC>
     </JobCardSC>
   )
 })
 
-const JobCardSC = styled(Card)(({ theme }) => ({
+export const JobCardSC = styled(Card)(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   gap: theme.spacing.medium,
@@ -95,14 +95,14 @@ const JobCardSC = styled(Card)(({ theme }) => ({
   ...clickableCardStyles(theme),
 }))
 
-const UsageRowSC = styled.div(({ theme }) => ({
+export const JobCardUsageRowSC = styled.div(({ theme }) => ({
   display: 'flex',
   gap: theme.spacing.xxsmall,
   flexWrap: 'wrap',
   minHeight: 24,
 }))
 
-const BottomSectionSC = styled.div(({ theme }) => ({
+export const JobCardBottomSectionSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   gap: theme.spacing.medium,
@@ -111,13 +111,13 @@ const BottomSectionSC = styled.div(({ theme }) => ({
 
 // Fixed height matches the tallest possible child (IconFrame medium = 32px)
 // so all action rows occupy the same layout height without clipping content.
-const CardActionsRowSC = styled.div({
+export const JobCardActionsRowSC = styled.div({
   height: 32,
   display: 'flex',
   alignItems: 'center',
 })
 
-const DividerSC = styled.div(({ theme }) => ({
+export const JobCardDividerSC = styled.div(({ theme }) => ({
   borderTop: `1px solid ${theme.colors['border-fill-one']}`,
   marginLeft: theme.spacing['minus-medium'],
   marginRight: theme.spacing['minus-medium'],

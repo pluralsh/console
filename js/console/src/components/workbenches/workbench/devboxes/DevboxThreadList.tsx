@@ -456,7 +456,7 @@ const ThreadMetaSC = styled.span(({ theme }) => ({
   color: theme.colors['text-xlight'],
 }))
 
-export const StatusSC = styled.span<{ $attention: boolean }>(
+const StatusSC = styled.span<{ $attention: boolean }>(
   ({ theme, $attention }) => ({
     color: $attention ? theme.colors['text-warning-light'] : 'inherit',
   })
