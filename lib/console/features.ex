@@ -11,13 +11,17 @@ defmodule Console.Features do
     GenServer.start_link(__MODULE__, :ok)
   end
 
+  # fetched from the plural api only where it's polled: elsewhere (tests) a call at boot can only fail, and logs that
+  # it did, before a single test runs
   def init(_) do
-    if Console.conf(:initialize) do
-      :timer.send_interval(:timer.seconds(60), :poll)
-      send self(), :poll
+    state = {%Features{}, nil}
+    case Console.conf(:initialize) do
+      true ->
+        :timer.send_interval(:timer.seconds(60), :poll)
+        send self(), :poll
+        {:ok, fetch_state(state)}
+      _ -> {:ok, state}
     end
-
-    {:ok, fetch_state({%Features{}, nil})}
   end
 
   def available?(feature) do

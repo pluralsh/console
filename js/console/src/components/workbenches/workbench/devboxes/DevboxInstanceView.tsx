@@ -13,6 +13,11 @@ import {
   useResumeDevboxInstanceMutation,
   useWorkbenchDevboxesQuery,
 } from 'generated/graphql'
+import {
+  DevboxInstanceIndexDeltaDocument,
+  DevboxInstanceStatusDeltaDocument,
+  DevboxThreadDeltaDocument,
+} from 'generated/graphql-documents'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -20,7 +25,6 @@ import {
   WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
-import { isNonNullable } from 'utils/isNonNullable'
 import { WorkbenchEmptyState } from '../../common/WorkbenchEmptyState'
 import { DevboxBrowserView } from './DevboxBrowserTab'
 import { DevboxPanelRail, useDevboxPanel } from './DevboxControlPanel'
@@ -28,15 +32,24 @@ import { isClusterOfflineError } from './devboxErrors'
 import { useDevboxPullRequests } from './devboxPullRequests'
 import { mergePendingInteractions } from './devboxInteractions'
 import { mergeNewThreads } from './devboxThreadsCache'
+import { writeDevboxRows } from './devboxRowOrder'
 import { DevboxChangesViewer } from './DevboxChangesViewer'
 import { DevboxFileViewer } from './DevboxFileViewer'
 import { DevboxInstanceSummary } from './DevboxInstanceSummary'
 import { DevboxCrashNotice } from './DevboxCrashNotice'
-import { effectiveMaxDeferral, isInstanceLive } from './devboxIdle'
+import {
+  effectiveMaxDeferral,
+  hydrationProgress,
+  isInstanceLive,
+} from './devboxIdle'
 import { DevboxInstanceHeader } from './DevboxInstanceHeader'
 import { DevboxNewSession } from './DevboxNewSession'
 import { DEVBOX_HEADER_HEIGHT } from './DevboxSessionsSidebar'
 import { DevboxThreadPane } from './DevboxThreadPane'
+import {
+  DevboxThreadSwitchIndicator,
+  useBeginDevboxThreadSwitch,
+} from './DevboxThreadSwitch'
 import { ImportThreadModal } from './DevboxThreadList'
 import { selectedThread } from './devboxThreads'
 import { useSubscriptionRecovery } from 'components/hooks/useSubscriptionRecovery'
@@ -80,14 +93,34 @@ export function DevboxInstanceView({
     poll: true,
   })
 
+  // live deltas can arrive out of order, so their rows are written by
+  // writeDevboxRows, which keeps the cache's newer values (see devboxRowOrder)
   const statusDeltas = useDevboxInstanceStatusDeltaSubscription({
     variables: { id: instanceId },
     skip: !instanceId,
+    fetchPolicy: 'no-cache',
+    onData: ({ client: { cache }, data: { data } }) => {
+      writeDevboxRows(
+        cache,
+        DevboxInstanceStatusDeltaDocument,
+        ['devboxInstanceStatusDelta', 'payload'],
+        'DevboxInstance',
+        [data?.devboxInstanceStatusDelta?.payload]
+      )
+    },
   })
   const threadDeltas = useDevboxThreadDeltaSubscription({
     variables: { instanceId },
     skip: !instanceId,
-    onData: ({ data: { data } }) => {
+    fetchPolicy: 'no-cache',
+    onData: ({ client: { cache }, data: { data } }) => {
+      writeDevboxRows(
+        cache,
+        DevboxThreadDeltaDocument,
+        ['devboxThreadDelta', 'payload'],
+        'DevboxThread',
+        [data?.devboxThreadDelta?.payload]
+      )
       const delta = data?.devboxThreadDelta?.delta
       if (delta && delta !== Delta.Update) refetch()
     },
@@ -95,30 +128,50 @@ export function DevboxInstanceView({
 
   // approvals and questions the agent is blocked on arrive here, not as thread
   // deltas, as do the threads and subagents the agent starts itself
+  const indexRevision = useRef(-1)
   const indexDeltas = useDevboxInstanceIndexDeltaSubscription({
     variables: { instanceId },
     skip: !instanceId,
-    onData: ({ client, data: { data } }) => {
+    fetchPolicy: 'no-cache',
+    onData: ({ client: { cache }, data: { data } }) => {
       const payload = data?.devboxInstanceIndexDelta?.payload
-      const foregroundState = payload?.foregroundState
-      if (foregroundState)
-        client.cache.modify({
-          id: client.cache.identify({
+      if (!payload) return
+      const path = ['devboxInstanceIndexDelta', 'payload']
+      const threads = writeDevboxRows(
+        cache,
+        DevboxInstanceIndexDeltaDocument,
+        [...path, 'threads'],
+        'DevboxThread',
+        payload.threads
+      )
+      const interactions = writeDevboxRows(
+        cache,
+        DevboxInstanceIndexDeltaDocument,
+        [...path, 'interactions'],
+        'DevboxInteraction',
+        payload.interactions
+      )
+      // the aggregate is ordered by its revision, which only moves forward
+      const revision = Number(payload.revision ?? NaN)
+      const foregroundState = payload.foregroundState
+      if (
+        foregroundState &&
+        Number.isFinite(revision) &&
+        revision >= indexRevision.current
+      ) {
+        indexRevision.current = revision
+        cache.modify({
+          id: cache.identify({
             __typename: 'DevboxInstance',
             id: instanceId,
           }),
           fields: { foregroundState: () => foregroundState },
         })
-      mergePendingInteractions(
-        client.cache,
-        instanceId,
-        (payload?.interactions ?? []).filter(isNonNullable)
-      )
-      mergeNewThreads(
-        client.cache,
-        instanceId,
-        (payload?.threads ?? []).filter(isNonNullable)
-      )
+      }
+      // a stale interaction mustn't take a newer one off (or back onto) the
+      // pending list; a stale thread is still a thread the list needs
+      mergePendingInteractions(cache, instanceId, interactions.current)
+      mergeNewThreads(cache, instanceId, [...threads.current, ...threads.stale])
     },
   })
 
@@ -155,10 +208,13 @@ export function DevboxInstanceView({
   })
   const resuming = resumeState.loading || (!!resumeState.data && suspended)
   useStatusFallback(query, {
+    // workspace setup reports progress in bursts, and its last report is what
+    // ends the launch screen, so it's polled for too in case a delta is lost
     settling:
       resuming ||
       instance?.status === DevboxInstanceStatus.Pending ||
-      instance?.status === DevboxInstanceStatus.Provisioning,
+      instance?.status === DevboxInstanceStatus.Provisioning ||
+      (live && !!hydrationProgress(instance?.idleState)),
     live,
   })
 
@@ -202,8 +258,11 @@ export function DevboxInstanceView({
       },
       { replace: true }
     )
-  const selectThread = (id: string) =>
+  const beginSwitch = useBeginDevboxThreadSwitch()
+  const selectThread = (id: string) => {
+    beginSwitch(id)
     setParam(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM, id)
+  }
 
   if (!instance) {
     if (loading)
@@ -351,6 +410,7 @@ export function DevboxInstanceView({
                 </Callout>
               )}
             <ConversationSC>
+              <DevboxThreadSwitchIndicator />
               {selected ? (
                 <DevboxThreadPane
                   key={selected.id}
@@ -453,6 +513,7 @@ const BodySC = styled.div(({ theme }) => ({
 }))
 
 const ConversationSC = styled.div({
+  position: 'relative',
   display: 'flex',
   flexDirection: 'column',
   flex: 1,

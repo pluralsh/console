@@ -167,6 +167,7 @@ defmodule Console.Federation.KubernetesTest do
       assert {:error, _} = Settings.exchange_token(sa_token(key, "k1"), "console@plural.sh")
     end
 
+    @tag :capture_log
     test "fails closed when the cluster can't be reached", %{key: key, cred: cred} do
       Console.Repo.update_all(FederatedCredential, set: [jwks: nil, jwks_fetched_at: nil])
       stub(HTTPoison, :get, fn _, _, _ -> {:error, %HTTPoison.Error{reason: :econnrefused}} end)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
@@ -323,7 +324,7 @@ func (m *Manager) expireAgentWorkLocked(s *session, now time.Time) {
 		if now.Sub(seen) < asyncTaskMax {
 			continue
 		}
-		m.log.Warn("background task reported no end; dropping it", "session", s.id, "task", id, "label", s.tasks[id])
+		m.log.Warn("background task reported no end; dropping it", "session", s.id, "task", id, "label", s.tasks[id].label)
 		delete(s.tasks, id)
 		delete(s.taskSeen, id)
 		expired = true
@@ -335,8 +336,10 @@ func (m *Manager) expireAgentWorkLocked(s *session, now time.Time) {
 	if s.autonomousTurn != "" && now.Sub(m.lastActivityTreeLocked(s)) >= autonomousTurnQuiet {
 		m.log.Warn("agent-started turn reported no end; ending it", "session", s.id, "task", s.autonomousTurn)
 		s.autonomousTurn = ""
-		m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE,
-			StopReason: "end_turn", UpdatedAt: timestamppb.New(now)})
+		if !promptTurnRunning(s) {
+			m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE,
+				StopReason: "end_turn", UpdatedAt: timestamppb.New(now)})
+		}
 	}
 }
 
@@ -453,6 +456,24 @@ func (m *Manager) applyStateLocked(s *session, ch acp.Change) {
 	m.emitDeltaLocked(&devboxv1.Delta{SessionId: s.id, Op: devboxv1.DeltaOp_DELTA_OP_STATE, StateKind: ch.StateKind, PayloadJson: acp.MustJSON(p)})
 }
 
+// promptTurnRunning is whether a prompt of ours is in flight on s. That turn runs until session/prompt returns
+// (runTurn): nothing the agent says about turns it started on its own ends it sooner.
+func promptTurnRunning(s *session) bool { return s != nil && s.promptTurn }
+
+// reportedForeground is the foreground a session's row and the instance aggregate report: running while a prompt of
+// ours is in flight, whatever an agent update set meanwhile, so console can't show a running thread as finished.
+func reportedForeground(s *session, fg *devboxv1.ForegroundState) *devboxv1.ForegroundState {
+	if !promptTurnRunning(s) || fg.GetState() != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE {
+		return fg
+	}
+	out := &devboxv1.ForegroundState{}
+	if fg != nil {
+		out = proto.Clone(fg).(*devboxv1.ForegroundState)
+	}
+	out.State, out.StopReason, out.Error = devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING, "", nil
+	return out
+}
+
 // setForegroundLocked records a session's foreground state and emits a v2 state_update delta. Entering
 // requires_action or idle settles everything in flight (section 4.6a item 4).
 func (m *Manager) setForegroundLocked(s *session, fg *devboxv1.ForegroundState) {
@@ -484,6 +505,11 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 			m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING, UpdatedAt: timestamppb.New(m.clock.Now())})
 		case acp.AsyncTaskEnded(state):
 			s.autonomousTurn = ""
+			if promptTurnRunning(s) {
+				// claude-agent-acp ends the task when a prompt of ours folds into the turn: the prompt's turn goes on
+				m.markDirtyLocked(s)
+				return
+			}
 			stop := "end_turn"
 			switch state {
 			case acp.StatusFailed:
@@ -521,16 +547,16 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 	if label == "" {
 		label = "background task"
 	}
-	setTask(s, id, label)
+	setTask(s, id, bgTask{label: label, toolCallID: acp.Str(p, "toolCallId")})
 	m.markDirtyLocked(s)
 	m.busyChanged()
 }
 
-func setTask(s *session, id, label string) {
+func setTask(s *session, id string, task bgTask) {
 	if s.tasks == nil {
-		s.tasks = map[string]string{}
+		s.tasks = map[string]bgTask{}
 	}
-	s.tasks[id] = label
+	s.tasks[id] = task
 }
 
 // v2BackgroundPrefix keys the tasks of a v2 state_update's background items, which each update lists in full.
@@ -550,16 +576,19 @@ func (m *Manager) backgroundLocked(s *session, items []any) {
 			continue
 		}
 		var id, label string
+		var task bgTask
 		switch acp.Str(o, "type") {
 		case "terminal":
 			id = acp.Str(o, "terminalId")
 			label = "background command"
+			task.terminalID = id
 			if e := s.store.Get(devboxv1.EntityType_ENTITY_TYPE_TERMINAL, id); e != nil && acp.Str(e.Body, "command") != "" {
 				label = acp.Str(e.Body, "command")
 			}
 		case "tool_call":
 			id = acp.Str(o, "toolCallId")
 			label = "background tool call"
+			task.toolCallID = id
 			if e := s.store.Get(devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL, id); e != nil && acp.Str(e.Body, "title") != "" {
 				label = acp.Str(e.Body, "title")
 			}
@@ -571,7 +600,8 @@ func (m *Manager) backgroundLocked(s *session, items []any) {
 			}
 		}
 		if id != "" {
-			setTask(s, v2BackgroundPrefix+acp.Str(o, "type")+":"+id, label)
+			task.label = label
+			setTask(s, v2BackgroundPrefix+acp.Str(o, "type")+":"+id, task)
 		}
 	}
 	m.busyChanged()

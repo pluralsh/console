@@ -185,3 +185,53 @@ func TestIdleCompactionEndsAfterQuiet(t *testing.T) {
 		t.Fatalf("still busy: %v", got)
 	}
 }
+
+// claude-agent-acp ends the task of a turn it started on its own when a prompt of ours folds into that turn: the
+// prompt's turn goes on, so the thread must keep reading as running until session/prompt returns.
+func TestPromptFoldedIntoAutonomousTurnKeepsRunning(t *testing.T) {
+	h, s := idleThread(t)
+	asyncTask(h, s, acp.AsyncTaskSpawned, "turn-1", "turn", "running")
+	h.prompt(t, s, "p2", "slow:1500")
+	eventually(t, "prompt turn", func() bool {
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		return promptTurnRunning(h.m.sessions[s.GetSessionId()])
+	})
+
+	asyncTask(h, s, acp.AsyncTaskStateUpdate, "turn-1", "turn", "completed")
+	h.m.Flush()
+	if st := lastRow(h).GetForeground().GetState(); st != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
+		t.Fatalf("console has the thread %v while its prompt runs", st)
+	}
+
+	eventually(t, "turn end", func() bool { return contains(h.agentText(s.GetSessionId()), "slept 1500") })
+	eventually(t, "idle row", func() bool {
+		h.m.Flush()
+		return lastRow(h).GetForeground().GetState() == devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE
+	})
+}
+
+// Whatever sets a thread's session idle mid-turn, the row console gets reads running while a prompt is in flight.
+func TestRowRunsWhilePromptInFlight(t *testing.T) {
+	h, s := idleThread(t)
+	h.prompt(t, s, "p2", "slow:1500")
+	eventually(t, "prompt turn", func() bool {
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		return promptTurnRunning(h.m.sessions[s.GetSessionId()])
+	})
+
+	h.m.mu.Lock()
+	h.m.setForegroundLocked(h.m.sessions[s.GetSessionId()], &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, StopReason: "end_turn"})
+	h.m.mu.Unlock()
+	h.m.Flush()
+	if st := lastRow(h).GetForeground().GetState(); st != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
+		t.Fatalf("console has the thread %v while its prompt runs", st)
+	}
+	h.m.mu.Lock()
+	agg := h.m.aggregateLocked()
+	h.m.mu.Unlock()
+	if agg.GetForeground() != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
+		t.Fatalf("the aggregate is %v while a prompt runs", agg.GetForeground())
+	}
+}

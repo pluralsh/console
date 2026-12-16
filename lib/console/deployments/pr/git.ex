@@ -229,14 +229,13 @@ defmodule Console.Deployments.Pr.Git do
     url = String.trim_trailing(base_url, "/scm")
     url(%{conn | type: :bitbucket, base_url: Path.join([url, "scm"])}, id)
   end
-  defp url(%ScmConnection{azure: %ScmConnection.Azure{organization: organization}, username: uname} = conn, id)
-    when uname != organization, do: url(%{conn | username: organization}, id)
-  defp url(%ScmConnection{username: nil} = conn, id), do: url(%{conn | username: "apikey"}, id)
-  defp url(%ScmConnection{username: username}, "https://" <> _ = url) do
+  defp url(%ScmConnection{} = conn, id), do: userinfo_url(%{conn | username: git_username(conn)}, id)
+
+  defp userinfo_url(%ScmConnection{username: username}, "https://" <> _ = url) do
     uri = URI.parse(url)
     URI.to_string(%{uri | userinfo: username})
   end
-  defp url(%ScmConnection{username: username} = conn, id) do
+  defp userinfo_url(%ScmConnection{username: username} = conn, id) do
     URI.parse("#{url(conn)}/#{id}#{if conn.type == :azure_devops, do: "", else: ".git"}")
     |> Map.put(:userinfo, username)
     |> URI.to_string()
@@ -254,8 +253,8 @@ defmodule Console.Deployments.Pr.Git do
   defp env(%ScmConnection{proxy: %ScmConnection.Proxy{enabled: enabled, url: url}} = conn)
     when enabled != false and is_binary(url),
     do: [{"HTTP_PROXY", url}, {"HTTPS_PROXY", url} | env(%{conn | proxy: nil})]
-  defp env(%ScmConnection{token: password}) when is_binary(password),
-    do: [{"GIT_ACCESS_TOKEN", password}, {"GIT_ASKPASS", git_askpass()}]
+  defp env(%ScmConnection{token: password} = conn) when is_binary(password),
+    do: [{"GIT_ACCESS_TOKEN", password}, {"GIT_USERNAME", git_username(conn)}, {"GIT_ASKPASS", git_askpass()}]
   defp env(_), do: []
 
   defp branch_args(%ScmConnection{branch: b}) when is_binary(b), do: ["-b", b]
@@ -273,6 +272,11 @@ defmodule Console.Deployments.Pr.Git do
       do: :ok
   end
   defp configure_signing(_), do: :ok
+
+  # the username in the clone url, which askpass also has to answer with since newer git re-prompts for it after a 401
+  defp git_username(%ScmConnection{azure: %ScmConnection.Azure{organization: org}}) when is_binary(org), do: org
+  defp git_username(%ScmConnection{username: nil}), do: "apikey"
+  defp git_username(%ScmConnection{username: username}), do: username
 
   defp git_askpass(), do: Console.conf(:git_askpass)
 end

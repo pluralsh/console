@@ -1,6 +1,6 @@
 import {
   Button,
-  CliIcon,
+  TerminalPromptIcon,
   CloseIcon,
   DocumentIcon,
   EmptyState,
@@ -87,7 +87,11 @@ const PANEL_TABS: {
   { key: 'plans', label: 'Plans', icon: <DocumentIcon size={14} /> },
   { key: 'changes', label: 'Changes', icon: <GitCompareIcon size={14} /> },
   { key: 'prs', label: 'Pull requests', icon: <PrIcon size={14} /> },
-  { key: 'terminal', label: 'Terminal', icon: <CliIcon size={14} /> },
+  {
+    key: 'terminal',
+    label: 'Terminal',
+    icon: <TerminalPromptIcon size={14} />,
+  },
   { key: 'browser', label: 'Browser', icon: <MonitorIcon size={14} /> },
   { key: 'usage', label: 'Usage', icon: <GaugeIcon size={14} /> },
 ]

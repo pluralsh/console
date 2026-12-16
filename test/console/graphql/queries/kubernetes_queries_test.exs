@@ -1,5 +1,7 @@
 defmodule Console.GraphQl.KubernetesQueriesTest do
-  use Console.DataCase, async: true
+  # inserts the console bot and the global deployment settings, unique rows other modules in this group insert in the
+  # other order: run at once, two of them deadlock, each holding the row the other waits on
+  use Console.DataCase, async: true, group: :console_bot_and_deployment_settings
   use Mimic
   alias Console.Deployments.Clusters
   import KubernetesScaffolds

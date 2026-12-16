@@ -19,6 +19,7 @@ const thread = (
   kind,
   sessionId,
   queuedPrompts: queued,
+  entityCount: 0 as Nullable<number>,
 })
 const loaded = { loaded: true, hasMore: false }
 const said: DevboxEntityFragment = {
@@ -54,11 +55,22 @@ describe('openingTranscript', () => {
 
   it('keeps showing it once the session exists, until the turn starts', () => {
     expect(openingTranscript(thread('s1'), loaded, []).opening).toBe(true)
-    // still loading the page: an older thread's queue isn't the opening
+    // still loading the page of a thread with entities: its queue isn't the opening
+    expect(
+      openingTranscript(
+        { ...thread('s1'), entityCount: 12 },
+        { loaded: false, hasMore: false },
+        []
+      ).opening
+    ).toBe(false)
+  })
+
+  it('holds the prompt while a new thread loads its first page, rather than flashing a skeleton', () => {
     expect(
       openingTranscript(thread('s1'), { loaded: false, hasMore: false }, [])
-        .opening
-    ).toBe(false)
+        .entities
+    ).toHaveLength(1)
+    expect(openingTranscript(thread('s1'), undefined, []).opening).toBe(true)
   })
 
   it('leaves prompts behind a turn on the queue', () => {

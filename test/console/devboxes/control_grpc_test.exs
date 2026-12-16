@@ -67,13 +67,18 @@ defmodule Console.Devboxes.Control.GrpcTest do
     end
   end
 
+  # the errors FakeControl raises on purpose are its answers, not crashes: logging them only litters the test output
+  def log_exception?(%GRPC.Server.Adapters.ReportException{reason: %GRPC.RPCError{}}), do: false
+  def log_exception?(_), do: true
+
   setup do
     :persistent_term.put({FakeControl, :test}, self())
     {:ok, sock} = :gen_tcp.listen(0, [])
     {:ok, port} = :inet.port(sock)
     :ok = :gen_tcp.close(sock)
 
-    start_supervised!({GRPC.Server.Supervisor, servers: [FakeControl], port: port, start_server: true, max_body_size: 32 * 1024 * 1024})
+    start_supervised!({GRPC.Server.Supervisor, servers: [FakeControl], port: port, start_server: true, max_body_size: 32 * 1024 * 1024,
+                                               exception_log_filter: {__MODULE__, :log_exception?}})
     start_supervised!({GRPC.Client.Connection, name: Grpc, target: "ipv4:127.0.0.1:#{port}", adapter: Grpc.adapter()}, id: :kas)
 
     cluster = insert(:cluster)

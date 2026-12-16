@@ -465,7 +465,8 @@ func TestResolvingAfterTheTurnEndedLeavesTheThreadIdle(t *testing.T) {
 
 	h.m.mu.Lock()
 	for _, in := range h.m.interactions {
-		in.session.thread.running = false
+		// the turn's end as runTurn has it: no prompt in flight, and the thread no longer running
+		in.session.thread.running, in.session.thread.session.promptTurn = false, false
 		h.m.resolveInteractionLocked(in, devboxv1.InteractionState_INTERACTION_STATE_CANCELLED, nil, nil)
 	}
 	h.m.mu.Unlock()
@@ -604,8 +605,9 @@ func TestBackgroundTaskKeepsTheBoxAwakeAfterTheTurn(t *testing.T) {
 		return h.idle("t1") && contains(h.agentText(s.GetSessionId()), "started in the background")
 	})
 	got := tasks()
-	if len(got) != 1 || got[0].GetDetail() != "npm run build" || got[0].GetThreadId() != "t1" || got[0].GetTerminalId() != "bg-1" {
-		t.Fatalf("a background task outliving its turn isn't busy: %v", got)
+	if len(got) != 1 || got[0].GetDetail() != "npm run build" || got[0].GetThreadId() != "t1" || got[0].GetTerminalId() != "bg-1" ||
+		got[0].GetToolCallId() != "tc-bg" {
+		t.Fatalf("a background task outliving its turn isn't busy, with the tool call that started it: %v", got)
 	}
 	for key := range h.entities(s.GetSessionId()) {
 		if strings.HasPrefix(key, "ENTITY_TYPE_UNKNOWN/") {
@@ -703,8 +705,9 @@ func TestV2BackgroundItemsKeepTheBoxAwake(t *testing.T) {
 		"state": "idle", "background": []any{map[string]any{"type": "terminal", "terminalId": "term-9"}}}})
 	h.m.mu.Unlock()
 	got := h.m.BusyReasons(time.Now())
-	if len(got) != 1 || got[0].GetKind() != devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB || got[0].GetThreadId() != "t1" {
-		t.Fatalf("a v2 background terminal isn't busy: %v", got)
+	if len(got) != 1 || got[0].GetKind() != devboxv1.BusyReasonKind_BUSY_REASON_KIND_TERMINAL_JOB || got[0].GetThreadId() != "t1" ||
+		got[0].GetTerminalId() != "term-9" {
+		t.Fatalf("a v2 background terminal isn't busy, under its terminal's id: %v", got)
 	}
 	h.m.mu.Lock()
 	h.m.applyStateLocked(sess, acp.Change{Kind: acp.ChangeState, StateKind: acp.StateUpdate, Payload: acp.Object{"state": "idle", "background": []any{}}})
@@ -1402,4 +1405,63 @@ func TestPromptMessageDeltaCarriesThePromptID(t *testing.T) {
 		return
 	}
 	t.Fatal("no user message delta")
+}
+
+// Rows go out before the state recording their revisions is written. A daemon that crashed between the two restarts
+// from the older revisions, and its rows must still be newer than any console got before the crash.
+func TestRevisionsStayAheadOfEmittedRowsAcrossCrashes(t *testing.T) {
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tr := transcript.Memory()
+	shared := func(o *Options) { o.StateDir, o.Home, o.Transcript = filepath.Join(dir, "state"), home, tr }
+
+	h := newManagerWith(t, 2, devboxv1.BillingMode_BILLING_MODE_PROXY, shared)
+	s := h.create(t, "t1")
+	h.prompt(t, s, "p1", "first")
+	eventually(t, "idle", func() bool { return h.idle("t1") })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	h.m.Stop(ctx)
+	var sent uint64
+	for _, ev := range h.rec.snapshot() {
+		if ev.GetSession().GetThreadId() == "t1" {
+			sent = max(sent, ev.GetSession().GetRevision())
+		}
+	}
+
+	// the state as a crash right after the last rows went out would leave it
+	path := filepath.Join(dir, "state", "threads.json")
+	var st persistedState
+	raw, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(raw, &st) != nil {
+		t.Fatalf("reading state: %v", err)
+	}
+	st.Threads[0].Revision = 1
+	raw, _ = json.Marshal(st)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h = newManagerWith(t, 2, devboxv1.BillingMode_BILLING_MODE_PROXY, shared)
+	h.m.Flush()
+	if got := lastRow(h).GetRevision(); got <= sent {
+		t.Fatalf("the restarted daemon's row has revision %d, not past %d which console already has", got, sent)
+	}
+}
+
+// State writes can keep failing while rows go out, so the persisted revision can lag the emitted ones by more than any
+// fixed gap; a restart still starts past them.
+func TestRestartRevisionOutrunsAnyPersistLag(t *testing.T) {
+	start := time.UnixMilli(1_800_000_000_000)
+	// a thread that emitted a row every millisecond of a day while none of its revisions were persisted
+	emitted := uint64(start.Add(-24*time.Hour).UnixMilli()) + uint64((24 * time.Hour).Milliseconds()) - 1
+	if got := restartRevision(1, start); got <= emitted {
+		t.Fatalf("restart revision %d isn't past %d already emitted", got, emitted)
+	}
+	if got := restartRevision(1<<50, start); got != 1<<50+restartRevisionGap {
+		t.Fatalf("restart revision %d didn't move past a persisted revision ahead of the clock", got)
+	}
 }

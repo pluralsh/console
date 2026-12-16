@@ -13,7 +13,8 @@ import {
 } from '@testing-library/react'
 import dayjs from 'dayjs'
 import { useState } from 'react'
-import { ThemeProvider } from 'styled-components'
+import { StyleSheetManager, ThemeProvider } from 'styled-components'
+import { shouldForwardProp } from 'utils/shouldForwardProp'
 import { describe, expect, it, vi } from 'vitest'
 
 import { useKeepAwakeActions } from './DevboxKeepAwakeMenu'
@@ -58,16 +59,19 @@ function renderMenu(
 ) {
   const onKeepAwake = vi.fn()
   const onCancel = vi.fn()
+  // the app's prop filter, as App sets it up, so the design system's styled props stay off the DOM
   render(
-    <ThemeProvider theme={styledThemeDark}>
-      <KeepAwakeMenu
-        keepAwakeUntil={keepAwake}
-        maxDeferralSeconds={maxDeferralSeconds}
-        onKeepAwake={onKeepAwake}
-        onCancel={onCancel}
-        now={NOW}
-      />
-    </ThemeProvider>
+    <StyleSheetManager shouldForwardProp={shouldForwardProp}>
+      <ThemeProvider theme={styledThemeDark}>
+        <KeepAwakeMenu
+          keepAwakeUntil={keepAwake}
+          maxDeferralSeconds={maxDeferralSeconds}
+          onKeepAwake={onKeepAwake}
+          onCancel={onCancel}
+          now={NOW}
+        />
+      </ThemeProvider>
+    </StyleSheetManager>
   )
   return { onKeepAwake, onCancel }
 }

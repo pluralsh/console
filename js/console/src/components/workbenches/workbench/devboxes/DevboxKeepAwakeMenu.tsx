@@ -153,6 +153,8 @@ function CustomKeepAwakeModal({
       }
     >
       <FormField
+        // no visible label, so the field names its input itself
+        labellingProps={{ 'aria-label': 'Keep awake until' }}
         hint={
           result?.error ??
           (result?.clamped
@@ -164,7 +166,7 @@ function CustomKeepAwakeModal({
         <Input
           type="datetime-local"
           value={value ?? ''}
-          inputProps={{ min, max, 'aria-label': 'Keep awake until' }}
+          inputProps={{ min, max }}
           onChange={(e) => onChange(e.currentTarget.value)}
         />
       </FormField>

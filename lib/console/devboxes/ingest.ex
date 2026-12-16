@@ -86,14 +86,27 @@ defmodule Console.Devboxes.Ingest do
   end
   def heartbeat(_, _), do: {:ok, %{unknown_instance_ids: []}}
 
-  defp heartbeat_instance(%DevboxInstance{status: status} = inst, %{idle: %{} = idle}) do
-    case awake?(status) and this_run?(inst, idle) do
-      true ->
-        inst
-        |> DevboxInstance.changeset(%{idle_state: idle_state(idle)})
-        |> Repo.update()
-        |> notify_idle(inst)
-      false -> :ok
+  # under the row lock, like status reports: a heartbeat carries the gateway's last idle state, which a status report
+  # committed meanwhile can have overtaken, and writing it would take clients back to it (a box shown still preparing
+  # its worktrees after it finished, say) until the next change
+  defp heartbeat_instance(%DevboxInstance{id: id}, %{idle: %{} = idle}) do
+    start_transaction()
+    |> add_operation(:instance, fn _ -> {:ok, Repo.get(DevboxInstance.with_lock(), id)} end)
+    |> add_operation(:update, fn
+      %{instance: %DevboxInstance{status: status} = inst} ->
+        case awake?(status) and this_run?(inst, idle) and newer_idle?(inst, idle) do
+          true ->
+            inst
+            |> DevboxInstance.changeset(%{idle_state: idle_state(idle)})
+            |> Repo.update()
+          false -> {:ok, nil}
+        end
+      _ -> {:ok, nil}
+    end)
+    |> execute()
+    |> case do
+      {:ok, %{instance: old, update: %DevboxInstance{} = new}} -> notify_idle({:ok, new}, old)
+      _ -> :ok
     end
   end
   defp heartbeat_instance(_, _), do: :ok
@@ -108,6 +121,15 @@ defmodule Console.Devboxes.Ingest do
     end
   end
   defp this_run?(_, _), do: true
+
+  # an idle state the daemon evaluated before the stored one is stale: reports and heartbeats can arrive out of order
+  defp newer_idle?(%DevboxInstance{idle_state: %{evaluated_at: %DateTime{} = stored}}, idle) do
+    case Acp.timestamp(Acp.get(idle, :evaluated_at)) do
+      %DateTime{} = at -> DateTime.compare(at, stored) != :lt
+      _ -> true
+    end
+  end
+  defp newer_idle?(_, _), do: true
 
   @doc """
   `Ingest.ReportInstanceStatus`: applies a state machine transition reported by the gateway.  Reports with an older
@@ -124,11 +146,13 @@ defmodule Console.Devboxes.Ingest do
     |> add_operation(:reset, fn %{update: update} -> maybe_reset_index(update, attrs) end)
     |> execute()
     |> case do
-      {:ok, %{update: update, reset: reset}} ->
+      {:ok, %{instance: old, update: update, reset: reset}} ->
         publish_reset(reset)
         case {update, reset} do
           {_, {inst, _}} -> Devboxes.notify({:ok, inst}, :update)
           {{:changed, inst}, _} -> Devboxes.notify({:ok, inst}, :update)
+          # a report whose transition doesn't apply still records its idle state, which clients show
+          {{:unchanged, inst}, _} -> notify_idle({:ok, inst}, old)
           {{_, inst}, _} -> {:ok, inst}
         end
       err -> err
@@ -216,7 +240,7 @@ defmodule Console.Devboxes.Ingest do
       actor_ref: blank(attrs[:actor_id]),
       image_digest: blank(attrs[:image_digest]),
       template_revision: attrs[:template_revision] && to_string(attrs[:template_revision]),
-      idle_state: attrs[:idle] && this_run?(inst, attrs[:idle]) && idle_state(attrs[:idle]) || nil
+      idle_state: attrs[:idle] && this_run?(inst, attrs[:idle]) && newer_idle?(inst, attrs[:idle]) && idle_state(attrs[:idle]) || nil
     })
     |> Map.merge(crash(attrs))
 
@@ -893,13 +917,15 @@ defmodule Console.Devboxes.Ingest do
          conn = %{conn | commit_shas: commit_shas(pr[:commit_shas])},
          {:ok, pr_info} <- Dispatcher.pr(conn, title, pr[:body] || "", to_http(conn, repo), base, head,
                                          draft: !!pr[:draft], labels: pr[:labels] || []) do
-      attrs = pr_info
+      attrs =
+        pr_info
         |> Map.merge(attribution(inst, thread, run))
         |> Map.merge(drop_nils(%{labels: blank_list(pr[:labels]), difficulty: difficulty(pr[:difficulty])}))
         |> Map.merge(%{
           source: extra[:source],
           metadata: drop_nils(Map.merge(extra[:metadata] || %{}, %{related_urls: pr[:related_urls]}))
         })
+
       record_devbox_pr(attrs, true)
       |> when_ok(& &1.pull_request)
     else
@@ -996,42 +1022,55 @@ defmodule Console.Devboxes.Ingest do
         Devboxes.PullRequests.push_branch(run) == attrs[:head_branch], do: run
   end
 
-  # A gateway observation can race the SCM tool's response. The unique URL
-  # decides the winner. Only the same instance may enrich the observed row.
+  # The webhook or egress observer can win the URL race. Lock the row so two
+  # instances cannot both claim an unattributed webhook record.
   defp record_devbox_pr(%{url: url, devbox_instance_id: iid} = attrs, fresh) do
     id = Ecto.UUID.generate()
+    run_id = attrs[:agent_run_id]
     cs = PullRequest.changeset(%PullRequest{id: id, fresh: fresh}, attrs)
-    with {:ok, _} <- Repo.insert(cs, on_conflict: :nothing, conflict_target: :url) do
-      case Repo.get_by!(PullRequest, url: url) do
-        %PullRequest{id: ^id} = pr ->
-          notify_pr({:ok, %{pr | fresh: fresh}}) |> when_ok(& %{pull_request: &1, created: true})
-        %PullRequest{devbox_instance_id: ^iid, source: :egress} = pr when fresh ->
-          PullRequest.changeset(pr, attrs)
-          |> Repo.update()
-          |> when_ok(fn updated ->
-            handle_notify(PubSub.PullRequestUpdated, updated)
-            %{pull_request: updated, created: false}
-          end)
-        %PullRequest{devbox_instance_id: ^iid} = pr -> {:ok, %{pull_request: pr, created: false}}
-        _ -> {:error, "pull request already belongs to another source"}
+    Repo.transact(fn ->
+      with {:ok, _} <- Repo.insert(cs, on_conflict: :nothing, conflict_target: :url) do
+        case Repo.get_by!(PullRequest.with_lock(), url: url) do
+          %PullRequest{id: ^id} = pr -> {:ok, {:created, %{pr | fresh: fresh}}}
+          %PullRequest{source: nil, devbox_id: nil, devbox_instance_id: nil, agent_run_id: nil} = pr when fresh ->
+            adopt_pr(pr, attrs)
+          %PullRequest{devbox_instance_id: ^iid, source: :egress, agent_run_id: owner} = pr when fresh and owner in [nil, run_id] ->
+            adopt_pr(pr, attrs)
+          %PullRequest{devbox_instance_id: ^iid, agent_run_id: ^run_id} = pr -> {:ok, {:existing, pr}}
+          _ -> {:error, "pull request already belongs to another source"}
+        end
       end
-    end
+    end)
+    |> when_ok(&recorded_pr/1)
+  end
+
+  defp adopt_pr(pr, attrs) do
+    metadata = Map.new(attrs.metadata, fn {key, value} -> {to_string(key), value} end)
+    attrs = Map.put(drop_nils(attrs), :metadata, Map.merge(pr.metadata || %{}, metadata))
+    pr
+    |> PullRequest.changeset(attrs)
+    |> Repo.update()
+    |> when_ok(&{:adopted, &1})
   end
 
   defp observed_title(%{number: n, repository: repo}) when is_integer(n) and n > 0, do: "#{repo || "pull request"} ##{n}"
   defp observed_title(%{url: url}), do: url
 
-  defp notify_pr({:ok, %PullRequest{} = pr}) do
-    handle_notify(PubSub.PullRequestCreated, pr)
+  defp recorded_pr({:existing, pr}), do: %{pull_request: pr, created: false}
+  defp recorded_pr({action, pr}) do
+    # An adopted PR was already announced. Mark the update fresh for the review link.
+    case action do
+      :created -> handle_notify(PubSub.PullRequestCreated, pr)
+      :adopted -> handle_notify(PubSub.PullRequestUpdated, %{pr | fresh: true})
+    end
     publish_delta(%{
       instance_id: pr.devbox_instance_id,
       thread_id: pr.devbox_instance_session_id,
       op: :pull_request,
       payload: %{"id" => pr.id, "url" => pr.url, "title" => pr.title, "source" => to_string(pr.source)}
     }, nil, self())
-    {:ok, pr}
+    %{pull_request: pr, created: action == :created}
   end
-  defp notify_pr(pass), do: pass
 
   @doc """
   Checks an instance belongs to a cluster (cached, an instance's box never changes).
@@ -1091,7 +1130,8 @@ defmodule Console.Devboxes.Ingest do
       idle_since: Acp.timestamp(Acp.get(idle, :idle_since)),
       suspends_at: Acp.timestamp(Acp.get(idle, :suspend_at)),
       busy_reasons: Enum.map(Acp.get(idle, :busy_reasons) || [], &busy_reason/1),
-      message: Acp.get(idle, :message)
+      message: Acp.get(idle, :message),
+      evaluated_at: Acp.timestamp(Acp.get(idle, :evaluated_at))
     }
   end
 
@@ -1101,7 +1141,8 @@ defmodule Console.Devboxes.Ingest do
       "detail" => blank(Acp.get(reason, :detail)),
       "until" => Acp.timestamp(Acp.get(reason, :until)),
       "thread_id" => blank(Acp.get(reason, :thread_id)),
-      "terminal_id" => blank(Acp.get(reason, :terminal_id))
+      "terminal_id" => blank(Acp.get(reason, :terminal_id)),
+      "tool_call_id" => blank(Acp.get(reason, :tool_call_id))
     })
   end
 
