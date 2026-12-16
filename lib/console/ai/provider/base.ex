@@ -56,9 +56,11 @@ defmodule Console.AI.Provider.Base do
 
   def generate_text(messages, model, %Stream{} = s, opts) do
     {callback, opts} = Keyword.pop(opts, :usage_callback)
+    fingerprint = tools_fingerprint(opts)
     with {:ok, model} <- model(model),
-         messages = strip_stale_thinking(messages, model),
-         {:ok, result} <- RateLimit.retry(fn -> stream_result(model, messages, s, opts) end) do
+         messages = strip_stale_thinking(messages, model, fingerprint),
+         {:ok, result} <- RateLimit.retry(fn -> thinking_fallback(messages, model, &stream_result(model, &1, s, opts)) end) do
+      result = stamp_fingerprint(result, fingerprint)
       Stream.offset(1)
       usage_callback(result, callback, billing_target(model, opts))
       {:ok, result}
@@ -67,9 +69,11 @@ defmodule Console.AI.Provider.Base do
 
   def generate_text(messages, model, _, opts) do
     {callback, opts} = Keyword.pop(opts, :usage_callback)
+    fingerprint = tools_fingerprint(opts)
     with {:ok, model} <- model(model),
-         messages = strip_stale_thinking(messages, model),
-         {:ok, result} <- RateLimit.retry(fn -> ReqLLM.generate_text(model, messages, opts) end) do
+         messages = strip_stale_thinking(messages, model, fingerprint),
+         {:ok, result} <- RateLimit.retry(fn -> thinking_fallback(messages, model, &ReqLLM.generate_text(model, &1, opts)) end) do
+      result = stamp_fingerprint(result, fingerprint)
       usage_callback(result, callback, billing_target(model, opts))
       {:ok, result}
     end
@@ -100,28 +104,91 @@ defmodule Console.AI.Provider.Base do
 
   defp embedding_model_id(%LLMDB.Model{} = model), do: Map.get(model, :id) || Map.get(model, :model)
 
+  @fingerprint_key "console_tools_fingerprint"
+
   @doc """
-  Anthropic binds each thinking block's signature to the prefix (tools, system prompt) it was generated under, and
-  rejects a replayed block with a 400 if that prefix changed (`Invalid signature in thinking block ... The tools list
-  differs`). Our agent loops change their tool list between turns, so for Claude models with adaptive thinking
-  (which is optional for previous turns) we drop thinking blocks from replayed assistant messages.
+  Anthropic binds each thinking block's signature to the request prefix it was generated under, and rejects a replayed
+  block with a 400 once that prefix changes (`Invalid signature in thinking block ... The tools list differs`). Our
+  agent loops change their tool list between turns (tool search enabling tools, workbench activities adding subagents).
+
+  To keep as much reasoning as possible, each assistant message is stamped with a fingerprint of the tools it was
+  generated with, and only thinking from messages whose fingerprint differs from the current request is dropped. This
+  is only done for Claude models with adaptive thinking, where replaying earlier thinking is optional.
   """
-  def strip_stale_thinking(%Context{messages: messages} = context, %LLMDB.Model{} = model) do
+  def strip_stale_thinking(%Context{messages: messages} = context, %LLMDB.Model{} = model, fingerprint) do
     if claude_adaptive?(model),
-      do: %{context | messages: Enum.map(messages, &strip_thinking/1)},
+      do: %{context | messages: Enum.map(messages, &strip_thinking(&1, fingerprint))},
       else: context
   end
-  def strip_stale_thinking(messages, _), do: messages
+  def strip_stale_thinking(messages, _, _), do: messages
 
-  defp claude_adaptive?(%LLMDB.Model{provider: provider, id: id} = model) do
-    provider in [:anthropic, :amazon_bedrock] and is_binary(id) and String.contains?(id, "claude") and
-      ReqLLM.ModelHelpers.adaptive_thinking_required?(model)
+  @doc """
+  A stable hash of the tools a request is sent with, to tell which assistant turns were generated under the same tools.
+  """
+  def tools_fingerprint(opts) do
+    Keyword.get(opts, :tools, [])
+    |> Enum.map(fn
+      %ReqLLM.Tool{name: n, description: d, parameter_schema: s} -> {n, d, s}
+      other -> other
+    end)
+    |> :erlang.term_to_binary([:deterministic])
+    |> then(&:crypto.hash(:sha256, &1))
+    |> Elixir.Base.url_encode64(padding: false)
   end
 
-  defp strip_thinking(%ReqLLM.Message{role: :assistant, content: content} = msg) when is_list(content) do
-    %{msg | reasoning_details: nil, content: Enum.reject(content, &match?(%ReqLLM.Message.ContentPart{type: :thinking}, &1))}
+  # A safety net for prefix changes the fingerprint doesn't cover (system prompt, compacted history): if the api still
+  # rejects a thinking signature, retry once without any replayed thinking.
+  defp thinking_fallback(%Context{} = context, %LLMDB.Model{} = model, fun) do
+    case fun.(context) do
+      {:error, error} = err ->
+        stripped = %{context | messages: Enum.map(context.messages, &strip_thinking(&1, nil))}
+        if claude?(model) and stripped != context and thinking_signature_error?(error),
+          do: fun.(stripped),
+          else: err
+      res -> res
+    end
   end
-  defp strip_thinking(msg), do: msg
+  defp thinking_fallback(messages, _, fun), do: fun.(messages)
+
+  @doc false
+  def thinking_signature_error?(error) do
+    msg = case error do
+      %{reason: reason} when is_binary(reason) -> reason
+      %{response_body: body} when is_binary(body) -> body
+      other -> inspect(other)
+    end
+    String.contains?(msg, "signature") and String.contains?(msg, "thinking")
+  end
+
+  defp stamp_fingerprint(%Response{message: message, context: context} = resp, fingerprint) do
+    %{resp | message: stamp_message(message, fingerprint), context: stamp_last(context, message, fingerprint)}
+  end
+  defp stamp_fingerprint(resp, _), do: resp
+
+  defp stamp_last(%Context{messages: [_ | _] = messages} = context, %ReqLLM.Message{} = message, fingerprint) do
+    case List.last(messages) do
+      ^message -> %{context | messages: List.replace_at(messages, -1, stamp_message(message, fingerprint))}
+      _ -> context
+    end
+  end
+  defp stamp_last(context, _, _), do: context
+
+  defp stamp_message(%ReqLLM.Message{role: :assistant, metadata: meta} = msg, fingerprint),
+    do: %{msg | metadata: Map.put(meta || %{}, @fingerprint_key, fingerprint)}
+  defp stamp_message(msg, _), do: msg
+
+  defp claude?(%LLMDB.Model{provider: provider, id: id}),
+    do: provider in [:anthropic, :amazon_bedrock] and is_binary(id) and String.contains?(id, "claude")
+
+  defp claude_adaptive?(model), do: claude?(model) and ReqLLM.ModelHelpers.adaptive_thinking_required?(model)
+
+  defp strip_thinking(%ReqLLM.Message{role: :assistant, content: content} = msg, fingerprint) when is_list(content) do
+    case msg.metadata do
+      %{@fingerprint_key => ^fingerprint} when is_binary(fingerprint) -> msg
+      _ -> %{msg | reasoning_details: nil, content: Enum.reject(content, &match?(%ReqLLM.Message.ContentPart{type: :thinking}, &1))}
+    end
+  end
+  defp strip_thinking(msg, _), do: msg
 
   defp stream_result(model, messages, s, opts) do
     with {:ok, stream} <- stream_retrier(model, messages, opts),
