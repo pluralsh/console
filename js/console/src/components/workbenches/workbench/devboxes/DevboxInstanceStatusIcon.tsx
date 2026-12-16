@@ -3,9 +3,11 @@ import {
   DevboxForegroundState,
   DevboxInstanceStatus,
   DevboxInstanceTinyFragment,
+  IssueStatus,
   WorkbenchJobStatus,
 } from 'generated/graphql'
 import { AgentTodoIcon } from 'components/ai/common/AgentTodosTimeline'
+import { IssueStatusGlyph } from 'components/workbenches/common/IssueStatusGlyph'
 import { ComponentProps } from 'react'
 import styled from 'styled-components'
 import { JOB_STATUS_COLORS, JobStatusIcon } from '../WorkbenchJobsGroupedList'
@@ -66,7 +68,7 @@ export const CONDITION_LABEL: Record<DevboxInstanceCondition, string> = {
 }
 
 // the jobs' status for each, which colors its group, and gives the icon of those
-// the agent to-dos have none for
+// neither the issues nor the agent to-dos have one for
 const JOB_STATUS: Record<
   Exclude<DevboxInstanceCondition, 'needsYou'>,
   WorkbenchJobStatus
@@ -81,14 +83,12 @@ const JOB_STATUS: Record<
   failed: WorkbenchJobStatus.Failed,
 }
 
-// the agent to-dos' icons: not begun yet, underway and done
+// the agent to-dos' icons, with an unfilled check
 const TODO_STATE: Partial<
   Record<DevboxInstanceCondition, ComponentProps<typeof AgentTodoIcon>['state']>
 > = {
   starting: 'notStarted',
   resuming: 'notStarted',
-  running: 'current',
-  snapshotting: 'current',
   completed: 'done',
 }
 
@@ -110,6 +110,14 @@ export function ConditionIcon({
       <WarningIcon
         size={size}
         color="icon-warning"
+      />
+    )
+  // as an issue in progress
+  if (condition === 'running' || condition === 'snapshotting')
+    return (
+      <IssueStatusGlyph
+        status={IssueStatus.InProgress}
+        size={size}
       />
     )
   const todoState = TODO_STATE[condition]

@@ -69,7 +69,7 @@ import {
   ConditionIcon,
   DevboxInstanceCondition,
 } from './DevboxInstanceStatusIcon'
-import { DevboxAgentIcon } from './DevboxChips'
+import { DevboxAgentMark } from './DevboxChips'
 import { isInstanceTerminal } from './devboxIdle'
 import { SessionMenu, useSessionActions } from './DevboxSessionActions'
 import {
@@ -79,8 +79,7 @@ import {
   resetSessionFilters,
   sessionFilterEmptyKind,
 } from './devboxSessionsDisplay'
-import { agentLabel } from './devboxStartForm'
-import { rowStatus, useSessions } from './DevboxThreadList'
+import { rowStatus, sessionCondition, useSessions } from './DevboxThreadList'
 import {
   DevboxThreadNode,
   groupThreadsByStage,
@@ -112,12 +111,6 @@ const GROUPS: Record<
     icon: <ConditionIcon condition="completed" />,
     color: conditionColor('completed'),
   },
-}
-
-const STAGE_CONDITION: Record<DevboxThreadStage, DevboxInstanceCondition> = {
-  [DevboxThreadStage.NeedsReview]: 'needsYou',
-  [DevboxThreadStage.Running]: 'running',
-  [DevboxThreadStage.Completed]: 'completed',
 }
 
 // opens a session in Details; back returns to the list or board
@@ -182,9 +175,7 @@ export function DevboxSessionsOverview({
       onClick: onLinkClick,
       status: rowStatus(thread, stateOf(thread), instance.status),
       prs,
-      condition: ended
-        ? 'stopped'
-        : thread.stage && STAGE_CONDITION[thread.stage],
+      condition: sessionCondition(thread, instance.status),
       menu: (
         <SessionMenu
           prs={prs}
@@ -308,6 +299,12 @@ function SessionRow({ thread, to, onClick, status, prs, menu }: SessionProps) {
         onClick={onClick}
         aria-label={`Open session: ${threadTitle(thread)}`}
       />
+      <GroupRowRaisedSC>
+        <DevboxAgentMark
+          agent={thread.agent}
+          size={14}
+        />
+      </GroupRowRaisedSC>
       <GroupRowTextSC>{threadTitle(thread)}</GroupRowTextSC>
       <GroupRowChipsSC>
         <SessionChips
@@ -365,7 +362,15 @@ function SessionCard({
           )}
         </StretchedFlex>
       </StretchedFlex>
-      <CardTitleSC>{threadTitle(thread)}</CardTitleSC>
+      <Flex gap="xsmall">
+        <CardMarkSC as={CardRaisedSC}>
+          <DevboxAgentMark
+            agent={thread.agent}
+            size={14}
+          />
+        </CardMarkSC>
+        <CardTitleSC>{threadTitle(thread)}</CardTitleSC>
+      </Flex>
       <JobCardUsageRowSC as={CardRaisedSC}>
         <WorkbenchUsageChips usage={thread.usage} />
       </JobCardUsageRowSC>
@@ -430,14 +435,6 @@ function SessionChips({
           {subagents}
         </Chip>
       )}
-      <Chip
-        size="small"
-        fillLevel={fillLevel}
-        icon={<DevboxAgentIcon agent={thread.agent} />}
-        css={CHIP_CSS}
-      >
-        {agentLabel(thread.agent)}
-      </Chip>
       <WorkbenchJobPrChip
         pullRequests={prs}
         fillLevel={fillLevel}
@@ -470,6 +467,14 @@ const CHIP_CSS = {
 const RowMenuSC = styled(GroupRowRaisedSC)({
   width: 24,
   justifyContent: 'center',
+})
+
+// centered on the title's first line
+const CardMarkSC = styled.div({
+  display: 'flex',
+  alignItems: 'center',
+  flexShrink: 0,
+  height: 24,
 })
 
 // as a job card's prompt
