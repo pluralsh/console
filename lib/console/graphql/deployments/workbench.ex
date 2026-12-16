@@ -56,6 +56,12 @@ defmodule Console.GraphQl.Deployments.Workbench do
     field :coding,       :workbench_job_coding_modes_attributes, description: "coding mode options for this job"
     field :budget,       :workbench_job_budget_attributes, description: "budget limits for this job"
     field :kubernetes,   :workbench_job_kubernetes_modes_attributes, description: "kubernetes action options for this job"
+    field :filesystem,   :workbench_job_filesystem_modes_attributes, description: "what agents may do to the workbench filesystem"
+  end
+
+  input_object :workbench_job_filesystem_modes_attributes do
+    field :update, :boolean, description: "whether agents may create, overwrite, append to, move or rename files (default true)"
+    field :delete, :boolean, description: "whether agents may delete files and directories (default false)"
   end
 
   input_object :workbench_job_model_attributes do
@@ -950,6 +956,12 @@ defmodule Console.GraphQl.Deployments.Workbench do
     field :coding,       :workbench_job_coding_modes, description: "coding mode options for this job"
     field :budget,       :workbench_job_budget, description: "budget limits for this job"
     field :kubernetes,   :workbench_job_kubernetes_modes, description: "kubernetes action options for this job"
+    field :filesystem,   :workbench_job_filesystem_modes, description: "what agents may do to the workbench filesystem"
+  end
+
+  object :workbench_job_filesystem_modes do
+    field :update, :boolean, description: "whether agents may create, overwrite, append to, move or rename files (default true)"
+    field :delete, :boolean, description: "whether agents may delete files and directories (default false)"
   end
 
   object :workbench_job_model do

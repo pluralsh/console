@@ -4,8 +4,15 @@ import {
   attributesForPromptMode,
   disableKubernetesModes,
   enableKubernetesModes,
+  fileActionsCustomized,
+  fileActionsSummary,
+  fileDeletesAllowed,
+  fileUpdatesAllowed,
+  modesAttributes,
   modesFormValue,
+  updateBudgetModes,
   updateCodingModes,
+  updateFilesystemModes,
 } from './workbenchPromptModes'
 
 describe('workbench prompt modes', () => {
@@ -64,5 +71,52 @@ describe('workbench prompt modes', () => {
         drain: true,
       }).drain
     ).toBe(true)
+  })
+
+  it('defaults file actions to updates on and deletes off', () => {
+    for (const filesystem of [null, undefined, {}]) {
+      expect(fileUpdatesAllowed(filesystem)).toBe(true)
+      expect(fileDeletesAllowed(filesystem)).toBe(false)
+      expect(fileActionsCustomized(filesystem)).toBe(false)
+    }
+    expect(fileActionsSummary(null)).toBe('Allow updates')
+    expect(fileActionsSummary({ update: false })).toBe('Read only')
+    expect(fileActionsSummary({ delete: true })).toBe(
+      'Allow updates, Allow deletes'
+    )
+    expect(fileActionsCustomized({ update: false })).toBe(true)
+    expect(fileActionsCustomized({ delete: true })).toBe(true)
+  })
+
+  it('sets file actions explicitly when one is changed', () => {
+    expect(updateFilesystemModes(null, { delete: true }).filesystem).toEqual({
+      update: true,
+      delete: true,
+    })
+    expect(
+      updateFilesystemModes(
+        { filesystem: { update: true, delete: true } },
+        { update: false }
+      ).filesystem
+    ).toEqual({ update: false, delete: true })
+  })
+
+  it('keeps file actions across read mode and in saved attributes', () => {
+    const filesystem = { update: false, delete: false }
+
+    expect(attributesForPromptMode('plan', { filesystem }).filesystem).toEqual(
+      filesystem
+    )
+    expect(
+      attributesForPromptMode('agent', { plan: true, filesystem }).filesystem
+    ).toEqual(filesystem)
+    expect(modesAttributes({ filesystem })).toEqual(
+      expect.objectContaining({ filesystem })
+    )
+    expect(updateBudgetModes({ filesystem }, undefined)).not.toBeNull()
+    expect(
+      modesFormValue({ filesystem: { update: false } } as WorkbenchJobModes)
+        ?.filesystem
+    ).toEqual({ update: false, delete: undefined })
   })
 })

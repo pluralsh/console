@@ -11,6 +11,7 @@ import {
 import { Overline } from 'components/cd/utils/PermissionsModal'
 import { Body2BoldP, CaptionP } from 'components/utils/typography/Text'
 import {
+  FILE_ACTIONS_HINT,
   KUBERNETES_ACTIONS_HINT,
   VERIFICATION_LOOP_HINT,
   VERIFICATION_LOOP_LABEL,
@@ -174,6 +175,50 @@ export function WorkbenchKubernetesMutationFields({
           onChange={(e) => onAllowDrainChange(e.target.checked)}
         >
           Allow node drain
+        </Checkbox>
+      </Flex>
+    </>
+  )
+}
+
+export function WorkbenchFilesystemFields({
+  allowUpdates,
+  allowDeletes,
+  onAllowUpdatesChange,
+  onAllowDeletesChange,
+  updatesDisabled = false,
+  deletesDisabled = false,
+}: {
+  allowUpdates: boolean
+  allowDeletes: boolean
+  onAllowUpdatesChange: (checked: boolean) => void
+  onAllowDeletesChange: (checked: boolean) => void
+  updatesDisabled?: boolean
+  deletesDisabled?: boolean
+}) {
+  return (
+    <>
+      <Overline>File actions</Overline>
+      <CaptionP $color="text-xlight">{FILE_ACTIONS_HINT}</CaptionP>
+      <Flex
+        direction="column"
+        gap="xxsmall"
+      >
+        <Checkbox
+          small
+          checked={allowUpdates}
+          disabled={updatesDisabled}
+          onChange={(e) => onAllowUpdatesChange(e.target.checked)}
+        >
+          Allow updates (create, edit, move and rename files)
+        </Checkbox>
+        <Checkbox
+          small
+          checked={allowDeletes}
+          disabled={deletesDisabled}
+          onChange={(e) => onAllowDeletesChange(e.target.checked)}
+        >
+          Allow deletes
         </Checkbox>
       </Flex>
     </>

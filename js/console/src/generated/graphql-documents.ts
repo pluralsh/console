@@ -1611,6 +1611,10 @@ export const WorkbenchJobModesFieldsFragmentDoc = /*#__PURE__*/ gql`
     excludeNamespaces
     requireNamespaces
   }
+  filesystem {
+    update
+    delete
+  }
 }
     ` as unknown as DocumentNode<Types.WorkbenchJobModesFieldsFragment, unknown>;
 export const ClustersRowFragmentDoc = /*#__PURE__*/ gql`

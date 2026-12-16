@@ -162,6 +162,12 @@ function modesYaml(modes: Nullable<WorkbenchJobModesFieldsFragment>) {
             modes.kubernetes.requireNamespaces?.filter(isNonNullable),
         })
       : undefined,
+    filesystem: modes.filesystem
+      ? omitEmpty({
+          update: modes.filesystem.update,
+          delete: modes.filesystem.delete,
+        })
+      : undefined,
   })
 }
 

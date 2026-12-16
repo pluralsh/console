@@ -936,6 +936,64 @@ defmodule Console.Deployments.WorkbenchesTest do
       assert job.modes.kubernetes.drain == false
     end
 
+    test "file actions default to updates on and deletes off" do
+      user = insert(:user)
+      workbench = insert(:workbench, read_bindings: [%{user_id: user.id}])
+
+      {:ok, job} = Workbenches.create_workbench_job(%{prompt: "test prompt"}, workbench, user)
+      assert WorkbenchJob.file_updates?(job)
+      refute WorkbenchJob.file_deletes?(job)
+
+      # a job can't turn deletes on when its workbench leaves them at the default
+      {:ok, job} =
+        Workbenches.create_workbench_job(
+          %{prompt: "test prompt", modes: %{filesystem: %{update: true, delete: true}}},
+          workbench,
+          user
+        )
+      assert job.modes.filesystem.update == true
+      assert job.modes.filesystem.delete == false
+    end
+
+    test "jobs can only allow the file actions their workbench allows" do
+      user = insert(:user)
+
+      read_only =
+        insert(:workbench,
+          read_bindings: [%{user_id: user.id}],
+          modes: %WorkbenchJob.Modes{filesystem: %WorkbenchJob.Modes.Filesystem{update: false, delete: false}}
+        )
+
+      {:ok, job} =
+        Workbenches.create_workbench_job(
+          %{prompt: "test prompt", modes: %{filesystem: %{update: true, delete: true}}},
+          read_only,
+          user
+        )
+      refute WorkbenchJob.file_updates?(job)
+      refute WorkbenchJob.file_deletes?(job)
+
+      permissive =
+        insert(:workbench,
+          read_bindings: [%{user_id: user.id}],
+          modes: %WorkbenchJob.Modes{filesystem: %WorkbenchJob.Modes.Filesystem{update: true, delete: true}}
+        )
+
+      # the workbench's defaults carry over, and a job may still opt out of either
+      {:ok, job} = Workbenches.create_workbench_job(%{prompt: "test prompt"}, permissive, user)
+      assert WorkbenchJob.file_updates?(job)
+      assert WorkbenchJob.file_deletes?(job)
+
+      {:ok, job} =
+        Workbenches.create_workbench_job(
+          %{prompt: "test prompt", modes: %{filesystem: %{update: false, delete: false}}},
+          permissive,
+          user
+        )
+      refute WorkbenchJob.file_updates?(job)
+      refute WorkbenchJob.file_deletes?(job)
+    end
+
     test "users without read access cannot create a job" do
       user = insert(:user)
       workbench = insert(:workbench)

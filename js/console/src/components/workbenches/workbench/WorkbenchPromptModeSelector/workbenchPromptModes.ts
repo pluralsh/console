@@ -1,6 +1,8 @@
 import type {
   WorkbenchJobBudgetAttributes,
   WorkbenchJobCodingModesAttributes,
+  WorkbenchJobFilesystemModes,
+  WorkbenchJobFilesystemModesAttributes,
   WorkbenchJobKubernetesModesAttributes,
   WorkbenchJobModes,
   WorkbenchJobModesAttributes,
@@ -22,6 +24,54 @@ export const CODING_AGENT_LABEL = 'Coding agent'
 export const KUBERNETES_ACTIONS_LABEL = 'Enable Kubernetes actions'
 export const KUBERNETES_ACTIONS_HINT =
   'Reads are always permitted. Every mutation you enable below still requires your approval before it runs. Kubernetes RBAC is enforced end to end for every action.'
+export const FILE_ACTIONS_LABEL = 'File actions'
+export const FILE_ACTIONS_HINT =
+  'What agents may change in the workbench filesystem. Reads are always permitted. Updates are allowed and deletes are not unless you change them.'
+
+type FilesystemModes =
+  | WorkbenchJobFilesystemModes
+  | WorkbenchJobFilesystemModesAttributes
+  | null
+  | undefined
+
+/** Agents may create, edit and move files unless updates are turned off. */
+export function fileUpdatesAllowed(filesystem: FilesystemModes): boolean {
+  return filesystem?.update !== false
+}
+
+/** Agents may only delete files when deletes are turned on. */
+export function fileDeletesAllowed(filesystem: FilesystemModes): boolean {
+  return filesystem?.delete === true
+}
+
+/** Whether file actions differ from the defaults (updates on, deletes off). */
+export function fileActionsCustomized(filesystem: FilesystemModes): boolean {
+  return !fileUpdatesAllowed(filesystem) || fileDeletesAllowed(filesystem)
+}
+
+export function fileActionsSummary(filesystem: FilesystemModes): string {
+  return [
+    fileUpdatesAllowed(filesystem) ? 'Allow updates' : 'Read only',
+    fileDeletesAllowed(filesystem) ? 'Allow deletes' : null,
+  ]
+    .filter(Boolean)
+    .join(', ')
+}
+
+/** Sets file actions explicitly, so the job doesn't fall back to defaults. */
+export function updateFilesystemModes(
+  modes: WorkbenchJobModesAttributes | null,
+  patch: WorkbenchJobFilesystemModesAttributes
+): WorkbenchJobModesAttributes {
+  return {
+    ...modes,
+    filesystem: {
+      update: fileUpdatesAllowed(modes?.filesystem),
+      delete: fileDeletesAllowed(modes?.filesystem),
+      ...patch,
+    },
+  }
+}
 
 export function attributesForPromptMode(
   mode: WorkbenchPromptMode,
@@ -31,6 +81,7 @@ export function attributesForPromptMode(
     budget: current?.budget,
     model: current?.model,
     verification: current?.verification,
+    filesystem: current?.filesystem,
   }
 
   switch (mode) {
@@ -59,6 +110,7 @@ export function modesAttributes(
     verification: modes.verification,
     coding: modes.coding,
     kubernetes: modes.kubernetes,
+    filesystem: modes.filesystem,
   }
 
   if (
@@ -67,7 +119,8 @@ export function modesAttributes(
     modes.plan != null ||
     modes.verification != null ||
     modes.coding != null ||
-    modes.kubernetes != null
+    modes.kubernetes != null ||
+    modes.filesystem != null
   )
     return attributes
 }
@@ -114,6 +167,12 @@ export function modesFormValue(
             modes.kubernetes.excludeNamespaces?.filter(
               (namespace): namespace is string => !!namespace
             ) ?? [],
+        }
+      : undefined,
+    filesystem: modes.filesystem
+      ? {
+          update: modes.filesystem.update,
+          delete: modes.filesystem.delete,
         }
       : undefined,
   }
@@ -192,7 +251,8 @@ export function updateBudgetModes(
     !next.verification &&
     next.coding == null &&
     next.model == null &&
-    next.kubernetes == null
+    next.kubernetes == null &&
+    next.filesystem == null
   )
     return null
 

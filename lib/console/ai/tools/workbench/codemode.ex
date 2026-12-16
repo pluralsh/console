@@ -17,23 +17,38 @@ defmodule Console.AI.Tools.Workbench.Codemode do
     field(:policies, {:array, :map}, virtual: true)
     field(:workbench_id, :binary_id, virtual: true)
     field(:max_memory, :integer, virtual: true)
+    field(:file_updates, :boolean, virtual: true, default: true)
+    field(:file_deletes, :boolean, virtual: true, default: false)
     field(:python, :string)
   end
 
-  @doc "Builds the sandbox tool for a job, applying its workbench's sandbox limits"
+  @doc """
+  Builds the sandbox tool for a job, applying its workbench's sandbox limits and what the job's file action modes allow
+  it to do to the workbench filesystem
+  """
   @spec new(WorkbenchJob.t, keyword) :: %__MODULE__{}
   def new(%WorkbenchJob{workbench_id: wid} = job, attrs \\ []) do
-    struct(__MODULE__, Keyword.merge([tools: [], workbench_id: wid, max_memory: max_memory(job)], attrs))
+    defaults = [
+      tools: [],
+      workbench_id: wid,
+      max_memory: max_memory(job),
+      file_updates: WorkbenchJob.file_updates?(job),
+      file_deletes: WorkbenchJob.file_deletes?(job)
+    ]
+
+    struct(__MODULE__, Keyword.merge(defaults, attrs))
   end
 
   defp max_memory(%WorkbenchJob{workbench: %Workbench{} = workbench}), do: Workbench.sandbox_memory(workbench)
   defp max_memory(_), do: Workbench.sandbox_memory(nil)
 
   def name(_), do: "python_sandbox"
-  def description(%__MODULE__{tools: tools, workbench_id: wid}) do
+  def description(%__MODULE__{tools: tools, workbench_id: wid} = codemode) do
     code_mode_prompt(
       tools: tools || [],
       filesystem: Filesystem.enabled?(wid),
+      file_updates: codemode.file_updates,
+      file_deletes: codemode.file_deletes,
       fs_root: Filesystem.root(),
       uploads: Filesystem.virtual(Filesystem.uploads())
     )
@@ -49,12 +64,12 @@ defmodule Console.AI.Tools.Workbench.Codemode do
     |> validate_required([:python])
   end
 
-  def implement(%__MODULE__{tools: tools, policies: policies, python: python, workbench_id: wid} = codemode) do
+  def implement(%__MODULE__{tools: tools, policies: policies, python: python} = codemode) do
     SandboxPool.run(fn ->
       ExMonty.Sandbox.run(
         python,
         [
-          functions: Map.merge(build_funcs(tools, policies), fs_funcs(wid)),
+          functions: Map.merge(build_funcs(tools, policies), fs_funcs(codemode)),
           mounts: mounts(),
           callback_timeout: @max_runtime_ms,
           limits: %{
@@ -65,7 +80,7 @@ defmodule Console.AI.Tools.Workbench.Codemode do
             # call stack depth limit
             max_recursion_depth: 100
           }
-        ] ++ fs_os(wid)
+        ] ++ fs_os(codemode)
       )
     end, @max_wait_ms)
     |> case do
@@ -112,19 +127,22 @@ defmodule Console.AI.Tools.Workbench.Codemode do
     end
   end
 
-  defp fs_funcs(wid) do
+  defp fs_funcs(%__MODULE__{workbench_id: wid} = codemode) do
     case Filesystem.enabled?(wid) do
-      true -> Filesystem.functions(wid)
+      true -> Filesystem.functions(wid, file_access(codemode))
       false -> %{}
     end
   end
 
-  defp fs_os(wid) do
+  defp fs_os(%__MODULE__{workbench_id: wid} = codemode) do
     case Filesystem.enabled?(wid) do
-      true -> [os: Filesystem.os(wid)]
+      true -> [os: Filesystem.os(wid, file_access(codemode))]
       false -> []
     end
   end
+
+  defp file_access(%__MODULE__{file_updates: updates, file_deletes: deletes}),
+    do: [updates: updates != false, deletes: deletes == true]
 
   defp mounts() do
     ExMonty.Mount.new!()

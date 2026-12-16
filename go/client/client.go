@@ -9105,6 +9105,7 @@ type WorkbenchJobModesFragment struct {
 	Coding       *WorkbenchJobModesFragment_Coding     "json:\"coding,omitempty\" graphql:\"coding\""
 	Budget       *WorkbenchJobModesFragment_Budget     "json:\"budget,omitempty\" graphql:\"budget\""
 	Kubernetes   *WorkbenchJobModesFragment_Kubernetes "json:\"kubernetes,omitempty\" graphql:\"kubernetes\""
+	Filesystem   *WorkbenchJobModesFragment_Filesystem "json:\"filesystem,omitempty\" graphql:\"filesystem\""
 }
 
 func (t *WorkbenchJobModesFragment) GetPlan() *bool {
@@ -9142,6 +9143,12 @@ func (t *WorkbenchJobModesFragment) GetKubernetes() *WorkbenchJobModesFragment_K
 		t = &WorkbenchJobModesFragment{}
 	}
 	return t.Kubernetes
+}
+func (t *WorkbenchJobModesFragment) GetFilesystem() *WorkbenchJobModesFragment_Filesystem {
+	if t == nil {
+		t = &WorkbenchJobModesFragment{}
+	}
+	return t.Filesystem
 }
 
 type WorkbenchCronFragment struct {
@@ -12554,6 +12561,24 @@ func (t *MonitorFragment_Modes_WorkbenchJobModesFragment_Kubernetes) GetRequireN
 func (t *MonitorFragment_Modes_WorkbenchJobModesFragment_Kubernetes) GetUpdate() *bool {
 	if t == nil {
 		t = &MonitorFragment_Modes_WorkbenchJobModesFragment_Kubernetes{}
+	}
+	return t.Update
+}
+
+type MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem struct {
+	Delete *bool "json:\"delete,omitempty\" graphql:\"delete\""
+	Update *bool "json:\"update,omitempty\" graphql:\"update\""
+}
+
+func (t *MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetDelete() *bool {
+	if t == nil {
+		t = &MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Delete
+}
+func (t *MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetUpdate() *bool {
+	if t == nil {
+		t = &MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
 	}
 	return t.Update
 }
@@ -19949,6 +19974,24 @@ func (t *WorkbenchJobModesFragment_Kubernetes) GetRequireNamespaces() []*string 
 func (t *WorkbenchJobModesFragment_Kubernetes) GetUpdate() *bool {
 	if t == nil {
 		t = &WorkbenchJobModesFragment_Kubernetes{}
+	}
+	return t.Update
+}
+
+type WorkbenchJobModesFragment_Filesystem struct {
+	Delete *bool "json:\"delete,omitempty\" graphql:\"delete\""
+	Update *bool "json:\"update,omitempty\" graphql:\"update\""
+}
+
+func (t *WorkbenchJobModesFragment_Filesystem) GetDelete() *bool {
+	if t == nil {
+		t = &WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Delete
+}
+func (t *WorkbenchJobModesFragment_Filesystem) GetUpdate() *bool {
+	if t == nil {
+		t = &WorkbenchJobModesFragment_Filesystem{}
 	}
 	return t.Update
 }
@@ -31656,6 +31699,24 @@ func (t *GetMonitor_Monitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Kube
 	return t.Update
 }
 
+type GetMonitor_Monitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem struct {
+	Delete *bool "json:\"delete,omitempty\" graphql:\"delete\""
+	Update *bool "json:\"update,omitempty\" graphql:\"update\""
+}
+
+func (t *GetMonitor_Monitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetDelete() *bool {
+	if t == nil {
+		t = &GetMonitor_Monitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Delete
+}
+func (t *GetMonitor_Monitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetUpdate() *bool {
+	if t == nil {
+		t = &GetMonitor_Monitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Update
+}
+
 type GetMonitor_Monitor_MonitorFragment_Query_MonitorQueryFragment_Log_Facets struct {
 	Key   string "json:\"key\" graphql:\"key\""
 	Value string "json:\"value\" graphql:\"value\""
@@ -32013,6 +32074,24 @@ func (t *CreateMonitor_CreateMonitor_MonitorFragment_Modes_WorkbenchJobModesFrag
 	return t.Update
 }
 
+type CreateMonitor_CreateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem struct {
+	Delete *bool "json:\"delete,omitempty\" graphql:\"delete\""
+	Update *bool "json:\"update,omitempty\" graphql:\"update\""
+}
+
+func (t *CreateMonitor_CreateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetDelete() *bool {
+	if t == nil {
+		t = &CreateMonitor_CreateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Delete
+}
+func (t *CreateMonitor_CreateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetUpdate() *bool {
+	if t == nil {
+		t = &CreateMonitor_CreateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Update
+}
+
 type CreateMonitor_CreateMonitor_MonitorFragment_Query_MonitorQueryFragment_Log_Facets struct {
 	Key   string "json:\"key\" graphql:\"key\""
 	Value string "json:\"value\" graphql:\"value\""
@@ -32366,6 +32445,24 @@ func (t *UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFrag
 func (t *UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Kubernetes) GetUpdate() *bool {
 	if t == nil {
 		t = &UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Kubernetes{}
+	}
+	return t.Update
+}
+
+type UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem struct {
+	Delete *bool "json:\"delete,omitempty\" graphql:\"delete\""
+	Update *bool "json:\"update,omitempty\" graphql:\"update\""
+}
+
+func (t *UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetDelete() *bool {
+	if t == nil {
+		t = &UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Delete
+}
+func (t *UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetUpdate() *bool {
+	if t == nil {
+		t = &UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
 	}
 	return t.Update
 }
@@ -71456,6 +71553,10 @@ fragment WorkbenchJobModesFragment on WorkbenchJobModes {
 		excludeNamespaces
 		requireNamespaces
 	}
+	filesystem {
+		update
+		delete
+	}
 }
 fragment MonitorQueryFragment on MonitorQuery {
 	log {
@@ -71568,6 +71669,10 @@ fragment WorkbenchJobModesFragment on WorkbenchJobModes {
 		excludeNamespaces
 		requireNamespaces
 	}
+	filesystem {
+		update
+		delete
+	}
 }
 fragment MonitorQueryFragment on MonitorQuery {
 	log {
@@ -71679,6 +71784,10 @@ fragment WorkbenchJobModesFragment on WorkbenchJobModes {
 		drain
 		excludeNamespaces
 		requireNamespaces
+	}
+	filesystem {
+		update
+		delete
 	}
 }
 fragment MonitorQueryFragment on MonitorQuery {

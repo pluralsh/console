@@ -547,7 +547,11 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
     test "writers can create a file and readers cannot call write tools" do
       writer = insert(:user)
       reader = insert(:user)
-      bench = insert(:workbench, write_bindings: [%{user_id: writer.id}], read_bindings: [%{user_id: reader.id}])
+      bench = insert(:workbench,
+        write_bindings: [%{user_id: writer.id}],
+        read_bindings: [%{user_id: reader.id}],
+        modes: %{filesystem: %{delete: true}}
+      )
       post = http_tool(bench, :post)
       wid = bench.id
 
@@ -607,7 +611,7 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
 
     test "the filesystem category returns only file tools" do
       user = admin()
-      bench = insert(:workbench)
+      bench = insert(:workbench, modes: %{filesystem: %{delete: true}})
       http = http_tool(bench, :get)
 
       {user, bench, session} = handshake(user, bench, "?categories=filesystem")
@@ -617,6 +621,26 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
       names = Enum.map(tools, & &1["name"])
       assert Enum.all?(@read_tools ++ @write_tools, &(&1 in names))
       refute "http_integration_#{http.name}" in names
+    end
+
+    test "write tools follow the workbench's file action modes" do
+      user = admin()
+
+      for {modes, expected} <- [
+        {nil, ~w(workbench_write_file workbench_mkdir workbench_move_file)},
+        {%{filesystem: %{delete: true}}, @write_tools},
+        {%{filesystem: %{update: false}}, []},
+        {%{filesystem: %{update: false, delete: true}}, ["workbench_delete_file"]}
+      ] do
+        bench = insert(:workbench, modes: modes)
+        {user, bench, session} = handshake(user, bench, "?categories=filesystem")
+        %{"result" => %{"tools" => tools}} =
+          call(user, bench, session, "tools/list", %{}, "?categories=filesystem")
+
+        names = Enum.map(tools, & &1["name"])
+        assert Enum.all?(@read_tools, &(&1 in names))
+        assert Enum.filter(@write_tools, &(&1 in names)) == expected, inspect(modes)
+      end
     end
   end
 

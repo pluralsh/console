@@ -39,4 +39,49 @@ defmodule Console.AI.Workbench.FilesystemSandboxTest do
       "kinds" => [nil, "Service"]
     }
   end
+
+  test "the sandbox raises PermissionError for file actions the job doesn't allow" do
+    stub(PseudoFS, :enabled?, fn -> true end)
+    stub(PseudoFS, :read_text, fn @tenant, "/notes.md" -> {:ok, "keep me"} end)
+    reject(PseudoFS, :unlink, 2)
+    reject(PseudoFS, :write_text, 3)
+
+    python = """
+    from pathlib import Path
+    results = {"read": Path("/workbench/notes.md").read_text()}
+    for name, action in [
+      ("unlink", lambda: Path("/workbench/notes.md").unlink()),
+      ("write", lambda: Path("/workbench/notes.md").write_text("gone")),
+    ]:
+      try:
+        action()
+        results[name] = "allowed"
+      except PermissionError as e:
+        results[name] = "denied"
+    results
+    """
+
+    read_only = %Codemode{tools: [], python: python, workbench_id: @tenant, file_updates: false}
+    {:ok, out} = Codemode.implement(read_only)
+    assert Jason.decode!(out)["result"] == %{"read" => "keep me", "unlink" => "denied", "write" => "denied"}
+  end
+
+  test "jobs build their sandbox from their file action modes" do
+    alias Console.Schema.WorkbenchJob
+
+    defaults = Codemode.new(%WorkbenchJob{workbench_id: @tenant})
+    assert defaults.file_updates
+    refute defaults.file_deletes
+
+    job = %WorkbenchJob{workbench_id: @tenant, modes: %WorkbenchJob.Modes{filesystem: %WorkbenchJob.Modes.Filesystem{update: false, delete: true}}}
+    codemode = Codemode.new(job)
+    refute codemode.file_updates
+    assert codemode.file_deletes
+
+    stub(PseudoFS, :enabled?, fn -> true end)
+    description = Codemode.description(codemode)
+    assert description =~ "File updates are turned off"
+    assert description =~ "File deletes are allowed"
+    assert Codemode.description(defaults) =~ "File deletes are turned off"
+  end
 end

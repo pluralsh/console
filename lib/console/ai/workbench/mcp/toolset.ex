@@ -38,7 +38,7 @@ defmodule Console.AI.Workbench.MCP.Toolset do
   alias Console.AI.Tools.Workbench.Observability.Plrl
   alias Console.AI.Tools.Workbench.Filesystem, as: FileTools
   alias Console.Deployments.Policies
-  alias Console.Schema.{User, Workbench, WorkbenchTool}
+  alias Console.Schema.{User, Workbench, WorkbenchJob, WorkbenchTool}
 
   @type filter :: :all | {:names, [binary]} | {:categories, [atom]}
 
@@ -213,15 +213,20 @@ defmodule Console.AI.Workbench.MCP.Toolset do
 
   # writes stay out of the readonly filter so a read-only MCP session does not gain every mutating
   # tool. they are added back only for a user who can write this workbench, and each tool checks again.
-  defp file_writes(tools, %Workbench{} = bench, %User{} = user) do
+  # like the kubernetes edits, which ones follow the workbench's file action modes: updates unless they're
+  # turned off, deletes only if they're turned on
+  defp file_writes(tools, %Workbench{modes: modes} = bench, %User{} = user) do
     case Policies.allow(bench, user, :write) do
       {:ok, _} ->
+        updates = WorkbenchJob.file_updates?(modes)
         writes = [
-          %FileTools.Write{workbench: bench, user: user},
-          %FileTools.Mkdir{workbench: bench, user: user},
-          %FileTools.Move{workbench: bench, user: user},
-          %FileTools.Delete{workbench: bench, user: user}
+          {updates, %FileTools.Write{workbench: bench, user: user}},
+          {updates, %FileTools.Mkdir{workbench: bench, user: user}},
+          {updates, %FileTools.Move{workbench: bench, user: user}},
+          {WorkbenchJob.file_deletes?(modes), %FileTools.Delete{workbench: bench, user: user}}
         ]
+        |> Enum.filter(&elem(&1, 0))
+        |> Enum.map(&elem(&1, 1))
         Enum.uniq_by(tools ++ writes, &Tool.name/1)
       _ -> tools
     end

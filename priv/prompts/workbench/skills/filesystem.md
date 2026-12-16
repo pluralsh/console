@@ -29,6 +29,7 @@ with open("/workbench/incidents/2026-10-11-checkout-latency/timeline.md", "a") a
 
 # reorganizing
 (root / "notes/draft.md").rename("/workbench/runbooks/payments/stuck-refunds.md")
+# deleting needs file deletes allowed in the job's file actions; otherwise these raise PermissionError
 (root / "tmp/old.txt").unlink()
 (root / "tmp").rmdir()  # directories must be empty to remove
 ```
@@ -73,7 +74,7 @@ The full breakdown is in <plrl-file path="/workbench/incidents/2026-10-11-checko
 
 - Check the index before investigating from scratch. Treat what you find as potentially stale, and prefer live evidence when the two conflict.
 - When you learn something repeatably useful, edit the related file in place, or add a new one only when nothing fits. Update `INDEX.md` in the same sandbox call.
-- Fix or delete entries you find to be wrong. Keep longer material (runbooks, incident write-ups, datasets) in its own directory and link to it from the knowledge file.
+- Fix entries you find to be wrong. Delete them only if this job's file actions allow deletes; otherwise mark them as outdated. Keep longer material (runbooks, incident write-ups, datasets) in its own directory and link to it from the knowledge file.
 
 ## Laying out the filesystem
 

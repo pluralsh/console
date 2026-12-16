@@ -13301,6 +13301,20 @@ type WorkbenchJobExecStream struct {
 	Seq        *int64  `json:"seq,omitempty"`
 }
 
+type WorkbenchJobFilesystemModes struct {
+	// whether agents may create, overwrite, append to, move or rename files (default true)
+	Update *bool `json:"update,omitempty"`
+	// whether agents may delete files and directories (default false)
+	Delete *bool `json:"delete,omitempty"`
+}
+
+type WorkbenchJobFilesystemModesAttributes struct {
+	// whether agents may create, overwrite, append to, move or rename files (default true)
+	Update *bool `json:"update,omitempty"`
+	// whether agents may delete files and directories (default false)
+	Delete *bool `json:"delete,omitempty"`
+}
+
 type WorkbenchJobKubernetesModes struct {
 	// whether kubernetes update actions are enabled
 	Update *bool `json:"update,omitempty"`
@@ -13358,6 +13372,8 @@ type WorkbenchJobModes struct {
 	Budget *WorkbenchJobBudget `json:"budget,omitempty"`
 	// kubernetes action options for this job
 	Kubernetes *WorkbenchJobKubernetesModes `json:"kubernetes,omitempty"`
+	// what agents may do to the workbench filesystem
+	Filesystem *WorkbenchJobFilesystemModes `json:"filesystem,omitempty"`
 }
 
 type WorkbenchJobModesAttributes struct {
@@ -13373,6 +13389,8 @@ type WorkbenchJobModesAttributes struct {
 	Budget *WorkbenchJobBudgetAttributes `json:"budget,omitempty"`
 	// kubernetes action options for this job
 	Kubernetes *WorkbenchJobKubernetesModesAttributes `json:"kubernetes,omitempty"`
+	// what agents may do to the workbench filesystem
+	Filesystem *WorkbenchJobFilesystemModesAttributes `json:"filesystem,omitempty"`
 }
 
 type WorkbenchJobProgress struct {

@@ -2,8 +2,8 @@ defmodule ConsoleWeb.WorkbenchFilesController do
   use ConsoleWeb, :controller
   alias Console.AI.Tools.Workbench.Filesystem, as: Files
   alias Console.AI.Workbench.Filesystem, as: Mount
-  alias Console.Deployments.WorkbenchFiles
-  alias Console.Schema.User
+  alias Console.Deployments.{WorkbenchFiles, Workbenches}
+  alias Console.Schema.{User, Workbench, WorkbenchJob}
 
   @grep_opts ~w(fixed_string case_insensitive before_context after_context max_matches)a
 
@@ -87,6 +87,7 @@ defmodule ConsoleWeb.WorkbenchFilesController do
   def write(conn, %{"id" => id, "path" => path, "content" => content}) do
     with :ok <- own_workbench(conn, id),
          {:ok, user} <- fetch_user(conn),
+         :ok <- file_action(conn, id, :updates),
          {:ok, path} <- Files.tenant_path(path),
          :ok <- Files.cap_write(content),
          {:ok, file} <- WorkbenchFiles.write_file(%{path: path, content: content}, id, user) do
@@ -100,6 +101,7 @@ defmodule ConsoleWeb.WorkbenchFilesController do
   def mkdir(conn, %{"id" => id, "path" => path}) do
     with :ok <- own_workbench(conn, id),
          {:ok, user} <- fetch_user(conn),
+         :ok <- file_action(conn, id, :updates),
          {:ok, path} <- Files.tenant_path(path),
          {:ok, file} <- WorkbenchFiles.create_directory(path, id, user) do
       json(conn, %{file: file_json(file)})
@@ -112,6 +114,7 @@ defmodule ConsoleWeb.WorkbenchFilesController do
   def move(conn, %{"id" => id, "source" => source, "target" => target}) do
     with :ok <- own_workbench(conn, id),
          {:ok, user} <- fetch_user(conn),
+         :ok <- file_action(conn, id, :updates),
          {:ok, source} <- Files.tenant_path(source),
          {:ok, target} <- Files.tenant_path(target),
          {:ok, file} <- WorkbenchFiles.move_file(source, target, id, user) do
@@ -125,6 +128,7 @@ defmodule ConsoleWeb.WorkbenchFilesController do
   def delete(conn, %{"id" => id, "path" => path}) do
     with :ok <- own_workbench(conn, id),
          {:ok, user} <- fetch_user(conn),
+         :ok <- file_action(conn, id, :deletes),
          {:ok, path} <- Files.tenant_path(path),
          {:ok, file} <- WorkbenchFiles.delete_file(path, id, user) do
       json(conn, %{file: file_json(file)})
@@ -137,6 +141,29 @@ defmodule ConsoleWeb.WorkbenchFilesController do
   defp own_workbench(%Plug.Conn{assigns: %{devbox_instance: %{workbench_id: id}}}, id), do: :ok
   defp own_workbench(%Plug.Conn{assigns: %{devbox_instance: _}}, _), do: {:error, :devbox}
   defp own_workbench(_, _), do: :ok
+
+  # a devbox is an agent, so what it may change follows the workbench's file action modes, as the sandbox and the
+  # workbench MCP tools do.  people calling with console credentials aren't restricted by them
+  defp file_action(%Plug.Conn{assigns: %{devbox_instance: _}}, id, action) do
+    case Workbenches.get_workbench(id) do
+      %Workbench{modes: modes} -> file_action(modes, action)
+      nil -> {:error, "workbench not found"}
+    end
+  end
+  defp file_action(_, _, _), do: :ok
+
+  defp file_action(modes, :updates) do
+    case WorkbenchJob.file_updates?(modes) do
+      true -> :ok
+      false -> {:error, {:forbidden, "file updates are turned off for this workbench's agents"}}
+    end
+  end
+  defp file_action(modes, :deletes) do
+    case WorkbenchJob.file_deletes?(modes) do
+      true -> :ok
+      false -> {:error, {:forbidden, "file deletes are turned off for this workbench's agents"}}
+    end
+  end
 
   defp fetch_user(conn) do
     case Guardian.Plug.current_resource(conn) do
@@ -191,6 +218,8 @@ defmodule ConsoleWeb.WorkbenchFilesController do
     do: send_resp(conn, 404, "workbench not found")
   defp send_error(conn, {:error, "forbidden"}),
     do: send_resp(conn, 403, "forbidden")
+  defp send_error(conn, {:error, {:forbidden, msg}}),
+    do: send_resp(conn, 403, msg)
   defp send_error(conn, {:error, "no such file" <> _ = msg}),
     do: send_resp(conn, 404, msg)
   defp send_error(conn, {:error, msg}) when is_binary(msg),
