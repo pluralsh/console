@@ -96,6 +96,13 @@ defmodule Console.GRPC.Devbox.Ingest do
     |> reply!()
   end
 
+  def authorize_agent_run_push(%V1.AuthorizeAgentRunPushRequest{instance_id: id, repository: repo, branch: branch}, stream) do
+    cluster = Auth.authenticate!(stream)
+    with {:ok, _} <- Console.Devboxes.PullRequests.authorize_push(id, repo, branch, cluster),
+      do: %V1.AuthorizeAgentRunPushResponse{},
+      else: (err -> reply!(err))
+  end
+
   def list_devbox_pull_requests(%V1.ListDevboxPullRequestsRequest{instance_id: id, url: url}, stream) do
     cluster = Auth.authenticate!(stream)
     with {:ok, prs} <- Ingest.list_devbox_pull_requests(id, url, cluster) do
@@ -106,7 +113,7 @@ defmodule Console.GRPC.Devbox.Ingest do
 
   defp pull_request(%PullRequest{} = pr) do
     %V1.DevboxPullRequestRecord{
-      pull_request_id: pr.id,
+      pull_request_id: Proto.str(pr.id),
       url: Proto.str(pr.url),
       number: pr_number(pr),
       title: Proto.str(pr.title),

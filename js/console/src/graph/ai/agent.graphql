@@ -48,6 +48,7 @@ fragment AgentRunTiny on AgentRun {
 
 fragment AgentRun on AgentRun {
   ...AgentRunTiny
+  ...AgentRunDevbox
   messages {
     ...AgentMessage
   }
@@ -56,10 +57,18 @@ fragment AgentRun on AgentRun {
   }
 }
 
+fragment AgentRunDevbox on AgentRun {
+  runnerType
+  devboxWorkbenchId
+  devboxInstanceId
+  devboxInstanceSessionId
+}
+
 fragment AgentRuntime on AgentRuntime {
   id
   name
   type
+  runnerType
   aiProxy
   model {
     model
@@ -202,6 +211,25 @@ query AgentRun($id: ID!) {
   }
 }
 
+query SharedDevboxAgentRun($id: ID!) {
+  sharedAgentRun(id: $id) {
+    id
+    ...AgentRunDevbox
+    prompt
+    status
+    error
+    todos {
+      ...AgentTodo
+    }
+    analysis {
+      ...AgentAnalysis
+    }
+    pullRequests {
+      ...PullRequestBasic
+    }
+  }
+}
+
 query AgentRunPod($id: ID!) {
   agentRun(id: $id) {
     id
@@ -331,6 +359,7 @@ subscription AgentRunDelta($runId: ID!) {
     delta
     payload {
       ...AgentRunTiny
+      ...AgentRunDevbox
       todos {
         title
         description

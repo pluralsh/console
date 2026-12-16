@@ -165,7 +165,7 @@ defmodule Console.Deployments.Pr.Impl.Github do
     with {:ok, owner, repo, number} <- get_pull_id(url),
          {:ok, client} <- client(conn),
          {_, %{"title" => title} = pr, _} <- Tentacat.Pulls.find(client, owner, repo, number) do
-      {:ok, %{title: title, body: pr["body"] || "", commit_sha: get_in(pr, ["head", "sha"])}}
+      {:ok, %{title: title, target: Console.Deployments.Pr.Target.from_pr(:github, pr), body: pr["body"] || "", commit_sha: get_in(pr, ["head", "sha"])}}
     else
       {_, body, _} -> {:error, "failed to fetch pull request: #{Jason.encode!(body)}"}
       err -> err

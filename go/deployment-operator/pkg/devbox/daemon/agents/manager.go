@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -101,9 +102,10 @@ type Options struct {
 
 // Manager owns every agent connection, thread and subagent session in the instance.
 type Manager struct {
-	opts  Options
-	log   *slog.Logger
-	clock clock.Clock
+	managed atomic.Bool
+	opts    Options
+	log     *slog.Logger
+	clock   clock.Clock
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -194,6 +196,25 @@ type entityRef struct {
 	id      string
 }
 
+// SetManagedRun enables durable admission for harness-owned prompts.
+func (m *Manager) SetManagedRun(managed bool) { m.managed.Store(managed) }
+
+// PersistAcceptance records pending and active prompt IDs before an RPC acknowledges
+// them or a managed turn begins. ioMu orders this checkpoint with background flushes.
+func (m *Manager) PersistAcceptance() error {
+	if !m.managed.Load() {
+		return nil
+	}
+	m.ioMu.Lock()
+	defer m.ioMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.memoryCurrent() {
+		return errors.New("devbox home changed during prompt admission")
+	}
+	return m.saveLocked()
+}
+
 // Configure applies the instance configuration from Initialize.
 func (m *Manager) Configure(instanceID string, agent devboxv1.AgentType, model string, options []*devboxv1.ConfigOptionSetting, launches []*devboxv1.AgentLaunch, maxRunning int) {
 	m.mu.Lock()
@@ -226,7 +247,13 @@ func (m *Manager) recoverStarts() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, t := range m.threads {
-		if t.session != nil || !t.open() {
+		if !t.open() {
+			continue
+		}
+		if t.session != nil {
+			if len(t.queue) > 0 {
+				m.waitLocked(t)
+			}
 			continue
 		}
 		t.start = &startSpec{cwd: m.resolveCwd(t.cwd), repos: t.worktrees, model: t.model, autonomy: t.autonomy}
@@ -243,6 +270,7 @@ func (m *Manager) recoverStarts() {
 			t.dirty, m.dirty = true, true
 		}
 	}
+	m.pumpLocked()
 }
 
 // Stop stops every agent connection.

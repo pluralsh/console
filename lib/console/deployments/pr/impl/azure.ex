@@ -163,7 +163,7 @@ defmodule Console.Deployments.Pr.Impl.Azure do
            get(conn, "/git/repositories/#{repo_id}/pullrequests/#{number}") do
       {:ok,
        %{
-         title: title,
+         title: title, target: Console.Deployments.Pr.Target.from_pr(:azure_devops, pr),
          body: pr["description"] || "",
          commit_sha:
            get_in(pr, ["lastMergeSourceCommit", "commitId"]) ||

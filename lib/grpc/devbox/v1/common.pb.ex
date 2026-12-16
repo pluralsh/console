@@ -220,6 +220,7 @@ defmodule Devbox.V1.RepositorySpec do
   field :directory, 2, type: :string
   field :branch, 3, type: :string
   field :description, 4, type: :string
+  field :managed_git_url, 5, type: :string, json_name: "managedGitUrl"
 end
 
 defmodule Devbox.V1.Checkout do

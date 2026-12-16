@@ -234,7 +234,7 @@ function ErrorChip({ error, stepName }: { error: string; stepName: string }) {
 function AgentRunLinkButton({
   agentRun,
 }: {
-  agentRun: Nullable<AgentRunFragment>
+  agentRun: Nullable<Pick<AgentRunFragment, 'id' | 'status'>>
 }) {
   if (!agentRun) return null
   const { status } = agentRun

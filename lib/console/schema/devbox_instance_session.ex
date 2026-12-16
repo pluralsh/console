@@ -119,6 +119,8 @@ defmodule Console.Schema.DevboxInstanceSession do
     belongs_to :parent,   __MODULE__
     belongs_to :user,     User
 
+    has_one :agent_run, Console.Schema.AgentRun, foreign_key: :devbox_instance_session_id
+
     has_many :children,      __MODULE__, foreign_key: :parent_id
     has_many :interactions,  DevboxInstanceInteraction, foreign_key: :session_id
     has_many :pull_requests, PullRequest, foreign_key: :devbox_instance_session_id

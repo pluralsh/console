@@ -8,13 +8,13 @@ import (
 )
 
 // modelAttributes infers Console model attribution from the runtime's configured
-// model. This is only possible when aiProxy is enabled, because that is the only
-// path that fully routes LLM calls through Plural.
+// model. Kubernetes runtimes report attribution for the AI proxy; devbox
+// runtimes send the configured model for validation against the devbox catalog.
 //
 // Provider and slug come from `{provider}/{slug}` when present. A bare model id
 // uses the same default provider mapping as the AI proxy harness.
 func (in *AgentRuntime) modelAttributes() *console.WorkbenchJobModelAttributes {
-	if !in.IsAiProxyEnabled() {
+	if !in.IsAiProxyEnabled() && !in.IsDevboxRunner() {
 		return nil
 	}
 

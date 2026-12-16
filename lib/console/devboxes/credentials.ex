@@ -19,7 +19,8 @@ defmodule Console.Devboxes.Credentials do
       for agents billed to it.
   """
   use Console.Services.Base
-  import Console.Deployments.Pr.Git, only: [backfill_token_with_expiry: 1, normalize_url: 1]
+  import Console.Deployments.Pr.Git, only: [backfill_token_with_expiry: 1]
+  alias Console.Deployments.Pr.Git
   alias Console.AI.Tool
   alias Console.Devboxes.{AgentCredentials, Error}
   alias Console.WorkloadIdentity
@@ -95,7 +96,8 @@ defmodule Console.Devboxes.Credentials do
            Console.Guardian.decode_and_verify(token, %{"typ" => @typ}),
          true <- scope in scopes,
          %DevboxInstance{workbench_id: wb_id} = inst <- fetch.(id),
-         true <- claims["workbench_id"] == wb_id do
+         true <- claims["workbench_id"] == wb_id,
+         :ok <- authorize_origin(inst) do
       {:ok, inst}
     else
       _ -> {:error, "invalid devbox token"}
@@ -111,7 +113,13 @@ defmodule Console.Devboxes.Credentials do
     end, ttl: @proxy_ttl, negative_ttl: @proxy_ttl)
   end
 
-  defp proxy_key(id), do: {:devbox_proxy_auth, id}
+  # Older cached structs predate the durable origin. Refill them once after upgrade.
+  defp proxy_key(id), do: {:devbox_proxy_auth, 2, id}
+
+  defp authorize_origin(%DevboxInstance{managed_run_id: nil}), do: :ok
+  defp authorize_origin(%DevboxInstance{} = inst) do
+    with {:ok, _} <- Console.Devboxes.AgentRuns.gateway_binding(inst), do: :ok
+  end
 
   @doc """
   Verifies a token presented to the AI proxy by a devbox instance, returning the instance with the workbench
@@ -180,7 +188,8 @@ defmodule Console.Devboxes.Credentials do
   """
   @spec instance_credentials(DevboxInstance.t, [map]) :: {:ok, [credential]} | Console.error
   def instance_credentials(%DevboxInstance{} = inst, selectors) do
-    with true <- live?(inst) || {:error, "devbox instance has ended, its credentials are revoked"} do
+    with true <- live?(inst) || {:error, "devbox instance has ended, its credentials are revoked"},
+         {:ok, _} <- Console.Devboxes.AgentRuns.gateway_binding(inst) do
       Enum.reduce_while(selectors, {:ok, []}, fn selector, {:ok, acc} ->
         case credentials(inst, selector) do
           {:ok, creds} -> {:cont, {:ok, acc ++ creds}}
@@ -334,6 +343,7 @@ defmodule Console.Devboxes.Credentials do
         |> Map.put(:metadata, %{"scheme" => "basic", "username" => user})
       nil -> Map.put(cred, :metadata, %{"scheme" => "bearer"})
     end
+    |> update_in([:metadata], &Map.put(&1, "https_origin", scm_origin(conn)))
   end
 
   defp basic_user(%ScmConnection{type: :github}), do: "x-access-token"
@@ -360,45 +370,49 @@ defmodule Console.Devboxes.Credentials do
       %Devbox{scm_connections: [_ | _] = conns} -> conns
       _ -> Enum.filter([Tool.scm_connection()], & &1)
     end
-    |> Enum.filter(&(host in [nil, ""] || scm_host(&1) == normalize_host(host)))
+    |> Enum.filter(&matches_selector?(&1, host))
   end
+
+  # A fully qualified selector is used by managed git. Bare host selectors are
+  # retained for the existing egress credential provider and golden boots.
+  defp matches_selector?(_, host) when host in [nil, ""], do: true
+  defp matches_selector?(conn, "https://" <> _ = origin), do: scm_origin(conn) == origin
+  defp matches_selector?(conn, host), do: scm_host(conn) == normalize_host(host)
 
   defp normalize_host(host), do: host |> String.trim() |> String.downcase() |> String.trim_trailing(".")
 
-  @doc """
-  The scm connection for a repository, matched by host.
-  """
+  @doc "The SCM connection whose HTTPS origin serves this git repository."
   @spec scm_connection(DevboxInstance.t | Devbox.t, binary) :: ScmConnection.t | nil
   def scm_connection(resource, repository) do
-    host = repository_host(repository)
-    case scm_connections(resource, nil) do
-      [conn] -> conn
-      conns -> Enum.find(conns, &(scm_host(&1) == host))
-    end
+    with %URI{} = uri <- Git.repository_uri(repository),
+         authority when is_binary(authority) <- Git.https_authority(uri),
+      do: List.first(scm_connections(resource, "https://" <> authority))
   end
 
-  @doc """
-  The host of a repository url, in either https or ssh form.
-  """
-  @spec repository_host(binary) :: binary | nil
-  def repository_host(url) when is_binary(url) do
-    normalize_url(url)
-    |> String.split("/", parts: 2)
-    |> List.first()
-  end
-  def repository_host(_), do: nil
-
-  defp scm_host(%ScmConnection{base_url: url}) when is_binary(url) and byte_size(url) > 0 do
-    case URI.parse(url) do
-      %URI{host: host} when is_binary(host) -> normalize_host(host)
+  @doc "The hostname of a repository in HTTPS or SSH form."
+  def repository_host(url) do
+    case Git.repository_uri(url) do
+      %URI{host: host} -> normalize_host(host)
       _ -> nil
     end
   end
-  defp scm_host(%ScmConnection{type: :github}), do: "github.com"
-  defp scm_host(%ScmConnection{type: :gitlab}), do: "gitlab.com"
-  defp scm_host(%ScmConnection{type: :bitbucket}), do: "bitbucket.org"
-  defp scm_host(%ScmConnection{type: :azure_devops}), do: "dev.azure.com"
-  defp scm_host(_), do: nil
+
+  defp scm_origin(conn) do
+    with authority when is_binary(authority) <- Git.scm_authority(conn), do: "https://" <> authority
+  end
+
+  defp scm_host(%ScmConnection{base_url: url}) when is_binary(url) and byte_size(url) > 0 do
+    case URI.new(url) do
+      {:ok, %URI{host: host}} when is_binary(host) -> normalize_host(host)
+      _ -> nil
+    end
+  end
+  defp scm_host(conn) do
+    case scm_origin(conn) do
+      "https://" <> _ = origin -> URI.parse(origin).host
+      _ -> nil
+    end
+  end
 
   defp live?(%DevboxInstance{status: status, credentials_revoked_at: nil}), do: !DevboxInstance.terminal?(status)
   defp live?(_), do: false

@@ -64,7 +64,7 @@ defmodule Console.Federation.Documents do
   @root_fields %{
     "stack_run.write" => ~w(stackRun updateStackRun completeStackRun updateRunStep addRunLogs),
     "sentinel_run_job.write" => ~w(sentinelRunJob updateSentinelRunJob),
-    "agent_run.write" => ~w(agentRun updateAgentRun createAgentMessage updateAgentMessage agentMessageOutput createAgentRunUpload),
+    "agent_run.write" => ~w(agentRun updateAgentRun devboxAgentRunTurn createAgentMessage updateAgentMessage agentMessageOutput createAgentRunUpload),
     "cluster.self" => ~w(myCluster)
   }
 

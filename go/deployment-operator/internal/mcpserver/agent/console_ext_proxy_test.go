@@ -79,11 +79,15 @@ func TestConsoleExtProxyAllowsHarnessOperations(t *testing.T) {
 	patch := &graphql.Upload{File: strings.NewReader("diff"), Filename: "patch.diff", ContentType: "text/plain"}
 	_, _ = console.CreateAgentRunUpload(context.Background(), testAgentRunID, nil, nil, patch)
 
+	_, _ = console.ReconcileDevboxAgentRunTurn(context.Background(), testAgentRunID, "initial", "task")
 	requests := received()
-	if len(requests) != 2 {
-		t.Fatalf("upstream received %d requests, want 2", len(requests))
+	if len(requests) != 3 {
+		t.Fatalf("upstream received %d requests, want 3", len(requests))
 	}
-	get, upload := requests[0], requests[1]
+	get, upload, turn := requests[0], requests[1], requests[2]
+	if turn.parseErr != nil || turn.documentID != client.HashQuery(client.ReconcileDevboxAgentRunTurnDocument) {
+		t.Fatalf("ReconcileDevboxAgentRunTurn reached upstream as %+v", turn)
+	}
 	if get.parseErr != nil || get.documentID != client.HashQuery(client.GetAgentRunDocument) {
 		t.Fatalf("GetAgentRun reached upstream as %+v", get)
 	}
@@ -150,6 +154,8 @@ func TestConsoleExtProxyRejectsOtherOperations(t *testing.T) {
 			"query":     client.GetAgentRunCredentialsDocument,
 			"variables": map[string]any{"id": testAgentRunID},
 		}),
+		"other devbox agent run turn": jsonRequest(sidecar.URL, map[string]any{"query": client.ReconcileDevboxAgentRunTurnDocument, "variables": map[string]any{"id": "other-run", "key": "initial", "prompt": "task"}}),
+		"babysitter SCM credentials":  jsonRequest(sidecar.URL, map[string]any{"query": client.GetDevboxAgentRunScmDocument, "variables": map[string]any{"id": testAgentRunID}}),
 		"other agent run": jsonRequest(sidecar.URL, map[string]any{
 			"query":     client.GetAgentRunDocument,
 			"variables": map[string]any{"id": "other-run"},

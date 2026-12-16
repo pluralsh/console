@@ -1098,6 +1098,9 @@ func (m *Manager) closeThread(ctx context.Context, ref *devboxv1.ThreadRef) (*th
 		return nil, nil, err
 	}
 	m.removeFromWaitLocked(t)
+	for _, q := range t.queue {
+		m.reportPromptResultLocked(t, q.promptID, "cancelled", "")
+	}
 	t.queue = nil
 	running := t.running
 	c := m.conns[t.agent]

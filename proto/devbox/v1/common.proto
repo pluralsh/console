@@ -159,6 +159,8 @@ message RepositorySpec {
   string branch = 3;
   // Human description from console's repository metadata, used to seed `Project.md`.
   string description = 4;
+  // Managed runs clone, fetch and push through this actor-authenticated gateway URL.
+  string managed_git_url = 5;
 }
 
 // Checkout is a git checkout discovered under the home directory or a thread worktree.

@@ -26,6 +26,8 @@ import (
 // core builds it from the box (DevboxRunner), the instance and its workbench.
 type InstanceInfo struct {
 	InstanceID string
+	// AgentRun binds git writes to the run authorization in Console.
+	AgentRun bool
 	// Golden marks the golden boot of one of the box's templates, which clones the runner's repositories before
 	// any instance exists: InstanceID is the runner's GoldenInstanceID, and its only credentials are the box's
 	// (BoxID) SCM ones.
