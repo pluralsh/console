@@ -106,8 +106,10 @@ defmodule ConsoleWeb.WorkbenchFilesControllerTest do
       workbench = insert(:workbench, write_bindings: [%{user_id: user.id}], modes: %{filesystem: %{delete: true}})
       inst = insert(:devbox_instance, user: user, workbench: workbench)
       {:ok, token, _} = Credentials.console_token(inst)
-      reject(PseudoFS, :stat, 2)
-      reject(PseudoFS, :delete, 2)
+      wid = workbench.id
+      stub(PseudoFS, :stat, fn ^wid, _ -> {:ok, %StatResponse{kind: :DIRECTORY}} end)
+      # pseudofs refuses the root itself
+      stub(PseudoFS, :delete, fn ^wid, _ -> {:error, %GRPC.RPCError{status: 7, message: "operation is not permitted on the root directory"}} end)
 
       conn = put_req_header(conn, "authorization", "Bearer #{token}")
 

@@ -399,6 +399,8 @@ defmodule Pseudofs.V1.PseudoFS.Service do
 
   rpc :Rmdir, Pseudofs.V1.MutationPathRequest, Pseudofs.V1.Empty
 
+  rpc :Delete, Pseudofs.V1.MutationPathRequest, Pseudofs.V1.Empty
+
   rpc :Iterdir, Pseudofs.V1.PathRequest, stream(Pseudofs.V1.DirectoryEntry)
 
   rpc :Tree, Pseudofs.V1.TreeRequest, stream(Pseudofs.V1.DirectoryEntry)
