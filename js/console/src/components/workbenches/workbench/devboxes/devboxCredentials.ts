@@ -239,8 +239,7 @@ export function billingBadgeLabel(
         return 'Google · Checking sign-in'
       if (googleAccount?.status === 'signing_in') return 'Google · Signing in'
       if (googleAccount?.status === 'unknown') return 'Google · Not verified'
-      if (googleAccount?.status !== 'signed_in')
-        return 'Personal Google account'
+      if (googleAccount?.status !== 'signed_in') return 'Google account'
       const owner = ownerName ? `${ownerName}'s` : 'your'
       const plan = googleAccount.plan
       if (plan === 'Free') return `On ${owner} free Google plan`

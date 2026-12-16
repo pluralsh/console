@@ -335,7 +335,7 @@ func TestAntigravityACP(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(t.Output(), nil))
 	probe := Probe(ctx, ProbeOptions{Launcher: launcher, Log: log, ScratchDir: t.TempDir()}, []*devboxv1.AgentProbeSpec{{Type: agy}})
 	require.Equal(t, devboxv1.ProbeStatus_PROBE_STATUS_OK, probe[0].GetProbeStatus(), probe[0].GetProbeError())
-	require.Equal(t, "1.5.30", probe[0].GetAdapterVersion())
+	require.Equal(t, "1.5.32", probe[0].GetAdapterVersion())
 	require.True(t, probe[0].GetModelSwitchable())
 	require.Empty(t, probe[0].GetModels())
 	require.Empty(t, probe[0].GetCurrentModel())

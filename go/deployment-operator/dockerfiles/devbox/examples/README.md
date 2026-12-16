@@ -66,7 +66,7 @@ condition if one fails:
 ## Antigravity CLI
 
 Declare `agy` on a standard `devbox-minimal` or `devbox-fat` runner. The daemon
-installs Antigravity CLI 1.5.30 for Linux amd64 or arm64 before cloning
+installs Antigravity CLI 1.5.32 for Linux amd64 or arm64 before cloning
 repositories or running your bootstrap script. It verifies the archive's
 SHA-512 digest before extraction. A failed check blocks the snapshot.
 Instances reuse the CLI and login helper from the golden home.
@@ -148,7 +148,10 @@ potentially use its account or egress rule. Personal model calls bypass the
 workbench budget. You cannot share the instance, take a snapshot or restore
 one into it.
 
-**Personal Google account** uses the [CLI sign-in flow](https://antigravity.google/docs/install/?tab=cli).
+**Google account** uses the [CLI sign-in flow](https://antigravity.google/docs/install/?tab=cli).
+[Google Workspace](https://antigravity.google/docs/workspace/) requires CLI
+1.5.31 or later and an eligible organization with Antigravity access and
+billing enabled. Workspace usage may be billed to your organization.
 Open the devbox chat and select **Sign in with Google**. Select **Continue
 to Google**, sign in, then paste the one-time code into the Console dialog
 and select **Verify code**. If the CLI prompts for a plan, select the plan

@@ -26,6 +26,17 @@ const planNames = new Set([
   'Google AI Pro',
   'Google AI Ultra',
   'Google AI Ultra Lite',
+  'Google Workspace pay-as-you-go',
+  'Google Workspace pay-as-you-go Starter',
+  'Google Workspace pay-as-you-go Standard',
+  'Team Standard',
+  'Team Premium',
+  'Google AI Ultra for Business',
+  'Workspace Business Standard',
+  'Antigravity Business pay-as-you-go',
+  'Google Cloud Gemini Enterprise Standard',
+  'Google Cloud Gemini Enterprise Plus',
+  'Google Cloud Enterprise',
   'Google Cloud Standard',
   'Google Cloud Gemini Enterprise Ultra',
   'Free',
@@ -63,7 +74,7 @@ function verificationFailure(reason: unknown): LoginState {
       return {
         kind: 'error',
         message:
-          'Antigravity found no eligible plan. For a work account, check access with your administrator.',
+          'Antigravity found no eligible plan. For Google Workspace, ask your admin to check Antigravity access and billing.',
         restart: true,
         switchAccount: true,
       }
@@ -542,8 +553,8 @@ function GoogleCodeDialog({
         gap="medium"
       >
         <CaptionP>
-          Sign in with your personal Google account in a new tab. Copy the
-          one-time code Google gives you and paste it here.
+          Sign in with your personal or Google Workspace account in a new tab.
+          Paste the one-time code from Google here.
         </CaptionP>
         <Button
           as="a"

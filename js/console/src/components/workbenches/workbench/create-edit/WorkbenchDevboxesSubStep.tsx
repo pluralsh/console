@@ -145,9 +145,10 @@ export function WorkbenchDevboxesSubStep({
           </Switch>
           <CaptionP $color="text-light">
             Members can use their own Claude or ChatGPT plan. For Antigravity
-            CLI, they can sign in with a personal Google account or use a Gemini
-            API key. These requests go directly to the provider and bypass the
-            Plural AI proxy&apos;s audit logs, budgets and model policy.
+            CLI, they can use a personal or eligible Google Workspace account or
+            a Gemini API key. These requests go directly to the provider and
+            bypass the Plural AI proxy&apos;s audit logs, budgets and model
+            policy.
           </CaptionP>
         </Flex>
       </FormField>

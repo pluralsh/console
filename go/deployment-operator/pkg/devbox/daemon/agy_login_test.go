@@ -178,6 +178,13 @@ func TestAgyPlanPrompt(t *testing.T) {
 	const prompt = "Paste the code: Select a plan for private@example.invalid:\r\n  1. Free\n  2. g1-pro-tier\n  Enter plan number (1-2, or q to cancel): "
 	require.Equal(t, []string{"Free", "Google AI Pro"}, agyPlanPrompt(strings.NewReader(prompt)))
 	require.Equal(t, []string{"Free", "Google AI Plus"}, agyPlanPrompt(strings.NewReader(strings.Replace(prompt, "g1-pro-tier", "g1-plus-tier", 1))))
+	anonymous := strings.Replace(prompt, " for private@example.invalid", "", 1)
+	require.Equal(t, []string{"Free", "Google AI Pro"}, agyPlanPrompt(strings.NewReader(anonymous)))
+	licenses := strings.NewReplacer("1. Free", "1. Team Standard (Project: private-a, Location: global)",
+		"2. g1-pro-tier", "2. Team Premium (Project: private-b, Location: global)").Replace(prompt)
+	require.Equal(t, []string{"Team Standard", "Team Premium"}, agyPlanPrompt(strings.NewReader(licenses)))
+	duplicate := strings.Replace(licenses, "Team Premium", "Team Standard", 1)
+	require.Equal(t, []string{"Team Standard", ""}, agyPlanPrompt(strings.NewReader(duplicate)))
 	for _, label := range []string{"private@example.invalid", "Free"} {
 		require.Equal(t, []string{"Free", ""}, agyPlanPrompt(strings.NewReader(strings.Replace(prompt, "g1-pro-tier", label, 1))))
 	}
@@ -186,10 +193,20 @@ func TestAgyPlanPrompt(t *testing.T) {
 	}
 }
 
+func TestAgyLoginNoPlan(t *testing.T) {
+	// The CLI includes argv[0] in its error. Golden boot installs it as agy.
+	for _, name := range []string{"agy", "antigravity"} {
+		line := "Paste code: Error: no plan found for this account; launch '" + name + "' for other billing options"
+		result := readAgyLoginResult(strings.NewReader(line), make(chan []string, 1))
+		require.Equal(t, agyLoginResult{failure: "no_plan"}, result)
+	}
+}
+
 func TestAgyLoginEligibility(t *testing.T) {
 	for _, line := range []string{
 		"Paste code: Error: Your account is not eligible for this service.",
 		"Error: This account is not eligible for Antigravity.",
+		"Error: Your account is not eligible for Gemini Code Assist at this time.",
 	} {
 		result := readAgyLoginResult(strings.NewReader(line), make(chan []string, 1))
 		require.Equal(t, agyLoginResult{failure: "account_ineligible"}, result)
@@ -201,6 +218,16 @@ func TestAgyLoginConfirmation(t *testing.T) {
 		{"Signed in as private@example.invalid (g1-ultra-tier).", "Google AI Ultra"},
 		{"Signed in as private@example.invalid (g1-plus-tier).", "Google AI Plus"},
 		{"Signed in as private@example.invalid (Google AI Plus).", "Google AI Plus"},
+		{"Signed in as private@example.invalid (ws-paygo-starter-tier).", "Google Workspace pay-as-you-go Starter"},
+		{"Signed in as private@example.invalid (ws-paygo-standard-tier).", "Google Workspace pay-as-you-go Standard"},
+		{"Signed in as private@example.invalid (ws-gemini-teams-standard-tier).", "Team Standard"},
+		{"Signed in as private@example.invalid (ws-gemini-teams-premium-tier).", "Team Premium"},
+		{"Signed in as private@example.invalid (ws-ai-ultra-business-tier).", "Google AI Ultra for Business"},
+		{"Signed in (ws-paygo-standard-tier).", "Google Workspace pay-as-you-go Standard"},
+		{"Signed in (private@example.invalid).", ""},
+		{"Signed in as private@example.invalid (Team Standard (Project: private-a, Location: global)).", "Team Standard"},
+		{"Signed in as private@example.invalid (Workspace Pay-As-You-Go).", "Google Workspace pay-as-you-go"},
+		{"Signed in as private@example.invalid (Unknown (Project: private-a, Location: global)).", ""},
 		{"Signed in as private@example.invalid (Google OAuth).", ""},
 		{"Signed in as private@example.invalid (unknown-tier).", ""},
 		{"Select a plan for private@example.invalid:\n  1. g1-pro-tier\nEnter plan number (1-1, or q to cancel): ", ""},

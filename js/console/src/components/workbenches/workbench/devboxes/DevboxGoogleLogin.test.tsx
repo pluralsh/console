@@ -181,26 +181,38 @@ describe('Google sign-in for personal devboxes', () => {
     expect(screen.queryByText(/Sign in with Google/i)).toBeNull()
   })
 
-  it('waits for the owner to choose a plan on the original connection', async () => {
-    const auth = await start()
-    auth.reply('authorize', consent)
-    fireEvent.change(await screen.findByLabelText('One-time code'), {
-      target: { value: 'test-code' },
-    })
-    fireEvent.click(screen.getByText('Verify code'))
-    auth.reply('select_plan', undefined, ['Free', 'Google AI Plus'])
-    expect(screen.queryByLabelText('One-time code')).toBeNull()
-    expect(auth.send).toHaveBeenCalledTimes(2)
-    fireEvent.click(screen.getByText('Google AI Plus'))
-    expect(auth.send).toHaveBeenLastCalledWith(JSON.stringify({ plan: 2 }))
-    expect((screen.getByText('Send') as HTMLButtonElement).disabled).toBe(true)
-    auth.reply('signed_in')
-    expect((screen.getByText('Send') as HTMLButtonElement).disabled).toBe(false)
-    expect(sockets).toHaveLength(2)
-  })
+  it.each(['Google AI Plus', 'Google Workspace pay-as-you-go Standard'])(
+    'waits for the owner to choose %s on the original connection',
+    async (plan) => {
+      const auth = await start()
+      auth.reply('authorize', consent)
+      fireEvent.change(await screen.findByLabelText('One-time code'), {
+        target: { value: 'test-code' },
+      })
+      fireEvent.click(screen.getByText('Verify code'))
+      auth.reply('select_plan', undefined, ['Free', plan])
+      expect(screen.queryByLabelText('One-time code')).toBeNull()
+      expect(auth.send).toHaveBeenCalledTimes(2)
+      fireEvent.click(screen.getByText(plan))
+      expect(auth.send).toHaveBeenLastCalledWith(JSON.stringify({ plan: 2 }))
+      expect((screen.getByText('Send') as HTMLButtonElement).disabled).toBe(
+        true
+      )
+      auth.reply('signed_in')
+      expect((screen.getByText('Send') as HTMLButtonElement).disabled).toBe(
+        false
+      )
+      expect(sockets).toHaveLength(2)
+    }
+  )
 
   it.each([
-    ['no_plan', /no eligible plan/i, 'Switch account', 'start'],
+    [
+      'no_plan',
+      /no eligible plan.*Workspace.*billing/i,
+      'Switch account',
+      'start',
+    ],
     ['unsupported_plan', /could not identify/i, 'Switch account', 'start'],
     ['verification_timeout', /timed out/i, 'Try again', 'start'],
     ['account_ineligible', /not eligible/i, 'Switch account', 'start'],

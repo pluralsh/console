@@ -103,7 +103,7 @@ describe('billingBadges', () => {
 it('labels Antigravity by the explicit billing selection', () => {
   const agent = DevboxAgentType.Agy
   for (const [billing, label] of [
-    [DevboxBillingMode.Subscription, 'Personal Google account'],
+    [DevboxBillingMode.Subscription, 'Google account'],
     [DevboxBillingMode.ApiKey, 'Gemini API key'],
   ] as const) {
     expect(

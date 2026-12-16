@@ -100,7 +100,7 @@ func (d *Daemon) agyLogin(ctx context.Context, conn *websocket.Conn, spec *harne
 	}
 }
 
-// agy 1.5.30 uses this file in its private home. Other storage layouts
+// agy uses this file in its private home. Other storage layouts
 // fall back to the owner-only badge on the next status check.
 func (d *Daemon) agyLoginFile() os.FileInfo {
 	info, err := os.Lstat(filepath.Join(d.cfg.AgentAuthDir, "agy", ".gemini", "antigravity-cli", "antigravity-oauth-token-unified"))
@@ -283,7 +283,8 @@ func readAgyLoginResult(r io.Reader, menu chan<- []string) agyLoginResult {
 			return result
 		}
 		if !inMenu {
-			inMenu = len(plans) == 0 && strings.Contains(text, "Select a plan for ") && strings.HasSuffix(text, ":")
+			inMenu = len(plans) == 0 && (strings.HasSuffix(text, "Select a plan:") ||
+				(strings.Contains(text, "Select a plan for ") && strings.HasSuffix(text, ":")))
 			continue
 		}
 		if text == "" {
@@ -306,23 +307,35 @@ func (r *agyLoginResult) observe(line string) {
 	// A code prompt can precede the error on the same line. Only expose
 	// known outcomes. An arbitrary failure does not identify a Workspace user.
 	switch {
-	case strings.HasSuffix(line, "Error: no plan found for this account; launch 'antigravity' for other billing options"):
+	case strings.HasSuffix(line, "Error: no plan found for this account; launch 'agy' for other billing options"),
+		strings.HasSuffix(line, "Error: no plan found for this account; launch 'antigravity' for other billing options"):
 		r.failure = "no_plan"
 	case strings.HasSuffix(line, "Error: This account is not eligible for Antigravity."),
-		strings.HasSuffix(line, "Error: Your account is not eligible for this service."):
+		strings.HasSuffix(line, "Error: Your account is not eligible for this service."),
+		strings.HasSuffix(line, "Error: Your account is not eligible for Gemini Code Assist at this time."):
 		r.failure = "account_ineligible"
 	}
-	if _, tail, ok := strings.Cut(line, "Signed in as "); ok {
-		if account, ok := strings.CutSuffix(tail, ")."); ok {
-			if i := strings.LastIndex(account, " ("); i >= 0 {
-				r.plan = agyPlanName(account[i+2:])
-			}
+	// The CLI omits the account when Google returns no email.
+	confirmation, ok := strings.CutSuffix(line, ").")
+	if !ok {
+		return
+	}
+	if _, label, ok := strings.Cut(confirmation, "Signed in ("); ok {
+		r.plan = agyPlanName(label)
+	} else if _, tail, ok := strings.Cut(confirmation, "Signed in as "); ok {
+		if _, label, ok := strings.Cut(tail, " ("); ok {
+			r.plan = agyPlanName(label)
 		}
 	}
 }
 
 // Keep account names, project IDs and unrecognized CLI output off the wire.
 func agyPlanName(label string) string {
+	// Business licenses may append a private project and location. Two
+	// licenses with the same public name remain ambiguous in the menu.
+	if name, _, ok := strings.Cut(label, " (Project: "); ok && strings.HasSuffix(label, ")") {
+		label = name
+	}
 	switch label {
 	case "g1-plus-tier", "Google AI Plus":
 		return "Google AI Plus"
@@ -332,6 +345,28 @@ func agyPlanName(label string) string {
 		return "Google AI Ultra"
 	case "g1-ultra-lite-tier":
 		return "Google AI Ultra Lite"
+	case "Workspace Pay-As-You-Go", "Workspace pay-as-you-go", "Google Workspace Pay-As-You-Go":
+		return "Google Workspace pay-as-you-go"
+	case "ws-paygo-starter-tier":
+		return "Google Workspace pay-as-you-go Starter"
+	case "ws-paygo-standard-tier":
+		return "Google Workspace pay-as-you-go Standard"
+	case "ws-gemini-teams-standard-tier", "Team Standard":
+		return "Team Standard"
+	case "ws-gemini-teams-premium-tier", "Team Premium":
+		return "Team Premium"
+	case "ws-ai-ultra-business-tier", "Google AI Ultra for Business":
+		return "Google AI Ultra for Business"
+	case "ge-workspace-business-standard-tier":
+		return "Workspace Business Standard"
+	case "agy-business-paygo-tier":
+		return "Antigravity Business pay-as-you-go"
+	case "gcp-ge-standard-tier":
+		return "Google Cloud Gemini Enterprise Standard"
+	case "gcp-ge-plus-tier":
+		return "Google Cloud Gemini Enterprise Plus"
+	case "gcp-enterprise-tier":
+		return "Google Cloud Enterprise"
 	case "gcp-standard-tier":
 		return "Google Cloud Standard"
 	case "gcp-ge-ultra-tier":

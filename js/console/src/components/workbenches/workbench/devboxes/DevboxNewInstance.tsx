@@ -332,7 +332,7 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
               />
               <ListBoxItem
                 key="subscription"
-                label="Personal Google account"
+                label="Google account"
               />
               <ListBoxItem
                 key="api_key"
@@ -341,13 +341,14 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
             </Select>
             {agyMode !== 'proxy' && (
               <CaptionP $color="text-light">
-                Only you can use this instance. Snapshots are disabled. Personal
-                usage bypasses the workbench budget.
+                Only you can use this instance. Snapshots are disabled. Usage
+                bypasses the workbench budget.
                 {agyMode === 'subscription' ? (
                   <>
                     {' '}
-                    After launch, sign in with Google and paste the one-time
-                    code into the devbox sign-in dialog.
+                    After launch, sign in with a personal or eligible Google
+                    Workspace account. Workspace usage may be billed to your
+                    organization.
                   </>
                 ) : (
                   !hasKey && (
