@@ -793,7 +793,8 @@ const PaneSC = styled.div(({ theme }) => ({
   gap: theme.spacing.medium,
   height: '100%',
   minHeight: 0,
-  [`& > :first-child:not(${ScrollSC})`]: { marginTop: theme.spacing.large },
+  // as far from the header as the gap below it
+  [`& > :first-child:not(${ScrollSC})`]: { marginTop: theme.spacing.medium },
 }))
 
 // takes the composer's place while the instance is suspended: resuming is the
@@ -885,6 +886,8 @@ const ContentSC = styled.div(({ theme }) => ({
   gap: theme.spacing.medium,
   paddingTop: theme.spacing.large,
   paddingBottom: theme.spacing.medium,
+  // the pane's gap already spaces it from a row above
+  [`${ScrollSC}:not(:first-child) &`]: { paddingTop: 0 },
 }))
 
 // A thread with nothing in it yet opens with its queued prompts: the box holds
