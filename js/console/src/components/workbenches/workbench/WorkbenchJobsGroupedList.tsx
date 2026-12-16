@@ -3,7 +3,7 @@ import {
   CheckOutlineIcon,
   ClockIcon,
   FailedFilledIcon,
-  PauseIcon,
+  PauseOutlineIcon,
   SpinnerAlt,
 } from '@pluralsh/design-system'
 import { WORKBENCH_JOB_FALLBACK_POLL_INTERVAL } from './job/usePollWhileRunning'
@@ -82,7 +82,7 @@ const JOB_STATUS_ICONS: Record<
 > = {
   [WorkbenchJobStatus.Running]: ({ size }) => <SpinnerAlt size={size} />,
   [WorkbenchJobStatus.Pending]: (props) => <ClockIcon {...props} />,
-  [WorkbenchJobStatus.Paused]: (props) => <PauseIcon {...props} />,
+  [WorkbenchJobStatus.Paused]: (props) => <PauseOutlineIcon {...props} />,
   [WorkbenchJobStatus.Failed]: (props) => <FailedFilledIcon {...props} />,
   [WorkbenchJobStatus.Successful]: (props) => <CheckOutlineIcon {...props} />,
   [WorkbenchJobStatus.Cancelled]: (props) => <CancelledFilledIcon {...props} />,
