@@ -1,4 +1,4 @@
-import { ComponentProps, ReactNode } from 'react'
+import { ComponentProps, ReactNode, useRef } from 'react'
 import styled from 'styled-components'
 
 export type AnsweredQuestion = {
@@ -50,9 +50,10 @@ export function AnsweredQuestions({
 const ListSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
-  padding: `0 ${theme.spacing.medium}px`,
   borderRadius: theme.borderRadiuses.large,
   border: theme.borders.default,
+  backgroundColor: theme.colors['fill-one'],
+  overflow: 'hidden',
 }))
 
 const RowSC = styled.div(({ theme }) => ({
@@ -60,17 +61,19 @@ const RowSC = styled.div(({ theme }) => ({
   flexDirection: 'column',
   gap: theme.spacing.xxsmall,
   minWidth: 0,
-  padding: `${theme.spacing.small}px 0`,
+  padding: `${theme.spacing.small} ${theme.spacing.medium}`,
   '& + &': { borderTop: theme.borders.default },
 }))
 
+// the question is a quiet label over its answer, one step down the type scale
 const QuestionSC = styled.div(({ theme }) => ({
-  ...theme.partials.text.body2,
+  ...theme.partials.text.caption,
   color: theme.colors['text-xlight'],
+  overflowWrap: 'anywhere',
 }))
 
 const AnswerSC = styled.div(({ theme }) => ({
-  ...theme.partials.text.body1,
+  ...theme.partials.text.body2,
   color: theme.colors.text,
   overflowWrap: 'anywhere',
 }))
@@ -82,30 +85,46 @@ const PlaceholderSC = styled.div(({ theme }) => ({
 }))
 
 const NotesSC = styled.div(({ theme }) => ({
-  ...theme.partials.text.body2,
+  ...theme.partials.text.caption,
   color: theme.colors['text-light'],
   overflowWrap: 'anywhere',
 }))
 
 export type Choice = { value: string; label: string }
 
-const letter = (i: number) =>
-  i < 26 ? String.fromCharCode(65 + i) : `${i + 1}`
+// a, b, c, ...; past z the rows are numbered
+export const choiceLetter = (i: number) =>
+  i < 26 ? String.fromCharCode(97 + i) : `${i + 1}`
 
-// a question's options, each a lettered row picked with a click: one at a time (single), or toggled (multi)
+// the free text answer offered as the list's last lettered option
+export type OtherChoice = {
+  value: string
+  on: boolean
+  placeholder?: string
+  // picking the row (a click, or focusing its input)
+  onPick: (on: boolean) => void
+  onChange: (value: string) => void
+}
+
+// a question's options, each a lettered row picked with a click: one at a time (single), or toggled (multi). The
+// rows carry no border of their own; the picked one gets a tinted fill
 export function ChoiceList({
   label,
   choices,
   picked,
   multi,
   onPick,
+  other,
 }: {
   label: string
   choices: Choice[]
   picked: string[]
   multi: boolean
   onPick: (value: string, on: boolean) => void
+  other?: OtherChoice
 }) {
+  const otherInput = useRef<HTMLInputElement>(null)
+  const role = multi ? 'checkbox' : 'radio'
   return (
     <ChoicesSC
       role={multi ? 'group' : 'radiogroup'}
@@ -117,7 +136,7 @@ export function ChoiceList({
           <ChoiceSC
             key={c.value}
             type="button"
-            role={multi ? 'checkbox' : 'radio'}
+            role={role}
             aria-checked={on}
             $on={on}
             onClick={() => onPick(c.value, multi ? !on : true)}
@@ -125,14 +144,41 @@ export function ChoiceList({
             <LetterSC
               aria-hidden
               $on={on}
-              $multi={multi}
             >
-              {letter(i)}
+              {choiceLetter(i)}
             </LetterSC>
             <span>{c.label}</span>
           </ChoiceSC>
         )
       })}
+      {other && (
+        <ChoiceSC
+          as="div"
+          $on={other.on}
+          data-choice="other"
+          onClick={() => {
+            if (!other.on || multi) other.onPick(multi ? !other.on : true)
+            otherInput.current?.focus()
+          }}
+        >
+          <LetterSC
+            aria-hidden
+            $on={other.on}
+          >
+            {choiceLetter(choices.length)}
+          </LetterSC>
+          <OtherInputSC
+            ref={otherInput}
+            type="text"
+            aria-label="Other"
+            placeholder={other.placeholder ?? 'Other…'}
+            value={other.value}
+            onClick={(e) => e.stopPropagation()}
+            onFocus={() => !other.on && other.onPick(true)}
+            onChange={(e) => other.onChange(e.currentTarget.value)}
+          />
+        </ChoiceSC>
+      )}
     </ChoicesSC>
   )
 }
@@ -140,7 +186,7 @@ export function ChoiceList({
 const ChoicesSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
-  gap: theme.spacing.xxsmall,
+  gap: theme.spacing.xxxsmall,
 }))
 
 const ChoiceSC = styled.button<{ $on: boolean }>(({ theme, $on }) => ({
@@ -148,13 +194,13 @@ const ChoiceSC = styled.button<{ $on: boolean }>(({ theme, $on }) => ({
   display: 'flex',
   alignItems: 'center',
   gap: theme.spacing.small,
+  boxSizing: 'border-box',
   width: '100%',
+  minHeight: 36,
   textAlign: 'left',
-  padding: `${theme.spacing.xsmall}px ${theme.spacing.small}px`,
+  padding: `${theme.spacing.xsmall} ${theme.spacing.small}`,
+  border: 'none',
   borderRadius: theme.borderRadiuses.medium,
-  border: `1px solid ${
-    $on ? theme.colors['border-outline-focused'] : theme.colors.border
-  }`,
   backgroundColor: $on ? theme.colors['fill-one-selected'] : 'transparent',
   color: $on ? theme.colors.text : theme.colors['text-light'],
   cursor: 'pointer',
@@ -166,28 +212,37 @@ const ChoiceSC = styled.button<{ $on: boolean }>(({ theme, $on }) => ({
     color: theme.colors.text,
   },
   '&:focus-visible': {
-    outline: 'none',
-    border: `1px solid ${theme.colors['border-outline-focused']}`,
+    outline: `1px solid ${theme.colors['border-outline-focused']}`,
+    outlineOffset: -1,
   },
 }))
 
-const LetterSC = styled.span<{ $on: boolean; $multi: boolean }>(
-  ({ theme, $on, $multi }) => ({
-    ...theme.partials.text.caption,
-    flexShrink: 0,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 20,
-    height: 20,
-    // a multi-select's letters are square, like checkboxes; a single choice's round, like radios
-    borderRadius: $multi ? theme.borderRadiuses.medium : '50%',
-    border: `1px solid ${
-      $on ? theme.colors['action-primary'] : theme.colors.border
-    }`,
-    backgroundColor: $on ? theme.colors['action-primary'] : 'transparent',
-    color: $on
-      ? theme.colors['text-always-white']
-      : theme.colors['text-xlight'],
-  })
-)
+// the letter sits in a small square box, filled once its row is picked
+const LetterSC = styled.span<{ $on: boolean }>(({ theme, $on }) => ({
+  ...theme.partials.text.caption,
+  flexShrink: 0,
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  width: 20,
+  height: 20,
+  borderRadius: theme.borderRadiuses.medium,
+  border: `1px solid ${
+    $on ? theme.colors['action-primary'] : theme.colors['border-fill-two']
+  }`,
+  backgroundColor: $on ? theme.colors['action-primary'] : 'transparent',
+  color: $on ? theme.colors['text-always-white'] : theme.colors['text-light'],
+  lineHeight: 1,
+}))
+
+const OtherInputSC = styled.input(({ theme }) => ({
+  ...theme.partials.text.body2,
+  flex: 1,
+  minWidth: 0,
+  padding: 0,
+  border: 'none',
+  outline: 'none',
+  background: 'transparent',
+  color: theme.colors.text,
+  '&::placeholder': { color: theme.colors['text-xlight'] },
+}))

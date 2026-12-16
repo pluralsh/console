@@ -86,7 +86,8 @@ export function DevboxInteractionCard({
   ) {
     const outcome = elicitationOutcome(
       interaction.requestedSchema,
-      interaction.response
+      interaction.response,
+      interaction.message
     )
     if (outcome.kind === 'answered' && outcome.answers.length) {
       const policy = interaction.answeredByPolicy?.startsWith('autonomy:')
@@ -96,9 +97,10 @@ export function DevboxInteractionCard({
         <AnsweredQuestions
           data-interaction={interaction.kind}
           data-answers
-          questions={outcome.answers.map(({ question, answers }) => ({
+          questions={outcome.answers.map(({ question, answers, notes }) => ({
             question,
             answers: answers.map((label) => ({ label })),
+            notes,
           }))}
           footer={
             policy && (
@@ -142,9 +144,13 @@ export function DevboxInteractionCard({
           </Chip>
         )}
       </Flex>
-      {interaction.message && !mcpApproval && (
-        <CaptionP $color="text-light">{interaction.message}</CaptionP>
-      )}
+      {interaction.message &&
+        !mcpApproval &&
+        (interaction.kind === DevboxInteractionKind.FormElicitation ? (
+          <QuestionLabelSC>{interaction.message}</QuestionLabelSC>
+        ) : (
+          <CaptionP $color="text-light">{interaction.message}</CaptionP>
+        ))}
       {mcpApproval && (
         <DevboxMcpApproval
           approvalId={mcpApproval}
@@ -320,6 +326,8 @@ export type ElicitationAnswer = {
   question: string
   // the chosen options' labels, or what was typed
   answers: string[]
+  // free text added to a single choice's pick
+  notes?: string
 }
 
 export type ElicitationOutcome =
@@ -348,7 +356,9 @@ const answerLabel = (value: unknown, choices?: Choice[]): string => {
 
 export function elicitationOutcome(
   rawSchema: unknown,
-  response: unknown
+  response: unknown,
+  // the form's message: a lone question's text when its field carries only a short header
+  message?: Nullable<string>
 ): ElicitationOutcome {
   const res = (
     response && typeof response === 'object' ? response : {}
@@ -361,17 +371,29 @@ export function elicitationOutcome(
   const content = responseContent(res.content)
   const { fields } = parseElicitationSchema(rawSchema)
   const known = new Set(fields.map(([key]) => key))
+  const customOf = customFields(fields)
+  const lone = fields.length - customOf.size === 1
   const answers: ElicitationAnswer[] = []
   for (const [key, prop] of fields) {
+    if (customOf.has(key)) continue
     const value = content[key]
-    if (value === undefined || value === null || value === '') continue
+    const customKey = customFieldKey(key, fields)
+    const custom = customKey ? `${content[customKey] ?? ''}`.trim() : ''
+    const empty = value === undefined || value === null || value === ''
     const choices = multiChoices(prop) ?? singleChoices(prop)
+    const picked = empty
+      ? []
+      : (Array.isArray(value) ? value : [value]).map((v) =>
+          answerLabel(v, choices)
+        )
+    if (!picked.length && !custom) continue
+    // typed text joins a multi-select's picks, answers a single choice left unpicked, and is a note on one picked
+    const note = !!custom && picked.length > 0 && !multiChoices(prop)
     answers.push({
       key,
-      question: prop.title || prop.description || key,
-      answers: (Array.isArray(value) ? value : [value]).map((v) =>
-        answerLabel(v, choices)
-      ),
+      question: prop.description || (lone && message) || prop.title || key,
+      answers: note || !custom ? picked : [...picked, custom],
+      ...(note ? { notes: custom } : {}),
     })
   }
   // anything answered outside the schema (eg a free text note) is still shown
@@ -543,6 +565,37 @@ export function parseElicitationSchema(raw: unknown): {
   }
 }
 
+// The free text "Other" field paired with a choice: claude-agent-acp sends each AskUserQuestion question as
+// `question_<n>`, followed by an optional `question_<n>_custom` string the user can type their own answer in
+const CUSTOM_SUFFIX = '_custom'
+
+export function customFieldKey(
+  key: string,
+  fields: [string, SchemaProperty][]
+): string | undefined {
+  const custom = `${key}${CUSTOM_SUFFIX}`
+  const prop = fields.find(([k]) => k === custom)?.[1]
+  return prop &&
+    prop.type === 'string' &&
+    !multiChoices(prop) &&
+    !singleChoices(prop)
+    ? custom
+    : undefined
+}
+
+// the custom fields of the form's choices, mapped to the choice each belongs to
+export function customFields(
+  fields: [string, SchemaProperty][]
+): Map<string, string> {
+  const custom = new Map<string, string>()
+  for (const [key, prop] of fields) {
+    if (!(multiChoices(prop) ?? singleChoices(prop))) continue
+    const k = customFieldKey(key, fields)
+    if (k) custom.set(k, key)
+  }
+  return custom
+}
+
 export function validateElicitation(
   raw: unknown,
   values: FormValues
@@ -551,10 +604,12 @@ export function validateElicitation(
   const errors: Record<string, string> = {}
   for (const [key, prop] of fields) {
     const value = values[key]
+    const customKey = customFieldKey(key, fields)
     const empty =
       value === undefined ||
       value === '' ||
       (Array.isArray(value) && value.length === 0)
+    if (empty && customKey && `${values[customKey] ?? ''}`.trim()) continue
     if (empty) {
       if (required.has(key) && prop.type !== 'boolean')
         errors[key] = prop.type === 'array' ? 'Pick at least one' : 'Required'
@@ -631,6 +686,9 @@ function ElicitationForm({
   const { fields, required } = parseElicitationSchema(schema)
   const [values, setValues] = useState<FormValues>(() => initialValues(schema))
   const [touched, setTouched] = useState(false)
+  // the choices whose "Other" row is picked, typed in or not
+  const [otherOn, setOtherOn] = useState<Record<string, boolean>>({})
+  const customOf = customFields(fields)
   const errors = validateElicitation(schema, values)
   const invalid = Object.keys(errors).length > 0
 
@@ -657,14 +715,30 @@ function ElicitationForm({
           const err = touched ? errors[key] : undefined
           const multi = multiChoices(prop)
           const choices = multi ?? singleChoices(prop)
+          // a choice's free text companion (`<key>_custom`) is shown as its last option instead
+          if (customOf.has(key)) return null
           if (choices) {
+            const customKey = customFieldKey(key, fields)
             const current = values[key]
             const picked = Array.isArray(current)
               ? current
               : typeof current === 'string' && current
                 ? [current]
                 : []
-            const pick = (v: string, on: boolean) =>
+            const custom = customKey ? `${values[customKey] ?? ''}` : ''
+            const otherPicked = !!otherOn[key] || !!custom
+            const setOther = (on: boolean, text = custom) => {
+              if (!customKey) return
+              setOtherOn((s) => ({ ...s, [key]: on }))
+              setValues((s) => ({
+                ...s,
+                // a single choice is answered by one thing: an option, or what was typed
+                ...(on && !multi ? { [key]: '' } : {}),
+                [customKey]: on ? text : '',
+              }))
+            }
+            const pick = (v: string, on: boolean) => {
+              if (!multi && customKey) setOther(false)
               set(
                 !multi
                   ? v
@@ -674,33 +748,41 @@ function ElicitationForm({
                         .filter((c) => c === v || picked.includes(c))
                     : picked.filter((c) => c !== v)
               )
+            }
+            const header = prop.title && prop.title !== key ? prop.title : null
+            const question =
+              prop.description && prop.description !== header
+                ? prop.description
+                : null
             return (
               <Flex
                 key={key}
                 direction="column"
                 gap="xsmall"
               >
-                <QuestionLabelSC>
-                  {label}
-                  {multi && (
-                    <CaptionP
-                      as="span"
-                      $color="text-xlight"
-                    >
-                      {' '}
-                      (pick any)
-                    </CaptionP>
-                  )}
-                </QuestionLabelSC>
-                {prop.description && prop.description !== label && (
-                  <CaptionP $color="text-xlight">{prop.description}</CaptionP>
+                {(header || multi) && (
+                  <QuestionHeaderSC>
+                    {[header, multi && 'pick any'].filter(Boolean).join(' · ')}
+                  </QuestionHeaderSC>
                 )}
+                {question && <QuestionLabelSC>{question}</QuestionLabelSC>}
                 <ChoiceList
-                  label={label}
+                  label={question ?? header ?? key}
                   choices={choices}
                   picked={picked}
                   multi={!!multi}
                   onPick={pick}
+                  other={
+                    customKey
+                      ? {
+                          value: custom,
+                          on: otherPicked,
+                          placeholder: 'Other…',
+                          onPick: (on) => setOther(on),
+                          onChange: (text) => setOther(true, text),
+                        }
+                      : undefined
+                  }
                 />
                 {err && <CaptionP $color="text-danger">{err}</CaptionP>}
               </Flex>
@@ -852,9 +934,14 @@ const InteractionSC = styled.div<{ $pending: boolean }>(
 
 const PreviewSC = styled.div({ minWidth: 0 })
 
+const QuestionHeaderSC = styled.div(({ theme }) => ({
+  ...theme.partials.text.caption,
+  color: theme.colors['text-xlight'],
+}))
+
 const QuestionLabelSC = styled.div(({ theme }) => ({
   ...theme.partials.text.body2,
-  color: theme.colors['text-light'],
+  color: theme.colors.text,
 }))
 
 const UrlSC = styled.code(({ theme }) => ({
