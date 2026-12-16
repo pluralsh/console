@@ -21,7 +21,12 @@ export function BackChip({
       icon={<ReturnIcon size={12} />}
       onClick={onClick}
       aria-label={onClick && `Back to ${label}`}
-      css={{ minWidth: 0 }}
+      // the label gives way, not what's beside the chip
+      css={{
+        minWidth: 0,
+        '.icon': { flexShrink: 0 },
+        '.children': { minWidth: 0 },
+      }}
     >
       <Flex
         align="center"
