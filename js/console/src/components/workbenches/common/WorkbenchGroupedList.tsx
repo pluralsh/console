@@ -433,10 +433,10 @@ export const GroupRowDateSC = styled.span(({ theme }) => ({
   pointerEvents: 'none',
 }))
 
-// the row's main text, as muted as the jobs' prompts
+// plain text that looks like the jobs' prompts, which are rendered as markdown
 export const GroupRowTextSC = styled(GroupRowTitleSC)(({ theme }) => ({
-  ...theme.partials.text.caption,
-  color: theme.colors['text-light'],
+  ...theme.partials.text.body2LooseLineHeight,
+  color: theme.colors['text-long-form'],
 }))
 
 // fixed width, so every row's text ends at the same point whatever its chips

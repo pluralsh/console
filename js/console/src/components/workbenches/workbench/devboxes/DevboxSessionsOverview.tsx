@@ -474,10 +474,10 @@ const RowMenuSC = styled(GroupRowRaisedSC)({
 
 // as a job card's prompt
 const CardTitleSC = styled.span(({ theme }) => ({
-  ...theme.partials.text.body2,
+  ...theme.partials.text.body2LooseLineHeight,
   display: '-webkit-box',
   WebkitBoxOrient: 'vertical',
   WebkitLineClamp: 2,
   overflow: 'hidden',
-  color: theme.colors['text-light'],
+  color: theme.colors['text-long-form'],
 }))
