@@ -88,12 +88,18 @@ const JOB_STATUS_ICONS: Record<
   [WorkbenchJobStatus.Cancelled]: (props) => <CancelledFilledIcon {...props} />,
 }
 
-export function JobStatusIcon({ status }: { status: WorkbenchJobStatus }) {
+export function JobStatusIcon({
+  status,
+  size = 14,
+}: {
+  status: WorkbenchJobStatus
+  size?: number
+}) {
   const Icon = JOB_STATUS_ICONS[status]
 
   return (
     <Icon
-      size={14}
+      size={size}
       color={JOB_STATUS_COLORS[status]}
     />
   )

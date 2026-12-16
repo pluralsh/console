@@ -5,6 +5,8 @@ import {
   DevboxInstanceTinyFragment,
   WorkbenchJobStatus,
 } from 'generated/graphql'
+import { AgentTodoIcon } from 'components/ai/common/AgentTodosTimeline'
+import { ComponentProps } from 'react'
 import styled from 'styled-components'
 import { JOB_STATUS_COLORS, JobStatusIcon } from '../WorkbenchJobsGroupedList'
 import { RESUMING_REASON } from './devboxIdle'
@@ -63,7 +65,8 @@ export const CONDITION_LABEL: Record<DevboxInstanceCondition, string> = {
   failed: 'Failed',
 }
 
-// shown with the jobs' status icons, so a status looks the same on both
+// the jobs' status for each, which colors its group, and gives the icon of those
+// the agent to-dos have none for
 const JOB_STATUS: Record<
   Exclude<DevboxInstanceCondition, 'needsYou'>,
   WorkbenchJobStatus
@@ -78,6 +81,17 @@ const JOB_STATUS: Record<
   failed: WorkbenchJobStatus.Failed,
 }
 
+// the agent to-dos' icons: not begun yet, underway and done
+const TODO_STATE: Partial<
+  Record<DevboxInstanceCondition, ComponentProps<typeof AgentTodoIcon>['state']>
+> = {
+  starting: 'notStarted',
+  resuming: 'notStarted',
+  running: 'current',
+  snapshotting: 'current',
+  completed: 'done',
+}
+
 export const conditionColor = (condition: DevboxInstanceCondition) =>
   condition === 'needsYou'
     ? 'icon-warning'
@@ -85,18 +99,33 @@ export const conditionColor = (condition: DevboxInstanceCondition) =>
 
 export function ConditionIcon({
   condition,
+  size = 14,
 }: {
   condition: DevboxInstanceCondition
+  size?: number
 }) {
   // as a job's action awaiting approval
   if (condition === 'needsYou')
     return (
       <WarningIcon
-        size={14}
+        size={size}
         color="icon-warning"
       />
     )
-  return <JobStatusIcon status={JOB_STATUS[condition]} />
+  const todoState = TODO_STATE[condition]
+  if (todoState)
+    return (
+      <AgentTodoIcon
+        state={todoState}
+        size={size}
+      />
+    )
+  return (
+    <JobStatusIcon
+      status={JOB_STATUS[condition]}
+      size={size}
+    />
+  )
 }
 
 export function DevboxInstanceStatusIcon({

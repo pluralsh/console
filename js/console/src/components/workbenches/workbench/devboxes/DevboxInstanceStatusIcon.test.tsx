@@ -5,6 +5,7 @@ import {
   DevboxInstanceStatus,
   WorkbenchJobStatus,
 } from 'generated/graphql'
+import { AgentTodoIcon } from 'components/ai/common/AgentTodosTimeline'
 import { ReactElement } from 'react'
 import { ThemeProvider } from 'styled-components'
 import { describe, expect, it } from 'vitest'
@@ -64,28 +65,41 @@ describe('DevboxInstanceStatusIcon', () => {
       </ThemeProvider>
     )
 
-  it('uses the icon a job with that status has', () => {
+  it("uses the agent to-dos' icons, and the jobs' where they have none", () => {
     const html = (ui: ReactElement) =>
       render(
         <ThemeProvider theme={styledThemeDark}>{ui}</ThemeProvider>
       ).container.querySelector('svg')?.outerHTML
+    const todo = (state: 'done' | 'current' | 'notStarted') => (
+      <AgentTodoIcon
+        state={state}
+        size={14}
+      />
+    )
 
-    for (const [status, jobStatus] of [
-      [DevboxInstanceStatus.Provisioning, WorkbenchJobStatus.Pending],
-      [DevboxInstanceStatus.Suspended, WorkbenchJobStatus.Paused],
-      [DevboxInstanceStatus.Completed, WorkbenchJobStatus.Successful],
-      [DevboxInstanceStatus.Cancelled, WorkbenchJobStatus.Cancelled],
-      [DevboxInstanceStatus.Failed, WorkbenchJobStatus.Failed],
-    ]) {
-      const icon = html(
-        <DevboxInstanceStatusIcon
-          instance={instance(status as DevboxInstanceStatus)}
-        />
+    const expected: [DevboxInstanceStatus, ReactElement][] = [
+      [DevboxInstanceStatus.Provisioning, todo('notStarted')],
+      [DevboxInstanceStatus.Running, todo('current')],
+      [DevboxInstanceStatus.Completed, todo('done')],
+      [
+        DevboxInstanceStatus.Suspended,
+        <JobStatusIcon status={WorkbenchJobStatus.Paused} />,
+      ],
+      [
+        DevboxInstanceStatus.Cancelled,
+        <JobStatusIcon status={WorkbenchJobStatus.Cancelled} />,
+      ],
+      [
+        DevboxInstanceStatus.Failed,
+        <JobStatusIcon status={WorkbenchJobStatus.Failed} />,
+      ],
+    ]
+    for (const [status, icon] of expected) {
+      const shown = html(
+        <DevboxInstanceStatusIcon instance={instance(status)} />
       )
-      expect(icon).toBeTruthy()
-      expect(icon).toBe(
-        html(<JobStatusIcon status={jobStatus as WorkbenchJobStatus} />)
-      )
+      expect(shown).toBeTruthy()
+      expect(shown).toBe(html(icon))
     }
   })
 

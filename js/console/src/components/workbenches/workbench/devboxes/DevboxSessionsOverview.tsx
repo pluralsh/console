@@ -7,7 +7,6 @@ import {
   WarningIcon,
   BotIcon,
 } from '@pluralsh/design-system'
-import { RunStatusIcon } from 'components/ai/agent-runs/AgentRunInfoDisplays'
 import { StretchedFlex } from 'components/utils/StretchedFlex'
 import { TRUNCATE } from 'components/utils/truncate'
 import { CaptionP } from 'components/utils/typography/Text'
@@ -41,11 +40,9 @@ import {
 import { WorkbenchQueuedPromptChip } from 'components/workbenches/common/WorkbenchQueuedPromptChip'
 import { WorkbenchMonitoringContent } from 'components/workbenches/common/WorkbenchMonitoringContent'
 import {
-  AgentRunStatus,
   DevboxInstanceFragment,
   DevboxPullRequestFragment,
   DevboxThreadStage,
-  WorkbenchJobStatus,
 } from 'generated/graphql'
 import { MouseEvent, ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -67,7 +64,11 @@ import {
   JobCardSC,
   JobCardUsageRowSC,
 } from '../WorkbenchJobCard'
-import { JOB_STATUS_COLORS, JobStatusIcon } from '../WorkbenchJobsGroupedList'
+import {
+  conditionColor,
+  ConditionIcon,
+  DevboxInstanceCondition,
+} from './DevboxInstanceStatusIcon'
 import { DevboxAgentIcon } from './DevboxChips'
 import { isInstanceTerminal } from './devboxIdle'
 import { SessionMenu, useSessionActions } from './DevboxSessionActions'
@@ -104,22 +105,19 @@ const GROUPS: Record<
     color: 'icon-warning',
   },
   [DevboxThreadStage.Running]: {
-    icon: <JobStatusIcon status={WorkbenchJobStatus.Running} />,
-    color: JOB_STATUS_COLORS[WorkbenchJobStatus.Running],
+    icon: <ConditionIcon condition="running" />,
+    color: conditionColor('running'),
   },
   [DevboxThreadStage.Completed]: {
-    icon: <JobStatusIcon status={WorkbenchJobStatus.Successful} />,
-    color: JOB_STATUS_COLORS[WorkbenchJobStatus.Successful],
+    icon: <ConditionIcon condition="completed" />,
+    color: conditionColor('completed'),
   },
 }
 
-const RUN_STATUS: Record<
-  DevboxThreadStage,
-  AgentRunStatus | WorkbenchJobStatus
-> = {
-  [DevboxThreadStage.NeedsReview]: AgentRunStatus.PendingApproval,
-  [DevboxThreadStage.Running]: WorkbenchJobStatus.Running,
-  [DevboxThreadStage.Completed]: WorkbenchJobStatus.Successful,
+const STAGE_CONDITION: Record<DevboxThreadStage, DevboxInstanceCondition> = {
+  [DevboxThreadStage.NeedsReview]: 'needsYou',
+  [DevboxThreadStage.Running]: 'running',
+  [DevboxThreadStage.Completed]: 'completed',
 }
 
 // opens a session in Details; back returns to the list or board
@@ -184,9 +182,9 @@ export function DevboxSessionsOverview({
       onClick: onLinkClick,
       status: rowStatus(thread, stateOf(thread), instance.status),
       prs,
-      runStatus: ended
-        ? WorkbenchJobStatus.Cancelled
-        : thread.stage && RUN_STATUS[thread.stage],
+      condition: ended
+        ? 'stopped'
+        : thread.stage && STAGE_CONDITION[thread.stage],
       menu: (
         <SessionMenu
           prs={prs}
@@ -202,8 +200,8 @@ export function DevboxSessionsOverview({
         {
           key: ENDED,
           label: 'Ended',
-          icon: <JobStatusIcon status={WorkbenchJobStatus.Cancelled} />,
-          color: JOB_STATUS_COLORS[WorkbenchJobStatus.Cancelled],
+          icon: <ConditionIcon condition="stopped" />,
+          color: conditionColor('stopped'),
           count: sessions.length,
           threads: sessions,
         },
@@ -296,8 +294,8 @@ type SessionProps = {
   to: string
   onClick: (e: MouseEvent) => void
   status: ReturnType<typeof rowStatus>
-  // the same status, as a job's, for the card's icon
-  runStatus: Nullable<AgentRunStatus | WorkbenchJobStatus>
+  // the same status as its group's, for the card's icon
+  condition: Nullable<DevboxInstanceCondition>
   prs: DevboxPullRequestFragment[]
   menu: ReactNode
 }
@@ -333,7 +331,7 @@ function SessionCard({
   thread,
   to,
   onClick,
-  runStatus,
+  condition,
   status,
   prs,
   menu,
@@ -359,10 +357,12 @@ function SessionCard({
           <CaptionP $color="text-xlight">
             {fromNow(thread.lastActivityAt)}
           </CaptionP>
-          <RunStatusIcon
-            fullColor
-            status={runStatus}
-          />
+          {condition && (
+            <ConditionIcon
+              condition={condition}
+              size={16}
+            />
+          )}
         </StretchedFlex>
       </StretchedFlex>
       <CardTitleSC>{threadTitle(thread)}</CardTitleSC>
