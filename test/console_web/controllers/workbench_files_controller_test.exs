@@ -101,6 +101,22 @@ defmodule ConsoleWeb.WorkbenchFilesControllerTest do
       assert response(denied, 403) =~ "own workbench"
     end
 
+    test "a devbox can't delete the workbench root", %{conn: conn} do
+      user = insert(:user)
+      workbench = insert(:workbench, write_bindings: [%{user_id: user.id}])
+      inst = insert(:devbox_instance, user: user, workbench: workbench)
+      {:ok, token, _} = Credentials.console_token(inst)
+      reject(PseudoFS, :stat, 2)
+      reject(PseudoFS, :delete, 2)
+
+      conn = put_req_header(conn, "authorization", "Bearer #{token}")
+
+      for path <- ["/workbench", "/workbench/", "/workbench/notes/.."] do
+        resp = delete(conn, "/ext/v1/workbenches/#{workbench.id}/files", %{"path" => path})
+        assert response(resp, 400) =~ "cannot delete the root"
+      end
+    end
+
     test "a read-only binding cannot write", %{conn: conn} do
       user = insert(:user)
       workbench = insert(:workbench, read_bindings: [%{user_id: user.id}])

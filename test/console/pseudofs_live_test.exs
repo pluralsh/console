@@ -46,6 +46,16 @@ defmodule Console.PseudoFSLiveTest do
       {:ok, false} = PseudoFS.exists(t, "/archive")
     end
 
+    test "deleting the root leaves the tree intact" do
+      t = Ecto.UUID.generate()
+      {:ok, _} = PseudoFS.write_text(t, "/docs/readme.md", "hello\n")
+
+      for path <- ["/", "", "/docs/.."],
+        do: {:error, "cannot delete the root" <> _} = PseudoFS.delete(t, path)
+
+      {:ok, "hello\n"} = PseudoFS.read_text(t, "/docs/readme.md")
+    end
+
     test "it lists descendants depth first with depth and result limits" do
       t = Ecto.UUID.generate()
 
