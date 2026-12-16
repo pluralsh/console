@@ -1,57 +1,29 @@
-import {
-  Button,
-  Chip,
-  CloseIcon,
-  EditIcon,
-  Flex,
-  GitForkIcon,
-  ICON_FRAME_ICON_SIZE,
-  Input,
-  ListBoxItem,
-  Modal,
-  PlayFilledIcon,
-  TrashCanIcon,
-} from '@pluralsh/design-system'
+import { Button, Chip, Flex, Modal } from '@pluralsh/design-system'
 import { WorkbenchEmptyText } from 'components/workbenches/common/WorkbenchEmptyState'
 import {
   DetailsListAgeSC,
   DetailsListItem,
   DetailsStatusGutter,
 } from 'components/workbenches/common/WorkbenchDetailsView'
-import {
-  PrStatusIcon,
-  WorkbenchJobPrIcon,
-} from 'components/workbenches/common/WorkbenchJobPrIcon'
-import { ApolloError } from '@apollo/client'
+import { WorkbenchJobPrIcon } from 'components/workbenches/common/WorkbenchJobPrIcon'
 import { QuickFilterChip } from 'components/workbenches/common/QuickFilterChip'
 import { GqlError } from 'components/utils/Alert'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
-import { Confirm } from 'components/utils/Confirm'
-import { MoreMenu } from 'components/utils/MoreMenu'
-import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { TRUNCATE } from 'components/utils/truncate'
 import { CaptionP } from 'components/utils/typography/Text'
 import {
-  DevboxAgentType,
   DevboxInstanceFragment,
   DevboxInstanceStatus,
   DevboxPullRequestFragment,
   DevboxThreadFragment,
   DevboxThreadStage,
-  PrStatus,
-  useCloseDevboxThreadMutation,
-  useDeleteDevboxThreadMutation,
   useDevboxImportableSessionsQuery,
-  useForkDevboxThreadMutation,
   useImportDevboxThreadMutation,
-  useRenameDevboxThreadMutation,
-  useResumeDevboxThreadMutation,
 } from 'generated/graphql'
-import { ComponentProps, ReactNode, useMemo, useState } from 'react'
+import { ComponentProps, useMemo, useState } from 'react'
 import styled from 'styled-components'
 import { formatShortAge, fromNow } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
-import { isUnsupportedError } from './devboxErrors'
 import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
 import {
   pullRequestsByThread,
@@ -63,9 +35,7 @@ import { agentLabel } from './devboxStartForm'
 import { DevboxTimelineStore } from './devboxTimeline'
 import { pendingInteractionsFor } from './devboxSubagentState'
 import {
-  availableThreadActions,
   buildThreadTree,
-  capabilitiesFor,
   DevboxThreadAction,
   DevboxThreadNode,
   DevboxThreadState,
@@ -73,6 +43,17 @@ import {
   threadState,
   threadTitle,
 } from './devboxThreads'
+import { SessionMenu, useSessionActions } from './DevboxSessionActions'
+import {
+  ALL_SESSION_STAGES,
+  allStagesSelected,
+  arrangeSessions,
+  DevboxSessionsDisplay,
+  resetSessionFilters,
+  sessionCounts,
+  toggleStageChip,
+} from './devboxSessionsDisplay'
+import { BoardEmptyList } from 'components/workbenches/common/WorkbenchBoard'
 import { useStableOrder } from './useStableOrder'
 
 const STAGE_FILTERS: Record<
@@ -89,7 +70,7 @@ type ChipSeverity = NonNullable<ComponentProps<typeof Chip>['severity']>
 // what a row says about its session; nothing once it's done. An instance that
 // stopped mid-turn leaves its sessions' states as they were, so they're read
 // against the instance's own
-function rowStatus(
+export function rowStatus(
   { stage }: DevboxThreadFragment,
   state: DevboxThreadState,
   instanceStatus: DevboxInstanceStatus
@@ -108,42 +89,12 @@ function rowStatus(
   return null
 }
 
-const ACTION_LABELS: Record<DevboxThreadAction, string> = {
-  rename: 'Rename',
-  fork: 'Fork',
-  close: 'Close',
-  resume: 'Resume',
-  delete: 'Delete',
-}
-
-const ACTION_ICONS: Record<DevboxThreadAction, ReactNode> = {
-  rename: <EditIcon size={ICON_FRAME_ICON_SIZE.small} />,
-  fork: <GitForkIcon size={ICON_FRAME_ICON_SIZE.small} />,
-  close: <CloseIcon size={ICON_FRAME_ICON_SIZE.small} />,
-  resume: <PlayFilledIcon size={ICON_FRAME_ICON_SIZE.small} />,
-  delete: (
-    <TrashCanIcon
-      size={ICON_FRAME_ICON_SIZE.small}
-      color="icon-danger"
-    />
-  ),
-}
-
-export function DevboxThreadList({
-  instance,
-  timeline,
-  selectedThreadId,
-  onSelect,
-  disabled,
-}: {
-  instance: DevboxInstanceFragment
+// an instance's sessions, latest activity first, with each one's live state and
+// pull requests
+export function useSessions(
+  instance: DevboxInstanceFragment,
   timeline?: DevboxTimelineStore
-  selectedThreadId: Nullable<string>
-  onSelect: (threadId: string) => void
-  disabled?: boolean
-}) {
-  const { popToast } = useSimpleToast()
-  const agents = instance.devbox?.agents
+) {
   // threads sort by last activity, which two busy ones keep trading
   const tree = useStableOrder(buildThreadTree(instance.threads))
   const interactions = attributeInteractions(
@@ -151,81 +102,42 @@ export function DevboxThreadList({
     (instance.threads ?? []).filter(isNonNullable),
     timeline
   )
-  const stateOf = (thread: DevboxThreadFragment) =>
-    threadState(thread, pendingInteractionsFor(thread, interactions))
-  const unread = useUnreadThreads(
-    (instance.threads ?? []).filter(isNonNullable),
-    selectedThreadId
-  )
   const { pullRequests } = useDevboxPullRequests(instance.id)
   const threadPrs = useMemo(
     () => pullRequestsByThread(pullRequests),
     [pullRequests]
   )
-  const [renaming, setRenaming] = useState<Nullable<DevboxThreadFragment>>(null)
-  const [deleting, setDeleting] = useState<Nullable<DevboxThreadFragment>>(null)
-  const [filter, setFilter] = useState<'all' | DevboxThreadStage>('all')
-  // per agent: actions that came back UNSUPPORTED at runtime
-  const [unsupported, setUnsupported] = useState<
-    Partial<Record<DevboxAgentType, Set<DevboxThreadAction>>>
-  >({})
-
-  const onActionError =
-    (thread: DevboxThreadFragment, action: DevboxThreadAction) =>
-    (error: ApolloError) => {
-      if (isUnsupportedError(error) && thread.agent) {
-        const agent = thread.agent
-        setUnsupported((u) => ({
-          ...u,
-          [agent]: new Set([...(u[agent] ?? []), action]),
-        }))
-        popToast({
-          content: `${agentLabel(agent)} doesn't support ${action} here`,
-          severity: 'info',
-        })
-      } else popToast({ content: error.message, severity: 'danger' })
-    }
-
-  const [fork] = useForkDevboxThreadMutation()
-  const [close] = useCloseDevboxThreadMutation()
-  const [resume] = useResumeDevboxThreadMutation()
-  const [del, delState] = useDeleteDevboxThreadMutation()
-
-  const run = (thread: DevboxThreadFragment, action: DevboxThreadAction) => {
-    const variables = { id: thread.id }
-    const onError = onActionError(thread, action)
-    switch (action) {
-      case 'rename':
-        return setRenaming(thread)
-      case 'delete':
-        return setDeleting(thread)
-      case 'fork':
-        return fork({
-          variables: { ...variables, title: `${threadTitle(thread)} (fork)` },
-          onCompleted: (d) =>
-            d.forkDevboxThread?.id && onSelect(d.forkDevboxThread.id),
-          onError,
-        })
-      case 'close':
-        return close({ variables, onError })
-      case 'resume':
-        return resume({ variables, onError })
-    }
+  return {
+    tree,
+    stateOf: (thread: DevboxThreadFragment) =>
+      threadState(thread, pendingInteractionsFor(thread, interactions)),
+    threadPrs,
   }
+}
 
+export function DevboxThreadList({
+  instance,
+  timeline,
+  selectedThreadId,
+  onSelect,
+  display: { state: display, onChange },
+}: {
+  instance: DevboxInstanceFragment
+  timeline?: DevboxTimelineStore
+  selectedThreadId: Nullable<string>
+  onSelect: (threadId: string) => void
+  display: DevboxSessionsDisplay
+}) {
+  const { tree, stateOf, threadPrs } = useSessions(instance, timeline)
+  const { actionsFor, dialogs } = useSessionActions(instance, onSelect)
+  const unread = useUnreadThreads(
+    (instance.threads ?? []).filter(isNonNullable),
+    selectedThreadId
+  )
   if (!tree.length)
     return <WorkbenchEmptyText>No sessions yet</WorkbenchEmptyText>
 
   const renderThread = (thread: DevboxThreadNode) => {
-    const actions = availableThreadActions(
-      thread,
-      capabilitiesFor(agents, thread.agent),
-      thread.agent ? unsupported[thread.agent] : undefined
-    )
-    // only renaming works without a running instance
-    const blocked: DevboxThreadAction[] = disabled
-      ? actions.filter((a) => a !== 'rename')
-      : []
     return (
       <div key={thread.id}>
         <ThreadRow
@@ -236,9 +148,7 @@ export function DevboxThreadList({
           unread={unread.has(thread.id)}
           prs={threadPrs.get(thread.id)}
           onSelect={() => onSelect(thread.id)}
-          actions={actions}
-          blocked={blocked}
-          onAction={(action) => run(thread, action)}
+          {...actionsFor(thread)}
         />
         {thread.children.map((child) => (
           <ThreadRow
@@ -259,68 +169,60 @@ export function DevboxThreadList({
 
   // nothing is running or waiting once the instance has ended
   const ended = isInstanceTerminal(instance.status)
-  const groups = ended ? [] : groupThreadsByStage(tree)
-  // a filter whose last session moved on falls back to all
-  const activeFilter = groups.some((g) => g.stage === filter) ? filter : 'all'
+  const { stages } = display
+  const setStages = (next: DevboxThreadStage[]) =>
+    onChange({ ...display, stages: next })
+  const all = allStagesSelected(stages)
+  const counts = sessionCounts(tree).stages
+  // a picked status keeps its chip once its last session moves on
+  const chips = ended
+    ? []
+    : ALL_SESSION_STAGES.filter(
+        (stage) => counts[stage] || (!all && stages.includes(stage))
+      )
+  const arranged = arrangeSessions(tree, display, ended)
+  const shown = ended
+    ? arranged
+    : groupThreadsByStage(arranged).flatMap((g) => g.threads)
 
   return (
     <ListSC>
-      {groups.length > 1 && (
+      {chips.length > 1 && (
         <FiltersSC>
           <QuickFilterChip
             label="All"
             severity="neutral"
             count={tree.length}
-            active={activeFilter === 'all'}
-            onClick={() => setFilter('all')}
+            active={all}
+            onClick={() => setStages(ALL_SESSION_STAGES)}
           />
-          {groups.map(({ stage, threads }) => (
+          {chips.map((stage) => (
             <QuickFilterChip
               key={stage}
               label={STAGE_FILTERS[stage].label}
               severity={STAGE_FILTERS[stage].severity}
-              count={threads.length}
-              active={activeFilter === stage}
-              onClick={() => setFilter(stage)}
+              count={counts[stage] ?? 0}
+              active={!all && stages.includes(stage)}
+              onClick={() => setStages(toggleStageChip(stages, stage))}
             />
           ))}
         </FiltersSC>
       )}
-      {(ended
-        ? tree
-        : groups
-            .filter((g) => activeFilter === 'all' || g.stage === activeFilter)
-            .flatMap((g) => g.threads)
-      ).map(renderThread)}
-      {renaming && (
-        <RenameThreadModal
-          thread={renaming}
-          onClose={() => setRenaming(null)}
+      {shown.length ? (
+        shown.map(renderThread)
+      ) : (
+        <BoardEmptyList
+          sidebar
+          noun="sessions"
+          loading={false}
+          emptyState={{
+            searching: false,
+            filtered: true,
+            onResetFilters: () => onChange(resetSessionFilters(display)),
+          }}
         />
       )}
-      <Confirm
-        open={!!deleting}
-        close={() => setDeleting(null)}
-        destructive
-        label="Delete"
-        title="Delete session"
-        text={`Delete "${deleting ? threadTitle(deleting) : ''}"? Its transcript stays archived for audit but disappears from the instance.`}
-        loading={delState.loading}
-        error={delState.error}
-        submit={() =>
-          deleting &&
-          del({
-            variables: { id: deleting.id },
-            onCompleted: () => setDeleting(null),
-            onError: (e) => {
-              if (isUnsupportedError(e)) {
-                onActionError(deleting, 'delete')(e)
-                setDeleting(null)
-              }
-            },
-          })
-        }
-      />
+      {dialogs}
     </ListSC>
   )
 }
@@ -427,55 +329,17 @@ export function ThreadRow({
       }
       actions={
         actions.length + prs.length > 0 && (
-          <MoreMenu
-            triggerProps={{ size: 'small' }}
-            // ListBoxItem's disabled only greys it out; this blocks selecting it
-            disabledKeys={blocked}
-            onSelectionChange={(key) => {
-              const pr = prs.find(({ id }) => id === key)
-              if (pr) window.open(pr.url, '_blank', 'noopener,noreferrer')
-              else if (!blocked.includes(key)) onAction?.(key)
-            }}
-          >
-            {[
-              ...prs.map((pr) => (
-                <ListBoxItem
-                  key={pr.id}
-                  label={openPrLabel(pr)}
-                  leftContent={
-                    <PrStatusIcon
-                      status={pr.status ?? PrStatus.Open}
-                      size={ICON_FRAME_ICON_SIZE.small}
-                    />
-                  }
-                />
-              )),
-              ...actions.map((action) => {
-                const isBlocked = blocked.includes(action)
-                return (
-                  <ListBoxItem
-                    key={action}
-                    label={ACTION_LABELS[action]}
-                    leftContent={ACTION_ICONS[action]}
-                    destructive={action === 'delete'}
-                    disabled={isBlocked}
-                    description={
-                      isBlocked ? blockedReason(instanceStatus) : undefined
-                    }
-                  />
-                )
-              }),
-            ]}
-          </MoreMenu>
+          <SessionMenu
+            prs={prs}
+            actions={actions}
+            blocked={blocked}
+            instanceStatus={instanceStatus}
+            onAction={onAction}
+          />
         )
       }
     />
   )
-}
-
-function openPrLabel({ url }: DevboxPullRequestFragment) {
-  const number = url.match(/\/(?:pull|pulls|merge_requests)\/(\d+)/)?.[1]
-  return number ? `Open PR #${number}` : 'Open PR'
 }
 
 export function ImportThreadModal({
@@ -568,51 +432,6 @@ export function ImportThreadModal({
   )
 }
 
-function RenameThreadModal({
-  thread,
-  onClose,
-}: {
-  thread: DevboxThreadFragment
-  onClose: () => void
-}) {
-  const [title, setTitle] = useState(threadTitle(thread))
-  const [rename, { loading, error }] = useRenameDevboxThreadMutation({
-    onCompleted: onClose,
-  })
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      header="Rename session"
-      actions={
-        <Flex gap="small">
-          <Button
-            secondary
-            onClick={onClose}
-          >
-            Cancel
-          </Button>
-          <Button
-            loading={loading}
-            disabled={!title.trim()}
-            onClick={() =>
-              rename({ variables: { id: thread.id, title: title.trim() } })
-            }
-          >
-            Rename
-          </Button>
-        </Flex>
-      }
-    >
-      {error && <GqlError error={error} />}
-      <Input
-        value={title}
-        onChange={(e) => setTitle(e.currentTarget.value)}
-      />
-    </Modal>
-  )
-}
-
 const ListSC = styled.div({ display: 'flex', flexDirection: 'column' })
 
 // one line that scrolls when it has to, like the evals list's
@@ -637,7 +456,7 @@ const ThreadMetaSC = styled.span(({ theme }) => ({
   color: theme.colors['text-xlight'],
 }))
 
-const StatusSC = styled.span<{ $attention: boolean }>(
+export const StatusSC = styled.span<{ $attention: boolean }>(
   ({ theme, $attention }) => ({
     color: $attention ? theme.colors['text-warning-light'] : 'inherit',
   })
@@ -652,11 +471,3 @@ const UnreadDotSC = styled.span(({ theme }) => ({
   flexShrink: 0,
   backgroundColor: theme.colors['icon-info'],
 }))
-
-// why a session action can't run, worded by the instance's status
-function blockedReason(status: DevboxInstanceStatus) {
-  if (isInstanceTerminal(status)) return 'The instance has ended'
-  if (status === DevboxInstanceStatus.Suspended)
-    return 'Resume the instance first'
-  return 'Available once the instance is running'
-}

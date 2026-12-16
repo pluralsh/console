@@ -1,12 +1,20 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
-import { useSidePanelWidth } from 'components/layout/TopLevelSidePanel'
+import {
+  useSidePanelWidth,
+  useTopLevelSidePanel,
+} from 'components/layout/TopLevelSidePanel'
+import {
+  DisplayButton,
+  DisplayPanel,
+  useDisplaySidecar,
+} from 'components/utils/display/DisplayPanel'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { DETAILS_LIST_WIDTH } from 'components/workbenches/common/WorkbenchDetailsView'
 import {
   useDevboxInstanceQuery,
   useWorkbenchDevboxInstancesQuery,
 } from 'generated/graphql'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Navigate,
   useOutletContext,
@@ -16,6 +24,7 @@ import {
 import {
   getWorkbenchDevboxInstanceAbsPath,
   getWorkbenchDevboxStartAbsPath,
+  WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM,
   WORKBENCH_DEVBOX_INSTANCE_PARAM_ID,
   WORKBENCH_DEVBOX_NEW_QUERY_PARAM,
   WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
@@ -43,6 +52,14 @@ import {
 import { DevboxInstanceView } from './DevboxInstanceView'
 import { DevboxNewInstance } from './DevboxNewInstance'
 import { DevboxThreadSwitchProvider } from './DevboxThreadSwitch'
+import {
+  DEFAULT_SESSIONS_DISPLAY,
+  DevboxSessionsDisplay,
+  hasSessionFilters,
+  toSessionsView,
+} from './devboxSessionsDisplay'
+import { DevboxSessionsDisplayOptions } from './DevboxSessionsDisplayOptions'
+import { buildThreadTree } from './devboxThreads'
 import { extractPlans } from './devboxPlans'
 import { publishDevboxPlans } from './devboxPlansStore'
 import { selectOrderedEntities } from './devboxTimeline'
@@ -84,7 +101,8 @@ export function DevboxWorkspace() {
 export function DevboxInstancePage() {
   const { workbenchId, workbench } = useOutletContext<WorkbenchOutletContext>()
   const instanceId = useParams()[WORKBENCH_DEVBOX_INSTANCE_PARAM_ID] ?? ''
-  const threadId = useSearchParams()[0].get(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM)
+  const [params, setParams] = useSearchParams()
+  const threadId = params.get(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM)
   useEffect(() => {
     if (instanceId)
       rememberDevboxInstance(workbenchId, { instanceId, threadId })
@@ -120,7 +138,38 @@ export function DevboxInstancePage() {
       [workbench, workbenchId, instanceId, instanceName]
     )
   )
-  const { tab } = useDevboxPanel()
+  const [filters, setFilters] = useState(DEFAULT_SESSIONS_DISPLAY)
+  const view = toSessionsView(params.get(WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM))
+  const state = { ...filters, view }
+  const display: DevboxSessionsDisplay = {
+    state,
+    onChange: (next) => {
+      setFilters(next)
+      if (next.view === view) return
+      setParams(
+        (prev) => {
+          const updated = new URLSearchParams(prev)
+          if (next.view === 'details')
+            updated.delete(WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM)
+          else updated.set(WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM, next.view)
+          return updated
+        },
+        { replace: true }
+      )
+    },
+  }
+  const { tab, isOpen: panelOpen } = useDevboxPanel()
+  const { closeSidePanel } = useTopLevelSidePanel()
+  const sidecar = useDisplaySidecar()
+  // the session is left too narrow with both open, so the options stand aside
+  // while the side panel is
+  const optionsOpen = sidecar.isOpen && !panelOpen
+  const toggleOptions = () => {
+    if (optionsOpen || !sidecar.isOpen) sidecar.toggle()
+    // not remembered as closed: the user only asked for the options
+    if (!optionsOpen) closeSidePanel('devbox')
+  }
+  const ended = isInstanceTerminal(instance?.status)
   // the trees open what's picked in the main view, so they take the usual side panel width
   useSidePanelWidth(
     WIDE_PANEL_TABS.has(tab)
@@ -150,22 +199,47 @@ export function DevboxInstancePage() {
     <DevboxThreadSwitchProvider>
       <WorkbenchPageLayout
         showEditWorkbenchButton={false}
-        sidebar={{
-          kind: 'custom',
-          width: DETAILS_LIST_WIDTH,
-          content: (
-            <DevboxSessionsSidebar
-              workbenchId={workbenchId}
-              instanceId={instanceId}
-              timeline={timeline}
+        {...((view === 'details' || !instance) && {
+          sidebar: {
+            kind: 'custom',
+            width: DETAILS_LIST_WIDTH,
+            content: (
+              <DevboxSessionsSidebar
+                workbenchId={workbenchId}
+                instanceId={instanceId}
+                timeline={timeline}
+                display={display}
+              />
+            ),
+          },
+        })}
+        sidecar={
+          instance &&
+          optionsOpen && (
+            <DisplayPanel>
+              <DevboxSessionsDisplayOptions
+                display={display}
+                tree={buildThreadTree(instance.threads)}
+                ended={ended}
+              />
+            </DisplayPanel>
+          )
+        }
+        headerActions={
+          instance && (
+            <DisplayButton
+              showDot={hasSessionFilters(state, ended)}
+              expanded={optionsOpen}
+              onClick={toggleOptions}
             />
-          ),
-        }}
+          )
+        }
       >
         <DevboxInstanceView
           key={instanceId}
           instanceId={instanceId}
           timeline={timeline}
+          display={display}
         />
       </WorkbenchPageLayout>
     </DevboxThreadSwitchProvider>

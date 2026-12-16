@@ -170,6 +170,7 @@ function emptyListCopy(
 const UNFILTERED_EMPTY_DESCRIPTIONS: Record<string, string> = {
   jobs: 'Jobs show up here when this workbench runs from a prompt, schedule, or trigger.',
   alerts: 'Alerts routed to this workbench will show up here.',
+  sessions: 'Sessions started on this instance will show up here.',
   issues: 'Issues routed to this workbench will show up here.',
 }
 

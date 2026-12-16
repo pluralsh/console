@@ -44,12 +44,14 @@ import {
 } from './devboxIdle'
 import { DevboxInstanceHeader } from './DevboxInstanceHeader'
 import { DevboxNewSession } from './DevboxNewSession'
-import { DEVBOX_HEADER_HEIGHT } from './DevboxSessionsSidebar'
+import { DEVBOX_HEADER_HEIGHT, InstanceSwitcher } from './DevboxSessionsSidebar'
 import { DevboxThreadPane } from './DevboxThreadPane'
 import {
   DevboxThreadSwitchIndicator,
   useBeginDevboxThreadSwitch,
 } from './DevboxThreadSwitch'
+import { DevboxSessionsDisplay } from './devboxSessionsDisplay'
+import { DevboxSessionsOverview } from './DevboxSessionsOverview'
 import { ImportThreadModal } from './DevboxThreadList'
 import { selectedThread } from './devboxThreads'
 import { useSubscriptionRecovery } from 'components/hooks/useSubscriptionRecovery'
@@ -62,9 +64,11 @@ import { addToPrompt } from './devboxPromptInserts'
 export function DevboxInstanceView({
   instanceId,
   timeline,
+  display,
 }: {
   instanceId: string
   timeline: DevboxTimelineStoreApi
+  display: DevboxSessionsDisplay
 }) {
   const [params, setParams] = useSearchParams()
   const { popToast } = useSimpleToast()
@@ -226,9 +230,9 @@ export function DevboxInstanceView({
 
   // surface live-only notices once
   const { dispatch: timelineDispatch } = timeline
-  const notices = timeline.store.notices
+  const liveNotices = timeline.store.notices
   useEffect(() => {
-    for (const notice of notices) {
+    for (const notice of liveNotices) {
       const message =
         (notice.payload.message as string) ??
         (notice.payload.text as string) ??
@@ -236,7 +240,7 @@ export function DevboxInstanceView({
       popToast({ content: message, severity: 'info' })
       timelineDispatch({ type: 'dismissNotice', key: notice.key })
     }
-  }, [notices, popToast, timelineDispatch])
+  }, [liveNotices, popToast, timelineDispatch])
 
   // a pull request an agent opened mid-turn arrives as a live delta
   const announcedPrs = timeline.store.pullRequests.length
@@ -307,6 +311,54 @@ export function DevboxInstanceView({
   const disconnected =
     deltasDown || timeline.subscriptionDown || isClusterOfflineError(error)
 
+  const notices = (
+    <>
+      {disconnected && (
+        <Callout
+          severity="warning"
+          title={
+            isClusterOfflineError(error)
+              ? "The box's cluster is offline"
+              : 'Live updates disconnected'
+          }
+        >
+          <Flex
+            gap="small"
+            align="center"
+          >
+            <span>
+              Showing the last known state. Reconnect to catch up on anything
+              missed.
+            </span>
+            <Button
+              small
+              secondary
+              startIcon={<ReloadIcon />}
+              onClick={() => {
+                for (const deltas of [statusDeltas, threadDeltas, indexDeltas])
+                  deltas.restart()
+                timeline.restartSubscription()
+                refetch()
+                timeline.reload()
+              }}
+            >
+              Reconnect
+            </Button>
+          </Flex>
+        </Callout>
+      )}
+      {instance.statusReason &&
+        instance.status === DevboxInstanceStatus.Failed && (
+          <Callout
+            severity="danger"
+            title="Instance failed"
+          >
+            {instance.statusReason}
+          </Callout>
+        )}
+    </>
+  )
+
   return (
     <ViewSC>
       <MainSC>
@@ -333,7 +385,23 @@ export function DevboxInstanceView({
           key={instance.id}
           instance={instance}
         />
-        {live && browserInMain && instance.devbox?.browser ? (
+        {display.state.view !== 'details' ? (
+          <>
+            <NoticesSC>{notices}</NoticesSC>
+            <DevboxSessionsOverview
+              instance={instance}
+              timeline={timeline.store}
+              display={display}
+              switcher={
+                <InstanceSwitcher
+                  bare
+                  workbenchId={workbenchId}
+                  instanceId={instanceId}
+                />
+              }
+            />
+          </>
+        ) : live && browserInMain && instance.devbox?.browser ? (
           <DevboxBrowserView
             instanceId={instanceId}
             api={api}
@@ -362,53 +430,7 @@ export function DevboxInstanceView({
           />
         ) : (
           <BodySC>
-            {disconnected && (
-              <Callout
-                severity="warning"
-                title={
-                  isClusterOfflineError(error)
-                    ? "The box's cluster is offline"
-                    : 'Live updates disconnected'
-                }
-              >
-                <Flex
-                  gap="small"
-                  align="center"
-                >
-                  <span>
-                    Showing the last known state. Reconnect to catch up on
-                    anything missed.
-                  </span>
-                  <Button
-                    small
-                    secondary
-                    startIcon={<ReloadIcon />}
-                    onClick={() => {
-                      for (const deltas of [
-                        statusDeltas,
-                        threadDeltas,
-                        indexDeltas,
-                      ])
-                        deltas.restart()
-                      timeline.restartSubscription()
-                      refetch()
-                      timeline.reload()
-                    }}
-                  >
-                    Reconnect
-                  </Button>
-                </Flex>
-              </Callout>
-            )}
-            {instance.statusReason &&
-              instance.status === DevboxInstanceStatus.Failed && (
-                <Callout
-                  severity="danger"
-                  title="Instance failed"
-                >
-                  {instance.statusReason}
-                </Callout>
-              )}
+            {notices}
             <ConversationSC>
               <DevboxThreadSwitchIndicator />
               {selected ? (
@@ -510,6 +532,14 @@ const BodySC = styled.div(({ theme }) => ({
   // up to the header instead of being cut off short of it
   padding: `0 ${theme.spacing.large} ${theme.spacing.large}`,
   '& > :first-child:not(:last-child)': { marginTop: theme.spacing.large },
+}))
+
+const NoticesSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: theme.spacing.medium,
+  padding: `${theme.spacing.large} ${theme.spacing.large} 0`,
+  '&:empty': { display: 'none' },
 }))
 
 const ConversationSC = styled.div({

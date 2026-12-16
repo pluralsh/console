@@ -23,14 +23,16 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   getWorkbenchDevboxInstanceAbsPath,
   getWorkbenchDevboxStartAbsPath,
+  WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM,
   WORKBENCH_DEVBOX_POSITION_QUERY_PARAM,
   WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
 import { mapExistingNodes } from 'utils/graphql'
-import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
+import { isInstanceTerminal } from './devboxIdle'
 import { DevboxInstanceStatusIcon } from './DevboxInstanceStatusIcon'
+import { DevboxSessionsDisplay } from './devboxSessionsDisplay'
 import { DevboxThreadList } from './DevboxThreadList'
 import {
   useBeginDevboxThreadSwitch,
@@ -61,10 +63,12 @@ export function DevboxSessionsSidebar({
   workbenchId,
   instanceId,
   timeline,
+  display,
 }: {
   workbenchId: string
   instanceId: Nullable<string>
   timeline?: DevboxTimelineStoreApi
+  display?: DevboxSessionsDisplay
 }) {
   const navigate = useNavigate()
   // with no instances yet the main view is the new instance form (or, with no
@@ -93,10 +97,11 @@ export function DevboxSessionsSidebar({
         instanceId={instanceId}
         disabled={noInstances}
       />
-      {instanceId ? (
+      {instanceId && display ? (
         <InstanceSessions
           instanceId={instanceId}
           timeline={timeline}
+          display={display}
         />
       ) : (
         // like monitoring's empty sections: the next step, not a hint
@@ -121,16 +126,22 @@ export function DevboxSessionsSidebar({
   )
 }
 
-function InstanceSwitcher({
+export function InstanceSwitcher({
   workbenchId,
   instanceId,
-  disabled,
+  disabled = false,
+  bare = false,
 }: {
   workbenchId: string
   instanceId: Nullable<string>
-  disabled: boolean
+  disabled?: boolean
+  // without the sidebar's header around it
+  bare?: boolean
 }) {
   const navigate = useNavigate()
+  // another instance opens in the same view
+  const display = useSearchParams()[0].get(WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM)
+  const Header = bare ? 'div' : HeaderSC
   const { data, error, refetch } = useWorkbenchDevboxInstancesQuery({
     variables: { id: workbenchId, first: DEVBOX_SWITCHER_PAGE_SIZE },
     skip: !workbenchId,
@@ -155,7 +166,7 @@ function InstanceSwitcher({
   // the error sits under the fixed-height header, which would clip it
   return (
     <>
-      <HeaderSC>
+      <Header>
         <Select
           label="Select an instance"
           size="small"
@@ -171,6 +182,7 @@ function InstanceSwitcher({
               getWorkbenchDevboxInstanceAbsPath({
                 workbenchId,
                 instanceId: `${key}`,
+                display,
               })
             )
           }
@@ -211,7 +223,7 @@ function InstanceSwitcher({
             />
           ))}
         </Select>
-      </HeaderSC>
+      </Header>
       {error && (
         <PaddedSC>
           <GqlError error={error} />
@@ -224,9 +236,11 @@ function InstanceSwitcher({
 function InstanceSessions({
   instanceId,
   timeline,
+  display,
 }: {
   instanceId: string
   timeline?: DevboxTimelineStoreApi
+  display: DevboxSessionsDisplay
 }) {
   const [params, setParams] = useSearchParams()
   const threadId = params.get(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM)
@@ -260,7 +274,6 @@ function InstanceSessions({
       </PaddedSC>
     ) : null
 
-  const live = isInstanceLive(instance.status)
   // without threads the instance view already shows the new-session composer
   const hasThreads = buildThreadTree(instance.threads).length > 0
   return (
@@ -287,7 +300,7 @@ function InstanceSessions({
             selectedThread(instance.threads, switching ?? threadId)?.id
           }
           onSelect={select}
-          disabled={!live}
+          display={display}
         />
       </ScrollSC>
     </>

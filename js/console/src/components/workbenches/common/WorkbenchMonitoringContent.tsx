@@ -16,6 +16,7 @@ type SearchProps = {
 // error or the empty filter state instead.
 export function WorkbenchMonitoringContent({
   search,
+  toolbar,
   error,
   filterEmptyKind,
   onResetFilters,
@@ -23,6 +24,8 @@ export function WorkbenchMonitoringContent({
   children,
 }: {
   search?: SearchProps
+  // controls above the view, instead of a search field
+  toolbar?: ReactNode
   error: Nullable<GqlErrorType>
   // the filter with nothing selected, if any
   filterEmptyKind: Nullable<string>
@@ -39,6 +42,7 @@ export function WorkbenchMonitoringContent({
           placeholder={search.searchPlaceholder}
         />
       )}
+      {toolbar}
       {error ? (
         <GqlError error={error} />
       ) : filterEmptyKind ? (
