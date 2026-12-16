@@ -985,6 +985,7 @@ function QuestionsView({
     >
       <AnsweredQuestions
         data-entity="questions"
+        heading={answers ? 'Answered' : undefined}
         questions={questions.map((question) => {
           const answer = answers?.find((a) => a.question === question)
           return {

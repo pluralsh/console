@@ -1,14 +1,19 @@
 import {
   Button,
+  CaretLeftIcon,
+  CaretRightIcon,
   Checkbox,
   Chip,
   Flex,
   FormField,
+  IconFrame,
   Input,
   LinkoutIcon,
+  WarningIcon,
 } from '@pluralsh/design-system'
+import { useLogin } from 'components/contexts'
 import { GqlError } from 'components/utils/Alert'
-import { Body2BoldP, CaptionP } from 'components/utils/typography/Text'
+import { CaptionP } from 'components/utils/typography/Text'
 import {
   DevboxElicitationAction,
   DevboxInteractionFragment,
@@ -18,7 +23,8 @@ import {
   DevboxToolCallFragment,
   useRespondDevboxInteractionMutation,
 } from 'generated/graphql'
-import { FormEvent, ReactNode, useState } from 'react'
+import { FormEvent, ReactNode, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
@@ -28,6 +34,9 @@ import { approvalPreview } from './devboxApprovals'
 import {
   AnsweredQuestions,
   ChoiceList,
+  CODE_LINE_HEIGHT,
+  RECOMMENDED,
+  TextWithCode,
   type Choice,
 } from './DevboxQuestionList'
 
@@ -70,6 +79,7 @@ export function DevboxInteractionCard({
   loading?: boolean
   error?: ReactNode
 }) {
+  const { me } = useLogin()
   const pending = interaction.state === DevboxInteractionState.Pending
   const answerable = isAnswerable(interaction)
   // a workbench MCP edit approval: console's own interaction, shown and answered from console's record of the call
@@ -90,129 +100,146 @@ export function DevboxInteractionCard({
       interaction.message
     )
     if (outcome.kind === 'answered' && outcome.answers.length) {
-      const policy = interaction.answeredByPolicy?.startsWith('autonomy:')
-        ? interaction.answeredByPolicy.slice('autonomy:'.length)
-        : null
       return (
         <AnsweredQuestions
           data-interaction={interaction.kind}
           data-answers
+          heading={answeredHeading(interaction, me?.id)}
           questions={outcome.answers.map(({ question, answers, notes }) => ({
             question,
             answers: answers.map((label) => ({ label })),
             notes,
           }))}
-          footer={
-            policy && (
-              <CaptionP $color="text-xlight">
-                Answered by {policy} autonomy
-              </CaptionP>
-            )
-          }
         />
       )
     }
   }
+  // a question is its own heading: the daemon titles it with a copy of its message. Several are each the heading of
+  // their own step, so there's only something to say here once they can't be answered
+  const asking = isQuestion(interaction) && !mcpApproval
+  const heading =
+    asking && asksSeveral(interaction)
+      ? answerable
+        ? null
+        : 'Questions from the agent'
+      : (asking && interaction.message) ||
+        interaction.title ||
+        defaultTitle(interaction.kind)
   return (
-    <InteractionSC
-      $pending={answerable}
-      data-interaction={interaction.kind}
+    <Flex
+      direction="column"
+      gap="xsmall"
     >
-      <Flex
-        justify="space-between"
-        align="center"
-        gap="small"
+      {/* as actions pending approval are marked, outside the card so the question stays its heading */}
+      {asking && answerable && (
+        <NeedsInputSC
+          size="small"
+          severity="warning"
+          icon={<WarningIcon />}
+          iconColor="icon-warning"
+        >
+          Needs your input
+        </NeedsInputSC>
+      )}
+      <InteractionSC
+        $pending={answerable && !asking}
+        data-interaction={interaction.kind}
       >
-        <Body2BoldP>
-          {interaction.title || defaultTitle(interaction.kind)}
-        </Body2BoldP>
-        {!pending && (
-          <Chip
-            size="small"
-            severity={
-              interaction.state === DevboxInteractionState.Answered
-                ? 'success'
-                : 'neutral'
-            }
+        {(heading || !pending) && (
+          <Flex
+            justify="space-between"
+            align="flex-start"
+            gap="small"
           >
-            {interaction.state?.toLowerCase()}
-            {interaction.answeredBy?.name
-              ? ` by ${interaction.answeredBy.name}`
-              : interaction.answeredByPolicy?.startsWith('autonomy:')
-                ? ` by ${interaction.answeredByPolicy.slice('autonomy:'.length)} autonomy`
-                : ''}
-          </Chip>
+            <QuestionLabelSC $heading>
+              {asking ? <TextWithCode text={heading ?? ''} /> : heading}
+            </QuestionLabelSC>
+            {!pending && (
+              <Chip
+                size="small"
+                severity={
+                  interaction.state === DevboxInteractionState.Answered
+                    ? 'success'
+                    : 'neutral'
+                }
+              >
+                {interaction.state?.toLowerCase()}
+                {interaction.answeredBy?.name
+                  ? ` by ${interaction.answeredBy.name}`
+                  : interaction.answeredByPolicy?.startsWith('autonomy:')
+                    ? ` by ${interaction.answeredByPolicy.slice('autonomy:'.length)} autonomy`
+                    : ''}
+              </Chip>
+            )}
+          </Flex>
         )}
-      </Flex>
-      {interaction.message &&
-        !mcpApproval &&
-        (interaction.kind === DevboxInteractionKind.FormElicitation ? (
-          <QuestionLabelSC>{interaction.message}</QuestionLabelSC>
-        ) : (
+        {interaction.message && !mcpApproval && !asking && (
           <CaptionP $color="text-light">{interaction.message}</CaptionP>
-        ))}
-      {mcpApproval && (
-        <DevboxMcpApproval
-          approvalId={mcpApproval}
-          answerable={answerable}
-          onRespond={onRespond}
-          loading={loading}
-        />
-      )}
-      {preview && (
-        <PreviewSC>
-          <DevboxApprovalPreview preview={preview} />
-        </PreviewSC>
-      )}
-      {interaction.review && (
-        <CaptionP $color="text-xlight">
-          {reviewSummary(interaction.review)}
-        </CaptionP>
-      )}
-      {!answerable &&
-        interaction.state === DevboxInteractionState.Answered &&
-        interaction.kind === DevboxInteractionKind.FormElicitation && (
-          <AnsweredElicitation interaction={interaction} />
         )}
-      {answerable && !pending && (
-        <CaptionP $color="text-warning-light">
-          The agent restarted before this was answered. Answering now sends your
-          answer to the thread as a new message.
-        </CaptionP>
-      )}
-      {answerable &&
-        !mcpApproval &&
-        (interaction.kind === DevboxInteractionKind.Permission ? (
-          <PermissionForm
-            interaction={interaction}
+        {mcpApproval && (
+          <DevboxMcpApproval
+            approvalId={mcpApproval}
+            answerable={answerable}
             onRespond={onRespond}
             loading={loading}
           />
-        ) : interaction.kind === DevboxInteractionKind.FormElicitation ? (
-          <ElicitationForm
-            schema={interaction.requestedSchema}
-            onRespond={onRespond}
-            loading={loading}
-          />
-        ) : interaction.kind === DevboxInteractionKind.UrlElicitation ? (
-          <UrlElicitation
-            url={interaction.url}
-            onRespond={onRespond}
-            loading={loading}
-          />
-        ) : (
-          <ElicitationActions
-            onRespond={onRespond}
-            loading={loading}
-          />
-        ))}
-      {pending && interaction.expiresAt && (
-        <CaptionP $color="text-xlight">
-          Expires {fromNow(interaction.expiresAt)}
-        </CaptionP>
-      )}
-      {error}
-    </InteractionSC>
+        )}
+        {preview && (
+          <PreviewSC>
+            <DevboxApprovalPreview preview={preview} />
+          </PreviewSC>
+        )}
+        {interaction.review && (
+          <CaptionP $color="text-xlight">
+            {reviewSummary(interaction.review)}
+          </CaptionP>
+        )}
+        {!answerable &&
+          interaction.state === DevboxInteractionState.Answered &&
+          interaction.kind === DevboxInteractionKind.FormElicitation && (
+            <AnsweredElicitation interaction={interaction} />
+          )}
+        {answerable && !pending && (
+          <CaptionP $color="text-warning-light">
+            The agent restarted before this was answered. Answering now sends
+            your answer to the thread as a new message.
+          </CaptionP>
+        )}
+        {answerable &&
+          !mcpApproval &&
+          (interaction.kind === DevboxInteractionKind.Permission ? (
+            <PermissionForm
+              interaction={interaction}
+              onRespond={onRespond}
+              loading={loading}
+            />
+          ) : interaction.kind === DevboxInteractionKind.FormElicitation ? (
+            <ElicitationForm
+              schema={interaction.requestedSchema}
+              message={interaction.message}
+              onRespond={onRespond}
+              loading={loading}
+            />
+          ) : interaction.kind === DevboxInteractionKind.UrlElicitation ? (
+            <UrlElicitation
+              url={interaction.url}
+              onRespond={onRespond}
+              loading={loading}
+            />
+          ) : (
+            <ElicitationActions
+              onRespond={onRespond}
+              loading={loading}
+            />
+          ))}
+        {pending && interaction.expiresAt && (
+          <CaptionP $color="text-xlight">
+            Expires {fromNow(interaction.expiresAt)}
+          </CaptionP>
+        )}
+        {error}
+      </InteractionSC>
+    </Flex>
   )
 }
 
@@ -433,6 +460,21 @@ function AnsweredElicitation({
   )
 }
 
+// threads are shared, so the answer may be a teammate's, or given by the thread's autonomy setting
+export function answeredHeading(
+  {
+    answeredBy,
+    answeredByPolicy,
+  }: Pick<DevboxInteractionFragment, 'answeredBy' | 'answeredByPolicy'>,
+  myId?: Nullable<string>
+) {
+  if (answeredBy && answeredBy.id === myId) return 'You answered'
+  if (answeredBy?.name) return `Answered by ${answeredBy.name}`
+  if (answeredByPolicy?.startsWith('autonomy:'))
+    return `Answered by ${answeredByPolicy.slice('autonomy:'.length)} autonomy`
+  return 'Answered'
+}
+
 const defaultTitle = (kind: Nullable<DevboxInteractionKind>) =>
   kind === DevboxInteractionKind.Permission
     ? 'Permission requested'
@@ -482,19 +524,21 @@ function PermissionForm({
   )
 }
 
+type SchemaOption = { const: string; title?: string; description?: string }
+
 type SchemaProperty = {
   type?: string
   title?: string
   description?: string
   enum?: string[]
   enumNames?: string[]
-  oneOf?: { const: string; title?: string }[]
+  oneOf?: SchemaOption[]
   // a multi-select question (Claude's AskUserQuestion with multiSelect): an array of choices
   items?: {
     enum?: string[]
     enumNames?: string[]
-    anyOf?: { const: string; title?: string }[]
-    oneOf?: { const: string; title?: string }[]
+    anyOf?: SchemaOption[]
+    oneOf?: SchemaOption[]
   }
   minItems?: number
   maxItems?: number
@@ -514,12 +558,18 @@ type ElicitationSchema = {
 type FormValue = string | boolean | string[]
 type FormValues = Record<string, FormValue>
 
+const optionChoice = (o: SchemaOption): Choice => ({
+  value: o.const,
+  label: o.title ?? o.const,
+  ...(o.description ? { description: o.description } : {}),
+})
+
 // a single choice's options: enum (with enumNames) or oneOf
 function singleChoices(prop: SchemaProperty): Choice[] | undefined {
   return recommendedFirst(
     prop.enum
       ? prop.enum.map((v, i) => ({ value: v, label: prop.enumNames?.[i] ?? v }))
-      : prop.oneOf?.map((o) => ({ value: o.const, label: o.title ?? o.const }))
+      : prop.oneOf?.map(optionChoice)
   )
 }
 
@@ -534,14 +584,12 @@ export function multiChoices(prop: SchemaProperty): Choice[] | undefined {
           value: v,
           label: items.enumNames?.[i] ?? v,
         }))
-      : options?.map((o) => ({ value: o.const, label: o.title ?? o.const }))
+      : options?.map(optionChoice)
   )
 }
 
 // agents mark the option they recommend with "(Recommended)" (Claude's AskUserQuestion asks for it, and to list it
 // first, which models don't reliably do); it leads the list whatever order it came in, the rest keep theirs
-const RECOMMENDED = /\(recommended\)/i
-
 export function recommendedFirst<T extends { label: string }>(
   choices: T[] | undefined
 ): T[] | undefined {
@@ -568,6 +616,7 @@ export function parseElicitationSchema(raw: unknown): {
 // The free text "Other" field paired with a choice: claude-agent-acp sends each AskUserQuestion question as
 // `question_<n>`, followed by an optional `question_<n>_custom` string the user can type their own answer in
 const CUSTOM_SUFFIX = '_custom'
+const ASKED_KEY = /^question_\d+$/
 
 export function customFieldKey(
   key: string,
@@ -582,6 +631,27 @@ export function customFieldKey(
     ? custom
     : undefined
 }
+
+// The questions of an AskUserQuestion, by field: choices that can each be left unanswered. Undefined for other forms
+export function askedQuestionKeys(raw: unknown): string[] | undefined {
+  const { fields, required } = parseElicitationSchema(raw)
+  const customOf = customFields(fields)
+  const questions = fields.filter(([key]) => !customOf.has(key))
+  return questions.length &&
+    !required.size &&
+    questions.every(
+      ([key, prop]) =>
+        ASKED_KEY.test(key) && !!(multiChoices(prop) ?? singleChoices(prop))
+    )
+    ? questions.map(([key]) => key)
+    : undefined
+}
+
+// with several questions each field carries its own, and claude-agent-acp fills the form's message with a stock
+// "Please answer the following questions."
+const asksSeveral = ({ kind, requestedSchema }: DevboxInteractionFragment) =>
+  kind === DevboxInteractionKind.FormElicitation &&
+  (askedQuestionKeys(requestedSchema)?.length ?? 0) > 1
 
 // the custom fields of the form's choices, mapped to the choice each belongs to
 export function customFields(
@@ -676,10 +746,13 @@ function initialValues(raw: unknown): FormValues {
 
 function ElicitationForm({
   schema,
+  message,
   onRespond,
   loading,
 }: {
   schema: unknown
+  // the form's message, shown above it by the card
+  message?: Nullable<string>
   onRespond: DevboxRespond
   loading: boolean
 }) {
@@ -689,18 +762,74 @@ function ElicitationForm({
   // the choices whose "Other" row is picked, typed in or not
   const [otherOn, setOtherOn] = useState<Record<string, boolean>>({})
   const customOf = customFields(fields)
+  const lone = fields.length - customOf.size === 1
   const errors = validateElicitation(schema, values)
   const invalid = Object.keys(errors).length > 0
+  // an agent's questions are asked one at a time; any other form is shown whole
+  const asked = askedQuestionKeys(schema)
+  const [step, setStep] = useState(0)
+  const questionRef = useRef<HTMLDivElement>(null)
+  const current = asked?.[step]
+  const last = !asked || step === asked.length - 1
+  const currentCustom = current && customFieldKey(current, fields)
+  const currentInvalid =
+    !!current &&
+    (!!errors[current] || (!!currentCustom && !!errors[currentCustom]))
+  const answered =
+    !!current &&
+    (!!values[current]?.toString() ||
+      (!!currentCustom && !!`${values[currentCustom] ?? ''}`.trim()))
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    setTouched(true)
-    if (invalid) return
+  const accept = (content: Record<string, unknown>) =>
     onRespond({
       action: DevboxElicitationAction.Accept,
       // the Json scalar only parses JSON-encoded strings
-      content: JSON.stringify(elicitationContent(schema, values)),
+      content: JSON.stringify(content),
     })
+
+  const goTo = (next: number) => {
+    flushSync(() => {
+      setStep(next)
+      setTouched(false)
+    })
+    // the button pressed may be disabled now, and the new question should be read out
+    questionRef.current?.focus()
+  }
+
+  // goes back to the first question with an error, since paging past one doesn't check it
+  const showInvalid = (errs: Record<string, string>) => {
+    const at = (asked ?? []).findIndex(
+      (key) => !!errs[key] || !!errs[customFieldKey(key, fields) ?? '']
+    )
+    if (at < 0) return false
+    goTo(at)
+    setTouched(true)
+    return true
+  }
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (asked && !answered) return
+    setTouched(true)
+    if (asked ? currentInvalid : invalid) return
+    if (!last) return goTo(step + 1)
+    if (!showInvalid(errors)) accept(elicitationContent(schema, values))
+  }
+
+  // leaves this question unanswered and moves on; the last one sends whatever was answered before it
+  const skip = () => {
+    if (!current) return
+    const rest = { ...values }
+    delete rest[current]
+    if (currentCustom) delete rest[currentCustom]
+    setValues(rest)
+    setOtherOn((s) => ({ ...s, [current]: false }))
+    if (!last) return goTo(step + 1)
+    if (showInvalid(validateElicitation(schema, rest))) return
+    const content = elicitationContent(schema, rest)
+    // declining tells the agent its questions were skipped, and it carries on; cancelling would abort its call
+    if (Object.keys(content).length) accept(content)
+    else onRespond({ action: DevboxElicitationAction.Decline })
   }
 
   return (
@@ -717,13 +846,14 @@ function ElicitationForm({
           const choices = multi ?? singleChoices(prop)
           // a choice's free text companion (`<key>_custom`) is shown as its last option instead
           if (customOf.has(key)) return null
+          if (asked && key !== current) return null
           if (choices) {
             const customKey = customFieldKey(key, fields)
-            const current = values[key]
-            const picked = Array.isArray(current)
-              ? current
-              : typeof current === 'string' && current
-                ? [current]
+            const value = values[key]
+            const picked = Array.isArray(value)
+              ? value
+              : typeof value === 'string' && value
+                ? [value]
                 : []
             const custom = customKey ? `${values[customKey] ?? ''}` : ''
             // the Other field has no field of its own to show its error under
@@ -752,25 +882,35 @@ function ElicitationForm({
                     : picked.filter((c) => c !== v)
               )
             }
-            const header = prop.title && prop.title !== key ? prop.title : null
-            const question =
-              prop.description && prop.description !== header
-                ? prop.description
-                : null
+            const title = prop.title && prop.title !== key ? prop.title : null
+            // an AskUserQuestion's title is only a short header for its question, which a lone one carries as the
+            // form's message, already shown above
+            const shown = lone && ASKED_KEY.test(key) ? message : null
+            const question = prop.description || (shown ? null : title)
             return (
               <Flex
                 key={key}
                 direction="column"
                 gap="xsmall"
               >
-                {(header || multi) && (
-                  <QuestionHeaderSC>
-                    {[header, multi && 'pick any'].filter(Boolean).join(' · ')}
-                  </QuestionHeaderSC>
+                {(question || multi) && (
+                  <div>
+                    {question && (
+                      <QuestionLabelSC
+                        ref={questionRef}
+                        $heading={!!asked}
+                        tabIndex={-1}
+                      >
+                        <TextWithCode text={question} />
+                      </QuestionLabelSC>
+                    )}
+                    {multi && (
+                      <QuestionHintSC>Select all that apply</QuestionHintSC>
+                    )}
+                  </div>
                 )}
-                {question && <QuestionLabelSC>{question}</QuestionLabelSC>}
                 <ChoiceList
-                  label={question ?? header ?? key}
+                  label={question ?? shown ?? key}
                   choices={choices}
                   picked={picked}
                   multi={!!multi}
@@ -780,7 +920,6 @@ function ElicitationForm({
                       ? {
                           value: custom,
                           on: otherPicked,
-                          placeholder: 'Other…',
                           onPick: (on) => setOther(on),
                           onChange: (text) => setOther(true, text),
                         }
@@ -828,20 +967,76 @@ function ElicitationForm({
             </FormField>
           )
         })}
-        <Flex gap="small">
-          <Button
-            xsmall
-            type="submit"
-            loading={loading}
-            disabled={touched && invalid}
+        {asked ? (
+          <Flex
+            align="center"
+            justify="space-between"
+            gap="small"
           >
-            Submit
-          </Button>
-          <ElicitationActions
-            onRespond={onRespond}
-            loading={loading}
-          />
-        </Flex>
+            {asked.length > 1 ? (
+              <Flex
+                align="center"
+                gap="xxsmall"
+              >
+                <IconFrame
+                  clickable
+                  size="small"
+                  icon={<CaretLeftIcon />}
+                  textValue="Previous question"
+                  disabled={loading || step === 0}
+                  onClick={() => goTo(step - 1)}
+                />
+                <CaptionP $color="text-light">
+                  {step + 1} of {asked.length}
+                </CaptionP>
+                <IconFrame
+                  clickable
+                  size="small"
+                  icon={<CaretRightIcon />}
+                  textValue="Next question"
+                  disabled={loading || last}
+                  onClick={() => goTo(step + 1)}
+                />
+              </Flex>
+            ) : (
+              <span />
+            )}
+            <Flex gap="small">
+              <Button
+                small
+                tertiary
+                type="button"
+                disabled={loading}
+                onClick={skip}
+              >
+                Skip
+              </Button>
+              <Button
+                small
+                type="submit"
+                loading={loading}
+                disabled={!answered || (touched && currentInvalid)}
+              >
+                {last ? 'Submit' : 'Next'}
+              </Button>
+            </Flex>
+          </Flex>
+        ) : (
+          <Flex gap="small">
+            <Button
+              xsmall
+              type="submit"
+              loading={loading}
+              disabled={touched && invalid}
+            >
+              Submit
+            </Button>
+            <ElicitationActions
+              onRespond={onRespond}
+              loading={loading}
+            />
+          </Flex>
+        )}
       </Flex>
     </form>
   )
@@ -923,6 +1118,8 @@ function ElicitationActions({
   )
 }
 
+const NeedsInputSC = styled(Chip)({ alignSelf: 'flex-start' })
+
 const InteractionSC = styled.div<{ $pending: boolean }>(
   ({ theme, $pending }) => ({
     display: 'flex',
@@ -939,15 +1136,21 @@ const InteractionSC = styled.div<{ $pending: boolean }>(
 
 const PreviewSC = styled.div({ minWidth: 0 })
 
-const QuestionHeaderSC = styled.div(({ theme }) => ({
+const QuestionHintSC = styled.div(({ theme }) => ({
   ...theme.partials.text.caption,
   color: theme.colors['text-xlight'],
 }))
 
-const QuestionLabelSC = styled.div(({ theme }) => ({
-  ...theme.partials.text.body2,
-  color: theme.colors.text,
-}))
+const QuestionLabelSC = styled.div<{ $heading?: boolean }>(
+  ({ theme, $heading }) => ({
+    ...($heading ? theme.partials.text.body2Bold : theme.partials.text.body2),
+    lineHeight: CODE_LINE_HEIGHT,
+    color: theme.colors.text,
+    overflowWrap: 'anywhere',
+    // only focused from code, to move on to the next question
+    '&:focus': { outline: 'none' },
+  })
+)
 
 const UrlSC = styled.code(({ theme }) => ({
   ...theme.partials.text.code,
