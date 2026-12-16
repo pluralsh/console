@@ -4,6 +4,7 @@ defmodule Console.AI.Tools.Workbench.Codemode do
   alias Console.AI.Tools.Workbench.Output
   alias Console.AI.Tool
   alias Console.Schema.{Workbench, WorkbenchJob}
+  alias Console.Deployments.Workbenches
   alias Console.AI.Workbench.{Filesystem, SandboxPool}
 
   require EEx
@@ -70,6 +71,10 @@ defmodule Console.AI.Tools.Workbench.Codemode do
   end
 
   def implement(%__MODULE__{tools: tools, policies: policies, python: python} = codemode) do
+    # the agent reuses this tool for every turn of a job, so check the workbench as it is now, not as it was when the
+    # job started: a user may have turned file updates or deletes off mid-investigation
+    codemode = with_current_file_access(codemode)
+
     SandboxPool.run(fn ->
       ExMonty.Sandbox.run(
         python,
@@ -148,6 +153,18 @@ defmodule Console.AI.Tools.Workbench.Codemode do
 
   defp file_access(%__MODULE__{file_updates: updates, file_deletes: deletes}),
     do: [updates: updates != false, deletes: deletes == true]
+
+  # the job's own limits, narrowed by what the workbench allows at this run
+  defp with_current_file_access(%__MODULE__{workbench_id: wid} = codemode) when is_binary(wid) do
+    case Workbenches.get_workbench(wid) do
+      %Workbench{modes: modes} ->
+        %{codemode |
+          file_updates: codemode.file_updates != false and WorkbenchJob.file_updates?(modes),
+          file_deletes: codemode.file_deletes == true and WorkbenchJob.file_deletes?(modes)}
+      nil -> %{codemode | file_updates: false, file_deletes: false}
+    end
+  end
+  defp with_current_file_access(codemode), do: codemode
 
   defp mounts() do
     ExMonty.Mount.new!()

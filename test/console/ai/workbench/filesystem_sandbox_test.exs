@@ -1,5 +1,5 @@
 defmodule Console.AI.Workbench.FilesystemSandboxTest do
-  use ExUnit.Case, async: false
+  use Console.DataCase, async: false
   use Mimic
   alias Console.PseudoFS
   alias Console.AI.Tools.Workbench.Codemode
@@ -7,6 +7,11 @@ defmodule Console.AI.Workbench.FilesystemSandboxTest do
   @tenant "a8c4f0e2-2b5e-4d3a-9a77-0d0b6f3c9f10"
 
   setup :set_mimic_global
+
+  # sandbox runs check the workbench's current file action modes
+  setup do
+    {:ok, workbench: insert(:workbench, id: @tenant)}
+  end
 
   test "csv and yaml helpers return python values in the sandbox" do
     stub(PseudoFS, :enabled?, fn -> true end)
@@ -89,5 +94,50 @@ defmodule Console.AI.Workbench.FilesystemSandboxTest do
     assert description =~ "File updates are turned off"
     assert description =~ "File deletes are allowed"
     assert Codemode.description(defaults) =~ "File deletes are turned off"
+  end
+
+  test "turning file actions off on the workbench reaches a sandbox built while they were on", %{workbench: workbench} do
+    alias Console.Schema.WorkbenchJob
+    stub(PseudoFS, :enabled?, fn -> true end)
+    reject(PseudoFS, :write_text, 3)
+    reject(PseudoFS, :unlink, 2)
+
+    workbench =
+      workbench
+      |> Ecto.Changeset.change()
+      |> Ecto.Changeset.put_embed(:modes, %{filesystem: %{update: true, delete: true}})
+      |> Console.Repo.update!()
+
+    job = %WorkbenchJob{
+      workbench_id: workbench.id,
+      workbench: workbench,
+      modes: %WorkbenchJob.Modes{filesystem: %WorkbenchJob.Modes.Filesystem{update: true, delete: true}}
+    }
+    codemode = Codemode.new(job)
+    assert codemode.file_updates and codemode.file_deletes
+
+    # turned off mid-investigation, after the agent built its sandbox tool
+    workbench
+    |> Ecto.Changeset.change()
+    |> Ecto.Changeset.put_embed(:modes, %{filesystem: %{update: false, delete: false}})
+    |> Console.Repo.update!()
+
+    python = """
+    from pathlib import Path
+    results = {}
+    for name, action in [
+      ("write", lambda: Path("/workbench/notes.md").write_text("x")),
+      ("unlink", lambda: Path("/workbench/notes.md").unlink()),
+    ]:
+      try:
+        action()
+        results[name] = "allowed"
+      except PermissionError:
+        results[name] = "denied"
+    results
+    """
+
+    {:ok, out} = Codemode.implement(%{codemode | python: python})
+    assert Jason.decode!(out)["result"] == %{"write" => "denied", "unlink" => "denied"}
   end
 end

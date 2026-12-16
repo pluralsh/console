@@ -115,6 +115,8 @@ defmodule Console.PseudoFSLiveTest do
       }
       """
 
+      # sandbox runs check the workbench's current file action modes, so it has to exist
+      insert(:workbench, id: t)
       {:ok, json} = Codemode.implement(%Codemode{tools: [], python: python, workbench_id: t})
       %{"result" => result} = Jason.decode!(json)
 
