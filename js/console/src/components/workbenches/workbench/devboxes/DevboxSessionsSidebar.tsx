@@ -11,19 +11,16 @@ import { PAGE_TOOLBAR_HEIGHT } from 'components/layout/PageToolbar'
 import { GqlError } from 'components/utils/Alert'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { DETAILS_LIST_WIDTH } from 'components/workbenches/common/WorkbenchDetailsView'
-import { WorkbenchEmptyAddButton } from 'components/workbenches/common/WorkbenchEmptyState'
 import {
   DevboxForegroundState,
   DevboxInstanceTinyFragment,
   useDevboxInstanceQuery,
   useWorkbenchDevboxInstancesQuery,
-  useWorkbenchDevboxesQuery,
 } from 'generated/graphql'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   getWorkbenchDevboxInstanceAbsPath,
   getWorkbenchDevboxStartAbsPath,
-  WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM,
   WORKBENCH_DEVBOX_POSITION_QUERY_PARAM,
   WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
@@ -31,8 +28,9 @@ import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
 import { mapExistingNodes } from 'utils/graphql'
 import { isInstanceTerminal } from './devboxIdle'
+import { instanceName } from './devboxInstances'
 import { DevboxInstanceStatusIcon } from './DevboxInstanceStatusIcon'
-import { DevboxSessionsDisplay } from './devboxSessionsDisplay'
+import { DevboxSessionsDisplay, toSessionsView } from './devboxSessionsDisplay'
 import { DevboxThreadList } from './DevboxThreadList'
 import {
   useBeginDevboxThreadSwitch,
@@ -56,7 +54,7 @@ const rank = (i: DevboxInstanceTinyFragment) =>
       ? 2
       : 1
 
-export const sortInstances = (instances: DevboxInstanceTinyFragment[]) =>
+const sortInstances = (instances: DevboxInstanceTinyFragment[]) =>
   instances.toSorted((a, b) => rank(a) - rank(b))
 
 export function DevboxSessionsSidebar({
@@ -66,62 +64,21 @@ export function DevboxSessionsSidebar({
   display,
 }: {
   workbenchId: string
-  instanceId: Nullable<string>
+  instanceId: string
   timeline?: DevboxTimelineStoreApi
-  display?: DevboxSessionsDisplay
+  display: DevboxSessionsDisplay
 }) {
-  const navigate = useNavigate()
-  // with no instances yet the main view is the new instance form (or, with no
-  // devbox attached, the way to attach one), so the picker and the add button
-  // grey out rather than lead back to it
-  const { data: devboxData } = useWorkbenchDevboxesQuery({
-    variables: { id: workbenchId },
-    skip: !workbenchId,
-    fetchPolicy: 'cache-and-network',
-  })
-  const { data: instancesData } = useWorkbenchDevboxInstancesQuery({
-    variables: { id: workbenchId, first: DEVBOX_SWITCHER_PAGE_SIZE },
-    skip: !workbenchId,
-    fetchPolicy: 'cache-and-network',
-  })
-  const noDevboxes =
-    !!devboxData && !devboxData.workbench?.devboxes?.some(Boolean)
-  const noInstances =
-    !instanceId &&
-    !!instancesData &&
-    !mapExistingNodes(instancesData.workbench?.devboxInstances).length
   return (
     <WrapperSC>
       <InstanceSwitcher
         workbenchId={workbenchId}
         instanceId={instanceId}
-        disabled={noInstances}
       />
-      {instanceId && display ? (
-        <InstanceSessions
-          instanceId={instanceId}
-          timeline={timeline}
-          display={display}
-        />
-      ) : (
-        // like monitoring's empty sections: the next step, not a hint
-        <PaddedSC>
-          <WorkbenchEmptyAddButton
-            onClick={() =>
-              navigate(getWorkbenchDevboxStartAbsPath({ workbenchId }))
-            }
-            disabledReason={
-              noDevboxes
-                ? 'Attach a devbox to this workbench to start instances'
-                : noInstances
-                  ? 'Start your first instance with the form'
-                  : undefined
-            }
-          >
-            New instance
-          </WorkbenchEmptyAddButton>
-        </PaddedSC>
-      )}
+      <InstanceSessions
+        instanceId={instanceId}
+        timeline={timeline}
+        display={display}
+      />
     </WrapperSC>
   )
 }
@@ -129,18 +86,16 @@ export function DevboxSessionsSidebar({
 export function InstanceSwitcher({
   workbenchId,
   instanceId,
-  disabled = false,
   bare = false,
 }: {
   workbenchId: string
-  instanceId: Nullable<string>
-  disabled?: boolean
+  instanceId: string
   // without the sidebar's header around it
   bare?: boolean
 }) {
   const navigate = useNavigate()
   // another instance opens in the same view
-  const display = useSearchParams()[0].get(WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM)
+  const view = toSessionsView(useSearchParams()[0])
   const Header = bare ? 'div' : HeaderSC
   const { data, error, refetch } = useWorkbenchDevboxInstancesQuery({
     variables: { id: workbenchId, first: DEVBOX_SWITCHER_PAGE_SIZE },
@@ -150,7 +105,7 @@ export function InstanceSwitcher({
   useDevboxWorkbenchDeltas(workbenchId, { onInstanceListChange: refetch })
   // an ended instance opened by link stays selectable while ended ones are hidden
   const { data: currentData } = useDevboxInstanceQuery({
-    variables: { id: instanceId ?? '' },
+    variables: { id: instanceId },
     skip: !instanceId,
     fetchPolicy: 'cache-first',
   })
@@ -172,8 +127,7 @@ export function InstanceSwitcher({
           size="small"
           // wider than the sidebar, so each instance's short summary has room to read
           width={DEVBOX_SWITCHER_DROPDOWN_WIDTH}
-          isDisabled={disabled}
-          selectedKey={instanceId ?? null}
+          selectedKey={instanceId}
           leftContent={
             current && <DevboxInstanceStatusIcon instance={current} />
           }
@@ -182,7 +136,8 @@ export function InstanceSwitcher({
               getWorkbenchDevboxInstanceAbsPath({
                 workbenchId,
                 instanceId: `${key}`,
-                display,
+                // the list is what an instance opens on
+                display: view === 'list' ? null : view,
               })
             )
           }
@@ -205,7 +160,7 @@ export function InstanceSwitcher({
           {instances.map((i) => (
             <ListBoxItem
               key={i.id}
-              label={i.name || i.id.slice(0, 8)}
+              label={instanceName(i)}
               // the status is the icon's; the summary says what the box is doing
               description={
                 <>

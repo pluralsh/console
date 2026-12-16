@@ -5,6 +5,16 @@ import {
   SortDirection,
 } from 'generated/graphql'
 import { countBy, intersection, isEmpty, xor } from 'lodash'
+import {
+  WORKBENCH_DEVBOX_CHANGE_QUERY_PARAM,
+  WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM,
+  WORKBENCH_DEVBOX_FILE_QUERY_PARAM,
+  WORKBENCH_DEVBOX_IMAGE_QUERY_PARAM,
+  WORKBENCH_DEVBOX_PR_QUERY_PARAM,
+  WORKBENCH_DEVBOX_TAB_QUERY_PARAM,
+  WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
+  WORKBENCH_DEVBOX_VIEW_QUERY_PARAM,
+} from 'routes/workbenchesRoutesConsts'
 import { DevboxThreadNode, THREAD_STAGES, threadTitle } from './devboxThreads'
 
 type SessionSort = 'activity' | 'title'
@@ -35,9 +45,32 @@ export const DEFAULT_SESSIONS_DISPLAY: DevboxSessionsDisplayState = {
   direction: SortDirection.Desc,
 }
 
-// the view in the URL; a link to a session names none, so it opens the session
-export const toSessionsView = (param: Nullable<string>): DisplayView =>
-  param === 'list' || param === 'board' ? param : 'details'
+// these open something of a session's, so a link with one isn't to the overview
+const SESSION_PARAMS = [
+  WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
+  WORKBENCH_DEVBOX_TAB_QUERY_PARAM,
+  WORKBENCH_DEVBOX_VIEW_QUERY_PARAM,
+  WORKBENCH_DEVBOX_FILE_QUERY_PARAM,
+  WORKBENCH_DEVBOX_IMAGE_QUERY_PARAM,
+  WORKBENCH_DEVBOX_CHANGE_QUERY_PARAM,
+  WORKBENCH_DEVBOX_PR_QUERY_PARAM,
+]
+
+// the view in the URL, else the session it links to, else the overview
+export function toSessionsView(params: URLSearchParams): DisplayView {
+  const view = params.get(WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM)
+  if (view === 'list' || view === 'board' || view === 'details') return view
+  return SESSION_PARAMS.some((key) => params.has(key)) ? 'details' : 'list'
+}
+
+// the open session's URL already means Details, so only that goes unnamed
+export function withSessionsView(prev: URLSearchParams, view: DisplayView) {
+  const next = new URLSearchParams(prev)
+  next.delete(WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM)
+  if (view !== 'details' || toSessionsView(next) !== 'details')
+    next.set(WORKBENCH_DEVBOX_DISPLAY_QUERY_PARAM, view)
+  return next
+}
 
 export const allStagesSelected = (stages: DevboxThreadStage[]) =>
   allSelected(stages, ALL_SESSION_STAGES)
