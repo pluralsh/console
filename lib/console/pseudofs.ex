@@ -37,7 +37,6 @@ defmodule Console.PseudoFS do
   @type entry :: %{path: binary, name: binary, kind: :file | :directory}
 
   @chunk_size 1024 * 1024
-  @root_delete "cannot delete the root of the workbench filesystem"
 
   @doc "whether a pseudofs server has been configured for this console"
   @spec enabled?() :: boolean
@@ -189,53 +188,13 @@ defmodule Console.PseudoFS do
     do: write_file(tenant, path, File.stream!(local_path, @chunk_size))
 
   @doc """
-  deletes a file or directory tree.  The root is refused up front: pseudofs only rejects `rmdir("/")`, which comes
-  after every entry beneath it has already been unlinked, so a recursive delete of the root would empty the tenant
-  and still fail.
+  deletes a file, or a directory and everything beneath it, in one call.  pseudofs refuses the root before touching
+  anything (`PERMISSION_DENIED`, see `error_kind/1`), unlinks a directory from its parent atomically, and cleans up what
+  was beneath it in the background.
   """
   @spec delete(tenant, binary) :: :ok | error
-  def delete(tenant, path) do
-    with false <- root?(path),
-         {:ok, %StatResponse{kind: kind}} <- stat(tenant, path) do
-      delete(tenant, path, kind)
-    else
-      true -> {:error, @root_delete}
-      err -> err
-    end
-  end
-
-  @doc """
-  whether a path resolves to the tenant root, normalizing it lexically the way pseudofs does (empty, `.` and `..`
-  components collapse, and `..` can't climb above the root)
-  """
-  @spec root?(binary) :: boolean
-  def root?(path) when is_binary(path) do
-    path
-    |> String.split("/", trim: true)
-    |> Enum.reduce([], fn
-      ".", acc -> acc
-      "..", [_ | acc] -> acc
-      "..", [] -> []
-      component, acc -> [component | acc]
-    end)
-    |> Enum.empty?()
-  end
-
-  defp delete(tenant, path, :DIRECTORY) do
-    with {:ok, entries} <- iterdir(tenant, path),
-         :ok <- delete_all(tenant, entries),
-      do: rmdir(tenant, path)
-  end
-  defp delete(tenant, path, _), do: unlink(tenant, path)
-
-  defp delete_all(tenant, entries) do
-    Enum.reduce_while(entries, :ok, fn %{path: path}, :ok ->
-      case delete(tenant, path) do
-        :ok -> {:cont, :ok}
-        err -> {:halt, err}
-      end
-    end)
-  end
+  def delete(tenant, path),
+    do: ok(unary(&Stub.delete/3, %MutationPathRequest{tenant: tenant, path: path}))
 
   @doc """
   Classifies a pseudofs error.  The server attaches a raw `ErrorDetail` that the elixir grpc client can't
