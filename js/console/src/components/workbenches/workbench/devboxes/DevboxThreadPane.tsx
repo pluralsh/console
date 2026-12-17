@@ -51,6 +51,7 @@ import {
 import { DevboxUnavailable } from './DevboxUnavailable'
 import { attributeInteractions, findToolCall } from './devboxApprovals'
 import { useFollowBottom } from './useFollowBottom'
+import { unmatchedQuestionCalls, useQuestionRecovery } from './devboxQuestions'
 import { DevboxAgentIcon, DevboxAgentLabel } from './DevboxChips'
 import { DevboxComposer } from './DevboxComposer'
 import { useDevboxPanel } from './DevboxControlPanel'
@@ -212,6 +213,9 @@ export function DevboxThreadPane({
     transcriptCalls,
     new Set(inlineApprovals.keys())
   )
+  // a question the transcript shows pending with no request behind it gets the instance refetched until the request
+  // arrives, rather than waiting on a reload
+  useQuestionRecovery(unmatchedQuestionCalls(entities, interactions), !ended)
   // the transcript answers what it can place, under the tool call or on the
   // subagent's card; every other request gets a card of its own
   const unplacedInteractions = ({
