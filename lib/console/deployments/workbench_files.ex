@@ -89,14 +89,23 @@ defmodule Console.Deployments.WorkbenchFiles do
       do: stat(bench, path)
   end
 
-  @doc "deletes a file, or a directory and everything beneath it"
+  @doc "deletes a file, or a directory and everything beneath it.  The workbench root itself can't be deleted."
   @spec delete_file(binary, binary, User.t) :: {:ok, file} | error
   def delete_file(path, id, %User{} = user) do
     with {:ok, bench} <- authorize(id, user, :write),
          {:ok, file} <- stat(bench, path),
-         :ok <- call(fn -> PseudoFS.delete(id, file.path) end),
+         :ok <- call(fn -> root_delete(PseudoFS.delete(id, file.path)) end),
       do: {:ok, file}
   end
+
+  # pseudofs refuses to delete the root; say what that means here
+  defp root_delete({:error, err} = error) do
+    case PseudoFS.error_kind(err) do
+      :root_operation -> {:error, "cannot delete the root of the workbench filesystem"}
+      _ -> error
+    end
+  end
+  defp root_delete(result), do: result
 
   @spec authorize(binary, User.t, :read | :write) :: {:ok, Workbench.t} | error
   def authorize(id, %User{} = user, action) do

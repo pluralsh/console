@@ -167,6 +167,7 @@ update-schema: openapi-schema
 	$(YARN) workspace console graphql:codegen
 	$(YARN) workspace console fix
 	@$(MAKE) --directory go/client --no-print-directory generate
+	MIX_ENV=test mix federation.documents
 
 k3s:  ## starts a k3d cluster for testing
 	@read -p "cluster name: " name; \

@@ -1001,6 +1001,7 @@ defmodule Console.Deployments.Workbenches do
     |> then(&Console.mapify(&1 || %{}))
     |> DeepMerge.deep_merge(compact_modes(attrs[:modes] || %{}))
     |> restrict_kubernetes_modes(Console.mapify(workbench_modes || %{}))
+    |> restrict_filesystem_modes(Console.mapify(workbench_modes || %{}))
     |> then(&Map.put(attrs, :modes, &1))
   end
 
@@ -1024,6 +1025,23 @@ defmodule Console.Deployments.Workbenches do
     %{modes | kubernetes: kubernetes}
   end
   defp restrict_kubernetes_modes(modes, _), do: modes
+
+  # a job can't grant itself file updates its workbench withholds.  deletes are different: the workbench's setting is
+  # only the default its jobs start from (merged in as their base modes), and a job may turn them on for itself.
+  # applied whether or not the job's modes mention files, since a follow-up merges from modes saved before the
+  # workbench may have been restricted.  resolved with the defaults (updates on, deletes off) and stored explicitly, so
+  # a job's access doesn't shift if the defaults ever change
+  defp restrict_filesystem_modes(modes, workbench_modes) do
+    Map.put(modes, :filesystem, %{
+      update: WorkbenchJob.file_updates?(modes) && WorkbenchJob.file_updates?(workbench_modes),
+      delete: job_file_deletes?(modes, workbench_modes)
+    })
+  end
+
+  # a job that has never said (one created before file action modes, followed up on with modes saved without them)
+  # gets its workbench's default, as a new job does, which is also what the job's prompt options show it
+  defp job_file_deletes?(%{filesystem: %{delete: delete}}, _) when is_boolean(delete), do: delete
+  defp job_file_deletes?(_, workbench_modes), do: WorkbenchJob.file_deletes?(workbench_modes)
 
   defp budget_available?(%Workbench{budget: %Budget{} = budget}), do: Budget.available?(budget)
   defp budget_available?(%Workbench{}), do: true

@@ -117,6 +117,64 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
     end
   end
 
+  describe "agent run tools" do
+    test "only the bound root thread can update the run and another thread cannot replay its MCP session" do
+      owner = admin()
+      inst = insert(:devbox_instance, user: owner)
+      thread = insert(:devbox_instance_session, instance: inst)
+      sibling = insert(:devbox_instance_session, instance: inst)
+      run = insert(:agent_run, runner_type: :devbox, devbox_instance: inst, devbox_instance_session: thread, user: owner, mode: :analyze)
+      {:ok, token, _} = Console.Devboxes.Credentials.console_token(inst)
+      session = devbox_handshake(token, inst.workbench_id, thread.id)
+      call = fn id, name, args -> devbox_call(token, inst.workbench_id, session, id, "tools/call", %{name: name, arguments: args}) end
+
+      assert %{"result" => %{"tools" => tools}} = devbox_call(token, inst.workbench_id, session, thread.id, "tools/list", %{})
+      assert Enum.any?(tools, &(&1["name"] == "updateAgentRunAnalysis"))
+      refute Enum.any?(tools, &(&1["name"] == "agentPrReview"))
+      assert %{"error" => _} = call.(sibling.id, "updateAgentRunAnalysis", %{summary: "wrong", analysis: "wrong"})
+      assert %{"error" => _} = call.(thread.id, "fetchAgentRunTodos", %{runId: run.id})
+      assert %{"result" => %{"content" => _}} = call.(thread.id, "updateAgentRunAnalysis", %{summary: "result", analysis: "details"})
+      assert Console.Repo.reload!(run).analysis.summary == "result"
+
+      todo = %{title: "Read checkout", description: "Inspect the files", done: true}
+      assert %{"result" => _} = call.(thread.id, "updateAgentRunTodos", %{todos: [todo]})
+      assert %{"result" => %{"content" => [%{"text" => result}]}} = call.(thread.id, "fetchAgentRunTodos", %{})
+      assert %{"todos" => [%{"title" => "Read checkout", "done" => true}]} = Jason.decode!(result)
+
+      other = devbox_handshake(token, inst.workbench_id, sibling.id)
+      assert %{"result" => %{"tools" => tools}} = devbox_call(token, inst.workbench_id, other, sibling.id, "tools/list", %{})
+      refute Enum.any?(tools, &(&1["name"] == "updateAgentRunAnalysis"))
+      Console.Repo.update!(Ecto.Changeset.change(run, status: :cancelled))
+      assert %{"result" => %{"isError" => true}} = call.(thread.id, "updateAgentRunAnalysis", %{summary: "after", analysis: "done"})
+      assert Console.Repo.reload!(run).analysis.summary == "result"
+    end
+
+    test "review publication validates the bound PR and uses the managed run's SCM connection" do
+      owner = admin()
+      inst = insert(:devbox_instance, user: owner)
+      thread = insert(:devbox_instance_session, instance: inst)
+      conn = insert(:scm_connection, default: true)
+      pr = insert(:pull_request, url: "https://github.com/pluralsh/console/pull/42")
+      insert(:agent_run, runner_type: :devbox, devbox_instance: inst, devbox_instance_session: thread,
+        user: owner, mode: :review, followup_pr_url: pr.url)
+      {:ok, token, _} = Console.Devboxes.Credentials.console_token(inst)
+      session = devbox_handshake(token, inst.workbench_id, thread.id)
+      args = %{url: pr.url, confidence: "B", summary: "Ready after a minor fix", confidenceComment: "Coverage is good.",
+        files: [%{filename: "lib/a.ex", summary: "Adds a check"}],
+        comments: [%{filename: "lib/a.ex", line: 2, endLine: 3, title: "Handle missing value", body: "Return an error.", priority: "P2"}]}
+      call = fn attrs -> devbox_call(token, inst.workbench_id, session, thread.id, "tools/call", %{name: "agentPrReview", arguments: attrs}) end
+      assert %{"result" => %{"isError" => true}} = call.(%{args | url: "https://github.com/pluralsh/console/pull/41"})
+      expect(Console.Deployments.Pr.Dispatcher, :agent_review, fn connection, target, review ->
+        assert connection.id == conn.id and target.id == pr.id
+        assert review.confidence == :b
+        assert [%{priority: :p2, line: 2, end_line: 3}] = review.comments
+        {:ok, "review-comment"}
+      end)
+      assert %{"result" => _} = call.(args)
+      assert Console.Repo.reload!(pr).review_comment_id == "review-comment"
+    end
+  end
+
   describe "tools/list" do
     test "it exposes read-only tools with their schemas intact" do
       user = admin()
@@ -489,7 +547,11 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
     test "writers can create a file and readers cannot call write tools" do
       writer = insert(:user)
       reader = insert(:user)
-      bench = insert(:workbench, write_bindings: [%{user_id: writer.id}], read_bindings: [%{user_id: reader.id}])
+      bench = insert(:workbench,
+        write_bindings: [%{user_id: writer.id}],
+        read_bindings: [%{user_id: reader.id}],
+        modes: %{filesystem: %{delete: true}}
+      )
       post = http_tool(bench, :post)
       wid = bench.id
 
@@ -549,7 +611,7 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
 
     test "the filesystem category returns only file tools" do
       user = admin()
-      bench = insert(:workbench)
+      bench = insert(:workbench, modes: %{filesystem: %{delete: true}})
       http = http_tool(bench, :get)
 
       {user, bench, session} = handshake(user, bench, "?categories=filesystem")
@@ -559,6 +621,51 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
       names = Enum.map(tools, & &1["name"])
       assert Enum.all?(@read_tools ++ @write_tools, &(&1 in names))
       refute "http_integration_#{http.name}" in names
+    end
+
+    test "an open session loses file actions the workbench turns off" do
+      user = admin()
+      bench = insert(:workbench, modes: %{filesystem: %{delete: true}})
+      reject(PseudoFS, :delete, 2)
+      reject(PseudoFS, :write_file, 3)
+
+      {user, bench, session} = handshake(user, bench)
+      %{"result" => %{"tools" => tools}} = call(user, bench, session, "tools/list", %{})
+      assert "workbench_delete_file" in Enum.map(tools, & &1["name"])
+
+      Console.Repo.get!(Console.Schema.Workbench, bench.id)
+      |> Ecto.Changeset.change()
+      |> Ecto.Changeset.put_embed(:modes, %{filesystem: %{update: false, delete: false}})
+      |> Console.Repo.update!()
+
+      for {name, args, message} <- [
+        {"workbench_delete_file", %{"path" => "/workbench/notes/a.md"}, "file deletes are turned off"},
+        {"workbench_write_file", %{"path" => "/workbench/notes/a.md", "content" => "x"}, "file updates are turned off"}
+      ] do
+        response = call(user, bench, session, "tools/call", %{"name" => name, "arguments" => args})
+        assert inspect(response) =~ message, inspect(response)
+        refute get_in(response, ["result", "isError"]) == false
+      end
+    end
+
+    test "write tools follow the workbench's file action modes" do
+      user = admin()
+
+      for {modes, expected} <- [
+        {nil, ~w(workbench_write_file workbench_mkdir workbench_move_file)},
+        {%{filesystem: %{delete: true}}, @write_tools},
+        {%{filesystem: %{update: false}}, []},
+        {%{filesystem: %{update: false, delete: true}}, ["workbench_delete_file"]}
+      ] do
+        bench = insert(:workbench, modes: modes)
+        {user, bench, session} = handshake(user, bench, "?categories=filesystem")
+        %{"result" => %{"tools" => tools}} =
+          call(user, bench, session, "tools/list", %{}, "?categories=filesystem")
+
+        names = Enum.map(tools, & &1["name"])
+        assert Enum.all?(@read_tools, &(&1 in names))
+        assert Enum.filter(@write_tools, &(&1 in names)) == expected, inspect(modes)
+      end
     end
   end
 

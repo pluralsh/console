@@ -223,6 +223,10 @@ func (s *authzServer) authorizeSCM(ctx context.Context, info *InstanceInfo, iden
 	if info.Golden {
 		return continueRequest(), followUp{}
 	}
+	// The instance has a single authenticated git remote at the gateway.
+	if info.AgentRun {
+		return immediate(typev3.StatusCode_Forbidden, "managed agent runs use the configured git remote and the Console pull request tools"), followUp{}
+	}
 	if !s.allowDirectPRs {
 		switch {
 		case res.PullRequest != nil:

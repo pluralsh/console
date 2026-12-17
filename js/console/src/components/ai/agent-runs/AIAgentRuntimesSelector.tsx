@@ -8,7 +8,11 @@ import {
 } from '@pluralsh/design-system'
 import { runtimeToIcon } from 'components/settings/ai/agent-runtimes/AIAgentRuntimeIcon'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
-import { AgentRuntimeType, useAgentRuntimesQuery } from 'generated/graphql'
+import {
+  AgentRunnerType,
+  AgentRuntimeType,
+  useAgentRuntimesQuery,
+} from 'generated/graphql'
 import { useEffectEvent, useLayoutEffect, useState } from 'react'
 import { StyledObject } from 'styled-components'
 import { mapExistingNodes } from 'utils/graphql'
@@ -21,6 +25,7 @@ export function AIAgentRuntimesSelector({
   setSelectedRuntimeId,
   placeholder = 'Filter by runtime',
   allowDeselect = false,
+  standalone = false,
   autoSelectDefault = false,
   type = 'standard',
   updateLoading = false,
@@ -31,6 +36,7 @@ export function AIAgentRuntimesSelector({
   setSelectedRuntimeId: (runtimeId: Nullable<string>) => void
   placeholder?: string
   allowDeselect?: boolean
+  standalone?: boolean
   autoSelectDefault?: boolean
   type?: 'standard' | 'pill' | 'minimal'
   updateLoading?: boolean
@@ -50,7 +56,12 @@ export function AIAgentRuntimesSelector({
   const isLoading = (!data && loading) || updateLoading
 
   const setRuntimeToDefault = useEffectEvent(() => {
-    const { id } = runtimes.find((runtime) => !!runtime.default) ?? {}
+    const { id } =
+      runtimes.find(
+        (runtime) =>
+          runtime.default &&
+          !(standalone && runtime.runnerType === AgentRunnerType.Devbox)
+      ) ?? {}
     if (autoSelectDefault && id) setSelectedRuntimeId(id)
   })
   useLayoutEffect(() => {
@@ -74,6 +85,15 @@ export function AIAgentRuntimesSelector({
           ) : undefined
         }
         selectedKey={selectedRuntimeId ?? ''}
+        disabledKeys={
+          standalone
+            ? runtimes
+                .filter(
+                  (runtime) => runtime.runnerType === AgentRunnerType.Devbox
+                )
+                .map((runtime) => runtime.id)
+            : undefined
+        }
         onSelectionChange={(key) => setSelectedRuntimeId(key ? `${key}` : null)}
         dropdownFooterFixed={
           allowDeselect && (
@@ -128,6 +148,11 @@ export function AIAgentRuntimesSelector({
             <ListBoxItem
               key={runtime.id}
               label={runtime.name}
+              description={
+                standalone && runtime.runnerType === AgentRunnerType.Devbox
+                  ? 'Start this runtime from its workbench'
+                  : undefined
+              }
               leftContent={<Icon fullColor />}
               rightContent={
                 <AgentRuntimeModelChip model={runtime.model?.model} />

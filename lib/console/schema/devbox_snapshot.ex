@@ -6,6 +6,7 @@ defmodule Console.Schema.DevboxSnapshot do
 
   schema "devbox_snapshots" do
     field :name,              :string
+    field :repository_scope,  :string
     field :tag_ref,           :string
     field :fidelity,          DevboxInstance.Fidelity
     field :size_bytes,        :integer
@@ -45,7 +46,7 @@ defmodule Console.Schema.DevboxSnapshot do
     from(s in query, offset: ^offset)
   end
 
-  @valid ~w(name tag_ref fidelity size_bytes status error template_revision workbench_id devbox_id instance_id user_id)a
+  @valid ~w(name repository_scope tag_ref fidelity size_bytes status error template_revision workbench_id devbox_id instance_id user_id)a
 
   def changeset(model, attrs \\ %{}) do
     model
@@ -53,6 +54,7 @@ defmodule Console.Schema.DevboxSnapshot do
     |> foreign_key_constraint(:workbench_id)
     |> foreign_key_constraint(:devbox_id)
     |> foreign_key_constraint(:instance_id)
+    |> foreign_key_constraint(:id, name: :agent_runtimes_snapshot_id_fkey, message: "an agent runtime uses this snapshot")
     |> foreign_key_constraint(:id, name: :devbox_instances_snapshot_id_fkey, match: :exact)
     |> validate_number(:size_bytes, greater_than_or_equal_to: 0)
     |> validate_length(:name, max: 255)

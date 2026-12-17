@@ -1,50 +1,3 @@
-defmodule Console.Federation.Documents.Scanner do
-  @moduledoc false
-
-  @doc "The root fields of a document's operation"
-  def root_fields(document) when is_binary(document) do
-    with {:ok, body} <- operation_body(document),
-      do: {:ok, scan_roots(body, 0, [], nil)}
-  end
-
-  # the selection set of the document's operation, the first top level `{ ... }` before any fragment definition
-  defp operation_body(document) do
-    case :binary.match(document, "{") do
-      {start, _} ->
-        rest = binary_part(document, start + 1, byte_size(document) - start - 1)
-        {:ok, rest}
-      :nomatch -> :error
-    end
-  end
-
-  # collects the field names at depth 0 of a selection set, skipping arguments, aliases and nested selections
-  defp scan_roots(<<"}", _::binary>>, 0, acc, pending), do: Enum.reverse(push(acc, pending))
-  defp scan_roots(<<"{", rest::binary>>, depth, acc, pending), do: scan_roots(rest, depth + 1, push_at(acc, pending, depth), nil)
-  defp scan_roots(<<"}", rest::binary>>, depth, acc, _), do: scan_roots(rest, depth - 1, acc, nil)
-  defp scan_roots(<<"(", rest::binary>>, depth, acc, pending), do: scan_roots(skip_args(rest, 1), depth, push_at(acc, pending, depth), nil)
-  defp scan_roots(<<":", rest::binary>>, depth, acc, _), do: scan_roots(rest, depth, acc, nil)
-  # a spread hides which fields it selects, so a document with one at the root never matches a scope
-  defp scan_roots(<<"...", rest::binary>>, 0, acc, _), do: scan_roots(rest, 0, ["..." | acc], nil)
-  defp scan_roots(<<c, rest::binary>>, depth, acc, pending) when c in ~c"_" or c in ?a..?z or c in ?A..?Z or c in ?0..?9,
-    do: scan_roots(rest, depth, acc, (pending || "") <> <<c>>)
-  defp scan_roots(<<_, rest::binary>>, depth, acc, pending), do: scan_roots(rest, depth, push_at(acc, pending, depth), nil)
-  defp scan_roots(<<>>, _, acc, pending), do: Enum.reverse(push(acc, pending))
-
-  # an identifier followed by `:` is an alias, which `scan_roots` drops by resetting on `:`, so only a name which is
-  # followed by something else at depth 0 is a field
-  defp push_at(acc, pending, 0), do: push(acc, pending)
-  defp push_at(acc, _, _), do: acc
-
-  defp push(acc, nil), do: acc
-  defp push(acc, name), do: [name | acc]
-
-  defp skip_args(<<")", rest::binary>>, 1), do: rest
-  defp skip_args(<<")", rest::binary>>, n), do: skip_args(rest, n - 1)
-  defp skip_args(<<"(", rest::binary>>, n), do: skip_args(rest, n + 1)
-  defp skip_args(<<_, rest::binary>>, n), do: skip_args(rest, n)
-  defp skip_args(<<>>, _), do: <<>>
-end
-
 defmodule Console.Federation.Documents do
   @moduledoc """
   The only GraphQL documents a scoped workload (`Console.Federation.Workload`) may run.
@@ -52,47 +5,41 @@ defmodule Console.Federation.Documents do
   Scopes are checked on the root field a document asks for, but the objects that field returns have associations, and
   those are resolved for whoever is asking (a stack run's sentinel could ask `sentinelRunJob { cluster { ... } }`, the
   gateway `myCluster { service { contexts { secrets } } }`).  So a scoped workload can't send documents of its own: over
-  HTTP it may only run the Go client's persisted documents (`go/client/generated/persisted-queries/queries.json`), named
-  by `documentId` or sent verbatim (KAS sends `MyCluster` as text), and only those whose root fields its scopes cover.
-  Over the websocket, which has no persisted documents, it may only run the exact subscriptions the operator's clients
-  build (`@subscriptions`, pinned by tests on both sides).
+  HTTP it may only run the Go client's persisted documents, named by `documentId` or sent verbatim (KAS sends
+  `MyCluster` as text), and only those whose root fields its scopes cover.  Over the websocket, which has no persisted
+  documents, it may only run the exact subscriptions the operator's clients build.
+
+  All of it is compiled from `priv/federation/workload_documents.json` (see `Console.Federation.Documents.Registry`),
+  plus the Go client's current persisted documents, so checking a request never looks anything up.  The registry keeps
+  every scoped document and subscription an operator has ever been built with, because operators, and the harness
+  images released with them, lag the console: a document that changes shape must keep working for the operators still
+  sending its old one.
   """
+  alias Console.Federation.Documents.Registry
 
-  @external_resource "go/client/generated/persisted-queries/queries.json"
+  @external_resource Registry.path()
+  @external_resource Registry.queries_path()
 
-  # the operations each scope may run, by root field
-  @root_fields %{
-    "stack_run.write" => ~w(stackRun updateStackRun completeStackRun updateRunStep addRunLogs),
-    "sentinel_run_job.write" => ~w(sentinelRunJob updateSentinelRunJob),
-    "agent_run.write" => ~w(agentRun updateAgentRun createAgentMessage updateAgentMessage agentMessageOutput createAgentRunUpload),
-    "cluster.self" => ~w(myCluster)
-  }
+  @config Registry.load()
 
-  # built by deployment-operator's pkg/websocket with hasura/go-graphql-client, see its socket and agent_run tests
-  @subscriptions %{
-    "subscription{deployAgentNotification{resource,resourceId,kick}}" => "deployAgentNotification",
-    "subscription ($id:ID!){agentRunDelta(id: $id){payload{id,status,approvedAt,headBranch,prompts{id,seq}}}}" => "agentRunDelta"
-  }
-
-  @subscription_scopes %{
-    "deployAgentNotification" => ~w(stack_run.write sentinel_run_job.write agent_run.write),
-    "agentRunDelta" => ~w(agent_run.write)
-  }
-
-  @persisted (
-    File.read!("go/client/generated/persisted-queries/queries.json")
-    |> Jason.decode!()
-    |> Map.get("operations")
+  @subscriptions (
+    for {field, %{"documents" => documents}} <- @config["subscriptions"],
+        document <- documents,
+        into: %{},
+        do: {String.trim(document), field}
   )
 
+  @subscription_scopes (
+    for {field, %{"scopes" => scopes}} <- @config["subscriptions"], into: %{}, do: {field, scopes}
+  )
+
+  # the registry, and the Go client's current documents in case they haven't been registered yet (a test fails if not)
   @allowed (
-    for {hash, body} <- @persisted,
-        {:ok, roots} = Console.Federation.Documents.Scanner.root_fields(body),
-        roots != [],
-        scopes = Enum.filter(Map.keys(@root_fields), fn scope -> Enum.all?(roots, &(&1 in Map.fetch!(@root_fields, scope))) end),
-        scopes != [],
-        into: %{},
-        do: {hash, scopes}
+    @config["documents"]
+    |> Map.merge(Registry.current())
+    |> Enum.map(fn {hash, body} -> {hash, Registry.scopes_for(@config, body)} end)
+    |> Enum.reject(fn {_, scopes} -> scopes == [] end)
+    |> Map.new()
   )
 
   @doc "The scopes allowed to run a persisted document, by its hash"
@@ -101,13 +48,18 @@ defmodule Console.Federation.Documents do
 
   @doc "The Go client's hash of a document's text, the key of its persisted documents"
   @spec hash(binary) :: binary
-  def hash(query), do: "sha256:" <> Base.encode16(:crypto.hash(:sha256, query), case: :lower)
+  def hash(query), do: Registry.hash(query)
 
   @doc """
-  Whether a principal with `apis` may run an HTTP request naming `document_id` or carrying `query` verbatim.
+  Whether a principal with `apis` may run an HTTP request naming `document_id` or carrying `query` verbatim.  A request
+  naming a document and carrying text too must carry that document's own text: approving the name mustn't let other
+  text run if the document provider ever fails to resolve it (`Console.GraphQl.PersistedQuery` falls back to a
+  request's text when it can't).
   """
   @spec allowed_http?([binary], binary | nil, binary | nil) :: boolean
   def allowed_http?(apis, document_id, query)
+  def allowed_http?(apis, id, query) when is_binary(id) and is_binary(query),
+    do: hash(query) == id and covered?(apis, persisted_scopes(id))
   def allowed_http?(apis, id, _) when is_binary(id), do: covered?(apis, persisted_scopes(id))
   def allowed_http?(apis, nil, query) when is_binary(query), do: covered?(apis, persisted_scopes(hash(query)))
   def allowed_http?(_, _, _), do: false

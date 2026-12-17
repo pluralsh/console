@@ -465,7 +465,11 @@ type AgentPullRequestAttributes struct {
 }
 
 type AgentRun struct {
-	ID string `json:"id"`
+	RunnerType              AgentRunnerType `json:"runnerType"`
+	DevboxInstanceID        *string         `json:"devboxInstanceId,omitempty"`
+	DevboxInstanceSessionID *string         `json:"devboxInstanceSessionId,omitempty"`
+	DevboxWorkbenchID       *string         `json:"devboxWorkbenchId,omitempty"`
+	ID                      string          `json:"id"`
 	// the prompt this agent was given
 	Prompt string `json:"prompt"`
 	// the repository the agent will be working in
@@ -673,7 +677,8 @@ type AgentRunUsage struct {
 }
 
 type AgentRuntime struct {
-	ID string `json:"id"`
+	RunnerType AgentRunnerType `json:"runnerType"`
+	ID         string          `json:"id"`
 	// the name of this runtime
 	Name string `json:"name"`
 	// the type of this runtime
@@ -698,6 +703,12 @@ type AgentRuntime struct {
 }
 
 type AgentRuntimeAttributes struct {
+	// where coding agent turns execute
+	RunnerType *AgentRunnerType `json:"runnerType,omitempty"`
+	// name of the devbox registered in the runtime cluster
+	Devbox *string `json:"devbox,omitempty"`
+	// optional snapshot to restore for a devbox run
+	SnapshotID *string `json:"snapshotId,omitempty"`
 	// the name of this runtime
 	Name string `json:"name"`
 	// the type of this runtime
@@ -4033,6 +4044,11 @@ type DevboxAgentConnection struct {
 	Billing *string `json:"billing,omitempty"`
 }
 
+type DevboxAgentRunTurn struct {
+	State string  `json:"state"`
+	Error *string `json:"error,omitempty"`
+}
+
 type DevboxAttributes struct {
 	// the name of the DevboxRunner
 	Name string `json:"name"`
@@ -4816,7 +4832,8 @@ func (DevboxTextContent) IsDevboxContentBlock() {}
 
 // A top-level ACP session console knows about, or (as a subagent) one spawned by it
 type DevboxThread struct {
-	ID string `json:"id"`
+	AgentRunID *string `json:"agentRunId,omitempty"`
+	ID         string  `json:"id"`
 	// the ACP session id, unset while a waiting thread hasn't started
 	SessionID *string          `json:"sessionId,omitempty"`
 	Kind      DevboxThreadKind `json:"kind"`
@@ -13284,6 +13301,20 @@ type WorkbenchJobExecStream struct {
 	Seq        *int64  `json:"seq,omitempty"`
 }
 
+type WorkbenchJobFilesystemModes struct {
+	// whether agents may create, overwrite, append to, move or rename files (default true)
+	Update *bool `json:"update,omitempty"`
+	// whether agents may delete files and directories (default false)
+	Delete *bool `json:"delete,omitempty"`
+}
+
+type WorkbenchJobFilesystemModesAttributes struct {
+	// whether agents may create, overwrite, append to, move or rename files (default true)
+	Update *bool `json:"update,omitempty"`
+	// whether agents may delete files and directories (default false)
+	Delete *bool `json:"delete,omitempty"`
+}
+
 type WorkbenchJobKubernetesModes struct {
 	// whether kubernetes update actions are enabled
 	Update *bool `json:"update,omitempty"`
@@ -13341,6 +13372,8 @@ type WorkbenchJobModes struct {
 	Budget *WorkbenchJobBudget `json:"budget,omitempty"`
 	// kubernetes action options for this job
 	Kubernetes *WorkbenchJobKubernetesModes `json:"kubernetes,omitempty"`
+	// what agents may do to the workbench filesystem
+	Filesystem *WorkbenchJobFilesystemModes `json:"filesystem,omitempty"`
 }
 
 type WorkbenchJobModesAttributes struct {
@@ -13356,6 +13389,8 @@ type WorkbenchJobModesAttributes struct {
 	Budget *WorkbenchJobBudgetAttributes `json:"budget,omitempty"`
 	// kubernetes action options for this job
 	Kubernetes *WorkbenchJobKubernetesModesAttributes `json:"kubernetes,omitempty"`
+	// what agents may do to the workbench filesystem
+	Filesystem *WorkbenchJobFilesystemModesAttributes `json:"filesystem,omitempty"`
 }
 
 type WorkbenchJobProgress struct {
@@ -15266,6 +15301,61 @@ func (e *AgentRunStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e AgentRunStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type AgentRunnerType string
+
+const (
+	AgentRunnerTypeKubernetes AgentRunnerType = "KUBERNETES"
+	AgentRunnerTypeDevbox     AgentRunnerType = "DEVBOX"
+)
+
+var AllAgentRunnerType = []AgentRunnerType{
+	AgentRunnerTypeKubernetes,
+	AgentRunnerTypeDevbox,
+}
+
+func (e AgentRunnerType) IsValid() bool {
+	switch e {
+	case AgentRunnerTypeKubernetes, AgentRunnerTypeDevbox:
+		return true
+	}
+	return false
+}
+
+func (e AgentRunnerType) String() string {
+	return string(e)
+}
+
+func (e *AgentRunnerType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = AgentRunnerType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid AgentRunnerType", str)
+	}
+	return nil
+}
+
+func (e AgentRunnerType) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *AgentRunnerType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e AgentRunnerType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

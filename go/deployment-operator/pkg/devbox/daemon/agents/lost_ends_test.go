@@ -98,10 +98,10 @@ func TestAutonomousTurnWithoutAnEndEndsAfterQuiet(t *testing.T) {
 		t.Fatal("the agent's own turn doesn't run the thread")
 	}
 
-	age(h, s, autonomousTurnQuiet-time.Minute)
+	age(h, s, agentTurnQuiet-time.Minute)
 	h.m.settleQuiet()
 	if h.thread("t1").GetForeground().GetState() != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
-		t.Fatal("the agent's own turn ended before autonomousTurnQuiet")
+		t.Fatal("the agent's own turn ended before agentTurnQuiet")
 	}
 
 	age(h, s, 2*time.Minute)
@@ -155,8 +155,9 @@ func TestReopenedThreadDoesNotResurrectItsTasks(t *testing.T) {
 }
 
 // An idle compaction is a turn the adapter starts on its own: a compaction tool call, its completion, then an update
-// that carries only the compaction's stats, no status (as claude-agent-acp 0.112 reports it). That last update must
-// not reopen the finished call, or the turn runs on until inferredTurnMax.
+// that carries only the compaction's stats, no status (as claude-agent-acp 0.112 reports it). It keeps the box awake
+// without running the thread, and that last update must not reopen the finished call, or the box stays awake until
+// inferredTurnMax.
 func TestIdleCompactionEndsAfterQuiet(t *testing.T) {
 	h, s := idleThread(t)
 	apply := func(u acp.Object) {
@@ -167,8 +168,12 @@ func TestIdleCompactionEndsAfterQuiet(t *testing.T) {
 	}
 	compaction := acp.Object{"jetbrains": map[string]any{"air": map[string]any{"version": 1, "contextCompaction": map[string]any{"version": 1}}}}
 	apply(acp.Object{"sessionUpdate": "tool_call", "toolCallId": "compact-1", "title": "Compact conversation", "kind": "think", "status": "in_progress", "_meta": compaction})
-	if st := h.thread("t1").GetForeground().GetState(); st != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
-		t.Fatalf("the agent's own compaction doesn't run the thread: %v", st)
+	// the agent's housekeeping, not work on the thread: idle, but the box stays awake while it runs
+	if st := h.thread("t1").GetForeground().GetState(); st != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE {
+		t.Fatalf("an idle compaction runs the thread: %v", st)
+	}
+	if got := busy(h); len(got) != 1 || got[0] != devboxv1.BusyReasonKind_BUSY_REASON_KIND_AGENT_TURN {
+		t.Fatalf("an idle compaction doesn't keep the box awake: %v", got)
 	}
 	apply(acp.Object{"sessionUpdate": "usage_update", "size": 1000000, "used": 337919})
 	apply(acp.Object{"sessionUpdate": "tool_call_update", "toolCallId": "compact-1", "status": "completed"})

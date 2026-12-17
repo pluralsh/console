@@ -71,6 +71,13 @@ defmodule Console.Schema.WorkbenchJob do
         field :require_namespaces, {:array, :string}
       end
 
+      # agent access to the workbench filesystem.  updates are on unless turned off, deletes are off unless
+      # turned on; see WorkbenchJob.file_updates?/1 and file_deletes?/1
+      embeds_one :filesystem, Filesystem, on_replace: :update do
+        field :update, :boolean
+        field :delete, :boolean
+      end
+
       embeds_one :coding, Coding, on_replace: :update do
         field :babysit,  :boolean
         field :approval, :boolean
@@ -90,6 +97,7 @@ defmodule Console.Schema.WorkbenchJob do
       |> cast_embed(:coding, with: &coding_changeset/2)
       |> cast_embed(:budget, with: &budget_changeset/2)
       |> cast_embed(:kubernetes, with: &kubernetes_changeset/2)
+      |> cast_embed(:filesystem, with: &filesystem_changeset/2)
     end
 
     def model_changeset(model, attrs) do
@@ -106,6 +114,11 @@ defmodule Console.Schema.WorkbenchJob do
     defp budget_changeset(model, attrs) do
       model
       |> cast(attrs, ~w(cost tokens)a)
+    end
+
+    defp filesystem_changeset(model, attrs) do
+      model
+      |> cast(attrs, ~w(update delete)a)
     end
 
     defp kubernetes_changeset(model, attrs) do
@@ -400,6 +413,21 @@ defmodule Console.Schema.WorkbenchJob do
 
   def coding_review?(%__MODULE__{modes: %{coding: %{review: true}}}), do: true
   def coding_review?(_), do: false
+
+  @doc """
+  Whether agents may create, overwrite, append to, move or rename files in the workbench filesystem.  On unless the
+  modes turn it off.  Takes a job or its (or a workbench's) modes.
+  """
+  @spec file_updates?(t | map | nil) :: boolean
+  def file_updates?(%__MODULE__{modes: modes}), do: file_updates?(modes)
+  def file_updates?(%{filesystem: %{update: false}}), do: false
+  def file_updates?(_), do: true
+
+  @doc "Whether agents may delete files or directories from the workbench filesystem.  Off unless the modes turn it on."
+  @spec file_deletes?(t | map | nil) :: boolean
+  def file_deletes?(%__MODULE__{modes: modes}), do: file_deletes?(modes)
+  def file_deletes?(%{filesystem: %{delete: true}}), do: true
+  def file_deletes?(_), do: false
 
   def update_changeset(model, attrs \\ %{}) do
     model

@@ -193,7 +193,7 @@ defmodule Console.Schema.Devbox do
   """
   @spec allowed_repository?(t, binary) :: boolean
   def allowed_repository?(%__MODULE__{allowed_repositories: [_ | _] = allowed}, repo) when is_binary(repo),
-    do: Enum.any?(allowed, &(Git.normalize_url(&1) == Git.normalize_url(repo)))
+    do: Enum.any?(allowed, &(Git.repository_key(&1) == Git.repository_key(repo)))
   def allowed_repository?(%__MODULE__{allowed_repositories: [_ | _]}, _), do: false
   def allowed_repository?(_, _), do: true
 
@@ -268,6 +268,7 @@ defmodule Console.Schema.Devbox do
     |> cast_embed(:cloud_identities, with: &cloud_identity_changeset/2)
     |> cast_assoc(:scm_connection_associations)
     |> unique_constraint(:name, name: :devboxes_cluster_id_name_uniq_index, message: "a devbox with this name already exists for this cluster")
+    |> foreign_key_constraint(:id, name: :agent_runtimes_devbox_id_fkey, message: "an agent runtime uses this devbox")
     |> foreign_key_constraint(:id, name: :devbox_snapshots_devbox_id_fkey, match: :exact, message: "cannot delete a devbox while snapshots of it exist")
     |> validate_number(:max_instances, greater_than: 0)
     |> validate_length(:name, max: 255)

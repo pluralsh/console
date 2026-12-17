@@ -17,6 +17,16 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/proc"
 )
 
+// OriginURL returns the repository identity, including when a managed checkout
+// uses the single-repository gateway as its git transport.
+func OriginURL(ctx context.Context, dir string) (string, error) {
+	remote, err := runString(ctx, dir, "remote", "get-url", "origin")
+	if err == nil && strings.HasSuffix(remote, devboxv1.AgentRunGitPath) {
+		return runString(ctx, dir, "config", "--get", "remote.origin.url")
+	}
+	return remote, err
+}
+
 // EmptyTree is git's empty tree object, the base for repositories without commits.
 const EmptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
@@ -111,7 +121,7 @@ func inspect(ctx context.Context, dir string, status bool) (*devboxv1.Checkout, 
 		return nil, fmt.Errorf("%s is not a git checkout", dir)
 	}
 	c := &devboxv1.Checkout{Path: dir, Name: filepath.Base(dir)}
-	c.RemoteUrl, _ = runString(ctx, dir, "remote", "get-url", "origin")
+	c.RemoteUrl, _ = OriginURL(ctx, dir)
 	c.HeadSha, _ = runString(ctx, dir, "rev-parse", "--verify", "-q", "HEAD")
 	if b, err := runString(ctx, dir, "symbolic-ref", "--short", "-q", "HEAD"); err == nil {
 		c.Branch = b

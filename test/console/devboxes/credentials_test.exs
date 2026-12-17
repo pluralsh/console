@@ -122,7 +122,7 @@ defmodule Console.Devboxes.CredentialsTest do
       assert cred.header_name == "Authorization"
       assert cred.header_format == "Basic %s"
       assert Base.decode64!(cred.token) == "x-access-token:#{conn.token}"
-      assert cred.metadata == %{"scheme" => "basic", "username" => "x-access-token"}
+      assert cred.metadata == %{"scheme" => "basic", "username" => "x-access-token", "https_origin" => "https://github.com"}
 
       {:ok, []} = Credentials.instance_credentials(inst, [%{kind: :scm, host: "gitlab.com"}])
     end
@@ -143,6 +143,38 @@ defmodule Console.Devboxes.CredentialsTest do
       assert Base.decode64!(cred.token) == "x-access-token:app-pat"
       assert DateTime.compare(cred.expires_at, exp) == :eq
       assert DateTime.compare(cred.refresh_after, DateTime.add(exp, -10, :minute)) == :eq
+    end
+
+    test "managed Git selects the registered HTTPS origin including the effective port" do
+      standard = insert(:scm_connection, type: :gitlab, base_url: "https://git.example")
+      custom = insert(:scm_connection, type: :gitlab, base_url: "https://Git.Example:8443/api")
+      box = insert(:devbox)
+      insert(:devbox_scm_connection, devbox: box, connection: standard)
+      inst = insert(:devbox_instance, devbox: box)
+
+      assert Credentials.scm_connection(inst, "https://git.example:8443/org/repo") == nil
+      assert Credentials.scm_connection(inst, "https://other.example/org/repo") == nil
+      assert Credentials.scm_connection(inst, "ssh://git@git.example:7999/org/repo.git").id == standard.id
+      insert(:devbox_scm_connection, devbox: box, connection: custom)
+      assert Credentials.scm_connection(inst, "https://git.example:443/org/repo").id == standard.id
+      assert Credentials.scm_connection(inst, "https://git.example:8443/org/repo").id == custom.id
+      assert {:ok, [cred]} = Credentials.instance_credentials(inst, [%{kind: :scm, host: "https://git.example:8443"}])
+      assert cred.metadata["https_origin"] == "https://git.example:8443"
+      assert Base.decode64!(cred.token) == "oauth2:#{custom.token}"
+      assert {:ok, []} = Credentials.instance_credentials(inst, [%{kind: :scm, host: "https://git.example:9443"}])
+    end
+
+    test "a Data Center API-only connection retains its registered HTTPS port" do
+      conn = insert(:scm_connection, type: :bitbucket_datacenter, api_url: "https://git.example:8443/rest/api/1.0")
+      box = insert(:devbox)
+      insert(:devbox_scm_connection, devbox: box, connection: conn)
+      inst = insert(:devbox_instance, devbox: box)
+
+      assert Credentials.scm_connection(inst, "https://git.example/scm/org/repo") == nil
+      assert Credentials.scm_connection(inst, "https://git.example:8443/scm/org/repo").id == conn.id
+      assert {:ok, [cred]} = Credentials.instance_credentials(inst, [%{kind: :scm, host: "git.example"}])
+      assert cred.host == "git.example"
+      assert cred.metadata["https_origin"] == "https://git.example:8443"
     end
 
     test "it picks the connection matching the selector host on boxes with several connections" do

@@ -164,6 +164,7 @@ func TestNotificationSubscriptionUsesResourceIdFieldName(t *testing.T) {
 	if strings.Contains(query, "resourceID") {
 		t.Fatalf("expected subscription query not to contain resourceID field, got query: %s", query)
 	}
+	requireRegisteredSubscription(t, "deployAgentNotification", query)
 }
 
 func TestConcurrentJoinCloseLeavesNoClientWhenClosed(t *testing.T) {

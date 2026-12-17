@@ -11,22 +11,24 @@ spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: {{ include "console.fullname" . }}
+    name: cloud-query
   minReplicas: {{ .Values.cloudQuery.autoscaling.minReplicas }}
   maxReplicas: {{ .Values.cloudQuery.autoscaling.maxReplicas }}
   metrics:
     {{- if .Values.cloudQuery.autoscaling.targetCPUUtilizationPercentage }}
-    - type: Resource
-      resource:
+    - type: ContainerResource
+      containerResource:
         name: cpu
+        container: cloud-query
         target:
           type: Utilization
           averageUtilization: {{ .Values.cloudQuery.autoscaling.targetCPUUtilizationPercentage }}
     {{- end }}
     {{- if .Values.cloudQuery.autoscaling.targetMemoryUtilizationPercentage }}
-    - type: Resource
-      resource:
+    - type: ContainerResource
+      containerResource:
         name: memory
+        container: cloud-query
         target:
           type: Utilization
           averageUtilization: {{ .Values.cloudQuery.autoscaling.targetMemoryUtilizationPercentage }}

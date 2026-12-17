@@ -175,7 +175,7 @@ func (r *AgentRuntimeReconciler) SetupWithManager(mgr ctrl.Manager) error {
 }
 
 func (r *AgentRuntimeReconciler) reconcileImageWarmer(ctx context.Context, agentRuntime *v1alpha1.AgentRuntime) error {
-	enabled := agentRuntime.Spec.Prewarm != nil &&
+	enabled := !agentRuntime.IsDevboxRunner() && agentRuntime.Spec.Prewarm != nil &&
 		agentRuntime.Spec.RepositoryImage != nil &&
 		*agentRuntime.Spec.RepositoryImage != ""
 	if !enabled {

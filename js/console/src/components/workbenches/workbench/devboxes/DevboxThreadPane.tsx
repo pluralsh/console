@@ -8,6 +8,7 @@ import {
   ReturnIcon,
 } from '@pluralsh/design-system'
 import { DevboxFileOpenContext } from 'components/ai/chatbot/DevboxFileChip'
+import { CancelDevboxRunDialog } from 'components/ai/agent-runs/details/CancelDevboxRunDialog'
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
@@ -19,6 +20,7 @@ import {
   DevboxEntityFragment,
   DevboxEntityType,
   DevboxInstanceFragment,
+  DevboxInstanceStatus,
   DevboxInteractionFragment,
   DevboxInteractionKind,
   DevboxThreadFragment,
@@ -26,7 +28,6 @@ import {
   DevboxThreadStatus,
   DevboxToolCallFragment,
   DevboxForegroundState,
-  DevboxInstanceStatus,
   useCancelDevboxPromptMutation,
   useDevboxInstanceCommandsQuery,
   usePromptDevboxThreadMutation,
@@ -36,6 +37,7 @@ import {
 } from 'generated/graphql'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { getAgentRunAbsPath } from 'routes/aiRoutesConsts'
 import {
   WORKBENCH_DEVBOX_POSITION_QUERY_PARAM,
   WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
@@ -140,7 +142,7 @@ export function DevboxThreadPane({
   }, [ended, live, ensureSession, sessionId])
   useRetryWhileStarting(timeline, sessionId, ended)
 
-  const [prompt] = usePromptDevboxThreadMutation()
+  const [prompt, promptState] = usePromptDevboxThreadMutation()
   // a sent prompt is shown at once, and swapped for the box's message when it arrives
   const pendingPrompts = usePendingPrompts(thread.id, (p) =>
     prompt({
@@ -308,11 +310,16 @@ export function DevboxThreadPane({
     thread.availableCommands ??
     agent?.commands
 
-  const [cancel] = useCancelDevboxPromptMutation()
+  const [cancel, cancelState] = useCancelDevboxPromptMutation()
+  const [confirmCancel, setConfirmCancel] = useState(false)
   const [setOption] = useSetDevboxThreadConfigOptionMutation()
   const closed =
     thread.status === DevboxThreadStatus.Closed ||
     thread.status === DevboxThreadStatus.Deleted
+  const canResumeWithPrompt =
+    !!thread.agentRunId &&
+    thread.status !== DevboxThreadStatus.Deleted &&
+    (live || instance.status === DevboxInstanceStatus.Suspended)
   const subagent = thread.kind === DevboxThreadKind.Subagent
   const { listFiles, searchFiles, openStream } = useDevboxWorkspaceApi(
     live ? instance.id : null
@@ -354,6 +361,17 @@ export function DevboxThreadPane({
 
   return (
     <PaneSC>
+      {thread.agentRunId && (
+        <Button
+          small
+          secondary
+          as={Link}
+          to={`${getAgentRunAbsPath({ agentRunId: thread.agentRunId })}?view=summary`}
+          css={{ alignSelf: 'flex-start' }}
+        >
+          Agent run details
+        </Button>
+      )}
       {subagent && parent && (
         <Flex
           gap="small"
@@ -491,9 +509,25 @@ export function DevboxThreadPane({
         thread={thread}
         instance={instance}
       />
-      {!subagent && instance.status === DevboxInstanceStatus.Suspended ? (
+      {thread.agentRunId && promptState.error && (
+        <GqlError error={promptState.error} />
+      )}
+      {cancelState.error && <GqlError error={cancelState.error} />}
+      {confirmCancel && thread.agentRunId && (
+        <CancelDevboxRunDialog
+          id={thread.agentRunId}
+          open
+          close={() => setConfirmCancel(false)}
+        />
+      )}
+      {!subagent &&
+      !canResumeWithPrompt &&
+      instance.status === DevboxInstanceStatus.Suspended ? (
         <ResumeInstance instanceId={instance.id} />
-      ) : !subagent && live && thread.status === DevboxThreadStatus.Closed ? (
+      ) : !subagent &&
+        !canResumeWithPrompt &&
+        live &&
+        thread.status === DevboxThreadStatus.Closed ? (
         <ResumeSession
           threadId={thread.id}
           canResume={availableThreadActions(
@@ -564,25 +598,46 @@ export function DevboxThreadPane({
               }
               modelSwitchable={agent?.modelSwitchable !== false}
               running={thread.foregroundState === DevboxForegroundState.Running}
-              disabled={closed || !live || login.blocked}
+              disabled={
+                login.blocked || ((closed || !live) && !canResumeWithPrompt)
+              }
               placeholder={
                 login.blocked
                   ? 'Sign in with Google to send a prompt'
-                  : ended
-                    ? 'This instance has ended. Start a new instance to keep working'
-                    : !live
-                      ? "This instance is starting. You can send a prompt once it's running"
-                      : closed
-                        ? 'This session has been deleted'
-                        : undefined
+                  : canResumeWithPrompt && (closed || !live)
+                    ? 'Send a follow-up to resume this agent run'
+                    : ended
+                      ? 'This instance has ended. Start a new instance to keep working'
+                      : !live
+                        ? "This instance is starting. You can send a prompt once it's running"
+                        : closed
+                          ? 'This session has been deleted'
+                          : undefined
               }
               onSubmit={(text, attachments) => {
                 followBottom()
+                // The harness assigns its own turn ID, so a client prompt ID
+                // would never be echoed to settle an optimistic message.
+                if (thread.agentRunId)
+                  return prompt({
+                    variables: {
+                      id: thread.id,
+                      prompt: text || null,
+                      ...(attachments.length > 0 ? { attachments } : {}),
+                    },
+                  }).then(
+                    ({ errors }) => !errors?.length,
+                    () => false
+                  )
                 // the composer clears now; a send that fails is kept on its message to retry
                 pendingPrompts.submit(text, attachments)
                 return true
               }}
-              onCancel={() => cancel({ variables: { id: thread.id } })}
+              onCancel={() =>
+                thread.agentRunId
+                  ? setConfirmCancel(true)
+                  : cancel({ variables: { id: thread.id } })
+              }
               onSetConfigOption={(configId, value) =>
                 setOption({ variables: { id: thread.id, configId, value } })
               }

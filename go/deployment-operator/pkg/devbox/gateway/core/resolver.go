@@ -41,6 +41,7 @@ func (g *Gateway) instanceInfo(ctx context.Context, inst *Instance) (*egress.Ins
 	req := inst.req
 	info := &egress.InstanceInfo{
 		InstanceID:          rec.InstanceID,
+		AgentRun:            req.GetAgentRun(),
 		BoxID:               rec.DevboxID,
 		WorkbenchID:         rec.WorkbenchID,
 		UserID:              rec.OwnerID,

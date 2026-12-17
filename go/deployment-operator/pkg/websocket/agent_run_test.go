@@ -12,7 +12,8 @@ import (
 func TestAgentRunDeltaSubscriptionSelectsStatusFields(t *testing.T) {
 	query, _, err := graphql.ConstructSubscription(&agentRunDeltaSubscription{}, map[string]any{"id": graphql.ID("run-id")})
 	require.NoError(t, err)
-	require.Equal(t, "subscription ($id:ID!){agentRunDelta(id: $id){payload{id,status,approvedAt,headBranch,prompts{id,seq}}}}", query)
+	require.Equal(t, "subscription ($id:ID!){agentRunDelta(id: $id){payload{id,runnerType,status,approvedAt,headBranch,prompts{id,seq}}}}", query)
+	requireRegisteredSubscription(t, "agentRunDelta", query)
 }
 
 func TestAgentRunHandlerDeliversPayload(t *testing.T) {
@@ -21,9 +22,10 @@ func TestAgentRunHandlerDeliversPayload(t *testing.T) {
 
 	var got *console.AgentRunStatusFragment
 	handler := s.agentRunHandler(gen, func(run *console.AgentRunStatusFragment) { got = run })
-	require.NoError(t, handler([]byte(`{"agentRunDelta":{"payload":{"id":"run-id","status":"CANCELLED","prompts":[{"id":"p","seq":2}]}}}`), nil))
+	require.NoError(t, handler([]byte(`{"agentRunDelta":{"payload":{"id":"run-id","runnerType":"DEVBOX","status":"CANCELLED","prompts":[{"id":"p","seq":2}]}}}`), nil))
 	require.NotNil(t, got)
 	require.Equal(t, console.AgentRunStatusCancelled, got.Status)
+	require.Equal(t, console.AgentRunnerTypeDevbox, got.RunnerType)
 	require.Len(t, got.Prompts, 1)
 	require.Equal(t, int64(2), got.Prompts[0].Seq)
 

@@ -6453,6 +6453,23 @@ _Appears in:_
 | `review` _boolean_ | Review enables pull request review mode for coding agent runs. |  | Optional: \{\} <br /> |
 
 
+#### WorkbenchJobFilesystemModes
+
+
+
+WorkbenchJobFilesystemModes defines what agents may do to the workbench filesystem.
+
+
+
+_Appears in:_
+- [WorkbenchJobModes](#workbenchjobmodes)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `update` _boolean_ | Update lets agents create, overwrite, append to, move and rename files. Defaults to true. |  | Optional: \{\} <br /> |
+| `delete` _boolean_ | Delete lets agents delete files and directories. Defaults to false. |  | Optional: \{\} <br /> |
+
+
 #### WorkbenchJobKubernetesModes
 
 
@@ -6510,6 +6527,7 @@ _Appears in:_
 | `coding` _[WorkbenchJobCodingModes](#workbenchjobcodingmodes)_ | Coding defines coding mode options for the job. |  | Optional: \{\} <br /> |
 | `budget` _[WorkbenchJobBudget](#workbenchjobbudget)_ | Budget defines budget limits for the job. |  | Optional: \{\} <br /> |
 | `kubernetes` _[WorkbenchJobKubernetesModes](#workbenchjobkubernetesmodes)_ | Kubernetes defines kubernetes action options for the job. |  | Optional: \{\} <br /> |
+| `filesystem` _[WorkbenchJobFilesystemModes](#workbenchjobfilesystemmodes)_ | Filesystem defines what agents may do to the workbench filesystem. |  | Optional: \{\} <br /> |
 
 
 #### WorkbenchObservabilityConfig

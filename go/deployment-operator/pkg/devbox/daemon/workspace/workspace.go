@@ -89,6 +89,8 @@ type repoRecord struct {
 type state struct {
 	Hydrated   bool      `json:"hydrated"`
 	HydratedAt time.Time `json:"hydratedAt,omitempty"`
+	// A managed run can switch to its own working branch. Do not select its starting branch again on restart.
+	ManagedInstanceID string `json:"managedInstanceId,omitempty"`
 	// ClonesFailed records a hydration that left clones behind, so the boot that finishes them clears the condition.
 	ClonesFailed bool              `json:"clonesFailed,omitempty"`
 	SkelApplied  bool              `json:"skelApplied"`
@@ -340,8 +342,8 @@ func (m *Manager) DirFor(spec *devboxv1.RepositorySpec) (string, error) {
 			return dir, nil
 		}
 		if gitutil.IsRepo(dir) {
-			remote, _ := gitutil.Run(context.Background(), dir, "remote", "get-url", "origin")
-			if SameRemote(strings.TrimSpace(string(remote)), spec.GetUrl()) {
+			remote, _ := gitutil.OriginURL(context.Background(), dir)
+			if SameRemote(strings.TrimSpace(remote), spec.GetUrl()) {
 				return dir, nil
 			}
 		}
@@ -489,7 +491,7 @@ func (m *Manager) markPrecloned(spec *devboxv1.RepositorySpec, dir string) error
 
 // Hydrate prepares the workspace at boot: skeleton, instructions, clones (first boot only: a snapshot's
 // workspace is already hydrated, and the golden boot's clones are refetched instead), and Project.md.
-func (m *Manager) Hydrate(ctx context.Context, repos []*devboxv1.RepositorySpec) error {
+func (m *Manager) Hydrate(ctx context.Context, instanceID string, repos []*devboxv1.RepositorySpec) error {
 	if err := m.ApplySkel(); err != nil {
 		m.log.Warn("apply skeleton", "err", err)
 	}
@@ -498,6 +500,7 @@ func (m *Manager) Hydrate(ctx context.Context, repos []*devboxv1.RepositorySpec)
 	}
 	m.mu.Lock()
 	already := m.st.Hydrated
+	managedRestart := m.st.ManagedInstanceID == instanceID
 	m.mu.Unlock()
 	var errs []error
 	if !already {
@@ -524,6 +527,38 @@ func (m *Manager) Hydrate(ctx context.Context, repos []*devboxv1.RepositorySpec)
 		_ = m.saveLocked()
 		m.mu.Unlock()
 	}
+	for _, repo := range repos {
+		if repo.GetManagedGitUrl() == "" {
+			continue
+		}
+		dir, err := m.DirFor(repo)
+		if err == nil {
+			// Pin the repository, replacing any push URLs inherited from a snapshot.
+			// The daemon's git config rewrites this URL to the current run's gateway.
+			// A regular instance restored from this home uses the upstream again.
+			_, err = gitutil.Run(ctx, dir, "config", "--replace-all", "remote.origin.pushurl", repo.GetUrl())
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("configuring managed push for %s: %w", repo.GetUrl(), err))
+			continue
+		}
+		if managedRestart || repo.GetBranch() == "" {
+			continue
+		}
+		if already {
+			if err := switchSnapshotBranch(ctx, dir, repo.GetBranch()); err != nil {
+				errs = append(errs, fmt.Errorf("selecting snapshot branch %q: %w", repo.GetBranch(), err))
+				continue
+			}
+		}
+		m.mu.Lock()
+		m.st.ManagedInstanceID = instanceID
+		err = m.saveLocked()
+		m.mu.Unlock()
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
 	if !already {
 		m.setHydration(&hydrationProgress{step: stepReading, total: m.repoDirs()})
 	}
@@ -539,6 +574,35 @@ func (m *Manager) Hydrate(ctx context.Context, repos []*devboxv1.RepositorySpec)
 	m.hydrated = true
 	m.mu.Unlock()
 	return errors.Join(errs...)
+}
+
+// A restored snapshot already has a checkout, but it may predate the requested branch.
+func switchSnapshotBranch(ctx context.Context, dir, branch string) error {
+	head, err := gitutil.Run(ctx, dir, "branch", "--show-current")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(head)) == branch {
+		return nil
+	}
+	if name, err := gitutil.Run(ctx, dir, "check-ref-format", "--branch", branch); err != nil || strings.TrimSpace(string(name)) != branch {
+		return errors.New("invalid branch name")
+	}
+	status, err := gitutil.Run(ctx, dir, "status", "--porcelain")
+	if err != nil {
+		return err
+	}
+	if len(status) != 0 {
+		return errors.New("snapshot checkout has local changes")
+	}
+	// Fetching directly into a local branch without force refuses divergent history
+	// and branches in use by another worktree. A failed fetch must not select a stale ref.
+	ref := "refs/heads/" + branch
+	if _, err := gitutil.RunTimeout(ctx, refetchTimeout, dir, "fetch", "--quiet", "--no-tags", "origin", ref+":"+ref); err != nil {
+		return err
+	}
+	_, err = gitutil.Run(ctx, dir, gitutil.Checkout("switch", "--quiet", "--no-guess", "--no-overwrite-ignore", branch)...)
+	return err
 }
 
 // Preclone clones the golden boot's repositories, retrying any failure for up to PrecloneRetry, and records them

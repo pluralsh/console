@@ -148,6 +148,10 @@ defmodule Console.Schema.PullRequest do
     from(pr in query, where: pr.agent_id == ^agent_id)
   end
 
+  def for_agent_run(query \\ __MODULE__, run_id) do
+    from(pr in query, where: pr.agent_run_id == ^run_id)
+  end
+
   def for_author(query \\ __MODULE__, author_id) do
     from(pr in query, where: pr.author_id == ^author_id)
   end

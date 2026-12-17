@@ -48,9 +48,9 @@ func (ep GatewayEndpoint) URL() string {
 	if ep.Host == "" {
 		return ""
 	}
-	scheme, port := "http", ep.Port
+	scheme, port := SchemeHTTP, ep.Port
 	if ep.TLS {
-		scheme = "https"
+		scheme = SchemeHTTPS
 	}
 	if port == 0 || (ep.TLS && port == 443) || (!ep.TLS && port == 80) {
 		return scheme + "://" + ep.Host
@@ -89,7 +89,11 @@ func BuildPolicy(info InstanceInfo) Policy {
 	b := &rules.Builder{}
 	id := info.InstanceID
 
-	b.AddSCM(id, info.SCMHosts)
+	// Managed git terminates at the gateway. Never put its write-capable SCM
+	// credential into sandbox-originated HTTP, even if ext_proc is unavailable.
+	if !info.AgentRun {
+		b.AddSCM(id, info.SCMHosts)
+	}
 
 	if console := normalizeHost(info.ConsoleHost); console != "" {
 		b.Add(Rule{Host: console, Scheme: SchemeHTTPS, InjectHeader: authorizationHeader, SecretURI: SecretURI(id, KindConsole, "")})

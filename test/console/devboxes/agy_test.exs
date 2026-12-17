@@ -1,5 +1,5 @@
 defmodule Console.Devboxes.AgyTest do
-  use ExUnit.Case, async: true
+  use Console.DataCase, async: true
   use Mimic
   alias Console.Devboxes
   alias Console.Devboxes.{AgentCredentials, Billing, Ingest, ProxyModels}
@@ -55,15 +55,18 @@ defmodule Console.Devboxes.AgyTest do
   end
 
   test "personal billing protects all agents, terminals and snapshots, including after a policy change" do
-    owner = %User{id: Ecto.UUID.generate()}
-    other = %User{id: Ecto.UUID.generate()}
-    wb = %Workbench{configuration: %Workbench.Configuration{devbox: %Workbench.Configuration.Devbox{allow_subscription_credentials: true}}}
+    owner = insert(:user)
+    other = insert(:user)
+    wb = insert(:workbench, write_bindings: [%{user_id: other.id}],
+      configuration: %Workbench.Configuration{devbox: %Workbench.Configuration.Devbox{allow_subscription_credentials: true}})
     for mode <- [:subscription, :api_key] do
-      inst = %DevboxInstance{user_id: owner.id, workbench: wb, agent_billing: %{"agy" => %{"billing" => to_string(mode)}}}
+      inst = insert(:devbox_instance, user: owner, workbench: wb, agent_billing: %{"agy" => %{"billing" => to_string(mode)}})
       assert {:ok, ^inst} = Billing.check(inst, :agy, owner)
       assert {:error, _} = Billing.check(inst, :agy, other)
       assert {:error, _} = Billing.check(inst, :claude, other)
       refute Console.Deployments.Policies.Rbac.evaluate(inst, other, :read)
+      assert {:error, _} = Console.Deployments.Policies.can?(other, inst, :write)
+      assert :pass = Console.Deployments.Policies.can?(other, inst, :cancel)
       admin = %{other | roles: %User.Roles{admin: true}}
       assert {:error, _} = Console.Deployments.Policies.can?(admin, inst, :read)
       assert {:error, _} = Console.Deployments.Policies.can?(admin, inst, :write)

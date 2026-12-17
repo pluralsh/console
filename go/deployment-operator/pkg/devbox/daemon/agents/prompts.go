@@ -138,6 +138,7 @@ func (m *Manager) startTurnLocked(t *thread) {
 	qp := t.queue[0]
 	t.queue = t.queue[1:]
 	t.running = true
+	t.activePromptID = qp.promptID
 	t.dirty = true
 	m.running++
 	ctx, cancel := context.WithCancel(m.ctx)
@@ -151,6 +152,7 @@ func (m *Manager) turnDoneLocked(t *thread) {
 		t.turnCancel = nil
 	}
 	t.running = false
+	t.activePromptID = ""
 	t.dirty = true
 	m.running--
 	if len(t.queue) > 0 && t.open() {
@@ -163,6 +165,14 @@ func (m *Manager) turnDoneLocked(t *thread) {
 	m.pumpLocked()
 }
 
+// reportPromptResultLocked uses the replayable event log. An idle foreground update is
+// insufficient: by the time Console reads it another turn may have started.
+func (m *Manager) reportPromptResultLocked(t *thread, promptID, reason, detail string) {
+	m.emitLocked(&devboxv1.DaemonEvent{Event: &devboxv1.DaemonEvent_PromptResult{PromptResult: &devboxv1.PromptResult{
+		ThreadId: t.id, PromptId: promptID, StopReason: reason, Error: detail,
+	}}})
+}
+
 func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 	fail := func(err error) {
 		m.mu.Lock()
@@ -173,7 +183,12 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 				Error: agentErrorOf(err), UpdatedAt: timestamppb.New(m.clock.Now()),
 			})
 		}
+		m.reportPromptResultLocked(t, qp.promptID, stopReasonError, err.Error())
 		m.turnDoneLocked(t)
+	}
+	if err := m.PersistAcceptance(); err != nil {
+		fail(err)
+		return
 	}
 	c, err := m.connection(ctx, t.agent)
 	if err != nil {
@@ -217,7 +232,7 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 	})
 	m.settleLocked(s, e)
 	s.lastActivity = m.clock.Now()
-	s.inferredTurn, s.inferredTools = false, nil
+	s.inferredTurn, s.turnTools = false, nil
 	s.promptTurn = true
 	m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING, UpdatedAt: timestamppb.New(m.clock.Now())})
 	sid := s.id
@@ -232,6 +247,9 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s.promptTurn = false
+	// a turn the agent started that our prompt folded into ended with it
+	s.autonomousTurn, s.inferredTurn, s.turnTools = "", false, nil
+	s.turnCompacting, s.turnWork = false, false
 	fg := &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, UpdatedAt: timestamppb.New(m.clock.Now())}
 	switch {
 	case err != nil && (errors.Is(err, context.Canceled) || ctx.Err() != nil):
@@ -260,6 +278,7 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 			m.resolveInteractionLocked(in, devboxv1.InteractionState_INTERACTION_STATE_CANCELLED, nil, nil)
 		}
 	}
+	m.reportPromptResultLocked(t, qp.promptID, fg.GetStopReason(), fg.GetError().GetMessage())
 	m.setForegroundLocked(s, fg)
 	for _, child := range m.childrenLocked(s.id) {
 		if child.foreground.GetState() != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE {
@@ -294,6 +313,7 @@ func (m *Manager) UpdateQueuedPrompt(ctx context.Context, req *devboxv1.UpdateQu
 		}
 		t.queue[i].content = content
 	case devboxv1.QueuedPromptAction_QUEUED_PROMPT_ACTION_CANCEL:
+		m.reportPromptResultLocked(t, t.queue[i].promptID, "cancelled", "")
 		t.queue = slices.Delete(t.queue, i, i+1)
 		if len(t.queue) == 0 {
 			m.removeFromWaitLocked(t)

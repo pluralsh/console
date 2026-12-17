@@ -72,17 +72,21 @@ type thread struct {
 	start    *startSpec
 	startErr error
 
-	queue      []*queuedPrompt
-	running    bool
-	waiting    bool
-	turnCancel func()
-	prompts    map[string]string
-	promptIDs  []string
+	queue          []*queuedPrompt
+	running        bool
+	activePromptID string
+	waiting        bool
+	turnCancel     func()
+	prompts        map[string]string
+	promptIDs      []string
 	// planPaths are the plan files the thread's tool calls (and its subagents') have touched, in order, kept apart
 	// from the transcript because its store forgets old entities and a restart empties it.
 	planPaths []string
 	// recentPrompts are the text of the last few prompts, context for the reviewer; not persisted.
 	recentPrompts []string
+	// reportedActivity is the activity of the last emitted row (activityKey): a change of it alone, which time can
+	// bring (a quiet spell running out), emits the row again.
+	reportedActivity string
 
 	rev   uint64
 	dirty bool
@@ -196,9 +200,17 @@ type session struct {
 	promptTurn bool
 	// inferredTurn is a turn a v1 adapter started without announcing it (codex-acp's own runtime turns, pi's
 	// extension wake-ups): content with no prompt running. It has no end signal, so it ends after a quiet spell
-	// with none of its tool calls (inferredTools) still running.
-	inferredTurn  bool
-	inferredTools map[string]bool
+	// with none of its tool calls still running.
+	inferredTurn bool
+	// turnTools are the tool calls still running of the turn the agent started itself (inferred, announced or a v2
+	// running state): they hold the turn open through a quiet spell (see agentTurnLiveLocked).
+	turnTools map[string]bool
+	// turnCompacting and turnWork are what the turn the agent started has done so far: compacted its context, and
+	// anything else (a message, a thought, another tool call). A turn that only compacts is the agent's own
+	// housekeeping (Claude Code compacts an idle session on its own): it keeps the box awake but doesn't run the
+	// thread.
+	turnCompacting bool
+	turnWork       bool
 
 	createdAt    time.Time
 	lastActivity time.Time
@@ -277,24 +289,25 @@ type persistedSession struct {
 }
 
 type persistedThread struct {
-	ID        string            `json:"id"`
-	Agent     int32             `json:"agent"`
-	Session   *persistedSession `json:"session,omitempty"`
-	Cwd       string            `json:"cwd"`
-	Worktrees []string          `json:"worktrees,omitempty"`
-	CreatedBy json.RawMessage   `json:"createdBy,omitempty"`
-	CreatedAt time.Time         `json:"createdAt"`
-	Title     string            `json:"title,omitempty"`
-	Imported  bool              `json:"imported,omitempty"`
-	Closed    bool              `json:"closed,omitempty"`
-	Deleted   bool              `json:"deleted,omitempty"`
-	Model     string            `json:"model,omitempty"`
-	Autonomy  int32             `json:"autonomy,omitempty"`
-	Revision  uint64            `json:"revision"`
-	Plans     []string          `json:"plans,omitempty"`
-	PromptIDs []string          `json:"promptIds,omitempty"`
-	Messages  []string          `json:"messages,omitempty"`
-	Queue     []persistedPrompt `json:"queue,omitempty"`
+	ActivePromptID string            `json:"activePromptId,omitempty"`
+	ID             string            `json:"id"`
+	Agent          int32             `json:"agent"`
+	Session        *persistedSession `json:"session,omitempty"`
+	Cwd            string            `json:"cwd"`
+	Worktrees      []string          `json:"worktrees,omitempty"`
+	CreatedBy      json.RawMessage   `json:"createdBy,omitempty"`
+	CreatedAt      time.Time         `json:"createdAt"`
+	Title          string            `json:"title,omitempty"`
+	Imported       bool              `json:"imported,omitempty"`
+	Closed         bool              `json:"closed,omitempty"`
+	Deleted        bool              `json:"deleted,omitempty"`
+	Model          string            `json:"model,omitempty"`
+	Autonomy       int32             `json:"autonomy,omitempty"`
+	Revision       uint64            `json:"revision"`
+	Plans          []string          `json:"plans,omitempty"`
+	PromptIDs      []string          `json:"promptIds,omitempty"`
+	Messages       []string          `json:"messages,omitempty"`
+	Queue          []persistedPrompt `json:"queue,omitempty"`
 }
 
 type persistedPrompt struct {
@@ -418,7 +431,8 @@ func (m *Manager) encodeStateLocked() ([]byte, error) {
 	st := persistedState{AggRevision: m.aggRevision}
 	for _, t := range m.threads {
 		pt := persistedThread{
-			ID: t.id, Agent: int32(t.agent), Cwd: t.cwd, Worktrees: t.worktrees, CreatedAt: t.createdAt, Title: t.title,
+			ActivePromptID: t.activePromptID,
+			ID:             t.id, Agent: int32(t.agent), Cwd: t.cwd, Worktrees: t.worktrees, CreatedAt: t.createdAt, Title: t.title,
 			Imported: t.imported, Closed: t.closed, Deleted: t.deleted, Model: t.model, Autonomy: int32(t.autonomy), Revision: t.rev,
 			Plans: t.planPaths,
 		}
@@ -513,6 +527,9 @@ func (m *Manager) load() error {
 			m.sessions[s.id] = s
 		}
 		m.threads[t.id] = t
+		if pt.ActivePromptID != "" {
+			m.reportPromptResultLocked(t, pt.ActivePromptID, stopReasonError, "devbox daemon restarted during the prompt")
+		}
 	}
 	for i := range st.Subagents {
 		s := restoreSession(&st.Subagents[i])
@@ -555,4 +572,12 @@ type bgTask struct {
 	label      string
 	toolCallID string
 	terminalID string
+	// outputFile is where Claude Code writes the task's output (its outputFilePath), which the task's processes
+	// hold open: verifyTasks finds them by it.
+	outputFile string
+	// verified is whether a process of the task was found: once none is left, the task has ended, whatever the
+	// agent says.
+	verified bool
+	// procs are the task's processes the last scan found.
+	procs []ProcID
 }

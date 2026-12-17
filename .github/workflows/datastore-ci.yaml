@@ -39,6 +39,11 @@ jobs:
     services:
       postgres:
         image: postgres:13
+        # service containers are pulled before any step runs, so they can't use a login step; without this the
+        # runner's built-in Docker Hub login is used
+        credentials:
+          username: mjgpluralsh
+          password: ${{ secrets.DOCKER_ACCESS_TOKEN }}
         env:
           POSTGRES_PASSWORD: postgres
         ports:

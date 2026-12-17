@@ -88,6 +88,8 @@ defmodule Console.AI.XAI do
 
   def tools?(), do: true
 
+  def tool_search?(_, _), do: false
+
   defp model_type(:tool), do: :tool_model
   defp model_type(_), do: :model
 

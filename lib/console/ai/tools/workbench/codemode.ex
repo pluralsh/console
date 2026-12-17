@@ -4,6 +4,7 @@ defmodule Console.AI.Tools.Workbench.Codemode do
   alias Console.AI.Tools.Workbench.Output
   alias Console.AI.Tool
   alias Console.Schema.{Workbench, WorkbenchJob}
+  alias Console.Deployments.Workbenches
   alias Console.AI.Workbench.{Filesystem, SandboxPool}
 
   require EEx
@@ -17,23 +18,44 @@ defmodule Console.AI.Tools.Workbench.Codemode do
     field(:policies, {:array, :map}, virtual: true)
     field(:workbench_id, :binary_id, virtual: true)
     field(:max_memory, :integer, virtual: true)
+    field(:file_updates, :boolean, virtual: true, default: true)
+    field(:file_deletes, :boolean, virtual: true, default: false)
     field(:python, :string)
   end
 
-  @doc "Builds the sandbox tool for a job, applying its workbench's sandbox limits"
+  @doc """
+  Builds the sandbox tool for a job, applying its workbench's sandbox limits and what the job's file action modes allow
+  it to do to the workbench filesystem
+  """
   @spec new(WorkbenchJob.t, keyword) :: %__MODULE__{}
   def new(%WorkbenchJob{workbench_id: wid} = job, attrs \\ []) do
-    struct(__MODULE__, Keyword.merge([tools: [], workbench_id: wid, max_memory: max_memory(job)], attrs))
+    defaults = [
+      tools: [],
+      workbench_id: wid,
+      max_memory: max_memory(job),
+      file_updates: WorkbenchJob.file_updates?(job) and workbench_allows?(job, &WorkbenchJob.file_updates?/1),
+      # a job may turn deletes on even when its workbench defaults them off, so only updates are capped by it
+      file_deletes: WorkbenchJob.file_deletes?(job)
+    ]
+
+    struct(__MODULE__, Keyword.merge(defaults, attrs))
   end
+
+  # a running job's modes were capped by its workbench when it was created or last prompted.  if the workbench has been
+  # restricted since, honor that from the next sandbox call rather than the next message
+  defp workbench_allows?(%WorkbenchJob{workbench: %Workbench{modes: modes}}, allowed?), do: allowed?.(modes)
+  defp workbench_allows?(_, _), do: true
 
   defp max_memory(%WorkbenchJob{workbench: %Workbench{} = workbench}), do: Workbench.sandbox_memory(workbench)
   defp max_memory(_), do: Workbench.sandbox_memory(nil)
 
   def name(_), do: "python_sandbox"
-  def description(%__MODULE__{tools: tools, workbench_id: wid}) do
+  def description(%__MODULE__{tools: tools, workbench_id: wid} = codemode) do
     code_mode_prompt(
       tools: tools || [],
       filesystem: Filesystem.enabled?(wid),
+      file_updates: codemode.file_updates,
+      file_deletes: codemode.file_deletes,
       fs_root: Filesystem.root(),
       uploads: Filesystem.virtual(Filesystem.uploads())
     )
@@ -49,12 +71,16 @@ defmodule Console.AI.Tools.Workbench.Codemode do
     |> validate_required([:python])
   end
 
-  def implement(%__MODULE__{tools: tools, policies: policies, python: python, workbench_id: wid} = codemode) do
+  def implement(%__MODULE__{tools: tools, policies: policies, python: python} = codemode) do
+    # the agent reuses this tool for every turn of a job, so check the workbench as it is now, not as it was when the
+    # job started: a user may have turned file updates or deletes off mid-investigation
+    codemode = with_current_file_access(codemode)
+
     SandboxPool.run(fn ->
       ExMonty.Sandbox.run(
         python,
         [
-          functions: Map.merge(build_funcs(tools, policies), fs_funcs(wid)),
+          functions: Map.merge(build_funcs(tools, policies), fs_funcs(codemode)),
           mounts: mounts(),
           callback_timeout: @max_runtime_ms,
           limits: %{
@@ -65,7 +91,7 @@ defmodule Console.AI.Tools.Workbench.Codemode do
             # call stack depth limit
             max_recursion_depth: 100
           }
-        ] ++ fs_os(wid)
+        ] ++ fs_os(codemode)
       )
     end, @max_wait_ms)
     |> case do
@@ -112,19 +138,33 @@ defmodule Console.AI.Tools.Workbench.Codemode do
     end
   end
 
-  defp fs_funcs(wid) do
+  defp fs_funcs(%__MODULE__{workbench_id: wid} = codemode) do
     case Filesystem.enabled?(wid) do
-      true -> Filesystem.functions(wid)
+      true -> Filesystem.functions(wid, file_access(codemode))
       false -> %{}
     end
   end
 
-  defp fs_os(wid) do
+  defp fs_os(%__MODULE__{workbench_id: wid} = codemode) do
     case Filesystem.enabled?(wid) do
-      true -> [os: Filesystem.os(wid)]
+      true -> [os: Filesystem.os(wid, file_access(codemode))]
       false -> []
     end
   end
+
+  defp file_access(%__MODULE__{file_updates: updates, file_deletes: deletes}),
+    do: [updates: updates != false, deletes: deletes == true]
+
+  # the job's own limits, with updates narrowed by what the workbench allows at this run.  deletes are the job's own
+  # choice, the workbench's setting only being the default jobs start from
+  defp with_current_file_access(%__MODULE__{workbench_id: wid} = codemode) when is_binary(wid) do
+    case Workbenches.get_workbench(wid) do
+      %Workbench{modes: modes} ->
+        %{codemode | file_updates: codemode.file_updates != false and WorkbenchJob.file_updates?(modes)}
+      nil -> %{codemode | file_updates: false, file_deletes: false}
+    end
+  end
+  defp with_current_file_access(codemode), do: codemode
 
   defp mounts() do
     ExMonty.Mount.new!()

@@ -144,7 +144,7 @@ func TestHydrationReportsCloneProgress(t *testing.T) {
 	api := gittest.Repo(t, filepath.Join(src, "acme", "api"), map[string]string{"main.go": "package main\n"})
 	web := gittest.Repo(t, filepath.Join(src, "acme", "web"), map[string]string{"index.html": "<html>\n"})
 
-	if err := m.Hydrate(context.Background(), []*devboxv1.RepositorySpec{{Url: api}, {Url: web}}); err != nil {
+	if err := m.Hydrate(context.Background(), "instance", []*devboxv1.RepositorySpec{{Url: api}, {Url: web}}); err != nil {
 		t.Fatal(err)
 	}
 	checkProgress(t, seen(), "cloning repositories 0/2", "cloning repositories 1/2", "cloning repositories 2/2",
@@ -164,7 +164,7 @@ func TestHydrationPreparesSparesBeforeThreadsStart(t *testing.T) {
 		repos = append(repos, &devboxv1.RepositorySpec{Url: gittest.Repo(t, filepath.Join(src, "acme", name), map[string]string{"README.md": name + "\n"})})
 	}
 
-	if err := m.Hydrate(context.Background(), repos); err != nil {
+	if err := m.Hydrate(context.Background(), "instance", repos); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"api", "web", "docs"} {
@@ -187,7 +187,7 @@ func TestHydrationCollision(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := m.Hydrate(context.Background(), []*devboxv1.RepositorySpec{{Url: acmeAPI}, {Url: otherAPI}, {Url: acmeWeb, Description: "The frontend"}})
+	err := m.Hydrate(context.Background(), "instance", []*devboxv1.RepositorySpec{{Url: acmeAPI}, {Url: otherAPI}, {Url: acmeWeb, Description: "The frontend"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestHydrationCollision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m2.Hydrate(context.Background(), []*devboxv1.RepositorySpec{{Url: "/does/not/exist"}}); err != nil {
+	if err := m2.Hydrate(context.Background(), "instance", []*devboxv1.RepositorySpec{{Url: "/does/not/exist"}}); err != nil {
 		t.Fatalf("second hydration cloned again: %v", err)
 	}
 	if pm2, _ := os.ReadFile(m.ProjectMDPath()); !strings.Contains(string(pm2), "Hand-written notes.") {
@@ -249,7 +249,7 @@ func TestWorktrees(t *testing.T) {
 	src := t.TempDir()
 	a := gittest.Repo(t, filepath.Join(src, "acme", "api"), map[string]string{"a": "1\n"})
 	b := gittest.Repo(t, filepath.Join(src, "acme", "web"), map[string]string{"b": "1\n"})
-	if err := m.Hydrate(context.Background(), []*devboxv1.RepositorySpec{{Url: a}, {Url: b}}); err != nil {
+	if err := m.Hydrate(context.Background(), "instance", []*devboxv1.RepositorySpec{{Url: a}, {Url: b}}); err != nil {
 		t.Fatal(err)
 	}
 	cwd, err := m.Worktrees("t1", []string{"api", "web"})
@@ -290,7 +290,7 @@ func TestThreadsTakeSpareWorktrees(t *testing.T) {
 	src := t.TempDir()
 	api := gittest.Repo(t, filepath.Join(src, "acme", "api"), map[string]string{"main.go": "package main\n"})
 	web := gittest.Repo(t, filepath.Join(src, "acme", "web"), map[string]string{"index.html": "<html>\n"})
-	if err := m.Hydrate(context.Background(), []*devboxv1.RepositorySpec{{Url: api}, {Url: web}}); err != nil {
+	if err := m.Hydrate(context.Background(), "instance", []*devboxv1.RepositorySpec{{Url: api}, {Url: web}}); err != nil {
 		t.Fatal(err)
 	}
 	m.FillSpares(context.Background())
@@ -355,7 +355,7 @@ func TestReconcileWorktrees(t *testing.T) {
 	m, home := newWorkspace(t)
 	src := t.TempDir()
 	api := gittest.Repo(t, filepath.Join(src, "acme", "api"), map[string]string{"main.go": "package main\n"})
-	if err := m.Hydrate(context.Background(), []*devboxv1.RepositorySpec{{Url: api}}); err != nil {
+	if err := m.Hydrate(context.Background(), "instance", []*devboxv1.RepositorySpec{{Url: api}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"t1", "t2"} {
@@ -395,6 +395,90 @@ func TestReconcileWorktrees(t *testing.T) {
 	}
 }
 
+func TestManagedSnapshotBranch(t *testing.T) {
+	for _, scenario := range []string{"new branch", "fast forward", "dirty", "diverged", "missing", "ordinary restore", "invalid branch"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := t.Context()
+			src := gittest.Repo(t, filepath.Join(t.TempDir(), "api"), map[string]string{"README": "main"})
+			m, home := newWorkspace(t)
+			if err := m.Hydrate(ctx, "source", []*devboxv1.RepositorySpec{{Url: src}}); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(home, "api")
+			const branch = "feature/fix"
+			spec := &devboxv1.RepositorySpec{Url: src, Branch: branch, ManagedGitUrl: "https://gateway.example/git"}
+			gittest.Git(t, src, "switch", "-c", branch)
+			gittest.Write(t, src, map[string]string{"README": "upstream"})
+			gittest.Git(t, src, "commit", "-am", "after snapshot")
+			wantBranch, wantFile, wantErr := "main", "main", true
+			switch scenario {
+			case "fast forward":
+				gittest.Git(t, dir, "branch", branch)
+				fallthrough
+			case "new branch":
+				wantBranch, wantFile, wantErr = branch, "upstream", false
+			case "dirty":
+				gittest.Write(t, dir, map[string]string{"README": "local"})
+				wantFile = "local"
+			case "diverged":
+				gittest.Git(t, dir, "switch", "-c", branch)
+				gittest.Write(t, dir, map[string]string{"README": "local"})
+				gittest.Git(t, dir, "commit", "-am", "local commit")
+				gittest.Git(t, dir, "switch", "main")
+			case "missing":
+				spec.Branch = "no-such-branch"
+			case "ordinary restore":
+				spec.ManagedGitUrl = ""
+				wantErr = false
+			case "invalid branch":
+				spec.Branch = "--detach"
+			}
+			restored, err := New(m.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = restored.Hydrate(ctx, "restored", []*devboxv1.RepositorySpec{spec})
+			if (err != nil) != wantErr {
+				t.Fatalf("hydrate error = %v, want error %v", err, wantErr)
+			}
+			if got := strings.TrimSpace(gittest.Git(t, dir, "branch", "--show-current")); got != wantBranch {
+				t.Fatalf("branch = %q, want %q", got, wantBranch)
+			}
+			if got := readFile(t, filepath.Join(dir, "README")); got != wantFile {
+				t.Fatalf("README = %q, want %q", got, wantFile)
+			}
+		})
+	}
+}
+
+func TestManagedSnapshotKeepsWorkingBranchOnRestart(t *testing.T) {
+	ctx := t.Context()
+	src := gittest.Repo(t, filepath.Join(t.TempDir(), "api"), map[string]string{"README": "main"})
+	m, home := newWorkspace(t)
+	repos := []*devboxv1.RepositorySpec{{Url: src, Branch: "main", ManagedGitUrl: "https://gateway.example/git"}}
+	boot := func(id string) {
+		t.Helper()
+		inst, err := New(m.opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := inst.Hydrate(ctx, id, repos); err != nil {
+			t.Fatal(err)
+		}
+	}
+	boot("first")
+	dir := filepath.Join(home, "api")
+	gittest.Git(t, dir, "switch", "-c", "local-work")
+	boot("first")
+	if got := strings.TrimSpace(gittest.Git(t, dir, "branch", "--show-current")); got != "local-work" {
+		t.Fatalf("restart switched the working branch to %q", got)
+	}
+	boot("second")
+	if got := strings.TrimSpace(gittest.Git(t, dir, "branch", "--show-current")); got != "main" {
+		t.Fatalf("new instance retained the previous working branch %q", got)
+	}
+}
+
 // The golden boot's clones are refetched when an instance first boots: a clean checkout fast-forwards or switches
 // to the branch the instance asks for, and one with local changes is left alone.
 func TestPrecloneRefetchedOnFirstBoot(t *testing.T) {
@@ -430,7 +514,7 @@ func TestPrecloneRefetchedOnFirstBoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := inst.Hydrate(context.Background(), []*devboxv1.RepositorySpec{{Url: web, Branch: "next"}}); err != nil {
+	if err := inst.Hydrate(context.Background(), "instance", []*devboxv1.RepositorySpec{{Url: web, Branch: "next"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(home, "api", "new.go")); err != nil {
@@ -464,7 +548,7 @@ func TestRefetchedPreclonesReportProgressOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen := recordProgress(inst)
-	if err := inst.Hydrate(context.Background(), specs); err != nil {
+	if err := inst.Hydrate(context.Background(), "instance", specs); err != nil {
 		t.Fatal(err)
 	}
 	checkProgress(t, seen(), "cloning repositories 0/3", "cloning repositories 1/3", "cloning repositories 2/3", "cloning repositories 3/3",
@@ -502,7 +586,7 @@ func TestHydrationRetriesUnreachableClones(t *testing.T) {
 	}
 	repos := []*devboxv1.RepositorySpec{{Url: remote}}
 
-	if err := open().Hydrate(context.Background(), repos); err == nil {
+	if err := open().Hydrate(context.Background(), "instance", repos); err == nil {
 		t.Fatal("hydrating from a missing remote should fail")
 	}
 	if len(conds) != 1 || !conds[0].active {
@@ -514,7 +598,7 @@ func TestHydrationRetriesUnreachableClones(t *testing.T) {
 	}
 
 	gittest.Repo(t, remote, map[string]string{"main.go": "package main\n"})
-	if err := m.Hydrate(context.Background(), repos); err != nil {
+	if err := m.Hydrate(context.Background(), "instance", repos); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(home, "api", "main.go")); err != nil {
