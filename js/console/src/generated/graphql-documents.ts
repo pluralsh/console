@@ -1253,6 +1253,40 @@ export const AlertConnectionFragmentDoc = /*#__PURE__*/ gql`
 }
     ${AlertFragmentDoc}
 ${PageInfoFragmentDoc}` as unknown as DocumentNode<Types.AlertConnectionFragment, unknown>;
+export const WorkbenchAlertFragmentDoc = /*#__PURE__*/ gql`
+    fragment WorkbenchAlert on Alert {
+  ...Alert
+  workbenchJob {
+    error
+    pullRequests {
+      ...PullRequestBasic
+    }
+  }
+  cluster {
+    id
+    name
+  }
+  serviceDeployment {
+    id
+    name
+    cluster {
+      id
+    }
+  }
+  value
+  silenceUrl
+}
+    ${AlertFragmentDoc}
+${PullRequestBasicFragmentDoc}` as unknown as DocumentNode<Types.WorkbenchAlertFragment, unknown>;
+export const AlertWithParentsFragmentDoc = /*#__PURE__*/ gql`
+    fragment AlertWithParents on Alert {
+  ...WorkbenchAlert
+  flow {
+    id
+  }
+  readableParents
+}
+    ${WorkbenchAlertFragmentDoc}` as unknown as DocumentNode<Types.AlertWithParentsFragment, unknown>;
 export const AuditFragmentDoc = /*#__PURE__*/ gql`
     fragment Audit on Audit {
   id
@@ -7249,31 +7283,6 @@ export const WorkbenchAccessibleUserFragmentDoc = /*#__PURE__*/ gql`
   profile
 }
     ` as unknown as DocumentNode<Types.WorkbenchAccessibleUserFragment, unknown>;
-export const WorkbenchAlertFragmentDoc = /*#__PURE__*/ gql`
-    fragment WorkbenchAlert on Alert {
-  ...Alert
-  workbenchJob {
-    error
-    pullRequests {
-      ...PullRequestBasic
-    }
-  }
-  cluster {
-    id
-    name
-  }
-  serviceDeployment {
-    id
-    name
-    cluster {
-      id
-    }
-  }
-  value
-  silenceUrl
-}
-    ${AlertFragmentDoc}
-${PullRequestBasicFragmentDoc}` as unknown as DocumentNode<Types.WorkbenchAlertFragment, unknown>;
 export const UnifiedWorkbenchSkillTinyFragmentDoc = /*#__PURE__*/ gql`
     fragment UnifiedWorkbenchSkillTiny on UnifiedWorkbenchSkill {
   id
@@ -8247,6 +8256,13 @@ export const ServiceAlertsDocument = /*#__PURE__*/ gql`
   }
 }
     ${AlertConnectionFragmentDoc}` as unknown as DocumentNode<Types.ServiceAlertsQuery, Types.ServiceAlertsQueryVariables>;
+export const AlertDocument = /*#__PURE__*/ gql`
+    query Alert($id: ID!) {
+  alert(id: $id) {
+    ...AlertWithParents
+  }
+}
+    ${AlertWithParentsFragmentDoc}` as unknown as DocumentNode<Types.AlertQuery, Types.AlertQueryVariables>;
 export const UpsertAlertResolutionDocument = /*#__PURE__*/ gql`
     mutation UpsertAlertResolution($id: ID!, $attributes: AlertResolutionAttributes!) {
   createAlertResolution(id: $id, attributes: $attributes) {

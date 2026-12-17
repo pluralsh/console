@@ -1336,6 +1336,8 @@ export type Alert = {
   payload?: Maybe<Scalars['Map']['output']>;
   /** The project this alert was associated with */
   project?: Maybe<Project>;
+  /** The parents of this alert the current user can read, for linking to a page they can open. Runs a permission check per parent, so avoid it in lists */
+  readableParents?: Maybe<Array<Maybe<AlertParent>>>;
   /** The human‑authored resolution for this alert, if one exists */
   resolution?: Maybe<AlertResolution>;
   /**
@@ -1403,6 +1405,20 @@ export type AlertEvidence = {
   resolution?: Maybe<Scalars['String']['output']>;
   title?: Maybe<Scalars['String']['output']>;
 };
+
+/** A kind of resource an alert can be attached to */
+export enum AlertParent {
+  /** the alert's cluster */
+  Cluster = 'CLUSTER',
+  /** the alert's flow */
+  Flow = 'FLOW',
+  /** the alert's project */
+  Project = 'PROJECT',
+  /** the alert's service deployment */
+  Service = 'SERVICE',
+  /** the alert's workbench */
+  Workbench = 'WORKBENCH'
+}
 
 /** A human‑authored explanation of how an alert was resolved */
 export type AlertResolution = {
@@ -14146,6 +14162,7 @@ export type RootQueryType = {
   aiPins?: Maybe<AiPinConnection>;
   /** Use the content of an insight and additional context from its associated object to suggest a fix */
   aiSuggestedFix?: Maybe<Scalars['String']['output']>;
+  alert?: Maybe<Alert>;
   appNotifications?: Maybe<AppNotificationConnection>;
   argoRollout?: Maybe<ArgoRollout>;
   auditMetrics?: Maybe<Array<Maybe<AuditMetric>>>;
@@ -14508,6 +14525,11 @@ export type RootQueryTypeAiPinsArgs = {
 
 export type RootQueryTypeAiSuggestedFixArgs = {
   insightId: Scalars['ID']['input'];
+};
+
+
+export type RootQueryTypeAlertArgs = {
+  id: Scalars['ID']['input'];
 };
 
 
@@ -22958,6 +22980,15 @@ export type ServiceAlertsQueryVariables = Exact<{
 
 export type ServiceAlertsQuery = { __typename?: 'RootQueryType', serviceDeployment?: { __typename?: 'ServiceDeployment', id: string, alerts?: { __typename?: 'AlertConnection', edges?: Array<{ __typename?: 'AlertEdge', node?: { __typename?: 'Alert', id: string, title?: string | null, message?: string | null, type: ObservabilityWebhookType, severity: AlertSeverity, state: AlertState, fingerprint?: string | null, url?: string | null, annotations?: Record<string, unknown> | null, updatedAt?: string | null, tags?: Array<{ __typename?: 'Tag', id: string, name: string, value: string } | null> | null, insight?: { __typename?: 'AiInsight', id: string, text?: string | null, summary?: string | null, sha?: string | null, freshness?: InsightFreshness | null, updatedAt?: string | null, insertedAt?: string | null, error?: Array<{ __typename?: 'ServiceError', message: string, source: string } | null> | null, evidence?: Array<{ __typename?: 'AiInsightEvidence', id: string, type: EvidenceType, insertedAt?: string | null, updatedAt?: string | null, logs?: { __typename?: 'LogsEvidence', clusterId?: string | null, serviceId?: string | null, line?: string | null, lines?: Array<{ __typename?: 'LogLine', log?: string | null, timestamp?: string | null, facets?: Array<{ __typename?: 'LogFacet', key: string, value?: string | null } | null> | null } | null> | null } | null, pullRequest?: { __typename?: 'PullRequestEvidence', contents?: string | null, filename?: string | null, patch?: string | null, repo?: string | null, sha?: string | null, title?: string | null, url?: string | null } | null, alert?: { __typename?: 'AlertEvidence', alertId?: string | null, title?: string | null, resolution?: string | null } | null, knowledge?: { __typename?: 'KnowledgeEvidence', name?: string | null, observations?: Array<string | null> | null, type?: string | null } | null } | null> | null, cluster?: { __typename?: 'Cluster', id: string, name: string, distro?: ClusterDistro | null, provider?: { __typename?: 'ClusterProvider', cloud: string } | null } | null, clusterInsightComponent?: { __typename?: 'ClusterInsightComponent', id: string, group?: string | null, version: string, kind: string, name: string, namespace?: string | null, cluster?: { __typename?: 'Cluster', id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null } | null, service?: { __typename?: 'ServiceDeployment', id: string, name: string, cluster?: { __typename?: 'Cluster', id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null } | null, serviceComponent?: { __typename?: 'ServiceComponent', id: string, group?: string | null, version?: string | null, kind: string, name: string, namespace?: string | null, service?: { __typename?: 'ServiceDeployment', id: string, name: string, cluster?: { __typename?: 'Cluster', id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null } | null } | null, stack?: { __typename?: 'InfrastructureStack', id?: string | null, name: string, type: StackType } | null, stackRun?: { __typename?: 'StackRun', id: string, message?: string | null, type: StackType, stack?: { __typename?: 'InfrastructureStack', id?: string | null, name: string } | null } | null, alert?: { __typename?: 'Alert', id: string, title?: string | null, message?: string | null } | null } | null, resolution?: { __typename?: 'AlertResolution', resolution: string } | null, workbench?: { __typename?: 'Workbench', id: string } | null, workbenchJob?: { __typename?: 'WorkbenchJob', id: string, status: WorkbenchJobStatus } | null } | null } | null> | null, pageInfo: { __typename?: 'PageInfo', hasNextPage: boolean, endCursor?: string | null, hasPreviousPage: boolean, startCursor?: string | null } } | null } | null };
 
+export type AlertWithParentsFragment = { __typename?: 'Alert', readableParents?: Array<AlertParent | null> | null, value?: string | null, silenceUrl?: string | null, id: string, title?: string | null, message?: string | null, type: ObservabilityWebhookType, severity: AlertSeverity, state: AlertState, fingerprint?: string | null, url?: string | null, annotations?: Record<string, unknown> | null, updatedAt?: string | null, flow?: { __typename?: 'Flow', id: string } | null, workbenchJob?: { __typename?: 'WorkbenchJob', error?: string | null, id: string, status: WorkbenchJobStatus, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null, cluster?: { __typename?: 'Cluster', id: string, name: string } | null, serviceDeployment?: { __typename?: 'ServiceDeployment', id: string, name: string, cluster?: { __typename?: 'Cluster', id: string } | null } | null, tags?: Array<{ __typename?: 'Tag', id: string, name: string, value: string } | null> | null, insight?: { __typename?: 'AiInsight', id: string, text?: string | null, summary?: string | null, sha?: string | null, freshness?: InsightFreshness | null, updatedAt?: string | null, insertedAt?: string | null, error?: Array<{ __typename?: 'ServiceError', message: string, source: string } | null> | null, evidence?: Array<{ __typename?: 'AiInsightEvidence', id: string, type: EvidenceType, insertedAt?: string | null, updatedAt?: string | null, logs?: { __typename?: 'LogsEvidence', clusterId?: string | null, serviceId?: string | null, line?: string | null, lines?: Array<{ __typename?: 'LogLine', log?: string | null, timestamp?: string | null, facets?: Array<{ __typename?: 'LogFacet', key: string, value?: string | null } | null> | null } | null> | null } | null, pullRequest?: { __typename?: 'PullRequestEvidence', contents?: string | null, filename?: string | null, patch?: string | null, repo?: string | null, sha?: string | null, title?: string | null, url?: string | null } | null, alert?: { __typename?: 'AlertEvidence', alertId?: string | null, title?: string | null, resolution?: string | null } | null, knowledge?: { __typename?: 'KnowledgeEvidence', name?: string | null, observations?: Array<string | null> | null, type?: string | null } | null } | null> | null, cluster?: { __typename?: 'Cluster', id: string, name: string, distro?: ClusterDistro | null, provider?: { __typename?: 'ClusterProvider', cloud: string } | null } | null, clusterInsightComponent?: { __typename?: 'ClusterInsightComponent', id: string, group?: string | null, version: string, kind: string, name: string, namespace?: string | null, cluster?: { __typename?: 'Cluster', id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null } | null, service?: { __typename?: 'ServiceDeployment', id: string, name: string, cluster?: { __typename?: 'Cluster', id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null } | null, serviceComponent?: { __typename?: 'ServiceComponent', id: string, group?: string | null, version?: string | null, kind: string, name: string, namespace?: string | null, service?: { __typename?: 'ServiceDeployment', id: string, name: string, cluster?: { __typename?: 'Cluster', id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null } | null } | null, stack?: { __typename?: 'InfrastructureStack', id?: string | null, name: string, type: StackType } | null, stackRun?: { __typename?: 'StackRun', id: string, message?: string | null, type: StackType, stack?: { __typename?: 'InfrastructureStack', id?: string | null, name: string } | null } | null, alert?: { __typename?: 'Alert', id: string, title?: string | null, message?: string | null } | null } | null, resolution?: { __typename?: 'AlertResolution', resolution: string } | null, workbench?: { __typename?: 'Workbench', id: string } | null };
+
+export type AlertQueryVariables = Exact<{
+  id: Scalars['ID']['input'];
+}>;
+
+
+export type AlertQuery = { __typename?: 'RootQueryType', alert?: { __typename?: 'Alert', readableParents?: Array<AlertParent | null> | null, value?: string | null, silenceUrl?: string | null, id: string, title?: string | null, message?: string | null, type: ObservabilityWebhookType, severity: AlertSeverity, state: AlertState, fingerprint?: string | null, url?: string | null, annotations?: Record<string, unknown> | null, updatedAt?: string | null, flow?: { __typename?: 'Flow', id: string } | null, workbenchJob?: { __typename?: 'WorkbenchJob', error?: string | null, id: string, status: WorkbenchJobStatus, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null, cluster?: { __typename?: 'Cluster', id: string, name: string } | null, serviceDeployment?: { __typename?: 'ServiceDeployment', id: string, name: string, cluster?: { __typename?: 'Cluster', id: string } | null } | null, tags?: Array<{ __typename?: 'Tag', id: string, name: string, value: string } | null> | null, insight?: { __typename?: 'AiInsight', id: string, text?: string | null, summary?: string | null, sha?: string | null, freshness?: InsightFreshness | null, updatedAt?: string | null, insertedAt?: string | null, error?: Array<{ __typename?: 'ServiceError', message: string, source: string } | null> | null, evidence?: Array<{ __typename?: 'AiInsightEvidence', id: string, type: EvidenceType, insertedAt?: string | null, updatedAt?: string | null, logs?: { __typename?: 'LogsEvidence', clusterId?: string | null, serviceId?: string | null, line?: string | null, lines?: Array<{ __typename?: 'LogLine', log?: string | null, timestamp?: string | null, facets?: Array<{ __typename?: 'LogFacet', key: string, value?: string | null } | null> | null } | null> | null } | null, pullRequest?: { __typename?: 'PullRequestEvidence', contents?: string | null, filename?: string | null, patch?: string | null, repo?: string | null, sha?: string | null, title?: string | null, url?: string | null } | null, alert?: { __typename?: 'AlertEvidence', alertId?: string | null, title?: string | null, resolution?: string | null } | null, knowledge?: { __typename?: 'KnowledgeEvidence', name?: string | null, observations?: Array<string | null> | null, type?: string | null } | null } | null> | null, cluster?: { __typename?: 'Cluster', id: string, name: string, distro?: ClusterDistro | null, provider?: { __typename?: 'ClusterProvider', cloud: string } | null } | null, clusterInsightComponent?: { __typename?: 'ClusterInsightComponent', id: string, group?: string | null, version: string, kind: string, name: string, namespace?: string | null, cluster?: { __typename?: 'Cluster', id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null } | null, service?: { __typename?: 'ServiceDeployment', id: string, name: string, cluster?: { __typename?: 'Cluster', id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null } | null, serviceComponent?: { __typename?: 'ServiceComponent', id: string, group?: string | null, version?: string | null, kind: string, name: string, namespace?: string | null, service?: { __typename?: 'ServiceDeployment', id: string, name: string, cluster?: { __typename?: 'Cluster', id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null } | null } | null, stack?: { __typename?: 'InfrastructureStack', id?: string | null, name: string, type: StackType } | null, stackRun?: { __typename?: 'StackRun', id: string, message?: string | null, type: StackType, stack?: { __typename?: 'InfrastructureStack', id?: string | null, name: string } | null } | null, alert?: { __typename?: 'Alert', id: string, title?: string | null, message?: string | null } | null } | null, resolution?: { __typename?: 'AlertResolution', resolution: string } | null, workbench?: { __typename?: 'Workbench', id: string } | null } | null };
+
 export type UpsertAlertResolutionMutationVariables = Exact<{
   id: Scalars['ID']['input'];
   attributes: AlertResolutionAttributes;
@@ -30504,6 +30535,42 @@ export type ServiceAlertsQueryHookResult = ReturnType<typeof useServiceAlertsQue
 export type ServiceAlertsLazyQueryHookResult = ReturnType<typeof useServiceAlertsLazyQuery>;
 export type ServiceAlertsSuspenseQueryHookResult = ReturnType<typeof useServiceAlertsSuspenseQuery>;
 export type ServiceAlertsQueryResult = Apollo.QueryResult<ServiceAlertsQuery, ServiceAlertsQueryVariables>;
+
+/**
+ * __useAlertQuery__
+ *
+ * To run a query within a React component, call `useAlertQuery` and pass it any options that fit your needs.
+ * When your component renders, `useAlertQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useAlertQuery({
+ *   variables: {
+ *      id: // value for 'id'
+ *   },
+ * });
+ */
+export function useAlertQuery(baseOptions: Apollo.QueryHookOptions<AlertQuery, AlertQueryVariables> & ({ variables: AlertQueryVariables; skip?: boolean; } | { skip: boolean; }) ) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useQuery<AlertQuery, AlertQueryVariables>(Operations.Alert, options);
+      }
+export function useAlertLazyQuery(baseOptions?: Apollo.LazyQueryHookOptions<AlertQuery, AlertQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return Apollo.useLazyQuery<AlertQuery, AlertQueryVariables>(Operations.Alert, options);
+        }
+// @ts-ignore
+export function useAlertSuspenseQuery(baseOptions?: Apollo.SuspenseQueryHookOptions<AlertQuery, AlertQueryVariables>): Apollo.UseSuspenseQueryResult<AlertQuery, AlertQueryVariables>;
+export function useAlertSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<AlertQuery, AlertQueryVariables>): Apollo.UseSuspenseQueryResult<AlertQuery | undefined, AlertQueryVariables>;
+export function useAlertSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<AlertQuery, AlertQueryVariables>) {
+          const options = baseOptions === Apollo.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return Apollo.useSuspenseQuery<AlertQuery, AlertQueryVariables>(Operations.Alert, options);
+        }
+export type AlertQueryHookResult = ReturnType<typeof useAlertQuery>;
+export type AlertLazyQueryHookResult = ReturnType<typeof useAlertLazyQuery>;
+export type AlertSuspenseQueryHookResult = ReturnType<typeof useAlertSuspenseQuery>;
+export type AlertQueryResult = Apollo.QueryResult<AlertQuery, AlertQueryVariables>;
 export type UpsertAlertResolutionMutationFn = Apollo.MutationFunction<UpsertAlertResolutionMutation, UpsertAlertResolutionMutationVariables>;
 
 /**
@@ -47520,6 +47587,7 @@ export const namedOperations = {
     SentinelRunJobK8sJobLogs: 'SentinelRunJobK8sJobLogs',
     ClusterAlerts: 'ClusterAlerts',
     ServiceAlerts: 'ServiceAlerts',
+    Alert: 'Alert',
     Audits: 'Audits',
     AuditMetrics: 'AuditMetrics',
     PrAutomations: 'PrAutomations',
@@ -48132,6 +48200,7 @@ export const namedOperations = {
     Alert: 'Alert',
     AlertResolution: 'AlertResolution',
     AlertConnection: 'AlertConnection',
+    AlertWithParents: 'AlertWithParents',
     Audit: 'Audit',
     PrAutomation: 'PrAutomation',
     PrConfiguration: 'PrConfiguration',

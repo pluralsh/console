@@ -74,6 +74,21 @@ query ServiceAlerts(
   }
 }
 
+# a single alert, with enough of its parents to find the page it lives on
+fragment AlertWithParents on Alert {
+  ...WorkbenchAlert
+  flow {
+    id
+  }
+  readableParents
+}
+
+query Alert($id: ID!) {
+  alert(id: $id) {
+    ...AlertWithParents
+  }
+}
+
 mutation UpsertAlertResolution(
   $id: ID!
   $attributes: AlertResolutionAttributes!

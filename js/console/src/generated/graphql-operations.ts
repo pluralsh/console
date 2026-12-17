@@ -69,6 +69,7 @@ export { SentinelRunJobK8sJobLogsDocument as SentinelRunJobK8sJobLogs } from './
 export { RunSentinelDocument as RunSentinel } from './graphql-documents'
 export { ClusterAlertsDocument as ClusterAlerts } from './graphql-documents'
 export { ServiceAlertsDocument as ServiceAlerts } from './graphql-documents'
+export { AlertDocument as Alert } from './graphql-documents'
 export { UpsertAlertResolutionDocument as UpsertAlertResolution } from './graphql-documents'
 export { AuditsDocument as Audits } from './graphql-documents'
 export { AuditMetricsDocument as AuditMetrics } from './graphql-documents'

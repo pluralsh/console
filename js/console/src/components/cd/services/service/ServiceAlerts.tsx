@@ -1,6 +1,7 @@
 import { POLL_INTERVAL } from 'components/cluster/constants'
 import { ServiceAlertsDocument } from 'generated/graphql-documents'
 
+import { AlertQueryParamFlyover } from 'components/utils/alerts/AlertQueryParamFlyover'
 import { AlertsTable } from 'components/utils/alerts/AlertsTable'
 import { useFetchPaginatedData } from 'components/utils/table/useFetchPaginatedData'
 import { useMemo } from 'react'
@@ -28,13 +29,16 @@ export function ServiceAlerts() {
   )
 
   return (
-    <AlertsTable
-      alerts={alerts}
-      loading={isLoading}
-      error={error}
-      hasNextPage={pageInfo?.hasNextPage}
-      fetchNextPage={fetchNextPage}
-      setVirtualSlice={setVirtualSlice}
-    />
+    <>
+      <AlertsTable
+        alerts={alerts}
+        loading={isLoading}
+        error={error}
+        hasNextPage={pageInfo?.hasNextPage}
+        fetchNextPage={fetchNextPage}
+        setVirtualSlice={setVirtualSlice}
+      />
+      <AlertQueryParamFlyover />
+    </>
   )
 }

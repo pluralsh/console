@@ -12,7 +12,6 @@ defmodule Console.Deployments.Observability do
     User,
     Alert,
     Cluster,
-    Project,
     Service,
     Monitor,
     Dashboard,
@@ -338,16 +337,66 @@ defmodule Console.Deployments.Observability do
   end
 
   @doc """
-  Determines if an individual alert is accessible from a user to perform the given action
+  Fetches an alert by id if the user can read it
   """
-  @spec accessible(Alert.t, User.t, atom) :: {:ok, any} | error
-  def accessible(%Alert{} = alert, %User{} = user, action) do
-    case Repo.preload(alert, [:service, :cluster, :project]) do
-      %Alert{service: %Service{} = svc} -> allow(svc, user, action)
-      %Alert{cluster: %Cluster{} = cluster} -> allow(cluster, user, action)
-      %Alert{project: %Project{} = project} -> allow(project, user, action)
-      _ -> {:error, :forbidden}
+  @spec get_alert(binary, User.t) :: alert_resp
+  def get_alert(id, %User{} = user) do
+    get_alert!(id)
+    |> accessible(user, :read)
+  end
+
+  @doc """
+  Determines if an individual alert is accessible from a user to perform the given action, returning the alert if so.
+
+  Alerts are listed under every parent they're attached to (service, cluster, project, flow, workbench), so reads
+  are allowed through any of them.  Other actions are checked against the most specific parent only.
+  """
+  @spec accessible(Alert.t, User.t, atom) :: alert_resp
+  def accessible(%Alert{} = alert, %User{} = user, :read) do
+    alert = Repo.preload(alert, alert_parents())
+
+    alert_parents(alert)
+    |> Enum.any?(&readable?(&1, user))
+    |> case do
+      true -> {:ok, alert}
+      false -> {:error, :forbidden}
     end
+  end
+
+  def accessible(%Alert{} = alert, %User{} = user, action) do
+    alert = Repo.preload(alert, alert_parents())
+    with [parent | _] <- alert_parents(alert),
+         {:ok, _} <- allow(parent, user, action) do
+      {:ok, alert}
+    else
+      [] -> {:error, :forbidden}
+      error -> error
+    end
+  end
+
+  @doc """
+  The parents of this alert (`:service`, `:cluster`, `:project`, `:flow`, `:workbench`) the user can read, so
+  clients can link to a page the user can actually open.
+  """
+  @spec readable_parents(Alert.t, User.t) :: [atom]
+  def readable_parents(%Alert{} = alert, %User{} = user) do
+    alert = Repo.preload(alert, alert_parents())
+    Enum.filter(alert_parents(), fn key ->
+      case Map.get(alert, key) do
+        nil -> false
+        parent -> readable?(parent, user)
+      end
+    end)
+  end
+
+  defp readable?(parent, user), do: match?({:ok, _}, allow(parent, user, :read))
+
+  defp alert_parents(), do: [:service, :cluster, :project, :flow, :workbench]
+
+  defp alert_parents(%Alert{} = alert) do
+    alert_parents()
+    |> Enum.map(&Map.get(alert, &1))
+    |> Enum.filter(& &1)
   end
 
   @doc """
