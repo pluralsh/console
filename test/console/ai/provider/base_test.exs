@@ -62,6 +62,31 @@ defmodule Console.AI.Provider.BaseTest do
       assert msg.reasoning_details == nil
     end
 
+    test "it drops raw thinking blocks but keeps server tool blocks" do
+      search = %{"type" => "server_tool_use", "id" => "srvtoolu_01", "name" => "tool_search_tool_bm25", "input" => %{}}
+
+      context =
+        Context.new([
+          Context.user("hi"),
+          %Message{
+            role: :assistant,
+            content: [
+              ContentPart.thinking("first"),
+              %ContentPart{type: :provider_block, data: search},
+              %ContentPart{type: :provider_block, data: %{"type" => "thinking", "thinking" => "second", "signature" => "s"}},
+              %ContentPart{type: :provider_block, data: %{"type" => "redacted_thinking", "data" => "xyz"}},
+              ContentPart.text("answer")
+            ],
+            reasoning_details: [%ReasoningDetails{text: "first", signature: "sig", provider: :anthropic}]
+          }
+        ])
+
+      %Context{messages: [_, msg]} = Base.strip_stale_thinking(context, adaptive_model(), "fingerprint")
+
+      assert msg.reasoning_details == nil
+      assert [%ContentPart{type: :provider_block, data: ^search}, %ContentPart{type: :text}] = msg.content
+    end
+
     test "it leaves other models alone" do
       {:ok, model} = ReqLLM.model("openai:gpt-4o")
       assert Base.strip_stale_thinking(ctx(), model, "x") == ctx()
