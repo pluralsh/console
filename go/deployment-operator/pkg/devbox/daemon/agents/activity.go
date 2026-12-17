@@ -120,7 +120,7 @@ func (m *Manager) threadActivityLocked(t *thread) activity {
 		a = runningActivity(causeStarting, "")
 	case t.waiting:
 		a = runningActivity(causeQueued, "")
-	case s != nil && m.agentTurnLiveLocked(s, m.clock.Now()):
+	case s != nil && m.agentTurnLiveLocked(s, m.clock.Now()) && !housekeeping(s):
 		a = runningActivity(causeAgentTurn, s.autonomousTurn)
 	case s != nil:
 		if child := m.workingSubagentLocked(s, m.clock.Now()); child != nil {
@@ -192,6 +192,16 @@ func (m *Manager) agentTurnLiveLocked(s *session, now time.Time) bool {
 		return true
 	}
 	return len(s.turnTools) > 0 && quiet < inferredTurnMax
+}
+
+// housekeeping is whether the turn the agent started on s has only compacted its context so far.
+func housekeeping(s *session) bool { return s.turnCompacting && !s.turnWork }
+
+// housekeepingLocked is whether t's agent is compacting its context on its own: not work on the thread, but work on
+// the box, which keeps it awake.
+func (m *Manager) housekeepingLocked(t *thread) bool {
+	s := t.session
+	return t.open() && s != nil && housekeeping(s) && m.agentTurnLiveLocked(s, m.clock.Now())
 }
 
 // workingSubagentLocked is a subagent of s that the agent reports running and that showed output within

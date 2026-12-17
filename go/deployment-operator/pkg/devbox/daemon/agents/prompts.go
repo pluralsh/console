@@ -235,6 +235,7 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 	s.promptTurn = false
 	// a turn the agent started that our prompt folded into ended with it
 	s.autonomousTurn, s.inferredTurn, s.turnTools = "", false, nil
+	s.turnCompacting, s.turnWork = false, false
 	fg := &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, UpdatedAt: timestamppb.New(m.clock.Now())}
 	switch {
 	case err != nil && (errors.Is(err, context.Canceled) || ctx.Err() != nil):

@@ -205,6 +205,12 @@ type session struct {
 	// turnTools are the tool calls still running of the turn the agent started itself (inferred, announced or a v2
 	// running state): they hold the turn open through a quiet spell (see agentTurnLiveLocked).
 	turnTools map[string]bool
+	// turnCompacting and turnWork are what the turn the agent started has done so far: compacted its context, and
+	// anything else (a message, a thought, another tool call). A turn that only compacts is the agent's own
+	// housekeeping (Claude Code compacts an idle session on its own): it keeps the box awake but doesn't run the
+	// thread.
+	turnCompacting bool
+	turnWork       bool
 
 	createdAt    time.Time
 	lastActivity time.Time

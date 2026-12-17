@@ -72,6 +72,7 @@ func (m *Manager) applyUpdateLocked(c *agentConn, sid string, update acp.Object)
 	if s := m.sessions[sid]; s != nil && m.agentStartsTurnLocked(c, s, update) {
 		c.norm.TurnStarted(sid)
 		s.inferredTurn, s.turnTools = true, nil
+		s.turnCompacting, s.turnWork = false, false
 		m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING, UpdatedAt: timestamppb.New(now)})
 	}
 	for _, ch := range c.norm.Normalize(sid, update) {
@@ -106,6 +107,9 @@ func (m *Manager) applyUpdateLocked(c *agentConn, sid string, update acp.Object)
 			}
 			if ch.EntityType == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL && ch.Complete {
 				m.spawnerDoneLocked(s, ch.EntityID)
+			}
+			if agentTurnOpen(s) {
+				m.noteTurnWorkLocked(s, ch)
 			}
 			if agentTurnOpen(s) && ch.EntityType == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL {
 				// an update without a status after the end (claude-agent-acp's compaction stats) leaves the call ended
@@ -157,6 +161,36 @@ func (m *Manager) agentStartsTurnLocked(c *agentConn, s *session, update acp.Obj
 	return false
 }
 
+// noteTurnWorkLocked records what an entity change of a turn the agent started does: compact the context, or work.
+func (m *Manager) noteTurnWorkLocked(s *session, ch acp.Change) {
+	switch ch.EntityType {
+	case devboxv1.EntityType_ENTITY_TYPE_COMPACTION:
+		s.turnCompacting = true
+	case devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL:
+		if isCompactionCall(s, ch) {
+			s.turnCompacting = true
+		} else {
+			s.turnWork = true
+		}
+	case devboxv1.EntityType_ENTITY_TYPE_AGENT_MESSAGE, devboxv1.EntityType_ENTITY_TYPE_AGENT_THOUGHT,
+		devboxv1.EntityType_ENTITY_TYPE_PLAN, devboxv1.EntityType_ENTITY_TYPE_TERMINAL:
+		s.turnWork = true
+	}
+}
+
+// isCompactionCall is whether a tool call change is claude-agent-acp's context compaction, which it reports as a tool
+// call marked in its _meta (jetbrains.air.contextCompaction), on the call or on the change.
+func isCompactionCall(s *session, ch acp.Change) bool {
+	marked := func(o acp.Object) bool {
+		return acp.Obj(acp.Obj(acp.Obj(acp.Obj(o, "_meta"), "jetbrains"), "air"), "contextCompaction") != nil
+	}
+	if marked(ch.Payload) || marked(ch.Patch) {
+		return true
+	}
+	e := s.store.Get(devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL, ch.EntityID)
+	return e != nil && marked(e.Body)
+}
+
 // toolCallEnded is whether s's tool call id has reached completed or failed.
 func toolCallEnded(s *session, id string) bool {
 	e := s.store.Get(devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL, id)
@@ -175,6 +209,7 @@ func (m *Manager) endAgentTurnLocked(s *session, stop string) {
 	}
 	s.autonomousTurn = ""
 	s.inferredTurn, s.turnTools = false, nil
+	s.turnCompacting, s.turnWork = false, false
 	m.markDirtyLocked(s)
 	if s.foreground.GetState() == devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
 		m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, StopReason: stop, UpdatedAt: timestamppb.New(m.clock.Now())})
@@ -482,6 +517,7 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 		switch {
 		case spawned:
 			s.autonomousTurn = id
+			s.turnCompacting, s.turnWork = false, false
 			m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING, UpdatedAt: timestamppb.New(m.clock.Now())})
 		case acp.AsyncTaskEnded(state):
 			s.autonomousTurn = ""

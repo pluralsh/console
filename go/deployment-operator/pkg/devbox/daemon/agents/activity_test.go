@@ -354,3 +354,24 @@ func TestWorkingSubagentRunsTheThreadWhileItShowsOutput(t *testing.T) {
 		t.Fatalf("thread whose subagent fell quiet: %v (%s)", st, why)
 	}
 }
+
+// A turn the agent started that does more than compact its context is work on the thread: it runs.
+func TestAgentTurnThatWorksAfterCompactingRuns(t *testing.T) {
+	h, s, _ := idleThreadWithProcs(t)
+	apply := func(u acp.Object) {
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		h.m.applyUpdateLocked(h.m.conns[claude], s.GetSessionId(), u)
+		h.m.flushLocked()
+	}
+	compaction := acp.Object{"jetbrains": map[string]any{"air": map[string]any{"version": 1, "contextCompaction": map[string]any{"version": 1}}}}
+	apply(acp.Object{"sessionUpdate": "tool_call", "toolCallId": "compact-1", "title": "Compact conversation", "kind": "think", "status": "in_progress", "_meta": compaction})
+	if st, why := state(t, h); st != idle {
+		t.Fatalf("compacting alone: %v (%s)", st, why)
+	}
+	apply(acp.Object{"sessionUpdate": "tool_call_update", "toolCallId": "compact-1", "status": "completed"})
+	apply(acp.Object{"sessionUpdate": "agent_message_chunk", "content": acp.Object{"type": "text", "text": "picking up where I left off"}})
+	if st, why := state(t, h); st != running || why != "agent_turn" {
+		t.Fatalf("a turn that works after compacting: %v (%s)", st, why)
+	}
+}

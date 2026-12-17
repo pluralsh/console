@@ -626,7 +626,7 @@ func (m *Manager) BusyReasons(now time.Time) []*devboxv1.BusyReason {
 			continue
 		}
 		// background commands are reported on their own (commandReasonsLocked)
-		if t.running || t.waiting || len(t.queue) > 0 || m.threadActivityLocked(t).cause.turn() {
+		if t.running || t.waiting || len(t.queue) > 0 || m.threadActivityLocked(t).cause.turn() || m.housekeepingLocked(t) {
 			out = append(out, &devboxv1.BusyReason{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_AGENT_TURN, Detail: t.displayTitle(), ThreadId: t.id})
 		}
 	}
