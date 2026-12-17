@@ -1,0 +1,102 @@
+name: CD / Vendor redis
+
+# Mirrors the pinned Docker Hardened redis and redis_exporter images that the console chart's KAS redis runs
+# (kas.redis in charts/console/values.yaml) from dhi.io into pluralsh's own registries, so installs only ever pull
+# from ghcr.io/gcr.io/docker.io pluralsh, the registries users pull-through cache. The upstream tag is kept as is.
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/redis-vendor.yaml
+  pull_request:
+    paths:
+      - .github/workflows/redis-vendor.yaml
+
+permissions:
+  contents: read
+
+jobs:
+  vendor:
+    name: Copy ${{ matrix.name }} image
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # bump alongside kas.redis.image.tag in charts/console/values.yaml. The -dev variant is needed: the chart's
+          # start and health scripts run under bash, which the runtime variant doesn't ship
+          - name: redis
+            source: dhi.io/redis
+            tag: 7.4-debian13-dev
+          # bump alongside kas.redis.metrics.image.tag in charts/console/values.yaml
+          - name: redis-exporter
+            source: dhi.io/redis-exporter
+            tag: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - uses: google-github-actions/auth@v3
+        id: gcp
+        with:
+          workload_identity_provider: "projects/${{ secrets.GOOGLE_PROJECT_ID }}/locations/global/workloadIdentityPools/github/providers/github"
+          service_account: "gh-actions-publisher@pluralsh.iam.gserviceaccount.com"
+          token_format: "access_token"
+      - name: Login to registries
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GCR_TOKEN: ${{ steps.gcp.outputs.access_token }}
+          DOCKER_TOKEN: ${{ secrets.DOCKER_ACCESS_TOKEN }}
+        run: |
+          echo "$DOCKER_TOKEN" | skopeo login dhi.io -u mjgpluralsh --password-stdin
+          echo "$GHCR_TOKEN" | skopeo login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
+          echo "$GCR_TOKEN" | skopeo login gcr.io -u oauth2accesstoken --password-stdin
+          echo "$DOCKER_TOKEN" | skopeo login docker.io -u mjgpluralsh --password-stdin
+      - name: Login to registries for Cosign
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Login to Docker Hub for Cosign
+        uses: docker/login-action@v4
+        with:
+          username: mjgpluralsh
+          password: ${{ secrets.DOCKER_ACCESS_TOKEN }}
+      - name: Login to GCR for Cosign
+        run: |
+          echo "${{ steps.gcp.outputs.access_token }}" | docker login gcr.io -u oauth2accesstoken --password-stdin
+      - name: Copy image
+        id: copy
+        env:
+          NAME: ${{ matrix.name }}
+          SOURCE: ${{ matrix.source }}
+          TAG: ${{ matrix.tag }}
+        run: |
+          set -euo pipefail
+          digest=$(skopeo inspect --format '{{.Digest}}' "docker://${SOURCE}:${TAG}")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          for registry in ghcr.io/pluralsh gcr.io/pluralsh docker.io/pluralsh; do
+            dest="${registry}/${NAME}:${TAG}"
+            if [ "$(skopeo inspect --format '{{.Digest}}' "docker://${dest}" 2>/dev/null || true)" = "$digest" ]; then
+              echo "${dest} is already at ${digest}"
+              continue
+            fi
+            skopeo copy --all --preserve-digests --retry-times 3 "docker://${SOURCE}:${TAG}" "docker://${dest}"
+          done
+      - name: Cosign sign
+        uses: ./.github/actions/cosign-sign
+        with:
+          digest: ${{ steps.copy.outputs.digest }}
+          images: |
+            ghcr.io/pluralsh/${{ matrix.name }}
+            gcr.io/pluralsh/${{ matrix.name }}
+            docker.io/pluralsh/${{ matrix.name }}

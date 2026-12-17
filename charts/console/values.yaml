@@ -1250,10 +1250,11 @@ kas:
         - sleep
       args:
         - infinity
-    # Docker Hardened Image. The -dev variant is required: the start and health scripts need bash, and the runtime
-    # variant has no shell.  Pulling needs `docker login dhi.io` (or a mirror, via image.registry / global.imageRegistry).
+    # dhi.io/redis (Docker Hardened Image), vendored into pluralsh's registries by .github/workflows/redis-vendor.yaml,
+    # bump the tag in both. The -dev variant is required: the start and health scripts need bash, and the runtime
+    # variant has no shell.  registry defaults to global.registry when empty.
     image:
-      registry: dhi.io
+      registry: ""
       repository: redis
       tag: 7.4-debian13-dev
       digest: ""
@@ -1465,9 +1466,10 @@ kas:
       dhParamsFilename: ""
     metrics:
       enabled: false
-      # redis_exporter needs no shell, so the runtime (non -dev) DHI variant works
+      # dhi.io/redis-exporter, vendored like the redis image above. redis_exporter needs no shell, so the runtime
+      # (non -dev) DHI variant works.  registry defaults to global.registry when empty.
       image:
-        registry: dhi.io
+        registry: ""
         repository: redis-exporter
         tag: "1"
         digest: ""
