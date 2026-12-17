@@ -452,8 +452,7 @@ defmodule Console.Deployments.Settings do
            {:credential, credentials_for(user, issuer, aud) ++ kubernetes_credentials(user, claims) ++ Mgmt.candidates(user, claims)},
          {:validate, {:ok, matched}} <- {:validate, matching_credentials(token, issuer, client_id, credentials)} do
       matched
-      |> Enum.flat_map(&(&1.scopes || []))
-      |> Enum.uniq()
+      |> granted_scopes()
       |> then(&sign_token(user, &1))
     else
       {:token, _} ->
@@ -579,6 +578,15 @@ defmodule Console.Deployments.Settings do
     |> FederatedCredential.kubernetes()
     |> Repo.all()
     |> Enum.filter(&(FederatedCredential.audience_allowed?(&1, claims["aud"]) and FederatedCredential.allow?(&1, claims)))
+  end
+
+  # no scopes means unrestricted, so the management credential (the controller's own identity, which seeds with none) must not
+  # be narrowed by an ordinary credential that happens to match the same token
+  defp granted_scopes(matched) do
+    case Enum.any?(matched, & &1.mgmt) do
+      true -> []
+      false -> matched |> Enum.flat_map(&(&1.scopes || [])) |> Enum.uniq()
+    end
   end
 
   defp no_credential(email),

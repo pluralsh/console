@@ -151,6 +151,22 @@ defmodule Console.Federation.MgmtTest do
       assert {:error, "invalid issuer url from jwt"} = Settings.exchange_token(jwt, "console@plural.sh")
     end
 
+    test "stays unrestricted when a scoped credential matches the controller's token too", %{key: key, bot: bot} do
+      {:ok, _} = Settings.create_federated_credential(%{
+        issuer: @issuer,
+        aud: "plural-console",
+        claims_like: %{"sub" => ".*"},
+        scopes: ["createPullRequest"],
+        user_id: bot.id,
+        jwks_source: :static,
+        jwks: [public(key, "k1")]
+      }, admin_user())
+
+      assert {:ok, jwt} = Settings.exchange_token(sa_token(key, "k1"), "console@plural.sh")
+      assert {:ok, claims} = Console.Guardian.decode_and_verify(jwt)
+      assert Map.get(claims, "scopes", []) == []
+    end
+
     test "is never used to exchange for anyone else", %{key: key} do
       user = insert(:user)
       assert {:error, _} = Settings.exchange_token(sa_token(key, "k1"), user.email)
