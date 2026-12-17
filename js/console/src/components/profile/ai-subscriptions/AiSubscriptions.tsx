@@ -83,11 +83,6 @@ export function AiSubscriptionsView({ api }: { api: AgentCredentialsApi }) {
         Antigravity CLI, you can also choose Personal Google account when
         starting a devbox, then sign in with Google from the devbox chat.
       </CaptionP>
-      <CaptionP $color="text-light">
-        Personal billing is available only for devboxes you start in workbenches
-        that allow it. These requests bypass the Plural AI proxy&apos;s audit
-        logs, budgets and model policy.
-      </CaptionP>
       <LinkedCredentials api={api} />
       <LinkClaude api={api} />
       <LinkChatGpt api={api} />
