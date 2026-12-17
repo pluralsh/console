@@ -65,6 +65,7 @@ func ScanTaskProcesses(tasks []TaskRef) (map[string][]ProcID, bool) {
 		}
 		ppid, start, ok := procStat(pid)
 		if !ok {
+			// gone, or exited and waiting to be reaped
 			continue
 		}
 		procs[pid] = proc{id: ProcID{PID: pid, Start: start}, ppid: ppid}
@@ -135,7 +136,8 @@ func ScanTaskProcesses(tasks []TaskRef) (map[string][]ProcID, bool) {
 	return live, true
 }
 
-// procStat reads a process's parent and start time from /proc/<pid>/stat.
+// procStat reads a live process's parent and start time from /proc/<pid>/stat. A process that has exited (a zombie
+// its parent hasn't reaped yet, or one being torn down) isn't live.
 func procStat(pid int) (ppid int, start uint64, ok bool) {
 	data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
 	if err != nil {
@@ -148,7 +150,7 @@ func procStat(pid int) (ppid int, start uint64, ok bool) {
 	}
 	fields := strings.Fields(string(data[i+1:]))
 	// fields[0] is field 3 (state): ppid is field 4, starttime field 22
-	if len(fields) < 20 {
+	if len(fields) < 20 || fields[0] == "Z" || fields[0] == "X" || fields[0] == "x" {
 		return 0, 0, false
 	}
 	ppid, err1 := strconv.Atoi(fields[1])

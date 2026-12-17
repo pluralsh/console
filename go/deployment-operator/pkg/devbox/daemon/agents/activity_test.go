@@ -306,6 +306,24 @@ func TestScanTaskProcessesFollowsACommandsProcesses(t *testing.T) {
 	}
 }
 
+// A command that exited but that its parent hasn't reaped yet no longer runs its task.
+func TestProcStatSkipsZombies(t *testing.T) {
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		t.Skip("no /proc")
+	}
+	cmd := exec.Command("/bin/true")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	// not waited on yet, so it stays a zombie once it exits
+	eventually(t, "the exited command", func() bool {
+		_, _, ok := procStat(pid)
+		return !ok
+	})
+	_ = cmd.Wait()
+}
+
 func TestProcStatReadsParentAndStart(t *testing.T) {
 	if _, err := os.Stat("/proc/self/stat"); err != nil {
 		t.Skip("no /proc")
