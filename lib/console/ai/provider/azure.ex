@@ -37,7 +37,7 @@ defmodule Console.AI.Azure do
   def completion(%__MODULE__{} = az, messages, opts) do
     messages
     |> reqllm_messages()
-    |> generate_text("azure:#{select_model(az, opts[:model], opts[:client])}", az.stream, base_opts(provider_options(az, az.model) ++ [tools: tools(opts)], opts))
+    |> generate_text("azure:#{select_model(az, opts[:model], opts[:client])}", az.stream, base_opts(provider_options(az, az.model) ++ tool_search_opts(opts) ++ [tools: tools(opts)], opts))
   end
 
   @doc """
@@ -72,7 +72,11 @@ defmodule Console.AI.Azure do
 
   def tools?(), do: true
 
-  def tool_search?(_, _), do: false
+  @doc """
+  Whether requests with these options can use Anthropic's server-side tool search, which azure (foundry) serves for
+  Claude deployments
+  """
+  def tool_search?(%__MODULE__{} = az, opts), do: native_tool_search_model?(select_model(az, opts[:model], opts[:client]))
 
   defp provider_options(%__MODULE__{base_url: base_url, access_token: key} = az, model) do
     [base_url: normalize_url(base_url), api_key: key, deployment: deployment(az, model)] ++ http_options(az)

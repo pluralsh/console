@@ -129,6 +129,29 @@ defmodule Console.AI.Provider.BaseTest do
       assert deferred["defer_loading"] == true
     end
 
+    test "azure claude requests carry the search tool and deferred tools" do
+      {:ok, model} = ReqLLM.model(%{provider: :azure, id: "claude-opus-4-7"})
+      opts = [plural: [%Console.AI.Tools.EnableTools{}, %Console.AI.Tools.ToolSearch{enabled: Console.AI.Chat.EnabledTools.new([])}], deferred: ["tool_search"]]
+
+      {:ok, req} =
+        ReqLLM.Providers.Azure.prepare_request(
+          :chat,
+          model,
+          ReqLLM.Context.new([ReqLLM.Context.user("hi")]),
+          [base_url: "https://example.openai.azure.com/openai", api_key: "k", deployment: "claude", tools: Base.tools(opts)] ++ Base.tool_search_opts(opts)
+        )
+
+      [search, enable, deferred] = encoded_tools(req)
+      assert search["type"] == "tool_search_tool_bm25_20251119"
+      refute Map.has_key?(enable, "defer_loading")
+      assert deferred["defer_loading"] == true
+    end
+
+    test "azure only enables tool search for claude models" do
+      assert Console.AI.Azure.tool_search?(%Console.AI.Azure{model: "claude-opus-4-7"}, [])
+      refute Console.AI.Azure.tool_search?(%Console.AI.Azure{model: "gpt-4.1"}, [])
+    end
+
     test "vertex only enables tool search for claude models" do
       assert Console.AI.Vertex.tool_search?(%Console.AI.Vertex{model: "anthropic/claude-opus-4-7"}, [])
       refute Console.AI.Vertex.tool_search?(%Console.AI.Vertex{model: "gemini-2.5-pro"}, [])
