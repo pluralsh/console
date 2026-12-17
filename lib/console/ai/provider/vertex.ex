@@ -83,6 +83,8 @@ defmodule Console.AI.Vertex do
 
   def tools?(), do: true
 
+  def tool_search?(_, _), do: false
+
   @doc false
   def goth_options(nil), do: {:ok, []}
   def goth_options(json) when is_binary(json) do

@@ -72,6 +72,8 @@ defmodule Console.AI.Azure do
 
   def tools?(), do: true
 
+  def tool_search?(_, _), do: false
+
   defp provider_options(%__MODULE__{base_url: base_url, access_token: key} = az, model) do
     [base_url: normalize_url(base_url), api_key: key, deployment: deployment(az, model)] ++ http_options(az)
     |> Enum.filter(fn {_, v} -> not is_nil(v) end)

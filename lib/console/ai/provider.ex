@@ -57,6 +57,8 @@ defmodule Console.AI.Provider do
 
   @callback tools?() :: boolean
 
+  @callback tool_search?(struct, keyword) :: boolean
+
   @callback context_window(struct) :: integer
 
   @callback proxy(struct) :: {:ok, Console.AI.Proxy.t()} | error
@@ -138,10 +140,8 @@ defmodule Console.AI.Provider do
   """
   @spec native_tool_search?(keyword) :: boolean
   def native_tool_search?(opts \\ []) do
-    with {:ok, %mod{} = client} <- select_client(Settings.cached(), opts[:client]),
-         true <- function_exported?(mod, :tool_search?, 2) do
-      mod.tool_search?(client, opts)
-    else
+    case select_client(Settings.cached(), opts[:client]) do
+      {:ok, %mod{} = client} -> mod.tool_search?(client, opts)
       _ -> false
     end
   end
