@@ -329,6 +329,29 @@ describe('DevboxInteractionCard', () => {
     })
   })
 
+  it('never turns the Next button clicked into the Submit button, which would submit before the last question', () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: {
+          properties: {
+            a: { type: 'string', title: 'A' },
+            b: { type: 'string', title: 'B' },
+          },
+        },
+      })
+    )
+    const next = screen.getByRole('button', { name: 'Next' })
+    expect(next.getAttribute('type')).toBe('button')
+    fireEvent.click(next)
+    expect(screen.getByText('2 of 2')).toBeTruthy()
+    // in a browser React re-renders during the click, before its default action: a reused element would be the
+    // submit button by then, and submit the form
+    expect(screen.getByRole('button', { name: 'Submit' })).not.toBe(next)
+    expect(next.isConnected).toBe(false)
+    expect(onRespond).not.toHaveBeenCalled()
+  })
+
   it('shows no step controls for a single question', () => {
     renderCard(
       interaction({

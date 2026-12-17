@@ -926,8 +926,11 @@ function ElicitationForm({
                 Skip
               </Button>
             )}
+            {/* keyed apart: as one reused element, the click on Next re-rendered it as Submit before the click's
+                default action ran, which then submitted the form with the last question unanswered */}
             {last ? (
               <Button
+                key="submit"
                 xsmall
                 type="submit"
                 loading={loading}
@@ -936,6 +939,7 @@ function ElicitationForm({
               </Button>
             ) : (
               <Button
+                key="next"
                 xsmall
                 type="button"
                 disabled={stepTouched && stepInvalid(current)}
