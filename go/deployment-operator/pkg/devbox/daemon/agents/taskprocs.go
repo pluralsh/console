@@ -1,33 +1,45 @@
 package agents
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// TaskRef is an async task the agent reports running: its id and, when the agent says, its output file.
+// ProcID identifies a process across PID reuse: its PID and its start time (clock ticks since boot).
+type ProcID struct {
+	PID   int
+	Start uint64
+}
+
+// TaskRef is an async task the agent reports running: its id, when the agent says its output file, and the
+// processes an earlier scan found running it.
 type TaskRef struct {
 	ID         string
 	OutputFile string
+	Procs      []ProcID
 }
 
-// TaskProcesses reports which of the tasks some process still runs, and whether it could tell at all: a task with
-// no process left has ended whatever the agent says.
-type TaskProcesses func(tasks []TaskRef) (held map[string]bool, ok bool)
+// TaskProcesses reports the processes each task still runs (none: it has ended, whatever the agent says), and
+// whether it could tell at all.
+type TaskProcesses func(tasks []TaskRef) (live map[string][]ProcID, ok bool)
 
 // taskScanInterval is how often the daemon looks for the processes of async tasks.
 const taskScanInterval = 5 * time.Second
 
 // claudeTaskOutputDir is the directory Claude Code writes every command's output into, one <task id>.output file per
-// command, which the command's shell and everything it starts hold open until they exit.
+// command, which the command's shell and everything it starts hold open.
 const claudeTaskOutputDir = "/tasks/"
 
-// ScanTaskProcesses finds the tasks' processes by their open output files in /proc: Claude Code runs a background
-// command or Monitor with its output going to <session dir>/tasks/<task id>.output, which the command's shell and
-// its children hold open while they run.
-func ScanTaskProcesses(tasks []TaskRef) (map[string]bool, bool) {
+// ScanTaskProcesses finds the tasks' processes in /proc. Claude Code runs a background command or Monitor with its
+// output going to <session dir>/tasks/<task id>.output, so the processes holding that file open run the task. A
+// command can stop holding it and run on (`exec cmd >build.log`), so the processes found once stay the task's while
+// they live (by PID and start time), as do the processes they start.
+func ScanTaskProcesses(tasks []TaskRef) (map[string][]ProcID, bool) {
 	byPath := make(map[string]string, len(tasks))
 	byID := make(map[string]bool, len(tasks))
 	for _, t := range tasks {
@@ -36,16 +48,27 @@ func ScanTaskProcesses(tasks []TaskRef) (map[string]bool, bool) {
 			byPath[filepath.Clean(t.OutputFile)] = t.ID
 		}
 	}
-	procs, err := os.ReadDir("/proc")
+	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return nil, false
 	}
-	held := map[string]bool{}
-	for _, p := range procs {
-		if !isPID(p.Name()) {
+	type proc struct {
+		id   ProcID
+		ppid int
+	}
+	procs := map[int]proc{}
+	holders := map[string]map[int]bool{}
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
 			continue
 		}
-		dir := filepath.Join("/proc", p.Name(), "fd")
+		ppid, start, ok := procStat(pid)
+		if !ok {
+			continue
+		}
+		procs[pid] = proc{id: ProcID{PID: pid, Start: start}, ppid: ppid}
+		dir := filepath.Join("/proc", e.Name(), "fd")
 		fds, err := os.ReadDir(dir)
 		if err != nil {
 			// gone, or not ours to read: a task's processes run as the daemon's user
@@ -57,16 +80,83 @@ func ScanTaskProcesses(tasks []TaskRef) (map[string]bool, bool) {
 				continue
 			}
 			target = strings.TrimSuffix(target, " (deleted)")
-			if id, ok := byPath[target]; ok {
-				held[id] = true
-				continue
+			id, ok := byPath[target]
+			if !ok {
+				if id = taskIDOfOutput(target); id == "" || !byID[id] {
+					continue
+				}
 			}
-			if id := taskIDOfOutput(target); id != "" && byID[id] {
-				held[id] = true
+			if holders[id] == nil {
+				holders[id] = map[int]bool{}
 			}
+			holders[id][pid] = true
 		}
 	}
-	return held, true
+	children := map[int][]int{}
+	for pid, p := range procs {
+		children[p.ppid] = append(children[p.ppid], pid)
+	}
+
+	live := map[string][]ProcID{}
+	for _, t := range tasks {
+		set := map[int]bool{}
+		for pid := range holders[t.ID] {
+			set[pid] = true
+		}
+		for _, known := range t.Procs {
+			if p, ok := procs[known.PID]; ok && p.id.Start == known.Start {
+				set[known.PID] = true
+			}
+		}
+		queue := make([]int, 0, len(set))
+		for pid := range set {
+			queue = append(queue, pid)
+		}
+		for len(queue) > 0 {
+			pid := queue[0]
+			queue = queue[1:]
+			for _, child := range children[pid] {
+				if !set[child] {
+					set[child] = true
+					queue = append(queue, child)
+				}
+			}
+		}
+		if len(set) == 0 {
+			continue
+		}
+		ids := make([]ProcID, 0, len(set))
+		for pid := range set {
+			ids = append(ids, procs[pid].id)
+		}
+		sort.Slice(ids, func(i, j int) bool { return ids[i].PID < ids[j].PID })
+		live[t.ID] = ids
+	}
+	return live, true
+}
+
+// procStat reads a process's parent and start time from /proc/<pid>/stat.
+func procStat(pid int) (ppid int, start uint64, ok bool) {
+	data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return 0, 0, false
+	}
+	// the command name (field 2) is in parentheses and may hold spaces or parentheses itself
+	i := bytes.LastIndexByte(data, ')')
+	if i < 0 {
+		return 0, 0, false
+	}
+	fields := strings.Fields(string(data[i+1:]))
+	// fields[0] is field 3 (state): ppid is field 4, starttime field 22
+	if len(fields) < 20 {
+		return 0, 0, false
+	}
+	ppid, err1 := strconv.Atoi(fields[1])
+	start, err2 := strconv.ParseUint(fields[19], 10, 64)
+	if err1 != nil || err2 != nil {
+		return 0, 0, false
+	}
+	return ppid, start, true
 }
 
 // taskIDOfOutput is the task id of a Claude Code task output path, or "".
@@ -80,18 +170,6 @@ func taskIDOfOutput(path string) string {
 		return ""
 	}
 	return id
-}
-
-func isPID(name string) bool {
-	if name == "" {
-		return false
-	}
-	for _, r := range name {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 // verifyTasksDue runs verifyTasks at most every taskScanInterval.
@@ -108,9 +186,9 @@ func (m *Manager) verifyTasksDue() {
 	}
 }
 
-// verifyTasks checks the agents' async tasks against their processes. A task whose process was found is verified;
-// once no process holds it any more it has ended, and is dropped even though the agent never said so (Claude Code
-// reports no end for a Monitor that expires). A task whose process was never found is left to the agent's word and
+// verifyTasks checks the agents' async tasks against their processes. A task whose processes were found is verified;
+// once none of them (or any process they started) is left it has ended, and is dropped even though the agent never
+// said so (Claude Code reports no end for a Monitor that expires). A task whose process was never found is left to the agent's word and
 // asyncTaskMax: not finding a process is no proof it ended. The scan runs outside the lock.
 func (m *Manager) verifyTasks() {
 	if m.opts.TaskProcesses == nil {
@@ -130,14 +208,14 @@ func (m *Manager) verifyTasks() {
 				continue
 			}
 			refs = append(refs, ref{session: s.id, id: id})
-			tasks = append(tasks, TaskRef{ID: id, OutputFile: task.outputFile})
+			tasks = append(tasks, TaskRef{ID: id, OutputFile: task.outputFile, Procs: task.procs})
 		}
 	}
 	m.mu.Unlock()
 	if len(tasks) == 0 {
 		return
 	}
-	held, ok := m.opts.TaskProcesses(tasks)
+	live, ok := m.opts.TaskProcesses(tasks)
 	if !ok {
 		return
 	}
@@ -149,15 +227,15 @@ func (m *Manager) verifyTasks() {
 		if s == nil || !s.attached {
 			continue
 		}
-		task, live := s.tasks[r.id]
-		if !live {
+		task, known := s.tasks[r.id]
+		if !known {
 			continue
 		}
-		switch {
-		case held[r.id] && !task.verified:
-			task.verified = true
+		switch procs := live[r.id]; {
+		case len(procs) > 0:
+			task.verified, task.procs = true, procs
 			s.tasks[r.id] = task
-		case !held[r.id] && task.verified:
+		case task.verified:
 			m.log.Info("background task's processes exited without an end from the agent; dropping it", "session", s.id, "task", r.id, "label", task.label)
 			delete(s.tasks, r.id)
 			delete(s.taskSeen, r.id)

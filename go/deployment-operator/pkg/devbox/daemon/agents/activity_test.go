@@ -28,16 +28,16 @@ func (f *fakeProcs) set(id string, running bool) {
 	f.held[id] = running
 }
 
-func (f *fakeProcs) scan(tasks []TaskRef) (map[string]bool, bool) {
+func (f *fakeProcs) scan(tasks []TaskRef) (map[string][]ProcID, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.broken {
 		return nil, false
 	}
-	out := map[string]bool{}
-	for _, t := range tasks {
+	out := map[string][]ProcID{}
+	for i, t := range tasks {
 		if f.held[t.ID] {
-			out[t.ID] = true
+			out[t.ID] = []ProcID{{PID: 1000 + i, Start: 1}}
 		}
 	}
 	return out, true
@@ -258,10 +258,10 @@ func TestPendingInteractionNeedsAction(t *testing.T) {
 	}
 }
 
-// The real scan finds a command's process by the output file Claude Code gives it, also once the shell has handed
-// over to its child, and stops finding it when it exits.
-func TestScanTaskProcessesFindsCommandsByTheirOutputFile(t *testing.T) {
-	if _, err := os.Stat("/proc/self/fd"); err != nil {
+// The real scan finds a command's processes by the output file Claude Code gives it, keeps them (and what they
+// start) after they stop holding it, and stops finding them when they exit.
+func TestScanTaskProcessesFollowsACommandsProcesses(t *testing.T) {
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
 		t.Skip("no /proc")
 	}
 	dir := filepath.Join(t.TempDir(), "sess", "tasks")
@@ -269,25 +269,50 @@ func TestScanTaskProcessesFindsCommandsByTheirOutputFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "bxyz12345.output")
-	cmd := exec.Command("/bin/sh", "-c", "exec sleep 30 > "+out)
+	// holds the output file for a second, then runs on with its output elsewhere
+	cmd := exec.Command("/bin/sh", "-c", "exec >"+out+"; sleep 1; exec sleep 30 >/dev/null 2>&1")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	tasks := []TaskRef{{ID: "bxyz12345"}, {ID: "bother", OutputFile: filepath.Join(dir, "bother.output")}}
+
+	task := TaskRef{ID: "bxyz12345"}
+	other := TaskRef{ID: "bother", OutputFile: filepath.Join(dir, "bother.output")}
 	eventually(t, "the command's process", func() bool {
-		held, ok := ScanTaskProcesses(tasks)
-		return ok && held["bxyz12345"] && !held["bother"]
+		live, ok := ScanTaskProcesses([]TaskRef{task, other})
+		task.Procs = live[task.ID]
+		return ok && len(live[task.ID]) > 0 && len(live[other.ID]) == 0
 	})
-	held, _ := ScanTaskProcesses([]TaskRef{{ID: "other", OutputFile: out}})
-	if !held["other"] {
+	if live, _ := ScanTaskProcesses([]TaskRef{{ID: "other", OutputFile: out}}); len(live["other"]) == 0 {
 		t.Fatal("not found by its output path")
 	}
 
+	// once it no longer holds the file, it's still found by what the last scan found
+	time.Sleep(1500 * time.Millisecond)
+	live, ok := ScanTaskProcesses([]TaskRef{{ID: "bxyz12345", OutputFile: "/nonexistent"}})
+	if !ok || len(live["bxyz12345"]) != 0 {
+		t.Fatalf("setup: the command still holds its output file: %v", live)
+	}
+	live, _ = ScanTaskProcesses([]TaskRef{task})
+	if len(live[task.ID]) == 0 {
+		t.Fatal("a command that redirected its output was lost")
+	}
+	task.Procs = live[task.ID]
+
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
-	if held, ok := ScanTaskProcesses(tasks); !ok || held["bxyz12345"] {
-		t.Fatalf("an exited command is still found: %v %v", held, ok)
+	if live, ok := ScanTaskProcesses([]TaskRef{task}); !ok || len(live[task.ID]) != 0 {
+		t.Fatalf("an exited command is still found: %v %v", live, ok)
+	}
+}
+
+func TestProcStatReadsParentAndStart(t *testing.T) {
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		t.Skip("no /proc")
+	}
+	ppid, start, ok := procStat(os.Getpid())
+	if !ok || ppid != os.Getppid() || start == 0 {
+		t.Fatalf("procStat(self) = %d %d %v", ppid, start, ok)
 	}
 }
 

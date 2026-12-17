@@ -572,4 +572,6 @@ type bgTask struct {
 	// verified is whether a process of the task was found: once none is left, the task has ended, whatever the
 	// agent says.
 	verified bool
+	// procs are the task's processes the last scan found.
+	procs []ProcID
 }
