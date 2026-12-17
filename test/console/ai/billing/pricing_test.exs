@@ -26,8 +26,15 @@ defmodule Console.AI.Billing.PricingTest do
       assert_in_delta i, 550, 0.001
     end
 
+    # bedrock's claude sonnet 4.5, priced from the model db (which reprices it now and then): 1k uncached input,
+    # 10k cache reads and 2k cache writes, in benchmark credits
+    @bedrock_sonnet "anthropic.claude-sonnet-4-5-20250929-v1:0"
+    defp bedrock_sonnet_input() do
+      %{input: input, cache_read: read, cache_write: write} = Pricing.rates("bedrock", @bedrock_sonnet)
+      (1_000 * input + 10_000 * read + 2_000 * write) / Pricing.benchmark().input
+    end
+
     test "cache counters reported on top of the input are added to it" do
-      # bedrock's claude sonnet 4.5: $3/m input, $0.30/m cache read, $3.75/m cache write
       usage = %{
         input_tokens: 1_000,
         output_tokens: 0,
@@ -36,18 +43,17 @@ defmodule Console.AI.Billing.PricingTest do
         input_includes_cached: false
       }
 
-      %{input: i} = Pricing.normalize("bedrock", "anthropic.claude-sonnet-4-5-20250929-v1:0", usage)
+      %{input: i} = Pricing.normalize("bedrock", @bedrock_sonnet, usage)
 
-      # (1k * $3 + 10k * $0.30 + 2k * $3.75) / $2
-      assert_in_delta i, 6_750, 0.001
+      assert_in_delta i, bedrock_sonnet_input(), 0.001
     end
 
     test "cache writes included in the input are billed at the cache write rate" do
       usage = %{input_tokens: 13_000, cached_tokens: 10_000, cache_creation_tokens: 2_000}
 
-      %{input: i} = Pricing.normalize("bedrock", "anthropic.claude-sonnet-4-5-20250929-v1:0", usage)
+      %{input: i} = Pricing.normalize("bedrock", @bedrock_sonnet, usage)
 
-      assert_in_delta i, 6_750, 0.001
+      assert_in_delta i, bedrock_sonnet_input(), 0.001
     end
 
     test "other models are converted into benchmark credits by price" do

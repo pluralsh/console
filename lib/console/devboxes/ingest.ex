@@ -15,7 +15,7 @@ defmodule Console.Devboxes.Ingest do
   alias Console.PubSub
   alias Console.Devboxes
   alias Console.Prom.Tokens
-  alias Console.Devboxes.{Acp, AgentCredentials, Credentials, DeltaPublisher}
+  alias Console.Devboxes.{Acp, AgentCredentials, Credentials, DeltaPublisher, Live}
   alias Console.Deployments.Pr.Dispatcher
   alias Console.Deployments.{Clusters, Workbenches}
   alias Console.Schema.{
@@ -224,7 +224,7 @@ defmodule Console.Devboxes.Ingest do
   defp unstuck_status(%DevboxInstanceSession{status: status}), do: status
 
   defp publish_reset({%DevboxInstance{} = inst, %{sessions: sessions} = rows}) do
-    Enum.each(sessions, &handle_notify(PubSub.DevboxThreadUpdated, &1))
+    Enum.each(sessions, &Live.notify(PubSub.DevboxThreadUpdated, &1))
     publish_index(inst.id, Map.merge(aggregate_changes(inst), rows))
   end
   defp publish_reset(_), do: :ok
@@ -368,7 +368,7 @@ defmodule Console.Devboxes.Ingest do
           {session, prior} -> Tokens.record_delta(session.usage, prior, %{source: "devbox", agent: session.agent})
         end)
         sessions = Enum.map(sessions, &elem(&1, 0))
-        Enum.each(sessions, &handle_notify(PubSub.DevboxThreadUpdated, &1))
+        Enum.each(sessions, &Live.notify(PubSub.DevboxThreadUpdated, &1))
         track_agent_auth(inst, attrs[:aggregate][:connections])
         if sessions != [] or interactions != [] or inst,
           do: publish_index(id, Map.merge(aggregate_changes(inst), %{sessions: sessions, interactions: interactions}))
@@ -745,7 +745,7 @@ defmodule Console.Devboxes.Ingest do
   """
   @spec publish_index(binary, map) :: :ok
   def publish_index(instance_id, changes) when is_binary(instance_id) do
-    handle_notify(PubSub.DevboxInstanceIndexUpdated, struct(DevboxInstance.IndexDelta, Map.put(changes, :instance_id, instance_id)))
+    Live.notify(PubSub.DevboxInstanceIndexUpdated, struct(DevboxInstance.IndexDelta, Map.put(changes, :instance_id, instance_id)))
     :ok
   end
 
