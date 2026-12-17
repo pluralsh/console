@@ -98,6 +98,8 @@ defmodule Console.AI.OpenAI do
 
   def tools?(), do: true
 
+  def tool_search?(_, _), do: false
+
   defp request_options(%__MODULE__{} = openai, model, request_opts) do
     with {:ok, opts} <- provider_options(openai) do
       opts =

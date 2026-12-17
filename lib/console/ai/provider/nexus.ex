@@ -119,6 +119,8 @@ defmodule Console.AI.Nexus do
   """
   def tools?(), do: true
 
+  def tool_search?(_, _), do: false
+
   @doc """
   Returns proxy configuration for the Nexus endpoint.
   """
