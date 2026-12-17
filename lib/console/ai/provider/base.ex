@@ -51,7 +51,44 @@ defmodule Console.AI.Provider.Base do
     tools  = Keyword.get(opts, :tools)
 
     Enum.concat(tools || [], plural || [])
-    |> reqllm_tools()
+    |> reqllm_tools(deferred_names(opts))
+  end
+
+  @doc """
+  Options enabling Anthropic's server-side tool search when a request defers any of its tools (`deferred: [name]`). The
+  full tool list is still sent, but deferred tools stay out of the prompt until the model searches for them, so the
+  tool list is stable across turns (which keeps thinking signatures and the prompt cache valid).
+  """
+  def tool_search_opts(opts) do
+    case deferred_names(opts) do
+      [_ | _] -> [tool_search: %{variant: :bm25}]
+      _ -> []
+    end
+  end
+
+  @doc """
+  Whether a Claude model supports Anthropic's server-side tool search (Claude 4.5 and later).
+  """
+  def native_tool_search_model?(model) when is_binary(model) do
+    case Regex.run(~r/claude-(?:opus|sonnet|haiku)-(\d+)(?:-(\d)(?=\D|$))?/, model) do
+      [_, major | rest] ->
+        major = String.to_integer(major)
+        minor = case rest do
+          [m] when m != "" -> String.to_integer(m)
+          _ -> 0
+        end
+        major > 4 or (major == 4 and minor >= 5)
+      _ -> false
+    end
+  end
+  def native_tool_search_model?(_), do: false
+
+  defp deferred_names(opts) do
+    case Keyword.get(opts, :deferred) do
+      %MapSet{} = set -> MapSet.to_list(set)
+      names when is_list(names) -> names
+      _ -> []
+    end
   end
 
   def generate_text(messages, model, %Stream{} = s, opts) do
@@ -185,10 +222,16 @@ defmodule Console.AI.Provider.Base do
   defp strip_thinking(%ReqLLM.Message{role: :assistant, content: content} = msg, fingerprint) when is_list(content) do
     case msg.metadata do
       %{@fingerprint_key => ^fingerprint} when is_binary(fingerprint) -> msg
-      _ -> %{msg | reasoning_details: nil, content: Enum.reject(content, &match?(%ReqLLM.Message.ContentPart{type: :thinking}, &1))}
+      _ -> %{msg | reasoning_details: nil, content: Enum.reject(content, &thinking_part?/1)}
     end
   end
   defp strip_thinking(msg, _), do: msg
+
+  # thinking after a server tool block (e.g. tool search) is kept in place as a raw provider block
+  defp thinking_part?(%ReqLLM.Message.ContentPart{type: :thinking}), do: true
+  defp thinking_part?(%ReqLLM.Message.ContentPart{type: :provider_block, data: %{"type" => t}})
+    when t in ~w(thinking redacted_thinking), do: true
+  defp thinking_part?(_), do: false
 
   defp stream_result(model, messages, s, opts) do
     with {:ok, stream} <- stream_retrier(model, messages, opts),
@@ -239,23 +282,34 @@ defmodule Console.AI.Provider.Base do
   defp tid(id) when is_binary(id), do: id
   defp tid(_id), do: Ecto.UUID.generate()
 
-  def reqllm_tools(tools) do
+  def reqllm_tools(tools, deferred \\ []) do
+    deferred = MapSet.new(deferred)
+
     Enum.map(tools, fn
       %Console.AI.MCP.Tool{name: name, description: description, input_schema: schema} ->
         ReqLLM.Tool.new!(
           name: name,
           description: description,
           parameter_schema: schema,
-          callback: {__MODULE__, :noop}
+          callback: {__MODULE__, :noop},
+          provider_options: defer_opts(name, deferred)
         )
       tool when is_struct(tool) or is_atom(tool) ->
+        name = Tool.name(tool)
         ReqLLM.Tool.new!(
-          name: Tool.name(tool),
+          name: name,
           description: Tool.description(tool),
           parameter_schema: Tool.json_schema(tool),
-          callback: {__MODULE__, :noop}
+          callback: {__MODULE__, :noop},
+          provider_options: defer_opts(name, deferred)
         )
     end)
+  end
+
+  defp defer_opts(name, deferred) do
+    if MapSet.member?(deferred, name),
+      do: [anthropic: [defer_loading: true]],
+      else: []
   end
 
   def reqllm_result(val, simple \\ Console.AI.Provider.simple_errors?())

@@ -29,7 +29,7 @@ defmodule Console.AI.Provider.BaseTest do
       ])
     end
 
-    defp tool(name), do: ReqLLM.Tool.new!(name: name, description: "a tool", parameter_schema: [], callback: {Base, :noop})
+    defp tool(name), do: ReqLLM.Tool.new!(name: name, description: "a tool", parameter_schema: [], callback: fn _ -> {:ok, "ok"} end)
 
     defp adaptive_model() do
       {:ok, model} = ReqLLM.model("amazon-bedrock:us.anthropic.claude-opus-5-5")
@@ -74,6 +74,45 @@ defmodule Console.AI.Provider.BaseTest do
       })
 
       refute Base.thinking_signature_error?(%ReqLLM.Error.API.Request{status: 400, reason: "max_tokens too large"})
+    end
+  end
+
+  describe "native tool search" do
+    test "it detects claude models that support it" do
+      for m <- ~w(claude-opus-4-5-20251101 us.anthropic.claude-opus-5-5 anthropic.claude-sonnet-4-6 claude-haiku-4-5),
+        do: assert(Base.native_tool_search_model?(m), m)
+
+      for m <- ~w(claude-sonnet-4-20250514 anthropic.claude-3-7-sonnet-20250219-v1:0 claude-opus-4-1 gpt-4o),
+        do: refute(Base.native_tool_search_model?(m), m)
+    end
+
+    test "it marks deferred tools and enables tool search" do
+      opts = [plural: [%Console.AI.Tools.EnableTools{}, %Console.AI.Tools.ToolSearch{enabled: Console.AI.Chat.EnabledTools.new([])}], deferred: ["tool_search"]]
+      [enable, search] = Base.tools(opts)
+
+      assert ReqLLM.Tool.provider_options(enable, :anthropic) == %{}
+      assert ReqLLM.Tool.provider_options(search, :anthropic) == %{defer_loading: true}
+      assert Base.tool_search_opts(opts) == [tool_search: %{variant: :bm25}]
+      assert Base.tool_search_opts([]) == []
+    end
+
+    test "bedrock requests carry the search tool and deferred tools" do
+      {:ok, model} = ReqLLM.model("amazon-bedrock:us.anthropic.claude-opus-5-5")
+      opts = [plural: [%Console.AI.Tools.EnableTools{}, %Console.AI.Tools.ToolSearch{enabled: Console.AI.Chat.EnabledTools.new([])}], deferred: ["tool_search"]]
+
+      {:ok, req} =
+        ReqLLM.Providers.AmazonBedrock.prepare_request(
+          :chat,
+          model,
+          ReqLLM.Context.new([ReqLLM.Context.user("hi")]),
+          [region: "us-east-1", access_key_id: "a", secret_access_key: "b", tools: Base.tools(opts)] ++ Base.tool_search_opts(opts)
+        )
+
+      body = req.body |> IO.iodata_to_binary() |> Jason.decode!()
+      [search, enable, deferred] = body["tools"]
+      assert search["type"] == "tool_search_tool_bm25_20251119"
+      refute Map.has_key?(enable, "defer_loading")
+      assert deferred["defer_loading"] == true
     end
   end
 end

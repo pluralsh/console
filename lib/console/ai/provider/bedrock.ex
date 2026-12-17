@@ -45,9 +45,16 @@ defmodule Console.AI.Bedrock do
     |> generate_text(
       "amazon-bedrock:#{model}",
       bedrock.stream,
-      request_opts(bedrock, model, Keyword.put(provider_options(bedrock), :tools, tools(opts)), opts)
+      request_opts(bedrock, model, Keyword.put(provider_options(bedrock) ++ tool_search_opts(opts), :tools, tools(opts)), opts)
     )
   end
+
+  @doc """
+  Whether requests with these options can use Anthropic's server-side tool search, which bedrock only serves for
+  Claude models on the runtime (InvokeModel) api
+  """
+  def tool_search?(%__MODULE__{endpoint: endpoint} = bedrock, opts),
+    do: endpoint in [nil, :runtime] and native_tool_search_model?(select_model(bedrock, opts[:model], opts[:client]))
 
   @doc """
   Calls an openai tool call interface w/ strict mode

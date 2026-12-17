@@ -36,6 +36,8 @@ defmodule Console.AI.Chat.MemoryEngine do
     acc: [],
     tool_fmt: &Console.identity/1,
     tool_search: false,
+    native_search: false,
+    native_used: false,
     return_context: false,
   ]
 
@@ -139,6 +141,7 @@ defmodule Console.AI.Chat.MemoryEngine do
        when iter < max do
     preface = build_preface(preface, Map.put(engine, :iteration, iter))
     tools = determine_tools(engine)
+    deferred = deferred_tools(engine)
     reserved = system_tokens(preface)
 
     thread =
@@ -157,12 +160,13 @@ defmodule Console.AI.Chat.MemoryEngine do
       model: engine.model,
       client: engine.provider || :tool,
       stateless: true,
+      deferred: deferred,
       usage_callback: engine.usage_callback
     )
     |> case do
       {:ok, %Response{} = response} ->
         content = Response.text(response)
-        engine = calibrate(engine, response, estimated)
+        engine = %{calibrate(engine, response, estimated) | native_used: engine.native_used or deferred != []}
 
         case Response.tool_calls(response) do
           [_ | _] = calls ->
@@ -193,6 +197,17 @@ defmodule Console.AI.Chat.MemoryEngine do
         Logger.error "llm provider HTTP 500, retrying: #{inspect(err)}"
         sleep()
         loop(engine, iter + 1)
+
+      {:error, %ReqLLM.Error.API.Request{status: status, reason: body}}
+          when status >= 400 and status < 500 and deferred != [] and not engine.native_used ->
+        if tool_search_error?(body) do
+          # the provider rejected server-side tool search (eg it isn't enabled for this bedrock account), so fall back to
+          # our client-side tool search for the rest of the run
+          Logger.warning "native tool search rejected, falling back to client-side tool search: #{Console.truncate(body, 500)}"
+          loop(%{engine | native_search: false}, iter)
+        else
+          {:error, "llm provider HTTP #{status} : #{Console.truncate(body, 1000)}"}
+        end
 
       {:error, %ReqLLM.Error.API.Request{status: status, reason: body}} when status >= 400 and status < 500 ->
         {:error, "llm provider HTTP #{status} : #{Console.truncate(body, 1000)}"}
@@ -450,11 +465,31 @@ defmodule Console.AI.Chat.MemoryEngine do
 
   defp sleep(), do: :timer.sleep(@sleep + Console.jitter(@sleep))
 
-  defp setup_toolsearch(%__MODULE__{tool_search: true, pre_enable: pre_enable} = engine),
-    do: %__MODULE__{engine | enabled_tools: EnabledTools.new(engine.tools, pre_enable)}
+  defp setup_toolsearch(%__MODULE__{tool_search: true, pre_enable: pre_enable} = engine) do
+    # anthropic requires at least one tool that isn't deferred
+    native = pre_enable != [] and Provider.native_tool_search?(client: engine.provider || :tool, model: engine.model)
+    %__MODULE__{engine | enabled_tools: EnabledTools.new(engine.tools, pre_enable), native_search: native}
+  end
   defp setup_toolsearch(engine), do: engine
 
+  # with server-side tool search every tool is sent on every turn, with the ones not pre-enabled deferred, so the tool
+  # list never changes mid-run.  Otherwise our own tool_search/enable_tools tools grow the list as tools are enabled.
+  defp determine_tools(%__MODULE__{native_search: true, tools: tools}), do: tools
   defp determine_tools(%__MODULE__{enabled_tools: %EnabledTools{} = enabled}),
     do: [%ToolSearch{enabled: enabled}, %EnableTools{enabled: enabled} | EnabledTools.tools(enabled)]
   defp determine_tools(%__MODULE__{tools: tools}), do: tools
+
+  defp deferred_tools(%__MODULE__{native_search: true, tools: tools, pre_enable: pre_enable}) do
+    pre_enabled = MapSet.new(pre_enable, &Tool.name/1)
+
+    tools
+    |> Enum.map(&Tool.name/1)
+    |> Enum.reject(&MapSet.member?(pre_enabled, &1))
+  end
+  defp deferred_tools(_), do: []
+
+  @doc false
+  def tool_search_error?(body) when is_binary(body),
+    do: String.contains?(body, ["tool_search", "defer_loading", "tool_reference"])
+  def tool_search_error?(body), do: tool_search_error?(inspect(body))
 end

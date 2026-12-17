@@ -175,6 +175,58 @@ defmodule Console.AI.Chat.MemoryEngineTest do
     assert %Message{role: :assistant} = List.last(messages)
   end
 
+  describe "tool search" do
+    test "with native tool search it sends every tool, deferring the ones not pre-enabled" do
+      stub(Provider, :context_window, fn :tool -> 100_000 end)
+      stub(Provider, :native_tool_search?, fn _ -> true end)
+
+      expect(Provider, :reqllm_completion, fn context, opts ->
+        assert Enum.map(opts[:plural], &Console.AI.Tool.name/1) == ["echo", "deferred"]
+        assert opts[:deferred] == ["deferred"]
+        {:ok, response(context, Context.assistant("done"), :stop)}
+      end)
+
+      assert {:ok, {:done, _}} =
+               MemoryEngine.new([Echo, Deferred], 1, system_prompt: "test", acc: [], tool_search: true, pre_enable: [Echo])
+               |> MemoryEngine.reduce_with_context(Context.new([Context.user("start")]), fn _, _ -> {:halt, :done} end)
+    end
+
+    test "without native tool search it uses the client-side tool search tools" do
+      stub(Provider, :context_window, fn :tool -> 100_000 end)
+      stub(Provider, :native_tool_search?, fn _ -> false end)
+
+      expect(Provider, :reqllm_completion, fn context, opts ->
+        assert Enum.map(opts[:plural], &Console.AI.Tool.name/1) == ["tool_search", "enable_tools", "echo"]
+        assert opts[:deferred] == []
+        {:ok, response(context, Context.assistant("done"), :stop)}
+      end)
+
+      assert {:ok, {:done, _}} =
+               MemoryEngine.new([Echo, Deferred], 1, system_prompt: "test", acc: [], tool_search: true, pre_enable: [Echo])
+               |> MemoryEngine.reduce_with_context(Context.new([Context.user("start")]), fn _, _ -> {:halt, :done} end)
+    end
+
+    test "it falls back to client-side tool search if the provider rejects it" do
+      stub(Provider, :context_window, fn :tool -> 100_000 end)
+      stub(Provider, :native_tool_search?, fn _ -> true end)
+
+      Provider
+      |> expect(:reqllm_completion, fn _, opts ->
+        assert opts[:deferred] == ["deferred"]
+        {:error, %ReqLLM.Error.API.Request{status: 400, reason: "tools.0: unknown type tool_search_tool_bm25_20251119"}}
+      end)
+      |> expect(:reqllm_completion, fn context, opts ->
+        assert opts[:deferred] == []
+        assert "tool_search" in Enum.map(opts[:plural], &Console.AI.Tool.name/1)
+        {:ok, response(context, Context.assistant("done"), :stop)}
+      end)
+
+      assert {:ok, {:done, _}} =
+               MemoryEngine.new([Echo, Deferred], 2, system_prompt: "test", acc: [], tool_search: true, pre_enable: [Echo])
+               |> MemoryEngine.reduce_with_context(Context.new([Context.user("start")]), fn _, _ -> {:halt, :done} end)
+    end
+  end
+
   test "sizes canonical messages from model payloads rather than Erlang structs" do
     stub(Provider, :context_window, fn :tool -> 40 end)
 

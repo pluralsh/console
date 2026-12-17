@@ -132,6 +132,20 @@ defmodule Console.AI.Provider do
       do: mod.completion(client, add_preface(context, opts), opts)
   end
 
+  @doc """
+  Whether the client these options resolve to supports Anthropic's server-side tool search, so callers can defer
+  tools (`deferred: [name]`) instead of changing the tool list between turns.
+  """
+  @spec native_tool_search?(keyword) :: boolean
+  def native_tool_search?(opts \\ []) do
+    with {:ok, %mod{} = client} <- select_client(Settings.cached(), opts[:client]),
+         true <- function_exported?(mod, :tool_search?, 2) do
+      mod.tool_search?(client, opts)
+    else
+      _ -> false
+    end
+  end
+
   def tool_call([_ | _] = history, tools, opts \\ []) do
     settings = Settings.cached()
     with {:ok, %mod{} = client} <- client(settings, opts[:client] || :tool),
