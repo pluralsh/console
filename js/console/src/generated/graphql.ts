@@ -24818,6 +24818,13 @@ export type DevboxInstanceQuery = { __typename?: 'RootQueryType', devboxInstance
           | { __typename?: 'DevboxToolCallUnknown', type: DevboxToolCallContentType, variant?: string | null, raw?: Record<string, unknown> | null }
          | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null };
 
+export type DevboxInstanceThreadsQueryVariables = Exact<{
+  id: Scalars['ID']['input'];
+}>;
+
+
+export type DevboxInstanceThreadsQuery = { __typename?: 'RootQueryType', devboxInstance?: { __typename?: 'DevboxInstance', id: string, threads?: Array<{ __typename?: 'DevboxThread', id: string, agentRunId?: string | null, sessionId?: string | null, kind: DevboxThreadKind, agent?: DevboxAgentType | null, title?: string | null, agentTitle?: string | null, model?: string | null, cwd?: string | null, worktreeRepos?: Array<string | null> | null, status: DevboxThreadStatus, stage: DevboxThreadStage, imported?: boolean | null, lastActivityAt?: string | null, entityCount?: number | null, foregroundState?: DevboxForegroundState | null, stopReason?: string | null, error?: Record<string, unknown> | null, backgroundWork?: Record<string, unknown> | null, billing?: string | null, revision?: number | null, parentToolCallId?: string | null, insertedAt?: string | null, updatedAt?: string | null, configOptions?: Array<{ __typename?: 'DevboxConfigOption', configId: string, name?: string | null, description?: string | null, category?: string | null, type?: string | null, currentValue?: string | null, options?: Array<{ __typename?: 'DevboxConfigOptionValue', value: string, name?: string | null, description?: string | null, group?: string | null } | null> | null } | null> | null, availableCommands?: Array<{ __typename?: 'DevboxCommand', name: string, description?: string | null, inputHint?: string | null } | null> | null, usage?: { __typename?: 'DevboxUsage', inputTokens?: number | null, outputTokens?: number | null, cachedTokens?: number | null, reasoningTokens?: number | null, totalTokens?: number | null, contextSize?: number | null, contextUsed?: number | null, totalCost?: number | null, currency?: string | null } | null, queuedPrompts?: Array<{ __typename?: 'DevboxQueuedPrompt', promptId: string, text?: string | null, attachments?: Array<string | null> | null, queuedAt?: string | null } | null> | null, parent?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null> | null } | null };
+
 export type DevboxThreadUsageFragment = { __typename?: 'DevboxThread', id: string, kind: DevboxThreadKind, title?: string | null, agentTitle?: string | null, status: DevboxThreadStatus, parent?: { __typename?: 'DevboxThread', id: string } | null, usage?: { __typename?: 'DevboxUsage', inputTokens?: number | null, outputTokens?: number | null, cachedTokens?: number | null, reasoningTokens?: number | null, totalTokens?: number | null, contextSize?: number | null, contextUsed?: number | null, totalCost?: number | null, currency?: string | null } | null };
 
 export type DevboxInstanceUsageQueryVariables = Exact<{
@@ -35965,6 +35972,42 @@ export type DevboxInstanceQueryHookResult = ReturnType<typeof useDevboxInstanceQ
 export type DevboxInstanceLazyQueryHookResult = ReturnType<typeof useDevboxInstanceLazyQuery>;
 export type DevboxInstanceSuspenseQueryHookResult = ReturnType<typeof useDevboxInstanceSuspenseQuery>;
 export type DevboxInstanceQueryResult = Apollo.QueryResult<DevboxInstanceQuery, DevboxInstanceQueryVariables>;
+
+/**
+ * __useDevboxInstanceThreadsQuery__
+ *
+ * To run a query within a React component, call `useDevboxInstanceThreadsQuery` and pass it any options that fit your needs.
+ * When your component renders, `useDevboxInstanceThreadsQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useDevboxInstanceThreadsQuery({
+ *   variables: {
+ *      id: // value for 'id'
+ *   },
+ * });
+ */
+export function useDevboxInstanceThreadsQuery(baseOptions: Apollo.QueryHookOptions<DevboxInstanceThreadsQuery, DevboxInstanceThreadsQueryVariables> & ({ variables: DevboxInstanceThreadsQueryVariables; skip?: boolean; } | { skip: boolean; }) ) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useQuery<DevboxInstanceThreadsQuery, DevboxInstanceThreadsQueryVariables>(Operations.DevboxInstanceThreads, options);
+      }
+export function useDevboxInstanceThreadsLazyQuery(baseOptions?: Apollo.LazyQueryHookOptions<DevboxInstanceThreadsQuery, DevboxInstanceThreadsQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return Apollo.useLazyQuery<DevboxInstanceThreadsQuery, DevboxInstanceThreadsQueryVariables>(Operations.DevboxInstanceThreads, options);
+        }
+// @ts-ignore
+export function useDevboxInstanceThreadsSuspenseQuery(baseOptions?: Apollo.SuspenseQueryHookOptions<DevboxInstanceThreadsQuery, DevboxInstanceThreadsQueryVariables>): Apollo.UseSuspenseQueryResult<DevboxInstanceThreadsQuery, DevboxInstanceThreadsQueryVariables>;
+export function useDevboxInstanceThreadsSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<DevboxInstanceThreadsQuery, DevboxInstanceThreadsQueryVariables>): Apollo.UseSuspenseQueryResult<DevboxInstanceThreadsQuery | undefined, DevboxInstanceThreadsQueryVariables>;
+export function useDevboxInstanceThreadsSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<DevboxInstanceThreadsQuery, DevboxInstanceThreadsQueryVariables>) {
+          const options = baseOptions === Apollo.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return Apollo.useSuspenseQuery<DevboxInstanceThreadsQuery, DevboxInstanceThreadsQueryVariables>(Operations.DevboxInstanceThreads, options);
+        }
+export type DevboxInstanceThreadsQueryHookResult = ReturnType<typeof useDevboxInstanceThreadsQuery>;
+export type DevboxInstanceThreadsLazyQueryHookResult = ReturnType<typeof useDevboxInstanceThreadsLazyQuery>;
+export type DevboxInstanceThreadsSuspenseQueryHookResult = ReturnType<typeof useDevboxInstanceThreadsSuspenseQuery>;
+export type DevboxInstanceThreadsQueryResult = Apollo.QueryResult<DevboxInstanceThreadsQuery, DevboxInstanceThreadsQueryVariables>;
 
 /**
  * __useDevboxInstanceUsageQuery__
@@ -47622,6 +47665,7 @@ export const namedOperations = {
     WorkbenchDevboxSnapshots: 'WorkbenchDevboxSnapshots',
     WorkbenchDevboxInbox: 'WorkbenchDevboxInbox',
     DevboxInstance: 'DevboxInstance',
+    DevboxInstanceThreads: 'DevboxInstanceThreads',
     DevboxInstanceUsage: 'DevboxInstanceUsage',
     DevboxMcpTools: 'DevboxMcpTools',
     DevboxThread: 'DevboxThread',

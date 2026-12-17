@@ -790,6 +790,16 @@ query DevboxInstance($id: ID!) {
   }
 }
 
+# just the threads, re-read while any is running in case a live update that ended its turn was lost
+query DevboxInstanceThreads($id: ID!) {
+  devboxInstance(id: $id) {
+    id
+    threads {
+      ...DevboxThread
+    }
+  }
+}
+
 fragment DevboxThreadUsage on DevboxThread {
   id
   kind

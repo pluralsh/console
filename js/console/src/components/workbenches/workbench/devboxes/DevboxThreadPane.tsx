@@ -52,6 +52,8 @@ import {
 import { DevboxUnavailable } from './DevboxUnavailable'
 import { attributeInteractions, findToolCall } from './devboxApprovals'
 import { useFollowBottom } from './useFollowBottom'
+import { isMcpOutcomePrompt } from './DevboxMcpApproval'
+import { unmatchedQuestionCalls, useQuestionRecovery } from './devboxQuestions'
 import { DevboxAgentIcon, DevboxAgentLabel } from './DevboxChips'
 import { DevboxComposer } from './DevboxComposer'
 import { useDevboxGoogleLogin } from './DevboxGoogleLogin'
@@ -168,7 +170,12 @@ export function DevboxThreadPane({
     () => settle(echoedPromptIds(transcript), queuedPromptIds(thread)),
     [settle, thread, transcript]
   )
-  const entities = withPendingPrompts(thread, opened, pendingPrompts.pending)
+  // an approval outcome console delivered as a prompt is shown on the approval's card, not as a message
+  const entities = withPendingPrompts(
+    thread,
+    opened,
+    pendingPrompts.pending
+  ).filter((e) => !isMcpOutcomePrompt(e.message?.promptId))
   const threads = (instance.threads ?? []).filter(isNonNullable)
   const subagents = threads.filter(
     (t) => t.kind === DevboxThreadKind.Subagent && t.parent?.id === thread.id
@@ -215,6 +222,9 @@ export function DevboxThreadPane({
     transcriptCalls,
     new Set(inlineApprovals.keys())
   )
+  // a question the transcript shows pending with no request behind it gets the instance refetched until the request
+  // arrives, rather than waiting on a reload
+  useQuestionRecovery(unmatchedQuestionCalls(entities, interactions), !ended)
   // the transcript answers what it can place, under the tool call or on the
   // subagent's card; every other request gets a card of its own
   const unplacedInteractions = ({
@@ -935,7 +945,9 @@ export function openingTranscript(
       (!!session?.loaded && !session.hasMore && transcript.length === 0) ||
       (!session?.loaded && fresh))
   if (!opening) return { opening, entities: transcript }
-  const queued = (thread.queuedPrompts ?? []).filter(isNonNullable)
+  const queued = (thread.queuedPrompts ?? [])
+    .filter(isNonNullable)
+    .filter((p) => !isMcpOutcomePrompt(p.promptId))
   return {
     opening,
     entities: [

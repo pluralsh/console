@@ -60,6 +60,7 @@ import { DevboxTimelineStoreApi } from './useDevboxTimeline'
 import { useResumeOnOpen } from './useResumeOnOpen'
 import { useDevboxWorkspaceApi } from './devboxWorkspaceApi'
 import { addToPrompt } from './devboxPromptInserts'
+import { awaitsThreadUpdate, useThreadReconcile } from './devboxThreadReconcile'
 
 export function DevboxInstanceView({
   instanceId,
@@ -188,6 +189,8 @@ export function DevboxInstanceView({
   ].some(Boolean)
 
   const live = isInstanceLive(instance?.status)
+  // a thread's turn ending reaches the tab as one live update: re-read thread states while any is still running
+  useThreadReconcile(instanceId, live && awaitsThreadUpdate(instance?.threads))
   const {
     viewedFile,
     selectFile,
