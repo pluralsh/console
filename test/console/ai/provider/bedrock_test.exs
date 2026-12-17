@@ -121,6 +121,7 @@ defmodule Console.AI.Provider.BedrockTest do
       expect(Req, :request, fn %Req.Request{} = request ->
         assert request.method == :post
         assert URI.to_string(request.url) == expected_url
+        assert_anthropic_cache_control(request)
 
         {:ok,
          %Req.Response{
@@ -141,7 +142,7 @@ defmodule Console.AI.Provider.BedrockTest do
       end)
 
       assert {:ok, %Response{} = response} =
-               Bedrock.completion(bedrock, [{:user, "hi"}], [])
+               Bedrock.completion(bedrock, [{:system, "be brief"}, {:user, "hi"}], [])
       assert Response.text(response) == "hello through profile"
     end
 
@@ -163,6 +164,7 @@ defmodule Console.AI.Provider.BedrockTest do
         assert request.method == :post
         assert URI.to_string(request.url) == expected_url
         assert Keyword.has_key?(request.request_steps, :aws_sigv4)
+        assert_anthropic_cache_control(request)
 
         {:ok,
          %Req.Response{
@@ -183,7 +185,7 @@ defmodule Console.AI.Provider.BedrockTest do
       end)
 
       assert {:ok, %Response{} = response} =
-               Bedrock.completion(bedrock, [{:user, "hi"}], [])
+               Bedrock.completion(bedrock, [{:system, "be brief"}, {:user, "hi"}], [])
       assert Response.text(response) == "hello from mantle"
     end
 
@@ -336,6 +338,15 @@ defmodule Console.AI.Provider.BedrockTest do
                  []
                )
     end
+  end
+
+  # the InvokeModel and Mantle routes send claude's native messages format, where checkpoints are cache_control
+  # markers on the last system and message content blocks
+  defp assert_anthropic_cache_control(request) do
+    body = request_body(request)
+
+    assert %{"cache_control" => _} = List.last(body["system"])
+    assert %{"cache_control" => _} = List.last(List.last(body["messages"])["content"])
   end
 
   defp request_body(%Req.Request{body: body}), do: Jason.decode!(IO.iodata_to_binary(body))
