@@ -1344,6 +1344,22 @@ defmodule Console.Deployments.WorkbenchesTest do
       assert job.modes.filesystem.delete == false
     end
 
+    test "a follow-up on a job saved without file action modes gets the workbench's default deletes" do
+      user = insert(:user)
+      workbench = insert(:workbench, read_bindings: [%{user_id: user.id}], modes: %{filesystem: %{delete: true}})
+      job = insert(:workbench_job, user: user, workbench: workbench, modes: %WorkbenchJob.Modes{plan: false})
+
+      {:ok, _} = Workbenches.create_message(%{prompt: "follow-up"}, job.id, user)
+      assert Console.Repo.get!(WorkbenchJob, job.id).modes.filesystem.delete == true
+
+      # once saved, the job's own choice sticks, whatever the workbench's default
+      {:ok, _} = Workbenches.create_message(%{prompt: "again", modes: %{filesystem: %{delete: false}}}, job.id, user)
+      assert Console.Repo.get!(WorkbenchJob, job.id).modes.filesystem.delete == false
+      Console.Repo.update!(Ecto.Changeset.change(Console.Repo.get!(WorkbenchJob, job.id), status: :successful))
+      {:ok, _} = Workbenches.create_message(%{prompt: "and again"}, job.id, user)
+      assert Console.Repo.get!(WorkbenchJob, job.id).modes.filesystem.delete == false
+    end
+
     test "job owner can create a message when passing the job struct" do
       user = insert(:user)
       workbench = insert(:workbench, read_bindings: [%{user_id: user.id}])

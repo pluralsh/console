@@ -1034,9 +1034,14 @@ defmodule Console.Deployments.Workbenches do
   defp restrict_filesystem_modes(modes, workbench_modes) do
     Map.put(modes, :filesystem, %{
       update: WorkbenchJob.file_updates?(modes) && WorkbenchJob.file_updates?(workbench_modes),
-      delete: WorkbenchJob.file_deletes?(modes)
+      delete: job_file_deletes?(modes, workbench_modes)
     })
   end
+
+  # a job that has never said (one created before file action modes, followed up on with modes saved without them)
+  # gets its workbench's default, as a new job does, which is also what the job's prompt options show it
+  defp job_file_deletes?(%{filesystem: %{delete: delete}}, _) when is_boolean(delete), do: delete
+  defp job_file_deletes?(_, workbench_modes), do: WorkbenchJob.file_deletes?(workbench_modes)
 
   defp budget_available?(%Workbench{budget: %Budget{} = budget}), do: Budget.available?(budget)
   defp budget_available?(%Workbench{}), do: true
