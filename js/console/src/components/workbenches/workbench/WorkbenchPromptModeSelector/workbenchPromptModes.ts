@@ -26,7 +26,7 @@ export const KUBERNETES_ACTIONS_HINT =
   'Reads are always permitted. Every mutation you enable below still requires your approval before it runs. Kubernetes RBAC is enforced end to end for every action.'
 export const FILE_ACTIONS_LABEL = 'File actions'
 export const FILE_ACTIONS_HINT =
-  'What agents may change in the workbench filesystem. Reads are always permitted. Updates are allowed and deletes are not unless you change them.'
+  'What agents may change in the workbench filesystem. Reads are always permitted. Updates are on unless the workbench turns them off. Deletes are off unless the workbench turns them on, and can be turned on for individual jobs.'
 
 type FilesystemModes =
   | WorkbenchJobFilesystemModes
@@ -46,23 +46,43 @@ export function fileDeletesAllowed(filesystem: FilesystemModes): boolean {
 
 /**
  * The file actions a job gets by default: updates as far as its workbench
- * allows them, and no deletes.
+ * allows them, and deletes as its workbench sets them.
  */
 export function defaultFilesystemModes(
   workbenchFilesystem?: FilesystemModes
 ): WorkbenchJobFilesystemModesAttributes {
-  return { update: fileUpdatesAllowed(workbenchFilesystem), delete: false }
+  return {
+    update: fileUpdatesAllowed(workbenchFilesystem),
+    delete: fileDeletesAllowed(workbenchFilesystem),
+  }
 }
 
-/** Whether file actions differ from the defaults for the workbench. */
+/**
+ * What a job may actually do: anything it leaves unset follows the
+ * workbench's defaults, and updates never exceed what the workbench allows.
+ * Deletes are the job's own choice.
+ */
+export function effectiveFilesystemModes(
+  filesystem: FilesystemModes,
+  workbenchFilesystem?: FilesystemModes
+): WorkbenchJobFilesystemModesAttributes {
+  const defaults = defaultFilesystemModes(workbenchFilesystem)
+  return {
+    update: !!defaults.update && (filesystem?.update ?? defaults.update),
+    delete: filesystem?.delete ?? defaults.delete,
+  }
+}
+
+/** Whether a job's file actions differ from its workbench's defaults. */
 export function fileActionsCustomized(
   filesystem: FilesystemModes,
   workbenchFilesystem?: FilesystemModes
 ): boolean {
+  if (!filesystem) return false
   const defaults = defaultFilesystemModes(workbenchFilesystem)
+  const effective = effectiveFilesystemModes(filesystem, workbenchFilesystem)
   return (
-    fileUpdatesAllowed(filesystem) !== defaults.update ||
-    fileDeletesAllowed(filesystem) !== defaults.delete
+    effective.update !== defaults.update || effective.delete !== defaults.delete
   )
 }
 
@@ -83,16 +103,20 @@ export function fileActionsSummary(filesystem: FilesystemModes): string {
     .join(', ')
 }
 
-/** Sets file actions explicitly, so the job doesn't fall back to defaults. */
+/**
+ * Sets file actions explicitly, so the job doesn't fall back to defaults. The
+ * option not being changed keeps its current value, or the workbench's
+ * default if the job hadn't set it.
+ */
 export function updateFilesystemModes(
   modes: WorkbenchJobModesAttributes | null,
-  patch: WorkbenchJobFilesystemModesAttributes
+  patch: WorkbenchJobFilesystemModesAttributes,
+  workbenchFilesystem?: FilesystemModes
 ): WorkbenchJobModesAttributes {
   return {
     ...modes,
     filesystem: {
-      update: fileUpdatesAllowed(modes?.filesystem),
-      delete: fileDeletesAllowed(modes?.filesystem),
+      ...effectiveFilesystemModes(modes?.filesystem, workbenchFilesystem),
       ...patch,
     },
   }

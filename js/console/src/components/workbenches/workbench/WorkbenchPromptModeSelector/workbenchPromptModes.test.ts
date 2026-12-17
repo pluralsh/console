@@ -4,6 +4,7 @@ import {
   attributesForPromptMode,
   disableKubernetesModes,
   defaultFilesystemModes,
+  effectiveFilesystemModes,
   enableKubernetesModes,
   fileActionsCustomized,
   fileActionsPillLabel,
@@ -88,6 +89,7 @@ describe('workbench prompt modes', () => {
     )
     expect(fileActionsCustomized({ update: false })).toBe(true)
     expect(fileActionsCustomized({ delete: true })).toBe(true)
+    expect(fileActionsCustomized({ update: true, delete: false })).toBe(false)
   })
 
   it('sets file actions explicitly when one is changed', () => {
@@ -122,20 +124,49 @@ describe('workbench prompt modes', () => {
     ).toEqual({ update: false, delete: undefined })
   })
 
-  it('measures file actions against what the workbench allows by default', () => {
+  it('follows the workbench for updates and defaults, but lets jobs turn deletes on', () => {
     expect(defaultFilesystemModes(null)).toEqual({
       update: true,
       delete: false,
     })
+    // the workbench sets the default for deletes
     expect(defaultFilesystemModes({ update: false, delete: true })).toEqual({
       update: false,
-      delete: false,
+      delete: true,
     })
-    // a read-only workbench makes read-only jobs the default, not a customization
+    // a job may turn deletes on even when its workbench defaults them off
+    expect(
+      effectiveFilesystemModes({ delete: true }, { delete: false })
+    ).toEqual({ update: true, delete: true })
+    // but can't turn on updates its workbench withholds
+    expect(
+      effectiveFilesystemModes({ update: true }, { update: false })
+    ).toEqual({ update: false, delete: false })
+    // a job that sets nothing follows the workbench, and isn't customized
+    expect(effectiveFilesystemModes(undefined, { delete: true })).toEqual({
+      update: true,
+      delete: true,
+    })
+    expect(fileActionsCustomized(undefined, { update: false })).toBe(false)
     expect(
       fileActionsCustomized({ update: false, delete: false }, { update: false })
     ).toBe(false)
-    expect(fileActionsCustomized({ delete: true }, { delete: true })).toBe(true)
+    expect(fileActionsCustomized({ delete: true }, { delete: true })).toBe(
+      false
+    )
+    expect(fileActionsCustomized({ delete: false }, { delete: true })).toBe(
+      true
+    )
+    expect(fileActionsCustomized({ delete: true }, { delete: false })).toBe(
+      true
+    )
+  })
+
+  it('keeps the workbench default for the option a job leaves alone', () => {
+    expect(
+      updateFilesystemModes(null, { update: false }, { delete: true })
+        .filesystem
+    ).toEqual({ update: false, delete: true })
   })
 
   it('labels the files pill by what agents can still do', () => {

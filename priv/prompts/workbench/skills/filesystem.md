@@ -27,12 +27,11 @@ children = sorted(str(p) for p in (root / "incidents").iterdir())
 with open("/workbench/incidents/2026-10-11-checkout-latency/timeline.md", "a") as f:
     f.write("- 14:02 UTC rollback of checkout-api v1.42 completed\n")
 
-# reorganizing
+# moving a file you're writing to where it belongs
 (root / "notes/draft.md").rename("/workbench/runbooks/payments/stuck-refunds.md")
-# deleting needs file deletes allowed in the job's file actions; otherwise these raise PermissionError
-(root / "tmp/old.txt").unlink()
-(root / "tmp").rmdir()  # directories must be empty to remove
 ```
+
+Don't delete files to clean up the filesystem. Users, and the jobs and subagents that come after you, rely on what's there. Delete a file only when the user asks you to, and only if this job's file actions allow it (`unlink` and `rmdir` raise `PermissionError` otherwise).
 
 Builtin functions cover what `pathlib` and the sandbox's standard library can't: `glob` and `grep` for finding files, `read_csv`/`write_csv` and `read_yaml` for structured data, and `extract_archive` for zip and tar uploads. Read the `sandbox-builtins` skill for their signatures and results. Use them instead of walking directories or splitting csv lines by hand:
 
@@ -74,7 +73,7 @@ The full breakdown is in <plrl-file path="/workbench/incidents/2026-10-11-checko
 
 - Check the index before investigating from scratch. Treat what you find as potentially stale, and prefer live evidence when the two conflict.
 - When you learn something repeatably useful, edit the related file in place, or add a new one only when nothing fits. Update `INDEX.md` in the same sandbox call.
-- Fix entries you find to be wrong. Delete them only if this job's file actions allow deletes; otherwise mark them as outdated. Keep longer material (runbooks, incident write-ups, datasets) in its own directory and link to it from the knowledge file.
+- Fix entries you find to be wrong by editing them in place, or mark them as outdated if you can't confirm the fix. Don't delete them. Keep longer material (runbooks, incident write-ups, datasets) in its own directory and link to it from the knowledge file.
 
 ## Laying out the filesystem
 
@@ -115,7 +114,7 @@ A typical layout might look like:
 
 - Keep an `INDEX.md` (or `README.md`) at the root and in each major directory. Give a one-line description of each child file or directory, and say when to read it.
 - Start long documents with a short summary. Link out to supporting files by absolute path (for example "raw measurements: `/workbench/incidents/2026-10-11-checkout-latency/evidence/p99-latency-by-region.csv`") instead of inlining them.
-- When you add, move or delete files, update the index entries that reference them in the same sandbox call, so links don't rot.
+- When you add or move files, update the index entries that reference them in the same sandbox call, so links don't rot.
 
 This lets a future reader start at `/workbench/INDEX.md` and drill down only into what's relevant, instead of reading everything.
 

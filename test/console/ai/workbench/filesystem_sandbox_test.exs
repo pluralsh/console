@@ -83,11 +83,12 @@ defmodule Console.AI.Workbench.FilesystemSandboxTest do
     refute codemode.file_updates
     assert codemode.file_deletes
 
-    # a workbench restricted after the job was prompted caps it from the next sandbox call
+    # a workbench restricted after the job was prompted caps its updates from the next sandbox call, but not the deletes
+    # the job chose for itself
     restricted = %Console.Schema.Workbench{modes: %WorkbenchJob.Modes{filesystem: %WorkbenchJob.Modes.Filesystem{update: false}}}
     capped = Codemode.new(%{job | workbench: restricted, modes: %WorkbenchJob.Modes{filesystem: %WorkbenchJob.Modes.Filesystem{update: true, delete: true}}})
     refute capped.file_updates
-    refute capped.file_deletes
+    assert capped.file_deletes
 
     stub(PseudoFS, :enabled?, fn -> true end)
     description = Codemode.description(codemode)
@@ -96,11 +97,11 @@ defmodule Console.AI.Workbench.FilesystemSandboxTest do
     assert Codemode.description(defaults) =~ "File deletes are turned off"
   end
 
-  test "turning file actions off on the workbench reaches a sandbox built while they were on", %{workbench: workbench} do
+  test "turning file updates off on the workbench reaches a sandbox built while they were on, but not the job's deletes", %{workbench: workbench} do
     alias Console.Schema.WorkbenchJob
     stub(PseudoFS, :enabled?, fn -> true end)
     reject(PseudoFS, :write_text, 3)
-    reject(PseudoFS, :unlink, 2)
+    expect(PseudoFS, :unlink, fn @tenant, "/notes.md" -> :ok end)
 
     workbench =
       workbench
@@ -138,6 +139,7 @@ defmodule Console.AI.Workbench.FilesystemSandboxTest do
     """
 
     {:ok, out} = Codemode.implement(%{codemode | python: python})
-    assert Jason.decode!(out)["result"] == %{"write" => "denied", "unlink" => "denied"}
+    # deletes were the job's own choice, the workbench's setting only being their default
+    assert Jason.decode!(out)["result"] == %{"write" => "denied", "unlink" => "allowed"}
   end
 end

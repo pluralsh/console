@@ -34,7 +34,8 @@ defmodule Console.AI.Tools.Workbench.Codemode do
       workbench_id: wid,
       max_memory: max_memory(job),
       file_updates: WorkbenchJob.file_updates?(job) and workbench_allows?(job, &WorkbenchJob.file_updates?/1),
-      file_deletes: WorkbenchJob.file_deletes?(job) and workbench_allows?(job, &WorkbenchJob.file_deletes?/1)
+      # a job may turn deletes on even when its workbench defaults them off, so only updates are capped by it
+      file_deletes: WorkbenchJob.file_deletes?(job)
     ]
 
     struct(__MODULE__, Keyword.merge(defaults, attrs))
@@ -154,13 +155,12 @@ defmodule Console.AI.Tools.Workbench.Codemode do
   defp file_access(%__MODULE__{file_updates: updates, file_deletes: deletes}),
     do: [updates: updates != false, deletes: deletes == true]
 
-  # the job's own limits, narrowed by what the workbench allows at this run
+  # the job's own limits, with updates narrowed by what the workbench allows at this run.  deletes are the job's own
+  # choice, the workbench's setting only being the default jobs start from
   defp with_current_file_access(%__MODULE__{workbench_id: wid} = codemode) when is_binary(wid) do
     case Workbenches.get_workbench(wid) do
       %Workbench{modes: modes} ->
-        %{codemode |
-          file_updates: codemode.file_updates != false and WorkbenchJob.file_updates?(modes),
-          file_deletes: codemode.file_deletes == true and WorkbenchJob.file_deletes?(modes)}
+        %{codemode | file_updates: codemode.file_updates != false and WorkbenchJob.file_updates?(modes)}
       nil -> %{codemode | file_updates: false, file_deletes: false}
     end
   end

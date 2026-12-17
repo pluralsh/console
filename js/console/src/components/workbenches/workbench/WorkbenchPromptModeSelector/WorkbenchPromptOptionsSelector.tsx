@@ -56,11 +56,11 @@ import {
   CODING_AGENT_LABEL,
   defaultFilesystemModes,
   disableKubernetesModes,
+  effectiveFilesystemModes,
   FILE_ACTIONS_LABEL,
   fileActionsCustomized,
   fileActionsPillLabel,
   fileActionsSummary,
-  fileDeletesAllowed,
   fileUpdatesAllowed,
   KUBERNETES_ACTIONS_LABEL,
   READ_MODE_LABEL,
@@ -261,7 +261,12 @@ export function WorkbenchPromptOptionsSelector({
               )}
               <PromptOptionRow
                 label={FILE_ACTIONS_LABEL}
-                hint={fileActionsSummary(value?.filesystem)}
+                hint={fileActionsSummary(
+                  effectiveFilesystemModes(
+                    value?.filesystem,
+                    workbenchModes?.filesystem
+                  )
+                )}
                 icon={<FolderIcon size={12} />}
                 onOpen={() => openSidePanel('filesystem')}
               />
@@ -368,6 +373,10 @@ export function WorkbenchPromptOptionPills({
   const budgetLabel = formatBudgetLimitLabel(value?.budget)
   const showRead = !!value?.plan
   const showCoding = !showRead && value?.coding != null
+  const effectiveFiles = effectiveFilesystemModes(
+    value?.filesystem,
+    workbenchModes?.filesystem
+  )
   const showFiles = fileActionsCustomized(
     value?.filesystem,
     workbenchModes?.filesystem
@@ -449,23 +458,18 @@ export function WorkbenchPromptOptionPills({
       )}
       {showFiles && (
         <SelectedOptionPill
-          label={fileActionsPillLabel(value?.filesystem)}
+          label={fileActionsPillLabel(effectiveFiles)}
           icon={<FolderIcon size={12} />}
           optionIcons={
             <>
-              {fileUpdatesAllowed(value?.filesystem) && (
-                <PencilIcon size={12} />
-              )}
-              {fileDeletesAllowed(value?.filesystem) && (
-                <TrashCanIcon size={12} />
-              )}
+              {effectiveFiles.update && <PencilIcon size={12} />}
+              {effectiveFiles.delete && <TrashCanIcon size={12} />}
             </>
           }
           onClear={() =>
             onChange({
               ...value,
-              // explicit, so the server can't fill the workbench's own
-              // flags back in behind a cleared pill
+              // back to the workbench's defaults
               filesystem: defaultFilesystemModes(workbenchModes?.filesystem),
             })
           }
@@ -697,7 +701,10 @@ function KubernetesSidePanel({
   )
 }
 
-/** The workbench caps what a job may allow, so options it withholds can't be turned on here. */
+/**
+ * Updates are capped by the workbench, so the checkbox is disabled when it
+ * withholds them. Deletes never are: the workbench only sets their default.
+ */
 function FilesystemSidePanel({
   value,
   onChange,
@@ -707,20 +714,18 @@ function FilesystemSidePanel({
   onChange: (value: WorkbenchJobModesAttributes | null) => void
   filesystemModes?: WorkbenchJobFilesystemModes | null
 }) {
-  const updatesAllowed = fileUpdatesAllowed(filesystemModes)
-  const deletesAllowed = fileDeletesAllowed(filesystemModes)
+  const effective = effectiveFilesystemModes(value?.filesystem, filesystemModes)
 
   return (
     <WorkbenchFilesystemFields
-      allowUpdates={updatesAllowed && fileUpdatesAllowed(value?.filesystem)}
-      allowDeletes={deletesAllowed && fileDeletesAllowed(value?.filesystem)}
-      updatesDisabled={!updatesAllowed}
-      deletesDisabled={!deletesAllowed}
+      allowUpdates={!!effective.update}
+      allowDeletes={!!effective.delete}
+      updatesDisabled={!fileUpdatesAllowed(filesystemModes)}
       onAllowUpdatesChange={(update) =>
-        onChange(updateFilesystemModes(value, { update }))
+        onChange(updateFilesystemModes(value, { update }, filesystemModes))
       }
       onAllowDeletesChange={(del) =>
-        onChange(updateFilesystemModes(value, { delete: del }))
+        onChange(updateFilesystemModes(value, { delete: del }, filesystemModes))
       }
     />
   )

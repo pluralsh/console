@@ -630,7 +630,7 @@ defmodule Console.GraphQl.Deployments.WorkbenchMutationsTest do
       assert db_job.modes.coding.review == true
     end
 
-    test "it persists file action modes, capped by the workbench" do
+    test "it persists file action modes, with updates capped by the workbench" do
       workbench = insert(:workbench, modes: %{filesystem: %{update: true, delete: true}})
       query = """
         mutation CreateWorkbenchJob($workbenchId: ID!, $attributes: WorkbenchJobAttributes!) {
@@ -651,7 +651,8 @@ defmodule Console.GraphQl.Deployments.WorkbenchMutationsTest do
         "workbenchId" => locked.id,
         "attributes" => %{"prompt" => "tidy up", "modes" => %{"filesystem" => %{"update" => true, "delete" => true}}}
       }, %{current_user: admin_user()})
-      assert job["modes"]["filesystem"] == %{"update" => false, "delete" => false}
+      # deletes are the job's own choice
+      assert job["modes"]["filesystem"] == %{"update" => false, "delete" => true}
     end
   end
 

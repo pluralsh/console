@@ -944,7 +944,7 @@ defmodule Console.Deployments.WorkbenchesTest do
       assert WorkbenchJob.file_updates?(job)
       refute WorkbenchJob.file_deletes?(job)
 
-      # a job can't turn deletes on when its workbench leaves them at the default
+      # a job may turn deletes on for itself, even when its workbench leaves them at the default
       {:ok, job} =
         Workbenches.create_workbench_job(
           %{prompt: "test prompt", modes: %{filesystem: %{update: true, delete: true}}},
@@ -952,10 +952,10 @@ defmodule Console.Deployments.WorkbenchesTest do
           user
         )
       assert job.modes.filesystem.update == true
-      assert job.modes.filesystem.delete == false
+      assert job.modes.filesystem.delete == true
     end
 
-    test "jobs can only allow the file actions their workbench allows" do
+    test "jobs can only allow the file updates their workbench allows, but choose deletes for themselves" do
       user = insert(:user)
 
       read_only =
@@ -970,6 +970,11 @@ defmodule Console.Deployments.WorkbenchesTest do
           read_only,
           user
         )
+      refute WorkbenchJob.file_updates?(job)
+      assert WorkbenchJob.file_deletes?(job)
+
+      # and the workbench's deletes setting is only the default its jobs start from
+      {:ok, job} = Workbenches.create_workbench_job(%{prompt: "test prompt"}, read_only, user)
       refute WorkbenchJob.file_updates?(job)
       refute WorkbenchJob.file_deletes?(job)
 

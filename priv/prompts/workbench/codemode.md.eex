@@ -27,7 +27,7 @@ This workbench has a persistent filesystem mounted at `<%= @fs_root %>`. Unlike 
 The user controls what this job may change in `<%= @fs_root %>` through its file actions. Anything not allowed fails with a `PermissionError`; don't try to work around it:
 <%= if @file_updates do %>- File updates are allowed: you may create, overwrite, append to, move and rename files, and create directories.
 <% else %>- File updates are turned off, so `<%= @fs_root %>` is read only: no writes, appends, `mkdir`, `rename`, `write_csv` or `extract_archive`, and `open()` only in `r`/`rb` mode. Write working files to `/scratch` instead, and if the user wants something saved, tell them to allow file updates.
-<% end %><%= if @file_deletes do %>- File deletes are allowed, but only delete what the user asked you to or what you created yourself in this job.
+<% end %><%= if @file_deletes do %>- File deletes are allowed, but only delete files the user explicitly asks you to. Never delete files to clean up or reorganize.
 <% else %>- File deletes are turned off: `unlink` and `rmdir` will fail. If a file is wrong or stale, say so (or correct it, if updates are allowed) rather than deleting it.
 <% end %>
 Read the built-in `sandbox-builtins` skill for their full signatures and return values before relying on optional arguments or result fields, and the `filesystem` skill for guidance on organizing files.
