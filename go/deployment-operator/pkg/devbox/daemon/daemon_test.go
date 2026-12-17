@@ -560,3 +560,36 @@ func TestSecretEnvStaysInMemory(t *testing.T) {
 		t.Fatalf("API_KEY after reinitialize = %q, want rotated", got)
 	}
 }
+
+func TestAntigravityProbeDefault(t *testing.T) {
+	img := &harness.ImageInfo{Agents: map[string]harness.ImageAgent{"agy": {}, "claude": {}}}
+	for _, def := range []string{"", "agy"} {
+		specs := ImageProbeSpecs(img, def)
+		if len(specs) != 2 || specs[0].GetIsDefault() != (def == "agy") || specs[1].GetIsDefault() != (def == "") {
+			t.Fatalf("default %q: %v", def, specs)
+		}
+	}
+}
+
+func TestManagedInitializeChecksTheHomeBeforeBinding(t *testing.T) {
+	cfg := testConfig(t, t.TempDir())
+	const repo = "https://git.example/team/main.git"
+	dir := gittest.Repo(t, filepath.Join(cfg.Home, "work"), map[string]string{"README": "fixture"})
+	gittest.Git(t, dir, "remote", "add", "origin", repo)
+	r := start(t, cfg)
+	ctx := context.Background()
+	req := &devboxv1.InitializeRequest{InstanceId: "managed", Repositories: []*devboxv1.RepositorySpec{{
+		Url: "https://git.example/team/different.git", ManagedGitUrl: "https://gateway.example/git",
+	}}}
+	if _, err := r.client.Initialize(ctx, req); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("mismatched workspace admission: %v", err)
+	}
+	if got := r.d.info().GetInstanceId(); got != "" {
+		t.Fatalf("rejected instance acquired identity %q", got)
+	}
+	req.Repositories[0].Url = repo
+	resp, err := r.client.Initialize(ctx, req)
+	if err != nil || !resp.GetCheckedManagedWorkspace() || resp.GetInfo().GetInstanceId() != req.GetInstanceId() {
+		t.Fatalf("matching workspace: %+v, %v", resp, err)
+	}
+}

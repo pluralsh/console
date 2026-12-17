@@ -57,6 +57,8 @@ defmodule Console.AI.Provider do
 
   @callback tools?() :: boolean
 
+  @callback tool_search?(struct, keyword) :: boolean
+
   @callback context_window(struct) :: integer
 
   @callback proxy(struct) :: {:ok, Console.AI.Proxy.t()} | error
@@ -130,6 +132,18 @@ defmodule Console.AI.Provider do
     settings = Settings.cached()
     with {:ok, %mod{} = client} <- client(settings, opts[:client]),
       do: mod.completion(client, add_preface(context, opts), opts)
+  end
+
+  @doc """
+  Whether the client these options resolve to supports Anthropic's server-side tool search, so callers can defer
+  tools (`deferred: [name]`) instead of changing the tool list between turns.
+  """
+  @spec native_tool_search?(keyword) :: boolean
+  def native_tool_search?(opts \\ []) do
+    case select_client(Settings.cached(), opts[:client]) do
+      {:ok, %mod{} = client} -> mod.tool_search?(client, opts)
+      _ -> false
+    end
   end
 
   def tool_call([_ | _] = history, tools, opts \\ []) do

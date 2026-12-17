@@ -108,6 +108,7 @@ defmodule Console.Schema.DevboxInstance do
   end
 
   schema "devbox_instances" do
+    field :managed_run_id,         :binary_id
     field :name,                   :string
     field :agent,                  Devbox.AgentType
     field :requested_model,        :string
@@ -198,6 +199,15 @@ defmodule Console.Schema.DevboxInstance do
   def can_transition?(same, same), do: true
   def can_transition?(from, to), do: Enum.member?(Map.get(@transitions, from, []), to)
 
+  # Apply before pagination and before joining the workbench inbox. An AGY
+  # entry can also be a legacy billing string. Omitted entries use the proxy.
+  def visible_to(query, %User{id: id}) do
+    from(i in query,
+      where: i.user_id == ^id or
+        fragment("lower(coalesce(? #>> '{agy,billing}', ? ->> 'agy', 'proxy')) = 'proxy'", i.agent_billing, i.agent_billing)
+    )
+  end
+
   def for_workbench(query \\ __MODULE__, workbench_id) do
     from(i in query, where: i.workbench_id == ^workbench_id)
   end
@@ -219,6 +229,23 @@ defmodule Console.Schema.DevboxInstance do
 
   def for_statuses(query \\ __MODULE__, statuses) do
     from(i in query, where: i.status in ^statuses)
+  end
+
+  # The origin UUID is stamped by the database when the AgentRun binds this instance.
+  # An instance with a recorded origin requires the same, still-associated run.
+  def run_binding(id) do
+    from(i in __MODULE__,
+      left_join: r in Console.Schema.AgentRun,
+      on: r.id == i.managed_run_id and r.devbox_instance_id == i.id and r.runner_type == ^:devbox,
+      where: i.id == ^id,
+      select: {i.managed_run_id, r}
+    )
+    |> Console.Repo.one()
+    |> case do
+      {nil, nil} -> {:ok, nil}
+      {id, %{id: id} = run} -> {:ok, run}
+      _ -> {:error, "the devbox no longer has its originating agent run"}
+    end
   end
 
   def live(query \\ __MODULE__) do
@@ -272,6 +299,21 @@ defmodule Console.Schema.DevboxInstance do
 
   def names(query \\ __MODULE__) do
     from(i in query, select: i.name)
+  end
+
+  def restoring_snapshot(snapshot_id) do
+    from(i in __MODULE__,
+      join: r in Console.Schema.AgentRun, on: r.devbox_instance_id == i.id,
+      where: i.snapshot_id == ^snapshot_id and i.status in [:pending, :provisioning]
+    )
+  end
+
+  def without_active_run(query) do
+    from(i in query,
+      left_join: r in Console.Schema.AgentRun,
+      on: r.devbox_instance_id == i.id and r.status not in [:successful, :failed, :cancelled],
+      where: is_nil(r.id)
+    )
   end
 
   def pending_before(query \\ __MODULE__, ts) do

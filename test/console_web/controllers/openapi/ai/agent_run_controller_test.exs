@@ -9,6 +9,16 @@ defmodule ConsoleWeb.OpenAPI.AI.AgentRunControllerTest do
   setup :set_mimic_global
 
   describe "#show/2" do
+    test "a run owner who lacks workbench access sees the run without the devbox binding", %{conn: conn} do
+      instance = insert(:devbox_instance)
+      thread = insert(:devbox_instance_session, instance: instance)
+      run = insert(:agent_run, runner_type: :devbox, devbox_instance_id: instance.id, devbox_instance_session_id: thread.id)
+      result = conn |> add_auth_headers(run.user) |> get("/v1/api/ai/runs/#{run.id}") |> json_response(200)
+      assert result["runner_type"] == "devbox"
+      refute Map.has_key?(result, "devbox_instance_id")
+      refute Map.has_key?(result, "devbox_instance_session_id")
+    end
+
     test "returns the agent run if user owns it", %{conn: conn} do
       user = insert(:user)
       runtime = insert(:agent_runtime)

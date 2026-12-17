@@ -16,7 +16,6 @@ type Buffer struct {
 	*bytes.Buffer
 
 	size       int
-	lastSize   int
 	updateChan chan struct{}
 	mu         sync.Mutex
 }
@@ -70,10 +69,14 @@ func (b *Buffer) Updated() chan struct{} {
 }
 
 func (b *Buffer) startSizeWatcher() {
+	lastSize := 0
 	go wait.Until(func() {
-		if b.size != b.lastSize {
+		b.mu.Lock()
+		size := b.size
+		b.mu.Unlock()
+		if size != lastSize {
 			b.updateChan <- struct{}{}
-			b.lastSize = b.size
+			lastSize = size
 		}
 	}, 100*time.Millisecond, wait.NeverStop)
 }

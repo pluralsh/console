@@ -24,11 +24,14 @@ defmodule Console.Devboxes.ProxyModels do
     azure: "azure"
   }
 
+  def model_id(provider, model), do: "#{@prefixes[provider]}/#{model}"
+
   # providers each harness can drive through the proxy endpoint it's pointed at
   @agent_providers %{
     claude: :all,
     codex: ~w(openai openai_compatible azure)a,
     gemini: ~w(vertex)a,
+    agy: ~w(vertex)a,
     opencode: :all,
     pi: :all
   }
@@ -37,7 +40,7 @@ defmodule Console.Devboxes.ProxyModels do
   @registered ~w(claude codex opencode pi)a
 
   # only these model families speak each harness's native API
-  @agent_families %{gemini: "gemini"}
+  @agent_families %{gemini: "gemini", agy: "gemini-"}
   # families a harness runs best on, offered first
   @agent_preferred %{claude: "claude"}
 
@@ -81,6 +84,17 @@ defmodule Console.Devboxes.ProxyModels do
   serves, if any match.  An agent the proxy serves nothing for keeps its probed models.
   """
   @spec narrow(Devbox.Agent.t, [binary], t | nil) :: [binary]
+  # The agy probe is offline. Only the proxy and the runner can grant models, including
+  # the first model that agy uses for background requests. Never widen an empty intersection.
+  def narrow(%Devbox.Agent{type: :agy}, _, nil), do: []
+  def narrow(%Devbox.Agent{type: :agy, allowed_models: allowed, default_model: default}, _, %{models: models}) do
+    models
+    |> Enum.filter(fn id ->
+      bare = String.replace_prefix(id, "vertex/", "")
+      Regex.match?(~r{\Avertex/gemini-[a-zA-Z0-9._-]+\z}, id) && (allowed in [nil, []] || id in allowed || bare in allowed)
+    end)
+    |> Enum.sort_by(&(&1 != default && &1 != "vertex/#{default}"))
+  end
   def narrow(_, offered, nil), do: offered
   def narrow(%Devbox.Agent{type: type, allowed_models: allowed}, _, %{models: models}) when type in @registered do
     allowed = Enum.map(allowed || [], &String.replace_prefix(&1, "plural/", ""))
@@ -111,7 +125,7 @@ defmodule Console.Devboxes.ProxyModels do
     |> Enum.filter(&(allowed == :all || &1.provider in allowed))
     |> Enum.filter(&(family == nil || String.contains?(String.downcase(&1.model), family)))
     |> Enum.sort_by(&{preferred != nil && !String.contains?(String.downcase(&1.model), preferred), &1.provider != primary, !&1.tool})
-    |> Enum.map(&"#{@prefixes[&1.provider]}/#{&1.model}")
+    |> Enum.map(&model_id(&1.provider, &1.model))
     |> Enum.uniq()
   end
   defp models(_, _), do: []

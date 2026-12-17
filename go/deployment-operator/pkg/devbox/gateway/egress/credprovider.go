@@ -43,7 +43,7 @@ func parseSecretURI(uri string) (secretRef, error) {
 		ref.host = canonicalSCMHost(parts[3])
 	}
 	switch ref.kind {
-	case KindSCM, KindAIProxy, KindConsole, KindClaudeOAuth:
+	case KindSCM, KindAIProxy, KindConsole, KindClaudeOAuth, KindGeminiAPIKey:
 	default:
 		return secretRef{}, fmt.Errorf("URI %q: unsupported credential kind %q", uri, ref.kind)
 	}
@@ -107,6 +107,9 @@ func (p *credentialProvider) FetchSecret(ctx context.Context, req *credproviderv
 // authorizeCredential checks that the instance may have the credential it names, and returns its cache key.
 func authorizeCredential(info *InstanceInfo, ref secretRef) (credKey, error) {
 	key := credKey{instanceID: ref.instanceID, kind: ref.kind}
+	if info.AgentRun && (ref.kind == KindSCM || ref.kind == KindSCMToken) {
+		return key, errors.New("managed SCM credentials are used by the git gateway only")
+	}
 	if info.Golden {
 		if (ref.kind != KindSCM && ref.kind != KindSCMToken) || info.BoxID == "" {
 			return key, fmt.Errorf("the golden boot of %s only gets the box's SCM credentials", info.InstanceID)
@@ -127,6 +130,10 @@ func authorizeCredential(info *InstanceInfo, ref secretRef) (credKey, error) {
 			return key, fmt.Errorf("instance %s has no SCM connection for %q", info.InstanceID, ref.host)
 		}
 		key.selector = host
+	case KindGeminiAPIKey:
+		if !billsTo(info.AgentBilling, "agy", "api_key") {
+			return key, fmt.Errorf("instance %s does not use a direct Gemini API key", info.InstanceID)
+		}
 	case KindClaudeOAuth:
 		if !subscriptionBilling(info.AgentBilling, "claude") {
 			return key, fmt.Errorf("instance %s doesn't bill Claude through a subscription", info.InstanceID)

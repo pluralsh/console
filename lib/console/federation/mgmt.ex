@@ -64,20 +64,28 @@ defmodule Console.Federation.Mgmt do
   end
 
   @doc """
-  Exchanges a service account token of the console controller for a console@plural.sh token, if `email` is the console bot's
-  and a management credential exists.  `:skip` otherwise, so the generic exchange applies.
+  The management credential, as a candidate for a token exchange for `user`: only when `user` is the one it was seeded for and
+  the token's (unverified) audience and subject are the controller's.  Selection only, like any other credential's `claims_like`,
+  it is `verify/2` that proves the token.
   """
-  @spec exchange(binary, binary) :: {:ok, FederatedCredential.t, map} | :skip | error
-  def exchange(token, email) when is_binary(email) do
+  @spec candidates(User.t, map) :: [FederatedCredential.t]
+  def candidates(%User{id: user_id, email: email}, %{} = claims) do
     case {email == user_email(), credential()} do
-      {true, %FederatedCredential{} = cred} -> verify(Repo.preload(cred, [:user]), token)
-      _ -> :skip
+      {true, %FederatedCredential{user_id: ^user_id} = cred} ->
+        case FederatedCredential.audience_allowed?(cred, claims["aud"]) and FederatedCredential.allow?(cred, claims) do
+          true -> [cred]
+          false -> []
+        end
+      _ -> []
     end
   end
-  def exchange(_, _), do: :skip
+
+  @doc "Verifies a service account token of the console controller against the management credential"
+  @spec verify(FederatedCredential.t, binary) :: {:ok, FederatedCredential.t, map} | error
+  def verify(%FederatedCredential{} = cred, token), do: do_verify(Repo.preload(cred, [:user]), token)
 
   # the credential is bound to the user it was seeded for, so changing the configured user takes a reseed
-  defp verify(%FederatedCredential{user: %User{email: email}} = cred, token) do
+  defp do_verify(%FederatedCredential{user: %User{email: email}} = cred, token) do
     with true <- email == user_email() || {:error, "the management credential belongs to another user"},
          {:ok, cred} <- ensure_keys(cred),
          {:ok, claims} <- verify_or_refresh(cred, token),

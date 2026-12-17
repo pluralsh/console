@@ -11,12 +11,9 @@ import {
 } from 'generated/graphql'
 import { toNiceVersion } from 'utils/semver'
 
-import { useLatestK8sVsn } from 'components/contexts/DeploymentSettingsContext'
 import { StackedText } from 'components/utils/table/StackedText'
 import { InlineLink } from 'components/utils/typography/InlineLink'
 import { KubernetesChangelogFlyover } from '../cluster/upgrade-plan/KubernetesChangelogFlyover'
-import { ClusterUpgradeAgentButton } from './ClusterUpgradeAgentButton'
-import { ClusterUpgradeAgentFlyover } from './ClusterUpgradeAgentFlyover'
 
 type PreFlightChecklistItem = {
   key: keyof ClusterUpgradePlanFragment
@@ -88,35 +85,6 @@ export const clusterUpgradeColumns = [
           />
         </>
       )
-    },
-  }),
-  columnHelperUpgrade.accessor((cluster) => cluster, {
-    id: 'actions',
-    header: '',
-    cell: function Cell({ getValue }) {
-      const cluster = getValue()
-      const latestK8sVsn = useLatestK8sVsn()
-      const [flyoverOpen, setFlyoverOpen] = useState(false)
-
-      if (cluster.version !== latestK8sVsn)
-        return (
-          <>
-            <ClusterUpgradeAgentButton
-              type="standard"
-              cluster={cluster}
-              openFlyover={() => setFlyoverOpen(true)}
-            />
-            {cluster.currentUpgrade && (
-              <ClusterUpgradeAgentFlyover
-                cluster={cluster}
-                open={flyoverOpen}
-                onClose={() => setFlyoverOpen(false)}
-              />
-            )}
-          </>
-        )
-
-      return null
     },
   }),
 ]

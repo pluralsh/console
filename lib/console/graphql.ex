@@ -63,6 +63,8 @@ defmodule Console.GraphQl do
   def middleware(middleware, _field, %{identifier: type}) when type in [:query, :mutation] do
     SafeResolution.apply(middleware) ++ [ErrorHandler]
   end
+  def middleware(middleware, %{identifier: key}, %{identifier: type} = object) when type in [:agent_run, :pull_request],
+    do: [{Console.Middleware.SharedRunSummary, key} | SafeResolution.wrap(middleware, object)]
   def middleware(middleware, _field, %{identifier: :subscription}), do: middleware
   def middleware(middleware, _field, object), do: SafeResolution.wrap(middleware, object)
 

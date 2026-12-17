@@ -121,6 +121,7 @@ defmodule Console.AI.Provider.BedrockTest do
       expect(Req, :request, fn %Req.Request{} = request ->
         assert request.method == :post
         assert URI.to_string(request.url) == expected_url
+        assert_anthropic_cache_control(request)
 
         {:ok,
          %Req.Response{
@@ -141,7 +142,7 @@ defmodule Console.AI.Provider.BedrockTest do
       end)
 
       assert {:ok, %Response{} = response} =
-               Bedrock.completion(bedrock, [{:user, "hi"}], [])
+               Bedrock.completion(bedrock, [{:system, "be brief"}, {:user, "hi"}], [])
       assert Response.text(response) == "hello through profile"
     end
 
@@ -163,6 +164,7 @@ defmodule Console.AI.Provider.BedrockTest do
         assert request.method == :post
         assert URI.to_string(request.url) == expected_url
         assert Keyword.has_key?(request.request_steps, :aws_sigv4)
+        assert_anthropic_cache_control(request)
 
         {:ok,
          %Req.Response{
@@ -183,7 +185,7 @@ defmodule Console.AI.Provider.BedrockTest do
       end)
 
       assert {:ok, %Response{} = response} =
-               Bedrock.completion(bedrock, [{:user, "hi"}], [])
+               Bedrock.completion(bedrock, [{:system, "be brief"}, {:user, "hi"}], [])
       assert Response.text(response) == "hello from mantle"
     end
 
@@ -271,5 +273,100 @@ defmodule Console.AI.Provider.BedrockTest do
                Bedrock.completion(bedrock, [{:user, "hi"}], [])
       assert Response.text(response) == "hello"
     end
+  end
+
+  describe "prompt caching" do
+    test "only enables prompt caching for model families bedrock can cache" do
+      assert Bedrock.prompt_cache?("anthropic.claude-sonnet-4-6")
+      assert Bedrock.prompt_cache?("us.anthropic.claude-sonnet-4-6")
+      assert Bedrock.prompt_cache?("amazon.nova-pro-v1:0")
+      assert Bedrock.prompt_cache?("us.amazon.nova-pro-v1:0")
+      refute Bedrock.prompt_cache?("openai.gpt-oss-120b-1:0")
+      refute Bedrock.prompt_cache?("meta.llama3-70b-instruct-v1:0")
+      refute Bedrock.prompt_cache?(nil)
+    end
+
+    test "places cache checkpoints in converse requests to claude" do
+      bedrock =
+        Bedrock.new(%BedrockSettings{
+          tool_model_id: @inference_profile_id,
+          region: @region,
+          aws_access_key_id: "test-access-key",
+          aws_secret_access_key: "test-secret-key"
+        })
+
+      expect(Req, :request, fn %Req.Request{} = request ->
+        body = request_body(request)
+
+        assert %{"cachePoint" => _} = List.last(body["system"])
+        assert %{"cachePoint" => _} = List.last(body["toolConfig"]["tools"])
+        assert %{"cachePoint" => _} = List.last(List.last(body["messages"])["content"])
+
+        {:ok, tool_response(@inference_profile_id)}
+      end)
+
+      assert {:ok, [%Tool{name: "enable_tools"} | _]} =
+               Bedrock.tool_call(
+                 bedrock,
+                 [{:system, "you are a helpful assistant"}, {:user, "enable search"}],
+                 [%Console.AI.Tools.EnableTools{}],
+                 []
+               )
+    end
+
+    test "does not place cache checkpoints for models that can't be cached" do
+      model_id = "meta.llama3-70b-instruct-v1:0"
+
+      bedrock =
+        Bedrock.new(%BedrockSettings{
+          tool_model_id: model_id,
+          region: @region,
+          aws_access_key_id: "test-access-key",
+          aws_secret_access_key: "test-secret-key"
+        })
+
+      expect(Req, :request, fn %Req.Request{} = request ->
+        refute IO.iodata_to_binary(request.body) =~ "cachePoint"
+        {:ok, tool_response(model_id)}
+      end)
+
+      assert {:ok, [%Tool{name: "enable_tools"} | _]} =
+               Bedrock.tool_call(
+                 bedrock,
+                 [{:system, "you are a helpful assistant"}, {:user, "enable search"}],
+                 [%Console.AI.Tools.EnableTools{}],
+                 []
+               )
+    end
+  end
+
+  # the InvokeModel and Mantle routes send claude's native messages format, where checkpoints are cache_control
+  # markers on the last system and message content blocks
+  defp assert_anthropic_cache_control(request) do
+    body = request_body(request)
+
+    assert %{"cache_control" => _} = List.last(body["system"])
+    assert %{"cache_control" => _} = List.last(List.last(body["messages"])["content"])
+  end
+
+  defp request_body(%Req.Request{body: body}), do: Jason.decode!(IO.iodata_to_binary(body))
+
+  defp tool_response(model_id) do
+    %Req.Response{
+      status: 200,
+      body: %Response{
+        id: "test-response",
+        model: model_id,
+        context: %ReqLLM.Context{messages: []},
+        message: %Message{
+          role: :assistant,
+          content: [],
+          tool_calls: [ToolCall.new("call-1", "enable_tools", ~s({"tools":["search"]}))]
+        },
+        finish_reason: :tool_use,
+        usage: @usage,
+        stream?: false
+      }
+    }
   end
 end

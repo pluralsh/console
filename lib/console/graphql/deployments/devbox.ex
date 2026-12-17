@@ -31,7 +31,8 @@ defmodule Console.GraphQl.Deployments.Devbox do
 
   enum :devbox_billing_mode do
     value :proxy, description: "billed through the Plural AI proxy against the workbench budget"
-    value :subscription, description: "billed to the instance owner's linked subscription"
+    value :subscription, description: "billed to the instance owner's personal account"
+    value :api_key, description: "billed directly to the owner's Gemini API key"
   end
 
   enum :devbox_thread_stage do
@@ -50,6 +51,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     value :terminal
     value :vnc
     value :preview
+    value :agy_login
   end
 
   enum :devbox_snippet_format do
@@ -262,9 +264,9 @@ defmodule Console.GraphQl.Deployments.Devbox do
 
   input_object :agent_credential_attributes do
     field :kind,            non_null(:agent_credential_kind)
-    field :secret,          non_null(:string), description: "the setup-token, auth.json contents or access token, write-only"
+    field :secret,          non_null(:string), description: "the setup token, auth.json contents, access token or Gemini API key, write-only"
     field :label,           :string
-    field :expires_at,      :datetime, description: "when the access token expires, for expiry warnings"
+    field :expires_at,      :datetime, description: "when to warn about expiration and stop delivering a Gemini API key"
     field :default_billing, :boolean, description: "bill new instances' agents of this provider to it by default"
   end
 
@@ -541,7 +543,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :adapter_name,     :string
     field :adapter_version,  :string
     field :capabilities,     :map
-    field :billing,          :string, description: "proxy or subscription"
+    field :billing,          :string, description: "proxy, subscription or api_key"
   end
 
   object :devbox_agent_billing do
@@ -618,7 +620,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :diff_truncated, :boolean
   end
 
-  @desc "A linked coding agent subscription.  The secret is write-only and never returned."
+  @desc "A linked coding agent subscription or API key. The secret is write-only."
   object :agent_credential do
     field :id,                non_null(:id)
     field :provider,          non_null(:agent_credential_provider)
@@ -687,6 +689,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
 
   @desc "A top-level ACP session console knows about, or (as a subagent) one spawned by it"
   object :devbox_thread do
+    field :agent_run_id, :id, resolve: &Deployments.devbox_thread_run_id/3
     field :id,                non_null(:id)
     field :session_id,        :string, description: "the ACP session id, unset while a waiting thread hasn't started",
       resolve: fn s, _, _ -> {:ok, s.acp_session_id} end
@@ -1254,7 +1257,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
       resolve &Deployments.devbox_changes/2
     end
 
-    @desc "Your linked coding agent subscriptions"
+    @desc "Your linked coding agent subscriptions and API keys"
     field :agent_credentials, list_of(:agent_credential) do
       middleware Authenticated
 
@@ -1561,7 +1564,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
       resolve &Deployments.set_devbox_agent_billing/2
     end
 
-    @desc "Links (or relinks) your coding agent subscription, verifying it once with the vendor"
+    @desc "Verifies and saves your coding agent subscription or API key"
     field :link_agent_credential, :agent_credential do
       middleware Authenticated
       arg :attributes, non_null(:agent_credential_attributes)
@@ -1596,9 +1599,11 @@ defmodule Console.GraphQl.Deployments.Devbox do
           with {:ok, inst} <- Deployments.devbox_instance(%{id: id}, ctx),
             do: {:ok, topic: "devbox_instances:#{inst.id}"}
 
-        %{workbench_id: wid}, ctx when is_binary(wid) ->
-          with {:ok, _} <- Deployments.workbench(%{id: wid}, ctx),
-            do: {:ok, topic: "workbenches:#{wid}:devbox_instances"}
+        %{workbench_id: wid}, %{context: %{current_user: %{id: uid}}} = ctx when is_binary(wid) and is_binary(uid) ->
+          with {:ok, _} <- Deployments.workbench(%{id: wid}, ctx) do
+            topic = "workbenches:#{wid}:devbox_instances"
+            {:ok, topic: [topic, "#{topic}:#{uid}"]}
+          end
 
         _, _ ->
           {:error, "Must specify either id or workbench_id"}

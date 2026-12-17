@@ -603,7 +603,7 @@ func (s *Service) checkoutFor(ctx context.Context, repository string) string {
 	}
 	id := scmpath.Normalize(repository)
 	for _, r := range repos {
-		if remote, err := gitutil.Run(ctx, r, "remote", "get-url", "origin"); err == nil && scmpath.Normalize(string(remote)) == id {
+		if remote, err := gitutil.OriginURL(ctx, r); err == nil && scmpath.Normalize(remote) == id {
 			return r
 		}
 	}

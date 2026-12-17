@@ -70,6 +70,11 @@ func (s *credentialStore) updateSCMCredentials(agentRun *consoleclient.AgentRunC
 		return fmt.Errorf("could not set SCM access token: %w", err)
 	}
 
+	s.storeSCMCredentials(agentRun)
+	return nil
+}
+
+func (s *credentialStore) storeSCMCredentials(agentRun *consoleclient.AgentRunCredentialsFragment) {
 	proxyURL, noProxy := scmProxy(agentRun)
 	s.scmCredential.Store(scmCredential{
 		token:     agentRun.ScmCreds.Token,
@@ -77,7 +82,6 @@ func (s *credentialStore) updateSCMCredentials(agentRun *consoleclient.AgentRunC
 		noProxy:   noProxy,
 		expiresAt: scmExpiry(agentRun.ScmCreds),
 	})
-	return nil
 }
 
 func scmExpiry(creds *consoleclient.ScmCredentialFragment) time.Time {
@@ -126,7 +130,7 @@ func scmProxy(agentRun *consoleclient.AgentRunCredentialsFragment) (string, stri
 // startCredentialsRefresh keeps the credentials used by the sidecar's SCM
 // tools and workbench MCP proxy current. The deploy-token client is required
 // because scmCreds is only resolved for the runner cluster.
-func startCredentialsRefresh(ctx context.Context, client agentRunFetcher, runID string, interval time.Duration, credentials *credentialStore) {
+func startCredentialsRefresh(ctx context.Context, interval time.Duration, credentials *credentialStore, refresh func(context.Context) error) {
 	go func() {
 		timer := time.NewTimer(credentials.nextRefresh(time.Now(), interval))
 		defer timer.Stop()
@@ -137,7 +141,7 @@ func startCredentialsRefresh(ctx context.Context, client agentRunFetcher, runID 
 				return
 			case <-timer.C:
 				wait := scmCredentialsRetryInterval
-				if err := refreshCredentials(ctx, client, runID, credentials); err != nil {
+				if err := refresh(ctx); err != nil {
 					klog.V(log.LogLevelDefault).ErrorS(err, "could not refresh agent credentials", "retryIn", wait)
 				} else {
 					wait = credentials.nextRefresh(time.Now(), interval)

@@ -19,6 +19,7 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/internal/mcpserver/agent/tool"
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/egress/scmpath"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gitremote"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/scm"
 )
 
@@ -70,10 +71,14 @@ type mcpServer struct {
 	// scmClient builds the client for a token; tests replace it.
 	scmClient func(token string) scm.Client
 
-	handler http.Handler
+	gitClient *http.Client
+	handler   http.Handler
 }
 
 func newMCPServer(m *mcpServer) *mcpServer {
+	if m.gitClient == nil {
+		m.gitClient = &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
 	if m.scmClient == nil {
 		m.scmClient = func(token string) scm.Client { return scm.NewClient(token, m.scmOpts...) }
 	}
@@ -86,6 +91,7 @@ func newMCPServer(m *mcpServer) *mcpServer {
 	}
 
 	mux := http.NewServeMux()
+	mux.Handle(AgentRunGitPath+"/", m.authenticate(http.HandlerFunc(m.serveAgentRunGit)))
 	mux.Handle(MCPPath, m.authenticate(server.NewStreamableHTTPServer(s, server.WithStateLess(true))))
 	m.handler = mux
 	return m
@@ -428,6 +434,16 @@ func resolveRepository(info *InstanceInfo, repository string) (string, *devboxv1
 // authorizeRepository checks a remote against the instance's SCM hosts and allowlist (the AgentRuntime /
 // Devbox allowed_repository? semantics) and returns its normalized https URL.
 func authorizeRepository(info *InstanceInfo, remote string) (string, error) {
+	if info.AgentRun {
+		pinned, err := managedRemote(info)
+		if err != nil {
+			return "", err
+		}
+		if !gitremote.SameRepository(remote, pinned.String()) {
+			return "", errors.New("repository differs from the managed checkout")
+		}
+		return pinned.String(), nil
+	}
 	id := scmpath.Normalize(remote)
 	host, path, ok := strings.Cut(id, "/")
 	if !ok || path == "" || host == "" {
@@ -455,8 +471,20 @@ func (t tenantSCM) client(ctx context.Context, prURL string) (scm.Client, error)
 	if err := t.m.authorizePR(ctx, caller.Instance, prURL); err != nil {
 		return nil, err
 	}
-	u, _ := url.Parse(prURL)
-	cred, err := t.m.creds.get(ctx, credKey{instanceID: caller.Instance.InstanceID, kind: KindSCM, selector: canonicalSCMHost(u.Hostname())})
+	u, err := url.Parse(prURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid pull request URL: %w", err)
+	}
+	var cred *credEntry
+	if caller.Instance.AgentRun {
+		pinned, e := managedRemote(caller.Instance)
+		if e != nil || u.Scheme != SchemeHTTPS || u.User != nil || gitremote.HTTPSAuthority(u.Hostname(), u.Port()) != pinned.Host {
+			return nil, errors.New("pull request is outside the managed SCM origin")
+		}
+		cred, _, err = t.m.managedSCM(ctx, caller.Instance, pinned)
+	} else {
+		cred, err = t.m.creds.get(ctx, credKey{instanceID: caller.Instance.InstanceID, kind: KindSCM, selector: canonicalSCMHost(u.Hostname())})
+	}
 	if err != nil {
 		return nil, fmt.Errorf("SCM credentials unavailable: %w", err)
 	}
@@ -492,6 +520,9 @@ func (t tenantSCM) GetCILogs(ctx context.Context, prURL string, checkRunID int64
 }
 
 func (t tenantSCM) ReactToComment(ctx context.Context, prURL, reactableID string, state scm.CommentReactState) error {
+	if caller, ok := CallerFromContext(ctx); ok && caller.Instance.AgentRun {
+		return errors.New("comment reactions are not available in a managed agent run")
+	}
 	c, err := t.client(ctx, prURL)
 	if err != nil {
 		return err
@@ -502,7 +533,7 @@ func (t tenantSCM) ReactToComment(ctx context.Context, prURL, reactableID string
 // authorizePR allows PR tools only on PRs of the caller's box, in allowlisted repositories.
 func (m *mcpServer) authorizePR(ctx context.Context, info *InstanceInfo, prURL string) error {
 	u, err := url.Parse(strings.TrimSpace(prURL))
-	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+	if err != nil || u.Host == "" || (u.Scheme != SchemeHTTPS && u.Scheme != SchemeHTTP) {
 		return fmt.Errorf("%q isn't a pull request URL", prURL)
 	}
 	host := normalizeHost(u.Host)
@@ -517,7 +548,7 @@ func (m *mcpServer) authorizePR(ctx context.Context, info *InstanceInfo, prURL s
 	}
 
 	key := prKey(prURL)
-	if box, ok := m.prs.boxFor(key); ok {
+	if box, ok := m.prs.boxFor(key); ok && !info.AgentRun {
 		if box == info.BoxID {
 			return nil
 		}
@@ -529,7 +560,11 @@ func (m *mcpServer) authorizePR(ctx context.Context, info *InstanceInfo, prURL s
 		return fmt.Errorf("couldn't check who owns pull request %s: %w", prURL, err)
 	}
 	for _, pr := range resp.GetPullRequests() {
-		if pr.GetDevboxId() == info.BoxID && info.BoxID != "" {
+		if info.AgentRun && prKey(pr.GetUrl()) == key {
+			// Console scopes this lookup to the run and its explicit follow-up/review target.
+			return nil
+		}
+		if !info.AgentRun && pr.GetDevboxId() == info.BoxID && info.BoxID != "" {
 			return nil
 		}
 	}

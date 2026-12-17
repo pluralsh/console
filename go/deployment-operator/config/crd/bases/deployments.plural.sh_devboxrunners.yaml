@@ -94,6 +94,7 @@ spec:
                       - opencode
                       - gemini
                       - pi
+                      - agy
                       type: string
                   required:
                   - type
@@ -102,7 +103,7 @@ spec:
                   - message: defaultModel must be one of models
                     rule: '!has(self.defaultModel) || !has(self.models) || size(self.models)
                       == 0 || self.defaultModel in self.models'
-                maxItems: 5
+                maxItems: 6
                 minItems: 1
                 type: array
                 x-kubernetes-list-map-keys:
@@ -1252,6 +1253,7 @@ spec:
                       - opencode
                       - gemini
                       - pi
+                      - agy
                       type: string
                   required:
                   - probeStatus
@@ -1455,6 +1457,11 @@ spec:
                   exist, newest first.
                 items:
                   properties:
+                    agyAdapterPin:
+                      description: |-
+                        AgyAdapterPin records the Antigravity installation in this revision's golden home.
+                        Unset means the runner did not declare agy. An empty string uses the image default.
+                      type: string
                     createdAt:
                       format: date-time
                       type: string

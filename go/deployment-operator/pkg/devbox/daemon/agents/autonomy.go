@@ -63,8 +63,12 @@ func autonomyOfValue(v string) devboxv1.Autonomy {
 // SetAutonomy sets the runner's autonomy policy. Unset fields default to AUTO.
 func (m *Manager) SetAutonomy(p *devboxv1.AutonomyPolicy) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.autonomyDefault, m.autonomyMax = p.GetDefault(), p.GetMax()
+	old := m.detachStaleAgyLocked()
+	m.mu.Unlock()
+	if old != nil {
+		old.stop(0)
+	}
 }
 
 // SetDecisionReview sets whether the AI proxy serves decisions, which lets AUTO run with the daemon reviewing
@@ -151,7 +155,8 @@ func (m *Manager) nativeAutoLocked(agent devboxv1.AgentType, s *session) bool {
 
 // reviewedAutoLocked is whether AUTO runs with the daemon's reviewer answering permission requests.
 func (m *Manager) reviewedAutoLocked(agent devboxv1.AgentType, s *session) bool {
-	return !m.nativeAutoLocked(agent, s) && (m.decisionReview || m.probe) && agent != devboxv1.AgentType_AGENT_TYPE_PI
+	return !m.nativeAutoLocked(agent, s) && (m.decisionReview || m.probe) &&
+		agent != devboxv1.AgentType_AGENT_TYPE_PI && agent != devboxv1.AgentType_AGENT_TYPE_AGY
 }
 
 // levelModeLocked is the session mode a thread runs in at a level: the native mode, or at reviewed AUTO the
@@ -171,7 +176,7 @@ func (m *Manager) reviewingLocked(t *thread) bool {
 
 // supportedLevelsLocked lists the levels an agent can run at, within the runner's cap. Without a native mode the
 // daemon implements MANUAL (forward every request), AUTO (its reviewer answers, given decision review) and FULL
-// (approve every request); Pi never asks, so it only runs at FULL.
+// (approve every request). Pi never asks and agy can write under /tmp without asking.
 func (m *Manager) supportedLevelsLocked(agent devboxv1.AgentType, s *session) []devboxv1.Autonomy {
 	limit := m.autonomyMaxLocked()
 	var out []devboxv1.Autonomy
@@ -180,7 +185,7 @@ func (m *Manager) supportedLevelsLocked(agent devboxv1.AgentType, s *session) []
 			break
 		}
 		switch {
-		case agent == devboxv1.AgentType_AGENT_TYPE_PI:
+		case agent == devboxv1.AgentType_AGENT_TYPE_PI || agent == devboxv1.AgentType_AGENT_TYPE_AGY:
 			if l == devboxv1.Autonomy_AUTONOMY_FULL {
 				out = append(out, l)
 			}
@@ -220,6 +225,9 @@ func clampAutonomy(want devboxv1.Autonomy, supported []devboxv1.Autonomy) devbox
 
 // checkAutonomyLocked fails thread creation for agents that can't run within the runner's cap.
 func (m *Manager) checkAutonomyLocked(agent devboxv1.AgentType) error {
+	if agent == devboxv1.AgentType_AGENT_TYPE_AGY && (m.autonomyDefaultLocked() != devboxv1.Autonomy_AUTONOMY_FULL || m.autonomyMaxLocked() != devboxv1.Autonomy_AUTONOMY_FULL) {
+		return derr.InvalidAgentOrModel("Antigravity CLI can write temporary files without approval and requires full autonomy as the runner default and maximum")
+	}
 	if len(m.supportedLevelsLocked(agent, nil)) == 0 {
 		return derr.InvalidAgentOrModel(fmt.Sprintf("%s never asks for permission, so it needs autonomy max: full on the runner", harness.AgentName(agent)))
 	}
@@ -303,7 +311,7 @@ func (m *Manager) syncAutonomyLocked(s *session) {
 // modeViewLocked hides a native agent's mode option: autonomy is the one permission control and the daemon drives
 // the mode from it, so a separate mode picker would only fight it (Claude's acceptEdits and plan included).
 func (m *Manager) modeViewLocked(agent devboxv1.AgentType, s *session) acp.Object {
-	if modeOption(s) == nil || nativeModes[agent] == nil {
+	if modeOption(s) == nil || (nativeModes[agent] == nil && agent != devboxv1.AgentType_AGENT_TYPE_AGY) {
 		return nil
 	}
 	return acp.Object{}
@@ -359,6 +367,9 @@ func containsLevel(levels []devboxv1.Autonomy, l devboxv1.Autonomy) bool {
 // modeAllowedLocked rejects session modes above the runner's autonomy cap, and the auto mode where AUTO isn't
 // available.
 func (m *Manager) modeAllowedLocked(agent devboxv1.AgentType, s *session, mode string) error {
+	if agent == devboxv1.AgentType_AGENT_TYPE_AGY {
+		return derr.InvalidAgentOrModel("Antigravity CLI permissions are controlled by devbox autonomy")
+	}
 	if nativeModes[agent] == nil {
 		return nil
 	}

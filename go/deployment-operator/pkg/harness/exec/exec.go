@@ -21,6 +21,39 @@ import (
 	"github.com/pluralsh/console/go/polly/algorithms"
 )
 
+// ProcessWaiter tracks the current process of an ordered executor, excluding
+// approval and post-run hooks. CommandContext prevents starts after cancellation.
+type ProcessWaiter struct {
+	mu    sync.Mutex
+	done  chan struct{}
+	grace time.Duration
+}
+
+func (w *ProcessWaiter) run(cmd *exec.Cmd) error {
+	if w != nil {
+		w.mu.Lock()
+		w.done, w.grace = make(chan struct{}), cmd.WaitDelay
+		defer close(w.done)
+		w.mu.Unlock()
+	}
+	return cmd.Run()
+}
+
+// Wait allows time for the interrupt grace period and for reaping the child.
+func (w *ProcessWaiter) Wait() {
+	w.mu.Lock()
+	done, grace := w.done, w.grace
+	w.mu.Unlock()
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+	case <-time.After(grace + 2*time.Second):
+		klog.Warning("timed out waiting for cancelled command to exit")
+	}
+}
+
 func (in *executable) Run(ctx context.Context) error {
 	cmd, err := in.prepare(ctx, false)
 	if err != nil {
@@ -29,7 +62,7 @@ func (in *executable) Run(ctx context.Context) error {
 	defer in.close(in.outputSinks)
 
 	klog.V(log.LogLevelExtended).InfoS("executing", "command", in.Command())
-	if err = cmd.Run(); err != nil {
+	if err = in.waiter.run(cmd); err != nil {
 		if err := context.Cause(ctx); err != nil {
 			return err
 		}

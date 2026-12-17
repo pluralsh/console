@@ -43,6 +43,28 @@ func (c *client) GetAgentRun(ctx context.Context, id string) (*console.AgentRunF
 	return response.AgentRun, err
 }
 
+func (c *client) DevboxAgentRunTurn(ctx context.Context, id, key, prompt string) (*console.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn, error) {
+	resp, err := c.consoleClient.ReconcileDevboxAgentRunTurn(ctx, id, key, prompt)
+	if err != nil {
+		return nil, err
+	}
+	if resp == nil || resp.DevboxAgentRunTurn == nil {
+		return nil, fmt.Errorf("no devbox turn returned for run %s", id)
+	}
+	return resp.DevboxAgentRunTurn, nil
+}
+
+func (c *client) GetDevboxAgentRunSCM(ctx context.Context, id string) (*console.ScmCredentialFragment, error) {
+	resp, err := c.consoleClient.GetDevboxAgentRunScm(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if resp == nil || resp.AgentRun == nil || resp.AgentRun.ScmCreds == nil || resp.AgentRun.ScmCreds.Token == "" {
+		return nil, fmt.Errorf("no SCM credentials for devbox run %s", id)
+	}
+	return resp.AgentRun.ScmCreds, nil
+}
+
 func (c *client) GetAgentRunStatus(ctx context.Context, id string) (*console.AgentRunStatusFragment, error) {
 	if id == "" {
 		return nil, fmt.Errorf("no id specified")

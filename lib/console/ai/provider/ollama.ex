@@ -41,6 +41,8 @@ defmodule Console.AI.Ollama do
 
   def tools?(), do: false
 
+  def tool_search?(_, _), do: false
+
   defp model(%__MODULE__{url: url, model: default}, model) do
     ReqLLM.model!(%{
       provider: :ollama,

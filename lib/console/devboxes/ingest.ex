@@ -15,12 +15,14 @@ defmodule Console.Devboxes.Ingest do
   alias Console.PubSub
   alias Console.Devboxes
   alias Console.Prom.Tokens
-  alias Console.Devboxes.{Acp, AgentCredentials, Credentials, DeltaPublisher}
+  alias Console.Devboxes.{Acp, AgentCredentials, Credentials, DeltaPublisher, Live}
   alias Console.Deployments.Pr.Dispatcher
   alias Console.Deployments.{Clusters, Workbenches}
   alias Console.Schema.{
+    AgentRun,
     Cluster,
     Devbox,
+    DevboxAgentRunTurn,
     DevboxInstance,
     DevboxInstanceSession,
     DevboxInstanceInteraction,
@@ -163,7 +165,7 @@ defmodule Console.Devboxes.Ingest do
 
   @doc """
   Resets an instance's index after its box was reverted to an earlier snapshot, which kills its agents and restarts
-  its revisions from what its home last persisted: threads go idle with nothing queued, pending interactions expire,
+  its revisions from what its home last persisted: running turns fail, threads go idle, pending interactions expire,
   the aggregate clears, and every revision drops to zero so the box's next index applies whatever it reports.
   Returns the updated instance and the threads and interactions whose state changed.
   """
@@ -183,6 +185,10 @@ defmodule Console.Devboxes.Ingest do
       |> Repo.all()
 
     with {:ok, sessions} <- upsert_rows(stuck, &unstick/1) do
+      if inst.managed_run_id do
+        DevboxAgentRunTurn.fail_running(inst.managed_run_id, "the devbox reverted to a snapshot during the turn")
+      end
+
       Repo.update_all(DevboxInstanceSession.for_instance(id), set: [revision: 0])
       DevboxInstanceInteraction.for_instance(id)
       |> DevboxInstanceInteraction.from_daemon()
@@ -218,7 +224,7 @@ defmodule Console.Devboxes.Ingest do
   defp unstuck_status(%DevboxInstanceSession{status: status}), do: status
 
   defp publish_reset({%DevboxInstance{} = inst, %{sessions: sessions} = rows}) do
-    Enum.each(sessions, &handle_notify(PubSub.DevboxThreadUpdated, &1))
+    Enum.each(sessions, &Live.notify(PubSub.DevboxThreadUpdated, &1))
     publish_index(inst.id, Map.merge(aggregate_changes(inst), rows))
   end
   defp publish_reset(_), do: :ok
@@ -320,11 +326,12 @@ defmodule Console.Devboxes.Ingest do
     snapshot
     |> DevboxSnapshot.changeset(drop_nils(%{
       status: status,
-      tag_ref: blank(Acp.get(ref, :tag_ref) || Acp.get(ref, :ref)),
+      tag_ref: blank(Acp.get(ref, :tag) || Acp.get(ref, :tag_ref) || Acp.get(ref, :ref)),
       fidelity: enum(Acp.get(ref, :fidelity), "snapshot_fidelity_"),
       size_bytes: attrs[:size_bytes],
       error: attrs[:error] && Acp.get(attrs[:error], :message)
     }))
+    |> Ecto.Changeset.put_change(:repository_scope, blank(Acp.get(ref, :repository_scope)))
     |> Repo.update()
   end
 
@@ -345,6 +352,10 @@ defmodule Console.Devboxes.Ingest do
     |> add_operation(:owned, fn _ -> owned(id, cluster) end)
     |> add_operation(:sessions, fn _ -> upsert_rows(attrs[:sessions] || [], &upsert_session(id, &1)) end)
     |> add_operation(:interactions, fn _ -> upsert_rows(attrs[:interactions] || [], &upsert_interaction(id, &1)) end)
+    |> add_operation(:turns, fn _ ->
+      Enum.each(attrs[:prompt_results] || [], &settle_turn(id, &1))
+      {:ok, :settled}
+    end)
     |> add_operation(:budget, fn %{sessions: sessions} -> charge_budget(id, sessions) end)
     |> add_operation(:aggregate, fn _ -> apply_aggregate(id, attrs[:aggregate]) end)
     |> execute()
@@ -357,7 +368,7 @@ defmodule Console.Devboxes.Ingest do
           {session, prior} -> Tokens.record_delta(session.usage, prior, %{source: "devbox", agent: session.agent})
         end)
         sessions = Enum.map(sessions, &elem(&1, 0))
-        Enum.each(sessions, &handle_notify(PubSub.DevboxThreadUpdated, &1))
+        Enum.each(sessions, &Live.notify(PubSub.DevboxThreadUpdated, &1))
         track_agent_auth(inst, attrs[:aggregate][:connections])
         if sessions != [] or interactions != [] or inst,
           do: publish_index(id, Map.merge(aggregate_changes(inst), %{sessions: sessions, interactions: interactions}))
@@ -365,6 +376,21 @@ defmodule Console.Devboxes.Ingest do
       err -> err
     end
   end
+
+  # Ordinary devbox prompts have no matching AgentRun turn. The update also checks the
+  # instance and thread binding so a gateway can only settle work for its own instance.
+  defp settle_turn(instance_id, %{thread_id: thread, prompt_id: prompt} = result) do
+    with {:ok, thread} <- Ecto.UUID.cast(thread),
+         {:ok, prompt} <- Ecto.UUID.cast(prompt) do
+      {state, error} = case result[:stop_reason] do
+        "end_turn" -> {:successful, nil}
+        "cancelled" -> {:cancelled, nil}
+        reason -> {:failed, result[:error] || reason || "devbox turn ended without a stop reason"}
+      end
+      DevboxAgentRunTurn.settle(instance_id, thread, prompt, state, error)
+    end
+  end
+  defp settle_turn(_, _), do: :ok
 
   defp upsert_rows(rows, fun) do
     Enum.reduce_while(rows, {:ok, []}, fn row, {:ok, acc} ->
@@ -476,10 +502,11 @@ defmodule Console.Devboxes.Ingest do
   end
   defp clear_foreground(session, _), do: session
 
-  # the daemon reports absolute paths under the home directory, threads store ~-relative ones
-  defp relative_cwd(nil), do: nil
-  defp relative_cwd("~" <> _ = cwd), do: cwd
-  defp relative_cwd(cwd) do
+  @doc "Converts a daemon workspace path to the home or checkout name stored on a thread."
+  @spec relative_cwd(binary | nil) :: binary | nil
+  def relative_cwd(nil), do: nil
+  def relative_cwd("~" <> _ = cwd), do: cwd
+  def relative_cwd(cwd) do
     case Regex.run(~r{^/home/[^/]+(/[^/]+)?$}, cwd) do
       [_] -> "~"
       [_, repo] -> "~#{repo}"
@@ -696,7 +723,7 @@ defmodule Console.Devboxes.Ingest do
 
   defp charge_budget(instance_id, sessions) do
     usage = Enum.reduce(sessions, %{total_cost: 0.0, total_tokens: 0}, fn
-      {%DevboxInstanceSession{billing: "subscription"}, _}, acc -> acc
+      {%DevboxInstanceSession{billing: mode}, _}, acc when mode in ["subscription", "api_key"] -> acc
       {%DevboxInstanceSession{usage: %{} = usage}, prior}, acc ->
         %{
           total_cost: acc.total_cost + max((usage.total_cost || 0) - prior.total_cost, 0),
@@ -719,7 +746,7 @@ defmodule Console.Devboxes.Ingest do
   """
   @spec publish_index(binary, map) :: :ok
   def publish_index(instance_id, changes) when is_binary(instance_id) do
-    handle_notify(PubSub.DevboxInstanceIndexUpdated, struct(DevboxInstance.IndexDelta, Map.put(changes, :instance_id, instance_id)))
+    Live.notify(PubSub.DevboxInstanceIndexUpdated, struct(DevboxInstance.IndexDelta, Map.put(changes, :instance_id, instance_id)))
     :ok
   end
 
@@ -800,7 +827,7 @@ defmodule Console.Devboxes.Ingest do
   defp ok_or(:error, err), do: {:error, err}
   defp ok_or(ok, _), do: ok
 
-  @credential_kinds Map.new(~w(scm ai_proxy console oidc claude_oauth codex)a, & {to_string(&1), &1})
+  @credential_kinds Map.new(~w(scm ai_proxy console oidc claude_oauth codex gemini_api_key)a, & {to_string(&1), &1})
 
   defp selector(%{kind: kind} = sel) do
     name = kind |> to_string() |> String.downcase() |> String.replace_prefix("credential_kind_", "")
@@ -814,7 +841,8 @@ defmodule Console.Devboxes.Ingest do
   @spec update_agent_credential(map, Cluster.t) :: {:ok, %{applied: boolean, current: map}} | error
   def update_agent_credential(%{instance_id: id} = attrs, %Cluster{} = cluster) do
     with {:ok, _} <- owned(id, cluster),
-         {:ok, inst} <- Devboxes.ensure_live(Devboxes.get_instance!(id)) do
+         {:ok, inst} <- Devboxes.ensure_live(Devboxes.get_instance!(id)),
+         {:ok, _} <- Devboxes.AgentRuns.gateway_binding(inst) do
       AgentCredentials.update(inst, %{
         credential_id: attrs[:credential_id],
         expected_version: attrs[:expected_version],
@@ -854,18 +882,22 @@ defmodule Console.Devboxes.Ingest do
   """
   @spec list_devbox_pull_requests(binary, binary | nil, Cluster.t) :: {:ok, [PullRequest.t]} | error
   def list_devbox_pull_requests(instance_id, url, %Cluster{} = cluster) do
-    with {:ok, _} <- owned(instance_id, cluster) do
-      inst = Devboxes.get_instance!(instance_id)
-      case blank(url) do
-        nil ->
+    with {:ok, _} <- owned(instance_id, cluster),
+         inst = Devboxes.get_instance!(instance_id),
+         {:ok, run} <- Devboxes.AgentRuns.gateway_binding(inst) do
+      case {run, blank(url)} do
+        {%AgentRun{id: id}, nil} ->
+          PullRequest.for_agent_run(id) |> PullRequest.ordered(asc: :inserted_at) |> Repo.all()
+        {%AgentRun{followup_pr_url: url, status: status}, url} when is_binary(url) and status in [:running, :babysitting, :pending_approval] ->
+          # The designated PR can live entirely in the SCM. Answer the gateway's exact-URL read check.
+          [%PullRequest{url: url}]
+        {%AgentRun{id: id}, url} ->
+          List.wrap(Repo.get_by(PullRequest, url: url, agent_run_id: id))
+        {nil, nil} ->
           PullRequest.for_devbox_instance(inst.id)
           |> PullRequest.ordered(asc: :inserted_at)
           |> Repo.all()
-        url ->
-          case Repo.get_by(PullRequest, url: url, devbox_id: inst.devbox_id) do
-            %PullRequest{} = pr -> [pr]
-            nil -> []
-          end
+        {nil, url} -> List.wrap(Repo.get_by(PullRequest, url: url, devbox_id: inst.devbox_id))
       end
       |> ok()
     end
@@ -879,6 +911,8 @@ defmodule Console.Devboxes.Ingest do
   def create_devbox_pr(%DevboxInstance{} = inst, thread, %{repository: repo, title: title, head_branch: head, base_branch: base} = pr, extra) do
     inst = Repo.preload(inst, [:devbox])
     with true <- Devbox.allowed_repository?(inst.devbox, repo) || {:error, "repository #{repo} is not allowed on this devbox"},
+         {:ok, run} <- Devboxes.PullRequests.managed_run(inst, thread, nil, extra[:source]),
+         {:ok, run} <- Devboxes.PullRequests.validate_target(run, pr),
          %ScmConnection{} = conn <- Credentials.scm_connection(inst.devbox, repo),
          {:ok, conn} <- backfill_token(conn),
          conn = %{conn | commit_shas: commit_shas(pr[:commit_shas])},
@@ -886,50 +920,20 @@ defmodule Console.Devboxes.Ingest do
                                          draft: !!pr[:draft], labels: pr[:labels] || []) do
       attrs =
         pr_info
-        |> Map.merge(attribution(inst, thread))
+        |> Map.merge(attribution(inst, thread, run))
         |> Map.merge(drop_nils(%{labels: blank_list(pr[:labels]), difficulty: difficulty(pr[:difficulty])}))
         |> Map.merge(%{
           source: extra[:source],
           metadata: drop_nils(Map.merge(extra[:metadata] || %{}, %{related_urls: pr[:related_urls]}))
         })
 
-      %PullRequest{fresh: true}
-      |> PullRequest.changeset(attrs)
-      |> Repo.insert()
-      |> adopt_pr(attrs)
+      record_devbox_pr(attrs, true)
+      |> when_ok(& &1.pull_request)
     else
       nil -> {:error, "no scm connection found for this repository"}
       err -> err
     end
   end
-
-  # the scm webhook for a just opened pr (eg one whose body links a flow) or the egress observer can record it before
-  # the dispatcher call returns, so a url conflict claims that record for the devbox instead of failing
-  defp adopt_pr({:ok, %PullRequest{}} = res, _), do: notify_pr(res)
-  defp adopt_pr({:error, %Ecto.Changeset{errors: errors}} = err, %{url: url} = attrs) do
-    with {_, opts} <- Keyword.get(errors, :url),
-         :unique <- opts[:constraint],
-         %PullRequest{} = existing <- Repo.get_by(PullRequest, url: url) do
-      existing
-      |> PullRequest.changeset(Map.put(attrs, :metadata, Map.merge(existing.metadata || %{}, stringify_keys(attrs[:metadata]))))
-      |> Repo.update()
-      |> notify_adopted()
-    else
-      _ -> err
-    end
-  end
-  defp adopt_pr(err, _), do: err
-
-  # the webhook already announced the pr as created, so only an update goes out, fresh so the devbox review comment
-  # linking back to the instance and thread still gets posted
-  defp notify_adopted({:ok, %PullRequest{} = pr} = res) do
-    handle_notify(PubSub.PullRequestUpdated, %{pr | fresh: true})
-    publish_pr_delta(res)
-  end
-  defp notify_adopted(err), do: err
-
-  defp stringify_keys(%{} = map), do: Map.new(map, fn {k, v} -> {to_string(k), v} end)
-  defp stringify_keys(_), do: %{}
 
   defp commit_shas(shas) when is_list(shas),
     do: Map.new(Enum.filter(shas, & &1[:branch] && &1[:sha]), & {&1.branch, &1.sha})
@@ -956,17 +960,28 @@ defmodule Console.Devboxes.Ingest do
     end
   end
 
-  defp parent_thread(%DevboxInstanceSession{kind: :subagent, parent_id: pid}) when is_binary(pid),
-    do: {:ok, Repo.get(DevboxInstanceSession, pid)}
-  defp parent_thread(thread), do: {:ok, thread}
+  defp parent_thread(thread, seen \\ MapSet.new())
+  defp parent_thread(%DevboxInstanceSession{id: id, instance_id: iid, kind: :subagent, parent_id: pid}, seen) when is_binary(pid) do
+    with false <- MapSet.member?(seen, id),
+         %DevboxInstanceSession{instance_id: ^iid} = parent <- Repo.get(DevboxInstanceSession, pid),
+      do: parent_thread(parent, MapSet.put(seen, id)),
+      else: (_ -> {:error, "invalid parent thread"})
+  end
+  defp parent_thread(thread, _), do: {:ok, thread}
 
-  defp attribution(%DevboxInstance{} = inst, thread) do
+  defp attribution(%DevboxInstance{} = inst, thread, nil) do
     %{
       devbox_id: inst.devbox_id,
       devbox_instance_id: inst.id,
       devbox_instance_session_id: thread && thread.id,
       workbench_id: inst.workbench_id
     }
+  end
+  defp attribution(inst, thread, run) do
+    run = Repo.preload(run, :workbench_job)
+    attribution(inst, thread, nil)
+    |> Map.merge(%{agent_run_id: run.id, devbox_instance_session_id: run.devbox_instance_session_id,
+                   workbench_job_id: run.workbench_job && run.workbench_job.id, flow_id: run.flow_id, session_id: run.session_id})
   end
 
   @doc """
@@ -975,14 +990,14 @@ defmodule Console.Devboxes.Ingest do
   """
   @spec report_observed_pull_request(map, Cluster.t) :: {:ok, %{pull_request: PullRequest.t, created: boolean}} | error
   def report_observed_pull_request(%{instance_id: id, url: url} = attrs, %Cluster{} = cluster) do
-    with {:ok, _} <- owned(id, cluster) do
+    with {:ok, _} <- owned(id, cluster),
+         inst = Devboxes.get_instance!(id),
+         {:ok, run} <- Devboxes.AgentRuns.gateway_binding(inst) do
       case Repo.get_by(PullRequest, url: url) do
-        %PullRequest{} = pr -> {:ok, %{pull_request: pr, created: false}}
+        %PullRequest{devbox_instance_id: ^id} = pr -> {:ok, %{pull_request: pr, created: false}}
+        %PullRequest{} -> {:error, "pull request already belongs to another source"}
         nil ->
-          inst = Devboxes.get_instance!(id)
-          %PullRequest{}
-          |> PullRequest.changeset(
-            attribution(inst, nil)
+          attribution(inst, nil, observed_run(run, url, attrs))
             |> Map.merge(drop_nils(%{
               url: url,
               title: observed_title(attrs),
@@ -996,33 +1011,67 @@ defmodule Console.Devboxes.Ingest do
                 actor_id: blank(attrs[:actor_id])
               })
             }))
-          )
-          |> Repo.insert()
-          |> notify_pr()
-          |> when_ok(& %{pull_request: &1, created: true})
+          |> record_devbox_pr(false)
       end
     end
+  end
+
+  defp observed_run(nil, _, _), do: nil
+  defp observed_run(run, url, attrs) do
+    repo = Console.Deployments.Pr.Git.repository_key(run.repository)
+    if String.starts_with?(Console.Deployments.Pr.Git.repository_key(url), repo <> "/") &&
+        Devboxes.PullRequests.push_branch(run) == attrs[:head_branch], do: run
+  end
+
+  # The webhook or egress observer can win the URL race. Lock the row so two
+  # instances cannot both claim an unattributed webhook record.
+  defp record_devbox_pr(%{url: url, devbox_instance_id: iid} = attrs, fresh) do
+    id = Ecto.UUID.generate()
+    run_id = attrs[:agent_run_id]
+    cs = PullRequest.changeset(%PullRequest{id: id, fresh: fresh}, attrs)
+    Repo.transact(fn ->
+      with {:ok, _} <- Repo.insert(cs, on_conflict: :nothing, conflict_target: :url) do
+        case Repo.get_by!(PullRequest.with_lock(), url: url) do
+          %PullRequest{id: ^id} = pr -> {:ok, {:created, %{pr | fresh: fresh}}}
+          %PullRequest{source: nil, devbox_id: nil, devbox_instance_id: nil, agent_run_id: nil} = pr when fresh ->
+            adopt_pr(pr, attrs)
+          %PullRequest{devbox_instance_id: ^iid, source: :egress, agent_run_id: owner} = pr when fresh and owner in [nil, run_id] ->
+            adopt_pr(pr, attrs)
+          %PullRequest{devbox_instance_id: ^iid, agent_run_id: ^run_id} = pr -> {:ok, {:existing, pr}}
+          _ -> {:error, "pull request already belongs to another source"}
+        end
+      end
+    end)
+    |> when_ok(&recorded_pr/1)
+  end
+
+  defp adopt_pr(pr, attrs) do
+    metadata = Map.new(attrs.metadata, fn {key, value} -> {to_string(key), value} end)
+    attrs = Map.put(drop_nils(attrs), :metadata, Map.merge(pr.metadata || %{}, metadata))
+    pr
+    |> PullRequest.changeset(attrs)
+    |> Repo.update()
+    |> when_ok(&{:adopted, &1})
   end
 
   defp observed_title(%{number: n, repository: repo}) when is_integer(n) and n > 0, do: "#{repo || "pull request"} ##{n}"
   defp observed_title(%{url: url}), do: url
 
-  defp notify_pr({:ok, %PullRequest{} = pr} = res) do
-    handle_notify(PubSub.PullRequestCreated, pr)
-    publish_pr_delta(res)
-  end
-  defp notify_pr(pass), do: pass
-
-  defp publish_pr_delta({:ok, %PullRequest{} = pr}) do
+  defp recorded_pr({:existing, pr}), do: %{pull_request: pr, created: false}
+  defp recorded_pr({action, pr}) do
+    # An adopted PR was already announced. Mark the update fresh for the review link.
+    case action do
+      :created -> handle_notify(PubSub.PullRequestCreated, pr)
+      :adopted -> handle_notify(PubSub.PullRequestUpdated, %{pr | fresh: true})
+    end
     publish_delta(%{
       instance_id: pr.devbox_instance_id,
       thread_id: pr.devbox_instance_session_id,
       op: :pull_request,
       payload: %{"id" => pr.id, "url" => pr.url, "title" => pr.title, "source" => to_string(pr.source)}
     }, nil, self())
-    {:ok, pr}
+    %{pull_request: pr, created: action == :created}
   end
-  defp publish_pr_delta(pass), do: pass
 
   @doc """
   Checks an instance belongs to a cluster (cached, an instance's box never changes).

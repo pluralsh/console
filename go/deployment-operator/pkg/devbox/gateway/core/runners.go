@@ -56,9 +56,11 @@ type Runner struct {
 }
 
 type RunnerRevision struct {
-	Template    string
-	GoldenTag   string
-	HomeStorage v1alpha1.DevboxHomeStorage
+	Template      string
+	GoldenTag     string
+	HomeStorage   v1alpha1.DevboxHomeStorage
+	Image         string
+	AgyAdapterPin *string
 }
 
 // ErrRunnerNotReady means the runner has no ready revision to start instances from.
@@ -241,7 +243,10 @@ func RunnerFromCRD(obj *v1alpha1.DevboxRunner) *Runner {
 	}
 	for _, rev := range st.Revisions {
 		home := deref(rev.HomeStorage)
-		r.Revisions[rev.Revision] = RunnerRevision{Template: rev.Name, GoldenTag: deref(rev.GoldenTag), HomeStorage: home}
+		r.Revisions[rev.Revision] = RunnerRevision{
+			Template: rev.Name, GoldenTag: deref(rev.GoldenTag), HomeStorage: home,
+			Image: rev.Image, AgyAdapterPin: rev.AgyAdapterPin,
+		}
 		if rev.Revision == r.Revision {
 			r.GoldenTag = deref(rev.GoldenTag)
 			r.HomeStorage = home

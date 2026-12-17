@@ -67,6 +67,16 @@ jobs:
           # generate Docker tags based on the following events/attributes
           tags: |
             type=semver,pattern={{version}}
+      - name: Login to Docker
+        uses: docker/login-action@v4
+        with:
+          username: mjgpluralsh
+          password: ${{ secrets.DOCKER_ACCESS_TOKEN }}
+      # - name: download jwt verification key
+      #   run: |
+      #     echo $JWT_PUBLIC_KEY > config/pubkey.pem
+      #   env:
+      #     JWT_PUBLIC_KEY: ${{ secrets.JWT_PUBLIC_KEY }}
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
       - uses: google-github-actions/auth@v3
@@ -101,16 +111,6 @@ jobs:
           registry: dhi.io
           username: mjgpluralsh
           password: ${{ secrets.DOCKER_ACCESS_TOKEN }}
-      - name: Login to Docker
-        uses: docker/login-action@v4
-        with:
-          username: mjgpluralsh
-          password: ${{ secrets.DOCKER_ACCESS_TOKEN }}
-      # - name: download jwt verification key
-      #   run: |
-      #     echo $JWT_PUBLIC_KEY > config/pubkey.pem
-      #   env:
-      #     JWT_PUBLIC_KEY: ${{ secrets.JWT_PUBLIC_KEY }}
       - name: Build and push
         id: build
         uses: docker/build-push-action@v7
@@ -154,10 +154,19 @@ jobs:
       packages: write
     uses: ./.github/workflows/pseudofs-vendor.yaml
     secrets: inherit
+  vendor-redis:
+    name: Vendor redis images
+    needs: test
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    uses: ./.github/workflows/redis-vendor.yaml
+    secrets: inherit
   release:
     name: Create GitHub release
     runs-on: ubuntu-latest
-    needs: [publish, vendor-pseudofs]
+    needs: [publish, vendor-pseudofs, vendor-redis]
     permissions:
       contents: write
       discussions: write

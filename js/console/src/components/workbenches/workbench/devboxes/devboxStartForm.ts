@@ -2,6 +2,7 @@ import {
   AiProvider,
   DevboxAgentFragment,
   DevboxAgentType,
+  DevboxAutonomy,
   DevboxBillingMode,
   DevboxInstanceAttributes,
   DevboxProbeStatus,
@@ -14,7 +15,7 @@ import {
   isAutonomyOption,
 } from './devboxAutonomy'
 
-export type DevboxBilling = 'proxy' | 'subscription'
+export type DevboxBilling = 'proxy' | 'subscription' | 'api_key'
 
 export type DevboxStartBox = {
   id: string
@@ -53,16 +54,34 @@ export const normalizeRepoUrl = (url: string) =>
     .replace(/\.git$/, '')
     .replace(/\/+$/, '')
 
-export const agentsOf = (box: Nullable<DevboxStartBox>) =>
-  (box?.agents ?? []).filter(isNonNullable)
+export const agentsOf = (
+  box: Nullable<DevboxStartBox>,
+  agyBilling?: DevboxBilling
+) =>
+  (box?.agents ?? [])
+    .filter(isNonNullable)
+    .filter(
+      (agent) =>
+        agent.type !== DevboxAgentType.Agy ||
+        (agent.probeStatus === DevboxProbeStatus.Ok &&
+          box?.autonomy?.default === DevboxAutonomy.Full &&
+          box.autonomy.max === DevboxAutonomy.Full &&
+          (agyBilling
+            ? modelsOf(agent, agyBilling).length > 0
+            : !!agent.models?.some(isNonNullable) ||
+              !!agent.subscriptionModels?.some(isNonNullable)))
+    )
 
 export const findAgent = (
   box: Nullable<DevboxStartBox>,
   type: Nullable<DevboxAgentType>
 ) => agentsOf(box).find((a) => a.type === type)
 
-export const defaultAgentOf = (box: Nullable<DevboxStartBox>) => {
-  const agents = agentsOf(box)
+export const defaultAgentOf = (
+  box: Nullable<DevboxStartBox>,
+  agyBilling?: DevboxBilling
+) => {
+  const agents = agentsOf(box, agyBilling)
   return agents.find((a) => a.default) ?? agents[0]
 }
 
@@ -77,9 +96,9 @@ export function modelsOf(
   billing: DevboxBilling = 'proxy'
 ) {
   const models = (
-    (billing === 'subscription' ? agent?.subscriptionModels : agent?.models) ??
-    []
+    (billing !== 'proxy' ? agent?.subscriptionModels : agent?.models) ?? []
   ).filter(isNonNullable)
+  if (agent?.type === DevboxAgentType.Agy && !models.length) return []
   const entries = models.length
     ? models.map(({ id, name, description }) => ({ id, name, description }))
     : (modelConfigOption(agent)?.options ?? [])
@@ -158,9 +177,7 @@ export function defaultModelOf(
 ) {
   const models = modelsOf(agent, billing)
   const preferred = [
-    billing === 'subscription'
-      ? agent?.subscriptionDefaultModel
-      : agent?.defaultModel,
+    billing !== 'proxy' ? agent?.subscriptionDefaultModel : agent?.defaultModel,
     modelConfigOption(agent)?.currentValue,
   ]
   for (const id of preferred)
@@ -188,7 +205,7 @@ export function defaultStartValues(
   workbenchRepositories: Nullable<Nullable<string>[]>,
   billing: DevboxStartValues['billing'] = {}
 ): DevboxStartValues {
-  const agent = defaultAgentOf(box)
+  const agent = defaultAgentOf(box, billingFor(billing, DevboxAgentType.Agy))
   return {
     devboxId: box?.id ?? null,
     name: '',
@@ -244,7 +261,14 @@ export function validateStartValues(
     errors.devboxId = `${box.name} isn't ready yet`
 
   const agent = findAgent(box, values.agent)
-  if (!values.agent) errors.agent = 'Pick an agent'
+  if (
+    !values.agent &&
+    findAgent(box, DevboxAgentType.Agy) &&
+    !agentsOf(box, billingFor(values.billing, DevboxAgentType.Agy)).length
+  )
+    errors.model =
+      'No Antigravity models are available for this billing source.'
+  else if (!values.agent) errors.agent = 'Pick an agent'
   else if (!agent) errors.agent = `${box.name} doesn't offer this agent`
   else if (agent.probeStatus === DevboxProbeStatus.Missing)
     errors.agent = "This agent isn't installed in the box's image"
@@ -255,6 +279,9 @@ export function validateStartValues(
   }
 
   const models = modelsOf(agent, billingFor(values.billing, values.agent))
+  if (agent?.type === DevboxAgentType.Agy && !models.length)
+    errors.model =
+      'Choose an available Antigravity billing source or ask the runner owner to enable models.'
   if (agent && models.length) {
     if (!values.model) errors.model = 'Pick a model'
     else if (!models.some((m) => m.id === values.model))
@@ -295,11 +322,13 @@ export const instanceBilling = (
     >
   },
   agent: Nullable<DevboxAgentType>
-): DevboxBilling =>
-  (instance.agentBilling ?? []).find((b) => b?.agent === agent)?.billing ===
-  DevboxBillingMode.Subscription
-    ? 'subscription'
-    : 'proxy'
+): DevboxBilling => {
+  const mode = (instance.agentBilling ?? []).find(
+    (b) => b?.agent === agent
+  )?.billing
+  if (mode === DevboxBillingMode.ApiKey) return 'api_key'
+  return mode === DevboxBillingMode.Subscription ? 'subscription' : 'proxy'
+}
 
 // whether a running instance's agent bills to the AI proxy, where its own reviewer can't run, so auto needs the
 // box's decision model to review instead
@@ -317,8 +346,7 @@ export function isProxyBilled(
 ): boolean {
   return (
     !instance.devbox?.decisionReview &&
-    (instance.agentBilling ?? []).find((b) => b?.agent === agent)?.billing !==
-      DevboxBillingMode.Subscription
+    instanceBilling(instance, agent) === 'proxy'
   )
 }
 
@@ -354,9 +382,11 @@ export function toInstanceAttributes(
   ).map(([agent, billing]) => ({
     agent,
     billing:
-      billing === 'subscription'
-        ? DevboxBillingMode.Subscription
-        : DevboxBillingMode.Proxy,
+      billing === 'api_key'
+        ? DevboxBillingMode.ApiKey
+        : billing === 'subscription'
+          ? DevboxBillingMode.Subscription
+          : DevboxBillingMode.Proxy,
   }))
   return {
     ...(values.devboxId ? { devboxId: values.devboxId } : {}),
@@ -376,6 +406,7 @@ export const AGENT_LABELS: Record<DevboxAgentType, string> = {
   [DevboxAgentType.Opencode]: 'OpenCode',
   [DevboxAgentType.Gemini]: 'Gemini CLI',
   [DevboxAgentType.Pi]: 'Pi',
+  [DevboxAgentType.Agy]: 'Antigravity CLI',
 }
 
 export const agentLabel = (type: Nullable<DevboxAgentType>) =>

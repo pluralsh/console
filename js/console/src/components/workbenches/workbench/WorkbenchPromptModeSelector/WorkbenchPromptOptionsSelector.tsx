@@ -8,9 +8,11 @@ import {
   ContainerRuntimeIcon,
   DiscoverIcon,
   Flex,
+  FolderIcon,
   KubernetesIcon,
   PaperclipIcon,
   ListIcon,
+  PencilIcon,
   PrOpenIcon,
   SmallNodeIcon,
   Switch,
@@ -22,6 +24,7 @@ import {
 import { ChatOptionPill } from 'components/ai/chatbot/input/ChatInput'
 import { Body2BoldP, Body2P, CaptionP } from 'components/utils/typography/Text'
 import type {
+  WorkbenchJobFilesystemModes,
   WorkbenchJobKubernetesModes,
   WorkbenchJobModes,
   WorkbenchJobModesAttributes,
@@ -42,6 +45,7 @@ import {
 import { WorkbenchBudgetSpendCapWarning } from './WorkbenchBudgetSpendCapWarning'
 import {
   WorkbenchCodingSupervisionFields,
+  WorkbenchFilesystemFields,
   WorkbenchKubernetesMutationFields,
 } from './WorkbenchModeOptionFields'
 import {
@@ -50,13 +54,21 @@ import {
 } from './WorkbenchPromptModeSelector'
 import {
   CODING_AGENT_LABEL,
+  defaultFilesystemModes,
   disableKubernetesModes,
+  effectiveFilesystemModes,
+  FILE_ACTIONS_LABEL,
+  fileActionsCustomized,
+  fileActionsPillLabel,
+  fileActionsSummary,
+  fileUpdatesAllowed,
   KUBERNETES_ACTIONS_LABEL,
   READ_MODE_LABEL,
   TOKEN_LIMIT_HINT,
   TOKEN_LIMIT_LABEL,
   updateBudgetModes,
   updateCodingModes,
+  updateFilesystemModes,
   VERIFICATION_LOOP_HINT,
   VERIFICATION_LOOP_LABEL,
   WRITE_MODE_HINT,
@@ -65,7 +77,7 @@ import {
 
 const PANEL_WIDTH = 373
 const PANEL_MAX_HEIGHT = 600
-type SidePanel = 'coding' | 'kubernetes'
+type SidePanel = 'coding' | 'kubernetes' | 'filesystem'
 
 export function WorkbenchPromptOptionsSelector({
   workbenchId,
@@ -247,6 +259,17 @@ export function WorkbenchPromptOptionsSelector({
                   />
                 </Flex>
               )}
+              <PromptOptionRow
+                label={FILE_ACTIONS_LABEL}
+                hint={fileActionsSummary(
+                  effectiveFilesystemModes(
+                    value?.filesystem,
+                    workbenchModes?.filesystem
+                  )
+                )}
+                icon={<FolderIcon size={12} />}
+                onOpen={() => openSidePanel('filesystem')}
+              />
 
               <Divider />
               <PromptOptionSwitch
@@ -308,17 +331,25 @@ export function WorkbenchPromptOptionsSelector({
               onBack={() => setSidePanel(null)}
               hidden={!sidePanel}
             >
-              {displayedSidePanel === 'coding' ? (
+              {displayedSidePanel === 'coding' && (
                 <CodingSidePanel
                   value={value}
                   onChange={onChange}
                 />
-              ) : (
+              )}
+              {displayedSidePanel === 'kubernetes' && (
                 <KubernetesSidePanel
                   value={value}
                   onChange={onChange}
                   onEmpty={() => setSidePanel(null)}
                   kubernetesModes={workbenchModes?.kubernetes}
+                />
+              )}
+              {displayedSidePanel === 'filesystem' && (
+                <FilesystemSidePanel
+                  value={value}
+                  onChange={onChange}
+                  filesystemModes={workbenchModes?.filesystem}
                 />
               )}
             </SidePanelContainer>
@@ -332,13 +363,24 @@ export function WorkbenchPromptOptionsSelector({
 export function WorkbenchPromptOptionPills({
   value,
   onChange,
+  workbenchModes,
 }: {
   value: WorkbenchJobModesAttributes | null
   onChange: (value: WorkbenchJobModesAttributes | null) => void
+  /** Caps the defaults a cleared option returns to */
+  workbenchModes?: WorkbenchJobModes | null
 }) {
   const budgetLabel = formatBudgetLimitLabel(value?.budget)
   const showRead = !!value?.plan
   const showCoding = !showRead && value?.coding != null
+  const effectiveFiles = effectiveFilesystemModes(
+    value?.filesystem,
+    workbenchModes?.filesystem
+  )
+  const showFiles = fileActionsCustomized(
+    value?.filesystem,
+    workbenchModes?.filesystem
+  )
   const showKubernetes =
     !showRead &&
     (!!value?.kubernetes?.update ||
@@ -410,6 +452,25 @@ export function WorkbenchPromptOptionPills({
             onChange({
               ...value,
               kubernetes: disableKubernetesModes(value?.kubernetes),
+            })
+          }
+        />
+      )}
+      {showFiles && (
+        <SelectedOptionPill
+          label={fileActionsPillLabel(effectiveFiles)}
+          icon={<FolderIcon size={12} />}
+          optionIcons={
+            <>
+              {effectiveFiles.update && <PencilIcon size={12} />}
+              {effectiveFiles.delete && <TrashCanIcon size={12} />}
+            </>
+          }
+          onClear={() =>
+            onChange({
+              ...value,
+              // back to the workbench's defaults
+              filesystem: defaultFilesystemModes(workbenchModes?.filesystem),
             })
           }
         />
@@ -637,6 +698,36 @@ function KubernetesSidePanel({
         }}
       />
     </>
+  )
+}
+
+/**
+ * Updates are capped by the workbench, so the checkbox is disabled when it
+ * withholds them. Deletes never are: the workbench only sets their default.
+ */
+function FilesystemSidePanel({
+  value,
+  onChange,
+  filesystemModes,
+}: {
+  value: WorkbenchJobModesAttributes | null
+  onChange: (value: WorkbenchJobModesAttributes | null) => void
+  filesystemModes?: WorkbenchJobFilesystemModes | null
+}) {
+  const effective = effectiveFilesystemModes(value?.filesystem, filesystemModes)
+
+  return (
+    <WorkbenchFilesystemFields
+      allowUpdates={!!effective.update}
+      allowDeletes={!!effective.delete}
+      updatesDisabled={!fileUpdatesAllowed(filesystemModes)}
+      onAllowUpdatesChange={(update) =>
+        onChange(updateFilesystemModes(value, { update }, filesystemModes))
+      }
+      onAllowDeletesChange={(del) =>
+        onChange(updateFilesystemModes(value, { delete: del }, filesystemModes))
+      }
+    />
   )
 }
 

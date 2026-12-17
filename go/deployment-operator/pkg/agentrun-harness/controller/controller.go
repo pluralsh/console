@@ -32,6 +32,9 @@ import (
 //   - It was running for too long and timed out
 //   - Remote cancellation signal was received and stopped the execution
 func (in *agentRunController) Start(ctx context.Context) (retErr error) {
+	if in.isDevbox() {
+		return in.startDevbox(ctx)
+	}
 	in.Lock()
 
 	ready := false
@@ -87,7 +90,10 @@ func (in *agentRunController) Start(ctx context.Context) (retErr error) {
 		retErr = err
 	// If execution finished successfully, return without error.
 	case <-in.done:
-		retErr = nil
+		select {
+		case retErr = <-in.errChan:
+		default:
+		}
 	}
 
 	klog.V(log.LogLevelExtended).InfoS("all subroutines finished")
@@ -184,7 +190,9 @@ func (in *agentRunController) init() (Controller, error) {
 
 	// Convert console fragment to harness type
 	in.agentRun = (&agentrunv1.AgentRun{}).FromAgentRunFragment(agentRunFragment)
-	in.usage = usage.New(in.agentRun.Usage)
+	if !in.isDevbox() {
+		in.usage = usage.New(in.agentRun.Usage)
+	}
 
 	klog.V(log.LogLevelInfo).InfoS("found agent run",
 		"id", in.agentRun.ID,
@@ -218,18 +226,21 @@ func (in *agentRunController) babysitLoop(ctx context.Context, callback func(ctx
 		return
 	case <-in.runDone:
 		klog.Info("initial agent run completed, evaluating post-run work")
-		in.ensureAnalysisPersistedAfterInitialRun(ctx)
+		if !in.ensureAnalysisPersistedAfterInitialRun(ctx) {
+			return
+		}
 		if in.agentRun.Mode == gqlclient.AgentRunModeAnalyze ||
 			in.agentRun.Mode == gqlclient.AgentRunModeReview {
 			klog.V(log.LogLevelInfo).InfoS("read-only mode complete, skipping babysit loop", "mode", in.agentRun.Mode)
 			return
 		}
-		in.runPostRunPollLoop(ctx)
-		if !in.agentRun.Babysit {
+		if !in.runPostRunPollLoop(ctx) || !in.agentRun.Babysit {
 			return
 		}
-		if err := in.tool.ConfigureBabysitRun(); err != nil {
-			return
+		if in.tool != nil {
+			if err := in.tool.ConfigureBabysitRun(); err != nil {
+				return
+			}
 		}
 	}
 
@@ -247,7 +258,12 @@ func (in *agentRunController) babysitLoop(ctx context.Context, callback func(ctx
 			return
 		}
 
-		if in.dispatchQueuedUserPrompt(ctx, agentRun, false) {
+		dispatched, err := in.dispatchQueuedUserPrompt(ctx, agentRun, false)
+		if err != nil {
+			in.errChan <- err
+			return
+		}
+		if dispatched {
 			if in.waitForPoll(ctx) {
 				return
 			}
@@ -423,7 +439,7 @@ func (in *agentRunController) buildBabysitContext(ctx context.Context, prURLs []
 		return nil
 	}
 
-	if in.lastPRSHA == "" {
+	if in.lastPRSHA == "" && !in.isDevbox() {
 		for _, e := range enriched {
 			in.recordSeenPRComments(e.URL, e.Details.Comments)
 		}

@@ -58,6 +58,7 @@ const (
 	AgentType_AGENT_TYPE_OPENCODE    AgentType = 3
 	AgentType_AGENT_TYPE_GEMINI      AgentType = 4
 	AgentType_AGENT_TYPE_PI          AgentType = 5
+	AgentType_AGENT_TYPE_AGY         AgentType = 6
 )
 
 // Enum value maps for AgentType.
@@ -69,6 +70,7 @@ var (
 		3: "AGENT_TYPE_OPENCODE",
 		4: "AGENT_TYPE_GEMINI",
 		5: "AGENT_TYPE_PI",
+		6: "AGENT_TYPE_AGY",
 	}
 	AgentType_value = map[string]int32{
 		"AGENT_TYPE_UNSPECIFIED": 0,
@@ -77,6 +79,7 @@ var (
 		"AGENT_TYPE_OPENCODE":    3,
 		"AGENT_TYPE_GEMINI":      4,
 		"AGENT_TYPE_PI":          5,
+		"AGENT_TYPE_AGY":         6,
 	}
 )
 
@@ -186,8 +189,10 @@ const (
 	BillingMode_BILLING_MODE_UNSPECIFIED BillingMode = 0
 	// Through the console AI proxy, with the instance's proxy token injected at egress.
 	BillingMode_BILLING_MODE_PROXY BillingMode = 1
-	// On the instance owner's linked Claude or ChatGPT plan.
+	// On the instance owner's personal account.
 	BillingMode_BILLING_MODE_SUBSCRIPTION BillingMode = 2
+	// Direct Gemini API usage on the owner's key, injected by egress.
+	BillingMode_BILLING_MODE_API_KEY BillingMode = 3
 )
 
 // Enum value maps for BillingMode.
@@ -196,11 +201,13 @@ var (
 		0: "BILLING_MODE_UNSPECIFIED",
 		1: "BILLING_MODE_PROXY",
 		2: "BILLING_MODE_SUBSCRIPTION",
+		3: "BILLING_MODE_API_KEY",
 	}
 	BillingMode_value = map[string]int32{
 		"BILLING_MODE_UNSPECIFIED":  0,
 		"BILLING_MODE_PROXY":        1,
 		"BILLING_MODE_SUBSCRIPTION": 2,
+		"BILLING_MODE_API_KEY":      3,
 	}
 )
 
@@ -820,7 +827,9 @@ type RepositorySpec struct {
 	// Branch to check out. Empty means the remote's default branch.
 	Branch string `protobuf:"bytes,3,opt,name=branch,proto3" json:"branch,omitempty"`
 	// Human description from console's repository metadata, used to seed `Project.md`.
-	Description   string `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	Description string `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	// Managed runs clone, fetch and push through this actor-authenticated gateway URL.
+	ManagedGitUrl string `protobuf:"bytes,5,opt,name=managed_git_url,json=managedGitUrl,proto3" json:"managed_git_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -879,6 +888,13 @@ func (x *RepositorySpec) GetBranch() string {
 func (x *RepositorySpec) GetDescription() string {
 	if x != nil {
 		return x.Description
+	}
+	return ""
+}
+
+func (x *RepositorySpec) GetManagedGitUrl() string {
+	if x != nil {
+		return x.ManagedGitUrl
 	}
 	return ""
 }
@@ -1338,15 +1354,15 @@ type AgentLaunch struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Agent   AgentType              `protobuf:"varint,1,opt,name=agent,proto3,enum=devbox.v1.AgentType" json:"agent,omitempty"`
 	Billing BillingMode            `protobuf:"varint,2,opt,name=billing,proto3,enum=devbox.v1.BillingMode" json:"billing,omitempty"`
-	// AgentCredential ID when billing is SUBSCRIPTION. The secret is fetched with GetInstanceCredentials.
+	// Linked AgentCredential ID. Empty for proxy and native Google sign-in.
 	CredentialId string `protobuf:"bytes,3,opt,name=credential_id,json=credentialId,proto3" json:"credential_id,omitempty"`
-	// `claude_oauth_token`, `codex_chatgpt_auth` or `codex_access_token`.
+	// Linked credential kind or `agy_oauth` for native Google sign-in.
 	CredentialKind string `protobuf:"bytes,4,opt,name=credential_kind,json=credentialKind,proto3" json:"credential_kind,omitempty"`
 	// Negotiate ACP v2 when the adapter serves it (DevboxRunner.spec.agents[].acpV2).
 	AcpV2 bool `protobuf:"varint,5,opt,name=acp_v2,json=acpV2,proto3" json:"acp_v2,omitempty"`
 	// Owner opted in to let collaborators prompt threads on this subscription-backed agent.
 	AllowCollaborators bool `protobuf:"varint,6,opt,name=allow_collaborators,json=allowCollaborators,proto3" json:"allow_collaborators,omitempty"`
-	// Models the console AI proxy serves this agent, set when billing is PROXY. Unset leaves the harness defaults.
+	// Allowed proxy models, or native ACP IDs for personal Antigravity billing.
 	ProxyModels   *ProxyModels `protobuf:"bytes,7,opt,name=proxy_models,json=proxyModels,proto3" json:"proxy_models,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1572,12 +1588,13 @@ const file_devbox_v1_common_proto_rawDesc = "" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x16\n" +
-	"\x06policy\x18\x04 \x01(\tR\x06policy\"z\n" +
+	"\x06policy\x18\x04 \x01(\tR\x06policy\"\xa2\x01\n" +
 	"\x0eRepositorySpec\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x1c\n" +
 	"\tdirectory\x18\x02 \x01(\tR\tdirectory\x12\x16\n" +
 	"\x06branch\x18\x03 \x01(\tR\x06branch\x12 \n" +
-	"\vdescription\x18\x04 \x01(\tR\vdescription\"\x9d\x02\n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\x12&\n" +
+	"\x0fmanaged_git_url\x18\x05 \x01(\tR\rmanagedGitUrl\"\x9d\x02\n" +
 	"\bCheckout\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -1640,14 +1657,15 @@ const file_devbox_v1_common_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"H\n" +
 	"\x13ConfigOptionSetting\x12\x1b\n" +
 	"\tconfig_id\x18\x01 \x01(\tR\bconfigId\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value*\x97\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value*\xab\x01\n" +
 	"\tAgentType\x12\x1a\n" +
 	"\x16AGENT_TYPE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11AGENT_TYPE_CLAUDE\x10\x01\x12\x14\n" +
 	"\x10AGENT_TYPE_CODEX\x10\x02\x12\x17\n" +
 	"\x13AGENT_TYPE_OPENCODE\x10\x03\x12\x15\n" +
 	"\x11AGENT_TYPE_GEMINI\x10\x04\x12\x11\n" +
-	"\rAGENT_TYPE_PI\x10\x05*\xa8\x02\n" +
+	"\rAGENT_TYPE_PI\x10\x05\x12\x12\n" +
+	"\x0eAGENT_TYPE_AGY\x10\x06*\xa8\x02\n" +
 	"\x0eInstanceStatus\x12\x1f\n" +
 	"\x1bINSTANCE_STATUS_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17INSTANCE_STATUS_PENDING\x10\x01\x12 \n" +
@@ -1657,11 +1675,12 @@ const file_devbox_v1_common_proto_rawDesc = "" +
 	"\x1cINSTANCE_STATUS_SNAPSHOTTING\x10\x05\x12\x1d\n" +
 	"\x19INSTANCE_STATUS_COMPLETED\x10\x06\x12\x1a\n" +
 	"\x16INSTANCE_STATUS_FAILED\x10\a\x12\x1d\n" +
-	"\x19INSTANCE_STATUS_CANCELLED\x10\b*b\n" +
+	"\x19INSTANCE_STATUS_CANCELLED\x10\b*|\n" +
 	"\vBillingMode\x12\x1c\n" +
 	"\x18BILLING_MODE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12BILLING_MODE_PROXY\x10\x01\x12\x1d\n" +
-	"\x19BILLING_MODE_SUBSCRIPTION\x10\x02*_\n" +
+	"\x19BILLING_MODE_SUBSCRIPTION\x10\x02\x12\x18\n" +
+	"\x14BILLING_MODE_API_KEY\x10\x03*_\n" +
 	"\bAutonomy\x12\x18\n" +
 	"\x14AUTONOMY_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fAUTONOMY_MANUAL\x10\x01\x12\x11\n" +

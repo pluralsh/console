@@ -55,6 +55,14 @@
                 }
               }
             },
+            "filesystem": {
+              "type": "object",
+              "description": "what agents may do to the workbench filesystem: updates default to true, deletes to false",
+              "properties": {
+                "update": { "type": "boolean" },
+                "delete": { "type": "boolean" }
+              }
+            },
             "coding": {
               "type": "object",
               "properties": {

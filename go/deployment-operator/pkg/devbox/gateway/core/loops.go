@@ -14,7 +14,7 @@ import (
 )
 
 // Capabilities are reported on registration.
-var Capabilities = []string{"acp-v2", "claude-oauth", "egress-pr-observation", "snapshots"}
+var Capabilities = []string{"acp-v2", "claude-oauth", "egress-pr-observation", "snapshots", "managed-agent-runs"}
 
 var registered atomic.Bool
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds and tests the devbox images.
 #
-#   ./test.sh [step...]     steps: versions lint minimal gateway fat fat-check example all
+#   ./test.sh [step...]     steps: versions lint minimal gateway fat fat-check example agy all
 #                           (default: versions lint minimal gateway fat-check)
 #
 # Environment:
@@ -111,7 +111,7 @@ structure_test() {
 
 # The daemon is PID 1, serves :80 and exits promptly on SIGTERM.
 runtime_test() {
-  local image="$1" name="devbox-runtime-test-$$"
+  local image="$1" name="devbox-runtime-test-$$" require_ready="${2:-0}"
   log "Runtime test ${image}"
   docker run -d --name "${name}" "${image}" >/dev/null
   # shellcheck disable=SC2064
@@ -125,7 +125,7 @@ runtime_test() {
     sleep 1
   done
   if [ -z "${ready}" ]; then
-    if [ "${DAEMON_SOURCE}" = "stub" ]; then echo "/readyz never answered"; docker logs "${name}"; return 1; fi
+    if [ "${DAEMON_SOURCE}" = "stub" ] || [ "${require_ready}" = "1" ]; then echo "/readyz never answered"; docker logs "${name}"; return 1; fi
     echo "warning: /readyz did not answer within 15s (the real daemon may need instance config)"
   fi
   local start end
@@ -229,9 +229,37 @@ step_example() {
   structure_test "${example_image}" common.yaml
 }
 
+# Opt-in network test. Only the golden boot may download the vendor archive.
+step_agy() {
+  local name="devbox-golden-test-$$" ready=""
+  ensure_minimal
+  runtime_test "${minimal_image}" 1
+  log "Testing Antigravity golden boot on ${minimal_image}"
+  docker run -d --name "${name}" \
+    -e 'DEVBOX_RUNNER_CONFIG={"agents":[{"type":"agy","default":true}],"bootstrapScript":"command -v agy-devbox-login && agy --version > cli-version"}' \
+    "${minimal_image}" >/dev/null
+  # shellcheck disable=SC2064
+  trap "docker rm -f ${name} >/dev/null 2>&1 || true; cleanup" EXIT
+  for _ in $(seq 1 240); do
+    if docker exec "${name}" curl -fsS http://127.0.0.1:80/readyz >/dev/null 2>&1; then ready=1; break; fi
+    sleep 1
+  done
+  if [ -z "${ready}" ]; then docker logs "${name}"; return 1; fi
+  docker network disconnect bridge "${name}"
+  docker exec "${name}" /bin/sh -ec '
+    test "$(id -u):$(id -g)" = 1000:1000
+    test "$(command -v agy)" = "$HOME/.local/bin/agy"
+    test "$(cat "$HOME/cli-version")" = "$(agy --version)"
+    test -x "$HOME/.local/bin/agy-devbox-login"
+  '
+  docker exec "${name}" devbox-daemon probe --agents agy --default-agent agy
+  docker rm -f "${name}" >/dev/null
+  trap cleanup EXIT
+}
+
 steps=("$@")
 [ "${#steps[@]}" -eq 0 ] && steps=(versions lint minimal gateway fat-check)
-[ "${steps[*]}" = "all" ] && steps=(versions lint minimal gateway fat example)
+[ "${steps[*]}" = "all" ] && steps=(versions lint minimal gateway fat example agy)
 
 echo "daemon source: ${DAEMON_SOURCE}, gateway source: ${GATEWAY_SOURCE}"
 for s in "${steps[@]}"; do

@@ -30,7 +30,8 @@ defmodule Console.AI.Tools.Workbench.Filesystem.Write do
   def description(_), do: "Create or replace a text file on the workbench filesystem. Paths are under /workbench. Requires write access to the workbench."
 
   def implement(%__MODULE__{workbench: %Workbench{id: id}, user: %User{} = user, path: path, content: content}) do
-    with {:ok, path} <- Files.tenant_path(path),
+    with :ok <- Files.agent_file_action(id, :updates),
+         {:ok, path} <- Files.tenant_path(path),
          :ok <- Files.cap_write(content),
          {:ok, file} <- WorkbenchFiles.write_file(%{path: path, content: content}, id, user),
       do: {:ok, Files.render_file(file)}

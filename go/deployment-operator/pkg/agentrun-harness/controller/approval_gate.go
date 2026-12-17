@@ -72,23 +72,21 @@ func nextPrompt(prompts []*gqlclient.AgentPromptFragment, after int64) *gqlclien
 //
 // This only runs when approval is required. Babysit mode handles further user
 // prompts alongside PR polling in runBabysitPR.
-func (in *agentRunController) runPostRunPollLoop(ctx context.Context) {
+func (in *agentRunController) runPostRunPollLoop(ctx context.Context) bool {
 	if !in.requiresApprovalFollowUp() {
-		return
+		return true
 	}
 
-	if err := in.enterPendingApproval(ctx); err != nil {
-		in.errChan <- err
-		return
+	if !in.isDevbox() || (in.agentRun.ApprovedAt == nil && in.agentRun.Status != gqlclient.AgentRunStatusPendingApproval) {
+		if err := in.enterPendingApproval(ctx); err != nil {
+			in.errChan <- err
+			return false
+		}
 	}
 
 	klog.V(log.LogLevelInfo).InfoS("waiting for agent run approval or follow-up prompts", "id", in.agentRunID)
 
-	for {
-		if in.waitForPoll(ctx) {
-			return
-		}
-
+	for first := true; first || !in.waitForPoll(ctx); first = false {
 		run, err := in.runStatus(ctx)
 		if err != nil {
 			klog.ErrorS(err, "could not poll agent run state", "id", in.agentRunID)
@@ -96,19 +94,28 @@ func (in *agentRunController) runPostRunPollLoop(ctx context.Context) {
 		}
 		if run.Status == gqlclient.AgentRunStatusCancelled && !environment.IsDev() {
 			in.errChan <- internalerrors.ErrRemoteCancel
-			return
+			return false
 		}
 
 		// User prompts take priority — agent keeps working while approval is pending.
-		if in.dispatchQueuedUserPrompt(ctx, run, true) {
+		dispatched, err := in.dispatchQueuedUserPrompt(ctx, run, true)
+		if err != nil {
+			in.errChan <- err
+			return false
+		}
+		if dispatched {
 			continue
 		}
 
 		if run.ApprovedAt != nil {
-			in.dispatchApprovalGrantedPrompt(ctx, run)
-			return
+			if err := in.dispatchApprovalGrantedPrompt(ctx, run); err != nil {
+				in.errChan <- err
+				return false
+			}
+			return true
 		}
 	}
+	return false
 }
 
 // waitForPoll waits for the next prompt poll tick or a Console kick. Returns true when the

@@ -936,6 +936,69 @@ defmodule Console.Deployments.WorkbenchesTest do
       assert job.modes.kubernetes.drain == false
     end
 
+    test "file actions default to updates on and deletes off" do
+      user = insert(:user)
+      workbench = insert(:workbench, read_bindings: [%{user_id: user.id}])
+
+      {:ok, job} = Workbenches.create_workbench_job(%{prompt: "test prompt"}, workbench, user)
+      assert WorkbenchJob.file_updates?(job)
+      refute WorkbenchJob.file_deletes?(job)
+
+      # a job may turn deletes on for itself, even when its workbench leaves them at the default
+      {:ok, job} =
+        Workbenches.create_workbench_job(
+          %{prompt: "test prompt", modes: %{filesystem: %{update: true, delete: true}}},
+          workbench,
+          user
+        )
+      assert job.modes.filesystem.update == true
+      assert job.modes.filesystem.delete == true
+    end
+
+    test "jobs can only allow the file updates their workbench allows, but choose deletes for themselves" do
+      user = insert(:user)
+
+      read_only =
+        insert(:workbench,
+          read_bindings: [%{user_id: user.id}],
+          modes: %WorkbenchJob.Modes{filesystem: %WorkbenchJob.Modes.Filesystem{update: false, delete: false}}
+        )
+
+      {:ok, job} =
+        Workbenches.create_workbench_job(
+          %{prompt: "test prompt", modes: %{filesystem: %{update: true, delete: true}}},
+          read_only,
+          user
+        )
+      refute WorkbenchJob.file_updates?(job)
+      assert WorkbenchJob.file_deletes?(job)
+
+      # and the workbench's deletes setting is only the default its jobs start from
+      {:ok, job} = Workbenches.create_workbench_job(%{prompt: "test prompt"}, read_only, user)
+      refute WorkbenchJob.file_updates?(job)
+      refute WorkbenchJob.file_deletes?(job)
+
+      permissive =
+        insert(:workbench,
+          read_bindings: [%{user_id: user.id}],
+          modes: %WorkbenchJob.Modes{filesystem: %WorkbenchJob.Modes.Filesystem{update: true, delete: true}}
+        )
+
+      # the workbench's defaults carry over, and a job may still opt out of either
+      {:ok, job} = Workbenches.create_workbench_job(%{prompt: "test prompt"}, permissive, user)
+      assert WorkbenchJob.file_updates?(job)
+      assert WorkbenchJob.file_deletes?(job)
+
+      {:ok, job} =
+        Workbenches.create_workbench_job(
+          %{prompt: "test prompt", modes: %{filesystem: %{update: false, delete: false}}},
+          permissive,
+          user
+        )
+      refute WorkbenchJob.file_updates?(job)
+      refute WorkbenchJob.file_deletes?(job)
+    end
+
     test "users without read access cannot create a job" do
       user = insert(:user)
       workbench = insert(:workbench)
@@ -1261,6 +1324,40 @@ defmodule Console.Deployments.WorkbenchesTest do
 
       assert_receive {:event, %PubSub.WorkbenchJobUpdated{item: %{id: id, status: :pending}}}
       assert id == job.id
+    end
+
+    test "a follow-up applies file restrictions added to the workbench since the job started" do
+      user = insert(:user)
+      workbench = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      # saved before file action modes existed, so it says nothing about files
+      job = insert(:workbench_job, user: user, workbench: workbench, modes: %WorkbenchJob.Modes{plan: false})
+
+      workbench
+      |> Ecto.Changeset.change()
+      |> Ecto.Changeset.put_embed(:modes, %{filesystem: %{update: false}})
+      |> Console.Repo.update!()
+
+      {:ok, _} = Workbenches.create_message(%{prompt: "follow-up"}, job.id, user)
+
+      job = Console.Repo.get!(WorkbenchJob, job.id)
+      assert job.modes.filesystem.update == false
+      assert job.modes.filesystem.delete == false
+    end
+
+    test "a follow-up on a job saved without file action modes gets the workbench's default deletes" do
+      user = insert(:user)
+      workbench = insert(:workbench, read_bindings: [%{user_id: user.id}], modes: %{filesystem: %{delete: true}})
+      job = insert(:workbench_job, user: user, workbench: workbench, modes: %WorkbenchJob.Modes{plan: false})
+
+      {:ok, _} = Workbenches.create_message(%{prompt: "follow-up"}, job.id, user)
+      assert Console.Repo.get!(WorkbenchJob, job.id).modes.filesystem.delete == true
+
+      # once saved, the job's own choice sticks, whatever the workbench's default
+      {:ok, _} = Workbenches.create_message(%{prompt: "again", modes: %{filesystem: %{delete: false}}}, job.id, user)
+      assert Console.Repo.get!(WorkbenchJob, job.id).modes.filesystem.delete == false
+      Console.Repo.update!(Ecto.Changeset.change(Console.Repo.get!(WorkbenchJob, job.id), status: :successful))
+      {:ok, _} = Workbenches.create_message(%{prompt: "and again"}, job.id, user)
+      assert Console.Repo.get!(WorkbenchJob, job.id).modes.filesystem.delete == false
     end
 
     test "job owner can create a message when passing the job struct" do

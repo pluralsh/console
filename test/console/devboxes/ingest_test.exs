@@ -338,12 +338,13 @@ defmodule Console.Devboxes.IngestTest do
       {:ok, ready} = Ingest.report_snapshot(%{
         snapshot_id: snapshot.id,
         state: :SNAPSHOT_STATE_SUCCEEDED,
-        snapshot: %{tag_ref: "registry/x@sha256:1", fidelity: :SNAPSHOT_FIDELITY_MEMORY},
+        snapshot: %{tag: "registry/x@sha256:1", repository_scope: "https://git.example/group/app", fidelity: :SNAPSHOT_FIDELITY_MEMORY},
         size_bytes: 1024
       }, snapshot.devbox.cluster)
 
       assert ready.status == :ready
       assert ready.tag_ref == "registry/x@sha256:1"
+      assert ready.repository_scope == "https://git.example/group/app"
       assert ready.fidelity == :memory
       assert ready.size_bytes == 1024
     end
@@ -644,20 +645,23 @@ defmodule Console.Devboxes.IngestTest do
       refute refetch(thread).title == "nope"
     end
 
-    test "it charges usage deltas to the workbench budget, skipping subscription billing" do
+    test "it charges only proxy usage deltas to the workbench budget" do
       wb = insert(:workbench, budget: %Workbench.Budget{enabled: true, maximum: 1_000, min_free: 1, unit: :token, last: 1_000, last_updated: DateTime.utc_now()})
       inst = insert(:devbox_instance, workbench: wb)
       thread = insert(:devbox_instance_session, instance: inst)
       sub = insert(:devbox_instance_session, instance: inst)
+      direct = insert(:devbox_instance_session, instance: inst, agent: :agy)
 
       {:ok, _} = Ingest.upsert_instance_index(%{
         instance_id: inst.id,
         sessions: [
           %{thread_id: thread.id, revision: 1, usage: %{total_tokens: 100, cost: %{amount: 0.5}}},
-          %{thread_id: sub.id, revision: 1, usage: %{total_tokens: 500, billing: :BILLING_MODE_SUBSCRIPTION}}
+          %{thread_id: sub.id, revision: 1, usage: %{total_tokens: 500, billing: :BILLING_MODE_SUBSCRIPTION}},
+          %{thread_id: direct.id, revision: 1, usage: %{total_tokens: 200, billing: :BILLING_MODE_API_KEY}}
         ]
       }, inst.devbox.cluster)
 
+      assert refetch(direct).billing == "api_key"
       assert refetch(wb).budget.last == 900
 
       second = %{instance_id: inst.id, sessions: [%{thread_id: thread.id, revision: 2, usage: %{total_tokens: 150, cost: %{amount: 0.75}}}]}
@@ -845,6 +849,50 @@ defmodule Console.Devboxes.IngestTest do
       assert_receive {:event, %PubSub.PullRequestUpdated{item: %{url: ^url, fresh: true, devbox_instance_id: id}}}
       assert id == inst.id
       assert_receive {:event, %PubSub.DevboxInstanceDeltaCreated{item: %{op: :pull_request}}}
+    end
+
+    test "a managed run claims the webhook record without losing its flow or metadata" do
+      insert(:scm_connection, default: true)
+      user = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      inst = insert(:devbox_instance, user: user, workbench: wb)
+      thread = insert(:devbox_instance_session, instance: inst)
+      run = insert(:agent_run, user: user, runner_type: :devbox, devbox_instance_id: inst.id,
+        devbox_instance_session_id: thread.id)
+      flow = insert(:flow)
+      webhook = insert(:pull_request, flow: flow, url: "https://github.com/pluralsh/console/pull/42", metadata: %{"provider" => "github"})
+      attrs = %{title: "Change", repository: run.repository, base_branch: "main", head_branch: "devbox/run-#{run.id}"}
+      expect(Console.Deployments.Pr.Dispatcher, :pr, fn _, _, _, _, _, _, _ ->
+        {:ok, %{url: webhook.url, title: attrs.title}}
+      end)
+
+      assert {:ok, pr} = Ingest.devbox_pull_request(%{attributes: attrs, tool_call_id: "tc-3"}, inst.id, thread.id, inst.devbox.cluster)
+      assert pr.id == webhook.id
+      assert pr.flow_id == flow.id
+      assert pr.agent_run_id == run.id
+      assert pr.devbox_instance_session_id == thread.id
+      assert %{"provider" => "github", "tool_call_id" => "tc-3"} = pr.metadata
+    end
+
+    test "a matching URL cannot transfer a PR from another instance or run" do
+      insert(:scm_connection, default: true)
+      inst = insert(:devbox_instance)
+      other = insert(:devbox_instance)
+      run = insert(:agent_run)
+      attrs = %{repository: "https://github.com/pluralsh/console.git", title: "Change", base_branch: "main", head_branch: "feature"}
+
+      for existing <- [insert(:pull_request, devbox_instance_id: other.id, source: :egress),
+                       insert(:pull_request, agent_run_id: run.id)] do
+        expect(Console.Deployments.Pr.Dispatcher, :pr, fn _, _, _, _, _, _, _ ->
+          {:ok, %{url: existing.url, title: attrs.title}}
+        end)
+
+        assert {:error, "pull request already belongs to another source"} =
+          Ingest.devbox_pull_request(attrs, inst.id, nil, inst.devbox.cluster)
+        unchanged = refetch(existing)
+        assert unchanged.devbox_instance_id == existing.devbox_instance_id
+        assert unchanged.agent_run_id == existing.agent_run_id
+      end
     end
 
     test "it enforces the repository allowlist" do

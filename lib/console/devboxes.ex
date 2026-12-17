@@ -9,7 +9,7 @@ defmodule Console.Devboxes do
   require Logger
   alias Console.PubSub
   alias Console.Deployments.{Clusters, Git, Workbenches}
-  alias Console.Devboxes.{Billing, Control, Credentials, Error, Names, ProxyModels}
+  alias Console.Devboxes.{Billing, Control, Credentials, Error, Live, Names, ProxyModels}
   alias Console.WorkloadIdentity
   alias Console.Services.Users
   alias Console.WorkloadIdentity.Scopes.Devboxes, as: DevboxScope
@@ -45,6 +45,18 @@ defmodule Console.Devboxes do
 
   def get_instance!(id), do: Repo.get!(DevboxInstance, id)
   def get_instance(id), do: Repo.get(DevboxInstance, id)
+
+  # Sharing an AgentRun grants access to its results. Its instance and native
+  # thread are workbench resources and have an independent read policy.
+  def visible_run_binding(%{devbox_instance_id: nil} = run, _), do: run
+  def visible_run_binding(run, actor) do
+    with %{devbox_instance: %DevboxInstance{} = instance} = loaded <- Repo.preload(run, :devbox_instance),
+         {:ok, _} <- allow(instance, actor, :read) do
+      loaded
+    else
+      _ -> %{run | devbox_instance: nil, devbox_instance_id: nil, devbox_instance_session_id: nil}
+    end
+  end
 
   def get_snapshot!(id), do: Repo.get!(DevboxSnapshot, id)
 
@@ -178,19 +190,31 @@ defmodule Console.Devboxes do
   box's `maxInstances`.
   """
   @spec create_instance(map, binary, User.t) :: instance_resp
-  def create_instance(attrs, workbench_id, %User{id: user_id} = user) do
+  def create_instance(attrs, workbench_id, %User{} = user) do
+    with {:ok, %{instance: inst} = res} <- reserve_instance(attrs, workbench_id, user) do
+      notify({:ok, inst}, :create)
+      start_instance(inst, res)
+    end
+  end
+
+  @doc "Reserves the instance and its capacity without contacting the gateway. The caller must commit before starting it."
+  def reserve_instance(attrs, workbench_id, %User{id: user_id} = user) do
     start_transaction()
     |> add_operation(:workbench, fn _ ->
       Workbenches.get_workbench!(workbench_id)
       |> allow(user, :read)
     end)
-    |> add_operation(:snapshot, fn _ -> instance_snapshot(attrs[:snapshot_id], workbench_id) end)
+    |> add_operation(:snapshot, fn _ -> instance_snapshot(attrs[:snapshot_id], workbench_id, attrs[:devbox_id]) end)
     |> add_operation(:devbox, fn %{snapshot: snapshot} ->
       attached_devbox(workbench_id, attrs[:devbox_id] || (snapshot && snapshot.devbox_id))
     end)
     |> add_operation(:access, fn %{devbox: devbox} -> allow(devbox, user, :create) end)
     |> add_operation(:capacity, fn %{devbox: devbox} -> check_capacity(devbox) end)
     |> add_operation(:billing, fn %{devbox: devbox, workbench: wb} -> Billing.resolve(devbox, wb, user, attrs[:agent_billing]) end)
+    |> add_operation(:snapshot_billing, fn
+      %{snapshot: nil} -> {:ok, nil}
+      %{billing: billing} -> Billing.snapshot_allowed(%DevboxInstance{agent_billing: billing})
+    end)
     |> add_operation(:catalog, fn %{devbox: devbox, billing: billing} -> resolve_catalog(devbox, attrs, billing) end)
     |> add_operation(:repositories, fn %{devbox: devbox, workbench: wb} ->
       resolve_repositories(devbox, wb, attrs[:repositories])
@@ -218,12 +242,6 @@ defmodule Console.Devboxes do
       |> when_ok(:insert)
     end)
     |> execute()
-    |> case do
-      {:ok, %{instance: inst} = res} ->
-        notify({:ok, inst}, :create)
-        start_instance(inst, res)
-      err -> err
-    end
   end
 
   # The gateway reports on (and garbage-collects) an instance as soon as it hears of it, so it may only hear of
@@ -260,9 +278,11 @@ defmodule Console.Devboxes do
     |> Names.generate()
   end
 
-  defp instance_snapshot(nil, _), do: {:ok, nil}
-  defp instance_snapshot(id, workbench_id) do
-    case get_snapshot!(id) do
+  defp instance_snapshot(nil, _, _), do: {:ok, nil}
+  defp instance_snapshot(id, workbench_id, devbox_id) do
+    case Repo.get(DevboxSnapshot.with_lock(), id) do
+      %DevboxSnapshot{workbench_id: ^workbench_id, devbox_id: did} when not is_nil(devbox_id) and did != devbox_id ->
+        {:error, "snapshot does not belong to this devbox"}
       %DevboxSnapshot{workbench_id: ^workbench_id, status: :ready} = snapshot -> {:ok, snapshot}
       %DevboxSnapshot{workbench_id: ^workbench_id} -> {:error, "only ready snapshots can be restored"}
       _ -> {:error, "snapshot does not belong to this workbench"}
@@ -300,7 +320,7 @@ defmodule Console.Devboxes do
          billing = Billing.for_agent(%DevboxInstance{agent_billing: agent_billing}, agent.type).billing,
          {:ok, model} <- resolve_model(agent, attrs[:model], billing),
          {:ok, opts} <- resolve_config_options(agent.config_options, attrs[:config_options]),
-         {:ok, opts} <- check_autonomy(devbox, opts) do
+         {:ok, opts} <- check_agent_options(devbox, agent.type, opts, agent.config_options, billing) do
       {:ok, %{agent: agent.type, model: model, config_options: opts}}
     else
       nil -> {:error, "agent #{attrs[:agent] || "default"} is not offered by devbox #{devbox.name}"}
@@ -308,6 +328,25 @@ defmodule Console.Devboxes do
     end
   end
 
+  @doc "Checks that the runner can start or import a session with this agent."
+  @spec check_agent(Devbox.t, Devbox.Agent.t) :: :ok | error
+  def check_agent(devbox, agent, billing \\ :proxy)
+  def check_agent(devbox, %Devbox.Agent{type: :agy} = agent, billing) do
+    cond do
+      agent.probe_status != :ok -> {:error, "Antigravity CLI has not passed the runner probe"}
+      Devbox.autonomy(devbox) != %{default: :full, max: :full} -> {:error, "Antigravity CLI requires a runner with full autonomy by default"}
+      billing != :proxy && offered_models(agent, billing) == [] -> {:error, "list the allowed Gemini models on the Antigravity runner"}
+      offered_models(agent, billing) == [] -> {:error, "allow a Vertex Gemini proxy model for Antigravity CLI"}
+      true -> :ok
+    end
+  end
+  def check_agent(_, _, _), do: :ok
+
+  defp resolve_model(agent, %{model: model, provider: provider}, billing) do
+    qualified = ProxyModels.model_id(provider, model)
+    selected = if billing == :proxy and qualified in offered_models(agent, billing), do: qualified, else: model
+    resolve_model(agent, selected, billing)
+  end
   defp resolve_model(agent, nil, billing), do: {:ok, default_model(agent, billing)}
   defp resolve_model(%Devbox.Agent{model_switchable: false} = agent, model, billing) do
     case {default_model(agent, billing), offered_models(agent, billing)} do
@@ -327,20 +366,55 @@ defmodule Console.Devboxes do
   The models offered for a box's agent under a billing mode.  On the AI proxy these are the proxy's models (see
   `ProxyModels.narrow/3`); on a subscription, the probed catalog narrowed by the runner's allowlist.
   """
-  @spec offered_models(Devbox.Agent.t, :proxy | :subscription) :: [binary]
+  @spec offered_models(Devbox.Agent.t, :proxy | :subscription | :api_key) :: [binary]
   def offered_models(agent, billing \\ :proxy)
+  # Personal catalogs use native ACP IDs. A Vertex route can name a different
+  # model even after removing its prefix, so require an explicit native ID.
+  def offered_models(%Devbox.Agent{type: :agy} = agent, mode) when mode in [:subscription, :api_key] do
+    (agent.allowed_models || [])
+    |> Enum.filter(&Regex.match?(~r/\Agemini-[a-zA-Z0-9._-]+\z/, &1))
+    # ACP configOptions has a separate thought_level. Legacy modelId values
+    # combining the model and effort are rejected by session/set_config_option.
+    |> Enum.reject(&String.ends_with?(&1, ~w(-low -medium -high -xhigh)))
+    |> Enum.uniq()
+    |> Enum.sort_by(&(&1 != agent.default_model))
+  end
+  def offered_models(_, :api_key), do: []
   def offered_models(%Devbox.Agent{} = agent, :subscription), do: Devbox.Agent.offered_models(agent)
   def offered_models(%Devbox.Agent{} = agent, _),
     do: ProxyModels.narrow(agent, Devbox.Agent.offered_models(agent), ProxyModels.for_agent(agent.type))
 
   @doc "The model preselected for a box's agent, kept within `offered_models/2`"
-  @spec default_model(Devbox.Agent.t, :proxy | :subscription) :: binary | nil
+  @spec default_model(Devbox.Agent.t, :proxy | :subscription | :api_key) :: binary | nil
   def default_model(%Devbox.Agent{} = agent, billing \\ :proxy) do
     case {Devbox.Agent.default_model(agent), offered_models(agent, billing)} do
+      {_, []} when agent.type == :agy -> nil
       {m, []} -> m
       {m, offered} -> if m in offered, do: m, else: hd(offered)
     end
   end
+
+  @doc "Validates the selected options against the current runner policy, including options from an older session."
+  @spec check_agent_options(Devbox.t, atom, map, [map] | nil) :: {:ok, map} | error
+  def check_agent_options(devbox, agent, opts, catalog, billing \\ :proxy)
+  def check_agent_options(devbox, :agy, opts, catalog, billing) do
+    with %Devbox.Agent{} = agent <- Devbox.agent(devbox, :agy),
+         :ok <- check_agent(devbox, agent, billing) do
+      model_ids = for %{category: "model", config_id: id} <- catalog || [], do: id
+      selected = Map.take(opts, ["model" | model_ids])
+      models = offered_models(agent, billing)
+      cond do
+        Map.get(opts, "autonomy", "full") != "full" -> {:error, "Antigravity CLI requires full autonomy"}
+        Enum.any?(selected, fn {_, m} -> m not in models && "vertex/#{m}" not in models end) ->
+          {:error, "select an allowed Antigravity model"}
+        true -> {:ok, opts}
+      end
+    else
+      nil -> {:error, "Antigravity CLI is not offered by this devbox"}
+      err -> err
+    end
+  end
+  def check_agent_options(devbox, _, opts, _, _), do: check_autonomy(devbox, opts)
 
   @doc """
   Rejects an `autonomy` config option value above the box's cap. The probed catalog lists every level an agent
@@ -632,6 +706,7 @@ defmodule Console.Devboxes do
   @spec fail_unstarted_instances() :: [DevboxInstance.t]
   def fail_unstarted_instances() do
     DevboxInstance.pending_before(Timex.now() |> Timex.shift(minutes: -10))
+    |> DevboxInstance.without_active_run()
     |> Repo.all()
     |> Enum.map(&fail_start(&1, "never reached its cluster", [:pending]))
     |> Enum.flat_map(fn
@@ -654,6 +729,8 @@ defmodule Console.Devboxes do
   def create_snapshot(attrs, instance_id, %User{id: user_id} = user) do
     start_transaction()
     |> add_operation(:instance, fn _ -> ensure_status(get_instance!(instance_id), [:running, :suspended]) end)
+    |> add_operation(:access, fn %{instance: inst} -> allow(inst, user, :prompt) end)
+    |> add_operation(:snapshot_billing, fn %{instance: inst} -> Billing.snapshot_allowed(inst) end)
     |> add_operation(:snapshot, fn %{instance: inst} ->
       %DevboxSnapshot{
         workbench_id: inst.workbench_id,
@@ -700,11 +777,27 @@ defmodule Console.Devboxes do
     |> when_ok(&purge_snapshot/1)
   end
 
-  defp purge_snapshot(%DevboxSnapshot{status: :ready} = snapshot) do
-    with {:ok, snapshot} <- Control.delete_snapshot(snapshot) |> control_result(snapshot),
-      do: Repo.delete(snapshot) |> notify(:update)
+  defp purge_snapshot(%DevboxSnapshot{status: status, id: id}) when status in [:ready, :failed] do
+    start_transaction()
+    |> add_operation(:snapshot, fn _ ->
+      case Repo.get(DevboxSnapshot.with_lock(), id) do
+        %DevboxSnapshot{status: status} = snapshot when status in [:ready, :failed] -> {:ok, snapshot}
+        _ -> {:error, "only ready or failed snapshots can be deleted"}
+      end
+    end)
+    |> add_operation(:delete, fn %{snapshot: snapshot} ->
+      case Repo.exists?(DevboxInstance.restoring_snapshot(id)) do
+        true -> {:error, "an agent run is still restoring this snapshot"}
+        false -> DevboxSnapshot.changeset(snapshot) |> Repo.delete()
+      end
+    end)
+    |> add_operation(:remote, fn
+      %{snapshot: %DevboxSnapshot{status: :ready} = snapshot} -> Control.delete_snapshot(snapshot) |> control_result(snapshot)
+      %{snapshot: snapshot} -> {:ok, snapshot}
+    end)
+    |> execute(extract: :delete)
+    |> notify(:update)
   end
-  defp purge_snapshot(%DevboxSnapshot{status: :failed} = snapshot), do: Repo.delete(snapshot) |> notify(:update)
   defp purge_snapshot(_), do: {:error, "only ready or failed snapshots can be deleted"}
 
   @doc """
@@ -756,7 +849,7 @@ defmodule Console.Devboxes do
     |> add_operation(:instance, fn _ ->
       DevboxInstance.with_lock()
       |> Repo.get!(id)
-      |> allow(user, :read)
+      |> allow(user, :keep_awake)
     end)
     |> add_operation(:live, fn %{instance: inst} -> ensure_live(inst) end)
     |> add_operation(:update, fn %{instance: inst} ->
@@ -973,9 +1066,9 @@ defmodule Console.Devboxes do
     dt
   end
 
-  def notify({:ok, %DevboxInstance{} = inst}, :create), do: handle_notify(PubSub.DevboxInstanceCreated, inst)
-  def notify({:ok, %DevboxInstance{} = inst}, :update), do: handle_notify(PubSub.DevboxInstanceUpdated, inst)
-  def notify({:ok, %DevboxInstance{} = inst}, :end), do: handle_notify(PubSub.DevboxInstanceEnded, inst)
-  def notify({:ok, %DevboxSnapshot{} = snap}, :update), do: handle_notify(PubSub.DevboxSnapshotUpdated, snap)
+  def notify({:ok, %DevboxInstance{} = inst}, :create), do: Live.notify(PubSub.DevboxInstanceCreated, inst)
+  def notify({:ok, %DevboxInstance{} = inst}, :update), do: Live.notify(PubSub.DevboxInstanceUpdated, inst)
+  def notify({:ok, %DevboxInstance{} = inst}, :end), do: Live.notify(PubSub.DevboxInstanceEnded, inst)
+  def notify({:ok, %DevboxSnapshot{} = snap}, :update), do: Live.notify(PubSub.DevboxSnapshotUpdated, snap)
   def notify(pass, _), do: pass
 end

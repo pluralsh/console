@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
@@ -118,6 +119,21 @@ func (d *Daemon) writeGitAuth(extra ...string) {
 	b.WriteString("[credential]\n\thelper = " + gitCredentialHelper + "\n")
 	for _, h := range d.gitHosts(urls) {
 		b.WriteString("[http \"" + h + "\"]\n\textraHeader = " + GitAuthPlaceholder + "\n")
+	}
+	// Git keeps the declared origin in .git/config. Only the transport is rewritten.
+	// This includes clone, fetch and push on a fresh instance or a restored home.
+	d.mu.Lock()
+	repos := d.req.GetRepositories()
+	d.mu.Unlock()
+	for _, repo := range repos {
+		if ep := repo.GetManagedGitUrl(); ep != "" {
+			b.WriteString("[url " + strconv.Quote(ep) + "]\n")
+			base := strings.TrimSuffix(strings.TrimSuffix(repo.GetUrl(), "/"), ".git")
+			for _, origin := range []string{base, base + ".git"} {
+				b.WriteString("\tinsteadOf = " + strconv.Quote(origin) + "\n")
+			}
+			b.WriteString("[http " + strconv.Quote(ep) + "]\n\textraHeader = Authorization: Bearer devbox\n")
+		}
 	}
 	rewrites := sshRewrites(urls)
 	for _, base := range slices.Sorted(maps.Keys(rewrites)) {

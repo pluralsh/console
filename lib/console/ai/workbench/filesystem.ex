@@ -18,6 +18,17 @@ defmodule Console.AI.Workbench.Filesystem do
   @s_ifreg 0o100_000
   @s_ifdir 0o040_000
 
+  # os callbacks that change the filesystem, by the file action that has to be enabled for them.  `open` depends
+  # on its mode, see access_needed/3
+  @updates ~w(write_text write_bytes append_text append_bytes mkdir rename)a
+  @deletes ~w(unlink rmdir)a
+
+  @typedoc """
+  What a sandbox may do to the filesystem beyond reading it, from the job's file action modes (see
+  `Console.Schema.WorkbenchJob.file_updates?/1` and `file_deletes?/1`).
+  """
+  @type access :: [updates: boolean, deletes: boolean]
+
   @doc "where the workbench filesystem is mounted within the python sandbox"
   def root, do: @root
 
@@ -59,32 +70,72 @@ defmodule Console.AI.Workbench.Filesystem do
     end
   end
 
-  @doc "monty os callbacks backed by the workbench's pseudofs tenant"
-  @spec os(binary) :: %{atom => function}
-  def os(tenant) do
+  @doc """
+  monty os callbacks backed by the workbench's pseudofs tenant.  Reads are always allowed; changes are refused with a
+  `PermissionError` unless `access` allows them, which defaults to the modes' defaults (updates on, deletes off).
+  """
+  @spec os(binary, access) :: %{atom => function}
+  def os(tenant, access \\ []) do
+    access = access(access)
     ~w(exists is_file is_dir is_symlink read_text read_bytes write_text write_bytes append_text
        append_bytes open mkdir unlink rmdir iterdir stat rename resolve absolute)a
-    |> Map.new(fn fun -> {fun, fn args, kwargs -> handle(tenant, fun, args, kwargs) end} end)
+    |> Map.new(fn fun -> {fun, fn args, kwargs -> handle(tenant, access, fun, args, kwargs) end} end)
   end
 
-  @doc "sandbox functions for searching the workbench filesystem and parsing structured files"
-  @spec functions(binary) :: %{binary => function}
-  def functions(tenant) do
+  @doc "sandbox functions for searching the workbench filesystem and parsing structured files, with `access` as for `os/2`"
+  @spec functions(binary, access) :: %{binary => function}
+  def functions(tenant, access \\ []) do
+    access = access(access)
     %{
       "glob" => fn args, kwargs -> glob(tenant, args, kwargs) end,
       "grep" => fn args, kwargs -> grep(tenant, args, kwargs) end,
       "read_csv" => fn args, kwargs -> read_csv(tenant, args, kwargs) end,
-      "write_csv" => fn args, kwargs -> write_csv(tenant, args, kwargs) end,
+      "write_csv" => fn args, kwargs -> updating(access, "write_csv", fn -> write_csv(tenant, args, kwargs) end) end,
       "read_yaml" => fn args, kwargs -> read_yaml(tenant, args, kwargs) end,
-      "extract_archive" => fn args, kwargs -> extract_archive(tenant, args, kwargs) end
+      "extract_archive" => fn args, kwargs ->
+        updating(access, "extract_archive", fn -> extract_archive(tenant, args, kwargs) end)
+      end
     }
   end
 
-  defp handle(tenant, fun, [path | rest], kwargs) do
+  defp access(access), do: Keyword.merge([updates: true, deletes: false], access)
+
+  defp handle(tenant, access, fun, [path | rest], kwargs) do
     with {:ok, vpath, fspath} <- resolve(path),
+         :ok <- permitted(access, access_needed(fun, rest, kwargs), vpath),
       do: dispatch(tenant, fun, vpath, fspath, rest, kwargs)
   end
-  defp handle(_, fun, _, _), do: {:error, :type_error, "#{fun}() requires a path argument"}
+  defp handle(_, _, fun, _, _), do: {:error, :type_error, "#{fun}() requires a path argument"}
+
+  defp access_needed(fun, _, _) when fun in @updates, do: :updates
+  defp access_needed(fun, _, _) when fun in @deletes, do: :deletes
+  defp access_needed(:open, rest, kwargs) do
+    case List.first(rest) || kwargs["mode"] || "r" do
+      mode when mode in ["r", "rb"] -> nil
+      _ -> :updates
+    end
+  end
+  defp access_needed(_, _, _), do: nil
+
+  defp permitted(_, nil, _), do: :ok
+  defp permitted(access, needed, vpath) do
+    case Keyword.fetch!(access, needed) do
+      true -> :ok
+      false -> {:error, :permission_error, "[Errno 13] Permission denied: '#{vpath}' (#{refusal(needed)})"}
+    end
+  end
+
+  defp updating(access, fun, run) do
+    case access[:updates] do
+      true -> run.()
+      false -> {:error, :permission_error, "#{fun}() is not permitted: #{refusal(:updates)}"}
+    end
+  end
+
+  defp refusal(:updates),
+    do: "file updates are turned off for this job, so #{@root} is read only. Ask the user to allow file updates in the job's file actions"
+  defp refusal(:deletes),
+    do: "file deletes are turned off for this job. Ask the user to allow file deletes in the job's file actions, or leave the file in place"
 
   defp dispatch(t, :exists, _, p, _, _), do: bool(PseudoFS.exists(t, p))
   defp dispatch(t, :is_file, _, p, _, _), do: bool(PseudoFS.file?(t, p))

@@ -7,10 +7,36 @@ defmodule Console.AI.Tools.Workbench.Filesystem do
   """
   alias Console.AI.Tools.Workbench.Output
   alias Console.AI.Workbench.Filesystem, as: Mount
-  alias Console.Deployments.WorkbenchFiles
-  alias Console.Schema.{User, Workbench}
+  alias Console.Deployments.{WorkbenchFiles, Workbenches}
+  alias Console.Schema.{User, Workbench, WorkbenchJob}
 
   @write_cap 1024 * 1024
+
+  @doc """
+  Whether a workbench's agents may make a file change right now: `:updates` for writes, directories and moves,
+  `:deletes` for deletes.  Reads the workbench's file action modes as they are at the call, so a session or tool list
+  built before they changed can't keep access they've since lost.
+  """
+  @spec agent_file_action(binary, :updates | :deletes) :: :ok | {:error, binary}
+  def agent_file_action(workbench_id, action) when action in [:updates, :deletes] do
+    case Workbenches.get_workbench(workbench_id) do
+      %Workbench{modes: modes} -> file_action_allowed(modes, action)
+      nil -> {:error, "workbench not found"}
+    end
+  end
+
+  defp file_action_allowed(modes, :updates) do
+    case WorkbenchJob.file_updates?(modes) do
+      true -> :ok
+      false -> {:error, "file updates are turned off for this workbench's agents"}
+    end
+  end
+  defp file_action_allowed(modes, :deletes) do
+    case WorkbenchJob.file_deletes?(modes) do
+      true -> :ok
+      false -> {:error, "file deletes are turned off for this workbench's agents"}
+    end
+  end
 
   @doc "largest text body a write tool or route will accept"
   def write_cap, do: @write_cap
