@@ -30,12 +30,12 @@ defmodule Console.AI.Billing.PricingTest do
     end
 
     test "bifrost provider names map onto the model db" do
-      # bedrock's claude sonnet 4.5: $3/m input, $15/m output
+      # bedrock's claude sonnet 4.5: $3.30/m input, $16.50/m output in llm_db 2026.12.2
       %{input: i, output: o} =
         Pricing.normalize("bedrock", "anthropic.claude-sonnet-4-5-20250929-v1:0", %{input_tokens: 2_000, output_tokens: 1_200})
 
-      assert_in_delta i, 3_000, 0.001
-      assert_in_delta o, 1_500, 0.001
+      assert_in_delta i, 3_300, 0.001
+      assert_in_delta o, 1_650, 0.001
     end
 
     test "dated snapshots fall back to their base model" do

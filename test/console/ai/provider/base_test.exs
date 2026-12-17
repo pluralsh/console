@@ -111,6 +111,29 @@ defmodule Console.AI.Provider.BaseTest do
         do: refute(Base.native_tool_search_model?(m), m)
     end
 
+    test "vertex claude requests carry the search tool and deferred tools" do
+      {:ok, model} = ReqLLM.model(%{provider: :google_vertex, id: "claude-opus-4-7"})
+      opts = [plural: [%Console.AI.Tools.EnableTools{}, %Console.AI.Tools.ToolSearch{enabled: Console.AI.Chat.EnabledTools.new([])}], deferred: ["tool_search"]]
+
+      {:ok, req} =
+        ReqLLM.Providers.GoogleVertex.prepare_request(
+          :chat,
+          model,
+          ReqLLM.Context.new([ReqLLM.Context.user("hi")]),
+          [project_id: "p", region: "us-east5", access_token: "t", tools: Base.tools(opts)] ++ Base.tool_search_opts(opts)
+        )
+
+      [search, enable, deferred] = encoded_tools(req)
+      assert search["type"] == "tool_search_tool_bm25_20251119"
+      refute Map.has_key?(enable, "defer_loading")
+      assert deferred["defer_loading"] == true
+    end
+
+    test "vertex only enables tool search for claude models" do
+      assert Console.AI.Vertex.tool_search?(%Console.AI.Vertex{model: "anthropic/claude-opus-4-7"}, [])
+      refute Console.AI.Vertex.tool_search?(%Console.AI.Vertex{model: "gemini-2.5-pro"}, [])
+    end
+
     test "it marks deferred tools and enables tool search" do
       opts = [plural: [%Console.AI.Tools.EnableTools{}, %Console.AI.Tools.ToolSearch{enabled: Console.AI.Chat.EnabledTools.new([])}], deferred: ["tool_search"]]
       [enable, search] = Base.tools(opts)
@@ -149,5 +172,20 @@ defmodule Console.AI.Provider.BaseTest do
         assert deferred["defer_loading"] == true
       end
     end
+  end
+
+  # runs the request steps, which encode the body, against an adapter capturing the request
+  defp encoded_tools(%Req.Request{} = request) do
+    test = self()
+
+    request =
+      Req.Request.append_request_steps(request, capture: fn request ->
+        send(test, {:body, request.body})
+        {request, RuntimeError.exception("captured")}
+      end)
+
+    Req.Request.run_request(%{request | response_steps: [], error_steps: []})
+    assert_received {:body, body}
+    body |> IO.iodata_to_binary() |> Jason.decode!() |> Map.get("tools")
   end
 end

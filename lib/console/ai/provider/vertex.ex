@@ -47,7 +47,7 @@ defmodule Console.AI.Vertex do
     with {:ok, provider_options} <- provider_options(vtx) do
       messages
       |> reqllm_messages()
-      |> generate_text("google-vertex:#{normalize(select_model(vtx, opts[:client]))}", vtx.stream, base_opts(Keyword.put(provider_options, :tools, tools(opts)), opts))
+      |> generate_text("google-vertex:#{normalize(select_model(vtx, opts[:client]))}", vtx.stream, base_opts(Keyword.put(provider_options ++ tool_search_opts(opts), :tools, tools(opts)), opts))
     end
   end
 
@@ -83,7 +83,10 @@ defmodule Console.AI.Vertex do
 
   def tools?(), do: true
 
-  def tool_search?(_, _), do: false
+  @doc """
+  Whether requests with these options can use Anthropic's server-side tool search, which vertex serves for Claude
+  """
+  def tool_search?(%__MODULE__{} = vtx, opts), do: native_tool_search_model?(normalize(select_model(vtx, opts[:client])))
 
   @doc false
   def goth_options(nil), do: {:ok, []}
