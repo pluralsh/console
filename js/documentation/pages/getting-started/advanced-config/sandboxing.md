@@ -75,7 +75,7 @@ kas:
   redis:
     image:
       registry: your.enterprise.registry
-      repository: pluralsh/registry/bitnami/redis
+      repository: pluralsh/redis
 
 cloudQuery:
   image:
@@ -149,17 +149,14 @@ Management Cluster:
 - ghcr.io/pluralsh/nexus (optional, only if `aiProxy.enabled`)
 - ghcr.io/pluralsh/observability-proxy (optional, only if `observabilityProxy.enabled`)
 - ghcr.io/pluralsh/embedding-server (optional, only if `ai.localEmbeddings.enabled`)
+- ghcr.io/pluralsh/redis (KAS's redis, a vendored copy of the dhi.io/redis Docker Hardened Image)
+- ghcr.io/pluralsh/redis-exporter (optional, only if `kas.redis.metrics.enabled`, vendored from dhi.io/redis-exporter)
 ```
 
 ```
 Agent:
 - ghcr.io/pluralsh/agentk
 - ghcr.io/pluralsh/deployment-operator
-```
-
-```
-Third party images used by our chart (these are often already vendored in an enterprise environment):
-- ghcr.io/pluralsh/registry/bitnami/redis:7.4.2-debian-12-r5
 ```
 
 If you want to deterministically extract the images from our charts, you can also use yq, like so:
@@ -198,7 +195,7 @@ spec:
 See more about this resource in the [AgentConfiguration](/plural-features/continuous-deployment/deployment-operator/agent-configuration) guide.
 
 {% callout severity="info" %}
-All of these images follow semver, and are also published to `gcr.io` and `docker.io` for convenience, in the event that either of those is eligible for internal pull-through caches.  The Redis instance is not meaningfully customized, and any Bitnami or equivalent Redis container image can theoretically work there.
+All of these images follow semver, and are also published to `gcr.io` and `docker.io` for convenience, in the event that either of those is eligible for internal pull-through caches.  The Redis instance is not meaningfully customized, but its start and health scripts need bash, so a replacement image has to ship it (the DHI `-dev` variants do).
 {% /callout %}
 
 ## Docker Repository Overrides for Your management cluster
@@ -226,7 +223,7 @@ kas:
   redis:
     image:
       registry: your.enterprise.registry
-      repository: pluralsh/registry/bitnami/redis
+      repository: pluralsh/redis
 
 # configure cloud query images
 cloudQuery:
