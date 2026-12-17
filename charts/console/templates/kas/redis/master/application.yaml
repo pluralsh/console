@@ -255,14 +255,14 @@ spec:
               {{- end }}
             - name: config
               mountPath: /opt/redis-chart/mounted-etc
-            {{- if and .Values.kas.redis.master.containerSecurityContext.enabled .Values.kas.redis.master.containerSecurityContext.readOnlyRootFilesystem }}
+            # always mounted: unlike bitnami's /opt/bitnami/redis/etc, no image ships /opt/redis-chart/etc, and
+            # start-master.sh copies the config into it whether or not the root filesystem is read-only
             - name: empty-dir
               mountPath: /opt/redis-chart/etc/
               subPath: app-conf-dir
             - name: empty-dir
               mountPath: /tmp
               subPath: tmp-dir
-            {{- end }}
             {{- if .Values.kas.redis.tls.enabled }}
             - name: redis-certificates
               mountPath: /opt/redis-chart/certs
@@ -490,7 +490,7 @@ spec:
           hostPath:
             path: /sys
         {{- end }}
-        {{- if or (and .Values.kas.redis.master.containerSecurityContext.enabled .Values.kas.redis.master.containerSecurityContext.readOnlyRootFilesystem) (and .Values.kas.redis.metrics.enabled .Values.kas.redis.metrics.containerSecurityContext.enabled .Values.kas.redis.metrics.containerSecurityContext.readOnlyRootFilesystem) }}
+        # the redis container always mounts this (see its /opt/redis-chart/etc mount)
         - name: empty-dir
           {{- if or .Values.kas.redis.master.persistence.medium .Values.kas.redis.master.persistence.sizeLimit }}
           emptyDir:
@@ -503,7 +503,6 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
-        {{- end }}
         {{- if .Values.kas.redis.tls.enabled }}
         - name: redis-certificates
           secret:
