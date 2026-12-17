@@ -198,29 +198,96 @@ describe('DevboxInteractionCard', () => {
     expect(onRespond).toHaveBeenLastCalledWith({ cancelled: true })
   })
 
-  it('validates a form elicitation before accepting it', () => {
+  it('steps through a form elicitation one question at a time, validating each before moving on', () => {
     const onRespond = renderCard(
       interaction({
         kind: DevboxInteractionKind.FormElicitation,
         requestedSchema: schema,
       })
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
-    expect(onRespond).not.toHaveBeenCalled()
-    expect(screen.getAllByText('Required')).toHaveLength(2)
+    // only the first question is shown, with the step count and no Submit yet
+    expect(screen.getByText('1 of 4')).toBeTruthy()
+    expect(screen.getByLabelText('Name')).toBeTruthy()
+    expect(screen.queryByLabelText('Count')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull()
+    // required questions can't be skipped
+    expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText('Required')).toBeTruthy()
+    expect(screen.getByText('1 of 4')).toBeTruthy()
 
     fireEvent.change(screen.getByLabelText('Name'), {
       target: { value: 'Ada' },
     })
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText('2 of 4')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Count'), {
       target: { value: '3' },
     })
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+
+    // optional questions can be skipped, dropping what was typed
+    expect(screen.getByText('3 of 4')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'not-an-email' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+
+    expect(screen.getByText('4 of 4')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull()
     fireEvent.click(screen.getByText('Confirm'))
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
     expect(onRespond).toHaveBeenCalledWith({
       action: DevboxElicitationAction.Accept,
       content: JSON.stringify({ name: 'Ada', count: 3, confirm: true }),
     })
+  })
+
+  it('moves between questions with the arrows, keeping answers, and returns to the first unanswered one on submit', () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: schema,
+      })
+    )
+    const prev = screen.getByRole('button', { name: 'Previous question' })
+    const next = screen.getByRole('button', { name: 'Next question' })
+    expect((prev as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'Ada' },
+    })
+    fireEvent.click(next)
+    fireEvent.click(next)
+    fireEvent.click(next)
+    expect(screen.getByText('4 of 4')).toBeTruthy()
+    expect((next as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(onRespond).not.toHaveBeenCalled()
+    expect(screen.getByText('2 of 4')).toBeTruthy()
+    expect(screen.getByText('Required')).toBeTruthy()
+
+    fireEvent.click(prev)
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
+      'Ada'
+    )
+  })
+
+  it('shows no step controls for a single question', () => {
+    renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: {
+          properties: { note: { type: 'string', title: 'Note' } },
+        },
+      })
+    )
+    expect(screen.queryByText('1 of 1')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Next question' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeTruthy()
   })
 
   it('declines or cancels an elicitation', () => {

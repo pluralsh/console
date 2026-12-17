@@ -1,9 +1,12 @@
 import {
   Button,
+  CaretLeftIcon,
+  CaretRightIcon,
   Checkbox,
   Chip,
   Flex,
   FormField,
+  IconFrame,
   Input,
   LinkoutIcon,
 } from '@pluralsh/design-system'
@@ -685,17 +688,59 @@ function ElicitationForm({
 }) {
   const { fields, required } = parseElicitationSchema(schema)
   const [values, setValues] = useState<FormValues>(() => initialValues(schema))
-  const [touched, setTouched] = useState(false)
+  // the fields whose errors are shown: a step's once its Next is tried, every field's once Submit is
+  const [touched, setTouched] = useState<Record<string, boolean>>({})
   // the choices whose "Other" row is picked, typed in or not
   const [otherOn, setOtherOn] = useState<Record<string, boolean>>({})
   const customOf = customFields(fields)
   const errors = validateElicitation(schema, values)
   const invalid = Object.keys(errors).length > 0
 
+  // one question per step; a choice's free text companion (`<key>_custom`) is shown as its last option instead
+  const steps = fields.filter(([key]) => !customOf.has(key))
+  const [step, setStep] = useState(0)
+  const current = Math.min(step, Math.max(steps.length - 1, 0))
+  const last = current >= steps.length - 1
+  const stepKeys = (i: number) => {
+    if (!steps[i]) return []
+    const [key] = steps[i]
+    const customKey = customFieldKey(key, fields)
+    return customKey ? [key, customKey] : [key]
+  }
+  const stepInvalid = (i: number) => stepKeys(i).some((k) => errors[k])
+  const touch = (keys: string[]) =>
+    setTouched((s) => ({
+      ...s,
+      ...Object.fromEntries(keys.map((k) => [k, true])),
+    }))
+
+  const next = () => {
+    touch(stepKeys(current))
+    if (!stepInvalid(current)) setStep(current + 1)
+  }
+
+  // moves on leaving the question unanswered
+  const skip = () => {
+    const initial = initialValues(schema)
+    const keys = stepKeys(current)
+    setValues((s) => ({
+      ...s,
+      ...Object.fromEntries(keys.map((k) => [k, initial[k] ?? ''])),
+    }))
+    setOtherOn((s) => ({ ...s, [keys[0]]: false }))
+    setStep(current + 1)
+  }
+
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    setTouched(true)
-    if (invalid) return
+    // enter in a text field steps forward until the last question
+    if (!last) return next()
+    touch(fields.map(([key]) => key))
+    if (invalid) {
+      const first = steps.findIndex((_, i) => stepInvalid(i))
+      if (first >= 0) setStep(first)
+      return
+    }
     onRespond({
       action: DevboxElicitationAction.Accept,
       // the Json scalar only parses JSON-encoded strings
@@ -703,145 +748,202 @@ function ElicitationForm({
     })
   }
 
+  const renderField = ([key, prop]: (typeof fields)[number]) => {
+    const set = (v: FormValue) => setValues((s) => ({ ...s, [key]: v }))
+    const label = prop.title || key
+    const err = touched[key] ? errors[key] : undefined
+    const multi = multiChoices(prop)
+    const choices = multi ?? singleChoices(prop)
+    if (choices) {
+      const customKey = customFieldKey(key, fields)
+      const value = values[key]
+      const picked = Array.isArray(value)
+        ? value
+        : typeof value === 'string' && value
+          ? [value]
+          : []
+      const custom = customKey ? `${values[customKey] ?? ''}` : ''
+      // the Other field has no field of its own to show its error under
+      const customErr =
+        customKey && touched[customKey] ? errors[customKey] : undefined
+      const otherPicked = !!otherOn[key] || !!custom
+      const setOther = (on: boolean, text = custom) => {
+        if (!customKey) return
+        setOtherOn((s) => ({ ...s, [key]: on }))
+        setValues((s) => ({
+          ...s,
+          // a single choice is answered by one thing: an option, or what was typed
+          ...(on && !multi ? { [key]: '' } : {}),
+          [customKey]: on ? text : '',
+        }))
+      }
+      const pick = (v: string, on: boolean) => {
+        if (!multi && customKey) setOther(false)
+        set(
+          !multi
+            ? v
+            : on
+              ? multi
+                  .map((c) => c.value)
+                  .filter((c) => c === v || picked.includes(c))
+              : picked.filter((c) => c !== v)
+        )
+      }
+      const header = prop.title && prop.title !== key ? prop.title : null
+      const question =
+        prop.description && prop.description !== header
+          ? prop.description
+          : null
+      return (
+        <Flex
+          key={key}
+          direction="column"
+          gap="xsmall"
+        >
+          {(header || multi) && (
+            <QuestionHeaderSC>
+              {[header, multi && 'pick any'].filter(Boolean).join(' · ')}
+            </QuestionHeaderSC>
+          )}
+          {question && <QuestionLabelSC>{question}</QuestionLabelSC>}
+          <ChoiceList
+            label={question ?? header ?? key}
+            choices={choices}
+            picked={picked}
+            multi={!!multi}
+            onPick={pick}
+            other={
+              customKey
+                ? {
+                    value: custom,
+                    on: otherPicked,
+                    placeholder: 'Other…',
+                    onPick: (on) => setOther(on),
+                    onChange: (text) => setOther(true, text),
+                  }
+                : undefined
+            }
+          />
+          {(err || customErr) && (
+            <CaptionP $color="text-danger">{err || customErr}</CaptionP>
+          )}
+        </Flex>
+      )
+    }
+    if (prop.type === 'boolean')
+      return (
+        <Checkbox
+          key={key}
+          small
+          checked={!!values[key]}
+          onChange={(e) => set(e.target.checked)}
+        >
+          {label}
+        </Checkbox>
+      )
+    return (
+      <FormField
+        key={key}
+        label={label}
+        required={required.has(key)}
+        hint={err ?? prop.description}
+        error={!!err}
+      >
+        <Input
+          small
+          inputProps={{ 'aria-label': label }}
+          type={
+            prop.type === 'number' || prop.type === 'integer'
+              ? 'number'
+              : prop.format === 'email'
+                ? 'email'
+                : 'text'
+          }
+          value={(values[key] as string) ?? ''}
+          onChange={(e) => set(e.currentTarget.value)}
+        />
+      </FormField>
+    )
+  }
+
+  const stepTouched = stepKeys(current).some((k) => touched[k])
+  const [currentKey] = steps[current] ?? []
+
   return (
     <form onSubmit={submit}>
       <Flex
         direction="column"
         gap="medium"
       >
-        {fields.map(([key, prop]) => {
-          const set = (v: FormValue) => setValues((s) => ({ ...s, [key]: v }))
-          const label = prop.title || key
-          const err = touched ? errors[key] : undefined
-          const multi = multiChoices(prop)
-          const choices = multi ?? singleChoices(prop)
-          // a choice's free text companion (`<key>_custom`) is shown as its last option instead
-          if (customOf.has(key)) return null
-          if (choices) {
-            const customKey = customFieldKey(key, fields)
-            const current = values[key]
-            const picked = Array.isArray(current)
-              ? current
-              : typeof current === 'string' && current
-                ? [current]
-                : []
-            const custom = customKey ? `${values[customKey] ?? ''}` : ''
-            // the Other field has no field of its own to show its error under
-            const customErr =
-              touched && customKey ? errors[customKey] : undefined
-            const otherPicked = !!otherOn[key] || !!custom
-            const setOther = (on: boolean, text = custom) => {
-              if (!customKey) return
-              setOtherOn((s) => ({ ...s, [key]: on }))
-              setValues((s) => ({
-                ...s,
-                // a single choice is answered by one thing: an option, or what was typed
-                ...(on && !multi ? { [key]: '' } : {}),
-                [customKey]: on ? text : '',
-              }))
-            }
-            const pick = (v: string, on: boolean) => {
-              if (!multi && customKey) setOther(false)
-              set(
-                !multi
-                  ? v
-                  : on
-                    ? multi
-                        .map((c) => c.value)
-                        .filter((c) => c === v || picked.includes(c))
-                    : picked.filter((c) => c !== v)
-              )
-            }
-            const header = prop.title && prop.title !== key ? prop.title : null
-            const question =
-              prop.description && prop.description !== header
-                ? prop.description
-                : null
-            return (
-              <Flex
-                key={key}
-                direction="column"
-                gap="xsmall"
-              >
-                {(header || multi) && (
-                  <QuestionHeaderSC>
-                    {[header, multi && 'pick any'].filter(Boolean).join(' · ')}
-                  </QuestionHeaderSC>
-                )}
-                {question && <QuestionLabelSC>{question}</QuestionLabelSC>}
-                <ChoiceList
-                  label={question ?? header ?? key}
-                  choices={choices}
-                  picked={picked}
-                  multi={!!multi}
-                  onPick={pick}
-                  other={
-                    customKey
-                      ? {
-                          value: custom,
-                          on: otherPicked,
-                          placeholder: 'Other…',
-                          onPick: (on) => setOther(on),
-                          onChange: (text) => setOther(true, text),
-                        }
-                      : undefined
-                  }
-                />
-                {(err || customErr) && (
-                  <CaptionP $color="text-danger">{err || customErr}</CaptionP>
-                )}
-              </Flex>
-            )
-          }
-          if (prop.type === 'boolean')
-            return (
-              <Checkbox
-                key={key}
-                small
-                checked={!!values[key]}
-                onChange={(e) => set(e.target.checked)}
-              >
-                {label}
-              </Checkbox>
-            )
-          return (
-            <FormField
-              key={key}
-              label={label}
-              required={required.has(key)}
-              hint={err ?? prop.description}
-              error={!!err}
+        {steps[current] && renderField(steps[current])}
+        <StepperFooterSC>
+          {steps.length > 1 ? (
+            <Flex
+              align="center"
+              gap="xxsmall"
             >
-              <Input
-                small
-                inputProps={{ 'aria-label': label }}
-                type={
-                  prop.type === 'number' || prop.type === 'integer'
-                    ? 'number'
-                    : prop.format === 'email'
-                      ? 'email'
-                      : 'text'
-                }
-                value={(values[key] as string) ?? ''}
-                onChange={(e) => set(e.currentTarget.value)}
+              <IconFrame
+                clickable
+                size="small"
+                textValue="Previous question"
+                icon={<CaretLeftIcon />}
+                disabled={current === 0}
+                onClick={() => setStep(current - 1)}
               />
-            </FormField>
-          )
-        })}
-        <Flex gap="small">
-          <Button
-            xsmall
-            type="submit"
-            loading={loading}
-            disabled={touched && invalid}
+              <StepCountSC aria-live="polite">
+                {current + 1} of {steps.length}
+              </StepCountSC>
+              <IconFrame
+                clickable
+                size="small"
+                textValue="Next question"
+                icon={<CaretRightIcon />}
+                disabled={last}
+                onClick={() => setStep(current + 1)}
+              />
+            </Flex>
+          ) : (
+            <div />
+          )}
+          <Flex
+            gap="small"
+            align="center"
           >
-            Submit
-          </Button>
-          <ElicitationActions
-            onRespond={onRespond}
-            loading={loading}
-          />
-        </Flex>
+            <ElicitationActions
+              onRespond={onRespond}
+              loading={loading}
+            />
+            {!last && currentKey && !required.has(currentKey) && (
+              <Button
+                xsmall
+                tertiary
+                type="button"
+                onClick={skip}
+              >
+                Skip
+              </Button>
+            )}
+            {last ? (
+              <Button
+                xsmall
+                type="submit"
+                loading={loading}
+                disabled={Object.keys(touched).length > 0 && invalid}
+              >
+                Submit
+              </Button>
+            ) : (
+              <Button
+                xsmall
+                type="button"
+                disabled={stepTouched && stepInvalid(current)}
+                onClick={next}
+              >
+                Next
+              </Button>
+            )}
+          </Flex>
+        </StepperFooterSC>
       </Flex>
     </form>
   )
@@ -938,6 +1040,20 @@ const InteractionSC = styled.div<{ $pending: boolean }>(
 )
 
 const PreviewSC = styled.div({ minWidth: 0 })
+
+const StepperFooterSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  flexWrap: 'wrap',
+  gap: theme.spacing.small,
+}))
+
+const StepCountSC = styled.span(({ theme }) => ({
+  ...theme.partials.text.caption,
+  color: theme.colors['text-light'],
+  fontVariantNumeric: 'tabular-nums',
+}))
 
 const QuestionHeaderSC = styled.div(({ theme }) => ({
   ...theme.partials.text.caption,
