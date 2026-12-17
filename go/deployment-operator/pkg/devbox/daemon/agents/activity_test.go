@@ -375,3 +375,42 @@ func TestAgentTurnThatWorksAfterCompactingRuns(t *testing.T) {
 		t.Fatalf("a turn that works after compacting: %v (%s)", st, why)
 	}
 }
+
+// Each v2 turn is judged on what it does: a compaction-only turn's housekeeping doesn't hide the next turn, and an
+// earlier turn's work doesn't make a later compaction-only turn run the thread.
+func TestV2TurnsAreJudgedOnTheirOwn(t *testing.T) {
+	h, s, _ := idleThreadWithProcs(t)
+	setState := func(state string) {
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		h.m.applyStateLocked(h.m.sessions[s.GetSessionId()], acp.Change{Kind: acp.ChangeState, StateKind: acp.StateUpdate,
+			Payload: acp.Object{"sessionUpdate": acp.StateUpdate, "state": state}})
+	}
+	apply := func(u acp.Object) {
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		h.m.applyUpdateLocked(h.m.conns[claude], s.GetSessionId(), u)
+		h.m.flushLocked()
+	}
+	compaction := acp.Object{"jetbrains": map[string]any{"air": map[string]any{"version": 1, "contextCompaction": map[string]any{"version": 1}}}}
+
+	setState("running")
+	apply(acp.Object{"sessionUpdate": "tool_call", "toolCallId": "compact-1", "title": "Compact conversation", "kind": "think", "status": "in_progress", "_meta": compaction})
+	apply(acp.Object{"sessionUpdate": "tool_call_update", "toolCallId": "compact-1", "status": "completed"})
+	if st, why := state(t, h); st != idle {
+		t.Fatalf("compaction-only turn: %v (%s)", st, why)
+	}
+	setState("idle")
+	setState("running")
+	if st, why := state(t, h); st != running {
+		t.Fatalf("the turn after a compaction-only one: %v (%s)", st, why)
+	}
+
+	apply(acp.Object{"sessionUpdate": "agent_message_chunk", "content": acp.Object{"type": "text", "text": "working"}})
+	setState("idle")
+	setState("running")
+	apply(acp.Object{"sessionUpdate": "tool_call", "toolCallId": "compact-2", "title": "Compact conversation", "kind": "think", "status": "in_progress", "_meta": compaction})
+	if st, why := state(t, h); st != idle {
+		t.Fatalf("a compaction-only turn after one that worked: %v (%s)", st, why)
+	}
+}

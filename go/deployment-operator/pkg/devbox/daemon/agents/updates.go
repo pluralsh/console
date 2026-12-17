@@ -435,7 +435,12 @@ func (m *Manager) applyStateLocked(s *session, ch acp.Change) {
 		if acp.Has(p, "background") {
 			m.backgroundLocked(s, acp.Arr(p, "background"))
 		}
-		m.setForegroundLocked(s, foregroundOf(p, now))
+		fg := foregroundOf(p, now)
+		// a v2 turn starts or ends here: the next one is judged on what it does itself
+		if running := devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING; fg.GetState() != running || s.foreground.GetState() != running {
+			s.turnCompacting, s.turnWork = false, false
+		}
+		m.setForegroundLocked(s, fg)
 		return
 	case acp.StateAsyncTask:
 		// a replay re-announces tasks of past turns, which died with the process that ran them
