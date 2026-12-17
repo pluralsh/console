@@ -56,6 +56,12 @@ jobs:
           cache: true
       - name: Download dependencies
         run: go mod download
+      - name: Extract the harness OpenTofu CLI for the stack run test
+        run: |
+          docker build --build-arg HARNESS_BASE_IMAGE=scratch \
+            --output "type=local,dest=$RUNNER_TEMP/tofu" - < dockerfiles/harness/tofu.Dockerfile
+          "$RUNNER_TEMP/tofu/bin/tofu" version
+          echo "$RUNNER_TEMP/tofu/bin" >> "$GITHUB_PATH"
       - run: make test
   # Not a dependency of build-image, so a stale doc fails the PR without holding up its image.
   crd-docs:

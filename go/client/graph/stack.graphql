@@ -227,6 +227,7 @@ fragment StackConfigurationFragment on StackConfiguration {
     tag
     hooks {...StackHookFragment}
     terraform {
+        tofu
         parallelism
         refresh
         approveEmpty

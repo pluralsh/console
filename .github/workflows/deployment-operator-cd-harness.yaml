@@ -164,14 +164,18 @@ jobs:
             docker.io/pluralsh/stackrun-harness-base
 
   publish-harness-terraform:
-    name: Build and push harness terraform container
+    name: Build and push harness ${{ matrix.versions.engine || 'terraform' }} ${{ matrix.versions.full }} container
     runs-on: ubuntu-latest
     needs: [publish-base-image]
     env:
-      TERRAFORM_VERSION: 1.14.9
+      ENGINE: ${{ matrix.versions.engine || 'terraform' }}
     strategy:
+      fail-fast: false
       matrix:
         versions:
+          - engine: tofu
+            full: 1.13.11
+            minor: "1.13"
           - full: 1.14.9
             minor: "1.14"
           - full: 1.13.5
@@ -217,17 +221,18 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          # list of Docker images to use as base name for tags
+          # Keep the new OpenTofu image off the shared, unversioned tag.
+          flavor: latest=${{ env.ENGINE == 'tofu' && 'false' || 'auto' }}
           images: |
             ghcr.io/pluralsh/harness
             docker.io/pluralsh/harness
           tags: |
-            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,suffix=-terraform-${{ matrix.versions.full }},priority=1000
-            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,suffix=-terraform-${{ matrix.versions.minor }},priority=1000
-            type=sha,suffix=-terraform-${{ matrix.versions.full }},priority=800
-            type=sha,suffix=-terraform-${{ matrix.versions.minor }},priority=800
-            type=ref,event=pr,suffix=-terraform-${{ matrix.versions.full }},priority=600
-            type=ref,event=pr,suffix=-terraform-${{ matrix.versions.minor }},priority=600
+            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,suffix=-${{ env.ENGINE }}-${{ matrix.versions.full }},priority=1000
+            type=semver,pattern={{version}},value=${{ github.ref_name }},match=go/deployment-operator/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$,suffix=-${{ env.ENGINE }}-${{ matrix.versions.minor }},priority=1000
+            type=sha,suffix=-${{ env.ENGINE }}-${{ matrix.versions.full }},priority=800
+            type=sha,suffix=-${{ env.ENGINE }}-${{ matrix.versions.minor }},priority=800
+            type=ref,event=pr,suffix=-${{ env.ENGINE }}-${{ matrix.versions.full }},priority=600
+            type=ref,event=pr,suffix=-${{ env.ENGINE }}-${{ matrix.versions.minor }},priority=600
       - name: Login to Docker
         uses: docker/login-action@v4
         with:
@@ -248,15 +253,15 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: "./go"
-          file: "./go/deployment-operator/dockerfiles/harness/terraform.Dockerfile"
+          file: "./go/deployment-operator/dockerfiles/harness/${{ env.ENGINE }}.Dockerfile"
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           platforms: linux/amd64,linux/arm64
-          cache-from: type=gha,scope=stackrun-harness-terraform-${{ matrix.versions.minor }}
-          cache-to: type=gha,mode=max,scope=stackrun-harness-terraform-${{ matrix.versions.minor }}
+          cache-from: type=gha,scope=stackrun-harness-${{ env.ENGINE }}-${{ matrix.versions.minor }}
+          cache-to: type=gha,mode=max,scope=stackrun-harness-${{ env.ENGINE }}-${{ matrix.versions.minor }}
           build-args: |
-            TERRAFORM_IMAGE_TAG=${{ matrix.versions.full }}
+            ${{ env.ENGINE == 'tofu' && 'OPENTOFU_IMAGE_TAG' || 'TERRAFORM_IMAGE_TAG' }}=${{ matrix.versions.full }}
             HARNESS_BASE_IMAGE_REPO=ghcr.io/pluralsh/stackrun-harness-base
             HARNESS_BASE_IMAGE_TAG=${{ needs.publish-base-image.outputs.version }}
 

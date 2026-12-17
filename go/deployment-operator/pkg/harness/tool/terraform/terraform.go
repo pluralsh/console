@@ -119,20 +119,34 @@ func (in *Terraform) ConfigureStateBackend(actor, deployToken string, urls *cons
 	return nil
 }
 
+// Inspect the saved plan and state with the same engine that wrote them.
+func (in *Terraform) show(args ...string) ([]byte, error) {
+	cmd := "terraform"
+	if in.tofu {
+		cmd = "tofu"
+	}
+	show := exec.NewExecutable(
+		cmd,
+		exec.WithArgs(append([]string{"show"}, args...)),
+		exec.WithDir(in.dir),
+		exec.WithEnv(in.env),
+	)
+	output, err := show.RunWithOutput(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("failed executing %s: %w", show.Command(), err)
+	}
+	return output, nil
+}
+
 func (in *Terraform) state() (*tfjson.State, error) {
 	if in.stateCache != nil {
 		return in.stateCache, nil
 	}
 
 	state := new(tfjson.State)
-	output, err := exec.NewExecutable(
-		"terraform",
-		exec.WithArgs([]string{"show", "-json"}),
-		exec.WithDir(in.dir),
-		exec.WithEnv(in.env),
-	).RunWithOutput(context.Background())
+	output, err := in.show("-json")
 	if err != nil {
-		return state, fmt.Errorf("failed executing terraform show -json: %s: %w", string(output), err)
+		return nil, err
 	}
 
 	err = state.UnmarshalJSON(output)
@@ -176,14 +190,9 @@ func (in *Terraform) plan() (string, error) {
 		return *in.planTextCache, nil
 	}
 
-	output, err := exec.NewExecutable(
-		"terraform",
-		exec.WithArgs([]string{"show", in.planFileName}),
-		exec.WithDir(in.dir),
-		exec.WithEnv(in.env),
-	).RunWithOutput(context.Background())
+	output, err := in.show(in.planFileName)
 	if err != nil {
-		return "", fmt.Errorf("failed executing terraform show: %s: %w", string(output), err)
+		return "", err
 	}
 
 	planText := string(output)
@@ -220,18 +229,13 @@ func (in *Terraform) planJSONRaw() (string, error) {
 		return *in.planJSONRawCache, nil
 	}
 
-	output, err := exec.NewExecutable(
-		"terraform",
-		exec.WithArgs([]string{"show", "-json", in.planFileName}),
-		exec.WithDir(in.dir),
-		exec.WithEnv(in.env),
-	).RunWithOutput(context.Background())
+	output, err := in.show("-json", in.planFileName)
 	if err != nil {
-		return "", fmt.Errorf("failed executing terraform show -json: %s: %w", string(output), err)
+		return "", err
 	}
 
 	if !json.Valid(output) {
-		return "", fmt.Errorf("terraform show -json returned invalid JSON")
+		return "", fmt.Errorf("show -json returned invalid JSON")
 	}
 
 	raw := string(output)
@@ -330,6 +334,7 @@ func (in *Terraform) init() v1.Tool {
 func New(config v1.Config) v1.Tool {
 	return (&Terraform{
 		DefaultTool: v1.DefaultTool{Scanner: config.Scanner},
+		tofu:        config.Run.Tofu,
 		workDir:     config.WorkDir,
 		dir:         config.ExecDir,
 		variables:   config.Variables,

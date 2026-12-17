@@ -38,6 +38,7 @@ type StackRun struct {
 	Parallel     *int64
 	Refresh      *bool
 	ApproveEmpty *bool
+	Tofu         bool
 	RunAll       bool
 
 	PulumiStack      *string
@@ -88,6 +89,7 @@ func (in *StackRun) FromStackRunBaseFragment(fragment *gqlclient.StackRunBaseFra
 	}
 
 	if tf := fragment.Configuration.Terraform; tf != nil {
+		run.Tofu = lo.FromPtr(tf.Tofu)
 		run.Parallelism = tf.Parallelism
 		run.Refresh = tf.Refresh
 		run.ApproveEmpty = tf.ApproveEmpty
