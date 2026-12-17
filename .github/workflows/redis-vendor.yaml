@@ -34,12 +34,12 @@ jobs:
           # start and health scripts run under bash, which the runtime variant doesn't ship
           - name: redis
             source: dhi.io/redis
-            tag: 7.4-debian13-dev
+            tag: 7.4.12-debian13-dev
             tagPrefix: "7.4"
           # bump alongside kas.redis.metrics.image.tag in charts/console/values.yaml
           - name: redis-exporter
             source: dhi.io/redis-exporter
-            tag: "1"
+            tag: 1.100.0-debian13
             tagPrefix: "1"
     steps:
       - name: Checkout

@@ -1256,7 +1256,7 @@ kas:
     image:
       registry: ""
       repository: redis
-      tag: 7.4-debian13-dev
+      tag: 7.4.12-debian13-dev
       digest: ""
       pullPolicy: IfNotPresent
       pullSecrets: [ ]
@@ -1471,7 +1471,7 @@ kas:
       image:
         registry: ""
         repository: redis-exporter
-        tag: "1"
+        tag: 1.100.0-debian13
         digest: ""
         pullPolicy: IfNotPresent
         pullSecrets: [ ]
