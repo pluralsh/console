@@ -115,7 +115,24 @@ defmodule Console.AI.Bedrock do
     |> base_opts(opts)
     |> maybe_inference_profile(bedrock, model)
     |> maybe_set_gpt56_reasoning_low(model)
+    |> maybe_prompt_cache(model)
   end
+
+  # bedrock only caches prompts that carry explicit cache checkpoints, so without this every turn of an agent loop
+  # re-bills its whole history as fresh input.  ReqLLM places checkpoints after the tools, the system prompt and the
+  # latest message, so each call reads the previous call's prefix from cache.  Only claude and nova support prompt
+  # caching, and other model families reject requests with cache checkpoints.
+  defp maybe_prompt_cache(opts, model) when is_binary(model) do
+    if prompt_cache?(model),
+      do: Keyword.merge(opts, prompt_cache: true, cache_messages: -1),
+      else: opts
+  end
+  defp maybe_prompt_cache(opts, _), do: opts
+
+  @doc false
+  def prompt_cache?(model) when is_binary(model),
+    do: String.contains?(model, "claude") or Regex.match?(~r{(^|[./])amazon\.nova}, model)
+  def prompt_cache?(_), do: false
 
   defp maybe_inference_profile(opts, %__MODULE__{model_settings: settings}, model)
        when is_list(settings) and is_binary(model) do

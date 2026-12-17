@@ -20,6 +20,36 @@ defmodule Console.AI.Billing.PricingTest do
       assert_in_delta i, 550, 0.001
     end
 
+    test "the cache_read_tokens counter is billed like cached_tokens" do
+      %{input: i} = Pricing.normalize("openai", "gpt-5.6-terra", %{input_tokens: 1_000, cache_read_tokens: 500})
+
+      assert_in_delta i, 550, 0.001
+    end
+
+    test "cache counters reported on top of the input are added to it" do
+      # bedrock's claude sonnet 4.5: $3/m input, $0.30/m cache read, $3.75/m cache write
+      usage = %{
+        input_tokens: 1_000,
+        output_tokens: 0,
+        cache_read_tokens: 10_000,
+        cache_write_tokens: 2_000,
+        input_includes_cached: false
+      }
+
+      %{input: i} = Pricing.normalize("bedrock", "anthropic.claude-sonnet-4-5-20250929-v1:0", usage)
+
+      # (1k * $3 + 10k * $0.30 + 2k * $3.75) / $2
+      assert_in_delta i, 6_750, 0.001
+    end
+
+    test "cache writes included in the input are billed at the cache write rate" do
+      usage = %{input_tokens: 13_000, cached_tokens: 10_000, cache_creation_tokens: 2_000}
+
+      %{input: i} = Pricing.normalize("bedrock", "anthropic.claude-sonnet-4-5-20250929-v1:0", usage)
+
+      assert_in_delta i, 6_750, 0.001
+    end
+
     test "other models are converted into benchmark credits by price" do
       # claude-sonnet-5-5: $2/m input, $10/m output
       %{input: i, output: o} =

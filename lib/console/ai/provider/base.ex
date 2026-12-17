@@ -59,6 +59,7 @@ defmodule Console.AI.Provider.Base do
     fingerprint = tools_fingerprint(opts)
     with {:ok, model} <- model(model),
          messages = strip_stale_thinking(messages, model, fingerprint),
+         opts = default_effort(opts, model),
          {:ok, result} <- RateLimit.retry(fn -> thinking_fallback(messages, model, &stream_result(model, &1, s, opts)) end) do
       result = stamp_fingerprint(result, fingerprint)
       Stream.offset(1)
@@ -72,6 +73,7 @@ defmodule Console.AI.Provider.Base do
     fingerprint = tools_fingerprint(opts)
     with {:ok, model} <- model(model),
          messages = strip_stale_thinking(messages, model, fingerprint),
+         opts = default_effort(opts, model),
          {:ok, result} <- RateLimit.retry(fn -> thinking_fallback(messages, model, &ReqLLM.generate_text(model, &1, opts)) end) do
       result = stamp_fingerprint(result, fingerprint)
       usage_callback(result, callback, billing_target(model, opts))
@@ -181,6 +183,15 @@ defmodule Console.AI.Provider.Base do
     do: provider in [:anthropic, :amazon_bedrock] and is_binary(id) and String.contains?(id, "claude")
 
   defp claude_adaptive?(model), do: claude?(model) and ReqLLM.ModelHelpers.adaptive_thinking_required?(model)
+
+  # claude models with adaptive thinking default to medium effort, rather than each model's own api default (eg high
+  # on sonnet 5.5).  Older claude models are left alone, since any effort there turns on budgeted thinking.
+  @doc false
+  def default_effort(opts, model) do
+    if claude_adaptive?(model),
+      do: Keyword.put_new(opts, :reasoning_effort, :medium),
+      else: opts
+  end
 
   defp strip_thinking(%ReqLLM.Message{role: :assistant, content: content} = msg, fingerprint) when is_list(content) do
     case msg.metadata do
