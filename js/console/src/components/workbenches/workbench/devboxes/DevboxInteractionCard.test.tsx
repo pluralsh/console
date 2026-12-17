@@ -275,6 +275,60 @@ describe('DevboxInteractionCard', () => {
     )
   })
 
+  it("keeps Submit usable on the last question so it can show that question's error", () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: {
+          properties: {
+            name: { type: 'string', title: 'Name' },
+            code: { type: 'string', title: 'Code', minLength: 3 },
+          },
+          required: ['name', 'code'],
+        },
+      })
+    )
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'Ada' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    fireEvent.change(screen.getByLabelText('Code'), {
+      target: { value: 'ab' },
+    })
+    const submit = screen.getByRole('button', {
+      name: 'Submit',
+    }) as HTMLButtonElement
+    expect(submit.disabled).toBe(false)
+    fireEvent.click(submit)
+    expect(onRespond).not.toHaveBeenCalled()
+    expect(screen.getByText('At least 3 characters')).toBeTruthy()
+  })
+
+  it("doesn't send a skipped question's default as its answer", () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: {
+          properties: {
+            env: { type: 'string', title: 'Env', default: 'prod' },
+            notify: { type: 'boolean', title: 'Notify', default: true },
+            note: { type: 'string', title: 'Note' },
+          },
+        },
+      })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+    fireEvent.change(screen.getByLabelText('Note'), {
+      target: { value: 'hi' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(onRespond).toHaveBeenCalledWith({
+      action: DevboxElicitationAction.Accept,
+      content: JSON.stringify({ note: 'hi' }),
+    })
+  })
+
   it('shows no step controls for a single question', () => {
     renderCard(
       interaction({

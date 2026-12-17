@@ -719,14 +719,13 @@ function ElicitationForm({
     if (!stepInvalid(current)) setStep(current + 1)
   }
 
-  // moves on leaving the question unanswered
+  // moves on leaving the question unanswered: its values are dropped rather than reset, so a default isn't sent
+  // as an answer the user skipped
   const skip = () => {
-    const initial = initialValues(schema)
     const keys = stepKeys(current)
-    setValues((s) => ({
-      ...s,
-      ...Object.fromEntries(keys.map((k) => [k, initial[k] ?? ''])),
-    }))
+    setValues((s) =>
+      Object.fromEntries(Object.entries(s).filter(([k]) => !keys.includes(k)))
+    )
     setOtherOn((s) => ({ ...s, [keys[0]]: false }))
     setStep(current + 1)
   }
@@ -928,7 +927,6 @@ function ElicitationForm({
                 xsmall
                 type="submit"
                 loading={loading}
-                disabled={Object.keys(touched).length > 0 && invalid}
               >
                 Submit
               </Button>
