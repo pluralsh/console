@@ -57,7 +57,7 @@ extraSecretEnv:
 #     tls:
 #       enabled: false
 
-# prefixes console, oci-auth, fs, git-server, redis and the optional AI images, eg your.enterprise.registry/pluralsh/console
+# prefixes console, oci-auth, fs, git-server and the optional AI images, eg your.enterprise.registry/pluralsh/console
 global:
   registry: your.enterprise.registry/pluralsh
 
@@ -71,6 +71,11 @@ controller:
 kas:
   image:
     repository: your.enterprise.registry/pluralsh/kubernetes-agent
+
+  redis:
+    image:
+      registry: your.enterprise.registry
+      repository: pluralsh/redis
 
 cloudQuery:
   image:
@@ -198,7 +203,7 @@ All of these images follow semver, and are also published to `gcr.io` and `docke
 For the main Plural Helm chart (https://pluralsh.github.io/console), configuring your *management cluster*, you'll want to use the following YAML overlay:
 
 ```yaml
-# configures the console, oci-auth, fs, git-server, redis, redis-exporter, nexus, observability-proxy and embedding-server images,
+# configures the console, oci-auth, fs, git-server, nexus, observability-proxy and embedding-server images,
 # which resolve to {global.registry}/{repository}, eg your.enterprise.registry/pluralsh/fs
 global:
   registry: your.enterprise.registry/pluralsh
@@ -215,6 +220,11 @@ kas:
   image:
     repository: your.enterprise.registry/pluralsh/kubernetes-agent
 
+  redis:
+    image:
+      registry: your.enterprise.registry
+      repository: pluralsh/redis
+
 # configure cloud query images
 cloudQuery:
   image:
@@ -224,7 +234,7 @@ cloudQuery:
       repository: your.enterprise.registry/pluralsh/cloud-query-db
 ```
 
-Images with a `registry` field (`pseudofs.image`, `gitServer.image`, `observabilityProxy.image`, `ai.localEmbeddings.image`, `kas.redis.image`, `kas.redis.metrics.image`) can also be pointed at a registry other than `global.registry` individually.
+Images with a `registry` field (`pseudofs.image`, `gitServer.image`, `observabilityProxy.image`, `ai.localEmbeddings.image`) can also be pointed at a registry other than `global.registry` individually.
 
 Agent Helm configuration is covered in a few sections below.
 

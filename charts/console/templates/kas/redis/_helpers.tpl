@@ -17,26 +17,14 @@ Create a dedicated fully qualified name for Redis resources.
 Return the proper Redis image name
 */}}
 {{- define "redis.image" -}}
-{{ include "common.images.image" (dict "imageRoot" (include "redis.vendoredImageRoot" (dict "image" .Values.kas.redis.image "context" .) | fromYaml) "global" .Values.kas.redis.global) }}
-{{- end -}}
-
-{{/*
-The redis images are vendored into pluralsh's registries (.github/workflows/redis-vendor.yaml), so an empty registry
-falls back to global.registry like every other console image, and follows it when that's pointed at a pull-through cache.
-*/}}
-{{- define "redis.vendoredImageRoot" -}}
-{{- $image := deepCopy .image -}}
-{{- if not $image.registry -}}
-{{- $_ := set $image "registry" .context.Values.global.registry -}}
-{{- end -}}
-{{- toYaml $image -}}
+{{ include "common.images.image" (dict "imageRoot" .Values.kas.redis.image "global" .Values.kas.redis.global) }}
 {{- end -}}
 
 {{/*
 Return the proper image name (for the metrics image)
 */}}
 {{- define "redis.metrics.image" -}}
-{{ include "common.images.image" (dict "imageRoot" (include "redis.vendoredImageRoot" (dict "image" .Values.kas.redis.metrics.image "context" .) | fromYaml) "global" .Values.kas.redis.global) }}
+{{ include "common.images.image" (dict "imageRoot" .Values.kas.redis.metrics.image "global" .Values.kas.redis.global) }}
 {{- end -}}
 
 {{/*

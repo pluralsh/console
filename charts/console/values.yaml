@@ -1250,12 +1250,12 @@ kas:
         - sleep
       args:
         - infinity
-    # dhi.io/redis (Docker Hardened Image), vendored into pluralsh's registries by .github/workflows/redis-vendor.yaml,
-    # bump the tag in both. The -dev variant is required: the start and health scripts need bash, and the runtime
-    # variant has no shell.  registry defaults to global.registry when empty.
+    # dhi.io/redis (Docker Hardened Image), vendored to ghcr.io/gcr.io/docker.io pluralsh/redis by
+    # .github/workflows/redis-vendor.yaml, bump the tag in both. The -dev variant is required: the start and health
+    # scripts need bash, and the runtime variant has no shell.
     image:
-      registry: ""
-      repository: redis
+      registry: ghcr.io
+      repository: pluralsh/redis
       tag: 7.4.12-debian13-dev
       digest: ""
       pullPolicy: IfNotPresent
@@ -1466,11 +1466,11 @@ kas:
       dhParamsFilename: ""
     metrics:
       enabled: false
-      # dhi.io/redis-exporter, vendored like the redis image above. redis_exporter needs no shell, so the runtime
-      # (non -dev) DHI variant works.  registry defaults to global.registry when empty.
+      # dhi.io/redis-exporter, vendored to pluralsh/redis-exporter like the redis image above. redis_exporter needs
+      # no shell, so the runtime (non -dev) DHI variant works.
       image:
-        registry: ""
-        repository: redis-exporter
+        registry: ghcr.io
+        repository: pluralsh/redis-exporter
         tag: 1.100.0-debian13
         digest: ""
         pullPolicy: IfNotPresent
