@@ -307,6 +307,17 @@ defmodule Console.Schema.DevboxInstance do
     )
   end
 
+  # A status reset may already hold this instance while waiting for the thread rows we locked.
+  def for_reconciliation(), do: from(i in __MODULE__, lock: "FOR UPDATE SKIP LOCKED")
+
+  def with_pending_recovery() do
+    pending = from(s in DevboxInstanceSession,
+      where: s.instance_id == parent_as(:instance).id and s.status != ^:deleted and not is_nil(s.recovery["token"]),
+      select: 1
+    )
+    from(i in __MODULE__, as: :instance, where: i.status == ^:running and is_nil(i.managed_run_id) and exists(pending))
+  end
+
   def pending_before(query \\ __MODULE__, ts) do
     from(i in query, where: i.status == ^:pending and i.inserted_at < ^ts)
   end

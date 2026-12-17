@@ -33,6 +33,7 @@ const (
 // ---- fake daemon ----
 
 type fakeDaemon struct {
+	inventoryID string
 	devboxv1.UnimplementedDaemonServer
 
 	// liveTerminals are the terminal ids ListTerminals reports.
@@ -207,7 +208,14 @@ func (d *fakeDaemon) GetTimeline(_ context.Context, req *devboxv1.GetTimelineReq
 	return &devboxv1.GetTimelineResponse{Entities: []*devboxv1.AcpEntity{entity(req.GetSessionId(), "m1", 1, 1, "hello")}, NextPosition: 1, DeltaOffset: d.acked}, nil
 }
 
-func (d *fakeDaemon) GetSessions(context.Context, *devboxv1.GetSessionsRequest) (*devboxv1.GetSessionsResponse, error) {
+func (d *fakeDaemon) GetSessions(ctx context.Context, _ *devboxv1.GetSessionsRequest) (*devboxv1.GetSessionsResponse, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.inventoryID != "" {
+		if err := grpc.SetHeader(ctx, metadata.Pairs(devboxv1.SessionsCompleteMetadataKey, d.inventoryID)); err != nil {
+			return nil, err
+		}
+	}
 	return &devboxv1.GetSessionsResponse{
 		Sessions:    []*devboxv1.Session{{ThreadId: "th-1", SessionId: "s1"}},
 		Connections: []*devboxv1.AgentConnection{{State: "running"}},

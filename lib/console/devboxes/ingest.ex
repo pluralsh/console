@@ -148,6 +148,7 @@ defmodule Console.Devboxes.Ingest do
     |> case do
       {:ok, %{instance: old, update: update, reset: reset}} ->
         publish_reset(reset)
+        Console.Devboxes.SessionRecovery.schedule(old, update, reset)
         case {update, reset} do
           {_, {inst, _}} -> Devboxes.notify({:ok, inst}, :update)
           {{:changed, inst}, _} -> Devboxes.notify({:ok, inst}, :update)
@@ -172,6 +173,10 @@ defmodule Console.Devboxes.Ingest do
   @spec reset_index(DevboxInstance.t) :: {:ok, {DevboxInstance.t, %{sessions: list, interactions: list}}} | error
   def reset_index(%DevboxInstance{id: id} = inst) do
     now = DateTime.utc_now()
+    unless inst.managed_run_id do
+      DevboxInstanceSession.mark_recovering(id, Ecto.UUID.generate())
+      |> Repo.update_all([])
+    end
     stuck =
       DevboxInstanceSession.for_instance(id)
       |> Repo.all()
@@ -418,7 +423,8 @@ defmodule Console.Devboxes.Ingest do
     case existing do
       %DevboxInstanceSession{revision: rev} when is_integer(rev) and rev >= revision and revision > 0 -> {:ok, nil}
       _ ->
-        attrs = session_attrs(attrs)
+        # A positive row supersedes both a pending inventory and an earlier absence.
+        attrs = Map.put(session_attrs(attrs), :recovery, nil)
         (existing || %DevboxInstanceSession{instance_id: instance_id})
         |> DevboxInstanceSession.changeset(Map.merge(attrs, parent_link(instance_id, existing, attrs)))
         |> Repo.insert_or_update()

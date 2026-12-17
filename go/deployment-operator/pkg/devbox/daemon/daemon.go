@@ -248,10 +248,14 @@ func New(cfg Config) (*Daemon, error) {
 	d.idle.SettledOffset = d.settle
 
 	d.loadCatalog()
-	if err := d.loadInstance(); err != nil {
-		d.log.Warn("persisted instance", "err", err)
-	}
 	d.epoch = d.diskEpoch()
+	if err := d.loadInstance(); err != nil {
+		d.agents.MarkInventoryIncomplete()
+		d.log.Warn("persisted instance", "err", err)
+	} else if d.req.GetInstanceId() == "" && d.epoch != "" {
+		// A prior Initialize wrote the epoch, so this cannot be a fresh home.
+		d.agents.MarkInventoryIncomplete()
+	}
 	return d, nil
 }
 

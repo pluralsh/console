@@ -216,6 +216,17 @@ func contains(list []string, want string) bool {
 	return false
 }
 
+func TestInventoryDuringCreation(t *testing.T) {
+	m := &Manager{creating: map[string]int{"pending": 1}}
+	if _, complete := m.Inventory(); complete {
+		t.Fatal("inventory confirmed during thread creation")
+	}
+	delete(m.creating, "pending")
+	if _, complete := m.Inventory(); !complete {
+		t.Fatal("inventory still incomplete after creation finished")
+	}
+}
+
 func TestSessionLifecycle(t *testing.T) {
 	h := newManager(t, 4)
 	s := h.create(t, "t1")

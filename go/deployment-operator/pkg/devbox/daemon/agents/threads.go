@@ -1330,6 +1330,12 @@ func (m *Manager) Forget() {
 		}
 	}
 	m.threads = map[string]*thread{}
+	m.incomplete = false
+	// Forget explicitly replaces the old instance, including any unreadable state.
+	if m.loadErr != nil {
+		m.loadErr = nil
+		go m.background() // Start returned before launching it.
+	}
 	m.sessions = map[string]*session{}
 	m.interactions = map[string]*interaction{}
 	m.pending = nil

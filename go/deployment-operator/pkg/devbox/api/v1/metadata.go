@@ -22,6 +22,9 @@ const (
 	// gateway's tunnel client to its gRPC server. KAS sends it as TunnelRequestInfo.timeout: grpc-timeout doesn't
 	// cross the tunnel. Only the tunnel client sets it, replacing any value the caller sent.
 	TimeoutMetadataKey = "devbox-timeout-ms"
+	// SessionsCompleteMetadataKey is the instance ID whose entire restored inventory GetSessions returned.
+	// Missing on older daemons and gateways, or while the home or thread state is uncertain.
+	SessionsCompleteMetadataKey = "devbox-sessions-complete"
 	// ThreadHeader is the HTTP header the daemon adds to each thread's devbox MCP server entry.
 	ThreadHeader = "X-Devbox-Thread"
 )

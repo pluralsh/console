@@ -163,6 +163,14 @@ defmodule Console.Devboxes.ThreadsTest do
   end
 
   describe "#send_prompt/4" do
+    test "a thread missing from the restored snapshot cannot be prompted or retried" do
+      thread = owned_thread(recovery: %{"missing" => true})
+      reject(&Control.Test.send_prompt/5)
+      assert {:error, message} = Threads.send_prompt(thread.id, "keep me", thread.user)
+      assert message =~ "restored snapshot"
+      assert {:error, ^message} = Threads.send_prompt(thread.id, "keep me", thread.user, [], prompt_id: "retry")
+    end
+
     test "it sends ACP content blocks" do
       thread = owned_thread()
       expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => "do it"}], [], _ ->

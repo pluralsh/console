@@ -706,7 +706,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :entity_count,      :integer
     field :foreground_state,  :devbox_foreground_state
     field :stop_reason,       :string
-    field :error,             :map
+    field :error,             :map, resolve: fn s, _, _ -> {:ok, DevboxInstanceSession.display_error(s)} end
     field :background_work,   :map
     field :billing,           :string
     field :revision,          :integer

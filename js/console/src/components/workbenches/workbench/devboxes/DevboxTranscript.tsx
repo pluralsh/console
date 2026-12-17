@@ -510,7 +510,11 @@ function PendingUserMessage({ entity }: { entity: DevboxEntityFragment }) {
       {prompt?.state === 'failed' && (
         <PendingFailure
           prompt={prompt}
-          onRetry={() => pending?.retry(prompt.promptId)}
+          onRetry={
+            pending?.unavailable
+              ? undefined
+              : () => pending?.retry(prompt.promptId)
+          }
           onDismiss={() => pending?.dismiss(prompt.promptId)}
         />
       )}
@@ -536,7 +540,7 @@ function PendingFailure({
   onDismiss,
 }: {
   prompt: PendingPrompt
-  onRetry: () => void
+  onRetry?: () => void
   onDismiss: () => void
 }) {
   return (
@@ -555,6 +559,7 @@ function PendingFailure({
       <Button
         small
         tertiary
+        disabled={!onRetry}
         onClick={onRetry}
       >
         Retry

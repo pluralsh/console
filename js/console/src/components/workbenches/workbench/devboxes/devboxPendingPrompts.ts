@@ -32,6 +32,7 @@ export type PendingPromptActions = {
 }
 
 export type PendingPromptLookup = {
+  unavailable?: boolean
   get: (promptId: string) => PendingPrompt | undefined
 } & PendingPromptActions
 

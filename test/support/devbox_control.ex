@@ -53,6 +53,8 @@ defmodule Console.Devboxes.Control.Test do
   @impl true
   def get_sessions(_), do: {:ok, []}
   @impl true
+  def session_inventory(_), do: {:error, :incomplete}
+  @impl true
   def set_instance_leases(_, _), do: :ok
   @impl true
   def add_repository(_, _), do: :ok

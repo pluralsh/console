@@ -138,6 +138,9 @@ type Manager struct {
 	aggRevision  uint64
 	lastAgg      string
 	dirty        bool
+	// A missing file on restart must not turn into an authoritative empty inventory on the next flush.
+	incomplete bool
+	loadErr    error
 	// unwritten are settled revisions not yet in the transcript; timelines merge them in until the next flush.
 	unwritten map[entityRef]*devboxv1.AcpEntity
 	// inflight are revisions taken from unwritten that a Flush is writing outside mu; timelines merge them in too.
@@ -242,6 +245,7 @@ func (m *Manager) Configure(instanceID string, agent devboxv1.AgentType, model s
 // index flusher.
 func (m *Manager) Start() error {
 	if err := m.load(); err != nil {
+		m.loadErr = err
 		return err
 	}
 	m.recoverStarts()
