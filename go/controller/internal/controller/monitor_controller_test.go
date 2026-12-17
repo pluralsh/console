@@ -73,6 +73,10 @@ var _ = Describe("Monitor Controller", Ordered, func() {
 							Delete:            lo.ToPtr(false),
 							ExcludeNamespaces: []string{"kube-system"},
 						},
+						Filesystem: &v1alpha1.WorkbenchJobFilesystemModes{
+							Update: lo.ToPtr(false),
+							Delete: lo.ToPtr(true),
+						},
 					},
 					Description:    lo.ToPtr("Fires on too many error logs"),
 					Severity:       gqlclient.AlertSeverityHigh,
@@ -138,7 +142,10 @@ var _ = Describe("Monitor Controller", Ordered, func() {
 					attrs.Modes.Kubernetes != nil &&
 					!lo.FromPtr(attrs.Modes.Kubernetes.Delete) &&
 					len(attrs.Modes.Kubernetes.ExcludeNamespaces) == 1 &&
-					lo.FromPtr(attrs.Modes.Kubernetes.ExcludeNamespaces[0]) == "kube-system"
+					lo.FromPtr(attrs.Modes.Kubernetes.ExcludeNamespaces[0]) == "kube-system" &&
+					attrs.Modes.Filesystem != nil &&
+					!lo.FromPtr(attrs.Modes.Filesystem.Update) &&
+					lo.FromPtr(attrs.Modes.Filesystem.Delete)
 			})).Return(&gqlclient.MonitorFragment{ID: id}, nil)
 
 			_, err := newReconciler(fakeConsoleClient).Reconcile(ctx, reconcile.Request{NamespacedName: typeNamespacedName})

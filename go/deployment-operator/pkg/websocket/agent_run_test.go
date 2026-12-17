@@ -13,6 +13,7 @@ func TestAgentRunDeltaSubscriptionSelectsStatusFields(t *testing.T) {
 	query, _, err := graphql.ConstructSubscription(&agentRunDeltaSubscription{}, map[string]any{"id": graphql.ID("run-id")})
 	require.NoError(t, err)
 	require.Equal(t, "subscription ($id:ID!){agentRunDelta(id: $id){payload{id,runnerType,status,approvedAt,headBranch,prompts{id,seq}}}}", query)
+	requireRegisteredSubscription(t, "agentRunDelta", query)
 }
 
 func TestAgentRunHandlerDeliversPayload(t *testing.T) {

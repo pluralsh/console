@@ -75,5 +75,11 @@ function modesToAttributes(
           excludeNamespaces: modes.kubernetes.excludeNamespaces ?? [],
         }
       : null,
+    filesystem: modes.filesystem
+      ? {
+          update: modes.filesystem.update ?? true,
+          delete: modes.filesystem.delete ?? false,
+        }
+      : null,
   }
 }

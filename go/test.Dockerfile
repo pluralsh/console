@@ -5,6 +5,8 @@ ARG MODULE_PATH
 WORKDIR /workspace
 COPY go ./go
 COPY charts ./charts
+# the console's federated document allow-list, which deployment-operator's websocket tests check against
+COPY priv/federation ./priv/federation
 
 # Install system deps needed by tools install targets.
 RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/*

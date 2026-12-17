@@ -4,6 +4,11 @@ defmodule Console.GraphQl.PersistedQuery do
   """
   use Absinthe.Plug.DocumentProvider.Compiled
   import Console.Prom.Plugin, only: [metric_scope: 1]
+  alias Console.Federation.Documents.Registry
+
+  @external_resource "go/client/generated/persisted-queries/queries.json"
+  @external_resource "js/console/src/generated/persisted-queries/client.json"
+  @external_resource Registry.path()
 
   @not_found_error %Absinthe.Blueprint{
     errors: [
@@ -14,9 +19,10 @@ defmodule Console.GraphQl.PersistedQuery do
     ]
   }
 
-  provide File.read!("go/client/generated/persisted-queries/queries.json")
-          |> Jason.decode!()
-          |> Map.get("operations")
+  # the documents scoped workloads on older operators still send (`Console.Federation.Documents.Registry`) resolve to
+  # their registered text, never to whatever text a request carries alongside them
+  provide Registry.load()["documents"]
+          |> Map.merge(File.read!("go/client/generated/persisted-queries/queries.json") |> Jason.decode!() |> Map.get("operations"))
           |> Map.merge(
             File.read!("js/console/src/generated/persisted-queries/client.json")
             |> Jason.decode!()

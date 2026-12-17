@@ -5237,6 +5237,17 @@ input WorkbenchJobModesAttributes {
 
   "kubernetes action options for this job"
   kubernetes: WorkbenchJobKubernetesModesAttributes
+
+  "what agents may do to the workbench filesystem"
+  filesystem: WorkbenchJobFilesystemModesAttributes
+}
+
+input WorkbenchJobFilesystemModesAttributes {
+  "whether agents may create, overwrite, append to, move or rename files (default true)"
+  update: Boolean
+
+  "whether agents may delete files and directories (default false)"
+  delete: Boolean
 }
 
 input WorkbenchJobModelAttributes {
@@ -6742,6 +6753,17 @@ type WorkbenchJobModes {
 
   "kubernetes action options for this job"
   kubernetes: WorkbenchJobKubernetesModes
+
+  "what agents may do to the workbench filesystem"
+  filesystem: WorkbenchJobFilesystemModes
+}
+
+type WorkbenchJobFilesystemModes {
+  "whether agents may create, overwrite, append to, move or rename files (default true)"
+  update: Boolean
+
+  "whether agents may delete files and directories (default false)"
+  delete: Boolean
 }
 
 type WorkbenchJobModel {

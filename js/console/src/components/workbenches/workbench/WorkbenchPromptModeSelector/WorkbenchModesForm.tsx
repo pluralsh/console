@@ -5,6 +5,7 @@ import {
   ChipList,
   DiscoverIcon,
   Flex,
+  FolderIcon,
   FormField,
   Input,
   KubernetesIcon,
@@ -29,6 +30,7 @@ import { useTheme } from 'styled-components'
 import { WorkbenchBudgetLimitControl } from './WorkbenchBudgetLimit'
 import {
   WorkbenchCodingSupervisionFields,
+  WorkbenchFilesystemFields,
   WorkbenchKubernetesMutationFields,
   WorkbenchVerificationLoopControl,
 } from './WorkbenchModeOptionFields'
@@ -41,11 +43,17 @@ import {
   CODING_AGENT_LABEL,
   disableKubernetesModes,
   enableKubernetesModes,
+  FILE_ACTIONS_HINT,
+  FILE_ACTIONS_LABEL,
+  fileActionsSummary,
+  fileDeletesAllowed,
+  fileUpdatesAllowed,
   KUBERNETES_ACTIONS_HINT,
   KUBERNETES_ACTIONS_LABEL,
   READ_MODE_LABEL,
   updateBudgetModes,
   updateCodingModes,
+  updateFilesystemModes,
   WRITE_MODE_HINT,
   WRITE_MODE_LABEL,
 } from './workbenchPromptModes'
@@ -66,9 +74,10 @@ export function WorkbenchModesForm({
   const selectedMode = value?.plan ? 'plan' : 'agent'
   const coding = value?.coding
   const kubernetes = value?.kubernetes
-  const [openPanel, setOpenPanel] = useState<'coding' | 'kubernetes' | null>(
-    null
-  )
+  const filesystem = value?.filesystem
+  const [openPanel, setOpenPanel] = useState<
+    'coding' | 'kubernetes' | 'filesystem' | null
+  >(null)
 
   const setMode = (mode: 'agent' | 'plan') =>
     onChange(attributesForPromptMode(mode, value))
@@ -348,6 +357,38 @@ export function WorkbenchModesForm({
           </Flex>
         </Card>
       )}
+
+      <Card
+        css={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: theme.spacing.large,
+          padding: theme.spacing.large,
+          background: panelBackground,
+          border: panelBorder,
+        }}
+      >
+        <ModeActionRow
+          icon={<FolderIcon size={16} />}
+          label={FILE_ACTIONS_LABEL}
+          description={FILE_ACTIONS_HINT}
+          disabled={disabled}
+          summary={fileActionsSummary(filesystem)}
+          isOpen={openPanel === 'filesystem'}
+          onOpenChange={(open) => setOpenPanel(open ? 'filesystem' : null)}
+        >
+          <WorkbenchFilesystemFields
+            allowUpdates={fileUpdatesAllowed(filesystem)}
+            allowDeletes={fileDeletesAllowed(filesystem)}
+            onAllowUpdatesChange={(update) =>
+              onChange(updateFilesystemModes(value, { update }))
+            }
+            onAllowDeletesChange={(del) =>
+              onChange(updateFilesystemModes(value, { delete: del }))
+            }
+          />
+        </ModeActionRow>
+      </Card>
 
       <Flex
         direction="column"

@@ -334,6 +334,10 @@ fragment WorkbenchJobModesFragment on WorkbenchJobModes {
         excludeNamespaces
         requireNamespaces
     }
+    filesystem {
+        update
+        delete
+    }
 }
 
 fragment WorkbenchCronFragment on WorkbenchCron {

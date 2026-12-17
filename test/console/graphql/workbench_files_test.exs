@@ -120,8 +120,10 @@ defmodule Console.GraphQl.WorkbenchFilesTest do
     test "the workbench root can't be deleted" do
       user = insert(:user)
       workbench = insert(:workbench, write_bindings: [%{user_id: user.id}])
-      reject(PseudoFS, :stat, 2)
-      reject(PseudoFS, :delete, 2)
+      wid = workbench.id
+      stub(PseudoFS, :stat, fn ^wid, _ -> {:ok, %StatResponse{kind: :DIRECTORY}} end)
+      # pseudofs refuses the root itself
+      stub(PseudoFS, :delete, fn ^wid, _ -> {:error, %GRPC.RPCError{status: 7, message: "operation is not permitted on the root directory"}} end)
 
       for path <- ["/", "", "//", "/notes/.."] do
         {:ok, %{errors: [%{message: message}]}} = run_query("""

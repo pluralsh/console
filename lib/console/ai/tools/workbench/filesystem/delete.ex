@@ -23,7 +23,8 @@ defmodule Console.AI.Tools.Workbench.Filesystem.Delete do
   def description(_), do: "Delete a file, or a directory and everything beneath it, from the workbench filesystem. Paths are under /workbench, and /workbench itself can't be deleted. Requires write access to the workbench."
 
   def implement(%__MODULE__{workbench: %Workbench{id: id}, user: %User{} = user, path: path}) do
-    with {:ok, path} <- Files.tenant_path(path),
+    with :ok <- Files.agent_file_action(id, :deletes),
+         {:ok, path} <- Files.tenant_path(path),
          {:ok, file} <- WorkbenchFiles.delete_file(path, id, user),
       do: {:ok, Files.render_file(file)}
   end

@@ -50,6 +50,10 @@ type WorkbenchJobModes struct {
 	// Kubernetes defines kubernetes action options for the job.
 	// +kubebuilder:validation:Optional
 	Kubernetes *WorkbenchJobKubernetesModes `json:"kubernetes,omitempty"`
+
+	// Filesystem defines what agents may do to the workbench filesystem.
+	// +kubebuilder:validation:Optional
+	Filesystem *WorkbenchJobFilesystemModes `json:"filesystem,omitempty"`
 }
 
 func (in *WorkbenchJobModes) Attributes() (*console.WorkbenchJobModesAttributes, error) {
@@ -91,6 +95,13 @@ func (in *WorkbenchJobModes) Attributes() (*console.WorkbenchJobModesAttributes,
 			Drain:             in.Kubernetes.Drain,
 			ExcludeNamespaces: lo.ToSlicePtr(in.Kubernetes.ExcludeNamespaces),
 			RequireNamespaces: lo.ToSlicePtr(in.Kubernetes.RequireNamespaces),
+		}
+	}
+
+	if in.Filesystem != nil {
+		attrs.Filesystem = &console.WorkbenchJobFilesystemModesAttributes{
+			Update: in.Filesystem.Update,
+			Delete: in.Filesystem.Delete,
 		}
 	}
 
@@ -183,4 +194,15 @@ type WorkbenchJobKubernetesModes struct {
 	// RequireNamespaces, if set, are the only namespaces the agent is allowed to act in.
 	// +kubebuilder:validation:Optional
 	RequireNamespaces []string `json:"requireNamespaces,omitempty"`
+}
+
+// WorkbenchJobFilesystemModes defines what agents may do to the workbench filesystem.
+type WorkbenchJobFilesystemModes struct {
+	// Update lets agents create, overwrite, append to, move and rename files. Defaults to true.
+	// +kubebuilder:validation:Optional
+	Update *bool `json:"update,omitempty"`
+
+	// Delete lets agents delete files and directories. Defaults to false.
+	// +kubebuilder:validation:Optional
+	Delete *bool `json:"delete,omitempty"`
 }

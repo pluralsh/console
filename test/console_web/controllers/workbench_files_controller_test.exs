@@ -103,11 +103,13 @@ defmodule ConsoleWeb.WorkbenchFilesControllerTest do
 
     test "a devbox can't delete the workbench root", %{conn: conn} do
       user = insert(:user)
-      workbench = insert(:workbench, write_bindings: [%{user_id: user.id}])
+      workbench = insert(:workbench, write_bindings: [%{user_id: user.id}], modes: %{filesystem: %{delete: true}})
       inst = insert(:devbox_instance, user: user, workbench: workbench)
       {:ok, token, _} = Credentials.console_token(inst)
-      reject(PseudoFS, :stat, 2)
-      reject(PseudoFS, :delete, 2)
+      wid = workbench.id
+      stub(PseudoFS, :stat, fn ^wid, _ -> {:ok, %StatResponse{kind: :DIRECTORY}} end)
+      # pseudofs refuses the root itself
+      stub(PseudoFS, :delete, fn ^wid, _ -> {:error, %GRPC.RPCError{status: 7, message: "operation is not permitted on the root directory"}} end)
 
       conn = put_req_header(conn, "authorization", "Bearer #{token}")
 
@@ -115,6 +117,44 @@ defmodule ConsoleWeb.WorkbenchFilesControllerTest do
         resp = delete(conn, "/ext/v1/workbenches/#{workbench.id}/files", %{"path" => path})
         assert response(resp, 400) =~ "cannot delete the root"
       end
+    end
+
+    test "a devbox's file changes follow the workbench's file action modes", %{conn: conn} do
+      user = insert(:user)
+      workbench = insert(:workbench, write_bindings: [%{user_id: user.id}])
+      inst = insert(:devbox_instance, user: user, workbench: workbench)
+      {:ok, token, _} = Credentials.console_token(inst)
+      reject(PseudoFS, :delete, 2)
+      reject(PseudoFS, :write_file, 3)
+      reject(PseudoFS, :mkdir, 3)
+      reject(PseudoFS, :rename, 3)
+      wid = workbench.id
+
+      conn = put_req_header(conn, "authorization", "Bearer #{token}")
+
+      resp = delete(conn, "/ext/v1/workbenches/#{wid}/files", %{"path" => "/workbench/notes/a.md"})
+      assert response(resp, 403) =~ "file deletes are turned off"
+
+      Console.Repo.update!(Ecto.Changeset.change(workbench) |> Ecto.Changeset.put_embed(:modes, %{filesystem: %{update: false}}))
+
+      for resp <- [
+        json_put(conn, "/ext/v1/workbenches/#{wid}/files", %{path: "/workbench/a.md", content: "x"}),
+        post(conn, "/ext/v1/workbenches/#{wid}/files/directories", %{path: "/workbench/d"}),
+        post(conn, "/ext/v1/workbenches/#{wid}/files/move", %{source: "/workbench/a.md", target: "/workbench/b.md"})
+      ], do: assert response(resp, 403) =~ "file updates are turned off"
+    end
+
+    test "console users aren't restricted by file action modes", %{conn: conn} do
+      user = insert(:user)
+      workbench = insert(:workbench, write_bindings: [%{user_id: user.id}], modes: %{filesystem: %{update: false}})
+      wid = workbench.id
+      expect(PseudoFS, :stat, fn ^wid, "/notes/a.md" -> {:ok, %StatResponse{kind: :FILE, size: 1}} end)
+      expect(PseudoFS, :delete, fn ^wid, "/notes/a.md" -> :ok end)
+
+      conn
+      |> add_auth_headers(user)
+      |> delete("/ext/v1/workbenches/#{wid}/files", %{"path" => "/workbench/notes/a.md"})
+      |> json_response(200)
     end
 
     test "a read-only binding cannot write", %{conn: conn} do
