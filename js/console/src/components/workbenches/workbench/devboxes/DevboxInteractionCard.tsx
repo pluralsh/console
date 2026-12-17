@@ -121,32 +121,35 @@ export function DevboxInteractionCard({
       $pending={answerable}
       data-interaction={interaction.kind}
     >
-      <Flex
-        justify="space-between"
-        align="center"
-        gap="small"
-      >
-        <Body2BoldP>
-          {interaction.title || defaultTitle(interaction.kind)}
-        </Body2BoldP>
-        {!pending && (
-          <Chip
-            size="small"
-            severity={
-              interaction.state === DevboxInteractionState.Answered
-                ? 'success'
-                : 'neutral'
-            }
-          >
-            {interaction.state?.toLowerCase()}
-            {interaction.answeredBy?.name
-              ? ` by ${interaction.answeredBy.name}`
-              : interaction.answeredByPolicy?.startsWith('autonomy:')
-                ? ` by ${interaction.answeredByPolicy.slice('autonomy:'.length)} autonomy`
-                : ''}
-          </Chip>
-        )}
-      </Flex>
+      {/* an MCP approval's card shows its own header, with the approval's status */}
+      {!mcpApproval && (
+        <Flex
+          justify="space-between"
+          align="center"
+          gap="small"
+        >
+          <Body2BoldP>
+            {interaction.title || defaultTitle(interaction.kind)}
+          </Body2BoldP>
+          {!pending && (
+            <Chip
+              size="small"
+              severity={
+                interaction.state === DevboxInteractionState.Answered
+                  ? 'success'
+                  : 'neutral'
+              }
+            >
+              {interaction.state?.toLowerCase()}
+              {interaction.answeredBy?.name
+                ? ` by ${interaction.answeredBy.name}`
+                : interaction.answeredByPolicy?.startsWith('autonomy:')
+                  ? ` by ${interaction.answeredByPolicy.slice('autonomy:'.length)} autonomy`
+                  : ''}
+            </Chip>
+          )}
+        </Flex>
+      )}
       {interaction.message &&
         !mcpApproval &&
         (interaction.kind === DevboxInteractionKind.FormElicitation ? (
@@ -157,6 +160,7 @@ export function DevboxInteractionCard({
       {mcpApproval && (
         <DevboxMcpApproval
           approvalId={mcpApproval}
+          title={interaction.title || defaultTitle(interaction.kind)}
           answerable={answerable}
           onRespond={onRespond}
           loading={loading}

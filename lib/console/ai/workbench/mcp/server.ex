@@ -116,7 +116,13 @@ defmodule Console.AI.Workbench.MCP.Server do
   defp progress(frame) do
     case Frame.progress_token(frame) do
       nil -> nil
-      token -> fn chunk, seq -> Notifier.progress(frame, token, seq + 1, message: chunk) end
+      # heartbeats and a run's output share the call's progress, which must only increase: it's counted here, in the
+      # process handling the call, rather than taken from the output's own sequence
+      token -> fn chunk, _seq ->
+        n = Process.get({:mcp_progress, token}, 0) + 1
+        Process.put({:mcp_progress, token}, n)
+        Notifier.progress(frame, token, n, message: chunk)
+      end
     end
   end
 
