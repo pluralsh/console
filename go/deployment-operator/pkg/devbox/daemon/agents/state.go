@@ -84,6 +84,9 @@ type thread struct {
 	planPaths []string
 	// recentPrompts are the text of the last few prompts, context for the reviewer; not persisted.
 	recentPrompts []string
+	// reportedActivity is the activity of the last emitted row (activityKey): a change of it alone, which time can
+	// bring (a quiet spell running out), emits the row again.
+	reportedActivity string
 
 	rev   uint64
 	dirty bool
@@ -197,9 +200,11 @@ type session struct {
 	promptTurn bool
 	// inferredTurn is a turn a v1 adapter started without announcing it (codex-acp's own runtime turns, pi's
 	// extension wake-ups): content with no prompt running. It has no end signal, so it ends after a quiet spell
-	// with none of its tool calls (inferredTools) still running.
-	inferredTurn  bool
-	inferredTools map[string]bool
+	// with none of its tool calls still running.
+	inferredTurn bool
+	// turnTools are the tool calls still running of the turn the agent started itself (inferred, announced or a v2
+	// running state): they hold the turn open through a quiet spell (see agentTurnLiveLocked).
+	turnTools map[string]bool
 
 	createdAt    time.Time
 	lastActivity time.Time
@@ -561,4 +566,10 @@ type bgTask struct {
 	label      string
 	toolCallID string
 	terminalID string
+	// outputFile is where Claude Code writes the task's output (its outputFilePath), which the task's processes
+	// hold open: verifyTasks finds them by it.
+	outputFile string
+	// verified is whether a process of the task was found: once none is left, the task has ended, whatever the
+	// agent says.
+	verified bool
 }

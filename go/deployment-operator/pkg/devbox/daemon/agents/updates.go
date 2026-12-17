@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
@@ -72,7 +71,7 @@ func (m *Manager) applyUpdateLocked(c *agentConn, sid string, update acp.Object)
 	now := m.clock.Now()
 	if s := m.sessions[sid]; s != nil && m.agentStartsTurnLocked(c, s, update) {
 		c.norm.TurnStarted(sid)
-		s.inferredTurn, s.inferredTools = true, map[string]bool{}
+		s.inferredTurn, s.turnTools = true, nil
 		m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING, UpdatedAt: timestamppb.New(now)})
 	}
 	for _, ch := range c.norm.Normalize(sid, update) {
@@ -108,12 +107,15 @@ func (m *Manager) applyUpdateLocked(c *agentConn, sid string, update acp.Object)
 			if ch.EntityType == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL && ch.Complete {
 				m.spawnerDoneLocked(s, ch.EntityID)
 			}
-			if s.inferredTurn && ch.EntityType == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL {
+			if agentTurnOpen(s) && ch.EntityType == devboxv1.EntityType_ENTITY_TYPE_TOOL_CALL {
 				// an update without a status after the end (claude-agent-acp's compaction stats) leaves the call ended
 				if ch.Complete || toolCallEnded(s, ch.EntityID) {
-					delete(s.inferredTools, ch.EntityID)
+					delete(s.turnTools, ch.EntityID)
 				} else {
-					s.inferredTools[ch.EntityID] = true
+					if s.turnTools == nil {
+						s.turnTools = map[string]bool{}
+					}
+					s.turnTools[ch.EntityID] = true
 				}
 			}
 		case acp.ChangeState:
@@ -125,23 +127,20 @@ func (m *Manager) applyUpdateLocked(c *agentConn, sid string, update acp.Object)
 	}
 }
 
-// inferredTurnQuiet is how long an inferred turn may go without updates (and no tool call running) before it
-// counts as ended; inferredTurnMax bounds how long a tool call that never reports its end can hold it open.
+// inferredTurnQuiet is how long an inferred turn (which has no end signal at all) may go without updates, and no
+// tool call running, before it counts as ended; inferredTurnMax bounds how long a tool call that never reports its
+// end can hold a turn the agent started open (see agentTurnLiveLocked).
 var (
 	inferredTurnQuiet = 30 * time.Second
 	inferredTurnMax   = 30 * time.Minute
 )
 
-// Backstops for async task ends that never arrive, which otherwise leave a thread running and the box awake for good:
-// claude-agent-acp drops a session's tasks unannounced when it replaces the session's Claude Code process, and Claude
-// Code reports no end for a Monitor that times out. asyncTaskMax is how long a task may go unreported, well past the
-// Claude Code limits on a background command (2h) and a Monitor (1h); a real command still busy past it keeps the box
-// awake through its CPU use. autonomousTurnQuiet is how long a turn the agent started itself may go without an update
-// in its session or subagents before it counts as ended.
-var (
-	asyncTaskMax        = 3 * time.Hour
-	autonomousTurnQuiet = 30 * time.Minute
-)
+// asyncTaskMax is the backstop for an async task whose end never arrives and whose process the daemon couldn't find
+// (verifyTasks drops one whose process it found once it's gone): claude-agent-acp drops a session's tasks
+// unannounced when it replaces the session's Claude Code process, and Claude Code reports no end for a Monitor that
+// times out. It's well past the Claude Code limits on a background command (2h) and a Monitor (1h); a real command
+// still busy past it keeps the box awake through its CPU use.
+var asyncTaskMax = 3 * time.Hour
 
 // agentStartsTurnLocked is whether an update is a v1 agent starting a turn of its own on a thread's session: the
 // agent's output with no prompt running and no announced turn. v2 adapters report their own state_update.
@@ -168,13 +167,19 @@ func toolCallEnded(s *session, id string) bool {
 	return status == acp.StatusCompleted || status == acp.StatusFailed
 }
 
-// endInferredTurnLocked ends an inferred turn, if s has one.
-func (m *Manager) endInferredTurnLocked(s *session, stop string) {
-	if !s.inferredTurn {
+// endAgentTurnLocked ends the turn the agent started on s, if it runs one: announced, inferred or a v2 running state.
+// A prompt of ours in flight goes on.
+func (m *Manager) endAgentTurnLocked(s *session, stop string) {
+	if !agentTurnOpen(s) {
 		return
 	}
-	s.inferredTurn, s.inferredTools = false, nil
-	m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, StopReason: stop, UpdatedAt: timestamppb.New(m.clock.Now())})
+	s.autonomousTurn = ""
+	s.inferredTurn, s.turnTools = false, nil
+	m.markDirtyLocked(s)
+	if s.foreground.GetState() == devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
+		m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, StopReason: stop, UpdatedAt: timestamppb.New(m.clock.Now())})
+	}
+	m.busyChanged()
 }
 
 // replayingLocked is whether s or any ancestor is mid session/load replay: agents replay subagent history onto the
@@ -309,16 +314,17 @@ func (m *Manager) settleQuiet() {
 		for _, e := range s.store.Quiet(now) {
 			m.settleLocked(s, e)
 		}
-		if quiet := now.Sub(s.lastActivity); s.inferredTurn &&
-			(quiet >= inferredTurnQuiet && len(s.inferredTools) == 0 || quiet >= inferredTurnMax) {
-			m.endInferredTurnLocked(s, "end_turn")
+		// only a thread's own session: a subagent runs for its parent, whose turn ends it (spawnerDoneLocked, runTurn)
+		if s.thread != nil && s.thread.session == s && s.attached && agentTurnOpen(s) && !m.agentTurnLiveLocked(s, now) {
+			m.log.Info("agent-started turn went quiet; ending it", "session", s.id, "task", s.autonomousTurn, "inferred", s.inferredTurn)
+			m.endAgentTurnLocked(s, "end_turn")
 		}
-		m.expireAgentWorkLocked(s, now)
+		m.expireTasksLocked(s, now)
 	}
 }
 
-// expireAgentWorkLocked drops the async tasks and the autonomous turn of s whose end never came (see asyncTaskMax).
-func (m *Manager) expireAgentWorkLocked(s *session, now time.Time) {
+// expireTasksLocked drops the async tasks of s whose end never came (see asyncTaskMax).
+func (m *Manager) expireTasksLocked(s *session, now time.Time) {
 	expired := false
 	for id, seen := range s.taskSeen {
 		if now.Sub(seen) < asyncTaskMax {
@@ -332,14 +338,6 @@ func (m *Manager) expireAgentWorkLocked(s *session, now time.Time) {
 	if expired {
 		m.markDirtyLocked(s)
 		m.busyChanged()
-	}
-	if s.autonomousTurn != "" && now.Sub(m.lastActivityTreeLocked(s)) >= autonomousTurnQuiet {
-		m.log.Warn("agent-started turn reported no end; ending it", "session", s.id, "task", s.autonomousTurn)
-		s.autonomousTurn = ""
-		if !promptTurnRunning(s) {
-			m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE,
-				StopReason: "end_turn", UpdatedAt: timestamppb.New(now)})
-		}
 	}
 }
 
@@ -365,12 +363,8 @@ func (m *Manager) lastActivityBelowLocked(s *session, depth int) time.Time {
 // (the process exited, or the thread closed): background tasks, and turns the agent started on its own or without
 // announcing. The rows go out again so console stops showing the thread running.
 func (m *Manager) dropAgentWorkLocked(s *session, stop string) {
-	if s.autonomousTurn != "" {
-		m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE,
-			StopReason: stop, UpdatedAt: timestamppb.New(m.clock.Now())})
-	}
-	s.tasks, s.taskSeen, s.autonomousTurn = nil, nil, ""
-	m.endInferredTurnLocked(s, stop)
+	m.endAgentTurnLocked(s, stop)
+	s.tasks, s.taskSeen = nil, nil
 	m.markDirtyLocked(s)
 	m.busyChanged()
 }
@@ -460,20 +454,6 @@ func (m *Manager) applyStateLocked(s *session, ch acp.Change) {
 // (runTurn): nothing the agent says about turns it started on its own ends it sooner.
 func promptTurnRunning(s *session) bool { return s != nil && s.promptTurn }
 
-// reportedForeground is the foreground a session's row and the instance aggregate report: running while a prompt of
-// ours is in flight, whatever an agent update set meanwhile, so console can't show a running thread as finished.
-func reportedForeground(s *session, fg *devboxv1.ForegroundState) *devboxv1.ForegroundState {
-	if !promptTurnRunning(s) || fg.GetState() != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE {
-		return fg
-	}
-	out := &devboxv1.ForegroundState{}
-	if fg != nil {
-		out = proto.Clone(fg).(*devboxv1.ForegroundState)
-	}
-	out.State, out.StopReason, out.Error = devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING, "", nil
-	return out
-}
-
 // setForegroundLocked records a session's foreground state and emits a v2 state_update delta. Entering
 // requires_action or idle settles everything in flight (section 4.6a item 4).
 func (m *Manager) setForegroundLocked(s *session, fg *devboxv1.ForegroundState) {
@@ -538,6 +518,11 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 	}
 	s.taskSeen[id] = m.clock.Now()
 	if known {
+		// the output path can come after the spawn
+		if task := s.tasks[id]; task.outputFile == "" && acp.Str(p, "outputFilePath") != "" {
+			task.outputFile = acp.Str(p, "outputFilePath")
+			s.tasks[id] = task
+		}
 		return
 	}
 	label := acp.Str(p, "description")
@@ -547,7 +532,7 @@ func (m *Manager) trackTaskLocked(s *session, p acp.Object) {
 	if label == "" {
 		label = "background task"
 	}
-	setTask(s, id, bgTask{label: label, toolCallID: acp.Str(p, "toolCallId")})
+	setTask(s, id, bgTask{label: label, toolCallID: acp.Str(p, "toolCallId"), outputFile: acp.Str(p, "outputFilePath")})
 	m.markDirtyLocked(s)
 	m.busyChanged()
 }

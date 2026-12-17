@@ -98,6 +98,8 @@ type Options struct {
 	// restored from an older memory snapshot than the home's state: flushing then would overwrite the home's
 	// threads, transcript and revisions with older ones. Nil means always.
 	MemoryCurrent func() bool
+	// TaskProcesses finds the processes of agents' async tasks (ScanTaskProcesses when nil).
+	TaskProcesses TaskProcesses
 }
 
 // Manager owns every agent connection, thread and subagent session in the instance.
@@ -151,6 +153,9 @@ type Manager struct {
 
 	termMu sync.Mutex
 	terms  map[string]*clientTerminal
+
+	// lastTaskScan is when verifyTasks last looked for the tasks' processes.
+	lastTaskScan time.Time
 }
 
 // New returns a Manager. Call Start to load persisted threads and run background work.
@@ -178,6 +183,9 @@ func New(opts Options) *Manager {
 	}
 	if opts.Head == nil {
 		opts.Head = func() uint64 { return 0 }
+	}
+	if opts.TaskProcesses == nil {
+		opts.TaskProcesses = ScanTaskProcesses
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{
@@ -298,6 +306,7 @@ func (m *Manager) background() {
 		case <-m.ctx.Done():
 			return
 		case <-settle.C():
+			m.verifyTasksDue()
 			m.settleQuiet()
 		case <-flush.C():
 			m.Flush()
@@ -425,10 +434,12 @@ func (m *Manager) emitRowsLocked() {
 	// Revisions and entity positions must stay monotonic across restarts, so a flush that moves them persists.
 	// Rows go dirty whenever their session gains an entity, so this covers positions too.
 	for _, t := range m.threads {
-		if t.dirty || activityDue(t.session) {
+		key := activityKey(m.threadActivityLocked(t))
+		if t.dirty || activityDue(t.session) || key != t.reportedActivity {
 			t.dirty = false
 			t.rev++
 			m.dirty = true
+			t.reportedActivity = key
 			m.emitLocked(&devboxv1.DaemonEvent{Event: &devboxv1.DaemonEvent_Session{Session: m.threadRowLocked(t)}})
 			reported(t.session)
 		}
@@ -494,10 +505,7 @@ func (m *Manager) aggregateLocked() *devboxv1.InstanceAggregate {
 		Connections:    m.connectionsLocked(),
 	}
 	for _, t := range m.threads {
-		if t.session == nil || !t.open() {
-			continue
-		}
-		switch reportedForeground(t.session, t.session.foreground).GetState() {
+		switch m.threadActivityLocked(t).state {
 		case devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_REQUIRES_ACTION:
 			agg.Foreground = devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_REQUIRES_ACTION
 		case devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING:
@@ -545,21 +553,17 @@ func (m *Manager) threadRowLocked(t *thread) *devboxv1.Session {
 	}
 	if s := t.session; s != nil {
 		fillSessionRow(row, s)
-		row.Foreground = reportedForeground(s, row.Foreground)
 	} else {
 		row.Foreground = startingForeground(t, m.clock.Now())
 	}
+	row.Foreground = withActivity(row.Foreground, m.threadActivityLocked(t))
 	return row
 }
 
-// startingForeground is the foreground of a thread with no session yet: running while it starts with prompts
-// queued, idle otherwise, with the error of a start that failed.
+// startingForeground is the foreground of a thread with no session yet, with the error of a start that failed.
 func startingForeground(t *thread, now time.Time) *devboxv1.ForegroundState {
 	fg := &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, UpdatedAt: timestamppb.New(now)}
-	switch {
-	case t.starting && len(t.queue) > 0:
-		fg.State = devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING
-	case t.startErr != nil:
+	if t.startErr != nil {
 		fg.StopReason, fg.Error = stopReasonError, agentErrorOf(t.startErr)
 	}
 	return fg
@@ -577,31 +581,8 @@ func (m *Manager) subagentRowLocked(s *session) *devboxv1.Session {
 		Revision:         s.rev,
 	}
 	fillSessionRow(row, s)
+	row.Foreground = withActivity(row.Foreground, m.subagentActivityLocked(s))
 	return row
-}
-
-// withBackgroundTasks reports the commands a session still runs after its turn (background tasks and terminals)
-// as the foreground's background work, when the agent didn't report any itself (ACP v1 agents don't), so console
-// shows the thread as running rather than finished while they do.
-func withBackgroundTasks(fg *devboxv1.ForegroundState, tasks map[string]bgTask) *devboxv1.ForegroundState {
-	if len(tasks) == 0 || fg.GetBackgroundWork() != nil {
-		return fg
-	}
-	ids := make([]string, 0, len(tasks))
-	for id := range tasks {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	items := make([]any, 0, len(ids))
-	for _, id := range ids {
-		items = append(items, map[string]any{"id": id, "label": tasks[id].label})
-	}
-	out := &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE}
-	if fg != nil {
-		out = proto.Clone(fg).(*devboxv1.ForegroundState)
-	}
-	out.BackgroundWork = acp.ValueOf(items, true)
-	return out
 }
 
 func fillSessionRow(row *devboxv1.Session, s *session) {
@@ -611,12 +592,7 @@ func fillSessionRow(row *devboxv1.Session, s *session) {
 	}
 	row.LastActivityAt = timestamppb.New(s.lastActivity)
 	row.EntityCount = s.store.Count()
-	tasks := s.tasks
-	if !s.attached {
-		// as in commandReasonsLocked: a detached session's agent process, and so its tasks, are gone
-		tasks = nil
-	}
-	row.Foreground = withBackgroundTasks(s.foreground, tasks)
+	row.Foreground = s.foreground
 	row.ConfigOptions = s.configProtos()
 	row.AvailableCommands = s.commands
 	row.Usage = s.usage
@@ -649,10 +625,8 @@ func (m *Manager) BusyReasons(now time.Time) []*devboxv1.BusyReason {
 		if t.running && unanswered[t] && now.Sub(m.lastChangeLocked(t)) >= PendingInteractionBusy {
 			continue
 		}
-		// a turn the agent started itself runs the foreground without a prompt of ours
-		autonomous := t.session != nil && t.session.attached &&
-			t.session.foreground.GetState() == devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING
-		if t.running || autonomous || t.waiting || len(t.queue) > 0 {
+		// background commands are reported on their own (commandReasonsLocked)
+		if t.running || t.waiting || len(t.queue) > 0 || m.threadActivityLocked(t).cause.turn() {
 			out = append(out, &devboxv1.BusyReason{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_AGENT_TURN, Detail: t.displayTitle(), ThreadId: t.id})
 		}
 	}

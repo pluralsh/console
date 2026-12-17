@@ -98,10 +98,10 @@ func TestAutonomousTurnWithoutAnEndEndsAfterQuiet(t *testing.T) {
 		t.Fatal("the agent's own turn doesn't run the thread")
 	}
 
-	age(h, s, autonomousTurnQuiet-time.Minute)
+	age(h, s, agentTurnQuiet-time.Minute)
 	h.m.settleQuiet()
 	if h.thread("t1").GetForeground().GetState() != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
-		t.Fatal("the agent's own turn ended before autonomousTurnQuiet")
+		t.Fatal("the agent's own turn ended before agentTurnQuiet")
 	}
 
 	age(h, s, 2*time.Minute)

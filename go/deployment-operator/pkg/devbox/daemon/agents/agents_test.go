@@ -362,8 +362,11 @@ func TestQueueAndCancel(t *testing.T) {
 	h := newManager(t, 4)
 	s := h.create(t, "t1")
 	h.prompt(t, s, "p1", "block")
+	// the row runs from the moment the turn is admitted; cancelling needs the prompt with the agent
 	eventually(t, "running", func() bool {
-		return h.thread("t1").GetForeground().GetState() == devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		return promptTurnRunning(h.m.sessions[s.GetSessionId()])
 	})
 	if d := h.prompt(t, s, "p2", "after").GetDisposition(); d != devboxv1.PromptDisposition_PROMPT_DISPOSITION_QUEUED {
 		t.Fatalf("prompt to a busy thread: %v", d)
@@ -602,8 +605,16 @@ func TestBackgroundTaskKeepsTheBoxAwakeAfterTheTurn(t *testing.T) {
 
 	h.prompt(t, s, "p1", "background-task")
 	eventually(t, "turn end", func() bool {
-		return h.idle("t1") && contains(h.agentText(s.GetSessionId()), "started in the background")
+		h.m.mu.Lock()
+		running := h.m.threads["t1"].running
+		h.m.mu.Unlock()
+		return !running && contains(h.agentText(s.GetSessionId()), "started in the background")
 	})
+	// a thread whose turn ended but whose background command runs on is running
+	if fg := h.thread("t1").GetForeground(); fg.GetState() != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING ||
+		fg.GetMeta().GetFields()[activityMetaKey].GetStringValue() != "background: npm run build" {
+		t.Fatalf("thread row with a background command running: %v", fg)
+	}
 	got := tasks()
 	if len(got) != 1 || got[0].GetDetail() != "npm run build" || got[0].GetThreadId() != "t1" || got[0].GetTerminalId() != "bg-1" ||
 		got[0].GetToolCallId() != "tc-bg" {
@@ -624,7 +635,7 @@ func TestBackgroundTaskKeepsTheBoxAwakeAfterTheTurn(t *testing.T) {
 	h.prompt(t, s, "p2", "background-task-end")
 	eventually(t, "task end", func() bool { return len(tasks()) == 0 })
 	eventually(t, "row background work cleared", func() bool {
-		return h.thread("t1").GetForeground().GetBackgroundWork() == nil
+		return h.thread("t1").GetForeground().GetBackgroundWork() == nil && h.idle("t1")
 	})
 }
 
