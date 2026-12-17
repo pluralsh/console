@@ -45,7 +45,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext:
-        {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.kas.securityContext "context" $) | nindent 8 }}
+        {{- toYaml .Values.kas.securityContext | nindent 8 }}
       {{- with .Values.kas.priorityClassName }}
       priorityClassName: {{ . }}
       {{- end }}
@@ -59,7 +59,7 @@ spec:
           image: {{ .Values.kas.image.repository }}:{{ .Values.kas.image.tag | default .Chart.AppVersion }}
           imagePullPolicy: {{ .Values.kas.image.pullPolicy }}
           securityContext:
-            {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.kas.podSecurityContext "context" $) | nindent 12 }}
+            {{- toYaml .Values.kas.podSecurityContext | nindent 12 }}
           args:
             - "--configuration-file=/etc/kas/config.yaml"
             {{- range .Values.kas.extraArgs }}
@@ -115,7 +115,7 @@ spec:
           image: {{ .Values.kas.image.repository }}:{{ .Values.kas.image.tag | default .Chart.AppVersion }}
           imagePullPolicy: {{ .Values.kas.image.pullPolicy }}
           securityContext:
-            {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.kas.podSecurityContext "context" $) | nindent 12 }}
+            {{- toYaml .Values.kas.podSecurityContext | nindent 12 }}
           command: ["/api"]
           args:
             - --act-as-proxy

@@ -41,7 +41,7 @@ spec:
       serviceAccountName: {{ include "console.fullname" . }}-cloud-query
       {{- with .Values.cloudQuery.podSecurityContext }}
       securityContext:
-        {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 8 }}
+        {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
         {{ if .Values.cloudQuery.database.enabled }}
@@ -86,10 +86,10 @@ spec:
           {{- end }}
         {{- end }}
       - name: cloud-query
-        {{- with .Values.cloudQuery.securityContext }}
+          {{- with .Values.cloudQuery.securityContext }}
         securityContext:
-          {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 10 }}
-        {{- end }}
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
         image: "{{ .Values.cloudQuery.image.repository }}:{{ .Values.cloudQuery.image.tag | default (printf "v%s" .Chart.AppVersion) }}"
         imagePullPolicy: {{ .Values.cloudQuery.image.pullPolicy }}
           {{- with .Values.cloudQuery.image.args }}

@@ -35,10 +35,6 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: console
-      {{- with .Values.console.securityContext }}
-      securityContext:
-        {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 8 }}
-      {{- end }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -57,9 +53,9 @@ spec:
       {{- end }}
       containers:
       - name: observability-proxy
-        {{- with .Values.console.containerSecurityContext }}
+        {{- if .Values.console.containerSecurityContext }}
         securityContext:
-          {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 10 }}
+        {{- toYaml .Values.console.containerSecurityContext | nindent 10 }}
         {{- end }}
         image: "{{ .Values.observabilityProxy.image.registry | default .Values.global.registry }}/{{ .Values.observabilityProxy.image.repository }}:{{ .Values.observabilityProxy.image.tag | default .Chart.AppVersion }}"
         imagePullPolicy: {{ .Values.observabilityProxy.image.pullPolicy }}

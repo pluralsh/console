@@ -6,12 +6,6 @@ global:
   additionalVolumes: ~
   additionalVolumeMounts: ~
   registry: ghcr.io/pluralsh
-  # compatibility.openshift.adaptSecurityContext controls whether fixed runAsUser/runAsGroup/fsGroup are dropped from every
-  # security context this chart renders, so OpenShift's restricted SCC can assign ids from the namespace range.
-  # auto: drop them only when the OpenShift API (security.openshift.io/v1) is detected, force: always, disabled: never.
-  compatibility:
-    openshift:
-      adaptSecurityContext: auto
 
 # Allows mounting custom CA certs into console and KAS pods.
 # Certificates are mounted under "/etc/ssl/certs" via subPath so they are additive
@@ -80,7 +74,6 @@ podAnnotations: { }
 migrator:
   command: ["/opt/app/bin/migrate"]
   nodeSelector: ~
-  # securityContext and containerSecurityContext default to console.securityContext / console.containerSecurityContext when unset
   securityContext: ~
   containerSecurityContext: ~
   tolerations: ~
@@ -244,27 +237,16 @@ console:
     userinfo: false
 
   additionalContainers: ~
-  # Also applied to the auth sidecar and, via the same values, nexus and the observability proxy.
-  # Fixed ids are dropped automatically on OpenShift (see global.compatibility.openshift) so its restricted SCC can assign them.
   containerSecurityContext:
     capabilities:
       drop:
       - ALL
-    privileged: false
     allowPrivilegeEscalation: false
-    runAsNonRoot: true
+    runAsNonRoot: false
     readOnlyRootFilesystem: true
     seccompProfile:
       type: RuntimeDefault
-  # the console image's `console` user, 10001, which must be numeric for runAsNonRoot to be verifiable
-  securityContext:
-    runAsNonRoot: true
-    runAsUser: 10001
-    runAsGroup: 10001
-    fsGroup: 10001
-    fsGroupChangePolicy: OnRootMismatch
-    seccompProfile:
-      type: RuntimeDefault
+  securityContext: ~
 
 # secrets is used to configure environment variables for the console, in secrets.yaml
 secrets:
@@ -478,9 +460,7 @@ ai:
         memory: 8Gi
     podLabels: {}
     podAnnotations: {}
-    podSecurityContext:
-      seccompProfile:
-        type: RuntimeDefault
+    podSecurityContext: {}
     containerSecurityContext:
       capabilities:
         drop:
@@ -925,21 +905,9 @@ gitServer:
 
   containerSecurityContext:
     runAsNonRoot: true
-    privileged: false
-    allowPrivilegeEscalation: false
-    capabilities:
-      drop:
-      - ALL
-    seccompProfile:
-      type: RuntimeDefault
   securityContext:
-    runAsNonRoot: true
     runAsUser: 65543
     runAsGroup: 65543
-    fsGroup: 65543
-    fsGroupChangePolicy: OnRootMismatch
-    seccompProfile:
-      type: RuntimeDefault
   resources: ~
   tag: ~
 
@@ -963,22 +931,16 @@ cloudQuery:
   podAnnotations: { }
   podLabels: { }
 
-  # the cloud-query image runs as nonroot (65532)
-  podSecurityContext:
-    runAsNonRoot: true
-    runAsUser: 65532
-    runAsGroup: 65532
-    fsGroup: 65532
-    fsGroupChangePolicy: OnRootMismatch
-    seccompProfile:
-      type: RuntimeDefault
+  podSecurityContext: { }
+  # fsGroup: 2000
 
-  securityContext:
-    privileged: false
-    allowPrivilegeEscalation: false
-    capabilities:
-      drop:
-      - ALL
+  securityContext: { }
+  # capabilities:
+  #   drop:
+  #   - ALL
+  # readOnlyRootFilesystem: true
+  # runAsNonRoot: true
+  # runAsUser: 1000
 
   service:
     type: ClusterIP
@@ -1147,26 +1109,12 @@ kas:
   fullnameOverride: ""
   podAnnotations: { }
   podLabels: { }
-  # NOTE: the names are historical, podSecurityContext is applied to the kas and api containers, and securityContext to the pod
   podSecurityContext:
     runAsUser: 65532
-    runAsGroup: 65532
-    runAsNonRoot: true
-    privileged: false
-    allowPrivilegeEscalation: false
-    capabilities:
-      drop:
-      - ALL
-    seccompProfile:
-      type: RuntimeDefault
   securityContext:
-    runAsNonRoot: true
     runAsUser: 65532
     runAsGroup: 65532
     fsGroup: 65532
-    fsGroupChangePolicy: OnRootMismatch
-    seccompProfile:
-      type: RuntimeDefault
   priorityClassName: ""
   extraEnv: []
   extraArgs: []
@@ -1273,6 +1221,12 @@ kas:
         allowInsecureImages: true
       redis:
         password: ""
+      # compatibility.openshift.adaptSecurityContext drops the fixed runAsUser/runAsGroup/fsGroup from redis' security
+      # contexts so OpenShift's restricted SCC can assign them. auto: only when security.openshift.io/v1 is detected,
+      # force: always, disabled: never. Scoped to redis only.
+      compatibility:
+        openshift:
+          adaptSecurityContext: auto
       defaultFips: restricted
     kubeVersion: ""
     nameOverride: ""
@@ -1371,7 +1325,7 @@ kas:
       fips:
         openssl: ""
       # ids match the DHI image's nonroot user. On OpenShift runAsUser/runAsGroup/fsGroup are dropped (see
-      # global.compatibility.openshift), and the SCC assigns them. On other clusters fsGroup is what makes the PVC writable.
+      # global.compatibility.openshift above), and the SCC assigns them. Elsewhere fsGroup is what makes the PVC writable.
       podSecurityContext:
         enabled: true
         fsGroupChangePolicy: OnRootMismatch

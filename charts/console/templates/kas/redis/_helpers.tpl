@@ -228,3 +228,15 @@ to prevent unnecessary application restarts on chart version bumps.
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{/*
+Render a redis security context, adapted for OpenShift by kas.redis.global.compatibility.openshift.adaptSecurityContext.
+common.compatibility.renderSecurityContext reads .Values.global from the context it's given, and the top-level global is
+shared with every subchart, so hand it a context scoped to the redis values instead.
+Usage:
+{{ include "redis.renderSecurityContext" (dict "secContext" .Values.kas.redis.master.containerSecurityContext "context" $) }}
+*/}}
+{{- define "redis.renderSecurityContext" -}}
+{{- $scoped := dict "Values" (dict "global" .context.Values.kas.redis.global) "Capabilities" .context.Capabilities -}}
+{{- include "common.compatibility.renderSecurityContext" (dict "secContext" .secContext "context" $scoped) -}}
+{{- end -}}

@@ -32,7 +32,7 @@ spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: {{ $values.terminationGracePeriodSeconds }}
       securityContext:
-        {{- include "common.compatibility.renderSecurityContext" (dict "secContext" $values.podSecurityContext "context" $) | nindent 8 }}
+        {{- toYaml $values.podSecurityContext | nindent 8 }}
       {{- with ($values.imagePullSecrets | default .Values.imagePullSecrets) }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -62,7 +62,7 @@ spec:
           imagePullPolicy: {{ $values.image.pullPolicy }}
           args: ["--config", "/etc/pseudofs/pseudofs.yaml"]
           securityContext:
-            {{- include "common.compatibility.renderSecurityContext" (dict "secContext" $values.securityContext "context" $) | nindent 12 }}
+            {{- toYaml $values.securityContext | nindent 12 }}
           ports:
             - name: grpc
               containerPort: {{ $values.service.port }}

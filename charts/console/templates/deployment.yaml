@@ -42,10 +42,10 @@ spec:
       imagePullSecrets:
         {{ toYaml . | nindent 8 }}
     {{- end }}
-      {{- with .Values.console.securityContext }}
+      {{ if .Values.console.securityContext }}
       securityContext:
-        {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 8 }}
-      {{- end }}
+      {{ toYaml .Values.console.securityContext | nindent 8 }}
+      {{ end }}
       terminationGracePeriodSeconds: {{ .Values.shutdownDelay }}
       {{ if .Values.initContainers }}
       initContainers:
@@ -56,10 +56,10 @@ spec:
       {{ toYaml .Values.console.additionalContainers | nindent 6 }}
       {{ end }}
       - name: auth
-        {{- with .Values.console.containerSecurityContext }}
+        {{ if .Values.console.containerSecurityContext }}
         securityContext:
-          {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 10 }}
-        {{- end }}
+        {{- toYaml .Values.console.containerSecurityContext | nindent 10 }}
+        {{ end }}
         image: "{{ .Values.global.registry }}/{{ .Values.ociAuth.repository }}:{{ .Values.ociAuth.tag | default (printf "v%s" .Chart.AppVersion) }}"
         imagePullPolicy: {{ .Values.ociAuth.imagePullPolicy }}
         args:
@@ -72,10 +72,10 @@ spec:
           containerPort: 3000
           protocol: TCP
       - name: console
-        {{- with .Values.console.containerSecurityContext }}
+        {{ if .Values.console.containerSecurityContext }}
         securityContext:
-          {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 10 }}
-        {{- end }}
+        {{- toYaml .Values.console.containerSecurityContext | nindent 10 }}
+        {{ end }}
         image: "{{ .Values.image.registry | default .Values.global.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
         imagePullPolicy: {{ .Values.image.imagePullPolicy }}
         envFrom:
