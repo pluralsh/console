@@ -20,10 +20,10 @@ spec:
       imagePullSecrets:
       {{- toYaml . | nindent 6 }}
       {{- end }}
-      {{ if .Values.migrator.securityContext }}
+      {{- with (.Values.migrator.securityContext | default .Values.console.securityContext) }}
       securityContext:
-      {{- toYaml .Values.migrator.securityContext | nindent 8 }}
-      {{ end }}
+        {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 8 }}
+      {{- end }}
       {{ if .Values.initContainers}}
       initContainers:
       {{ toYaml .Values.initContainers | nindent 6 }}
@@ -33,10 +33,10 @@ spec:
       {{ toYaml .Values.console.additionalContainers | nindent 6 }}
       {{ end }}
       - name: migrator
-        {{ if .Values.migrator.containerSecurityContext }}
+        {{- with (.Values.migrator.containerSecurityContext | default .Values.console.containerSecurityContext) }}
         securityContext:
-        {{- toYaml .Values.migrator.containerSecurityContext | nindent 10 }}
-        {{ end }}
+          {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 10 }}
+        {{- end }}
         image: "{{ .Values.image.registry | default .Values.global.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
         command: 
         {{ toYaml .Values.migrator.command | nindent 10 }}

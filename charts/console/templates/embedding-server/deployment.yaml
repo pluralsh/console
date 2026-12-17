@@ -28,7 +28,7 @@ spec:
       {{- end }}
       {{- with .Values.ai.localEmbeddings.podSecurityContext }}
       securityContext:
-        {{- toYaml . | nindent 8 }}
+        {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 8 }}
       {{- end }}
       {{- with .Values.ai.localEmbeddings.nodeSelector }}
       nodeSelector:
@@ -46,7 +46,7 @@ spec:
       - name: embedding-server
         {{- with .Values.ai.localEmbeddings.containerSecurityContext }}
         securityContext:
-          {{- toYaml . | nindent 10 }}
+          {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 10 }}
         {{- end }}
         image: "{{ .Values.ai.localEmbeddings.image.registry | default .Values.global.registry }}/{{ .Values.ai.localEmbeddings.image.repository }}:{{ .Values.ai.localEmbeddings.image.tag }}"
         imagePullPolicy: {{ .Values.ai.localEmbeddings.image.pullPolicy }}

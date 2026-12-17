@@ -157,7 +157,7 @@ push, which produces `sha-<sha>` and `pr-<n>`/`<branch>` tags. Releases
 | ai.localEmbeddings.nodeSelector | object | `{}` | Nodes on which to schedule the local embedding server. |
 | ai.localEmbeddings.podAnnotations | object | `{}` | Pod annotations for the local embedding server. |
 | ai.localEmbeddings.podLabels | object | `{}` | Pod labels for the local embedding server. |
-| ai.localEmbeddings.podSecurityContext | object | `{}` | Pod security context for the local embedding server. |
+| ai.localEmbeddings.podSecurityContext | object | See `values.yaml` | Pod security context for the local embedding server. |
 | ai.localEmbeddings.readinessProbe | object | See `values.yaml` | TEI readiness probe. |
 | ai.localEmbeddings.resources.limits.cpu | string | `"4"` | CPU limit. |
 | ai.localEmbeddings.resources.limits.memory | string | `"8Gi"` | Memory limit. |

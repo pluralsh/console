@@ -31,6 +31,10 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: console
+      {{- with .Values.console.securityContext }}
+      securityContext:
+        {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 8 }}
+      {{- end }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -49,9 +53,9 @@ spec:
       {{- end }}
       containers:
       - name: nexus
-        {{- if .Values.console.containerSecurityContext }}
+        {{- with .Values.console.containerSecurityContext }}
         securityContext:
-        {{- toYaml .Values.console.containerSecurityContext | nindent 10 }}
+          {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 10 }}
         {{- end }}
         image: "{{ .Values.global.registry }}/{{ .Values.aiProxy.image.repository }}:{{ .Values.aiProxy.image.tag | default .Chart.AppVersion }}"
         imagePullPolicy: {{ .Values.aiProxy.image.pullPolicy }}

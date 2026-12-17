@@ -30,10 +30,10 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}     
-      {{ if .Values.gitServer.securityContext }}
+      {{- with .Values.gitServer.securityContext }}
       securityContext:
-      {{ toYaml .Values.gitServer.securityContext | nindent 8 }}
-      {{ end }}
+        {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 8 }}
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -48,10 +48,10 @@ spec:
       {{- end }}
       containers:
       - name: git-server
-        {{ if .Values.gitServer.containerSecurityContext }}
+        {{- with .Values.gitServer.containerSecurityContext }}
         securityContext:
-        {{- toYaml .Values.gitServer.containerSecurityContext | nindent 10 }}
-        {{ end }}
+          {{- include "common.compatibility.renderSecurityContext" (dict "secContext" . "context" $) | nindent 10 }}
+        {{- end }}
         image: "{{ .Values.gitServer.image.registry | default .Values.global.registry }}/{{ .Values.gitServer.image.repository }}:{{ .Values.gitServer.image.tag | default (printf "v%s" .Chart.AppVersion) }}"
         imagePullPolicy: {{ .Values.gitServer.image.pullPolicy }}
         ports:

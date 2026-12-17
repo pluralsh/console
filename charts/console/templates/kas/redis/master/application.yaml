@@ -133,15 +133,9 @@ spec:
           {{- else }}
           args:
             - -ec
-            - /opt/bitnami/scripts/start-scripts/start-master.sh
+            - /opt/redis-chart/start-scripts/start-master.sh
           {{- end }}
           env:
-            - name: BITNAMI_DEBUG
-              value: {{ ternary "true" "false" (or .Values.kas.redis.image.debug .Values.kas.redis.diagnosticMode.enabled) | quote }}
-            - name: REDIS_REPLICATION_MODE
-              value: master
-            - name: ALLOW_EMPTY_PASSWORD
-              value: {{ ternary "no" "yes" .Values.kas.redis.auth.enabled | quote }}
             {{- if include "common.fips.enabled" . }}
             - name: OPENSSL_FIPS
               value: {{ include "common.fips.config" (dict "tech" "openssl" "fips" .Values.kas.redis.master.fips "global" .Values.kas.redis.global) | quote }}
@@ -149,7 +143,7 @@ spec:
             {{- if .Values.kas.redis.auth.enabled }}
             {{- if .Values.kas.redis.auth.usePasswordFiles }}
             - name: REDIS_PASSWORD_FILE
-              value: "/opt/bitnami/redis/secrets/redis-password"
+              value: "/opt/redis-chart/secrets/redis-password"
             {{- else }}
             - name: REDIS_PASSWORD
               valueFrom:
@@ -245,12 +239,12 @@ spec:
           {{- end }}
           volumeMounts:
             - name: start-scripts
-              mountPath: /opt/bitnami/scripts/start-scripts
+              mountPath: /opt/redis-chart/start-scripts
             - name: health
               mountPath: /health
             {{- if and .Values.kas.redis.auth.enabled .Values.kas.redis.auth.usePasswordFiles }}
             - name: redis-password
-              mountPath: /opt/bitnami/redis/secrets/
+              mountPath: /opt/redis-chart/secrets/
             {{- end }}
             - name: redis-data
               mountPath: {{ .Values.kas.redis.master.persistence.path }}
@@ -260,10 +254,10 @@ spec:
               subPathExpr: {{ .Values.kas.redis.master.persistence.subPathExpr }}
               {{- end }}
             - name: config
-              mountPath: /opt/bitnami/redis/mounted-etc
+              mountPath: /opt/redis-chart/mounted-etc
             {{- if and .Values.kas.redis.master.containerSecurityContext.enabled .Values.kas.redis.master.containerSecurityContext.readOnlyRootFilesystem }}
             - name: empty-dir
-              mountPath: /opt/bitnami/redis/etc/
+              mountPath: /opt/redis-chart/etc/
               subPath: app-conf-dir
             - name: empty-dir
               mountPath: /tmp
@@ -271,7 +265,7 @@ spec:
             {{- end }}
             {{- if .Values.kas.redis.tls.enabled }}
             - name: redis-certificates
-              mountPath: /opt/bitnami/redis/certs
+              mountPath: /opt/redis-chart/certs
               readOnly: true
             {{- end }}
             {{- if .Values.kas.redis.master.extraVolumeMounts }}
@@ -288,18 +282,15 @@ spec:
           command: {{- include "common.tplvalues.render" (dict "value" .Values.kas.redis.diagnosticMode.command "context" $) | nindent 12 }}
           {{- else if .Values.kas.redis.metrics.command }}
           command: {{- include "common.tplvalues.render" (dict "value" .Values.kas.redis.metrics.command "context" $) | nindent 12 }}
-          {{- else }}
-          command:
-            - /bin/bash
-            - -ec
-            - |
-              {{- if and .Values.kas.redis.auth.enabled .Values.kas.redis.auth.usePasswordFiles }}
-              export REDIS_PASSWORD="$(< $REDIS_PASSWORD_FILE)"
-              {{- end }}
-              redis_exporter{{- range $key, $value := .Values.kas.redis.metrics.extraArgs }} --{{ $key }}={{ $value }}{{- end }}
           {{- end }}
           {{- if .Values.kas.redis.diagnosticMode.enabled }}
           args: {{- include "common.tplvalues.render" (dict "value" .Values.kas.redis.diagnosticMode.args "context" $) | nindent 12 }}
+          {{- else if .Values.kas.redis.metrics.extraArgs }}
+          # redis_exporter reads the password from REDIS_PASSWORD_FILE itself, so no shell wrapper is needed
+          args:
+            {{- range $key, $value := .Values.kas.redis.metrics.extraArgs }}
+            - {{ printf "--%s=%v" $key $value | quote }}
+            {{- end }}
           {{- end }}
           env:
             - name: REDIS_ALIAS
@@ -387,7 +378,7 @@ spec:
             {{- end }}
             {{- if .Values.kas.redis.tls.enabled }}
             - name: redis-certificates
-              mountPath: /opt/bitnami/redis/certs
+              mountPath: /opt/redis-chart/certs
               readOnly: true
             {{- end }}
             {{- if .Values.kas.redis.metrics.extraVolumeMounts }}
