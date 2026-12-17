@@ -45,6 +45,8 @@ import {
   useDevboxPanelAutoOpen,
 } from './DevboxControlPanel'
 
+// the side panel gives way before the session gets narrower than this
+const CHAT_MIN_WIDTH = 480
 const WIDE_PANEL_TABS = new Set<DevboxPanelTab>(['terminal', 'browser'])
 import { isInstanceTerminal } from './devboxIdle'
 import { instanceName } from './devboxInstances'
@@ -221,11 +223,14 @@ export function DevboxInstancePage() {
   }
   const ended = isInstanceTerminal(instance?.status)
   // the trees open what's picked in the main view, so they take the usual side panel width
-  useSidePanelWidth(
-    WIDE_PANEL_TABS.has(tab)
-      ? { minWidth: 360, maxWidthVw: 70, initialWidthVw: 40 }
-      : null
-  )
+  useSidePanelWidth({
+    ...(WIDE_PANEL_TABS.has(tab) && {
+      minWidth: 360,
+      maxWidthVw: 70,
+      initialWidthVw: 40,
+    }),
+    minContentWidth: DETAILS_LIST_WIDTH + CHAT_MIN_WIDTH,
+  })
   // a session's panel: the list and board are an overview, and the display
   // options take its place while they're open
   useDevboxPanelAutoOpen(

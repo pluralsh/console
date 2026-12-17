@@ -40,8 +40,7 @@ import {
   useSuspendDevboxInstanceMutation,
 } from 'generated/graphql'
 import { ReactElement, ReactNode, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { getAiSettingsDevboxAbsPath } from 'routes/settingsRoutesConst'
+import { useSearchParams } from 'react-router-dom'
 import { WORKBENCH_DEVBOX_THREAD_QUERY_PARAM } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
 import { TRUNCATE } from 'components/utils/truncate'
@@ -64,6 +63,7 @@ import { DevboxAttachPlanModal } from './DevboxAttachPlanModal'
 import { useDevboxChangeStat } from './devboxChanges'
 import { useDevboxPanel } from './DevboxControlPanel'
 import { DevboxCreatePrButton } from './DevboxCreatePrButton'
+import { DevboxDetailsPopover } from './DevboxDetailsPopover'
 import { DevboxDiffStat, diffStatLabel } from './DevboxDiffStat'
 import { useDevboxPullRequests } from './devboxPullRequests'
 import { rootThread, selectedThread } from './devboxThreads'
@@ -426,9 +426,7 @@ export function DevboxInstanceHeader({
         <TitleNameSC>
           {box?.name && (
             <>
-              <TitleBoxSC to={getAiSettingsDevboxAbsPath(box.id)}>
-                {box.name}
-              </TitleBoxSC>
+              <DevboxDetailsPopover box={box} />
               <TitleSlashSC>/</TitleSlashSC>
             </>
           )}
@@ -671,18 +669,6 @@ const TitleNameSC = styled.span(({ theme }) => ({
 }))
 
 const InstanceNameSC = styled.span({ ...TRUNCATE, minWidth: 0 })
-
-// gives way before the instance's own name
-const TitleBoxSC = styled(Link)(({ theme }) => ({
-  ...TRUNCATE,
-  flexShrink: 100,
-  minWidth: 0,
-  color: theme.colors['text-light'],
-  textDecoration: 'none',
-  '&:hover': { color: theme.colors.text, textDecoration: 'underline' },
-  '&:focus-visible': { outline: theme.borders['outline-focused'] },
-  '@container (max-width: 320px)': { display: 'none' },
-}))
 
 const TitleSlashSC = styled.span(({ theme }) => ({
   '@container (max-width: 320px)': { display: 'none' },
