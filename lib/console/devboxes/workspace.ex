@@ -6,19 +6,21 @@ defmodule Console.Devboxes.Workspace do
   use Console.Services.Base
   import Console.Deployments.Policies
   alias Console.Devboxes
-  alias Console.Devboxes.{Control, Error, StreamToken}
+  alias Console.Devboxes.{Billing, Control, Error, StreamToken}
   alias Console.Schema.User
 
   @type error :: Console.error
-  @kinds ~w(terminal vnc preview)a
+  @kinds ~w(terminal vnc preview agy_login)a
 
   @doc """
   Opens a terminal (a new one unless `terminal_id` is given), vnc or preview (`port`) stream and mints its token.
   A vnc stream starts the instance's browser if needed and, given a `url`, opens it there.
+  An agy_login stream lets the owner sign in on a personal Google account instance.
   """
   @spec open_stream(binary, atom, map, User.t) :: {:ok, map} | error
   def open_stream(instance_id, kind, opts, %User{} = user) when kind in @kinds do
     with {:ok, inst} <- writable(instance_id, user),
+         :ok <- authorize_stream(kind, inst, user),
          :ok <- validate_stream(kind, opts),
          {:ok, stream} <- Control.open_stream(inst, kind, Map.put(opts, :principal, principal(user))) |> Error.control_ok(),
          {:ok, token, exp} <- StreamToken.mint(inst, stream, user) do
@@ -34,6 +36,12 @@ defmodule Console.Devboxes.Workspace do
     end
   end
   def open_stream(_, kind, _, _), do: {:error, "unknown stream kind #{kind}"}
+
+  defp authorize_stream(:agy_login, inst, user) do
+    with true <- Billing.subscription?(inst, :agy) || {:error, "select Personal Google account when starting the devbox"},
+      do: Billing.check_personal_access(inst, user)
+  end
+  defp authorize_stream(_, _, _), do: :ok
 
   defp validate_stream(:preview, %{port: port}) when is_integer(port) and port > 0 and port < 65_536, do: :ok
   defp validate_stream(:preview, _), do: {:error, "a preview stream needs a port between 1 and 65535"}

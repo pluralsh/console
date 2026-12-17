@@ -41,6 +41,7 @@ defmodule Devbox.V1.StreamKind do
   field :STREAM_KIND_TERMINAL, 1
   field :STREAM_KIND_VNC, 2
   field :STREAM_KIND_PREVIEW, 3
+  field :STREAM_KIND_AGY_LOGIN, 4
 end
 
 defmodule Devbox.V1.CreateInstanceRequest do

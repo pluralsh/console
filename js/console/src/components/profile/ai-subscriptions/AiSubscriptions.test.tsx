@@ -53,6 +53,26 @@ describe('AiSubscriptions', () => {
     )
   })
 
+  it('links a masked Gemini key without marking it as a default and clears the input', async () => {
+    const link = renderView()
+    const field = screen.getByPlaceholderText(
+      'Google AI Studio API key'
+    ) as HTMLInputElement
+    const save = screen.getByRole('button', { name: 'Link Gemini key' })
+    expect(field.type).toBe('password')
+    expect(save.hasAttribute('disabled')).toBe(true)
+    const key = 'x'.repeat(36)
+    fireEvent.change(field, { target: { value: key } })
+    fireEvent.click(save)
+    await waitFor(() =>
+      expect(link).toHaveBeenCalledWith({
+        kind: AgentCredentialKind.GeminiApiKey,
+        secret: key,
+      })
+    )
+    await waitFor(() => expect(field.value).toBe(''))
+  })
+
   it('takes Codex auth.json through a file drop', async () => {
     const link = renderView()
     const json = JSON.stringify({

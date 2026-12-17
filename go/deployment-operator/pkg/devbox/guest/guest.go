@@ -40,7 +40,17 @@ type Agent struct {
 
 // HasWork reports whether the golden boot clones, installs or runs anything.
 func (c *Config) HasWork() bool {
-	return c != nil && (len(c.Repositories) > 0 || c.Mise != "" || c.BootstrapScript != "")
+	return c != nil && (len(c.Repositories) > 0 || c.Mise != "" || c.BootstrapScript != "" || c.Antigravity() != nil)
+}
+
+// Antigravity is installed on demand, before the runner's bootstrap script.
+func (c *Config) Antigravity() *Agent {
+	for i := range c.Agents {
+		if c.Agents[i].Type == "agy" {
+			return &c.Agents[i]
+		}
+	}
+	return nil
 }
 
 // FromEnv reads the Config of the template the process runs in; nil outside a DevboxRunner's template.

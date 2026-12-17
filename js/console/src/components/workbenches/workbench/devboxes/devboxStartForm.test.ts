@@ -2,6 +2,7 @@ import {
   AiProvider,
   DevboxAgentFragment,
   DevboxAgentType,
+  DevboxAutonomy,
   DevboxBillingMode,
   DevboxProbeStatus,
   DevboxStatus,
@@ -9,11 +10,15 @@ import {
 import { describe, expect, it } from 'vitest'
 
 import {
+  agentLabel,
+  agentsOf,
   billedToProxy,
   DevboxStartBox,
   defaultStartValues,
   dropProxyAuto,
   hasStartErrors,
+  instanceBilling,
+  isProxyBilled,
   modelDisplayName,
   modelsOf,
   proxyModelOf,
@@ -48,6 +53,62 @@ const box: DevboxStartBox = {
 }
 
 describe('devbox start form', () => {
+  it('only offers Antigravity after a successful probe on a full runner with proxy models', () => {
+    const agy = { ...claude, type: DevboxAgentType.Agy }
+    const full = { default: DevboxAutonomy.Full, max: DevboxAutonomy.Full }
+    const runner = { ...box, agents: [agy], autonomy: full }
+    expect(agentLabel(agy.type)).toBe('Antigravity CLI')
+    expect(agentsOf(runner)).toEqual([agy])
+    expect(agentsOf({ ...runner, autonomy: null })).toEqual([])
+    expect(agentsOf({ ...runner, agents: [{ ...agy, models: [] }] })).toEqual(
+      []
+    )
+    for (const probeStatus of [
+      DevboxProbeStatus.Failed,
+      DevboxProbeStatus.Pending,
+      DevboxProbeStatus.Missing,
+    ]) {
+      expect(
+        agentsOf({ ...runner, agents: [{ ...agy, probeStatus }] })
+      ).toEqual([])
+    }
+  })
+
+  it('keeps native account and API key billing distinct from proxy defaults', () => {
+    const agent = DevboxAgentType.Agy
+    const agy = {
+      ...claude,
+      type: agent,
+      models: [],
+      subscriptionModels: [{ id: 'gemini-a', name: 'A' }],
+    }
+    const runner = {
+      ...box,
+      agents: [agy],
+      autonomy: { default: DevboxAutonomy.Full, max: DevboxAutonomy.Full },
+    }
+    expect(agentsOf(runner, 'proxy')).toEqual([])
+    expect(agentsOf(runner, 'subscription')).toEqual([agy])
+    expect(agentsOf(runner, 'api_key')).toEqual([agy])
+    expect(
+      defaultStartValues({ ...runner, agents: [agy, claude] }, []).agent
+    ).toBe(DevboxAgentType.Claude)
+    for (const [mode, billing] of [
+      ['api_key', DevboxBillingMode.ApiKey],
+      ['subscription', DevboxBillingMode.Subscription],
+    ] as const) {
+      const values = defaultStartValues(runner, [], { [agent]: mode })
+      expect(values.model).toBe('gemini-a')
+      const instance = toInstanceAttributes(values)
+      expect(instance.agentBilling).toEqual([{ agent, billing }])
+      expect(instanceBilling(instance, agent)).toBe(mode)
+      expect(isProxyBilled(instance, agent)).toBe(false)
+    }
+    expect(
+      validateStartValues(defaultStartValues(runner, []), runner).model
+    ).toBeTruthy()
+  })
+
   it('defaults to the catalog default agent, model and allowed repos', () => {
     const values = defaultStartValues(box, [
       'git@github.com:acme/web.git',

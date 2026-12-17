@@ -15,6 +15,7 @@ import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { CaptionP } from 'components/utils/typography/Text'
 import {
+  DevboxAgentType,
   DevboxContentBlockType,
   DevboxEntityFragment,
   DevboxEntityType,
@@ -53,6 +54,7 @@ import { attributeInteractions, findToolCall } from './devboxApprovals'
 import { useFollowBottom } from './useFollowBottom'
 import { DevboxAgentIcon, DevboxAgentLabel } from './DevboxChips'
 import { DevboxComposer } from './DevboxComposer'
+import { useDevboxGoogleLogin } from './DevboxGoogleLogin'
 import { useDevboxPanel } from './DevboxControlPanel'
 import { describeThreadError, isInstanceStartingError } from './devboxErrors'
 import { McpToolIndexContext, useMcpToolIndex } from './devboxIntegrations'
@@ -96,6 +98,7 @@ import {
 import {
   agentLabel,
   findAgent,
+  instanceBilling,
   isProxyBilled,
   proxyModelOf,
 } from './devboxStartForm'
@@ -287,7 +290,10 @@ export function DevboxThreadPane({
   }
 
   const agent = findAgent(instance.devbox, thread.agent)
-  const proxyBilled = isProxyBilled(instance, thread.agent)
+  const agy = thread.agent === DevboxAgentType.Agy
+  const proxyBilled = agy
+    ? instanceBilling(instance, thread.agent) === 'proxy'
+    : isProxyBilled(instance, thread.agent)
   const proxyModelIds = agent?.models?.filter(isNonNullable).map((m) => m.id)
   const switchToProxy = useSwitchBilling()
   const { popToast } = useSimpleToast()
@@ -317,6 +323,18 @@ export function DevboxThreadPane({
   const subagent = thread.kind === DevboxThreadKind.Subagent
   const { listFiles, searchFiles, openStream } = useDevboxWorkspaceApi(
     live ? instance.id : null
+  )
+  const personal =
+    agy && instanceBilling(instance, thread.agent) === 'subscription'
+  const canSignIn = personal && live && !subagent
+  const login = useDevboxGoogleLogin(
+    canSignIn ? instance.id : null,
+    openStream,
+    personal &&
+      describeThreadError(
+        { ...thread, billing: 'subscription' },
+        entities.at(-1)
+      )?.actions.includes('googleLogin')
   )
   const mcpTools = useMcpToolIndex(instance.id)
 
@@ -484,7 +502,10 @@ export function DevboxThreadPane({
           </ContentSC>
         </ScrollSC>
       </DevboxFileOpenContext>
+      {login.panel}
       <ThreadErrorBanner
+        hasLoginPanel={canSignIn}
+        lastEntity={entities.at(-1)}
         thread={thread}
         instance={instance}
       />
@@ -536,8 +557,16 @@ export function DevboxThreadPane({
               configOptions={thread.configOptions}
               autonomyPolicy={instance.devbox?.autonomy}
               proxyBilled={proxyBilled}
-              proxyModels={proxyBilled ? proxyModelIds : null}
-              switchModels={proxyBilled ? null : proxyModelIds}
+              proxyModels={
+                proxyBilled
+                  ? proxyModelIds
+                  : agy
+                    ? agent?.subscriptionModels
+                        ?.filter(isNonNullable)
+                        .map((m) => m.id)
+                    : null
+              }
+              switchModels={proxyBilled || agy ? null : proxyModelIds}
               onSwitchModel={(configId, value) =>
                 setSwitchingModel({ configId, value })
               }
@@ -569,17 +598,21 @@ export function DevboxThreadPane({
               }
               modelSwitchable={agent?.modelSwitchable !== false}
               running={thread.foregroundState === DevboxForegroundState.Running}
-              disabled={(closed || !live) && !canResumeWithPrompt}
+              disabled={
+                login.blocked || ((closed || !live) && !canResumeWithPrompt)
+              }
               placeholder={
-                canResumeWithPrompt && (closed || !live)
-                  ? 'Send a follow-up to resume this agent run'
-                  : ended
-                    ? 'This instance has ended. Start a new instance to keep working'
-                    : !live
-                      ? "This instance is starting. You can send a prompt once it's running"
-                      : closed
-                        ? 'This session has been deleted'
-                        : undefined
+                login.blocked
+                  ? 'Sign in with Google to send a prompt'
+                  : canResumeWithPrompt && (closed || !live)
+                    ? 'Send a follow-up to resume this agent run'
+                    : ended
+                      ? 'This instance has ended. Start a new instance to keep working'
+                      : !live
+                        ? "This instance is starting. You can send a prompt once it's running"
+                        : closed
+                          ? 'This session has been deleted'
+                          : undefined
               }
               onSubmit={(text, attachments) => {
                 followBottom()
@@ -704,17 +737,27 @@ function SubagentCard({
 }
 
 export function ThreadErrorBanner({
+  hasLoginPanel,
+  lastEntity,
   thread,
   instance,
 }: {
+  hasLoginPanel?: boolean
+  lastEntity?: DevboxEntityFragment
   thread: DevboxThreadFragment
   instance: DevboxInstanceFragment
 }) {
   const { popToast } = useSimpleToast()
   const switchToProxy = useSwitchBilling()
   const [switching, setSwitching] = useState(false)
-  const info = describeThreadError(thread)
-  if (!info) return null
+  const info = describeThreadError(
+    thread.agent === DevboxAgentType.Agy
+      ? { ...thread, billing: instanceBilling(instance, thread.agent) }
+      : thread,
+    lastEntity
+  )
+  if (!info || (hasLoginPanel && info.actions.includes('googleLogin')))
+    return null
   return (
     <Callout
       severity="danger"
@@ -725,7 +768,7 @@ export function ThreadErrorBanner({
         gap="small"
       >
         {info.message && <span>{info.message}</span>}
-        {!!info.actions.length && (
+        {info.actions.some((action) => action !== 'googleLogin') && (
           <Flex gap="small">
             {info.actions.includes('switchToProxy') && (
               <Button

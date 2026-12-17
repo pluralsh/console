@@ -122,6 +122,42 @@ defmodule Console.Devboxes.Control.GrpcTest do
     assert codex.proxy_models == nil
   end
 
+  test "Antigravity launches with the runner's default and only allowed proxy models", %{inst: inst} do
+    deployment_settings(ai: %{
+      enabled: true,
+      provider: :vertex,
+      vertex: %{project: "project", location: "us-central1", model: "gemini-a", tool_model: "gemini-b", proxy_models: ["gemini-c"]}
+    })
+    agent = %Console.Schema.Devbox.Agent{
+      type: :agy, probe_status: :ok, default_model: "gemini-a", allowed_models: ["gemini-a", "vertex/gemini-b"]
+    }
+    box = %{inst.devbox | agents: [agent], autonomy: %{default: :full, max: :full}}
+    {:ok, _} = Grpc.create_instance(%{inst | agent: :agy}, devbox: box)
+    assert_receive {:create, %V1.CreateInstanceRequest{agents: [agy]}}
+    assert agy.agent == :AGENT_TYPE_AGY
+    assert agy.billing == :BILLING_MODE_PROXY
+    assert agy.proxy_models.default_model == "vertex/gemini-a"
+    assert agy.proxy_models.models == ["vertex/gemini-a", "vertex/gemini-b"]
+  end
+
+  test "Antigravity personal billing carries native IDs and only a reference to the selected credential", %{inst: inst} do
+    agent = %Console.Schema.Devbox.Agent{type: :agy, probe_status: :ok, allowed_models: ["gemini-3.1-pro"]}
+    box = %{inst.devbox | agents: [agent], autonomy: %{default: :full, max: :full}}
+    for {mode, kind, id, expected} <- [
+      {"subscription", "agy_oauth", "", :BILLING_MODE_SUBSCRIPTION},
+      {"api_key", "gemini_api_key", Ecto.UUID.generate(), :BILLING_MODE_API_KEY}
+    ] do
+      billing = %{"agy" => %{"billing" => mode, "credential_kind" => kind, "credential_id" => id}}
+      {:ok, _} = Grpc.create_instance(%{inst | agent: :agy, agent_billing: billing}, devbox: box)
+      assert_receive {:create, %V1.CreateInstanceRequest{agents: [agy]}}
+      assert agy.billing == expected
+      assert agy.credential_kind == kind
+      assert agy.credential_id == id
+      refute agy.allow_collaborators
+      assert agy.proxy_models.models == ["gemini-3.1-pro"]
+    end
+  end
+
   test "prompts carry their attachments", %{inst: inst} do
     thread = insert(:devbox_instance_session, instance: inst, user: inst.user)
     data = :binary.copy("x", 6 * 1024 * 1024)

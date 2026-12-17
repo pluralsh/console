@@ -182,7 +182,10 @@ defmodule Console.Devboxes.Threads do
       known = DevboxInstanceSession.for_instance(inst.id)
               |> Repo.all()
               |> MapSet.new(& &1.acp_session_id)
-      {:ok, Enum.reject(sessions, &MapSet.member?(known, &1[:session_id]))}
+      agy_enabled = Enum.any?(sessions, &(&1[:agent] == :agy)) && compatible_agent?(inst, :agy)
+      {:ok, Enum.reject(sessions, fn s ->
+        MapSet.member?(known, s[:session_id]) || (s[:agent] == :agy && !agy_enabled)
+      end)}
     end
   end
 
@@ -200,7 +203,8 @@ defmodule Console.Devboxes.Threads do
         agent: agent,
         acp_session_id: session_id,
         title: attrs[:title],
-        cwd: attrs[:cwd],
+        # ACP lists absolute paths. For nested directories the daemon recovers the exact path by session ID.
+        cwd: if(agent == :agy, do: Ingest.relative_cwd(attrs[:cwd]), else: attrs[:cwd]),
         imported: true,
         status: :active
       })
@@ -286,6 +290,7 @@ defmodule Console.Devboxes.Threads do
     instances =
       DevboxInstance.for_status(:running)
       |> DevboxInstance.for_writable_workbenches(user)
+      |> DevboxInstance.visible_to(user)
       |> DevboxInstance.ordered()
       |> Repo.all()
       |> Repo.preload(:devbox)
@@ -529,8 +534,9 @@ defmodule Console.Devboxes.Threads do
   def set_config_option(id, config_id, value, %User{} = user) do
     with {:ok, thread} <- allow(get_thread!(id), user, :prompt),
          {:ok, inst} <- live_instance(thread.instance_id),
-         {:ok, opts} <- resolve_config_options(offered_config_options(thread, inst), [%{config_id: config_id, value: value}]),
-         {:ok, _} <- Devboxes.check_autonomy(inst.devbox, opts),
+         catalog = offered_config_options(thread, inst),
+         {:ok, opts} <- resolve_config_options(catalog, [%{config_id: config_id, value: value}]),
+         {:ok, _} <- Devboxes.check_agent_options(inst.devbox, thread.agent || inst.agent, opts, catalog, Billing.for_agent(inst, thread.agent || inst.agent).billing),
          {:ok, _} <- Devboxes.check_proxy_auto(inst, thread.agent || inst.agent, opts),
       do: Control.set_config_option(inst, thread, config_id, value) |> control_result(thread)
   end
@@ -539,7 +545,7 @@ defmodule Console.Devboxes.Threads do
   defp offered_config_options(%DevboxInstanceSession{} = thread, %DevboxInstance{} = inst) do
     agent = thread.agent || inst.agent
     opts = config_options(thread, inst)
-    with false <- Billing.subscription?(inst, agent),
+    with %{billing: :proxy} <- Billing.for_agent(inst, agent),
          %Devbox.Agent{} = box_agent <- Devbox.agent(inst.devbox, agent),
          [_ | _] = models <- Devboxes.offered_models(box_agent, :proxy) do
       Enum.map(opts, &with_proxy_models(&1, models))
@@ -946,10 +952,14 @@ defmodule Console.Devboxes.Threads do
   end
 
   defp supports(_, _, [], _), do: {:ok, true}
-  defp supports(%DevboxInstance{devbox: devbox}, agent, ops, name) do
+  defp supports(%DevboxInstance{devbox: devbox} = inst, agent, ops, name) do
     with %Devbox.Agent{} = agent <- Devbox.agent(devbox, agent),
          true <- Enum.any?(ops, &Devbox.Agent.supports?(agent, &1)) do
-      {:ok, true}
+      if name == "import" do
+        with :ok <- Devboxes.check_agent(devbox, agent, Billing.for_agent(inst, agent.type).billing), do: {:ok, true}
+      else
+        {:ok, true}
+      end
     else
       _ -> Error.unsupported("the #{agent} agent doesn't support #{name} for threads")
     end
@@ -1076,9 +1086,10 @@ defmodule Console.Devboxes.Threads do
     end)
   end
 
-  defp compatible_agent?(%DevboxInstance{devbox: %Devbox{} = devbox}, agent) do
+  defp compatible_agent?(%DevboxInstance{devbox: %Devbox{} = devbox} = inst, agent) do
     case Devbox.agent(devbox, agent) do
-      %Devbox.Agent{} = spec -> Devbox.Agent.supports?(spec, :load) or Devbox.Agent.supports?(spec, :resume)
+      %Devbox.Agent{} = spec ->
+        Devboxes.check_agent(devbox, spec, Billing.for_agent(inst, agent).billing) == :ok && (Devbox.Agent.supports?(spec, :load) or Devbox.Agent.supports?(spec, :resume))
       _ -> false
     end
   end

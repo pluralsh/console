@@ -1725,6 +1725,62 @@ func TestZeroFSHomes(t *testing.T) {
 	}
 }
 
+func TestAntigravitySnapshotRestore(t *testing.T) {
+	automatic, pinned := "", "1.5.30"
+	for _, tc := range []struct {
+		name                 string
+		from, to             *string
+		imageChanged, reject bool
+	}{
+		{"added", nil, &automatic, false, true},
+		{"removed", &automatic, nil, false, true},
+		{"changed pin", &automatic, &pinned, false, true},
+		{"changed image", &automatic, &automatic, true, true},
+		{"matching installation", &pinned, &pinned, false, false},
+		{"other agents", nil, nil, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			runner := h.g.deps.Runners.(StaticRunners)[testRunner]
+			obj := &v1alpha1.DevboxRunner{}
+			obj.Status.Revisions = []v1alpha1.DevboxRevision{
+				{Revision: 2, Name: "tmpl-r2", Image: "original", AgyAdapterPin: tc.to},
+				{Revision: 1, Name: "tmpl-r1", Image: "original", AgyAdapterPin: tc.from},
+			}
+			if tc.imageChanged {
+				obj.Status.Revisions[0].Image = "replacement"
+			}
+			runner.Revisions = RunnerFromCRD(obj).Revisions
+			_, err := h.g.StartFromSnapshot(t.Context(), &devboxv1.StartFromSnapshotRequest{
+				Instance: &devboxv1.CreateInstanceRequest{InstanceId: "restore", RunnerName: testRunner},
+				Snapshot: &devboxv1.SnapshotRef{SnapshotId: "old", Tag: testAtespace + "/snap-old", TemplateRevision: 1},
+			})
+			if tc.reject {
+				if status.Code(err) != codes.FailedPrecondition || h.g.get("restore") != nil {
+					t.Fatalf("expected rejection before provisioning, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestAntigravityPersonalSnapshot(t *testing.T) {
+	h := newHarness(t, nil)
+	h.running("inst-1")
+	inst := h.g.get("inst-1")
+	for _, mode := range []devboxv1.BillingMode{devboxv1.BillingMode_BILLING_MODE_API_KEY, devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION} {
+		inst.updateRequest(func(req *devboxv1.CreateInstanceRequest) {
+			req.Agents = []*devboxv1.AgentLaunch{{Agent: devboxv1.AgentType_AGENT_TYPE_AGY, Billing: mode}}
+		})
+		_, err := h.g.SnapshotInstance(t.Context(), &devboxv1.SnapshotInstanceRequest{InstanceId: "inst-1", SnapshotId: "private"})
+		if status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("personal mode %s snapshot: %v", mode, err)
+		}
+	}
+}
+
 func TestManagedSnapshotRepositoryScope(t *testing.T) {
 	const repo = "https://git.example/team/task.git"
 	const other = "https://git.example/team/other.git"

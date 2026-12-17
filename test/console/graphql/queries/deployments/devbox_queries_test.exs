@@ -172,6 +172,47 @@ defmodule Console.GraphQl.Deployments.DevboxQueriesTest do
   end
 
   describe "workbench devbox fields" do
+    test "only the owner can see a personal Antigravity box and its pending interactions" do
+      owner = insert(:user)
+      reader = insert(:user)
+      wb = insert(:workbench,
+        read_bindings: [%{user_id: owner.id}, %{user_id: reader.id}],
+        configuration: %Console.Schema.Workbench.Configuration{
+          devbox: %Console.Schema.Workbench.Configuration.Devbox{allow_subscription_credentials: true}
+        })
+      shared = insert(:devbox_instance, workbench: wb, agent_billing: %{"agy" => %{"billing" => "proxy"}})
+      pending = insert(:devbox_instance_interaction, instance: shared)
+      private = for mode <- ["api_key", "subscription"] do
+        inst = insert(:devbox_instance, workbench: wb, user: owner, agent_billing: %{"agy" => %{"billing" => mode}})
+        thread = insert(:devbox_instance_session, instance: inst, agent: :agy)
+        insert(:devbox_instance_interaction, instance: inst, session: thread)
+        inst
+      end
+
+      query = """
+        query Workbench($id: ID!) {
+          workbench(id: $id) {
+            devboxInstances(first: 5) { edges { node { id threads { id } } } }
+            devboxInbox { id }
+          }
+        }
+      """
+      assert {:ok, %{data: %{"workbench" => own}}} = run_query(query, %{"id" => wb.id}, %{current_user: owner})
+      assert from_connection(own["devboxInstances"]) |> ids_equal([shared | private])
+      assert length(own["devboxInbox"]) == 3
+
+      for actor <- [reader, admin_user()] do
+        assert {:ok, %{data: %{"workbench" => other}}} = run_query(query, %{"id" => wb.id}, %{current_user: actor})
+        assert from_connection(other["devboxInstances"]) |> ids_equal([shared])
+        assert other["devboxInbox"] == [%{"id" => pending.id}]
+        for inst <- private do
+          assert {:ok, %{errors: [_ | _]}} = run_query("""
+            query Instance($id: ID!) { devboxInstance(id: $id) { id threads { id } interactions { id } } }
+          """, %{"id" => inst.id}, %{current_user: actor})
+        end
+      end
+    end
+
     test "it lists a workbench's devboxes, instances, snapshots and inbox" do
       user = insert(:user)
       wb = insert(:workbench, read_bindings: [%{user_id: user.id}])

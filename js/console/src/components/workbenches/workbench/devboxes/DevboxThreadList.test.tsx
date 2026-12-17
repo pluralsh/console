@@ -1,16 +1,22 @@
+import { MockedProvider } from '@apollo/client/testing'
 import { styledThemeDark } from '@pluralsh/design-system'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { ThemeProvider } from 'styled-components'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type {
+  DevboxInstanceFragment,
   DevboxPullRequestFragment,
   DevboxThreadFragment,
 } from 'generated/graphql'
-import { PrStatus } from 'generated/graphql'
+import { DevboxAgentType, PrStatus } from 'generated/graphql'
+import {
+  DevboxImportableSessionsDocument,
+  ImportDevboxThreadDocument,
+} from 'generated/graphql-documents'
 
-import { ThreadRow } from './DevboxThreadList'
+import { ImportThreadModal, ThreadRow } from './DevboxThreadList'
 
 const pr = (n: number, status: PrStatus) =>
   ({
@@ -77,5 +83,55 @@ describe('ThreadRow', () => {
   it('shows no chip for a thread without pull requests', () => {
     renderRow([])
     expect(screen.queryByText(/PR/)).toBeNull()
+  })
+})
+
+describe('ImportThreadModal', () => {
+  it('imports the listed native Antigravity conversation into the selected instance', async () => {
+    const onImported = vi.fn()
+    const onClose = vi.fn()
+    const session = {
+      agent: DevboxAgentType.Agy,
+      sessionId: 'native',
+      title: 'Native conversation',
+      cwd: '/home/dev/checkout',
+    }
+    const instanceId = 'box'
+    const mocks = [
+      {
+        request: {
+          query: DevboxImportableSessionsDocument,
+          variables: { instanceId },
+        },
+        result: {
+          data: { devboxImportableSessions: [{ ...session, updatedAt: null }] },
+        },
+      },
+      {
+        request: {
+          query: ImportDevboxThreadDocument,
+          variables: { instanceId, attributes: session },
+        },
+        result: { data: { importDevboxThread: { id: 'imported' } } },
+      },
+    ]
+    render(
+      <MockedProvider mocks={mocks}>
+        <ThemeProvider theme={styledThemeDark}>
+          <ImportThreadModal
+            instance={{ id: instanceId } as DevboxInstanceFragment}
+            onImported={onImported}
+            onClose={onClose}
+          />
+        </ThemeProvider>
+      </MockedProvider>
+    )
+    expect(await screen.findByText('Native conversation')).toBeTruthy()
+    expect(
+      screen.getByText('Antigravity CLI · /home/dev/checkout')
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }))
+    await waitFor(() => expect(onImported).toHaveBeenCalledWith('imported'))
+    expect(onClose).toHaveBeenCalledOnce()
   })
 })
