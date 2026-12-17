@@ -9,7 +9,6 @@ defmodule Console.Devboxes.PullRequests do
   publishes each `Job` on `devbox_instances:<id>:pull_request_jobs`.
   """
   import Console.Deployments.Policies
-  import Console.Services.Base, only: [handle_notify: 2]
   import Console.Deployments.Pr.Git, only: [backfill_token: 1]
   require EEx
   alias Console.PubSub
@@ -216,5 +215,5 @@ defmodule Console.Devboxes.PullRequests do
 
   EEx.function_from_file(:defp, :review_blob, Path.join([:code.priv_dir(:console), "pr", "devbox_review.md.eex"]), [:assigns])
 
-  defp publish(%Job{} = job), do: handle_notify(PubSub.DevboxPullRequestJobUpdated, job)
+  defp publish(%Job{} = job), do: Console.Devboxes.Live.notify(PubSub.DevboxPullRequestJobUpdated, job)
 end

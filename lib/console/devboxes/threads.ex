@@ -1094,7 +1094,7 @@ defmodule Console.Devboxes.Threads do
   def run_title(_), do: nil
 
   def notify({:ok, %DevboxInstanceSession{} = thread}, :update),
-    do: handle_notify(PubSub.DevboxThreadUpdated, thread)
+    do: Console.Devboxes.Live.notify(PubSub.DevboxThreadUpdated, thread)
   def notify({:ok, %DevboxInstanceInteraction{} = interaction}, :update) do
     Console.Devboxes.Ingest.publish_index(interaction.instance_id, %{interactions: [interaction]})
     {:ok, interaction}

@@ -9,7 +9,7 @@ defmodule Console.Devboxes do
   require Logger
   alias Console.PubSub
   alias Console.Deployments.{Clusters, Git, Workbenches}
-  alias Console.Devboxes.{Billing, Control, Credentials, Error, Names, ProxyModels}
+  alias Console.Devboxes.{Billing, Control, Credentials, Error, Live, Names, ProxyModels}
   alias Console.WorkloadIdentity
   alias Console.Services.Users
   alias Console.WorkloadIdentity.Scopes.Devboxes, as: DevboxScope
@@ -1012,9 +1012,9 @@ defmodule Console.Devboxes do
     dt
   end
 
-  def notify({:ok, %DevboxInstance{} = inst}, :create), do: handle_notify(PubSub.DevboxInstanceCreated, inst)
-  def notify({:ok, %DevboxInstance{} = inst}, :update), do: handle_notify(PubSub.DevboxInstanceUpdated, inst)
-  def notify({:ok, %DevboxInstance{} = inst}, :end), do: handle_notify(PubSub.DevboxInstanceEnded, inst)
-  def notify({:ok, %DevboxSnapshot{} = snap}, :update), do: handle_notify(PubSub.DevboxSnapshotUpdated, snap)
+  def notify({:ok, %DevboxInstance{} = inst}, :create), do: Live.notify(PubSub.DevboxInstanceCreated, inst)
+  def notify({:ok, %DevboxInstance{} = inst}, :update), do: Live.notify(PubSub.DevboxInstanceUpdated, inst)
+  def notify({:ok, %DevboxInstance{} = inst}, :end), do: Live.notify(PubSub.DevboxInstanceEnded, inst)
+  def notify({:ok, %DevboxSnapshot{} = snap}, :update), do: Live.notify(PubSub.DevboxSnapshotUpdated, snap)
   def notify(pass, _), do: pass
 end
