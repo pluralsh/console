@@ -128,6 +128,29 @@ defmodule Console.Federation.MgmtTest do
       assert Mgmt.credential().jwks |> Enum.map(& &1["kid"]) |> Enum.sort() == ["k1", "k2"]
     end
 
+    @tag :capture_log
+    test "doesn't shadow ordinary federated credentials for console@plural.sh", %{key: key, bot: bot} do
+      {:ok, _} = Settings.create_federated_credential(%{
+        issuer: "https://token.actions.githubusercontent.com",
+        claims_like: %{"sub" => "repo:pluralsh/console:ref:(refs/heads/main|refs/tags/.*)"},
+        scopes: ["createPullRequest"],
+        user_id: bot.id
+      }, admin_user())
+
+      now = System.system_time(:second)
+      claims = %{
+        "iss" => "https://token.actions.githubusercontent.com",
+        "sub" => "repo:pluralsh/console:ref:refs/tags/go/deployment-operator/v0.6.82",
+        "aud" => "https://github.com/pluralsh",
+        "iat" => now, "exp" => now + 600
+      }
+      jwt = key |> JOSE.JWT.sign(%{"alg" => "ES256", "kid" => "k1"}, claims) |> JOSE.JWS.compact() |> elem(1)
+
+      stub(Console.OIDC.ProviderConfiguration, :fetch, fn _, _ -> {:error, "unreachable"} end)
+      # reaches the generic exchange (which can't reach github here) rather than failing as a non-controller token
+      assert {:error, "invalid issuer url from jwt"} = Settings.exchange_token(jwt, "console@plural.sh")
+    end
+
     test "is never used to exchange for anyone else", %{key: key} do
       user = insert(:user)
       assert {:error, _} = Settings.exchange_token(sa_token(key, "k1"), user.email)

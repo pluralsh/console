@@ -5,6 +5,7 @@ defmodule Console.Deployments.Settings do
   alias Console.{PubSub, Schema}
   alias Console.Commands.Plural
   alias Console.Services.Users
+  alias Console.Federation.Mgmt
   alias Console.Deployments.{AvailableModels, Clusters, Services}
 
   alias Console.Schema.{
@@ -444,22 +445,11 @@ defmodule Console.Deployments.Settings do
   """
   @spec exchange_token(binary, binary) :: {:ok, binary} | Console.error()
   def exchange_token(token, email) do
-    # the console controller of the management cluster, see `Console.Federation.Mgmt`
-    case Console.Federation.Mgmt.exchange(token, email) do
-      {:ok, cred, _claims} -> sign_token(Repo.preload(cred, [:user]).user, cred.scopes || [])
-      {:error, msg} ->
-        Logger.error("failed to exchange a management cluster token: #{msg}")
-        no_credential(email)
-      :skip -> exchange_federated(token, email)
-    end
-  end
-
-  defp exchange_federated(token, email) do
     with {:token, {:ok, %{"iss" => issuer, "aud" => aud} = claims}} <- {:token, Joken.peek_claims(token)},
          {:token, {:ok, client_id}} <- {:token, client_id(aud)},
          {:user, {:ok, user}} <- {:user, fetch_exchange_user(email)},
          {:credential, [_ | _] = credentials} <-
-           {:credential, credentials_for(user, issuer, aud) ++ kubernetes_credentials(user, claims)},
+           {:credential, credentials_for(user, issuer, aud) ++ kubernetes_credentials(user, claims) ++ Mgmt.candidates(user, claims)},
          {:validate, {:ok, matched}} <- {:validate, matching_credentials(token, issuer, client_id, credentials)} do
       matched
       |> Enum.flat_map(&(&1.scopes || []))
@@ -492,6 +482,7 @@ defmodule Console.Deployments.Settings do
   # can reach) is only satisfied by a token its own keys signed, so holding one credential's signing key can never earn
   # another credential's scopes.  The rest share the issuer's published keys.
   defp matching_credentials(token, issuer, client_id, credentials) do
+    {mgmt, credentials} = Enum.split_with(credentials, & &1.mgmt)
     {kubernetes, credentials} = Enum.split_with(credentials, & &1.jwks_source == :kubernetes)
     {static, discovered} = Enum.split_with(credentials, & &1.jwks_source == :static)
 
@@ -506,6 +497,7 @@ defmodule Console.Deployments.Settings do
     # a service account's token is verified with its cluster's keys, which the console reads through KAS
     own_matches =
       static_matches ++
+        mgmt_matches(mgmt, token) ++
         Enum.filter(kubernetes, fn cred ->
           case Console.Federation.Kubernetes.verify(cred, token) do
             {:ok, claims} -> claims_match?(cred, claims)
@@ -520,6 +512,18 @@ defmodule Console.Deployments.Settings do
       {[], {:ok, []}} -> {:error, :no_match}
       {[], err} -> err
     end
+  end
+
+  # the console controller of the management cluster, see `Console.Federation.Mgmt`
+  defp mgmt_matches(creds, token) do
+    Enum.filter(creds, fn cred ->
+      case Mgmt.verify(cred, token) do
+        {:ok, _, _} -> true
+        {:error, msg} ->
+          Logger.error("failed to exchange a management cluster token: #{msg}")
+          false
+      end
+    end)
   end
 
   defp discovered_matches(_, _, _, []), do: {:ok, []}
