@@ -35,10 +35,12 @@ jobs:
           - name: redis
             source: dhi.io/redis
             tag: 7.4-debian13-dev
+            tagPrefix: "7.4"
           # bump alongside kas.redis.metrics.image.tag in charts/console/values.yaml
           - name: redis-exporter
             source: dhi.io/redis-exporter
             tag: "1"
+            tagPrefix: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -74,6 +76,18 @@ jobs:
       - name: Login to GCR for Cosign
         run: |
           echo "${{ steps.gcp.outputs.access_token }}" | docker login gcr.io -u oauth2accesstoken --password-stdin
+      - name: Show upstream versions
+        env:
+          SOURCE: ${{ matrix.source }}
+          TAG: ${{ matrix.tag }}
+          TAG_PREFIX: ${{ matrix.tagPrefix }}
+        run: |
+          set -euo pipefail
+          echo "Tags of ${SOURCE} starting with ${TAG_PREFIX}:"
+          skopeo list-tags "docker://${SOURCE}" | jq -r '.Tags[]' | grep -E "^${TAG_PREFIX//./\\.}" | sort -V | tail -40
+          echo "Version metadata of ${SOURCE}:${TAG}:"
+          skopeo inspect --override-os linux --override-arch amd64 --config "docker://${SOURCE}:${TAG}" \
+            | jq '{labels: .config.Labels, env: [.config.Env[]? | select(test("VERSION"))], user: .config.User, entrypoint: .config.Entrypoint, cmd: .config.Cmd}'
       - name: Copy image
         id: copy
         env:
@@ -82,16 +96,22 @@ jobs:
           TAG: ${{ matrix.tag }}
         run: |
           set -euo pipefail
-          digest=$(skopeo inspect --format '{{.Digest}}' "docker://${SOURCE}:${TAG}")
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          # no --preserve-digests: dhi.io serves a docker manifest list, which skopeo has to convert to an OCI index
+          # for these registries, so the mirrored digest differs from upstream's. The conversion is deterministic, so
+          # every destination should get the same digest; check that, so the one digest cosign signs is right everywhere
+          digest=""
           for registry in ghcr.io/pluralsh gcr.io/pluralsh docker.io/pluralsh; do
             dest="${registry}/${NAME}:${TAG}"
-            if [ "$(skopeo inspect --format '{{.Digest}}' "docker://${dest}" 2>/dev/null || true)" = "$digest" ]; then
-              echo "${dest} is already at ${digest}"
-              continue
+            skopeo copy --all --retry-times 3 --digestfile "${RUNNER_TEMP}/digest" "docker://${SOURCE}:${TAG}" "docker://${dest}"
+            copied=$(cat "${RUNNER_TEMP}/digest")
+            echo "${dest} -> ${copied}"
+            if [ -n "$digest" ] && [ "$digest" != "$copied" ]; then
+              echo "::error::${dest} got ${copied}, but the previous registries got ${digest}" >&2
+              exit 1
             fi
-            skopeo copy --all --preserve-digests --retry-times 3 "docker://${SOURCE}:${TAG}" "docker://${dest}"
+            digest="$copied"
           done
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Cosign sign
         uses: ./.github/actions/cosign-sign
         with:
