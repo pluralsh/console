@@ -121,23 +121,33 @@ defmodule Console.AI.Provider.BaseTest do
       assert Base.tool_search_opts([]) == []
     end
 
-    test "bedrock requests carry the search tool and deferred tools" do
-      {:ok, model} = ReqLLM.model("amazon-bedrock:us.anthropic.claude-opus-5-5")
-      opts = [plural: [%Console.AI.Tools.EnableTools{}, %Console.AI.Tools.ToolSearch{enabled: Console.AI.Chat.EnabledTools.new([])}], deferred: ["tool_search"]]
+    for {endpoint, auth, path} <- [
+          {:runtime, [access_key_id: "a", secret_access_key: "b"], "/invoke"},
+          {:mantle, [api_key: "k"], "/anthropic/v1/messages"}
+        ] do
+      @endpoint endpoint
+      @auth auth
+      @path path
 
-      {:ok, req} =
-        ReqLLM.Providers.AmazonBedrock.prepare_request(
-          :chat,
-          model,
-          ReqLLM.Context.new([ReqLLM.Context.user("hi")]),
-          [region: "us-east-1", access_key_id: "a", secret_access_key: "b", tools: Base.tools(opts)] ++ Base.tool_search_opts(opts)
-        )
+      test "bedrock #{endpoint} requests carry the search tool and deferred tools" do
+        {:ok, model} = ReqLLM.model("amazon-bedrock:us.anthropic.claude-opus-5-5")
+        opts = [plural: [%Console.AI.Tools.EnableTools{}, %Console.AI.Tools.ToolSearch{enabled: Console.AI.Chat.EnabledTools.new([])}], deferred: ["tool_search"]]
 
-      body = req.body |> IO.iodata_to_binary() |> Jason.decode!()
-      [search, enable, deferred] = body["tools"]
-      assert search["type"] == "tool_search_tool_bm25_20251119"
-      refute Map.has_key?(enable, "defer_loading")
-      assert deferred["defer_loading"] == true
+        {:ok, req} =
+          ReqLLM.Providers.AmazonBedrock.prepare_request(
+            :chat,
+            model,
+            ReqLLM.Context.new([ReqLLM.Context.user("hi")]),
+            [region: "us-east-1", endpoint: @endpoint, tools: Base.tools(opts)] ++ @auth ++ Base.tool_search_opts(opts)
+          )
+
+        assert String.ends_with?(req.url.path, @path)
+        body = req.body |> IO.iodata_to_binary() |> Jason.decode!()
+        [search, enable, deferred] = body["tools"]
+        assert search["type"] == "tool_search_tool_bm25_20251119"
+        refute Map.has_key?(enable, "defer_loading")
+        assert deferred["defer_loading"] == true
+      end
     end
   end
 end

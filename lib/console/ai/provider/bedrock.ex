@@ -50,11 +50,11 @@ defmodule Console.AI.Bedrock do
   end
 
   @doc """
-  Whether requests with these options can use Anthropic's server-side tool search, which bedrock only serves for
-  Claude models on the runtime (InvokeModel) api
+  Whether requests with these options can use Anthropic's server-side tool search.  It isn't served by the Converse api,
+  but ReqLLM keeps tool search requests on InvokeModel for bedrock-runtime, and bedrock-mantle uses the Messages api.
   """
-  def tool_search?(%__MODULE__{endpoint: endpoint} = bedrock, opts),
-    do: endpoint in [nil, :runtime] and native_tool_search_model?(select_model(bedrock, opts[:model], opts[:client]))
+  def tool_search?(%__MODULE__{} = bedrock, opts),
+    do: native_tool_search_model?(select_model(bedrock, opts[:model], opts[:client]))
 
   @doc """
   Calls an openai tool call interface w/ strict mode
