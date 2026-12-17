@@ -13,6 +13,27 @@ defmodule Console.AI.Provider.BaseTest do
     end
   end
 
+  describe "default_effort/2" do
+    test "it defaults claude models with adaptive thinking to medium effort" do
+      for spec <- ~w(anthropic:claude-sonnet-5-5 anthropic:claude-haiku-5-5 amazon-bedrock:anthropic.claude-sonnet-5-5) do
+        {:ok, model} = ReqLLM.model(spec)
+        assert Base.default_effort([], model)[:reasoning_effort] == :medium
+      end
+    end
+
+    test "it keeps an explicit effort" do
+      {:ok, model} = ReqLLM.model("anthropic:claude-sonnet-5-5")
+      assert Base.default_effort([reasoning_effort: :high], model)[:reasoning_effort] == :high
+    end
+
+    test "it leaves older claude and other models alone" do
+      for spec <- ~w(anthropic:claude-sonnet-4-6 anthropic:claude-haiku-4-5 openai:gpt-5.6-terra) do
+        {:ok, model} = ReqLLM.model(spec)
+        refute Keyword.has_key?(Base.default_effort([], model), :reasoning_effort)
+      end
+    end
+  end
+
   describe "strip_stale_thinking/3" do
     alias ReqLLM.{Context, Message}
     alias ReqLLM.Message.{ContentPart, ReasoningDetails}
