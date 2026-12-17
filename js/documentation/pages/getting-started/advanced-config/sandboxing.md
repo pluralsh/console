@@ -57,7 +57,7 @@ extraSecretEnv:
 #     tls:
 #       enabled: false
 
-# prefixes console, oci-auth, fs, git-server and the optional AI images, eg your.enterprise.registry/pluralsh/console
+# prefixes console, oci-auth, fs, git-server, redis and the optional AI images, eg your.enterprise.registry/pluralsh/console
 global:
   registry: your.enterprise.registry/pluralsh
 
@@ -71,11 +71,6 @@ controller:
 kas:
   image:
     repository: your.enterprise.registry/pluralsh/kubernetes-agent
-
-  redis:
-    image:
-      registry: your.enterprise.registry
-      repository: pluralsh/registry/bitnami/redis
 
 cloudQuery:
   image:
@@ -149,17 +144,14 @@ Management Cluster:
 - ghcr.io/pluralsh/nexus (optional, only if `aiProxy.enabled`)
 - ghcr.io/pluralsh/observability-proxy (optional, only if `observabilityProxy.enabled`)
 - ghcr.io/pluralsh/embedding-server (optional, only if `ai.localEmbeddings.enabled`)
+- ghcr.io/pluralsh/redis (KAS's redis, a vendored copy of the dhi.io/redis Docker Hardened Image)
+- ghcr.io/pluralsh/redis-exporter (optional, only if `kas.redis.metrics.enabled`, vendored from dhi.io/redis-exporter)
 ```
 
 ```
 Agent:
 - ghcr.io/pluralsh/agentk
 - ghcr.io/pluralsh/deployment-operator
-```
-
-```
-Third party images used by our chart (these are often already vendored in an enterprise environment):
-- ghcr.io/pluralsh/registry/bitnami/redis:7.4.2-debian-12-r5
 ```
 
 If you want to deterministically extract the images from our charts, you can also use yq, like so:
@@ -198,7 +190,7 @@ spec:
 See more about this resource in the [AgentConfiguration](/plural-features/continuous-deployment/deployment-operator/agent-configuration) guide.
 
 {% callout severity="info" %}
-All of these images follow semver, and are also published to `gcr.io` and `docker.io` for convenience, in the event that either of those is eligible for internal pull-through caches.  The Redis instance is not meaningfully customized, and any Bitnami or equivalent Redis container image can theoretically work there.
+All of these images follow semver, and are also published to `gcr.io` and `docker.io` for convenience, in the event that either of those is eligible for internal pull-through caches.  The Redis instance is not meaningfully customized, but its start and health scripts need bash, so a replacement image has to ship it (the DHI `-dev` variants do).
 {% /callout %}
 
 ## Docker Repository Overrides for Your management cluster
@@ -206,7 +198,7 @@ All of these images follow semver, and are also published to `gcr.io` and `docke
 For the main Plural Helm chart (https://pluralsh.github.io/console), configuring your *management cluster*, you'll want to use the following YAML overlay:
 
 ```yaml
-# configures the console, oci-auth, fs, git-server, nexus, observability-proxy and embedding-server images,
+# configures the console, oci-auth, fs, git-server, redis, redis-exporter, nexus, observability-proxy and embedding-server images,
 # which resolve to {global.registry}/{repository}, eg your.enterprise.registry/pluralsh/fs
 global:
   registry: your.enterprise.registry/pluralsh
@@ -223,11 +215,6 @@ kas:
   image:
     repository: your.enterprise.registry/pluralsh/kubernetes-agent
 
-  redis:
-    image:
-      registry: your.enterprise.registry
-      repository: pluralsh/registry/bitnami/redis
-
 # configure cloud query images
 cloudQuery:
   image:
@@ -237,7 +224,7 @@ cloudQuery:
       repository: your.enterprise.registry/pluralsh/cloud-query-db
 ```
 
-Images with a `registry` field (`pseudofs.image`, `gitServer.image`, `observabilityProxy.image`, `ai.localEmbeddings.image`) can also be pointed at a registry other than `global.registry` individually.
+Images with a `registry` field (`pseudofs.image`, `gitServer.image`, `observabilityProxy.image`, `ai.localEmbeddings.image`, `kas.redis.image`, `kas.redis.metrics.image`) can also be pointed at a registry other than `global.registry` individually.
 
 Agent Helm configuration is covered in a few sections below.
 
