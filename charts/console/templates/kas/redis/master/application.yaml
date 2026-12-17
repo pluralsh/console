@@ -300,16 +300,13 @@ spec:
             {{- if .Values.kas.redis.auth.enabled }}
             - name: REDIS_USER
               value: default
-            {{- if .Values.kas.redis.auth.usePasswordFiles }}
-            - name: REDIS_PASSWORD_FILE
-              value: "/secrets/redis-password"
-            {{- else }}
+            # always from the env, even with usePasswordFiles: redis_exporter's REDIS_PASSWORD_FILE is a JSON map of
+            # address to password, not a plain password file, and the DHI exporter image has no shell to read one
             - name: REDIS_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ template "redis.secretName" . }}
                   key: {{ template "redis.secretPasswordKey" . }}
-            {{- end }}
             {{- end }}
             {{- if include "common.fips.enabled" . }}
             - name: OPENSSL_FIPS
@@ -371,10 +368,6 @@ spec:
             - name: empty-dir
               mountPath: /tmp
               subPath: app-tmp-dir
-            {{- end }}
-            {{- if and .Values.kas.redis.auth.enabled .Values.kas.redis.auth.usePasswordFiles }}
-            - name: redis-password
-              mountPath: /secrets/
             {{- end }}
             {{- if .Values.kas.redis.tls.enabled }}
             - name: redis-certificates
