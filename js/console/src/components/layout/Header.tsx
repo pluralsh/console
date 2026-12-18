@@ -1,4 +1,4 @@
-import { Breadcrumbs, Chip, Flex, ReturnIcon } from '@pluralsh/design-system'
+import { Breadcrumbs, Flex } from '@pluralsh/design-system'
 import { Link, useLocation } from 'react-router-dom'
 import styled from 'styled-components'
 
@@ -13,6 +13,7 @@ import DemoBanner from './DemoBanner'
 import { HeaderProjectSelect } from './HeaderProjectSelect'
 import { HeaderWorkbenchSelect } from './HeaderWorkbenchSelect'
 import { HEADER_HEIGHT } from './layoutConsts'
+import { BackChip } from './BackChip'
 import { useSubheaderBackButton } from './useSubheaderBackButton'
 import { AI_AGENT_RUNS_ABS_PATH } from 'routes/aiRoutesConsts'
 import { WORKBENCHES_ABS_PATH } from 'routes/workbenchesRoutesConsts'
@@ -52,20 +53,10 @@ export default function Header() {
       <HeaderContentSC>
         {backButton && (
           <BackLinkSC to={backButton.to}>
-            <Chip
-              clickable
-              size="small"
-              fillLevel={2}
-              icon={<ReturnIcon size={12} />}
-            >
-              <Flex
-                align="center"
-                gap="xsmall"
-              >
-                {backButton.icon}
-                {backButton.label}
-              </Flex>
-            </Chip>
+            <BackChip
+              icon={backButton.icon}
+              label={backButton.label}
+            />
           </BackLinkSC>
         )}
         <CrumbsSC>

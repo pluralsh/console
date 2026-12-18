@@ -70,7 +70,7 @@ export function DevboxThreadSwitchIndicator() {
   return (
     <OverlaySC
       role="progressbar"
-      aria-label="Opening thread"
+      aria-label="Opening session"
     >
       <ProgressBar
         mode="indeterminate"

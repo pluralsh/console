@@ -2,6 +2,8 @@ import {
   PullRequestList,
   withAge,
 } from 'components/workbenches/common/PullRequestList'
+import { Flex } from '@pluralsh/design-system'
+import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { DevboxInstanceFragment } from 'generated/graphql'
 import { Link } from 'react-router-dom'
 import styled from 'styled-components'
@@ -9,7 +11,7 @@ import { prProvenance, prThreadLink } from './DevboxChips'
 import { useDevboxPullRequests } from './devboxPullRequests'
 import { CreatePrButton } from './DevboxInstanceHeader'
 import { threadTitle } from './devboxThreads'
-import { DevboxUnavailable } from './DevboxUnavailable'
+import { DevboxLoadError, DevboxUnavailable } from './DevboxUnavailable'
 
 // the instance's pull requests, each linking back to the thread that opened it
 export function DevboxPullRequestsTab({
@@ -21,7 +23,34 @@ export function DevboxPullRequestsTab({
   live: boolean
   highlighted?: Nullable<string>
 }) {
-  const { pullRequests } = useDevboxPullRequests(instance.id)
+  const { pullRequests, loading, error, refetch } = useDevboxPullRequests(
+    instance.id
+  )
+  if (error)
+    return (
+      <DevboxLoadError
+        what="pull requests"
+        error={error}
+        // a failed retry reports itself through error
+        onRetry={() => refetch().catch(() => {})}
+      />
+    )
+  if (loading)
+    return (
+      <Flex
+        direction="column"
+        gap="small"
+      >
+        <RectangleSkeleton
+          $height="xlarge"
+          $width="100%"
+        />
+        <RectangleSkeleton
+          $height="xlarge"
+          $width="100%"
+        />
+      </Flex>
+    )
 
   return pullRequests.length ? (
     <PullRequestList
@@ -37,7 +66,7 @@ export function DevboxPullRequestsTab({
               {threadTitle(pr.devboxThread)}
             </ThreadLinkSC>
           ) : (
-            'Opened outside a thread'
+            'Opened outside a session'
           )
         )
       }}

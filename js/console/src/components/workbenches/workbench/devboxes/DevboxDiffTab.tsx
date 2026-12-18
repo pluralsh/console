@@ -6,8 +6,8 @@ import {
   IconFrame,
   ReloadIcon,
   Spinner,
+  Tooltip,
 } from '@pluralsh/design-system'
-import { GqlError } from 'components/utils/Alert'
 import {
   FILE_TREE_GLYPH_SIZE,
   TreeFolderIcon,
@@ -18,6 +18,7 @@ import {
   TreeItemIcon,
   TreeItemText,
 } from 'components/utils/fileTree'
+import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { CaptionP } from 'components/utils/typography/Text'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -25,12 +26,17 @@ import styled, { DefaultTheme } from 'styled-components'
 import {
   ALL_CHANGES,
   buildChangeTree,
+  CHANGE_STATUS_LABELS,
   CHANGE_STATUS_LETTERS,
   ChangeTreeNode,
   changeTreeDirIds,
   useDevboxChanges,
 } from './devboxChanges'
-import { DevboxNotRunning, DevboxUnavailable } from './DevboxUnavailable'
+import {
+  DevboxLoadError,
+  DevboxNotRunning,
+  DevboxUnavailable,
+} from './DevboxUnavailable'
 import { DevboxChangedFile } from './devboxWorkspaceApi'
 
 // the changes tab lists what changed; picking a file shows its diff in the main view
@@ -80,7 +86,6 @@ export function DevboxDiffTab({
           />,
           headerActions
         )}
-      {error && !groups && <GqlError error={error} />}
       {error && groups && (
         <PaddedSC>
           <CaptionP $color="text-warning-light">
@@ -89,7 +94,20 @@ export function DevboxDiffTab({
           </CaptionP>
         </PaddedSC>
       )}
-      {groups && !fileCount ? (
+      {error && !groups ? (
+        <PaddedSC>
+          <DevboxLoadError
+            what="changes"
+            error={error}
+          />
+        </PaddedSC>
+      ) : !groups ? (
+        <SkeletonsSC>
+          <RectangleSkeleton $width={180} />
+          <RectangleSkeleton $width={240} />
+          <RectangleSkeleton $width={210} />
+        </SkeletonsSC>
+      ) : !fileCount ? (
         <PaddedSC>
           <DevboxUnavailable
             title="No changes yet"
@@ -118,11 +136,7 @@ export function DevboxDiffTab({
                   </TreeItemIcon>
                   <TreeItemText>All changes</TreeItemText>
                   <MetaSC>
-                    {groups ? (
-                      <CaptionP $color="text-xlight">{fileCount}</CaptionP>
-                    ) : (
-                      <Spinner size={12} />
-                    )}
+                    <CaptionP $color="text-xlight">{fileCount}</CaptionP>
                   </MetaSC>
                 </RowSC>
               }
@@ -169,9 +183,16 @@ function ChangeTreeItem({
             </NameSC>
             <MetaSC>
               <FileStat file={node.file} />
-              <StatusLetterSC $status={node.file.status}>
-                {CHANGE_STATUS_LETTERS[node.file.status ?? ''] ?? 'M'}
-              </StatusLetterSC>
+              <Tooltip
+                label={
+                  CHANGE_STATUS_LABELS[node.file.status ?? ''] ?? 'Modified'
+                }
+                placement="top"
+              >
+                <StatusLetterSC $status={node.file.status}>
+                  {CHANGE_STATUS_LETTERS[node.file.status ?? ''] ?? 'M'}
+                </StatusLetterSC>
+              </Tooltip>
             </MetaSC>
           </RowSC>
         }
@@ -191,12 +212,11 @@ function ChangeTreeItem({
             <TreeFolderIcon open={!collapsed.includes(node.id)} />
           </TreeItemIcon>
           <TreeItemText>{node.name}</TreeItemText>
-          <MetaSC>
-            {node.repository?.branch && (
+          {node.repository?.branch && (
+            <MetaSC>
               <Chip size="small">{node.repository.branch}</Chip>
-            )}
-            <DotSC aria-hidden />
-          </MetaSC>
+            </MetaSC>
+          )}
         </RowSC>
       }
     >
@@ -230,14 +250,15 @@ const statusColor = (theme: DefaultTheme, status: Nullable<string>) => {
     case 'deleted':
     case 'conflicted':
       return theme.colors['text-danger']
-    case 'modified':
-    case 'type_changed':
-      return theme.colors['text-warning']
+    case 'added':
+    case 'untracked':
+      return theme.colors['text-success']
     case 'renamed':
     case 'copied':
       return theme.colors['text-primary-accent']
+    // modified, like the letter an unknown status falls back to
     default:
-      return theme.colors['text-success']
+      return theme.colors['text-warning']
   }
 }
 
@@ -294,13 +315,11 @@ const StatusLetterSC = styled.span<{ $status: Nullable<string> }>(
   })
 )
 
-const DotSC = styled.span(({ theme }) => ({
-  width: 6,
-  height: 6,
-  marginRight: 3,
-  borderRadius: '50%',
-  backgroundColor: theme.colors['icon-success'],
-  opacity: 0.6,
+const SkeletonsSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: theme.spacing.small,
+  padding: theme.spacing.xsmall,
 }))
 
 const PaddedSC = styled.div(({ theme }) => ({ padding: theme.spacing.medium }))

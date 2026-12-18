@@ -1,7 +1,7 @@
 import {
-  CameraIcon,
   DocumentIcon,
   FolderIcon,
+  ImageIcon,
   Tooltip,
 } from '@pluralsh/design-system'
 import { FileTypeIcon } from 'components/utils/fileTree'
@@ -167,7 +167,7 @@ export function DevboxImageLink({
   const openFile = useContext(DevboxFileOpenContext)?.openFile
   if (!openFile)
     return (
-      <ChipBody icon={<CameraIcon size={12} />}>
+      <ChipBody icon={<ImageIcon size={12} />}>
         {label || path.split('/').pop() || path}
       </ChipBody>
     )
@@ -204,7 +204,7 @@ function DevboxImageChip({
           onOpen()
         }}
       >
-        <ChipBody icon={<CameraIcon size={12} />}>{label || name}</ChipBody>
+        <ChipBody icon={<ImageIcon size={12} />}>{label || name}</ChipBody>
       </ChipButtonSC>
     </Tooltip>
   )
@@ -224,7 +224,7 @@ export function DevboxFileChip({
         directory ? (
           <FolderIcon size={12} />
         ) : isDevboxImagePath(path) ? (
-          <CameraIcon size={12} />
+          <ImageIcon size={12} />
         ) : (
           <FileTypeIcon
             fileName={name}

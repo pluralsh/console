@@ -339,7 +339,7 @@ export function DevboxThreadList({
         close={() => setDeleting(null)}
         destructive
         label="Delete"
-        title="Delete thread"
+        title="Delete session"
         text={`Delete "${deleting ? threadTitle(deleting) : ''}"? Its transcript stays archived for audit but disappears from the instance.`}
         loading={delState.loading}
         error={delState.error}
@@ -570,7 +570,7 @@ function RenameThreadModal({
     <Modal
       open
       onClose={onClose}
-      header="Rename thread"
+      header="Rename session"
       actions={
         <Flex gap="small">
           <Button

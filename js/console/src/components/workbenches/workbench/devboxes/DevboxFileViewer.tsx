@@ -7,11 +7,11 @@ import {
   IconFrame,
   ReloadIcon,
 } from '@pluralsh/design-system'
-import { GqlError } from 'components/utils/Alert'
+import { DevboxLoadError } from './DevboxUnavailable'
 import { FileTypeIcon } from 'components/utils/fileTree'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { CaptionP } from 'components/utils/typography/Text'
-import { PathBreadcrumb } from 'components/workbenches/workbench/files/WorkbenchFileViewer'
+import { PathBreadcrumb } from 'components/workbenches/workbench/files/PathBreadcrumb'
 import { ReactNode, useCallback, useEffect, useState } from 'react'
 import styled from 'styled-components'
 import { basename } from '../files/workbenchFilePaths'
@@ -46,7 +46,10 @@ export function DevboxFileViewer({
   if (error)
     body = (
       <PaddedSC>
-        <GqlError error={error} />
+        <DevboxLoadError
+          what="file"
+          error={error}
+        />
       </PaddedSC>
     )
   else if (!file)

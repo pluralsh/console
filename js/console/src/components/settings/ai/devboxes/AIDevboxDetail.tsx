@@ -234,10 +234,17 @@ function Prop({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
+const IMAGE_OUTDATED = 'ImageOutdated'
+
+// conditions that name a problem, so they're healthy when false
+const PROBLEM_WHEN_TRUE = new Set([IMAGE_OUTDATED, 'Draining'])
+
 function DevboxConditions({ box }: { box: DevboxFragment }) {
   const failing = (box.conditions ?? [])
     .filter(isNonNullable)
-    .filter((c) => c.status !== 'True')
+    .filter((c) =>
+      PROBLEM_WHEN_TRUE.has(c.type) ? c.status === 'True' : c.status !== 'True'
+    )
   if (!failing.length) return null
   return (
     <Flex
@@ -248,10 +255,16 @@ function DevboxConditions({ box }: { box: DevboxFragment }) {
         <Callout
           key={c.type}
           severity="warning"
-          title={c.reason ? `${c.type}: ${c.reason}` : c.type}
+          title={
+            c.type === IMAGE_OUTDATED
+              ? 'Base image is outdated'
+              : c.reason
+                ? `${c.type}: ${c.reason}`
+                : c.type
+          }
         >
           {c.message}
-          {/outdated|rebuild/i.test(`${c.type}${c.reason}`) &&
+          {c.type === IMAGE_OUTDATED &&
             ' Rebuild the image on the new devbox base image.'}
         </Callout>
       ))}

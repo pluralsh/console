@@ -77,7 +77,7 @@ describe('DevboxThreadSwitch', () => {
   it('shows the switch until the thread opened is on screen', async () => {
     renderPage()
     expect(
-      screen.queryByRole('progressbar', { name: 'Opening thread' })
+      screen.queryByRole('progressbar', { name: 'Opening session' })
     ).toBeNull()
     commits = []
 
@@ -92,7 +92,7 @@ describe('DevboxThreadSwitch', () => {
     expect(commits.at(-1)).toEqual(['t2', null])
     expect(screen.getByTestId('switching').textContent).toBe('')
     expect(
-      screen.queryByRole('progressbar', { name: 'Opening thread' })
+      screen.queryByRole('progressbar', { name: 'Opening session' })
     ).toBeNull()
   })
 

@@ -1,4 +1,5 @@
 import { Button, EmptyState, PlayFilledIcon } from '@pluralsh/design-system'
+import { GqlError } from 'components/utils/Alert'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import {
   DevboxInstanceStatus,
@@ -26,6 +27,39 @@ export function DevboxUnavailable({
     >
       {children}
     </EmptyState>
+  )
+}
+
+// something of the box's that failed to load: what and why, as on other pages.
+// onRetry is for places with no refresh of their own
+export function DevboxLoadError({
+  what,
+  error,
+  onRetry,
+  retrying,
+}: {
+  what: string
+  error: Error
+  onRetry?: () => void
+  retrying?: boolean
+}) {
+  return (
+    <GqlError
+      header={`Failed to load ${what}`}
+      error={error}
+      action={
+        onRetry && (
+          <Button
+            small
+            secondary
+            loading={retrying}
+            onClick={onRetry}
+          >
+            Try again
+          </Button>
+        )
+      }
+    />
   )
 }
 

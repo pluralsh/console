@@ -128,7 +128,7 @@ describe('DevboxMcpApproval', () => {
     })
     expect(await screen.findByText('pod "api" deleted')).toBeTruthy()
     expect(
-      screen.getByText('The outcome was sent to the devbox thread')
+      screen.getByText('The outcome was sent to the devbox session')
     ).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
   })
