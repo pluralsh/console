@@ -26,6 +26,7 @@ func TestGetDefaultContainerImage(t *testing.T) {
 		ConsoleClient: fakeConsoleClient,
 		Scheme:        scheme.Scheme,
 	}
+	tofu := &console.StackConfigurationFragment_Terraform{Tofu: lo.ToPtr(true)}
 
 	cases := []struct {
 		name          string
@@ -37,6 +38,44 @@ func TestGetDefaultContainerImage(t *testing.T) {
 			run: &console.StackRunMinimalFragment{
 				Type:          console.StackTypeTerraform,
 				Configuration: console.StackConfigurationFragment{},
+			},
+			expectedImage: "ghcr.io/pluralsh/harness:0.6.18-terraform-1.8",
+		},
+		{
+			name: "opentofu_default",
+			run: &console.StackRunMinimalFragment{
+				Type:          console.StackTypeTerraform,
+				Configuration: console.StackConfigurationFragment{Terraform: tofu},
+			},
+			expectedImage: "ghcr.io/pluralsh/harness:0.6.18-tofu-1.13",
+		},
+		{
+			name: "opentofu_explicit_version",
+			run: &console.StackRunMinimalFragment{
+				Type:          console.StackTypeTerraform,
+				Configuration: console.StackConfigurationFragment{Terraform: tofu, Version: lo.ToPtr("1.13.11")},
+			},
+			expectedImage: "ghcr.io/pluralsh/harness:0.6.18-tofu-1.13.11",
+		},
+		{
+			name: "opentofu_respects_image_and_tag",
+			run: &console.StackRunMinimalFragment{
+				Type: console.StackTypeTerraform,
+				Configuration: console.StackConfigurationFragment{
+					Terraform: tofu,
+					Image:     lo.ToPtr("ghcr.io/pluralsh/custom"),
+					Tag:       lo.ToPtr("pinned"),
+				},
+			},
+			expectedImage: "ghcr.io/pluralsh/custom:pinned",
+		},
+		{
+			name: "opentofu_disabled",
+			run: &console.StackRunMinimalFragment{
+				Type: console.StackTypeTerraform,
+				Configuration: console.StackConfigurationFragment{
+					Terraform: &console.StackConfigurationFragment_Terraform{Tofu: lo.ToPtr(false)},
+				},
 			},
 			expectedImage: "ghcr.io/pluralsh/harness:0.6.18-terraform-1.8",
 		},

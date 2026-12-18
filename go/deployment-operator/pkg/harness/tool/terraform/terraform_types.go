@@ -9,6 +9,8 @@ import (
 type Terraform struct {
 	toolv1.DefaultTool
 
+	tofu bool
+
 	// workDir is the root directory where the stack tarball was extracted.
 	workDir string
 

@@ -370,6 +370,13 @@ docker-build-harness-terraform: docker-build-harness-base ## build terraform doc
     		-f $(WORKSPACES_DIR)/deployment-operator/dockerfiles/harness/terraform.Dockerfile \
     		$(WORKSPACES_DIR)
 
+.PHONY: docker-build-harness-tofu
+docker-build-harness-tofu: docker-build-harness-base ## build OpenTofu docker harness image
+	docker build \
+		-t harness \
+		-f $(WORKSPACES_DIR)/deployment-operator/dockerfiles/harness/tofu.Dockerfile \
+		$(WORKSPACES_DIR)
+
 .PHONY: docker-build-harness-ansible
 docker-build-harness-ansible: docker-build-harness-base ## build terraform docker harness image
 	docker build \

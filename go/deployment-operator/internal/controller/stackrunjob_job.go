@@ -24,6 +24,7 @@ const (
 	stackRunjobSelector           = "stackrun.deployments.plural.sh"
 	stackRunDefaultJobContainer   = "default"
 	stackRunDefaultContainerImage = "ghcr.io/pluralsh/harness"
+	stackRunDefaultTofuVersion    = "1.13"
 )
 
 var (
@@ -317,10 +318,16 @@ func (r *StackRunJobReconciler) getDefaultContainerImage(run *console.StackRunMi
 		return fmt.Sprintf("%s:%s", *run.Configuration.Image, *run.Configuration.Version)
 	}
 
-	// Default tag shape: <patchTag>-<stackType>-<toolVersion>
-	// Applies to the stock image, a custom `image` (repository override only), custom `version`, or any mix that
-	// did not match the branches above.
-	return fmt.Sprintf("%s:%s-%s-%s", r.getImage(run), r.getTag(run), strings.ToLower(string(run.Type)), r.getVersion(run))
+	// OpenTofu shares the Terraform stack type but has its own image and version series.
+	tool := strings.ToLower(string(run.Type))
+	version := stackRunDefaultContainerVersions[run.Type]
+	if run.Type == console.StackTypeTerraform && lo.FromPtr(run.Configuration.Terraform.GetTofu()) {
+		tool, version = "tofu", stackRunDefaultTofuVersion
+	}
+	if r.hasCustomVersion(run) {
+		version = *run.Configuration.Version
+	}
+	return fmt.Sprintf("%s:%s-%s-%s", r.getImage(run), r.getTag(run), tool, version)
 }
 
 func (r *StackRunJobReconciler) hasCustomImage(run *console.StackRunMinimalFragment) bool {
@@ -337,14 +344,6 @@ func (r *StackRunJobReconciler) getImage(run *console.StackRunMinimalFragment) s
 
 func (r *StackRunJobReconciler) hasCustomVersion(run *console.StackRunMinimalFragment) bool {
 	return run.Configuration.Version != nil && len(*run.Configuration.Version) > 0
-}
-
-func (r *StackRunJobReconciler) getVersion(run *console.StackRunMinimalFragment) string {
-	if r.hasCustomVersion(run) {
-		return *run.Configuration.Version
-	}
-
-	return stackRunDefaultContainerVersions[run.Type]
 }
 
 func (r *StackRunJobReconciler) hasCustomTag(run *console.StackRunMinimalFragment) bool {
