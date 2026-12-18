@@ -2,6 +2,11 @@ import {
   Button,
   Callout,
   Card,
+  CardTab,
+  CardTabs,
+  ClaudeLogoIcon,
+  GeminiLogoIcon,
+  OpenAILogoIcon,
   Chip,
   Code,
   Flex,
@@ -9,9 +14,6 @@ import {
   ListBoxItem,
   Select,
   Switch,
-  Tab,
-  TabList,
-  TabPanel,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
 import { ApolloError } from '@apollo/client'
@@ -40,7 +42,7 @@ import {
   AgentCredentialProvider,
   AgentCredentialStatus,
 } from 'generated/graphql'
-import { ReactNode, useRef, useState } from 'react'
+import { ReactNode, useState } from 'react'
 import { fromNow } from 'utils/datetime'
 import { PROFILE_BREADCRUMBS } from '../MyProfile'
 import {
@@ -77,8 +79,13 @@ export function AiSubscriptions() {
 
 type LinkTab = 'claude' | 'chatgpt' | 'gemini'
 
+const LINK_TABS: { key: LinkTab; label: string; icon: ReactNode }[] = [
+  { key: 'claude', label: 'Claude', icon: <ClaudeLogoIcon fullColor /> },
+  { key: 'chatgpt', label: 'ChatGPT', icon: <OpenAILogoIcon fullColor /> },
+  { key: 'gemini', label: 'Gemini', icon: <GeminiLogoIcon fullColor /> },
+]
+
 export function AiSubscriptionsView({ api }: { api: AgentCredentialsApi }) {
-  const tabStateRef = useRef<any>(null)
   const [tab, setTab] = useState<LinkTab>('claude')
   return (
     <Flex
@@ -91,28 +98,47 @@ export function AiSubscriptionsView({ api }: { api: AgentCredentialsApi }) {
         Antigravity CLI, you can also choose Personal Google account when
         starting a devbox, then sign in with Google from the devbox chat.
       </CaptionP>
-      <Flex direction="column">
-        <TabList
-          stateRef={tabStateRef}
-          stateProps={{
-            orientation: 'horizontal',
-            selectedKey: tab,
-            onSelectionChange: (k) => setTab(k as LinkTab),
-          }}
-        >
-          <Tab key="claude">Claude</Tab>
-          <Tab key="chatgpt">ChatGPT</Tab>
-          <Tab key="gemini">Gemini</Tab>
-        </TabList>
-        <TabPanel
-          stateRef={tabStateRef}
-          tabKey={tab}
-        >
-          {tab === 'claude' && <LinkClaude api={api} />}
-          {tab === 'chatgpt' && <LinkChatGpt api={api} />}
-          {tab === 'gemini' && <LinkGeminiKey api={api} />}
-        </TabPanel>
-      </Flex>
+      <Card
+        css={{ padding: 24 }}
+        tabs={
+          <CardTabs>
+            {LINK_TABS.map(({ key, label, icon }) => (
+              <CardTab
+                key={key}
+                active={tab === key}
+                onClick={() => setTab(key)}
+              >
+                <Flex
+                  gap="xsmall"
+                  align="center"
+                >
+                  {icon}
+                  {label}
+                </Flex>
+              </CardTab>
+            ))}
+          </CardTabs>
+        }
+      >
+        {tab === 'claude' && (
+          <LinkClaude
+            api={api}
+            bare
+          />
+        )}
+        {tab === 'chatgpt' && (
+          <LinkChatGpt
+            api={api}
+            bare
+          />
+        )}
+        {tab === 'gemini' && (
+          <LinkGeminiKey
+            api={api}
+            bare
+          />
+        )}
+      </Card>
     </Flex>
   )
 }
@@ -299,11 +325,14 @@ function LinkFormFrame({
   return bare ? body : <Card css={{ padding: 24 }}>{body}</Card>
 }
 
-function LinkGeminiKey({ api }: LinkFormProps) {
+function LinkGeminiKey({ api, bare }: LinkFormProps) {
   const [key, setKey] = useState('')
   const { link, saving, error } = useLink(api)
   return (
-    <LinkFormFrame title="Link Gemini API key">
+    <LinkFormFrame
+      title="Link Gemini API key"
+      bare={bare}
+    >
       <CaptionP $color="text-light">
         Use a Google AI Studio key restricted to the Gemini API. Choose this key
         when starting a devbox to bill Antigravity directly to your Google

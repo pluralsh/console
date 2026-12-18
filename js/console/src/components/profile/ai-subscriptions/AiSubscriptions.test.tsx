@@ -55,7 +55,7 @@ describe('AiSubscriptions', () => {
 
   it('links a masked Gemini key without marking it as a default and clears the input', async () => {
     const link = renderView()
-    fireEvent.click(screen.getByRole('tab', { name: 'Gemini' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Gemini' }))
     const field = screen.getByPlaceholderText(
       'Google AI Studio API key'
     ) as HTMLInputElement
@@ -76,7 +76,7 @@ describe('AiSubscriptions', () => {
 
   it('takes Codex auth.json through a file drop', async () => {
     const link = renderView()
-    fireEvent.click(screen.getByRole('tab', { name: 'ChatGPT' }))
+    fireEvent.click(screen.getByRole('button', { name: 'ChatGPT' }))
     const json = JSON.stringify({
       auth_mode: 'chatgpt',
       tokens: { access_token: 'a', refresh_token: 'r' },
