@@ -394,8 +394,10 @@ defmodule Console.Schema.PullRequest do
     |> add_cron_changes(cs)
   end
 
+  # schedule from now rather than the last attempt, so a long-overdue pr doesn't walk through every missed cron tick
+  # one poll at a time
   def next_merge_attempt(cs, cron) when is_binary(cron) do
-    get_next_attempt(cron || get_field(cs, :merge_cron), get_field(cs, :merge_attempt_at))
+    get_next_attempt(cron, nil)
     |> add_cron_changes(cs)
   end
 

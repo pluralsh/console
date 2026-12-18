@@ -709,15 +709,32 @@ defmodule Console.Deployments.Git do
   @spec auto_merge(PullRequest.t) :: :ok | Console.error
   def auto_merge(%PullRequest{status: s, approver: a} = pr) when is_binary(a) and s not in [:merged, :closed] do
     with %ScmConnection{} = conn <- default_scm_connection(),
-      do: Dispatcher.merge(conn, pr)
+         :ok <- Dispatcher.merge(conn, pr) do
+      :ok
+    else
+      # the scm refused the merge (conflicts, policies, failing checks...), so wait for the next cron tick rather than
+      # retrying on every poll
+      {:error, _} = err ->
+        reschedule_merge(pr)
+        err
+      other -> other
+    end
   end
   def auto_merge(%PullRequest{approver: nil, status: :open} = pr) do
-    PullRequest.changeset(pr)
-    |> PullRequest.next_merge_attempt(pr.merge_cron)
-    |> Repo.update()
-    |> then(fn _ -> {:error, "pr is still pending approval"} end)
+    reschedule_merge(pr)
+    {:error, "pr is still pending approval"}
   end
   def auto_merge(_), do: {:error, "pr is already in a terminal state"}
+
+  defp reschedule_merge(%PullRequest{merge_cron: cron} = pr) when is_binary(cron) do
+    PullRequest.changeset(pr)
+    |> PullRequest.next_merge_attempt(cron)
+    |> Repo.update()
+  end
+  defp reschedule_merge(%PullRequest{} = pr) do
+    PullRequest.changeset(pr, %{merge_attempt_at: nil})
+    |> Repo.update()
+  end
 
   def status(%GitRepository{} = repo, status) do
     GitRepository.status_changeset(repo, status)

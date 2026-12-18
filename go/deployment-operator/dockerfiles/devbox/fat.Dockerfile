@@ -12,7 +12,7 @@
 
 ARG BASE_IMAGE=ghcr.io/pluralsh/devbox-minimal:latest
 # renovate: datasource=docker depName=golang
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 # renovate: datasource=docker depName=eclipse-temurin
 ARG TEMURIN_TAG=25.0.5_8-jdk-noble
 # renovate: datasource=docker depName=maven
@@ -63,7 +63,7 @@ ARG YQ_VERSION=4.54.3
 # renovate: datasource=github-releases depName=google/go-containerregistry
 ARG CRANE_VERSION=0.22.1
 # renovate: datasource=github-releases depName=pluralsh/plural-cli
-ARG PLURAL_VERSION=0.12.69
+ARG PLURAL_VERSION=0.12.72
 # renovate: datasource=github-releases depName=avivsinai/bitbucket-cli
 ARG BKT_VERSION=0.41.1
 # renovate: datasource=github-releases depName=kubernetes-sigs/kind

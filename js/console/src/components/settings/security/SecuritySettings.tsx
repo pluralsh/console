@@ -129,7 +129,7 @@ function RemoveRootCredentials({ disabled }: { disabled: boolean }) {
       disabled={disabled}
       title="Remove root user credentials"
       description="Deletes every access token of the user the management cluster's console controller acts as (console@plural.sh unless the controller is configured otherwise). Do this once the controller authenticates with its federated service account token."
-      label="Remove credentials"
+      label="Delete"
       confirmText="This deletes every access token of the console controller's user. Anything still using one, like a console controller that hasn't federated, loses access."
       loading={loading}
       error={error}
@@ -149,7 +149,7 @@ function WipeAccessTokens({ disabled }: { disabled: boolean }) {
       disabled={disabled}
       title="Wipe all access tokens"
       description="Deletes every access token in the console, for every user and service account."
-      label="Wipe tokens"
+      label="Delete"
       confirmText="This deletes every access token in the console. Every script, integration and controller using one loses access, and new tokens have to be created and distributed."
       loading={loading}
       error={error}

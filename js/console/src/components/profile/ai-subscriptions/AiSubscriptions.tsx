@@ -2,6 +2,11 @@ import {
   Button,
   Callout,
   Card,
+  CardTab,
+  CardTabs,
+  ClaudeLogoIcon,
+  GeminiLogoIcon,
+  OpenAILogoIcon,
   Chip,
   Code,
   Flex,
@@ -72,26 +77,68 @@ export function AiSubscriptions() {
   return <AiSubscriptionsView api={api} />
 }
 
+type LinkTab = 'claude' | 'chatgpt' | 'gemini'
+
+const LINK_TABS: { key: LinkTab; label: string; icon: ReactNode }[] = [
+  { key: 'claude', label: 'Claude', icon: <ClaudeLogoIcon fullColor /> },
+  { key: 'chatgpt', label: 'ChatGPT', icon: <OpenAILogoIcon fullColor /> },
+  { key: 'gemini', label: 'Gemini', icon: <GeminiLogoIcon fullColor /> },
+]
+
 export function AiSubscriptionsView({ api }: { api: AgentCredentialsApi }) {
+  const [tab, setTab] = useState<LinkTab>('claude')
   return (
     <Flex
       direction="column"
       gap="large"
     >
+      <LinkedCredentials api={api} />
       <CaptionP $color="text-light">
         Link your Claude plan, ChatGPT plan or Gemini API key here. For
         Antigravity CLI, you can also choose Personal Google account when
         starting a devbox, then sign in with Google from the devbox chat.
       </CaptionP>
-      <CaptionP $color="text-light">
-        Personal billing is available only for devboxes you start in workbenches
-        that allow it. These requests bypass the Plural AI proxy&apos;s audit
-        logs, budgets and model policy.
-      </CaptionP>
-      <LinkedCredentials api={api} />
-      <LinkClaude api={api} />
-      <LinkChatGpt api={api} />
-      <LinkGeminiKey api={api} />
+      <Card
+        css={{ padding: 24 }}
+        tabs={
+          <CardTabs>
+            {LINK_TABS.map(({ key, label, icon }) => (
+              <CardTab
+                key={key}
+                active={tab === key}
+                onClick={() => setTab(key)}
+              >
+                <Flex
+                  gap="xsmall"
+                  align="center"
+                >
+                  {icon}
+                  {label}
+                </Flex>
+              </CardTab>
+            ))}
+          </CardTabs>
+        }
+      >
+        {tab === 'claude' && (
+          <LinkClaude
+            api={api}
+            bare
+          />
+        )}
+        {tab === 'chatgpt' && (
+          <LinkChatGpt
+            api={api}
+            bare
+          />
+        )}
+        {tab === 'gemini' && (
+          <LinkGeminiKey
+            api={api}
+            bare
+          />
+        )}
+      </Card>
     </Flex>
   )
 }
@@ -109,67 +156,73 @@ function LinkedCredentials({ api }: { api: AgentCredentialsApi }) {
         gap="medium"
       >
         <Subtitle2H1>Linked</Subtitle2H1>
-        {api.credentials.map((c) => {
-          const warning = credentialWarning(c)
-          return (
-            <Flex
-              key={c.id}
-              justify="space-between"
-              align="center"
-              gap="medium"
-            >
-              <Flex direction="column">
-                <Body2BoldP>
-                  {c.label ||
-                    `${PROVIDER_PLAN[c.provider]}${c.plan ? ` (${c.plan})` : ''}`}
-                </Body2BoldP>
-                <CaptionP $color="text-xlight">
-                  {[
-                    `${PROVIDER_AGENT[c.provider]} · ${KIND_LABELS[c.kind]}`,
-                    c.email,
-                    c.expiresAt &&
-                      `expires ${dayjs(c.expiresAt).format('MMM D, YYYY')}`,
-                    c.lastUsedAt && `last used ${fromNow(c.lastUsedAt)}`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </CaptionP>
-                {warning && (
-                  <CaptionP
-                    $color={
-                      warning.severity === 'danger'
-                        ? 'text-danger'
-                        : 'text-warning'
-                    }
-                  >
-                    {warning.message}
-                  </CaptionP>
-                )}
-              </Flex>
-              <Flex
-                gap="medium"
-                align="center"
+        <div
+          css={{
+            display: 'grid',
+            gridTemplateColumns: '1fr auto auto auto',
+            alignItems: 'center',
+            columnGap: 16,
+            rowGap: 16,
+          }}
+        >
+          {api.credentials.map((c) => {
+            const warning = credentialWarning(c)
+            return (
+              <div
+                key={c.id}
+                css={{ display: 'contents' }}
               >
-                {c.provider !== AgentCredentialProvider.Agy && (
-                  <Switch
-                    checked={!!c.defaultBilling}
-                    disabled={busy === c.id}
-                    onChange={(enabled) => {
-                      setBusy(c.id)
-                      api
-                        .setDefaultBilling(c.provider, enabled)
-                        .catch((e) =>
-                          popToast({
-                            content: (e as Error).message,
-                            severity: 'danger',
-                          })
-                        )
-                        .then(() => setBusy(null))
-                    }}
-                  >
-                    Default for new instances
-                  </Switch>
-                )}
+                <Flex direction="column">
+                  <Body2BoldP>
+                    {c.label ||
+                      `${PROVIDER_PLAN[c.provider]}${c.plan ? ` (${c.plan})` : ''}`}
+                  </Body2BoldP>
+                  <CaptionP $color="text-xlight">
+                    {[
+                      `${PROVIDER_AGENT[c.provider]} · ${KIND_LABELS[c.kind]}`,
+                      c.email,
+                      c.expiresAt &&
+                        `expires ${dayjs(c.expiresAt).format('MMM D, YYYY')}`,
+                      c.lastUsedAt && `last used ${fromNow(c.lastUsedAt)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </CaptionP>
+                  {warning && (
+                    <CaptionP
+                      $color={
+                        warning.severity === 'danger'
+                          ? 'text-danger'
+                          : 'text-warning'
+                      }
+                    >
+                      {warning.message}
+                    </CaptionP>
+                  )}
+                </Flex>
+                <div css={{ whiteSpace: 'nowrap' }}>
+                  {c.provider !== AgentCredentialProvider.Agy && (
+                    <Switch
+                      size="small"
+                      checked={!!c.defaultBilling}
+                      disabled={busy === c.id}
+                      onChange={(enabled) => {
+                        setBusy(c.id)
+                        api
+                          .setDefaultBilling(c.provider, enabled)
+                          .catch((e) =>
+                            popToast({
+                              content: (e as Error).message,
+                              severity: 'danger',
+                            })
+                          )
+                          .then(() => setBusy(null))
+                      }}
+                    >
+                      Default for new instances
+                    </Switch>
+                  )}
+                </div>
                 <Chip
                   size="small"
                   severity={
@@ -183,16 +236,16 @@ function LinkedCredentials({ api }: { api: AgentCredentialsApi }) {
                   {c.status.toLowerCase()}
                 </Chip>
                 <Button
-                  small
+                  xsmall
                   destructive
                   onClick={() => setRemoving(c)}
                 >
                   Remove
                 </Button>
-              </Flex>
-            </Flex>
-          )
-        })}
+              </div>
+            )
+          })}
+        </div>
       </Flex>
       <Confirm
         open={!!removing}
@@ -272,11 +325,14 @@ function LinkFormFrame({
   return bare ? body : <Card css={{ padding: 24 }}>{body}</Card>
 }
 
-function LinkGeminiKey({ api }: LinkFormProps) {
+function LinkGeminiKey({ api, bare }: LinkFormProps) {
   const [key, setKey] = useState('')
   const { link, saving, error } = useLink(api)
   return (
-    <LinkFormFrame title="Link Gemini API key">
+    <LinkFormFrame
+      title="Link Gemini API key"
+      bare={bare}
+    >
       <CaptionP $color="text-light">
         Use a Google AI Studio key restricted to the Gemini API. Choose this key
         when starting a devbox to bill Antigravity directly to your Google
