@@ -63,7 +63,7 @@ ARG YQ_VERSION=4.54.3
 # renovate: datasource=github-releases depName=google/go-containerregistry
 ARG CRANE_VERSION=0.22.1
 # renovate: datasource=github-releases depName=pluralsh/plural-cli
-ARG PLURAL_VERSION=0.12.69
+ARG PLURAL_VERSION=0.12.72
 # renovate: datasource=github-releases depName=avivsinai/bitbucket-cli
 ARG BKT_VERSION=0.41.1
 # renovate: datasource=github-releases depName=kubernetes-sigs/kind

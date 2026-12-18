@@ -239,7 +239,7 @@ commandTests:
   - name: plural
     command: plural
     args: ["version"]
-    expectedOutput: ["0\\.12\\.69"]
+    expectedOutput: ["0\\.12\\.72"]
 
   # Cloud CLIs, through the identity-loading wrappers.
   - name: aws
