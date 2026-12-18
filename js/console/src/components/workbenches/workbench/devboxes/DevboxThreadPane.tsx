@@ -912,6 +912,8 @@ const ScrollSC = styled.div(({ theme }) => ({
   flex: 1,
   minHeight: 0,
   overflowY: 'auto',
+  // its size comes from the pane, so the composer's layout stops here
+  contain: 'strict',
   paddingRight: theme.spacing.small,
   marginBottom: `-${theme.spacing.medium}`,
 }))
