@@ -58,7 +58,7 @@ const (
 )
 
 // DevboxAgentType is a coding-agent harness a devbox can run (section 4.2a).
-// +kubebuilder:validation:Enum=claude;codex;opencode;gemini;pi
+// +kubebuilder:validation:Enum=claude;codex;opencode;gemini;pi;agy
 type DevboxAgentType string
 
 const (
@@ -67,6 +67,7 @@ const (
 	DevboxAgentOpencode DevboxAgentType = "opencode"
 	DevboxAgentGemini   DevboxAgentType = "gemini"
 	DevboxAgentPi       DevboxAgentType = "pi"
+	DevboxAgentAgy      DevboxAgentType = "agy"
 )
 
 // DevboxImageUpdateMode controls whether the operator re-resolves spec.image.
@@ -141,7 +142,7 @@ type DevboxRunnerSpec struct {
 	// Agents are the coding-agent harnesses this devbox supports. Exactly one must be the default.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:MaxItems=5
+	// +kubebuilder:validation:MaxItems=6
 	// +listType=map
 	// +listMapKey=type
 	// +kubebuilder:validation:XValidation:rule="self.filter(a, has(a.default) && a.default).size() == 1",message="exactly one agent must be marked default"
@@ -398,7 +399,8 @@ func (s *DevboxRunnerSpec) GoldenBootTimeout() time.Duration {
 // HasGoldenBootWork reports whether the golden boot clones, installs or runs anything.
 func (s *DevboxRunnerSpec) HasGoldenBootWork() bool {
 	return len(s.EffectiveRepositories()) > 0 || (s.BootstrapScript != nil && *s.BootstrapScript != "") ||
-		(s.Mise != nil && s.Mise.Config != nil && *s.Mise.Config != "")
+		(s.Mise != nil && s.Mise.Config != nil && *s.Mise.Config != "") ||
+		slices.ContainsFunc(s.Agents, func(a DevboxAgent) bool { return a.Type == DevboxAgentAgy })
 }
 
 // EffectiveRepositories are the repositories the golden boot clones: spec.repositories, then every
@@ -1266,6 +1268,10 @@ type DevboxRevision struct {
 	Phase DevboxRevisionPhase `json:"phase"`
 	// +kubebuilder:validation:Optional
 	GoldenTag *string `json:"goldenTag,omitempty"`
+	// AgyAdapterPin records the Antigravity installation in this revision's golden home.
+	// Unset means the runner did not declare agy. An empty string uses the image default.
+	// +kubebuilder:validation:Optional
+	AgyAdapterPin *string `json:"agyAdapterPin,omitempty"`
 	// HomeStorage is where this revision's template keeps /home/dev; unset means Snapshot.
 	// +kubebuilder:validation:Optional
 	HomeStorage *DevboxHomeStorage `json:"homeStorage,omitempty"`

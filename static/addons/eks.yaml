@@ -1936,6 +1936,14 @@
   publisher: AppViewX
 - name: aws-ebs-csi-driver
   versions:
+  - version: v1.69.1-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
   - version: v1.69.0-eksbuild.1
     compatibilities:
     - '1.37'
@@ -5899,6 +5907,14 @@
   publisher: eks
 - name: chainguard_aws-ebs-csi-driver-fips
   versions:
+  - version: v2.69.10000020261216-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
   - version: v2.69.10000020261213-eksbuild.1
     compatibilities:
     - '1.37'
@@ -14481,6 +14497,14 @@
   publisher: rafay-systems
 - name: snapshot-controller
   versions:
+  - version: v8.7.1-eksbuild.1
+    compatibilities:
+    - '1.37'
+    - '1.36'
+    - '1.35'
+    - '1.34'
+    - '1.33'
+    - '1.32'
   - version: v8.7.0-eksbuild.5
     compatibilities:
     - '1.37'

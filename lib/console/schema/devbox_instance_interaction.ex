@@ -67,6 +67,11 @@ defmodule Console.Schema.DevboxInstanceInteraction do
     )
   end
 
+  def visible_to(query, user) do
+    ids = from(inst in DevboxInstance.visible_to(DevboxInstance, user), select: inst.id)
+    from(i in query, where: i.instance_id in subquery(ids))
+  end
+
   def pending(query \\ __MODULE__) do
     from(i in query, where: i.state == ^:pending)
   end

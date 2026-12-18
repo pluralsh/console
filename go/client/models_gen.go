@@ -163,7 +163,7 @@ type AgentBindingAttributes struct {
 	GroupName *string `json:"groupName,omitempty"`
 }
 
-// A linked coding agent subscription.  The secret is write-only and never returned.
+// A linked coding agent subscription or API key. The secret is write-only.
 type AgentCredential struct {
 	ID              string                  `json:"id"`
 	Provider        AgentCredentialProvider `json:"provider"`
@@ -185,10 +185,10 @@ type AgentCredential struct {
 
 type AgentCredentialAttributes struct {
 	Kind AgentCredentialKind `json:"kind"`
-	// the setup-token, auth.json contents or access token, write-only
+	// the setup token, auth.json contents, access token or Gemini API key, write-only
 	Secret string  `json:"secret"`
 	Label  *string `json:"label,omitempty"`
-	// when the access token expires, for expiry warnings
+	// when to warn about expiration and stop delivering a Gemini API key
 	ExpiresAt *string `json:"expiresAt,omitempty"`
 	// bill new instances' agents of this provider to it by default
 	DefaultBilling *bool `json:"defaultBilling,omitempty"`
@@ -4040,7 +4040,7 @@ type DevboxAgentConnection struct {
 	AdapterName     *string          `json:"adapterName,omitempty"`
 	AdapterVersion  *string          `json:"adapterVersion,omitempty"`
 	Capabilities    map[string]any   `json:"capabilities,omitempty"`
-	// proxy or subscription
+	// proxy, subscription or api_key
 	Billing *string `json:"billing,omitempty"`
 }
 
@@ -14710,17 +14710,19 @@ const (
 	AgentCredentialKindClaudeOauthToken AgentCredentialKind = "CLAUDE_OAUTH_TOKEN"
 	AgentCredentialKindCodexChatgptAuth AgentCredentialKind = "CODEX_CHATGPT_AUTH"
 	AgentCredentialKindCodexAccessToken AgentCredentialKind = "CODEX_ACCESS_TOKEN"
+	AgentCredentialKindGeminiAPIKey     AgentCredentialKind = "GEMINI_API_KEY"
 )
 
 var AllAgentCredentialKind = []AgentCredentialKind{
 	AgentCredentialKindClaudeOauthToken,
 	AgentCredentialKindCodexChatgptAuth,
 	AgentCredentialKindCodexAccessToken,
+	AgentCredentialKindGeminiAPIKey,
 }
 
 func (e AgentCredentialKind) IsValid() bool {
 	switch e {
-	case AgentCredentialKindClaudeOauthToken, AgentCredentialKindCodexChatgptAuth, AgentCredentialKindCodexAccessToken:
+	case AgentCredentialKindClaudeOauthToken, AgentCredentialKindCodexChatgptAuth, AgentCredentialKindCodexAccessToken, AgentCredentialKindGeminiAPIKey:
 		return true
 	}
 	return false
@@ -14766,16 +14768,18 @@ type AgentCredentialProvider string
 const (
 	AgentCredentialProviderClaude AgentCredentialProvider = "CLAUDE"
 	AgentCredentialProviderCodex  AgentCredentialProvider = "CODEX"
+	AgentCredentialProviderAgy    AgentCredentialProvider = "AGY"
 )
 
 var AllAgentCredentialProvider = []AgentCredentialProvider{
 	AgentCredentialProviderClaude,
 	AgentCredentialProviderCodex,
+	AgentCredentialProviderAgy,
 }
 
 func (e AgentCredentialProvider) IsValid() bool {
 	switch e {
-	case AgentCredentialProviderClaude, AgentCredentialProviderCodex:
+	case AgentCredentialProviderClaude, AgentCredentialProviderCodex, AgentCredentialProviderAgy:
 		return true
 	}
 	return false
@@ -17309,6 +17313,7 @@ const (
 	DevboxAgentTypeOpencode DevboxAgentType = "OPENCODE"
 	DevboxAgentTypeGemini   DevboxAgentType = "GEMINI"
 	DevboxAgentTypePi       DevboxAgentType = "PI"
+	DevboxAgentTypeAgy      DevboxAgentType = "AGY"
 )
 
 var AllDevboxAgentType = []DevboxAgentType{
@@ -17317,11 +17322,12 @@ var AllDevboxAgentType = []DevboxAgentType{
 	DevboxAgentTypeOpencode,
 	DevboxAgentTypeGemini,
 	DevboxAgentTypePi,
+	DevboxAgentTypeAgy,
 }
 
 func (e DevboxAgentType) IsValid() bool {
 	switch e {
-	case DevboxAgentTypeClaude, DevboxAgentTypeCodex, DevboxAgentTypeOpencode, DevboxAgentTypeGemini, DevboxAgentTypePi:
+	case DevboxAgentTypeClaude, DevboxAgentTypeCodex, DevboxAgentTypeOpencode, DevboxAgentTypeGemini, DevboxAgentTypePi, DevboxAgentTypeAgy:
 		return true
 	}
 	return false
@@ -17424,18 +17430,21 @@ type DevboxBillingMode string
 const (
 	// billed through the Plural AI proxy against the workbench budget
 	DevboxBillingModeProxy DevboxBillingMode = "PROXY"
-	// billed to the instance owner's linked subscription
+	// billed to the instance owner's personal account
 	DevboxBillingModeSubscription DevboxBillingMode = "SUBSCRIPTION"
+	// billed directly to the owner's Gemini API key
+	DevboxBillingModeAPIKey DevboxBillingMode = "API_KEY"
 )
 
 var AllDevboxBillingMode = []DevboxBillingMode{
 	DevboxBillingModeProxy,
 	DevboxBillingModeSubscription,
+	DevboxBillingModeAPIKey,
 }
 
 func (e DevboxBillingMode) IsValid() bool {
 	switch e {
-	case DevboxBillingModeProxy, DevboxBillingModeSubscription:
+	case DevboxBillingModeProxy, DevboxBillingModeSubscription, DevboxBillingModeAPIKey:
 		return true
 	}
 	return false
@@ -18502,17 +18511,19 @@ const (
 	DevboxStreamKindTerminal DevboxStreamKind = "TERMINAL"
 	DevboxStreamKindVnc      DevboxStreamKind = "VNC"
 	DevboxStreamKindPreview  DevboxStreamKind = "PREVIEW"
+	DevboxStreamKindAgyLogin DevboxStreamKind = "AGY_LOGIN"
 )
 
 var AllDevboxStreamKind = []DevboxStreamKind{
 	DevboxStreamKindTerminal,
 	DevboxStreamKindVnc,
 	DevboxStreamKindPreview,
+	DevboxStreamKindAgyLogin,
 }
 
 func (e DevboxStreamKind) IsValid() bool {
 	switch e {
-	case DevboxStreamKindTerminal, DevboxStreamKindVnc, DevboxStreamKindPreview:
+	case DevboxStreamKindTerminal, DevboxStreamKindVnc, DevboxStreamKindPreview, DevboxStreamKindAgyLogin:
 		return true
 	}
 	return false

@@ -48,7 +48,7 @@ type InstanceInfo struct {
 	SCMHosts []string
 	// ConsoleHost is the console host serving the AI proxy and workbench MCP, e.g. console.example.com.
 	ConsoleHost string
-	// AgentBilling maps an agent ("claude", "codex", or the AGENT_TYPE_* enum name) to "proxy" or "subscription".
+	// AgentBilling maps an agent ("claude", "codex", or the AGENT_TYPE_* enum name) to "proxy", "subscription" or "api_key".
 	AgentBilling map[string]string
 	// CloudIdentityHosts are the token-exchange and API hosts of the box's cloud identities (section 4.9).
 	CloudIdentityHosts []string
@@ -59,6 +59,8 @@ type InstanceInfo struct {
 	// AIProxyHost optionally serves the AI proxy from a host other than ConsoleHost. When empty or equal to
 	// ConsoleHost, one console-host rule injects the instance's console credential (see BuildPolicy).
 	AIProxyHost string
+	// GeminiModels lists allowed native ACP IDs when the instance uses a direct key.
+	GeminiModels []string
 	// Checkouts maps workspace paths and directory names to remotes, so devbox MCP tools accept a repository
 	// path as well as a remote URL. The core fills it from the daemon's InstanceAggregate.checkouts.
 	Checkouts []*devboxv1.Checkout
@@ -191,12 +193,13 @@ const (
 
 // Credential kinds as they appear in ate-secret://plural.sh/instances/<id>/<kind> URIs.
 const (
-	KindSCM         = rules.KindSCM
-	KindSCMToken    = rules.KindSCMToken
-	KindAIProxy     = rules.KindAIProxy
-	KindConsole     = rules.KindConsole
-	KindClaudeOAuth = rules.KindClaudeOAuth
-	KindOIDC        = rules.KindOIDC
+	KindSCM          = rules.KindSCM
+	KindSCMToken     = rules.KindSCMToken
+	KindAIProxy      = rules.KindAIProxy
+	KindConsole      = rules.KindConsole
+	KindClaudeOAuth  = rules.KindClaudeOAuth
+	KindGeminiAPIKey = "gemini-api-key"
+	KindOIDC         = rules.KindOIDC
 )
 
 // GoldenInstanceID is the egress pseudo-instance of a runner's golden boots.

@@ -42,6 +42,8 @@ import {
   hydrationProgress,
   isInstanceLive,
 } from './devboxIdle'
+import type { GoogleAccount } from './devboxCredentials'
+import { GoogleAccountContext } from './DevboxGoogleLogin'
 import { DevboxInstanceHeader } from './DevboxInstanceHeader'
 import { DevboxNewSession } from './DevboxNewSession'
 import { DEVBOX_HEADER_HEIGHT } from './DevboxSessionsSidebar'
@@ -58,6 +60,7 @@ import { DevboxTimelineStoreApi } from './useDevboxTimeline'
 import { useResumeOnOpen } from './useResumeOnOpen'
 import { useDevboxWorkspaceApi } from './devboxWorkspaceApi'
 import { addToPrompt } from './devboxPromptInserts'
+import { awaitsThreadUpdate, useThreadReconcile } from './devboxThreadReconcile'
 
 export function DevboxInstanceView({
   instanceId,
@@ -73,6 +76,7 @@ export function DevboxInstanceView({
   const position = positionParam ? Number(positionParam) : null
   const [importOpen, setImportOpen] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
+  const [googleAccount, setGoogleAccount] = useState<GoogleAccount | null>(null)
   const [newSessionAgent, setNewSessionAgent] =
     useState<Nullable<DevboxAgentType>>(null)
 
@@ -185,6 +189,8 @@ export function DevboxInstanceView({
   ].some(Boolean)
 
   const live = isInstanceLive(instance?.status)
+  // a thread's turn ending reaches the tab as one live update: re-read thread states while any is still running
+  useThreadReconcile(instanceId, live && awaitsThreadUpdate(instance?.threads))
   const {
     viewedFile,
     selectFile,
@@ -314,6 +320,11 @@ export function DevboxInstanceView({
           <DevboxInstanceHeader
             instance={instance}
             agent={currentAgent}
+            googleAccount={
+              live && googleAccount?.instanceId === instance.id
+                ? googleAccount
+                : null
+            }
             maxDeferralSeconds={maxDeferral}
             now={now}
             resuming={resuming}
@@ -411,21 +422,23 @@ export function DevboxInstanceView({
               )}
             <ConversationSC>
               <DevboxThreadSwitchIndicator />
-              {selected ? (
-                <DevboxThreadPane
-                  key={selected.id}
-                  instance={instance}
-                  thread={selected}
-                  timeline={timeline}
-                  position={selected.id === threadParam ? position : null}
-                />
-              ) : (
-                <DevboxNewSession
-                  instance={instance}
-                  onStarted={selectThread}
-                  onAgentChange={setNewSessionAgent}
-                />
-              )}
+              <GoogleAccountContext.Provider value={setGoogleAccount}>
+                {selected ? (
+                  <DevboxThreadPane
+                    key={selected.id}
+                    instance={instance}
+                    thread={selected}
+                    timeline={timeline}
+                    position={selected.id === threadParam ? position : null}
+                  />
+                ) : (
+                  <DevboxNewSession
+                    instance={instance}
+                    onStarted={selectThread}
+                    onAgentChange={setNewSessionAgent}
+                  />
+                )}
+              </GoogleAccountContext.Provider>
             </ConversationSC>
           </BodySC>
         )}

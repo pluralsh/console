@@ -101,6 +101,45 @@ defmodule Console.GraphQl.Deployments.DevboxMutationsTest do
   end
 
   describe "createDevboxInstance" do
+    test "Antigravity starts with the selected personal billing source and a native model" do
+      user = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: user.id}],
+        configuration: %Console.Schema.Workbench.Configuration{
+          devbox: %Console.Schema.Workbench.Configuration.Devbox{allow_subscription_credentials: true}
+        })
+      devbox = insert(:devbox, create_bindings: [%{user_id: user.id}],
+        autonomy: %Console.Schema.Devbox.AutonomyPolicy{default: :full, max: :full},
+        agents: [%Console.Schema.Devbox.Agent{
+          type: :agy, default: true, probe_status: :ok, allowed_models: ["vertex/gemini-3.5-flash", "gemini-3.1-pro"]
+        }])
+      insert(:workbench_devbox, workbench: wb, devbox: devbox)
+
+      start = fn mode ->
+        attrs = %{"devboxId" => devbox.id, "agent" => "AGY", "agentBilling" => [%{"agent" => "AGY", "billing" => mode}]}
+        run_query("""
+          mutation Create($wid: ID!, $attrs: DevboxInstanceAttributes!) {
+            createDevboxInstance(workbenchId: $wid, attributes: $attrs) {
+              agent requestedModel agentBilling { billing credentialKind allowCollaborators }
+            }
+          }
+        """, %{"wid" => wb.id, "attrs" => attrs}, %{current_user: user})
+      end
+
+      assert {:ok, %{errors: [_ | _]}} = start.("API_KEY")
+      assert {:ok, %{data: %{"createDevboxInstance" => google}}} = start.("SUBSCRIPTION")
+      assert google["requestedModel"] == "gemini-3.1-pro"
+      assert [%{"billing" => "SUBSCRIPTION", "credentialKind" => "agy_oauth", "allowCollaborators" => false}] = google["agentBilling"]
+
+      assert {:ok, %{data: %{"linkAgentCredential" => %{"provider" => "AGY", "defaultBilling" => false}}}} = run_query("""
+        mutation Link($attrs: AgentCredentialAttributes!) {
+          linkAgentCredential(attributes: $attrs) { provider defaultBilling }
+        }
+      """, %{"attrs" => %{"kind" => "GEMINI_API_KEY", "secret" => String.duplicate("a", 36)}}, %{current_user: user})
+      assert {:ok, %{data: %{"createDevboxInstance" => direct}}} = start.("API_KEY")
+      assert direct["requestedModel"] == "gemini-3.1-pro"
+      assert [%{"billing" => "API_KEY", "credentialKind" => "gemini_api_key", "allowCollaborators" => false}] = direct["agentBilling"]
+    end
+
     test "workbench readers can start an instance" do
       user = insert(:user)
       wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
@@ -143,6 +182,53 @@ defmodule Console.GraphQl.Deployments.DevboxMutationsTest do
       {:ok, %{data: %{"cancelDevboxInstance" => %{"status" => "CANCELLED"}}}} = run_query("""
         mutation Cancel($id: ID!) { cancelDevboxInstance(id: $id) { status } }
       """, %{"id" => inst.id}, %{current_user: inst.user})
+    end
+
+    test "an admin can cancel a personal box without seeing its contents" do
+      inst = owned_instance(agent_billing: %{"agy" => %{"billing" => "api_key"}})
+
+      assert {:ok, %{data: %{"cancelDevboxInstance" => nil}} = result} = run_query("""
+        mutation Cancel($id: ID!) { cancelDevboxInstance(id: $id) { id summary repositories } }
+      """, %{"id" => inst.id}, %{current_user: admin_user()})
+      refute Map.has_key?(result, :errors)
+      assert Repo.reload!(inst).status == :cancelled
+    end
+  end
+
+  describe "suspendDevboxInstance" do
+    test "a workbench writer still gets a proxy-billed box" do
+      writer = insert(:user)
+      wb = insert(:workbench, write_bindings: [%{user_id: writer.id}])
+      inst = insert(:devbox_instance, workbench: wb, agent_billing: %{"agy" => %{"billing" => "proxy"}})
+
+      assert {:ok, %{data: %{"suspendDevboxInstance" => %{"id" => id}}}} = run_query("""
+        mutation Suspend($id: ID!) { suspendDevboxInstance(id: $id) { id } }
+      """, %{"id" => inst.id}, %{current_user: writer})
+      assert id == inst.id
+    end
+
+    test "writers and admins can suspend a personal box but only its owner gets the instance" do
+      writer = insert(:user)
+      wb = insert(:workbench, write_bindings: [%{user_id: writer.id}])
+      query = """
+        mutation Suspend($id: ID!) { suspendDevboxInstance(id: $id) { id summary repositories } }
+      """
+
+      for mode <- ["api_key", "subscription"], actor <- [writer, admin_user()] do
+        inst = insert(:devbox_instance, workbench: wb, agent_billing: %{"agy" => %{"billing" => mode}},
+          summary: "Private work", repositories: ["private/repo"])
+        expect(Control.Test, :suspend_instance, 2, fn %{id: id} ->
+          assert id == inst.id
+          :ok
+        end)
+
+        assert {:ok, %{data: %{"suspendDevboxInstance" => nil}} = result} =
+          run_query(query, %{"id" => inst.id}, %{current_user: actor})
+        refute Map.has_key?(result, :errors)
+        assert {:ok, %{data: %{"suspendDevboxInstance" => box}}} =
+          run_query(query, %{"id" => inst.id}, %{current_user: inst.user})
+        assert box == %{"id" => inst.id, "summary" => inst.summary, "repositories" => inst.repositories}
+      end
     end
   end
 

@@ -1,4 +1,6 @@
-import { DevboxToolCallFragment } from 'generated/graphql'
+import { DevboxEntityType, DevboxToolCallFragment } from 'generated/graphql'
+import { useApolloClient } from '@apollo/client'
+import { useEffect } from 'react'
 
 export type AskedQuestion = {
   question: string
@@ -111,4 +113,54 @@ function splitAnswer(question: AskedQuestion, value: string) {
     rest = rest.slice(label.length).replace(/^, /, '')
   }
   return answers
+}
+
+// the question tool calls still waiting on an answer that no known request asks: the transcript shows the agent
+// asking, but the form it's blocked on never reached the client (its delta lost, or dropped by an older query)
+export function unmatchedQuestionCalls(
+  entities: {
+    type?: Nullable<DevboxEntityType>
+    toolCall?: Nullable<
+      Pick<DevboxToolCallFragment, 'toolCallId' | 'status' | 'rawInput'>
+    >
+  }[],
+  interactions: { toolCallId?: Nullable<string> }[]
+): string[] {
+  const known = new Set(interactions.map((i) => i.toolCallId))
+  return entities.flatMap(({ type, toolCall }) =>
+    type === DevboxEntityType.ToolCall &&
+    toolCall?.toolCallId &&
+    (toolCall.status === 'pending' || toolCall.status === 'in_progress') &&
+    !known.has(toolCall.toolCallId) &&
+    askedQuestions(toolCall)
+      ? [toolCall.toolCallId]
+      : []
+  )
+}
+
+export const QUESTION_RECOVERY_DELAY_MS = 1_500
+export const QUESTION_RECOVERY_INTERVAL_MS = 3_000
+export const QUESTION_RECOVERY_ATTEMPTS = 10
+
+// refetches the instance (and so its pending requests) while the transcript shows a question nothing can answer,
+// so a lost or overwritten delta costs a moment rather than a reload. Bounded, for agents whose questions never
+// become requests
+export function useQuestionRecovery(unmatched: string[], enabled = true) {
+  const client = useApolloClient()
+  const key = unmatched.join(',')
+  useEffect(() => {
+    if (!enabled || !key) return
+    let attempts = 0
+    let timer: ReturnType<typeof setTimeout>
+    const tick = (delay: number) => {
+      timer = setTimeout(() => {
+        attempts += 1
+        client.refetchQueries({ include: ['DevboxInstance'] })
+        if (attempts < QUESTION_RECOVERY_ATTEMPTS)
+          tick(QUESTION_RECOVERY_INTERVAL_MS)
+      }, delay)
+    }
+    tick(QUESTION_RECOVERY_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [client, enabled, key])
 }

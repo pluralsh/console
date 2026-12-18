@@ -96,6 +96,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
 
   def list_workbench_devbox_instances(workbench, args, %{context: %{current_user: user}}) do
     DevboxInstance.for_workbench(workbench.id)
+    |> DevboxInstance.visible_to(user)
     |> instance_filters(args, user)
     |> DevboxInstance.ordered()
     |> paginate(args)
@@ -121,20 +122,23 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
     |> paginate(args)
   end
 
-  def workbench_devbox_inbox(workbench, _, _) do
+  def workbench_devbox_inbox(workbench, _, %{context: %{current_user: user}}) do
     DevboxInstanceInteraction.for_workbench(workbench.id)
+    |> DevboxInstanceInteraction.visible_to(user)
     |> DevboxInstanceInteraction.pending()
     |> DevboxInstanceInteraction.ordered()
     |> Console.Repo.all()
     |> ok()
   end
 
-  def devbox_instance_threads(%DevboxInstance{id: id}, args, _) do
-    DevboxInstanceSession.for_instance(id)
-    |> thread_filters(args)
-    |> DevboxInstanceSession.ordered(desc: :inserted_at)
-    |> Console.Repo.all()
-    |> ok()
+  def devbox_instance_threads(%DevboxInstance{id: id} = inst, args, ctx) do
+    with :ok <- Billing.check_personal_access(inst, actor(ctx)) do
+      DevboxInstanceSession.for_instance(id)
+      |> thread_filters(args)
+      |> DevboxInstanceSession.ordered(desc: :inserted_at)
+      |> Console.Repo.all()
+      |> ok()
+    end
   end
 
   defp thread_filters(query, args) do
@@ -147,12 +151,14 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
   defp maybe_visible(query, %{include_deleted: true}), do: query
   defp maybe_visible(query, _), do: DevboxInstanceSession.visible(query)
 
-  def devbox_instance_interactions(%DevboxInstance{id: id}, args, _) do
-    DevboxInstanceInteraction.for_instance(id)
-    |> interaction_filters(args)
-    |> DevboxInstanceInteraction.ordered()
-    |> Console.Repo.all()
-    |> ok()
+  def devbox_instance_interactions(%DevboxInstance{id: id} = inst, args, ctx) do
+    with :ok <- Billing.check_personal_access(inst, actor(ctx)) do
+      DevboxInstanceInteraction.for_instance(id)
+      |> interaction_filters(args)
+      |> DevboxInstanceInteraction.ordered()
+      |> Console.Repo.all()
+      |> ok()
+    end
   end
 
   defp interaction_filters(query, %{pending: true}), do: DevboxInstanceInteraction.pending(query)
@@ -207,8 +213,18 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
     |> Devboxes.create_instance(snapshot.workbench_id, user)
   end
 
-  def cancel_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.cancel_instance(id, user)
-  def suspend_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.suspend_instance(id, user)
+  def cancel_devbox_instance(%{id: id}, %{context: %{current_user: user}}),
+    do: Devboxes.cancel_instance(id, user) |> stop_result(user)
+
+  def suspend_devbox_instance(%{id: id}, %{context: %{current_user: user}}),
+    do: Devboxes.suspend_instance(id, user) |> stop_result(user)
+
+  # Stopping a private instance grants no access to its summary or checkouts.
+  defp stop_result({:ok, %DevboxInstance{user_id: id}} = result, %User{id: id}) when is_binary(id), do: result
+  defp stop_result({:ok, %DevboxInstance{} = inst} = result, _),
+    do: if(Billing.personal_agy?(inst), do: {:ok, nil}, else: result)
+  defp stop_result(result, _), do: result
+
   def resume_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.resume_instance(id, user)
   def summarize_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Summary.summarize_instance(id, user)
   def ping_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.ping_instance(id, user)

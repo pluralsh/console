@@ -22,7 +22,7 @@ import {
 import { useMemo } from 'react'
 import { isNonNullable } from 'utils/isNonNullable'
 
-export type DevboxStreamKind = 'terminal' | 'vnc' | 'preview'
+export type DevboxStreamKind = 'terminal' | 'vnc' | 'preview' | 'agy_login'
 
 export type DevboxStreamTicket = {
   streamId?: Nullable<string>
@@ -101,6 +101,7 @@ export type DevboxWorkspaceApi = {
 }
 
 const STREAM_KINDS: Record<DevboxStreamKind, DevboxStreamKindEnum> = {
+  agy_login: DevboxStreamKindEnum.AgyLogin,
   terminal: DevboxStreamKindEnum.Terminal,
   vnc: DevboxStreamKindEnum.Vnc,
   preview: DevboxStreamKindEnum.Preview,
@@ -135,6 +136,7 @@ export function createWorkspaceApi(
         OpenDevboxStreamMutationVariables
       >({
         mutation: OpenDevboxStreamDocument,
+        fetchPolicy: 'no-cache',
         variables: {
           instanceId,
           kind: STREAM_KINDS[kind],

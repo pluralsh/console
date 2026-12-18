@@ -3,6 +3,7 @@ package daemon
 import (
 	"bufio"
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -34,8 +35,7 @@ type goldenFile struct {
 func (d *Daemon) goldenPath() string    { return filepath.Join(d.cfg.StateDir, "golden.json") }
 func (d *Daemon) goldenLogPath() string { return filepath.Join(d.cfg.StateDir, "golden.log") }
 
-// needsGolden reports whether this boot is a golden boot with work left: the runner's template has repositories,
-// mise or a bootstrap script, no instance was ever initialized here, and no golden boot finished in this home.
+// needsGolden skips initialized instances and homes whose golden boot already finished.
 func (d *Daemon) needsGolden() bool {
 	if !d.cfg.Guest.HasWork() {
 		return false
@@ -50,8 +50,7 @@ func (d *Daemon) needsGolden() bool {
 	return errors.Is(err, os.ErrNotExist)
 }
 
-// golden runs the golden boot: clone the runner's repositories with the box's SCM credentials, install mise's
-// tools, then run the bootstrap script, all in the home the snapshot carries to every instance.
+// golden prepares the home the snapshot carries to every instance.
 func (d *Daemon) golden(cfg *guest.Config) {
 	d.setStatus(StatusBootstrapping)
 	start := time.Now()
@@ -66,6 +65,42 @@ func (d *Daemon) golden(cfg *guest.Config) {
 	d.setStatus(StatusBooting)
 }
 
+//go:embed install-agy.sh
+var installAgy string
+
+//go:embed agy-devbox-login
+var agyLogin string
+
+func (d *Daemon) installAntigravity(ctx context.Context, logf io.Writer, pin string) error {
+	cli, present := d.harness.Present(devboxv1.AgentType_AGENT_TYPE_AGY)
+	if !present {
+		if cli != "agy" {
+			return fmt.Errorf("configured Antigravity command %q is unavailable", cli)
+		}
+		cli = ""
+	}
+	if err := d.goldenCommand(ctx, logf, "/bin/sh", "-ec", installAgy, "install-agy", pin, cli); err != nil {
+		return err
+	}
+	if !present {
+		cli = filepath.Join(d.cfg.Home, ".local/bin/agy")
+	}
+	const helper = "agy-devbox-login"
+	if _, err := exec.LookPath(helper); !errors.Is(err, exec.ErrNotFound) {
+		return err // Respect an image-provided login helper.
+	}
+	// Pin login to the executable checked above, even if the terminal has a different PATH.
+	script := strings.Replace(agyLogin, "@AGY_CLI@", strings.ReplaceAll(cli, "'", `'\''`), 1)
+	bin := filepath.Join(d.cfg.Home, ".local/bin")
+	if err := fsutil.WriteFileAtomic(filepath.Join(bin, helper), []byte(script), 0o755); err != nil {
+		return err
+	}
+	if _, err := exec.LookPath(helper); err != nil {
+		return fmt.Errorf("add %s to the devbox PATH for %s: %w", bin, helper, err)
+	}
+	return nil
+}
+
 func (d *Daemon) runGolden(ctx context.Context, cfg *guest.Config) error {
 	logf, err := os.OpenFile(d.goldenLogPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -73,6 +108,12 @@ func (d *Daemon) runGolden(ctx context.Context, cfg *guest.Config) error {
 	}
 	defer logf.Close()
 
+	if agent := cfg.Antigravity(); agent != nil {
+		// Install before any repository or user script can change the tool lookup path.
+		if err := d.installAntigravity(ctx, logf, agent.AdapterVersion); err != nil {
+			return fmt.Errorf("installing Antigravity CLI: %w", err)
+		}
+	}
 	if len(cfg.Repositories) > 0 {
 		specs := make([]*devboxv1.RepositorySpec, 0, len(cfg.Repositories))
 		urls := make([]string, 0, len(cfg.Repositories))

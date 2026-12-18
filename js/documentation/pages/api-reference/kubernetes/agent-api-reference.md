@@ -697,7 +697,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `type` _[DevboxAgentType](#devboxagenttype)_ | Type of the harness. |  | Enum: [claude codex opencode gemini pi] <br />Required: \{\} <br /> |
+| `type` _[DevboxAgentType](#devboxagenttype)_ | Type of the harness. |  | Enum: [claude codex opencode gemini pi agy] <br />Required: \{\} <br /> |
 | `default` _boolean_ | Default marks the agent used when a workbench doesn't pick one. |  | Optional: \{\} <br /> |
 | `adapterVersion` _string_ | AdapterVersion pins the ACP adapter version. Defaults to the version shipped in the image. |  | Optional: \{\} <br /> |
 | `models` _string array_ | Models is an allowlist of model ids. Empty allows every model the agent reports. |  | MaxItems: 64 <br />Optional: \{\} <br /> |
@@ -718,7 +718,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `type` _[DevboxAgentType](#devboxagenttype)_ |  |  | Enum: [claude codex opencode gemini pi] <br /> |
+| `type` _[DevboxAgentType](#devboxagenttype)_ |  |  | Enum: [claude codex opencode gemini pi agy] <br /> |
 | `probeStatus` _string_ | ProbeStatus is OK, FAILED or MISSING. |  |  |
 | `adapterVersion` _string_ |  |  | Optional: \{\} <br /> |
 | `probeError` _string_ |  |  | Optional: \{\} <br /> |
@@ -731,7 +731,7 @@ _Underlying type:_ _string_
 DevboxAgentType is a coding-agent harness a devbox can run (section 4.2a).
 
 _Validation:_
-- Enum: [claude codex opencode gemini pi]
+- Enum: [claude codex opencode gemini pi agy]
 
 _Appears in:_
 - [DevboxAgent](#devboxagent)
@@ -744,6 +744,7 @@ _Appears in:_
 | `opencode` |  |
 | `gemini` |  |
 | `pi` |  |
+| `agy` |  |
 
 
 #### DevboxAutonomy
@@ -1222,6 +1223,7 @@ _Appears in:_
 | `image` _string_ |  |  |  |
 | `phase` _[DevboxRevisionPhase](#devboxrevisionphase)_ |  |  |  |
 | `goldenTag` _string_ |  |  | Optional: \{\} <br /> |
+| `agyAdapterPin` _string_ | AgyAdapterPin records the Antigravity installation in this revision's golden home.<br />Unset means the runner did not declare agy. An empty string uses the image default. |  | Optional: \{\} <br /> |
 | `homeStorage` _[DevboxHomeStorage](#devboxhomestorage)_ | HomeStorage is where this revision's template keeps /home/dev; unset means Snapshot. |  | Enum: [Block Snapshot] <br />Optional: \{\} <br /> |
 | `message` _string_ |  |  | Optional: \{\} <br /> |
 | `createdAt` _[Time](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#time-v1-meta)_ |  |  | Optional: \{\} <br /> |
@@ -1299,7 +1301,7 @@ _Appears in:_
 | `image` _string_ | Image is the devbox image. Defaults to ghcr.io/pluralsh/devbox-fat at the operator's version;<br />ghcr.io/pluralsh/devbox-minimal is the lean alternative. Custom images must meet the image<br />contract (sh.plural.devbox/contract=v1 label, devbox-daemon entrypoint, UID 1000) and are<br />normally built FROM one of these. |  | Optional: \{\} <br /> |
 | `imageUpdatePolicy` _[DevboxImageUpdatePolicy](#devboximageupdatepolicy)_ | ImageUpdatePolicy controls re-resolution of spec.image. Defaults to pinned for digest<br />references and to poll every hour for tag references. |  | Optional: \{\} <br /> |
 | `imagePullSecrets` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core) array_ | ImagePullSecrets are dockerconfigjson secrets used only to resolve spec.image to a digest.<br />Nodes pull with their own credentials (Substrate's image credential provider). |  | Optional: \{\} <br /> |
-| `agents` _[DevboxAgent](#devboxagent) array_ | Agents are the coding-agent harnesses this devbox supports. Exactly one must be the default. |  | MaxItems: 5 <br />MinItems: 1 <br />Required: \{\} <br /> |
+| `agents` _[DevboxAgent](#devboxagent) array_ | Agents are the coding-agent harnesses this devbox supports. Exactly one must be the default. |  | MaxItems: 6 <br />MinItems: 1 <br />Required: \{\} <br /> |
 | `resources` _[DevboxResources](#devboxresources)_ | Resources are the per-instance limits. |  | Optional: \{\} <br /> |
 | `home` _[DevboxHome](#devboxhome)_ | Home selects where instances keep /home/dev. |  | Optional: \{\} <br /> |
 | `workerPool` _[DevboxWorkerPool](#devboxworkerpool)_ | WorkerPool sizes the Substrate WorkerPool backing this runner. Defaults to an empty pool, so its own defaults<br />(one microvm worker) apply. | \{  \} | Optional: \{\} <br /> |

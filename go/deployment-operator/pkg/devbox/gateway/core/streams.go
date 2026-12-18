@@ -62,6 +62,10 @@ func (r *streamRegistry) get(id string, now time.Time) (streamTarget, bool) {
 	if !ok || now.After(t.expiresAt) {
 		return streamTarget{}, false
 	}
+	// A sign-in attempt is bound to one socket. A retry needs a fresh owner check.
+	if t.kind == devboxv1.StreamKind_STREAM_KIND_AGY_LOGIN {
+		delete(r.targets, id)
+	}
 	return t, true
 }
 
@@ -77,12 +81,18 @@ func (r *streamRegistry) dropInstance(instanceID string) {
 
 // OpenStream prepares a terminal, VNC or preview target and registers it under a fresh stream ID (DBX-33).
 func (g *Gateway) OpenStream(ctx context.Context, req *devboxv1.OpenStreamRequest) (*devboxv1.OpenStreamResponse, error) {
-	_, d, err := g.running(ctx, req.GetInstanceId(), req.GetResumeIfSuspended())
+	resume := req.GetResumeIfSuspended() && req.GetKind() != devboxv1.StreamKind_STREAM_KIND_AGY_LOGIN
+	inst, d, err := g.running(ctx, req.GetInstanceId(), resume)
 	if err != nil {
 		return nil, err
 	}
 	resp := &devboxv1.OpenStreamResponse{Kind: req.GetKind()}
 	switch req.GetKind() {
+	case devboxv1.StreamKind_STREAM_KIND_AGY_LOGIN:
+		if !allowsAgyLogin(inst.request(), req.GetRequestedBy()) {
+			return nil, status.Error(codes.PermissionDenied, "Google sign-in requires the owner of a personal Antigravity instance")
+		}
+		resp.DaemonPath = "/agy/login"
 	case devboxv1.StreamKind_STREAM_KIND_TERMINAL:
 		id := req.GetTerminalId()
 		// Terminals live in the daemon's memory, so the one a client remembers is gone once the box was reverted
@@ -144,6 +154,18 @@ func (g *Gateway) OpenStream(ctx context.Context, req *devboxv1.OpenStreamReques
 	return resp, nil
 }
 
+func allowsAgyLogin(req *devboxv1.CreateInstanceRequest, user *devboxv1.Principal) bool {
+	if user.GetUserId() == "" || req.GetOwner().GetUserId() != user.GetUserId() {
+		return false
+	}
+	for _, l := range req.GetAgents() {
+		if l.GetAgent() == devboxv1.AgentType_AGENT_TYPE_AGY {
+			return l.GetBilling() == devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION
+		}
+	}
+	return false
+}
+
 // terminalExists reports whether the daemon still has the terminal. When it can't tell, the terminal is assumed
 // to exist, so a daemon hiccup doesn't replace a shell the user is attached to.
 func (g *Gateway) terminalExists(ctx context.Context, d devboxv1.DaemonClient, id string) bool {
@@ -170,7 +192,7 @@ func (g *Gateway) ProxyStream(stream devboxv1.Gateway_ProxyStreamServer) error {
 	if !ok || target.instanceID != instanceID {
 		return status.Errorf(codes.NotFound, "unknown or expired stream %q", streamID)
 	}
-	inst, _, err := g.running(ctx, instanceID, true)
+	inst, _, err := g.running(ctx, instanceID, target.kind != devboxv1.StreamKind_STREAM_KIND_AGY_LOGIN)
 	if err != nil {
 		return err
 	}
@@ -292,6 +314,11 @@ func (g *Gateway) proxyRequest(ctx context.Context, inst *Instance, target strea
 		for _, v := range vs {
 			req.Header.Add(k, v)
 		}
+	}
+	if target.kind == devboxv1.StreamKind_STREAM_KIND_AGY_LOGIN {
+		// KAS verified the browser's stream token. The daemon accepts only
+		// server-to-server upgrades without a cross-origin browser Origin.
+		req.Header.Del("Origin")
 	}
 	return req, nil
 }

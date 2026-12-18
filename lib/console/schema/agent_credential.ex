@@ -1,14 +1,13 @@
 defmodule Console.Schema.AgentCredential do
   @moduledoc """
-  A user's own coding agent subscription (a Claude setup-token or a Codex `auth.json`/Enterprise access token) that
-  their devbox instances may bill against instead of the AI proxy.  One per user and provider.  The secret is
-  write-only: it is encrypted at rest and only ever leaves console through `GetInstanceCredentials`.
+  A user's linked subscription credential or direct Gemini API key, one per user and provider.
+  Console encrypts the secret at rest. Only the gateway can request it for an authorized instance.
   """
   use Console.Schema.Base
   alias Console.Schema.{User, DevboxInstance}
 
-  defenum Provider, claude: 0, codex: 1
-  defenum Kind, claude_oauth_token: 0, codex_chatgpt_auth: 1, codex_access_token: 2
+  defenum Provider, claude: 0, codex: 1, agy: 2
+  defenum Kind, claude_oauth_token: 0, codex_chatgpt_auth: 1, codex_access_token: 2, gemini_api_key: 3
   defenum Status, valid: 0, invalid: 1, expired: 2
 
   @max_failures 3
@@ -42,6 +41,7 @@ defmodule Console.Schema.AgentCredential do
   def provider(:claude_oauth_token), do: :claude
   def provider(:codex_chatgpt_auth), do: :codex
   def provider(:codex_access_token), do: :codex
+  def provider(:gemini_api_key), do: :agy
   def provider(_), do: nil
 
   def for_user(query \\ __MODULE__, user_id) do

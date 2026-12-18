@@ -57,9 +57,18 @@ func (g *Gateway) create(ctx context.Context, req *devboxv1.CreateInstanceReques
 		return nil, status.Errorf(codes.FailedPrecondition, "%v: %s", ErrRunnerNotReady, runner.Name)
 	}
 	if src != nil && src.snapshot != nil {
-		if home := externalHome(runner.HomeStorage, runner.Revisions[src.snapshot.GetTemplateRevision()].HomeStorage); home != "" {
+		snapRev := src.snapshot.GetTemplateRevision()
+		from, to := runner.Revisions[snapRev], runner.Revisions[runner.Revision]
+		if home := externalHome(runner.HomeStorage, from.HomeStorage); home != "" {
 			return nil, statusError(codes.Unimplemented, devboxv1.ErrorReason_ERROR_REASON_UNSUPPORTED,
 				"devbox runner %s keeps homes on %s, and starting from a snapshot isn't supported for them yet", runner.Name, home)
+		}
+		// Retargeting keeps the snapshot's home and skips golden boot. A change to
+		// the image can change the bundled installer or supply a different BYOD CLI.
+		if snapRev != runner.Revision && (from.AgyAdapterPin != nil || to.AgyAdapterPin != nil) &&
+			(from.Image != to.Image || !reflect.DeepEqual(from.AgyAdapterPin, to.AgyAdapterPin)) {
+			return nil, statusError(codes.FailedPrecondition, devboxv1.ErrorReason_ERROR_REASON_UNSUPPORTED,
+				"Antigravity installation changed since snapshot revision %d. Start a fresh devbox on revision %d", snapRev, runner.Revision)
 		}
 	}
 	scope := repositoryScope(req, runner, src)

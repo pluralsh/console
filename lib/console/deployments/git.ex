@@ -745,15 +745,26 @@ defmodule Console.Deployments.Git do
   defp notify({:ok, %GitRepository{} = git}, :delete, user),
     do: handle_notify(PubSub.GitRepositoryDeleted, git, actor: user)
 
-  defp notify({:ok, %PullRequest{} = pr}, :create, user),
-    do: handle_notify(PubSub.PullRequestCreated, pr, actor: user)
+  defp notify({:ok, %PullRequest{} = pr}, :create, user) do
+    notify_merge_cron(pr)
+    handle_notify(PubSub.PullRequestCreated, pr, actor: user)
+  end
   defp notify(pass, _, _), do: pass
 
   defp notify({:ok, %GitRepository{} = git}, :update),
     do: handle_notify(PubSub.GitRepositoryUpdated, git)
-  defp notify({:ok, %PullRequest{} = pr}, :create),
-    do: handle_notify(PubSub.PullRequestCreated, pr)
-  defp notify({:ok, %PullRequest{} = pr}, :update),
-    do: handle_notify(PubSub.PullRequestUpdated, pr)
+  defp notify({:ok, %PullRequest{} = pr}, :create) do
+    notify_merge_cron(pr)
+    handle_notify(PubSub.PullRequestCreated, pr)
+  end
+  defp notify({:ok, %PullRequest{} = pr}, :update) do
+    notify_merge_cron(pr)
+    handle_notify(PubSub.PullRequestUpdated, pr)
+  end
   defp notify(pass, _), do: pass
+
+  # only fires when the write itself set or changed the merge cron, never on other pr events
+  defp notify_merge_cron(%PullRequest{merge_cron_changed: true, merge_cron: cron} = pr) when is_binary(cron),
+    do: handle_notify(PubSub.PullRequestMergeCronSet, pr)
+  defp notify_merge_cron(_), do: :ok
 end

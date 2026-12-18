@@ -848,6 +848,57 @@ defmodule Console.Deployments.GitTest do
     end
   end
 
+  describe "#upsert_pull_request/2" do
+    test "it emits a merge cron event when the cron is first set" do
+      pr = insert(:pull_request, status: :open)
+
+      {:ok, pr} = Git.upsert_pull_request(%{merge_cron: "*/5 * * * *"}, pr.url)
+
+      assert pr.merge_cron == "*/5 * * * *"
+      assert_receive {:event, %PubSub.PullRequestMergeCronSet{item: %{id: id}}}
+      assert id == pr.id
+      assert_receive {:event, %PubSub.PullRequestUpdated{}}
+    end
+
+    test "it emits a merge cron event when the cron changes" do
+      pr = insert(:pull_request, status: :open, merge_cron: "*/5 * * * *")
+
+      {:ok, _} = Git.upsert_pull_request(%{merge_cron: "0 * * * *"}, pr.url)
+
+      assert_receive {:event, %PubSub.PullRequestMergeCronSet{}}
+    end
+
+    test "it doesn't emit a merge cron event for other pr updates" do
+      pr = insert(:pull_request, status: :open, merge_cron: "*/5 * * * *")
+
+      {:ok, _} = Git.upsert_pull_request(%{merge_cron: "*/5 * * * *", title: "new title"}, pr.url)
+      {:ok, _} = Git.upsert_pull_request(%{status: :merged}, pr.url)
+
+      assert_receive {:event, %PubSub.PullRequestUpdated{}}
+      refute_receive {:event, %PubSub.PullRequestMergeCronSet{}}
+    end
+
+    test "it doesn't emit a merge cron event when the cron is removed" do
+      pr = insert(:pull_request, status: :open, merge_cron: "*/5 * * * *")
+
+      {:ok, _} = Git.upsert_pull_request(%{merge_cron: nil}, pr.url)
+
+      refute_receive {:event, %PubSub.PullRequestMergeCronSet{}}
+    end
+
+    test "it emits a merge cron event for a new pr created with a cron" do
+      cluster = insert(:cluster)
+
+      {:ok, _} = Git.upsert_pull_request(%{
+        cluster_id: cluster.id,
+        title: "a pr",
+        merge_cron: "*/5 * * * *"
+      }, "https://github.com/pluralsh/console/pull/1234")
+
+      assert_receive {:event, %PubSub.PullRequestMergeCronSet{}}
+    end
+  end
+
   describe "#upsert_pr_governance/2" do
     test "it can create a new governance controller" do
       admin = admin_user()

@@ -6,9 +6,9 @@ defmodule Console.Devboxes.Billing do
       %{"claude" => %{"billing" => "subscription", "credential_id" => "...", "credential_kind" => "claude_oauth_token",
                       "allow_collaborators" => false}}
 
-  Agents not listed bill to the AI proxy (and the workbench budget).  Subscription billing uses the instance owner's
-  linked `AgentCredential` and is only allowed when the workbench sets `allowSubscriptionCredentials`.  Other users
-  can only prompt a subscription-backed agent when the owner opted in with `allow_collaborators`.
+  Agents without an explicit entry bill the workbench through the AI proxy.
+  Personal billing requires `allowSubscriptionCredentials`. Antigravity uses a private instance for
+  Google sign-in or a linked Gemini API key. Claude and Codex allow the owner to opt into sharing.
   """
   use Console.Services.Base
   import Console.Deployments.Policies
@@ -18,7 +18,7 @@ defmodule Console.Devboxes.Billing do
 
   @type launch :: %{
     agent: atom,
-    billing: :proxy | :subscription,
+    billing: :proxy | :subscription | :api_key,
     credential_id: binary | nil,
     credential_kind: binary | nil,
     allow_collaborators: boolean
@@ -54,6 +54,17 @@ defmodule Console.Devboxes.Billing do
 
   @spec subscription?(DevboxInstance.t, atom | binary) :: boolean
   def subscription?(inst, agent), do: for_agent(inst, agent).billing == :subscription
+
+  # Both the native Google session and the egress rule are instance-wide. Other agents
+  # and terminal users in the same box could use them, so the entire instance is private.
+  def personal_agy?(inst), do: for_agent(inst, :agy).billing in [:subscription, :api_key]
+
+  def snapshot_allowed(inst) do
+    case personal_agy?(inst) do
+      true -> {:error, "personal Antigravity instances cannot create or restore snapshots"}
+      false -> {:ok, inst}
+    end
+  end
 
   @doc """
   Whether instances on a workbench may bill agents to subscriptions.
@@ -102,8 +113,28 @@ defmodule Console.Devboxes.Billing do
     with %Devbox.Agent{} <- (type && Devbox.agent(devbox, type)) || {:error, "agent #{agent} is not offered by devbox #{devbox.name}"} do
       case billing_mode(entry[:billing]) do
         :proxy -> {:ok, nil}
+        mode when type == :agy -> personal_agy(mode, entry, creds, wb, devbox)
+        :api_key -> {:error, "direct API keys are only supported by Antigravity CLI"}
         :subscription -> subscription_entry(type, entry, creds, wb)
       end
+    end
+  end
+
+  defp personal_agy(mode, entry, creds, wb, devbox) do
+    with true <- allowed?(wb) || {:error, "this workbench doesn't allow personal credentials"},
+         true <- !entry[:allow_collaborators] || {:error, "personal Antigravity billing requires an owner-only devbox"},
+         :ok <- Console.Devboxes.check_agent(devbox, Devbox.agent(devbox, :agy), mode),
+         {:ok, kind, id} <- agy_credential(mode, creds) do
+      {:ok, {"agy", %{"billing" => to_string(mode), "credential_kind" => kind, "credential_id" => id, "allow_collaborators" => false}}}
+    end
+  end
+
+  # Google signs the owner in inside the box. Console never receives the OAuth code or tokens.
+  defp agy_credential(:subscription, _), do: {:ok, "agy_oauth", nil}
+  defp agy_credential(:api_key, creds) do
+    case Enum.find(creds, &(&1.provider == :agy && &1.kind == :gemini_api_key && AgentCredentials.usable?(&1))) do
+      %AgentCredential{id: id} -> {:ok, "gemini_api_key", id}
+      nil -> {:error, "link a valid Gemini API key in AI subscriptions first"}
     end
   end
 
@@ -128,7 +159,23 @@ defmodule Console.Devboxes.Billing do
   """
   @spec check(DevboxInstance.t, atom | binary, User.t) :: {:ok, DevboxInstance.t} | Console.error
   def check(%DevboxInstance{} = inst, agent, %User{} = user) do
+    with :ok <- check_personal_access(inst, user) do
+      check_billing(inst, agent, user)
+    end
+  end
+
+  def check_personal_access(%DevboxInstance{} = inst, user) do
+    cond do
+      !personal_agy?(inst) -> :ok
+      !match?(%User{id: id} when is_binary(id) and id == inst.user_id, user) -> {:error, "only the owner can use this personal Antigravity instance"}
+      !allowed?(workbench(inst)) -> {:error, "this workbench no longer allows personal credentials"}
+      true -> :ok
+    end
+  end
+
+  defp check_billing(inst, agent, user) do
     case {for_agent(inst, agent), inst.user_id == user.id} do
+      {%{billing: :api_key, agent: :agy}, true} -> {:ok, inst}
       {%{billing: :subscription}, true} -> {:ok, inst}
       {%{billing: :subscription, allow_collaborators: true}, _} -> {:ok, inst}
       {%{billing: :subscription}, _} ->
@@ -151,6 +198,9 @@ defmodule Console.Devboxes.Billing do
   Switches one agent of a running instance between proxy and subscription billing.  Owner only.
   """
   @spec update(DevboxInstance.t, map, User.t) :: {:ok, DevboxInstance.t} | Console.error
+  # Existing workspace streams and other agents may already belong to collaborators.
+  def update(_, %{agent: agent}, _) when agent in [:agy, "agy"],
+    do: {:error, "choose Antigravity billing when starting a new devbox"}
   def update(%DevboxInstance{user_id: uid} = inst, %{agent: agent} = entry, %User{id: uid} = user) do
     inst = Console.Repo.preload(inst, [:devbox, :workbench])
     type = to_string(agent_type(agent))
@@ -180,6 +230,7 @@ defmodule Console.Devboxes.Billing do
   end
 
   defp billing_mode(m) when m in [:subscription, "subscription", "SUBSCRIPTION"], do: :subscription
+  defp billing_mode(m) when m in [:api_key, "api_key", "API_KEY"], do: :api_key
   defp billing_mode(_), do: :proxy
 
   defp kind_string(nil), do: nil

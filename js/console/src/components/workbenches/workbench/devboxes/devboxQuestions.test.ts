@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { askedQuestions, questionAnswers } from './devboxQuestions'
+import { DevboxEntityType } from 'generated/graphql'
+import {
+  askedQuestions,
+  questionAnswers,
+  unmatchedQuestionCalls,
+} from './devboxQuestions'
 
 const questions = askedQuestions({
   rawInput: {
@@ -74,5 +79,34 @@ describe('questionAnswers', () => {
 
   it('is null when the output names none of the questions', () => {
     expect(questionAnswers(questions, 'User declined to answer')).toBeNull()
+  })
+})
+
+describe('unmatchedQuestionCalls', () => {
+  const ask = (toolCallId: string, status: string) => ({
+    type: DevboxEntityType.ToolCall,
+    toolCall: {
+      toolCallId,
+      status,
+      rawInput: { questions: [{ question: 'Which?', options: [] }] },
+    },
+  })
+
+  it('finds questions still waiting with no request to answer them', () => {
+    expect(
+      unmatchedQuestionCalls(
+        [
+          ask('t1', 'pending'),
+          ask('t2', 'in_progress'),
+          ask('t3', 'completed'),
+          ask('t4', 'pending'),
+          {
+            type: DevboxEntityType.ToolCall,
+            toolCall: { toolCallId: 't5', status: 'pending', rawInput: {} },
+          },
+        ],
+        [{ toolCallId: 't4' }]
+      )
+    ).toEqual(['t1', 't2'])
   })
 })

@@ -17,7 +17,7 @@ defmodule Console.AI.Workbench.MCP.Edits do
   alias Console.AI.Tools.Workbench.Infrastructure.{KubeDelete, KubeExec, KubeUpdate}
   alias Console.AI.Tools.Workbench.Infrastructure.KubeDrain, as: KubeDrainTool
   alias Console.Deployments.Policies
-  alias Console.Schema.{User, Workbench, WorkbenchJob, WorkbenchMcpApproval}
+  alias Console.Schema.{DevboxInstanceSession, User, Workbench, WorkbenchJob, WorkbenchMcpApproval}
   alias Kube.Utils, as: KUtils
 
   @kube [KubeUpdate, KubeDelete, KubeExec, KubeDrainTool]
@@ -33,8 +33,14 @@ defmodule Console.AI.Workbench.MCP.Edits do
     optional(:on_output) => (binary, non_neg_integer -> term) | nil
   }
 
-  # how long a devbox call waits inline for its approval before handing the outcome to the thread: under the ingress
-  # and agents' own tool call timeouts
+  # How long a devbox call holds for its approval, so the outcome comes back as the call's own result rather than a
+  # later prompt.  Each agent's MCP client enforces its own per-call limit, and the call must also fit, with a pod exec
+  # of up to 30 minutes after it, in the transport's request timeout (ConsoleWeb.Plugs.WorkbenchMCP, 45 minutes):
+  #   * claude: a 5 minute idle limit, which progress resets (Approvals sends a heartbeat), and a ~28 hour hard one
+  #   * codex: a 5 minute hard limit (codex-rs DEFAULT_TOOL_TIMEOUT) that codex-acp gives no way to raise
+  # Anything else keeps the short window until its limits are known.  A call the agent abandons is cancelled, and the
+  # outcome then goes to the thread as before.
+  @agent_windows %{claude: :timer.minutes(14), codex: :timer.seconds(270)}
   @devbox_window :timer.seconds(45)
 
   @doc """
@@ -83,8 +89,17 @@ defmodule Console.AI.Workbench.MCP.Edits do
     end
   end
 
-  defp window(%WorkbenchMcpApproval{session_id: sid}) when is_binary(sid), do: Console.conf(:mcp_approval_window, @devbox_window)
+  defp window(%WorkbenchMcpApproval{session_id: sid}) when is_binary(sid),
+    do: Console.conf(:mcp_approval_window) || agent_window(sid)
   defp window(approval), do: Approvals.ttl(approval)
+
+  @doc false
+  def agent_window(session_id) do
+    case Repo.get(DevboxInstanceSession, session_id) do
+      %DevboxInstanceSession{agent: agent} -> Map.get(@agent_windows, agent, @devbox_window)
+      _ -> @devbox_window
+    end
+  end
 
   defp approval_attrs(tool, args, ctx) do
     %{

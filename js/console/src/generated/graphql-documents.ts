@@ -9986,6 +9986,16 @@ export const DevboxInstanceDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxInstanceFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceQuery, Types.DevboxInstanceQueryVariables>;
+export const DevboxInstanceThreadsDocument = /*#__PURE__*/ gql`
+    query DevboxInstanceThreads($id: ID!) {
+  devboxInstance(id: $id) {
+    id
+    threads {
+      ...DevboxThread
+    }
+  }
+}
+    ${DevboxThreadFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceThreadsQuery, Types.DevboxInstanceThreadsQueryVariables>;
 export const DevboxInstanceUsageDocument = /*#__PURE__*/ gql`
     query DevboxInstanceUsage($id: ID!) {
   devboxInstance(id: $id) {

@@ -20,6 +20,7 @@ import { useState } from 'react'
 import styled from 'styled-components'
 import { dayjsExtended as dayjs } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
+import { isMcpOutcomePrompt } from './DevboxMcpApproval'
 import { promptPreview } from './devboxThreads'
 
 type QueuedPrompt = NonNullable<
@@ -34,7 +35,9 @@ export function DevboxQueuedPrompts({
   thread: DevboxThreadFragment
   running: boolean
 }) {
-  const prompts = (thread.queuedPrompts ?? []).filter(isNonNullable)
+  const prompts = (thread.queuedPrompts ?? [])
+    .filter(isNonNullable)
+    .filter((p) => !isMcpOutcomePrompt(p.promptId))
   const [update, { loading, error }] = useUpdateDevboxQueuedPromptMutation()
   const [editing, setEditing] = useState<Nullable<string>>(null)
 

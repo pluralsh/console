@@ -653,3 +653,98 @@ func TestHeadlessUsesSubscriptionCredentials(t *testing.T) {
 		t.Fatal("gemini has no headless mode")
 	}
 }
+
+func TestAntigravityLaunch(t *testing.T) {
+	const agent = devboxv1.AgentType_AGENT_TYPE_AGY
+	cfg := testConfig(t)
+	base := []string{"PATH=/usr/bin", "SSL_CERT_FILE=/trust", "GOOGLE_API_KEY=ambient", "GEMINI_API_KEY=ambient", "AGY_LLM_GATEWAY_URL=ambient", "AGY_LLM_GATEWAY_MODELS=ambient", "AGY_LLM_GATEWAY_API_KEY=ambient", "GOOGLE_APPLICATION_CREDENTIALS=/oidc", "GOOGLE_GEMINI_BASE_URL=ambient"}
+	cfg.BaseEnv = func() []string { return base }
+	launch := &devboxv1.AgentLaunch{Agent: agent, ProxyModels: &devboxv1.ProxyModels{Models: []string{"vertex/gemini-a", "vertex/gemini-b"}}}
+	spec, err := cfg.Spec(launch, proxyEndpoints, "vertex/gemini-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Path != "agy" || !slices.Equal(spec.Args, []string{"acp", "--disable-telemetry"}) || spec.RequestV2 {
+		t.Fatalf("unexpected launch: %s %v", spec.Path, spec.Args)
+	}
+	if !slices.Equal(spec.Env, []string{"PATH=/usr/bin", "SSL_CERT_FILE=/trust", "GOOGLE_APPLICATION_CREDENTIALS=/oidc", "AGY_CLI_DISABLE_AUTO_UPDATE=true", "AGY_LLM_GATEWAY_URL=https://console.example.com/ext/ai/gemini", "AGY_LLM_GATEWAY_API_KEY=" + PlaceholderKey, "AGY_LLM_GATEWAY_MODELS=gemini-b,gemini-a"}) {
+		t.Fatal("unexpected Antigravity environment")
+	}
+	if base[2] != "GOOGLE_API_KEY=ambient" {
+		t.Fatal("launch changed shared environment")
+	}
+	if !slices.Equal(ModelIDs(agent, "vertex/gemini-a"), []string{"vertex/gemini-a", "gemini-a"}) {
+		t.Fatal("missing bare ACP model id")
+	}
+	if _, err := cfg.Spec(launch, nil, ""); err == nil {
+		t.Error("allowed missing proxy endpoint")
+	}
+	if _, err := cfg.Spec(launch, proxyEndpoints, "vertex/gemini-c"); err == nil {
+		t.Error("allowed unlisted model")
+	}
+	for _, models := range [][]string{nil, {"openai/gpt-5"}, {"vertex/gemini-a,gemini-c"}, {"vertex/gemini-a/path"}, {"vertex/gemini-a?b"}, {"vertex/gemini-"}} {
+		launch.ProxyModels.Models = models
+		if _, err := cfg.Spec(launch, proxyEndpoints, ""); err == nil {
+			t.Errorf("allowed invalid models %v", models)
+		}
+	}
+	launch.Billing = devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION
+	launch.ProxyModels.Models = []string{"vertex/gemini-a"}
+	if _, err := cfg.Spec(launch, proxyEndpoints, ""); err == nil {
+		t.Error("silently switched billing")
+	}
+}
+
+func TestAntigravityPersonalLaunch(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.AgentAuthDir = t.TempDir()
+	cfg.BaseEnv = func() []string {
+		return []string{"PATH=/usr/bin", "GOOGLE_API_KEY=ambient", "GEMINI_API_KEY=ambient", "AGY_LLM_GATEWAY_URL=ambient", "GOOGLE_GEMINI_BASE_URL=ambient", "DBUS_SESSION_BUS_ADDRESS=ambient"}
+	}
+	launch := &devboxv1.AgentLaunch{Agent: devboxv1.AgentType_AGENT_TYPE_AGY, ProxyModels: &devboxv1.ProxyModels{Models: []string{"gemini-3.1-pro"}}}
+	for _, mode := range []devboxv1.BillingMode{devboxv1.BillingMode_BILLING_MODE_API_KEY, devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION} {
+		launch.Billing, launch.CredentialKind, launch.CredentialId = mode, "", ""
+		if _, err := cfg.Spec(launch, proxyEndpoints, ""); err == nil {
+			t.Fatal("accepted a missing credential kind")
+		}
+		direct := mode == devboxv1.BillingMode_BILLING_MODE_API_KEY
+		if direct {
+			launch.CredentialKind, launch.CredentialId = "gemini_api_key", "fixture"
+		} else {
+			launch.CredentialKind = "agy_oauth"
+		}
+		launch.AllowCollaborators = true
+		if _, err := cfg.Spec(launch, proxyEndpoints, ""); err == nil {
+			t.Fatal("accepted shared billing")
+		}
+		launch.AllowCollaborators = false
+		if _, err := cfg.Spec(launch, proxyEndpoints, "gemini-unlisted"); err == nil {
+			t.Fatal("accepted unlisted model")
+		}
+		spec, err := cfg.Spec(launch, proxyEndpoints, "gemini-3.1-pro")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if spec.Billing != mode {
+			t.Fatal("changed billing mode")
+		}
+		for _, key := range []string{"GOOGLE_API_KEY", "AGY_LLM_GATEWAY_URL", "AGY_LLM_GATEWAY_API_KEY"} {
+			if _, ok := EnvValue(spec.Env, key); ok {
+				t.Fatalf("unexpected %s", key)
+			}
+		}
+		key, _ := EnvValue(spec.Env, "GEMINI_API_KEY")
+		endpoint, _ := EnvValue(spec.Env, "GOOGLE_GEMINI_BASE_URL")
+		if direct {
+			if key != PlaceholderKey || spec.AuthMethodID != "gemini-api-key" || endpoint != "https://generativelanguage.googleapis.com" {
+				t.Fatal("incorrect direct key configuration")
+			}
+		} else {
+			home, _ := EnvValue(spec.Env, "HOME")
+			git, _ := EnvValue(spec.Env, "GIT_CONFIG_GLOBAL")
+			if home != filepath.Join(cfg.AgentAuthDir, "agy") || git != filepath.Join(cfg.Home, ".gitconfig") || key != "" || endpoint != "" || spec.AuthMethodID != "" {
+				t.Fatal("incorrect private Google environment")
+			}
+		}
+	}
+}
