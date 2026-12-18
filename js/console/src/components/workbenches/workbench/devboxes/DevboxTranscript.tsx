@@ -1212,10 +1212,16 @@ function languageFor(uri: Nullable<string>, mimeType: Nullable<string>) {
   return mimeType?.split('/').pop() ?? 'text'
 }
 
+// long transcripts made every keystroke in the composer lay out and paint every
+// row; offscreen rows skip both, keeping the height they last rendered at
 const TranscriptSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   gap: theme.spacing.small,
+  '& > *': {
+    contentVisibility: 'auto',
+    containIntrinsicHeight: 'auto 300px',
+  },
 }))
 
 // a prompt's screenshot or an agent's image, opened full size on click
