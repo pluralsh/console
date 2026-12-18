@@ -1,10 +1,13 @@
 package terraform
 
 import (
-	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"path"
+	"strings"
 
 	tfjson "github.com/hashicorp/terraform-json"
 	console "github.com/pluralsh/console/go/client"
@@ -13,7 +16,6 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/pluralsh/console/go/deployment-operator/internal/helpers"
-	"github.com/pluralsh/console/go/deployment-operator/pkg/harness/exec"
 	securityv1 "github.com/pluralsh/console/go/deployment-operator/pkg/harness/security/v1"
 	tfapi "github.com/pluralsh/console/go/deployment-operator/pkg/harness/tool/terraform/api"
 	v1 "github.com/pluralsh/console/go/deployment-operator/pkg/harness/tool/v1"
@@ -121,21 +123,27 @@ func (in *Terraform) ConfigureStateBackend(actor, deployToken string, urls *cons
 
 // Inspect the saved plan and state with the same engine that wrote them.
 func (in *Terraform) show(args ...string) ([]byte, error) {
-	cmd := "terraform"
+	engine := "terraform"
 	if in.tofu {
-		cmd = "tofu"
+		engine = "tofu"
 	}
-	show := exec.NewExecutable(
-		cmd,
-		exec.WithArgs(append([]string{"show"}, args...)),
-		exec.WithDir(in.dir),
-		exec.WithEnv(in.env),
-	)
-	output, err := show.RunWithOutput(context.Background())
-	if err != nil {
-		return nil, fmt.Errorf("failed executing %s: %w", show.Command(), err)
+	show := exec.Command(engine, append([]string{"show"}, args...)...)
+	show.Dir = in.dir
+	show.Env = append(os.Environ(), in.env...)
+	command := strings.Join(show.Args, " ")
+	klog.V(log.LogLevelExtended).InfoS("executing", "command", command)
+
+	// Plan and state JSON can contain secrets. Only stderr belongs in errors.
+	output, err := show.Output()
+	if err == nil {
+		return output, nil
 	}
-	return output, nil
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		if diagnostic := strings.TrimSpace(string(exitErr.Stderr)); diagnostic != "" {
+			err = fmt.Errorf("%s: %w", diagnostic, err)
+		}
+	}
+	return nil, fmt.Errorf("failed executing %s: %w", command, err)
 }
 
 func (in *Terraform) state() (*tfjson.State, error) {

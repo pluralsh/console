@@ -3,11 +3,13 @@ package terraform
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
 	tfjson "github.com/hashicorp/terraform-json"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	stackrunv1 "github.com/pluralsh/console/go/deployment-operator/pkg/harness/stackrun/v1"
 	v1 "github.com/pluralsh/console/go/deployment-operator/pkg/harness/tool/v1"
@@ -43,6 +45,36 @@ echo "$` + mockTerraformOutputEnv + `"
 
 	path := os.Getenv("PATH")
 	t.Setenv("PATH", tmpDir+string(os.PathListSeparator)+path)
+}
+
+func TestShowSeparatesDiagnostics(t *testing.T) {
+	for _, engine := range []string{"terraform", "tofu"} {
+		t.Run(engine, func(t *testing.T) {
+			bin := t.TempDir()
+			script := `#!/bin/sh
+echo '{"value":"private-state"}'
+echo "plan diagnostic" >&2
+exit "$SHOW_EXIT_CODE"
+`
+			require.NoError(t, os.WriteFile(filepath.Join(bin, engine), []byte(script), 0755))
+			t.Setenv("PATH", bin)
+			tf := &Terraform{dir: t.TempDir(), tofu: engine == "tofu", env: []string{"SHOW_EXIT_CODE=1"}}
+
+			output, err := tf.show("-json", "terraform.tfplan")
+			var exitErr *exec.ExitError
+			require.ErrorAs(t, err, &exitErr)
+			assert.Equal(t, 1, exitErr.ExitCode())
+			assert.ErrorContains(t, err, engine+" show -json terraform.tfplan")
+			assert.ErrorContains(t, err, "plan diagnostic")
+			assert.NotContains(t, err.Error(), "private-state")
+			assert.Nil(t, output)
+
+			tf.env = []string{"SHOW_EXIT_CODE=0"}
+			output, err = tf.show("-json", "terraform.tfplan")
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"value":"private-state"}`, string(output))
+		})
+	}
 }
 
 func TestHasChanges(t *testing.T) {
