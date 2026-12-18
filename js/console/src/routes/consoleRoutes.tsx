@@ -8,6 +8,7 @@ import { Navigate, Route, RouteObject, Routes } from 'react-router-dom'
 
 import { GitHubSetup } from 'components/cloud-setup/GitHubSetup.tsx'
 import { aiRoutes } from './aiRoutes.tsx'
+import { alertRoutes } from './alertRoutes'
 import { cdRoutes } from './cdRoutes'
 import { costManagementRoutes } from './costManagementRoutes.tsx'
 import { edgeRoutes } from './edgeRoutes.tsx'
@@ -79,6 +80,7 @@ export const consoleComponentRoutes = [
   ...flowRoutes,
   ...selfServiceRoutes,
   ...workbenchesRoutes,
+  ...alertRoutes,
 ].map((route, idx) => ({ ...route, key: route.props.path ?? idx }))
 
 export const consoleRoutes: RouteObject[] = [

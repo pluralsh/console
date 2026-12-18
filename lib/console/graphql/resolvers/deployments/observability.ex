@@ -3,6 +3,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.Observability do
   require Logger
   import Console.GraphQl.Resolvers.Observability, only: [prom_args: 1]
   alias Console.Schema.{
+    User,
     Alert,
     DeploymentSettings,
     ObservabilityProvider,
@@ -48,6 +49,13 @@ defmodule Console.GraphQl.Resolvers.Deployments.Observability do
     |> alert_order(args)
     |> paginate_with_total(args)
   end
+
+  def get_alert(%{id: id}, %{context: %{current_user: user}}),
+    do: Observability.get_alert(id, user)
+
+  def alert_readable_parents(%Alert{} = alert, _, %{context: %{current_user: %User{} = user}}),
+    do: {:ok, Observability.readable_parents(alert, user)}
+  def alert_readable_parents(_, _, _), do: {:ok, []}
 
   def alert_value(%Alert{type: :grafana} = alert, _, _), do: {:ok, Grafana.value(alert)}
   def alert_value(_, _, _), do: {:ok, nil}

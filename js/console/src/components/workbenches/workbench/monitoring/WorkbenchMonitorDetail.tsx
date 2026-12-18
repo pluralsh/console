@@ -12,10 +12,8 @@ import {
   PrClosedIcon,
   PrIcon,
   Tooltip,
-  useResizeObserver,
 } from '@pluralsh/design-system'
 import { WorkbenchEmptyState } from 'components/workbenches/common/WorkbenchEmptyState'
-import { Line } from '@nivo/line'
 import { RunStatusIcon } from 'components/ai/agent-runs/AgentRunInfoDisplays'
 import {
   WORKBENCH_JOB_FALLBACK_POLL_INTERVAL,
@@ -24,10 +22,7 @@ import {
 import { useWorkbenchJobDeltaListener } from '../useWorkbenchJobsDelta'
 import { GqlError } from 'components/utils/Alert'
 import { alertSeverityToChipSeverity } from 'components/utils/alerts/AlertsTable'
-import { SliceTooltip } from 'components/utils/ChartTooltip'
-import { dateFormat, useGraphTheme } from 'components/utils/Graph'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
-import { niceTimeTicks } from 'components/utils/timeTicks'
 import { Body1P, Body2P, CaptionP } from 'components/utils/typography/Text'
 import { evalGradeToColor } from 'components/workbenches/common/evalGrade'
 import { IssueStatusChip } from 'components/workbenches/common/IssueStatusChip'
@@ -50,7 +45,7 @@ import {
   WorkbenchMonitorDetailsFragment,
 } from 'generated/graphql'
 import { isEmpty, isNil, times, upperFirst } from 'lodash'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -59,7 +54,6 @@ import {
   getWorkbenchMonitoringMonitorSettingsAbsPath,
 } from 'routes/workbenchesRoutesConsts'
 import styled, { keyframes, useTheme } from 'styled-components'
-import { COLORS } from 'utils/color'
 import {
   formatMinutesAsDuration,
   fromNow,
@@ -73,7 +67,11 @@ import { DashboardToolIcon, toolDisplayName } from './dashboardToolIcon'
 import { monitorDefinitionYaml } from './definitionYaml'
 import { ExitFullscreenButton } from './ExitFullscreenButton'
 import { QueryDefinitionModal } from './QueryDefinitionModal'
-import { thresholdYScale } from './thresholdScale'
+import {
+  CHART_HEIGHT_PX,
+  metricsToThresholdPoints,
+  ThresholdLineChart,
+} from './ThresholdLineChart'
 import {
   DefinitionPanelShell,
   useDefinitionPanelContainer,
@@ -81,52 +79,7 @@ import {
 } from './WorkbenchMonitoringDefinitionPanel'
 import { WorkbenchMonitoringSharePopover } from './WorkbenchMonitoringSharePopover'
 
-const CHART_HEIGHT_PX = 280
-const THRESHOLD_CHART_MARGIN = { top: 20, right: 20, bottom: 32, left: 48 }
-
-function thresholdTimeAxis(points: { x: Date }[], width: number) {
-  if (isEmpty(points)) return { axisBottom: { tickRotation: 0 } }
-  const { ticks, format } = niceTimeTicks(
-    points[0].x,
-    points[points.length - 1].x,
-    width - THRESHOLD_CHART_MARGIN.left - THRESHOLD_CHART_MARGIN.right,
-    {
-      overhangPx: {
-        left: THRESHOLD_CHART_MARGIN.left,
-        right: THRESHOLD_CHART_MARGIN.right,
-      },
-    }
-  )
-  return {
-    gridXValues: ticks,
-    axisBottom: { format, tickValues: ticks, tickRotation: 0, tickPadding: 8 },
-  }
-}
 const RECENT_JOBS_COUNT = 6
-
-function useThresholdLayer(value: number) {
-  const { colors } = useTheme()
-  return useCallback(
-    ({
-      yScale,
-      innerWidth,
-    }: {
-      yScale: (v: number) => number
-      innerWidth: number
-    }) => (
-      <text
-        x={innerWidth}
-        y={yScale(value)}
-        dy="-0.5em"
-        textAnchor="end"
-        css={{ fill: colors['border-danger'], fontSize: '0.75rem' }}
-      >
-        Threshold {value}
-      </text>
-    ),
-    [colors, value]
-  )
-}
 
 function recentJobTime(date: string) {
   const elapsedMs = Date.now() - new Date(date).getTime()
@@ -490,8 +443,6 @@ function MetricsThresholdPreview({
   threshold: { aggregate: MonitorAggregate; value: number }
   emptyDescription?: string
 }) {
-  const graphTheme = useGraphTheme()
-  const { colors } = useTheme()
   const {
     data: currentData,
     previousData,
@@ -503,35 +454,10 @@ function MetricsThresholdPreview({
   })
   const data = currentData ?? previousData
 
-  const graphData = useMemo(() => {
-    const metrics = data?.monitor?.preview?.metrics?.filter(isNonNullable) ?? []
-    return [
-      {
-        id: 'Metric',
-        data: metrics
-          .map((m) => {
-            // :long arrives as a string over the wire
-            const ts = m.timestamp != null ? Number(m.timestamp) : NaN
-            const value = m.value != null ? parseFloat(m.value) : NaN
-            if (Number.isNaN(ts) || Number.isNaN(value)) return null
-            return { x: new Date(ts * 1000), y: value }
-          })
-          .filter((point): point is { x: Date; y: number } => point != null),
-      },
-    ]
-  }, [data])
-
-  const thresholdLayer = useThresholdLayer(threshold.value)
-
-  const chartRef = useRef<HTMLDivElement>(null)
-  const [size, setSize] = useState({ width: 0, height: 0 })
-  useResizeObserver(chartRef, (rect) => {
-    const width = Math.floor(rect.width)
-    const height = Math.floor(rect.height)
-    setSize((prev) =>
-      prev.width === width && prev.height === height ? prev : { width, height }
-    )
-  })
+  const points = useMemo(
+    () => metricsToThresholdPoints(data?.monitor?.preview?.metrics),
+    [data]
+  )
 
   if (!data && loading)
     return (
@@ -541,7 +467,7 @@ function MetricsThresholdPreview({
       />
     )
   if (error && !data) return <GqlError error={error} />
-  if (isEmpty(graphData[0].data))
+  if (isEmpty(points))
     return (
       <WorkbenchEmptyState
         variant="plain"
@@ -554,51 +480,11 @@ function MetricsThresholdPreview({
     )
 
   return (
-    <GraphWrapperSC ref={chartRef}>
-      {size.width > 0 && size.height > 0 && (
-        <Line
-          width={size.width}
-          height={size.height}
-          theme={graphTheme}
-          data={graphData}
-          tooltip={SliceTooltip}
-          colors={COLORS}
-          layers={[
-            'grid',
-            'axes',
-            'areas',
-            'crosshair',
-            'lines',
-            'markers',
-            thresholdLayer,
-            'points',
-            'slices',
-            'mesh',
-          ]}
-          margin={THRESHOLD_CHART_MARGIN}
-          xScale={{ type: 'time', format: 'native' }}
-          yScale={thresholdYScale(
-            graphData[0].data.map((point) => point.y),
-            threshold.value
-          )}
-          xFormat={dateFormat}
-          lineWidth={1}
-          enablePoints={false}
-          useMesh
-          {...thresholdTimeAxis(graphData[0].data, size.width)}
-          markers={[
-            {
-              axis: 'y',
-              value: threshold.value,
-              lineStyle: {
-                stroke: colors['border-danger'],
-                strokeDasharray: '6 4',
-              },
-            },
-          ]}
-        />
-      )}
-    </GraphWrapperSC>
+    <ThresholdLineChart
+      id="Metric"
+      points={points}
+      threshold={threshold.value}
+    />
   )
 }
 
@@ -619,8 +505,6 @@ function LogThresholdPreview({
   facets: { key: string; value: string }[]
   threshold: { aggregate: MonitorAggregate; value: number }
 }) {
-  const graphTheme = useGraphTheme()
-  const { colors } = useTheme()
   const {
     data: currentData,
     previousData,
@@ -659,18 +543,6 @@ function LogThresholdPreview({
     [buckets]
   )
 
-  const thresholdLayer = useThresholdLayer(threshold.value)
-
-  const chartRef = useRef<HTMLDivElement>(null)
-  const [size, setSize] = useState({ width: 0, height: 0 })
-  useResizeObserver(chartRef, (rect) => {
-    const width = Math.floor(rect.width)
-    const height = Math.floor(rect.height)
-    setSize((prev) =>
-      prev.width === width && prev.height === height ? prev : { width, height }
-    )
-  })
-
   if (!data && loading)
     return (
       <RectangleSkeleton
@@ -690,52 +562,12 @@ function LogThresholdPreview({
     )
 
   return (
-    <GraphWrapperSC ref={chartRef}>
-      {size.width > 0 && size.height > 0 && (
-        <Line
-          width={size.width}
-          height={size.height}
-          theme={graphTheme}
-          data={graphData}
-          tooltip={SliceTooltip}
-          colors={COLORS}
-          layers={[
-            'grid',
-            'axes',
-            'areas',
-            'crosshair',
-            'lines',
-            'markers',
-            thresholdLayer,
-            'points',
-            'slices',
-            'mesh',
-          ]}
-          margin={THRESHOLD_CHART_MARGIN}
-          xScale={{ type: 'time', format: 'native' }}
-          yScale={thresholdYScale(
-            graphData[0].data.map((point) => point.y),
-            threshold.value,
-            0
-          )}
-          xFormat={dateFormat}
-          lineWidth={1}
-          enablePoints={false}
-          useMesh
-          {...thresholdTimeAxis(graphData[0].data, size.width)}
-          markers={[
-            {
-              axis: 'y',
-              value: threshold.value,
-              lineStyle: {
-                stroke: colors['border-danger'],
-                strokeDasharray: '6 4',
-              },
-            },
-          ]}
-        />
-      )}
-    </GraphWrapperSC>
+    <ThresholdLineChart
+      id="Log count"
+      points={graphData[0].data}
+      threshold={threshold.value}
+      yMin={0}
+    />
   )
 }
 
@@ -1284,11 +1116,6 @@ const ChartWrapSC = styled.div(({ theme }) => ({
   padding: theme.spacing.medium,
   width: '100%',
 }))
-
-const GraphWrapperSC = styled.div({
-  height: '100%',
-  width: '100%',
-})
 
 const RecentSectionSC = styled.div(({ theme }) => ({
   containerName: 'recent-jobs',

@@ -586,6 +586,11 @@ type RootQueryType {
     id: ID!
   ): Monitor
 
+  alert(
+    "Fetch a single alert by ID, readable by anyone who can read one of its parents (service, cluster, project, flow or workbench)"
+    id: ID!
+  ): Alert
+
   workbenchDashboard(
     "Fetch a single dashboard by ID"
     id: ID!
@@ -11659,9 +11664,30 @@ type Alert {
   "Time series metrics and threshold used when this alert was evaluated"
   timeseries: AlertTimeseries
 
+  "The parents of this alert the current user can read, for linking to a page they can open. Runs a permission check per parent, so avoid it in lists"
+  readableParents: [AlertParent]
+
   insertedAt: DateTime
 
   updatedAt: DateTime
+}
+
+"A kind of resource an alert can be attached to"
+enum AlertParent {
+  "the alert's service deployment"
+  SERVICE
+
+  "the alert's cluster"
+  CLUSTER
+
+  "the alert's project"
+  PROJECT
+
+  "the alert's flow"
+  FLOW
+
+  "the alert's workbench"
+  WORKBENCH
 }
 
 "A human‑authored explanation of how an alert was resolved"

@@ -141,6 +141,50 @@ defmodule Console.Deployments.ObservabilityTest do
 
       {:error, _} = Observability.set_resolution(%{resolution: "updated"}, alert.id, insert(:user))
     end
+
+    test "it can set a resolution for a workbench alert" do
+      user      = insert(:user)
+      workbench = insert(:workbench, write_bindings: [%{user_id: user.id}])
+      alert     = insert(:alert, workbench: workbench)
+
+      {:ok, res} = Observability.set_resolution(%{resolution: "resolved"}, alert.id, user)
+
+      assert res.alert_id == alert.id
+    end
+  end
+
+  describe "#accessible/3" do
+    test "reads are allowed through any parent" do
+      user  = insert(:user)
+      flow  = insert(:flow, read_bindings: [%{user_id: user.id}])
+      alert = insert(:alert, service: insert(:service), flow: flow)
+
+      {:ok, found} = Observability.accessible(alert, user, :read)
+
+      assert found.id == alert.id
+    end
+
+    test "writes are checked against the most specific parent" do
+      user  = insert(:user)
+      flow  = insert(:flow, write_bindings: [%{user_id: user.id}])
+      alert = insert(:alert, service: insert(:service), flow: flow)
+
+      {:error, _} = Observability.accessible(alert, user, :write)
+    end
+
+    test "readable_parents/2 lists the parents a user can read" do
+      user    = insert(:user)
+      flow    = insert(:flow, read_bindings: [%{user_id: user.id}])
+      bench   = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      alert   = insert(:alert, service: insert(:service), flow: flow, workbench: bench)
+
+      assert Observability.readable_parents(alert, user) == [:flow, :workbench]
+      assert Observability.readable_parents(alert, insert(:user)) == []
+    end
+
+    test "alerts without parents are inaccessible" do
+      {:error, :forbidden} = Observability.accessible(insert(:alert), admin_user(), :read)
+    end
   end
 
   describe "#delete_webhook/2" do
