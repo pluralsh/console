@@ -85,6 +85,12 @@ export function AiSubscriptionsView({ api }: { api: AgentCredentialsApi }) {
       direction="column"
       gap="large"
     >
+      <LinkedCredentials api={api} />
+      <CaptionP $color="text-light">
+        Link your Claude plan, ChatGPT plan or Gemini API key here. For
+        Antigravity CLI, you can also choose Personal Google account when
+        starting a devbox, then sign in with Google from the devbox chat.
+      </CaptionP>
       <Flex direction="column">
         <TabList
           stateRef={tabStateRef}
@@ -107,12 +113,6 @@ export function AiSubscriptionsView({ api }: { api: AgentCredentialsApi }) {
           {tab === 'gemini' && <LinkGeminiKey api={api} />}
         </TabPanel>
       </Flex>
-      <CaptionP $color="text-light">
-        Link your Claude plan, ChatGPT plan or Gemini API key here. For
-        Antigravity CLI, you can also choose Personal Google account when
-        starting a devbox, then sign in with Google from the devbox chat.
-      </CaptionP>
-      <LinkedCredentials api={api} />
     </Flex>
   )
 }
