@@ -69,6 +69,20 @@ spec:
               value: {{ .Values.config.mantleSigV4 | quote }}
             - name: PLRL_BEDROCK_MANTLE_MODEL_PREFIXES
               value: {{ join "," .Values.config.bedrockMantleModelPrefixes | quote }}
+            - name: PLRL_AZURE_OPENAI_ENDPOINT
+              value: {{ .Values.config.azureOpenAIEndpoint | quote }}
+            - name: PLRL_AZURE_OPENAI_MODEL_PREFIXES
+              value: {{ join "," .Values.config.azureOpenAIModelPrefixes | quote }}
+            - name: PLRL_AZURE_OPENAI_EMBEDDING_PREFIXES
+              value: {{ join "," .Values.config.azureOpenAIEmbeddingPrefixes | quote }}
+            - name: PLRL_VERTEX_PROJECT
+              value: {{ .Values.config.vertexProject | quote }}
+            - name: PLRL_VERTEX_LOCATION
+              value: {{ .Values.config.vertexLocation | quote }}
+            - name: PLRL_VERTEX_MODEL_PREFIXES
+              value: {{ join "," .Values.config.vertexModelPrefixes | quote }}
+            - name: PLRL_MAX_REQUEST_BODY_BYTES
+              value: {{ .Values.config.maxRequestBodyBytes | quote }}
             {{- with .Values.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
