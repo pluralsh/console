@@ -701,7 +701,7 @@ const DetailsSC = styled.div(({ theme }) => ({
 const DetailGroupSC = styled.span(({ theme }) => ({
   display: 'inline-flex',
   alignItems: 'center',
-  gap: theme.spacing.xsmall,
+  gap: theme.spacing.small,
   verticalAlign: 'middle',
 }))
 
