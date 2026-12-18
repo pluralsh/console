@@ -15,7 +15,6 @@ import {
   ColAlertTitle,
   getColAlertViewJob,
 } from '../../utils/alerts/AlertsTable'
-import { AlertQueryParamFlyover } from 'components/utils/alerts/AlertQueryParamFlyover'
 import { useFetchPaginatedData } from 'components/utils/table/useFetchPaginatedData'
 import { WorkbenchMonitoringContent } from 'components/workbenches/common/WorkbenchMonitoringContent'
 import { useWorkbenchAlertCountsQuery } from 'generated/graphql'
@@ -228,7 +227,6 @@ export function WorkbenchAlerts() {
           )}
         </WorkbenchMonitoringContent>
       )}
-      <AlertQueryParamFlyover />
     </WorkbenchPageLayout>
   )
 }

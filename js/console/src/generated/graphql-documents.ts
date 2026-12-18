@@ -1278,15 +1278,27 @@ export const WorkbenchAlertFragmentDoc = /*#__PURE__*/ gql`
 }
     ${AlertFragmentDoc}
 ${PullRequestBasicFragmentDoc}` as unknown as DocumentNode<Types.WorkbenchAlertFragment, unknown>;
-export const AlertWithParentsFragmentDoc = /*#__PURE__*/ gql`
-    fragment AlertWithParents on Alert {
+export const AlertDetailsFragmentDoc = /*#__PURE__*/ gql`
+    fragment AlertDetails on Alert {
   ...WorkbenchAlert
+  workbench {
+    id
+    name
+  }
   flow {
     id
+    name
+  }
+  timeseries {
+    threshold
+    metrics {
+      timestamp
+      value
+    }
   }
   readableParents
 }
-    ${WorkbenchAlertFragmentDoc}` as unknown as DocumentNode<Types.AlertWithParentsFragment, unknown>;
+    ${WorkbenchAlertFragmentDoc}` as unknown as DocumentNode<Types.AlertDetailsFragment, unknown>;
 export const AuditFragmentDoc = /*#__PURE__*/ gql`
     fragment Audit on Audit {
   id
@@ -8259,10 +8271,10 @@ export const ServiceAlertsDocument = /*#__PURE__*/ gql`
 export const AlertDocument = /*#__PURE__*/ gql`
     query Alert($id: ID!) {
   alert(id: $id) {
-    ...AlertWithParents
+    ...AlertDetails
   }
 }
-    ${AlertWithParentsFragmentDoc}` as unknown as DocumentNode<Types.AlertQuery, Types.AlertQueryVariables>;
+    ${AlertDetailsFragmentDoc}` as unknown as DocumentNode<Types.AlertQuery, Types.AlertQueryVariables>;
 export const UpsertAlertResolutionDocument = /*#__PURE__*/ gql`
     mutation UpsertAlertResolution($id: ID!, $attributes: AlertResolutionAttributes!) {
   createAlertResolution(id: $id, attributes: $attributes) {

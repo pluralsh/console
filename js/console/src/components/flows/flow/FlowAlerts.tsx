@@ -1,6 +1,5 @@
 import { POLL_INTERVAL } from 'components/cluster/constants'
 import { Flex } from '@pluralsh/design-system'
-import { AlertQueryParamFlyover } from 'components/utils/alerts/AlertQueryParamFlyover'
 import { AlertInsight } from 'components/utils/alerts/AlertInsight'
 import {
   AlertsTable,
@@ -54,21 +53,18 @@ export function FlowAlerts() {
   )
 
   return (
-    <>
-      <AlertsTable
-        alerts={alerts}
-        loading={!data && loading}
-        error={error}
-        hasNextPage={pageInfo?.hasNextPage}
-        fetchNextPage={fetchNextPage}
-        setVirtualSlice={setVirtualSlice}
-        hideHeader
-        columns={columns}
-        fillLevel={0}
-        rowBg="stripes"
-      />
-      <AlertQueryParamFlyover />
-    </>
+    <AlertsTable
+      alerts={alerts}
+      loading={!data && loading}
+      error={error}
+      hasNextPage={pageInfo?.hasNextPage}
+      fetchNextPage={fetchNextPage}
+      setVirtualSlice={setVirtualSlice}
+      hideHeader
+      columns={columns}
+      fillLevel={0}
+      rowBg="stripes"
+    />
   )
 }
 

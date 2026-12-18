@@ -74,18 +74,30 @@ query ServiceAlerts(
   }
 }
 
-# a single alert, with enough of its parents to find the page it lives on
-fragment AlertWithParents on Alert {
+# everything the standalone alert page shows, plus the parents it can link to
+fragment AlertDetails on Alert {
   ...WorkbenchAlert
+  workbench {
+    id
+    name
+  }
   flow {
     id
+    name
+  }
+  timeseries {
+    threshold
+    metrics {
+      timestamp
+      value
+    }
   }
   readableParents
 }
 
 query Alert($id: ID!) {
   alert(id: $id) {
-    ...AlertWithParents
+    ...AlertDetails
   }
 }
 

@@ -1,22 +1,25 @@
 import { AlertParent } from 'generated/graphql'
 import { describe, expect, it } from 'vitest'
-import { getAlertParentPath } from './alertRoutesConsts'
+import { getAlertParentLink } from './alertRoutesConsts'
 
 const ALL_PARENTS = Object.values(AlertParent)
 
-describe('getAlertParentPath', () => {
+describe('getAlertParentLink', () => {
   const parents = {
-    id: 'a',
-    workbench: { id: 'wb' },
-    serviceDeployment: { id: 'svc', cluster: { id: 'clu' } },
-    flow: { id: 'fl' },
-    cluster: { id: 'clu' },
+    workbench: { id: 'wb', name: 'bench' },
+    serviceDeployment: { id: 'svc', name: 'api', cluster: { id: 'clu' } },
+    flow: { id: 'fl', name: 'flow' },
+    cluster: { id: 'clu', name: 'prod' },
   }
 
   it('prefers the workbench', () => {
     expect(
-      getAlertParentPath({ ...parents, readableParents: ALL_PARENTS })
-    ).toBe('/workbenches/wb/alerts?alert=a')
+      getAlertParentLink({ ...parents, readableParents: ALL_PARENTS })
+    ).toEqual({
+      kind: AlertParent.Workbench,
+      name: 'bench',
+      path: '/workbenches/wb/alerts',
+    })
   })
 
   it('falls back to the service, then flow, then cluster', () => {
@@ -25,42 +28,44 @@ describe('getAlertParentPath', () => {
     const { flow: _f, ...noFlow } = noService
 
     expect(
-      getAlertParentPath({ ...noWorkbench, readableParents: ALL_PARENTS })
-    ).toBe('/cd/clusters/clu/services/svc/observability/alerts?alert=a')
+      getAlertParentLink({ ...noWorkbench, readableParents: ALL_PARENTS })?.path
+    ).toBe('/cd/clusters/clu/services/svc/observability/alerts')
     expect(
-      getAlertParentPath({ ...noService, readableParents: ALL_PARENTS })
-    ).toBe('/flows/fl/alerts?alert=a')
+      getAlertParentLink({ ...noService, readableParents: ALL_PARENTS })?.path
+    ).toBe('/flows/fl/alerts')
     expect(
-      getAlertParentPath({ ...noFlow, readableParents: ALL_PARENTS })
-    ).toBe('/cd/clusters/clu/alerts?alert=a')
+      getAlertParentLink({ ...noFlow, readableParents: ALL_PARENTS })
+    ).toEqual({
+      kind: AlertParent.Cluster,
+      name: 'prod',
+      path: '/cd/clusters/clu/alerts',
+    })
   })
 
   it('skips parents the user cannot read', () => {
     expect(
-      getAlertParentPath({
+      getAlertParentLink({
         ...parents,
         readableParents: [AlertParent.Service, AlertParent.Cluster],
-      })
-    ).toBe('/cd/clusters/clu/services/svc/observability/alerts?alert=a')
+      })?.kind
+    ).toBe(AlertParent.Service)
     expect(
-      getAlertParentPath({ ...parents, readableParents: [AlertParent.Cluster] })
-    ).toBe('/cd/clusters/clu/alerts?alert=a')
+      getAlertParentLink({ ...parents, readableParents: [AlertParent.Cluster] })
+        ?.kind
+    ).toBe(AlertParent.Cluster)
   })
 
   it('returns null without a readable parent that has an alerts view', () => {
+    expect(getAlertParentLink({ readableParents: ALL_PARENTS })).toBeNull()
     expect(
-      getAlertParentPath({ id: 'a', readableParents: ALL_PARENTS })
-    ).toBeNull()
-    expect(
-      getAlertParentPath({
-        id: 'a',
+      getAlertParentLink({
         serviceDeployment: { id: 'svc' },
         readableParents: ALL_PARENTS,
       })
     ).toBeNull()
     expect(
-      getAlertParentPath({ ...parents, readableParents: [AlertParent.Project] })
+      getAlertParentLink({ ...parents, readableParents: [AlertParent.Project] })
     ).toBeNull()
-    expect(getAlertParentPath(parents)).toBeNull()
+    expect(getAlertParentLink(parents)).toBeNull()
   })
 })

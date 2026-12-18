@@ -1,5 +1,4 @@
 import { POLL_INTERVAL } from 'components/cluster/constants'
-import { AlertQueryParamFlyover } from 'components/utils/alerts/AlertQueryParamFlyover'
 import { AlertsTable } from 'components/utils/alerts/AlertsTable'
 import { useFetchPaginatedData } from 'components/utils/table/useFetchPaginatedData'
 import { ClusterAlertsDocument } from 'generated/graphql-documents'
@@ -24,16 +23,13 @@ export function ClusterAlerts() {
   )
 
   return (
-    <>
-      <AlertsTable
-        alerts={alerts}
-        loading={!data && loading}
-        error={error}
-        hasNextPage={pageInfo?.hasNextPage}
-        fetchNextPage={fetchNextPage}
-        setVirtualSlice={setVirtualSlice}
-      />
-      <AlertQueryParamFlyover />
-    </>
+    <AlertsTable
+      alerts={alerts}
+      loading={!data && loading}
+      error={error}
+      hasNextPage={pageInfo?.hasNextPage}
+      fetchNextPage={fetchNextPage}
+      setVirtualSlice={setVirtualSlice}
+    />
   )
 }
