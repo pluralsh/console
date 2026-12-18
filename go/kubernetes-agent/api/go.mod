@@ -15,7 +15,7 @@ require (
 	github.com/samber/lo v1.53.0
 	github.com/spf13/pflag v1.0.10
 	github.com/stretchr/testify v1.11.1
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	gopkg.in/igm/sockjs-go.v2 v2.1.0
 	k8s.io/api v0.36.2
 	k8s.io/apiextensions-apiserver v0.36.2
