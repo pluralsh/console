@@ -942,6 +942,25 @@ defmodule Console.Deployments.GitTest do
       assert refetch(pr).merge_attempt_at
     end
 
+    test "it waits for the next cron tick if the scm refuses the merge" do
+      insert(:scm_connection, default: true)
+      past = Timex.now() |> Timex.shift(hours: -1)
+      pr = insert(:pull_request,
+        url: "https://github.com/pluralsh/console/pull/1",
+        status: :open,
+        approver: "someone@example.com",
+        merge_cron: "*/5 * * * *",
+        merge_attempt_at: past
+      )
+      expect(Tentacat.Pulls, :merge, fn _, "pluralsh", "console", "1", _ ->
+        {405, %{"message" => "Pull Request is not mergeable"}, :ok}
+      end)
+
+      {:error, _} = Git.auto_merge(pr)
+
+      assert Timex.after?(refetch(pr).merge_attempt_at, Timex.now())
+    end
+
     test "it errors if the pr is in a terminal state" do
       insert(:scm_connection, default: true)
       pr = insert(:pull_request, status: :merged)
