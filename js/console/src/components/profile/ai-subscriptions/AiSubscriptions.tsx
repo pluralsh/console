@@ -9,6 +9,9 @@ import {
   ListBoxItem,
   Select,
   Switch,
+  Tab,
+  TabList,
+  TabPanel,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
 import { ApolloError } from '@apollo/client'
@@ -37,7 +40,7 @@ import {
   AgentCredentialProvider,
   AgentCredentialStatus,
 } from 'generated/graphql'
-import { ReactNode, useState } from 'react'
+import { ReactNode, useRef, useState } from 'react'
 import { fromNow } from 'utils/datetime'
 import { PROFILE_BREADCRUMBS } from '../MyProfile'
 import {
@@ -72,21 +75,44 @@ export function AiSubscriptions() {
   return <AiSubscriptionsView api={api} />
 }
 
+type LinkTab = 'claude' | 'chatgpt' | 'gemini'
+
 export function AiSubscriptionsView({ api }: { api: AgentCredentialsApi }) {
+  const tabStateRef = useRef<any>(null)
+  const [tab, setTab] = useState<LinkTab>('claude')
   return (
     <Flex
       direction="column"
       gap="large"
     >
+      <Flex direction="column">
+        <TabList
+          stateRef={tabStateRef}
+          stateProps={{
+            orientation: 'horizontal',
+            selectedKey: tab,
+            onSelectionChange: (k) => setTab(k as LinkTab),
+          }}
+        >
+          <Tab key="claude">Claude</Tab>
+          <Tab key="chatgpt">ChatGPT</Tab>
+          <Tab key="gemini">Gemini</Tab>
+        </TabList>
+        <TabPanel
+          stateRef={tabStateRef}
+          tabKey={tab}
+        >
+          {tab === 'claude' && <LinkClaude api={api} />}
+          {tab === 'chatgpt' && <LinkChatGpt api={api} />}
+          {tab === 'gemini' && <LinkGeminiKey api={api} />}
+        </TabPanel>
+      </Flex>
       <CaptionP $color="text-light">
         Link your Claude plan, ChatGPT plan or Gemini API key here. For
         Antigravity CLI, you can also choose Personal Google account when
         starting a devbox, then sign in with Google from the devbox chat.
       </CaptionP>
       <LinkedCredentials api={api} />
-      <LinkClaude api={api} />
-      <LinkChatGpt api={api} />
-      <LinkGeminiKey api={api} />
     </Flex>
   )
 }
@@ -104,67 +130,73 @@ function LinkedCredentials({ api }: { api: AgentCredentialsApi }) {
         gap="medium"
       >
         <Subtitle2H1>Linked</Subtitle2H1>
-        {api.credentials.map((c) => {
-          const warning = credentialWarning(c)
-          return (
-            <Flex
-              key={c.id}
-              justify="space-between"
-              align="center"
-              gap="medium"
-            >
-              <Flex direction="column">
-                <Body2BoldP>
-                  {c.label ||
-                    `${PROVIDER_PLAN[c.provider]}${c.plan ? ` (${c.plan})` : ''}`}
-                </Body2BoldP>
-                <CaptionP $color="text-xlight">
-                  {[
-                    `${PROVIDER_AGENT[c.provider]} · ${KIND_LABELS[c.kind]}`,
-                    c.email,
-                    c.expiresAt &&
-                      `expires ${dayjs(c.expiresAt).format('MMM D, YYYY')}`,
-                    c.lastUsedAt && `last used ${fromNow(c.lastUsedAt)}`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </CaptionP>
-                {warning && (
-                  <CaptionP
-                    $color={
-                      warning.severity === 'danger'
-                        ? 'text-danger'
-                        : 'text-warning'
-                    }
-                  >
-                    {warning.message}
-                  </CaptionP>
-                )}
-              </Flex>
-              <Flex
-                gap="medium"
-                align="center"
+        <div
+          css={{
+            display: 'grid',
+            gridTemplateColumns: '1fr auto auto auto',
+            alignItems: 'center',
+            columnGap: 16,
+            rowGap: 16,
+          }}
+        >
+          {api.credentials.map((c) => {
+            const warning = credentialWarning(c)
+            return (
+              <div
+                key={c.id}
+                css={{ display: 'contents' }}
               >
-                {c.provider !== AgentCredentialProvider.Agy && (
-                  <Switch
-                    checked={!!c.defaultBilling}
-                    disabled={busy === c.id}
-                    onChange={(enabled) => {
-                      setBusy(c.id)
-                      api
-                        .setDefaultBilling(c.provider, enabled)
-                        .catch((e) =>
-                          popToast({
-                            content: (e as Error).message,
-                            severity: 'danger',
-                          })
-                        )
-                        .then(() => setBusy(null))
-                    }}
-                  >
-                    Default for new instances
-                  </Switch>
-                )}
+                <Flex direction="column">
+                  <Body2BoldP>
+                    {c.label ||
+                      `${PROVIDER_PLAN[c.provider]}${c.plan ? ` (${c.plan})` : ''}`}
+                  </Body2BoldP>
+                  <CaptionP $color="text-xlight">
+                    {[
+                      `${PROVIDER_AGENT[c.provider]} · ${KIND_LABELS[c.kind]}`,
+                      c.email,
+                      c.expiresAt &&
+                        `expires ${dayjs(c.expiresAt).format('MMM D, YYYY')}`,
+                      c.lastUsedAt && `last used ${fromNow(c.lastUsedAt)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </CaptionP>
+                  {warning && (
+                    <CaptionP
+                      $color={
+                        warning.severity === 'danger'
+                          ? 'text-danger'
+                          : 'text-warning'
+                      }
+                    >
+                      {warning.message}
+                    </CaptionP>
+                  )}
+                </Flex>
+                <div css={{ whiteSpace: 'nowrap' }}>
+                  {c.provider !== AgentCredentialProvider.Agy && (
+                    <Switch
+                      size="small"
+                      checked={!!c.defaultBilling}
+                      disabled={busy === c.id}
+                      onChange={(enabled) => {
+                        setBusy(c.id)
+                        api
+                          .setDefaultBilling(c.provider, enabled)
+                          .catch((e) =>
+                            popToast({
+                              content: (e as Error).message,
+                              severity: 'danger',
+                            })
+                          )
+                          .then(() => setBusy(null))
+                      }}
+                    >
+                      Default for new instances
+                    </Switch>
+                  )}
+                </div>
                 <Chip
                   size="small"
                   severity={
@@ -178,16 +210,16 @@ function LinkedCredentials({ api }: { api: AgentCredentialsApi }) {
                   {c.status.toLowerCase()}
                 </Chip>
                 <Button
-                  small
+                  xsmall
                   destructive
                   onClick={() => setRemoving(c)}
                 >
                   Remove
                 </Button>
-              </Flex>
-            </Flex>
-          )
-        })}
+              </div>
+            )
+          })}
+        </div>
       </Flex>
       <Confirm
         open={!!removing}
