@@ -1,5 +1,5 @@
 import { styledThemeDark } from '@pluralsh/design-system'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import {
   DevboxElicitationAction,
   DevboxInteractionFragment,
@@ -12,6 +12,7 @@ import { ThemeProvider } from 'styled-components'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
+  answeredHeading,
   DevboxInteractionCard,
   elicitationContent,
   elicitationOutcome,
@@ -22,6 +23,7 @@ import {
   validateElicitation,
 } from './DevboxInteractionCard'
 import { McpToolIndexContext, mcpToolIndex } from './devboxIntegrations'
+import { TextWithCode } from './DevboxQuestionList'
 
 const interaction = (
   i: Partial<DevboxInteractionFragment>
@@ -49,6 +51,12 @@ const renderCard = (
   )
   return onRespond
 }
+
+// the options of a question, each with whether it's picked
+const options = (role: 'radio' | 'checkbox') =>
+  screen
+    .getAllByRole<HTMLInputElement>(role)
+    .map((c) => [c.labels?.[0]?.textContent?.trim(), c.checked])
 
 const schema = {
   properties: {
@@ -475,7 +483,7 @@ describe('multi-select questions', () => {
     required: ['question_0'],
   }
 
-  it('offers the choices as lettered toggles, recommended first', () => {
+  it('offers the choices as checkboxes, recommended first', () => {
     expect(
       multiChoices(multiSchema.properties.question_0)?.map((c) => c.value)
     ).toEqual(['API (Recommended)', 'UI', 'Docs'])
@@ -485,19 +493,19 @@ describe('multi-select questions', () => {
         requestedSchema: multiSchema,
       })
     )
-    expect(
-      screen
-        .getAllByRole('checkbox')
-        .map((c) => [c.textContent, c.getAttribute('aria-checked')])
-    ).toEqual([
-      ['aAPI (Recommended)', 'false'],
-      ['bUI', 'false'],
-      ['cDocs', 'false'],
+    expect(options('checkbox')).toEqual([
+      ['API Recommended', false],
+      ['UI', false],
+      ['Docs', false],
     ])
+    expect(screen.queryByRole('radio')).toBeNull()
+    // with no question text of its own, the title is the question
+    expect(screen.getByText('Areas')).toBeTruthy()
+    expect(screen.getByText('Select all that apply')).toBeTruthy()
     expect(screen.queryByRole('textbox')).toBeNull()
   })
 
-  it('picks a single choice from its lettered options, one at a time', () => {
+  it('offers a single choice as radios, picked one at a time', () => {
     const onRespond = renderCard(
       interaction({
         kind: DevboxInteractionKind.FormElicitation,
@@ -517,15 +525,17 @@ describe('multi-select questions', () => {
       })
     )
     expect(screen.queryByRole('combobox')).toBeNull()
-    expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual([
-      'aDev (Recommended)',
-      'bProd',
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(options('radio')).toEqual([
+      ['Dev Recommended', false],
+      ['Prod', false],
     ])
-    fireEvent.click(screen.getByRole('radio', { name: 'Dev (Recommended)' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Dev Recommended' }))
     fireEvent.click(screen.getByRole('radio', { name: 'Prod' }))
-    expect(
-      screen.getAllByRole('radio').map((r) => r.getAttribute('aria-checked'))
-    ).toEqual(['false', 'true'])
+    expect(options('radio')).toEqual([
+      ['Dev Recommended', false],
+      ['Prod', true],
+    ])
     fireEvent.click(screen.getByText('Submit'))
     expect(onRespond).toHaveBeenCalledWith({
       action: DevboxElicitationAction.Accept,
@@ -544,9 +554,11 @@ describe('multi-select questions', () => {
     expect(onRespond).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('checkbox', { name: 'Docs' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'UI' }))
-    expect(
-      screen.getByRole('checkbox', { name: 'UI' }).getAttribute('aria-checked')
-    ).toBe('true')
+    expect(options('checkbox')).toEqual([
+      ['API Recommended', false],
+      ['UI', true],
+      ['Docs', true],
+    ])
     fireEvent.click(screen.getByText('Submit'))
     expect(onRespond).toHaveBeenCalledWith({
       action: DevboxElicitationAction.Accept,
@@ -586,7 +598,7 @@ describe('the other option', () => {
     },
   }
 
-  it('offers the free text field as the last lettered option, not a field of its own', () => {
+  it('offers the free text field as the last option, not a field of its own', () => {
     const onRespond = renderCard(
       interaction({
         kind: DevboxInteractionKind.FormElicitation,
@@ -594,21 +606,29 @@ describe('the other option', () => {
         requestedSchema: otherSchema,
       })
     )
-    expect(screen.getByText('Task type')).toBeTruthy()
+    // the question stands alone, without its short header
+    expect(screen.queryByText('Task type')).toBeNull()
     expect(screen.getByText('Which kind of task?')).toBeTruthy()
-    expect(screen.queryByText(/Type your own answer/)).toBeNull()
-    const other = screen.getByRole('textbox', { name: 'Other' })
-    expect(other.getAttribute('placeholder')).toBe('Other…')
     expect(
-      other.closest('[data-choice="other"]')?.textContent?.startsWith('c')
-    ).toBe(true)
+      screen.getByRole('radiogroup', { name: 'Which kind of task?' })
+    ).toBeTruthy()
+    expect(screen.queryByText(/Type your own answer/)).toBeNull()
+    const other = screen.getByRole('textbox', { name: 'Something else' })
+    expect(other.getAttribute('placeholder')).toBe('Something else')
+    expect(options('radio')).toEqual([
+      ['Explore code', false],
+      ['Fix a bug', false],
+      ['Something else', false],
+    ])
 
     // typing an answer of one's own unpicks the option, and picking one clears what was typed
     fireEvent.click(screen.getByRole('radio', { name: 'Fix a bug' }))
     fireEvent.change(other, { target: { value: 'write docs' } })
-    expect(
-      screen.getAllByRole('radio').map((r) => r.getAttribute('aria-checked'))
-    ).toEqual(['false', 'false'])
+    expect(options('radio')).toEqual([
+      ['Explore code', false],
+      ['Fix a bug', false],
+      ['Something else', true],
+    ])
     fireEvent.click(screen.getByText('Submit'))
     expect(onRespond).toHaveBeenLastCalledWith({
       action: DevboxElicitationAction.Accept,
@@ -621,6 +641,201 @@ describe('the other option', () => {
       action: DevboxElicitationAction.Accept,
       content: JSON.stringify({ question_0: 'explore' }),
     })
+  })
+
+  it('shows several questions without the stock message or their short headers', () => {
+    const { question_0, question_0_custom } = otherSchema.properties
+    const message = 'Please answer the following questions.'
+    const several = {
+      question_0: { ...question_0, description: 'Which kind of task?' },
+      question_0_custom,
+      question_1: {
+        ...question_0,
+        title: 'Follow up',
+        description: 'What next?',
+      },
+    }
+    const kind = DevboxInteractionKind.FormElicitation
+    renderCard(
+      // the daemon titles a question with a copy of its message
+      interaction({
+        kind,
+        title: message,
+        message,
+        requestedSchema: { properties: several },
+      })
+    )
+    expect(screen.getByText('Which kind of task?')).toBeTruthy()
+    expect(screen.queryByText(message)).toBeNull()
+    expect(screen.queryByText('Task type')).toBeNull()
+    expect(screen.queryByText('Follow up')).toBeNull()
+  })
+
+  describe('several questions', () => {
+    const { question_0, question_0_custom } = otherSchema.properties
+    const requestedSchema = {
+      properties: {
+        question_0: { ...question_0, description: 'Which kind of task?' },
+        question_0_custom,
+        question_1: { ...question_0, description: 'What next?' },
+      },
+    }
+    const button = (name: string) =>
+      screen.getByRole<HTMLButtonElement>('button', { name })
+    const renderSeveral = () =>
+      renderCard(
+        interaction({
+          kind: DevboxInteractionKind.FormElicitation,
+          requestedSchema,
+        })
+      )
+
+    it('asks them one at a time and submits the answers together', () => {
+      const onRespond = renderSeveral()
+      expect(screen.getByText('1 of 2')).toBeTruthy()
+      expect(screen.queryByText('What next?')).toBeNull()
+      expect(button('Previous question').disabled).toBe(true)
+      expect(button('Next').disabled).toBe(true)
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Fix a bug' }))
+      fireEvent.click(button('Next'))
+      expect(onRespond).not.toHaveBeenCalled()
+      expect(screen.getByText('2 of 2')).toBeTruthy()
+      expect(screen.queryByText('Which kind of task?')).toBeNull()
+      expect(document.activeElement).toBe(screen.getByText('What next?'))
+      expect(button('Next question').disabled).toBe(true)
+
+      // going back keeps the answer
+      fireEvent.click(button('Previous question'))
+      expect(options('radio')[1]).toEqual(['Fix a bug', true])
+      fireEvent.click(button('Next question'))
+      fireEvent.click(screen.getByRole('radio', { name: 'Explore code' }))
+      fireEvent.click(button('Submit'))
+      expect(onRespond).toHaveBeenCalledExactlyOnceWith({
+        action: DevboxElicitationAction.Accept,
+        content: JSON.stringify({ question_0: 'fix', question_1: 'explore' }),
+      })
+    })
+
+    it('skips one question and keeps the rest', () => {
+      const onRespond = renderSeveral()
+      fireEvent.click(screen.getByRole('radio', { name: 'Fix a bug' }))
+      fireEvent.click(button('Next'))
+      fireEvent.click(screen.getByRole('radio', { name: 'Explore code' }))
+      fireEvent.click(button('Skip'))
+      expect(onRespond).toHaveBeenCalledExactlyOnceWith({
+        action: DevboxElicitationAction.Accept,
+        content: JSON.stringify({ question_0: 'fix' }),
+      })
+    })
+
+    it('declines when every question is skipped, so the agent carries on', () => {
+      const onRespond = renderSeveral()
+      fireEvent.click(button('Skip'))
+      expect(onRespond).not.toHaveBeenCalled()
+      fireEvent.click(button('Skip'))
+      expect(onRespond).toHaveBeenCalledExactlyOnceWith({
+        action: DevboxElicitationAction.Decline,
+      })
+    })
+  })
+
+  it('shows a question once, as its own heading, though its title repeats it', () => {
+    const message = 'Which kind of task?'
+    renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        title: message,
+        message,
+        requestedSchema: otherSchema,
+      })
+    )
+    expect(screen.getAllByText(message)).toHaveLength(1)
+    expect(screen.queryByText('The agent needs input')).toBeNull()
+  })
+
+  it('marks a question as needing input until it is answered, but not an approval', () => {
+    const note = () => screen.queryByText('Needs your input')
+    const question = {
+      kind: DevboxInteractionKind.FormElicitation,
+      message: 'Which kind of task?',
+      requestedSchema: otherSchema,
+    }
+    renderCard(interaction(question))
+    expect(note()).toBeTruthy()
+    // it sits above the card, not in it
+    expect(note()?.closest('[data-interaction]')).toBeNull()
+    cleanup()
+
+    renderCard(
+      interaction({
+        ...question,
+        state: DevboxInteractionState.Answered,
+        response: { action: 'accept', content: { question_0: 'fix' } },
+      })
+    )
+    expect(note()).toBeNull()
+    cleanup()
+
+    renderCard(interaction({ title: 'Run a command' }))
+    expect(note()).toBeNull()
+  })
+
+  it('explains the options and tags the recommended one', () => {
+    renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        message: 'Which env?',
+        requestedSchema: {
+          properties: {
+            question_0: {
+              type: 'string',
+              oneOf: [
+                {
+                  const: 'a',
+                  title: 'Dev (Recommended)',
+                  description: 'Safe.',
+                },
+                { const: 'b', title: 'Prod' },
+              ],
+            },
+          },
+        },
+      })
+    )
+    expect(screen.getByText('Recommended')).toBeTruthy()
+    expect(screen.queryByText(/\(Recommended\)/)).toBeNull()
+    expect(screen.getByText('Safe.')).toBeTruthy()
+    // a lone question has nothing to page through
+    expect(screen.queryByText('1 of 1')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+  })
+
+  it("keeps the message of another tool's form", () => {
+    const { question_0 } = otherSchema.properties
+    renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        message: 'Set up the deploy',
+        requestedSchema: {
+          properties: { env: question_0, region: { type: 'string' } },
+        },
+      })
+    )
+    expect(screen.getByText('Set up the deploy')).toBeTruthy()
+    expect(screen.getByText('Task type')).toBeTruthy()
+  })
+
+  it('keeps the picked option when the Other input is only tabbed through', () => {
+    renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: otherSchema,
+      })
+    )
+    fireEvent.click(screen.getByRole('radio', { name: 'Fix a bug' }))
+    fireEvent.focus(screen.getByRole('textbox', { name: 'Something else' }))
+    expect(options('radio')[1]).toEqual(['Fix a bug', true])
   })
 
   it("shows the Other field's error, which has no field of its own to sit under", () => {
@@ -638,7 +853,7 @@ describe('the other option', () => {
         },
       })
     )
-    fireEvent.change(screen.getByRole('textbox', { name: 'Other' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Something else' }), {
       target: { value: 'ab' },
     })
     fireEvent.click(screen.getByText('Submit'))
@@ -659,7 +874,7 @@ describe('the other option', () => {
         {
           key: 'question_0',
           question: 'Which kind of task?',
-          answers: ['write docs'],
+          answers: [{ label: 'write docs', other: true }],
         },
       ],
     })
@@ -674,11 +889,77 @@ describe('the other option', () => {
         {
           key: 'question_0',
           question: 'Task type',
-          answers: ['Fix a bug'],
+          answers: [{ label: 'Fix a bug', other: false }],
           notes: 'the flaky one',
         },
       ],
     })
+  })
+})
+
+describe('inline code', () => {
+  const codeIn = (el: HTMLElement) =>
+    [...el.querySelectorAll('code')].map((c) => c.textContent)
+  const requestedSchema = {
+    properties: {
+      question_0: {
+        type: 'string',
+        title: 'File',
+        oneOf: [
+          { const: 'Edit `cron.yaml`', title: 'Edit `cron.yaml`' },
+          { const: 'Neither', title: 'Neither' },
+        ],
+      },
+    },
+  }
+
+  it('renders backticked text in a pending question and its options as code', () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        message: 'Should it touch `.github/workflows`?',
+        requestedSchema,
+      })
+    )
+    expect(codeIn(document.body)).toEqual(['.github/workflows', 'cron.yaml'])
+    // the value sent back is the option as the agent wrote it
+    fireEvent.click(screen.getByRole('radio', { name: /cron.yaml/ }))
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).toHaveBeenLastCalledWith({
+      action: DevboxElicitationAction.Accept,
+      content: JSON.stringify({ question_0: 'Edit `cron.yaml`' }),
+    })
+  })
+
+  it('renders backticked text in an answered question and its answer as code', () => {
+    renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        state: DevboxInteractionState.Answered,
+        message: 'Should it touch `.github/workflows`?',
+        requestedSchema,
+        response: {
+          action: 'accept',
+          content: { question_0: 'Edit `cron.yaml`' },
+        },
+      })
+    )
+    expect(codeIn(document.body)).toEqual(['.github/workflows', 'cron.yaml'])
+    expect(document.body.textContent).not.toContain('`')
+  })
+
+  it.each([
+    ['an unpaired ` backtick', [], 'an unpaired ` backtick'],
+    ['``a`b`` and `c`', ['a`b', 'c'], 'a`b and c'],
+    ['``` and **bold**', [], '``` and **bold**'],
+  ])('leaves anything but a code span as written: %s', (text, code, shown) => {
+    const { container } = render(
+      <ThemeProvider theme={styledThemeDark}>
+        <TextWithCode text={text} />
+      </ThemeProvider>
+    )
+    expect(codeIn(container)).toEqual(code)
+    expect(container.textContent).toBe(shown)
   })
 })
 
@@ -735,17 +1016,20 @@ describe('answered questions', () => {
         {
           key: 'question_0',
           question: 'Which default?',
-          answers: ['Restrict by default'],
+          answers: [{ label: 'Restrict by default', other: false }],
         },
         {
           key: 'question_1',
           question: 'What should this include?',
-          answers: ['Elixir core', 'Docs'],
+          answers: [
+            { label: 'Elixir core', other: false },
+            { label: 'Docs', other: false },
+          ],
         },
         {
           key: 'question_2',
           question: 'Anything else?',
-          answers: ['dual write for now'],
+          answers: [{ label: 'dual write for now', other: true }],
         },
       ],
     })
@@ -763,9 +1047,13 @@ describe('answered questions', () => {
         {
           key: 'question_0',
           question: 'Which default?',
-          answers: ['Opt-in flag (Recommended)'],
+          answers: [{ label: 'Opt-in flag (Recommended)', other: false }],
         },
-        { key: 'notes', question: 'notes', answers: ['see thread'] },
+        {
+          key: 'notes',
+          question: 'notes',
+          answers: [{ label: 'see thread', other: true }],
+        },
       ],
     })
   })
@@ -800,9 +1088,58 @@ describe('answered questions', () => {
     expect(screen.queryByText('Opt-in flag (Recommended)')).toBeNull()
     expect(screen.queryByText('Elixir core')).toBeNull()
     expect(screen.queryByRole('button', { name: /submit/i })).toBeNull()
-    // just the questions and answers: no title or status chip
+    // several answers are listed one to a line
+    expect(screen.getAllByRole('listitem').map((l) => l.textContent)).toEqual([
+      'Go CRD',
+      'Docs',
+    ])
+    // who answered stands in for the title and status chip
     expect(screen.queryByText('Asking for your input')).toBeNull()
-    expect(screen.queryByText(/answered/i)).toBeNull()
+    // the question and the answer are each labeled, once for the card
+    const text = document.querySelector('[data-answers]')?.textContent
+    expect(text).toContain(
+      'Agent askedWhich default?AnsweredRestrict by default'
+    )
+    expect(screen.getAllByText('Agent asked')).toHaveLength(1)
+    expect(screen.getAllByText('Answered')).toHaveLength(1)
+  })
+
+  it('drops the recommended tag from a picked option, but not from what was typed', () => {
+    const typed = 'Keep (Recommended) in the label'
+    const answer = (content: object) => {
+      renderCard(
+        interaction({
+          kind: DevboxInteractionKind.FormElicitation,
+          state: DevboxInteractionState.Answered,
+          message: 'Which default?',
+          requestedSchema: {
+            properties: {
+              question_0: {
+                type: 'string',
+                oneOf: [{ const: 'a', title: 'Opt-in (Recommended)' }],
+              },
+              question_0_custom: { type: 'string' },
+            },
+          },
+          response: { action: 'accept', content },
+        })
+      )
+      const text = document.querySelector('[data-answer]')?.textContent
+      cleanup()
+      return text
+    }
+    expect(answer({ question_0: 'a' })).toBe('Opt-in')
+    expect(answer({ question_0_custom: typed })).toBe(typed)
+  })
+
+  it('says who answered: you, a teammate, or the autonomy setting', () => {
+    const answeredBy = { id: 'u', name: 'Grace', email: 'g@x.io' }
+    expect(answeredHeading({ answeredBy }, 'u')).toBe('You answered')
+    expect(answeredHeading({ answeredBy }, 'me')).toBe('Answered by Grace')
+    expect(answeredHeading({ answeredByPolicy: 'autonomy:full' }, 'me')).toBe(
+      'Answered by full autonomy'
+    )
+    expect(answeredHeading({}, undefined)).toBe('Answered')
   })
 
   it('says when a question was declined', () => {
