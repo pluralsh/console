@@ -26,11 +26,11 @@ defimpl Console.PubSub.Rtc, for: [Console.PubSub.DevboxInstanceDeltaCreated, Con
 end
 
 defimpl Console.GraphQl.Topic, for: Console.Schema.DevboxInstance do
-  def infer(%@for{id: id, workbench_id: wid}, _),
-    do: [
-      devbox_instance_status_delta: "devbox_instances:#{id}",
-      devbox_instance_status_delta: "workbenches:#{wid}:devbox_instances"
-    ]
+  def infer(%@for{id: id, workbench_id: wid} = inst, _) do
+    topic = "workbenches:#{wid}:devbox_instances"
+    workbench = if Console.Devboxes.Billing.personal_agy?(inst), do: "#{topic}:#{inst.user_id}", else: topic
+    [devbox_instance_status_delta: "devbox_instances:#{id}", devbox_instance_status_delta: workbench]
+  end
 end
 
 defimpl Console.GraphQl.Topic, for: Console.Schema.DevboxInstanceSession do

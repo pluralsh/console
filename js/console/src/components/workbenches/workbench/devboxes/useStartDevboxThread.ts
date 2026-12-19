@@ -4,6 +4,7 @@ import {
   useCreateDevboxThreadMutation,
   usePromptDevboxThreadMutation,
 } from 'generated/graphql'
+import { holdFirstPrompt } from './devboxPendingPrompts'
 import { mergeNewThreads } from './devboxThreadsCache'
 
 export type DevboxSessionStart = {
@@ -54,15 +55,30 @@ export function useStartDevboxThread(
       },
       refetchQueries: ['DevboxInstance'],
     })
-    const id = data?.createDevboxThread?.id
+    const created = data?.createDevboxThread
+    const id = created?.id
     if (!id) return null
-    if (!inline && (text || files.length))
-      await prompt({
+    let thread = created
+    if (!inline && (text || files.length)) {
+      const { data } = await prompt({
         variables: {
           id,
           prompt: text || null,
           ...(files.length ? { attachments: files } : {}),
         },
+      })
+      thread = data?.promptDevboxThread ?? thread
+    }
+    // the box holds the first prompt on the new thread's queue while it starts the session, under the id the
+    // server gave it: hold it there too, so the thread shows it until the box's message carrying that id arrives
+    const first = thread?.queuedPrompts?.findLast(Boolean)
+    if (first)
+      holdFirstPrompt({
+        threadId: id,
+        promptId: first.promptId,
+        text,
+        files,
+        state: 'sent',
       })
     return id
   }

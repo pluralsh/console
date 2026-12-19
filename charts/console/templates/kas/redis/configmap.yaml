@@ -21,7 +21,7 @@ data:
     {{- end }}
     {{- if .Values.kas.redis.auth.acl.enabled }}
     # The file with Redis ACL rules
-    aclfile /opt/bitnami/redis/etc/users.acl
+    aclfile /opt/redis-chart/etc/users.acl
     {{- end }}
     # End of common configuration
   master.conf: |-

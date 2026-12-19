@@ -192,7 +192,7 @@ defmodule Console.AI.Tools.Workbench.CodingAgent do
         |> Map.put(:branch, tool.base_branch)
       args ->
         args
-        |> Map.drop([:head_branch, :followup_pr_url])
+        |> Map.drop([:followup, :head_branch, :followup_pr_url])
         |> Map.put(:branch, tool.base_branch)
     end
   end

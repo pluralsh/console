@@ -89,7 +89,47 @@ describe('billingBadges', () => {
     ])
   })
 
+  it('shows the proxy for Antigravity even when only another plan is listed', () => {
+    expect(billingBadges(billed, DevboxAgentType.Agy)).toEqual([
+      'Plural AI proxy',
+    ])
+  })
+
   it('shows every agent when none is current', () => {
     expect(billingBadges(billed)).toEqual(["On Sam's Claude plan"])
   })
+})
+
+it('labels Antigravity by the explicit billing selection', () => {
+  const agent = DevboxAgentType.Agy
+  for (const [billing, label] of [
+    [DevboxBillingMode.Subscription, 'Google account'],
+    [DevboxBillingMode.ApiKey, 'Gemini API key'],
+  ] as const) {
+    expect(
+      billingBadges({ ...instance, agentBilling: [{ agent, billing }] }, agent)
+    ).toEqual([label])
+  }
+})
+
+it('names the devbox owner and only a confirmed Google plan', () => {
+  const agent = DevboxAgentType.Agy
+  const personal = {
+    ...instance,
+    user: { name: 'Sam' },
+    agentBilling: [{ agent, billing: DevboxBillingMode.Subscription }],
+  } as DevboxInstanceFragment
+  const signedIn = { instanceId: instance.id, status: 'signed_in' } as const
+  expect(
+    billingBadges(personal, agent, { ...signedIn, plan: 'Google AI Ultra' })
+  ).toEqual(["On Sam's Google AI Ultra plan"])
+  expect(
+    billingBadges(personal, agent, { ...signedIn, plan: 'Google AI Plus' })
+  ).toEqual(["On Sam's Google AI Plus plan"])
+  expect(billingBadges(personal, agent, signedIn)).toEqual([
+    "On Sam's Google plan",
+  ])
+  expect(
+    billingBadges(personal, agent, { ...signedIn, status: 'signed_out' })
+  ).toEqual(['Google · Signed out'])
 })

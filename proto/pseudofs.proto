@@ -17,6 +17,8 @@ service PseudoFS {
   rpc Mkdir(MkdirRequest) returns (Empty);
   rpc Unlink(MutationPathRequest) returns (Empty);
   rpc Rmdir(MutationPathRequest) returns (Empty);
+  // Deletes a file, or a directory and everything beneath it. The root can't be deleted.
+  rpc Delete(MutationPathRequest) returns (Empty);
   rpc Iterdir(PathRequest) returns (stream DirectoryEntry);
   rpc Tree(TreeRequest) returns (stream DirectoryEntry);
   rpc Stat(PathRequest) returns (StatResponse);

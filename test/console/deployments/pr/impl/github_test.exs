@@ -220,5 +220,23 @@ defmodule Console.Deployments.Pr.Impl.GithubTest do
 
       {:error, "failed to create pull request: :nxdomain"} = Github.create(pr, "feature", %{})
     end
+
+    test "an empty error body is reported with its status instead of null", %{pr: pr} do
+      expect(Tentacat.Pulls, :create, fn _, _, _, _ -> {400, nil, nil} end)
+      reject(Tentacat.Pulls, :filter, 4)
+
+      {:error, msg} = Github.create(pr, "feature", %{})
+      assert msg =~ "status 400"
+      refute msg =~ "null"
+    end
+
+    test "it retries 5xx responses and adopts a pull request that was created anyway", %{pr: pr} do
+      expect(Tentacat.Pulls, :create, 3, fn _, _, _, _ -> {502, nil, nil} end)
+      expect(Tentacat.Pulls, :filter, fn _, "pluralsh", "console", _ ->
+        {200, [%{"html_url" => "https://github.com/pluralsh/console/pull/4", "number" => 4}], nil}
+      end)
+
+      {:ok, %{url: "https://github.com/pluralsh/console/pull/4"}} = Github.create(pr, "feature", %{})
+    end
   end
 end

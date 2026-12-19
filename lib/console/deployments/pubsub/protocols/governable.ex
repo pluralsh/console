@@ -61,3 +61,30 @@ defimpl Console.Deployments.PubSub.Governable, for: Console.PubSub.PullRequestUp
     |> Repo.update()
   end
 end
+
+defimpl Console.Deployments.PubSub.Governable, for: Console.PubSub.PullRequestMergeCronSet do
+  alias Console.Schema.{PullRequest, ScmConnection}
+  alias Console.Deployments.Git
+  alias Console.Deployments.Pr.Dispatcher
+
+  def reconcile(%@for{item: %PullRequest{merge_cron: cron, status: :open} = pr}) when is_binary(cron) do
+    with %ScmConnection{} = conn <- Git.default_scm_connection(),
+         {:ok, _} <- Dispatcher.review(conn, %{pr | comment_id: nil}, message(pr)) do
+      :ok
+    else
+      nil -> {:error, "no default scm connection to comment with"}
+      err -> err
+    end
+  end
+  def reconcile(_), do: :ok
+
+  defp message(%PullRequest{merge_cron: cron, merge_attempt_at: at}) do
+    """
+    :eyes: **Plural is watching this pull request** on the merge cron `#{cron}`, and will merge it automatically once it's approved.
+    #{next_attempt(at)}
+    """
+  end
+
+  defp next_attempt(%DateTime{} = at), do: "\nThe next merge attempt is at #{DateTime.to_iso8601(at)}."
+  defp next_attempt(_), do: ""
+end

@@ -24,7 +24,8 @@ defmodule Console.AI.Tools.Workbench.Filesystem.Move do
   def description(_), do: "Move or rename a file or directory on the workbench filesystem. Paths are under /workbench. Requires write access to the workbench."
 
   def implement(%__MODULE__{workbench: %Workbench{id: id}, user: %User{} = user, source: source, target: target}) do
-    with {:ok, source} <- Files.tenant_path(source),
+    with :ok <- Files.agent_file_action(id, :updates),
+         {:ok, source} <- Files.tenant_path(source),
          {:ok, target} <- Files.tenant_path(target),
          {:ok, file} <- WorkbenchFiles.move_file(source, target, id, user),
       do: {:ok, Files.render_file(file)}

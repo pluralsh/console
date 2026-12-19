@@ -5,6 +5,7 @@ import {
   CircleDashIcon,
   Flex,
   IconFrame,
+  Markdown,
   SpinnerAlt,
   Toast,
   TrashCanIcon,
@@ -12,7 +13,8 @@ import {
 } from '@pluralsh/design-system'
 import { SimpleAccordion } from 'components/ai/chatbot/multithread/MultiThreadViewerMessage'
 import { PanelRail } from 'components/layout/PanelRail'
-import { GqlError } from 'components/utils/Alert'
+import { GqlError, type GqlErrorType } from 'components/utils/Alert'
+import { AgentTodosTimeline } from 'components/ai/common/AgentTodosTimeline'
 import { prettifyPrompt } from 'components/utils/contentEditableChips'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders.tsx'
 import { TRUNCATE } from 'components/utils/truncate'
@@ -21,6 +23,7 @@ import { StackedText } from 'components/utils/table/StackedText'
 import { Body2P } from 'components/utils/typography/Text.tsx'
 import {
   AgentRunFragment,
+  AgentRunnerType,
   AgentRunMode,
   AgentRunStatus,
   useAgentRunDeltaSubscription,
@@ -28,15 +31,20 @@ import {
   useApproveAgentRunMutation,
   useCancelAgentRunMutation,
   useCreateAgentRunPromptMutation,
+  useSharedDevboxAgentRunQuery,
 } from 'generated/graphql'
 import { truncate } from 'lodash'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   AI_AGENT_RUNS_PARAM_RUN_ID,
   getAgentRunAbsPath,
 } from 'routes/aiRoutesConsts'
-import { WORKBENCHES_ABS_PATH } from 'routes/workbenchesRoutesConsts'
+import {
+  WORKBENCHES_ABS_PATH,
+  getAgentRunThreadPath,
+  shouldOpenAgentRunThread,
+} from 'routes/workbenchesRoutesConsts'
 import styled, { useTheme } from 'styled-components'
 import { useLogin } from 'components/contexts'
 import { usePollWhileRunning } from 'components/workbenches/workbench/job/usePollWhileRunning'
@@ -55,6 +63,10 @@ import {
   useAgentRunPanel,
 } from './AgentRunPanel.tsx'
 import { hasAgentRunPanelContent } from './agentRunPanelUtils.ts'
+import { AgentRunPullRequests } from './AgentRunPullRequests'
+import { CancelDevboxRunDialog } from './CancelDevboxRunDialog'
+import { AgentRunStatusChip } from './AgentRunStatusChip'
+import { isNonNullable } from 'utils/isNonNullable'
 
 const TERMINAL_AGENT_RUN_STATUSES = new Set<AgentRunStatus>([
   AgentRunStatus.Successful,
@@ -78,6 +90,8 @@ export const getAgentRunBreadcrumbs = (
 
 export function AIAgentRun() {
   const id = useParams()[AI_AGENT_RUNS_PARAM_RUN_ID] ?? ''
+  const [params] = useSearchParams()
+  const [confirmCancel, setConfirmCancel] = useState(false)
   const theme = useTheme()
   const { configuration } = useLogin()
 
@@ -100,6 +114,8 @@ export function AIAgentRun() {
 
   const runLoading = !data && loading
   const run = data?.agentRun
+  const devboxBacked = run?.runnerType === AgentRunnerType.Devbox
+  const threadPath = devboxBacked ? getAgentRunThreadPath(run) : null
   // messages stream in separately, and the delta is normalized into this run,
   // so polling only covers missed socket events
   const isActive = !!run?.status && !TERMINAL_AGENT_RUN_STATUSES.has(run.status)
@@ -149,11 +165,27 @@ export function AIAgentRun() {
 
   useSetBreadcrumbs(getAgentRunBreadcrumbs(id, run?.prompt ?? ''))
 
+  if (error?.graphQLErrors.length)
+    return (
+      <SharedDevboxRun
+        id={id}
+        originalError={error}
+      />
+    )
+
   if (error)
     return (
       <GqlError
         margin="large"
         error={error}
+      />
+    )
+
+  if (threadPath && shouldOpenAgentRunThread(run?.status, params.get('view')))
+    return (
+      <Navigate
+        to={threadPath}
+        replace
       />
     )
 
@@ -195,7 +227,9 @@ export function AIAgentRun() {
                     <Button
                       small
                       secondary
-                      onClick={() => cancelAgentRun()}
+                      onClick={() =>
+                        devboxBacked ? setConfirmCancel(true) : cancelAgentRun()
+                      }
                       startIcon={<SpinnerAlt />}
                       loading={cancelling}
                     >
@@ -208,7 +242,17 @@ export function AIAgentRun() {
                       repository={run.repository}
                     />
                   )}
-                  {run && (
+                  {threadPath && (
+                    <Button
+                      small
+                      secondary
+                      as={Link}
+                      to={threadPath}
+                    >
+                      Open devbox thread
+                    </Button>
+                  )}
+                  {run && !devboxBacked && (
                     <AIAgentRunDevboxButton
                       runId={run.id}
                       runtimeType={run.runtime?.type}
@@ -234,7 +278,7 @@ export function AIAgentRun() {
                   }
                 />
               )}
-              {!!run ? (
+              {run && !devboxBacked ? (
                 <AIAgentRunMessages
                   key={run.id}
                   run={run}
@@ -245,7 +289,9 @@ export function AIAgentRun() {
                   $height={400}
                 />
               ) : null}
-              {run && canReprompt && <AgentRunRepromptInput run={run} />}
+              {run && !devboxBacked && canReprompt && (
+                <AgentRunRepromptInput run={run} />
+              )}
             </Flex>
           </WrapperSC>
         </MainColumnSC>
@@ -260,6 +306,13 @@ export function AIAgentRun() {
           />
         )}
       </StretchedFlex>
+      {confirmCancel && (
+        <CancelDevboxRunDialog
+          id={id}
+          open
+          close={() => setConfirmCancel(false)}
+        />
+      )}
       <Toast
         error={
           cancellingError
@@ -275,6 +328,83 @@ export function AIAgentRun() {
         {(cancellingError || approvingError)?.message}
       </Toast>
     </>
+  )
+}
+
+function SharedDevboxRun({
+  id,
+  originalError,
+}: {
+  id: string
+  originalError: GqlErrorType
+}) {
+  const [params] = useSearchParams()
+  const { data, loading } = useSharedDevboxAgentRunQuery({
+    variables: { id },
+    fetchPolicy: 'network-only',
+  })
+  if (loading)
+    return (
+      <RectangleSkeleton
+        $height={160}
+        $width="100%"
+      />
+    )
+  const run = data?.sharedAgentRun
+  if (!run || run.runnerType !== AgentRunnerType.Devbox)
+    return (
+      <GqlError
+        margin="large"
+        error={originalError}
+      />
+    )
+  const threadPath = getAgentRunThreadPath(run)
+  if (threadPath && shouldOpenAgentRunThread(run.status, params.get('view')))
+    return (
+      <Navigate
+        to={threadPath}
+        replace
+      />
+    )
+
+  return (
+    <WrapperSC>
+      <Flex
+        direction="column"
+        gap="medium"
+        align="flex-start"
+        overflow="auto"
+      >
+        <AgentRunStatusChip status={run.status} />
+        {threadPath && (
+          <Button
+            small
+            secondary
+            as={Link}
+            to={threadPath}
+          >
+            Open devbox thread
+          </Button>
+        )}
+        <Body2P>{run.prompt}</Body2P>
+        {run.error && <GqlError error={run.error} />}
+        {run.analysis?.summary && <Markdown text={run.analysis.summary} />}
+        {run.analysis?.analysis && <Markdown text={run.analysis.analysis} />}
+        <AgentTodosTimeline
+          title="Implementation plan"
+          todos={(run.todos ?? []).filter(isNonNullable).map((todo) => ({
+            title: todo.title,
+            description: todo.description,
+            done: !!todo.done,
+          }))}
+        />
+        {!!run.pullRequests?.length && (
+          <AgentRunPullRequests
+            pullRequests={run.pullRequests.filter(isNonNullable)}
+          />
+        )}
+      </Flex>
+    </WrapperSC>
   )
 }
 

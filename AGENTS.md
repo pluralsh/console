@@ -32,6 +32,14 @@ Before you create a branch or start changing anything, run `git fetch origin` an
 * After merging or rebasing, regenerate generated files (`make update-schema`, the Go `make generate`/`make manifests`/`make codegen-crd-docs`, `make sync` in `js/documentation`) instead of resolving them by hand, and re-check that your new migration's version is still the latest and unique.
 * The only reason to skip this is a deliberate one, like stacking on another unmerged branch. Say so in the PR description when you do.
 
+## Federated workload documents
+
+Scoped workload tokens (agent run, stack run and sentinel harnesses, the devbox gateway, KAS) may only run the GraphQL documents in `priv/federation/workload_documents.json`, which `Console.Federation.Documents` compiles in. Operators and their harness images lag the console, so the file keeps every document they have ever sent:
+
+* Changing a Go client document or fragment that one of those workloads uses changes its persisted hash. `make update-schema` runs `mix federation.documents`, which appends the new hash; commit the file with the regenerated client. Never remove entries, or operators still sending them start failing with "token scopes not satisfied".
+* Changing a subscription the operator builds (`go/deployment-operator/pkg/websocket`) means adding its new text under `subscriptions` next to the old one. The websocket tests fail until you do.
+* Giving a workload a new root field means adding it to that workload's scope under `scopes`, and releasing the console before the operator that sends it.
+
 ## Pull requests
 
 When opening a pull request (or merge request) with the devbox `create_pull_request` tool, always follow the repo's template. The tool doesn't apply it for you, so read it first and write the body into the template's own sections (headings, test plan, checklist, any trailing metadata lines) rather than a free-form body. Tick only the checklist items that are true, and say what wasn't run. This holds in every repo that has a template, and for each PR when you open several.

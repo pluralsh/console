@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -276,6 +277,10 @@ func (m *Manager) CreateThread(ctx context.Context, req *devboxv1.CreateThreadRe
 	spec.autonomy = m.autonomyDefaultLocked()
 	for _, st := range settings {
 		if st.GetConfigId() == autonomyCategory {
+			if agent == devboxv1.AgentType_AGENT_TYPE_AGY && st.GetValue() != "full" {
+				m.mu.Unlock()
+				return nil, derr.InvalidAgentOrModel("Antigravity CLI requires full autonomy")
+			}
 			if lvl := autonomyOfValue(st.GetValue()); lvl != devboxv1.Autonomy_AUTONOMY_UNSPECIFIED {
 				spec.autonomy = lvl
 			}
@@ -600,6 +605,10 @@ func (m *Manager) resolveOptionLocked(s *session, configID, value string) (*cfgO
 	if opt == nil {
 		return nil, "", derr.InvalidAgentOrModel(fmt.Sprintf("unknown config option %q", configID))
 	}
+	if s.agent == devboxv1.AgentType_AGENT_TYPE_AGY && opt.category() == modelCategory &&
+		!harness.AgyAllowsModel(m.launches[s.agent], value) {
+		return nil, "", derr.InvalidAgentOrModel("select an allowed Antigravity model")
+	}
 	if !optionAllows(opt.raw, value) {
 		alt := ""
 		if opt.category() == modelCategory {
@@ -678,6 +687,10 @@ func (m *Manager) keepOfferedModel(ctx context.Context, c *agentConn, t *thread)
 	if s != nil {
 		for _, o := range s.options {
 			if o.category() == modelCategory {
+				if t.agent == devboxv1.AgentType_AGENT_TYPE_AGY {
+					id, to = o.id(), agyModelFallback(c.launch, o.raw)
+					break
+				}
 				id, to = o.id(), modelFallback(o.raw)
 				if to != "" {
 					if eq := equivalentModel(t.agent, acp.Str(o.raw, "currentValue"), o.raw); eq != "" {
@@ -694,6 +707,23 @@ func (m *Manager) keepOfferedModel(ctx context.Context, c *agentConn, t *thread)
 	}
 	_, err := m.setConfig(ctx, c, s, id, to)
 	return err
+}
+
+// Native accounts can offer more models than the runner allows. Never
+// restore a thread to an arbitrary entry in Google's catalog.
+func agyModelFallback(launch *devboxv1.AgentLaunch, o acp.Object) string {
+	current := acp.Str(o, "currentValue")
+	if optionAllows(o, current) && harness.AgyAllowsModel(launch, current) {
+		return ""
+	}
+	for _, id := range launch.GetProxyModels().GetModels() {
+		for _, value := range harness.ModelIDs(launch.GetAgent(), id) {
+			if harness.AgyAllowsModel(launch, value) && optionAllows(o, value) {
+				return value
+			}
+		}
+	}
+	return ""
 }
 
 // equivalentModel is the value a select model option offers for want, or "": want itself or another ID for it
@@ -838,7 +868,15 @@ func (m *Manager) ensureAttached(ctx context.Context, c *agentConn, t *thread, r
 		m.mu.Unlock()
 		return derr.Unsupported("resume")
 	}
+	cwd := s.cwd
 	m.mu.Unlock()
+	// A checkout may have been replaced while suspended. Resolve paths outside the manager lock.
+	if t.agent == devboxv1.AgentType_AGENT_TYPE_AGY && !m.importableWorkspace(cwd) {
+		m.mu.Lock()
+		s.replaying = false
+		m.mu.Unlock()
+		return derr.InvalidAgentOrModel("restore the original Antigravity workspace before resuming the session")
+	}
 	res, err := c.call(ctx, method, params)
 	m.mu.Lock()
 	s.replaying = false
@@ -870,6 +908,14 @@ func (m *Manager) ensureAttached(ctx context.Context, c *agentConn, t *thread, r
 				model = eq
 			}
 		}
+	}
+	if t.agent == devboxv1.AgentType_AGENT_TYPE_AGY && model != "" && !harness.AgyAllowsModel(c.launch, model) {
+		// The previous model may have been removed while the daemon was offline.
+		model = c.launch.GetProxyModels().GetDefaultModel()
+		if model == "" && len(c.launch.GetProxyModels().GetModels()) > 0 {
+			model = c.launch.GetProxyModels().GetModels()[0]
+		}
+		t.model = model
 	}
 	m.mu.Unlock()
 	if model != "" && cur != "" && cur != model {
@@ -933,40 +979,91 @@ func (m *Manager) ListThreads(ctx context.Context, includeImportable bool) (*dev
 			m.log.Warn("list sessions: agent unavailable", "agent", harness.AgentName(agent), "err", err)
 			continue
 		}
-		if !c.caps.list {
-			continue
-		}
-		cursor := ""
-		for page := 0; page < listPagesMax; page++ {
-			params := map[string]any{}
-			if cursor != "" {
-				params["cursor"] = cursor
+		err = c.listSessions(ctx, func(so acp.Object) bool {
+			id, cwd := acp.Str(so, "sessionId"), acp.Str(so, "cwd")
+			if known[id] || (agent == devboxv1.AgentType_AGENT_TYPE_AGY && !m.importableWorkspace(cwd)) {
+				return false
 			}
-			res, err := c.call(ctx, acp.MethodSessionList, params)
-			if err != nil {
-				m.log.Warn("session/list failed", "agent", harness.AgentName(agent), "err", err)
-				break
+			is := &devboxv1.ImportableSession{
+				Agent: agent, SessionId: id, Title: acp.Str(so, "title"), Cwd: cwd, Meta: acp.MetaStruct(so),
 			}
-			for _, v := range acp.Arr(res, "sessions") {
-				so, ok := v.(map[string]any)
-				if !ok || known[acp.Str(so, "sessionId")] {
-					continue
-				}
-				is := &devboxv1.ImportableSession{
-					Agent: agent, SessionId: acp.Str(so, "sessionId"), Title: acp.Str(so, "title"), Cwd: acp.Str(so, "cwd"), Meta: acp.MetaStruct(so),
-				}
-				if ts, err := time.Parse(time.RFC3339, acp.Str(so, "updatedAt")); err == nil {
-					is.UpdatedAt = timestamppb.New(ts)
-				}
-				resp.Importable = append(resp.Importable, is)
+			if ts, err := time.Parse(time.RFC3339, acp.Str(so, "updatedAt")); err == nil {
+				is.UpdatedAt = timestamppb.New(ts)
 			}
-			cursor = acp.Str(res, "nextCursor")
-			if cursor == "" {
-				break
-			}
+			resp.Importable = append(resp.Importable, is)
+			return false
+		})
+		if err != nil {
+			m.log.Warn("session/list failed", "agent", harness.AgentName(agent), "err", err)
 		}
 	}
 	return resp, nil
+}
+
+// listSessions visits native sessions until visit returns true or the list is exhausted.
+func (c *agentConn) listSessions(ctx context.Context, visit func(acp.Object) bool) error {
+	if !c.caps.list {
+		return nil
+	}
+	cursor := ""
+	for page := 0; page < listPagesMax; page++ {
+		params := map[string]any{}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		res, err := c.call(ctx, acp.MethodSessionList, params)
+		if err != nil {
+			return err
+		}
+		for _, v := range acp.Arr(res, "sessions") {
+			if so, ok := v.(map[string]any); ok && acp.Str(so, "sessionId") != "" && visit(so) {
+				return nil
+			}
+		}
+		cursor = acp.Str(res, "nextCursor")
+		if cursor == "" {
+			break
+		}
+	}
+	return nil
+}
+
+func (m *Manager) importableWorkspace(cwd string) bool {
+	if !filepath.IsAbs(cwd) || filepath.Clean(cwd) != cwd {
+		return false
+	}
+	home, err := filepath.EvalSymlinks(m.opts.Home)
+	if err != nil || (!cwdWithin(m.opts.Home, cwd) && !cwdWithin(home, cwd)) {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(cwd)
+	if err != nil || !cwdWithin(home, real) {
+		return false
+	}
+	fi, err := os.Stat(real)
+	return err == nil && fi.IsDir()
+}
+
+// Antigravity can only load a listed conversation in its original workspace on this devbox.
+func (m *Manager) importCwd(ctx context.Context, c *agentConn, req *devboxv1.ImportThreadRequest) (string, error) {
+	cwd := m.resolveCwd(req.GetCwd())
+	if c.agent != devboxv1.AgentType_AGENT_TYPE_AGY {
+		return cwd, nil
+	}
+	var listed string
+	if err := c.listSessions(ctx, func(so acp.Object) bool {
+		if acp.Str(so, "sessionId") != req.GetAgentSessionId() {
+			return false
+		}
+		listed = acp.Str(so, "cwd")
+		return true
+	}); err != nil {
+		return "", ToStatus(agentFailure(err, acp.MethodSessionList))
+	}
+	if !m.importableWorkspace(listed) || (req.GetCwd() != "" && cwd != filepath.Clean(listed)) {
+		return "", derr.InvalidAgentOrModel("choose an existing Antigravity session in its original devbox workspace")
+	}
+	return listed, nil
 }
 
 // ImportThread adopts a session the agent listed: `session/resume` with replay (or `session/load`), with the
@@ -977,17 +1074,27 @@ func (m *Manager) ImportThread(ctx context.Context, req *devboxv1.ImportThreadRe
 		id = uuid.NewString()
 	}
 	agent := req.GetAgent()
+	m.mu.Lock()
 	if agent == devboxv1.AgentType_AGENT_TYPE_UNSPECIFIED {
-		m.mu.Lock()
 		agent = m.defaultAgent
-		m.mu.Unlock()
 	}
+	// A retry must not depend on the session still appearing in the agent's list.
+	if t := m.threads[id]; agent == devboxv1.AgentType_AGENT_TYPE_AGY && t != nil && !t.deleted && t.agent == agent && t.session != nil && t.session.id == req.GetAgentSessionId() {
+		row := m.threadRowLocked(t)
+		m.mu.Unlock()
+		return row, nil
+	}
+	m.mu.Unlock()
 	c, err := m.connection(ctx, agent)
 	if err != nil {
 		return nil, ToStatus(err)
 	}
 	if !c.caps.load && (!c.caps.resume || !c.caps.replay) {
 		return nil, derr.Unsupported("import")
+	}
+	cwd, err := m.importCwd(ctx, c, req)
+	if err != nil {
+		return nil, err
 	}
 	m.mu.Lock()
 	if t, ok := m.threads[id]; ok && !t.deleted {
@@ -998,10 +1105,6 @@ func (m *Manager) ImportThread(ctx context.Context, req *devboxv1.ImportThreadRe
 	if s, ok := m.sessions[req.GetAgentSessionId()]; ok && s.thread != nil {
 		m.mu.Unlock()
 		return nil, derr.New(codes.AlreadyExists, devboxv1.ErrorReason_ERROR_REASON_UNSPECIFIED, "session already belongs to thread "+s.thread.id, nil)
-	}
-	cwd := m.opts.Home
-	if req.GetCwd() != "" {
-		cwd = m.resolveCwd(req.GetCwd())
 	}
 	t := &thread{id: id, agent: agent, cwd: cwd, createdBy: req.GetImportedBy(), createdAt: m.clock.Now(), imported: true, dirty: true}
 	m.threads[id] = t
@@ -1025,7 +1128,7 @@ func (m *Manager) ImportThread(ctx context.Context, req *devboxv1.ImportThreadRe
 	}
 	if reported := acp.Str(res, "cwd"); reported != "" {
 		// An imported agent run still names the pod path it was recorded in. Keep the checkout on this box.
-		if req.GetCwd() != "" && !cwdWithin(m.opts.Home, reported) {
+		if agent == devboxv1.AgentType_AGENT_TYPE_AGY || (req.GetCwd() != "" && !cwdWithin(m.opts.Home, reported)) {
 			reported = cwd
 		}
 		s.cwd, t.cwd = reported, reported
@@ -1036,6 +1139,11 @@ func (m *Manager) ImportThread(ctx context.Context, req *devboxv1.ImportThreadRe
 	m.dirty = true
 	autonomy := clampAutonomy(min(m.autonomyDefaultLocked(), m.autonomyMaxLocked()), m.supportedLevelsLocked(agent, s))
 	m.mu.Unlock()
+	if agent == devboxv1.AgentType_AGENT_TYPE_AGY {
+		if err := m.keepOfferedModel(ctx, c, t); err != nil {
+			m.log.Warn("restore imported Antigravity model", "thread", id, "err", err)
+		}
+	}
 	if err := m.applyAutonomy(ctx, c, t, autonomy); err != nil {
 		m.log.Warn("imported thread autonomy", "thread", id, "err", err)
 	}
@@ -1098,6 +1206,9 @@ func (m *Manager) closeThread(ctx context.Context, ref *devboxv1.ThreadRef) (*th
 		return nil, nil, err
 	}
 	m.removeFromWaitLocked(t)
+	for _, q := range t.queue {
+		m.reportPromptResultLocked(t, q.promptID, "cancelled", "")
+	}
 	t.queue = nil
 	running := t.running
 	c := m.conns[t.agent]

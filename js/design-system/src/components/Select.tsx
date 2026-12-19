@@ -32,6 +32,7 @@ import {
   useSelectComboStateProps,
 } from './SelectComboShared'
 import { type FillLevel, useFillLevel } from './contexts/FillLevelContext'
+import { useFormField } from './FormField'
 import CaretDownIcon from './icons/CaretDownIcon'
 import { lightElevatedSurface } from '../theme/lightElevatedSurface'
 
@@ -354,11 +355,19 @@ function Select({
     nextFocusedKeyRef,
   })
 
+  // labelled by the form field it sits in, as an Input is, unless it has its own label
+  const fieldProps = useFormField()?.fieldProps
   const selectStateProps: BimodalSelectProps<object> = {
     ...selectStateBaseProps,
     isOpen,
     defaultOpen: false,
     selectedKey,
+    ...(fieldProps?.['aria-labelledby'] && {
+      'aria-labelledby': fieldProps['aria-labelledby'],
+    }),
+    ...(fieldProps?.['aria-label'] && {
+      'aria-label': fieldProps['aria-label'],
+    }),
     label,
     ...props,
   }

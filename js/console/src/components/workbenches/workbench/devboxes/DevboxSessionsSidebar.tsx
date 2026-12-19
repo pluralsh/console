@@ -33,6 +33,10 @@ import { mapExistingNodes } from 'utils/graphql'
 import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
 import { DevboxInstanceStatusIcon } from './DevboxInstanceStatusIcon'
 import { DevboxThreadList } from './DevboxThreadList'
+import {
+  useBeginDevboxThreadSwitch,
+  useDevboxThreadSwitching,
+} from './DevboxThreadSwitch'
 import { buildThreadTree, NEW_SESSION, selectedThread } from './devboxThreads'
 import { DevboxTimelineStoreApi } from './useDevboxTimeline'
 import { useDevboxWorkbenchDeltas } from './useDevboxWorkbenchDeltas'
@@ -256,14 +260,19 @@ function InstanceSessions({
     fetchPolicy: 'cache-first',
   })
   const instance = data?.devboxInstance
+  // shown as selected from the click, before the router applies it
+  const switching = useDevboxThreadSwitching()
+  const beginSwitch = useBeginDevboxThreadSwitch()
   // a history entry per thread opened, so back walks back through them
-  const select = (id: string) =>
+  const select = (id: string) => {
+    beginSwitch(id)
     setParams((prev) => {
       const next = new URLSearchParams(prev)
       next.set(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM, id)
       next.delete(WORKBENCH_DEVBOX_POSITION_QUERY_PARAM)
       return next
     })
+  }
 
   if (!instance)
     return loading ? (
@@ -298,7 +307,9 @@ function InstanceSessions({
         <DevboxThreadList
           instance={instance}
           timeline={timeline?.store}
-          selectedThreadId={selectedThread(instance.threads, threadId)?.id}
+          selectedThreadId={
+            selectedThread(instance.threads, switching ?? threadId)?.id
+          }
           onSelect={select}
           disabled={!live}
         />

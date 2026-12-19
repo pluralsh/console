@@ -3,6 +3,7 @@ import { styledThemeDark } from '@pluralsh/design-system'
 import { fireEvent, render, screen } from '@testing-library/react'
 import {
   DevboxElicitationAction,
+  DevboxInteractionFragment,
   DevboxInteractionKind,
   DevboxInteractionState,
   WorkbenchMcpApprovalDelivery,
@@ -42,6 +43,7 @@ const approvalMock = (
         expiresAt: null,
         executedAt: null,
         deliveredAt: null,
+        deliveryError: null,
         insertedAt: null,
         updatedAt: null,
         ...outcome,
@@ -63,7 +65,8 @@ const approvalMock = (
 
 const renderCard = (
   status: WorkbenchMcpApprovalStatus,
-  outcome: Record<string, unknown> = {}
+  outcome: Record<string, unknown> = {},
+  interaction: Partial<DevboxInteractionFragment> = {}
 ) => {
   const onRespond = vi.fn()
   render(
@@ -79,6 +82,7 @@ const renderCard = (
               title: 'Approve kubernetes_delete',
               message: 'delete pod prod/api (it is harmless)',
               mcpApprovalId: APPROVAL_ID,
+              ...interaction,
             }}
             onRespond={onRespond}
           />
@@ -92,8 +96,12 @@ const renderCard = (
 describe('DevboxMcpApproval', () => {
   it("shows console's record instead of the box's message, and approves or denies it", async () => {
     const onRespond = renderCard(WorkbenchMcpApprovalStatus.Pending)
-    expect(await screen.findByText('kubernetes_delete')).toBeTruthy()
-    expect(screen.getByText('the stuck pod blocks the rollout')).toBeTruthy()
+    expect(
+      await screen.findByText('the stuck pod blocks the rollout')
+    ).toBeTruthy()
+    // one header: the card's title, not a second one for the tool
+    expect(screen.getAllByText(/kubernetes_delete/)).toHaveLength(1)
+    expect(screen.getByText('Approve kubernetes_delete')).toBeTruthy()
     expect(screen.queryByText(/it is harmless/)).toBeNull()
     expect(screen.queryByText('Submit')).toBeNull()
     expect(
@@ -130,5 +138,24 @@ describe('DevboxMcpApproval', () => {
     expect(await screen.findByText('denied')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull()
+  })
+
+  it("shows one header and one status once decided, not the interaction's and the approval's", async () => {
+    renderCard(
+      WorkbenchMcpApprovalStatus.Denied,
+      {},
+      {
+        state: DevboxInteractionState.Answered,
+        answeredBy: {
+          __typename: 'User',
+          id: 'u2',
+          name: 'Approver',
+          email: 'x@y.z',
+        },
+      }
+    )
+    expect(await screen.findByText('denied')).toBeTruthy()
+    expect(screen.getAllByText(/kubernetes_delete/)).toHaveLength(1)
+    expect(screen.queryByText(/answered by/)).toBeNull()
   })
 })

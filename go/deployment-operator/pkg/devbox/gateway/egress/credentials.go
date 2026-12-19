@@ -27,11 +27,12 @@ const (
 )
 
 var kindToProto = map[string]devboxv1.CredentialKind{
-	KindSCM:         devboxv1.CredentialKind_CREDENTIAL_KIND_SCM,
-	KindAIProxy:     devboxv1.CredentialKind_CREDENTIAL_KIND_AI_PROXY,
-	KindConsole:     devboxv1.CredentialKind_CREDENTIAL_KIND_CONSOLE,
-	KindClaudeOAuth: devboxv1.CredentialKind_CREDENTIAL_KIND_CLAUDE_OAUTH,
-	KindOIDC:        devboxv1.CredentialKind_CREDENTIAL_KIND_OIDC,
+	KindSCM:          devboxv1.CredentialKind_CREDENTIAL_KIND_SCM,
+	KindAIProxy:      devboxv1.CredentialKind_CREDENTIAL_KIND_AI_PROXY,
+	KindConsole:      devboxv1.CredentialKind_CREDENTIAL_KIND_CONSOLE,
+	KindGeminiAPIKey: devboxv1.CredentialKind_CREDENTIAL_KIND_GEMINI_API_KEY,
+	KindClaudeOAuth:  devboxv1.CredentialKind_CREDENTIAL_KIND_CLAUDE_OAUTH,
+	KindOIDC:         devboxv1.CredentialKind_CREDENTIAL_KIND_OIDC,
 }
 
 // credKey names one cached credential. selector is the SCM host for scm and the identity name for oidc. boxID is
@@ -187,6 +188,9 @@ func (c *credentialCache) fetch(key credKey) (*credEntry, error) {
 	if cred == nil {
 		return nil, status.Errorf(codes.NotFound, "console returned no %s credential for instance %s", key.kind, key.instanceID)
 	}
+	if key.kind == KindGeminiAPIKey && (cred.GetHost() != geminiAPIHost || !strings.EqualFold(cred.GetHeaderName(), "x-goog-api-key") || cred.GetHeaderFormat() != "%s") {
+		return nil, status.Error(codes.Unavailable, "invalid Gemini credential binding")
+	}
 	value := headerValue(cred)
 	if len(value) == 0 && key.kind != KindOIDC {
 		return nil, status.Errorf(codes.Unavailable, "console returned an empty %s credential for instance %s", key.kind, key.instanceID)
@@ -214,6 +218,11 @@ func (c *credentialCache) fetch(key credKey) (*credEntry, error) {
 	if c.generations[key.instanceID] != gen {
 		return nil, status.Errorf(codes.NotFound, "instance %s was revoked", key.instanceID)
 	}
+	// A personal key can be rotated or unlinked independently of the instance.
+	// Collapse concurrent requests, but recheck ownership and workbench policy on every subsequent fetch.
+	if key.kind == KindGeminiAPIKey {
+		return e, nil
+	}
 	if old, ok := c.entries[key]; ok && old.lastUsed.After(e.lastUsed) {
 		e.lastUsed = old.lastUsed
 	}
@@ -230,6 +239,12 @@ func pickCredential(creds []*devboxv1.InstanceCredential, key credKey) *devboxv1
 		}
 		switch key.kind {
 		case KindSCM:
+			if strings.HasPrefix(key.selector, "https://") {
+				if scmCredentialOrigin(cred) == key.selector {
+					return cred
+				}
+				continue
+			}
 			if key.selector == "" || canonicalSCMHost(cred.GetHost()) == key.selector {
 				return cred
 			}
@@ -245,6 +260,10 @@ func pickCredential(creds []*devboxv1.InstanceCredential, key credKey) *devboxv1
 		}
 	}
 	return fallback
+}
+
+func scmCredentialOrigin(cred *devboxv1.InstanceCredential) string {
+	return cred.GetMetadata().GetFields()["https_origin"].GetStringValue()
 }
 
 // headerValue is the complete header value egress writes: console's header_format applied to the token, or

@@ -646,3 +646,75 @@ func TestEgressServerTLSRequiresFiles(t *testing.T) {
 		t.Fatal("missing server certificate should fail")
 	}
 }
+
+func TestAntigravityKeyRotation(t *testing.T) {
+	info := credInstance()
+	req := &credproviderv1.FetchSecretRequest{Uri: SecretURI("i1", KindGeminiAPIKey, ""), ActorSpiffeId: devboxActor}
+	ingest := &fakeIngest{}
+	for _, mode := range []string{"subscription", "proxy"} {
+		info.AgentBilling = map[string]string{"agy": mode}
+		if _, err := newTestProvider(t, ingest, info).FetchSecret(t.Context(), req); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("key allowed for %s: %v", mode, err)
+		}
+	}
+	info.AgentBilling = map[string]string{"AGENT_TYPE_AGY": "BILLING_MODE_API_KEY"}
+	p := newTestProvider(t, ingest, info)
+	for _, token := range []string{"first", "rotated", "wrong-host", "unlinked"} {
+		ingest.setCreds(func(r *devboxv1.GetInstanceCredentialsRequest) (*devboxv1.GetInstanceCredentialsResponse, error) {
+			if r.GetInstanceId() != "i1" || len(r.GetCredentials()) != 1 || r.GetCredentials()[0].GetKind() != devboxv1.CredentialKind_CREDENTIAL_KIND_GEMINI_API_KEY {
+				return nil, status.Error(codes.InvalidArgument, "bad request")
+			}
+			if token == "unlinked" {
+				return nil, status.Error(codes.PermissionDenied, "unlinked")
+			}
+			host := geminiAPIHost
+			if token == "wrong-host" {
+				host = "other.example"
+			}
+			return &devboxv1.GetInstanceCredentialsResponse{Credentials: []*devboxv1.InstanceCredential{{
+				Kind: devboxv1.CredentialKind_CREDENTIAL_KIND_GEMINI_API_KEY, Token: token, Host: host, HeaderName: "x-goog-api-key", HeaderFormat: "%s",
+			}}}, nil
+		})
+		got, err := p.FetchSecret(t.Context(), req)
+		switch token {
+		case "wrong-host":
+			if status.Code(err) != codes.Unavailable {
+				t.Fatalf("invalid binding: %v", err)
+			}
+		case "unlinked":
+			if status.Code(err) != codes.NotFound {
+				t.Fatalf("revoked credential: %v", err)
+			}
+		default:
+			if err != nil || string(got.GetOpaqueBytes()) != token {
+				t.Fatalf("incorrect direct header or stale key: %v", err)
+			}
+		}
+	}
+}
+
+func TestAntigravityBillingPolicy(t *testing.T) {
+	for _, mode := range []string{"proxy", "subscription", "api_key"} {
+		info := InstanceInfo{InstanceID: "i1", AgentBilling: map[string]string{"agy": mode}}
+		var direct, oauth, userInfo, licenses bool
+		for _, rule := range BuildPolicy(info).Rules {
+			switch rule.Host {
+			case geminiAPIHost:
+				direct = true
+				if rule.Scheme != SchemeHTTPS || rule.InjectHeader != "x-goog-api-key" || rule.SecretURI != SecretURI("i1", KindGeminiAPIKey, "") || rule.Prefix != "" {
+					t.Fatal("invalid key injection")
+				}
+			case "oauth2.googleapis.com", "cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com", "www.googleapis.com", "businessaicode.googleapis.com":
+				oauth = true
+				userInfo = userInfo || rule.Host == "www.googleapis.com"
+				licenses = licenses || rule.Host == "businessaicode.googleapis.com"
+				if rule.Scheme != SchemeHTTPS || rule.SecretURI != "" || rule.InjectHeader != "" {
+					t.Fatal("unexpected OAuth credential injection")
+				}
+			}
+		}
+		if direct != (mode == "api_key") || oauth != (mode == "subscription") || userInfo != oauth || licenses != oauth {
+			t.Fatalf("wrong policy for %s", mode)
+		}
+	}
+}

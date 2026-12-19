@@ -236,3 +236,28 @@ Merged CA PEMs blow ARG_MAX when injected as CONSOLE_AGENT_HELM_VALUES.
   value: /etc/console/agent-helm-values.yaml
 {{- end -}}
 {{- end -}}
+
+{{/* Must match Console.SecretStore.placeholder/0, which the runtime treats as unset */}}
+{{- define "console.secretStore.placeholder" -}}
+__PLRL_SECRET_STORE_PLACEHOLDER__
+{{- end -}}
+
+{{- define "console.secretStore.validate" -}}
+{{- if not (has .Values.secretStore.provider (list "aws" "gcp" "azure" "vault")) -}}
+{{- fail "secretStore.provider must be one of aws, gcp, azure, vault when secretStore.enabled is true" -}}
+{{- end -}}
+{{- if not .Values.secretStore.name -}}
+{{- fail "secretStore.name is required when secretStore.enabled is true" -}}
+{{- end -}}
+{{- end -}}
+
+{{/* podLabels, plus the AKS workload identity label when azure secret store is enabled so the webhook injects its token */}}
+{{- define "console.podLabels" -}}
+{{- $labels := deepCopy (.Values.podLabels | default dict) -}}
+{{- if and .Values.secretStore.enabled (eq .Values.secretStore.provider "azure") -}}
+{{- $_ := set $labels "azure.workload.identity/use" "true" -}}
+{{- end -}}
+{{- if $labels -}}
+{{ toYaml $labels }}
+{{- end -}}
+{{- end -}}

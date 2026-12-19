@@ -8,16 +8,19 @@ import {
   ReturnIcon,
 } from '@pluralsh/design-system'
 import { DevboxFileOpenContext } from 'components/ai/chatbot/DevboxFileChip'
+import { CancelDevboxRunDialog } from 'components/ai/agent-runs/details/CancelDevboxRunDialog'
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { CaptionP } from 'components/utils/typography/Text'
 import {
+  DevboxAgentType,
   DevboxContentBlockType,
   DevboxEntityFragment,
   DevboxEntityType,
   DevboxInstanceFragment,
+  DevboxInstanceStatus,
   DevboxInteractionFragment,
   DevboxInteractionKind,
   DevboxThreadFragment,
@@ -25,7 +28,6 @@ import {
   DevboxThreadStatus,
   DevboxToolCallFragment,
   DevboxForegroundState,
-  DevboxInstanceStatus,
   useCancelDevboxPromptMutation,
   useDevboxInstanceCommandsQuery,
   usePromptDevboxThreadMutation,
@@ -33,8 +35,9 @@ import {
   useResumeDevboxThreadMutation,
   useSetDevboxThreadConfigOptionMutation,
 } from 'generated/graphql'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { getAgentRunAbsPath } from 'routes/aiRoutesConsts'
 import {
   WORKBENCH_DEVBOX_POSITION_QUERY_PARAM,
   WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
@@ -49,14 +52,18 @@ import {
 import { DevboxUnavailable } from './DevboxUnavailable'
 import { attributeInteractions, findToolCall } from './devboxApprovals'
 import { useFollowBottom } from './useFollowBottom'
+import { isMcpOutcomePrompt } from './DevboxMcpApproval'
+import { unmatchedQuestionCalls, useQuestionRecovery } from './devboxQuestions'
 import { DevboxAgentIcon, DevboxAgentLabel } from './DevboxChips'
 import { DevboxComposer } from './DevboxComposer'
+import { useDevboxGoogleLogin } from './DevboxGoogleLogin'
 import { useDevboxPanel } from './DevboxControlPanel'
 import { describeThreadError, isInstanceStartingError } from './devboxErrors'
 import { McpToolIndexContext, useMcpToolIndex } from './devboxIntegrations'
 import {
   isInstanceLive,
   isInstanceTerminal,
+  DevboxThreadCommand,
   threadCommands,
 } from './devboxIdle'
 import {
@@ -72,8 +79,9 @@ import { DevboxUsageMeter } from './DevboxUsageMeter'
 import { DevboxBackgroundCommands } from './DevboxBackgroundCommands'
 import { DevboxQueuedPrompts } from './DevboxQueuedPrompts'
 import {
+  echoedPromptIds,
   PendingPromptContext,
-  settledPromptIds,
+  queuedPromptIds,
   withPendingPrompts,
 } from './devboxPendingPrompts'
 import { usePendingPrompts } from './usePendingPrompts'
@@ -92,10 +100,12 @@ import {
 import {
   agentLabel,
   findAgent,
+  instanceBilling,
   isProxyBilled,
   proxyModelOf,
 } from './devboxStartForm'
 import { selectOrderedEntities, selectTerminalOutput } from './devboxTimeline'
+import { useBeginDevboxThreadSwitch } from './DevboxThreadSwitch'
 import { DevboxTranscript, TranscriptPlacement } from './DevboxTranscript'
 import { useDevboxWorkspaceApi } from './devboxWorkspaceApi'
 import { DevboxTimelineStoreApi } from './useDevboxTimeline'
@@ -116,6 +126,7 @@ export function DevboxThreadPane({
   const ended = isInstanceTerminal(instance.status)
   const sessionId = thread.sessionId
   const session = sessionId ? timeline.store.sessions[sessionId] : undefined
+  const sessionError = sessionId ? timeline.errors[sessionId] : undefined
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const [scrolledTo, setScrolledTo] = useState<Nullable<number>>(null)
@@ -133,7 +144,7 @@ export function DevboxThreadPane({
   }, [ended, live, ensureSession, sessionId])
   useRetryWhileStarting(timeline, sessionId, ended)
 
-  const [prompt] = usePromptDevboxThreadMutation()
+  const [prompt, promptState] = usePromptDevboxThreadMutation()
   // a sent prompt is shown at once, and swapped for the box's message when it arrives
   const pendingPrompts = usePendingPrompts(thread.id, (p) =>
     prompt({
@@ -147,17 +158,24 @@ export function DevboxThreadPane({
       if (errors?.length) throw new Error(errors[0].message)
     })
   )
+  const transcript = selectOrderedEntities(session)
   const { opening, entities: opened } = openingTranscript(
     thread,
     session,
-    selectOrderedEntities(session)
+    transcript
   )
   const { settle } = pendingPrompts
+  // the box's own messages: the opening ones built from the queue carry the prompt id too, and would settle it early
   useEffect(
-    () => settle(settledPromptIds(thread, opened)),
-    [settle, thread, opened]
+    () => settle(echoedPromptIds(transcript), queuedPromptIds(thread)),
+    [settle, thread, transcript]
   )
-  const entities = withPendingPrompts(thread, opened, pendingPrompts.pending)
+  // an approval outcome console delivered as a prompt is shown on the approval's card, not as a message
+  const entities = withPendingPrompts(
+    thread,
+    opened,
+    pendingPrompts.pending
+  ).filter((e) => !isMcpOutcomePrompt(e.message?.promptId))
   const threads = (instance.threads ?? []).filter(isNonNullable)
   const subagents = threads.filter(
     (t) => t.kind === DevboxThreadKind.Subagent && t.parent?.id === thread.id
@@ -204,6 +222,9 @@ export function DevboxThreadPane({
     transcriptCalls,
     new Set(inlineApprovals.keys())
   )
+  // a question the transcript shows pending with no request behind it gets the instance refetched until the request
+  // arrives, rather than waiting on a reload
+  useQuestionRecovery(unmatchedQuestionCalls(entities, interactions), !ended)
   // the transcript answers what it can place, under the tool call or on the
   // subagent's card; every other request gets a card of its own
   const unplacedInteractions = ({
@@ -221,14 +242,17 @@ export function DevboxThreadPane({
     )
   const toolCall = (id: Nullable<string>) => findToolCall(timeline.store, id)
   const [, setParams] = useSearchParams()
+  const beginSwitch = useBeginDevboxThreadSwitch()
   // a history entry, so back returns to the thread it was opened from
-  const openThread = (id: string) =>
+  const openThread = (id: string) => {
+    beginSwitch(id)
     setParams((prev) => {
       const next = new URLSearchParams(prev)
       next.set(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM, id)
       next.delete(WORKBENCH_DEVBOX_POSITION_QUERY_PARAM)
       return next
     })
+  }
   useEffect(() => {
     const el = scrollRef.current
     if (!el || !session?.loaded || position == null || scrolledTo === position)
@@ -240,8 +264,46 @@ export function DevboxThreadPane({
     }
   }, [entities.length, position, scrolledTo, session?.loaded])
 
+  // a background command's output, by the tool call that started it, or else the terminal it runs in, scrolled to
+  // once its row is on the page. Older pages load until it is, or the history runs out, but only for a tool call:
+  // a background task's own id, which the box reports in place of a terminal's, shows nowhere in the transcript
+  const seekingCommand = useRef<Nullable<DevboxThreadCommand>>(null)
+  const { loadOlder } = timeline
+  const loadingOlder = !!sessionId && !!timeline.loading[sessionId]
+  const seekCommand = useCallback(() => {
+    const command = seekingCommand.current
+    if (!command || !session?.loaded) return
+    const row = scrollRef.current?.querySelector(
+      [
+        command.toolCallId &&
+          `[data-tool-call-ids~="${CSS.escape(command.toolCallId)}"]`,
+        `[data-terminal-ids~="${CSS.escape(command.id)}"]`,
+      ]
+        .filter(Boolean)
+        .join(', ')
+    )
+    if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (
+      row ||
+      !command.toolCallId ||
+      !sessionId ||
+      !session.hasMore ||
+      sessionError
+    )
+      seekingCommand.current = null
+    else if (!loadingOlder) loadOlder(sessionId)
+  }, [loadOlder, loadingOlder, session, sessionError, sessionId])
+  useEffect(seekCommand, [entities.length, seekCommand])
+  const showCommand = (command: DevboxThreadCommand) => {
+    seekingCommand.current = command
+    seekCommand()
+  }
+
   const agent = findAgent(instance.devbox, thread.agent)
-  const proxyBilled = isProxyBilled(instance, thread.agent)
+  const agy = thread.agent === DevboxAgentType.Agy
+  const proxyBilled = agy
+    ? instanceBilling(instance, thread.agent) === 'proxy'
+    : isProxyBilled(instance, thread.agent)
   const proxyModelIds = agent?.models?.filter(isNonNullable).map((m) => m.id)
   const switchToProxy = useSwitchBilling()
   const { popToast } = useSimpleToast()
@@ -258,18 +320,34 @@ export function DevboxThreadPane({
     thread.availableCommands ??
     agent?.commands
 
-  const [cancel] = useCancelDevboxPromptMutation()
+  const [cancel, cancelState] = useCancelDevboxPromptMutation()
+  const [confirmCancel, setConfirmCancel] = useState(false)
   const [setOption] = useSetDevboxThreadConfigOptionMutation()
   const closed =
     thread.status === DevboxThreadStatus.Closed ||
     thread.status === DevboxThreadStatus.Deleted
+  const canResumeWithPrompt =
+    !!thread.agentRunId &&
+    thread.status !== DevboxThreadStatus.Deleted &&
+    (live || instance.status === DevboxInstanceStatus.Suspended)
   const subagent = thread.kind === DevboxThreadKind.Subagent
   const { listFiles, searchFiles, openStream } = useDevboxWorkspaceApi(
     live ? instance.id : null
   )
+  const personal =
+    agy && instanceBilling(instance, thread.agent) === 'subscription'
+  const canSignIn = personal && live && !subagent
+  const login = useDevboxGoogleLogin(
+    canSignIn ? instance.id : null,
+    openStream,
+    personal &&
+      describeThreadError(
+        { ...thread, billing: 'subscription' },
+        entities.at(-1)
+      )?.actions.includes('googleLogin')
+  )
   const mcpTools = useMcpToolIndex(instance.id)
 
-  const sessionError = sessionId ? timeline.errors[sessionId] : undefined
   // the box starts a new thread's session in the background, with the first prompt queued on it
   const starting =
     !sessionId &&
@@ -293,6 +371,17 @@ export function DevboxThreadPane({
 
   return (
     <PaneSC>
+      {thread.agentRunId && (
+        <Button
+          small
+          secondary
+          as={Link}
+          to={`${getAgentRunAbsPath({ agentRunId: thread.agentRunId })}?view=summary`}
+          css={{ alignSelf: 'flex-start' }}
+        >
+          Agent run details
+        </Button>
+      )}
       {subagent && parent && (
         <Flex
           gap="small"
@@ -423,13 +512,32 @@ export function DevboxThreadPane({
           </ContentSC>
         </ScrollSC>
       </DevboxFileOpenContext>
+      {login.panel}
       <ThreadErrorBanner
+        hasLoginPanel={canSignIn}
+        lastEntity={entities.at(-1)}
         thread={thread}
         instance={instance}
       />
-      {!subagent && instance.status === DevboxInstanceStatus.Suspended ? (
+      {thread.agentRunId && promptState.error && (
+        <GqlError error={promptState.error} />
+      )}
+      {cancelState.error && <GqlError error={cancelState.error} />}
+      {confirmCancel && thread.agentRunId && (
+        <CancelDevboxRunDialog
+          id={thread.agentRunId}
+          open
+          close={() => setConfirmCancel(false)}
+        />
+      )}
+      {!subagent &&
+      !canResumeWithPrompt &&
+      instance.status === DevboxInstanceStatus.Suspended ? (
         <ResumeInstance instanceId={instance.id} />
-      ) : !subagent && live && thread.status === DevboxThreadStatus.Closed ? (
+      ) : !subagent &&
+        !canResumeWithPrompt &&
+        live &&
+        thread.status === DevboxThreadStatus.Closed ? (
         <ResumeSession
           threadId={thread.id}
           canResume={availableThreadActions(
@@ -442,6 +550,7 @@ export function DevboxThreadPane({
           <ComposerStackSC>
             <DevboxBackgroundCommands
               commands={threadCommands(instance.idleState, thread.id)}
+              onSelect={showCommand}
             />
             {!opening && (
               <DevboxQueuedPrompts
@@ -458,8 +567,16 @@ export function DevboxThreadPane({
               configOptions={thread.configOptions}
               autonomyPolicy={instance.devbox?.autonomy}
               proxyBilled={proxyBilled}
-              proxyModels={proxyBilled ? proxyModelIds : null}
-              switchModels={proxyBilled ? null : proxyModelIds}
+              proxyModels={
+                proxyBilled
+                  ? proxyModelIds
+                  : agy
+                    ? agent?.subscriptionModels
+                        ?.filter(isNonNullable)
+                        .map((m) => m.id)
+                    : null
+              }
+              switchModels={proxyBilled || agy ? null : proxyModelIds}
               onSwitchModel={(configId, value) =>
                 setSwitchingModel({ configId, value })
               }
@@ -491,23 +608,46 @@ export function DevboxThreadPane({
               }
               modelSwitchable={agent?.modelSwitchable !== false}
               running={thread.foregroundState === DevboxForegroundState.Running}
-              disabled={closed || !live}
+              disabled={
+                login.blocked || ((closed || !live) && !canResumeWithPrompt)
+              }
               placeholder={
-                ended
-                  ? 'This instance has ended. Start a new instance to keep working'
-                  : !live
-                    ? "This instance is starting. You can send a prompt once it's running"
-                    : closed
-                      ? 'This session has been deleted'
-                      : undefined
+                login.blocked
+                  ? 'Sign in with Google to send a prompt'
+                  : canResumeWithPrompt && (closed || !live)
+                    ? 'Send a follow-up to resume this agent run'
+                    : ended
+                      ? 'This instance has ended. Start a new instance to keep working'
+                      : !live
+                        ? "This instance is starting. You can send a prompt once it's running"
+                        : closed
+                          ? 'This session has been deleted'
+                          : undefined
               }
               onSubmit={(text, attachments) => {
                 followBottom()
+                // The harness assigns its own turn ID, so a client prompt ID
+                // would never be echoed to settle an optimistic message.
+                if (thread.agentRunId)
+                  return prompt({
+                    variables: {
+                      id: thread.id,
+                      prompt: text || null,
+                      ...(attachments.length > 0 ? { attachments } : {}),
+                    },
+                  }).then(
+                    ({ errors }) => !errors?.length,
+                    () => false
+                  )
                 // the composer clears now; a send that fails is kept on its message to retry
                 pendingPrompts.submit(text, attachments)
                 return true
               }}
-              onCancel={() => cancel({ variables: { id: thread.id } })}
+              onCancel={() =>
+                thread.agentRunId
+                  ? setConfirmCancel(true)
+                  : cancel({ variables: { id: thread.id } })
+              }
               onSetConfigOption={(configId, value) =>
                 setOption({ variables: { id: thread.id, configId, value } })
               }
@@ -607,17 +747,27 @@ function SubagentCard({
 }
 
 export function ThreadErrorBanner({
+  hasLoginPanel,
+  lastEntity,
   thread,
   instance,
 }: {
+  hasLoginPanel?: boolean
+  lastEntity?: DevboxEntityFragment
   thread: DevboxThreadFragment
   instance: DevboxInstanceFragment
 }) {
   const { popToast } = useSimpleToast()
   const switchToProxy = useSwitchBilling()
   const [switching, setSwitching] = useState(false)
-  const info = describeThreadError(thread)
-  if (!info) return null
+  const info = describeThreadError(
+    thread.agent === DevboxAgentType.Agy
+      ? { ...thread, billing: instanceBilling(instance, thread.agent) }
+      : thread,
+    lastEntity
+  )
+  if (!info || (hasLoginPanel && info.actions.includes('googleLogin')))
+    return null
   return (
     <Callout
       severity="danger"
@@ -628,7 +778,7 @@ export function ThreadErrorBanner({
         gap="small"
       >
         {info.message && <span>{info.message}</span>}
-        {!!info.actions.length && (
+        {info.actions.some((action) => action !== 'googleLogin') && (
           <Flex gap="small">
             {info.actions.includes('switchToProxy') && (
               <Button
@@ -762,6 +912,8 @@ const ScrollSC = styled.div(({ theme }) => ({
   flex: 1,
   minHeight: 0,
   overflowY: 'auto',
+  // its size comes from the pane, so the composer's layout stops here
+  contain: 'strict',
   paddingRight: theme.spacing.small,
   marginBottom: `-${theme.spacing.medium}`,
 }))
@@ -781,17 +933,23 @@ const ContentSC = styled.div(({ theme }) => ({
 export function openingTranscript(
   thread: Pick<
     DevboxThreadFragment,
-    'id' | 'kind' | 'sessionId' | 'queuedPrompts'
+    'id' | 'kind' | 'sessionId' | 'queuedPrompts' | 'entityCount'
   >,
   session: Nullable<{ loaded: boolean; hasMore: boolean }>,
   transcript: DevboxEntityFragment[]
 ): { opening: boolean; entities: DevboxEntityFragment[] } {
+  // a thread the box reports no entities for yet is new, so its first page loading isn't
+  // a reason to swap the prompt for a skeleton and back
+  const fresh = thread.entityCount === 0 && !transcript.length
   const opening =
     thread.kind !== DevboxThreadKind.Subagent &&
     (!thread.sessionId ||
-      (!!session?.loaded && !session.hasMore && transcript.length === 0))
+      (!!session?.loaded && !session.hasMore && transcript.length === 0) ||
+      (!session?.loaded && fresh))
   if (!opening) return { opening, entities: transcript }
-  const queued = (thread.queuedPrompts ?? []).filter(isNonNullable)
+  const queued = (thread.queuedPrompts ?? [])
+    .filter(isNonNullable)
+    .filter((p) => !isMcpOutcomePrompt(p.promptId))
   return {
     opening,
     entities: [

@@ -69,6 +69,14 @@ export const AgentRunTinyFragmentDoc = /*#__PURE__*/ gql`
 }
     ${PullRequestBasicFragmentDoc}
 ${AgentTodoFragmentDoc}` as unknown as DocumentNode<Types.AgentRunTinyFragment, unknown>;
+export const AgentRunDevboxFragmentDoc = /*#__PURE__*/ gql`
+    fragment AgentRunDevbox on AgentRun {
+  runnerType
+  devboxWorkbenchId
+  devboxInstanceId
+  devboxInstanceSessionId
+}
+    ` as unknown as DocumentNode<Types.AgentRunDevboxFragment, unknown>;
 export const AgentMessageCostFragmentDoc = /*#__PURE__*/ gql`
     fragment AgentMessageCost on AgentMessageCost {
   total
@@ -128,6 +136,7 @@ export const AgentAnalysisFragmentDoc = /*#__PURE__*/ gql`
 export const AgentRunFragmentDoc = /*#__PURE__*/ gql`
     fragment AgentRun on AgentRun {
   ...AgentRunTiny
+  ...AgentRunDevbox
   messages {
     ...AgentMessage
   }
@@ -136,6 +145,7 @@ export const AgentRunFragmentDoc = /*#__PURE__*/ gql`
   }
 }
     ${AgentRunTinyFragmentDoc}
+${AgentRunDevboxFragmentDoc}
 ${AgentMessageFragmentDoc}
 ${AgentAnalysisFragmentDoc}` as unknown as DocumentNode<Types.AgentRunFragment, unknown>;
 export const ClusterMinimalFragmentDoc = /*#__PURE__*/ gql`
@@ -181,6 +191,7 @@ export const AgentRuntimeFragmentDoc = /*#__PURE__*/ gql`
   id
   name
   type
+  runnerType
   aiProxy
   model {
     model
@@ -1242,6 +1253,52 @@ export const AlertConnectionFragmentDoc = /*#__PURE__*/ gql`
 }
     ${AlertFragmentDoc}
 ${PageInfoFragmentDoc}` as unknown as DocumentNode<Types.AlertConnectionFragment, unknown>;
+export const WorkbenchAlertFragmentDoc = /*#__PURE__*/ gql`
+    fragment WorkbenchAlert on Alert {
+  ...Alert
+  workbenchJob {
+    error
+    pullRequests {
+      ...PullRequestBasic
+    }
+  }
+  cluster {
+    id
+    name
+  }
+  serviceDeployment {
+    id
+    name
+    cluster {
+      id
+    }
+  }
+  value
+  silenceUrl
+}
+    ${AlertFragmentDoc}
+${PullRequestBasicFragmentDoc}` as unknown as DocumentNode<Types.WorkbenchAlertFragment, unknown>;
+export const AlertDetailsFragmentDoc = /*#__PURE__*/ gql`
+    fragment AlertDetails on Alert {
+  ...WorkbenchAlert
+  workbench {
+    id
+    name
+  }
+  flow {
+    id
+    name
+  }
+  timeseries {
+    threshold
+    metrics {
+      timestamp
+      value
+    }
+  }
+  readableParents
+}
+    ${WorkbenchAlertFragmentDoc}` as unknown as DocumentNode<Types.AlertDetailsFragment, unknown>;
 export const AuditFragmentDoc = /*#__PURE__*/ gql`
     fragment Audit on Audit {
   id
@@ -1599,6 +1656,10 @@ export const WorkbenchJobModesFieldsFragmentDoc = /*#__PURE__*/ gql`
     drain
     excludeNamespaces
     requireNamespaces
+  }
+  filesystem {
+    update
+    delete
   }
 }
     ` as unknown as DocumentNode<Types.WorkbenchJobModesFieldsFragment, unknown>;
@@ -3769,6 +3830,7 @@ export const DevboxUsageFragmentDoc = /*#__PURE__*/ gql`
 export const DevboxThreadFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxThread on DevboxThread {
   id
+  agentRunId
   sessionId
   kind
   agent
@@ -7233,31 +7295,6 @@ export const WorkbenchAccessibleUserFragmentDoc = /*#__PURE__*/ gql`
   profile
 }
     ` as unknown as DocumentNode<Types.WorkbenchAccessibleUserFragment, unknown>;
-export const WorkbenchAlertFragmentDoc = /*#__PURE__*/ gql`
-    fragment WorkbenchAlert on Alert {
-  ...Alert
-  workbenchJob {
-    error
-    pullRequests {
-      ...PullRequestBasic
-    }
-  }
-  cluster {
-    id
-    name
-  }
-  serviceDeployment {
-    id
-    name
-    cluster {
-      id
-    }
-  }
-  value
-  silenceUrl
-}
-    ${AlertFragmentDoc}
-${PullRequestBasicFragmentDoc}` as unknown as DocumentNode<Types.WorkbenchAlertFragment, unknown>;
 export const UnifiedWorkbenchSkillTinyFragmentDoc = /*#__PURE__*/ gql`
     fragment UnifiedWorkbenchSkillTiny on UnifiedWorkbenchSkill {
   id
@@ -7551,6 +7588,29 @@ export const AgentRunDocument = /*#__PURE__*/ gql`
   }
 }
     ${AgentRunFragmentDoc}` as unknown as DocumentNode<Types.AgentRunQuery, Types.AgentRunQueryVariables>;
+export const SharedDevboxAgentRunDocument = /*#__PURE__*/ gql`
+    query SharedDevboxAgentRun($id: ID!) {
+  sharedAgentRun(id: $id) {
+    id
+    ...AgentRunDevbox
+    prompt
+    status
+    error
+    todos {
+      ...AgentTodo
+    }
+    analysis {
+      ...AgentAnalysis
+    }
+    pullRequests {
+      ...PullRequestBasic
+    }
+  }
+}
+    ${AgentRunDevboxFragmentDoc}
+${AgentTodoFragmentDoc}
+${AgentAnalysisFragmentDoc}
+${PullRequestBasicFragmentDoc}` as unknown as DocumentNode<Types.SharedDevboxAgentRunQuery, Types.SharedDevboxAgentRunQueryVariables>;
 export const AgentRunPodDocument = /*#__PURE__*/ gql`
     query AgentRunPod($id: ID!) {
   agentRun(id: $id) {
@@ -7695,6 +7755,7 @@ export const AgentRunDeltaDocument = /*#__PURE__*/ gql`
     delta
     payload {
       ...AgentRunTiny
+      ...AgentRunDevbox
       todos {
         title
         description
@@ -7711,6 +7772,7 @@ export const AgentRunDeltaDocument = /*#__PURE__*/ gql`
   }
 }
     ${AgentRunTinyFragmentDoc}
+${AgentRunDevboxFragmentDoc}
 ${AgentAnalysisFragmentDoc}` as unknown as DocumentNode<Types.AgentRunDeltaSubscription, Types.AgentRunDeltaSubscriptionVariables>;
 export const ChatThreadsDocument = /*#__PURE__*/ gql`
     query ChatThreads($first: Int = 100, $last: Int, $after: String, $before: String, $q: String) {
@@ -8206,6 +8268,13 @@ export const ServiceAlertsDocument = /*#__PURE__*/ gql`
   }
 }
     ${AlertConnectionFragmentDoc}` as unknown as DocumentNode<Types.ServiceAlertsQuery, Types.ServiceAlertsQueryVariables>;
+export const AlertDocument = /*#__PURE__*/ gql`
+    query Alert($id: ID!) {
+  alert(id: $id) {
+    ...AlertDetails
+  }
+}
+    ${AlertDetailsFragmentDoc}` as unknown as DocumentNode<Types.AlertQuery, Types.AlertQueryVariables>;
 export const UpsertAlertResolutionDocument = /*#__PURE__*/ gql`
     mutation UpsertAlertResolution($id: ID!, $attributes: AlertResolutionAttributes!) {
   createAlertResolution(id: $id, attributes: $attributes) {
@@ -9945,6 +10014,16 @@ export const DevboxInstanceDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxInstanceFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceQuery, Types.DevboxInstanceQueryVariables>;
+export const DevboxInstanceThreadsDocument = /*#__PURE__*/ gql`
+    query DevboxInstanceThreads($id: ID!) {
+  devboxInstance(id: $id) {
+    id
+    threads {
+      ...DevboxThread
+    }
+  }
+}
+    ${DevboxThreadFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceThreadsQuery, Types.DevboxInstanceThreadsQueryVariables>;
 export const DevboxInstanceUsageDocument = /*#__PURE__*/ gql`
     query DevboxInstanceUsage($id: ID!) {
   devboxInstance(id: $id) {

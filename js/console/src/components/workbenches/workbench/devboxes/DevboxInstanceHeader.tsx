@@ -50,6 +50,7 @@ import {
   AGENT_PROVIDER,
   attachablePlans,
   billingBadgeLabel,
+  type GoogleAccount,
   billingSwitches,
   linkedAgentsFrom,
   PROVIDER_PLAN,
@@ -58,7 +59,7 @@ import {
   useSwitchBilling,
   useWorkbenchAllowsSubscriptions,
 } from './devboxCredentials'
-import { agentLabel, DevboxBilling } from './devboxStartForm'
+import { agentLabel, DevboxBilling, instanceBilling } from './devboxStartForm'
 import { DevboxAttachPlanModal } from './DevboxAttachPlanModal'
 import { useDevboxChangeStat } from './devboxChanges'
 import { useDevboxPanel } from './DevboxControlPanel'
@@ -183,8 +184,16 @@ export function billingBadges(
     DevboxInstanceFragment,
     'agentBilling' | 'agentConnections' | 'user'
   >,
-  agent?: Nullable<DevboxAgentType>
+  agent?: Nullable<DevboxAgentType>,
+  googleAccount?: Nullable<GoogleAccount>
 ): string[] {
+  // Console omits proxy defaults from agentBilling, including on mixed-billing boxes.
+  if (
+    agent === DevboxAgentType.Agy &&
+    instanceBilling(instance, agent) === 'proxy'
+  )
+    return ['Plural AI proxy']
+
   const billing = (instance.agentBilling ?? []).filter(isNonNullable)
   return (
     billing.length
@@ -194,13 +203,14 @@ export function billingBadges(
           .map((c) => ({ agent: c.agent, billing: toBillingMode(c.billing) }))
   )
     .filter((b) => !agent || b.agent === agent)
-    .map((b) => billingBadgeLabel(b, instance.user?.name))
+    .map((b) => billingBadgeLabel(b, instance.user?.name, googleAccount))
     .filter(isNonNullable)
 }
 
 export function DevboxInstanceHeader({
   instance,
   agent,
+  googleAccount,
   maxDeferralSeconds,
   now,
   onResume,
@@ -212,6 +222,7 @@ export function DevboxInstanceHeader({
   instance: DevboxInstanceFragment
   /** the agent being worked with (the open thread's, or the new session's): its plan and switches are the ones shown */
   agent?: Nullable<DevboxAgentType>
+  googleAccount?: Nullable<GoogleAccount>
   maxDeferralSeconds: number
   now: Date
   onResume: () => void
@@ -252,7 +263,10 @@ export function DevboxInstanceHeader({
   })
 
   const forAgent = (a: Nullable<DevboxAgentType>) => !agent || a === agent
-  const badges = billingBadges(instance, agent)
+  const badges = billingBadges(instance, agent, googleAccount)
+  const personalGoogle =
+    agent === DevboxAgentType.Agy &&
+    instanceBilling(instance, agent) === 'subscription'
 
   const box = instance.devbox
   const cluster = box?.cluster
@@ -315,7 +329,17 @@ export function DevboxInstanceHeader({
           <Chip
             key={badge}
             size="small"
-            severity="info"
+            severity={
+              personalGoogle && googleAccount?.status !== 'signed_in'
+                ? 'neutral'
+                : 'info'
+            }
+            tooltip={
+              personalGoogle && googleAccount?.status === 'signed_in'
+                ? googleAccount.plan ||
+                  'Antigravity did not report a plan name.'
+                : undefined
+            }
           >
             {badge}
           </Chip>
@@ -377,16 +401,17 @@ export function DevboxInstanceHeader({
         icon: <ClockIcon size={ICON_FRAME_ICON_SIZE.small} />,
         right: <CaretRightIcon size={ICON_FRAME_ICON_SIZE.small} />,
       },
-      live && {
-        key: 'snapshot',
-        // says why it's greyed out while one is being taken
-        label:
-          instance.status === DevboxInstanceStatus.Snapshotting
-            ? 'Taking a snapshot…'
-            : 'Take snapshot',
-        icon: <CameraIcon size={ICON_FRAME_ICON_SIZE.small} />,
-        disabled: instance.status === DevboxInstanceStatus.Snapshotting,
-      },
+      live &&
+        instanceBilling(instance, DevboxAgentType.Agy) === 'proxy' && {
+          key: 'snapshot',
+          // says why it's greyed out while one is being taken
+          label:
+            instance.status === DevboxInstanceStatus.Snapshotting
+              ? 'Taking a snapshot…'
+              : 'Take snapshot',
+          icon: <CameraIcon size={ICON_FRAME_ICON_SIZE.small} />,
+          disabled: instance.status === DevboxInstanceStatus.Snapshotting,
+        },
       live &&
         onImportSession && {
           key: 'import',
@@ -676,7 +701,7 @@ const DetailsSC = styled.div(({ theme }) => ({
 const DetailGroupSC = styled.span(({ theme }) => ({
   display: 'inline-flex',
   alignItems: 'center',
-  gap: theme.spacing.xsmall,
+  gap: theme.spacing.small,
   verticalAlign: 'middle',
 }))
 

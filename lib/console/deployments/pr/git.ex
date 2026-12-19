@@ -91,6 +91,59 @@ defmodule Console.Deployments.Pr.Git do
     end
   end
 
+  # Devbox repository allowlists compare the git path and the effective HTTPS authority.
+  # An SSH port selects an SSH transport and does not change the HTTPS origin.
+  def repository_key(url) do
+    case repository_uri(url) do
+      %URI{path: path} = uri ->
+        path = path |> String.trim_trailing("/") |> String.replace_suffix(".git", "")
+        https_authority(uri) <> path
+      _ -> String.replace_suffix(url, ".git", "")
+    end
+  end
+
+  def repository_uri("git@" <> rest) do
+    case String.split(rest, ":", parts: 2) do
+      [host, path] -> repository_uri("https://#{host}/#{path}")
+      _ -> nil
+    end
+  end
+  def repository_uri(url) when is_binary(url) do
+    raw = if String.contains?(url, "://"), do: url, else: "https://#{url}"
+    case URI.new(raw) do
+      {:ok, %URI{scheme: "ssh", userinfo: user, path: "/" <> path, query: nil, fragment: nil} = uri}
+          when path != "" and user in [nil, "git"] and is_binary(uri.host) and byte_size(uri.host) > 0 ->
+        %{uri | scheme: "https", userinfo: nil, port: 443}
+      {:ok, %URI{scheme: "https", userinfo: nil, path: "/" <> path, query: nil, fragment: nil} = uri}
+          when path != "" and is_binary(uri.host) and byte_size(uri.host) > 0 and uri.port in 1..65535 -> uri
+      _ -> nil
+    end
+  end
+  def repository_uri(_), do: nil
+
+  def https_authority(%URI{scheme: "https", host: host, port: port})
+      when is_binary(host) and byte_size(host) > 0 and port in 1..65535 do
+    %URI{scheme: "https", host: String.downcase(host), port: port}
+    |> URI.to_string()
+    |> String.trim_leading("https://")
+  end
+  def https_authority(_), do: nil
+
+  # Only the registered connection determines the HTTPS authority of its SCM credential.
+  def scm_authority(%ScmConnection{base_url: url}) when is_binary(url) and byte_size(url) > 0 do
+    case URI.new(url) do
+      {:ok, %URI{userinfo: nil, query: nil, fragment: nil} = uri} -> https_authority(uri)
+      _ -> nil
+    end
+  end
+  def scm_authority(%ScmConnection{type: :bitbucket_datacenter, api_url: url} = conn) when is_binary(url) and byte_size(url) > 0,
+    do: scm_authority(%{conn | base_url: url})
+  def scm_authority(%ScmConnection{type: :github}), do: "github.com"
+  def scm_authority(%ScmConnection{type: :gitlab}), do: "gitlab.com"
+  def scm_authority(%ScmConnection{type: :bitbucket}), do: "bitbucket.org"
+  def scm_authority(%ScmConnection{type: :azure_devops}), do: "dev.azure.com"
+  def scm_authority(_), do: nil
+
   @doc """
   Whether a repository url belongs to the scm this connection talks to: it sits under the connection's base url
   (github.com, gitlab.com etc. for the hosted ones), in any of http, ssh or scp form.
@@ -176,14 +229,13 @@ defmodule Console.Deployments.Pr.Git do
     url = String.trim_trailing(base_url, "/scm")
     url(%{conn | type: :bitbucket, base_url: Path.join([url, "scm"])}, id)
   end
-  defp url(%ScmConnection{azure: %ScmConnection.Azure{organization: organization}, username: uname} = conn, id)
-    when uname != organization, do: url(%{conn | username: organization}, id)
-  defp url(%ScmConnection{username: nil} = conn, id), do: url(%{conn | username: "apikey"}, id)
-  defp url(%ScmConnection{username: username}, "https://" <> _ = url) do
+  defp url(%ScmConnection{} = conn, id), do: userinfo_url(%{conn | username: git_username(conn)}, id)
+
+  defp userinfo_url(%ScmConnection{username: username}, "https://" <> _ = url) do
     uri = URI.parse(url)
     URI.to_string(%{uri | userinfo: username})
   end
-  defp url(%ScmConnection{username: username} = conn, id) do
+  defp userinfo_url(%ScmConnection{username: username} = conn, id) do
     URI.parse("#{url(conn)}/#{id}#{if conn.type == :azure_devops, do: "", else: ".git"}")
     |> Map.put(:userinfo, username)
     |> URI.to_string()
@@ -201,8 +253,8 @@ defmodule Console.Deployments.Pr.Git do
   defp env(%ScmConnection{proxy: %ScmConnection.Proxy{enabled: enabled, url: url}} = conn)
     when enabled != false and is_binary(url),
     do: [{"HTTP_PROXY", url}, {"HTTPS_PROXY", url} | env(%{conn | proxy: nil})]
-  defp env(%ScmConnection{token: password}) when is_binary(password),
-    do: [{"GIT_ACCESS_TOKEN", password}, {"GIT_ASKPASS", git_askpass()}]
+  defp env(%ScmConnection{token: password} = conn) when is_binary(password),
+    do: [{"GIT_ACCESS_TOKEN", password}, {"GIT_USERNAME", git_username(conn)}, {"GIT_ASKPASS", git_askpass()}]
   defp env(_), do: []
 
   defp branch_args(%ScmConnection{branch: b}) when is_binary(b), do: ["-b", b]
@@ -220,6 +272,11 @@ defmodule Console.Deployments.Pr.Git do
       do: :ok
   end
   defp configure_signing(_), do: :ok
+
+  # the username in the clone url, which askpass also has to answer with since newer git re-prompts for it after a 401
+  defp git_username(%ScmConnection{azure: %ScmConnection.Azure{organization: org}}) when is_binary(org), do: org
+  defp git_username(%ScmConnection{username: nil}), do: "apikey"
+  defp git_username(%ScmConnection{username: username}), do: username
 
   defp git_askpass(), do: Console.conf(:git_askpass)
 end

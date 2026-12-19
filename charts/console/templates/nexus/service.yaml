@@ -6,12 +6,15 @@ metadata:
   labels:
     {{- include "nexus.labels" . | nindent 4 }}
 spec:
-  type: ClusterIP
+  type: {{ .Values.aiProxy.service.type | default "ClusterIP" | quote }}
   ports:
   - name: http
     port: {{ .Values.aiProxy.service.port }}
     targetPort: http
     protocol: TCP
+    {{- if and (has .Values.aiProxy.service.type (list "NodePort" "LoadBalancer")) .Values.aiProxy.service.nodePort }}
+    nodePort: {{ .Values.aiProxy.service.nodePort }}
+    {{- end }}
     {{- if .Values.aiProxy.tls.enabled }}
     appProtocol: https
     {{- end }}

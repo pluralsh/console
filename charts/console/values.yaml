@@ -281,6 +281,37 @@ secrets:
   # exaApiKey is used to set EXA_API_KEY if not null
   exaApiKey: ~
 
+# secretStore opts the console into loading its core secrets (aes key, jwt, oidc client, erlang cookie, admin password,
+# postgres url, ...) from a cloud secret manager instead of the kubernetes secret.  The managed secret must be a flat json
+# object keyed by the console's env var names, eg AES_KEY, JWT_SECRET, ERLANG_COOKIE, ADMIN_PASSWORD, POSTGRES_URL,
+# OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_DISCOVERY_URL, SECRET_KEY_BASE.  Values present there win over the
+# kubernetes secret; the console crashes at boot if the secret cannot be fetched.
+# Authentication is federated only (IRSA/pod identity, GKE workload identity or external_account federation, AKS
+# workload identity, vault kubernetes auth) so annotate the service account accordingly.
+# When enabled, secrets unset in `secrets.*` are backfilled with placeholders in the kubernetes secret, which the
+# console treats as unset.  When disabled (default) the chart and the kubernetes-first loading are unchanged.
+secretStore:
+  enabled: false
+  # aws | gcp | azure | vault
+  provider: ~
+  # aws: secret name or arn.  gcp: projects/<p>/secrets/<s>[/versions/<v>] or a bare name.
+  # azure: secret name, or the full https://<vault>.vault.azure.net/secrets/<name> url.  vault: kv v2 path including the mount, eg secret/console (libvault adds the data/ segment)
+  name: ~
+  # aws: region, defaults to AWS_REGION or the arn's region
+  region: ~
+  # gcp: project id for bare names, defaults to the metadata server's project
+  project: ~
+  # azure: key vault url, only needed when name isn't a full url
+  vaultUrl: ~
+  # vault: server address (or VAULT_ADDR), kubernetes auth role, auth mount path (default kubernetes) and enterprise namespace
+  address: ~
+  role: ~
+  authPath: ~
+  namespace: ~
+  # share a store managed erlang cookie with `bin/console remote`/`rpc`/`eval` run from a shell in the pod.  Set to false
+  # to disable remote shells into the node entirely: the cookie is never written to disk in the pod.
+  remoteShell: true
+
 # image is used to configure the image for the console container as follows: "{{ .Values.global.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
 image:
   repository: console
@@ -314,8 +345,13 @@ aiProxy:
   # port the nexus container listens on
   containerPort: 8080
   service:
+    # type of the console-nexus service: ClusterIP, or NodePort (or LoadBalancer) to reach Nexus from outside the
+    # cluster without an ingress
+    type: ClusterIP
     # port the console-nexus service exposes
     port: 8080
+    # node port to expose it on when type is NodePort or LoadBalancer; leave empty to have Kubernetes pick one
+    nodePort: ~
   image:
     repository: nexus
     tag: ~
@@ -927,6 +963,13 @@ cloudQuery:
   database:
     enabled: true
 
+    # Resources for the cloud-query-db sidecar. Requests are needed for pod-level
+    # utilization metrics and scheduling to behave when autoscaling is enabled.
+    resources:
+      requests:
+        memory: 128Mi
+        cpu: 50m
+
     # aws config is used to configure the cloud-query to use AWS credentials for querying AWS resources.
     # It is required by the cloud-query AWS provider to allow usage of the assume role functionality.
     aws:
@@ -1178,6 +1221,9 @@ kas:
         allowInsecureImages: true
       redis:
         password: ""
+      # compatibility.openshift.adaptSecurityContext drops the fixed runAsUser/runAsGroup/fsGroup from redis' security
+      # contexts so OpenShift's restricted SCC can assign them. auto: only when security.openshift.io/v1 is detected,
+      # force: always, disabled: never. Scoped to redis only.
       compatibility:
         openshift:
           adaptSecurityContext: auto
@@ -1204,10 +1250,13 @@ kas:
         - sleep
       args:
         - infinity
+    # dhi.io/redis (Docker Hardened Image), vendored to ghcr.io/gcr.io/docker.io pluralsh/redis by
+    # .github/workflows/redis-vendor.yaml, bump the tag in both. The -dev variant is required: the start and health
+    # scripts need bash, and the runtime variant has no shell.
     image:
       registry: ghcr.io
-      repository: pluralsh/registry/bitnami/redis
-      tag: 7.4.2-debian-12-r5
+      repository: pluralsh/redis
+      tag: 7.4.12-debian13-dev
       digest: ""
       pullPolicy: IfNotPresent
       pullSecrets: [ ]
@@ -1276,18 +1325,24 @@ kas:
       resources: { }
       fips:
         openssl: ""
+      # ids match the DHI image's nonroot user. On OpenShift runAsUser/runAsGroup/fsGroup are dropped (see
+      # global.compatibility.openshift above), and the SCC assigns them. Elsewhere fsGroup is what makes the PVC writable.
       podSecurityContext:
         enabled: true
-        fsGroupChangePolicy: Always
+        fsGroupChangePolicy: OnRootMismatch
         sysctls: [ ]
         supplementalGroups: [ ]
-        fsGroup: 1001
+        fsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containerSecurityContext:
         enabled: true
         seLinuxOptions: { }
-        runAsUser: 1001
-        runAsGroup: 1001
+        runAsUser: 65532
+        runAsGroup: 65532
         runAsNonRoot: true
+        privileged: false
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
         seccompProfile:
@@ -1411,10 +1466,12 @@ kas:
       dhParamsFilename: ""
     metrics:
       enabled: false
+      # dhi.io/redis-exporter, vendored to pluralsh/redis-exporter like the redis image above. redis_exporter needs
+      # no shell, so the runtime (non -dev) DHI variant works.
       image:
-        registry: registry-1.docker.io
-        repository: bitnami/redis-exporter
-        tag: latest
+        registry: ghcr.io
+        repository: pluralsh/redis-exporter
+        tag: 1.100.0-debian13
         digest: ""
         pullPolicy: IfNotPresent
         pullSecrets: [ ]
@@ -1451,8 +1508,8 @@ kas:
       containerSecurityContext:
         enabled: true
         seLinuxOptions: { }
-        runAsUser: 1001
-        runAsGroup: 1001
+        runAsUser: 65532
+        runAsGroup: 65532
         runAsNonRoot: true
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true

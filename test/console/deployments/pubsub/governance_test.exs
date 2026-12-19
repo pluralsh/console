@@ -50,4 +50,33 @@ defmodule Console.Deployments.PubSub.GovernanceTest do
       :ok = Governance.handle_event(event)
     end
   end
+
+  describe "PullRequestMergeCronSet" do
+    test "it comments that plural is watching the pr on its merge cron" do
+      insert(:scm_connection, default: true, type: :github, token: "token")
+      pr = insert(:pull_request,
+        url: "https://github.com/pluralsh/console/pull/1",
+        status: :open,
+        merge_cron: "*/5 * * * *",
+        comment_id: "existing"
+      )
+
+      expect(Tentacat.Pulls.Reviews, :create, fn _, "pluralsh", "console", "1", %{"body" => body} ->
+        assert body =~ "Plural is watching this pull request"
+        assert body =~ "*/5 * * * *"
+        assert body =~ "once it's approved"
+        {200, %{"id" => 1}, nil}
+      end)
+
+      :ok = Governance.handle_event(%PubSub.PullRequestMergeCronSet{item: pr})
+    end
+
+    test "it ignores prs that are no longer open" do
+      insert(:scm_connection, default: true, type: :github, token: "token")
+      pr = insert(:pull_request, status: :merged, merge_cron: "*/5 * * * *")
+      reject(Tentacat.Pulls.Reviews, :create, 5)
+
+      :ok = Governance.handle_event(%PubSub.PullRequestMergeCronSet{item: pr})
+    end
+  end
 end

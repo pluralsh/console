@@ -138,6 +138,58 @@ defmodule ConsoleWeb.GraphQl.DevboxSubscriptionsTest do
     end
   end
 
+  describe "published from the caller" do
+    # no consumer runs in tests: what reaches the socket was published by Console.Devboxes.Live itself, without
+    # the broadcaster (where any slow consumer holds every event back)
+    test "an index change reaches subscribers without the broadcaster" do
+      user = insert(:user)
+      inst = insert(:devbox_instance, workbench: insert(:workbench, read_bindings: [%{user_id: user.id}]))
+      interaction = insert(:devbox_instance_interaction, instance: inst)
+
+      {:ok, socket} = establish_socket(user)
+
+      ref = push_doc(socket, """
+        subscription Index($id: ID!) {
+          devboxInstanceIndexDelta(instanceId: $id) { payload { instanceId revision interactions { id } } }
+        }
+      """, variables: %{"id" => inst.id})
+      assert_reply(ref, :ok, %{subscriptionId: _})
+
+      Console.Devboxes.Ingest.publish_index(inst.id, %{revision: 4, interactions: [interaction]})
+
+      assert_push("subscription:data", %{result: %{data: %{"devboxInstanceIndexDelta" => delta}}})
+      assert delta["payload"]["interactions"] == [%{"id" => interaction.id}]
+      # the other consumers still get it, through the broadcaster
+      assert_receive {:event, %PubSub.DevboxInstanceIndexUpdated{}}
+    end
+
+    test "a thread update reaches subscribers without the broadcaster" do
+      user = insert(:user)
+      inst = insert(:devbox_instance, workbench: insert(:workbench, read_bindings: [%{user_id: user.id}]))
+      thread = insert(:devbox_instance_session, instance: inst)
+
+      {:ok, socket} = establish_socket(user)
+
+      ref = push_doc(socket, """
+        subscription Threads($id: ID!) { devboxThreadDelta(instanceId: $id) { delta payload { id } } }
+      """, variables: %{"id" => inst.id})
+      assert_reply(ref, :ok, %{subscriptionId: _})
+
+      Console.Devboxes.Threads.notify({:ok, thread}, :update)
+
+      assert_push("subscription:data", %{result: %{data: %{"devboxThreadDelta" => delta}}})
+      assert delta["payload"]["id"] == thread.id
+    end
+
+    test "the Rtc consumer leaves devbox events to their publisher, and recurse still ends instances" do
+      inst = insert(:devbox_instance)
+      refute Rtc.select?(%PubSub.DevboxThreadUpdated{item: insert(:devbox_instance_session, instance: inst)})
+      refute Rtc.select?(%PubSub.DevboxInstanceIndexUpdated{item: %DevboxInstance.IndexDelta{instance_id: inst.id}})
+      refute Rtc.select?(%PubSub.DevboxInstanceUpdated{item: inst})
+      assert Console.PubSub.Consumers.Recurse.select?(%PubSub.DevboxInstanceEnded{item: inst})
+    end
+  end
+
   describe "devboxSnapshotDelta" do
     test "snapshot updates are broadcast per workbench" do
       user = insert(:user)

@@ -809,13 +809,14 @@ defmodule Console.GraphQl.Deployments.Git do
       resolve: dataloader(Deployments)
 
     field :source,   :pull_request_source, description: "how a devbox pr was recorded: through the devbox mcp, the create pr button, or observed at egress"
-    field :metadata, :map, description: "devbox attribution details, e.g. the subagent session and tool call that created it"
+    field :metadata, :map, description: "devbox attribution details, e.g. the subagent session and tool call that created it",
+      resolve: &Deployments.pr_devbox_attribution/3
     field :devbox,   :devbox, description: "the devbox this pr was created from",
-      resolve: dataloader(Deployments)
+      resolve: &Deployments.pr_devbox_attribution/3
     field :devbox_instance, :devbox_instance, description: "the devbox instance this pr was created from",
-      resolve: dataloader(Deployments)
+      resolve: &Deployments.pr_devbox_attribution/3
     field :devbox_thread, :devbox_thread, description: "the devbox thread this pr was created from",
-      resolve: dataloader(Deployments, :devbox_instance_session)
+      resolve: &Deployments.pr_devbox_attribution/3
 
     timestamps()
   end

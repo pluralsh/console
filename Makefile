@@ -104,12 +104,6 @@ testup: secrets data ## sets up dependent services for test
 testdown: ## tear down test dependencies
 	docker compose down
 
-test-full: ## run test suite in docker (TEST_CMD=...)
-	@CONSOLE_CMD='"export MIX_ENV=test && $(TEST_CMD)"' docker compose -f docker-compose.test.yml up --attach=console --build --abort-on-container-exit --exit-code-from console; \
-	status=$$?; \
-	docker compose -f docker-compose.test.yml down; \
-	exit $$status
-
 migration:
 	MIX_ENV=test mix ecto.gen.migration $(name)
 
@@ -167,6 +161,7 @@ update-schema: openapi-schema
 	$(YARN) workspace console graphql:codegen
 	$(YARN) workspace console fix
 	@$(MAKE) --directory go/client --no-print-directory generate
+	MIX_ENV=test mix federation.documents
 
 k3s:  ## starts a k3d cluster for testing
 	@read -p "cluster name: " name; \

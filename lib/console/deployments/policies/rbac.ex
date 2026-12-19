@@ -212,8 +212,10 @@ defmodule Console.Deployments.Policies.Rbac do
     do: recurse(devbox, user, action, fn _ -> Settings.fetch() end)
   def evaluate(%WorkbenchDevbox{} = wd, user, action),
     do: recurse(wd, user, action, & &1.workbench)
-  def evaluate(%DevboxInstance{} = inst, user, action),
-    do: recurse(inst, user, action, & &1.workbench)
+  def evaluate(%DevboxInstance{} = inst, user, action) do
+    Console.Devboxes.Billing.check_personal_access(inst, user) == :ok &&
+      recurse(inst, user, action, & &1.workbench)
+  end
   def evaluate(%DevboxSnapshot{} = snapshot, user, action),
     do: recurse(snapshot, user, action, & &1.workbench)
   def evaluate(%DevboxInstanceSession{} = session, user, action),

@@ -22,6 +22,7 @@ const AGENT_RUNTIME: Record<DevboxAgentType, AgentRuntimeType> = {
   [DevboxAgentType.Gemini]: AgentRuntimeType.Gemini,
   [DevboxAgentType.Opencode]: AgentRuntimeType.Opencode,
   [DevboxAgentType.Pi]: AgentRuntimeType.Pi,
+  [DevboxAgentType.Agy]: AgentRuntimeType.Custom,
 }
 
 export function DevboxAgentIcon({

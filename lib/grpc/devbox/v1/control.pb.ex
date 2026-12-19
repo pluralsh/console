@@ -41,6 +41,7 @@ defmodule Devbox.V1.StreamKind do
   field :STREAM_KIND_TERMINAL, 1
   field :STREAM_KIND_VNC, 2
   field :STREAM_KIND_PREVIEW, 3
+  field :STREAM_KIND_AGY_LOGIN, 4
 end
 
 defmodule Devbox.V1.CreateInstanceRequest do
@@ -75,6 +76,7 @@ defmodule Devbox.V1.CreateInstanceRequest do
   field :leases, 17, repeated: true, type: Devbox.V1.Lease
   field :idempotency_key, 18, type: :string, json_name: "idempotencyKey"
   field :decision_review, 19, type: :bool, json_name: "decisionReview"
+  field :agent_run, 20, type: :bool, json_name: "agentRun"
 end
 
 defmodule Devbox.V1.CreateInstanceResponse do
@@ -111,6 +113,7 @@ defmodule Devbox.V1.SnapshotRef do
   field :tag, 2, type: :string
   field :template_revision, 3, type: :int64, json_name: "templateRevision"
   field :fidelity, 4, type: Devbox.V1.SnapshotFidelity, enum: true
+  field :repository_scope, 5, type: :string, json_name: "repositoryScope"
 end
 
 defmodule Devbox.V1.StartFromSnapshotRequest do
@@ -803,6 +806,10 @@ defmodule Devbox.V1.Control.Service do
   rpc :InvalidateAllowlist,
       Devbox.V1.InvalidateAllowlistRequest,
       Devbox.V1.InvalidateAllowlistResponse
+
+  rpc :CreateAgentRunInstance,
+      Devbox.V1.StartFromSnapshotRequest,
+      Devbox.V1.CreateInstanceResponse
 end
 
 defmodule Devbox.V1.Control.Stub do

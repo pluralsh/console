@@ -40,6 +40,7 @@ import {
 } from './devboxLastInstance'
 import { DevboxInstanceView } from './DevboxInstanceView'
 import { DevboxNewInstance } from './DevboxNewInstance'
+import { DevboxThreadSwitchProvider } from './DevboxThreadSwitch'
 import { extractPlans } from './devboxPlans'
 import { publishDevboxPlans } from './devboxPlansStore'
 import { selectOrderedEntities } from './devboxTimeline'
@@ -142,19 +143,21 @@ export function DevboxInstancePage() {
   useEffect(() => () => publishDevboxPlans(null, {}), [])
 
   return (
-    <PageSC>
-      <DevboxSessionsSidebar
-        workbenchId={workbenchId}
-        instanceId={instanceId}
-        timeline={timeline}
-        pane={sidebarPane}
-      />
-      <DevboxInstanceView
-        key={instanceId}
-        instanceId={instanceId}
-        timeline={timeline}
-      />
-    </PageSC>
+    <DevboxThreadSwitchProvider>
+      <PageSC>
+        <DevboxSessionsSidebar
+          workbenchId={workbenchId}
+          instanceId={instanceId}
+          timeline={timeline}
+          pane={sidebarPane}
+        />
+        <DevboxInstanceView
+          key={instanceId}
+          instanceId={instanceId}
+          timeline={timeline}
+        />
+      </PageSC>
+    </DevboxThreadSwitchProvider>
   )
 }
 

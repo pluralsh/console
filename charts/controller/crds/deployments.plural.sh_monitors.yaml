@@ -112,6 +112,19 @@ spec:
                           agent runs.
                         type: boolean
                     type: object
+                  filesystem:
+                    description: Filesystem defines what agents may do to the workbench
+                      filesystem.
+                    properties:
+                      delete:
+                        description: Delete lets agents delete files and directories.
+                          Defaults to false.
+                        type: boolean
+                      update:
+                        description: Update lets agents create, overwrite, append
+                          to, move and rename files. Defaults to true.
+                        type: boolean
+                    type: object
                   kubernetes:
                     description: Kubernetes defines kubernetes action options for
                       the job.

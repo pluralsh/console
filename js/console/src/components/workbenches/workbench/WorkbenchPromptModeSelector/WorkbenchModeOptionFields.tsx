@@ -9,8 +9,10 @@ import {
   WarningShieldIcon,
 } from '@pluralsh/design-system'
 import { Overline } from 'components/cd/utils/PermissionsModal'
+import type { ReactNode } from 'react'
 import { Body2BoldP, CaptionP } from 'components/utils/typography/Text'
 import {
+  FILE_ACTIONS_HINT,
   KUBERNETES_ACTIONS_HINT,
   VERIFICATION_LOOP_HINT,
   VERIFICATION_LOOP_LABEL,
@@ -108,6 +110,47 @@ export function WorkbenchCodingSupervisionFields({
   )
 }
 
+export const WORKBENCH_DISABLED_ACTION_HINT =
+  "Turned off for this workbench. Enable it in the workbench's modes to turn it on or off for individual jobs."
+
+/** A mode checkbox that explains itself when the workbench withholds the action. */
+function ActionCheckbox({
+  checked,
+  disabled,
+  onChange,
+  children,
+}: {
+  checked: boolean
+  disabled: boolean
+  onChange: (checked: boolean) => void
+  children: ReactNode
+}) {
+  return (
+    <Flex
+      align="center"
+      gap="xsmall"
+    >
+      <Checkbox
+        small
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+      >
+        {children}
+      </Checkbox>
+      {disabled && (
+        <Tooltip label={WORKBENCH_DISABLED_ACTION_HINT}>
+          <InfoOutlineIcon
+            size={12}
+            color="icon-xlight"
+            aria-label={WORKBENCH_DISABLED_ACTION_HINT}
+          />
+        </Tooltip>
+      )}
+    </Flex>
+  )
+}
+
 export function WorkbenchKubernetesMutationFields({
   allowUpdates,
   allowDeletes,
@@ -143,38 +186,75 @@ export function WorkbenchKubernetesMutationFields({
         direction="column"
         gap="xxsmall"
       >
-        <Checkbox
-          small
+        <ActionCheckbox
           checked={allowUpdates}
           disabled={updatesDisabled}
-          onChange={(e) => onAllowUpdatesChange(e.target.checked)}
+          onChange={onAllowUpdatesChange}
         >
           Allow updates
-        </Checkbox>
-        <Checkbox
-          small
+        </ActionCheckbox>
+        <ActionCheckbox
           checked={allowDeletes}
           disabled={deletesDisabled}
-          onChange={(e) => onAllowDeletesChange(e.target.checked)}
+          onChange={onAllowDeletesChange}
         >
           Allow deletes
-        </Checkbox>
-        <Checkbox
-          small
+        </ActionCheckbox>
+        <ActionCheckbox
           checked={allowExec}
           disabled={execDisabled}
-          onChange={(e) => onAllowExecChange(e.target.checked)}
+          onChange={onAllowExecChange}
         >
           Allow command execution
-        </Checkbox>
-        <Checkbox
-          small
+        </ActionCheckbox>
+        <ActionCheckbox
           checked={allowDrain}
           disabled={drainDisabled}
-          onChange={(e) => onAllowDrainChange(e.target.checked)}
+          onChange={onAllowDrainChange}
         >
           Allow node drain
-        </Checkbox>
+        </ActionCheckbox>
+      </Flex>
+    </>
+  )
+}
+
+export function WorkbenchFilesystemFields({
+  allowUpdates,
+  allowDeletes,
+  onAllowUpdatesChange,
+  onAllowDeletesChange,
+  updatesDisabled = false,
+}: {
+  allowUpdates: boolean
+  allowDeletes: boolean
+  onAllowUpdatesChange: (checked: boolean) => void
+  onAllowDeletesChange: (checked: boolean) => void
+  /** Updates are capped by the workbench; deletes never are, jobs may turn them on themselves */
+  updatesDisabled?: boolean
+}) {
+  return (
+    <>
+      <Overline>File actions</Overline>
+      <CaptionP $color="text-xlight">{FILE_ACTIONS_HINT}</CaptionP>
+      <Flex
+        direction="column"
+        gap="xxsmall"
+      >
+        <ActionCheckbox
+          checked={allowUpdates}
+          disabled={updatesDisabled}
+          onChange={onAllowUpdatesChange}
+        >
+          Allow updates (create, edit, move and rename files)
+        </ActionCheckbox>
+        <ActionCheckbox
+          checked={allowDeletes}
+          disabled={false}
+          onChange={onAllowDeletesChange}
+        >
+          Allow deletes
+        </ActionCheckbox>
       </Flex>
     </>
   )

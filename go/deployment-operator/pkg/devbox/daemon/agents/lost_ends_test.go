@@ -98,10 +98,10 @@ func TestAutonomousTurnWithoutAnEndEndsAfterQuiet(t *testing.T) {
 		t.Fatal("the agent's own turn doesn't run the thread")
 	}
 
-	age(h, s, autonomousTurnQuiet-time.Minute)
+	age(h, s, agentTurnQuiet-time.Minute)
 	h.m.settleQuiet()
 	if h.thread("t1").GetForeground().GetState() != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
-		t.Fatal("the agent's own turn ended before autonomousTurnQuiet")
+		t.Fatal("the agent's own turn ended before agentTurnQuiet")
 	}
 
 	age(h, s, 2*time.Minute)
@@ -155,8 +155,9 @@ func TestReopenedThreadDoesNotResurrectItsTasks(t *testing.T) {
 }
 
 // An idle compaction is a turn the adapter starts on its own: a compaction tool call, its completion, then an update
-// that carries only the compaction's stats, no status (as claude-agent-acp 0.112 reports it). That last update must
-// not reopen the finished call, or the turn runs on until inferredTurnMax.
+// that carries only the compaction's stats, no status (as claude-agent-acp 0.112 reports it). It keeps the box awake
+// without running the thread, and that last update must not reopen the finished call, or the box stays awake until
+// inferredTurnMax.
 func TestIdleCompactionEndsAfterQuiet(t *testing.T) {
 	h, s := idleThread(t)
 	apply := func(u acp.Object) {
@@ -167,8 +168,12 @@ func TestIdleCompactionEndsAfterQuiet(t *testing.T) {
 	}
 	compaction := acp.Object{"jetbrains": map[string]any{"air": map[string]any{"version": 1, "contextCompaction": map[string]any{"version": 1}}}}
 	apply(acp.Object{"sessionUpdate": "tool_call", "toolCallId": "compact-1", "title": "Compact conversation", "kind": "think", "status": "in_progress", "_meta": compaction})
-	if st := h.thread("t1").GetForeground().GetState(); st != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
-		t.Fatalf("the agent's own compaction doesn't run the thread: %v", st)
+	// the agent's housekeeping, not work on the thread: idle, but the box stays awake while it runs
+	if st := h.thread("t1").GetForeground().GetState(); st != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE {
+		t.Fatalf("an idle compaction runs the thread: %v", st)
+	}
+	if got := busy(h); len(got) != 1 || got[0] != devboxv1.BusyReasonKind_BUSY_REASON_KIND_AGENT_TURN {
+		t.Fatalf("an idle compaction doesn't keep the box awake: %v", got)
 	}
 	apply(acp.Object{"sessionUpdate": "usage_update", "size": 1000000, "used": 337919})
 	apply(acp.Object{"sessionUpdate": "tool_call_update", "toolCallId": "compact-1", "status": "completed"})
@@ -183,5 +188,55 @@ func TestIdleCompactionEndsAfterQuiet(t *testing.T) {
 	}
 	if got := busy(h); len(got) != 0 {
 		t.Fatalf("still busy: %v", got)
+	}
+}
+
+// claude-agent-acp ends the task of a turn it started on its own when a prompt of ours folds into that turn: the
+// prompt's turn goes on, so the thread must keep reading as running until session/prompt returns.
+func TestPromptFoldedIntoAutonomousTurnKeepsRunning(t *testing.T) {
+	h, s := idleThread(t)
+	asyncTask(h, s, acp.AsyncTaskSpawned, "turn-1", "turn", "running")
+	h.prompt(t, s, "p2", "slow:1500")
+	eventually(t, "prompt turn", func() bool {
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		return promptTurnRunning(h.m.sessions[s.GetSessionId()])
+	})
+
+	asyncTask(h, s, acp.AsyncTaskStateUpdate, "turn-1", "turn", "completed")
+	h.m.Flush()
+	if st := lastRow(h).GetForeground().GetState(); st != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
+		t.Fatalf("console has the thread %v while its prompt runs", st)
+	}
+
+	eventually(t, "turn end", func() bool { return contains(h.agentText(s.GetSessionId()), "slept 1500") })
+	eventually(t, "idle row", func() bool {
+		h.m.Flush()
+		return lastRow(h).GetForeground().GetState() == devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE
+	})
+}
+
+// Whatever sets a thread's session idle mid-turn, the row console gets reads running while a prompt is in flight.
+func TestRowRunsWhilePromptInFlight(t *testing.T) {
+	h, s := idleThread(t)
+	h.prompt(t, s, "p2", "slow:1500")
+	eventually(t, "prompt turn", func() bool {
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		return promptTurnRunning(h.m.sessions[s.GetSessionId()])
+	})
+
+	h.m.mu.Lock()
+	h.m.setForegroundLocked(h.m.sessions[s.GetSessionId()], &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, StopReason: "end_turn"})
+	h.m.mu.Unlock()
+	h.m.Flush()
+	if st := lastRow(h).GetForeground().GetState(); st != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
+		t.Fatalf("console has the thread %v while its prompt runs", st)
+	}
+	h.m.mu.Lock()
+	agg := h.m.aggregateLocked()
+	h.m.mu.Unlock()
+	if agg.GetForeground() != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING {
+		t.Fatalf("the aggregate is %v while a prompt runs", agg.GetForeground())
 	}
 }

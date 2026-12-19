@@ -73,7 +73,9 @@ describe('DevboxInteractionCard', () => {
       })
     )
     expect(screen.getByText(/restarted before this was answered/)).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'go' } })
+    fireEvent.change(screen.getByLabelText('Note'), {
+      target: { value: 'go' },
+    })
     fireEvent.click(screen.getByText('Submit'))
     expect(onRespond).toHaveBeenCalled()
   })
@@ -196,29 +198,173 @@ describe('DevboxInteractionCard', () => {
     expect(onRespond).toHaveBeenLastCalledWith({ cancelled: true })
   })
 
-  it('validates a form elicitation before accepting it', () => {
+  it('steps through a form elicitation one question at a time, validating each before moving on', () => {
     const onRespond = renderCard(
       interaction({
         kind: DevboxInteractionKind.FormElicitation,
         requestedSchema: schema,
       })
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
-    expect(onRespond).not.toHaveBeenCalled()
-    expect(screen.getAllByText('Required')).toHaveLength(2)
+    // only the first question is shown, with the step count and no Submit yet
+    expect(screen.getByText('1 of 4')).toBeTruthy()
+    expect(screen.getByLabelText('Name')).toBeTruthy()
+    expect(screen.queryByLabelText('Count')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull()
+    // required questions can't be skipped
+    expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText('Required')).toBeTruthy()
+    expect(screen.getByText('1 of 4')).toBeTruthy()
 
     fireEvent.change(screen.getByLabelText('Name'), {
       target: { value: 'Ada' },
     })
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText('2 of 4')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Count'), {
       target: { value: '3' },
     })
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+
+    // optional questions can be skipped, dropping what was typed
+    expect(screen.getByText('3 of 4')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'not-an-email' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+
+    expect(screen.getByText('4 of 4')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull()
     fireEvent.click(screen.getByText('Confirm'))
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
     expect(onRespond).toHaveBeenCalledWith({
       action: DevboxElicitationAction.Accept,
       content: JSON.stringify({ name: 'Ada', count: 3, confirm: true }),
     })
+  })
+
+  it('moves between questions with the arrows, keeping answers, and returns to the first unanswered one on submit', () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: schema,
+      })
+    )
+    const prev = screen.getByRole('button', { name: 'Previous question' })
+    const next = screen.getByRole('button', { name: 'Next question' })
+    expect((prev as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'Ada' },
+    })
+    fireEvent.click(next)
+    fireEvent.click(next)
+    fireEvent.click(next)
+    expect(screen.getByText('4 of 4')).toBeTruthy()
+    expect((next as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(onRespond).not.toHaveBeenCalled()
+    expect(screen.getByText('2 of 4')).toBeTruthy()
+    expect(screen.getByText('Required')).toBeTruthy()
+
+    fireEvent.click(prev)
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
+      'Ada'
+    )
+  })
+
+  it("keeps Submit usable on the last question so it can show that question's error", () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: {
+          properties: {
+            name: { type: 'string', title: 'Name' },
+            code: { type: 'string', title: 'Code', minLength: 3 },
+          },
+          required: ['name', 'code'],
+        },
+      })
+    )
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'Ada' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    fireEvent.change(screen.getByLabelText('Code'), {
+      target: { value: 'ab' },
+    })
+    const submit = screen.getByRole('button', {
+      name: 'Submit',
+    }) as HTMLButtonElement
+    expect(submit.disabled).toBe(false)
+    fireEvent.click(submit)
+    expect(onRespond).not.toHaveBeenCalled()
+    expect(screen.getByText('At least 3 characters')).toBeTruthy()
+  })
+
+  it("doesn't send a skipped question's default as its answer", () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: {
+          properties: {
+            env: { type: 'string', title: 'Env', default: 'prod' },
+            notify: { type: 'boolean', title: 'Notify', default: true },
+            note: { type: 'string', title: 'Note' },
+          },
+        },
+      })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+    fireEvent.change(screen.getByLabelText('Note'), {
+      target: { value: 'hi' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(onRespond).toHaveBeenCalledWith({
+      action: DevboxElicitationAction.Accept,
+      content: JSON.stringify({ note: 'hi' }),
+    })
+  })
+
+  it('never turns the Next button clicked into the Submit button, which would submit before the last question', () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: {
+          properties: {
+            a: { type: 'string', title: 'A' },
+            b: { type: 'string', title: 'B' },
+          },
+        },
+      })
+    )
+    const next = screen.getByRole('button', { name: 'Next' })
+    expect(next.getAttribute('type')).toBe('button')
+    fireEvent.click(next)
+    expect(screen.getByText('2 of 2')).toBeTruthy()
+    // in a browser React re-renders during the click, before its default action: a reused element would be the
+    // submit button by then, and submit the form
+    expect(screen.getByRole('button', { name: 'Submit' })).not.toBe(next)
+    expect(next.isConnected).toBe(false)
+    expect(onRespond).not.toHaveBeenCalled()
+  })
+
+  it('shows no step controls for a single question', () => {
+    renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: {
+          properties: { note: { type: 'string', title: 'Note' } },
+        },
+      })
+    )
+    expect(screen.queryByText('1 of 1')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Next question' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeTruthy()
   })
 
   it('declines or cancels an elicitation', () => {
@@ -329,7 +475,7 @@ describe('multi-select questions', () => {
     required: ['question_0'],
   }
 
-  it('offers the choices as checkboxes, recommended first', () => {
+  it('offers the choices as lettered toggles, recommended first', () => {
     expect(
       multiChoices(multiSchema.properties.question_0)?.map((c) => c.value)
     ).toEqual(['API (Recommended)', 'UI', 'Docs'])
@@ -339,8 +485,52 @@ describe('multi-select questions', () => {
         requestedSchema: multiSchema,
       })
     )
-    expect(screen.getAllByRole('checkbox')).toHaveLength(3)
+    expect(
+      screen
+        .getAllByRole('checkbox')
+        .map((c) => [c.textContent, c.getAttribute('aria-checked')])
+    ).toEqual([
+      ['aAPI (Recommended)', 'false'],
+      ['bUI', 'false'],
+      ['cDocs', 'false'],
+    ])
     expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('picks a single choice from its lettered options, one at a time', () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: {
+          properties: {
+            question_0: {
+              type: 'string',
+              title: 'Which env first?',
+              oneOf: [
+                { const: 'prod', title: 'Prod' },
+                { const: 'dev', title: 'Dev (Recommended)' },
+              ],
+            },
+          },
+          required: ['question_0'],
+        },
+      })
+    )
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual([
+      'aDev (Recommended)',
+      'bProd',
+    ])
+    fireEvent.click(screen.getByRole('radio', { name: 'Dev (Recommended)' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Prod' }))
+    expect(
+      screen.getAllByRole('radio').map((r) => r.getAttribute('aria-checked'))
+    ).toEqual(['false', 'true'])
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).toHaveBeenCalledWith({
+      action: DevboxElicitationAction.Accept,
+      content: JSON.stringify({ question_0: 'prod' }),
+    })
   })
 
   it('submits the picked choices as a list, and requires one', () => {
@@ -352,8 +542,11 @@ describe('multi-select questions', () => {
     )
     fireEvent.click(screen.getByText('Submit'))
     expect(onRespond).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByLabelText('Docs'))
-    fireEvent.click(screen.getByLabelText('UI'))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Docs' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'UI' }))
+    expect(
+      screen.getByRole('checkbox', { name: 'UI' }).getAttribute('aria-checked')
+    ).toBe('true')
     fireEvent.click(screen.getByText('Submit'))
     expect(onRespond).toHaveBeenCalledWith({
       action: DevboxElicitationAction.Accept,
@@ -369,6 +562,123 @@ describe('multi-select questions', () => {
       question_0: ['UI'],
     })
     expect(elicitationContent(multiSchema, { question_0: [] })).toEqual({})
+  })
+})
+
+describe('the other option', () => {
+  // claude-agent-acp pairs each question with an optional free text field
+  const otherSchema = {
+    properties: {
+      question_0: {
+        type: 'string',
+        title: 'Task type',
+        oneOf: [
+          { const: 'explore', title: 'Explore code' },
+          { const: 'fix', title: 'Fix a bug' },
+        ],
+      },
+      question_0_custom: {
+        type: 'string',
+        title: 'Other',
+        description:
+          'Type your own answer, or add a note to the option you chose above (optional).',
+      },
+    },
+  }
+
+  it('offers the free text field as the last lettered option, not a field of its own', () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        message: 'Which kind of task?',
+        requestedSchema: otherSchema,
+      })
+    )
+    expect(screen.getByText('Task type')).toBeTruthy()
+    expect(screen.getByText('Which kind of task?')).toBeTruthy()
+    expect(screen.queryByText(/Type your own answer/)).toBeNull()
+    const other = screen.getByRole('textbox', { name: 'Other' })
+    expect(other.getAttribute('placeholder')).toBe('Other…')
+    expect(
+      other.closest('[data-choice="other"]')?.textContent?.startsWith('c')
+    ).toBe(true)
+
+    // typing an answer of one's own unpicks the option, and picking one clears what was typed
+    fireEvent.click(screen.getByRole('radio', { name: 'Fix a bug' }))
+    fireEvent.change(other, { target: { value: 'write docs' } })
+    expect(
+      screen.getAllByRole('radio').map((r) => r.getAttribute('aria-checked'))
+    ).toEqual(['false', 'false'])
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).toHaveBeenLastCalledWith({
+      action: DevboxElicitationAction.Accept,
+      content: JSON.stringify({ question_0_custom: 'write docs' }),
+    })
+    fireEvent.click(screen.getByRole('radio', { name: 'Explore code' }))
+    expect((other as HTMLInputElement).value).toBe('')
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).toHaveBeenLastCalledWith({
+      action: DevboxElicitationAction.Accept,
+      content: JSON.stringify({ question_0: 'explore' }),
+    })
+  })
+
+  it("shows the Other field's error, which has no field of its own to sit under", () => {
+    const onRespond = renderCard(
+      interaction({
+        kind: DevboxInteractionKind.FormElicitation,
+        requestedSchema: {
+          properties: {
+            ...otherSchema.properties,
+            question_0_custom: {
+              ...otherSchema.properties.question_0_custom,
+              minLength: 5,
+            },
+          },
+        },
+      })
+    )
+    fireEvent.change(screen.getByRole('textbox', { name: 'Other' }), {
+      target: { value: 'ab' },
+    })
+    fireEvent.click(screen.getByText('Submit'))
+    expect(onRespond).not.toHaveBeenCalled()
+    expect(screen.getByText('At least 5 characters')).toBeTruthy()
+  })
+
+  it('shows what was typed as the answer, under the question the form asked', () => {
+    expect(
+      elicitationOutcome(
+        otherSchema,
+        { action: 'accept', content: { question_0_custom: 'write docs' } },
+        'Which kind of task?'
+      )
+    ).toEqual({
+      kind: 'answered',
+      answers: [
+        {
+          key: 'question_0',
+          question: 'Which kind of task?',
+          answers: ['write docs'],
+        },
+      ],
+    })
+    expect(
+      elicitationOutcome(otherSchema, {
+        action: 'accept',
+        content: { question_0: 'fix', question_0_custom: 'the flaky one' },
+      })
+    ).toEqual({
+      kind: 'answered',
+      answers: [
+        {
+          key: 'question_0',
+          question: 'Task type',
+          answers: ['Fix a bug'],
+          notes: 'the flaky one',
+        },
+      ],
+    })
   })
 })
 
@@ -490,6 +800,9 @@ describe('answered questions', () => {
     expect(screen.queryByText('Opt-in flag (Recommended)')).toBeNull()
     expect(screen.queryByText('Elixir core')).toBeNull()
     expect(screen.queryByRole('button', { name: /submit/i })).toBeNull()
+    // just the questions and answers: no title or status chip
+    expect(screen.queryByText('Asking for your input')).toBeNull()
+    expect(screen.queryByText(/answered/i)).toBeNull()
   })
 
   it('says when a question was declined', () => {

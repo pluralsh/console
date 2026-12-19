@@ -69,6 +69,80 @@ defmodule Console.GraphQl.Deployments.ObservabilityQueriesTest do
     end
   end
 
+  describe "alert" do
+    test "it can fetch an alert by id along with its parents" do
+      user      = insert(:user)
+      workbench = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      service   = insert(:service)
+      alert     = insert(:alert, workbench: workbench, service: service)
+
+      {:ok, %{data: %{"alert" => found}}} = run_query("""
+        query Alert($id: ID!) {
+          alert(id: $id) {
+            id
+            title
+            workbench { id }
+            serviceDeployment { id }
+          }
+        }
+      """, %{"id" => alert.id}, %{current_user: user})
+
+      assert found["id"] == alert.id
+      assert found["title"] == alert.title
+      assert found["workbench"]["id"] == workbench.id
+      assert found["serviceDeployment"]["id"] == service.id
+    end
+
+    test "it can fetch an alert readable through its flow" do
+      user  = insert(:user)
+      flow  = insert(:flow, read_bindings: [%{user_id: user.id}])
+      alert = insert(:alert, flow: flow)
+
+      {:ok, %{data: %{"alert" => found}}} = run_query("""
+        query Alert($id: ID!) {
+          alert(id: $id) { id flow { id } }
+        }
+      """, %{"id" => alert.id}, %{current_user: user})
+
+      assert found["id"] == alert.id
+      assert found["flow"]["id"] == flow.id
+    end
+
+    test "it lists only the parents the user can read" do
+      user      = insert(:user)
+      service   = insert(:service, read_bindings: [%{user_id: user.id}])
+      alert     = insert(:alert, workbench: insert(:workbench), service: service, cluster: service.cluster)
+
+      {:ok, %{data: %{"alert" => found}}} = run_query("""
+        query Alert($id: ID!) {
+          alert(id: $id) { id readableParents }
+        }
+      """, %{"id" => alert.id}, %{current_user: user})
+
+      assert found["readableParents"] == ["SERVICE"]
+    end
+
+    test "users without access to any parent cannot fetch an alert" do
+      alert = insert(:alert, service: insert(:service), workbench: insert(:workbench))
+
+      {:ok, %{errors: [_ | _]}} = run_query("""
+        query Alert($id: ID!) {
+          alert(id: $id) { id }
+        }
+      """, %{"id" => alert.id}, %{current_user: insert(:user)})
+    end
+
+    test "alerts without a parent are not readable" do
+      alert = insert(:alert)
+
+      {:ok, %{errors: [_ | _]}} = run_query("""
+        query Alert($id: ID!) {
+          alert(id: $id) { id }
+        }
+      """, %{"id" => alert.id}, %{current_user: insert(:user)})
+    end
+  end
+
   describe "monitor" do
     test "it can fetch a monitor by id" do
       monitor = insert(:monitor)

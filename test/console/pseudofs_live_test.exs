@@ -46,6 +46,26 @@ defmodule Console.PseudoFSLiveTest do
       {:ok, false} = PseudoFS.exists(t, "/archive")
     end
 
+    test "it deletes a whole tree in one call, and refuses the root" do
+      t = Ecto.UUID.generate()
+      for path <- ~w(/docs/readme.md /docs/a/b/c.md /docs/a/d/e.md /keep.md),
+        do: {:ok, _} = PseudoFS.write_text(t, path, "hello\n")
+
+      for path <- ["/", "", "/docs/.."] do
+        {:error, err} = PseudoFS.delete(t, path)
+        assert PseudoFS.error_kind(err) == :root_operation
+      end
+      {:ok, "hello\n"} = PseudoFS.read_text(t, "/docs/a/b/c.md")
+
+      :ok = PseudoFS.delete(t, "/docs")
+      {:ok, false} = PseudoFS.exists(t, "/docs")
+      {:ok, false} = PseudoFS.exists(t, "/docs/a/b/c.md")
+      {:ok, [%{path: "/keep.md"}]} = PseudoFS.iterdir(t, "/")
+
+      {:error, err} = PseudoFS.delete(t, "/docs")
+      assert PseudoFS.error_kind(err) == :not_found
+    end
+
     test "it lists descendants depth first with depth and result limits" do
       t = Ecto.UUID.generate()
 
@@ -105,6 +125,8 @@ defmodule Console.PseudoFSLiveTest do
       }
       """
 
+      # sandbox runs check the workbench's current file action modes, so it has to exist
+      insert(:workbench, id: t)
       {:ok, json} = Codemode.implement(%Codemode{tools: [], python: python, workbench_id: t})
       %{"result" => result} = Jason.decode!(json)
 

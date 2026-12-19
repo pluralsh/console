@@ -62,7 +62,9 @@ defmodule Console.Devboxes.Control.Grpc do
   def create_instance(%DevboxInstance{} = inst, opts) do
     %{devbox: devbox, user: user} = inst = Repo.preload(inst, [:devbox, :user])
     devbox = opts[:devbox] || devbox
+    run = opts[:agent_run]
     req = %V1.CreateInstanceRequest{
+      agent_run: !is_nil(run),
       instance_id: inst.id,
       devbox_id: inst.devbox_id,
       workbench_id: inst.workbench_id,
@@ -72,16 +74,21 @@ defmodule Console.Devboxes.Control.Grpc do
       model: Proto.str(inst.requested_model),
       config_options: config_settings(inst.config_options),
       agents: agent_launches(inst, devbox),
-      repositories: Enum.map(inst.repositories || [], &%V1.RepositorySpec{url: &1}),
-      allowed_repositories: devbox.allowed_repositories || [],
+      repositories: Enum.map(inst.repositories || [], &%V1.RepositorySpec{url: &1, branch: Proto.str(run && (run.head_branch || run.branch))}),
+      allowed_repositories: if(run, do: [run.repository], else: devbox.allowed_repositories || []),
       idle_policy: idle_policy(opts[:idle_policy] || Devbox.idle_policy(devbox)),
       max_running_threads: inst.max_running_threads || 0,
       idempotency_key: inst.id,
       decision_review: Console.Devboxes.decision_review?()
     }
 
-    case opts[:snapshot] do
-      %DevboxSnapshot{} = snap ->
+    case {run, opts[:snapshot]} do
+      {%{}, snap} ->
+        call(devbox.cluster_id, :create_agent_run_instance, %V1.StartFromSnapshotRequest{
+          instance: req,
+          snapshot: snap && snapshot_ref(snap)
+        })
+      {nil, %DevboxSnapshot{} = snap} ->
         call(devbox.cluster_id, :start_from_snapshot, %V1.StartFromSnapshotRequest{
           instance: req,
           snapshot: snapshot_ref(snap)
@@ -117,7 +124,9 @@ defmodule Console.Devboxes.Control.Grpc do
 
   @impl true
   def set_agent_billing(inst, launch) do
-    req = %V1.SetAgentBillingRequest{instance_id: inst.id, agent: agent_launch(launch), requested_by: principal(launch[:principal])}
+    %{devbox: devbox} = inst = Repo.preload(inst, :devbox)
+    agent = agent_launch(launch, Devbox.agent(devbox, launch.agent))
+    req = %V1.SetAgentBillingRequest{instance_id: inst.id, agent: agent, requested_by: principal(launch[:principal])}
     call(cluster_id(inst), :set_agent_billing, req) |> to_map()
   end
 
@@ -412,6 +421,9 @@ defmodule Console.Devboxes.Control.Grpc do
     req = %V1.PreparePullRequestRequest{
       instance_id: inst.id,
       repository: opts[:repository],
+      expected_remote_url: Proto.str(opts[:expected_remote_url]),
+      base_branch: Proto.str(opts[:base_branch]),
+      head_branch: Proto.str(opts[:head_branch]),
       model: Proto.str(opts[:model]),
       agent: opts[:agent] && Proto.enum(opts[:agent], V1.AgentType) || :AGENT_TYPE_UNSPECIFIED,
       thread_id: Proto.str(opts[:thread_id])
@@ -432,7 +444,7 @@ defmodule Console.Devboxes.Control.Grpc do
       port: opts[:port] || 0,
       start_browser: kind == :vnc && %V1.StartBrowserRequest{instance_id: inst.id, url: Proto.str(opts[:url])} || nil,
       requested_by: principal(opts[:principal]),
-      resume_if_suspended: true
+      resume_if_suspended: kind != :agy_login
     }
     with {:ok, %V1.OpenStreamResponse{} = resp} <- call(cluster_id(inst), :open_stream, req) do
       resp = Proto.to_map(resp)
@@ -578,6 +590,7 @@ defmodule Console.Devboxes.Control.Grpc do
     %V1.SnapshotRef{
       snapshot_id: snap.id,
       tag: Proto.str(snap.tag_ref),
+      repository_scope: Proto.str(snap.repository_scope),
       template_revision: revision(snap.template_revision),
       fidelity: Proto.enum(snap.fidelity, V1.SnapshotFidelity)
     }
@@ -593,27 +606,34 @@ defmodule Console.Devboxes.Control.Grpc do
 
   # every agent the box offers gets a launch, so proxy-billed ones learn the proxy's models too
   defp agent_launches(%DevboxInstance{} = inst, %Devbox{agents: agents}) do
-    Enum.map(agents || [], &agent_launch(Billing.for_agent(inst, &1.type)))
+    Enum.map(agents || [], &agent_launch(Billing.for_agent(inst, &1.type), &1))
   end
 
-  defp agent_launch(launch) do
+  defp agent_launch(launch, agent) do
     %V1.AgentLaunch{
       agent: Proto.enum(launch[:agent], V1.AgentType),
       billing: Proto.enum(launch[:billing], V1.BillingMode),
       credential_id: Proto.str(launch[:credential_id]),
       credential_kind: Proto.str(launch[:credential_kind]),
       allow_collaborators: !!launch[:allow_collaborators],
-      proxy_models: proxy_models(launch)
+      proxy_models: proxy_models(launch, agent)
     }
   end
 
-  defp proxy_models(%{billing: :proxy, agent: agent}) do
+  defp proxy_models(%{billing: billing, agent: :agy}, %Devbox.Agent{probe_status: :ok} = agent) do
+    case Console.Devboxes.offered_models(agent, billing) do
+      [default | _] = models -> %V1.ProxyModels{default_model: default, models: models}
+      [] -> nil
+    end
+  end
+  defp proxy_models(%{agent: :agy}, _), do: nil
+  defp proxy_models(%{billing: :proxy, agent: agent}, _) do
     case ProxyModels.for_agent(agent) do
       %{} = m -> %V1.ProxyModels{default_model: m.default_model, models: m.models, aliases: m.aliases}
       nil -> nil
     end
   end
-  defp proxy_models(_), do: nil
+  defp proxy_models(_, _), do: nil
 
   defp interaction_response(%{option_id: id}),
     do: %V1.InteractionResponse{response: {:permission, %V1.PermissionOutcome{outcome: {:selected_option_id, id}}}}

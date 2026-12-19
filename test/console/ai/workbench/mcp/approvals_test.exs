@@ -125,8 +125,46 @@ defmodule Console.AI.Workbench.MCP.ApprovalsTest do
       assert id == thread.id
       assert text =~ "denied"
       # the box dedupes by prompt id, so a redelivery isn't taken twice
-      assert opts[:prompt_id] == approval.id
+      assert opts[:prompt_id] == "mcp-approval:#{approval.id}"
       eventually(fn -> reload(approval).delivered_at end)
+    end
+  end
+
+  describe "holding a devbox call" do
+    setup do
+      Application.put_env(:console, :mcp_approval_heartbeat, 40)
+      on_exit(fn -> Application.delete_env(:console, :mcp_approval_heartbeat) end)
+    end
+
+    test "a held call reports progress while it waits, and gets the outcome as its own result" do
+      thread = owned_thread()
+      approval = approval(thread.instance.workbench, session_id: thread.id, instance_id: thread.instance_id, user: thread.user)
+      me = self()
+      reject(Control.Test, :send_prompt, 5)
+
+      waiter = Task.async(fn ->
+        Approvals.await_outcome(approval, 2_000, fn chunk, _ -> send(me, {:progress, chunk}) end)
+      end)
+
+      assert_receive {:progress, "Waiting on approval in Plural"}, 500
+      assert_receive {:progress, "Waiting on approval in Plural"}, 500
+      {:ok, _} = Approvals.deny(approval.id, admin_user())
+
+      {:error, msg} = Task.await(waiter)
+      assert msg =~ "denied"
+      assert reload(approval).delivery == :inline
+    end
+  end
+
+  describe "Edits.agent_window/1" do
+    test "claude and codex calls are held under their own tool call limits, others briefly" do
+      claude = insert(:devbox_instance_session, agent: :claude)
+      codex = insert(:devbox_instance_session, agent: :codex)
+      gemini = insert(:devbox_instance_session, agent: :gemini)
+
+      assert Console.AI.Workbench.MCP.Edits.agent_window(claude.id) == :timer.minutes(14)
+      assert Console.AI.Workbench.MCP.Edits.agent_window(codex.id) == :timer.seconds(270)
+      assert Console.AI.Workbench.MCP.Edits.agent_window(gemini.id) == :timer.seconds(45)
     end
   end
 
@@ -149,6 +187,21 @@ defmodule Console.AI.Workbench.MCP.ApprovalsTest do
   end
 
   describe "thread delivery" do
+    test "a managed thread enqueues the edit-tool outcome once without approving the run's PR" do
+      thread = owned_thread()
+      run = insert(:agent_run, user: thread.user, runner_type: :devbox, devbox_instance: thread.instance,
+                   devbox_instance_session: thread, approval: true)
+      approval = approval(thread.instance.workbench, session_id: thread.id, instance_id: thread.instance_id, user: thread.user)
+      reject(Control.Test, :send_prompt, 5)
+      assert {:pending, _} = Approvals.await_outcome(approval, 50)
+      assert {:ok, _} = Approvals.deny(approval.id, admin_user())
+      eventually(fn -> reload(approval).delivered_at end)
+      Approvals.sweep()
+      assert [prompt] = Console.Schema.AgentPrompt.for_run(run.id) |> Console.Repo.all()
+      assert prompt.prompt =~ "denied"
+      refute refetch(run).approved_at
+    end
+
     test "an expired approval isn't sent to its thread" do
       thread = owned_thread()
       approval = approval(thread.instance.workbench, session_id: thread.id, instance_id: thread.instance_id, user: thread.user)

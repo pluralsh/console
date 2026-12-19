@@ -5,8 +5,8 @@ defmodule Console.AI.Billing.Pricing do
   Credits are benchmarked against a single model (`gpt-5.6-terra` by default): a model's tokens are converted into
   the number of benchmark tokens that would cost the same, separately for each line item:
 
-  * `input` - prompt tokens at the model's input rate, with cached prompt tokens at its cache read rate, in benchmark
-    input tokens
+  * `input` - prompt tokens at the model's input rate, with prompt cache reads and writes at its cache read and write
+    rates, in benchmark input tokens
   * `output` - non-reasoning completion tokens at the model's output rate, in benchmark output tokens
   * `reasoning` - reasoning tokens at the model's reasoning rate (or its output rate), in benchmark output tokens
 
@@ -35,25 +35,34 @@ defmodule Console.AI.Billing.Pricing do
   @fallback_specs ~w(openai anthropic)
 
   @type line_items :: %{input: float, output: float, reasoning: float}
-  @type rates :: %{input: number, output: number, cache_read: number | nil, reasoning: number | nil}
+  @type rates :: %{input: number, output: number, cache_read: number | nil, cache_write: number | nil, reasoning: number | nil}
 
   @doc """
   Converts a usage map (`input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`) for the given provider
-  and model into benchmark-equivalent tokens per line item.  `input_tokens` includes cached tokens, and
-  `output_tokens` includes reasoning tokens, as providers report them.
+  and model into benchmark-equivalent tokens per line item.  `output_tokens` includes reasoning tokens, as providers
+  report them.
+
+  Cache reads (`cache_read_tokens`, or its alias `cached_tokens`) and cache writes (`cache_write_tokens`, or its alias
+  `cache_creation_tokens`) are billed at the model's cache read and write rates.  By default `input_tokens` is taken
+  to include them, as openai reports it.  With `input_includes_cached: false`, as req_llm reports anthropic and
+  bedrock usage, `input_tokens` is only the uncached input, and the cache counters are billed on top of it.
   """
   @spec normalize(atom | binary | nil, binary | nil, map) :: line_items
   def normalize(provider, model, usage) do
     bench = benchmark()
     rates = rates(provider, model) || bench
 
-    input = count(usage, :input_tokens)
-    cached = min(count(usage, :cached_tokens), input)
+    {uncached, read, write} = input_counts(usage)
     output = count(usage, :output_tokens)
     reasoning = min(count(usage, :reasoning_tokens), output)
 
+    input_cost =
+      uncached * rate(rates, :input, bench) +
+        read * cache_rate(rates, :cache_read, bench) +
+        write * cache_rate(rates, :cache_write, bench)
+
     %{
-      input: ((input - cached) * rate(rates, :input, bench) + cached * cache_rate(rates, bench)) / bench.input,
+      input: input_cost / bench.input,
       output: (output - reasoning) * rate(rates, :output, bench) / bench.output,
       reasoning: reasoning * (Map.get(rates, :reasoning) || rate(rates, :output, bench)) / bench.output
     }
@@ -121,10 +130,33 @@ defmodule Console.AI.Billing.Pricing do
     end
   end
 
-  defp cache_rate(rates, bench) do
-    case Map.get(rates, :cache_read) do
+  # the uncached input, cache read and cache write token counts of a usage
+  defp input_counts(usage) do
+    input = count(usage, :input_tokens)
+    read = count(usage, :cache_read_tokens, :cached_tokens)
+    write = count(usage, :cache_write_tokens, :cache_creation_tokens)
+
+    case Map.get(usage, :input_includes_cached, Map.get(usage, "input_includes_cached")) do
+      false -> {input, read, write}
+      _ ->
+        read = min(read, input)
+        write = min(write, input - read)
+        {input - read - write, read, write}
+    end
+  end
+
+  # models without a cache rate in the db are billed their input rate for cached tokens
+  defp cache_rate(rates, key, bench) do
+    case Map.get(rates, key) do
       n when is_number(n) -> n
       _ -> rate(rates, :input, bench)
+    end
+  end
+
+  defp count(usage, key, fallback) do
+    case count(usage, key) do
+      0 -> count(usage, fallback)
+      n -> n
     end
   end
 

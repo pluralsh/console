@@ -43,8 +43,14 @@ defmodule Console.AI.Anthropic do
   def completion(%__MODULE__{} = anthropic, messages, opts) do
     messages
     |> reqllm_messages()
-    |> generate_text("anthropic:#{select_model(anthropic, opts[:model], opts[:client])}", anthropic.stream, base_opts(provider_options(anthropic) ++ [tools: tools(opts)], opts))
+    |> generate_text("anthropic:#{select_model(anthropic, opts[:model], opts[:client])}", anthropic.stream, base_opts(provider_options(anthropic) ++ tool_search_opts(opts) ++ [tools: tools(opts)], opts))
   end
+
+  @doc """
+  Whether requests with these options can use Anthropic's server-side tool search
+  """
+  def tool_search?(%__MODULE__{} = anthropic, opts),
+    do: native_tool_search_model?(select_model(anthropic, opts[:model], opts[:client]))
 
   @spec tool_call(t(), Console.AI.Provider.history, [atom], keyword) :: {:ok, binary} | {:ok, [Console.AI.Tool.t]} | Console.error
   def tool_call(%__MODULE__{} = anthropic, messages, tools, opts) do

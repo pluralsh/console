@@ -1,14 +1,20 @@
 import { styledThemeDark } from '@pluralsh/design-system'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ThemeProvider } from 'styled-components'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { DevboxBackgroundCommands } from './DevboxBackgroundCommands'
 
-const renderShelf = (commands: { id: string; label: string }[]) =>
+const renderShelf = (
+  commands: { id: string; label: string }[],
+  onSelect?: (command: { id: string; label: string }) => void
+) =>
   render(
     <ThemeProvider theme={styledThemeDark}>
-      <DevboxBackgroundCommands commands={commands} />
+      <DevboxBackgroundCommands
+        commands={commands}
+        onSelect={onSelect}
+      />
     </ThemeProvider>
   )
 
@@ -31,5 +37,16 @@ describe('DevboxBackgroundCommands', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('true')
     screen.getByText('npm run build')
     screen.getByText('go test ./...')
+  })
+
+  it('selects a command when it is clicked', () => {
+    const onSelect = vi.fn()
+    renderShelf([{ id: 'bg-1', label: 'npm run build' }], onSelect)
+    fireEvent.click(screen.getByRole('button', { name: /background command/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'npm run build' }))
+    expect(onSelect).toHaveBeenCalledWith({
+      id: 'bg-1',
+      label: 'npm run build',
+    })
   })
 })

@@ -23,11 +23,11 @@ func (in roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestOpenAIProxyRoutesMatchingModelsToMantle(t *testing.T) {
 	tokenRotator := helpers.NewRoundRobinTokenRotator([]string{"openai-key"})
-	proxy, err := NewOpenAIProxy("https://api.openai.com", tokenRotator, api.MantleConfig{
+	proxy, err := NewOpenAIProxy("https://api.openai.com", tokenRotator, api.Overlays{Mantle: api.MantleConfig{
 		APIKey:        "mantle-key",
 		AWSRegion:     "us-east-1",
 		ModelPrefixes: []string{"gpt-5.6"},
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,11 +75,11 @@ func TestOpenAIProxyUsesSigV4ForMantle(t *testing.T) {
 	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
 
 	tokenRotator := helpers.NewRoundRobinTokenRotator([]string{"openai-key"})
-	proxy, err := NewOpenAIProxy("https://api.openai.com", tokenRotator, api.MantleConfig{
+	proxy, err := NewOpenAIProxy("https://api.openai.com", tokenRotator, api.Overlays{Mantle: api.MantleConfig{
 		AWSRegion:     "us-east-1",
 		ModelPrefixes: []string{"gpt-5.6"},
 		SigV4:         true,
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,11 +115,11 @@ func TestOpenAIProxyKeepsOpenAIResponsesIsolatedAfterSigV4MantleRequest(t *testi
 	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
 
 	tokenRotator := helpers.NewRoundRobinTokenRotator([]string{"openai-key"})
-	proxy, err := NewOpenAIProxy("https://api.openai.com", tokenRotator, api.MantleConfig{
+	proxy, err := NewOpenAIProxy("https://api.openai.com", tokenRotator, api.Overlays{Mantle: api.MantleConfig{
 		AWSRegion:     "us-east-1",
 		ModelPrefixes: []string{"gpt-5.4"},
 		SigV4:         true,
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,11 +318,11 @@ func TestMantleSigV4RoundTripperLeavesNonMantleForwardingHeadersUnchanged(t *tes
 
 func TestOpenAIProxyRoutesBedrockModelWithoutRewritingIt(t *testing.T) {
 	tokenRotator := helpers.NewRoundRobinTokenRotator([]string{"openai-key"})
-	proxy, err := NewOpenAIProxy("https://api.openai.com", tokenRotator, api.MantleConfig{
+	proxy, err := NewOpenAIProxy("https://api.openai.com", tokenRotator, api.Overlays{Mantle: api.MantleConfig{
 		APIKey:        "mantle-key",
 		AWSRegion:     "us-east-1",
 		ModelPrefixes: []string{"gpt-5.6"},
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -253,6 +253,7 @@ export function WorkbenchJobCreateInput({
               <WorkbenchPromptOptionPills
                 value={promptModes}
                 onChange={setPromptModes}
+                workbenchModes={data?.workbench?.modes}
               />
               {workbenchId && (
                 <WorkbenchSavedPrompts

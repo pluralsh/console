@@ -263,6 +263,25 @@ defmodule ConsoleWeb.FederationControllerTest do
       assert build_conn() |> bearer(stack["access_token"]) |> json_post("/ext/v1/ai/openai/v1/chat/completions", body) |> response(401)
       assert build_conn() |> json_post("/ext/v1/ai/openai/v1/chat/completions", body) |> response(401)
     end
+
+    test "an agent run on an operator built before its documents changed can still fetch itself, and only with them", %{conn: conn, cluster: cluster, signing: signing} do
+      runtime = insert(:agent_runtime, cluster: cluster)
+      {:ok, _} = runtime |> Ecto.Changeset.change(target_namespace: "plrl-deploy") |> Console.Repo.update()
+      run = insert(:agent_run, runtime: runtime, status: :running)
+      %{"access_token" => token} = exchange_for(conn, signing, "agent-run", run.id, sa: "plrl-agent-run", pod: run.id, aud: "plural-agent-run")
+      # GetAgentRun as operators built before #4819 send it
+      pre_4819 = "sha256:ac1fbe20aefe634d9d6f19bb8eb390591bab29237bcf5f0558f5b249e784e087"
+
+      ok = build_conn() |> deploy_auth(token) |> json_post("/ext/gql?documentId=#{pre_4819}", %{variables: %{id: run.id}})
+      assert %{"data" => %{"agentRun" => %{"id" => id}}} = json_response(ok, 200)
+      assert id == run.id
+
+      # naming the approved document doesn't let other text through
+      secrets = "query($id: ID!) { agentRun(id: $id) { runtime { cluster { id deployToken } } } }"
+      build_conn() |> deploy_auth(token)
+      |> json_post("/ext/gql?documentId=#{pre_4819}", %{query: secrets, variables: %{id: run.id}})
+      |> json_response(403)
+    end
   end
 
   describe "documents a scoped workload may run" do

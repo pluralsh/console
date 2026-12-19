@@ -208,7 +208,7 @@ defmodule Console.Deployments.Pr.Impl.BitBucketDatacenter do
            get(conn, "/projects/#{project}/repos/#{repo}/pull-requests/#{number}") do
       {:ok,
        %{
-         title: title,
+         title: title, target: Console.Deployments.Pr.Target.from_datacenter(scm_conn, pr),
          body: pr["description"] || "",
          commit_sha: get_in(pr, ["fromRef", "latestCommit"])
        }}

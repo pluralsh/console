@@ -159,6 +159,7 @@ fragment DevboxUsage on DevboxUsage {
 
 fragment DevboxThread on DevboxThread {
   id
+  agentRunId
   sessionId
   kind
   agent
@@ -786,6 +787,16 @@ query WorkbenchDevboxInbox($id: ID!) {
 query DevboxInstance($id: ID!) {
   devboxInstance(id: $id) {
     ...DevboxInstance
+  }
+}
+
+# just the threads, re-read while any is running in case a live update that ended its turn was lost
+query DevboxInstanceThreads($id: ID!) {
+  devboxInstance(id: $id) {
+    id
+    threads {
+      ...DevboxThread
+    }
   }
 }
 

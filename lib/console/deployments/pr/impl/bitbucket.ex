@@ -146,7 +146,7 @@ defmodule Console.Deployments.Pr.Impl.BitBucket do
            get(conn, "/repositories/#{workspace}/#{repo}/pullrequests/#{number}") do
       {:ok,
        %{
-         title: title,
+         title: title, target: Console.Deployments.Pr.Target.from_pr(:bitbucket, pr),
          body: get_in(pr, ["summary", "raw"]) || pr["description"] || "",
          commit_sha: get_in(pr, ["source", "commit", "hash"]),
          ref: get_in(pr, ["source", "branch", "name"])

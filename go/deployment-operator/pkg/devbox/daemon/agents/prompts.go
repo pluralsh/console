@@ -14,6 +14,7 @@ import (
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/acp"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/derr"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/harness"
 )
 
 // stopReasonError is the foreground stop reason of a turn (or thread start) that failed; its error says why.
@@ -137,6 +138,7 @@ func (m *Manager) startTurnLocked(t *thread) {
 	qp := t.queue[0]
 	t.queue = t.queue[1:]
 	t.running = true
+	t.activePromptID = qp.promptID
 	t.dirty = true
 	m.running++
 	ctx, cancel := context.WithCancel(m.ctx)
@@ -150,6 +152,7 @@ func (m *Manager) turnDoneLocked(t *thread) {
 		t.turnCancel = nil
 	}
 	t.running = false
+	t.activePromptID = ""
 	t.dirty = true
 	m.running--
 	if len(t.queue) > 0 && t.open() {
@@ -162,6 +165,14 @@ func (m *Manager) turnDoneLocked(t *thread) {
 	m.pumpLocked()
 }
 
+// reportPromptResultLocked uses the replayable event log. An idle foreground update is
+// insufficient: by the time Console reads it another turn may have started.
+func (m *Manager) reportPromptResultLocked(t *thread, promptID, reason, detail string) {
+	m.emitLocked(&devboxv1.DaemonEvent{Event: &devboxv1.DaemonEvent_PromptResult{PromptResult: &devboxv1.PromptResult{
+		ThreadId: t.id, PromptId: promptID, StopReason: reason, Error: detail,
+	}}})
+}
+
 func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 	fail := func(err error) {
 		m.mu.Lock()
@@ -172,7 +183,12 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 				Error: agentErrorOf(err), UpdatedAt: timestamppb.New(m.clock.Now()),
 			})
 		}
+		m.reportPromptResultLocked(t, qp.promptID, stopReasonError, err.Error())
 		m.turnDoneLocked(t)
+	}
+	if err := m.PersistAcceptance(); err != nil {
+		fail(err)
+		return
 	}
 	c, err := m.connection(ctx, t.agent)
 	if err != nil {
@@ -187,6 +203,19 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 
 	m.mu.Lock()
 	s := t.session
+	// A native session can restore a different model from the one configured at launch.
+	if t.agent == devboxv1.AgentType_AGENT_TYPE_AGY {
+		if t.autonomy != devboxv1.Autonomy_AUTONOMY_FULL || m.conns[t.agent] != c || !m.agyCurrentLocked(c) {
+			m.mu.Unlock()
+			fail(derr.InvalidAgentOrModel("Antigravity CLI requires full autonomy"))
+			return
+		}
+		if !harness.AgyAllowsModel(m.launches[t.agent], currentModel(s)) {
+			m.mu.Unlock()
+			fail(derr.InvalidAgentOrModel("select an allowed Antigravity model before sending a prompt"))
+			return
+		}
+	}
 	c.norm.TurnStarted(s.id)
 	e, _ := s.store.Apply(acp.Change{
 		Kind: acp.ChangePatch, SessionID: s.id, EntityType: devboxv1.EntityType_ENTITY_TYPE_USER_MESSAGE, EntityID: qp.messageID,
@@ -203,7 +232,8 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 	})
 	m.settleLocked(s, e)
 	s.lastActivity = m.clock.Now()
-	s.inferredTurn, s.inferredTools = false, nil
+	s.inferredTurn, s.turnTools = false, nil
+	s.promptTurn = true
 	m.setForegroundLocked(s, &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_RUNNING, UpdatedAt: timestamppb.New(m.clock.Now())})
 	sid := s.id
 	m.mu.Unlock()
@@ -216,6 +246,10 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	s.promptTurn = false
+	// a turn the agent started that our prompt folded into ended with it
+	s.autonomousTurn, s.inferredTurn, s.turnTools = "", false, nil
+	s.turnCompacting, s.turnWork = false, false
 	fg := &devboxv1.ForegroundState{State: devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE, UpdatedAt: timestamppb.New(m.clock.Now())}
 	switch {
 	case err != nil && (errors.Is(err, context.Canceled) || ctx.Err() != nil):
@@ -244,6 +278,7 @@ func (m *Manager) runTurn(ctx context.Context, t *thread, qp *queuedPrompt) {
 			m.resolveInteractionLocked(in, devboxv1.InteractionState_INTERACTION_STATE_CANCELLED, nil, nil)
 		}
 	}
+	m.reportPromptResultLocked(t, qp.promptID, fg.GetStopReason(), fg.GetError().GetMessage())
 	m.setForegroundLocked(s, fg)
 	for _, child := range m.childrenLocked(s.id) {
 		if child.foreground.GetState() != devboxv1.ForegroundStateKind_FOREGROUND_STATE_KIND_IDLE {
@@ -278,6 +313,7 @@ func (m *Manager) UpdateQueuedPrompt(ctx context.Context, req *devboxv1.UpdateQu
 		}
 		t.queue[i].content = content
 	case devboxv1.QueuedPromptAction_QUEUED_PROMPT_ACTION_CANCEL:
+		m.reportPromptResultLocked(t, t.queue[i].promptID, "cancelled", "")
 		t.queue = slices.Delete(t.queue, i, i+1)
 		if len(t.queue) == 0 {
 			m.removeFromWaitLocked(t)

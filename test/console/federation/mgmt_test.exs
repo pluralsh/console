@@ -102,6 +102,7 @@ defmodule Console.Federation.MgmtTest do
       refute_received {:fetched, "https://172.18.0.2:6443/openid/v1/jwks"}
     end
 
+    @tag :capture_log
     test "rejects other service accounts, audiences, issuers and keys", %{key: key} do
       assert {:error, _} = Settings.exchange_token(sa_token(key, "k1", sa: "someone-else"), "console@plural.sh")
       assert {:error, _} = Settings.exchange_token(sa_token(key, "k1", aud: "plural-federation"), "console@plural.sh")
@@ -109,6 +110,7 @@ defmodule Console.Federation.MgmtTest do
       assert {:error, _} = Settings.exchange_token(sa_token(JOSE.JWK.generate_key({:ec, "P-256"}), "k1"), "console@plural.sh")
     end
 
+    @tag :capture_log
     test "picks up a rotated key, at most once a minute", %{key: key} do
       {:ok, _} = Settings.exchange_token(sa_token(key, "k1"), "console@plural.sh")
 
@@ -126,6 +128,45 @@ defmodule Console.Federation.MgmtTest do
       assert Mgmt.credential().jwks |> Enum.map(& &1["kid"]) |> Enum.sort() == ["k1", "k2"]
     end
 
+    @tag :capture_log
+    test "doesn't shadow ordinary federated credentials for console@plural.sh", %{key: key, bot: bot} do
+      {:ok, _} = Settings.create_federated_credential(%{
+        issuer: "https://token.actions.githubusercontent.com",
+        claims_like: %{"sub" => "repo:pluralsh/console:ref:(refs/heads/main|refs/tags/.*)"},
+        scopes: ["createPullRequest"],
+        user_id: bot.id
+      }, admin_user())
+
+      now = System.system_time(:second)
+      claims = %{
+        "iss" => "https://token.actions.githubusercontent.com",
+        "sub" => "repo:pluralsh/console:ref:refs/tags/go/deployment-operator/v0.6.82",
+        "aud" => "https://github.com/pluralsh",
+        "iat" => now, "exp" => now + 600
+      }
+      jwt = key |> JOSE.JWT.sign(%{"alg" => "ES256", "kid" => "k1"}, claims) |> JOSE.JWS.compact() |> elem(1)
+
+      stub(Console.OIDC.ProviderConfiguration, :fetch, fn _, _ -> {:error, "unreachable"} end)
+      # reaches the generic exchange (which can't reach github here) rather than failing as a non-controller token
+      assert {:error, "invalid issuer url from jwt"} = Settings.exchange_token(jwt, "console@plural.sh")
+    end
+
+    test "stays unrestricted when a scoped credential matches the controller's token too", %{key: key, bot: bot} do
+      {:ok, _} = Settings.create_federated_credential(%{
+        issuer: @issuer,
+        aud: "plural-console",
+        claims_like: %{"sub" => ".*"},
+        scopes: ["createPullRequest"],
+        user_id: bot.id,
+        jwks_source: :static,
+        jwks: [public(key, "k1")]
+      }, admin_user())
+
+      assert {:ok, jwt} = Settings.exchange_token(sa_token(key, "k1"), "console@plural.sh")
+      assert {:ok, claims} = Console.Guardian.decode_and_verify(jwt)
+      assert Map.get(claims, "scopes", []) == []
+    end
+
     test "is never used to exchange for anyone else", %{key: key} do
       user = insert(:user)
       assert {:error, _} = Settings.exchange_token(sa_token(key, "k1"), user.email)
@@ -137,6 +178,7 @@ defmodule Console.Federation.MgmtTest do
     end
   end
 
+  @tag :capture_log
   test "fails closed when the apiserver can't be reached", %{key: key} do
     stub(Kazan.Server, :in_cluster, fn -> %Kazan.Server{url: "https://10.0.0.1", auth: %Kazan.Server.TokenAuth{token: "t"}} end)
     stub(HTTPoison, :get, fn _, _, _ -> {:error, %HTTPoison.Error{reason: :econnrefused}} end)
@@ -200,6 +242,7 @@ defmodule Console.Federation.MgmtTest do
       assert {:error, _} = Settings.exchange_token(sa_token(key, "k1"), "console@plural.sh")
     end
 
+    @tag :capture_log
     test "changing the configured user takes a reseed", %{key: key} do
       Application.put_env(:console, :mgmt_controller_user, "console@plural.sh")
       assert {:error, _} = Settings.exchange_token(sa_token(key, "k1"), "console@plural.sh")

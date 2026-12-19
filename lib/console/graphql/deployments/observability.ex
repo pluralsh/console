@@ -695,7 +695,20 @@ defmodule Console.GraphQl.Deployments.Observability do
     field :timeseries, :alert_timeseries,
       description: "Time series metrics and threshold used when this alert was evaluated"
 
+    field :readable_parents, list_of(:alert_parent),
+      resolve: &Deployments.alert_readable_parents/3,
+      description: "The parents of this alert the current user can read, for linking to a page they can open. Runs a permission check per parent, so avoid it in lists"
+
     timestamps()
+  end
+
+  @desc "A kind of resource an alert can be attached to"
+  enum :alert_parent do
+    value :service,   description: "the alert's service deployment"
+    value :cluster,   description: "the alert's cluster"
+    value :project,   description: "the alert's project"
+    value :flow,      description: "the alert's flow"
+    value :workbench, description: "the alert's workbench"
   end
 
   @desc "A human‑authored explanation of how an alert was resolved"
@@ -846,6 +859,14 @@ defmodule Console.GraphQl.Deployments.Observability do
       arg :id, non_null(:id), description: "ID of the monitor to fetch"
 
       resolve &Deployments.get_monitor/2
+    end
+
+    field :alert, :alert do
+      @desc "Fetch a single alert by ID, readable by anyone who can read one of its parents (service, cluster, project, flow or workbench)"
+      middleware Authenticated
+      arg :id, non_null(:id), description: "ID of the alert to fetch"
+
+      resolve &Deployments.get_alert/2
     end
 
     field :workbench_dashboard, :workbench_dashboard do

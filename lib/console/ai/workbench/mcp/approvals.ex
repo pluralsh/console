@@ -23,7 +23,9 @@ defmodule Console.AI.Workbench.MCP.Approvals do
   import Ecto.Query, only: [where: 3]
   require Logger
   alias Console.Deployments.Policies
-  alias Console.Devboxes.Threads
+  alias Console.Devboxes.{AgentRuns, Threads}
+  alias Console.Deployments.Agents
+  alias Console.Schema.AgentRun
   alias Console.AI.Workbench.MCP.Approvals.Executor
   alias Console.Schema.{DevboxInstance, DevboxInstanceSession, User, Workbench, WorkbenchMcpApproval}
 
@@ -263,6 +265,7 @@ defmodule Console.AI.Workbench.MCP.Approvals do
   end
 
   defp wait(%WorkbenchMcpApproval{id: id} = approval, deadline, on_chunk) do
+    remaining = max(deadline - System.monotonic_time(:millisecond), 0)
     receive do
       {:workbench_mcp_approval, ^id, :outcome} -> take(id)
       {:workbench_mcp_approval, ^id, {:chunk, chunk, seq}} ->
@@ -270,9 +273,23 @@ defmodule Console.AI.Workbench.MCP.Approvals do
         wait(approval, deadline, on_chunk)
       {:workbench_mcp_approval, ^id, _} -> wait(approval, deadline, on_chunk)
     after
-      max(deadline - System.monotonic_time(:millisecond), 0) -> give_up(approval, on_chunk)
+      min(remaining, heartbeat()) ->
+        if remaining <= heartbeat() do
+          give_up(approval, on_chunk)
+        else
+          beat(on_chunk)
+          wait(approval, deadline, on_chunk)
+        end
     end
   end
+
+  # a held call reports progress now and then, so agents that abort a call gone quiet (claude after 5 minutes) keep
+  # waiting for the approval and the run after it
+  @heartbeat :timer.seconds(60)
+  defp heartbeat(), do: Console.conf(:mcp_approval_heartbeat, @heartbeat)
+
+  defp beat(on_chunk) when is_function(on_chunk, 2), do: on_chunk.("Waiting on approval in Plural", nil)
+  defp beat(_), do: :ok
 
   # a devbox call stops waiting and leaves the outcome to the thread
   defp give_up(%WorkbenchMcpApproval{id: id, session_id: session_id}, _) when is_binary(session_id) do
@@ -356,14 +373,46 @@ defmodule Console.AI.Workbench.MCP.Approvals do
   defp deliver(%WorkbenchMcpApproval{} = approval) do
     %{user: user} = approval = Repo.preload(approval, [:user, :approver])
     with {:ok, thread} <- reachable_thread(approval.session_id),
-         {:ok, _} <- Threads.send_prompt(thread.id, outcome_prompt(approval), user, [], prompt_id: approval.id) do
-      approval
-      |> WorkbenchMcpApproval.delivery_changeset(%{delivered_at: DateTime.utc_now(), delivery_error: nil})
-      |> Repo.update()
+         {:ok, delivered} <- deliver_to_thread(AgentRuns.run_for_thread(thread.id), approval, thread, user) do
+      {:ok, delivered}
     else
       {:gone, reason} -> delivery_failed(approval, reason, @max_delivery_attempts)
       err -> delivery_failed(approval, error_message(err), approval.delivery_attempts + 1)
     end
+  end
+
+  defp deliver_to_thread(nil, approval, thread, user) do
+    with {:ok, _} <- Threads.send_prompt(thread.id, outcome_prompt(approval), user, [], prompt_id: outcome_prompt_id(approval)),
+      do: mark_delivered(approval)
+  end
+
+  # A managed thread has a harness queue. Committing its prompt and acknowledgment together avoids
+  # running outside the harness lifecycle or enqueueing the same tool outcome twice after a crash.
+  defp deliver_to_thread(%AgentRun{id: run_id}, approval, thread, user) do
+    start_transaction()
+    |> add_operation(:approval, fn _ -> {:ok, lock!(approval.id)} end)
+    |> add_operation(:deliver, fn
+      %{approval: %{delivered_at: at} = saved} when not is_nil(at) -> {:ok, saved}
+      %{approval: saved} ->
+        case Repo.get!(AgentRun.with_lock(), run_id) do
+          %AgentRun{status: status} when status in [:cancelled, :failed] -> {:error, {:gone, "the agent run has ended"}}
+          run ->
+            with {:ok, _} <- Threads.fetch_thread(thread.id, user),
+                 {:ok, _} <- Agents.create_prompt(outcome_prompt(approval), run.id, user),
+              do: mark_delivered(saved)
+        end
+    end)
+    |> execute(extract: :deliver)
+    |> case do
+      {:error, {:gone, _} = gone} -> gone
+      res -> res
+    end
+  end
+
+  defp mark_delivered(approval) do
+    approval
+    |> WorkbenchMcpApproval.delivery_changeset(%{delivered_at: DateTime.utc_now(), delivery_error: nil})
+    |> Repo.update()
   end
 
   defp delivery_failed(%WorkbenchMcpApproval{id: id}, reason, attempts) do
@@ -485,6 +534,13 @@ defmodule Console.AI.Workbench.MCP.Approvals do
     do: "Your #{tool} call was denied by #{approver(approval)}, so it was not run."
   defp outcome_prompt(%WorkbenchMcpApproval{tool: tool}),
     do: "Your #{tool} call was not approved in time, so it was not run."
+
+  @doc """
+  The prompt id an outcome is delivered to its thread under.  The box dedupes prompts by id, and clients recognize the
+  prefix and leave the prompt out of the thread's history and queue: the approval's card already shows the outcome.
+  """
+  @spec outcome_prompt_id(WorkbenchMcpApproval.t) :: binary
+  def outcome_prompt_id(%WorkbenchMcpApproval{id: id}), do: "mcp-approval:#{id}"
 
   defp approver(%WorkbenchMcpApproval{approver: %User{name: name}}) when is_binary(name), do: name
   defp approver(_), do: "the user"

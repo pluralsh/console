@@ -74,6 +74,33 @@ query ServiceAlerts(
   }
 }
 
+# everything the standalone alert page shows, plus the parents it can link to
+fragment AlertDetails on Alert {
+  ...WorkbenchAlert
+  workbench {
+    id
+    name
+  }
+  flow {
+    id
+    name
+  }
+  timeseries {
+    threshold
+    metrics {
+      timestamp
+      value
+    }
+  }
+  readableParents
+}
+
+query Alert($id: ID!) {
+  alert(id: $id) {
+    ...AlertDetails
+  }
+}
+
 mutation UpsertAlertResolution(
   $id: ID!
   $attributes: AlertResolutionAttributes!

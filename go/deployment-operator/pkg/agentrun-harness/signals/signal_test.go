@@ -87,7 +87,7 @@ func TestConsoleSignalCancelsOnPushedStatusWithoutFetching(t *testing.T) {
 	})
 
 	ctx := signals.NewCancelableContext(context.Background(), agentsignals.NewConsoleSignal(status, "run-id"))
-	sidecar.push(&gqlclient.AgentRunStatusFragment{ID: "run-id", Status: gqlclient.AgentRunStatusCancelled})
+	sidecar.push(&gqlclient.AgentRunStatusFragment{RunnerType: gqlclient.AgentRunnerTypeKubernetes, ID: "run-id", Status: gqlclient.AgentRunStatusCancelled})
 
 	select {
 	case <-ctx.Done():
@@ -108,7 +108,7 @@ func TestConsoleSignalFetchesOnlyUntilStatusIsKnown(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		fetches++
-		return &gqlclient.AgentRunStatusFragment{ID: "run-id", Status: gqlclient.AgentRunStatusRunning}, nil
+		return &gqlclient.AgentRunStatusFragment{RunnerType: gqlclient.AgentRunnerTypeKubernetes, ID: "run-id", Status: gqlclient.AgentRunStatusRunning}, nil
 	})
 
 	ctx := signals.NewCancelableContext(context.Background(), agentsignals.NewConsoleSignal(status, "run-id"))
@@ -121,7 +121,7 @@ func TestConsoleSignalFetchesOnlyUntilStatusIsKnown(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 
 	for range 3 {
-		sidecar.push(&gqlclient.AgentRunStatusFragment{ID: "run-id", Status: gqlclient.AgentRunStatusRunning})
+		sidecar.push(&gqlclient.AgentRunStatusFragment{RunnerType: gqlclient.AgentRunnerTypeKubernetes, ID: "run-id", Status: gqlclient.AgentRunStatusRunning})
 		time.Sleep(20 * time.Millisecond)
 	}
 

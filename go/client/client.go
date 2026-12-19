@@ -16,6 +16,7 @@ type ConsoleClient interface {
 	DeleteAgentRuntime(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*DeleteAgentRuntime, error)
 	ListAgentRuntimes(ctx context.Context, after *string, first *int64, before *string, last *int64, q *string, typeArg *AgentRuntimeType, interceptors ...clientv2.RequestInterceptor) (*ListAgentRuntimes, error)
 	GetAgentRun(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetAgentRun, error)
+	GetDevboxAgentRunScm(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetDevboxAgentRunScm, error)
 	GetAgentRunCredentials(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetAgentRunCredentials, error)
 	GetAgentRunStatus(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetAgentRunStatus, error)
 	GetAgentRunPending(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetAgentRunPending, error)
@@ -26,6 +27,7 @@ type ConsoleClient interface {
 	GetAgentRunTodos(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetAgentRunTodos, error)
 	CancelAgentRun(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*CancelAgentRun, error)
 	CreateAgentRun(ctx context.Context, runtimeID string, attributes AgentRunAttributes, interceptors ...clientv2.RequestInterceptor) (*CreateAgentRun, error)
+	ReconcileDevboxAgentRunTurn(ctx context.Context, id string, key string, prompt string, interceptors ...clientv2.RequestInterceptor) (*ReconcileDevboxAgentRunTurn, error)
 	UpdateAgentRun(ctx context.Context, id string, attributes AgentRunStatusAttributes, interceptors ...clientv2.RequestInterceptor) (*UpdateAgentRun, error)
 	UpdateAgentRunAnalysis(ctx context.Context, id string, attributes AgentAnalysisAttributes, interceptors ...clientv2.RequestInterceptor) (*UpdateAgentRunAnalysis, error)
 	UpdateAgentRunTodos(ctx context.Context, id string, todos []*AgentTodoAttributes, interceptors ...clientv2.RequestInterceptor) (*UpdateAgentRunTodos, error)
@@ -771,6 +773,7 @@ func (t *AgentRunUploadFragment) GetPatch() *string {
 
 type AgentRunFragment struct {
 	ID              string                     "json:\"id\" graphql:\"id\""
+	RunnerType      AgentRunnerType            "json:\"runnerType\" graphql:\"runnerType\""
 	Prompt          string                     "json:\"prompt\" graphql:\"prompt\""
 	Repository      string                     "json:\"repository\" graphql:\"repository\""
 	Branch          *string                    "json:\"branch,omitempty\" graphql:\"branch\""
@@ -807,6 +810,12 @@ func (t *AgentRunFragment) GetID() string {
 		t = &AgentRunFragment{}
 	}
 	return t.ID
+}
+func (t *AgentRunFragment) GetRunnerType() *AgentRunnerType {
+	if t == nil {
+		t = &AgentRunFragment{}
+	}
+	return &t.RunnerType
 }
 func (t *AgentRunFragment) GetPrompt() string {
 	if t == nil {
@@ -1003,6 +1012,7 @@ func (t *AgentRunCredentialsFragment) GetPluralCreds() *PluralCredsFragment {
 
 type AgentRunStatusFragment struct {
 	ID         string                            "json:\"id\" graphql:\"id\""
+	RunnerType AgentRunnerType                   "json:\"runnerType\" graphql:\"runnerType\""
 	Status     AgentRunStatus                    "json:\"status\" graphql:\"status\""
 	ApprovedAt *string                           "json:\"approvedAt,omitempty\" graphql:\"approvedAt\""
 	HeadBranch *string                           "json:\"headBranch,omitempty\" graphql:\"headBranch\""
@@ -1014,6 +1024,12 @@ func (t *AgentRunStatusFragment) GetID() string {
 		t = &AgentRunStatusFragment{}
 	}
 	return t.ID
+}
+func (t *AgentRunStatusFragment) GetRunnerType() *AgentRunnerType {
+	if t == nil {
+		t = &AgentRunStatusFragment{}
+	}
+	return &t.RunnerType
 }
 func (t *AgentRunStatusFragment) GetStatus() *AgentRunStatus {
 	if t == nil {
@@ -9089,6 +9105,7 @@ type WorkbenchJobModesFragment struct {
 	Coding       *WorkbenchJobModesFragment_Coding     "json:\"coding,omitempty\" graphql:\"coding\""
 	Budget       *WorkbenchJobModesFragment_Budget     "json:\"budget,omitempty\" graphql:\"budget\""
 	Kubernetes   *WorkbenchJobModesFragment_Kubernetes "json:\"kubernetes,omitempty\" graphql:\"kubernetes\""
+	Filesystem   *WorkbenchJobModesFragment_Filesystem "json:\"filesystem,omitempty\" graphql:\"filesystem\""
 }
 
 func (t *WorkbenchJobModesFragment) GetPlan() *bool {
@@ -9126,6 +9143,12 @@ func (t *WorkbenchJobModesFragment) GetKubernetes() *WorkbenchJobModesFragment_K
 		t = &WorkbenchJobModesFragment{}
 	}
 	return t.Kubernetes
+}
+func (t *WorkbenchJobModesFragment) GetFilesystem() *WorkbenchJobModesFragment_Filesystem {
+	if t == nil {
+		t = &WorkbenchJobModesFragment{}
+	}
+	return t.Filesystem
 }
 
 type WorkbenchCronFragment struct {
@@ -12542,6 +12565,24 @@ func (t *MonitorFragment_Modes_WorkbenchJobModesFragment_Kubernetes) GetUpdate()
 	return t.Update
 }
 
+type MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem struct {
+	Delete *bool "json:\"delete,omitempty\" graphql:\"delete\""
+	Update *bool "json:\"update,omitempty\" graphql:\"update\""
+}
+
+func (t *MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetDelete() *bool {
+	if t == nil {
+		t = &MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Delete
+}
+func (t *MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetUpdate() *bool {
+	if t == nil {
+		t = &MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Update
+}
+
 type MonitorFragment_Query_MonitorQueryFragment_Log_Facets struct {
 	Key   string "json:\"key\" graphql:\"key\""
 	Value string "json:\"value\" graphql:\"value\""
@@ -15729,6 +15770,7 @@ type InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configurat
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -15748,6 +15790,12 @@ func (t *InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Config
 		t = &InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -15979,6 +16027,7 @@ type StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragmen
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -15998,6 +16047,12 @@ func (t *StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFra
 		t = &StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -16175,6 +16230,7 @@ type StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfiguration
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -16194,6 +16250,12 @@ func (t *StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigura
 		t = &StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -16371,6 +16433,7 @@ type MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_Stac
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -16390,6 +16453,12 @@ func (t *MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_
 		t = &MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -16567,6 +16636,7 @@ type InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraf
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -16586,6 +16656,12 @@ func (t *InfrastructureStackFragment_Configuration_StackConfigurationFragment_Te
 		t = &InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -16817,6 +16893,7 @@ type StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfi
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -16836,6 +16913,12 @@ func (t *StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackC
 		t = &StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -17013,6 +17096,7 @@ type StackRunFragment_Configuration_StackConfigurationFragment_Terraform struct 
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -17032,6 +17116,12 @@ func (t *StackRunFragment_Configuration_StackConfigurationFragment_Terraform) Ge
 		t = &StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type StackRunFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -17209,6 +17299,7 @@ type StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform 
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -17228,6 +17319,12 @@ func (t *StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraf
 		t = &StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -17409,6 +17506,7 @@ type StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform str
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -17428,6 +17526,12 @@ func (t *StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform
 		t = &StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type StackRunBaseFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -17537,6 +17641,7 @@ type StackConfigurationFragment_Terraform struct {
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -17556,6 +17661,12 @@ func (t *StackConfigurationFragment_Terraform) GetRefresh() *bool {
 		t = &StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type StackConfigurationFragment_Terragrunt struct {
@@ -19937,6 +20048,24 @@ func (t *WorkbenchJobModesFragment_Kubernetes) GetUpdate() *bool {
 	return t.Update
 }
 
+type WorkbenchJobModesFragment_Filesystem struct {
+	Delete *bool "json:\"delete,omitempty\" graphql:\"delete\""
+	Update *bool "json:\"update,omitempty\" graphql:\"update\""
+}
+
+func (t *WorkbenchJobModesFragment_Filesystem) GetDelete() *bool {
+	if t == nil {
+		t = &WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Delete
+}
+func (t *WorkbenchJobModesFragment_Filesystem) GetUpdate() *bool {
+	if t == nil {
+		t = &WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Update
+}
+
 type WorkbenchCronFragment_Workbench struct {
 	ID   string "json:\"id\" graphql:\"id\""
 	Name string "json:\"name\" graphql:\"name\""
@@ -20222,6 +20351,42 @@ func (t *GetAgentRun_AgentRun_AgentRunFragment_Flow) GetName() string {
 		t = &GetAgentRun_AgentRun_AgentRunFragment_Flow{}
 	}
 	return t.Name
+}
+
+type GetDevboxAgentRunSCM_AgentRun_ScmCreds_ScmCredentialFragment_Proxy struct {
+	Enabled bool    "json:\"enabled\" graphql:\"enabled\""
+	Noproxy *string "json:\"noproxy,omitempty\" graphql:\"noproxy\""
+	URL     string  "json:\"url\" graphql:\"url\""
+}
+
+func (t *GetDevboxAgentRunSCM_AgentRun_ScmCreds_ScmCredentialFragment_Proxy) GetEnabled() bool {
+	if t == nil {
+		t = &GetDevboxAgentRunSCM_AgentRun_ScmCreds_ScmCredentialFragment_Proxy{}
+	}
+	return t.Enabled
+}
+func (t *GetDevboxAgentRunSCM_AgentRun_ScmCreds_ScmCredentialFragment_Proxy) GetNoproxy() *string {
+	if t == nil {
+		t = &GetDevboxAgentRunSCM_AgentRun_ScmCreds_ScmCredentialFragment_Proxy{}
+	}
+	return t.Noproxy
+}
+func (t *GetDevboxAgentRunSCM_AgentRun_ScmCreds_ScmCredentialFragment_Proxy) GetURL() string {
+	if t == nil {
+		t = &GetDevboxAgentRunSCM_AgentRun_ScmCreds_ScmCredentialFragment_Proxy{}
+	}
+	return t.URL
+}
+
+type GetDevboxAgentRunSCM_AgentRun struct {
+	ScmCreds *ScmCredentialFragment "json:\"scmCreds,omitempty\" graphql:\"scmCreds\""
+}
+
+func (t *GetDevboxAgentRunSCM_AgentRun) GetScmCreds() *ScmCredentialFragment {
+	if t == nil {
+		t = &GetDevboxAgentRunSCM_AgentRun{}
+	}
+	return t.ScmCreds
 }
 
 type GetAgentRunCredentials_AgentRun_AgentRunCredentialsFragment_ScmCreds_ScmCredentialFragment_Proxy struct {
@@ -20835,6 +21000,24 @@ func (t *CreateAgentRun_CreateAgentRun_AgentRunFragment_Flow) GetName() string {
 		t = &CreateAgentRun_CreateAgentRun_AgentRunFragment_Flow{}
 	}
 	return t.Name
+}
+
+type ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn struct {
+	Error *string "json:\"error,omitempty\" graphql:\"error\""
+	State string  "json:\"state\" graphql:\"state\""
+}
+
+func (t *ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn) GetError() *string {
+	if t == nil {
+		t = &ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn{}
+	}
+	return t.Error
+}
+func (t *ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn) GetState() string {
+	if t == nil {
+		t = &ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn{}
+	}
+	return t.State
 }
 
 type UpdateAgentRun_UpdateAgentRun_AgentRunUpdateFragment_PullRequests struct {
@@ -31586,6 +31769,24 @@ func (t *GetMonitor_Monitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Kube
 	return t.Update
 }
 
+type GetMonitor_Monitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem struct {
+	Delete *bool "json:\"delete,omitempty\" graphql:\"delete\""
+	Update *bool "json:\"update,omitempty\" graphql:\"update\""
+}
+
+func (t *GetMonitor_Monitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetDelete() *bool {
+	if t == nil {
+		t = &GetMonitor_Monitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Delete
+}
+func (t *GetMonitor_Monitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetUpdate() *bool {
+	if t == nil {
+		t = &GetMonitor_Monitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Update
+}
+
 type GetMonitor_Monitor_MonitorFragment_Query_MonitorQueryFragment_Log_Facets struct {
 	Key   string "json:\"key\" graphql:\"key\""
 	Value string "json:\"value\" graphql:\"value\""
@@ -31943,6 +32144,24 @@ func (t *CreateMonitor_CreateMonitor_MonitorFragment_Modes_WorkbenchJobModesFrag
 	return t.Update
 }
 
+type CreateMonitor_CreateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem struct {
+	Delete *bool "json:\"delete,omitempty\" graphql:\"delete\""
+	Update *bool "json:\"update,omitempty\" graphql:\"update\""
+}
+
+func (t *CreateMonitor_CreateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetDelete() *bool {
+	if t == nil {
+		t = &CreateMonitor_CreateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Delete
+}
+func (t *CreateMonitor_CreateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetUpdate() *bool {
+	if t == nil {
+		t = &CreateMonitor_CreateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Update
+}
+
 type CreateMonitor_CreateMonitor_MonitorFragment_Query_MonitorQueryFragment_Log_Facets struct {
 	Key   string "json:\"key\" graphql:\"key\""
 	Value string "json:\"value\" graphql:\"value\""
@@ -32296,6 +32515,24 @@ func (t *UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFrag
 func (t *UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Kubernetes) GetUpdate() *bool {
 	if t == nil {
 		t = &UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Kubernetes{}
+	}
+	return t.Update
+}
+
+type UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem struct {
+	Delete *bool "json:\"delete,omitempty\" graphql:\"delete\""
+	Update *bool "json:\"update,omitempty\" graphql:\"update\""
+}
+
+func (t *UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetDelete() *bool {
+	if t == nil {
+		t = &UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
+	}
+	return t.Delete
+}
+func (t *UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem) GetUpdate() *bool {
+	if t == nil {
+		t = &UpdateMonitor_UpdateMonitor_MonitorFragment_Modes_WorkbenchJobModesFragment_Filesystem{}
 	}
 	return t.Update
 }
@@ -37393,6 +37630,7 @@ type ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRun
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -37412,6 +37650,12 @@ func (t *ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_Stac
 		t = &ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -37589,6 +37833,7 @@ type ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRun
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -37608,6 +37853,12 @@ func (t *ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_Stac
 		t = &ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type ListClusterStacks_ClusterStackRuns_Edges_StackRunEdgeFragment_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -37821,6 +38072,7 @@ type ListClusterMinimalStacks_ClusterStackRuns_Edges_MinimalStackRunEdgeFragment
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *ListClusterMinimalStacks_ClusterStackRuns_Edges_MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -37840,6 +38092,12 @@ func (t *ListClusterMinimalStacks_ClusterStackRuns_Edges_MinimalStackRunEdgeFrag
 		t = &ListClusterMinimalStacks_ClusterStackRuns_Edges_MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *ListClusterMinimalStacks_ClusterStackRuns_Edges_MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &ListClusterMinimalStacks_ClusterStackRuns_Edges_MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type ListClusterMinimalStacks_ClusterStackRuns_Edges_MinimalStackRunEdgeFragment_Node_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -38035,6 +38293,7 @@ type ListInfrastructureStacks_InfrastructureStacks_Edges_InfrastructureStackEdge
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *ListInfrastructureStacks_InfrastructureStacks_Edges_InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -38054,6 +38313,12 @@ func (t *ListInfrastructureStacks_InfrastructureStacks_Edges_InfrastructureStack
 		t = &ListInfrastructureStacks_InfrastructureStacks_Edges_InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *ListInfrastructureStacks_InfrastructureStacks_Edges_InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &ListInfrastructureStacks_InfrastructureStacks_Edges_InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type ListInfrastructureStacks_InfrastructureStacks_Edges_InfrastructureStackEdgeFragment_Node_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -38249,6 +38514,7 @@ type GetStackRunMinimal_StackRun_StackRunMinimalFragment_Configuration_StackConf
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *GetStackRunMinimal_StackRun_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -38268,6 +38534,12 @@ func (t *GetStackRunMinimal_StackRun_StackRunMinimalFragment_Configuration_Stack
 		t = &GetStackRunMinimal_StackRun_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *GetStackRunMinimal_StackRun_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &GetStackRunMinimal_StackRun_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type GetStackRunMinimal_StackRun_StackRunMinimalFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -38528,6 +38800,7 @@ type GetStackRun_StackRun_StackRunFragment_Stack_InfrastructureStackFragment_Con
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *GetStackRun_StackRun_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -38547,6 +38820,12 @@ func (t *GetStackRun_StackRun_StackRunFragment_Stack_InfrastructureStackFragment
 		t = &GetStackRun_StackRun_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *GetStackRun_StackRun_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &GetStackRun_StackRun_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type GetStackRun_StackRun_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -38724,6 +39003,7 @@ type GetStackRun_StackRun_StackRunFragment_Configuration_StackConfigurationFragm
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *GetStackRun_StackRun_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -38743,6 +39023,12 @@ func (t *GetStackRun_StackRun_StackRunFragment_Configuration_StackConfigurationF
 		t = &GetStackRun_StackRun_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *GetStackRun_StackRun_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &GetStackRun_StackRun_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type GetStackRun_StackRun_StackRunFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -38924,6 +39210,7 @@ type GetStackRunBase_StackRun_StackRunBaseFragment_Configuration_StackConfigurat
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *GetStackRunBase_StackRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -38943,6 +39230,12 @@ func (t *GetStackRunBase_StackRun_StackRunBaseFragment_Configuration_StackConfig
 		t = &GetStackRunBase_StackRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *GetStackRunBase_StackRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &GetStackRunBase_StackRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type GetStackRunBase_StackRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -39120,6 +39413,7 @@ type CreateStack_CreateStack_InfrastructureStackFragment_Configuration_StackConf
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *CreateStack_CreateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -39139,6 +39433,12 @@ func (t *CreateStack_CreateStack_InfrastructureStackFragment_Configuration_Stack
 		t = &CreateStack_CreateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *CreateStack_CreateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &CreateStack_CreateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type CreateStack_CreateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -39316,6 +39616,7 @@ type UpdateStack_UpdateStack_InfrastructureStackFragment_Configuration_StackConf
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *UpdateStack_UpdateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -39335,6 +39636,12 @@ func (t *UpdateStack_UpdateStack_InfrastructureStackFragment_Configuration_Stack
 		t = &UpdateStack_UpdateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *UpdateStack_UpdateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &UpdateStack_UpdateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type UpdateStack_UpdateStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -39512,6 +39819,7 @@ type GetInfrastructureStack_InfrastructureStack_InfrastructureStackFragment_Conf
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *GetInfrastructureStack_InfrastructureStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -39531,6 +39839,12 @@ func (t *GetInfrastructureStack_InfrastructureStack_InfrastructureStackFragment_
 		t = &GetInfrastructureStack_InfrastructureStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *GetInfrastructureStack_InfrastructureStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &GetInfrastructureStack_InfrastructureStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type GetInfrastructureStack_InfrastructureStack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -39817,6 +40131,7 @@ type ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Stack_In
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -39836,6 +40151,12 @@ func (t *ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Stac
 		t = &ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Stack_InfrastructureStackFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -40013,6 +40334,7 @@ type ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Configur
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -40032,6 +40354,12 @@ func (t *ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Conf
 		t = &ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type ListStackRuns_InfrastructureStack_Runs_Edges_Node_StackRunFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -40253,6 +40581,7 @@ type TriggerRun_TriggerRun_StackRunBaseFragment_Configuration_StackConfiguration
 	ApproveEmpty *bool  "json:\"approveEmpty,omitempty\" graphql:\"approveEmpty\""
 	Parallelism  *int64 "json:\"parallelism,omitempty\" graphql:\"parallelism\""
 	Refresh      *bool  "json:\"refresh,omitempty\" graphql:\"refresh\""
+	Tofu         *bool  "json:\"tofu,omitempty\" graphql:\"tofu\""
 }
 
 func (t *TriggerRun_TriggerRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform) GetApproveEmpty() *bool {
@@ -40272,6 +40601,12 @@ func (t *TriggerRun_TriggerRun_StackRunBaseFragment_Configuration_StackConfigura
 		t = &TriggerRun_TriggerRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform{}
 	}
 	return t.Refresh
+}
+func (t *TriggerRun_TriggerRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform) GetTofu() *bool {
+	if t == nil {
+		t = &TriggerRun_TriggerRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terraform{}
+	}
+	return t.Tofu
 }
 
 type TriggerRun_TriggerRun_StackRunBaseFragment_Configuration_StackConfigurationFragment_Terragrunt struct {
@@ -52126,6 +52461,17 @@ func (t *GetAgentRun) GetAgentRun() *AgentRunFragment {
 	return t.AgentRun
 }
 
+type GetDevboxAgentRunScm struct {
+	AgentRun *GetDevboxAgentRunSCM_AgentRun "json:\"agentRun,omitempty\" graphql:\"agentRun\""
+}
+
+func (t *GetDevboxAgentRunScm) GetAgentRun() *GetDevboxAgentRunSCM_AgentRun {
+	if t == nil {
+		t = &GetDevboxAgentRunScm{}
+	}
+	return t.AgentRun
+}
+
 type GetAgentRunCredentials struct {
 	AgentRun *AgentRunCredentialsFragment "json:\"agentRun,omitempty\" graphql:\"agentRun\""
 }
@@ -52234,6 +52580,17 @@ func (t *CreateAgentRun) GetCreateAgentRun() *AgentRunFragment {
 		t = &CreateAgentRun{}
 	}
 	return t.CreateAgentRun
+}
+
+type ReconcileDevboxAgentRunTurn struct {
+	DevboxAgentRunTurn *ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn "json:\"devboxAgentRunTurn,omitempty\" graphql:\"devboxAgentRunTurn\""
+}
+
+func (t *ReconcileDevboxAgentRunTurn) GetDevboxAgentRunTurn() *ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn {
+	if t == nil {
+		t = &ReconcileDevboxAgentRunTurn{}
+	}
+	return t.DevboxAgentRunTurn
 }
 
 type UpdateAgentRun struct {
@@ -56682,6 +57039,7 @@ const GetAgentRunDocument = `query GetAgentRun ($id: ID!) {
 }
 fragment AgentRunFragment on AgentRun {
 	id
+	runnerType
 	prompt
 	repository
 	branch
@@ -56857,6 +57215,43 @@ func (c *Client) GetAgentRun(ctx context.Context, id string, interceptors ...cli
 	return &res, nil
 }
 
+const GetDevboxAgentRunScmDocument = `query GetDevboxAgentRunSCM ($id: ID!) {
+	agentRun(id: $id) {
+		scmCreds {
+			... ScmCredentialFragment
+		}
+	}
+}
+fragment ScmCredentialFragment on ScmCreds {
+	token
+	expiresAt
+	username
+	exaKey
+	proxy {
+		enabled
+		url
+		noproxy
+	}
+}
+`
+
+func (c *Client) GetDevboxAgentRunScm(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetDevboxAgentRunScm, error) {
+	vars := map[string]any{
+		"id": id,
+	}
+
+	var res GetDevboxAgentRunScm
+	if err := c.Client.Post(ctx, "GetDevboxAgentRunSCM", GetDevboxAgentRunScmDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
 const GetAgentRunCredentialsDocument = `query GetAgentRunCredentials ($id: ID!) {
 	agentRun(id: $id) {
 		... AgentRunCredentialsFragment
@@ -56911,6 +57306,7 @@ const GetAgentRunStatusDocument = `query GetAgentRunStatus ($id: ID!) {
 }
 fragment AgentRunStatusFragment on AgentRun {
 	id
+	runnerType
 	status
 	approvedAt
 	headBranch
@@ -57038,6 +57434,7 @@ const ListAgentRunsDocument = `query ListAgentRuns ($after: String, $first: Int,
 }
 fragment AgentRunFragment on AgentRun {
 	id
+	runnerType
 	prompt
 	repository
 	branch
@@ -57399,6 +57796,7 @@ const CreateAgentRunDocument = `mutation CreateAgentRun ($runtimeId: ID!, $attri
 }
 fragment AgentRunFragment on AgentRun {
 	id
+	runnerType
 	prompt
 	repository
 	branch
@@ -57565,6 +57963,33 @@ func (c *Client) CreateAgentRun(ctx context.Context, runtimeID string, attribute
 
 	var res CreateAgentRun
 	if err := c.Client.Post(ctx, "CreateAgentRun", CreateAgentRunDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
+const ReconcileDevboxAgentRunTurnDocument = `mutation ReconcileDevboxAgentRunTurn ($id: ID!, $key: String!, $prompt: String!) {
+	devboxAgentRunTurn(id: $id, key: $key, prompt: $prompt) {
+		state
+		error
+	}
+}
+`
+
+func (c *Client) ReconcileDevboxAgentRunTurn(ctx context.Context, id string, key string, prompt string, interceptors ...clientv2.RequestInterceptor) (*ReconcileDevboxAgentRunTurn, error) {
+	vars := map[string]any{
+		"id":     id,
+		"key":    key,
+		"prompt": prompt,
+	}
+
+	var res ReconcileDevboxAgentRunTurn
+	if err := c.Client.Post(ctx, "ReconcileDevboxAgentRunTurn", ReconcileDevboxAgentRunTurnDocument, &res, vars, interceptors...); err != nil {
 		if c.Client.ParseDataWhenErrors {
 			return &res, err
 		}
@@ -71296,6 +71721,10 @@ fragment WorkbenchJobModesFragment on WorkbenchJobModes {
 		excludeNamespaces
 		requireNamespaces
 	}
+	filesystem {
+		update
+		delete
+	}
 }
 fragment MonitorQueryFragment on MonitorQuery {
 	log {
@@ -71408,6 +71837,10 @@ fragment WorkbenchJobModesFragment on WorkbenchJobModes {
 		excludeNamespaces
 		requireNamespaces
 	}
+	filesystem {
+		update
+		delete
+	}
 }
 fragment MonitorQueryFragment on MonitorQuery {
 	log {
@@ -71519,6 +71952,10 @@ fragment WorkbenchJobModesFragment on WorkbenchJobModes {
 		drain
 		excludeNamespaces
 		requireNamespaces
+	}
+	filesystem {
+		update
+		delete
 	}
 }
 fragment MonitorQueryFragment on MonitorQuery {
@@ -78101,6 +78538,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -78399,6 +78837,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -78575,6 +79014,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -78778,6 +79218,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -79059,6 +79500,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -79291,6 +79733,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -79515,6 +79958,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -79752,6 +80196,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -80044,6 +80489,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -80753,6 +81199,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -80989,6 +81436,7 @@ fragment StackConfigurationFragment on StackConfiguration {
 		... StackHookFragment
 	}
 	terraform {
+		tofu
 		parallelism
 		refresh
 		approveEmpty
@@ -85117,6 +85565,7 @@ var DocumentOperationNames = map[string]string{
 	DeleteAgentRuntimeDocument:                        "DeleteAgentRuntime",
 	ListAgentRuntimesDocument:                         "ListAgentRuntimes",
 	GetAgentRunDocument:                               "GetAgentRun",
+	GetDevboxAgentRunScmDocument:                      "GetDevboxAgentRunSCM",
 	GetAgentRunCredentialsDocument:                    "GetAgentRunCredentials",
 	GetAgentRunStatusDocument:                         "GetAgentRunStatus",
 	GetAgentRunPendingDocument:                        "GetAgentRunPending",
@@ -85127,6 +85576,7 @@ var DocumentOperationNames = map[string]string{
 	GetAgentRunTodosDocument:                          "GetAgentRunTodos",
 	CancelAgentRunDocument:                            "CancelAgentRun",
 	CreateAgentRunDocument:                            "CreateAgentRun",
+	ReconcileDevboxAgentRunTurnDocument:               "ReconcileDevboxAgentRunTurn",
 	UpdateAgentRunDocument:                            "UpdateAgentRun",
 	UpdateAgentRunAnalysisDocument:                    "UpdateAgentRunAnalysis",
 	UpdateAgentRunTodosDocument:                       "UpdateAgentRunTodos",

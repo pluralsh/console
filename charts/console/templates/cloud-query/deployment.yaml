@@ -80,6 +80,10 @@ spec:
           periodSeconds: 10
           timeoutSeconds: 5
           failureThreshold: 5
+          {{- with .Values.cloudQuery.database.resources }}
+        resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
         {{- end }}
       - name: cloud-query
           {{- with .Values.cloudQuery.securityContext }}

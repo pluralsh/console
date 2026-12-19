@@ -11,8 +11,8 @@ import (
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/proc"
 )
 
-// ImageProbeSpecs are probe specs for every agent the image ships (`devbox-daemon probe`), the first listed as
-// default unless def names one.
+// ImageProbeSpecs are probe specs for every agent the image ships (`devbox-daemon probe`), preferring
+// a pre-existing agent when def is empty.
 func ImageProbeSpecs(img *harness.ImageInfo, def string) []*devboxv1.AgentProbeSpec {
 	var names []string
 	for name := range img.Agents {
@@ -38,7 +38,12 @@ func ImageProbeSpecs(img *harness.ImageInfo, def string) []*devboxv1.AgentProbeS
 		out = append(out, &devboxv1.AgentProbeSpec{Type: t, AdapterVersion: v, IsDefault: name == def})
 	}
 	if def == "" && len(out) > 0 {
-		out[0].IsDefault = true
+		// Installing the optional agy adapter must not change the image's existing default.
+		first := 0
+		if len(out) > 1 && out[0].GetType() == devboxv1.AgentType_AGENT_TYPE_AGY {
+			first = 1
+		}
+		out[first].IsDefault = true
 	}
 	return out
 }

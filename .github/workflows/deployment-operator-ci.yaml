@@ -13,6 +13,8 @@ on:
       - "go/deployment-operator/**"
       - "go/polly/**"
       - "go/client/**"
+      # its websocket tests check the console accepts every subscription it builds
+      - "priv/federation/**"
   pull_request:
     branches:
       - "**"
@@ -21,6 +23,8 @@ on:
       - "go/deployment-operator/**"
       - "go/polly/**"
       - "go/client/**"
+      # its websocket tests check the console accepts every subscription it builds
+      - "priv/federation/**"
 permissions:
   contents: read
 
@@ -52,6 +56,12 @@ jobs:
           cache: true
       - name: Download dependencies
         run: go mod download
+      - name: Extract the harness OpenTofu CLI for the stack run test
+        run: |
+          docker build --build-arg HARNESS_BASE_IMAGE=scratch \
+            --output "type=local,dest=$RUNNER_TEMP/tofu" - < dockerfiles/harness/tofu.Dockerfile
+          "$RUNNER_TEMP/tofu/bin/tofu" version
+          echo "$RUNNER_TEMP/tofu/bin" >> "$GITHUB_PATH"
       - run: make test
   # Not a dependency of build-image, so a stale doc fails the PR without holding up its image.
   crd-docs:
@@ -111,13 +121,13 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY_IMAGE }}
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
       - name: Login to Docker Hub
         uses: docker/login-action@v4
         with:
           username: mjgpluralsh
           password: ${{ secrets.DOCKER_ACCESS_TOKEN }}
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@v7

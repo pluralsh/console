@@ -7,8 +7,63 @@ defmodule Console.AI.Workbench.FilesystemTest do
 
   @tenant "a8c4f0e2-2b5e-4d3a-9a77-0d0b6f3c9f10"
 
-  defp os(fun, args, kwargs \\ %{}), do: Filesystem.os(@tenant)[fun].(args, kwargs)
-  defp call(fun, args, kwargs), do: Filesystem.functions(@tenant)[fun].(args, kwargs)
+  defp os(fun, args, kwargs \\ %{}), do: os_with([], fun, args, kwargs)
+  defp os_with(access, fun, args, kwargs \\ %{}), do: Filesystem.os(@tenant, access)[fun].(args, kwargs)
+  defp call(fun, args, kwargs), do: call_with([], fun, args, kwargs)
+  defp call_with(access, fun, args, kwargs), do: Filesystem.functions(@tenant, access)[fun].(args, kwargs)
+
+  describe "file access" do
+    test "deletes are refused by default and allowed when turned on" do
+      reject(PseudoFS, :unlink, 2)
+      reject(PseudoFS, :rmdir, 2)
+      for fun <- [:unlink, :rmdir] do
+        assert {:error, :permission_error, "[Errno 13] Permission denied: '/workbench/a'" <> msg} =
+          os(fun, [{:path, "/workbench/a"}])
+        assert msg =~ "file deletes are turned off"
+      end
+    end
+
+    test "deletes go through when allowed" do
+      expect(PseudoFS, :unlink, fn @tenant, "/a" -> :ok end)
+      assert os_with([deletes: true], :unlink, [{:path, "/workbench/a"}]) == {:ok, nil}
+    end
+
+    test "with updates turned off the filesystem is read only" do
+      for fun <- ~w(write_text write_bytes append_text append_bytes mkdir rename open)a,
+        do: reject(PseudoFS, fun, 3)
+      read_only = [updates: false]
+
+      for {fun, args} <- [
+        write_text: [{:path, "/workbench/a"}, "x"],
+        write_bytes: [{:path, "/workbench/a"}, "x"],
+        append_text: [{:path, "/workbench/a"}, "x"],
+        append_bytes: [{:path, "/workbench/a"}, "x"],
+        mkdir: [{:path, "/workbench/d"}],
+        rename: [{:path, "/workbench/a"}, {:path, "/workbench/b"}],
+        open: [{:path, "/workbench/a"}, "w"],
+        open: [{:path, "/workbench/a"}, "ab"]
+      ] do
+        assert {:error, :permission_error, msg} = os_with(read_only, fun, args)
+        assert msg =~ "file updates are turned off", "#{fun} #{inspect(args)}"
+      end
+
+      assert {:error, :permission_error, _} = os_with(read_only, :open, [{:path, "/workbench/a"}], %{"mode" => "w"})
+      assert {:error, :permission_error, _} = call_with(read_only, "write_csv", [], %{"path" => "/workbench/a.csv", "rows" => [%{"a" => 1}]})
+      assert {:error, :permission_error, _} = call_with(read_only, "extract_archive", [], %{"path" => "/workbench/a.zip"})
+    end
+
+    test "reads still work when updates are turned off" do
+      read_only = [updates: false]
+      expect(PseudoFS, :read_text, fn @tenant, "/a" -> {:ok, "hi"} end)
+      assert os_with(read_only, :read_text, [{:path, "/workbench/a"}]) == {:ok, "hi"}
+
+      expect(PseudoFS, :open, fn @tenant, "/a", "rb" -> {:ok, %{}} end)
+      assert {:ok, {:file_handle, _}} = os_with(read_only, :open, [{:path, "/workbench/a"}, "rb"])
+
+      expect(PseudoFS, :read_text, fn @tenant, "/a.yaml" -> {:ok, "a: 1"} end)
+      assert {:ok, _} = call_with(read_only, "read_yaml", [], %{"path" => "/workbench/a.yaml"})
+    end
+  end
 
   describe "os/1" do
     test "it maps sandbox paths onto the tenant root" do
@@ -29,7 +84,7 @@ defmodule Console.AI.Workbench.FilesystemTest do
       assert {:error, :file_not_found_error, "[Errno 2] No such file or directory: '/workbench/a'"} = os(:read_text, [{:path, "/workbench/a"}])
 
       expect(PseudoFS, :rmdir, fn _, _ -> {:error, %GRPC.RPCError{status: 9, message: "directory not empty: '/a'"}} end)
-      assert {:error, :os_error, "[Errno 39]" <> _} = os(:rmdir, [{:path, "/workbench/a"}])
+      assert {:error, :os_error, "[Errno 39]" <> _} = os_with([deletes: true], :rmdir, [{:path, "/workbench/a"}])
 
       expect(PseudoFS, :read_text, fn _, _ -> {:error, %GRPC.RPCError{status: 9, message: "is a directory: '/a'"}} end)
       assert {:error, :is_a_directory_error, _} = os(:read_text, [{:path, "/workbench/a"}])

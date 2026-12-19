@@ -1,0 +1,18 @@
+#!/bin/sh
+# Use the same private home as the daemon's Google account connection.
+set -eu
+umask 077
+cli='@AGY_CLI@'
+export HOME="${DEVBOX_AGENT_AUTH_DIR:-/run/plural/agent-auth}/agy"
+export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share" XDG_CACHE_HOME="$HOME/.cache"
+export AGY_CLI_DISABLE_AUTO_UPDATE=true
+unset DBUS_SESSION_BUS_ADDRESS GOOGLE_API_KEY GOOGLE_APPLICATION_CREDENTIALS GOOGLE_CLOUD_PROJECT GOOGLE_CLOUD_QUOTA_PROJECT
+unset CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE GOOGLE_GENAI_USE_VERTEXAI GOOGLE_GEMINI_BASE_URL GOOGLE_VERTEX_BASE_URL
+unset GEMINI_API_KEY AGY_ADC_AUTH AGY_LLM_GATEWAY_URL AGY_LLM_GATEWAY_API_KEY AGY_LLM_GATEWAY_MODELS
+mkdir -p "$HOME"
+case "${1:-}" in
+  "") exec "$cli" login --no-browser ;;
+  --status) exec "$cli" login --status ;;
+  --logout) exec "$cli" logout ;;
+  *) echo "Usage: agy-devbox-login [--status|--logout]" >&2; exit 2 ;;
+esac

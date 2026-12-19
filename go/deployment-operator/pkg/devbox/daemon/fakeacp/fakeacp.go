@@ -22,6 +22,7 @@
 package fakeacp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -44,6 +45,8 @@ const (
 	EnvVar = "DEVBOX_FAKE_ACP"
 	// LogEnv is the request log path.
 	LogEnv = "FAKE_ACP_LOG"
+	// ExternalCwdEnv is the original workspace of the importable session.
+	ExternalCwdEnv = "FAKE_ACP_EXTERNAL_CWD"
 )
 
 // Enabled reports whether this process should be the fake agent.
@@ -193,7 +196,7 @@ func (f *fakeAgent) HandleRequest(ctx context.Context, method string, raw json.R
 		for _, id := range f.sessions {
 			out = append(out, map[string]any{"sessionId": id, "cwd": "/tmp", "title": "t " + id})
 		}
-		out = append(out, map[string]any{"sessionId": "external-1", "cwd": "/tmp", "title": "made in a terminal"})
+		out = append(out, map[string]any{"sessionId": "external-1", "cwd": cmp.Or(os.Getenv(ExternalCwdEnv), "/tmp"), "title": "made in a terminal"})
 		return map[string]any{"sessions": out}, nil
 	case acp.MethodSessionClose, acp.MethodSessionDelete:
 		return map[string]any{}, nil

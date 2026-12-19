@@ -31,12 +31,7 @@ import {
 } from 'components/ai/chatbot/toolCallDisplay'
 import { useQuietToolCodeCss } from 'components/ai/chatbot/ToolCallContent'
 import { EaseIn } from 'components/utils/EaseIn'
-import {
-  Body2BoldP,
-  Body2P,
-  CaptionP,
-  shimmerWithinCss,
-} from 'components/utils/typography/Text'
+import { Body2P, shimmerWithinCss } from 'components/utils/typography/Text'
 import {
   AiRole,
   DevboxEntityFragment,
@@ -57,6 +52,7 @@ import { McpToolIndexContext, toolIntegration } from './devboxIntegrations'
 import { DevboxContentBlock, DevboxToolCallContent } from './devboxTimeline'
 import { subagentsBySpawner } from './devboxSubagentState'
 import { askedQuestions, questionAnswers } from './devboxQuestions'
+import { AnsweredQuestions } from './DevboxQuestionList'
 import {
   isPendingEntity,
   PendingPrompt,
@@ -282,6 +278,25 @@ type RowTerminals = {
   terminals: ReturnType<TerminalLookup>[]
 }
 
+// the ids of the terminals an entity shows, so a background command can be scrolled to
+const terminalIdsAttr = (entities: DevboxEntityFragment[]) =>
+  entities
+    .flatMap((e) => [
+      e.terminal?.terminalId,
+      ...(e.toolCall?.content ?? []).map((c) =>
+        c?.__typename === 'DevboxToolCallTerminal' ? c.terminalId : null
+      ),
+    ])
+    .filter(Boolean)
+    .join(' ') || undefined
+
+// and of the tool calls it shows, which is where a background task started from a tool call shows
+const toolCallIdsAttr = (entities: DevboxEntityFragment[]) =>
+  entities
+    .map((e) => e.toolCall?.toolCallId)
+    .filter(Boolean)
+    .join(' ') || undefined
+
 const EntityRow = memo(
   function EntityRow({
     entity,
@@ -289,7 +304,11 @@ const EntityRow = memo(
     streaming,
   }: RowTerminals & { entity: DevboxEntityFragment; streaming: boolean }) {
     return (
-      <div data-position={entity.position ?? undefined}>
+      <div
+        data-position={entity.position ?? undefined}
+        data-terminal-ids={terminalIdsAttr([entity])}
+        data-tool-call-ids={toolCallIdsAttr([entity])}
+      >
         <DevboxEntityView
           entity={entity}
           terminal={terminal}
@@ -311,7 +330,11 @@ const ToolsRow = memo(
   }: RowTerminals & { entities: DevboxEntityFragment[] }) {
     const [first] = entities
     return (
-      <div data-position={first.position ?? undefined}>
+      <div
+        data-position={first.position ?? undefined}
+        data-terminal-ids={terminalIdsAttr(entities)}
+        data-tool-call-ids={toolCallIdsAttr(entities)}
+      >
         {entities.length === 1 ? (
           <ToolCallView
             entity={first}
@@ -956,104 +979,37 @@ function QuestionsView({
   const answers = pending ? null : questionAnswers(questions, output)
   const unparsed = !pending && !answers
   return (
-    <QuestionsSC data-entity="questions">
-      <Flex
-        justify="space-between"
-        align="center"
-        gap="small"
-      >
-        <Body2BoldP>
-          {questions.length > 1
-            ? 'Asked you questions'
-            : 'Asked you a question'}
-        </Body2BoldP>
-        <Chip
-          size="small"
-          severity={
-            pending
-              ? 'warning'
-              : status === 'failed' || unparsed
-                ? 'neutral'
-                : 'success'
+    <Flex
+      direction="column"
+      gap="small"
+    >
+      <AnsweredQuestions
+        data-entity="questions"
+        questions={questions.map((question) => {
+          const answer = answers?.find((a) => a.question === question)
+          return {
+            question: question.question,
+            answers: answer?.answers ?? [],
+            notes: answer?.notes,
+            placeholder: pending
+              ? 'Awaiting answer'
+              : status === 'failed'
+                ? 'Not answered'
+                : answers
+                  ? 'No answer'
+                  : undefined,
           }
-        >
-          {pending
-            ? 'Awaiting answer'
-            : status === 'failed'
-              ? 'Not answered'
-              : 'Answered'}
-        </Chip>
-      </Flex>
-      {questions.map((question, i) => {
-        const answer = answers?.find((a) => a.question === question)
-        return (
-          <QuestionSC
-            key={i}
-            data-question
-          >
-            <CaptionP $color="text-light">
-              {question.header && (
-                <CaptionP
-                  as="span"
-                  $color="text-xlight"
-                >
-                  {question.header} ·{' '}
-                </CaptionP>
-              )}
-              {question.question}
-            </CaptionP>
-            {answer?.answers.length ? (
-              <Flex
-                gap="xsmall"
-                wrap="wrap"
-              >
-                {answer.answers.map(({ label, other }, j) => (
-                  <Chip
-                    key={j}
-                    size="small"
-                    severity={other ? 'neutral' : 'info'}
-                    data-answer={other ? 'other' : 'option'}
-                    css={{ maxWidth: '100%', whiteSpace: 'normal' }}
-                  >
-                    {label}
-                  </Chip>
-                ))}
-              </Flex>
-            ) : answers ? (
-              <CaptionP $color="text-xlight">No answer</CaptionP>
-            ) : null}
-            {answer?.notes && (
-              <CaptionP $color="text-light">Notes: {answer.notes}</CaptionP>
-            )}
-          </QuestionSC>
-        )
-      })}
+        })}
+      />
       {unparsed && output && (
         <SimplifiedMarkdown
           text={output}
           tone="meta"
         />
       )}
-    </QuestionsSC>
+    </Flex>
   )
 }
-
-const QuestionsSC = styled.div(({ theme }) => ({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: theme.spacing.small,
-  padding: theme.spacing.medium,
-  borderRadius: theme.borderRadiuses.large,
-  border: theme.borders.default,
-  backgroundColor: theme.colors['fill-one'],
-}))
-
-const QuestionSC = styled.div(({ theme }) => ({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: theme.spacing.xxsmall,
-  minWidth: 0,
-}))
 
 function EditStatus({ status }: { status: string }) {
   if (status === 'failed')
@@ -1256,10 +1212,16 @@ function languageFor(uri: Nullable<string>, mimeType: Nullable<string>) {
   return mimeType?.split('/').pop() ?? 'text'
 }
 
+// long transcripts made every keystroke in the composer lay out and paint every
+// row; offscreen rows skip both, keeping the height they last rendered at
 const TranscriptSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   gap: theme.spacing.small,
+  '& > *': {
+    contentVisibility: 'auto',
+    containIntrinsicHeight: 'auto 300px',
+  },
 }))
 
 // a prompt's screenshot or an agent's image, opened full size on click

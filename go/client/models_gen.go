@@ -163,7 +163,7 @@ type AgentBindingAttributes struct {
 	GroupName *string `json:"groupName,omitempty"`
 }
 
-// A linked coding agent subscription.  The secret is write-only and never returned.
+// A linked coding agent subscription or API key. The secret is write-only.
 type AgentCredential struct {
 	ID              string                  `json:"id"`
 	Provider        AgentCredentialProvider `json:"provider"`
@@ -185,10 +185,10 @@ type AgentCredential struct {
 
 type AgentCredentialAttributes struct {
 	Kind AgentCredentialKind `json:"kind"`
-	// the setup-token, auth.json contents or access token, write-only
+	// the setup token, auth.json contents, access token or Gemini API key, write-only
 	Secret string  `json:"secret"`
 	Label  *string `json:"label,omitempty"`
-	// when the access token expires, for expiry warnings
+	// when to warn about expiration and stop delivering a Gemini API key
 	ExpiresAt *string `json:"expiresAt,omitempty"`
 	// bill new instances' agents of this provider to it by default
 	DefaultBilling *bool `json:"defaultBilling,omitempty"`
@@ -465,7 +465,11 @@ type AgentPullRequestAttributes struct {
 }
 
 type AgentRun struct {
-	ID string `json:"id"`
+	RunnerType              AgentRunnerType `json:"runnerType"`
+	DevboxInstanceID        *string         `json:"devboxInstanceId,omitempty"`
+	DevboxInstanceSessionID *string         `json:"devboxInstanceSessionId,omitempty"`
+	DevboxWorkbenchID       *string         `json:"devboxWorkbenchId,omitempty"`
+	ID                      string          `json:"id"`
 	// the prompt this agent was given
 	Prompt string `json:"prompt"`
 	// the repository the agent will be working in
@@ -673,7 +677,8 @@ type AgentRunUsage struct {
 }
 
 type AgentRuntime struct {
-	ID string `json:"id"`
+	RunnerType AgentRunnerType `json:"runnerType"`
+	ID         string          `json:"id"`
 	// the name of this runtime
 	Name string `json:"name"`
 	// the type of this runtime
@@ -698,6 +703,12 @@ type AgentRuntime struct {
 }
 
 type AgentRuntimeAttributes struct {
+	// where coding agent turns execute
+	RunnerType *AgentRunnerType `json:"runnerType,omitempty"`
+	// name of the devbox registered in the runtime cluster
+	Devbox *string `json:"devbox,omitempty"`
+	// optional snapshot to restore for a devbox run
+	SnapshotID *string `json:"snapshotId,omitempty"`
 	// the name of this runtime
 	Name string `json:"name"`
 	// the type of this runtime
@@ -4029,8 +4040,13 @@ type DevboxAgentConnection struct {
 	AdapterName     *string          `json:"adapterName,omitempty"`
 	AdapterVersion  *string          `json:"adapterVersion,omitempty"`
 	Capabilities    map[string]any   `json:"capabilities,omitempty"`
-	// proxy or subscription
+	// proxy, subscription or api_key
 	Billing *string `json:"billing,omitempty"`
+}
+
+type DevboxAgentRunTurn struct {
+	State string  `json:"state"`
+	Error *string `json:"error,omitempty"`
 }
 
 type DevboxAttributes struct {
@@ -4816,7 +4832,8 @@ func (DevboxTextContent) IsDevboxContentBlock() {}
 
 // A top-level ACP session console knows about, or (as a subagent) one spawned by it
 type DevboxThread struct {
-	ID string `json:"id"`
+	AgentRunID *string `json:"agentRunId,omitempty"`
+	ID         string  `json:"id"`
 	// the ACP session id, unset while a waiting thread hasn't started
 	SessionID *string          `json:"sessionId,omitempty"`
 	Kind      DevboxThreadKind `json:"kind"`
@@ -13284,6 +13301,20 @@ type WorkbenchJobExecStream struct {
 	Seq        *int64  `json:"seq,omitempty"`
 }
 
+type WorkbenchJobFilesystemModes struct {
+	// whether agents may create, overwrite, append to, move or rename files (default true)
+	Update *bool `json:"update,omitempty"`
+	// whether agents may delete files and directories (default false)
+	Delete *bool `json:"delete,omitempty"`
+}
+
+type WorkbenchJobFilesystemModesAttributes struct {
+	// whether agents may create, overwrite, append to, move or rename files (default true)
+	Update *bool `json:"update,omitempty"`
+	// whether agents may delete files and directories (default false)
+	Delete *bool `json:"delete,omitempty"`
+}
+
 type WorkbenchJobKubernetesModes struct {
 	// whether kubernetes update actions are enabled
 	Update *bool `json:"update,omitempty"`
@@ -13341,6 +13372,8 @@ type WorkbenchJobModes struct {
 	Budget *WorkbenchJobBudget `json:"budget,omitempty"`
 	// kubernetes action options for this job
 	Kubernetes *WorkbenchJobKubernetesModes `json:"kubernetes,omitempty"`
+	// what agents may do to the workbench filesystem
+	Filesystem *WorkbenchJobFilesystemModes `json:"filesystem,omitempty"`
 }
 
 type WorkbenchJobModesAttributes struct {
@@ -13356,6 +13389,8 @@ type WorkbenchJobModesAttributes struct {
 	Budget *WorkbenchJobBudgetAttributes `json:"budget,omitempty"`
 	// kubernetes action options for this job
 	Kubernetes *WorkbenchJobKubernetesModesAttributes `json:"kubernetes,omitempty"`
+	// what agents may do to the workbench filesystem
+	Filesystem *WorkbenchJobFilesystemModesAttributes `json:"filesystem,omitempty"`
 }
 
 type WorkbenchJobProgress struct {
@@ -14675,17 +14710,19 @@ const (
 	AgentCredentialKindClaudeOauthToken AgentCredentialKind = "CLAUDE_OAUTH_TOKEN"
 	AgentCredentialKindCodexChatgptAuth AgentCredentialKind = "CODEX_CHATGPT_AUTH"
 	AgentCredentialKindCodexAccessToken AgentCredentialKind = "CODEX_ACCESS_TOKEN"
+	AgentCredentialKindGeminiAPIKey     AgentCredentialKind = "GEMINI_API_KEY"
 )
 
 var AllAgentCredentialKind = []AgentCredentialKind{
 	AgentCredentialKindClaudeOauthToken,
 	AgentCredentialKindCodexChatgptAuth,
 	AgentCredentialKindCodexAccessToken,
+	AgentCredentialKindGeminiAPIKey,
 }
 
 func (e AgentCredentialKind) IsValid() bool {
 	switch e {
-	case AgentCredentialKindClaudeOauthToken, AgentCredentialKindCodexChatgptAuth, AgentCredentialKindCodexAccessToken:
+	case AgentCredentialKindClaudeOauthToken, AgentCredentialKindCodexChatgptAuth, AgentCredentialKindCodexAccessToken, AgentCredentialKindGeminiAPIKey:
 		return true
 	}
 	return false
@@ -14731,16 +14768,18 @@ type AgentCredentialProvider string
 const (
 	AgentCredentialProviderClaude AgentCredentialProvider = "CLAUDE"
 	AgentCredentialProviderCodex  AgentCredentialProvider = "CODEX"
+	AgentCredentialProviderAgy    AgentCredentialProvider = "AGY"
 )
 
 var AllAgentCredentialProvider = []AgentCredentialProvider{
 	AgentCredentialProviderClaude,
 	AgentCredentialProviderCodex,
+	AgentCredentialProviderAgy,
 }
 
 func (e AgentCredentialProvider) IsValid() bool {
 	switch e {
-	case AgentCredentialProviderClaude, AgentCredentialProviderCodex:
+	case AgentCredentialProviderClaude, AgentCredentialProviderCodex, AgentCredentialProviderAgy:
 		return true
 	}
 	return false
@@ -15262,6 +15301,61 @@ func (e *AgentRunStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e AgentRunStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type AgentRunnerType string
+
+const (
+	AgentRunnerTypeKubernetes AgentRunnerType = "KUBERNETES"
+	AgentRunnerTypeDevbox     AgentRunnerType = "DEVBOX"
+)
+
+var AllAgentRunnerType = []AgentRunnerType{
+	AgentRunnerTypeKubernetes,
+	AgentRunnerTypeDevbox,
+}
+
+func (e AgentRunnerType) IsValid() bool {
+	switch e {
+	case AgentRunnerTypeKubernetes, AgentRunnerTypeDevbox:
+		return true
+	}
+	return false
+}
+
+func (e AgentRunnerType) String() string {
+	return string(e)
+}
+
+func (e *AgentRunnerType) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = AgentRunnerType(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid AgentRunnerType", str)
+	}
+	return nil
+}
+
+func (e AgentRunnerType) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *AgentRunnerType) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e AgentRunnerType) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -17219,6 +17313,7 @@ const (
 	DevboxAgentTypeOpencode DevboxAgentType = "OPENCODE"
 	DevboxAgentTypeGemini   DevboxAgentType = "GEMINI"
 	DevboxAgentTypePi       DevboxAgentType = "PI"
+	DevboxAgentTypeAgy      DevboxAgentType = "AGY"
 )
 
 var AllDevboxAgentType = []DevboxAgentType{
@@ -17227,11 +17322,12 @@ var AllDevboxAgentType = []DevboxAgentType{
 	DevboxAgentTypeOpencode,
 	DevboxAgentTypeGemini,
 	DevboxAgentTypePi,
+	DevboxAgentTypeAgy,
 }
 
 func (e DevboxAgentType) IsValid() bool {
 	switch e {
-	case DevboxAgentTypeClaude, DevboxAgentTypeCodex, DevboxAgentTypeOpencode, DevboxAgentTypeGemini, DevboxAgentTypePi:
+	case DevboxAgentTypeClaude, DevboxAgentTypeCodex, DevboxAgentTypeOpencode, DevboxAgentTypeGemini, DevboxAgentTypePi, DevboxAgentTypeAgy:
 		return true
 	}
 	return false
@@ -17334,18 +17430,21 @@ type DevboxBillingMode string
 const (
 	// billed through the Plural AI proxy against the workbench budget
 	DevboxBillingModeProxy DevboxBillingMode = "PROXY"
-	// billed to the instance owner's linked subscription
+	// billed to the instance owner's personal account
 	DevboxBillingModeSubscription DevboxBillingMode = "SUBSCRIPTION"
+	// billed directly to the owner's Gemini API key
+	DevboxBillingModeAPIKey DevboxBillingMode = "API_KEY"
 )
 
 var AllDevboxBillingMode = []DevboxBillingMode{
 	DevboxBillingModeProxy,
 	DevboxBillingModeSubscription,
+	DevboxBillingModeAPIKey,
 }
 
 func (e DevboxBillingMode) IsValid() bool {
 	switch e {
-	case DevboxBillingModeProxy, DevboxBillingModeSubscription:
+	case DevboxBillingModeProxy, DevboxBillingModeSubscription, DevboxBillingModeAPIKey:
 		return true
 	}
 	return false
@@ -18412,17 +18511,19 @@ const (
 	DevboxStreamKindTerminal DevboxStreamKind = "TERMINAL"
 	DevboxStreamKindVnc      DevboxStreamKind = "VNC"
 	DevboxStreamKindPreview  DevboxStreamKind = "PREVIEW"
+	DevboxStreamKindAgyLogin DevboxStreamKind = "AGY_LOGIN"
 )
 
 var AllDevboxStreamKind = []DevboxStreamKind{
 	DevboxStreamKindTerminal,
 	DevboxStreamKindVnc,
 	DevboxStreamKindPreview,
+	DevboxStreamKindAgyLogin,
 }
 
 func (e DevboxStreamKind) IsValid() bool {
 	switch e {
-	case DevboxStreamKindTerminal, DevboxStreamKindVnc, DevboxStreamKindPreview:
+	case DevboxStreamKindTerminal, DevboxStreamKindVnc, DevboxStreamKindPreview, DevboxStreamKindAgyLogin:
 		return true
 	}
 	return false

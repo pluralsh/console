@@ -18,6 +18,7 @@ import (
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/actors"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/egress"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gitremote"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/substrate/ateapi"
 )
@@ -33,6 +34,9 @@ type startSource struct {
 func (g *Gateway) create(ctx context.Context, req *devboxv1.CreateInstanceRequest, src *startSource) (*devboxv1.CreateInstanceResponse, error) {
 	if req.GetInstanceId() == "" || req.GetRunnerName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "instance_id and runner_name are required")
+	}
+	if req.GetAgentRun() && (!g.cfg.EgressAuthzRegistered || g.cfg.GatewayURL == "" || len(req.GetAllowedRepositories()) != 1 || len(req.GetRepositories()) != 1) {
+		return nil, status.Error(codes.FailedPrecondition, "agent runs require registered SCM egress authorization, a gateway URL, and exactly one repository")
 	}
 	if inst := g.get(req.GetInstanceId()); inst != nil {
 		return g.createResponse(inst), nil
@@ -53,10 +57,23 @@ func (g *Gateway) create(ctx context.Context, req *devboxv1.CreateInstanceReques
 		return nil, status.Errorf(codes.FailedPrecondition, "%v: %s", ErrRunnerNotReady, runner.Name)
 	}
 	if src != nil && src.snapshot != nil {
-		if home := externalHome(runner.HomeStorage, runner.Revisions[src.snapshot.GetTemplateRevision()].HomeStorage); home != "" {
+		snapRev := src.snapshot.GetTemplateRevision()
+		from, to := runner.Revisions[snapRev], runner.Revisions[runner.Revision]
+		if home := externalHome(runner.HomeStorage, from.HomeStorage); home != "" {
 			return nil, statusError(codes.Unimplemented, devboxv1.ErrorReason_ERROR_REASON_UNSUPPORTED,
 				"devbox runner %s keeps homes on %s, and starting from a snapshot isn't supported for them yet", runner.Name, home)
 		}
+		// Retargeting keeps the snapshot's home and skips golden boot. A change to
+		// the image can change the bundled installer or supply a different BYOD CLI.
+		if snapRev != runner.Revision && (from.AgyAdapterPin != nil || to.AgyAdapterPin != nil) &&
+			(from.Image != to.Image || !reflect.DeepEqual(from.AgyAdapterPin, to.AgyAdapterPin)) {
+			return nil, statusError(codes.FailedPrecondition, devboxv1.ErrorReason_ERROR_REASON_UNSUPPORTED,
+				"Antigravity installation changed since snapshot revision %d. Start a fresh devbox on revision %d", snapRev, runner.Revision)
+		}
+	}
+	scope := repositoryScope(req, runner, src)
+	if req.GetAgentRun() && scope == "" {
+		return nil, status.Error(codes.FailedPrecondition, "the template or snapshot is outside the agent run repository scope")
 	}
 	now := g.now()
 	rec := Record{
@@ -70,6 +87,9 @@ func (g *Gateway) create(ctx context.Context, req *devboxv1.CreateInstanceReques
 		Status:      devboxv1.InstanceStatus_INSTANCE_STATUS_PROVISIONING.String(),
 		CreatedAt:   now,
 		UpdatedAt:   now,
+	}
+	if g.cfg.EgressAuthzRegistered {
+		rec.RepositoryScope = scope
 	}
 	rec.setRequest(req)
 	inst := newInstance(rec)
@@ -86,6 +106,33 @@ func (g *Gateway) create(ctx context.Context, req *devboxv1.CreateInstanceReques
 	resp := g.createResponse(inst)
 	g.goBackground(func(ctx context.Context) { g.provision(ctx, inst, src) })
 	return resp, nil
+}
+
+// A snapshot can carry a scope into a new instance, but narrowing an existing
+// allowlist does not prove that a restored disk never contained other checkouts.
+func repositoryScope(req *devboxv1.CreateInstanceRequest, runner *Runner, src *startSource) string {
+	allowed := req.GetAllowedRepositories()
+	if len(allowed) != 1 {
+		return ""
+	}
+	repo := allowed[0]
+	if _, err := gitremote.ManagedURL(repo); err != nil {
+		return ""
+	}
+	if src != nil && !gitremote.SameRepository(src.snapshot.GetRepositoryScope(), repo) {
+		return ""
+	}
+	for _, spec := range req.GetRepositories() {
+		if !gitremote.SameRepository(spec.GetUrl(), repo) {
+			return ""
+		}
+	}
+	for _, preclone := range runner.Repositories {
+		if !gitremote.SameRepository(preclone, repo) {
+			return ""
+		}
+	}
+	return repo
 }
 
 func (g *Gateway) createResponse(inst *Instance) *devboxv1.CreateInstanceResponse {
@@ -182,6 +229,14 @@ func (g *Gateway) doProvision(ctx context.Context, inst *Instance, src *startSou
 		return err
 	}
 	if err := g.wake(ctx, inst); err != nil {
+		if inst.request().GetAgentRun() {
+			// A restored actor that fails admission must not keep running.
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), g.cfg.ReadyTimeout)
+			defer cancel()
+			if cleanupErr := g.deps.Actors.DeleteActor(cleanup, ref); cleanupErr != nil && !substrate.IsNotFound(cleanupErr) {
+				return errors.Join(err, fmt.Errorf("deleting rejected managed actor: %w", cleanupErr))
+			}
+		}
 		return err
 	}
 	g.setStatus(ctx, inst, statusUpdate{status: devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING})
@@ -257,7 +312,10 @@ func (g *Gateway) wake(ctx context.Context, inst *Instance) error {
 	}
 	g.refreshRunner(ctx, inst)
 	for {
-		_, err := daemon.Initialize(ctx, g.initRequest(inst))
+		resp, err := daemon.Initialize(ctx, g.initRequest(inst))
+		if err == nil && inst.request().GetAgentRun() && (!resp.GetManagedAgentRuns() || !resp.GetCheckedManagedWorkspace()) {
+			return errors.New("the devbox daemon does not support managed agent runs; update the runner image or snapshot")
+		}
 		if err == nil {
 			return nil
 		}
@@ -322,6 +380,15 @@ func (g *Gateway) initRequest(inst *Instance) *devboxv1.InitializeRequest {
 	if inst.runner != nil {
 		cloud, env, autonomy = inst.runner.CloudIdentities, inst.runner.Env, inst.runner.Autonomy
 	}
+	repositories := req.GetRepositories()
+	if req.GetAgentRun() {
+		repositories = make([]*devboxv1.RepositorySpec, 0, len(req.GetRepositories()))
+		for _, spec := range req.GetRepositories() {
+			repo := proto.CloneOf(spec)
+			repo.ManagedGitUrl = devboxv1.AgentRunGitURL(g.endpoints(req.GetWorkbenchId()))
+			repositories = append(repositories, repo)
+		}
+	}
 	return &devboxv1.InitializeRequest{
 		InstanceId:           req.GetInstanceId(),
 		DevboxId:             req.GetDevboxId(),
@@ -331,7 +398,7 @@ func (g *Gateway) initRequest(inst *Instance) *devboxv1.InitializeRequest {
 		Model:                req.GetModel(),
 		ConfigOptions:        req.GetConfigOptions(),
 		Agents:               req.GetAgents(),
-		Repositories:         req.GetRepositories(),
+		Repositories:         repositories,
 		FirstThreadId:        req.GetFirstThreadId(),
 		FirstThreadTitle:     req.GetFirstThreadTitle(),
 		IdlePolicy:           req.GetIdlePolicy(),
@@ -808,10 +875,19 @@ func (g *Gateway) takeSnapshot(ctx context.Context, inst *Instance, req *devboxv
 	if actors.TagFidelity(tag) == ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_MEMORY {
 		fidelity = devboxv1.SnapshotFidelity_SNAPSHOT_FIDELITY_MEMORY
 	}
+	// A concurrently revoked scope also disqualifies this snapshot. Use the
+	// durable record so a stale gateway cannot attest a previously widened home.
+	var scope string
+	if g.cfg.EgressAuthzRegistered {
+		if saved, err := g.loadRecord(ctx, inst.ID); err == nil && saved != nil {
+			scope = saved.RepositoryScope
+		}
+	}
 	return &devboxv1.SnapshotRef{
 		SnapshotId:       req.GetSnapshotId(),
 		Tag:              tagRef.String(),
 		TemplateRevision: inst.record().TemplateRevision,
+		RepositoryScope:  scope,
 		Fidelity:         fidelity,
 	}, nil
 }

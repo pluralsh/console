@@ -2,6 +2,8 @@ package websocket
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"sync"
@@ -162,6 +164,7 @@ func TestNotificationSubscriptionUsesResourceIdFieldName(t *testing.T) {
 	if strings.Contains(query, "resourceID") {
 		t.Fatalf("expected subscription query not to contain resourceID field, got query: %s", query)
 	}
+	requireRegisteredSubscription(t, "deployAgentNotification", query)
 }
 
 func TestConcurrentJoinCloseLeavesNoClientWhenClosed(t *testing.T) {
@@ -290,5 +293,31 @@ func TestReconnectBackoffGrowsToALimit(t *testing.T) {
 		if got := reconnectBackoff(attempt); got != expected {
 			t.Fatalf("attempt %d: expected %v, got %v", attempt, expected, got)
 		}
+	}
+}
+
+func TestConnectionParamsReadsTheTokenOnEveryDial(t *testing.T) {
+	n := 0
+	fail := false
+	tokens := federation.TokenFunc(func(context.Context) (string, error) {
+		if fail {
+			return "", errors.New("boom")
+		}
+		n++
+		return fmt.Sprintf("token-%d", n), nil
+	})
+	s := newSocket("cluster", &url.URL{Scheme: "wss", Host: "console.example", Path: graphqlWebsocketPath}, tokens, true)
+
+	params := s.connectionParams("initial")
+	if got := params()["token"]; got != "token-1" {
+		t.Fatalf("expected a fresh token on the first dial, got %v", got)
+	}
+	if got := params()["token"]; got != "token-2" {
+		t.Fatalf("expected a fresh token on a re-dial, got %v", got)
+	}
+
+	fail = true
+	if got := params()["token"]; got != "token-2" {
+		t.Fatalf("expected the last good token when the source fails, got %v", got)
 	}
 }

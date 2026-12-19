@@ -40,6 +40,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Harness versions match the agent-run images
         run: ./test.sh versions
+      - name: Login to Docker Hub
+        # before anything pulls from Docker Hub, so the runner's built-in Docker Hub login isn't used
+        continue-on-error: true
+        uses: docker/login-action@v4
+        with:
+          username: mjgpluralsh
+          password: ${{ secrets.DOCKER_ACCESS_TOKEN }}
       - name: hadolint
         run: ./test.sh lint
       - name: Build checks
