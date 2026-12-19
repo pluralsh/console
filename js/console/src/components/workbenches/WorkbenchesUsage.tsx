@@ -1,9 +1,12 @@
 import { ResponsiveLine, type LineCustomSvgLayerProps } from '@nivo/line'
 import { Card, Flex, ProgressBar } from '@pluralsh/design-system'
-import { useSetPageHeaderContent } from 'components/cd/ContinuousDeployment'
 import { ChartTooltip } from 'components/utils/ChartTooltip'
-import { ButtonGroup } from 'components/utils/ButtonGroup'
-import { useChartTheme } from 'components/utils/charts'
+import {
+  CHART_LINE_WIDTH,
+  ChartAreaGradient,
+  lineChartAreaProps,
+  useChartTheme,
+} from 'components/utils/charts'
 import { CaptionP } from 'components/utils/typography/Text'
 import { GqlError } from 'components/utils/Alert'
 import { WorkbenchGraphCard } from './common/WorkbenchGraphCard'
@@ -13,11 +16,12 @@ import {
   compactDateLabel,
   formatTokenCost,
   formatTokenCount,
-  USAGE_RANGE_OPTIONS,
   UsageRangeOption,
 } from './common/workbenchUsage'
 import { EvalResultsPeriod, useWorkbenchesUsageQuery } from 'generated/graphql'
-import { useMemo, useState } from 'react'
+import { useEffect, useId, useMemo } from 'react'
+import { downloadCsv } from './usage/usageCsv'
+import { UsageChartGridSC, UsageStatGridSC } from './usage/UsageUi'
 import { DefaultTheme, useTheme } from 'styled-components'
 
 type UsageEntry = {
@@ -42,10 +46,15 @@ type UsageLineSeries = {
   data: Array<{ x: string; y: number }>
 }
 
-export function WorkbenchesUsage() {
+export function WorkbenchUsageView({
+  range,
+  setExporter,
+}: {
+  range: UsageRangeOption
+  setExporter: (fn: (() => void) | undefined) => void
+}) {
   const theme = useTheme()
   const layout = getUsageLayout(theme)
-  const [range, setRange] = useState<UsageRangeOption>('1D')
   const { data, loading, error } = useWorkbenchesUsageQuery({
     variables: { period: rangeToPeriod[range] },
     fetchPolicy: 'cache-and-network',
@@ -60,17 +69,30 @@ export function WorkbenchesUsage() {
   )
   const totals = useMemo(() => deriveTotals(entries), [entries])
 
-  useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <RangeButtonGroup
-          range={range}
-          setRange={setRange}
-        />
-      ),
-      [range]
+  useEffect(() => {
+    setExporter(() =>
+      downloadCsv(
+        `workbench-usage-${range}.csv`,
+        [
+          'timestamp',
+          'workbench',
+          'input_tokens',
+          'output_tokens',
+          'total_tokens',
+          'total_cost',
+        ],
+        entries.map((e) => [
+          e.timestamp ?? '',
+          e.workbench?.name ?? '',
+          e.inputTokens ?? 0,
+          e.outputTokens ?? 0,
+          billedTokenCount(e),
+          e.totalCost ?? '',
+        ])
+      )
     )
-  )
+    return () => setExporter(undefined)
+  }, [entries, range, setExporter])
 
   if (error) return <GqlError error={error} />
 
@@ -80,13 +102,7 @@ export function WorkbenchesUsage() {
       gap="medium"
       overflowY="auto"
     >
-      <div
-        css={{
-          display: 'grid',
-          gap: theme.spacing.large,
-          gridTemplateColumns: `repeat(auto-fit, minmax(${layout.statCardMinWidth}px, 1fr))`,
-        }}
-      >
+      <UsageStatGridSC $count={2}>
         <WorkbenchStatCard
           label="Total tokens"
           value={formatTokenCount(totals.totalTokens) ?? '0'}
@@ -107,20 +123,14 @@ export function WorkbenchesUsage() {
           }
           loading={loading}
         />
-      </div>
+      </UsageStatGridSC>
       <WorkbenchGraphCard
         title="Token & cost usage"
         hint="Aggregated across all workbenches. Cost is estimated from token counts."
         loading={loading}
         minContentHeight={layout.graphMinHeight}
       >
-        <div
-          css={{
-            display: 'grid',
-            gap: theme.spacing.large,
-            gridTemplateColumns: `repeat(auto-fit, minmax(300px, 1fr))`,
-          }}
-        >
+        <UsageChartGridSC $count={3}>
           <UsageLineChart
             title="Input tokens"
             value={formatTokenCount(totals.inputTokens) ?? '0'}
@@ -149,33 +159,13 @@ export function WorkbenchesUsage() {
             color={theme.colors['graph-green']}
             formatValue={(value) => formatTokenCost(value) ?? '$0.00'}
           />
-        </div>
+        </UsageChartGridSC>
       </WorkbenchGraphCard>
       <UsageByWorkbenchCard
         entries={entries}
         loading={loading}
       />
     </Flex>
-  )
-}
-
-function RangeButtonGroup({
-  range,
-  setRange,
-}: {
-  range: UsageRangeOption
-  setRange: (range: UsageRangeOption) => void
-}) {
-  return (
-    <ButtonGroup
-      size="small"
-      directory={USAGE_RANGE_OPTIONS.map((option) => ({
-        path: option,
-        label: option,
-      }))}
-      tab={range}
-      onClick={(key) => setRange(key as UsageRangeOption)}
-    />
   )
 }
 
@@ -217,6 +207,8 @@ function UsageLineChart({
   }
   const hasData = series.length > 0
   const isSinglePoint = series.length === 1
+  // ids from useId contain characters that url(#…) won't accept
+  const singlePointGradientId = `usage-area-${useId().replace(/[^a-zA-Z0-9-]/g, '')}`
   const singlePointYValue = isSinglePoint ? Number(series[0]?.y ?? 0) : 0
   const singlePointAreaLayer = ({
     points,
@@ -227,15 +219,20 @@ function UsageLineChart({
     if (!isSinglePoint || !point) return null
 
     return (
-      <rect
-        x={0}
-        y={point.y}
-        width={innerWidth}
-        height={innerHeight - point.y}
-        fill={color}
-        opacity={0.18}
-        pointerEvents="none"
-      />
+      <>
+        <ChartAreaGradient
+          id={singlePointGradientId}
+          color={color}
+        />
+        <rect
+          x={0}
+          y={point.y}
+          width={innerWidth}
+          height={innerHeight - point.y}
+          fill={`url(#${singlePointGradientId})`}
+          pointerEvents="none"
+        />
+      </>
     )
   }
 
@@ -327,8 +324,8 @@ function UsageLineChart({
               'mesh',
               'legends',
             ]}
+            {...lineChartAreaProps}
             enableArea={!isSinglePoint}
-            areaOpacity={0.18}
             enableGridX={false}
             enableGridY={false}
             markers={
@@ -339,14 +336,13 @@ function UsageLineChart({
                       value: singlePointYValue,
                       lineStyle: {
                         stroke: color,
-                        strokeWidth: 1,
+                        strokeWidth: CHART_LINE_WIDTH,
                       },
                     },
                   ]
                 : []
             }
             enablePoints={false}
-            lineWidth={1}
             pointSize={theme.spacingPx.small}
             pointBorderWidth={theme.spacingPx.xxxsmall}
             pointBorderColor={theme.colors['fill-accent']}
@@ -571,7 +567,6 @@ function getUsageLayout(theme: DefaultTheme) {
     lineChartCardMinHeight: theme.spacingPx.xxxxxlarge * 2,
     lineChartMinHeight: theme.spacingPx.xxxxxlarge + theme.spacingPx.xxlarge,
     progressBarHeight: theme.spacingPx.xxsmall + theme.spacingPx.xxxsmall,
-    statCardMinWidth: theme.spacingPx.xxxxxlarge * 2 + theme.spacingPx.large,
     summaryCardMinHeight: theme.spacingPx.xxxxxxlarge - theme.spacingPx.xsmall,
     workbenchLabelMinWidth:
       theme.spacingPx.xxxxxlarge - theme.spacingPx.xxlarge,
