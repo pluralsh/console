@@ -171,6 +171,8 @@ defmodule Console.Deployments.Services do
     do: false
   defp digest_filter({:repository, _, _}, %Service{helm: %Service.Helm{repository: %{namespace: ns, name: n}}})
     when is_binary(ns) and is_binary(n), do: false
+  # a native helm url takes priority over a flux helm repository, matching `tarfile/1`
+  defp digest_filter({:flux, _, _}, %Service{helm: %Service.Helm{url: u}}) when is_binary(u) and u != "", do: false
   defp digest_filter(ref, _), do: ref
 
   defp subdigests(%Service{helm: %Service.Helm{values_files: f, lua_script: s, lua_file: lf, lua_folder: lfo, kustomize_postrender: kp} = helm}) do
@@ -279,14 +281,15 @@ defmodule Console.Deployments.Services do
   end
 
   def tarfile(%Service{helm: %Service.Helm{chart: c, version: v, url: url}} = svc)
-    when is_binary(c) and is_binary(v) and is_binary(url) do
+    when is_binary(c) and is_binary(v) and is_binary(url) and url != "" do
     with {:ok, f, sha} <- Helm.Discovery.fetch(url, c, v),
          {:ok, _} <- update_sha_without_revision(svc, sha),
       do: {:ok, f}
   end
 
-  def tarfile(%Service{helm: %Service.Helm{chart: c, version: v}} = svc)
-    when is_binary(c) and is_binary(v) do
+  # flux is only used when no native helm url is set, the two are mutually exclusive
+  def tarfile(%Service{helm: %Service.Helm{chart: c, version: v, url: url}} = svc)
+    when is_binary(c) and is_binary(v) and url in [nil, ""] do
     with {:ok, f, sha} <- Helm.Charts.artifact(svc),
          {:ok, _} <- update_sha_without_revision(svc, sha),
       do: {:ok, f}
