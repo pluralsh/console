@@ -1,6 +1,6 @@
 defmodule Console.Storage.GCSLiveTest do
   @moduledoc """
-  Runs against fake-gcs-server from `make testup` / `make test-full`. Excluded unless `GCS_TEST_URL` is set.
+  Runs against fake-gcs-server from `make testup`. Excluded unless `GCS_TEST_URL` is set.
   """
   use Console.DataCase, async: false
   alias Console.Schema.AgentRunUpload

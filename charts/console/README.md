@@ -130,8 +130,7 @@ custom `global.registry` must also mirror `fs`. To bump it:
    renamed `config.filesystem` fields and mirror them under `pseudofs.config`.
 3. If `proto/pseudofs.proto` changed upstream, copy it into this repo's
    `proto/` directory and run `make proto` to regenerate the Elixir client.
-4. Bump the `pseudofs` image in `docker-compose.yml` and `docker-compose.test.yml`
-   to the same tag so the live tests (`PSEUDOFS_TEST_ADDR=localhost:9093 mix test
+4. Bump the `pseudofs` image in `docker-compose.yml` to the same tag so the live tests (`PSEUDOFS_TEST_ADDR=localhost:9093 mix test
    --only pseudofs` after `make testup`) exercise the new release.
 
 `.github/workflows/pseudofs-vendor.yaml` uses `skopeo copy --all` to copy the

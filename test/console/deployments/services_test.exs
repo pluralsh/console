@@ -1639,6 +1639,27 @@ defmodule Console.Deployments.ServicesSyncTest do
       {:ok, ^sha} = Services.digest(svc)
     end
 
+    test "a native helm url takes priority over a flux helm repository" do
+      svc = insert(:service,
+        helm: %{
+          url: "https://stefanprodan.github.io/podinfo",
+          chart: "podinfo",
+          version: "6.5.2",
+          repository: %{name: "podinfo", namespace: "helm-charts"}
+        }
+      )
+
+      expect(Console.Deployments.Helm.Discovery, :digest, 2, fn "https://stefanprodan.github.io/podinfo", "podinfo", "6.5.2" ->
+        {:ok, "chart-sha"}
+      end)
+      reject(&Kube.Client.get_helm_chart/2)
+      reject(&Kube.Client.create_helm_chart/2)
+
+      {:error, _} = Console.Deployments.Helm.Charts.get(svc)
+      {:ok, sha} = Services.digest(svc)
+      {:ok, ^sha} = Services.digest(svc)
+    end
+
     test "it can splice in a new values.yaml.static" do
       git = insert(:git_repository, url: "https://github.com/pluralsh/deployment-operator.git")
       svc = insert(:service, helm: %{values: "value: test"}, repository: git, git: %{ref: "main", folder: "charts/deployment-operator"})
