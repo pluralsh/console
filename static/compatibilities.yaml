@@ -1397,43 +1397,14 @@ addons:
   helm_values: clusterName=example
   chart_name: aws-load-balancer-controller
   versions:
-  - version: 3.7.1
+  - version: 3.8.0
     kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29',
       '1.28', '1.27', '1.26', '1.25', '1.24', '1.23', '1.22', '1.21', '1.20', '1.19']
     requirements: []
     incompatibilities: []
-    summary:
-      helm_changes: '## Helm values / install notes
-
-        - No chart/CRD changes in **v3.7.1** (patch): `config/crd/` and `helm/.../crds/`
-        are unchanged from v3.7.0.
-
-        - If you are currently on **v3.7.0**, you should already have applied the
-        **v3.7.0** CRD updates (AWS-vended CRDs + Gateway API CRDs v1.6.0). v3.7.1
-        does not add additional CRD steps.
-
-        - Ensure your controller image/tag is updated to `v3.7.1`.
-
-
-        ## IAM policy
-
-        - No new IAM permissions introduced in **v3.7.1**. (The new permission `ec2:ValidateSecurityGroupQuotasForInterface`
-        was added in **v3.7.0**.)'
-      chart_updates: [Patch release contains no Helm chart or CRD changes; primary
-          change is controller behavior around ALB mTLS listener reconciliation when
-          EnhancedDefaultBehavior is enabled., Includes an e2e testing improvement
-          for optionally detecting cluster zones from EKS Auto Mode NodeClass (does
-          not affect runtime behavior).]
-      features: [v3.7.1 does not add new user-facing features; it is a patch focused
-          on fixing ALB mTLS listener reconciliation., '(From v3.7.0, if not already
-          adopted) Adds support for NLB mutual TLS and client certificate identity
-          filters; dualstack routing via source IP listener rules; and GENEVE protocol
-          for TargetGroupBinding.']
-      breaking_changes: [No breaking changes called out in v3.7.1; it is a safe patch
-          upgrade from v3.7.0., 'If upgrading from pre-3.7.0 to 3.7.x, note that v3.7.0
-          required applying updated CRDs and adding the IAM permission `ec2:ValidateSecurityGroupQuotasForInterface`.']
-    chart_version: 3.7.1
-    images: ['public.ecr.aws/eks/aws-load-balancer-controller:v3.7.1']
+    summary: null
+    chart_version: 3.8.0
+    images: ['public.ecr.aws/eks/aws-load-balancer-controller:v3.8.0']
   - version: 3.7.0
     kube: ['1.37', '1.36', '1.35', '1.34', '1.33', '1.32', '1.31', '1.30', '1.29',
       '1.28', '1.27', '1.26', '1.25', '1.24', '1.23', '1.22', '1.21', '1.20', '1.19']
@@ -35229,7 +35200,7 @@ addons:
   chart_name: wiz-admission-controller
   versions:
   - version: 2.12.0
-    kube: ['1.37', '1.36', '1.35', '1.34']
+    kube: ['1.38', '1.37', '1.36', '1.35']
     requirements: []
     incompatibilities: []
     summary: null
@@ -35243,26 +35214,12 @@ addons:
     chart_version: 3.12.10-preview
     images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.12']
   - version: 2.11.0
-    kube: ['1.37', '1.36', '1.35', '1.34']
-    requirements: []
-    incompatibilities: []
-    summary: null
-    chart_version: 3.12.0-preview.2
-    images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.11']
-  - version: 2.11.0
     kube: ['1.38', '1.37', '1.36', '1.35']
     requirements: []
     incompatibilities: []
     summary: null
     chart_version: 3.12.0-preview.2
     images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.11']
-  - version: 2.10.0
-    kube: ['1.37', '1.36', '1.35', '1.34']
-    requirements: []
-    incompatibilities: []
-    summary: null
-    chart_version: 3.11.0-preview
-    images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.10']
   - version: 2.10.0
     kube: ['1.38', '1.37', '1.36', '1.35']
     requirements: []
@@ -35271,26 +35228,12 @@ addons:
     chart_version: 3.11.0-preview
     images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.10']
   - version: 2.9.0
-    kube: ['1.37', '1.36', '1.35', '1.34']
-    requirements: []
-    incompatibilities: []
-    summary: null
-    chart_version: 3.9.4
-    images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.9']
-  - version: 2.9.0
     kube: ['1.38', '1.37', '1.36', '1.35']
     requirements: []
     incompatibilities: []
     summary: null
     chart_version: 3.9.4
     images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.9']
-  - version: 2.8.0
-    kube: ['1.37', '1.36', '1.35', '1.34']
-    requirements: []
-    incompatibilities: []
-    summary: null
-    chart_version: 3.8.0-preview
-    images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.8']
   - version: 2.8.0
     kube: ['1.38', '1.37', '1.36', '1.35']
     requirements: []
@@ -35299,26 +35242,12 @@ addons:
     chart_version: 3.8.0-preview
     images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.8']
   - version: 2.7.0
-    kube: ['1.37', '1.36', '1.35', '1.34']
-    requirements: []
-    incompatibilities: []
-    summary: null
-    chart_version: 3.7.0-preview
-    images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.7']
-  - version: 2.7.0
     kube: ['1.38', '1.37', '1.36', '1.35']
     requirements: []
     incompatibilities: []
     summary: null
     chart_version: 3.7.0-preview
     images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.7']
-  - version: 2.6.0
-    kube: ['1.37', '1.36', '1.35', '1.34']
-    requirements: []
-    incompatibilities: []
-    summary: null
-    chart_version: 3.6.0-preview
-    images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.6']
   - version: 2.6.0
     kube: ['1.38', '1.37', '1.36', '1.35']
     requirements: []
@@ -35327,26 +35256,12 @@ addons:
     chart_version: 3.6.0-preview
     images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.6']
   - version: 2.5.0
-    kube: ['1.37', '1.36', '1.35', '1.34']
-    requirements: []
-    incompatibilities: []
-    summary: null
-    chart_version: 3.5.0-alpha
-    images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.5']
-  - version: 2.5.0
     kube: ['1.38', '1.37', '1.36', '1.35']
     requirements: []
     incompatibilities: []
     summary: null
     chart_version: 3.5.0-alpha
     images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.5']
-  - version: 2.4.0
-    kube: ['1.37', '1.36', '1.35', '1.34']
-    requirements: []
-    incompatibilities: []
-    summary: null
-    chart_version: 3.4.0-alpha
-    images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.4']
   - version: 2.4.0
     kube: ['1.38', '1.37', '1.36', '1.35']
     requirements: []
@@ -35355,26 +35270,12 @@ addons:
     chart_version: 3.4.0-alpha
     images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.4']
   - version: 2.3.0
-    kube: ['1.37', '1.36', '1.35', '1.34']
-    requirements: []
-    incompatibilities: []
-    summary: null
-    chart_version: 3.1.3
-    images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.3']
-  - version: 2.3.0
     kube: ['1.38', '1.37', '1.36', '1.35']
     requirements: []
     incompatibilities: []
     summary: null
     chart_version: 3.1.3
     images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.3']
-  - version: 2.2.0
-    kube: ['1.37', '1.36', '1.35', '1.34']
-    requirements: []
-    incompatibilities: []
-    summary: null
-    chart_version: 3.1.0-alpha
-    images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.2']
   - version: 2.2.0
     kube: ['1.38', '1.37', '1.36', '1.35']
     requirements: []
@@ -35383,33 +35284,12 @@ addons:
     chart_version: 3.1.0-alpha
     images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.2']
   - version: 2.1.0
-    kube: ['1.37', '1.36', '1.35', '1.34']
-    requirements: []
-    incompatibilities: []
-    summary: null
-    chart_version: 2.3.0-alpha
-    images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.1']
-  - version: 2.1.0
     kube: ['1.38', '1.37', '1.36', '1.35']
     requirements: []
     incompatibilities: []
     summary: null
     chart_version: 2.3.0-alpha
     images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.1']
-  - version: 2.0.162274
-    kube: ['1.38', '1.37', '1.36', '1.35']
-    requirements: []
-    incompatibilities: []
-    summary: null
-    chart_version: 2.0.0
-    images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2.0.162274']
-  - version: 2.0.0
-    kube: ['1.37', '1.36', '1.35', '1.34']
-    requirements: []
-    incompatibilities: []
-    summary: null
-    chart_version: 2.2.0
-    images: ['wiziopublic.azurecr.io/wiz-app/wiz-admission-controller:2']
   - version: 2.0.0
     kube: ['1.38', '1.37', '1.36', '1.35']
     requirements: []
@@ -35447,7 +35327,7 @@ addons:
   chart_name: wiz-network-analyzer
   versions:
   - version: 0.1.0
-    kube: ['1.37', '1.36', '1.35', '1.34']
+    kube: ['1.38', '1.37', '1.36', '1.35']
     requirements: []
     incompatibilities: []
     summary: null
