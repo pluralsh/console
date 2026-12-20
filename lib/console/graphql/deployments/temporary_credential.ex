@@ -54,7 +54,8 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
 
   object :temporary_credential_cluster do
     field :id,      non_null(:id)
-    field :cluster, :cluster, resolve: dataloader(Deployments)
+    field :cluster, :cluster, resolve: dataloader(Deployments, args: %{readable: true}),
+      description: "the cluster, if you can read it"
   end
 
   object :temporary_credential_request do
@@ -74,7 +75,8 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
       resolve: fn req, _, _ -> {:ok, TemporaryCredentialRequest.expired?(req)} end
 
     field :credential, :temporary_credential, resolve: dataloader(Deployments)
-    field :cluster,    :cluster, resolve: dataloader(Deployments)
+    field :cluster,    :cluster, resolve: dataloader(Deployments, args: %{readable: true}),
+      description: "the cluster this request is for, if you can read it"
     field :user,       :user, resolve: dataloader(User)
     field :approvals,  list_of(:temporary_credential_approval), resolve: dataloader(Deployments)
 

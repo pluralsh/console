@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 
 import {
-  invalidateClusterKubernetesQueries,
+  resetClusterKubernetesQueries,
   isClusterKubernetesQuery,
 } from './queryClient'
 
@@ -25,14 +25,14 @@ describe('isClusterKubernetesQuery', () => {
     ).toBe(false)
   })
 
-  it('invalidates only those queries', async () => {
+  it('drops the cached data of only those queries', async () => {
     const client = new QueryClient()
 
     client.setQueryData([{ _id: 'getPods' }], 1)
     client.setQueryData(['agent-run'], 2)
-    await invalidateClusterKubernetesQueries(client, 'cluster-1')
+    await resetClusterKubernetesQueries(client, 'cluster-1')
 
-    expect(client.getQueryState([{ _id: 'getPods' }])?.isInvalidated).toBe(true)
-    expect(client.getQueryState(['agent-run'])?.isInvalidated).toBe(false)
+    expect(client.getQueryData([{ _id: 'getPods' }])).toBeUndefined()
+    expect(client.getQueryData(['agent-run'])).toBe(2)
   })
 })

@@ -5,8 +5,8 @@ defmodule Console.Deployments.TemporaryCredentialsTest do
   alias Console.Services.Users
 
   defp credential(attrs \\ []) do
-    cluster = insert(:cluster)
     requester = insert(:user)
+    cluster = insert(:cluster, read_bindings: [%{user_id: requester.id}])
     approver = insert(:user)
     cred = insert(:temporary_credential, attrs)
     insert(:temporary_credential_cluster, credential: cred, cluster: cluster)
@@ -128,6 +128,17 @@ defmodule Console.Deployments.TemporaryCredentialsTest do
       }, requester)
     end
 
+    test "users who can't read the cluster cannot request it" do
+      %{cred: cred} = credential()
+      user = insert(:user)
+      insert(:policy_binding, policy_id: cred.request_policy_id, user: user)
+      cluster = insert(:cluster)
+      insert(:temporary_credential_cluster, credential: cred, cluster: cluster)
+
+      {:error, msg} = TemporaryCredentials.create_request(%{credential_id: cred.id, cluster_id: cluster.id}, user)
+      assert msg =~ "read access"
+    end
+
     test "users who aren't bound cannot request it" do
       %{cred: cred, cluster: cluster} = credential()
       {:error, _} = TemporaryCredentials.create_request(%{
@@ -161,10 +172,10 @@ defmodule Console.Deployments.TemporaryCredentialsTest do
     end
 
     test "it needs as many distinct approvals as required" do
-      %{cred: cred, cluster: cluster, requester: requester, approver: approver} = credential()
+      %{cred: cred, cluster: cluster, requester: requester, approver: approver} = credential(approvals_required: 2)
       other = insert(:user)
       insert(:policy_binding, policy_id: cred.approve_policy_id, user: other)
-      req = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: requester, approvals_required: 2)
+      req = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: requester)
 
       {:ok, pending} = TemporaryCredentials.approve_request(req.id, approver)
       assert pending.status == :pending
@@ -289,6 +300,27 @@ defmodule Console.Deployments.TemporaryCredentialsTest do
       %{request: req, requester: requester} = approved_request()
       {:ok, req} = TemporaryCredentialRequest.status_changeset(req, %{approval_expires_at: Timex.now() |> Timex.shift(minutes: -1)})
                    |> Console.Repo.update()
+
+      {:error, _} = TemporaryCredentials.fetch_token(req.id, requester)
+    end
+
+    test "a request whose credential changed under it cannot be fetched or approved" do
+      %{request: req, requester: requester, cred: cred} = approved_request()
+      Ecto.Changeset.change(cred, %{approvals_required: 3}) |> Console.Repo.update!()
+
+      {:error, msg} = TemporaryCredentials.fetch_token(req.id, requester)
+      assert msg =~ "changed"
+
+      %{cred: cred, cluster: cluster, requester: requester, approver: approver} = credential()
+      req = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: requester, group_name: cred.group_name)
+      Ecto.Changeset.change(cred, %{group_name: "plrl:jit:other"}) |> Console.Repo.update!()
+
+      {:error, _} = TemporaryCredentials.approve_request(req.id, approver)
+    end
+
+    test "a requester who lost read access to the cluster cannot fetch it" do
+      %{request: req, requester: requester, cluster: cluster} = approved_request()
+      Console.Repo.delete_all(Console.Schema.PolicyBinding.__schema__(:query) |> Ecto.Query.where(policy_id: ^cluster.read_policy_id))
 
       {:error, _} = TemporaryCredentials.fetch_token(req.id, requester)
     end

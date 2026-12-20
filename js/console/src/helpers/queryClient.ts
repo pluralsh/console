@@ -17,16 +17,18 @@ export function isClusterKubernetesQuery(
   return generated || JSON.stringify(query.queryKey).includes(clusterId)
 }
 
-// the dashboard changed whose identity it reads a cluster with, so what it read before may be out of bounds now
-export function invalidateClusterKubernetesQueries(
+// the dashboard changed whose identity it reads a cluster with, so what it read before may be out of bounds now.
+// Resetting, not just invalidating, drops the cached data: views that ignore a refetch's error (eg a forbidden list
+// once a temporary credential stops) must not keep showing what only the elevated identity could read
+export function resetClusterKubernetesQueries(
   client: QueryClient,
   clusterId: string
 ) {
-  return client.invalidateQueries({
+  return client.resetQueries({
     predicate: (query) => isClusterKubernetesQuery(query, clusterId),
   })
 }
 
 onTemporaryClusterCredentialChange((clusterId) => {
-  invalidateClusterKubernetesQueries(queryClient, clusterId)
+  resetClusterKubernetesQueries(queryClient, clusterId)
 })

@@ -6,7 +6,8 @@ defmodule Console.Deployments.TemporaryCredentials do
   can approve it, how many approvals it needs and how long it lasts.  Operators bind the group with kubernetes rbac.
   Nobody can ever be a member of it (see `Console.Schema.Group`), so those bindings are inert until:
 
-    1. a user who can request the credential asks for it on one of its clusters, making a pending request,
+    1. a user who can request the credential, and read the cluster, asks for it on one of its clusters, making a
+       pending request,
     2. enough approvers, never the requester (unless an admin on a credential allowing it), never a service account
        or the console's own user, approve it in sudo mode (see `Console.Sudo`), and
     3. the requester fetches its jwt, once, in sudo mode.  It's the user's normal jwt plus the group, the cluster and
@@ -20,8 +21,10 @@ defmodule Console.Deployments.TemporaryCredentials do
   import Console.Deployments.Policies, only: [allow: 3]
   alias Console.Repo
   alias Console.Services.Users
+  alias Console.Deployments.Clusters
   alias Console.Schema.{
     User,
+    Cluster,
     TemporaryCredential,
     TemporaryCredentialRequest,
     TemporaryCredentialApproval
@@ -56,8 +59,9 @@ defmodule Console.Deployments.TemporaryCredentials do
   @spec upsert_credential(map, User.t) :: credential_resp
   def upsert_credential(%{name: name} = attrs, %User{} = user) do
     start_transaction()
+    # locked, so a request being made can't read the credential mid update, see `create_request/2`
     |> add_operation(:existing, fn _ ->
-      case get_credential_by_name(name) do
+      case TemporaryCredential.with_lock() |> Repo.get_by(name: name) do
         %TemporaryCredential{} = cred -> {:ok, Repo.preload(cred, [:clusters, :request_bindings, :approve_bindings])}
         nil -> {:ok, nil}
       end
@@ -88,11 +92,25 @@ defmodule Console.Deployments.TemporaryCredentials do
 
   @doc "Requests a credential on one of its clusters, as a user allowed to"
   @spec create_request(map, User.t) :: request_resp
+  #
+  # The credential is locked while the request is made, so it's never snapshotted mid update: an update either lands
+  # first, and the request copies it, or after, and cancels the request along with the credential's other open ones.
   def create_request(%{credential_id: id, cluster_id: cluster_id} = attrs, %User{} = user) do
-    cred = get_credential!(id) |> Repo.preload([:clusters])
-    with :ok <- human(user),
-         {:ok, cred} <- allow(cred, user, :request),
-         :ok <- on_cluster(cred, cluster_id) do
+    start_transaction()
+    |> add_operation(:credential, fn _ ->
+      case TemporaryCredential.with_lock() |> Repo.get(id) do
+        %TemporaryCredential{} = cred -> {:ok, Repo.preload(cred, [:clusters])}
+        nil -> {:error, "not found"}
+      end
+    end)
+    |> add_operation(:allowed, fn %{credential: cred} ->
+      with :ok <- human(user),
+           {:ok, cred} <- allow(cred, user, :request),
+           :ok <- on_cluster(cred, cluster_id),
+           :ok <- readable_cluster(cluster_id, user),
+        do: {:ok, cred}
+    end)
+    |> add_operation(:request, fn %{credential: cred} ->
       %TemporaryCredentialRequest{}
       |> TemporaryCredentialRequest.changeset(%{
         credential_id: cred.id,
@@ -105,8 +123,9 @@ defmodule Console.Deployments.TemporaryCredentials do
         pending_expires_at: Timex.now() |> Timex.shift(@pending_ttl)
       })
       |> Repo.insert()
-      |> audit(:request, user)
-    end
+    end)
+    |> execute(extract: :request)
+    |> audit(:request, user)
   end
 
   @doc "Approves a pending request, which is approved once it has enough approvals.  Must be in sudo mode"
@@ -121,6 +140,7 @@ defmodule Console.Deployments.TemporaryCredentials do
     start_transaction()
     |> add_operation(:request, fn _ -> lock_request(id) end)
     |> add_operation(:allowed, fn %{request: req} -> can_respond(req, user) end)
+    |> add_operation(:current, fn %{request: req} -> current(req) end)
     |> add_operation(:approval, fn %{request: req} ->
       %TemporaryCredentialApproval{}
       |> TemporaryCredentialApproval.changeset(%{request_id: req.id, user_id: user.id, decision: decision})
@@ -165,6 +185,7 @@ defmodule Console.Deployments.TemporaryCredentials do
     start_transaction()
     |> add_operation(:request, fn _ -> lock_request(id) end)
     |> add_operation(:allowed, fn %{request: req} -> can_fetch(req, user) end)
+    |> add_operation(:current, fn %{request: req} -> current(req) end)
     |> add_operation(:fulfilled, fn %{request: req} ->
       now = Timex.now()
       req
@@ -257,7 +278,8 @@ defmodule Console.Deployments.TemporaryCredentials do
     with false <- TemporaryCredentialRequest.expired?(req),
          :ok <- human(user),
          {:ok, _} <- allow(cred, user, :request),
-         :ok <- on_cluster(cred, req.cluster_id) do
+         :ok <- on_cluster(cred, req.cluster_id),
+         :ok <- readable_cluster(req.cluster_id, user) do
       {:ok, true}
     else
       true -> {:error, "this approval has expired, make a new request"}
@@ -283,6 +305,27 @@ defmodule Console.Deployments.TemporaryCredentials do
     case Enum.any?(clusters, & &1.cluster_id == cluster_id) do
       true -> :ok
       false -> {:error, "this credential can't be used on that cluster"}
+    end
+  end
+
+  # A request is only ever acted on under the rules it was made with.  Updating a credential cancels its open requests,
+  # this makes sure, under the credential's lock, that no request outlived an update with stale rules.
+  defp current(%TemporaryCredentialRequest{credential_id: id} = req) do
+    case TemporaryCredential.with_lock() |> Repo.get(id) do
+      %TemporaryCredential{group_name: g, duration: d, approvals_required: a}
+          when g == req.group_name and d == req.duration and a == req.approvals_required -> {:ok, true}
+      %TemporaryCredential{} -> {:error, "this credential has changed since it was requested, make a new request"}
+      nil -> {:error, "this credential no longer exists"}
+    end
+  end
+
+  # a temporary credential elevates what a user can do on a cluster they can already see, never grants them one
+  defp readable_cluster(cluster_id, user) do
+    with %Cluster{} = cluster <- Clusters.get_cluster(cluster_id),
+         {:ok, _} <- allow(cluster, user, :read) do
+      :ok
+    else
+      _ -> {:error, "you need read access to this cluster to request a temporary credential for it"}
     end
   end
 

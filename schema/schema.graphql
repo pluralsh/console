@@ -2440,6 +2440,8 @@ type TemporaryCredential {
 
 type TemporaryCredentialCluster {
   id: ID!
+
+  "the cluster, if you can read it"
   cluster: Cluster
 }
 
@@ -2477,6 +2479,7 @@ type TemporaryCredentialRequest {
 
   credential: TemporaryCredential
 
+  "the cluster this request is for, if you can read it"
   cluster: Cluster
 
   user: User

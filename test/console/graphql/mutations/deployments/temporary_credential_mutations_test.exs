@@ -2,8 +2,8 @@ defmodule Console.GraphQl.Deployments.TemporaryCredentialMutationsTest do
   use Console.DataCase, async: true
 
   defp setup_request(status \\ :pending) do
-    cluster = insert(:cluster)
     requester = insert(:user)
+    cluster = insert(:cluster, read_bindings: [%{user_id: requester.id}])
     approver = insert(:user)
     cred = insert(:temporary_credential)
     insert(:temporary_credential_cluster, credential: cred, cluster: cluster)
@@ -94,9 +94,12 @@ defmodule Console.GraphQl.Deployments.TemporaryCredentialMutationsTest do
       {:ok, %{data: %{"temporaryCredentialRequest" => found}}} = run_query(query, %{"id" => req.external_id}, %{current_user: approver})
       assert found["id"] == req.id
       assert found["canRespond"]
+      # the approver can't read the cluster, so it isn't exposed to them
+      refute found["cluster"]
 
       {:ok, %{data: %{"temporaryCredentialRequest" => found}}} = run_query(query, %{"id" => req.external_id}, %{current_user: requester})
       refute found["canRespond"]
+      assert found["cluster"]["id"] == req.cluster_id
 
       {:ok, %{errors: [_]}} = run_query(query, %{"id" => req.external_id}, %{current_user: insert(:user)})
     end

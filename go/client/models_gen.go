@@ -11773,7 +11773,8 @@ type TemporaryCredentialAttributes struct {
 }
 
 type TemporaryCredentialCluster struct {
-	ID      string   `json:"id"`
+	ID string `json:"id"`
+	// the cluster, if you can read it
 	Cluster *Cluster `json:"cluster,omitempty"`
 }
 
@@ -11809,11 +11810,12 @@ type TemporaryCredentialRequest struct {
 	// when the fetched credential expires
 	ExpiresAt *string `json:"expiresAt,omitempty"`
 	// whether this request's current step has lapsed
-	Expired    bool                           `json:"expired"`
-	Credential *TemporaryCredential           `json:"credential,omitempty"`
-	Cluster    *Cluster                       `json:"cluster,omitempty"`
-	User       *User                          `json:"user,omitempty"`
-	Approvals  []*TemporaryCredentialApproval `json:"approvals,omitempty"`
+	Expired    bool                 `json:"expired"`
+	Credential *TemporaryCredential `json:"credential,omitempty"`
+	// the cluster this request is for, if you can read it
+	Cluster   *Cluster                       `json:"cluster,omitempty"`
+	User      *User                          `json:"user,omitempty"`
+	Approvals []*TemporaryCredentialApproval `json:"approvals,omitempty"`
 	// whether you can approve or deny this request now
 	CanRespond *bool   `json:"canRespond,omitempty"`
 	InsertedAt *string `json:"insertedAt,omitempty"`

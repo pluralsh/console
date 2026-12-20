@@ -64,18 +64,23 @@ defmodule Console.Factory do
     }
   end
 
-  def temporary_credential_request_factory do
+  # like a real request, it snapshots its credential's rules unless told otherwise
+  def temporary_credential_request_factory(attrs) do
+    cred = Map.get(attrs, :credential) || build(:temporary_credential)
+
     %Schema.TemporaryCredentialRequest{
       external_id: sequence(:temporary_credential_request, &"external-#{&1}-#{Console.rand_alphanum(20)}"),
-      credential: build(:temporary_credential),
+      credential: cred,
       user: build(:user),
       cluster: build(:cluster),
       status: :pending,
-      group_name: sequence(:temporary_credential_request_group, &"plrl:jit:request-#{&1}"),
-      duration: "30m",
-      approvals_required: 1,
+      group_name: cred.group_name,
+      duration: cred.duration,
+      approvals_required: cred.approvals_required,
       pending_expires_at: Timex.now() |> Timex.shift(hours: 1)
     }
+    |> merge_attributes(attrs)
+    |> evaluate_lazy_attributes()
   end
 
   def temporary_credential_approval_factory do

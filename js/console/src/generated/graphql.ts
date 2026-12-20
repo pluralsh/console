@@ -18826,6 +18826,7 @@ export type TemporaryCredentialAttributes = {
 
 export type TemporaryCredentialCluster = {
   __typename?: 'TemporaryCredentialCluster';
+  /** the cluster, if you can read it */
   cluster?: Maybe<Cluster>;
   id: Scalars['ID']['output'];
 };
@@ -18860,6 +18861,7 @@ export type TemporaryCredentialRequest = {
   approvedAt?: Maybe<Scalars['DateTime']['output']>;
   /** whether you can approve or deny this request now */
   canRespond?: Maybe<Scalars['Boolean']['output']>;
+  /** the cluster this request is for, if you can read it */
   cluster?: Maybe<Cluster>;
   credential?: Maybe<TemporaryCredential>;
   duration: Scalars['String']['output'];
