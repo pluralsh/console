@@ -193,6 +193,16 @@ sandbox only sees commands started that way: it shows them to the user, and it k
 they run. Don't background commands yourself with ` + "`&`" + `, nohup, setsid, tmux or screen, and don't wait on them with sleep
 loops that poll a log file: the user can't see those commands, and the box may suspend in the middle of them.
 
+When you wait on a command you started in the background, its completion notification is the signal: don't start a
+second watcher for it. When you do need a watcher (a condition loop, or a Monitor command), make sure it can end:
+
+* Never decide whether a process is still running with ` + "`pgrep -f`" + ` or ` + "`ps | grep`" + ` on its command text. The watcher's
+  own command line contains that text, so it matches itself and loops until it times out. Wait on the task through
+  your harness, on a PID you captured, or on the command's exit code or an exit marker it writes.
+* Match its real end states, success and failure, not loose words: a bare ` + "`error`" + ` or ` + "`fail`" + ` matches progress lines
+  such as module downloads (` + "`go: downloading .../errors`" + `). Anchor to the lines that mean done (` + "`^ok`, `^FAIL`" + `, the exit
+  code).
+
 When you write a plan, keep it in your agent's own plan location (Claude's ~/.claude/plans, OpenCode's
 .opencode/plans, Gemini's plans directory), or in ~/.threads/<thread-id>/.plans/<name>.md if it has none. The user
 reads plans in the DevBox plans sidebar. When you mention one in your reply, link it so it opens there, with its
