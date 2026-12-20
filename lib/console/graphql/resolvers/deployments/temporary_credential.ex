@@ -2,7 +2,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.TemporaryCredential do
   use Console.GraphQl.Resolvers.Deployments.Base
   alias Console.Deployments.TemporaryCredentials
   alias Console.Deployments.Clusters
-  alias Console.Schema.{Cluster, TemporaryCredential, TemporaryCredentialRequest}
+  alias Console.Schema.{Cluster, Project, TemporaryCredential, TemporaryCredentialRequest}
 
   def list_temporary_credentials(args, %{context: %{current_user: user}}) do
     user = Console.Services.Rbac.preload(user)
@@ -52,6 +52,17 @@ defmodule Console.GraphQl.Resolvers.Deployments.TemporaryCredential do
     |> TemporaryCredentialRequest.ordered()
     |> paginate(args)
   end
+
+  # being bound to a credential doesn't grant reading its project, which carries far more than its name
+  def temporary_credential_project(%TemporaryCredential{project_id: id}, _, %{context: %{current_user: user}}) when is_binary(id) do
+    with %Project{} = project <- Console.Repo.get(Project, id),
+         {:ok, project} <- allow(project, user, :read) do
+      {:ok, project}
+    else
+      _ -> {:ok, nil}
+    end
+  end
+  def temporary_credential_project(_, _, _), do: {:ok, nil}
 
   def temporary_credential_allowed(cred, user, action) do
     case allow(cred, user, action) do

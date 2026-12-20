@@ -116,7 +116,7 @@ function TemporaryCredentialForm({
   const [allowAdminSelfApproval, setAllowAdminSelfApproval] = useState(
     !!credential?.allowAdminSelfApproval
   )
-  const [projectId, setProjectId] = useState(credential?.project?.id ?? '')
+  const [projectId, setProjectId] = useState(credential?.projectId ?? '')
   const [tags, setTags] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       credentialTagEntries(credential?.tags).map(({ name, value }) => [
@@ -172,7 +172,7 @@ function TemporaryCredentialForm({
           approvalsRequired: approvals,
           allowAdminSelfApproval,
           projectId: projectId || null,
-          tags: isEmpty(tags) ? null : tags,
+          tags: isEmpty(tags) ? null : JSON.stringify(tags),
           clusters: clusters.map(({ id }) => ({ clusterId: id })),
           requestBindings: requestBindings.map(bindingToBindingAttributes),
           approveBindings: approveBindings.map(bindingToBindingAttributes),

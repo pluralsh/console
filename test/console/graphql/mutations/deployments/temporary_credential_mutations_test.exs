@@ -5,7 +5,7 @@ defmodule Console.GraphQl.Deployments.TemporaryCredentialMutationsTest do
     requester = insert(:user)
     cluster = insert(:cluster, read_bindings: [%{user_id: requester.id}])
     approver = insert(:user)
-    cred = insert(:temporary_credential)
+    cred = insert(:temporary_credential, cluster_limited: true)
     insert(:temporary_credential_cluster, credential: cred, cluster: cluster)
     insert(:policy_binding, policy_id: cred.request_policy_id, user: requester)
     insert(:policy_binding, policy_id: cred.approve_policy_id, user: approver)
@@ -40,6 +40,22 @@ defmodule Console.GraphQl.Deployments.TemporaryCredentialMutationsTest do
       assert cred["groupName"] == "plrl:jit:prod"
       assert [%{"cluster" => %{"id" => id}}] = cred["clusters"]
       assert id == cluster.id
+    end
+
+    test "tags are sent json encoded, as the console and go clients do" do
+      {:ok, %{data: %{"upsertTemporaryCredential" => cred}}} = run_query("""
+        mutation Upsert($attrs: TemporaryCredentialAttributes!) {
+          upsertTemporaryCredential(attributes: $attrs) { id tags clusterLimited }
+        }
+      """, %{"attrs" => %{
+        "name" => "prod",
+        "groupName" => "plrl:jit:prod",
+        "duration" => "1h",
+        "tags" => Jason.encode!(%{"tier" => "prod"})
+      }}, %{current_user: admin_user()})
+
+      assert cred["tags"] == %{"tier" => "prod"}
+      refute cred["clusterLimited"]
     end
 
     test "non admins cannot" do
@@ -134,18 +150,33 @@ defmodule Console.GraphQl.Deployments.TemporaryCredentialMutationsTest do
       query = """
         query Creds($cid: ID) {
           temporaryCredentials(first: 10, clusterId: $cid, requestable: true) {
-            edges { node { id tags project { id } } }
+            edges { node { id tags projectId } }
           }
         }
       """
       {:ok, %{data: %{"temporaryCredentials" => found}}} = run_query(query, %{"cid" => cluster.id}, %{current_user: user})
 
-      assert [%{"node" => %{"id" => id, "tags" => %{"tier" => "prod"}, "project" => %{"id" => pid}}}] = found["edges"]
+      assert [%{"node" => %{"id" => id, "tags" => %{"tier" => "prod"}, "projectId" => pid}}] = found["edges"]
       assert id == by_tags.id
       assert pid == project.id
 
       {:ok, %{data: %{"temporaryCredentials" => found}}} = run_query(query, %{"cid" => insert(:cluster, project: project).id}, %{current_user: user})
       assert found["edges"] == []
+    end
+
+    test "a credential's project is only shown to those who can read it" do
+      project = insert(:project)
+      user = insert(:user)
+      cred = insert(:temporary_credential, project: project)
+      insert(:policy_binding, policy_id: cred.request_policy_id, user: user)
+      query = "query Cred($id: ID) { temporaryCredential(id: $id) { projectId project { id } } }"
+
+      {:ok, %{data: %{"temporaryCredential" => found}}} = run_query(query, %{"id" => cred.id}, %{current_user: user})
+      assert found["projectId"] == project.id
+      assert found["project"] == nil
+
+      {:ok, %{data: %{"temporaryCredential" => found}}} = run_query(query, %{"id" => cred.id}, %{current_user: admin_user()})
+      assert found["project"]["id"] == project.id
     end
   end
   describe "temporaryCredentialRequests" do

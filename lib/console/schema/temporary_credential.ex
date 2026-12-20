@@ -20,6 +20,7 @@ defmodule Console.Schema.TemporaryCredential do
     field :request_policy_id,         :binary_id
     field :approve_policy_id,         :binary_id
     field :tags,                      {:map, :string}
+    field :cluster_limited,           :boolean, default: false
 
     belongs_to :project, Project
 
@@ -83,25 +84,24 @@ defmodule Console.Schema.TemporaryCredential do
   """
   def for_cluster(query \\ __MODULE__, %Cluster{id: id, project_id: project_id, tags: tags}) do
     tags = Tag.as_map(tags)
-    explicit = from(tc in TemporaryCredentialCluster,
-      where: tc.credential_id == parent_as(:credential).id,
+    chosen = from(tc in TemporaryCredentialCluster,
+      where: tc.credential_id == parent_as(:credential).id and tc.cluster_id == ^id,
       select: 1
     )
-    chosen = from(tc in explicit, where: tc.cluster_id == ^id)
 
     from(c in query, as: :credential,
       where: fragment("coalesce(?, '{}'::jsonb) <@ ?::jsonb", c.tags, type(^tags, :map)),
-      where: not exists(subquery(explicit)) or exists(subquery(chosen)),
-      # an unscoped credential (one made before selectors existed) applies nowhere, never everywhere
-      where: not is_nil(c.project_id) or fragment("coalesce(?, '{}'::jsonb) <> '{}'::jsonb", c.tags) or exists(subquery(explicit))
+      where: not c.cluster_limited or exists(subquery(chosen)),
+      # an unscoped credential applies nowhere, never everywhere
+      where: not is_nil(c.project_id) or fragment("coalesce(?, '{}'::jsonb) <> '{}'::jsonb", c.tags) or c.cluster_limited
     )
     |> for_project(project_id)
   end
 
   @doc "Whether a credential sets any selector, an unscoped one applies to no cluster"
   @spec scoped?(t) :: boolean
-  def scoped?(%__MODULE__{clusters: clusters} = cred) when is_list(clusters),
-    do: not is_nil(cred.project_id) or map_size(cred.tags || %{}) > 0 or clusters != []
+  def scoped?(%__MODULE__{} = cred),
+    do: not is_nil(cred.project_id) or map_size(cred.tags || %{}) > 0 or cred.cluster_limited
 
   defp for_project(query, nil), do: from(c in query, where: is_nil(c.project_id))
   defp for_project(query, id), do: from(c in query, where: is_nil(c.project_id) or c.project_id == ^id)
@@ -112,7 +112,8 @@ defmodule Console.Schema.TemporaryCredential do
 
     * `project_id`: only clusters in that project
     * `tags`: only clusters carrying all of those tags
-    * `clusters`: only those clusters, within what the other selectors allow
+    * `clusters`: only those clusters, within what the other selectors allow.  Set by `cluster_limited`, so deleting
+      every listed cluster leaves the credential applying to none of them rather than lifting the limit
   """
   @spec matches?(t, Cluster.t) :: boolean
   def matches?(%__MODULE__{clusters: clusters} = cred, %Cluster{} = cluster) when is_list(clusters) do
@@ -120,7 +121,7 @@ defmodule Console.Schema.TemporaryCredential do
     scoped?(cred)
     and (is_nil(cred.project_id) or cred.project_id == cluster.project_id)
     and Enum.all?(cred.tags || %{}, fn {k, v} -> Map.get(tags, k) == v end)
-    and (clusters == [] or Enum.any?(clusters, & &1.cluster_id == cluster.id))
+    and (not cred.cluster_limited or Enum.any?(clusters, & &1.cluster_id == cluster.id))
   end
 
   def none(query \\ __MODULE__), do: from(c in query, where: false)
@@ -173,6 +174,7 @@ defmodule Console.Schema.TemporaryCredential do
     |> cast_assoc(:clusters)
     |> cast_assoc(:request_bindings)
     |> cast_assoc(:approve_bindings)
+    |> put_cluster_limited()
     |> validate_scoped()
     |> foreign_key_constraint(:project_id)
     |> put_new_change(:request_policy_id, &Ecto.UUID.generate/0)
@@ -186,13 +188,17 @@ defmodule Console.Schema.TemporaryCredential do
     |> unique_constraint(:name)
   end
 
+  # only what an admin sets decides whether clusters limit a credential, never clusters being deleted
+  defp put_cluster_limited(%Ecto.Changeset{params: %{"clusters" => clusters}} = cs) when is_list(clusters),
+    do: put_change(cs, :cluster_limited, get_field(cs, :clusters) != [])
+  defp put_cluster_limited(cs), do: cs
+
   # a credential with no selectors would apply to every cluster, which has to be asked for explicitly with tags or a
   # project instead
   defp validate_scoped(cs) do
-    clusters = get_field(cs, :clusters) || []
     tags = get_field(cs, :tags) || %{}
-    case {get_field(cs, :project_id), map_size(tags), clusters} do
-      {nil, 0, []} -> add_error(cs, :clusters, "set a project, tags or clusters to scope this credential to")
+    case {get_field(cs, :project_id), map_size(tags), get_field(cs, :cluster_limited)} do
+      {nil, 0, false} -> add_error(cs, :clusters, "set a project, tags or clusters to scope this credential to")
       _ -> cs
     end
   end

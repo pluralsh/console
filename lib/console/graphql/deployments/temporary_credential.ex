@@ -41,8 +41,10 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
     field :allow_admin_self_approval, :boolean
     field :tags,                      :map, description: "only clusters with all of these tags can use this credential"
 
-    field :project,          :project, resolve: dataloader(Deployments),
-      description: "only clusters in this project can use this credential"
+    field :project_id,       :id, description: "only clusters in this project can use this credential"
+    field :cluster_limited,  :boolean, description: "whether only the listed clusters can use this credential"
+    field :project,          :project, resolve: &Deployments.temporary_credential_project/3,
+      description: "only clusters in this project can use this credential, shown if you can read the project"
     field :clusters,         list_of(:temporary_credential_cluster), resolve: dataloader(Deployments),
       description: "only these clusters, within the project and tags if set, can use this credential"
     field :request_bindings, list_of(:policy_binding), resolve: dataloader(Deployments)
