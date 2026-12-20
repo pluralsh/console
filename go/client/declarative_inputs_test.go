@@ -217,6 +217,30 @@ func TestWorkbenchAttributesPreserveExplicitEmptyLists(t *testing.T) {
 	}
 }
 
+func TestTemporaryCredentialAttributesSendAllLists(t *testing.T) {
+	groupID := "group-id"
+	got := encodeVariables(t, TemporaryCredentialAttributes{
+		Name:      "jit",
+		GroupName: "plrl:jit:jit",
+		Duration:  "30m",
+		RequestBindings: []*PolicyBindingAttributes{
+			{GroupID: &groupID},
+		},
+	})
+
+	want := map[string]any{
+		"name":            "jit",
+		"groupName":       "plrl:jit:jit",
+		"duration":        "30m",
+		"clusters":        []any{},
+		"requestBindings": []any{map[string]any{"groupId": "group-id"}},
+		"approveBindings": []any{},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("expected attributes %#v, got %#v", want, got)
+	}
+}
+
 func TestWorkbenchSkillsAttributesSendEmptyFiles(t *testing.T) {
 	skills := WorkbenchSkillsAttributes{Files: []*string{}}
 	expectField(t, encodeVariables(t, skills), "files", []any{})

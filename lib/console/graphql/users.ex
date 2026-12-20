@@ -230,6 +230,7 @@ defmodule Console.GraphQl.Users do
     field :name,        non_null(:string)
     field :description, :string
     field :global,      :boolean, description: "automatically adds all users in the system to this group"
+    field :jit,         :boolean, description: "a temporary credential's group (named plrl:jit:*), which never has members and is only carried by that credential's jwt"
     field :member_count, :integer, description: "number of users in this group", resolve: fn
       %{id: id}, _, %{context: %{loader: loader}} ->
         manual_dataloader(loader, Console.GraphQl.Resolvers.GroupMemberCountLoader, :group, id)
@@ -263,6 +264,12 @@ defmodule Console.GraphQl.Users do
     field :group, :group, resolve: dataloader(User)
 
     timestamps()
+  end
+
+  @desc "proof of a recent re-login, sent in the x-plural-sudo header to perform sensitive actions"
+  object :sudo_token do
+    field :token,      non_null(:string)
+    field :expires_at, non_null(:datetime)
   end
 
   object :login_info do
@@ -487,6 +494,14 @@ defmodule Console.GraphQl.Users do
       resolve &User.login_info/2
     end
 
+    @desc "the url of your identity provider forcing you to log in again, to enter sudo mode"
+    field :sudo_login_info, :login_info do
+      middleware Authenticated
+      arg :redirect, :string
+
+      safe_resolve &User.sudo_login_info/2
+    end
+
     field :invite, :invite do
       arg :id, non_null(:string)
 
@@ -630,6 +645,16 @@ defmodule Console.GraphQl.Users do
       arg :attributes, non_null(:user_attributes)
 
       safe_resolve &User.signup_user/2
+    end
+
+    @desc "exchanges the code of a sudo login (see sudoLoginInfo) for a short lived sudo token, sent in the x-plural-sudo header"
+    field :sudo_callback, :sudo_token do
+      middleware Authenticated
+      arg :code,     non_null(:string)
+      arg :state,    non_null(:string)
+      arg :redirect, :string
+
+      safe_resolve &User.sudo_callback/2
     end
 
     field :oauth_callback, :user do

@@ -7,8 +7,9 @@ import (
 
 	client "github.com/pluralsh/console/go/client"
 
-	consoleclient "github.com/pluralsh/console/go/controller/internal/client"
 	credentials "github.com/pluralsh/console/go/controller/internal/credentials"
+
+	internalclient "github.com/pluralsh/console/go/controller/internal/client"
 
 	mock "github.com/stretchr/testify/mock"
 )
@@ -3706,6 +3707,53 @@ func (_c *ConsoleClientMock_DeleteStackDefinition_Call) RunAndReturn(run func(co
 	return _c
 }
 
+// DeleteTemporaryCredential provides a mock function with given fields: ctx, id
+func (_m *ConsoleClientMock) DeleteTemporaryCredential(ctx context.Context, id string) error {
+	ret := _m.Called(ctx, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteTemporaryCredential")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string) error); ok {
+		r0 = rf(ctx, id)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// ConsoleClientMock_DeleteTemporaryCredential_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteTemporaryCredential'
+type ConsoleClientMock_DeleteTemporaryCredential_Call struct {
+	*mock.Call
+}
+
+// DeleteTemporaryCredential is a helper method to define mock.On call
+//   - ctx context.Context
+//   - id string
+func (_e *ConsoleClientMock_Expecter) DeleteTemporaryCredential(ctx interface{}, id interface{}) *ConsoleClientMock_DeleteTemporaryCredential_Call {
+	return &ConsoleClientMock_DeleteTemporaryCredential_Call{Call: _e.mock.On("DeleteTemporaryCredential", ctx, id)}
+}
+
+func (_c *ConsoleClientMock_DeleteTemporaryCredential_Call) Run(run func(ctx context.Context, id string)) *ConsoleClientMock_DeleteTemporaryCredential_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string))
+	})
+	return _c
+}
+
+func (_c *ConsoleClientMock_DeleteTemporaryCredential_Call) Return(_a0 error) *ConsoleClientMock_DeleteTemporaryCredential_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *ConsoleClientMock_DeleteTemporaryCredential_Call) RunAndReturn(run func(context.Context, string) error) *ConsoleClientMock_DeleteTemporaryCredential_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DeleteUpgradePlanCallout provides a mock function with given fields: ctx, name
 func (_m *ConsoleClientMock) DeleteUpgradePlanCallout(ctx context.Context, name string) error {
 	ret := _m.Called(ctx, name)
@@ -4077,6 +4125,72 @@ func (_c *ConsoleClientMock_DetachStack_Call) Return(_a0 error) *ConsoleClientMo
 }
 
 func (_c *ConsoleClientMock_DetachStack_Call) RunAndReturn(run func(context.Context, string) error) *ConsoleClientMock_DetachStack_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ForNamespace provides a mock function with given fields: namespace, credentialsCache
+func (_m *ConsoleClientMock) ForNamespace(namespace string, credentialsCache credentials.NamespaceCredentialsCache) (internalclient.ConsoleClient, string, error) {
+	ret := _m.Called(namespace, credentialsCache)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ForNamespace")
+	}
+
+	var r0 internalclient.ConsoleClient
+	var r1 string
+	var r2 error
+	if rf, ok := ret.Get(0).(func(string, credentials.NamespaceCredentialsCache) (internalclient.ConsoleClient, string, error)); ok {
+		return rf(namespace, credentialsCache)
+	}
+	if rf, ok := ret.Get(0).(func(string, credentials.NamespaceCredentialsCache) internalclient.ConsoleClient); ok {
+		r0 = rf(namespace, credentialsCache)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(internalclient.ConsoleClient)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(string, credentials.NamespaceCredentialsCache) string); ok {
+		r1 = rf(namespace, credentialsCache)
+	} else {
+		r1 = ret.Get(1).(string)
+	}
+
+	if rf, ok := ret.Get(2).(func(string, credentials.NamespaceCredentialsCache) error); ok {
+		r2 = rf(namespace, credentialsCache)
+	} else {
+		r2 = ret.Error(2)
+	}
+
+	return r0, r1, r2
+}
+
+// ConsoleClientMock_ForNamespace_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ForNamespace'
+type ConsoleClientMock_ForNamespace_Call struct {
+	*mock.Call
+}
+
+// ForNamespace is a helper method to define mock.On call
+//   - namespace string
+//   - credentialsCache credentials.NamespaceCredentialsCache
+func (_e *ConsoleClientMock_Expecter) ForNamespace(namespace interface{}, credentialsCache interface{}) *ConsoleClientMock_ForNamespace_Call {
+	return &ConsoleClientMock_ForNamespace_Call{Call: _e.mock.On("ForNamespace", namespace, credentialsCache)}
+}
+
+func (_c *ConsoleClientMock_ForNamespace_Call) Run(run func(namespace string, credentialsCache credentials.NamespaceCredentialsCache)) *ConsoleClientMock_ForNamespace_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(string), args[1].(credentials.NamespaceCredentialsCache))
+	})
+	return _c
+}
+
+func (_c *ConsoleClientMock_ForNamespace_Call) Return(_a0 internalclient.ConsoleClient, _a1 string, _a2 error) *ConsoleClientMock_ForNamespace_Call {
+	_c.Call.Return(_a0, _a1, _a2)
+	return _c
+}
+
+func (_c *ConsoleClientMock_ForNamespace_Call) RunAndReturn(run func(string, credentials.NamespaceCredentialsCache) (internalclient.ConsoleClient, string, error)) *ConsoleClientMock_ForNamespace_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -7784,6 +7898,66 @@ func (_c *ConsoleClientMock_GetStackStatus_Call) Return(_a0 *client.Infrastructu
 }
 
 func (_c *ConsoleClientMock_GetStackStatus_Call) RunAndReturn(run func(context.Context, string) (*client.InfrastructureStackStatusFragment, error)) *ConsoleClientMock_GetStackStatus_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetTemporaryCredential provides a mock function with given fields: ctx, id, name
+func (_m *ConsoleClientMock) GetTemporaryCredential(ctx context.Context, id *string, name *string) (*client.TemporaryCredentialFragment, error) {
+	ret := _m.Called(ctx, id, name)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetTemporaryCredential")
+	}
+
+	var r0 *client.TemporaryCredentialFragment
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, *string, *string) (*client.TemporaryCredentialFragment, error)); ok {
+		return rf(ctx, id, name)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, *string, *string) *client.TemporaryCredentialFragment); ok {
+		r0 = rf(ctx, id, name)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*client.TemporaryCredentialFragment)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, *string, *string) error); ok {
+		r1 = rf(ctx, id, name)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// ConsoleClientMock_GetTemporaryCredential_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetTemporaryCredential'
+type ConsoleClientMock_GetTemporaryCredential_Call struct {
+	*mock.Call
+}
+
+// GetTemporaryCredential is a helper method to define mock.On call
+//   - ctx context.Context
+//   - id *string
+//   - name *string
+func (_e *ConsoleClientMock_Expecter) GetTemporaryCredential(ctx interface{}, id interface{}, name interface{}) *ConsoleClientMock_GetTemporaryCredential_Call {
+	return &ConsoleClientMock_GetTemporaryCredential_Call{Call: _e.mock.On("GetTemporaryCredential", ctx, id, name)}
+}
+
+func (_c *ConsoleClientMock_GetTemporaryCredential_Call) Run(run func(ctx context.Context, id *string, name *string)) *ConsoleClientMock_GetTemporaryCredential_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(*string), args[2].(*string))
+	})
+	return _c
+}
+
+func (_c *ConsoleClientMock_GetTemporaryCredential_Call) Return(_a0 *client.TemporaryCredentialFragment, _a1 error) *ConsoleClientMock_GetTemporaryCredential_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *ConsoleClientMock_GetTemporaryCredential_Call) RunAndReturn(run func(context.Context, *string, *string) (*client.TemporaryCredentialFragment, error)) *ConsoleClientMock_GetTemporaryCredential_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -13024,6 +13198,65 @@ func (_c *ConsoleClientMock_UpsertPreviewEnvironmentTemplate_Call) RunAndReturn(
 	return _c
 }
 
+// UpsertTemporaryCredential provides a mock function with given fields: ctx, attr
+func (_m *ConsoleClientMock) UpsertTemporaryCredential(ctx context.Context, attr client.TemporaryCredentialAttributes) (*client.TemporaryCredentialFragment, error) {
+	ret := _m.Called(ctx, attr)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpsertTemporaryCredential")
+	}
+
+	var r0 *client.TemporaryCredentialFragment
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, client.TemporaryCredentialAttributes) (*client.TemporaryCredentialFragment, error)); ok {
+		return rf(ctx, attr)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, client.TemporaryCredentialAttributes) *client.TemporaryCredentialFragment); ok {
+		r0 = rf(ctx, attr)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*client.TemporaryCredentialFragment)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, client.TemporaryCredentialAttributes) error); ok {
+		r1 = rf(ctx, attr)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// ConsoleClientMock_UpsertTemporaryCredential_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpsertTemporaryCredential'
+type ConsoleClientMock_UpsertTemporaryCredential_Call struct {
+	*mock.Call
+}
+
+// UpsertTemporaryCredential is a helper method to define mock.On call
+//   - ctx context.Context
+//   - attr client.TemporaryCredentialAttributes
+func (_e *ConsoleClientMock_Expecter) UpsertTemporaryCredential(ctx interface{}, attr interface{}) *ConsoleClientMock_UpsertTemporaryCredential_Call {
+	return &ConsoleClientMock_UpsertTemporaryCredential_Call{Call: _e.mock.On("UpsertTemporaryCredential", ctx, attr)}
+}
+
+func (_c *ConsoleClientMock_UpsertTemporaryCredential_Call) Run(run func(ctx context.Context, attr client.TemporaryCredentialAttributes)) *ConsoleClientMock_UpsertTemporaryCredential_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(client.TemporaryCredentialAttributes))
+	})
+	return _c
+}
+
+func (_c *ConsoleClientMock_UpsertTemporaryCredential_Call) Return(_a0 *client.TemporaryCredentialFragment, _a1 error) *ConsoleClientMock_UpsertTemporaryCredential_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *ConsoleClientMock_UpsertTemporaryCredential_Call) RunAndReturn(run func(context.Context, client.TemporaryCredentialAttributes) (*client.TemporaryCredentialFragment, error)) *ConsoleClientMock_UpsertTemporaryCredential_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // UpsertUpgradePlanCallout provides a mock function with given fields: ctx, attributes
 func (_m *ConsoleClientMock) UpsertUpgradePlanCallout(ctx context.Context, attributes client.UpgradePlanCalloutAttributes) (*client.UpgradePlanCalloutFragment, error) {
 	ret := _m.Called(ctx, attributes)
@@ -13079,72 +13312,6 @@ func (_c *ConsoleClientMock_UpsertUpgradePlanCallout_Call) Return(_a0 *client.Up
 }
 
 func (_c *ConsoleClientMock_UpsertUpgradePlanCallout_Call) RunAndReturn(run func(context.Context, client.UpgradePlanCalloutAttributes) (*client.UpgradePlanCalloutFragment, error)) *ConsoleClientMock_UpsertUpgradePlanCallout_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// ForNamespace provides a mock function with given fields: namespace, credentialsCache
-func (_m *ConsoleClientMock) ForNamespace(namespace string, credentialsCache credentials.NamespaceCredentialsCache) (consoleclient.ConsoleClient, string, error) {
-	ret := _m.Called(namespace, credentialsCache)
-
-	if len(ret) == 0 {
-		panic("no return value specified for ForNamespace")
-	}
-
-	var r0 consoleclient.ConsoleClient
-	var r1 string
-	var r2 error
-	if rf, ok := ret.Get(0).(func(string, credentials.NamespaceCredentialsCache) (consoleclient.ConsoleClient, string, error)); ok {
-		return rf(namespace, credentialsCache)
-	}
-	if rf, ok := ret.Get(0).(func(string, credentials.NamespaceCredentialsCache) consoleclient.ConsoleClient); ok {
-		r0 = rf(namespace, credentialsCache)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(consoleclient.ConsoleClient)
-		}
-	}
-
-	if rf, ok := ret.Get(1).(func(string, credentials.NamespaceCredentialsCache) string); ok {
-		r1 = rf(namespace, credentialsCache)
-	} else {
-		r1 = ret.Get(1).(string)
-	}
-
-	if rf, ok := ret.Get(2).(func(string, credentials.NamespaceCredentialsCache) error); ok {
-		r2 = rf(namespace, credentialsCache)
-	} else {
-		r2 = ret.Error(2)
-	}
-
-	return r0, r1, r2
-}
-
-// ConsoleClientMock_ForNamespace_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ForNamespace'
-type ConsoleClientMock_ForNamespace_Call struct {
-	*mock.Call
-}
-
-// ForNamespace is a helper method to define mock.On call
-//   - namespace string
-//   - credentialsCache credentials.NamespaceCredentialsCache
-func (_e *ConsoleClientMock_Expecter) ForNamespace(namespace interface{}, credentialsCache interface{}) *ConsoleClientMock_ForNamespace_Call {
-	return &ConsoleClientMock_ForNamespace_Call{Call: _e.mock.On("ForNamespace", namespace, credentialsCache)}
-}
-
-func (_c *ConsoleClientMock_ForNamespace_Call) Run(run func(namespace string, credentialsCache credentials.NamespaceCredentialsCache)) *ConsoleClientMock_ForNamespace_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(string), args[1].(credentials.NamespaceCredentialsCache))
-	})
-	return _c
-}
-
-func (_c *ConsoleClientMock_ForNamespace_Call) Return(_a0 consoleclient.ConsoleClient, _a1 string, _a2 error) *ConsoleClientMock_ForNamespace_Call {
-	_c.Call.Return(_a0, _a1, _a2)
-	return _c
-}
-
-func (_c *ConsoleClientMock_ForNamespace_Call) RunAndReturn(run func(string, credentials.NamespaceCredentialsCache) (consoleclient.ConsoleClient, string, error)) *ConsoleClientMock_ForNamespace_Call {
 	_c.Call.Return(run)
 	return _c
 }

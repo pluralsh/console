@@ -30,7 +30,8 @@ defmodule Console.Jwt.MCP do
       "email" => user.email,
       "name" => user.name,
       "admin" => !!Map.get(roles || %{}, :admin),
-      "groups" => Enum.map(groups, & &1.name)
+      # temporary credential groups never have members, and are only ever carried by that credential's own jwt
+      "groups" => Enum.map(groups, & &1.name) |> Enum.reject(&Console.Schema.Group.jit_name?/1)
     }, signer(jws))
   end
 

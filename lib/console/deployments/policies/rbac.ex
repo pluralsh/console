@@ -38,6 +38,7 @@ defmodule Console.Deployments.Policies.Rbac do
     OIDCProvider,
     PreviewEnvironmentTemplate,
     ComplianceReportGenerator,
+    TemporaryCredential,
     ServiceContext,
     CloudConnection,
     Sentinel,
@@ -158,6 +159,13 @@ defmodule Console.Deployments.Policies.Rbac do
     do: recurse(flow, user, action, & &1.project)
   def evaluate(%McpServer{} = mcp, user, action),
     do: recurse(mcp, user, action, & &1.project)
+  # requesters and approvers can read a temporary credential, only admins (who pass every policy) can write one, and
+  # global settings bindings don't make anyone a requester or approver
+  def evaluate(%TemporaryCredential{} = cred, user, :read),
+    do: evaluate(cred, user, :request) || evaluate(cred, user, :approve)
+  def evaluate(%TemporaryCredential{} = cred, user, action) when action in [:request, :approve],
+    do: recurse(cred, user, action)
+  def evaluate(%TemporaryCredential{}, _, _), do: false
   def evaluate(%ComplianceReportGenerator{} = gen, user, action),
     do: recurse(gen, user, action, fn _ -> Settings.fetch() end)
   def evaluate(%ServiceContext{} = ctx, user, action),
@@ -400,6 +408,8 @@ defmodule Console.Deployments.Policies.Rbac do
   def preload(%SharedSecret{} = share), do: Repo.preload(share, [:notification_bindings])
   def preload(%PreviewEnvironmentTemplate{} = template),
     do: Repo.preload(template, [flow: @top_preloads])
+  def preload(%TemporaryCredential{} = cred),
+    do: Repo.preload(cred, [:request_bindings, :approve_bindings])
   def preload(%ComplianceReportGenerator{} = gen),
     do: Repo.preload(gen, [:read_bindings])
   def preload(%ServiceContext{} = ctx),
@@ -536,5 +546,7 @@ defmodule Console.Deployments.Policies.Rbac do
   defp binding_key(:create), do: [:create_bindings, :write_bindings]
   defp binding_key(:assume), do: :assume_bindings
   defp binding_key(:notify), do: :notification_bindings
+  defp binding_key(:request), do: :request_bindings
+  defp binding_key(:approve), do: :approve_bindings
   defp binding_key(_), do: []
 end

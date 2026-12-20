@@ -39,6 +39,7 @@ import {
   PROJECT_SETTINGS_REL_PATH,
   SECURITY_SETTINGS_REL_PATH,
   SETTINGS_ABS_PATH,
+  TEMPORARY_CREDENTIALS_SETTINGS_REL_PATH,
   USER_MANAGEMENT_REL_PATH,
   WEBHOOKS_SETTINGS_REL_PATH,
 } from 'routes/settingsRoutesConst'
@@ -105,6 +106,11 @@ export const getDirectory = (
     path: SECURITY_SETTINGS_REL_PATH,
     label: 'Security',
     enabled: hasAccess(personaConfiguration, 'settings.global', true),
+  },
+  {
+    path: TEMPORARY_CREDENTIALS_SETTINGS_REL_PATH,
+    label: 'Temporary credentials',
+    enabled: true,
   },
 ]
 

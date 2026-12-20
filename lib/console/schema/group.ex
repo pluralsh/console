@@ -6,6 +6,8 @@ defmodule Console.Schema.Group do
     field :name,        :string
     field :description, :string
     field :global,      :boolean
+    # a temporary credential's group (named `plrl:jit:*`), never with members, see `Console.Deployments.TemporaryCredentials`
+    field :jit,         :boolean, default: false
 
     field :global_changed, :boolean, virtual: true
 
@@ -23,6 +25,21 @@ defmodule Console.Schema.Group do
     from(g in query, where: ilike(g.name, ^"%#{name}%"))
   end
 
+  @jit_prefix "plrl:jit:"
+
+  @doc "The prefix of the groups only a temporary credential's jwt can carry"
+  @spec jit_prefix() :: binary
+  def jit_prefix(), do: @jit_prefix
+
+  @doc "Whether a group name is a temporary credential's group"
+  @spec jit_name?(any) :: boolean
+  def jit_name?(@jit_prefix <> _), do: true
+  def jit_name?(_), do: false
+
+  def not_jit(query \\ __MODULE__) do
+    from(g in query, where: not g.jit)
+  end
+
   def global(query \\ __MODULE__) do
     from(g in query, where: g.global)
   end
@@ -38,6 +55,23 @@ defmodule Console.Schema.Group do
     |> cast(attrs, @valid)
     |> unique_constraint(:name)
     |> validate_required([:name])
+    |> put_jit()
+    |> check_constraint(:global, name: :groups_jit_not_global, message: "temporary credential groups cannot be global")
+    |> check_constraint(:name, name: :groups_jit_without_members, message: "a group with members cannot be renamed to a temporary credential group")
     |> change_markers(global: :global_changed)
+  end
+
+  # the flag always follows the name, so the db's own check that they agree never fires on an ordinary write
+  defp put_jit(cs) do
+    case jit_name?(get_field(cs, :name)) do
+      true ->
+        cs
+        |> put_change(:jit, true)
+        |> validate_change(:global, fn
+          :global, true -> [global: "temporary credential groups cannot be global"]
+          _, _ -> []
+        end)
+      false -> put_change(cs, :jit, false)
+    end
   end
 end

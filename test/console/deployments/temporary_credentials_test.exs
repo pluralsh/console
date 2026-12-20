@@ -1,0 +1,363 @@
+defmodule Console.Deployments.TemporaryCredentialsTest do
+  use Console.DataCase, async: true
+  alias Console.Deployments.TemporaryCredentials
+  alias Console.Schema.{Group, TemporaryCredentialRequest}
+  alias Console.Services.Users
+
+  defp credential(attrs \\ []) do
+    cluster = insert(:cluster)
+    requester = insert(:user)
+    approver = insert(:user)
+    cred = insert(:temporary_credential, attrs)
+    insert(:temporary_credential_cluster, credential: cred, cluster: cluster)
+    insert(:policy_binding, policy_id: cred.request_policy_id, user: requester)
+    insert(:policy_binding, policy_id: cred.approve_policy_id, user: approver)
+    %{cred: cred, cluster: cluster, requester: requester, approver: approver}
+  end
+
+  defp approved_request(attrs \\ []) do
+    %{cred: cred, cluster: cluster, requester: requester} = ctx = credential(attrs)
+    req = insert(:temporary_credential_request,
+      credential: cred,
+      cluster: cluster,
+      user: requester,
+      group_name: cred.group_name,
+      status: :approved,
+      approved_at: Timex.now(),
+      approval_expires_at: Timex.now() |> Timex.shift(minutes: 30)
+    )
+    Map.put(ctx, :request, req)
+  end
+
+  describe "#upsert_credential/2" do
+    test "admins can create a credential, and its group, which is a jit group" do
+      cluster = insert(:cluster)
+      user = insert(:user)
+
+      {:ok, cred} = TemporaryCredentials.upsert_credential(%{
+        name: "prod-admin",
+        description: "break glass",
+        group_name: "plrl:jit:prod-admin",
+        duration: "30m",
+        approvals_required: 2,
+        clusters: [%{cluster_id: cluster.id}],
+        request_bindings: [%{user_id: user.id}],
+        approve_bindings: [%{user_id: insert(:user).id}]
+      }, admin_user())
+
+      assert cred.name == "prod-admin"
+      assert cred.approvals_required == 2
+      assert [%{cluster_id: cid}] = cred.clusters
+      assert cid == cluster.id
+
+      %Group{jit: true} = Users.get_group_by_name("plrl:jit:prod-admin")
+    end
+
+    test "non admins cannot create credentials" do
+      user = insert(:user)
+      {:error, _} = TemporaryCredentials.upsert_credential(%{
+        name: "prod-admin",
+        group_name: "plrl:jit:prod-admin",
+        duration: "30m"
+      }, user)
+    end
+
+    test "the group must be a jit group" do
+      {:error, %Ecto.Changeset{} = cs} = TemporaryCredentials.upsert_credential(%{
+        name: "prod-admin",
+        group_name: "sre",
+        duration: "30m"
+      }, admin_user())
+
+      assert cs.errors[:group_name]
+    end
+
+    test "the duration cannot exceed the max" do
+      {:error, %Ecto.Changeset{} = cs} = TemporaryCredentials.upsert_credential(%{
+        name: "prod-admin",
+        group_name: "plrl:jit:prod-admin",
+        duration: "2h"
+      }, admin_user())
+
+      assert cs.errors[:duration]
+    end
+
+    test "updating a credential cancels its open requests" do
+      %{cred: cred} = ctx = credential()
+      pending = insert(:temporary_credential_request, credential: cred, status: :pending)
+      approved = insert(:temporary_credential_request, credential: cred, status: :approved)
+      fulfilled = insert(:temporary_credential_request, credential: cred, status: :fulfilled)
+
+      {:ok, _} = TemporaryCredentials.upsert_credential(%{
+        name: cred.name,
+        group_name: cred.group_name,
+        duration: "15m",
+        clusters: [%{cluster_id: ctx.cluster.id}]
+      }, admin_user())
+
+      assert refetch(pending).status == :cancelled
+      assert refetch(approved).status == :cancelled
+      assert refetch(fulfilled).status == :fulfilled
+    end
+  end
+
+  describe "#create_request/2" do
+    test "a user bound to request it can request a credential on its clusters" do
+      %{cred: cred, cluster: cluster, requester: requester} = credential(duration: "20m", approvals_required: 2)
+
+      {:ok, req} = TemporaryCredentials.create_request(%{
+        credential_id: cred.id,
+        cluster_id: cluster.id,
+        reason: "incident"
+      }, requester)
+
+      assert req.status == :pending
+      assert req.user_id == requester.id
+      assert req.group_name == cred.group_name
+      assert req.duration == "20m"
+      assert req.approvals_required == 2
+      assert byte_size(req.external_id) >= 43
+      assert req.pending_expires_at
+    end
+
+    test "it cannot be requested on another cluster" do
+      %{cred: cred, requester: requester} = credential()
+      {:error, _} = TemporaryCredentials.create_request(%{
+        credential_id: cred.id,
+        cluster_id: insert(:cluster).id
+      }, requester)
+    end
+
+    test "users who aren't bound cannot request it" do
+      %{cred: cred, cluster: cluster} = credential()
+      {:error, _} = TemporaryCredentials.create_request(%{
+        credential_id: cred.id,
+        cluster_id: cluster.id
+      }, insert(:user))
+    end
+
+    test "service accounts cannot request it" do
+      %{cred: cred, cluster: cluster} = credential()
+      sa = insert(:user, service_account: true)
+      insert(:policy_binding, policy_id: cred.request_policy_id, user: sa)
+
+      {:error, _} = TemporaryCredentials.create_request(%{
+        credential_id: cred.id,
+        cluster_id: cluster.id
+      }, sa)
+    end
+  end
+
+  describe "#approve_request/2" do
+    test "an approver can approve a request" do
+      %{cred: cred, cluster: cluster, requester: requester, approver: approver} = credential()
+      req = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: requester)
+
+      {:ok, approved} = TemporaryCredentials.approve_request(req.id, approver)
+
+      assert approved.status == :approved
+      assert approved.approved_at
+      assert approved.approval_expires_at
+    end
+
+    test "it needs as many distinct approvals as required" do
+      %{cred: cred, cluster: cluster, requester: requester, approver: approver} = credential()
+      other = insert(:user)
+      insert(:policy_binding, policy_id: cred.approve_policy_id, user: other)
+      req = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: requester, approvals_required: 2)
+
+      {:ok, pending} = TemporaryCredentials.approve_request(req.id, approver)
+      assert pending.status == :pending
+
+      {:error, _} = TemporaryCredentials.approve_request(req.id, approver)
+
+      {:ok, approved} = TemporaryCredentials.approve_request(req.id, other)
+      assert approved.status == :approved
+    end
+
+    test "the requester cannot approve their own request, even as an approver" do
+      %{cred: cred, cluster: cluster, requester: requester} = credential()
+      insert(:policy_binding, policy_id: cred.approve_policy_id, user: requester)
+      req = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: requester)
+
+      {:error, _} = TemporaryCredentials.approve_request(req.id, requester)
+    end
+
+    test "admins can only approve their own request if the credential allows it" do
+      admin = admin_user()
+      %{cred: cred, cluster: cluster} = credential()
+      req = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: admin)
+      {:error, _} = TemporaryCredentials.approve_request(req.id, admin)
+
+      %{cred: cred, cluster: cluster} = credential(allow_admin_self_approval: true)
+      req = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: admin)
+      {:ok, %{status: :approved}} = TemporaryCredentials.approve_request(req.id, admin)
+    end
+
+    test "non admins can never approve their own request" do
+      %{cred: cred, cluster: cluster, requester: requester} = credential(allow_admin_self_approval: true)
+      insert(:policy_binding, policy_id: cred.approve_policy_id, user: requester)
+      req = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: requester)
+
+      {:error, _} = TemporaryCredentials.approve_request(req.id, requester)
+    end
+
+    test "service accounts and the console user cannot approve, even as admins" do
+      %{cred: cred, cluster: cluster, requester: requester} = credential()
+      req = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: requester)
+
+      sa = insert(:user, service_account: true, roles: %{admin: true})
+      {:error, _} = TemporaryCredentials.approve_request(req.id, sa)
+
+      console = insert(:user, email: Users.console_email(), roles: %{admin: true})
+      {:error, _} = TemporaryCredentials.approve_request(req.id, console)
+    end
+
+    test "users who can't approve the credential cannot approve" do
+      %{cred: cred, cluster: cluster, requester: requester} = credential()
+      req = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: requester)
+
+      {:error, _} = TemporaryCredentials.approve_request(req.id, insert(:user))
+    end
+
+    test "expired or already decided requests cannot be approved" do
+      %{cred: cred, cluster: cluster, requester: requester, approver: approver} = credential()
+      expired = insert(:temporary_credential_request,
+        credential: cred,
+        cluster: cluster,
+        user: requester,
+        pending_expires_at: Timex.now() |> Timex.shift(minutes: -1)
+      )
+      {:error, _} = TemporaryCredentials.approve_request(expired.id, approver)
+
+      denied = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: requester, status: :denied)
+      {:error, _} = TemporaryCredentials.approve_request(denied.id, approver)
+    end
+  end
+
+  describe "#deny_request/2" do
+    test "an approver can deny a request" do
+      %{cred: cred, cluster: cluster, requester: requester, approver: approver} = credential()
+      req = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: requester)
+
+      {:ok, denied} = TemporaryCredentials.deny_request(req.id, approver)
+      assert denied.status == :denied
+    end
+  end
+
+  describe "#fetch_token/2" do
+    test "the requester can fetch the jwt of an approved request exactly once" do
+      %{request: req, requester: requester, cluster: cluster, cred: cred} = approved_request()
+      group = insert(:group)
+      insert(:group_member, group: group, user: requester)
+
+      {:ok, %{token: token, expires_at: exp, request: fulfilled}} = TemporaryCredentials.fetch_token(req.id, requester)
+
+      assert fulfilled.status == :fulfilled
+      assert fulfilled.expires_at
+      assert DateTime.diff(exp, DateTime.utc_now()) <= 30 * 60
+
+      {:ok, claims} = Console.Guardian.decode_and_verify(token)
+      assert claims["typ"] == "jit"
+      assert claims["sub"] == "user:#{requester.id}"
+      assert claims["plrl.cluster"] == cluster.id
+      assert claims["plrl.jit"] == req.id
+      assert cred.group_name in claims["groups"]
+      assert group.name in claims["groups"]
+
+      # never a console login
+      {:error, _} = Console.Guardian.resource_from_token(token)
+      assert Console.authed_user(token) == :error
+
+      {:error, _} = TemporaryCredentials.fetch_token(req.id, requester)
+    end
+
+    test "only the requester can fetch it" do
+      %{request: req, approver: approver} = approved_request()
+      {:error, _} = TemporaryCredentials.fetch_token(req.id, approver)
+      {:error, _} = TemporaryCredentials.fetch_token(req.id, admin_user())
+    end
+
+    test "a pending request cannot be fetched" do
+      %{cred: cred, cluster: cluster, requester: requester} = credential()
+      req = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: requester)
+
+      {:error, _} = TemporaryCredentials.fetch_token(req.id, requester)
+    end
+
+    test "a lapsed approval cannot be fetched" do
+      %{request: req, requester: requester} = approved_request()
+      {:ok, req} = TemporaryCredentialRequest.status_changeset(req, %{approval_expires_at: Timex.now() |> Timex.shift(minutes: -1)})
+                   |> Console.Repo.update()
+
+      {:error, _} = TemporaryCredentials.fetch_token(req.id, requester)
+    end
+
+    test "a requester who lost their binding cannot fetch it" do
+      %{request: req, requester: requester, cred: cred} = approved_request()
+      Console.Repo.delete_all(Console.Schema.PolicyBinding.__schema__(:query) |> Ecto.Query.where(policy_id: ^cred.request_policy_id))
+
+      {:error, _} = TemporaryCredentials.fetch_token(req.id, requester)
+    end
+  end
+
+  describe "#cancel_request/2" do
+    test "the requester can cancel their request, others can't" do
+      %{cred: cred, cluster: cluster, requester: requester, approver: approver} = credential()
+      req = insert(:temporary_credential_request, credential: cred, cluster: cluster, user: requester)
+
+      {:error, _} = TemporaryCredentials.cancel_request(req.id, approver)
+      {:ok, %{status: :cancelled}} = TemporaryCredentials.cancel_request(req.id, requester)
+    end
+  end
+
+  describe "jit groups" do
+    test "they can never have members" do
+      group = insert(:group, name: "plrl:jit:admins", jit: true)
+      {:error, %Ecto.Changeset{} = cs} = Users.create_group_member(%{user_id: insert(:user).id}, group.id)
+      assert cs.errors[:group_id]
+    end
+
+    test "a group created with a jit name is a jit group, and can't be global" do
+      {:ok, %Group{jit: true}} = Users.create_group(%{name: "plrl:jit:sre"})
+      {:error, _} = Users.create_group(%{name: "plrl:jit:everyone", global: true})
+      {:ok, %Group{jit: false}} = Users.create_group(%{name: "sre"})
+    end
+
+    test "a group with members can't be renamed to a jit group" do
+      member = insert(:group_member)
+      {:error, _} = Users.update_group(%{name: "plrl:jit:sneaky"}, member.group_id)
+    end
+
+    test "oidc logins never join a jit group" do
+      insert(:group, name: "plrl:jit:admins", jit: true)
+
+      {:ok, user} = Users.bootstrap_user(%{
+        "email" => "jit@example.com",
+        "sub" => "jit-user",
+        "name" => "jit",
+        "groups" => ["plrl:jit:admins", "plrl:jit:new", "engineers"]
+      })
+
+      %{groups: groups} = Console.Repo.preload(user, [:groups], force: true)
+      assert Enum.map(groups, & &1.name) == ["engineers"]
+      refute Users.get_group_by_name("plrl:jit:new")
+    end
+
+    test "normal jwts never carry jit claims, whatever they're given" do
+      user = insert(:user)
+      {:ok, token, _} = Console.Guardian.encode_and_sign(user, %{
+        "groups" => ["plrl:jit:admins"],
+        "plrl.cluster" => Ecto.UUID.generate(),
+        "plrl.jit" => Ecto.UUID.generate()
+      })
+
+      {:ok, claims} = Console.Guardian.decode_and_verify(token)
+      refute claims["plrl.cluster"]
+      refute claims["plrl.jit"]
+      refute "plrl:jit:admins" in claims["groups"]
+
+      {:error, _} = Console.Guardian.encode_and_sign(user, %{}, token_type: "jit")
+    end
+  end
+end

@@ -113,6 +113,12 @@ export const SECURITY_SETTINGS_REL_PATH = 'security' as const
 export const SECURITY_SETTINGS_ABS_PATH =
   `${SETTINGS_ABS_PATH}/${SECURITY_SETTINGS_REL_PATH}` as const
 
+// temporary credentials
+export const TEMPORARY_CREDENTIALS_SETTINGS_REL_PATH =
+  'temporary-credentials' as const
+export const TEMPORARY_CREDENTIALS_SETTINGS_ABS_PATH =
+  `${SETTINGS_ABS_PATH}/${TEMPORARY_CREDENTIALS_SETTINGS_REL_PATH}` as const
+
 // audit
 export const AUDITS_REL_PATH = 'audits' as const
 export const AUDITS_ABS_PATH =

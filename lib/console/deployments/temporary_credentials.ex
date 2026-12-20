@@ -1,0 +1,325 @@
+defmodule Console.Deployments.TemporaryCredentials do
+  @moduledoc """
+  Just in time kubernetes credentials.
+
+  An admin defines a `TemporaryCredential`: a `plrl:jit:*` group, the clusters it applies to, who can request it, who
+  can approve it, how many approvals it needs and how long it lasts.  Operators bind the group with kubernetes rbac.
+  Nobody can ever be a member of it (see `Console.Schema.Group`), so those bindings are inert until:
+
+    1. a user who can request the credential asks for it on one of its clusters, making a pending request,
+    2. enough approvers, never the requester (unless an admin on a credential allowing it), never a service account
+       or the console's own user, approve it in sudo mode (see `Console.Sudo`), and
+    3. the requester fetches its jwt, once, in sudo mode.  It's the user's normal jwt plus the group, the cluster and
+       the request, of type `jit`, which only KAS accepts and only on that cluster (see `Console.Guardian`).
+
+  Requests snapshot the credential's group, duration and approvals, and editing a credential cancels its open
+  requests, so approvals are always for what the credential says now.  A pending request lapses after a day, and an
+  approved one that isn't fetched within an hour.
+  """
+  use Console.Services.Base
+  import Console.Deployments.Policies, only: [allow: 3]
+  alias Console.Repo
+  alias Console.Services.Users
+  alias Console.Schema.{
+    User,
+    TemporaryCredential,
+    TemporaryCredentialRequest,
+    TemporaryCredentialApproval
+  }
+
+  @pending_ttl [hours: 24]
+  @fetch_ttl [hours: 1]
+
+  @type credential_resp :: {:ok, TemporaryCredential.t} | Console.error
+  @type request_resp :: {:ok, TemporaryCredentialRequest.t} | Console.error
+  @type token :: %{token: binary, expires_at: DateTime.t, request: TemporaryCredentialRequest.t}
+
+  @spec get_credential!(binary) :: TemporaryCredential.t
+  def get_credential!(id), do: Repo.get!(TemporaryCredential, id)
+
+  @spec get_credential(binary) :: TemporaryCredential.t | nil
+  def get_credential(id), do: Repo.get(TemporaryCredential, id)
+
+  @spec get_credential_by_name(binary) :: TemporaryCredential.t | nil
+  def get_credential_by_name(name), do: Repo.get_by(TemporaryCredential, name: name)
+
+  @spec get_request!(binary) :: TemporaryCredentialRequest.t
+  def get_request!(id), do: Repo.get!(TemporaryCredentialRequest, id)
+
+  @spec get_request_by_external_id(binary) :: TemporaryCredentialRequest.t | nil
+  def get_request_by_external_id(id), do: Repo.get_by(TemporaryCredentialRequest, external_id: id)
+
+  @doc """
+  Creates or updates a credential by name, admins only.  Its group is created too, and updating it cancels its open
+  requests.
+  """
+  @spec upsert_credential(map, User.t) :: credential_resp
+  def upsert_credential(%{name: name} = attrs, %User{} = user) do
+    start_transaction()
+    |> add_operation(:existing, fn _ ->
+      case get_credential_by_name(name) do
+        %TemporaryCredential{} = cred -> {:ok, Repo.preload(cred, [:clusters, :request_bindings, :approve_bindings])}
+        nil -> {:ok, nil}
+      end
+    end)
+    |> add_operation(:credential, fn %{existing: existing} ->
+      (existing || %TemporaryCredential{})
+      |> TemporaryCredential.changeset(attrs)
+      |> allow(user, :write)
+      |> when_ok(&Repo.insert_or_update/1)
+    end)
+    |> add_operation(:group, fn %{credential: cred} -> Users.upsert_group(cred.group_name) end)
+    |> add_operation(:cancelled, fn
+      %{existing: nil} -> {:ok, 0}
+      %{credential: cred} -> cancel_open(cred)
+    end)
+    |> execute(extract: :credential)
+    |> audit(:upsert, user)
+  end
+
+  @doc "Deletes a credential and its requests, admins only"
+  @spec delete_credential(binary, User.t) :: credential_resp
+  def delete_credential(id, %User{} = user) do
+    get_credential!(id)
+    |> allow(user, :write)
+    |> when_ok(:delete)
+    |> audit(:delete, user)
+  end
+
+  @doc "Requests a credential on one of its clusters, as a user allowed to"
+  @spec create_request(map, User.t) :: request_resp
+  def create_request(%{credential_id: id, cluster_id: cluster_id} = attrs, %User{} = user) do
+    cred = get_credential!(id) |> Repo.preload([:clusters])
+    with :ok <- human(user),
+         {:ok, cred} <- allow(cred, user, :request),
+         :ok <- on_cluster(cred, cluster_id) do
+      %TemporaryCredentialRequest{}
+      |> TemporaryCredentialRequest.changeset(%{
+        credential_id: cred.id,
+        user_id: user.id,
+        cluster_id: cluster_id,
+        reason: attrs[:reason],
+        group_name: cred.group_name,
+        duration: cred.duration,
+        approvals_required: cred.approvals_required,
+        pending_expires_at: Timex.now() |> Timex.shift(@pending_ttl)
+      })
+      |> Repo.insert()
+      |> audit(:request, user)
+    end
+  end
+
+  @doc "Approves a pending request, which is approved once it has enough approvals.  Must be in sudo mode"
+  @spec approve_request(binary, User.t) :: request_resp
+  def approve_request(id, %User{} = user), do: respond(id, user, :approve)
+
+  @doc "Denies a pending request, any approver can.  Must be in sudo mode"
+  @spec deny_request(binary, User.t) :: request_resp
+  def deny_request(id, %User{} = user), do: respond(id, user, :deny)
+
+  defp respond(id, user, decision) do
+    start_transaction()
+    |> add_operation(:request, fn _ -> lock_request(id) end)
+    |> add_operation(:allowed, fn %{request: req} -> can_respond(req, user) end)
+    |> add_operation(:approval, fn %{request: req} ->
+      %TemporaryCredentialApproval{}
+      |> TemporaryCredentialApproval.changeset(%{request_id: req.id, user_id: user.id, decision: decision})
+      |> Repo.insert()
+    end)
+    |> add_operation(:updated, fn %{request: req} -> decide(req, decision) end)
+    |> execute(extract: :updated)
+    |> audit(decision, user)
+  end
+
+  defp decide(req, :deny) do
+    req
+    |> TemporaryCredentialRequest.status_changeset(%{status: :denied})
+    |> Repo.update()
+  end
+
+  defp decide(%TemporaryCredentialRequest{approvals_required: required} = req, :approve) do
+    approvals = TemporaryCredentialApproval.for_request(req.id)
+                |> TemporaryCredentialApproval.approved()
+                |> Repo.aggregate(:count)
+
+    case approvals >= required do
+      true ->
+        now = Timex.now()
+        req
+        |> TemporaryCredentialRequest.status_changeset(%{
+          status: :approved,
+          approved_at: now,
+          approval_expires_at: Timex.shift(now, @fetch_ttl)
+        })
+        |> Repo.update()
+      false -> {:ok, req}
+    end
+  end
+
+  @doc """
+  Fetches an approved request's jwt, as its requester, once: the request is then fulfilled and never yields another.
+  Must be in sudo mode
+  """
+  @spec fetch_token(binary, User.t) :: {:ok, token} | Console.error
+  def fetch_token(id, %User{} = user) do
+    start_transaction()
+    |> add_operation(:request, fn _ -> lock_request(id) end)
+    |> add_operation(:allowed, fn %{request: req} -> can_fetch(req, user) end)
+    |> add_operation(:fulfilled, fn %{request: req} ->
+      now = Timex.now()
+      req
+      |> TemporaryCredentialRequest.status_changeset(%{
+        status: :fulfilled,
+        fulfilled_at: now,
+        expires_at: Timex.shift(now, seconds: ttl(req))
+      })
+      |> Repo.update()
+    end)
+    |> add_operation(:token, fn %{fulfilled: req} ->
+      Console.Guardian.encode_and_sign(user, %{},
+        token_type: Console.Guardian.jit_typ(),
+        ttl: {ttl(req), :second},
+        jit: %{cluster_id: req.cluster_id, group: req.group_name, request_id: req.id}
+      )
+      |> case do
+        {:ok, token, claims} -> {:ok, {token, claims}}
+        err -> err
+      end
+    end)
+    |> execute()
+    |> case do
+      {:ok, %{fulfilled: req, token: {token, %{"exp" => exp}}}} ->
+        audit({:ok, req}, :fetch, user)
+        {:ok, %{token: token, expires_at: DateTime.from_unix!(exp), request: req}}
+      err -> err
+    end
+  end
+
+  @doc "Cancels an open request, as its requester or an admin"
+  @spec cancel_request(binary, User.t) :: request_resp
+  def cancel_request(id, %User{} = user) do
+    start_transaction()
+    |> add_operation(:request, fn _ -> lock_request(id) end)
+    |> add_operation(:cancelled, fn
+      %{request: %TemporaryCredentialRequest{status: s} = req} when s in [:pending, :approved] ->
+        case {req.user_id == user.id, user} do
+          {true, _} -> cancel(req)
+          {_, %User{roles: %{admin: true}}} -> cancel(req)
+          _ -> {:error, "only the requester or an admin can cancel a request"}
+        end
+      _ -> {:error, "only an open request can be cancelled"}
+    end)
+    |> execute(extract: :cancelled)
+    |> audit(:cancel, user)
+  end
+
+  @doc "Whether a user may see a request: its requester, admins, and anyone who can approve its credential"
+  @spec visible(TemporaryCredentialRequest.t, User.t) :: request_resp
+  def visible(%TemporaryCredentialRequest{user_id: id} = req, %User{id: id}), do: {:ok, req}
+  def visible(%TemporaryCredentialRequest{} = req, %User{} = user) do
+    %{credential: cred} = Repo.preload(req, [:credential])
+    case allow(cred, user, :approve) do
+      {:ok, _} -> {:ok, req}
+      _ -> {:error, "forbidden"}
+    end
+  end
+
+  @doc "Whether a user could respond to a request right now, for the approval page"
+  @spec can_respond?(TemporaryCredentialRequest.t, User.t) :: boolean
+  def can_respond?(req, user), do: can_respond(req, user) == {:ok, true}
+
+  defp can_respond(%TemporaryCredentialRequest{status: :pending} = req, %User{} = user) do
+    %{credential: cred} = req = Repo.preload(req, [credential: [:approve_bindings]])
+    with false <- TemporaryCredentialRequest.expired?(req),
+         :ok <- human(user),
+         :ok <- not_requester(req, cred, user),
+         {:ok, _} <- allow(cred, user, :approve),
+         nil <- Repo.get_by(TemporaryCredentialApproval, request_id: req.id, user_id: user.id) do
+      {:ok, true}
+    else
+      true -> {:error, "this request has expired"}
+      %TemporaryCredentialApproval{} -> {:error, "you have already responded to this request"}
+      {:error, _} = err -> err
+    end
+  end
+  defp can_respond(_, _), do: {:error, "only a pending request can be approved or denied"}
+
+  defp not_requester(%TemporaryCredentialRequest{user_id: id}, cred, %User{id: id} = user) do
+    case {cred, user} do
+      {%TemporaryCredential{allow_admin_self_approval: true}, %User{roles: %{admin: true}}} -> :ok
+      _ -> {:error, "you cannot approve or deny your own request"}
+    end
+  end
+  defp not_requester(_, _, _), do: :ok
+
+  defp can_fetch(%TemporaryCredentialRequest{user_id: id, status: :approved} = req, %User{id: id} = user) do
+    %{credential: cred} = req = Repo.preload(req, [credential: [:clusters, :request_bindings]])
+    with false <- TemporaryCredentialRequest.expired?(req),
+         :ok <- human(user),
+         {:ok, _} <- allow(cred, user, :request),
+         :ok <- on_cluster(cred, req.cluster_id) do
+      {:ok, true}
+    else
+      true -> {:error, "this approval has expired, make a new request"}
+      {:error, _} = err -> err
+    end
+  end
+  defp can_fetch(%TemporaryCredentialRequest{user_id: id, status: :fulfilled}, %User{id: id}),
+    do: {:error, "this request's credential has already been fetched"}
+  defp can_fetch(%TemporaryCredentialRequest{user_id: id}, %User{id: id}),
+    do: {:error, "this request hasn't been approved"}
+  defp can_fetch(_, _), do: {:error, "only the requester can fetch a credential"}
+
+  # service accounts and the console's own user can neither request nor approve a credential
+  defp human(%User{service_account: true}), do: {:error, "service accounts cannot request or approve temporary credentials"}
+  defp human(%User{email: email}) do
+    case email == Users.console_email() do
+      true -> {:error, "the console's own user cannot request or approve temporary credentials"}
+      false -> :ok
+    end
+  end
+
+  defp on_cluster(%TemporaryCredential{clusters: clusters}, cluster_id) when is_list(clusters) do
+    case Enum.any?(clusters, & &1.cluster_id == cluster_id) do
+      true -> :ok
+      false -> {:error, "this credential can't be used on that cluster"}
+    end
+  end
+
+  defp ttl(%TemporaryCredentialRequest{duration: dur}) do
+    max = TemporaryCredential.max_duration()
+    case TemporaryCredential.duration_seconds(dur) do
+      {:ok, secs} when secs > 0 -> min(secs, max)
+      _ -> max
+    end
+  end
+
+  defp lock_request(id) do
+    TemporaryCredentialRequest.with_lock()
+    |> Repo.get(id)
+    |> case do
+      %TemporaryCredentialRequest{} = req -> {:ok, req}
+      nil -> {:error, "not found"}
+    end
+  end
+
+  defp cancel(req) do
+    req
+    |> TemporaryCredentialRequest.status_changeset(%{status: :cancelled})
+    |> Repo.update()
+  end
+
+  defp cancel_open(%TemporaryCredential{id: id}) do
+    TemporaryCredentialRequest.for_credential(id)
+    |> TemporaryCredentialRequest.open()
+    |> Repo.update_all(set: [status: :cancelled, updated_at: Timex.now()])
+    |> elem(0)
+    |> ok()
+  end
+
+  defp audit({:ok, resource} = res, action, user) do
+    Console.Siem.temporary_credential(action, user, resource)
+    res
+  end
+  defp audit(err, _, _), do: err
+end

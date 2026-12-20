@@ -34,6 +34,8 @@ import { Directory } from '../layout/SideNavEntries'
 
 import { GqlError } from '../utils/Alert'
 
+import { ClusterTemporaryCredentialsButton } from '../temporary-credentials/ClusterTemporaryCredentials'
+import { useCluster } from './Cluster'
 import { DataSelectInputs } from './common/DataSelect'
 
 export const NAMESPACE_PARAM = 'namespace'
@@ -46,6 +48,7 @@ export default function Navigation({ error }: { error?: ApolloError }) {
   const { clusterId = '' } = useParams()
   const metricsEnabled = useMetricsEnabled()
   const logsEnabled = useLogsEnabled()
+  const cluster = useCluster()
   const [headerContent, setHeaderContent] = useState<ReactNode>()
   const [headerAction, setHeaderAction] = useState<ReactNode>()
   const pathPrefix = getKubernetesAbsPath(clusterId)
@@ -102,12 +105,11 @@ export default function Navigation({ error }: { error?: ApolloError }) {
         </PageSidebarSC>
       }
       toolbar={
-        (headerContent || headerAction || showDataSelect) && (
-          <PageToolbar start={headerContent}>
-            {showDataSelect && <DataSelectInputs />}
-            {headerAction}
-          </PageToolbar>
-        )
+        <PageToolbar start={headerContent}>
+          {showDataSelect && <DataSelectInputs />}
+          {headerAction}
+          <ClusterTemporaryCredentialsButton cluster={cluster} />
+        </PageToolbar>
       }
     >
       <PageContentSC>

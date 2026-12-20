@@ -174,29 +174,29 @@ func TestJWTProxyAuthorizerWithKeys(t *testing.T) {
 	require.NotNil(t, authorizer)
 
 	t.Run("accepts a jwt console signed with its key", func(t *testing.T) {
-		resp, err := authorizer.Authorize(ctx, signRS256(t, key, "k1", userClaims("user-1")))
+		resp, err := authorizer.Authorize(ctx, signRS256(t, key, "k1", userClaims("user-1")), testClusterID)
 		require.NoError(t, err)
 		assert.Equal(t, "user-1", resp.GetUser().GetId())
 		assert.Equal(t, []string{"devs"}, resp.GetAccessAs().GetUser().GetGroups())
 	})
 
 	t.Run("rejects a jwt signed with another key under console's kid", func(t *testing.T) {
-		_, err := authorizer.Authorize(ctx, signRS256(t, rsaKey(t), "k1", userClaims("user-1")))
+		_, err := authorizer.Authorize(ctx, signRS256(t, rsaKey(t), "k1", userClaims("user-1")), testClusterID)
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, ErrUnsupportedProxyJWTToken)
 	})
 
 	t.Run("rejects an unknown kid, and none", func(t *testing.T) {
-		_, err := authorizer.Authorize(ctx, signRS256(t, key, "other", userClaims("user-1")))
+		_, err := authorizer.Authorize(ctx, signRS256(t, key, "other", userClaims("user-1")), testClusterID)
 		require.Error(t, err)
-		_, err = authorizer.Authorize(ctx, signRS256(t, key, "", userClaims("user-1")))
+		_, err = authorizer.Authorize(ctx, signRS256(t, key, "", userClaims("user-1")), testClusterID)
 		require.Error(t, err)
 	})
 
 	t.Run("rejects expired ones", func(t *testing.T) {
 		claims := userClaims("user-1")
 		claims["exp"] = time.Now().Add(-time.Hour).Unix()
-		_, err := authorizer.Authorize(ctx, signRS256(t, key, "k1", claims))
+		_, err := authorizer.Authorize(ctx, signRS256(t, key, "k1", claims), testClusterID)
 		require.Error(t, err)
 	})
 
@@ -209,7 +209,7 @@ func TestJWTProxyAuthorizerWithKeys(t *testing.T) {
 				signed, err := token.SignedString(secret)
 				require.NoError(t, err)
 
-				_, err = authorizer.Authorize(ctx, signed)
+				_, err = authorizer.Authorize(ctx, signed, testClusterID)
 				require.Error(t, err)
 			}
 		}
@@ -221,13 +221,13 @@ func TestJWTProxyAuthorizerWithKeys(t *testing.T) {
 			token.Header["kid"] = "k1"
 			signed, err := token.SignedString(key)
 			require.NoError(t, err)
-			_, err = authorizer.Authorize(ctx, signed)
+			_, err = authorizer.Authorize(ctx, signed, testClusterID)
 			require.Error(t, err, method.Alg())
 		}
 
 		unsigned, err := jwt.NewWithClaims(jwt.SigningMethodNone, userClaims("user-1")).SignedString(jwt.UnsafeAllowNoneSignatureType)
 		require.NoError(t, err)
-		_, err = authorizer.Authorize(ctx, unsigned)
+		_, err = authorizer.Authorize(ctx, unsigned, testClusterID)
 		require.Error(t, err)
 	})
 }
@@ -238,9 +238,9 @@ func TestJWTProxyAuthorizerAcceptsBothWhileTheSecretIsSet(t *testing.T) {
 	source, _ := newJwksSource(&fakeJwksClient{doc: jwksDoc(t, map[string]*rsa.PrivateKey{"k1": key})})
 	authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, nil, source)
 
-	_, err := authorizer.Authorize(ctx, signRS256(t, key, "k1", userClaims("user-1")))
+	_, err := authorizer.Authorize(ctx, signRS256(t, key, "k1", userClaims("user-1")), testClusterID)
 	require.NoError(t, err)
-	_, err = authorizer.Authorize(ctx, signToken(t, userClaims("user-1")))
+	_, err = authorizer.Authorize(ctx, signToken(t, userClaims("user-1")), testClusterID)
 	require.NoError(t, err, "what console signed with the secret before it had keys")
 
 	// and has no say with neither
@@ -254,9 +254,9 @@ func TestJWTProxyAuthorizerWithKeysChecksTheSalt(t *testing.T) {
 	salt, _ := newTestSource(&fakeSaltClient{salt: "build-salt"})
 	authorizer := NewJWTProxyAuthorizer(zap.NewNop(), nil, salt, jwks)
 
-	_, err := authorizer.Authorize(ctx, signRS256(t, key, "k1", salted(userClaims("user-1"), "user-1", "build-salt")))
+	_, err := authorizer.Authorize(ctx, signRS256(t, key, "k1", salted(userClaims("user-1"), "user-1", "build-salt")), testClusterID)
 	require.NoError(t, err)
-	_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", userClaims("user-1")))
+	_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", userClaims("user-1")), testClusterID)
 	require.ErrorIs(t, err, ErrInvalidSalt)
 }
 
@@ -275,28 +275,28 @@ func TestJWTProxyAuthorizerOnlyLetsTheConsolesUserInWhenTheConsoleMintedIt(t *te
 		return claims
 	}
 
-	resp, err := authorizer.Authorize(ctx, signRS256(t, key, "k1", bot(true)))
+	resp, err := authorizer.Authorize(ctx, signRS256(t, key, "k1", bot(true)), testClusterID)
 	require.NoError(t, err, "what the console mints to reach a cluster itself")
 	assert.Equal(t, ConsoleUserEmail, resp.GetUser().GetEmail())
 
 	// the same user, by any other path: an exchanged federated credential, a login, or a claim which isn't the real one
 	for _, internal := range []any{nil, false} {
-		_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", bot(internal)))
+		_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", bot(internal)), testClusterID)
 		require.ErrorIs(t, err, ErrNotInternal, "%v", internal)
 		assert.NotErrorIs(t, err, ErrUnsupportedProxyJWTToken, "so kas asks console, which refuses it as well")
 	}
 	// a claim which isn't a boolean isn't one the console minted, and the jwt doesn't even parse
 	for _, internal := range []any{"true", 1} {
-		_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", bot(internal)))
+		_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", bot(internal)), testClusterID)
 		require.Error(t, err, "%v", internal)
 	}
 
 	upper := bot(nil)
 	upper["user.email"] = "Console@Plural.sh"
-	_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", upper))
+	_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", upper), testClusterID)
 	require.ErrorIs(t, err, ErrNotInternal)
 
 	// nobody else needs it
-	_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", userClaims("someone")))
+	_, err = authorizer.Authorize(ctx, signRS256(t, key, "k1", userClaims("someone")), testClusterID)
 	require.NoError(t, err)
 }

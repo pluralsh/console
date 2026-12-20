@@ -1,0 +1,381 @@
+import {
+  Callout,
+  Chip,
+  Flex,
+  FormField,
+  Input,
+  Modal,
+  Switch,
+} from '@pluralsh/design-system'
+import ClusterSelector from 'components/cd/utils/ClusterSelector'
+import { JIT_GROUP_PREFIX } from 'components/temporary-credentials/temporaryCredentialUtils'
+import { Actions } from 'components/utils/Actions'
+import { GqlError } from 'components/utils/Alert'
+import {
+  bindingToBindingAttributes,
+  FormBindings,
+} from 'components/utils/bindings'
+import LoadingIndicator from 'components/utils/LoadingIndicator'
+import { ModalMountTransition } from 'components/utils/ModalMountTransition'
+import { Body2BoldP, CaptionP } from 'components/utils/typography/Text'
+import {
+  PolicyBindingFragment,
+  TemporaryCredentialWithBindingsFragment,
+  useTemporaryCredentialQuery,
+  useUpsertTemporaryCredentialMutation,
+} from 'generated/graphql'
+import { useState } from 'react'
+
+type Props = {
+  open: boolean
+  onClose: () => void
+  // edits this credential, or creates one when unset
+  credentialId?: string
+}
+
+export function TemporaryCredentialModal(props: Props) {
+  return (
+    <ModalMountTransition open={props.open}>
+      <TemporaryCredentialModalInner {...props} />
+    </ModalMountTransition>
+  )
+}
+
+function TemporaryCredentialModalInner({ open, onClose, credentialId }: Props) {
+  const { data, loading, error } = useTemporaryCredentialQuery({
+    variables: { id: credentialId },
+    skip: !credentialId,
+    fetchPolicy: 'network-only',
+  })
+  const credential = data?.temporaryCredential
+
+  if (credentialId && !credential)
+    return (
+      <Modal
+        open={open}
+        onClose={onClose}
+        header="Edit temporary credential"
+      >
+        {loading ? (
+          <LoadingIndicator />
+        ) : (
+          <GqlError
+            header="Cannot load this temporary credential"
+            error={error ?? 'Not found'}
+          />
+        )}
+      </Modal>
+    )
+
+  return (
+    <TemporaryCredentialForm
+      open={open}
+      onClose={onClose}
+      credential={credential}
+    />
+  )
+}
+
+// a valid group name suffix, see TemporaryCredential's changeset
+const GROUP_SUFFIX_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/
+// go style durations like 30m or 1h30m
+const DURATION_RE = /^(\d+h)?(\d+m)?(\d+s)?$/
+
+type ClusterOption = { id: string; name: string }
+
+function TemporaryCredentialForm({
+  open,
+  onClose,
+  credential,
+}: {
+  open: boolean
+  onClose: () => void
+  credential?: Nullable<TemporaryCredentialWithBindingsFragment>
+}) {
+  const editing = !!credential
+  const [name, setName] = useState(credential?.name ?? '')
+  const [description, setDescription] = useState(credential?.description ?? '')
+  const [groupSuffix, setGroupSuffix] = useState(
+    credential?.groupName.replace(JIT_GROUP_PREFIX, '') ?? ''
+  )
+  // follow the name until the group is edited by hand
+  const [groupTouched, setGroupTouched] = useState(editing)
+  const [duration, setDuration] = useState(credential?.duration ?? '1h')
+  const [approvalsRequired, setApprovalsRequired] = useState(
+    String(credential?.approvalsRequired ?? 1)
+  )
+  const [allowAdminSelfApproval, setAllowAdminSelfApproval] = useState(
+    !!credential?.allowAdminSelfApproval
+  )
+  const [clusters, setClusters] = useState<ClusterOption[]>(
+    (credential?.clusters ?? []).flatMap((tc) =>
+      tc?.cluster ? [{ id: tc.cluster.id, name: tc.cluster.name }] : []
+    )
+  )
+  const [requestBindings, setRequestBindings] = useState<
+    PolicyBindingFragment[]
+  >(
+    (credential?.requestBindings ?? []).filter(
+      Boolean
+    ) as PolicyBindingFragment[]
+  )
+  const [approveBindings, setApproveBindings] = useState<
+    PolicyBindingFragment[]
+  >(
+    (credential?.approveBindings ?? []).filter(
+      Boolean
+    ) as PolicyBindingFragment[]
+  )
+
+  const approvals = Number(approvalsRequired)
+  const groupValid = GROUP_SUFFIX_RE.test(groupSuffix)
+  const durationValid = !!duration && DURATION_RE.test(duration)
+  const approvalsValid =
+    Number.isInteger(approvals) && approvals >= 1 && approvals <= 10
+  const valid = !!name.trim() && groupValid && durationValid && approvalsValid
+
+  const [mutation, { loading, error }] = useUpsertTemporaryCredentialMutation({
+    refetchQueries: ['TemporaryCredentials'],
+    awaitRefetchQueries: true,
+    onCompleted: onClose,
+  })
+
+  const submit = () =>
+    mutation({
+      variables: {
+        attributes: {
+          name: name.trim(),
+          description: description.trim() || null,
+          groupName: `${JIT_GROUP_PREFIX}${groupSuffix}`,
+          duration,
+          approvalsRequired: approvals,
+          allowAdminSelfApproval,
+          clusters: clusters.map(({ id }) => ({ clusterId: id })),
+          requestBindings: requestBindings.map(bindingToBindingAttributes),
+          approveBindings: approveBindings.map(bindingToBindingAttributes),
+        },
+      },
+    }).catch(() => {})
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="large"
+      header={
+        editing
+          ? `Edit temporary credential · ${credential.name}`
+          : 'Create temporary credential'
+      }
+      actions={
+        <Actions
+          cancel={onClose}
+          submit={valid ? submit : undefined}
+          loading={loading}
+          action={editing ? 'Save' : 'Create'}
+        />
+      }
+    >
+      <Flex
+        direction="column"
+        gap="large"
+      >
+        {error && (
+          <GqlError
+            header="Cannot save this temporary credential"
+            error={error}
+          />
+        )}
+        {editing && (
+          <Callout
+            severity="info"
+            title="Saving cancels open requests"
+          >
+            Requests of this credential that are still waiting for approval, or
+            approved but not yet fetched, are cancelled when you save.
+          </Callout>
+        )}
+        <FormField
+          label="Name"
+          required
+          hint={editing ? "A credential's name can't change" : undefined}
+        >
+          <Input
+            value={name}
+            disabled={editing}
+            onChange={(e) => {
+              setName(e.target.value)
+              if (!groupTouched)
+                setGroupSuffix(
+                  e.target.value.trim().replace(/[^a-zA-Z0-9._:-]+/g, '-')
+                )
+            }}
+          />
+        </FormField>
+        <FormField label="Description">
+          <Input
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </FormField>
+        <FormField
+          label="Group"
+          required
+          error={!!groupSuffix && !groupValid}
+          hint={
+            <>
+              Bind Roles and ClusterRoles to this group in your clusters. Those
+              RoleBindings and ClusterRoleBindings stay inert until a credential
+              is issued, as the group can never have members: only this
+              credential's short lived tokens carry it.
+              {!!groupSuffix &&
+                !groupValid &&
+                ' Use letters, numbers, ".", "_", ":" or "-", starting with a letter or number.'}
+            </>
+          }
+        >
+          <Input
+            prefix={JIT_GROUP_PREFIX}
+            value={groupSuffix}
+            onChange={(e) => {
+              setGroupTouched(true)
+              setGroupSuffix(e.target.value.replace(JIT_GROUP_PREFIX, ''))
+            }}
+          />
+        </FormField>
+        <Flex gap="medium">
+          <FormField
+            label="Duration"
+            required
+            css={{ flex: 1 }}
+            error={!durationValid}
+            hint="How long a fetched credential lasts, e.g. 30m or 1h. The console caps it (1h by default)."
+          >
+            <Input
+              value={duration}
+              onChange={(e) => setDuration(e.target.value.trim())}
+            />
+          </FormField>
+          <FormField
+            label="Approvals required"
+            required
+            css={{ flex: 1 }}
+            error={!approvalsValid}
+            hint="Distinct approvers who must approve a request, 1 to 10."
+          >
+            <Input
+              type="number"
+              value={approvalsRequired}
+              onChange={(e) => setApprovalsRequired(e.target.value)}
+            />
+          </FormField>
+        </Flex>
+        <Flex
+          direction="column"
+          gap="xsmall"
+        >
+          <Switch
+            checked={allowAdminSelfApproval}
+            onChange={setAllowAdminSelfApproval}
+          >
+            Allow admins to approve their own requests
+          </Switch>
+          {allowAdminSelfApproval && (
+            <Callout
+              severity="warning"
+              title="Admins can grant themselves this access"
+            >
+              An admin who is also an approver could request and approve this
+              credential alone, without anyone else signing off. Leave this off
+              unless that's intended.
+            </Callout>
+          )}
+        </Flex>
+        <ClusterField
+          clusters={clusters}
+          setClusters={setClusters}
+        />
+        <Flex
+          direction="column"
+          gap="small"
+        >
+          <Body2BoldP>Who can request it</Body2BoldP>
+          <FormBindings
+            bindings={requestBindings}
+            setBindings={setRequestBindings}
+            hints={{
+              user: 'Users who can request this credential',
+              group: 'Groups whose members can request this credential',
+            }}
+          />
+        </Flex>
+        <Flex
+          direction="column"
+          gap="small"
+        >
+          <Body2BoldP>Who can approve requests</Body2BoldP>
+          <FormBindings
+            bindings={approveBindings}
+            setBindings={setApproveBindings}
+            hints={{
+              user: 'Users who can approve requests of this credential',
+              group: 'Groups whose members can approve requests',
+            }}
+          />
+        </Flex>
+      </Flex>
+    </Modal>
+  )
+}
+
+function ClusterField({
+  clusters,
+  setClusters,
+}: {
+  clusters: ClusterOption[]
+  setClusters: (clusters: ClusterOption[]) => void
+}) {
+  return (
+    <FormField
+      label="Clusters"
+      hint="The clusters this credential can be requested for"
+    >
+      <Flex
+        direction="column"
+        gap="small"
+      >
+        <ClusterSelector
+          clusterId={null}
+          allowDeselect={false}
+          placeholder="Add a cluster"
+          onClusterChange={(cluster) => {
+            if (!cluster || clusters.some(({ id }) => id === cluster.id)) return
+            setClusters([...clusters, { id: cluster.id, name: cluster.name }])
+          }}
+        />
+        {clusters.length === 0 ? (
+          <CaptionP $color="text-xlight">No clusters yet</CaptionP>
+        ) : (
+          <Flex
+            gap="xsmall"
+            wrap="wrap"
+          >
+            {clusters.map((cluster) => (
+              <Chip
+                key={cluster.id}
+                size="small"
+                closeButton
+                clickable
+                onClick={() =>
+                  setClusters(clusters.filter(({ id }) => id !== cluster.id))
+                }
+              >
+                {cluster.name}
+              </Chip>
+            ))}
+          </Flex>
+        )}
+      </Flex>
+    </FormField>
+  )
+}

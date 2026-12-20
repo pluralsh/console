@@ -47,6 +47,30 @@ func (in WorkbenchAttributes) MarshalJSON() ([]byte, error) {
 	})
 }
 
+// MarshalJSON always sends the cluster and binding lists, nil as [], since a temporary credential
+// describes its full desired state and an omitted list would keep stale clusters or bindings.
+func (in TemporaryCredentialAttributes) MarshalJSON() ([]byte, error) {
+	type alias TemporaryCredentialAttributes
+	return json.Marshal(struct {
+		alias
+		Clusters        []*TemporaryCredentialClusterAttributes `json:"clusters"`
+		RequestBindings []*PolicyBindingAttributes              `json:"requestBindings"`
+		ApproveBindings []*PolicyBindingAttributes              `json:"approveBindings"`
+	}{
+		alias:           alias(in),
+		Clusters:        emptyIfNil(in.Clusters),
+		RequestBindings: emptyIfNil(in.RequestBindings),
+		ApproveBindings: emptyIfNil(in.ApproveBindings),
+	})
+}
+
+func emptyIfNil[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
+}
+
 // MarshalJSON keeps omitempty for most helm fields (sending null for nested
 // objects like "set"/"git"/"repository" is rejected by Console), but always
 // includes the lua/python script and kustomizePostrender fields so CR updates can clear them (e.g.

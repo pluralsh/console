@@ -42,6 +42,50 @@ defmodule Console.Factory do
     }
   end
 
+  def policy_binding_factory do
+    %Schema.PolicyBinding{policy_id: Ecto.UUID.generate()}
+  end
+
+  def temporary_credential_factory do
+    %Schema.TemporaryCredential{
+      name: sequence(:temporary_credential, &"jit-#{&1}"),
+      group_name: sequence(:temporary_credential_group, &"plrl:jit:group-#{&1}"),
+      duration: "30m",
+      approvals_required: 1,
+      request_policy_id: Ecto.UUID.generate(),
+      approve_policy_id: Ecto.UUID.generate()
+    }
+  end
+
+  def temporary_credential_cluster_factory do
+    %Schema.TemporaryCredentialCluster{
+      credential: build(:temporary_credential),
+      cluster: build(:cluster)
+    }
+  end
+
+  def temporary_credential_request_factory do
+    %Schema.TemporaryCredentialRequest{
+      external_id: sequence(:temporary_credential_request, &"external-#{&1}-#{Console.rand_alphanum(20)}"),
+      credential: build(:temporary_credential),
+      user: build(:user),
+      cluster: build(:cluster),
+      status: :pending,
+      group_name: sequence(:temporary_credential_request_group, &"plrl:jit:request-#{&1}"),
+      duration: "30m",
+      approvals_required: 1,
+      pending_expires_at: Timex.now() |> Timex.shift(hours: 1)
+    }
+  end
+
+  def temporary_credential_approval_factory do
+    %Schema.TemporaryCredentialApproval{
+      request: build(:temporary_credential_request),
+      user: build(:user),
+      decision: :approve
+    }
+  end
+
   def group_member_factory do
     %Schema.GroupMember{
       user: build(:user),

@@ -265,6 +265,10 @@ defmodule Console.GraphQl.Resolvers.Deployments do
   def query(Console.Schema.DevboxInstanceSession, _), do: Console.Schema.DevboxInstanceSession.ordered()
   def query(Console.Schema.DevboxInstanceInteraction, _), do: Console.Schema.DevboxInstanceInteraction.ordered()
   def query(Console.Schema.ClusterFederation, _), do: Console.Schema.ClusterFederation
+  def query(Console.Schema.TemporaryCredential, _), do: Console.Schema.TemporaryCredential
+  def query(Console.Schema.TemporaryCredentialCluster, _), do: Console.Schema.TemporaryCredentialCluster
+  def query(Console.Schema.TemporaryCredentialRequest, _), do: Console.Schema.TemporaryCredentialRequest
+  def query(Console.Schema.TemporaryCredentialApproval, _), do: Console.Schema.TemporaryCredentialApproval.ordered()
   def query(_, _), do: Cluster
 
   delegates Console.GraphQl.Resolvers.Deployments.Git
@@ -285,6 +289,7 @@ defmodule Console.GraphQl.Resolvers.Deployments do
   delegates Console.GraphQl.Resolvers.Deployments.Agent
   delegates Console.GraphQl.Resolvers.Deployments.Integration
   delegates Console.GraphQl.Resolvers.Deployments.Devbox
+  delegates Console.GraphQl.Resolvers.Deployments.TemporaryCredential
 
   def list_addons(_, _), do: AddOns.addons()
 

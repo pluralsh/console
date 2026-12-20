@@ -40,6 +40,14 @@ Scoped workload tokens (agent run, stack run and sentinel harnesses, the devbox 
 * Changing a subscription the operator builds (`go/deployment-operator/pkg/websocket`) means adding its new text under `subscriptions` next to the old one. The websocket tests fail until you do.
 * Giving a workload a new root field means adding it to that workload's scope under `scopes`, and releasing the console before the operator that sends it.
 
+## Temporary (JIT) kubernetes credentials
+
+Groups named `plrl:jit:*` are bound by operators in kubernetes RBAC on the promise that only an approved temporary credential's jwt (`typ: "jit"`, minted only by `Console.Deployments.TemporaryCredentials` through `Console.Guardian`'s `jit:` option) ever carries one, and only for its `plrl.cluster`. Keep it that way:
+
+* Never add a path that puts group names into a jwt or token response without dropping `Console.Schema.Group.jit_name?/1` ones (see `Console.Guardian`, `Console.JWT.Mcp`, KAS's `WithoutJITGroups`).
+* The db refuses members for jit groups (a trigger on `group_members`); don't work around it, and skip them when syncing groups from an identity provider.
+* `jit` and `sudo` jwts are never console logins (`Console.Guardian.resource_from_claims/1`). New mutations that should need a fresh re-login use the `SudoRequired` middleware (`Console.Sudo`).
+
 ## Pull requests
 
 When opening a pull request (or merge request) with the devbox `create_pull_request` tool, always follow the repo's template. The tool doesn't apply it for you, so read it first and write the body into the template's own sections (headings, test plan, checklist, any trailing metadata lines) rather than a free-form body. Tick only the checklist items that are true, and say what wasn't run. This holds in every repo that has a template, and for each PR when you open several.

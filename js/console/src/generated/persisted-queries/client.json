@@ -2277,6 +2277,71 @@
          "name": "LogsDelta",
          "body": "subscription LogsDelta($id: ID!) {\n  runLogsDelta(stepId: $id) {\n    delta\n    payload {\n      id\n      logs\n      insertedAt\n      updatedAt\n      __typename\n    }\n    __typename\n  }\n}"
       },
+      "sha256:00d38d3ddf9169a81db59c6f870d2fffc619343487686b87c2ef2260397586da": {
+         "type": "query",
+         "name": "TemporaryCredentials",
+         "body": "query TemporaryCredentials($q: String, $clusterId: ID, $first: Int = 100, $after: String) {\n  temporaryCredentials(q: $q, clusterId: $clusterId, first: $first, after: $after) {\n    pageInfo {\n      ...PageInfo\n      __typename\n    }\n    edges {\n      node {\n        ...TemporaryCredential\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n}\n\nfragment PageInfo on PageInfo {\n  hasNextPage\n  endCursor\n  hasPreviousPage\n  startCursor\n  __typename\n}\n\nfragment TemporaryCredential on TemporaryCredential {\n  id\n  name\n  description\n  groupName\n  duration\n  approvalsRequired\n  allowAdminSelfApproval\n  canRequest\n  canApprove\n  clusters {\n    id\n    cluster {\n      ...TemporaryCredentialCluster\n      __typename\n    }\n    __typename\n  }\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment TemporaryCredentialCluster on Cluster {\n  id\n  name\n  handle\n  __typename\n}"
+      },
+      "sha256:746c6d1d83c54e7c842efc24cefe5ddce7ae35f0db4ba88a95ab741ccb2caf59": {
+         "type": "query",
+         "name": "TemporaryCredential",
+         "body": "query TemporaryCredential($id: ID, $name: String) {\n  temporaryCredential(id: $id, name: $name) {\n    ...TemporaryCredentialWithBindings\n    __typename\n  }\n}\n\nfragment TemporaryCredentialWithBindings on TemporaryCredential {\n  ...TemporaryCredential\n  requestBindings {\n    ...PolicyBinding\n    __typename\n  }\n  approveBindings {\n    ...PolicyBinding\n    __typename\n  }\n  __typename\n}\n\nfragment TemporaryCredential on TemporaryCredential {\n  id\n  name\n  description\n  groupName\n  duration\n  approvalsRequired\n  allowAdminSelfApproval\n  canRequest\n  canApprove\n  clusters {\n    id\n    cluster {\n      ...TemporaryCredentialCluster\n      __typename\n    }\n    __typename\n  }\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment TemporaryCredentialCluster on Cluster {\n  id\n  name\n  handle\n  __typename\n}\n\nfragment PolicyBinding on PolicyBinding {\n  id\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  group {\n    id\n    name\n    __typename\n  }\n  __typename\n}"
+      },
+      "sha256:34001b963bc93bbefde090673c8e91d9afc3692b4595b88b09149d3aa92daf23": {
+         "type": "query",
+         "name": "TemporaryCredentialRequest",
+         "body": "query TemporaryCredentialRequest($id: ID, $externalId: String) {\n  temporaryCredentialRequest(id: $id, externalId: $externalId) {\n    ...TemporaryCredentialRequest\n    __typename\n  }\n}\n\nfragment TemporaryCredentialRequest on TemporaryCredentialRequest {\n  id\n  externalId\n  reason\n  status\n  groupName\n  duration\n  approvalsRequired\n  pendingExpiresAt\n  approvedAt\n  approvalExpiresAt\n  fulfilledAt\n  expiresAt\n  expired\n  canRespond\n  credential {\n    id\n    name\n    description\n    __typename\n  }\n  cluster {\n    ...TemporaryCredentialCluster\n    __typename\n  }\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  approvals {\n    ...TemporaryCredentialApproval\n    __typename\n  }\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment TemporaryCredentialCluster on Cluster {\n  id\n  name\n  handle\n  __typename\n}\n\nfragment TemporaryCredentialApproval on TemporaryCredentialApproval {\n  id\n  decision\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  insertedAt\n  __typename\n}"
+      },
+      "sha256:89862de73d51945def61eb6c16e9e46a13f0f66f6eedcb89d6cb2f8577e3d03b": {
+         "type": "query",
+         "name": "TemporaryCredentialRequests",
+         "body": "query TemporaryCredentialRequests($approvable: Boolean, $credentialId: ID, $clusterId: ID, $status: TemporaryCredentialRequestStatus, $first: Int = 100, $after: String) {\n  temporaryCredentialRequests(\n    approvable: $approvable\n    credentialId: $credentialId\n    clusterId: $clusterId\n    status: $status\n    first: $first\n    after: $after\n  ) {\n    pageInfo {\n      ...PageInfo\n      __typename\n    }\n    edges {\n      node {\n        ...TemporaryCredentialRequest\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n}\n\nfragment PageInfo on PageInfo {\n  hasNextPage\n  endCursor\n  hasPreviousPage\n  startCursor\n  __typename\n}\n\nfragment TemporaryCredentialRequest on TemporaryCredentialRequest {\n  id\n  externalId\n  reason\n  status\n  groupName\n  duration\n  approvalsRequired\n  pendingExpiresAt\n  approvedAt\n  approvalExpiresAt\n  fulfilledAt\n  expiresAt\n  expired\n  canRespond\n  credential {\n    id\n    name\n    description\n    __typename\n  }\n  cluster {\n    ...TemporaryCredentialCluster\n    __typename\n  }\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  approvals {\n    ...TemporaryCredentialApproval\n    __typename\n  }\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment TemporaryCredentialCluster on Cluster {\n  id\n  name\n  handle\n  __typename\n}\n\nfragment TemporaryCredentialApproval on TemporaryCredentialApproval {\n  id\n  decision\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  insertedAt\n  __typename\n}"
+      },
+      "sha256:5642def8e127f3194961bc6a6c85fbbfc16f841383344aae1b8662ea4593ab68": {
+         "type": "query",
+         "name": "SudoLoginInfo",
+         "body": "query SudoLoginInfo($redirect: String) {\n  sudoLoginInfo(redirect: $redirect) {\n    oidcUri\n    __typename\n  }\n}"
+      },
+      "sha256:a2e12a9ab4e6270b1b1cda6e83ba7d20b39adb587461d0f767af1c60baa7faa9": {
+         "type": "mutation",
+         "name": "SudoCallback",
+         "body": "mutation SudoCallback($code: String!, $state: String!, $redirect: String) {\n  sudoCallback(code: $code, state: $state, redirect: $redirect) {\n    token\n    expiresAt\n    __typename\n  }\n}"
+      },
+      "sha256:cb39e485fe54432b46fca93c278ba1ce114fb584a52e3f113e0eb94cd65b5109": {
+         "type": "mutation",
+         "name": "UpsertTemporaryCredential",
+         "body": "mutation UpsertTemporaryCredential($attributes: TemporaryCredentialAttributes!) {\n  upsertTemporaryCredential(attributes: $attributes) {\n    ...TemporaryCredentialWithBindings\n    __typename\n  }\n}\n\nfragment TemporaryCredentialWithBindings on TemporaryCredential {\n  ...TemporaryCredential\n  requestBindings {\n    ...PolicyBinding\n    __typename\n  }\n  approveBindings {\n    ...PolicyBinding\n    __typename\n  }\n  __typename\n}\n\nfragment TemporaryCredential on TemporaryCredential {\n  id\n  name\n  description\n  groupName\n  duration\n  approvalsRequired\n  allowAdminSelfApproval\n  canRequest\n  canApprove\n  clusters {\n    id\n    cluster {\n      ...TemporaryCredentialCluster\n      __typename\n    }\n    __typename\n  }\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment TemporaryCredentialCluster on Cluster {\n  id\n  name\n  handle\n  __typename\n}\n\nfragment PolicyBinding on PolicyBinding {\n  id\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  group {\n    id\n    name\n    __typename\n  }\n  __typename\n}"
+      },
+      "sha256:ab7b6653d5764d1894f604d0631515b65834bf123e5cea51c925d55d9413364d": {
+         "type": "mutation",
+         "name": "DeleteTemporaryCredential",
+         "body": "mutation DeleteTemporaryCredential($id: ID!) {\n  deleteTemporaryCredential(id: $id) {\n    id\n    __typename\n  }\n}"
+      },
+      "sha256:2ea17586f0dd943afeeb89b528ea009d92b1a15bc10fa66ce0f40e8dfa97c785": {
+         "type": "mutation",
+         "name": "CreateTemporaryCredentialRequest",
+         "body": "mutation CreateTemporaryCredentialRequest($attributes: TemporaryCredentialRequestAttributes!) {\n  createTemporaryCredentialRequest(attributes: $attributes) {\n    ...TemporaryCredentialRequest\n    __typename\n  }\n}\n\nfragment TemporaryCredentialRequest on TemporaryCredentialRequest {\n  id\n  externalId\n  reason\n  status\n  groupName\n  duration\n  approvalsRequired\n  pendingExpiresAt\n  approvedAt\n  approvalExpiresAt\n  fulfilledAt\n  expiresAt\n  expired\n  canRespond\n  credential {\n    id\n    name\n    description\n    __typename\n  }\n  cluster {\n    ...TemporaryCredentialCluster\n    __typename\n  }\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  approvals {\n    ...TemporaryCredentialApproval\n    __typename\n  }\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment TemporaryCredentialCluster on Cluster {\n  id\n  name\n  handle\n  __typename\n}\n\nfragment TemporaryCredentialApproval on TemporaryCredentialApproval {\n  id\n  decision\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  insertedAt\n  __typename\n}"
+      },
+      "sha256:f51ab43c72a68ca98caa651955cf316b7822108dd98bd1982adeeffd26bac895": {
+         "type": "mutation",
+         "name": "ApproveTemporaryCredentialRequest",
+         "body": "mutation ApproveTemporaryCredentialRequest($id: ID!) {\n  approveTemporaryCredentialRequest(id: $id) {\n    ...TemporaryCredentialRequest\n    __typename\n  }\n}\n\nfragment TemporaryCredentialRequest on TemporaryCredentialRequest {\n  id\n  externalId\n  reason\n  status\n  groupName\n  duration\n  approvalsRequired\n  pendingExpiresAt\n  approvedAt\n  approvalExpiresAt\n  fulfilledAt\n  expiresAt\n  expired\n  canRespond\n  credential {\n    id\n    name\n    description\n    __typename\n  }\n  cluster {\n    ...TemporaryCredentialCluster\n    __typename\n  }\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  approvals {\n    ...TemporaryCredentialApproval\n    __typename\n  }\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment TemporaryCredentialCluster on Cluster {\n  id\n  name\n  handle\n  __typename\n}\n\nfragment TemporaryCredentialApproval on TemporaryCredentialApproval {\n  id\n  decision\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  insertedAt\n  __typename\n}"
+      },
+      "sha256:71d9dae93858c5824c4c9a7776318cdf03a2f18f6b6900bbe2b5b00333ae2d57": {
+         "type": "mutation",
+         "name": "DenyTemporaryCredentialRequest",
+         "body": "mutation DenyTemporaryCredentialRequest($id: ID!) {\n  denyTemporaryCredentialRequest(id: $id) {\n    ...TemporaryCredentialRequest\n    __typename\n  }\n}\n\nfragment TemporaryCredentialRequest on TemporaryCredentialRequest {\n  id\n  externalId\n  reason\n  status\n  groupName\n  duration\n  approvalsRequired\n  pendingExpiresAt\n  approvedAt\n  approvalExpiresAt\n  fulfilledAt\n  expiresAt\n  expired\n  canRespond\n  credential {\n    id\n    name\n    description\n    __typename\n  }\n  cluster {\n    ...TemporaryCredentialCluster\n    __typename\n  }\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  approvals {\n    ...TemporaryCredentialApproval\n    __typename\n  }\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment TemporaryCredentialCluster on Cluster {\n  id\n  name\n  handle\n  __typename\n}\n\nfragment TemporaryCredentialApproval on TemporaryCredentialApproval {\n  id\n  decision\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  insertedAt\n  __typename\n}"
+      },
+      "sha256:5b486ff5a4ec237642704e15c5424eb38c6816d4dbf61cc1e5dd65447d529639": {
+         "type": "mutation",
+         "name": "CancelTemporaryCredentialRequest",
+         "body": "mutation CancelTemporaryCredentialRequest($id: ID!) {\n  cancelTemporaryCredentialRequest(id: $id) {\n    ...TemporaryCredentialRequest\n    __typename\n  }\n}\n\nfragment TemporaryCredentialRequest on TemporaryCredentialRequest {\n  id\n  externalId\n  reason\n  status\n  groupName\n  duration\n  approvalsRequired\n  pendingExpiresAt\n  approvedAt\n  approvalExpiresAt\n  fulfilledAt\n  expiresAt\n  expired\n  canRespond\n  credential {\n    id\n    name\n    description\n    __typename\n  }\n  cluster {\n    ...TemporaryCredentialCluster\n    __typename\n  }\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  approvals {\n    ...TemporaryCredentialApproval\n    __typename\n  }\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment TemporaryCredentialCluster on Cluster {\n  id\n  name\n  handle\n  __typename\n}\n\nfragment TemporaryCredentialApproval on TemporaryCredentialApproval {\n  id\n  decision\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  insertedAt\n  __typename\n}"
+      },
+      "sha256:5dcac9f48809037a3ecf68125360ccdb5630f59f2d2614c25b96ffff9d6f4b00": {
+         "type": "mutation",
+         "name": "FetchTemporaryCredential",
+         "body": "mutation FetchTemporaryCredential($id: ID!) {\n  fetchTemporaryCredential(id: $id) {\n    token\n    expiresAt\n    request {\n      ...TemporaryCredentialRequest\n      __typename\n    }\n    __typename\n  }\n}\n\nfragment TemporaryCredentialRequest on TemporaryCredentialRequest {\n  id\n  externalId\n  reason\n  status\n  groupName\n  duration\n  approvalsRequired\n  pendingExpiresAt\n  approvedAt\n  approvalExpiresAt\n  fulfilledAt\n  expiresAt\n  expired\n  canRespond\n  credential {\n    id\n    name\n    description\n    __typename\n  }\n  cluster {\n    ...TemporaryCredentialCluster\n    __typename\n  }\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  approvals {\n    ...TemporaryCredentialApproval\n    __typename\n  }\n  insertedAt\n  updatedAt\n  __typename\n}\n\nfragment TemporaryCredentialCluster on Cluster {\n  id\n  name\n  handle\n  __typename\n}\n\nfragment TemporaryCredentialApproval on TemporaryCredentialApproval {\n  id\n  decision\n  user {\n    id\n    name\n    email\n    __typename\n  }\n  insertedAt\n  __typename\n}"
+      },
       "sha256:4a85e346ba2ab54c4de1303939f21fef3675261eb71273eeecdd8d594dd0eeaf": {
          "type": "query",
          "name": "AccessTokens",
