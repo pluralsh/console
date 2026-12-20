@@ -337,11 +337,15 @@ defmodule Console.Deployments.TemporaryCredentials do
     end
   end
 
+  # Locks are always taken credential first, then request, the order an update of a credential takes them in (it
+  # locks the credential, then cancels its open requests), so the two can never deadlock.  A request's credential
+  # never changes, so it's safe to read before locking.
   defp lock_request(id) do
-    TemporaryCredentialRequest.with_lock()
-    |> Repo.get(id)
-    |> case do
-      %TemporaryCredentialRequest{} = req -> {:ok, req}
+    with %TemporaryCredentialRequest{credential_id: cred_id} <- Repo.get(TemporaryCredentialRequest, id),
+         %TemporaryCredential{} <- TemporaryCredential.with_lock() |> Repo.get(cred_id),
+         %TemporaryCredentialRequest{} = req <- TemporaryCredentialRequest.with_lock() |> Repo.get(id) do
+      {:ok, req}
+    else
       nil -> {:error, "not found"}
     end
   end
