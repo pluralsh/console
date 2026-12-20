@@ -61,7 +61,7 @@ type Config struct {
 	// Harness endpoints handed to daemons in Initialize.
 	ConsoleURL string
 	AIProxyURL string
-	// WorkbenchMCPURL is the base of console's workbench MCP; each instance gets <base>/<workbench-id>.
+	// WorkbenchMCPURL is the base of console's workbench MCP; each instance gets <base>/devboxes/<instance-id>.
 	WorkbenchMCPURL string
 	// GatewayURL is where sandboxes reach the gateway's devbox MCP (GatewayURL + /mcp) and SandboxCredentials
 	// (GatewayURL), through egress which injects the actor JWT.

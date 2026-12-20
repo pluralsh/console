@@ -839,10 +839,12 @@ defmodule Console.Deployments.Agents do
       do: {:ok, %{token: token, url: Console.graphql_endpoint()}}
   end
 
-  def workbench_mcp_url(%AgentRun{} = run) do
+  # scoped to the run, so it only reaches the run's workbench, and only while the run is live
+  # (see `ConsoleWeb.Plugs.WorkbenchMCP`)
+  def workbench_mcp_url(%AgentRun{id: run_id} = run) do
     case Repo.preload(run, workbench_job: :workbench) do
       %{workbench_job: %{workbench: %{id: id}}} when is_binary(id) ->
-        {:ok, Console.Deployments.Services.api_url("mcp/workbench/#{id}")}
+        {:ok, Console.Deployments.Services.api_url("mcp/workbench/agent-runs/#{run_id}")}
       _ ->
         {:ok, nil}
     end
