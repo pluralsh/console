@@ -10,7 +10,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -26,23 +25,20 @@ import (
 var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 	Context("When reconciling a resource", func() {
 		const (
-			credentialName         = "temporary-credential-test"
-			pendingCredentialName  = "temporary-credential-pending"
-			readonlyCredentialName = "temporary-credential-readonly"
-			readyClusterName       = "temporary-credential-cluster"
-			pendingClusterName     = "temporary-credential-cluster-pending"
-			namespace              = "default"
-			id                     = "temporary-credential-123"
-			readonlyID             = "temporary-credential-readonly-123"
-			clusterID              = "temporary-credential-cluster-123"
-			groupID                = "group-123"
-			userID                 = "user-123"
+			credentialName        = "temporary-credential-test"
+			pendingCredentialName = "temporary-credential-pending"
+			readyClusterName      = "temporary-credential-cluster"
+			pendingClusterName    = "temporary-credential-cluster-pending"
+			namespace             = "default"
+			id                    = "temporary-credential-123"
+			clusterID             = "temporary-credential-cluster-123"
+			groupID               = "group-123"
+			userID                = "user-123"
 		)
 
 		ctx := context.Background()
 		credentialKey := types.NamespacedName{Name: credentialName, Namespace: namespace}
 		pendingKey := types.NamespacedName{Name: pendingCredentialName, Namespace: namespace}
-		readonlyKey := types.NamespacedName{Name: readonlyCredentialName, Namespace: namespace}
 
 		fragment := func(credentialID, name string) *gqlclient.TemporaryCredentialFragment {
 			return &gqlclient.TemporaryCredentialFragment{
@@ -97,18 +93,10 @@ var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 					ClusterRefs: []corev1.ObjectReference{{Name: pendingClusterName, Namespace: namespace}},
 				},
 			}, nil)).To(Succeed())
-			Expect(common.MaybeCreate(k8sClient, &v1alpha1.TemporaryCredential{
-				ObjectMeta: metav1.ObjectMeta{Name: readonlyCredentialName, Namespace: namespace},
-				Spec: v1alpha1.TemporaryCredentialSpec{
-					GroupName:      "plrl:jit:" + readonlyCredentialName,
-					Duration:       "30m",
-					Reconciliation: &v1alpha1.Reconciliation{DriftDetection: lo.ToPtr(false)},
-				},
-			}, nil)).To(Succeed())
 		})
 
 		AfterAll(func() {
-			for _, name := range []string{credentialName, pendingCredentialName, readonlyCredentialName} {
+			for _, name := range []string{credentialName, pendingCredentialName} {
 				credential := &v1alpha1.TemporaryCredential{}
 				if err := k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, credential); err == nil {
 					credential.Finalizers = nil
@@ -138,8 +126,6 @@ var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 
 		It("should wait for referenced clusters to be ready", func() {
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("GetTemporaryCredential", mock.Anything, (*string)(nil), lo.ToPtr(pendingCredentialName)).
-				Return(nil, errors.NewNotFound(schema.GroupResource{}, pendingCredentialName))
 
 			result, err := newReconciler(fakeConsoleClient).Reconcile(ctx, reconcile.Request{NamespacedName: pendingKey})
 			Expect(err).NotTo(HaveOccurred())
@@ -166,8 +152,6 @@ var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 			identity.ResetCache(cacheConsoleClient)
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("GetTemporaryCredential", mock.Anything, (*string)(nil), lo.ToPtr(credentialName)).
-				Return(nil, errors.NewNotFound(schema.GroupResource{}, credentialName))
 			fakeConsoleClient.On("UpsertTemporaryCredential", mock.Anything, mock.MatchedBy(func(attrs gqlclient.TemporaryCredentialAttributes) bool {
 				return attrs.Name == credentialName &&
 					attrs.GroupName == "plrl:jit:"+credentialName &&
@@ -187,14 +171,8 @@ var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 			Expect(k8sClient.Get(ctx, credentialKey, credential)).To(Succeed())
 			Expect(credential.Status.ID).To(Equal(lo.ToPtr(id)))
 			Expect(credential.Status.SHA).NotTo(BeNil())
-			Expect(credential.Status.ReadOnly).To(BeFalse())
 			Expect(controllerutil.ContainsFinalizer(credential, controller.TemporaryCredentialFinalizer)).To(BeTrue())
 			Expect(common.SanitizeStatusConditions(credential.Status).Conditions).To(ContainElements(
-				metav1.Condition{
-					Type:   v1alpha1.ReadonlyConditionType.String(),
-					Status: metav1.ConditionFalse,
-					Reason: v1alpha1.ReadonlyConditionReason.String(),
-				},
 				metav1.Condition{
 					Type:   v1alpha1.ReadyConditionType.String(),
 					Status: metav1.ConditionTrue,
@@ -240,35 +218,6 @@ var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 			_, err := newReconciler(fakeConsoleClient).Reconcile(ctx, reconcile.Request{NamespacedName: credentialKey})
 			Expect(err).NotTo(HaveOccurred())
 			fakeConsoleClient.AssertCalled(mocks.TestingT, "UpsertTemporaryCredential", mock.Anything, mock.Anything)
-		})
-
-		It("should reconcile an existing API credential in read-only mode", func() {
-			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
-			fakeConsoleClient.On("GetTemporaryCredential", mock.Anything, (*string)(nil), lo.ToPtr(readonlyCredentialName)).
-				Return(fragment(readonlyID, readonlyCredentialName), nil)
-
-			_, err := newReconciler(fakeConsoleClient).Reconcile(ctx, reconcile.Request{NamespacedName: readonlyKey})
-			Expect(err).NotTo(HaveOccurred())
-			fakeConsoleClient.AssertNotCalled(mocks.TestingT, "UpsertTemporaryCredential", mock.Anything, mock.Anything)
-
-			credential := &v1alpha1.TemporaryCredential{}
-			Expect(k8sClient.Get(ctx, readonlyKey, credential)).To(Succeed())
-			Expect(credential.Status.ID).To(Equal(lo.ToPtr(readonlyID)))
-			Expect(credential.Status.ReadOnly).To(BeTrue())
-			Expect(controllerutil.ContainsFinalizer(credential, controller.TemporaryCredentialFinalizer)).To(BeFalse())
-			Expect(common.SanitizeStatusConditions(credential.Status).Conditions).To(ContainElements(
-				metav1.Condition{
-					Type:    v1alpha1.ReadonlyConditionType.String(),
-					Status:  metav1.ConditionTrue,
-					Reason:  v1alpha1.ReadonlyConditionReason.String(),
-					Message: v1alpha1.ReadonlyTrueConditionMessage.String(),
-				},
-				metav1.Condition{
-					Type:   v1alpha1.SynchronizedConditionType.String(),
-					Status: metav1.ConditionTrue,
-					Reason: v1alpha1.SynchronizedConditionReason.String(),
-				},
-			))
 		})
 
 		It("should successfully delete the resource", func() {

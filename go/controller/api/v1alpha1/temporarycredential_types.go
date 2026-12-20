@@ -25,7 +25,6 @@ type TemporaryCredentialList struct {
 // +kubebuilder:printcolumn:name="ID",type="string",JSONPath=".status.id",description="ID of the TemporaryCredential in the Console API."
 // +kubebuilder:printcolumn:name="GROUP",type="string",JSONPath=".spec.groupName",description="Kubernetes group carried by fetched credentials"
 // +kubebuilder:printcolumn:name="DURATION",type="string",JSONPath=".spec.duration",description="How long a fetched credential lasts"
-// +kubebuilder:printcolumn:name="READONLY",type="boolean",JSONPath=".status.readonly",description="Flag indicating if the object is read-only"
 
 // TemporaryCredential defines a just-in-time Kubernetes credential that users can request
 // for a limited time on a set of clusters, subject to approval.
@@ -53,11 +52,6 @@ type TemporaryCredential struct {
 	// Status represents the current state of this resource.
 	// +kubebuilder:validation:Optional
 	Status Status `json:"status,omitempty"`
-}
-
-// SetReadOnlyStatus sets the read-only status of the temporary credential.
-func (in *TemporaryCredential) SetReadOnlyStatus(readOnly bool) {
-	in.Status.ReadOnly = readOnly
 }
 
 // ConsoleID implements [PluralResource] interface.

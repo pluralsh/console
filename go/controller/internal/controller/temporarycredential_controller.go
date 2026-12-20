@@ -83,22 +83,6 @@ func (r *TemporaryCredentialReconciler) Reconcile(ctx context.Context, req ctrl.
 		return ctrl.Result{}, r.handleDelete(ctx, credential)
 	}
 
-	// Credentials that already exist in the API and were not created by this resource are only mirrored.
-	ro, err := r.isReadOnly(ctx, credential)
-	if err != nil {
-		utils.MarkCondition(credential.SetCondition, v1alpha1.SynchronizedConditionType, v1.ConditionFalse, v1alpha1.SynchronizedConditionReasonError, err.Error())
-		return ctrl.Result{}, err
-	}
-	if ro && !credential.Spec.Reconciliation.DriftDetect() {
-		logger.V(9).Info("temporary credential already exists in the API, running in read-only mode")
-		utils.MarkReadOnly(credential)
-		return r.handleExisting(ctx, credential)
-	}
-
-	// Mark resource as managed by this operator.
-	utils.MarkCondition(credential.SetCondition, v1alpha1.ReadonlyConditionType, v1.ConditionFalse, v1alpha1.ReadonlyConditionReason, "")
-	credential.SetReadOnlyStatus(false)
-
 	changed, sha, err := credential.Diff(utils.HashObject)
 	if err != nil {
 		logger.Error(err, "unable to calculate temporary credential SHA")
@@ -208,47 +192,6 @@ func (r *TemporaryCredentialReconciler) exists(ctx context.Context, credential *
 	}
 
 	return err == nil, err
-}
-
-func (r *TemporaryCredentialReconciler) isReadOnly(ctx context.Context, credential *v1alpha1.TemporaryCredential) (bool, error) {
-	if credential.Status.HasReadonlyCondition() {
-		return credential.Status.IsReadonly(), nil
-	}
-
-	if controllerutil.ContainsFinalizer(credential, TemporaryCredentialFinalizer) || credential.Status.HasID() {
-		return false, nil
-	}
-
-	_, err := r.ConsoleClient.GetTemporaryCredential(ctx, nil, lo.ToPtr(credential.ConsoleName()))
-	if apierrors.IsNotFound(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-
-	return true, nil
-}
-
-func (r *TemporaryCredentialReconciler) handleExisting(ctx context.Context, credential *v1alpha1.TemporaryCredential) (ctrl.Result, error) {
-	controllerutil.RemoveFinalizer(credential, TemporaryCredentialFinalizer)
-
-	existing, err := r.ConsoleClient.GetTemporaryCredential(ctx, nil, lo.ToPtr(credential.ConsoleName()))
-	if err != nil {
-		if apierrors.IsNotFound(err) {
-			credential.Status.ID = nil
-			utils.MarkCondition(credential.SetCondition, v1alpha1.SynchronizedConditionType, v1.ConditionFalse, v1alpha1.SynchronizedConditionReasonNotFound, v1alpha1.SynchronizedNotFoundConditionMessage.String())
-			return common.Wait(), nil
-		}
-		return common.HandleRequeue(nil, err, credential.SetCondition)
-	}
-
-	credential.Status.ID = &existing.ID
-
-	utils.MarkCondition(credential.SetCondition, v1alpha1.SynchronizedConditionType, v1.ConditionTrue, v1alpha1.SynchronizedConditionReason, "")
-	utils.MarkCondition(credential.SetCondition, v1alpha1.ReadyConditionType, v1.ConditionTrue, v1alpha1.ReadyConditionReason, "")
-
-	return credential.Spec.Reconciliation.Requeue(), nil
 }
 
 func (r *TemporaryCredentialReconciler) handleDelete(ctx context.Context, credential *v1alpha1.TemporaryCredential) error {
