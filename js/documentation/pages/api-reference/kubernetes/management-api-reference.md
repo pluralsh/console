@@ -56,6 +56,7 @@ Package v1alpha1 contains API Schema definitions for the deployments v1alpha1 AP
 - [ServiceContext](#servicecontext)
 - [ServiceDeployment](#servicedeployment)
 - [StackDefinition](#stackdefinition)
+- [TemporaryCredential](#temporarycredential)
 - [UpgradePlanCallout](#upgradeplancallout)
 - [Workbench](#workbench)
 - [WorkbenchCron](#workbenchcron)
@@ -442,6 +443,7 @@ _Appears in:_
 - [PersonaSpec](#personaspec)
 - [PrAutomationBindings](#prautomationbindings)
 - [ServiceAccountSpec](#serviceaccountspec)
+- [TemporaryCredentialSpec](#temporarycredentialspec)
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
@@ -4911,6 +4913,7 @@ _Appears in:_
 - [ServiceContextSpec](#servicecontextspec)
 - [ServiceSpec](#servicespec)
 - [StackDefinitionSpec](#stackdefinitionspec)
+- [TemporaryCredentialSpec](#temporarycredentialspec)
 - [UpgradePlanCalloutSpec](#upgradeplancalloutspec)
 - [WorkbenchCronSpec](#workbenchcronspec)
 - [WorkbenchPromptSpec](#workbenchpromptspec)
@@ -6128,6 +6131,65 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `raw` _[RawExtension](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#rawextension-runtime-pkg)_ | Raw contains arbitrary YAML data that can be used as context for templating<br />service deployment properties. This data is made available to template engines<br />for dynamic substitution of values, configurations, or other deployment parameters. |  | Optional: \{\} <br /> |
+
+
+#### TemporaryCredential
+
+
+
+TemporaryCredential defines a just-in-time Kubernetes credential that users can request
+for a limited time on a set of clusters, subject to approval.
+
+Every TemporaryCredential is tied to a Kubernetes group named plrl:jit:{name} (see spec.groupName).
+Operators grant that group the permissions they want the credential to carry by binding it with
+ordinary RoleBindings or ClusterRoleBindings on the target clusters, e.g.:
+
+	subjects:
+	- kind: Group
+	  name: plrl:jit:prod-admin
+	  apiGroup: rbac.authorization.k8s.io
+
+The group can never have members, so those bindings stay inert until a user's request for this
+credential is approved by enough approvers and the requester fetches the resulting credential.
+The fetched credential carries the group only for the requested cluster and only for spec.duration.
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `deployments.plural.sh/v1alpha1` | | |
+| `kind` _string_ | `TemporaryCredential` | | |
+| `metadata` _[ObjectMeta](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectmeta-v1-meta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[TemporaryCredentialSpec](#temporarycredentialspec)_ | Spec reflects a Console API temporary credential spec. |  | Required: \{\} <br /> |
+
+
+#### TemporaryCredentialSpec
+
+
+
+TemporaryCredentialSpec defines the desired state of a TemporaryCredential.
+Note that any change to the credential in the Console API cancels all of its open requests,
+so approvals always apply to the current definition.
+
+
+
+_Appears in:_
+- [TemporaryCredential](#temporarycredential)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `name` _string_ | Name of the credential in the Console API. Defaults to metadata.name if not specified. |  | Optional: \{\} <br /> |
+| `description` _string_ | Description is a human-readable explanation of what this credential grants, shown to requesters and approvers. |  | Optional: \{\} <br /> |
+| `groupName` _string_ | GroupName is the Kubernetes group fetched credentials carry, it must be named plrl:jit:\{name\}.<br />Bind it with RoleBindings or ClusterRoleBindings on the target clusters to define what the credential can do.<br />The group can never have members in the Console, so those bindings stay inert until a request<br />for this credential is approved and its credential is fetched. |  | Pattern: `^plrl:jit:[a-zA-Z0-9][a-zA-Z0-9._:-]*$` <br />Required: \{\} <br /> |
+| `duration` _string_ | Duration is how long a fetched credential lasts, e.g. 30m.<br />The Console caps it at its configured maximum (1h by default). |  | MinLength: 1 <br />Required: \{\} <br /> |
+| `approvalsRequired` _integer_ | ApprovalsRequired is how many distinct approvers must approve a request. Defaults to 1 in the Console. |  | Maximum: 10 <br />Minimum: 1 <br />Optional: \{\} <br /> |
+| `allowAdminSelfApproval` _boolean_ | AllowAdminSelfApproval controls whether an admin may approve their own request. Defaults to false. |  | Optional: \{\} <br /> |
+| `clusterRefs` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core) array_ | ClusterRefs references the Cluster resources this credential can be requested for.<br />If a reference does not specify a namespace, the namespace of this resource is used.<br />The controller waits until every referenced Cluster has been synchronized with the Console API. |  | Optional: \{\} <br /> |
+| `requestBindings` _[Binding](#binding) array_ | RequestBindings define the users and groups who can request this credential. |  | Optional: \{\} <br /> |
+| `approveBindings` _[Binding](#binding) array_ | ApproveBindings define the users and groups who can approve requests for this credential. |  | Optional: \{\} <br /> |
+| `reconciliation` _[Reconciliation](#reconciliation)_ | Reconciliation settings for this resource.<br />Controls drift detection and reconciliation intervals. |  | Optional: \{\} <br /> |
 
 
 #### TerraformConfiguration
