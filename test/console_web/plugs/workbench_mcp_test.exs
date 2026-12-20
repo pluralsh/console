@@ -1071,9 +1071,9 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
       |> response(404)
     end
 
-    test "a devbox token can't reach it" do
+    test "a devbox token can't reach another workbench's run" do
       inst = insert(:devbox_instance, user: admin())
-      {run, _} = agent_run_with_workbench(inst.user, inst.workbench)
+      {run, _} = agent_run_with_workbench(inst.user)
       {:ok, token, _} = Console.Devboxes.Credentials.console_token(inst)
 
       scoped_request(token, "/ext/mcp/workbench/agent-runs/#{run.id}")

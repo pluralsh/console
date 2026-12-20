@@ -50,6 +50,7 @@ defmodule Console.Deployments.Agents do
   def get_agent_runtime!(cluster_id, name),
     do: Repo.get_by!(AgentRuntime, cluster_id: cluster_id, name: name)
 
+  def get_agent_run(id), do: Repo.get(AgentRun, id)
   def get_agent_run!(id), do: Repo.get!(AgentRun, id)
 
   @doc """

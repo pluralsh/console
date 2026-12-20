@@ -25,7 +25,7 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCP do
   import Plug.Conn
   alias Anubis.Server.Transport.StreamableHTTP
   alias Console.AI.Workbench.MCP.Server
-  alias Console.Deployments.{Policies, Workbenches}
+  alias Console.Deployments.{Agents, Policies, Workbenches}
   alias Console.Repo
   alias Console.AI.Workbench.MCP.Approvals
   import Console.Schema.AgentRun, only: [is_terminal: 1]
@@ -54,7 +54,9 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCP do
     conn = fetch_query_params(conn)
 
     with {:user, %User{} = user} <- {:user, Guardian.Plug.current_resource(conn)},
-         {:bench, {:ok, %Workbench{} = bench}} <- {:bench, target(conn, user, opts)},
+         {:served, true} <- {:served, served?(conn, opts)},
+         {:bench, {:ok, %Workbench{} = bench}} <- {:bench, resolve(conn, user)},
+         {:devbox, true} <- {:devbox, devbox_allowed?(conn, bench)},
          {:filter, {:ok, filter}} <- {:filter, filter(conn.query_params)},
          {:allow, {:ok, %Workbench{} = bench}} <- {:allow, Policies.allow(bench, user, :read)},
          {:thread, {:ok, session_id}} <- {:thread, thread(conn)} do
@@ -69,57 +71,45 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCP do
       |> dispatch(user, transport)
     else
       {:user, _} -> deny(conn, 401, "unauthenticated")
+      {:served, _} -> deny(conn, 403, "this host only serves a live agent run's or devbox's workbench, under agent-runs/<id> or devboxes/<id>")
       {:bench, {:error, status, msg}} -> deny(conn, status, msg)
+      {:devbox, _} -> deny(conn, 403, "devbox instances can only reach their own workbench")
       {:filter, _} -> deny(conn, 400, "unknown tool category in the categories filter")
       {:allow, _} -> deny(conn, 403, "you do not have read access to this workbench")
       {:thread, _} -> deny(conn, 403, "devbox thread not found on this instance")
     end
   end
 
-  # resolves the workbench a request addresses, see the moduledoc for the forms
-  defp target(%Plug.Conn{path_info: ["agent-runs", _], assigns: %{devbox_instance: _}}, _, _),
-    do: {:error, 403, "devbox instances can only reach their own workbench"}
-  defp target(%Plug.Conn{path_info: ["agent-runs", id]}, %User{id: user_id}, _) do
-    case agent_run(id) do
-      %AgentRun{user_id: ^user_id, status: s} when is_terminal(s) -> {:error, 410, "agent run has finished"}
-      %AgentRun{user_id: ^user_id, workbench_job: %{workbench: %Workbench{} = bench}} -> {:ok, bench}
-      %AgentRun{user_id: ^user_id} -> {:error, 404, "agent run has no workbench"}
-      %AgentRun{} -> {:error, 403, "only the agent run's own user can reach its workbench"}
-      _ -> {:error, 404, "agent run not found"}
-    end
-  end
+  # the agent host only serves the scoped forms, and the bare one to devbox tokens, which older gateways still send
+  defp served?(%Plug.Conn{path_info: [_], assigns: assigns}, %{ext: true}), do: is_map_key(assigns, :devbox_instance)
+  defp served?(_, _), do: true
 
-  defp target(%Plug.Conn{path_info: ["devboxes", id], assigns: %{devbox_instance: %DevboxInstance{id: id} = inst}}, _, _) do
-    case inst do
-      %DevboxInstance{workbench: %Workbench{} = bench} -> {:ok, bench}
-      _ -> {:error, 404, "devbox instance has no workbench"}
-    end
-  end
-  defp target(%Plug.Conn{path_info: ["devboxes", _]}, _, _),
+  # the workbench a request addresses, see the moduledoc for the forms
+  defp resolve(%Plug.Conn{path_info: ["agent-runs", id]}, user), do: run_workbench(id, user)
+  defp resolve(%Plug.Conn{path_info: ["devboxes", id], assigns: %{devbox_instance: %DevboxInstance{id: id} = inst}}, _),
+    do: found(inst)
+  defp resolve(%Plug.Conn{path_info: ["devboxes", _]}, _),
     do: {:error, 403, "only a devbox instance's own token can reach its workbench"}
+  defp resolve(%Plug.Conn{path_info: [id]}, _), do: found(workbench(id))
+  defp resolve(_, _), do: found(nil)
 
-  defp target(%Plug.Conn{path_info: [id], assigns: %{devbox_instance: %DevboxInstance{workbench_id: wb_id}}}, _, _) do
-    case workbench(id) do
-      %Workbench{id: ^wb_id} = bench -> {:ok, bench}
-      %Workbench{} -> {:error, 403, "devbox instances can only reach their own workbench"}
-      _ -> {:error, 404, "workbench not found"}
+  defp run_workbench(id, %User{id: user_id}) do
+    case agent_run(id) do
+      %AgentRun{user_id: uid} when uid != user_id -> {:error, 403, "only the agent run's own user can reach its workbench"}
+      %AgentRun{status: s} when is_terminal(s) -> {:error, 410, "agent run has finished"}
+      %AgentRun{} = run -> found(Repo.preload(run, workbench_job: :workbench).workbench_job)
+      _ -> found(nil)
     end
   end
-  defp target(%Plug.Conn{path_info: [_]}, _, %{ext: true}),
-    do: {:error, 403, "this host only serves the workbench mcp of a live agent run or devbox, under agent-runs/<id> or devboxes/<id>"}
-  defp target(%Plug.Conn{path_info: [id]}, _, _) do
-    case workbench(id) do
-      %Workbench{} = bench -> {:ok, bench}
-      _ -> {:error, 404, "workbench not found"}
-    end
-  end
-  defp target(_, _, _), do: {:error, 404, "workbench not found"}
 
-  defp agent_run(id) do
-    with {:ok, id} <- Ecto.UUID.cast(id),
-         %AgentRun{} = run <- Repo.get(AgentRun, id),
-      do: Repo.preload(run, workbench_job: :workbench)
-  end
+  # a workbench, or what holds one (a devbox instance, an agent run's workbench job)
+  defp found(%Workbench{} = bench), do: {:ok, bench}
+  defp found(%{workbench: %Workbench{} = bench}), do: {:ok, bench}
+  defp found(_), do: {:error, 404, "workbench not found"}
+
+  defp devbox_allowed?(%Plug.Conn{assigns: %{devbox_instance: %{workbench_id: id}}}, %Workbench{id: id}), do: true
+  defp devbox_allowed?(%Plug.Conn{assigns: %{devbox_instance: _}}, _), do: false
+  defp devbox_allowed?(_, _), do: true
 
   defp instance_id(%Plug.Conn{assigns: %{devbox_instance: %{id: id}}}), do: id
   defp instance_id(_), do: nil
@@ -167,6 +157,11 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCP do
   defp workbench(id) do
     with {:ok, id} <- Ecto.UUID.cast(id),
       do: Workbenches.get_workbench(id)
+  end
+
+  defp agent_run(id) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+      do: Agents.get_agent_run(id)
   end
 
   defp filter(%{"tools" => tools}), do: {:ok, {:names, split(tools)}}
