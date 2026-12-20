@@ -1468,11 +1468,14 @@ func TestRegistrationReconcilesAndHeartbeats(t *testing.T) {
 
 func TestEndpointsScopeWorkbenchMCPToTheInstance(t *testing.T) {
 	g := &Gateway{cfg: Config{WorkbenchMCPURL: "https://console.example.com/mcp/workbench/"}}
-	if got := g.endpoints("wb-1").GetWorkbenchMcpUrl(); got != "https://console.example.com/mcp/workbench/wb-1" {
+	if got := g.endpoints("inst-1", "wb-1").GetWorkbenchMcpUrl(); got != "https://console.example.com/mcp/workbench/devboxes/inst-1" {
 		t.Fatalf("workbench mcp = %q", got)
 	}
-	if got := g.endpoints("").GetWorkbenchMcpUrl(); got != "" {
+	if got := g.endpoints("inst-1", "").GetWorkbenchMcpUrl(); got != "" {
 		t.Fatalf("workbench mcp without a workbench = %q", got)
+	}
+	if got := g.endpoints("", "wb-1").GetWorkbenchMcpUrl(); got != "" {
+		t.Fatalf("workbench mcp without an instance = %q", got)
 	}
 }
 

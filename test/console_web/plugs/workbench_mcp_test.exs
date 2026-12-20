@@ -27,25 +27,30 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
       |> response(401)
     end
 
-    test "it is served under /ext too, for agents that only reach the external host" do
+    test "the external host doesn't serve a workbench to a user token by its id" do
       bench = insert(:workbench)
-      user = admin()
 
-      for path <- ["/mcp/workbench", "/ext/mcp/workbench"] do
-        conn =
-          build_conn()
-          |> add_auth_headers(user)
-          |> mcp_headers()
-          |> post("#{path}/#{bench.id}", Jason.encode!(initialize()))
-
-        assert conn.status == 200
-        assert %{"result" => %{"serverInfo" => _}} = json_response(conn, 200)
-      end
+      build_conn()
+      |> add_auth_headers(admin())
+      |> mcp_headers()
+      |> post("/ext/mcp/workbench/#{bench.id}", Jason.encode!(initialize()))
+      |> response(403)
 
       build_conn()
       |> mcp_headers()
       |> post("/ext/mcp/workbench/#{bench.id}", Jason.encode!(initialize()))
       |> response(401)
+    end
+
+    test "the external host still serves a devbox instance its own workbench by id, for older gateways" do
+      inst = insert(:devbox_instance, user: admin())
+      {:ok, token, _} = Console.Devboxes.Credentials.console_token(inst)
+
+      conn = scoped_request(token, "/ext/mcp/workbench/#{inst.workbench_id}")
+      assert %{"result" => %{"serverInfo" => _}} = json_response(conn, 200)
+
+      scoped_request(token, "/ext/mcp/workbench/#{insert(:workbench).id}")
+      |> response(403)
     end
 
     test "it will 403 for a user without read access" do
@@ -1023,6 +1028,116 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
         "clientInfo" => %{"name" => "test-client", "version" => "1.0.0"}
       }
     }
+  end
+
+  describe "agent run scope" do
+    test "it serves a live run's workbench to the run's user, on either host" do
+      user = admin()
+      {run, _} = agent_run_with_workbench(user)
+
+      for path <- ["/mcp/workbench", "/ext/mcp/workbench"] do
+        conn = scoped_request(user, "#{path}/agent-runs/#{run.id}")
+        assert %{"result" => %{"serverInfo" => _}} = json_response(conn, 200)
+      end
+    end
+
+    test "it stops serving once the run has finished" do
+      user = admin()
+      {run, _} = agent_run_with_workbench(user)
+
+      for status <- ~w(successful failed cancelled)a do
+        {:ok, _} = run |> Ecto.Changeset.change(%{status: status}) |> Console.Repo.update()
+
+        scoped_request(user, "/ext/mcp/workbench/agent-runs/#{run.id}")
+        |> response(410)
+      end
+    end
+
+    test "it is only served to the run's own user" do
+      {run, _} = agent_run_with_workbench(admin())
+
+      scoped_request(admin(), "/ext/mcp/workbench/agent-runs/#{run.id}")
+      |> response(403)
+    end
+
+    test "it 404s for a run without a workbench, or an unknown run" do
+      user = admin()
+      run = insert(:agent_run, user: user)
+
+      scoped_request(user, "/ext/mcp/workbench/agent-runs/#{run.id}")
+      |> response(404)
+
+      scoped_request(user, "/ext/mcp/workbench/agent-runs/#{Ecto.UUID.generate()}")
+      |> response(404)
+    end
+
+    test "a devbox token can't reach another workbench's run" do
+      inst = insert(:devbox_instance, user: admin())
+      {run, _} = agent_run_with_workbench(inst.user)
+      {:ok, token, _} = Console.Devboxes.Credentials.console_token(inst)
+
+      scoped_request(token, "/ext/mcp/workbench/agent-runs/#{run.id}")
+      |> response(403)
+    end
+  end
+
+  describe "devbox scope" do
+    test "it serves an instance's workbench to its own token, on either host" do
+      inst = insert(:devbox_instance, user: admin())
+      {:ok, token, _} = Console.Devboxes.Credentials.console_token(inst)
+
+      for path <- ["/mcp/workbench", "/ext/mcp/workbench"] do
+        conn = scoped_request(token, "#{path}/devboxes/#{inst.id}")
+        assert %{"result" => %{"serverInfo" => _}} = json_response(conn, 200)
+      end
+    end
+
+    test "it won't serve another instance's workbench" do
+      inst = insert(:devbox_instance, user: admin())
+      other = insert(:devbox_instance, user: inst.user)
+      {:ok, token, _} = Console.Devboxes.Credentials.console_token(inst)
+
+      scoped_request(token, "/ext/mcp/workbench/devboxes/#{other.id}")
+      |> response(403)
+    end
+
+    test "a user token can't reach it" do
+      inst = insert(:devbox_instance, user: admin())
+
+      scoped_request(inst.user, "/ext/mcp/workbench/devboxes/#{inst.id}")
+      |> response(403)
+    end
+
+    test "it stops serving once the instance has ended" do
+      inst = insert(:devbox_instance, user: admin())
+      {:ok, token, _} = Console.Devboxes.Credentials.console_token(inst)
+      {:ok, _} = inst |> Ecto.Changeset.change(%{status: :completed}) |> Console.Repo.update()
+
+      scoped_request(token, "/ext/mcp/workbench/devboxes/#{inst.id}")
+      |> response(401)
+    end
+  end
+
+  defp agent_run_with_workbench(user, bench \\ nil) do
+    bench = bench || insert(:workbench)
+    job = insert(:workbench_job, workbench: bench)
+    activity = insert(:workbench_job_activity, workbench_job: job, type: :coding)
+    run = insert(:agent_run, user: user)
+    {:ok, _} = Console.Deployments.Workbenches.associate_agent_run(activity, run.id)
+    {run, bench}
+  end
+
+  defp scoped_request(token, path) when is_binary(token) do
+    build_conn()
+    |> put_req_header("authorization", "Bearer #{token}")
+    |> mcp_headers()
+    |> post(path, Jason.encode!(initialize()))
+  end
+  defp scoped_request(user, path) do
+    build_conn()
+    |> add_auth_headers(user)
+    |> mcp_headers()
+    |> post(path, Jason.encode!(initialize()))
   end
 
   defp request(user, bench, body, opts \\ []) do

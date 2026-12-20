@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -155,7 +156,7 @@ func serversForRun(ctx context.Context, extClient console.Client, run *consolecl
 	if err = credentials.updateSCMCredentials(runCredentials); err != nil {
 		return nil, nil, fmt.Errorf("could not configure SCM credentials: %w", err)
 	}
-	client := console.New(args.ConsoleApiURL(), *runCredentials.PluralCreds.Token)
+	client := console.New(mgmtAPIURL(runCredentials.PluralCreds), *runCredentials.PluralCreds.Token)
 	mcpServer := agent.NewServer(client, createServerOptions(client, extClient, run, runCredentials.ScmCreds, credentials, consoleToken)...)
 
 	err = environment.New(
@@ -171,6 +172,17 @@ func serversForRun(ctx context.Context, extClient console.Client, run *consolecl
 		return refreshCredentials(ctx, extClient, run.ID, credentials)
 	})
 	return mcpServer, credentials, nil
+}
+
+// mgmtAPIURL is the endpoint for the console's management api (/gql).  When the console is split-horizoned, that lives on a
+// different domain from the agent-facing one this run was configured with, so prefer the url the console hands out
+// alongside the plural token, and only derive it from the agent-facing url when it didn't send one.
+func mgmtAPIURL(creds *consoleclient.PluralCredsFragment) string {
+	if u := strings.TrimSpace(lo.FromPtr(creds.GetURL())); u != "" {
+		return u
+	}
+
+	return args.ConsoleApiURL()
 }
 
 func ensureCredentials(runCredentials *consoleclient.AgentRunCredentialsFragment) error {

@@ -385,7 +385,7 @@ func (g *Gateway) initRequest(inst *Instance) *devboxv1.InitializeRequest {
 		repositories = make([]*devboxv1.RepositorySpec, 0, len(req.GetRepositories()))
 		for _, spec := range req.GetRepositories() {
 			repo := proto.CloneOf(spec)
-			repo.ManagedGitUrl = devboxv1.AgentRunGitURL(g.endpoints(req.GetWorkbenchId()))
+			repo.ManagedGitUrl = devboxv1.AgentRunGitURL(g.endpoints(req.GetInstanceId(), req.GetWorkbenchId()))
 			repositories = append(repositories, repo)
 		}
 	}
@@ -409,21 +409,22 @@ func (g *Gateway) initRequest(inst *Instance) *devboxv1.InitializeRequest {
 		Env:                  env,
 		Autonomy:             autonomy,
 		DecisionReview:       req.GetDecisionReview(),
-		Endpoints:            g.endpoints(req.GetWorkbenchId()),
+		Endpoints:            g.endpoints(req.GetInstanceId(), req.GetWorkbenchId()),
 		RestoredFromSnapshot: inst.rec.RestoredFrom != "",
 		RestoreFidelity:      devboxv1.SnapshotFidelity(devboxv1.SnapshotFidelity_value[inst.rec.RestoreFidelity]),
 		RequestTokenJwks:     g.cfg.RequestTokenJWKS,
 	}
 }
 
-func (g *Gateway) endpoints(workbenchID string) *devboxv1.HarnessEndpoints {
+func (g *Gateway) endpoints(instanceID, workbenchID string) *devboxv1.HarnessEndpoints {
 	ep := &devboxv1.HarnessEndpoints{
 		ConsoleUrl: g.cfg.ConsoleURL,
 		AiProxyUrl: g.cfg.AIProxyURL,
 	}
-	// console serves each workbench's MCP at <base>/<workbench-id>
-	if base := strings.TrimSuffix(g.cfg.WorkbenchMCPURL, "/"); base != "" && workbenchID != "" {
-		ep.WorkbenchMcpUrl = base + "/" + url.PathEscape(workbenchID)
+	// console serves an instance's workbench MCP at <base>/devboxes/<instance-id>, scoped to that instance and only
+	// while it is live.  Instances without a workbench have none.
+	if base := strings.TrimSuffix(g.cfg.WorkbenchMCPURL, "/"); base != "" && instanceID != "" && workbenchID != "" {
+		ep.WorkbenchMcpUrl = base + "/devboxes/" + url.PathEscape(instanceID)
 	}
 	if gw := strings.TrimSuffix(g.cfg.GatewayURL, "/"); gw != "" {
 		ep.DevboxMcpUrl = gw + egress.MCPPath
