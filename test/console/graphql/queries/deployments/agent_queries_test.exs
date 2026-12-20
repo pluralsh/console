@@ -314,7 +314,7 @@ defmodule Console.GraphQL.Queries.Deployments.AgentQueriesTest do
       assert found["workbenchJob"]["id"] == job.id
       assert found["workbenchJob"]["workbench"]["id"] == workbench.id
       assert found["workbenchJob"]["workbench"]["name"] == "infra-debugger"
-      assert found["workbenchMcpUrl"] == Console.Deployments.Services.api_url("mcp/workbench/#{workbench.id}")
+      assert found["workbenchMcpUrl"] == Console.Deployments.Services.api_url("mcp/workbench/agent-runs/#{run.id}")
     end
 
     test "it returns null workbenchJob when the run is not linked to a workbench activity" do

@@ -8,8 +8,18 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCP do
   console sends for approvals, which anubis would hold until the waiting tool call returned
   (see `Console.AI.Workbench.MCP.Approvals`).
 
-  Mounted behind a static forward prefix, so `path_info` is the remainder of the path, ie
-  `["<workbench-id>"]` for `/mcp/workbench/<workbench-id>`.
+  Mounted behind a static forward prefix, so `path_info` is the remainder of the path.  The workbench is addressed
+  in one of three ways:
+
+    * `agent-runs/<run-id>`: the workbench of an agent run's workbench job, for that run's own user, and only while
+      the run is live.
+    * `devboxes/<instance-id>`: a devbox instance's workbench, for that instance's own token, which only verifies while
+      the instance is live.
+    * `<workbench-id>`: any workbench the caller can read.
+
+  The `ext: true` mount, on the agent-facing host, only serves the scoped forms, so a leaked or long-lived user token
+  can't reach arbitrary workbenches through it.  It keeps the bare form for devbox instance tokens, which are scoped
+  to their instance and its workbench already, because older devbox gateways still build that url.
   """
   @behaviour Plug
   import Plug.Conn
@@ -18,7 +28,8 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCP do
   alias Console.Deployments.{Policies, Workbenches}
   alias Console.Repo
   alias Console.AI.Workbench.MCP.Approvals
-  alias Console.Schema.{DevboxInstanceSession, User, Workbench, WorkbenchTool}
+  import Console.Schema.AgentRun, only: [is_terminal: 1]
+  alias Console.Schema.{AgentRun, DevboxInstance, DevboxInstanceSession, User, Workbench, WorkbenchTool}
 
   # an elicited edit tool call holds its request open while the user approves it (up to 10 minutes) and then while
   # console runs it, and a pod exec can run for up to 30 minutes on top of that.  devbox calls stop waiting long before
@@ -29,19 +40,21 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCP do
 
   @impl Plug
   def init(opts) do
-    opts
-    |> Keyword.put_new(:server, Server)
-    |> Keyword.put_new(:request_timeout, @request_timeout)
-    |> StreamableHTTP.Plug.init()
+    {ext, opts} = Keyword.pop(opts, :ext, false)
+    transport =
+      opts
+      |> Keyword.put_new(:server, Server)
+      |> Keyword.put_new(:request_timeout, @request_timeout)
+      |> StreamableHTTP.Plug.init()
+    %{ext: ext, transport: transport}
   end
 
   @impl Plug
-  def call(%Plug.Conn{path_info: [id]} = conn, opts) do
+  def call(%Plug.Conn{} = conn, %{transport: transport} = opts) do
     conn = fetch_query_params(conn)
 
     with {:user, %User{} = user} <- {:user, Guardian.Plug.current_resource(conn)},
-         {:bench, %Workbench{} = bench} <- {:bench, workbench(id)},
-         {:devbox, true} <- {:devbox, devbox_allowed?(conn, bench)},
+         {:bench, {:ok, %Workbench{} = bench}} <- {:bench, target(conn, user, opts)},
          {:filter, {:ok, filter}} <- {:filter, filter(conn.query_params)},
          {:allow, {:ok, %Workbench{} = bench}} <- {:allow, Policies.allow(bench, user, :read)},
          {:thread, {:ok, session_id}} <- {:thread, thread(conn)} do
@@ -53,21 +66,60 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCP do
         instance_id: instance_id(conn),
         session_id: session_id
       })
-      |> dispatch(user, opts)
+      |> dispatch(user, transport)
     else
       {:user, _} -> deny(conn, 401, "unauthenticated")
-      {:bench, _} -> deny(conn, 404, "workbench not found")
-      {:devbox, _} -> deny(conn, 403, "devbox instances can only reach their own workbench")
+      {:bench, {:error, status, msg}} -> deny(conn, status, msg)
       {:filter, _} -> deny(conn, 400, "unknown tool category in the categories filter")
       {:allow, _} -> deny(conn, 403, "you do not have read access to this workbench")
       {:thread, _} -> deny(conn, 403, "devbox thread not found on this instance")
     end
   end
-  def call(conn, _), do: deny(conn, 404, "workbench not found")
 
-  defp devbox_allowed?(%Plug.Conn{assigns: %{devbox_instance: %{workbench_id: id}}}, %Workbench{id: id}), do: true
-  defp devbox_allowed?(%Plug.Conn{assigns: %{devbox_instance: _}}, _), do: false
-  defp devbox_allowed?(_, _), do: true
+  # resolves the workbench a request addresses, see the moduledoc for the forms
+  defp target(%Plug.Conn{path_info: ["agent-runs", _], assigns: %{devbox_instance: _}}, _, _),
+    do: {:error, 403, "devbox instances can only reach their own workbench"}
+  defp target(%Plug.Conn{path_info: ["agent-runs", id]}, %User{id: user_id}, _) do
+    case agent_run(id) do
+      %AgentRun{user_id: ^user_id, status: s} when is_terminal(s) -> {:error, 410, "agent run has finished"}
+      %AgentRun{user_id: ^user_id, workbench_job: %{workbench: %Workbench{} = bench}} -> {:ok, bench}
+      %AgentRun{user_id: ^user_id} -> {:error, 404, "agent run has no workbench"}
+      %AgentRun{} -> {:error, 403, "only the agent run's own user can reach its workbench"}
+      _ -> {:error, 404, "agent run not found"}
+    end
+  end
+
+  defp target(%Plug.Conn{path_info: ["devboxes", id], assigns: %{devbox_instance: %DevboxInstance{id: id} = inst}}, _, _) do
+    case inst do
+      %DevboxInstance{workbench: %Workbench{} = bench} -> {:ok, bench}
+      _ -> {:error, 404, "devbox instance has no workbench"}
+    end
+  end
+  defp target(%Plug.Conn{path_info: ["devboxes", _]}, _, _),
+    do: {:error, 403, "only a devbox instance's own token can reach its workbench"}
+
+  defp target(%Plug.Conn{path_info: [id], assigns: %{devbox_instance: %DevboxInstance{workbench_id: wb_id}}}, _, _) do
+    case workbench(id) do
+      %Workbench{id: ^wb_id} = bench -> {:ok, bench}
+      %Workbench{} -> {:error, 403, "devbox instances can only reach their own workbench"}
+      _ -> {:error, 404, "workbench not found"}
+    end
+  end
+  defp target(%Plug.Conn{path_info: [_]}, _, %{ext: true}),
+    do: {:error, 403, "this host only serves the workbench mcp of a live agent run or devbox, under agent-runs/<id> or devboxes/<id>"}
+  defp target(%Plug.Conn{path_info: [id]}, _, _) do
+    case workbench(id) do
+      %Workbench{} = bench -> {:ok, bench}
+      _ -> {:error, 404, "workbench not found"}
+    end
+  end
+  defp target(_, _, _), do: {:error, 404, "workbench not found"}
+
+  defp agent_run(id) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %AgentRun{} = run <- Repo.get(AgentRun, id),
+      do: Repo.preload(run, workbench_job: :workbench)
+  end
 
   defp instance_id(%Plug.Conn{assigns: %{devbox_instance: %{id: id}}}), do: id
   defp instance_id(_), do: nil

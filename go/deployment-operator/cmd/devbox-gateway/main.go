@@ -163,7 +163,7 @@ func register(fs *flag.FlagSet) *options {
 	fs.StringVar(&o.gatewayURL, "gateway-url", env("DEVBOX_GATEWAY_URL", ""), "override the MCP/SandboxCredentials URL handed to daemons (DEVBOX_GATEWAY_URL)")
 	fs.StringVar(&o.jwksFile, "request-token-jwks-file", env("DEVBOX_REQUEST_TOKEN_JWKS_FILE", ""), "JWKS daemons validate devbox-request-token with (DEVBOX_REQUEST_TOKEN_JWKS_FILE; empty disables)")
 	fs.StringVar(&o.aiProxyURL, "ai-proxy-url", env("DEVBOX_AI_PROXY_URL", ""), "AI proxy base URL (DEVBOX_AI_PROXY_URL; default <console>/ext/ai)")
-	fs.StringVar(&o.workbenchMCP, "workbench-mcp-url", env("DEVBOX_WORKBENCH_MCP_URL", ""), "workbench MCP base URL, each instance gets <base>/<workbench-id> (DEVBOX_WORKBENCH_MCP_URL; default <console>/ext/mcp/workbench)")
+	fs.StringVar(&o.workbenchMCP, "workbench-mcp-url", env("DEVBOX_WORKBENCH_MCP_URL", ""), "workbench MCP base URL, each instance gets <base>/devboxes/<instance-id> (DEVBOX_WORKBENCH_MCP_URL; default <console>/ext/mcp/workbench)")
 	fs.IntVar(&o.minIdle, "min-idle-tunnels", envInt("DEVBOX_MIN_IDLE_TUNNELS", tunnel.DefaultMinIdle), "idle KAS tunnels to keep open (DEVBOX_MIN_IDLE_TUNNELS)")
 	fs.DurationVar(&o.readyTimeout, "ready-timeout", envDuration("DEVBOX_READY_TIMEOUT", 10*time.Minute), "how long a resume may take, image pull and restore included, before it fails (DEVBOX_READY_TIMEOUT)")
 	fs.StringVar(&o.logLevel, "log-level", env("DEVBOX_LOG_LEVEL", "info"), "debug, info, warn or error (DEVBOX_LOG_LEVEL)")
