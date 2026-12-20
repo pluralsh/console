@@ -200,8 +200,9 @@ second watcher for it. When you do need a watcher (a condition loop, or a Monito
   own command line contains that text, so it matches itself and loops until it times out. Wait on the task through
   your harness, on a PID you captured, or on the command's exit code or an exit marker it writes.
 * Match its real end states, success and failure, not loose words: a bare ` + "`error`" + ` or ` + "`fail`" + ` matches progress lines
-  such as module downloads (` + "`go: downloading .../errors`" + `). Anchor to the lines that mean done (` + "`^ok`, `^FAIL`" + `, the exit
-  code).
+  such as module downloads (` + "`go: downloading .../errors`" + `). Per-step lines don't mean done either: ` + "`go test`" + ` prints
+  ` + "`ok`" + ` or ` + "`FAIL`" + ` once per package. End on the whole command's exit code, or on a marker written after it exits
+  (` + "`cmd > log 2>&1; echo \"exit=$?\" >> log`" + `, then wait for ` + "`^exit=`" + `).
 
 When you write a plan, keep it in your agent's own plan location (Claude's ~/.claude/plans, OpenCode's
 .opencode/plans, Gemini's plans directory), or in ~/.threads/<thread-id>/.plans/<name>.md if it has none. The user
