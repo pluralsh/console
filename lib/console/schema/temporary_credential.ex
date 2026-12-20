@@ -5,7 +5,7 @@ defmodule Console.Schema.TemporaryCredential do
   kubernetes rbac, which stays inert until a request is fulfilled, see `Console.Deployments.TemporaryCredentials`.
   """
   use Console.Schema.Base
-  alias Console.Schema.{PolicyBinding, User, Group, TemporaryCredentialCluster}
+  alias Console.Schema.{PolicyBinding, User, Group, Project, Cluster, Tag, TemporaryCredentialCluster}
 
   @default_max_duration "1h"
   @group_re ~r/^plrl:jit:[a-zA-Z0-9][a-zA-Z0-9._:-]*$/
@@ -19,6 +19,9 @@ defmodule Console.Schema.TemporaryCredential do
     field :allow_admin_self_approval, :boolean, default: false
     field :request_policy_id,         :binary_id
     field :approve_policy_id,         :binary_id
+    field :tags,                      {:map, :string}
+
+    belongs_to :project, Project
 
     has_many :clusters, TemporaryCredentialCluster,
       on_replace: :delete,
@@ -62,12 +65,65 @@ defmodule Console.Schema.TemporaryCredential do
     )
   end
 
-  def for_cluster(query \\ __MODULE__, cluster_id) do
+  @doc "credentials a user can request, admins can request any"
+  def requestable(query \\ __MODULE__, user)
+  def requestable(query, %User{roles: %{admin: true}}), do: query
+  def requestable(query, %User{id: id} = user) do
+    groups = user_groups(user)
     from(c in query,
-      join: tc in assoc(c, :clusters),
-      where: tc.cluster_id == ^cluster_id
+      join: r in assoc(c, :request_bindings),
+      where: r.user_id == ^id or r.group_id in ^groups,
+      distinct: true
     )
   end
+
+  @doc """
+  Credentials that apply to a cluster (its tags must be preloaded), the query form of `matches?/2`: every selector a
+  credential sets must match it, and it must set one.
+  """
+  def for_cluster(query \\ __MODULE__, %Cluster{id: id, project_id: project_id, tags: tags}) do
+    tags = Tag.as_map(tags)
+    explicit = from(tc in TemporaryCredentialCluster,
+      where: tc.credential_id == parent_as(:credential).id,
+      select: 1
+    )
+    chosen = from(tc in explicit, where: tc.cluster_id == ^id)
+
+    from(c in query, as: :credential,
+      where: fragment("coalesce(?, '{}'::jsonb) <@ ?::jsonb", c.tags, type(^tags, :map)),
+      where: not exists(subquery(explicit)) or exists(subquery(chosen)),
+      # an unscoped credential (one made before selectors existed) applies nowhere, never everywhere
+      where: not is_nil(c.project_id) or fragment("coalesce(?, '{}'::jsonb) <> '{}'::jsonb", c.tags) or exists(subquery(explicit))
+    )
+    |> for_project(project_id)
+  end
+
+  @doc "Whether a credential sets any selector, an unscoped one applies to no cluster"
+  @spec scoped?(t) :: boolean
+  def scoped?(%__MODULE__{clusters: clusters} = cred) when is_list(clusters),
+    do: not is_nil(cred.project_id) or map_size(cred.tags || %{}) > 0 or clusters != []
+
+  defp for_project(query, nil), do: from(c in query, where: is_nil(c.project_id))
+  defp for_project(query, id), do: from(c in query, where: is_nil(c.project_id) or c.project_id == ^id)
+
+  @doc """
+  Whether a credential applies to a cluster (with tags preloaded).  A credential narrows the clusters it applies to
+  with each selector it sets, and must set at least one:
+
+    * `project_id`: only clusters in that project
+    * `tags`: only clusters carrying all of those tags
+    * `clusters`: only those clusters, within what the other selectors allow
+  """
+  @spec matches?(t, Cluster.t) :: boolean
+  def matches?(%__MODULE__{clusters: clusters} = cred, %Cluster{} = cluster) when is_list(clusters) do
+    tags = Tag.as_map(cluster.tags)
+    scoped?(cred)
+    and (is_nil(cred.project_id) or cred.project_id == cluster.project_id)
+    and Enum.all?(cred.tags || %{}, fn {k, v} -> Map.get(tags, k) == v end)
+    and (clusters == [] or Enum.any?(clusters, & &1.cluster_id == cluster.id))
+  end
+
+  def none(query \\ __MODULE__), do: from(c in query, where: false)
 
   def search(query \\ __MODULE__, q) do
     from(c in query, where: ilike(c.name, ^"%#{q}%"))
@@ -109,7 +165,7 @@ defmodule Console.Schema.TemporaryCredential do
   end
   def duration_seconds(_), do: :error
 
-  @valid ~w(name description group_name duration approvals_required allow_admin_self_approval)a
+  @valid ~w(name description group_name duration approvals_required allow_admin_self_approval project_id tags)a
 
   def changeset(model, attrs \\ %{}) do
     model
@@ -117,6 +173,8 @@ defmodule Console.Schema.TemporaryCredential do
     |> cast_assoc(:clusters)
     |> cast_assoc(:request_bindings)
     |> cast_assoc(:approve_bindings)
+    |> validate_scoped()
+    |> foreign_key_constraint(:project_id)
     |> put_new_change(:request_policy_id, &Ecto.UUID.generate/0)
     |> put_new_change(:approve_policy_id, &Ecto.UUID.generate/0)
     |> validate_required([:name, :group_name, :duration, :approvals_required])
@@ -126,6 +184,17 @@ defmodule Console.Schema.TemporaryCredential do
     |> validate_number(:approvals_required, greater_than_or_equal_to: 1, less_than_or_equal_to: 10)
     |> validate_duration()
     |> unique_constraint(:name)
+  end
+
+  # a credential with no selectors would apply to every cluster, which has to be asked for explicitly with tags or a
+  # project instead
+  defp validate_scoped(cs) do
+    clusters = get_field(cs, :clusters) || []
+    tags = get_field(cs, :tags) || %{}
+    case {get_field(cs, :project_id), map_size(tags), clusters} do
+      {nil, 0, []} -> add_error(cs, :clusters, "set a project, tags or clusters to scope this credential to")
+      _ -> cs
+    end
   end
 
   defp validate_duration(cs) do

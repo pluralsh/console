@@ -232,6 +232,8 @@ func TestTemporaryCredentialAttributesSendAllLists(t *testing.T) {
 		"name":            "jit",
 		"groupName":       "plrl:jit:jit",
 		"duration":        "30m",
+		"projectId":       nil,
+		"tags":            "{}",
 		"clusters":        []any{},
 		"requestBindings": []any{map[string]any{"groupId": "group-id"}},
 		"approveBindings": []any{},
@@ -239,6 +241,22 @@ func TestTemporaryCredentialAttributesSendAllLists(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("expected attributes %#v, got %#v", want, got)
 	}
+}
+
+func TestTemporaryCredentialAttributesSendSelectors(t *testing.T) {
+	projectID := "project-id"
+	tags := `{"env":"prod"}`
+	got := encodeVariables(t, TemporaryCredentialAttributes{
+		Name:      "jit",
+		GroupName: "plrl:jit:jit",
+		Duration:  "30m",
+		ProjectID: &projectID,
+		Tags:      &tags,
+	})
+
+	expectField(t, got, "projectId", "project-id")
+	expectField(t, got, "tags", `{"env":"prod"}`)
+	expectField(t, got, "clusters", []any{})
 }
 
 func TestWorkbenchSkillsAttributesSendEmptyFiles(t *testing.T) {

@@ -47,17 +47,26 @@ func (in WorkbenchAttributes) MarshalJSON() ([]byte, error) {
 	})
 }
 
-// MarshalJSON always sends the cluster and binding lists, nil as [], since a temporary credential
-// describes its full desired state and an omitted list would keep stale clusters or bindings.
+// MarshalJSON always sends the project, tags, cluster and binding lists (a nil project as null, nil tags
+// as {} and nil lists as []), since a temporary credential describes its full desired state and an
+// omitted selector or list would keep stale clusters or bindings.
 func (in TemporaryCredentialAttributes) MarshalJSON() ([]byte, error) {
 	type alias TemporaryCredentialAttributes
+	tags := "{}"
+	if in.Tags != nil {
+		tags = *in.Tags
+	}
 	return json.Marshal(struct {
 		alias
+		ProjectID       *string                                 `json:"projectId"`
+		Tags            string                                  `json:"tags"`
 		Clusters        []*TemporaryCredentialClusterAttributes `json:"clusters"`
 		RequestBindings []*PolicyBindingAttributes              `json:"requestBindings"`
 		ApproveBindings []*PolicyBindingAttributes              `json:"approveBindings"`
 	}{
 		alias:           alias(in),
+		ProjectID:       in.ProjectID,
+		Tags:            tags,
 		Clusters:        emptyIfNil(in.Clusters),
 		RequestBindings: emptyIfNil(in.RequestBindings),
 		ApproveBindings: emptyIfNil(in.ApproveBindings),

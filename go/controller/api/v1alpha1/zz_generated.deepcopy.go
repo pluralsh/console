@@ -11390,6 +11390,18 @@ func (in *TemporaryCredentialSpec) DeepCopyInto(out *TemporaryCredentialSpec) {
 		*out = new(bool)
 		**out = **in
 	}
+	if in.ProjectRef != nil {
+		in, out := &in.ProjectRef, &out.ProjectRef
+		*out = new(v1.ObjectReference)
+		**out = **in
+	}
+	if in.Tags != nil {
+		in, out := &in.Tags, &out.Tags
+		*out = make(map[string]string, len(*in))
+		for key, val := range *in {
+			(*out)[key] = val
+		}
+	}
 	if in.ClusterRefs != nil {
 		in, out := &in.ClusterRefs, &out.ClusterRefs
 		*out = make([]v1.ObjectReference, len(*in))

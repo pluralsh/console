@@ -22,6 +22,7 @@ import {
   ApproveTemporaryCredentialRequestDocument,
   DenyTemporaryCredentialRequestDocument,
 } from 'generated/graphql-documents'
+import { isEmpty } from 'lodash'
 import { ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { TEMPORARY_CREDENTIAL_REQUEST_PARAM_ID } from 'routes/temporaryCredentialsRoutesConsts'
@@ -29,6 +30,7 @@ import { useTheme } from 'styled-components'
 
 import {
   approvalCounts,
+  formatCredentialTags,
   formatDeadline,
   RequestStatusChip,
   requestDeadline,
@@ -135,6 +137,16 @@ function RequestDetails({
                 </CaptionP>
               )}
             </Detail>
+            {request.credential?.project && (
+              <Detail label="Credential project">
+                {request.credential.project.name}
+              </Detail>
+            )}
+            {!isEmpty(request.credential?.tags) && (
+              <Detail label="Credential cluster tags">
+                {formatCredentialTags(request.credential?.tags)}
+              </Detail>
+            )}
             <Detail label="Group granted">{request.groupName}</Detail>
             <Detail label="Duration">{request.duration}</Detail>
             <Detail label="Approvals">

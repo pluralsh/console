@@ -33,6 +33,7 @@ import {
   clearTemporaryClusterCredential,
   setTemporaryClusterCredential,
 } from 'helpers/temporaryCredentialStore'
+import { isEmpty } from 'lodash'
 import { ReactNode, useMemo, useState } from 'react'
 import { getTemporaryCredentialApprovalLink } from 'routes/temporaryCredentialsRoutesConsts'
 import { mapExistingNodes } from 'utils/graphql'
@@ -56,6 +57,34 @@ type FetchedToken = {
   groupName: string
 }
 
+// whether the current user can request at least one temporary credential for
+// this cluster, false while loading or on error
+export function useHasRequestableTemporaryCredentials(
+  clusterId: Nullable<string>
+) {
+  const { data } = useTemporaryCredentialsQuery({
+    variables: { clusterId, requestable: true, first: 1 },
+    skip: !clusterId,
+    fetchPolicy: 'cache-and-network',
+  })
+  // an approved request stays fetchable even if you can no longer make new ones
+  const { data: approved } = useTemporaryCredentialRequestsQuery({
+    variables: {
+      clusterId,
+      status: TemporaryCredentialRequestStatus.Approved,
+      first: 1,
+    },
+    skip: !clusterId,
+    fetchPolicy: 'cache-and-network',
+  })
+
+  return (
+    !!clusterId &&
+    (!isEmpty(mapExistingNodes(data?.temporaryCredentials)) ||
+      !isEmpty(mapExistingNodes(approved?.temporaryCredentialRequests)))
+  )
+}
+
 export function ClusterTemporaryCredentialsButton({
   cluster,
 }: {
@@ -68,8 +97,18 @@ export function ClusterTemporaryCredentialsButton({
 
   if (!cluster) return null
 
+  // sits in a narrow sidebar footer, so the in use chip goes above the button
   return (
     <>
+      {inUse && (
+        <Chip
+          size="small"
+          severity="warning"
+          css={{ alignSelf: 'flex-start' }}
+        >
+          Temporary credential in use
+        </Chip>
+      )}
       <Button
         small
         secondary
@@ -77,15 +116,6 @@ export function ClusterTemporaryCredentialsButton({
         onClick={() => setOpen(true)}
       >
         Temporary credentials
-        {inUse && (
-          <Chip
-            size="small"
-            severity="warning"
-            css={{ marginLeft: 8 }}
-          >
-            In use
-          </Chip>
-        )}
       </Button>
       <Flyover
         open={open}
@@ -109,7 +139,7 @@ function ClusterTemporaryCredentials({ cluster }: { cluster: ClusterInfo }) {
     error: credentialsError,
     loading: credentialsLoading,
   } = useTemporaryCredentialsQuery({
-    variables: { clusterId: cluster.id },
+    variables: { clusterId: cluster.id, requestable: true },
     fetchPolicy: 'cache-and-network',
   })
 
@@ -125,10 +155,7 @@ function ClusterTemporaryCredentials({ cluster }: { cluster: ClusterInfo }) {
   })
 
   const credentials = useMemo(
-    () =>
-      mapExistingNodes(credentialsData?.temporaryCredentials).filter(
-        (c) => c.canRequest
-      ),
+    () => mapExistingNodes(credentialsData?.temporaryCredentials),
     [credentialsData?.temporaryCredentials]
   )
   const requests = useMemo(

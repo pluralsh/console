@@ -6160,6 +6160,11 @@ export const TemporaryCredentialFragmentDoc = /*#__PURE__*/ gql`
   allowAdminSelfApproval
   canRequest
   canApprove
+  project {
+    id
+    name
+  }
+  tags
   clusters {
     id
     cluster {
@@ -6214,6 +6219,11 @@ export const TemporaryCredentialRequestFragmentDoc = /*#__PURE__*/ gql`
     id
     name
     description
+    project {
+      id
+      name
+    }
+    tags
   }
   cluster {
     ...TemporaryCredentialCluster
@@ -12513,8 +12523,14 @@ export const LogsDeltaDocument = /*#__PURE__*/ gql`
 }
     ` as unknown as DocumentNode<Types.LogsDeltaSubscription, Types.LogsDeltaSubscriptionVariables>;
 export const TemporaryCredentialsDocument = /*#__PURE__*/ gql`
-    query TemporaryCredentials($q: String, $clusterId: ID, $first: Int = 100, $after: String) {
-  temporaryCredentials(q: $q, clusterId: $clusterId, first: $first, after: $after) {
+    query TemporaryCredentials($q: String, $clusterId: ID, $requestable: Boolean, $first: Int = 100, $after: String) {
+  temporaryCredentials(
+    q: $q
+    clusterId: $clusterId
+    requestable: $requestable
+    first: $first
+    after: $after
+  ) {
     pageInfo {
       ...PageInfo
     }

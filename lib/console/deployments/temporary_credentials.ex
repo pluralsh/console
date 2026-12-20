@@ -2,9 +2,9 @@ defmodule Console.Deployments.TemporaryCredentials do
   @moduledoc """
   Just in time kubernetes credentials.
 
-  An admin defines a `TemporaryCredential`: a `plrl:jit:*` group, the clusters it applies to, who can request it, who
-  can approve it, how many approvals it needs and how long it lasts.  Operators bind the group with kubernetes rbac.
-  Nobody can ever be a member of it (see `Console.Schema.Group`), so those bindings are inert until:
+  An admin defines a `TemporaryCredential`: a `plrl:jit:*` group, the clusters it applies to (by project, tags and
+  explicit clusters, see `TemporaryCredential.matches?/2`), who can request it, who can approve it, how many approvals
+  it needs and how long it lasts.  Operators bind the group with kubernetes rbac.  Nobody can ever be a member of it (see `Console.Schema.Group`), so those bindings are inert until:
 
     1. a user who can request the credential, and read the cluster, asks for it on one of its clusters, making a
        pending request,
@@ -106,8 +106,8 @@ defmodule Console.Deployments.TemporaryCredentials do
     |> add_operation(:allowed, fn %{credential: cred} ->
       with :ok <- human(user),
            {:ok, cred} <- allow(cred, user, :request),
-           :ok <- on_cluster(cred, cluster_id),
-           :ok <- readable_cluster(cluster_id, user),
+           {:ok, cluster} <- readable_cluster(cluster_id, user),
+           :ok <- on_cluster(cred, cluster),
         do: {:ok, cred}
     end)
     |> add_operation(:request, fn %{credential: cred} ->
@@ -278,8 +278,8 @@ defmodule Console.Deployments.TemporaryCredentials do
     with false <- TemporaryCredentialRequest.expired?(req),
          :ok <- human(user),
          {:ok, _} <- allow(cred, user, :request),
-         :ok <- on_cluster(cred, req.cluster_id),
-         :ok <- readable_cluster(req.cluster_id, user) do
+         {:ok, cluster} <- readable_cluster(req.cluster_id, user),
+         :ok <- on_cluster(cred, cluster) do
       {:ok, true}
     else
       true -> {:error, "this approval has expired, make a new request"}
@@ -301,8 +301,9 @@ defmodule Console.Deployments.TemporaryCredentials do
     end
   end
 
-  defp on_cluster(%TemporaryCredential{clusters: clusters}, cluster_id) when is_list(clusters) do
-    case Enum.any?(clusters, & &1.cluster_id == cluster_id) do
+  # rechecked at fetch, since a cluster's tags or project may have changed since it was requested
+  defp on_cluster(%TemporaryCredential{} = cred, %Cluster{} = cluster) do
+    case TemporaryCredential.matches?(cred, cluster) do
       true -> :ok
       false -> {:error, "this credential can't be used on that cluster"}
     end
@@ -323,7 +324,7 @@ defmodule Console.Deployments.TemporaryCredentials do
   defp readable_cluster(cluster_id, user) do
     with %Cluster{} = cluster <- Clusters.get_cluster(cluster_id),
          {:ok, _} <- allow(cluster, user, :read) do
-      :ok
+      {:ok, Repo.preload(cluster, [:tags])}
     else
       _ -> {:error, "you need read access to this cluster to request a temporary credential for it"}
     end

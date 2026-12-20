@@ -921,8 +921,11 @@ type RootQueryType {
 
     q: String
 
-    "only credentials usable on this cluster"
+    "only credentials usable on this cluster, none if you can't read it"
     clusterId: ID
+
+    "only credentials you can request"
+    requestable: Boolean
   ): TemporaryCredentialConnection
 
   temporaryCredential(id: ID, name: String): TemporaryCredential
@@ -2383,7 +2386,13 @@ input TemporaryCredentialAttributes {
   "whether an admin may approve their own request, false by default"
   allowAdminSelfApproval: Boolean
 
-  "the clusters this credential can be requested for"
+  "only clusters in this project can use this credential"
+  projectId: ID
+
+  "only clusters with all of these tags (a map of name to value) can use this credential"
+  tags: Json
+
+  "only these clusters, within the project and tags if set, can use this credential.  At least one of project, tags or clusters is required"
   clusters: [TemporaryCredentialClusterAttributes]
 
   "users and groups who can request this credential"
@@ -2421,6 +2430,13 @@ type TemporaryCredential {
 
   allowAdminSelfApproval: Boolean
 
+  "only clusters with all of these tags can use this credential"
+  tags: Map
+
+  "only clusters in this project can use this credential"
+  project: Project
+
+  "only these clusters, within the project and tags if set, can use this credential"
   clusters: [TemporaryCredentialCluster]
 
   requestBindings: [PolicyBinding]

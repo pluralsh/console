@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/samber/lo"
@@ -123,9 +124,29 @@ func (r *TemporaryCredentialReconciler) Reconcile(ctx context.Context, req ctrl.
 	return credential.Spec.Reconciliation.Requeue(), nil
 }
 
-// attributes builds the Console API attributes, resolving cluster references and bindings.
-// It returns a requeue result if any referenced cluster is not ready yet.
+// attributes builds the Console API attributes, resolving the project and cluster references and bindings.
+// It returns a requeue result if the referenced project or any referenced cluster is not ready yet.
 func (r *TemporaryCredentialReconciler) attributes(ctx context.Context, credential *v1alpha1.TemporaryCredential) (*console.TemporaryCredentialAttributes, *ctrl.Result, error) {
+	// nil if spec.projectRef is not set, which clears a previously set project
+	var projectID *string
+	if credential.Spec.ProjectRef != nil {
+		project, res, err := common.Project(ctx, r.Client, r.Scheme, credential)
+		if res != nil || err != nil {
+			return nil, res, err
+		}
+		projectID = project.Status.ID
+	}
+
+	// nil if spec.tags is not set, which the client sends as {} to clear previously set tags
+	var tags *string
+	if len(credential.Spec.Tags) > 0 {
+		encoded, err := json.Marshal(credential.Spec.Tags)
+		if err != nil {
+			return nil, nil, err
+		}
+		tags = lo.ToPtr(string(encoded))
+	}
+
 	clusters, res, err := r.clusterAttributes(ctx, credential)
 	if res != nil || err != nil {
 		return nil, res, err
@@ -150,6 +171,8 @@ func (r *TemporaryCredentialReconciler) attributes(ctx context.Context, credenti
 		// Send the Console defaults explicitly, so that removing a field from the spec resets it.
 		ApprovalsRequired:      lo.ToPtr(lo.FromPtrOr(credential.Spec.ApprovalsRequired, 1)),
 		AllowAdminSelfApproval: lo.ToPtr(lo.FromPtr(credential.Spec.AllowAdminSelfApproval)),
+		ProjectID:              projectID,
+		Tags:                   tags,
 		Clusters:               clusters,
 		RequestBindings:        requestBindings,
 		ApproveBindings:        approveBindings,

@@ -15,6 +15,21 @@ import {
 // a temporary credential's group always carries this prefix, see the TemporaryCredential schema
 export const JIT_GROUP_PREFIX = 'plrl:jit:'
 
+// a credential's cluster tags as sorted name/value pairs
+export function credentialTagEntries(
+  tags: Nullable<Record<string, unknown>>
+): { name: string; value: string }[] {
+  return Object.entries(tags ?? {})
+    .map(([name, value]) => ({ name, value: String(value ?? '') }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export function formatCredentialTags(tags: Nullable<Record<string, unknown>>) {
+  return credentialTagEntries(tags)
+    .map(({ name, value }) => `${name}: ${value}`)
+    .join(', ')
+}
+
 export function useTemporaryClusterCredentials() {
   return useSyncExternalStore(
     subscribeTemporaryClusterCredentials,

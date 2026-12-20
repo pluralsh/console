@@ -117,6 +117,36 @@ defmodule Console.GraphQl.Deployments.TemporaryCredentialMutationsTest do
       assert [%{"node" => %{"id" => id, "canRequest" => true, "canApprove" => false}}] = found["edges"]
       assert id == cred.id
     end
+
+    test "requestable credentials for a cluster match its project and tags, and only if you can read it" do
+      project = insert(:project)
+      user = insert(:user)
+      cluster = insert(:cluster, project: project, read_bindings: [%{user_id: user.id}])
+      insert(:tag, cluster: cluster, name: "tier", value: "prod")
+
+      by_tags = insert(:temporary_credential, tags: %{"tier" => "prod"}, project: project)
+      approve_only = insert(:temporary_credential, project: project)
+      other_tags = insert(:temporary_credential, tags: %{"tier" => "dev"})
+      insert(:policy_binding, policy_id: by_tags.request_policy_id, user: user)
+      insert(:policy_binding, policy_id: approve_only.approve_policy_id, user: user)
+      insert(:policy_binding, policy_id: other_tags.request_policy_id, user: user)
+
+      query = """
+        query Creds($cid: ID) {
+          temporaryCredentials(first: 10, clusterId: $cid, requestable: true) {
+            edges { node { id tags project { id } } }
+          }
+        }
+      """
+      {:ok, %{data: %{"temporaryCredentials" => found}}} = run_query(query, %{"cid" => cluster.id}, %{current_user: user})
+
+      assert [%{"node" => %{"id" => id, "tags" => %{"tier" => "prod"}, "project" => %{"id" => pid}}}] = found["edges"]
+      assert id == by_tags.id
+      assert pid == project.id
+
+      {:ok, %{data: %{"temporaryCredentials" => found}}} = run_query(query, %{"cid" => insert(:cluster, project: project).id}, %{current_user: user})
+      assert found["edges"] == []
+    end
   end
   describe "temporaryCredentialRequests" do
     test "approvers see the requests they can approve, requesters their own" do

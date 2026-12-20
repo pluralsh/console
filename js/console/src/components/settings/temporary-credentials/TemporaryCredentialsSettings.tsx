@@ -14,9 +14,10 @@ import { createColumnHelper } from '@tanstack/react-table'
 import { useLogin } from 'components/contexts'
 import { PageToolbarPortal } from 'components/layout/PageToolbar'
 import {
+  approvalCounts,
+  formatCredentialTags,
   formatDeadline,
   RequestStatusChip,
-  approvalCounts,
 } from 'components/temporary-credentials/temporaryCredentialUtils'
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
@@ -207,6 +208,18 @@ function CredentialsTable({ isAdmin }: { isAdmin: boolean }) {
       columnHelper.accessor((c) => c.approvalsRequired, {
         id: 'approvals',
         header: 'Approvals',
+      }),
+      columnHelper.accessor((c) => c.project?.name ?? '', {
+        id: 'project',
+        header: 'Project',
+        meta: { truncate: true },
+        cell: ({ getValue }) => getValue() || '-',
+      }),
+      columnHelper.accessor((c) => formatCredentialTags(c.tags), {
+        id: 'tags',
+        header: 'Tags',
+        meta: { truncate: true },
+        cell: ({ getValue }) => getValue() || '-',
       }),
       columnHelper.accessor(
         (c) =>

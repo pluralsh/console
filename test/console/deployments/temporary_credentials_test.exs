@@ -157,6 +157,96 @@ defmodule Console.Deployments.TemporaryCredentialsTest do
         cluster_id: cluster.id
       }, sa)
     end
+
+    test "a credential scoped by project and tags can be requested on matching clusters only" do
+      project = insert(:project)
+      requester = insert(:user)
+      cred = insert(:temporary_credential, project: project, tags: %{"tier" => "prod"})
+      insert(:policy_binding, policy_id: cred.request_policy_id, user: requester)
+
+      cluster = fn attrs ->
+        c = insert(:cluster, Keyword.merge([read_bindings: [%{user_id: requester.id}]], Keyword.delete(attrs, :tier)))
+        insert(:tag, cluster: c, name: "tier", value: Keyword.get(attrs, :tier, "prod"))
+        c
+      end
+
+      ok = cluster.(project: project)
+      other_project = cluster.(project: insert(:project))
+      other_tag = cluster.(project: project, tier: "dev")
+
+      {:ok, _} = TemporaryCredentials.create_request(%{credential_id: cred.id, cluster_id: ok.id}, requester)
+      for c <- [other_project, other_tag] do
+        {:error, msg} = TemporaryCredentials.create_request(%{credential_id: cred.id, cluster_id: c.id}, requester)
+        assert msg =~ "can't be used on that cluster"
+      end
+    end
+
+    test "explicit clusters filter down what the project allows" do
+      project = insert(:project)
+      %{cred: cred, cluster: cluster, requester: requester} = credential(project: project)
+      Console.Repo.update!(Ecto.Changeset.change(cluster, project_id: project.id))
+      other = insert(:cluster, project: project, read_bindings: [%{user_id: requester.id}])
+
+      {:ok, _} = TemporaryCredentials.create_request(%{credential_id: cred.id, cluster_id: cluster.id}, requester)
+      {:error, _} = TemporaryCredentials.create_request(%{credential_id: cred.id, cluster_id: other.id}, requester)
+    end
+  end
+
+  describe "scoping" do
+    test "a credential must set a project, tags or clusters" do
+      {:error, %Ecto.Changeset{} = cs} = TemporaryCredentials.upsert_credential(%{
+        name: "prod-admin",
+        group_name: "plrl:jit:prod-admin",
+        duration: "30m"
+      }, admin_user())
+      assert cs.errors[:clusters]
+
+      {:ok, _} = TemporaryCredentials.upsert_credential(%{
+        name: "prod-admin",
+        group_name: "plrl:jit:prod-admin",
+        duration: "30m",
+        tags: %{"tier" => "prod"}
+      }, admin_user())
+    end
+
+    test "a credential without any selector, from before they existed, applies to no cluster" do
+      user = insert(:user)
+      cluster = insert(:cluster, read_bindings: [%{user_id: user.id}]) |> Console.Repo.preload([:tags])
+      cred = insert(:temporary_credential)
+      insert(:policy_binding, policy_id: cred.request_policy_id, user: user)
+
+      assert Console.Schema.TemporaryCredential.for_cluster(cluster) |> Console.Repo.all() == []
+      refute Console.Schema.TemporaryCredential.matches?(Console.Repo.preload(cred, [:clusters]), cluster)
+      {:error, _} = TemporaryCredentials.create_request(%{credential_id: cred.id, cluster_id: cluster.id}, user)
+    end
+
+    test "for_cluster/2 agrees with matches?/2" do
+      project = insert(:project)
+      cluster = insert(:cluster, project: project)
+      insert(:tag, cluster: cluster, name: "tier", value: "prod")
+      insert(:tag, cluster: cluster, name: "region", value: "us")
+      other = insert(:cluster, project: project)
+
+      by_project = insert(:temporary_credential, project: project)
+      by_tags = insert(:temporary_credential, tags: %{"tier" => "prod", "region" => "us"})
+      explicit = insert(:temporary_credential, project: project)
+      insert(:temporary_credential_cluster, credential: explicit, cluster: cluster)
+      wrong_tags = insert(:temporary_credential, tags: %{"tier" => "dev"})
+      wrong_project = insert(:temporary_credential, project: insert(:project))
+      elsewhere = insert(:temporary_credential, project: project)
+      insert(:temporary_credential_cluster, credential: elsewhere, cluster: other)
+
+      cluster = Console.Repo.preload(cluster, [:tags])
+      ids = Console.Schema.TemporaryCredential.for_cluster(cluster)
+            |> Console.Repo.all()
+            |> ids_equal([by_project, by_tags, explicit])
+
+      assert ids
+      for cred <- [by_project, by_tags, explicit, wrong_tags, wrong_project, elsewhere] do
+        cred = Console.Repo.preload(cred, [:clusters])
+        assert Console.Schema.TemporaryCredential.matches?(cred, cluster) == Enum.member?([by_project.id, by_tags.id, explicit.id], cred.id)
+      end
+    end
   end
 
   describe "#approve_request/2" do
@@ -323,6 +413,16 @@ defmodule Console.Deployments.TemporaryCredentialsTest do
       Console.Repo.delete_all(Console.Schema.PolicyBinding.__schema__(:query) |> Ecto.Query.where(policy_id: ^cluster.read_policy_id))
 
       {:error, _} = TemporaryCredentials.fetch_token(req.id, requester)
+    end
+
+    test "a cluster that stopped matching the credential's tags cannot fetch it" do
+      %{request: req, requester: requester, cluster: cluster} = approved_request(tags: %{"tier" => "prod"})
+      tag = insert(:tag, cluster: cluster, name: "tier", value: "prod")
+      # the credential still lists the cluster explicitly, but tags narrow it too
+      Console.Repo.delete!(tag)
+
+      {:error, msg} = TemporaryCredentials.fetch_token(req.id, requester)
+      assert msg =~ "can't be used on that cluster"
     end
 
     test "a requester who lost their binding cannot fetch it" do

@@ -11726,16 +11726,21 @@ type TemplateContextAttributes struct {
 }
 
 type TemporaryCredential struct {
-	ID                     string                        `json:"id"`
-	Name                   string                        `json:"name"`
-	Description            *string                       `json:"description,omitempty"`
-	GroupName              string                        `json:"groupName"`
-	Duration               string                        `json:"duration"`
-	ApprovalsRequired      int64                         `json:"approvalsRequired"`
-	AllowAdminSelfApproval *bool                         `json:"allowAdminSelfApproval,omitempty"`
-	Clusters               []*TemporaryCredentialCluster `json:"clusters,omitempty"`
-	RequestBindings        []*PolicyBinding              `json:"requestBindings,omitempty"`
-	ApproveBindings        []*PolicyBinding              `json:"approveBindings,omitempty"`
+	ID                     string  `json:"id"`
+	Name                   string  `json:"name"`
+	Description            *string `json:"description,omitempty"`
+	GroupName              string  `json:"groupName"`
+	Duration               string  `json:"duration"`
+	ApprovalsRequired      int64   `json:"approvalsRequired"`
+	AllowAdminSelfApproval *bool   `json:"allowAdminSelfApproval,omitempty"`
+	// only clusters with all of these tags can use this credential
+	Tags map[string]any `json:"tags,omitempty"`
+	// only clusters in this project can use this credential
+	Project *Project `json:"project,omitempty"`
+	// only these clusters, within the project and tags if set, can use this credential
+	Clusters        []*TemporaryCredentialCluster `json:"clusters,omitempty"`
+	RequestBindings []*PolicyBinding              `json:"requestBindings,omitempty"`
+	ApproveBindings []*PolicyBinding              `json:"approveBindings,omitempty"`
 	// whether you can request this credential
 	CanRequest *bool `json:"canRequest,omitempty"`
 	// whether you can approve requests of this credential
@@ -11764,7 +11769,11 @@ type TemporaryCredentialAttributes struct {
 	ApprovalsRequired *int64 `json:"approvalsRequired,omitempty"`
 	// whether an admin may approve their own request, false by default
 	AllowAdminSelfApproval *bool `json:"allowAdminSelfApproval,omitempty"`
-	// the clusters this credential can be requested for
+	// only clusters in this project can use this credential
+	ProjectID *string `json:"projectId,omitempty"`
+	// only clusters with all of these tags (a map of name to value) can use this credential
+	Tags *string `json:"tags,omitempty"`
+	// only these clusters, within the project and tags if set, can use this credential.  At least one of project, tags or clusters is required
 	Clusters []*TemporaryCredentialClusterAttributes `json:"clusters,omitempty"`
 	// users and groups who can request this credential
 	RequestBindings []*PolicyBindingAttributes `json:"requestBindings,omitempty"`

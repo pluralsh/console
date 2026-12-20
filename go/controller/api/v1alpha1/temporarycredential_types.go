@@ -84,6 +84,11 @@ func (in *TemporaryCredential) Diff(hasher Hasher) (changed bool, sha string, er
 // TemporaryCredentialSpec defines the desired state of a TemporaryCredential.
 // Note that any change to the credential in the Console API cancels all of its open requests,
 // so approvals always apply to the current definition.
+//
+// The clusters a credential applies to are selected by projectRef, tags and clusterRefs. Each one that
+// is set narrows the selection further, and a cluster must match all of them, e.g. projectRef together
+// with tags selects only the clusters of that project carrying those tags. At least one of them must be set.
+// +kubebuilder:validation:XValidation:rule="has(self.projectRef) || (has(self.tags) && size(self.tags) > 0) || (has(self.clusterRefs) && size(self.clusterRefs) > 0)",message="at least one of projectRef, tags or clusterRefs must be set"
 type TemporaryCredentialSpec struct {
 	// Name of the credential in the Console API. Defaults to metadata.name if not specified.
 	// +kubebuilder:validation:Optional
@@ -117,7 +122,21 @@ type TemporaryCredentialSpec struct {
 	// +kubebuilder:validation:Optional
 	AllowAdminSelfApproval *bool `json:"allowAdminSelfApproval,omitempty"`
 
-	// ClusterRefs references the Cluster resources this credential can be requested for.
+	// ProjectRef references the Project this credential is scoped to. If set, the credential only applies to
+	// clusters in that project, further narrowed by tags and clusterRefs if those are set as well.
+	// The controller waits until the referenced Project has been synchronized with the Console API.
+	// +kubebuilder:validation:Optional
+	ProjectRef *corev1.ObjectReference `json:"projectRef,omitempty"`
+
+	// Tags restrict this credential to clusters that carry all of these tags (a map of tag name to value).
+	// If set, the credential only applies to matching clusters, within projectRef and clusterRefs if those
+	// are set as well.
+	// +kubebuilder:validation:Optional
+	Tags map[string]string `json:"tags,omitempty"`
+
+	// ClusterRefs references the Cluster resources this credential can be requested for. If set, the
+	// credential only applies to these clusters, and only to those of them that also match projectRef
+	// and tags if those are set as well.
 	// If a reference does not specify a namespace, the namespace of this resource is used.
 	// The controller waits until every referenced Cluster has been synchronized with the Console API.
 	// +kubebuilder:validation:Optional

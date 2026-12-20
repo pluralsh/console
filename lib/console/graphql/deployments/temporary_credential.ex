@@ -14,7 +14,9 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
     field :duration,                  non_null(:string), description: "how long a fetched credential lasts, eg 30m, at most the console's CONSOLE_JIT_MAX_DURATION (1h by default)"
     field :approvals_required,        :integer, description: "how many distinct approvers must approve a request, 1 by default"
     field :allow_admin_self_approval, :boolean, description: "whether an admin may approve their own request, false by default"
-    field :clusters,                  list_of(:temporary_credential_cluster_attributes), description: "the clusters this credential can be requested for"
+    field :project_id,                :id, description: "only clusters in this project can use this credential"
+    field :tags,                      :json, description: "only clusters with all of these tags (a map of name to value) can use this credential"
+    field :clusters,                  list_of(:temporary_credential_cluster_attributes), description: "only these clusters, within the project and tags if set, can use this credential.  At least one of project, tags or clusters is required"
     field :request_bindings,          list_of(:policy_binding_attributes), description: "users and groups who can request this credential"
     field :approve_bindings,          list_of(:policy_binding_attributes), description: "users and groups who can approve requests of this credential"
   end
@@ -37,8 +39,12 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
     field :duration,                  non_null(:string)
     field :approvals_required,        non_null(:integer)
     field :allow_admin_self_approval, :boolean
+    field :tags,                      :map, description: "only clusters with all of these tags can use this credential"
 
-    field :clusters,         list_of(:temporary_credential_cluster), resolve: dataloader(Deployments)
+    field :project,          :project, resolve: dataloader(Deployments),
+      description: "only clusters in this project can use this credential"
+    field :clusters,         list_of(:temporary_credential_cluster), resolve: dataloader(Deployments),
+      description: "only these clusters, within the project and tags if set, can use this credential"
     field :request_bindings, list_of(:policy_binding), resolve: dataloader(Deployments)
     field :approve_bindings, list_of(:policy_binding), resolve: dataloader(Deployments)
 
@@ -111,7 +117,8 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
     connection field :temporary_credentials, node_type: :temporary_credential do
       middleware Authenticated
       arg :q,          :string
-      arg :cluster_id, :id, description: "only credentials usable on this cluster"
+      arg :cluster_id,  :id, description: "only credentials usable on this cluster, none if you can't read it"
+      arg :requestable, :boolean, description: "only credentials you can request"
 
       resolve &Deployments.list_temporary_credentials/2
     end

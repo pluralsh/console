@@ -6173,6 +6173,10 @@ TemporaryCredentialSpec defines the desired state of a TemporaryCredential.
 Note that any change to the credential in the Console API cancels all of its open requests,
 so approvals always apply to the current definition.
 
+The clusters a credential applies to are selected by projectRef, tags and clusterRefs. Each one that
+is set narrows the selection further, and a cluster must match all of them, e.g. projectRef together
+with tags selects only the clusters of that project carrying those tags. At least one of them must be set.
+
 
 
 _Appears in:_
@@ -6186,7 +6190,9 @@ _Appears in:_
 | `duration` _string_ | Duration is how long a fetched credential lasts, e.g. 30m.<br />The Console caps it at its configured maximum (1h by default). |  | MinLength: 1 <br />Required: \{\} <br /> |
 | `approvalsRequired` _integer_ | ApprovalsRequired is how many distinct approvers must approve a request. Defaults to 1 in the Console. |  | Maximum: 10 <br />Minimum: 1 <br />Optional: \{\} <br /> |
 | `allowAdminSelfApproval` _boolean_ | AllowAdminSelfApproval controls whether an admin may approve their own request. Defaults to false. |  | Optional: \{\} <br /> |
-| `clusterRefs` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core) array_ | ClusterRefs references the Cluster resources this credential can be requested for.<br />If a reference does not specify a namespace, the namespace of this resource is used.<br />The controller waits until every referenced Cluster has been synchronized with the Console API. |  | Optional: \{\} <br /> |
+| `projectRef` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core)_ | ProjectRef references the Project this credential is scoped to. If set, the credential only applies to<br />clusters in that project, further narrowed by tags and clusterRefs if those are set as well.<br />The controller waits until the referenced Project has been synchronized with the Console API. |  | Optional: \{\} <br /> |
+| `tags` _object (keys:string, values:string)_ | Tags restrict this credential to clusters that carry all of these tags (a map of tag name to value).<br />If set, the credential only applies to matching clusters, within projectRef and clusterRefs if those<br />are set as well. |  | Optional: \{\} <br /> |
+| `clusterRefs` _[ObjectReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#objectreference-v1-core) array_ | ClusterRefs references the Cluster resources this credential can be requested for. If set, the<br />credential only applies to these clusters, and only to those of them that also match projectRef<br />and tags if those are set as well.<br />If a reference does not specify a namespace, the namespace of this resource is used.<br />The controller waits until every referenced Cluster has been synchronized with the Console API. |  | Optional: \{\} <br /> |
 | `requestBindings` _[Binding](#binding) array_ | RequestBindings define the users and groups who can request this credential. |  | Optional: \{\} <br /> |
 | `approveBindings` _[Binding](#binding) array_ | ApproveBindings define the users and groups who can approve requests for this credential. |  | Optional: \{\} <br /> |
 | `reconciliation` _[Reconciliation](#reconciliation)_ | Reconciliation settings for this resource.<br />Controls drift detection and reconciliation intervals. |  | Optional: \{\} <br /> |

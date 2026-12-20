@@ -7,8 +7,12 @@ import {
   Modal,
   Switch,
 } from '@pluralsh/design-system'
+import { TagSelection } from 'components/cd/services/TagSelection'
 import ClusterSelector from 'components/cd/utils/ClusterSelector'
-import { JIT_GROUP_PREFIX } from 'components/temporary-credentials/temporaryCredentialUtils'
+import {
+  credentialTagEntries,
+  JIT_GROUP_PREFIX,
+} from 'components/temporary-credentials/temporaryCredentialUtils'
 import { Actions } from 'components/utils/Actions'
 import { GqlError } from 'components/utils/Alert'
 import {
@@ -17,6 +21,10 @@ import {
 } from 'components/utils/bindings'
 import LoadingIndicator from 'components/utils/LoadingIndicator'
 import { ModalMountTransition } from 'components/utils/ModalMountTransition'
+import {
+  AllProjectsOption,
+  ProjectSelect,
+} from 'components/utils/ProjectSelector'
 import { Body2BoldP, CaptionP } from 'components/utils/typography/Text'
 import {
   PolicyBindingFragment,
@@ -24,6 +32,7 @@ import {
   useTemporaryCredentialQuery,
   useUpsertTemporaryCredentialMutation,
 } from 'generated/graphql'
+import { isEmpty } from 'lodash'
 import { useState } from 'react'
 
 type Props = {
@@ -107,6 +116,15 @@ function TemporaryCredentialForm({
   const [allowAdminSelfApproval, setAllowAdminSelfApproval] = useState(
     !!credential?.allowAdminSelfApproval
   )
+  const [projectId, setProjectId] = useState(credential?.project?.id ?? '')
+  const [tags, setTags] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      credentialTagEntries(credential?.tags).map(({ name, value }) => [
+        name,
+        value,
+      ])
+    )
+  )
   const [clusters, setClusters] = useState<ClusterOption[]>(
     (credential?.clusters ?? []).flatMap((tc) =>
       tc?.cluster ? [{ id: tc.cluster.id, name: tc.cluster.name }] : []
@@ -132,7 +150,10 @@ function TemporaryCredentialForm({
   const durationValid = !!duration && DURATION_RE.test(duration)
   const approvalsValid =
     Number.isInteger(approvals) && approvals >= 1 && approvals <= 10
-  const valid = !!name.trim() && groupValid && durationValid && approvalsValid
+  // a credential must be scoped by at least one of project, tags or clusters
+  const scopeValid = !!projectId || !isEmpty(tags) || !isEmpty(clusters)
+  const valid =
+    !!name.trim() && groupValid && durationValid && approvalsValid && scopeValid
 
   const [mutation, { loading, error }] = useUpsertTemporaryCredentialMutation({
     refetchQueries: ['TemporaryCredentials'],
@@ -150,6 +171,8 @@ function TemporaryCredentialForm({
           duration,
           approvalsRequired: approvals,
           allowAdminSelfApproval,
+          projectId: projectId || null,
+          tags: isEmpty(tags) ? null : tags,
           clusters: clusters.map(({ id }) => ({ clusterId: id })),
           requestBindings: requestBindings.map(bindingToBindingAttributes),
           approveBindings: approveBindings.map(bindingToBindingAttributes),
@@ -291,10 +314,48 @@ function TemporaryCredentialForm({
             </Callout>
           )}
         </Flex>
-        <ClusterField
-          clusters={clusters}
-          setClusters={setClusters}
-        />
+        <Flex
+          direction="column"
+          gap="medium"
+        >
+          <Flex
+            direction="column"
+            gap="xxsmall"
+          >
+            <Body2BoldP>Which clusters it can be requested for</Body2BoldP>
+            <CaptionP $color="text-light">
+              Each selector you set narrows the clusters: a cluster qualifies
+              only if it's in the project, has all of the tags, and is one of
+              the listed clusters. Set at least one of them.
+            </CaptionP>
+          </Flex>
+          <FormField
+            label="Project"
+            hint="Only clusters in this project. Leave on all projects to not filter by project."
+          >
+            <ProjectSelect
+              allowSelectAll
+              titleContent={null}
+              selectedProject={projectId || AllProjectsOption.id}
+              setSelectedProject={(id) =>
+                setProjectId(id === AllProjectsOption.id ? '' : id)
+              }
+            />
+          </FormField>
+          <FormField
+            label="Cluster tags"
+            hint="Only clusters that have all of these tags."
+          >
+            <TagSelection
+              tags={tags}
+              setTags={setTags}
+            />
+          </FormField>
+          <ClusterField
+            clusters={clusters}
+            setClusters={setClusters}
+          />
+        </Flex>
         <Flex
           direction="column"
           gap="small"
@@ -338,7 +399,7 @@ function ClusterField({
   return (
     <FormField
       label="Clusters"
-      hint="The clusters this credential can be requested for"
+      hint="Only these clusters, within the project and tags if set."
     >
       <Flex
         direction="column"

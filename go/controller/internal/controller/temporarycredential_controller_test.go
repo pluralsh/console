@@ -29,9 +29,13 @@ var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 			pendingCredentialName = "temporary-credential-pending"
 			readyClusterName      = "temporary-credential-cluster"
 			pendingClusterName    = "temporary-credential-cluster-pending"
+			readyProjectName      = "temporary-credential-project"
+			pendingProjectName    = "temporary-credential-project-pending"
+			projectCredentialName = "temporary-credential-project-wait"
 			namespace             = "default"
 			id                    = "temporary-credential-123"
 			clusterID             = "temporary-credential-cluster-123"
+			projectID             = "temporary-credential-project-123"
 			groupID               = "group-123"
 			userID                = "user-123"
 		)
@@ -39,6 +43,7 @@ var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 		ctx := context.Background()
 		credentialKey := types.NamespacedName{Name: credentialName, Namespace: namespace}
 		pendingKey := types.NamespacedName{Name: pendingCredentialName, Namespace: namespace}
+		projectPendingKey := types.NamespacedName{Name: projectCredentialName, Namespace: namespace}
 
 		fragment := func(credentialID, name string) *gqlclient.TemporaryCredentialFragment {
 			return &gqlclient.TemporaryCredentialFragment{
@@ -72,6 +77,18 @@ var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 				Spec:       v1alpha1.ClusterSpec{Cloud: "aws"},
 			}, nil)).To(Succeed())
 
+			By("creating a ready and a pending Project")
+			Expect(common.MaybeCreate(k8sClient, &v1alpha1.Project{
+				ObjectMeta: metav1.ObjectMeta{Name: readyProjectName},
+				Spec:       v1alpha1.ProjectSpec{Name: readyProjectName},
+			}, func(p *v1alpha1.Project) {
+				p.Status.ID = lo.ToPtr(projectID)
+			})).To(Succeed())
+			Expect(common.MaybeCreate(k8sClient, &v1alpha1.Project{
+				ObjectMeta: metav1.ObjectMeta{Name: pendingProjectName},
+				Spec:       v1alpha1.ProjectSpec{Name: pendingProjectName},
+			}, nil)).To(Succeed())
+
 			By("creating the TemporaryCredential resources")
 			Expect(common.MaybeCreate(k8sClient, &v1alpha1.TemporaryCredential{
 				ObjectMeta: metav1.ObjectMeta{Name: credentialName, Namespace: namespace},
@@ -93,10 +110,18 @@ var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 					ClusterRefs: []corev1.ObjectReference{{Name: pendingClusterName, Namespace: namespace}},
 				},
 			}, nil)).To(Succeed())
+			Expect(common.MaybeCreate(k8sClient, &v1alpha1.TemporaryCredential{
+				ObjectMeta: metav1.ObjectMeta{Name: projectCredentialName, Namespace: namespace},
+				Spec: v1alpha1.TemporaryCredentialSpec{
+					GroupName:  "plrl:jit:" + projectCredentialName,
+					Duration:   "30m",
+					ProjectRef: &corev1.ObjectReference{Name: pendingProjectName},
+				},
+			}, nil)).To(Succeed())
 		})
 
 		AfterAll(func() {
-			for _, name := range []string{credentialName, pendingCredentialName} {
+			for _, name := range []string{credentialName, pendingCredentialName, projectCredentialName} {
 				credential := &v1alpha1.TemporaryCredential{}
 				if err := k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, credential); err == nil {
 					credential.Finalizers = nil
@@ -108,6 +133,12 @@ var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 				cluster := &v1alpha1.Cluster{}
 				if err := k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, cluster); err == nil {
 					Expect(k8sClient.Delete(ctx, cluster)).To(Succeed())
+				}
+			}
+			for _, name := range []string{readyProjectName, pendingProjectName} {
+				project := &v1alpha1.Project{}
+				if err := k8sClient.Get(ctx, types.NamespacedName{Name: name}, project); err == nil {
+					Expect(k8sClient.Delete(ctx, project)).To(Succeed())
 				}
 			}
 		})
@@ -122,6 +153,41 @@ var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 			})
 			Expect(err).To(HaveOccurred())
 			Expect(errors.IsInvalid(err)).To(BeTrue())
+		})
+
+		It("should reject a credential without a project, tags or clusters", func() {
+			err := k8sClient.Create(ctx, &v1alpha1.TemporaryCredential{
+				ObjectMeta: metav1.ObjectMeta{Name: "temporary-credential-unscoped", Namespace: namespace},
+				Spec: v1alpha1.TemporaryCredentialSpec{
+					GroupName: "plrl:jit:temporary-credential-unscoped",
+					Duration:  "30m",
+					Tags:      map[string]string{},
+				},
+			})
+			Expect(err).To(HaveOccurred())
+			Expect(errors.IsInvalid(err)).To(BeTrue())
+			Expect(err.Error()).To(ContainSubstring("at least one of projectRef, tags or clusterRefs must be set"))
+		})
+
+		It("should wait for the referenced project to be ready", func() {
+			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
+
+			result, err := newReconciler(fakeConsoleClient).Reconcile(ctx, reconcile.Request{NamespacedName: projectPendingKey})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.RequeueAfter).To(BeNumerically(">", 0))
+			fakeConsoleClient.AssertNotCalled(mocks.TestingT, "UpsertTemporaryCredential", mock.Anything, mock.Anything)
+
+			credential := &v1alpha1.TemporaryCredential{}
+			Expect(k8sClient.Get(ctx, projectPendingKey, credential)).To(Succeed())
+			Expect(credential.Status.ID).To(BeNil())
+			Expect(common.SanitizeStatusConditions(credential.Status).Conditions).To(ContainElement(
+				metav1.Condition{
+					Type:    v1alpha1.SynchronizedConditionType.String(),
+					Status:  metav1.ConditionFalse,
+					Reason:  v1alpha1.SynchronizedConditionReasonError.String(),
+					Message: "project is not ready",
+				},
+			))
 		})
 
 		It("should wait for referenced clusters to be ready", func() {
@@ -158,6 +224,7 @@ var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 					attrs.Duration == "30m" &&
 					lo.FromPtr(attrs.Description) == "break glass access" &&
 					lo.FromPtr(attrs.ApprovalsRequired) == 2 &&
+					attrs.ProjectID == nil && attrs.Tags == nil &&
 					attrs.AllowAdminSelfApproval != nil && !*attrs.AllowAdminSelfApproval &&
 					len(attrs.Clusters) == 1 && attrs.Clusters[0].ClusterID == clusterID &&
 					len(attrs.RequestBindings) == 1 && lo.FromPtr(attrs.RequestBindings[0].UserID) == userID &&
@@ -203,6 +270,9 @@ var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 			credential.Spec.ApprovalsRequired = nil
 			credential.Spec.ClusterRefs = nil
 			credential.Spec.RequestBindings = nil
+			// a credential needs a selector, so scope it by project and tags instead of clusters
+			credential.Spec.ProjectRef = &corev1.ObjectReference{Name: readyProjectName}
+			credential.Spec.Tags = map[string]string{"env": "prod"}
 			Expect(k8sClient.Update(ctx, credential)).To(Succeed())
 
 			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
@@ -212,7 +282,60 @@ var _ = Describe("TemporaryCredential Controller", Ordered, func() {
 				return attrs.Duration == "1h" &&
 					lo.FromPtr(attrs.ApprovalsRequired) == 1 &&
 					attrs.Clusters != nil && len(attrs.Clusters) == 0 &&
-					len(attrs.RequestBindings) == 0
+					len(attrs.RequestBindings) == 0 &&
+					lo.FromPtr(attrs.ProjectID) == projectID &&
+					lo.FromPtr(attrs.Tags) == `{"env":"prod"}`
+			})).Return(fragment(id, credentialName), nil)
+
+			_, err := newReconciler(fakeConsoleClient).Reconcile(ctx, reconcile.Request{NamespacedName: credentialKey})
+			Expect(err).NotTo(HaveOccurred())
+			fakeConsoleClient.AssertCalled(mocks.TestingT, "UpsertTemporaryCredential", mock.Anything, mock.Anything)
+		})
+
+		It("should not upsert unchanged project and tags", func() {
+			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
+			fakeConsoleClient.On("GetTemporaryCredential", mock.Anything, lo.ToPtr(id), (*string)(nil)).
+				Return(fragment(id, credentialName), nil)
+
+			_, err := newReconciler(fakeConsoleClient).Reconcile(ctx, reconcile.Request{NamespacedName: credentialKey})
+			Expect(err).NotTo(HaveOccurred())
+			fakeConsoleClient.AssertNotCalled(mocks.TestingT, "UpsertTemporaryCredential", mock.Anything, mock.Anything)
+		})
+
+		It("should upsert when the tags change", func() {
+			credential := &v1alpha1.TemporaryCredential{}
+			Expect(k8sClient.Get(ctx, credentialKey, credential)).To(Succeed())
+			credential.Spec.Tags = map[string]string{"env": "prod", "tier": "critical"}
+			Expect(k8sClient.Update(ctx, credential)).To(Succeed())
+
+			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
+			fakeConsoleClient.On("GetTemporaryCredential", mock.Anything, lo.ToPtr(id), (*string)(nil)).
+				Return(fragment(id, credentialName), nil)
+			fakeConsoleClient.On("UpsertTemporaryCredential", mock.Anything, mock.MatchedBy(func(attrs gqlclient.TemporaryCredentialAttributes) bool {
+				return lo.FromPtr(attrs.ProjectID) == projectID &&
+					lo.FromPtr(attrs.Tags) == `{"env":"prod","tier":"critical"}`
+			})).Return(fragment(id, credentialName), nil)
+
+			_, err := newReconciler(fakeConsoleClient).Reconcile(ctx, reconcile.Request{NamespacedName: credentialKey})
+			Expect(err).NotTo(HaveOccurred())
+			fakeConsoleClient.AssertCalled(mocks.TestingT, "UpsertTemporaryCredential", mock.Anything, mock.Anything)
+		})
+
+		It("should clear the project and tags when they are removed", func() {
+			credential := &v1alpha1.TemporaryCredential{}
+			Expect(k8sClient.Get(ctx, credentialKey, credential)).To(Succeed())
+			credential.Spec.ProjectRef = nil
+			credential.Spec.Tags = nil
+			credential.Spec.ClusterRefs = []corev1.ObjectReference{{Name: readyClusterName}}
+			Expect(k8sClient.Update(ctx, credential)).To(Succeed())
+
+			fakeConsoleClient := mocks.NewConsoleClientMock(mocks.TestingT)
+			fakeConsoleClient.On("GetTemporaryCredential", mock.Anything, lo.ToPtr(id), (*string)(nil)).
+				Return(fragment(id, credentialName), nil)
+			fakeConsoleClient.On("UpsertTemporaryCredential", mock.Anything, mock.MatchedBy(func(attrs gqlclient.TemporaryCredentialAttributes) bool {
+				// the client sends a nil project as null and nil tags as {}, clearing both
+				return attrs.ProjectID == nil && attrs.Tags == nil &&
+					len(attrs.Clusters) == 1 && attrs.Clusters[0].ClusterID == clusterID
 			})).Return(fragment(id, credentialName), nil)
 
 			_, err := newReconciler(fakeConsoleClient).Reconcile(ctx, reconcile.Request{NamespacedName: credentialKey})

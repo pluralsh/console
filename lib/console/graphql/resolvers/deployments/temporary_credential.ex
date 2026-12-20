@@ -1,14 +1,17 @@
 defmodule Console.GraphQl.Resolvers.Deployments.TemporaryCredential do
   use Console.GraphQl.Resolvers.Deployments.Base
   alias Console.Deployments.TemporaryCredentials
-  alias Console.Schema.{TemporaryCredential, TemporaryCredentialRequest}
+  alias Console.Deployments.Clusters
+  alias Console.Schema.{Cluster, TemporaryCredential, TemporaryCredentialRequest}
 
   def list_temporary_credentials(args, %{context: %{current_user: user}}) do
-    TemporaryCredential.for_user(Console.Services.Rbac.preload(user))
-    |> maybe_cluster(args)
-    |> maybe_search(TemporaryCredential, args)
-    |> TemporaryCredential.ordered()
-    |> paginate(args)
+    user = Console.Services.Rbac.preload(user)
+    with {:ok, query} <- visible_credentials(args, user) |> maybe_cluster(args, user) do
+      query
+      |> maybe_search(TemporaryCredential, args)
+      |> TemporaryCredential.ordered()
+      |> paginate(args)
+    end
   end
 
   def resolve_temporary_credential(%{id: id}, %{context: %{current_user: user}}) when is_binary(id) do
@@ -78,8 +81,20 @@ defmodule Console.GraphQl.Resolvers.Deployments.TemporaryCredential do
   def fetch_temporary_credential(%{id: id}, %{context: %{current_user: user}}),
     do: TemporaryCredentials.fetch_token(id, user)
 
-  defp maybe_cluster(query, %{cluster_id: id}) when is_binary(id), do: TemporaryCredential.for_cluster(query, id)
-  defp maybe_cluster(query, _), do: query
+  # what you can request is a subset of what you can see
+  defp visible_credentials(%{requestable: true}, user), do: TemporaryCredential.requestable(user)
+  defp visible_credentials(_, user), do: TemporaryCredential.for_user(user)
+
+  # nothing applies to a cluster you can't read, rather than an error, so the dashboard can just ask
+  defp maybe_cluster(query, %{cluster_id: id}, user) when is_binary(id) do
+    with %Cluster{} = cluster <- Clusters.get_cluster(id),
+         {:ok, cluster} <- allow(cluster, user, :read) do
+      {:ok, TemporaryCredential.for_cluster(query, Console.Repo.preload(cluster, [:tags]))}
+    else
+      _ -> {:ok, TemporaryCredential.none(query)}
+    end
+  end
+  defp maybe_cluster(query, _, _), do: {:ok, query}
 
   defp request_filters(query, args) do
     Enum.reduce(args, query, fn

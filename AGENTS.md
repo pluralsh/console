@@ -46,6 +46,7 @@ Groups named `plrl:jit:*` are bound by operators in kubernetes RBAC on the promi
 
 * Never add a path that puts group names into a jwt or token response without dropping `Console.Schema.Group.jit_name?/1` ones (see `Console.Guardian`, `Console.JWT.Mcp`, KAS's `WithoutJITGroups`).
 * The db refuses members for jit groups (a trigger on `group_members`); don't work around it, and skip them when syncing groups from an identity provider.
+* Which clusters a credential applies to is decided in one place, twice: `TemporaryCredential.matches?/2` (checked at request and again at fetch) and its query form `TemporaryCredential.for_cluster/2`. Every selector a credential sets (project, tags, explicit clusters) narrows the set, and at least one is required, so a credential never silently applies to every cluster. Change both together, and never let a project's deletion leave its credentials unscoped (the fk cascades).
 * `jit` and `sudo` jwts are never console logins (`Console.Guardian.resource_from_claims/1`). New mutations that should need a fresh re-login use the `SudoRequired` middleware (`Console.Sudo`).
 
 ## Pull requests

@@ -24,6 +24,7 @@ import {
 import ClusterSelector from '../cd/utils/ClusterSelector'
 import {
   PageContentSC,
+  PageSidebarFooterSC,
   PageSidebarHeaderSC,
   PageSidebarSC,
   PageWithSidebar,
@@ -34,7 +35,10 @@ import { Directory } from '../layout/SideNavEntries'
 
 import { GqlError } from '../utils/Alert'
 
-import { ClusterTemporaryCredentialsButton } from '../temporary-credentials/ClusterTemporaryCredentials'
+import {
+  ClusterTemporaryCredentialsButton,
+  useHasRequestableTemporaryCredentials,
+} from '../temporary-credentials/ClusterTemporaryCredentials'
 import { useCluster } from './Cluster'
 import { DataSelectInputs } from './common/DataSelect'
 
@@ -49,6 +53,9 @@ export default function Navigation({ error }: { error?: ApolloError }) {
   const metricsEnabled = useMetricsEnabled()
   const logsEnabled = useLogsEnabled()
   const cluster = useCluster()
+  const canRequestTemporaryCredentials = useHasRequestableTemporaryCredentials(
+    cluster?.id
+  )
   const [headerContent, setHeaderContent] = useState<ReactNode>()
   const [headerAction, setHeaderAction] = useState<ReactNode>()
   const pathPrefix = getKubernetesAbsPath(clusterId)
@@ -102,13 +109,17 @@ export default function Navigation({ error }: { error?: ApolloError }) {
             directory={directory}
             pathPrefix={pathPrefix}
           />
+          {cluster && canRequestTemporaryCredentials && (
+            <PageSidebarFooterSC>
+              <ClusterTemporaryCredentialsButton cluster={cluster} />
+            </PageSidebarFooterSC>
+          )}
         </PageSidebarSC>
       }
       toolbar={
         <PageToolbar start={headerContent}>
           {showDataSelect && <DataSelectInputs />}
           {headerAction}
-          <ClusterTemporaryCredentialsButton cluster={cluster} />
         </PageToolbar>
       }
     >

@@ -111,6 +111,17 @@ export const PageSidebarBodySC = styled.div(({ theme }) => ({
   padding: theme.spacing.medium,
 }))
 
+// the sidebar's bottom row, pinned below a scrolling nav or body (which take
+// the remaining height)
+export const PageSidebarFooterSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: theme.spacing.small,
+  flexShrink: 0,
+  padding: theme.spacing.medium,
+  borderTop: theme.borders.default,
+}))
+
 export const PageSidecarSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
