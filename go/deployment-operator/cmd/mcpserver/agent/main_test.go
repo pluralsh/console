@@ -80,3 +80,11 @@ func TestDevboxSidecarUsesOnlyBabysitterCredentials(t *testing.T) {
 		require.Empty(t, os.Getenv(environment.EnvGitAccessToken))
 	}
 }
+
+func TestMgmtAPIURL(t *testing.T) {
+	mgmt := "https://mgmt.example.com/gql"
+
+	if got := mgmtAPIURL(&consoleclient.PluralCredsFragment{URL: &mgmt}); got != mgmt {
+		t.Fatalf("expected console provided url %q, got %q", mgmt, got)
+	}
+}
