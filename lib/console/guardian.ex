@@ -72,6 +72,19 @@ defmodule Console.Guardian do
   @spec jit_claims() :: {binary, binary}
   def jit_claims(), do: {@jit_cluster, @jit_request}
 
+  @doc """
+  The cluster a valid temporary credential jwt is for.  It's still never a login, this only lets services that key
+  their state by cluster (like the dashboard api's cache) recognize one.
+  """
+  @spec jit_cluster(binary) :: {:ok, binary} | :error
+  def jit_cluster(token) when is_binary(token) do
+    case decode_and_verify(token, %{"typ" => @jit_typ}) do
+      {:ok, %{"typ" => @jit_typ, @jit_cluster => cluster}} when is_binary(cluster) -> {:ok, cluster}
+      _ -> :error
+    end
+  end
+  def jit_cluster(_), do: :error
+
   # A temporary credential's jwt is the only one carrying a `plrl:jit:*` group, its cluster and its request, and only
   # `Console.Deployments.TemporaryCredentials` mints it, with the `jit:` option.  Every other jwt has them stripped,
   # whatever the claims it was given ask for, so no other caller can set them, now or later.

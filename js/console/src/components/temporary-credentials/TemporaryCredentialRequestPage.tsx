@@ -1,9 +1,9 @@
 import {
   Button,
-  Callout,
   Card,
   EmptyState,
   Flex,
+  Tooltip,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
 import { useLogin } from 'components/contexts'
@@ -11,7 +11,12 @@ import { useSudoMutation } from 'components/sudo/useSudoMutation'
 import { GqlError } from 'components/utils/Alert'
 import { ScrollablePage } from 'components/utils/layout/ScrollablePage'
 import LoadingIndicator from 'components/utils/LoadingIndicator'
-import { Body2BoldP, Body2P, CaptionP } from 'components/utils/typography/Text'
+import {
+  Body2BoldP,
+  Body2P,
+  CaptionP,
+  Title1H1,
+} from 'components/utils/typography/Text'
 import {
   TemporaryCredentialDecision,
   TemporaryCredentialRequestFragment,
@@ -40,6 +45,7 @@ const BREADCRUMBS = [{ label: 'temporary credential request' }]
 
 export function TemporaryCredentialRequestPage() {
   const externalId = useParams()[TEMPORARY_CREDENTIAL_REQUEST_PARAM_ID]
+  const theme = useTheme()
   useSetBreadcrumbs(BREADCRUMBS)
 
   const { data, loading, error, refetch } = useTemporaryCredentialRequestQuery({
@@ -75,8 +81,21 @@ export function TemporaryCredentialRequestPage() {
     )
 
   return (
-    <ScrollablePage heading="Temporary credential request">
-      <div css={{ maxWidth: 800 }}>{content}</div>
+    <ScrollablePage>
+      <div
+        css={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: theme.spacing.large,
+          width: '100%',
+          maxWidth: 720,
+          margin: '0 auto',
+          padding: `${theme.spacing.xlarge}px 0`,
+        }}
+      >
+        <Title1H1>Temporary credential request</Title1H1>
+        {content}
+      </div>
     </ScrollablePage>
   )
 }
@@ -96,113 +115,101 @@ function RequestDetails({
   const { me } = useLogin()
   const { approved, denied } = approvalCounts(request)
   const deadline = requestDeadline(request)
-  const isOwn = !!me?.id && request.user?.id === me.id
+  const disabledReason = request.canRespond
+    ? null
+    : cannotRespondReason(
+        request,
+        !!me?.id && request.user?.id === me.id,
+        me?.id
+      )
 
   return (
-    <Flex
-      direction="column"
-      gap="large"
-    >
-      <Card css={{ padding: theme.spacing.large }}>
+    <Card css={{ padding: theme.spacing.large }}>
+      <Flex
+        direction="column"
+        gap="large"
+      >
         <Flex
-          direction="column"
-          gap="large"
+          justify="space-between"
+          align="center"
         >
-          <Flex
-            justify="space-between"
-            align="center"
-          >
-            <Body2BoldP>
-              {request.credential?.name ?? request.groupName}
-            </Body2BoldP>
-            <RequestStatusChip request={request} />
-          </Flex>
-          {request.credential?.description && (
-            <Body2P $color="text-light">
-              {request.credential.description}
-            </Body2P>
-          )}
-          <DetailGrid>
-            <Detail label="Requested by">
-              {request.user?.name ?? 'Unknown user'}
-              {request.user?.email && (
-                <CaptionP $color="text-light">{request.user.email}</CaptionP>
-              )}
-            </Detail>
-            <Detail label="Cluster">
-              {request.cluster?.name ?? '-'}
-              {request.cluster?.handle && (
-                <CaptionP $color="text-light">
-                  @{request.cluster.handle}
-                </CaptionP>
-              )}
-            </Detail>
-            {request.credential?.project && (
-              <Detail label="Credential project">
-                {request.credential.project.name}
-              </Detail>
-            )}
-            {!isEmpty(request.credential?.tags) && (
-              <Detail label="Credential cluster tags">
-                {formatCredentialTags(request.credential?.tags)}
-              </Detail>
-            )}
-            <Detail label="Group granted">{request.groupName}</Detail>
-            <Detail label="Duration">{request.duration}</Detail>
-            <Detail label="Approvals">
-              {approved} of {request.approvalsRequired} required
-              {denied > 0 && ` · ${denied} denied`}
-            </Detail>
-            {deadline && (
-              <Detail label={deadline.label}>
-                {formatDeadline(deadline.at)}
-                {request.expired && ' (lapsed)'}
-              </Detail>
-            )}
-          </DetailGrid>
-          <Detail label="Reason">
-            {request.reason || (
-              <CaptionP $color="text-xlight">No reason given</CaptionP>
+          <Body2BoldP>
+            {request.credential?.name ?? request.groupName}
+          </Body2BoldP>
+          <RequestStatusChip request={request} />
+        </Flex>
+        {request.credential?.description && (
+          <Body2P $color="text-light">{request.credential.description}</Body2P>
+        )}
+        <DetailGrid>
+          <Detail label="Requested by">
+            {request.user?.name ?? 'Unknown user'}
+            {request.user?.email && (
+              <CaptionP $color="text-light">{request.user.email}</CaptionP>
             )}
           </Detail>
-          {(request.approvals?.length ?? 0) > 0 && (
-            <Detail label="Responses">
-              <Flex
-                direction="column"
-                gap="xxsmall"
-              >
-                {request.approvals?.map(
-                  (approval) =>
-                    approval && (
-                      <Body2P key={approval.id}>
-                        {approval.decision ===
-                        TemporaryCredentialDecision.Approve
-                          ? 'Approved'
-                          : 'Denied'}{' '}
-                        by {approval.user?.name ?? 'unknown user'}
-                        {approval.user?.email && ` (${approval.user.email})`}
-                      </Body2P>
-                    )
-                )}
-              </Flex>
+          <Detail label="Cluster">
+            {request.cluster?.name ?? '-'}
+            {request.cluster?.handle && (
+              <CaptionP $color="text-light">@{request.cluster.handle}</CaptionP>
+            )}
+          </Detail>
+          {request.credential?.project && (
+            <Detail label="Credential project">
+              {request.credential.project.name}
             </Detail>
           )}
-        </Flex>
-      </Card>
-      {request.canRespond ? (
+          {!isEmpty(request.credential?.tags) && (
+            <Detail label="Credential cluster tags">
+              {formatCredentialTags(request.credential?.tags)}
+            </Detail>
+          )}
+          <Detail label="Group granted">{request.groupName}</Detail>
+          <Detail label="Duration">{request.duration}</Detail>
+          <Detail label="Approvals">
+            {approved} of {request.approvalsRequired} required
+            {denied > 0 && ` · ${denied} denied`}
+          </Detail>
+          {deadline && (
+            <Detail label={deadline.label}>
+              {formatDeadline(deadline.at)}
+              {request.expired && ' (lapsed)'}
+            </Detail>
+          )}
+        </DetailGrid>
+        <Detail label="Reason">
+          {request.reason || (
+            <CaptionP $color="text-xlight">No reason given</CaptionP>
+          )}
+        </Detail>
+        {(request.approvals?.length ?? 0) > 0 && (
+          <Detail label="Responses">
+            <Flex
+              direction="column"
+              gap="xxsmall"
+            >
+              {request.approvals?.map(
+                (approval) =>
+                  approval && (
+                    <Body2P key={approval.id}>
+                      {approval.decision === TemporaryCredentialDecision.Approve
+                        ? 'Approved'
+                        : 'Denied'}{' '}
+                      by {approval.user?.name ?? 'unknown user'}
+                      {approval.user?.email && ` (${approval.user.email})`}
+                    </Body2P>
+                  )
+              )}
+            </Flex>
+          </Detail>
+        )}
         <RespondActions
           request={request}
           refetch={refetch}
+          disabledReason={disabledReason}
         />
-      ) : (
-        <Callout
-          severity="info"
-          title="You can't respond to this request"
-        >
-          {cannotRespondReason(request, isOwn, me?.id)}
-        </Callout>
-      )}
-    </Flex>
+      </Flex>
+    </Card>
   )
 }
 
@@ -212,23 +219,23 @@ function cannotRespondReason(
   myId: Nullable<string>
 ) {
   if (request.status !== TemporaryCredentialRequestStatus.Pending)
-    return `It's no longer waiting for approval, it was ${request.status.toLowerCase()}.`
-  if (request.expired)
-    return 'It lapsed before it got enough approvals, the requester needs to make a new one.'
-  if (isOwn)
-    return "It's your own request. Share this page's link with an approver instead."
+    return `This request was already ${request.status.toLowerCase()}`
+  if (request.expired) return 'This request has lapsed'
   if (request.approvals?.some((a) => !!myId && a?.user?.id === myId))
-    return "You've already responded to it."
+    return "You've already responded to this request"
+  if (isOwn) return "You can't approve your own request"
 
-  return "You aren't one of this credential's approvers, or you've already responded."
+  return "You aren't an approver of this credential"
 }
 
 function RespondActions({
   request,
   refetch,
+  disabledReason,
 }: {
   request: TemporaryCredentialRequestFragment
   refetch: () => unknown
+  disabledReason: Nullable<string>
 }) {
   const [approve, { loading: approving, error: approveError }] =
     useSudoMutation(ApproveTemporaryCredentialRequestDocument, {
@@ -252,30 +259,51 @@ function RespondActions({
           error={error}
         />
       )}
-      <Body2P $color="text-light">
-        Approving lets {request.user?.name ?? 'the requester'} act as{' '}
-        <b>{request.groupName}</b> on {request.cluster?.name ?? 'the cluster'}{' '}
-        for {request.duration}. You'll be asked to log in again to confirm it's
-        you.
-      </Body2P>
-      <Flex gap="medium">
-        <Button
-          loading={approving}
-          disabled={denying}
-          onClick={() => approve()}
-        >
-          Approve
-        </Button>
-        <Button
-          destructive
-          loading={denying}
-          disabled={approving}
-          onClick={() => deny()}
-        >
-          Deny
-        </Button>
+      <Flex
+        gap="medium"
+        justify="flex-end"
+      >
+        <WithReason reason={disabledReason}>
+          <Button
+            destructive
+            loading={denying}
+            disabled={!!disabledReason || approving}
+            onClick={() => deny()}
+          >
+            Deny
+          </Button>
+        </WithReason>
+        <WithReason reason={disabledReason}>
+          <Button
+            loading={approving}
+            disabled={!!disabledReason || denying}
+            onClick={() => approve()}
+          >
+            Approve
+          </Button>
+        </WithReason>
       </Flex>
     </Flex>
+  )
+}
+
+// disabled buttons don't fire pointer events, so the tooltip hangs off a wrapper
+function WithReason({
+  reason,
+  children,
+}: {
+  reason: Nullable<string>
+  children: ReactNode
+}) {
+  if (!reason) return children
+
+  return (
+    <Tooltip
+      placement="top"
+      label={reason}
+    >
+      <span>{children}</span>
+    </Tooltip>
   )
 }
 
