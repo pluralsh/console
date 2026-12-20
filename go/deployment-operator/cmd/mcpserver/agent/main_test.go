@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/samber/lo"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -82,9 +83,25 @@ func TestDevboxSidecarUsesOnlyBabysitterCredentials(t *testing.T) {
 }
 
 func TestMgmtAPIURL(t *testing.T) {
-	mgmt := "https://mgmt.example.com/gql"
+	old, err := pflag.CommandLine.GetString("console-url")
+	require.NoError(t, err)
+	require.NoError(t, pflag.Set("console-url", "https://agents.example.com/ext/gql"))
+	t.Cleanup(func() { _ = pflag.Set("console-url", old) })
 
-	if got := mgmtAPIURL(&consoleclient.PluralCredsFragment{URL: &mgmt}); got != mgmt {
-		t.Fatalf("expected console provided url %q, got %q", mgmt, got)
+	derived := "https://agents.example.com/gql"
+	for name, tc := range map[string]struct {
+		creds *consoleclient.PluralCredsFragment
+		want  string
+	}{
+		"console provided url":   {creds: &consoleclient.PluralCredsFragment{URL: lo.ToPtr("https://mgmt.example.com/gql")}, want: "https://mgmt.example.com/gql"},
+		"trims console provided": {creds: &consoleclient.PluralCredsFragment{URL: lo.ToPtr(" https://mgmt.example.com/gql\n")}, want: "https://mgmt.example.com/gql"},
+		"nil url falls back":     {creds: &consoleclient.PluralCredsFragment{}, want: derived},
+		"empty url falls back":   {creds: &consoleclient.PluralCredsFragment{URL: lo.ToPtr("")}, want: derived},
+		"blank url falls back":   {creds: &consoleclient.PluralCredsFragment{URL: lo.ToPtr("  ")}, want: derived},
+		"nil creds falls back":   {creds: nil, want: derived},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tc.want, mgmtAPIURL(tc.creds))
+		})
 	}
 }
