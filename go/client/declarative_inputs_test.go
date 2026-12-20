@@ -233,7 +233,6 @@ func TestTemporaryCredentialAttributesSendAllLists(t *testing.T) {
 		"groupName":       "plrl:jit:jit",
 		"duration":        "30m",
 		"projectId":       nil,
-		"clusterLimited":  false,
 		"tags":            "{}",
 		"clusters":        []any{},
 		"requestBindings": []any{map[string]any{"groupId": "group-id"}},
@@ -258,16 +257,6 @@ func TestTemporaryCredentialAttributesSendSelectors(t *testing.T) {
 	expectField(t, got, "projectId", "project-id")
 	expectField(t, got, "tags", `{"env":"prod"}`)
 	expectField(t, got, "clusters", []any{})
-	expectField(t, got, "clusterLimited", false)
-
-	clusterID := "cluster-id"
-	got = encodeVariables(t, TemporaryCredentialAttributes{
-		Name:      "jit",
-		GroupName: "plrl:jit:jit",
-		Duration:  "30m",
-		Clusters:  []*TemporaryCredentialClusterAttributes{{ClusterID: clusterID}},
-	})
-	expectField(t, got, "clusterLimited", true)
 }
 
 func TestWorkbenchSkillsAttributesSendEmptyFiles(t *testing.T) {

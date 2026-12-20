@@ -17,7 +17,6 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
     field :project_id,                :id, description: "only clusters in this project can use this credential"
     field :tags,                      :json, description: "only clusters with all of these tags (a map of name to value) can use this credential"
     field :clusters,                  list_of(:temporary_credential_cluster_attributes), description: "only these clusters, within the project and tags if set, can use this credential.  At least one of project, tags or clusters is required"
-    field :cluster_limited,           :boolean, description: "whether clusters limit this credential.  Implied by a nonempty clusters list, set false with an empty one to lift a limit whose clusters were all deleted"
     field :request_bindings,          list_of(:policy_binding_attributes), description: "users and groups who can request this credential"
     field :approve_bindings,          list_of(:policy_binding_attributes), description: "users and groups who can approve requests of this credential"
   end
@@ -43,7 +42,6 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
     field :tags,                      :map, description: "only clusters with all of these tags can use this credential"
 
     field :project_id,       :id, description: "only clusters in this project can use this credential"
-    field :cluster_limited,  :boolean, description: "whether only the listed clusters can use this credential"
     field :project,          :project, resolve: dataloader(Deployments, args: %{readable: true}),
       description: "only clusters in this project can use this credential, shown if you can read the project"
     field :clusters,         list_of(:temporary_credential_cluster), resolve: dataloader(Deployments),

@@ -2395,9 +2395,6 @@ input TemporaryCredentialAttributes {
   "only these clusters, within the project and tags if set, can use this credential.  At least one of project, tags or clusters is required"
   clusters: [TemporaryCredentialClusterAttributes]
 
-  "whether clusters limit this credential.  Implied by a nonempty clusters list, set false with an empty one to lift a limit whose clusters were all deleted"
-  clusterLimited: Boolean
-
   "users and groups who can request this credential"
   requestBindings: [PolicyBindingAttributes]
 
@@ -2438,9 +2435,6 @@ type TemporaryCredential {
 
   "only clusters in this project can use this credential"
   projectId: ID
-
-  "whether only the listed clusters can use this credential"
-  clusterLimited: Boolean
 
   "only clusters in this project can use this credential, shown if you can read the project"
   project: Project

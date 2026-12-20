@@ -11737,8 +11737,6 @@ type TemporaryCredential struct {
 	Tags map[string]any `json:"tags,omitempty"`
 	// only clusters in this project can use this credential
 	ProjectID *string `json:"projectId,omitempty"`
-	// whether only the listed clusters can use this credential
-	ClusterLimited *bool `json:"clusterLimited,omitempty"`
 	// only clusters in this project can use this credential, shown if you can read the project
 	Project *Project `json:"project,omitempty"`
 	// only these clusters, within the project and tags if set, can use this credential
@@ -11779,8 +11777,6 @@ type TemporaryCredentialAttributes struct {
 	Tags *string `json:"tags,omitempty"`
 	// only these clusters, within the project and tags if set, can use this credential.  At least one of project, tags or clusters is required
 	Clusters []*TemporaryCredentialClusterAttributes `json:"clusters,omitempty"`
-	// whether clusters limit this credential.  Implied by a nonempty clusters list, set false with an empty one to lift a limit whose clusters were all deleted
-	ClusterLimited *bool `json:"clusterLimited,omitempty"`
 	// users and groups who can request this credential
 	RequestBindings []*PolicyBindingAttributes `json:"requestBindings,omitempty"`
 	// users and groups who can approve requests of this credential

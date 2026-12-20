@@ -5,7 +5,7 @@ defmodule Console.GraphQl.Deployments.TemporaryCredentialMutationsTest do
     requester = insert(:user)
     cluster = insert(:cluster, read_bindings: [%{user_id: requester.id}])
     approver = insert(:user)
-    cred = insert(:temporary_credential, cluster_limited: true)
+    cred = insert(:temporary_credential)
     insert(:temporary_credential_cluster, credential: cred, cluster: cluster)
     insert(:policy_binding, policy_id: cred.request_policy_id, user: requester)
     insert(:policy_binding, policy_id: cred.approve_policy_id, user: approver)
@@ -45,7 +45,7 @@ defmodule Console.GraphQl.Deployments.TemporaryCredentialMutationsTest do
     test "tags are sent json encoded, as the console and go clients do" do
       {:ok, %{data: %{"upsertTemporaryCredential" => cred}}} = run_query("""
         mutation Upsert($attrs: TemporaryCredentialAttributes!) {
-          upsertTemporaryCredential(attributes: $attrs) { id tags clusterLimited }
+          upsertTemporaryCredential(attributes: $attrs) { id tags }
         }
       """, %{"attrs" => %{
         "name" => "prod",
@@ -55,7 +55,6 @@ defmodule Console.GraphQl.Deployments.TemporaryCredentialMutationsTest do
       }}, %{current_user: admin_user()})
 
       assert cred["tags"] == %{"tier" => "prod"}
-      refute cred["clusterLimited"]
     end
 
     test "non admins cannot" do

@@ -130,13 +130,6 @@ function TemporaryCredentialForm({
       tc?.cluster ? [{ id: tc.cluster.id, name: tc.cluster.name }] : []
     )
   )
-  // every cluster this credential was limited to has been deleted: it applies
-  // to none until an admin lists clusters again or lifts the limit on purpose
-  const orphanedLimit =
-    !!credential?.clusterLimited &&
-    isEmpty(credential.clusters?.filter(Boolean)) &&
-    isEmpty(clusters)
-  const [liftLimit, setLiftLimit] = useState(false)
   const [requestBindings, setRequestBindings] = useState<
     PolicyBindingFragment[]
   >(
@@ -158,11 +151,7 @@ function TemporaryCredentialForm({
   const approvalsValid =
     Number.isInteger(approvals) && approvals >= 1 && approvals <= 10
   // a credential must be scoped by at least one of project, tags or clusters
-  const scopeValid =
-    !!projectId ||
-    !isEmpty(tags) ||
-    !isEmpty(clusters) ||
-    (orphanedLimit && !liftLimit)
+  const scopeValid = !!projectId || !isEmpty(tags) || !isEmpty(clusters)
   const valid =
     !!name.trim() && groupValid && durationValid && approvalsValid && scopeValid
 
@@ -185,8 +174,6 @@ function TemporaryCredentialForm({
           projectId: projectId || null,
           tags: isEmpty(tags) ? null : JSON.stringify(tags),
           clusters: clusters.map(({ id }) => ({ clusterId: id })),
-          // an empty list alone keeps a limit whose clusters were deleted
-          ...(orphanedLimit && liftLimit ? { clusterLimited: false } : {}),
           requestBindings: requestBindings.map(bindingToBindingAttributes),
           approveBindings: approveBindings.map(bindingToBindingAttributes),
         },
@@ -368,29 +355,6 @@ function TemporaryCredentialForm({
             clusters={clusters}
             setClusters={setClusters}
           />
-          {orphanedLimit && (
-            <Callout
-              severity="warning"
-              title="All of this credential's clusters were deleted"
-            >
-              <Flex
-                direction="column"
-                gap="small"
-              >
-                <span>
-                  It can't be requested on any cluster until you add clusters
-                  again, or remove the cluster limit so the project and tags
-                  alone decide.
-                </span>
-                <Switch
-                  checked={liftLimit}
-                  onChange={setLiftLimit}
-                >
-                  Remove the cluster limit
-                </Switch>
-              </Flex>
-            </Callout>
-          )}
         </Flex>
         <Flex
           direction="column"

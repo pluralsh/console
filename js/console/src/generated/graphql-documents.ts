@@ -6161,7 +6161,6 @@ export const TemporaryCredentialFragmentDoc = /*#__PURE__*/ gql`
   canRequest
   canApprove
   projectId
-  clusterLimited
   project {
     id
     name

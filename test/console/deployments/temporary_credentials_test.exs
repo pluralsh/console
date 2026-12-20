@@ -8,7 +8,7 @@ defmodule Console.Deployments.TemporaryCredentialsTest do
     requester = insert(:user)
     cluster = insert(:cluster, read_bindings: [%{user_id: requester.id}])
     approver = insert(:user)
-    cred = insert(:temporary_credential, Keyword.put_new(attrs, :cluster_limited, true))
+    cred = insert(:temporary_credential, attrs)
     insert(:temporary_credential_cluster, credential: cred, cluster: cluster)
     insert(:policy_binding, policy_id: cred.request_policy_id, user: requester)
     insert(:policy_binding, policy_id: cred.approve_policy_id, user: approver)
@@ -220,55 +220,6 @@ defmodule Console.Deployments.TemporaryCredentialsTest do
       {:error, _} = TemporaryCredentials.create_request(%{credential_id: cred.id, cluster_id: cluster.id}, user)
     end
 
-    test "deleting a credential's last explicit cluster leaves it applying to none, not its whole project" do
-      project = insert(:project)
-      admin = admin_user()
-      listed = insert(:cluster, project: project)
-      other = insert(:cluster, project: project) |> Console.Repo.preload([:tags])
-
-      {:ok, cred} = TemporaryCredentials.upsert_credential(%{
-        name: "prod-admin",
-        group_name: "plrl:jit:prod-admin",
-        duration: "30m",
-        project_id: project.id,
-        clusters: [%{cluster_id: listed.id}]
-      }, admin)
-      assert cred.cluster_limited
-
-      Console.Repo.delete!(listed)
-      cred = Console.Repo.preload(refetch(cred), [:clusters])
-      refute Console.Schema.TemporaryCredential.matches?(cred, other)
-      assert Console.Schema.TemporaryCredential.for_cluster(other) |> Console.Repo.all() == []
-
-      attrs = %{
-        name: "prod-admin",
-        group_name: "plrl:jit:prod-admin",
-        duration: "30m",
-        project_id: project.id,
-        clusters: []
-      }
-
-      # an editor resubmitting what it loaded, here no clusters, keeps the limit
-      {:ok, cred} = TemporaryCredentials.upsert_credential(Map.put(attrs, :description, "edited"), admin)
-      assert cred.cluster_limited
-      refute Console.Schema.TemporaryCredential.matches?(cred, other)
-
-      # lifting it has to be asked for
-      {:ok, cred} = TemporaryCredentials.upsert_credential(Map.put(attrs, :cluster_limited, false), admin)
-      refute cred.cluster_limited
-      assert Console.Schema.TemporaryCredential.matches?(cred, other)
-    end
-
-    test "removing a credential's listed clusters on purpose lifts the limit" do
-      project = insert(:project)
-      admin = admin_user()
-      listed = insert(:cluster, project: project)
-      attrs = %{name: "prod-admin", group_name: "plrl:jit:prod-admin", duration: "30m", project_id: project.id}
-
-      {:ok, %{cluster_limited: true}} = TemporaryCredentials.upsert_credential(Map.put(attrs, :clusters, [%{cluster_id: listed.id}]), admin)
-      {:ok, %{cluster_limited: false}} = TemporaryCredentials.upsert_credential(Map.put(attrs, :clusters, []), admin)
-    end
-
     test "for_cluster/2 agrees with matches?/2" do
       project = insert(:project)
       cluster = insert(:cluster, project: project)
@@ -278,11 +229,11 @@ defmodule Console.Deployments.TemporaryCredentialsTest do
 
       by_project = insert(:temporary_credential, project: project)
       by_tags = insert(:temporary_credential, tags: %{"tier" => "prod", "region" => "us"})
-      explicit = insert(:temporary_credential, project: project, cluster_limited: true)
+      explicit = insert(:temporary_credential, project: project)
       insert(:temporary_credential_cluster, credential: explicit, cluster: cluster)
       wrong_tags = insert(:temporary_credential, tags: %{"tier" => "dev"})
       wrong_project = insert(:temporary_credential, project: insert(:project))
-      elsewhere = insert(:temporary_credential, project: project, cluster_limited: true)
+      elsewhere = insert(:temporary_credential, project: project)
       insert(:temporary_credential_cluster, credential: elsewhere, cluster: other)
 
       cluster = Console.Repo.preload(cluster, [:tags])
