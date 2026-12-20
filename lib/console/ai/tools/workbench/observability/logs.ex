@@ -1,6 +1,6 @@
 defmodule Console.AI.Tools.Workbench.Observability.Logs do
   use Console.AI.Tools.Workbench.Base
-  alias Console.AI.Tools.Workbench.Observability.{TimeRange, Metrics}
+  alias Console.AI.Tools.Workbench.Observability.{TimeRange, Metrics, LogOutput}
   alias CloudQuery.Client
   alias Toolquery.ToolQuery.{Stub}
   alias Toolquery.{
@@ -74,8 +74,9 @@ defmodule Console.AI.Tools.Workbench.Observability.Logs do
     with {:ok, conn} <- Client.connect(),
          {:ok, input} <- input(TimeRange.ensure(tool)),
          {:ok, %LogsQueryOutput{} = output} <- Stub.logs(conn, input, Client.logs_rpc_opts()),
-         {:ok, content} <- Protobuf.JSON.encode(output) do
-      {:ok, %{content: Output.truncate(content), logs: Enum.map(Enum.take(output.logs, @log_limit), &to_log/1)}}
+         logs = Enum.map(output.logs, &to_log/1),
+         {:ok, content} <- Output.json(LogOutput.model_output(logs)) do
+      {:ok, %{content: content, logs: Enum.take(logs, @log_limit)}}
     end
   end
 
