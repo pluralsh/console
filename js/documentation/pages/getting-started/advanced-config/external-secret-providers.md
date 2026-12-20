@@ -76,7 +76,7 @@ secretStore:
   remoteShell: true # set false to disable remote shells into the node, see below
 ```
 
-With the store enabled, the chart writes the placeholder `__PLRL_SECRET_STORE_PLACEHOLDER__` into the Kubernetes secret for `JWT_SECRET`, `ERLANG_COOKIE`, `AES_KEY` and `ADMIN_PASSWORD` whenever the matching `secrets.*` value is unset. The Console treats the placeholder as unset. This keeps the secret's keys present on existing (legacy) installs, so nothing that mounts or references them breaks, without the real values ever passing through Helm.
+With `secretStore.consolidate: true` (in addition to `secretStore.enabled`), the chart writes the placeholder `__PLRL_SECRET_STORE_PLACEHOLDER__` into the Kubernetes secret for `JWT_SECRET`, `ERLANG_COOKIE`, `AES_KEY` and `ADMIN_PASSWORD` whenever the matching `secrets.*` value is unset. The Console treats the placeholder as unset. This keeps the secret's keys present on existing (legacy) installs, so nothing that mounts or references them breaks, without the real values ever passing through Helm. Without `consolidate` (the default), the Kubernetes secret is unchanged and keeps whatever `secrets.*` values are set, for backwards compatibility.
 
 ## Provider setup
 

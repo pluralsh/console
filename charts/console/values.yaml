@@ -288,10 +288,15 @@ secrets:
 # kubernetes secret; the console crashes at boot if the secret cannot be fetched.
 # Authentication is federated only (IRSA/pod identity, GKE workload identity or external_account federation, AKS
 # workload identity, vault kubernetes auth) so annotate the service account accordingly.
-# When enabled, secrets unset in `secrets.*` are backfilled with placeholders in the kubernetes secret, which the
-# console treats as unset.  When disabled (default) the chart and the kubernetes-first loading are unchanged.
+# When enabled, secrets in `secrets.*` still ship in the kubernetes secret for backwards compatibility.  Also set
+# `secretStore.consolidate: true` to stop shipping them: any left unset in `secrets.*` are backfilled with placeholders
+# in the kubernetes secret, which the console treats as unset.  When disabled (default) the chart and the
+# kubernetes-first loading are unchanged.
 secretStore:
   enabled: false
+  # opt in to removing the store managed secrets from the kubernetes secret (requires enabled).  Only set this once the
+  # external secret holds every value, as unset `secrets.*` entries are replaced by placeholders.
+  consolidate: false
   # aws | gcp | azure | vault
   provider: ~
   # aws: secret name or arn.  gcp: projects/<p>/secrets/<s>[/versions/<v>] or a bare name.
