@@ -240,16 +240,33 @@ defmodule Console.Deployments.TemporaryCredentialsTest do
       refute Console.Schema.TemporaryCredential.matches?(cred, other)
       assert Console.Schema.TemporaryCredential.for_cluster(other) |> Console.Repo.all() == []
 
-      # an admin removing the clusters on purpose does lift the limit
-      {:ok, cred} = TemporaryCredentials.upsert_credential(%{
+      attrs = %{
         name: "prod-admin",
         group_name: "plrl:jit:prod-admin",
         duration: "30m",
         project_id: project.id,
         clusters: []
-      }, admin)
+      }
+
+      # an editor resubmitting what it loaded, here no clusters, keeps the limit
+      {:ok, cred} = TemporaryCredentials.upsert_credential(Map.put(attrs, :description, "edited"), admin)
+      assert cred.cluster_limited
+      refute Console.Schema.TemporaryCredential.matches?(cred, other)
+
+      # lifting it has to be asked for
+      {:ok, cred} = TemporaryCredentials.upsert_credential(Map.put(attrs, :cluster_limited, false), admin)
       refute cred.cluster_limited
       assert Console.Schema.TemporaryCredential.matches?(cred, other)
+    end
+
+    test "removing a credential's listed clusters on purpose lifts the limit" do
+      project = insert(:project)
+      admin = admin_user()
+      listed = insert(:cluster, project: project)
+      attrs = %{name: "prod-admin", group_name: "plrl:jit:prod-admin", duration: "30m", project_id: project.id}
+
+      {:ok, %{cluster_limited: true}} = TemporaryCredentials.upsert_credential(Map.put(attrs, :clusters, [%{cluster_id: listed.id}]), admin)
+      {:ok, %{cluster_limited: false}} = TemporaryCredentials.upsert_credential(Map.put(attrs, :clusters, []), admin)
     end
 
     test "for_cluster/2 agrees with matches?/2" do

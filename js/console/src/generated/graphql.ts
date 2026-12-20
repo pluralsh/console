@@ -18822,6 +18822,8 @@ export type TemporaryCredentialAttributes = {
   approvalsRequired?: InputMaybe<Scalars['Int']['input']>;
   /** users and groups who can approve requests of this credential */
   approveBindings?: InputMaybe<Array<InputMaybe<PolicyBindingAttributes>>>;
+  /** whether clusters limit this credential.  Implied by a nonempty clusters list, set false with an empty one to lift a limit whose clusters were all deleted */
+  clusterLimited?: InputMaybe<Scalars['Boolean']['input']>;
   /** only these clusters, within the project and tags if set, can use this credential.  At least one of project, tags or clusters is required */
   clusters?: InputMaybe<Array<InputMaybe<TemporaryCredentialClusterAttributes>>>;
   description?: InputMaybe<Scalars['String']['input']>;

@@ -59,13 +59,16 @@ func (in TemporaryCredentialAttributes) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		alias
 		ProjectID       *string                                 `json:"projectId"`
+		ClusterLimited  bool                                    `json:"clusterLimited"`
 		Tags            string                                  `json:"tags"`
 		Clusters        []*TemporaryCredentialClusterAttributes `json:"clusters"`
 		RequestBindings []*PolicyBindingAttributes              `json:"requestBindings"`
 		ApproveBindings []*PolicyBindingAttributes              `json:"approveBindings"`
 	}{
-		alias:           alias(in),
-		ProjectID:       in.ProjectID,
+		alias:     alias(in),
+		ProjectID: in.ProjectID,
+		// the spec decides alone: listing no clusters lifts a limit whose clusters were deleted
+		ClusterLimited:  len(in.Clusters) > 0,
 		Tags:            tags,
 		Clusters:        emptyIfNil(in.Clusters),
 		RequestBindings: emptyIfNil(in.RequestBindings),

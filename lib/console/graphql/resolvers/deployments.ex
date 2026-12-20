@@ -135,6 +135,7 @@ defmodule Console.GraphQl.Resolvers.Deployments do
     Dashboard
   }
 
+  def query(Project, %{readable: true} = params), do: Project.for_user(params[:current_user])
   def query(Project, _), do: Project
   def query(Pipeline, _), do: Pipeline
   def query(PipelineStage, _), do: PipelineStage

@@ -189,8 +189,29 @@ defmodule Console.Schema.TemporaryCredential do
   end
 
   # only what an admin sets decides whether clusters limit a credential, never clusters being deleted
-  defp put_cluster_limited(%Ecto.Changeset{params: %{"clusters" => clusters}} = cs) when is_list(clusters),
-    do: put_change(cs, :cluster_limited, get_field(cs, :clusters) != [])
+  #
+  # A nonempty list always limits the credential.  An empty one only lifts the limit if it removes clusters the
+  # credential still had, or comes with `cluster_limited: false`: editors resubmit what they loaded, and resubmitting a
+  # limit whose clusters were all deleted must keep it.
+  defp put_cluster_limited(%Ecto.Changeset{params: %{"clusters" => clusters} = params, data: data} = cs) when is_list(clusters) do
+    had = case data.clusters do
+      [_ | _] -> true
+      _ -> false
+    end
+
+    case {get_field(cs, :clusters), params["cluster_limited"], had} do
+      {[_ | _], _, _} -> put_change(cs, :cluster_limited, true)
+      {[], false, _} -> put_change(cs, :cluster_limited, false)
+      {[], _, true} -> put_change(cs, :cluster_limited, false)
+      {[], _, false} -> cs
+    end
+  end
+  defp put_cluster_limited(%Ecto.Changeset{params: %{"cluster_limited" => false}} = cs) do
+    case get_field(cs, :clusters) do
+      [_ | _] -> add_error(cs, :cluster_limited, "can't lift the cluster limit while clusters are listed")
+      _ -> put_change(cs, :cluster_limited, false)
+    end
+  end
   defp put_cluster_limited(cs), do: cs
 
   # a credential with no selectors would apply to every cluster, which has to be asked for explicitly with tags or a
