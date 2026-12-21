@@ -305,7 +305,7 @@ defmodule Console.Devboxes.Threads do
   def resume_thread(id, %User{} = user) do
     thread_action(id, user, :prompt, [:resume, :load], "resume", fn inst, thread ->
       with {:ok, thread} <- Control.resume_thread(inst, thread) |> control_result(thread),
-        do: update_thread(thread, %{status: :active})
+        do: update_after_rpc(thread, %{status: :active})
     end)
   end
 
@@ -316,7 +316,7 @@ defmodule Console.Devboxes.Threads do
   def close_thread(id, %User{} = user) do
     thread_action(id, user, :prompt, [:close], "close", fn inst, thread ->
       with {:ok, thread} <- Control.close_thread(inst, thread) |> control_result(thread),
-        do: update_thread(thread, %{status: :closed, foreground_state: :idle})
+        do: update_after_rpc(thread, %{status: :closed, foreground_state: :idle})
     end)
   end
 
@@ -328,13 +328,38 @@ defmodule Console.Devboxes.Threads do
   def delete_thread(id, %User{} = user) do
     thread_action(id, user, :delete, [], "delete", fn inst, thread ->
       case Control.delete_thread(inst, thread) do
-        {:error, :unsupported} -> update_thread(thread, %{status: :deleted})
+        {:error, :unsupported} -> update_after_rpc(thread, %{status: :deleted})
         res ->
           with {:ok, thread} <- control_result(res, thread),
-            do: update_thread(thread, %{status: :deleted})
+            do: update_after_rpc(thread, %{status: :deleted})
       end
     end)
   end
+
+  @doc """
+  Permanently hide a confirmed missing thread without deleting anything on the devbox.
+  Lock against recovery and index updates so a stale confirmation cannot dismiss a restored thread.
+  """
+  @spec dismiss_thread(binary, User.t) :: thread_resp
+  def dismiss_thread(id, %User{} = user) do
+    Repo.transact(fn ->
+      thread = DevboxInstanceSession.with_lock() |> Repo.get!(id)
+      with {:ok, thread} <- allow(thread, user, :read),
+           {:ok, thread} <- allow(thread, user, :delete),
+        do: dismiss_missing(thread)
+    end)
+    |> notify(:update)
+    |> when_ok(fn thread ->
+      Ingest.publish_index(thread.instance_id, %{sessions: [thread]})
+      thread
+    end)
+  end
+
+  defp dismiss_missing(%DevboxInstanceSession{recovery: %{"token" => _}}),
+    do: {:error, "Wait for the devbox to finish checking restored sessions before dismissing this session."}
+  defp dismiss_missing(%DevboxInstanceSession{kind: :thread, recovery: %{"missing" => true}} = thread),
+    do: update_thread(thread, %{status: :deleted})
+  defp dismiss_missing(_), do: {:error, "Only a confirmed missing session can be dismissed. Refresh the session list."}
 
   @doc """
   Forks a thread (`session/fork`) into a new one with the same agent and working directory.
@@ -342,7 +367,7 @@ defmodule Console.Devboxes.Threads do
   @spec fork_thread(binary, map, User.t) :: thread_resp
   def fork_thread(id, attrs, %User{id: user_id} = user) do
     start_transaction()
-    |> add_operation(:source, fn _ -> get_thread!(id) |> allow(user, :prompt) end)
+    |> add_operation(:source, fn _ -> actionable_thread(id, user, :prompt) end)
     |> add_operation(:instance, fn %{source: src} -> live_instance(src.instance_id) end)
     |> add_operation(:supported, fn %{instance: inst, source: src} -> supports(inst, src.agent, [:fork], "fork") end)
     |> add_operation(:thread, fn %{source: src} ->
@@ -366,8 +391,7 @@ defmodule Console.Devboxes.Threads do
   """
   @spec rename_thread(binary, binary, User.t) :: thread_resp
   def rename_thread(id, title, %User{} = user) do
-    get_thread!(id)
-    |> allow(user, :prompt)
+    actionable_thread(id, user, :prompt)
     |> when_ok(&update_thread(&1, %{user_title: title}))
     |> notify(:update)
   end
@@ -489,7 +513,7 @@ defmodule Console.Devboxes.Threads do
   """
   @spec cancel_prompt(binary, User.t) :: thread_resp
   def cancel_prompt(id, %User{} = user) do
-    with {:ok, thread} <- allow(get_thread!(id), user, :prompt),
+    with {:ok, thread} <- actionable_thread(id, user, :prompt),
          {:ok, inst} <- live_instance(thread.instance_id),
       do: Control.cancel_prompt(inst, thread) |> control_result(thread)
   end
@@ -500,7 +524,7 @@ defmodule Console.Devboxes.Threads do
   """
   @spec update_queued_prompt(binary, binary, :edit | :cancel | :send_now, binary | nil, User.t) :: thread_resp
   def update_queued_prompt(id, prompt_id, action, text, %User{} = user) do
-    with {:ok, thread} <- allow(get_thread!(id), user, :prompt),
+    with {:ok, thread} <- actionable_thread(id, user, :prompt),
          :ok <- queued_text(action, text),
          {:ok, inst} <- live_instance(thread.instance_id) do
       case Control.update_queued_prompt(inst, thread, prompt_id, action, text) do
@@ -532,7 +556,7 @@ defmodule Console.Devboxes.Threads do
   """
   @spec set_config_option(binary, binary, binary, User.t) :: thread_resp
   def set_config_option(id, config_id, value, %User{} = user) do
-    with {:ok, thread} <- allow(get_thread!(id), user, :prompt),
+    with {:ok, thread} <- actionable_thread(id, user, :prompt),
          {:ok, inst} <- live_instance(thread.instance_id),
          catalog = offered_config_options(thread, inst),
          {:ok, opts} <- resolve_config_options(catalog, [%{config_id: config_id, value: value}]),
@@ -941,9 +965,24 @@ defmodule Console.Devboxes.Threads do
     end
   end
 
+  defp actionable_thread(id, user, action) do
+    with {:ok, thread} <- allow(get_thread!(id), user, action), do: available(thread)
+  end
+
+  defp available(%DevboxInstanceSession{recovery: %{"missing" => true}}),
+    do: {:error, "This session is unavailable after recovery."}
+  defp available(thread), do: {:ok, thread}
+
+  # Recovery can finish during a live action. Recheck under lock after the RPC
+  # so its late response cannot resurrect a dismissed thread.
+  defp update_after_rpc(%{id: id}, attrs) do
+    with {:ok, thread} <- DevboxInstanceSession.with_lock() |> Repo.get!(id) |> available(),
+      do: update_thread(thread, attrs)
+  end
+
   defp thread_action(id, user, action, ops, name, fun) do
     start_transaction()
-    |> add_operation(:thread, fn _ -> get_thread!(id) |> allow(user, action) end)
+    |> add_operation(:thread, fn _ -> actionable_thread(id, user, action) end)
     |> add_operation(:instance, fn %{thread: thread} -> live_instance(thread.instance_id) end)
     |> add_operation(:supported, fn %{instance: inst, thread: thread} -> supports(inst, thread.agent, ops, name) end)
     |> add_operation(:result, fn %{instance: inst, thread: thread} -> fun.(inst, thread) end)

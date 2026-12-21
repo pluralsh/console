@@ -217,8 +217,8 @@ defmodule Console.Schema.DevboxInstanceSession do
     from(s in for_instance(instance_id),
       where: s.kind == ^:thread and s.status != ^:deleted,
       where: not is_nil(s.acp_session_id) or s.revision > 0 or not is_nil(s.recovery),
-      update: [set: [recovery: fragment("jsonb_build_object('token', ?::text, 'queue', COALESCE(NULLIF(?, '[]'::jsonb), ?->'queue'))",
-                                        ^token, s.queued_prompts, s.recovery)]])
+      update: [set: [recovery: fragment("COALESCE(?, '{}'::jsonb) || jsonb_build_object('token', ?::text, 'queue', COALESCE(NULLIF(?, '[]'::jsonb), ?->'queue'))",
+                                        s.recovery, ^token, s.queued_prompts, s.recovery)]])
   end
 
   def recovering(instance_id) do

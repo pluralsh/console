@@ -422,6 +422,15 @@ defmodule Console.Devboxes.Ingest do
     revision = attrs[:revision] || 0
     case existing do
       %DevboxInstanceSession{revision: rev} when is_integer(rev) and rev >= revision and revision > 0 -> {:ok, nil}
+      # A later snapshot can replay a dismissed thread. Account for usage without
+      # reviving the thread or overwriting its audit history and saved queue.
+      %DevboxInstanceSession{status: :deleted, recovery: %{"missing" => true}} ->
+        case session_attrs(attrs) do
+          %{usage: _} = reported ->
+            DevboxInstanceSession.changeset(existing, Map.take(reported, [:usage, :billing, :revision]))
+            |> Repo.update()
+          _ -> {:ok, nil}
+        end
       _ ->
         # A positive row supersedes both a pending inventory and an earlier absence.
         attrs = Map.put(session_attrs(attrs), :recovery, nil)

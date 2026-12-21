@@ -1,11 +1,13 @@
 defmodule Console.Devboxes.SessionRecoveryTest do
   use Console.DataCase, async: true
   use Mimic
-  alias Console.Devboxes.{Control, Ingest, SessionRecovery}
+  alias Console.Devboxes.{Control, Ingest, SessionRecovery, Threads}
   alias Console.Schema.DevboxInstanceSession, as: Session
 
   setup do
-    inst = insert(:devbox_instance, status: :running)
+    user = insert(:user)
+    workbench = insert(:workbench, read_bindings: [%{user_id: user.id}])
+    inst = insert(:devbox_instance, status: :running, user: user, workbench: workbench)
     old = insert(:devbox_instance_session, instance: inst, revision: 23, entity_count: 7)
     %{inst: inst, old: old}
   end
@@ -64,6 +66,44 @@ defmodule Console.Devboxes.SessionRecoveryTest do
     assert :ok = SessionRecovery.reconcile(inst)
     assert refetch(thread).queued_prompts == []
     assert %{"queue" => [%{"text" => "keep me", "attachments" => ["notes.txt"]}]} = Session.display_error(refetch(thread))
+  end
+
+  test "a missing thread stays archived until the next complete inventory restores it", %{inst: inst} do
+    thread = insert(:devbox_instance_session, instance: inst, user: inst.user, imported: true)
+    {:ok, _} = Ingest.reset_index(inst)
+    expect(Control.Test, :session_inventory, fn _ -> {:ok, []} end)
+    assert :ok = SessionRecovery.reconcile(inst)
+    {:ok, _} = Ingest.reset_index(inst)
+    expect(Control.Test, :session_inventory, fn _ -> {:error, :incomplete} end)
+    assert :defer = SessionRecovery.reconcile(inst)
+    assert %{"reason" => "SESSION_UNAVAILABLE"} = Session.display_error(refetch(thread))
+    assert {:error, "Wait for the devbox" <> _} = Threads.dismiss_thread(thread.id, inst.user)
+
+    expect(Control.Test, :session_inventory, fn _ -> {:ok, [row(thread)]} end)
+    assert :ok = SessionRecovery.reconcile(inst)
+    assert {:error, "Only a confirmed" <> _} = Threads.dismiss_thread(thread.id, inst.user)
+    assert %{status: :active, recovery: nil} = refetch(thread)
+  end
+
+  test "a dismissed session stays hidden across resets and replay without losing the audit row", %{inst: inst} do
+    thread = insert(:devbox_instance_session, instance: inst, user: inst.user, entity_count: 7,
+      queued_prompts: [%Session.QueuedPrompt{prompt_id: "keep", text: "saved"}])
+    {:ok, _} = Ingest.reset_index(inst)
+    expect(Control.Test, :session_inventory, fn _ -> {:ok, []} end)
+    assert :ok = SessionRecovery.reconcile(inst)
+    assert {:ok, %{status: :deleted}} = Threads.dismiss_thread(thread.id, inst.user)
+    for action <- [&Threads.resume_thread/2, &Threads.close_thread/2, &Threads.delete_thread/2] do
+      assert {:error, "This session is unavailable" <> _} = action.(thread.id, inst.user)
+    end
+    assert {:error, "This session is unavailable" <> _} = Threads.fork_thread(thread.id, %{}, inst.user)
+    assert {:error, "This session is unavailable" <> _} = Threads.rename_thread(thread.id, "renamed", inst.user)
+    {:ok, _} = Ingest.reset_index(inst)
+    assert {:ok, %{sessions_applied: 0}} = report(inst, thread)
+    replay = Map.merge(row(thread), %{revision: 12, status: :THREAD_STATUS_ACTIVE, usage: %{total_tokens: 32}})
+    assert {:ok, %{sessions_applied: 1}} = Ingest.upsert_instance_index(%{instance_id: inst.id, sessions: [replay]}, inst.devbox.cluster)
+    assert refetch(thread).usage.total_tokens == 32
+    assert %{status: :deleted, entity_count: 7, recovery: %{"queue" => [%{"text" => "saved"}]}} = refetch(thread)
+    refute Console.Repo.get(Session.visible(), thread.id)
   end
 
   test "an in-flight inventory cannot overwrite a positive row or a second reset", %{inst: inst, old: old} do

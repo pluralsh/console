@@ -1,5 +1,8 @@
+import { MockedProvider } from '@apollo/client/testing'
 import { styledThemeDark } from '@pluralsh/design-system'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { DevboxThreadStatus } from 'generated/graphql'
+import { DismissDevboxThreadDocument } from 'generated/graphql-documents'
 import { ThemeProvider } from 'styled-components'
 import { expect, it, vi } from 'vitest'
 
@@ -78,6 +81,85 @@ it('copies unsent text into an editable new draft only on request', () => {
   expect(screen.getAllByText('notes.md')).toHaveLength(1)
   expect(screen.queryByText('internal.txt')).toBeNull()
   expect(send).not.toHaveBeenCalled()
+})
+
+it('preserves the draft before dismissal and navigates only on success', async () => {
+  const openNew = vi.fn()
+  const request = {
+    query: DismissDevboxThreadDocument,
+    variables: { id: 'lost' },
+  }
+  const result = {
+    data: {
+      dismissDevboxThread: {
+        id: 'lost',
+        status: DevboxThreadStatus.Deleted,
+      },
+    },
+  }
+  const notice = render(
+    <MockedProvider
+      mocks={[
+        { request, error: new Error('Already restored') },
+        { request, result },
+      ]}
+    >
+      <ThemeProvider theme={styledThemeDark}>
+        <MissingSession
+          instanceId="restored"
+          threadId="lost"
+          pending={[pending]}
+          queue={[{ prompt_id: 'p2', text: 'keep queued' }]}
+          openNew={openNew}
+        />
+      </ThemeProvider>
+    </MockedProvider>
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss session' }))
+  expect(screen.getByText(/hides the session for everyone/)).toBeTruthy()
+  expect(openNew).not.toHaveBeenCalled()
+  const confirm = () =>
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Dismiss and copy draft' })
+    )
+  confirm()
+  expect(await screen.findByText(/Already restored/)).toBeTruthy()
+  expect(openNew).not.toHaveBeenCalled()
+  confirm()
+  await waitFor(() => expect(openNew).toHaveBeenCalledOnce())
+  notice.unmount()
+  render(
+    <ThemeProvider theme={styledThemeDark}>
+      <DevboxComposer
+        draftKey="new:restored"
+        commands={[]}
+        onSubmit={vi.fn()}
+      />
+    </ThemeProvider>
+  )
+  expect(
+    screen.getByLabelText('Prompt').textContent?.split('keep queued')
+  ).toHaveLength(2)
+  expect(screen.getByText('notes.md')).toBeTruthy()
+})
+
+it('keeps recovery available in a tab where another viewer dismissed the session', () => {
+  const openNew = vi.fn()
+  render(
+    <ThemeProvider theme={styledThemeDark}>
+      <MissingSession
+        dismissed
+        instanceId="other"
+        threadId="other-old"
+        pending={[]}
+        queue={[]}
+        openNew={openNew}
+      />
+    </ThemeProvider>
+  )
+  expect(screen.queryByRole('button', { name: 'Dismiss session' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Start a new session/ }))
+  expect(openNew).toHaveBeenCalledOnce()
 })
 
 it('ignores attachments from internal outcomes when suggesting reattachment', () => {

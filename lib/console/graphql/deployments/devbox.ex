@@ -1449,6 +1449,14 @@ defmodule Console.GraphQl.Deployments.Devbox do
       resolve &Deployments.delete_devbox_thread/2
     end
 
+    field :dismiss_devbox_thread, :devbox_thread do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :write
+      arg :id, non_null(:id)
+
+      resolve &Deployments.dismiss_devbox_thread/2
+    end
+
     field :fork_devbox_thread, :devbox_thread do
       middleware Authenticated
       middleware Scope, resource: :workbench, action: :write

@@ -1,6 +1,7 @@
 import { MockedProvider } from '@apollo/client/testing'
 import { styledThemeDark } from '@pluralsh/design-system'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { SimpleToastProvider } from 'components/utils/SimpleToastContext'
 import { MemoryRouter } from 'react-router-dom'
 import { ThemeProvider } from 'styled-components'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -10,13 +11,78 @@ import type {
   DevboxPullRequestFragment,
   DevboxThreadFragment,
 } from 'generated/graphql'
-import { DevboxAgentType, PrStatus } from 'generated/graphql'
+import {
+  DevboxAgentType,
+  DevboxThreadKind,
+  DevboxThreadStage,
+  DevboxThreadStatus,
+  PrStatus,
+} from 'generated/graphql'
 import {
   DevboxImportableSessionsDocument,
+  DevboxPullRequestsDocument,
   ImportDevboxThreadDocument,
 } from 'generated/graphql-documents'
 
-import { ImportThreadModal, ThreadRow } from './DevboxThreadList'
+import {
+  DevboxThreadList,
+  ImportThreadModal,
+  ThreadRow,
+} from './DevboxThreadList'
+
+it('keeps unavailable threads folded until requested and moves restored threads back', () => {
+  const onSelect = vi.fn()
+  const thread = {
+    id: 'old',
+    title: 'Snapshot chat',
+    status: DevboxThreadStatus.Active,
+    stage: DevboxThreadStage.Running,
+    kind: DevboxThreadKind.Thread,
+  }
+  const mocks = [
+    {
+      request: {
+        query: DevboxPullRequestsDocument,
+        variables: { devboxInstanceId: 'box' },
+      },
+      result: { data: { pullRequests: null } },
+    },
+  ]
+  const list = (missing: boolean) => (
+    <MockedProvider mocks={mocks}>
+      <MemoryRouter>
+        <ThemeProvider theme={styledThemeDark}>
+          <SimpleToastProvider>
+            <DevboxThreadList
+              instance={
+                {
+                  id: 'box',
+                  threads: [
+                    {
+                      ...thread,
+                      error: missing ? { reason: 'SESSION_UNAVAILABLE' } : null,
+                    },
+                  ],
+                } as DevboxInstanceFragment
+              }
+              selectedThreadId={null}
+              onSelect={onSelect}
+            />
+          </SimpleToastProvider>
+        </ThemeProvider>
+      </MemoryRouter>
+    </MockedProvider>
+  )
+  const view = render(list(true))
+  expect(screen.queryByText('Snapshot chat')).toBeNull()
+  fireEvent.click(screen.getByText('Unavailable'))
+  fireEvent.click(screen.getByText('Snapshot chat'))
+  expect(onSelect).toHaveBeenCalledWith('old')
+  view.rerender(list(false))
+  expect(screen.queryByText('Unavailable')).toBeNull()
+  expect(screen.getByText('Running')).toBeTruthy()
+  expect(screen.getByText('Snapshot chat')).toBeTruthy()
+})
 
 const pr = (n: number, status: PrStatus) =>
   ({

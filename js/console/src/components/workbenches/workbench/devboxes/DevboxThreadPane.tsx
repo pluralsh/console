@@ -29,6 +29,7 @@ import {
   DevboxToolCallFragment,
   DevboxForegroundState,
   useCancelDevboxPromptMutation,
+  useDismissDevboxThreadMutation,
   useDevboxInstanceCommandsQuery,
   usePromptDevboxThreadMutation,
   useResumeDevboxInstanceMutation,
@@ -96,6 +97,7 @@ import {
 import {
   availableThreadActions,
   capabilitiesFor,
+  isMissingSession,
   NEW_SESSION,
   threadTitle,
 } from './devboxThreads'
@@ -126,7 +128,7 @@ export function DevboxThreadPane({
   const live = isInstanceLive(instance.status)
   // an ended instance's actor is deleted, and its transcript with it
   const ended = isInstanceTerminal(instance.status)
-  const unavailable = thread.error?.reason === 'SESSION_UNAVAILABLE'
+  const unavailable = isMissingSession(thread)
   const sessionId = thread.sessionId
   const session = sessionId ? timeline.store.sessions[sessionId] : undefined
   const sessionError = sessionId ? timeline.errors[sessionId] : undefined
@@ -546,8 +548,10 @@ export function DevboxThreadPane({
       )}
       {unavailable ? (
         <MissingSession
+          key={thread.id}
           instanceId={instance.id}
           threadId={thread.id}
+          dismissed={thread.status === DevboxThreadStatus.Deleted}
           queue={thread.error?.queue}
           pending={pendingPrompts.pending}
           openNew={() => openThread(NEW_SESSION)}
@@ -771,16 +775,19 @@ function SubagentCard({
 export function MissingSession({
   instanceId,
   threadId,
+  dismissed = false,
   queue,
   pending,
   openNew,
 }: {
   instanceId: string
   threadId: string
+  dismissed?: boolean
   queue: unknown
   pending: PendingPrompt[]
   openNew: () => void
 }) {
+  const [confirmDismiss, setConfirmDismiss] = useState(false)
   const queued = Array.isArray(queue)
     ? queue.filter(
         (q) =>
@@ -794,10 +801,14 @@ export function MissingSession({
       ? [{ text: q.text, files: [] }]
       : []
   )
+  const copyDraft = () =>
+    copyRecoveryDraft(instanceId, threadId, [...prompts, ...unsent])
   return (
     <Callout
       severity="warning"
-      title="Session unavailable after recovery"
+      title={
+        dismissed ? 'Session dismissed' : 'Session unavailable after recovery'
+      }
     >
       <Flex
         direction="column"
@@ -813,14 +824,69 @@ export function MissingSession({
           small
           secondary
           onClick={() => {
-            copyRecoveryDraft(instanceId, threadId, [...prompts, ...unsent])
+            copyDraft()
             openNew()
           }}
         >
           Start a new session with unsent text
         </Button>
+        {!dismissed && (
+          <Button
+            small
+            secondary
+            onClick={() => setConfirmDismiss(true)}
+          >
+            Dismiss session
+          </Button>
+        )}
+        {!dismissed && confirmDismiss && (
+          <DismissSessionDialog
+            threadId={threadId}
+            close={() => setConfirmDismiss(false)}
+            copyDraft={copyDraft}
+            onDismiss={openNew}
+          />
+        )}
       </Flex>
     </Callout>
+  )
+}
+
+function DismissSessionDialog({
+  threadId,
+  close,
+  copyDraft,
+  onDismiss,
+}: {
+  threadId: string
+  close: () => void
+  copyDraft: () => void
+  onDismiss: () => void
+}) {
+  const [dismiss, { loading, error }] = useDismissDevboxThreadMutation()
+  return (
+    <Confirm
+      open
+      destructive
+      title="Dismiss this session permanently?"
+      label="Dismiss and copy draft"
+      text="This hides the session for everyone, even if it returns in a later snapshot. Its audit history stays intact. Your unsent work will open in a new draft without sending anything."
+      close={close}
+      loading={loading}
+      error={error}
+      submit={() => {
+        // An index delta can remove the thread before the mutation response arrives.
+        copyDraft()
+        return dismiss({
+          variables: { id: threadId },
+          onCompleted: (data) => {
+            if (data.dismissDevboxThread?.status === DevboxThreadStatus.Deleted)
+              onDismiss()
+          },
+          onError: () => {}, // The confirmation shows the error.
+        })
+      }}
+    />
   )
 }
 

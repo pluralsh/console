@@ -31,6 +31,9 @@ export type DevboxThreadState =
 // the thread param while composing a new session
 export const NEW_SESSION = 'new'
 
+export const isMissingSession = (thread: Pick<DevboxThreadFragment, 'error'>) =>
+  thread.error?.reason === 'SESSION_UNAVAILABLE'
+
 // the thread in the URL, else the first live top-level one
 export function selectedThread(
   threads: Nullable<Nullable<DevboxThreadFragment>[]>,
@@ -39,11 +42,17 @@ export function selectedThread(
   if (threadId === NEW_SESSION) return undefined
   const all = (threads ?? []).filter(isNonNullable)
   return (
-    all.find((t) => t.id === threadId) ??
+    // Keep an already-open recovery pane available to copy a draft if another tab dismisses it.
+    all.find(
+      (t) =>
+        t.id === threadId &&
+        (t.status !== DevboxThreadStatus.Deleted || isMissingSession(t))
+    ) ??
     all.find(
       (t) =>
         t.kind !== DevboxThreadKind.Subagent &&
-        t.status !== DevboxThreadStatus.Deleted
+        t.status !== DevboxThreadStatus.Deleted &&
+        !isMissingSession(t)
     )
   )
 }
@@ -125,11 +134,12 @@ export function capabilitiesFor(
 // the daemon cancels the session, and delete is console-side only. Actions
 // that came back UNSUPPORTED at runtime are hidden too.
 export function availableThreadActions(
-  thread: Pick<DevboxThreadFragment, 'status' | 'kind'>,
+  thread: Pick<DevboxThreadFragment, 'status' | 'kind' | 'error'>,
   caps: DevboxSessionCapabilitiesFragment,
   unsupported: ReadonlySet<DevboxThreadAction> = new Set()
 ): DevboxThreadAction[] {
-  if (thread.kind === DevboxThreadKind.Subagent) return []
+  if (thread.kind === DevboxThreadKind.Subagent || isMissingSession(thread))
+    return []
   const closed =
     thread.status === DevboxThreadStatus.Closed ||
     thread.status === DevboxThreadStatus.Deleted
@@ -171,10 +181,13 @@ export function buildThreadTree(
     .map((t) => ({ ...t, children: children.get(t.id) ?? [] }))
 }
 
+export const UNAVAILABLE = 'unavailable'
+
 export const THREAD_STAGES = [
   { stage: DevboxThreadStage.NeedsReview, label: 'Needs review' },
   { stage: DevboxThreadStage.Running, label: 'Running' },
   { stage: DevboxThreadStage.Completed, label: 'Completed' },
+  { stage: UNAVAILABLE, label: 'Unavailable' },
 ] as const
 
 export type DevboxThreadGroup = (typeof THREAD_STAGES)[number] & {
@@ -187,7 +200,9 @@ export function groupThreadsByStage(
 ): DevboxThreadGroup[] {
   return THREAD_STAGES.map((group) => ({
     ...group,
-    threads: tree.filter((t) => t.stage === group.stage),
+    threads: tree.filter(
+      (t) => (isMissingSession(t) ? UNAVAILABLE : t.stage) === group.stage
+    ),
   })).filter((group) => group.threads.length)
 }
 

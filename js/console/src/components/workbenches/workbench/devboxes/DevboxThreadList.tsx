@@ -67,11 +67,13 @@ import {
   buildThreadTree,
   capabilitiesFor,
   DevboxThreadAction,
+  DevboxThreadGroup,
   DevboxThreadNode,
   DevboxThreadState,
   groupThreadsByStage,
   threadState,
   threadTitle,
+  UNAVAILABLE,
 } from './devboxThreads'
 import { useStableOrder } from './useStableOrder'
 
@@ -80,9 +82,13 @@ const COLLAPSED_STAGES_KEY = 'plural-devbox-collapsed-thread-stages'
 // running and completed read like the matching job statuses; needs review is
 // Linear's In Review ring
 const STAGE_STYLES: Record<
-  DevboxThreadStage,
-  Pick<ListGroup<DevboxThreadStage>, 'icon' | 'color'>
+  DevboxThreadGroup['stage'],
+  Pick<ListGroup<DevboxThreadGroup['stage']>, 'icon' | 'color'>
 > = {
+  [UNAVAILABLE]: {
+    color: 'icon-warning',
+    icon: <WarningIcon size={ICON_FRAME_ICON_SIZE.small} />,
+  },
   [DevboxThreadStage.NeedsReview]: {
     color: 'icon-warning',
     icon: (
@@ -174,6 +180,7 @@ export function DevboxThreadList({
     COLLAPSED_STAGES_KEY,
     [DevboxThreadStage.Completed]
   )
+  const [showUnavailable, setShowUnavailable] = useState(false)
   // per agent: actions that came back UNSUPPORTED at runtime
   const [unsupported, setUnsupported] = useState<
     Partial<Record<DevboxAgentType, Set<DevboxThreadAction>>>
@@ -302,8 +309,12 @@ export function DevboxThreadList({
         const holdsAttention = group.threads.some((t) =>
           [t, ...t.children].some((c) => needsAttention(stateOf(c)))
         )
+        const { stage } = group
         const open =
-          holdsSelected || holdsAttention || !collapsed.includes(group.stage)
+          holdsSelected ||
+          (stage === UNAVAILABLE
+            ? showUnavailable
+            : holdsAttention || !collapsed.includes(stage))
         return (
           <div key={group.stage}>
             <GroupHeaderWrapSC>
@@ -315,13 +326,16 @@ export function DevboxThreadList({
                   ...STAGE_STYLES[group.stage],
                 }}
                 collapsed={!open}
-                onToggle={() =>
-                  setCollapsed(
-                    collapsed.includes(group.stage)
-                      ? collapsed.filter((s) => s !== group.stage)
-                      : [...collapsed, group.stage]
-                  )
-                }
+                onToggle={() => {
+                  if (stage === UNAVAILABLE)
+                    setShowUnavailable(!showUnavailable)
+                  else
+                    setCollapsed(
+                      collapsed.includes(stage)
+                        ? collapsed.filter((s) => s !== stage)
+                        : [...collapsed, stage]
+                    )
+                }}
               />
             </GroupHeaderWrapSC>
             {open && group.threads.map(renderThread)}
