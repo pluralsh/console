@@ -98,8 +98,11 @@ const DURATION_RE = /^(\d+h)?(\d+m)?(\d+s)?$/
 
 type ClusterOption = { id: string; name: string }
 
+// the stepper's vertical titles are uppercase, and wrap, by default
 const StepTitle = styled.div(({ theme }) => ({
   marginRight: theme.spacing.small,
+  textTransform: 'none',
+  whiteSpace: 'nowrap',
 }))
 
 const stepBase = { circleSize: 32, iconSize: 16, vertical: true }
@@ -119,7 +122,7 @@ const STEPS: StepperSteps = [
   },
   {
     key: 'access',
-    stepTitle: <StepTitle>Access Policy</StepTitle>,
+    stepTitle: <StepTitle>Access</StepTitle>,
     IconComponent: PeopleIcon,
     ...stepBase,
   },

@@ -99,24 +99,12 @@ export function ClusterTemporaryCredentialsButton({
   cluster: Nullable<ClusterInfo>
 }) {
   const [open, setOpen] = useState(false)
-  const inUse = useTemporaryClusterCredentials().some(
-    (c) => c.clusterId === cluster?.id
-  )
 
   if (!cluster) return null
 
-  // sits in a narrow sidebar footer, so the in use chip goes above the button
+  // what's in use shows in the app header, not here
   return (
     <>
-      {inUse && (
-        <Chip
-          size="small"
-          severity="warning"
-          css={{ alignSelf: 'flex-start' }}
-        >
-          Temporary credential in use
-        </Chip>
-      )}
       <Button
         small
         secondary
