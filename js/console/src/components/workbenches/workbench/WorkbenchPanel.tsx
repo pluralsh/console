@@ -6,7 +6,6 @@ import {
   EmptyState,
   EventScheduleIcon,
   IconFrame,
-  PencilIcon,
   ToolsIcon,
   Tooltip,
   WebhooksIcon,
@@ -196,13 +195,13 @@ export function WorkbenchPanelRail({ workbenchId }: { workbenchId: string }) {
                 label={`${hiddenTools} more tools`}
                 placement="left"
               >
-                <CoinSC
+                <MoreButtonSC
                   type="button"
                   aria-label={`${hiddenTools} more tools`}
                   onClick={() => open('tools')}
                 >
-                  <MoreCountSC>+{hiddenTools}</MoreCountSC>
-                </CoinSC>
+                  +{hiddenTools}
+                </MoreButtonSC>
               </Tooltip>
             )}
           </StackSC>
@@ -278,7 +277,7 @@ export function WorkbenchPanelContent() {
         </PanelTabStripSC>
         <HeaderActionsSC>
           <Button
-            small
+            xsmall
             startIcon={<AddIcon size={12} />}
             disabled={!workbenchId}
             onClick={add}
@@ -348,6 +347,7 @@ function WorkbenchPanelList({
             tool.tool,
             tool.cloudConnection?.provider
           ),
+          inline: true,
           onClick: onOpenToolsEdit,
         }))
       case 'webhooks':
@@ -390,6 +390,7 @@ function WorkbenchPanelList({
               channel: chatbot.channel,
             }) ?? chatbot.channel,
           meta: chatbot.chatConnection?.name,
+          inline: true,
           onClick: () =>
             navigate(
               getWorkbenchChatbotEditAbsPath({
@@ -421,6 +422,8 @@ type PanelRowProps = {
   title: string
   mono?: boolean
   meta?: Nullable<string>
+  // the meta beside the title, on one line, for rows with nothing more to show
+  inline?: boolean
   prompt?: Nullable<string>
   onClick: () => void
 }
@@ -430,35 +433,40 @@ function PanelRow({
   title,
   mono,
   meta,
+  inline,
   prompt,
   onClick,
 }: Omit<PanelRowProps, 'key'>) {
   const trimmedPrompt = prompt?.trim()
 
   return (
-    <RowSC>
+    <RowSC $inline={!!inline}>
       <RowButtonSC
         type="button"
         aria-label={`Edit ${title}`}
         onClick={onClick}
       />
       <RowIconSC>{icon}</RowIconSC>
-      <RowBodySC>
-        <RowTitleSC $mono={!!mono}>{title}</RowTitleSC>
-        {meta && <RowMetaSC>{meta}</RowMetaSC>}
-        {trimmedPrompt && (
-          <RowPromptSC>
-            <WorkbenchStoredPromptMarkdown
-              text={trimmedPrompt}
-              density="sidePanel"
-              clampLines={2}
-            />
-          </RowPromptSC>
-        )}
-      </RowBodySC>
-      <EditIconSC className="edit-icon">
-        <PencilIcon size={12} />
-      </EditIconSC>
+      {inline ? (
+        <RowLineSC>
+          <RowTitleSC $mono={!!mono}>{title}</RowTitleSC>
+          {meta && <RowMetaSC>{meta}</RowMetaSC>}
+        </RowLineSC>
+      ) : (
+        <RowBodySC>
+          <RowTitleSC $mono={!!mono}>{title}</RowTitleSC>
+          {meta && <RowMetaSC>{meta}</RowMetaSC>}
+          {trimmedPrompt && (
+            <RowPromptSC>
+              <WorkbenchStoredPromptMarkdown
+                text={trimmedPrompt}
+                density="sidePanel"
+                clampLines={2}
+              />
+            </RowPromptSC>
+          )}
+        </RowBodySC>
+      )}
     </RowSC>
   )
 }
@@ -472,10 +480,9 @@ const DividerSC = styled.div(({ theme }) => ({
   margin: `${theme.spacing.xsmall} ${theme.spacing.xxsmall}`,
 }))
 
-const COIN_SIZE = 26
-const COIN_ICON_SIZE = 14
-// how far each badge tucks under the one below it
-const COIN_OVERLAP = 8
+const STACK_ICON_SIZE = 16
+// how far each icon tucks under the one below it
+const STACK_OVERLAP = 4
 
 // the tools overlapping like an avatar stack
 const StackSC = styled.div({
@@ -486,42 +493,43 @@ const StackSC = styled.div({
   isolation: 'isolate',
 })
 
-// a round badge, ringed in the rail's color so overlapping badges read apart;
-// the hovered one rises to the top of the stack
+// a bare tool icon; the hovered one rises to the top of the stack
 const CoinSC = styled.button(({ theme }) => ({
   ...theme.partials.reset.button,
   alignItems: 'center',
-  backgroundColor: theme.colors['fill-two'],
-  border: `2px solid ${theme.colors['fill-accent']}`,
-  borderRadius: '50%',
-  boxSizing: 'border-box',
   color: theme.colors['icon-light'],
   cursor: 'pointer',
   display: 'flex',
   flexShrink: 0,
-  height: COIN_SIZE,
+  height: STACK_ICON_SIZE,
   justifyContent: 'center',
   position: 'relative',
   transition: 'transform 0.1s ease',
-  width: COIN_SIZE,
-  '&:not(:first-child)': { marginTop: -COIN_OVERLAP },
-  '& svg': { height: COIN_ICON_SIZE, width: COIN_ICON_SIZE },
-  '&:hover': {
-    backgroundColor: theme.colors['fill-two-hover'],
-    transform: 'scale(1.1)',
-    zIndex: 1,
-  },
+  width: STACK_ICON_SIZE,
+  '&:not(:first-child)': { marginTop: -STACK_OVERLAP },
+  '& svg': { height: STACK_ICON_SIZE, width: STACK_ICON_SIZE },
+  '&:hover': { transform: 'scale(1.15)', zIndex: 1 },
   '&:focus-visible': {
+    borderRadius: theme.borderRadiuses.medium,
     outline: theme.borders['outline-focused'],
     zIndex: 1,
   },
   '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
 }))
 
-const MoreCountSC = styled.span(({ theme }) => ({
+// clear of the icons above it, so it isn't read as one of them
+const MoreButtonSC = styled.button(({ theme }) => ({
+  ...theme.partials.reset.button,
   ...theme.partials.text.caption,
-  color: theme.colors['text-light'],
+  borderRadius: theme.borderRadiuses.medium,
+  color: theme.colors['text-xlight'],
+  cursor: 'pointer',
+  flexShrink: 0,
   fontSize: 10,
+  marginTop: theme.spacing.xxsmall,
+  padding: `0 ${theme.spacing.xxsmall}`,
+  '&:hover': { color: theme.colors.text },
+  '&:focus-visible': { outline: theme.borders['outline-focused'] },
 }))
 
 const HeaderActionsSC = styled.div(({ theme }) => ({
@@ -547,22 +555,21 @@ const ListSC = styled.div(({ theme }) => ({
   gap: theme.spacing.xxxsmall,
 }))
 
-// Inset, rounded rows like the nav's, with a pencil on hover for editing. The
-// row's button sits under its content, which can render links of its own (in
-// the prompt), so the content only previews and the whole row edits.
-const RowSC = styled.div(({ theme }) => ({
-  alignItems: 'flex-start',
+// Inset, rounded rows like the nav's; the hover and the click are the edit
+// affordance. The row's button sits under its content, which can render links
+// of its own (in the prompt), so the content only previews and the whole row
+// edits.
+const RowSC = styled.div<{ $inline: boolean }>(({ theme, $inline }) => ({
+  alignItems: $inline ? 'center' : 'flex-start',
   borderRadius: theme.borderRadiuses.medium,
   display: 'flex',
   gap: theme.spacing.small,
-  padding: theme.spacing.small,
+  padding: $inline
+    ? `${theme.spacing.xsmall} ${theme.spacing.small}`
+    : theme.spacing.small,
   position: 'relative',
   '& > :not(button)': { pointerEvents: 'none', position: 'relative' },
-  '& .edit-icon': { opacity: 0, transition: 'opacity 0.15s ease' },
   '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
-  '&:hover .edit-icon, &:has(> button:focus-visible) .edit-icon': {
-    opacity: 1,
-  },
 }))
 
 const RowButtonSC = styled.button(({ theme }) => ({
@@ -583,6 +590,16 @@ const RowIconSC = styled.span({
   width: 20,
   '& svg': { maxHeight: 16, maxWidth: 16 },
 })
+
+// a title and its meta on one line, the meta truncating first
+const RowLineSC = styled.span(({ theme }) => ({
+  alignItems: 'baseline',
+  display: 'flex',
+  flex: 1,
+  gap: theme.spacing.small,
+  minWidth: 0,
+  '& > :first-child': { flexShrink: 0, maxWidth: '60%' },
+}))
 
 const RowBodySC = styled.span(({ theme }) => ({
   display: 'flex',
@@ -609,12 +626,4 @@ const RowMetaSC = styled.span(({ theme }) => ({
 const RowPromptSC = styled.span(({ theme }) => ({
   color: theme.colors['text-light'],
   marginTop: theme.spacing.xxsmall,
-}))
-
-const EditIconSC = styled.span(({ theme }) => ({
-  alignItems: 'center',
-  color: theme.colors['icon-light'],
-  display: 'flex',
-  flexShrink: 0,
-  height: 20,
 }))
