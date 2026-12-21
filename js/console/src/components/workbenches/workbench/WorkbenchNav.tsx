@@ -1,5 +1,4 @@
 import {
-  CaretDownIcon,
   CodeIcon,
   DashboardIcon,
   FolderIcon,
@@ -134,13 +133,9 @@ export function WorkbenchNav({
               {!collapsed && <span css={{ flex: 1 }}>{item.label}</span>}
               {item.badge}
               {item.children && !collapsed && (
-                <CaretDownIcon
-                  size={10}
-                  color="icon-xlight"
-                  css={{
-                    transform: expanded ? undefined : 'rotate(-90deg)',
-                    transition: 'transform 0.15s ease',
-                  }}
+                <PlusMinusSC
+                  $open={expanded}
+                  aria-hidden
                 />
               )}
             </NavItemSC>
@@ -288,6 +283,34 @@ const ToggleSC = styled.button<{ $collapsed: boolean }>(
     '&:focus-visible': { outline: theme.borders['outline-focused'] },
   })
 )
+
+// A + that folds into a − as its section opens: the vertical stroke turns flat
+// onto the horizontal one, with the docs nav's springy easing
+const PlusMinusSC = styled.span<{ $open: boolean }>(({ theme, $open }) => {
+  const stroke = {
+    backgroundColor: theme.colors['icon-xlight'],
+    borderRadius: 1,
+    content: '""',
+    left: 0,
+    position: 'absolute',
+    top: 'calc(50% - 0.5px)',
+    width: '100%',
+    height: 1,
+    transition: 'transform 0.175s cubic-bezier(.31,1.49,.64,1)',
+  } as const
+
+  return {
+    flexShrink: 0,
+    height: 10,
+    position: 'relative',
+    width: 10,
+    '&::before': stroke,
+    '&::after': { ...stroke, transform: `rotate(${$open ? 0 : 90}deg)` },
+    '@media (prefers-reduced-motion: reduce)': {
+      '&::after': { transition: 'none' },
+    },
+  }
+})
 
 const IconSC = styled.span(({ theme }) => ({
   color: theme.colors['icon-light'],
