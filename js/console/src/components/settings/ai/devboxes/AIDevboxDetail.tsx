@@ -15,6 +15,7 @@ import { StackedText } from 'components/utils/table/StackedText'
 import {
   Body2BoldP,
   CaptionP,
+  Subtitle1H1,
   Subtitle2H1,
 } from 'components/utils/typography/Text'
 import {
@@ -41,18 +42,19 @@ import {
   DevboxAgentLabel,
   DevboxPrChips,
   DevboxProbeChip,
+  DevboxStatusChip,
   prProvenance,
+  shortDigest,
 } from 'components/workbenches/workbench/devboxes/DevboxChips'
 import {
-  DevboxConditions,
-  DevboxProp,
-  DevboxPropsGridSC,
-  DevboxSummary,
-} from 'components/workbenches/workbench/devboxes/DevboxDetails'
+  devboxProblems,
+  IMAGE_OUTDATED,
+} from 'components/workbenches/workbench/devboxes/devboxConditions'
 import {
   DevboxIssuer,
   devboxTrustSnippets,
 } from 'components/workbenches/workbench/devboxes/devboxCloudTrust'
+import { devboxSizing } from 'components/workbenches/workbench/devboxes/devboxSizing'
 import { modelsOf } from 'components/workbenches/workbench/devboxes/devboxStartForm'
 import { SETTINGS_BREADCRUMBS } from '../../Settings'
 
@@ -124,9 +126,7 @@ export function AIDevboxDetail() {
           />
         ) : box ? (
           <>
-            <Card css={{ padding: 16 }}>
-              <DevboxSummary box={box} />
-            </Card>
+            <DevboxSummary box={box} />
             <DevboxConditions box={box} />
             <Section title="Agent catalog">
               <DevboxAgentCatalog agents={box.agents} />
@@ -188,6 +188,75 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     >
       <Subtitle2H1>{title}</Subtitle2H1>
       {children}
+    </Flex>
+  )
+}
+
+function DevboxSummary({ box }: { box: DevboxFragment }) {
+  return (
+    <Card css={{ padding: 16 }}>
+      <Flex
+        direction="column"
+        gap="small"
+      >
+        <Flex
+          gap="small"
+          align="center"
+        >
+          <Subtitle1H1>{box.name}</Subtitle1H1>
+          <DevboxStatusChip status={box.status} />
+          {box.browser && <Chip size="small">browser</Chip>}
+        </Flex>
+        <PropsGridSC>
+          <Prop label="Cluster">{box.cluster?.name ?? '—'}</Prop>
+          <Prop label="Image">{box.image ?? '—'}</Prop>
+          <Prop label="Image digest">
+            <span title={box.resolvedImage ?? undefined}>
+              {shortDigest(box.resolvedImage) ?? '—'}
+            </span>
+          </Prop>
+          <Prop label="Template revision">{box.templateRevision ?? '—'}</Prop>
+          <Prop label="Max instances">{box.maxInstances ?? 'unlimited'}</Prop>
+          <Prop label="Last heartbeat">
+            {box.lastHeartbeatAt ? fromNow(box.lastHeartbeatAt) : 'never'}
+          </Prop>
+          <Prop label="Resources">
+            {devboxSizing(box.resources) ?? 'default'}
+          </Prop>
+        </PropsGridSC>
+      </Flex>
+    </Card>
+  )
+}
+
+function Prop({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <CaptionP $color="text-xlight">{label}</CaptionP>
+      <Body2BoldP css={{ wordBreak: 'break-all' }}>{children}</Body2BoldP>
+    </div>
+  )
+}
+
+function DevboxConditions({ box }: { box: DevboxFragment }) {
+  const problems = devboxProblems(box)
+  if (!problems.length) return null
+  return (
+    <Flex
+      direction="column"
+      gap="xsmall"
+    >
+      {problems.map(({ type, title, message }) => (
+        <Callout
+          key={type}
+          severity="warning"
+          title={title}
+        >
+          {message}
+          {type === IMAGE_OUTDATED &&
+            ' Rebuild the image on the new devbox base image.'}
+        </Callout>
+      ))}
     </Flex>
   )
 }
@@ -413,14 +482,14 @@ export function DevboxCloudIdentity({
       gap="small"
     >
       <Card css={{ padding: 16 }}>
-        <DevboxPropsGridSC>
-          <DevboxProp label="Issuer URL">{issuer.url}</DevboxProp>
-          <DevboxProp label="Subject">{issuer.subject}</DevboxProp>
-          <DevboxProp label="Audiences">
+        <PropsGridSC>
+          <Prop label="Issuer URL">{issuer.url}</Prop>
+          <Prop label="Subject">{issuer.subject}</Prop>
+          <Prop label="Audiences">
             {(issuer.audiences ?? []).filter(Boolean).join(', ') ||
               'per cloud identity'}
-          </DevboxProp>
-        </DevboxPropsGridSC>
+          </Prop>
+        </PropsGridSC>
       </Card>
       {snippets.map((s) => (
         <Code
@@ -454,6 +523,12 @@ function serverSnippetGroups(snippets: NonNullable<DevboxIssuer['snippets']>) {
     })),
   }))
 }
+
+const PropsGridSC = styled.div(({ theme }) => ({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+  gap: theme.spacing.medium,
+}))
 
 const PolicyGridSC = styled.div(({ theme }) => ({
   display: 'grid',

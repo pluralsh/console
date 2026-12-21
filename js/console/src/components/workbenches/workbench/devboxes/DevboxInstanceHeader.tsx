@@ -5,9 +5,6 @@ import {
   CaretLeftIcon,
   CaretRightIcon,
   ClockIcon,
-  Chip,
-  CpuIcon,
-  DatabaseIcon,
   DownloadIcon,
   Flex,
   GitCompareIcon,
@@ -19,14 +16,10 @@ import {
   Modal,
   MoonIcon,
   PlayFilledIcon,
-  RamIcon,
   StopIcon,
-  Tooltip,
 } from '@pluralsh/design-system'
-import dayjs from 'dayjs'
 import { useLogin } from 'components/contexts'
 import { GqlError } from 'components/utils/Alert'
-import { DistroProviderIcon } from 'components/utils/ClusterDistro'
 import { Confirm } from 'components/utils/Confirm'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import {
@@ -39,21 +32,17 @@ import {
   useKeepDevboxInstanceAwakeMutation,
   useSuspendDevboxInstanceMutation,
 } from 'generated/graphql'
-import { ReactElement, ReactNode, useState } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { WORKBENCH_DEVBOX_THREAD_QUERY_PARAM } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
 import { TRUNCATE } from 'components/utils/truncate'
-import { formatDateTime, fromNow } from 'utils/datetime'
-import { isNonNullable } from 'utils/isNonNullable'
 import {
   AGENT_PROVIDER,
   attachablePlans,
-  billingBadgeLabel,
   billingSwitches,
   linkedAgentsFrom,
   PROVIDER_PLAN,
-  toBillingMode,
   useAgentCredentials,
   useSwitchBilling,
   useWorkbenchAllowsSubscriptions,
@@ -63,75 +52,12 @@ import { DevboxAttachPlanModal } from './DevboxAttachPlanModal'
 import { useDevboxChangeStat } from './devboxChanges'
 import { useDevboxPanel } from './DevboxControlPanel'
 import { DevboxCreatePrButton } from './DevboxCreatePrButton'
-import { DevboxDetailsPopover } from './DevboxDetailsPopover'
 import { DevboxDiffStat, diffStatLabel } from './DevboxDiffStat'
 import { useDevboxPullRequests } from './devboxPullRequests'
 import { rootThread, selectedThread } from './devboxThreads'
 import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
-import { DevboxResource, devboxResources } from './devboxSizing'
 import { useKeepAwakeActions } from './DevboxKeepAwakeMenu'
 import { DevboxSlideMenu, MenuAction } from './DevboxSlideMenu'
-
-type InstanceDetail = { label: string; value: string; tooltip?: string }
-
-// how long it's been up, or since it slept or ended
-export function instanceUptime(
-  instance: DevboxInstanceFragment,
-  now: Date
-): Nullable<InstanceDetail> {
-  if (isInstanceLive(instance.status) && instance.awakeSince)
-    return {
-      label: 'Up',
-      value: elapsed(instance.awakeSince, now),
-      tooltip: `Awake since ${formatDateTime(instance.awakeSince)}`,
-    }
-  if (
-    instance.status === DevboxInstanceStatus.Suspended &&
-    instance.suspendedAt
-  )
-    return { label: 'Suspended', value: fromNow(instance.suspendedAt) }
-  if (isInstanceTerminal(instance.status) && instance.completedAt)
-    return { label: 'Ended', value: fromNow(instance.completedAt) }
-  return null
-}
-
-// the labelled facts beside its size and cluster: what it's working on and who's watching
-export function instanceDetails(
-  instance: DevboxInstanceFragment
-): InstanceDetail[] {
-  const running = instance.runningThreads ?? 0
-  const waiting = instance.waitingThreads ?? 0
-
-  return [
-    (running || waiting) && {
-      label: 'Sessions',
-      value: [running && `${running} running`, waiting && `${waiting} waiting`]
-        .filter(Boolean)
-        .join(', '),
-    },
-    instance.snapshot && {
-      label: 'From snapshot',
-      value: instance.snapshot.name || instance.snapshot.id.slice(0, 8),
-    },
-    (instance.viewerCount ?? 0) > 1 && {
-      label: 'Watching',
-      value: `${instance.viewerCount}`,
-    },
-  ].filter((d): d is InstanceDetail => !!d)
-}
-
-// e.g. "3d 4h", "2h 15m", "<1m"
-function elapsed(from: string, now: Date) {
-  const minutes = Math.max(0, dayjs(now).diff(from, 'minute'))
-  const [d, h, m] = [
-    Math.floor(minutes / 1440),
-    Math.floor((minutes % 1440) / 60),
-    minutes % 60,
-  ]
-  if (d) return h ? `${d}d ${h}h` : `${d}d`
-  if (h) return m ? `${h}h ${m}m` : `${h}h`
-  return m ? `${m}m` : '<1m'
-}
 
 const AWAKE_MENU_KEY = 'awake-menu'
 const AWAKE_BACK_KEY = 'awake-back'
@@ -148,55 +74,6 @@ const billingSwitchLabel = (agent: DevboxAgentType, to: DevboxBilling) => {
 const attachPlanLabel = (agent: DevboxAgentType) => {
   const provider = AGENT_PROVIDER[agent]
   return `Attach ${provider ? PROVIDER_PLAN[provider] : `${agentLabel(agent)} plan`}`
-}
-
-const RESOURCE_ICONS = {
-  cpu: CpuIcon,
-  memory: RamIcon,
-  disk: DatabaseIcon,
-} as const satisfies Record<DevboxResource['kind'], unknown>
-
-const DETAIL_ICON_SIZE = 12
-
-type DetailGroup = { key: string; items: ReactNode }
-
-const withTooltip = (
-  key: string,
-  tooltip: Nullable<string>,
-  node: ReactElement
-) =>
-  tooltip ? (
-    <Tooltip
-      key={key}
-      label={tooltip}
-      placement="bottom"
-    >
-      {node}
-    </Tooltip>
-  ) : (
-    node
-  )
-
-// the plan badges to show: a box with several agents shows only the current one's billing (when it's known), so a
-// Codex session never shows a Claude plan
-export function billingBadges(
-  instance: Pick<
-    DevboxInstanceFragment,
-    'agentBilling' | 'agentConnections' | 'user'
-  >,
-  agent?: Nullable<DevboxAgentType>
-): string[] {
-  const billing = (instance.agentBilling ?? []).filter(isNonNullable)
-  return (
-    billing.length
-      ? billing
-      : (instance.agentConnections ?? [])
-          .filter(isNonNullable)
-          .map((c) => ({ agent: c.agent, billing: toBillingMode(c.billing) }))
-  )
-    .filter((b) => !agent || b.agent === agent)
-    .map((b) => billingBadgeLabel(b, instance.user?.name))
-    .filter(isNonNullable)
 }
 
 export function DevboxInstanceHeader({
@@ -256,77 +133,7 @@ export function DevboxInstanceHeader({
   })
 
   const forAgent = (a: Nullable<DevboxAgentType>) => !agent || a === agent
-  const badges = billingBadges(instance, agent)
-
   const box = instance.devbox
-  const cluster = box?.cluster
-  const uptime = instanceUptime(instance, now)
-  const resources = devboxResources(box?.resources)
-  const details = instanceDetails(instance)
-  // where it runs | its size | what it's doing | who pays, on one line so the
-  // header keeps its fixed height
-  const detailGroups = (
-    [
-      cluster?.name && {
-        key: 'cluster',
-        items: (
-          <DetailSC>
-            <DistroProviderIcon
-              distro={cluster.distro}
-              provider={cluster.provider?.name}
-              size={DETAIL_ICON_SIZE}
-            />
-            {cluster.name}
-          </DetailSC>
-        ),
-      },
-      !!resources.length && {
-        key: 'size',
-        items: resources.map(({ kind, value, label }) => {
-          const Icon = RESOURCE_ICONS[kind]
-          return withTooltip(
-            kind,
-            label,
-            <DetailSC
-              key={kind}
-              aria-label={label}
-            >
-              <Icon
-                size={DETAIL_ICON_SIZE}
-                color="icon-xlight"
-              />
-              {value}
-            </DetailSC>
-          )
-        }),
-      },
-      !!details.length && {
-        key: 'details',
-        items: details.map(({ label, value, tooltip }) =>
-          withTooltip(
-            label,
-            tooltip,
-            <DetailSC key={label}>
-              <DetailLabelSC>{label}</DetailLabelSC>
-              <span>{value}</span>
-            </DetailSC>
-          )
-        ),
-      },
-      !!badges.length && {
-        key: 'billing',
-        items: badges.map((badge) => (
-          <Chip
-            key={badge}
-            size="small"
-            severity="info"
-          >
-            {badge}
-          </Chip>
-        )),
-      },
-    ] as (DetailGroup | '' | false | undefined)[]
-  ).filter((g): g is DetailGroup => !!g)
   const keepAwakeActions = useKeepAwakeActions({
     keepAwakeUntil: instance.keepAwakeUntil,
     maxDeferralSeconds,
@@ -426,7 +233,7 @@ export function DevboxInstanceHeader({
         <TitleNameSC>
           {box?.name && (
             <>
-              <DevboxDetailsPopover box={box} />
+              <BoxNameSC>{box.name}</BoxNameSC>
               <TitleSlashSC>/</TitleSlashSC>
             </>
           )}
@@ -439,32 +246,12 @@ export function DevboxInstanceHeader({
             clickable
             size="small"
             type={summaryOpen ? 'secondary' : 'tertiary'}
-            aria-label="What this instance has been doing"
+            aria-label="About this instance"
             aria-expanded={!!summaryOpen}
-            tooltip={
-              summaryOpen ? 'Hide summary' : 'What this instance has been doing'
-            }
+            tooltip={summaryOpen ? 'Hide info' : 'About this instance'}
             icon={<InfoOutlineIcon />}
             onClick={onToggleSummary}
           />
-        )}
-        {uptime &&
-          withTooltip(
-            'uptime',
-            uptime.tooltip,
-            <UptimeSC>
-              {uptime.label} {uptime.value}
-            </UptimeSC>
-          )}
-        {!!detailGroups.length && (
-          <DetailsSC>
-            {detailGroups.map(({ key, items }) => (
-              <DetailGroupSC key={key}>
-                <DividerSC />
-                {items}
-              </DetailGroupSC>
-            ))}
-          </DetailsSC>
         )}
       </TitleSC>
       <Flex
@@ -648,9 +435,8 @@ const CollapsibleSC = styled.div<{ $below: number }>(({ $below }) => ({
   },
 }))
 
-// name, uptime, then where it runs, its size and what it's doing, on one line
-// what doesn't fit goes whole: the details, the box's name, then the uptime, so
-// the instance's own name is the last to be cut
+// the rest about the instance is in its info panel, so the names have room; the
+// box's goes before the instance's own is cut
 const TitleSC = styled.div(({ theme }) => ({
   containerType: 'inline-size',
   flex: 1,
@@ -670,61 +456,18 @@ const TitleNameSC = styled.span(({ theme }) => ({
 
 const InstanceNameSC = styled.span({ ...TRUNCATE, minWidth: 0 })
 
-const TitleSlashSC = styled.span(({ theme }) => ({
-  '@container (max-width: 320px)': { display: 'none' },
-  margin: `0 ${theme.spacing.xsmall}`,
-  color: theme.colors['text-xlight'],
-}))
-
-const UptimeSC = styled.span(({ theme }) => ({
-  '@container (max-width: 200px)': { display: 'none' },
-  ...theme.partials.text.caption,
-  flexShrink: 0,
-  whiteSpace: 'nowrap',
-  color: theme.colors['text-xlight'],
-}))
-
-const DETAILS_HEIGHT = 20
-
-// one line high, so a group that doesn't fit wraps out of sight whole instead
-// of being cut to a stray dot; the details give way before the names do
-const DetailsSC = styled.div(({ theme }) => ({
-  ...theme.partials.text.caption,
-  display: 'flex',
-  flexWrap: 'wrap',
-  flex: '1 1 0',
+const BoxNameSC = styled.span(({ theme }) => ({
+  ...TRUNCATE,
+  '@container (max-width: 240px)': { display: 'none' },
+  flexShrink: 100,
   minWidth: 0,
-  height: DETAILS_HEIGHT,
-  overflow: 'hidden',
-  whiteSpace: 'nowrap',
   color: theme.colors['text-light'],
-  // holds the first line, so the first group can wrap off it too
-  '&::before': { content: '""', width: 0, height: DETAILS_HEIGHT },
 }))
 
-const DetailGroupSC = styled.span(({ theme }) => ({
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: theme.spacing.xsmall,
-  flexShrink: 0,
-  height: DETAILS_HEIGHT,
-}))
-
-const DetailSC = styled.span(({ theme }) => ({
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: theme.spacing.xxsmall,
-}))
-
-const DetailLabelSC = styled.span(({ theme }) => ({
-  color: theme.colors['text-xlight'],
-}))
-
-const DividerSC = styled.span(({ theme }) => ({
-  width: 1,
-  height: 12,
+const TitleSlashSC = styled.span(({ theme }) => ({
+  '@container (max-width: 240px)': { display: 'none' },
   margin: `0 ${theme.spacing.xsmall}`,
-  backgroundColor: theme.colors['border-hairline'],
+  color: theme.colors['text-xlight'],
 }))
 
 function SnapshotModal({

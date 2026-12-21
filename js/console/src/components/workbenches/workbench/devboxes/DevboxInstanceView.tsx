@@ -387,6 +387,8 @@ export function DevboxInstanceView({
         {summaryOpen && (
           <DevboxInstanceSummary
             instance={instance}
+            agent={currentAgent}
+            now={now}
             onClose={() => setSummaryOpen(false)}
           />
         )}
