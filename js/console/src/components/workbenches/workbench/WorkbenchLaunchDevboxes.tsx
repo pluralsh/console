@@ -1,10 +1,9 @@
 import { Button } from '@pluralsh/design-system'
 import { GqlError } from 'components/utils/Alert'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
-import { navItemFill } from 'components/utils/sidebar/SidebarItem'
-import { TRUNCATE } from 'components/utils/truncate'
 import { CaptionP, Subtitle2H1 } from 'components/utils/typography/Text'
 import { ListGroupHeader } from 'components/workbenches/common/WorkbenchGroupedList'
+import { WorkbenchJobPrChip } from 'components/workbenches/common/WorkbenchJobPrIcon'
 import {
   DevboxInstanceTinyFragment,
   useWorkbenchDevboxInstancesQuery,
@@ -23,9 +22,16 @@ import {
   DevboxGroupDef,
   groupDevboxInstances,
 } from './devboxes/devboxInstanceGroups'
-import { agentLabel } from './devboxes/devboxStartForm'
 import { useDevboxWorkbenchDeltas } from './devboxes/useDevboxWorkbenchDeltas'
 import { WORKBENCH_JOB_FALLBACK_POLL_INTERVAL } from './job/usePollWhileRunning'
+import {
+  CompactRowBodySC,
+  CompactRowLinkSC,
+  CompactRowMetaSC,
+  CompactRowRaisedSC,
+  CompactRowSC,
+  CompactRowTitleSC,
+} from './WorkbenchCompactJobs'
 
 // live instances only; ended ones are on the devboxes page
 const INSTANCES_LIMIT = 50
@@ -118,29 +124,39 @@ function InstanceGroup({
       {open && (
         <>
           {group.instances.slice(0, PER_GROUP).map((instance) => (
-            <RowSC
-              key={instance.id}
-              to={getWorkbenchDevboxInstanceAbsPath({
-                workbenchId,
-                instanceId: instance.id,
-              })}
-            >
-              <DevboxInstanceStatusIcon instance={instance} />
-              <RowBodySC>
-                <RowTitleSC>
-                  {instance.name || instance.shortSummary || 'Devbox'}
-                </RowTitleSC>
-                <RowMetaSC>
+            <CompactRowSC key={instance.id}>
+              <CompactRowLinkSC
+                to={getWorkbenchDevboxInstanceAbsPath({
+                  workbenchId,
+                  instanceId: instance.id,
+                })}
+                aria-label={`View ${instance.name || 'devbox'}`}
+              />
+              <CompactRowBodySC>
+                <CompactRowTitleSC>
+                  {instance.name || 'Devbox'}
+                  {instance.shortSummary && (
+                    <SummarySC> {instance.shortSummary}</SummarySC>
+                  )}
+                </CompactRowTitleSC>
+                <CompactRowMetaSC>
                   {[
-                    instance.name && instance.shortSummary,
-                    agentLabel(instance.agent),
-                    instance.lastActivityAt && fromNow(instance.lastActivityAt),
+                    instance.insertedAt && fromNow(instance.insertedAt),
+                    instance.user?.name,
                   ]
                     .filter(Boolean)
                     .join(' · ')}
-                </RowMetaSC>
-              </RowBodySC>
-            </RowSC>
+                </CompactRowMetaSC>
+              </CompactRowBodySC>
+              {/* above the row's link, so opening a PR doesn't also open the devbox */}
+              <CompactRowRaisedSC>
+                <WorkbenchJobPrChip
+                  pullRequests={instance.pullRequests}
+                  fillLevel={0}
+                  iconOnly
+                />
+              </CompactRowRaisedSC>
+            </CompactRowSC>
           ))}
           {hidden > 0 && (
             <MoreLinkSC to={devboxesPath}>{hidden} more</MoreLinkSC>
@@ -171,37 +187,9 @@ const ListSC = styled.div(({ theme }) => ({
   gap: theme.spacing.xsmall,
 }))
 
-// the compact jobs list's rows, so the two columns read alike
-const RowSC = styled(Link)(({ theme }) => ({
-  alignItems: 'center',
-  borderRadius: theme.borderRadiuses.medium,
-  color: theme.colors.text,
-  display: 'flex',
-  gap: theme.spacing.small,
-  margin: `0 ${theme.spacing.xsmall}`,
-  padding: `${theme.spacing.xsmall} ${theme.spacing.xsmall}`,
-  textDecoration: 'none',
-  '&:hover': { background: navItemFill(theme, 'hover') },
-  '&:focus-visible': { outline: theme.borders['outline-focused'] },
-}))
-
-const RowBodySC = styled.span(({ theme }) => ({
-  display: 'flex',
-  flex: 1,
-  flexDirection: 'column',
-  gap: theme.spacing.xxxsmall,
-  minWidth: 0,
-}))
-
-const RowTitleSC = styled.span(({ theme }) => ({
-  ...theme.partials.text.body2,
-  ...TRUNCATE,
-}))
-
-const RowMetaSC = styled.span(({ theme }) => ({
-  ...theme.partials.text.caption,
-  ...TRUNCATE,
-  color: theme.colors['text-xlight'],
+const SummarySC = styled.span(({ theme }) => ({
+  color: theme.colors['text-light'],
+  marginLeft: theme.spacing.xxsmall,
 }))
 
 const MoreLinkSC = styled(Link)(({ theme }) => ({

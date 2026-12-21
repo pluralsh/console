@@ -180,37 +180,37 @@ function JobsRows({
   return (
     <>
       {jobs.map((job) => (
-        <JobRowSC key={job.id}>
-          <JobRowLinkSC
+        <CompactRowSC key={job.id}>
+          <CompactRowLinkSC
             to={getWorkbenchJobAbsPath({
               workbenchId: job.workbench?.id ?? workbenchId,
               jobId: job.id,
             })}
             aria-label="View job"
           />
-          <JobBodySC>
-            <JobTitleSC>
+          <CompactRowBodySC>
+            <CompactRowTitleSC>
               <WorkbenchStoredPromptMarkdown
                 text={truncateKeepingChips(job.prompt ?? '', PROMPT_MAX_CHARS)}
                 density="tableCell"
                 clampLines={1}
               />
-            </JobTitleSC>
-            <JobMetaSC>
+            </CompactRowTitleSC>
+            <CompactRowMetaSC>
               {[job.insertedAt && fromNow(job.insertedAt), job.user?.name]
                 .filter(Boolean)
                 .join(' · ')}
-            </JobMetaSC>
-          </JobBodySC>
+            </CompactRowMetaSC>
+          </CompactRowBodySC>
           {/* above the row's link, so opening a PR doesn't also open the job */}
-          <RaisedSC>
+          <CompactRowRaisedSC>
             <WorkbenchJobPrChip
               pullRequests={job.pullRequests}
               fillLevel={0}
               iconOnly
             />
-          </RaisedSC>
-        </JobRowSC>
+          </CompactRowRaisedSC>
+        </CompactRowSC>
       ))}
     </>
   )
@@ -222,9 +222,9 @@ const ListSC = styled.div(({ theme }) => ({
   gap: theme.spacing.xsmall,
 }))
 
-// the devbox thread list's rows, inset like the sidebar's items; the row's link sits under its content, which
+// a compact row, shared with launch's devboxes so the two columns match: inset like the sidebar's items; the row's link sits under its content, which
 // can render links of its own, so links never nest
-const JobRowSC = styled.div(({ theme }) => ({
+export const CompactRowSC = styled.div(({ theme }) => ({
   alignItems: 'center',
   borderRadius: theme.borderRadiuses.medium,
   display: 'flex',
@@ -235,14 +235,14 @@ const JobRowSC = styled.div(({ theme }) => ({
   '&:hover': { background: navItemFill(theme, 'hover') },
 }))
 
-const JobRowLinkSC = styled(Link)(({ theme }) => ({
+export const CompactRowLinkSC = styled(Link)(({ theme }) => ({
   borderRadius: 'inherit',
   inset: 0,
   position: 'absolute',
   '&:focus-visible': { outline: theme.borders['outline-focused'] },
 }))
 
-const JobBodySC = styled.div(({ theme }) => ({
+export const CompactRowBodySC = styled.div(({ theme }) => ({
   display: 'flex',
   flex: 1,
   flexDirection: 'column',
@@ -253,19 +253,19 @@ const JobBodySC = styled.div(({ theme }) => ({
   position: 'relative',
 }))
 
-const JobTitleSC = styled.div(({ theme }) => ({
+export const CompactRowTitleSC = styled.div(({ theme }) => ({
   ...theme.partials.text.body2,
   ...TRUNCATE,
   color: theme.colors.text,
 }))
 
-const JobMetaSC = styled.span(({ theme }) => ({
+export const CompactRowMetaSC = styled.span(({ theme }) => ({
   ...theme.partials.text.caption,
   ...TRUNCATE,
   color: theme.colors['text-xlight'],
 }))
 
-const RaisedSC = styled.div({
+export const CompactRowRaisedSC = styled.div({
   display: 'flex',
   flexShrink: 0,
   position: 'relative',

@@ -1,6 +1,6 @@
 import { MockedProvider } from '@apollo/client/testing'
 import { styledThemeDark } from '@pluralsh/design-system'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { SidebarContext, SidebarProvider } from 'components/layout/Sidebar'
 import { use } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -26,8 +26,13 @@ describe('workbenchIdFromPath', () => {
 })
 
 function ExpansionProbe() {
-  const { isExpanded, isExpansionLocked } = use(SidebarContext)
-  return <span>{`${isExpanded}:${isExpansionLocked}`}</span>
+  const { isExpanded, setIsExpanded } = use(SidebarContext)
+  return (
+    <button
+      type="button"
+      onClick={() => setIsExpanded((x) => !x)}
+    >{`${isExpanded}`}</button>
+  )
 }
 
 const renderProvider = (path: string) =>
@@ -42,34 +47,28 @@ const renderProvider = (path: string) =>
 describe('SidebarProvider', () => {
   afterEach(() => localStorage.clear())
 
-  it("is always expanded on a workbench, leaving the user's choice alone", () => {
+  it('is expanded on a workbench until collapsed there', () => {
     localStorage.setItem('plural-sidebar-expanded', 'false')
 
-    renderProvider('/workbenches/wb-1/monitoring')
+    const { unmount } = renderProvider('/workbenches/wb-1/monitoring')
+    expect(screen.getByText('true')).toBeTruthy()
 
-    expect(screen.getByText('true:true')).toBeTruthy()
-    expect(localStorage.getItem('plural-sidebar-expanded')).toBe('false')
-  })
-
-  it('can collapse on a devbox, remembering that apart from elsewhere', () => {
-    localStorage.setItem('plural-sidebar-expanded', 'false')
-
-    const { unmount } = renderProvider('/workbenches/wb-1/devboxes/instances/i')
-    // expanded until first collapsed there
-    expect(screen.getByText('true:false')).toBeTruthy()
+    fireEvent.click(screen.getByText('true'))
+    expect(screen.getByText('false')).toBeTruthy()
     unmount()
 
-    localStorage.setItem('plural-sidebar-expanded-devboxes', 'false')
+    // remembered across the workbench's pages
     renderProvider('/workbenches/wb-1/devboxes')
-    expect(screen.getByText('false:false')).toBeTruthy()
+    expect(screen.getByText('false')).toBeTruthy()
   })
 
   it("follows the user's choice everywhere else", () => {
     localStorage.setItem('plural-sidebar-expanded', 'false')
+    localStorage.setItem('plural-sidebar-expanded-workbench', 'true')
 
     renderProvider('/workbenches/alerts')
 
-    expect(screen.getByText('false:false')).toBeTruthy()
+    expect(screen.getByText('false')).toBeTruthy()
   })
 })
 

@@ -26,6 +26,7 @@ import {
   GroupRowSC,
   ListGroupHeader,
 } from 'components/workbenches/common/WorkbenchGroupedList'
+import { WorkbenchJobPrChip } from 'components/workbenches/common/WorkbenchJobPrIcon'
 import { WorkbenchSearchInput } from 'components/workbenches/common/WorkbenchSearchInput'
 import {
   DevboxInstanceTinyFragment,
@@ -65,16 +66,17 @@ const PAGE_SIZE = 100
 
 type ListGroupKey = DevboxGroupKey | 'favorites'
 
-// asleep and over are folded until asked for
-const DEFAULT_COLLAPSED: ListGroupKey[] = ['suspended', 'ended']
+// ended ones are folded until asked for
+const DEFAULT_COLLAPSED: ListGroupKey[] = ['ended']
 
 // A workbench's devbox instances: scoped to whose they are, searchable, and
 // grouped by state under the user's favorites, Linear-style
 export function DevboxInstanceList({ workbenchId }: { workbenchId: string }) {
   const { me } = useLogin()
   const [scope, setScope] = usePersistedState<DevboxScope>(
-    'devbox-list-scope',
-    'yours'
+    // renamed when the default became All, so the old default doesn't stick
+    'devbox-list-scope-v2',
+    'all'
   )
   const [showEnded, setShowEnded] = usePersistedState<boolean>(
     'devbox-list-show-ended',
@@ -326,6 +328,11 @@ function InstanceRow({
       </RowTextSC>
       <GroupRowRaisedSC>
         {chips}
+        <WorkbenchJobPrChip
+          pullRequests={instance.pullRequests}
+          fillLevel={0}
+          iconOnly
+        />
         {instance.user && (
           <Tooltip label={instance.user.name}>
             <AppIcon

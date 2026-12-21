@@ -315,6 +315,9 @@ fragment DevboxInstanceTiny on DevboxInstance {
     email
     profile
   }
+  pullRequests {
+    ...PullRequestBasic
+  }
   insertedAt
   updatedAt
 }

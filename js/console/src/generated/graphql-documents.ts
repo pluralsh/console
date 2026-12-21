@@ -3633,10 +3633,13 @@ export const DevboxInstanceTinyFragmentDoc = /*#__PURE__*/ gql`
     email
     profile
   }
+  pullRequests {
+    ...PullRequestBasic
+  }
   insertedAt
   updatedAt
 }
-    ` as unknown as DocumentNode<Types.DevboxInstanceTinyFragment, unknown>;
+    ${PullRequestBasicFragmentDoc}` as unknown as DocumentNode<Types.DevboxInstanceTinyFragment, unknown>;
 export const DevboxAgentBillingFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxAgentBilling on DevboxAgentBilling {
   agent

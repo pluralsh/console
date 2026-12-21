@@ -54,7 +54,6 @@ import { SELF_SERVICE_ABS_PATH } from 'routes/selfServiceRoutesConsts.tsx'
 import { EDGE_ABS_PATH } from '../../routes/edgeRoutes.tsx'
 import {
   WORKBENCHES_ABS_PATH,
-  isWorkbenchDevboxesPath,
   workbenchIdFromPath,
 } from '../../routes/workbenchesRoutesConsts.tsx'
 import { WorkbenchSidebarNav } from 'components/workbenches/workbench/WorkbenchSidebarNav'
@@ -83,46 +82,35 @@ type MenuItem = {
 
 type SidebarContextT = {
   isExpanded: boolean
-  // expanded whatever the user chose, e.g. on a workbench for its nested nav
-  isExpansionLocked: boolean
   setIsExpanded: Dispatch<SetStateAction<boolean>>
 }
 export const SidebarContext = createContext<SidebarContextT>({
   isExpanded: false,
-  isExpansionLocked: false,
   setIsExpanded: () => {},
 })
 export function SidebarProvider({ children }: { children: ReactNode }) {
-  const [storedExpanded, setIsExpanded] = usePersistedState<boolean>(
+  const [storedExpanded, setStoredExpanded] = usePersistedState<boolean>(
     'sidebar-expanded',
     false
   )
-  // a devbox's sessions and panel want the room, so there it collapses on its
-  // own say, expanded until first collapsed
-  const [devboxesExpanded, setDevboxesExpanded] = usePersistedState<boolean>(
-    'sidebar-expanded-devboxes',
+  // on a workbench the sidebar holds its nav, so there it's expanded until the
+  // user collapses it there, apart from their choice everywhere else
+  const [workbenchExpanded, setWorkbenchExpanded] = usePersistedState<boolean>(
+    'sidebar-expanded-workbench',
     true
   )
-  const { pathname } = useLocation()
-  const onDevboxes = isWorkbenchDevboxesPath(pathname)
-  // elsewhere on a workbench the sidebar holds its nav, so it's always
-  // expanded; the user's choice is left alone and applies again off workbenches
-  const isExpansionLocked = !!workbenchIdFromPath(pathname) && !onDevboxes
-  const isExpanded = onDevboxes
-    ? devboxesExpanded
-    : storedExpanded || isExpansionLocked
+  const onWorkbench = !!workbenchIdFromPath(useLocation().pathname)
   const ctx = useMemo(
-    () => ({
-      isExpanded,
-      isExpansionLocked,
-      setIsExpanded: onDevboxes ? setDevboxesExpanded : setIsExpanded,
-    }),
+    () =>
+      onWorkbench
+        ? { isExpanded: workbenchExpanded, setIsExpanded: setWorkbenchExpanded }
+        : { isExpanded: storedExpanded, setIsExpanded: setStoredExpanded },
     [
-      isExpanded,
-      isExpansionLocked,
-      onDevboxes,
-      setDevboxesExpanded,
-      setIsExpanded,
+      onWorkbench,
+      workbenchExpanded,
+      setWorkbenchExpanded,
+      storedExpanded,
+      setStoredExpanded,
     ]
   )
   return <SidebarContext value={ctx}>{children}</SidebarContext>
@@ -253,7 +241,7 @@ function isActiveMenuItem(
 }
 
 export function Sidebar() {
-  const { isExpanded, isExpansionLocked, setIsExpanded } = use(SidebarContext)
+  const { isExpanded, setIsExpanded } = use(SidebarContext)
   const { me, configuration, personaConfiguration } = useLogin()
   const { featureFlags } = use(FeatureFlagContext)
   const { pathname } = useLocation()
@@ -339,38 +327,35 @@ export function Sidebar() {
           <ConsoleVersion version={configuration.consoleVersion} />
         )}
       </SidebarSection>
-      {/* expansion is locked on a workbench, which holds its nav here */}
-      {!isExpansionLocked && (
-        <div css={{ height: 40, width: '100%', flexShrink: 0 }}>
-          <WrapWithIf
-            condition={!isExpanded}
-            wrapper={
-              <Tooltip
-                label="Expand sidebar"
-                placement="right"
-                css={{ whiteSpace: 'nowrap' }}
-              />
-            }
+      <div css={{ height: 40, width: '100%', flexShrink: 0 }}>
+        <WrapWithIf
+          condition={!isExpanded}
+          wrapper={
+            <Tooltip
+              label="Expand sidebar"
+              placement="right"
+              css={{ whiteSpace: 'nowrap' }}
+            />
+          }
+        >
+          <ToggleSidebarButtonSC
+            type="button"
+            $isExpanded={isExpanded}
+            onClick={(e) => {
+              e.stopPropagation()
+              setIsExpanded((x: boolean) => !x)
+            }}
+            aria-label={isExpanded ? undefined : 'Expand sidebar'}
           >
-            <ToggleSidebarButtonSC
-              type="button"
-              $isExpanded={isExpanded}
-              onClick={(e) => {
-                e.stopPropagation()
-                setIsExpanded((x: boolean) => !x)
-              }}
-              aria-label={isExpanded ? undefined : 'Expand sidebar'}
-            >
-              {isExpanded ? (
-                <MenuCollapseIcon color="icon-xlight" />
-              ) : (
-                <MenuOpenIcon color="icon-xlight" />
-              )}
-              {isExpanded ? 'Collapse' : null}
-            </ToggleSidebarButtonSC>
-          </WrapWithIf>
-        </div>
-      )}
+            {isExpanded ? (
+              <MenuCollapseIcon color="icon-xlight" />
+            ) : (
+              <MenuOpenIcon color="icon-xlight" />
+            )}
+            {isExpanded ? 'Collapse' : null}
+          </ToggleSidebarButtonSC>
+        </WrapWithIf>
+      </div>
     </SidebarSC>
   )
 }
