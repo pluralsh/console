@@ -8,7 +8,9 @@ import {
 } from './Workbench'
 import styled from 'styled-components'
 
-const PROMPT_MAX_WIDTH = 720
+// about 100 characters of the prompt's 14px text per line, inside the box's
+// padding: the upper end of comfortable line lengths for reading
+const PROMPT_MAX_WIDTH = 880
 
 // just the prompt, centered; recent jobs live in the workbench nav
 export function WorkbenchLaunch() {
