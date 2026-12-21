@@ -20,11 +20,13 @@ export function WorkbenchLaunch() {
         <ActionsSC>
           <WorkbenchActions />
         </ActionsSC>
-        <WorkbenchJobCreateInput
-          workbenchId={workbenchId}
-          workbenchLoading={isLoading}
-          wrapperStyles={{ maxWidth: PROMPT_MAX_WIDTH }}
-        />
+        <PromptSC>
+          <WorkbenchJobCreateInput
+            workbenchId={workbenchId}
+            workbenchLoading={isLoading}
+            wrapperStyles={{ maxWidth: 'none' }}
+          />
+        </PromptSC>
       </WrapperSC>
     </WorkbenchPageLayout>
   )
@@ -40,6 +42,15 @@ const WrapperSC = styled(Flex)(({ theme }) => ({
   padding: theme.spacing.large,
   position: 'relative',
 }))
+
+// the input renders in a full width wrapper, so the cap goes on this
+// container, which the column then centers
+const PromptSC = styled.div({
+  display: 'flex',
+  flexDirection: 'column',
+  maxWidth: PROMPT_MAX_WIDTH,
+  width: '100%',
+})
 
 // pinned to the viewport's top right, out of the centered prompt's way
 const ActionsSC = styled.div(({ theme }) => ({
