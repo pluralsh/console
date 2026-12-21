@@ -1,6 +1,7 @@
 import { MockedProvider } from '@apollo/client/testing'
 import { styledThemeDark } from '@pluralsh/design-system'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { SimpleToastProvider } from 'components/utils/SimpleToastContext'
 import { MemoryRouter } from 'react-router-dom'
 import { ThemeProvider } from 'styled-components'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -10,13 +11,23 @@ import type {
   DevboxPullRequestFragment,
   DevboxThreadFragment,
 } from 'generated/graphql'
-import { DevboxAgentType, PrStatus } from 'generated/graphql'
+import {
+  DevboxAgentType,
+  DevboxInstanceStatus,
+  DevboxThreadKind,
+  DevboxThreadStage,
+  PrStatus,
+} from 'generated/graphql'
 import {
   DevboxImportableSessionsDocument,
   ImportDevboxThreadDocument,
 } from 'generated/graphql-documents'
 
-import { ImportThreadModal, ThreadRow } from './DevboxThreadList'
+import {
+  DevboxThreadList,
+  ImportThreadModal,
+  ThreadRow,
+} from './DevboxThreadList'
 
 const pr = (n: number, status: PrStatus) =>
   ({
@@ -126,6 +137,59 @@ describe('ThreadRow', () => {
     expect(
       screen.getByText('Docker daemon').closest('button')?.querySelector('svg')
     ).toBeNull()
+  })
+})
+
+describe('DevboxThreadList', () => {
+  afterEach(() => localStorage.clear())
+
+  it('groups threads under quiet headers that fold their group', () => {
+    const thread = (id: string, title: string, stage: DevboxThreadStage) => ({
+      id,
+      title,
+      stage,
+      kind: DevboxThreadKind.Thread,
+      agent: DevboxAgentType.Claude,
+    })
+    render(
+      <MockedProvider mocks={[]}>
+        <MemoryRouter>
+          <ThemeProvider theme={styledThemeDark}>
+            <SimpleToastProvider>
+              <DevboxThreadList
+                instance={
+                  {
+                    id: 'box',
+                    status: DevboxInstanceStatus.Running,
+                    threads: [
+                      thread('a', 'Busy', DevboxThreadStage.Running),
+                      thread('b', 'Done', DevboxThreadStage.Completed),
+                    ],
+                  } as unknown as DevboxInstanceFragment
+                }
+                selectedThreadId={null}
+                onSelect={() => {}}
+              />
+            </SimpleToastProvider>
+          </ThemeProvider>
+        </MemoryRouter>
+      </MockedProvider>
+    )
+
+    const running = screen.getByRole('button', { name: /Running/ })
+    expect(running.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText('Busy')).toBeTruthy()
+    // completed starts folded
+    expect(
+      screen
+        .getByRole('button', { name: /Completed/ })
+        .getAttribute('aria-expanded')
+    ).toBe('false')
+    expect(screen.queryByText('Done')).toBeNull()
+
+    fireEvent.click(running)
+    expect(running.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('Busy')).toBeNull()
   })
 })
 

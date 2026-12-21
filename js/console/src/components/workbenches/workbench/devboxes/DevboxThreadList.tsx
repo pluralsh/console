@@ -18,10 +18,7 @@ import { WorkbenchJobPrChip } from 'components/workbenches/common/WorkbenchJobPr
 import { ApolloError } from '@apollo/client'
 import usePersistedState from 'components/hooks/usePersistedState'
 import { ProgressRingGlyph } from 'components/workbenches/common/IssueStatusGlyph'
-import {
-  ListGroup,
-  ListGroupHeader,
-} from 'components/workbenches/common/WorkbenchGroupedList'
+import { PlusMinusSC } from 'components/workbenches/common/PlusMinus'
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
 import { MoreMenu } from 'components/utils/MoreMenu'
@@ -45,7 +42,7 @@ import {
   WorkbenchJobStatus,
 } from 'generated/graphql'
 import { ReactNode, useMemo, useState } from 'react'
-import { JOB_STATUS_COLORS, JobStatusIcon } from '../WorkbenchJobsGroupedList'
+import { JobStatusIcon } from '../WorkbenchJobsGroupedList'
 import styled from 'styled-components'
 import { formatShortAge, fromNow } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
@@ -78,12 +75,8 @@ const COLLAPSED_STAGES_KEY = 'plural-devbox-collapsed-thread-stages'
 
 // running and completed read like the matching job statuses; needs review is
 // Linear's In Review ring
-const STAGE_STYLES: Record<
-  DevboxThreadStage,
-  Pick<ListGroup<DevboxThreadStage>, 'icon' | 'color'>
-> = {
+const STAGE_STYLES: Record<DevboxThreadStage, { icon: ReactNode }> = {
   [DevboxThreadStage.NeedsReview]: {
-    color: 'icon-warning',
     icon: (
       <ProgressRingGlyph
         progress={0.75}
@@ -92,11 +85,9 @@ const STAGE_STYLES: Record<
     ),
   },
   [DevboxThreadStage.Running]: {
-    color: JOB_STATUS_COLORS[WorkbenchJobStatus.Running],
     icon: <JobStatusIcon status={WorkbenchJobStatus.Running} />,
   },
   [DevboxThreadStage.Completed]: {
-    color: JOB_STATUS_COLORS[WorkbenchJobStatus.Successful],
     icon: <JobStatusIcon status={WorkbenchJobStatus.Successful} />,
   },
 }
@@ -304,27 +295,29 @@ export function DevboxThreadList({
         const open =
           holdsSelected || holdsAttention || !collapsed.includes(group.stage)
         return (
-          <div key={group.stage}>
-            <GroupHeaderWrapSC>
-              <ListGroupHeader
-                group={{
-                  key: group.stage,
-                  label: group.label,
-                  count: group.threads.length,
-                  ...STAGE_STYLES[group.stage],
-                }}
-                collapsed={!open}
-                onToggle={() =>
-                  setCollapsed(
-                    collapsed.includes(group.stage)
-                      ? collapsed.filter((s) => s !== group.stage)
-                      : [...collapsed, group.stage]
-                  )
-                }
+          <GroupSC key={group.stage}>
+            <ThreadGroupHeaderSC
+              type="button"
+              aria-expanded={open}
+              onClick={() =>
+                setCollapsed(
+                  collapsed.includes(group.stage)
+                    ? collapsed.filter((s) => s !== group.stage)
+                    : [...collapsed, group.stage]
+                )
+              }
+            >
+              <GroupIconSC>{STAGE_STYLES[group.stage].icon}</GroupIconSC>
+              <span>{group.label}</span>
+              <GroupCountSC>{group.threads.length}</GroupCountSC>
+              <PlusMinusSC
+                $open={open}
+                aria-hidden
+                css={{ marginLeft: 'auto' }}
               />
-            </GroupHeaderWrapSC>
+            </ThreadGroupHeaderSC>
             {open && group.threads.map(renderThread)}
-          </div>
+          </GroupSC>
         )
       })}
       {renaming && (
@@ -599,14 +592,35 @@ function RenameThreadModal({
 
 const ListSC = styled.div({ display: 'flex', flexDirection: 'column' })
 
-const GroupHeaderWrapSC = styled.div(({ theme }) => ({
-  position: 'sticky',
-  top: 0,
-  zIndex: 1,
+// Sections like the launch page's tools and webhooks: a quiet header with the
+// stage's icon and a +/- to fold it, divided by hairlines rather than fills
+const GroupSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
-  padding: `${theme.spacing.xsmall} ${theme.spacing.xsmall} 0`,
-  backgroundColor: theme.colors['fill-accent'],
+  '& + &': { borderTop: theme.borders.hairline },
+}))
+
+const ThreadGroupHeaderSC = styled.button(({ theme }) => ({
+  ...theme.partials.reset.button,
+  ...theme.partials.text.caption,
+  alignItems: 'center',
+  color: theme.colors['text-xlight'],
+  cursor: 'pointer',
+  display: 'flex',
+  gap: theme.spacing.xsmall,
+  padding: `${theme.spacing.small} ${theme.spacing.small} ${theme.spacing.xsmall} ${theme.spacing.medium}`,
+  '&:hover': { color: theme.colors['text-light'] },
+  '&:focus-visible': { outline: theme.borders['outline-focused'] },
+}))
+
+const GroupIconSC = styled.span({
+  display: 'flex',
+  flexShrink: 0,
+  '& svg': { height: 12, width: 12 },
+})
+
+const GroupCountSC = styled.span(({ theme }) => ({
+  color: theme.colors['text-xlight'],
 }))
 
 const ThreadRowSC = styled.div<{
