@@ -1,6 +1,7 @@
 import {
   AddIcon,
   Button,
+  CaretRightIcon,
   Flex,
   IconFrame,
   PencilIcon,
@@ -27,18 +28,11 @@ import {
   formatChatbotChannelLabel,
 } from './chatbots/utils'
 
-// shared by the Launch (tools) and Monitoring sidebars
+// shared by the right rail's shelf and the page sidebars
 export const WORKBENCH_SIDEBAR_WIDTH = 250
 
-export function WorkbenchSidePanel({
-  workbenchId,
-  onOpenToolsEdit,
-}: {
-  workbenchId: string
-  onOpenToolsEdit: () => void
-}) {
-  const navigate = useNavigate()
-
+// the tools, webhooks, chatbots and crons configured on a workbench
+export function useWorkbenchTriggersSummary(workbenchId: string) {
   const { data } = useWorkbenchTriggersSummaryQuery({
     variables: { id: workbenchId },
     skip: !workbenchId,
@@ -61,6 +55,23 @@ export function WorkbenchSidePanel({
     [workbench]
   )
 
+  return { tools, crons, webhooks, chatbots }
+}
+
+// the expanded shelf of the right rail
+export function WorkbenchSidePanel({
+  workbenchId,
+  onOpenToolsEdit,
+  onCollapse,
+}: {
+  workbenchId: string
+  onOpenToolsEdit: () => void
+  onCollapse: () => void
+}) {
+  const navigate = useNavigate()
+  const { tools, crons, webhooks, chatbots } =
+    useWorkbenchTriggersSummary(workbenchId)
+
   const hasTools = !isEmpty(tools)
   const hasCrons = !isEmpty(crons)
   const hasWebhooks = !isEmpty(webhooks)
@@ -71,7 +82,19 @@ export function WorkbenchSidePanel({
       <ContentSC>
         <SectionSC $first>
           <HeaderSC>
-            <span>Tools</span>
+            <Flex
+              align="center"
+              gap="xsmall"
+            >
+              <IconFrame
+                clickable
+                size="small"
+                icon={<CaretRightIcon size={12} />}
+                tooltip="Collapse"
+                onClick={onCollapse}
+              />
+              <span>Tools</span>
+            </Flex>
             <IconFrame
               clickable
               size="small"
@@ -285,7 +308,7 @@ export function WorkbenchSidePanel({
 const WrapperSC = styled.div(({ theme }) => ({
   alignSelf: 'stretch',
   backgroundColor: theme.colors['fill-accent'],
-  borderRight: theme.borders.hairline,
+  borderLeft: theme.borders.hairline,
   boxSizing: 'border-box',
   display: 'flex',
   flexDirection: 'column',

@@ -62,7 +62,6 @@ export function DevboxWorkspace() {
 
   return (
     <WorkbenchPageLayout
-      showEditWorkbenchButton={false}
       sidebar={{
         kind: 'custom',
         width: pane.calculatedPanelWidth,
