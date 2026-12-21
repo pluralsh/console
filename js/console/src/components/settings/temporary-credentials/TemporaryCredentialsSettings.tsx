@@ -140,7 +140,9 @@ function RequestsToApprove() {
           const { approved } = approvalCounts(request)
           const target = request.cluster
             ? `on ${request.cluster.name}`
-            : 'for console access'
+            : request.clusterId
+              ? "on a cluster you can't see"
+              : 'for console access'
 
           return (
             <Link
