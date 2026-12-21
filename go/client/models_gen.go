@@ -4466,12 +4466,14 @@ type DevboxInstance struct {
 	Leases       []*DevboxLease        `json:"leases,omitempty"`
 	AgentBilling []*DevboxAgentBilling `json:"agentBilling,omitempty"`
 	// the workbench MCP's integration tools, by the name agents call them
-	McpTools    []*DevboxMcpTool `json:"mcpTools,omitempty"`
-	Workbench   *Workbench       `json:"workbench,omitempty"`
-	Devbox      *Devbox          `json:"devbox,omitempty"`
-	Snapshot    *DevboxSnapshot  `json:"snapshot,omitempty"`
-	User        *User            `json:"user,omitempty"`
-	KeepAwakeBy *User            `json:"keepAwakeBy,omitempty"`
+	McpTools  []*DevboxMcpTool `json:"mcpTools,omitempty"`
+	Workbench *Workbench       `json:"workbench,omitempty"`
+	// pull requests the instance's agents opened
+	PullRequests []*PullRequest  `json:"pullRequests,omitempty"`
+	Devbox       *Devbox         `json:"devbox,omitempty"`
+	Snapshot     *DevboxSnapshot `json:"snapshot,omitempty"`
+	User         *User           `json:"user,omitempty"`
+	KeepAwakeBy  *User           `json:"keepAwakeBy,omitempty"`
 	// the instance's threads and their subagents (kind SUBAGENT, under their parent)
 	Threads      []*DevboxThread      `json:"threads,omitempty"`
 	Interactions []*DevboxInteraction `json:"interactions,omitempty"`

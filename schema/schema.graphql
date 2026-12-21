@@ -3146,6 +3146,9 @@ type DevboxInstance {
 
   workbench: Workbench
 
+  "pull requests the instance's agents opened"
+  pullRequests: [PullRequest]
+
   devbox: Devbox
 
   snapshot: DevboxSnapshot

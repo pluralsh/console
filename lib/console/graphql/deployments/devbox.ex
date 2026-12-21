@@ -516,6 +516,8 @@ defmodule Console.GraphQl.Deployments.Devbox do
       resolve: &Deployments.devbox_mcp_tools/3
 
     field :workbench,     :workbench, resolve: dataloader(Deployments)
+    field :pull_requests, list_of(:pull_request), resolve: dataloader(Deployments),
+      description: "pull requests the instance's agents opened"
     field :devbox,        :devbox, resolve: dataloader(Deployments)
     field :snapshot,      :devbox_snapshot, resolve: dataloader(Deployments)
     field :user,          :user, resolve: dataloader(User)
