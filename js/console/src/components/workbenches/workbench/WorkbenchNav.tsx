@@ -80,7 +80,7 @@ export function WorkbenchNav({
   }
   const items: NavItem[] = [
     { label: 'Launch', icon: <RocketIcon />, tab: '' },
-    { label: 'Code', icon: <CodeIcon />, tab: WORKBENCH_DEVBOXES_REL_PATH },
+    { label: 'Devboxes', icon: <CodeIcon />, tab: WORKBENCH_DEVBOXES_REL_PATH },
     {
       label: 'Jobs',
       icon: <ListIcon />,
