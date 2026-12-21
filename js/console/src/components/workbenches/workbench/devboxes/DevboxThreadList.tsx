@@ -332,10 +332,15 @@ export function ThreadRow({
         ) : null
       }
       title={
-        <DetailsIconTitleSC>
-          <DevboxAgentMark agent={thread.agent} />
-          <span>{threadTitle(thread)}</span>
-        </DetailsIconTitleSC>
+        // a subagent runs on its parent's agent, marked on the row above
+        nested ? (
+          threadTitle(thread)
+        ) : (
+          <DetailsIconTitleSC>
+            <DevboxAgentMark agent={thread.agent} />
+            <span>{threadTitle(thread)}</span>
+          </DetailsIconTitleSC>
+        )
       }
       subtitle={
         status && !running ? (
