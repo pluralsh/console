@@ -84,20 +84,46 @@ export const settledPromptIds = (
   entities: DevboxEntityFragment[]
 ) => new Set([...echoedPromptIds(entities), ...queuedPromptIds(thread)])
 
+// Requests outlive the keyed chat pane. Keep their latest state per thread so
+// a late response reaches a reopened pane, even if nobody was listening.
+const heldPrompts = new Map<string, PendingPrompt[]>()
+const empty: PendingPrompt[] = []
+const listeners = new Set<() => void>()
+
+export function subscribeToPrompts(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+export const pendingForThread = (threadId: string) =>
+  heldPrompts.get(threadId) ?? empty
+
+export function updatePendingPrompts(
+  threadId: string,
+  update: (current: PendingPrompt[]) => PendingPrompt[]
+) {
+  const current = pendingForThread(threadId)
+  const next = update(current)
+  if (next.length === current.length && next.every((p, i) => p === current[i]))
+    return
+  if (next.length) heldPrompts.set(threadId, next)
+  else heldPrompts.delete(threadId)
+  listeners.forEach((notify) => notify())
+}
+
 // A new thread's first prompt, held from the create call for the thread's pane to pick up as pending. The box keeps
 // it on the thread's queue while it starts the session, then takes it off before its message exists, so the queue
 // can hide it but only the message settles it: otherwise the thread shows no messages in between.
-const firstPrompts = new Map<string, PendingPrompt>()
-
 export const holdFirstPrompt = (prompt: PendingPrompt) =>
-  firstPrompts.set(prompt.threadId, { ...prompt, first: true })
+  updatePendingPrompts(prompt.threadId, (current) => [
+    { ...prompt, first: true },
+    ...current.filter((p) => !p.first),
+  ])
 
-export const heldFirstPrompt = (threadId: string) => firstPrompts.get(threadId)
-
-export const releaseFirstPrompt = (promptId: string) => {
-  for (const [threadId, p] of firstPrompts)
-    if (p.promptId === promptId) firstPrompts.delete(threadId)
-}
+export const heldFirstPrompt = (threadId: string) =>
+  pendingForThread(threadId).find((p) => p.first)
 
 // the prompts still waiting on the box, with the ones it has shown dropped
 export const unsettledPrompts = (

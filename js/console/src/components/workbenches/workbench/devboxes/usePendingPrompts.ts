@@ -1,25 +1,20 @@
-import { ApolloError } from '@apollo/client'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  heldFirstPrompt,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react'
+import {
   newPromptId,
   PendingPrompt,
   PendingPromptLookup,
   pendingFailureMessage,
-  releaseFirstPrompt,
+  pendingForThread,
+  subscribeToPrompts,
+  updatePendingPrompts,
 } from './devboxPendingPrompts'
 import { isInstanceStartingError } from './devboxErrors'
-
-// Like the composer draft, a failed or unacknowledged prompt must survive closing the pane during recovery.
-const heldPrompts = new Map<string, PendingPrompt[]>()
-
-function initialPrompts(threadId: string) {
-  const held = heldPrompts.get(threadId) ?? []
-  const first = heldFirstPrompt(threadId)
-  return first && !held.some((p) => p.promptId === first.promptId)
-    ? [first, ...held]
-    : held
-}
 
 // Prompts the user sent from this thread's composer that the box hasn't
 // echoed yet. `send` runs the mutation with the prompt's id, which is what
@@ -33,56 +28,30 @@ export function usePendingPrompts(
   }) => Promise<unknown>,
   unavailable = false
 ) {
-  const [all, setPending] = useState<PendingPrompt[]>(() =>
-    initialPrompts(threadId)
+  const pending = useSyncExternalStore(subscribeToPrompts, () =>
+    pendingForThread(threadId)
   )
-  // a thread just started here brings its first prompt along
-  const [seededFor, setSeededFor] = useState(threadId)
-  if (seededFor !== threadId) {
-    setSeededFor(threadId)
-    const added = initialPrompts(threadId).filter(
-      (prompt) => !all.some((p) => p.promptId === prompt.promptId)
-    )
-    if (added.length) setPending((cur) => [...cur, ...added])
-  }
-  // the list belongs to a thread: another one starts empty
-  const pending = useMemo(
-    () => all.filter((p) => p.threadId === threadId),
-    [all, threadId]
-  )
-  useEffect(() => {
-    const held = pending.filter((p) => p.state !== 'sending')
-    if (held.length) heldPrompts.set(threadId, held)
-    else heldPrompts.delete(threadId)
-  }, [threadId, pending])
   const sendRef = useRef(send)
   useEffect(() => {
     sendRef.current = send
   }, [send])
 
-  const update = useCallback(
-    (promptId: string, patch: Partial<PendingPrompt>) =>
-      setPending((cur) =>
-        cur.map((p) => (p.promptId === promptId ? { ...p, ...patch } : p))
-      ),
-    []
-  )
-
-  const run = useCallback(
-    (prompt: PendingPrompt) => {
-      update(prompt.promptId, { state: 'sending', error: undefined })
-      return sendRef
-        .current(prompt)
-        .then(() => update(prompt.promptId, { state: 'sent' }))
-        .catch((e: ApolloError | Error) =>
-          update(prompt.promptId, {
-            state: 'failed',
-            error: pendingFailureMessage(e, isInstanceStartingError(e)),
-          })
-        )
-    },
-    [update]
-  )
+  const run = useCallback(async (prompt: PendingPrompt) => {
+    const finish = (patch: Partial<PendingPrompt>) =>
+      updatePendingPrompts(prompt.threadId, (current) =>
+        current.map((p) => (p === prompt ? { ...p, ...patch } : p))
+      )
+    try {
+      await sendRef.current(prompt)
+      finish({ state: 'sent' })
+    } catch (e) {
+      const error = e instanceof Error ? e : null
+      finish({
+        state: 'failed',
+        error: pendingFailureMessage(error, isInstanceStartingError(error)),
+      })
+    }
+  }, [])
 
   const submit = useCallback(
     (text: string, files: File[]) => {
@@ -94,7 +63,7 @@ export function usePendingPrompts(
         files,
         state: 'sending',
       }
-      setPending((cur) => [...cur, prompt])
+      updatePendingPrompts(threadId, (cur) => [...cur, prompt])
       void run(prompt)
     },
     [run, threadId, unavailable]
@@ -105,30 +74,44 @@ export function usePendingPrompts(
       unavailable,
       get: (promptId) => pending.find((p) => p.promptId === promptId),
       retry: (promptId) => {
-        const prompt = pending.find((p) => p.promptId === promptId)
-        if (prompt && !unavailable) void run(prompt)
+        if (unavailable) return
+        const failed = pendingForThread(threadId).find(
+          (p) => p.promptId === promptId
+        )
+        if (failed?.state !== 'failed') return
+        const prompt = {
+          ...failed,
+          state: 'sending' as const,
+          error: undefined,
+        }
+        updatePendingPrompts(threadId, (cur) =>
+          cur.map((p) => (p === failed ? prompt : p))
+        )
+        void run(prompt)
       },
-      dismiss: (promptId) => {
-        releaseFirstPrompt(promptId)
-        setPending((cur) => cur.filter((p) => p.promptId !== promptId))
-      },
+      dismiss: (promptId) =>
+        updatePendingPrompts(threadId, (cur) =>
+          cur.filter((p) => p.promptId !== promptId)
+        ),
     }),
-    [pending, run, unavailable]
+    [pending, run, threadId, unavailable]
   )
 
-  // a prompt the transcript or the queue now shows no longer needs holding, except a first prompt, which only its
-  // message settles (see holdFirstPrompt)
+  // Recheck on send completion too: the echo can arrive before the mutation
+  // resolves. Only a message (not the startup queue) settles a first prompt.
   const settle = useCallback(
-    (echoed: Set<string>, queued: Set<string>) =>
-      setPending((cur) => {
-        const done = (p: PendingPrompt) =>
+    (echoed: Set<string>, queued: Set<string>) => {
+      const done = pending.filter(
+        (p) =>
           p.state === 'sent' &&
           (echoed.has(p.promptId) || (!p.first && queued.has(p.promptId)))
-        cur.filter(done).forEach((p) => releaseFirstPrompt(p.promptId))
-        const next = cur.filter((p) => !done(p))
-        return next.length === cur.length ? cur : next
-      }),
-    []
+      )
+      if (done.length)
+        updatePendingPrompts(threadId, (cur) =>
+          cur.filter((p) => !done.includes(p))
+        )
+    },
+    [pending, threadId]
   )
 
   return { pending, submit, lookup, settle }
