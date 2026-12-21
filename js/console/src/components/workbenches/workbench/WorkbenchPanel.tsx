@@ -98,7 +98,7 @@ const isPanelTab = (tab: Nullable<string>): tab is WorkbenchPanelTab =>
   PANEL_TABS.some((t) => t.key === tab)
 
 // at most this many tools show in the rail, the rest behind a "+N"
-const RAIL_TOOLS_MAX = 5
+const RAIL_TOOLS_MAX = 10
 
 // The workbench's tools, webhooks, crons and chatbots live in the app's
 // top-level side panel, like a devbox's tools. The panel remembers whether it
@@ -489,7 +489,7 @@ const ToolListSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   flexShrink: 0,
-  gap: theme.spacing.xxsmall,
+  gap: theme.spacing.xsmall,
 }))
 
 const ToolIconSC = styled.button(({ theme }) => ({
