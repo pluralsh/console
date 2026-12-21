@@ -3,6 +3,7 @@ import {
   CodeIcon,
   DashboardIcon,
   FolderIcon,
+  ICON_FRAME_ICON_SIZE,
   ListIcon,
   RocketIcon,
   TestTubeIcon,
@@ -23,7 +24,8 @@ import styled from 'styled-components'
 import { navItemFill, WorkbenchNavJobs } from './WorkbenchNavJobs'
 
 export const WORKBENCH_NAV_WIDTH = 240
-const NAV_ICON_SIZE = 14
+// the size menu items use for their icons
+const NAV_ICON_SIZE = ICON_FRAME_ICON_SIZE.small
 
 type NavItem = {
   label: string
