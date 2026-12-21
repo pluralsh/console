@@ -3093,6 +3093,9 @@ type DevboxInstance {
   "requires_action if any thread needs you"
   foregroundState: DevboxForegroundState
 
+  "whether a thread is waiting on a person: a permission request or question, or a workbench MCP approval"
+  needsReview: Boolean
+
   runningThreads: Int
 
   waitingThreads: Int

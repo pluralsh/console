@@ -483,6 +483,9 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :restore_fidelity,    :devbox_snapshot_fidelity,
       description: "filesystem if the box's template changed since the snapshot, so the instance cold-boots"
     field :foreground_state,    :devbox_foreground_state, description: "requires_action if any thread needs you"
+    field :needs_review,        :boolean,
+      description: "whether a thread is waiting on a person: a permission request or question, or a workbench MCP approval",
+      resolve: &Console.GraphQl.Resolvers.DevboxReviewLoader.resolve/3
     field :running_threads,     :integer
     field :waiting_threads,     :integer
     field :keep_awake_until,    :datetime

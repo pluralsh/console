@@ -1106,8 +1106,10 @@ type Alert struct {
 	WorkbenchJob *WorkbenchJob `json:"workbenchJob,omitempty"`
 	// Time series metrics and threshold used when this alert was evaluated
 	Timeseries *AlertTimeseries `json:"timeseries,omitempty"`
-	InsertedAt *string          `json:"insertedAt,omitempty"`
-	UpdatedAt  *string          `json:"updatedAt,omitempty"`
+	// The parents of this alert the current user can read, for linking to a page they can open. Runs a permission check per parent, so avoid it in lists
+	ReadableParents []*AlertParent `json:"readableParents,omitempty"`
+	InsertedAt      *string        `json:"insertedAt,omitempty"`
+	UpdatedAt       *string        `json:"updatedAt,omitempty"`
 }
 
 type AlertConnection struct {
@@ -4435,7 +4437,9 @@ type DevboxInstance struct {
 	// filesystem if the box's template changed since the snapshot, so the instance cold-boots
 	RestoreFidelity *DevboxSnapshotFidelity `json:"restoreFidelity,omitempty"`
 	// requires_action if any thread needs you
-	ForegroundState  *DevboxForegroundState   `json:"foregroundState,omitempty"`
+	ForegroundState *DevboxForegroundState `json:"foregroundState,omitempty"`
+	// whether a thread is waiting on a person: a permission request or question, or a workbench MCP approval
+	NeedsReview      *bool                    `json:"needsReview,omitempty"`
 	RunningThreads   *int64                   `json:"runningThreads,omitempty"`
 	WaitingThreads   *int64                   `json:"waitingThreads,omitempty"`
 	KeepAwakeUntil   *string                  `json:"keepAwakeUntil,omitempty"`
@@ -15611,6 +15615,73 @@ func (e *AiRole) UnmarshalJSON(b []byte) error {
 }
 
 func (e AiRole) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// A kind of resource an alert can be attached to
+type AlertParent string
+
+const (
+	// the alert's service deployment
+	AlertParentService AlertParent = "SERVICE"
+	// the alert's cluster
+	AlertParentCluster AlertParent = "CLUSTER"
+	// the alert's project
+	AlertParentProject AlertParent = "PROJECT"
+	// the alert's flow
+	AlertParentFlow AlertParent = "FLOW"
+	// the alert's workbench
+	AlertParentWorkbench AlertParent = "WORKBENCH"
+)
+
+var AllAlertParent = []AlertParent{
+	AlertParentService,
+	AlertParentCluster,
+	AlertParentProject,
+	AlertParentFlow,
+	AlertParentWorkbench,
+}
+
+func (e AlertParent) IsValid() bool {
+	switch e {
+	case AlertParentService, AlertParentCluster, AlertParentProject, AlertParentFlow, AlertParentWorkbench:
+		return true
+	}
+	return false
+}
+
+func (e AlertParent) String() string {
+	return string(e)
+}
+
+func (e *AlertParent) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = AlertParent(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid AlertParent", str)
+	}
+	return nil
+}
+
+func (e AlertParent) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *AlertParent) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e AlertParent) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

@@ -291,6 +291,7 @@ fragment DevboxInstanceTiny on DevboxInstance {
   status
   statusReason
   foregroundState
+  needsReview
   runningThreads
   waitingThreads
   keepAwakeUntil

@@ -13,6 +13,7 @@ defmodule Console.GraphQl do
     PolicyCountLoader,
     GroupMemberCountLoader,
     FlowSummaryLoader,
+    DevboxReviewLoader,
     Deployments,
     AI
   }
@@ -42,7 +43,8 @@ defmodule Console.GraphQl do
     ClusterLoader,
     PolicyCountLoader,
     GroupMemberCountLoader,
-    FlowSummaryLoader
+    FlowSummaryLoader,
+    DevboxReviewLoader
   ]
 
   def context(ctx) do
