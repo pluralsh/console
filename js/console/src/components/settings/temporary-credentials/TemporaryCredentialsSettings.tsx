@@ -17,9 +17,7 @@ import {
   approvalCounts,
   formatCredentialTags,
   formatDeadline,
-  formatTargets,
   RequestStatusChip,
-  targetsKubernetes,
 } from 'components/temporary-credentials/temporaryCredentialUtils'
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
@@ -70,8 +68,9 @@ export function TemporaryCredentialsSettings() {
     >
       <SettingsDescription>
         Just in time credentials: users request one, approvers sign off, and the
-        requester gets an otherwise empty group for a short while, in a
-        Kubernetes token for a cluster, in their console permissions, or both.
+        requester's console permissions carry an otherwise empty group for a
+        short while, as does a Kubernetes token if they requested it for a
+        cluster.
       </SettingsDescription>
       {isAdmin && (
         <PageToolbarPortal>
@@ -141,9 +140,7 @@ function RequestsToApprove() {
           const { approved } = approvalCounts(request)
           const target = request.cluster
             ? `on ${request.cluster.name}`
-            : targetsKubernetes(request.credential)
-              ? 'on a cluster'
-              : 'for the console'
+            : 'for console access'
 
           return (
             <Link
@@ -206,10 +203,6 @@ function CredentialsTable({ isAdmin }: { isAdmin: boolean }) {
       columnHelper.accessor((c) => c.groupName, {
         id: 'group',
         header: 'Group',
-      }),
-      columnHelper.accessor((c) => formatTargets(c), {
-        id: 'targets',
-        header: 'Grants',
       }),
       columnHelper.accessor((c) => c.duration, {
         id: 'duration',

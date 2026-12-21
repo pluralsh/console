@@ -193,23 +193,7 @@ defmodule Console.Deployments.TemporaryCredentialsTest do
   end
 
   describe "scoping" do
-    test "a credential must set a project, tags or clusters" do
-      {:error, %Ecto.Changeset{} = cs} = TemporaryCredentials.upsert_credential(%{
-        name: "prod-admin",
-        group_name: "plrl:jit:prod-admin",
-        duration: "30m"
-      }, admin_user())
-      assert cs.errors[:clusters]
-
-      {:ok, _} = TemporaryCredentials.upsert_credential(%{
-        name: "prod-admin",
-        group_name: "plrl:jit:prod-admin",
-        duration: "30m",
-        tags: %{"tier" => "prod"}
-      }, admin_user())
-    end
-
-    test "a credential without any selector, from before they existed, applies to no cluster" do
+    test "a credential without any selector applies to no cluster, only the console" do
       user = insert(:user)
       cluster = insert(:cluster, read_bindings: [%{user_id: user.id}]) |> Console.Repo.preload([:tags])
       cred = insert(:temporary_credential)

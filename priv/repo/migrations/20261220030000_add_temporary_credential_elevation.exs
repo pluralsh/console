@@ -1,14 +1,10 @@
 defmodule Console.Repo.Migrations.AddTemporaryCredentialElevation do
   use Ecto.Migration
 
-  # Temporary credentials can also elevate a user's console permissions: a live one puts its `plrl:jit:*` group in
-  # the user's groups for console rbac, and workbench jobs the user starts can opt into running under it.
+  # A live temporary credential also elevates its requester's console permissions: its `plrl:jit:*` group counts in
+  # console rbac while it lasts, and workbench jobs they start can opt into running under it.
   def up do
-    alter table(:temporary_credentials) do
-      add :targets, {:array, :string}, default: fragment("'{kubernetes}'"), null: false
-    end
-
-    # a console only credential's requests aren't for a cluster
+    # a request names a cluster only when its jwt is needed on one
     execute "ALTER TABLE temporary_credential_requests ALTER COLUMN cluster_id DROP NOT NULL"
 
     alter table(:workbench_jobs) do
@@ -46,8 +42,5 @@ defmodule Console.Repo.Migrations.AddTemporaryCredentialElevation do
       remove :elevation_id
     end
 
-    alter table(:temporary_credentials) do
-      remove :targets
-    end
   end
 end

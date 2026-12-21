@@ -1002,10 +1002,10 @@ defmodule Console.Deployments.Workbenches do
   defp drop_foreign_elevation(cs, _, _), do: Ecto.Changeset.put_change(cs, :elevation_id, nil)
 
   # only a user who opts in, while elevated in an interactive session, starts a job under their temporary credential
-  defp job_elevation(%{elevated: true}, user) do
-    case Console.Deployments.TemporaryCredentials.elevation(user) do
-      %{elevation: %{request_id: id}} -> {:ok, id}
-      _ -> {:error, "you don't have a live temporary credential to run this job under"}
+  defp job_elevation(%{elevation_id: id}, user) when is_binary(id) do
+    case Console.Deployments.TemporaryCredentials.elevation(user, id) do
+      %{elevation: %{request_id: ^id}} -> {:ok, id}
+      _ -> {:error, "that isn't a live temporary credential of yours to run this job under"}
     end
   end
   defp job_elevation(_, _), do: {:ok, nil}

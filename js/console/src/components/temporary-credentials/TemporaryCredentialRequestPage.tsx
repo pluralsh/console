@@ -37,10 +37,8 @@ import {
   approvalCounts,
   formatCredentialTags,
   formatDeadline,
-  formatTargets,
   RequestStatusChip,
   requestDeadline,
-  targetsKubernetes,
 } from './temporaryCredentialUtils'
 
 const BREADCRUMBS = [{ label: 'temporary credential request' }]
@@ -117,8 +115,8 @@ function RequestDetails({
   const { me } = useLogin()
   const { approved, denied } = approvalCounts(request)
   const deadline = requestDeadline(request)
-  // console only requests have no cluster
-  const kubernetes = !!request.cluster || targetsKubernetes(request.credential)
+  // a request with no cluster is for console access only
+  const kubernetes = !!request.clusterId
   const disabledReason = request.canRespond
     ? null
     : cannotRespondReason(
@@ -152,19 +150,22 @@ function RequestDetails({
               <CaptionP $color="text-light">{request.user.email}</CaptionP>
             )}
           </Detail>
-          <Detail label="Grants">
-            {request.credential ? formatTargets(request.credential) : '-'}
+          <Detail label="Cluster">
+            {request.cluster ? (
+              <>
+                {request.cluster.name}
+                {request.cluster.handle && (
+                  <CaptionP $color="text-light">
+                    @{request.cluster.handle}
+                  </CaptionP>
+                )}
+              </>
+            ) : kubernetes ? (
+              "A cluster you can't see"
+            ) : (
+              'None, console access only'
+            )}
           </Detail>
-          {kubernetes && (
-            <Detail label="Cluster">
-              {request.cluster?.name ?? '-'}
-              {request.cluster?.handle && (
-                <CaptionP $color="text-light">
-                  @{request.cluster.handle}
-                </CaptionP>
-              )}
-            </Detail>
-          )}
           {kubernetes && request.credential?.project && (
             <Detail label="Credential project">
               {request.credential.project.name}

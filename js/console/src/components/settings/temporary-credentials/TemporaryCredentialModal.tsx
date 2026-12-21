@@ -1,6 +1,5 @@
 import {
   Callout,
-  Checkbox,
   Chip,
   Flex,
   FormField,
@@ -12,9 +11,7 @@ import { TagSelection } from 'components/cd/services/TagSelection'
 import ClusterSelector from 'components/cd/utils/ClusterSelector'
 import {
   credentialTagEntries,
-  credentialTargets,
   JIT_GROUP_PREFIX,
-  TARGET_LABEL,
 } from 'components/temporary-credentials/temporaryCredentialUtils'
 import { Actions } from 'components/utils/Actions'
 import { GqlError } from 'components/utils/Alert'
@@ -31,7 +28,6 @@ import {
 import { Body2BoldP, CaptionP } from 'components/utils/typography/Text'
 import {
   PolicyBindingFragment,
-  TemporaryCredentialTarget,
   TemporaryCredentialWithBindingsFragment,
   useTemporaryCredentialQuery,
   useUpsertTemporaryCredentialMutation,
@@ -96,13 +92,6 @@ const DURATION_RE = /^(\d+h)?(\d+m)?(\d+s)?$/
 
 type ClusterOption = { id: string; name: string }
 
-const TARGET_HINT: Record<TemporaryCredentialTarget, string> = {
-  [TemporaryCredentialTarget.Kubernetes]:
-    "its group goes in a fetched token, for Kubernetes RBAC on the request's cluster",
-  [TemporaryCredentialTarget.Console]:
-    'its group counts in console permissions wherever you bind it (projects, clusters, stacks…) while a request lasts',
-}
-
 function TemporaryCredentialForm({
   open,
   onClose,
@@ -127,10 +116,6 @@ function TemporaryCredentialForm({
   const [allowAdminSelfApproval, setAllowAdminSelfApproval] = useState(
     !!credential?.allowAdminSelfApproval
   )
-  const [targets, setTargets] = useState<TemporaryCredentialTarget[]>(() =>
-    credentialTargets(credential)
-  )
-  const kubernetes = targets.includes(TemporaryCredentialTarget.Kubernetes)
   const [projectId, setProjectId] = useState(credential?.projectId ?? '')
   const [tags, setTags] = useState<Record<string, string>>(() =>
     Object.fromEntries(
@@ -165,16 +150,7 @@ function TemporaryCredentialForm({
   const durationValid = !!duration && DURATION_RE.test(duration)
   const approvalsValid =
     Number.isInteger(approvals) && approvals >= 1 && approvals <= 10
-  // a kubernetes credential must be scoped by at least one of project, tags or clusters
-  const scopeValid =
-    !kubernetes || !!projectId || !isEmpty(tags) || !isEmpty(clusters)
-  const valid =
-    !!name.trim() &&
-    groupValid &&
-    durationValid &&
-    approvalsValid &&
-    !isEmpty(targets) &&
-    scopeValid
+  const valid = !!name.trim() && groupValid && durationValid && approvalsValid
 
   const [mutation, { loading, error }] = useUpsertTemporaryCredentialMutation({
     refetchQueries: ['TemporaryCredentials'],
@@ -192,13 +168,9 @@ function TemporaryCredentialForm({
           duration,
           approvalsRequired: approvals,
           allowAdminSelfApproval,
-          targets,
-          // cluster scope only means something for kubernetes
-          projectId: (kubernetes && projectId) || null,
-          tags: kubernetes && !isEmpty(tags) ? JSON.stringify(tags) : null,
-          clusters: kubernetes
-            ? clusters.map(({ id }) => ({ clusterId: id }))
-            : [],
+          projectId: projectId || null,
+          tags: isEmpty(tags) ? null : JSON.stringify(tags),
+          clusters: clusters.map(({ id }) => ({ clusterId: id })),
           requestBindings: requestBindings.map(bindingToBindingAttributes),
           approveBindings: approveBindings.map(bindingToBindingAttributes),
         },
@@ -240,8 +212,7 @@ function TemporaryCredentialForm({
             title="Saving cancels open requests"
           >
             Requests of this credential that are still waiting for approval, or
-            approved but not yet fetched or activated, are cancelled when you
-            save.
+            approved but not yet activated, are cancelled when you save.
           </Callout>
         )}
         <FormField
@@ -273,8 +244,9 @@ function TemporaryCredentialForm({
           error={!!groupSuffix && !groupValid}
           hint={
             <>
-              The group never has members, so bindings to it stay inert until a
-              request is fetched or activated.
+              Bind it in console permissions (projects, clusters, stacks…) and
+              in your clusters' Kubernetes RBAC. It never has members, so those
+              bindings stay inert until a request is activated.
               {!!groupSuffix &&
                 !groupValid &&
                 ' Use letters, numbers, ".", "_", ":" or "-", starting with a letter or number.'}
@@ -296,7 +268,7 @@ function TemporaryCredentialForm({
             required
             css={{ flex: 1 }}
             error={!durationValid}
-            hint="How long a fetched or activated request lasts, e.g. 30m or 1h. The console caps it (1h by default)."
+            hint="How long an activated request lasts, e.g. 30m or 1h. The console caps it (1h by default)."
           >
             <Input
               value={duration}
@@ -340,80 +312,47 @@ function TemporaryCredentialForm({
         </Flex>
         <Flex
           direction="column"
-          gap="xsmall"
+          gap="medium"
         >
-          <Body2BoldP>Grants</Body2BoldP>
-          {Object.values(TemporaryCredentialTarget).map((target) => (
-            <Checkbox
-              key={target}
-              small
-              checked={targets.includes(target)}
-              onChange={(e) =>
-                setTargets(
-                  Object.values(TemporaryCredentialTarget).filter((t) =>
-                    t === target ? e.target.checked : targets.includes(t)
-                  )
-                )
-              }
-            >
-              {TARGET_LABEL[target]}
-              <CaptionP
-                as="span"
-                $color="text-xlight"
-              >
-                {' '}
-                · {TARGET_HINT[target]}
-              </CaptionP>
-            </Checkbox>
-          ))}
-          {isEmpty(targets) && (
-            <CaptionP $color="text-danger">Pick at least one.</CaptionP>
-          )}
-        </Flex>
-        {kubernetes && (
           <Flex
             direction="column"
-            gap="medium"
+            gap="xxsmall"
           >
-            <Flex
-              direction="column"
-              gap="xxsmall"
-            >
-              <Body2BoldP>Which clusters it can be requested for</Body2BoldP>
-              <CaptionP $color="text-light">
-                Each selector you set narrows the clusters: a cluster qualifies
-                only if it's in the project, has all of the tags, and is one of
-                the listed clusters. Set at least one of them.
-              </CaptionP>
-            </Flex>
-            <FormField
-              label="Project"
-              hint="Only clusters in this project. Leave on all projects to not filter by project."
-            >
-              <ProjectSelect
-                allowSelectAll
-                titleContent={null}
-                selectedProject={projectId || AllProjectsOption.id}
-                setSelectedProject={(id) =>
-                  setProjectId(id === AllProjectsOption.id ? '' : id)
-                }
-              />
-            </FormField>
-            <FormField
-              label="Cluster tags"
-              hint="Only clusters that have all of these tags."
-            >
-              <TagSelection
-                tags={tags}
-                setTags={setTags}
-              />
-            </FormField>
-            <ClusterField
-              clusters={clusters}
-              setClusters={setClusters}
-            />
+            <Body2BoldP>Kubernetes access</Body2BoldP>
+            <CaptionP $color="text-light">
+              Limits which clusters a request can also get Kubernetes access on:
+              a cluster qualifies only if it's in the project, has all of the
+              tags, and is one of the listed clusters. Leave them all empty for
+              console access only.
+            </CaptionP>
           </Flex>
-        )}
+          <FormField
+            label="Project"
+            hint="Only clusters in this project. Leave on all projects to not filter by project."
+          >
+            <ProjectSelect
+              allowSelectAll
+              titleContent={null}
+              selectedProject={projectId || AllProjectsOption.id}
+              setSelectedProject={(id) =>
+                setProjectId(id === AllProjectsOption.id ? '' : id)
+              }
+            />
+          </FormField>
+          <FormField
+            label="Cluster tags"
+            hint="Only clusters that have all of these tags."
+          >
+            <TagSelection
+              tags={tags}
+              setTags={setTags}
+            />
+          </FormField>
+          <ClusterField
+            clusters={clusters}
+            setClusters={setClusters}
+          />
+        </Flex>
         <Flex
           direction="column"
           gap="small"

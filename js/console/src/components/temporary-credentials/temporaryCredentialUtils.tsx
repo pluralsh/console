@@ -4,7 +4,6 @@ import {
   TemporaryCredentialDecision,
   TemporaryCredentialRequestFragment,
   TemporaryCredentialRequestStatus,
-  TemporaryCredentialTarget,
   useTemporaryCredentialRequestsQuery,
 } from 'generated/graphql'
 import {
@@ -40,56 +39,13 @@ export function formatCredentialTags(tags: Nullable<Record<string, unknown>>) {
     .join(', ')
 }
 
-export const TARGET_LABEL: Record<TemporaryCredentialTarget, string> = {
-  [TemporaryCredentialTarget.Kubernetes]: 'Kubernetes',
-  [TemporaryCredentialTarget.Console]: 'Console',
-}
-
-// a credential's targets, kubernetes when unset as on the server
-export function credentialTargets(
-  credential: Nullable<{
-    targets?: Nullable<Nullable<TemporaryCredentialTarget>[]>
-  }>
-): TemporaryCredentialTarget[] {
-  const targets = (credential?.targets ?? []).filter(
-    (t): t is TemporaryCredentialTarget => !!t
-  )
-
-  return targets.length > 0 ? targets : [TemporaryCredentialTarget.Kubernetes]
-}
-
-export function formatTargets(
-  credential: Nullable<{
-    targets?: Nullable<Nullable<TemporaryCredentialTarget>[]>
-  }>
-) {
-  return credentialTargets(credential)
-    .map((t) => TARGET_LABEL[t])
-    .join(' + ')
-}
-
-export const targetsConsole = (
-  credential: Nullable<{
-    targets?: Nullable<Nullable<TemporaryCredentialTarget>[]>
-  }>
-) =>
-  !!credential &&
-  credentialTargets(credential).includes(TemporaryCredentialTarget.Console)
-
-export const targetsKubernetes = (
-  credential: Nullable<{
-    targets?: Nullable<Nullable<TemporaryCredentialTarget>[]>
-  }>
-) =>
-  !!credential &&
-  credentialTargets(credential).includes(TemporaryCredentialTarget.Kubernetes)
-
 export const stripJitPrefix = (groupName: string) =>
   groupName.startsWith(JIT_GROUP_PREFIX)
     ? groupName.slice(JIT_GROUP_PREFIX.length)
     : groupName
 
-// the current user's activated requests whose credential elevates console permissions, soonest expiry first.
+// the current user's activated requests, each elevating their console permissions while it lasts, soonest expiry
+// first.
 // Polls modestly, and drops ones that expire in between polls
 export function useConsoleElevations() {
   const { data, refetch } = useTemporaryCredentialRequestsQuery({
@@ -104,12 +60,7 @@ export function useConsoleElevations() {
   const elevations = useMemo(
     () =>
       mapExistingNodes(data?.temporaryCredentialRequests)
-        .filter(
-          (r) =>
-            targetsConsole(r.credential) &&
-            !!r.expiresAt &&
-            new Date(r.expiresAt).getTime() > now
-        )
+        .filter((r) => !!r.expiresAt && new Date(r.expiresAt).getTime() > now)
         .sort(
           (a, b) =>
             new Date(a.expiresAt ?? 0).getTime() -
@@ -195,7 +146,7 @@ export function requestDeadline(
         at: request.pendingExpiresAt,
       }
     case TemporaryCredentialRequestStatus.Approved:
-      return { label: 'Fetch or activate by', at: request.approvalExpiresAt }
+      return { label: 'Activate by', at: request.approvalExpiresAt }
     case TemporaryCredentialRequestStatus.Fulfilled:
       return { label: 'Expires', at: request.expiresAt }
     default:
@@ -220,24 +171,15 @@ const STATUS_LABEL: Record<TemporaryCredentialRequestStatus, string> = {
   [TemporaryCredentialRequestStatus.Pending]: 'Pending',
   [TemporaryCredentialRequestStatus.Approved]: 'Approved',
   [TemporaryCredentialRequestStatus.Denied]: 'Denied',
-  [TemporaryCredentialRequestStatus.Fulfilled]: 'Fetched',
+  [TemporaryCredentialRequestStatus.Fulfilled]: 'Active',
   [TemporaryCredentialRequestStatus.Cancelled]: 'Cancelled',
 }
 
 export function RequestStatusChip({
   request,
 }: {
-  request: Pick<TemporaryCredentialRequestFragment, 'status' | 'expired'> &
-    Partial<Pick<TemporaryCredentialRequestFragment, 'credential'>>
+  request: Pick<TemporaryCredentialRequestFragment, 'status' | 'expired'>
 }) {
-  // an activated console elevation has nothing to fetch
-  const activeLabel =
-    request.status === TemporaryCredentialRequestStatus.Fulfilled &&
-    !targetsKubernetes(request.credential) &&
-    !!request.credential
-      ? 'Active'
-      : undefined
-
   if (request.expired)
     return (
       <Chip
@@ -255,7 +197,7 @@ export function RequestStatusChip({
       size="small"
       severity={STATUS_SEVERITY[request.status]}
     >
-      {activeLabel ?? STATUS_LABEL[request.status]}
+      {STATUS_LABEL[request.status]}
     </Chip>
   )
 }

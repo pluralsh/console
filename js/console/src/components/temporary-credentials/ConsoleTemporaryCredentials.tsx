@@ -16,7 +16,6 @@ import {
   RequestCard,
   Section,
 } from './ClusterTemporaryCredentials'
-import { targetsConsole, targetsKubernetes } from './temporaryCredentialUtils'
 
 const BREADCRUMBS = [...PROFILE_BREADCRUMBS, { label: 'temporary credentials' }]
 
@@ -30,8 +29,8 @@ export function ProfileTemporaryCredentials() {
   )
 }
 
-// requesting and activating temporary credentials that elevate console permissions. They aren't tied to a
-// cluster, unlike kubernetes ones, which are requested from a cluster's dashboard
+// requesting and activating temporary credentials for console access. These requests name no cluster: ones that
+// also need kubernetes access on a cluster are made from its dashboard, where the credential can be shown
 export function ConsoleTemporaryCredentials() {
   const {
     data: credentialsData,
@@ -54,17 +53,11 @@ export function ConsoleTemporaryCredentials() {
   })
 
   const credentials = useMemo(
-    () =>
-      mapExistingNodes(credentialsData?.temporaryCredentials).filter(
-        targetsConsole
-      ),
+    () => mapExistingNodes(credentialsData?.temporaryCredentials),
     [credentialsData?.temporaryCredentials]
   )
   const requests = useMemo(
-    () =>
-      mapExistingNodes(requestsData?.temporaryCredentialRequests).filter((r) =>
-        targetsConsole(r.credential)
-      ),
+    () => mapExistingNodes(requestsData?.temporaryCredentialRequests),
     [requestsData?.temporaryCredentialRequests]
   )
 
@@ -73,7 +66,7 @@ export function ConsoleTemporaryCredentials() {
       direction="column"
       gap="large"
     >
-      <Section title="Your console requests">
+      <Section title="Your requests">
         {requestsError && (
           <GqlError
             header="Cannot load your requests"
@@ -94,7 +87,7 @@ export function ConsoleTemporaryCredentials() {
           ))
         )}
       </Section>
-      <Section title="Console credentials you can request">
+      <Section title="Credentials you can request">
         {credentialsError && (
           <GqlError
             header="Cannot load temporary credentials"
@@ -105,18 +98,13 @@ export function ConsoleTemporaryCredentials() {
           <LoadingIndicator />
         ) : credentials.length === 0 ? (
           <CaptionP $color="text-xlight">
-            There are no console credentials you can request.
+            There are no temporary credentials you can request.
           </CaptionP>
         ) : (
           credentials.map((credential) => (
             <CredentialCard
               key={credential.id}
               credential={credential}
-              disabledReason={
-                targetsKubernetes(credential)
-                  ? "Also grants Kubernetes access, so request it from a cluster's Kubernetes dashboard"
-                  : undefined
-              }
               onRequested={() => refetchRequests()}
             />
           ))

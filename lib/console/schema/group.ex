@@ -34,12 +34,16 @@ defmodule Console.Schema.Group do
   @spec jit_prefix() :: binary
   def jit_prefix(), do: @jit_prefix
 
-  @doc "a user's groups without the elevations of theirs that expired, for anything holding a user for a while"
+  @doc """
+  a user's groups without the elevations of theirs that expired or were ended, for anything checking permissions with
+  them, however long the user's been held
+  """
   @spec live([t], DateTime.t) :: [t]
   def live(groups, now \\ DateTime.utc_now())
   def live(groups, now) when is_list(groups) do
     Enum.reject(groups, fn
-      %__MODULE__{elevation: %{expires_at: %DateTime{} = at}} -> DateTime.compare(at, now) != :gt
+      %__MODULE__{elevation: %{expires_at: %DateTime{} = at, request_id: id}} ->
+        DateTime.compare(at, now) != :gt or not Console.Deployments.TemporaryCredentials.live_request?(id)
       _ -> false
     end)
   end

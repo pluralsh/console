@@ -171,21 +171,12 @@ func (r *TemporaryCredentialReconciler) attributes(ctx context.Context, credenti
 		// Send the Console defaults explicitly, so that removing a field from the spec resets it.
 		ApprovalsRequired:      lo.ToPtr(lo.FromPtrOr(credential.Spec.ApprovalsRequired, 1)),
 		AllowAdminSelfApproval: lo.ToPtr(lo.FromPtr(credential.Spec.AllowAdminSelfApproval)),
-		// Empty targets are sent as [KUBERNETES] by the client.
-		Targets:         targetAttributes(credential.Spec.Targets),
-		ProjectID:       projectID,
-		Tags:            tags,
-		Clusters:        clusters,
-		RequestBindings: requestBindings,
-		ApproveBindings: approveBindings,
+		ProjectID:              projectID,
+		Tags:                   tags,
+		Clusters:               clusters,
+		RequestBindings:        requestBindings,
+		ApproveBindings:        approveBindings,
 	}, nil, nil
-}
-
-// targetAttributes passes spec.targets through to the Console API enum, whose values they share.
-func targetAttributes(targets []v1alpha1.TemporaryCredentialTarget) []*console.TemporaryCredentialTarget {
-	return lo.Map(targets, func(target v1alpha1.TemporaryCredentialTarget, _ int) *console.TemporaryCredentialTarget {
-		return lo.ToPtr(console.TemporaryCredentialTarget(target))
-	})
 }
 
 // clusterAttributes resolves spec.clusterRefs to Console cluster IDs read from the referenced Cluster resources.

@@ -6159,7 +6159,6 @@ export const TemporaryCredentialFragmentDoc = /*#__PURE__*/ gql`
   duration
   approvalsRequired
   allowAdminSelfApproval
-  targets
   canRequest
   canApprove
   projectId
@@ -6222,13 +6221,13 @@ export const TemporaryCredentialRequestFragmentDoc = /*#__PURE__*/ gql`
     id
     name
     description
-    targets
     project {
       id
       name
     }
     tags
   }
+  clusterId
   cluster {
     ...TemporaryCredentialCluster
   }

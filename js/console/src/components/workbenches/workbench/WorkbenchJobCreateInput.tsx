@@ -97,8 +97,8 @@ export function WorkbenchJobCreateInput({
     modes: WorkbenchJobModesAttributes | null
   } | null>(null)
   const [attachments, setAttachments] = useState<File[]>([])
-  // run under the user's live console elevation, the button turns it off when there's none
-  const [elevated, setElevated] = useState(false)
+  // the live elevation (a fulfilled temporary credential request) to run the job under, set by its button
+  const [elevationId, setElevationId] = useState<Nullable<string>>(null)
   const [selectedModelState, setSelectedModelState] = useState<{
     workbenchId: Nullable<string>
     model: Nullable<WorkbenchJobModelAttributes>
@@ -188,7 +188,7 @@ export function WorkbenchJobCreateInput({
           ...(filesystemEnabled && !isEmpty(attachments)
             ? { attachments }
             : {}),
-          ...(elevated ? { elevated: true } : {}),
+          ...(elevationId ? { elevationId } : {}),
         },
       },
     })
@@ -268,8 +268,8 @@ export function WorkbenchJobCreateInput({
                 />
               )}
               <WorkbenchTemporaryCredentialButton
-                elevated={elevated}
-                onElevatedChange={setElevated}
+                elevationId={elevationId}
+                onElevationChange={setElevationId}
                 disabled={disabled || loading}
               />
               {setWorkbenchId && (

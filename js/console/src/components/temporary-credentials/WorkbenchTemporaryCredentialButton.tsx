@@ -6,37 +6,35 @@ import { formatDateTime } from 'utils/datetime'
 import { mapExistingNodes } from 'utils/graphql'
 
 import { ConsoleTemporaryCredentials } from './ConsoleTemporaryCredentials'
-import {
-  targetsConsole,
-  useConsoleElevations,
-} from './temporaryCredentialUtils'
+import { useConsoleElevations } from './temporaryCredentialUtils'
 
 // a workbench prompt action: without a live console elevation it opens the request/activate flow in a flyover,
 // so the prompt isn't lost, and with one it toggles running the job under it
 export function WorkbenchTemporaryCredentialButton({
-  elevated,
-  onElevatedChange,
+  elevationId,
+  onElevationChange,
   disabled,
 }: {
-  elevated: boolean
-  onElevatedChange: (elevated: boolean) => void
+  // the live fulfilled request the job runs under, if toggled on
+  elevationId: Nullable<string>
+  onElevationChange: (elevationId: Nullable<string>) => void
   disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   // the one lasting longest
   const elevation = useConsoleElevations().elevations.at(-1)
   const { data, error } = useTemporaryCredentialsQuery({
-    variables: { requestable: true },
+    variables: { requestable: true, first: 1 },
     fetchPolicy: 'cache-and-network',
   })
-  // there's no server side filter by target, so this reads a page and filters it
   const requestable =
-    !error && mapExistingNodes(data?.temporaryCredentials).some(targetsConsole)
+    !error && mapExistingNodes(data?.temporaryCredentials).length > 0
+  const elevated = !!elevation && elevationId === elevation.id
 
-  // an elevation lapsing or ending turns the toggle off with it
+  // the toggle follows the elevation it names: off once that one lapses or ends, or another takes over
   useEffect(() => {
-    if (!elevation && elevated) onElevatedChange(false)
-  }, [elevation, elevated, onElevatedChange])
+    if (elevationId && !elevated) onElevationChange(null)
+  }, [elevationId, elevated, onElevationChange])
 
   if (!elevation && !requestable) return null
 
@@ -61,7 +59,9 @@ export function WorkbenchTemporaryCredentialButton({
           aria-label={label}
           aria-pressed={elevation ? elevated : undefined}
           onClick={() =>
-            elevation ? onElevatedChange(!elevated) : setOpen(true)
+            elevation
+              ? onElevationChange(elevated ? null : elevation.id)
+              : setOpen(true)
           }
           css={{
             width: 32,

@@ -2130,7 +2130,7 @@ type RootMutationType {
 
   cancelTemporaryCredentialRequest(id: ID!): TemporaryCredentialRequest
 
-  "activates an approved request, once, as its requester: returns its jwt for a credential targeting kubernetes, and elevates your console sessions for one targeting the console.  Needs sudo mode"
+  "activates an approved request, once, as its requester: elevates your console sessions while it lasts, and returns its jwt if it names a cluster.  Needs sudo mode"
   fetchTemporaryCredential(id: ID!): TemporaryCredentialToken
 
   "a reusable mutation for updating rbac settings on core services"
@@ -2385,14 +2385,6 @@ enum TemporaryCredentialDecision {
   DENY
 }
 
-enum TemporaryCredentialTarget {
-  "the group goes in a fetched jwt, for kubernetes rbac on the request's cluster"
-  KUBERNETES
-
-  "the group counts in console rbac for the requester's sessions while the request lasts"
-  CONSOLE
-}
-
 "A just in time kubernetes credential users can request, see TemporaryCredential in the docs"
 input TemporaryCredentialAttributes {
   name: String!
@@ -2410,9 +2402,6 @@ input TemporaryCredentialAttributes {
 
   "whether an admin may approve their own request, false by default"
   allowAdminSelfApproval: Boolean
-
-  "where the credential's group counts, kubernetes by default"
-  targets: [TemporaryCredentialTarget]
 
   "only clusters in this project can use this credential"
   projectId: ID
@@ -2437,7 +2426,7 @@ input TemporaryCredentialClusterAttributes {
 input TemporaryCredentialRequestAttributes {
   credentialId: ID!
 
-  "the cluster you need it on, required for credentials targeting kubernetes"
+  "a cluster you need its jwt on, one the credential applies to, leave empty to only elevate your console permissions"
   clusterId: ID
 
   "why you need this credential, shown to approvers"
@@ -2458,8 +2447,6 @@ type TemporaryCredential {
   approvalsRequired: Int!
 
   allowAdminSelfApproval: Boolean
-
-  targets: [TemporaryCredentialTarget]
 
   "only clusters with all of these tags can use this credential"
   tags: Map
@@ -2529,6 +2516,9 @@ type TemporaryCredentialRequest {
 
   credential: TemporaryCredential
 
+  "the cluster this request also gets a jwt on, if it names one"
+  clusterId: ID
+
   "the cluster this request is for, if you can read it"
   cluster: Cluster
 
@@ -2554,7 +2544,7 @@ type TemporaryCredentialApproval {
 
 "a temporary credential's jwt, only ever returned once"
 type TemporaryCredentialToken {
-  "the jwt, use it against KAS as you would your own, for credentials targeting kubernetes"
+  "the jwt, use it against KAS as you would your own, for requests naming a cluster"
   token: String
 
   expiresAt: DateTime!
@@ -5500,8 +5490,8 @@ input WorkbenchJobAttributes {
   "files to attach to the prompt, which are uploaded to the workbench filesystem"
   attachments: [Upload]
 
-  "run this job under your live temporary credential, with its group's console access (and kubernetes access on its cluster) until it expires"
-  elevated: Boolean
+  "the id of a live temporary credential request of yours to run this job under, with its group's console access (and kubernetes access on its cluster) until it ends"
+  elevationId: ID
 }
 
 input WorkbenchJobModesAttributes {

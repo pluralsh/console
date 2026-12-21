@@ -92,8 +92,8 @@ defmodule Console.Deployments.TemporaryCredentials do
   end
 
   @doc """
-  Requests a credential, as a user allowed to: on one of its clusters if it targets kubernetes, otherwise for no
-  cluster at all
+  Requests a credential, as a user allowed to.  Naming a cluster, one the credential applies to and the user can
+  read, also gets its jwt on that cluster once activated, otherwise it only elevates their console permissions
   """
   @spec create_request(map, User.t) :: request_resp
   #
@@ -120,7 +120,7 @@ defmodule Console.Deployments.TemporaryCredentials do
       |> TemporaryCredentialRequest.changeset(%{
         credential_id: cred.id,
         user_id: user.id,
-        cluster_id: if(TemporaryCredential.target?(cred, :kubernetes), do: cluster_id),
+        cluster_id: cluster_id,
         reason: attrs[:reason],
         group_name: cred.group_name,
         duration: cred.duration,
@@ -183,8 +183,8 @@ defmodule Console.Deployments.TemporaryCredentials do
 
   @doc """
   Activates an approved request, as its requester, once: the request is then fulfilled and never yields another.
-  For a credential targeting kubernetes, this returns its jwt, for one targeting the console, the requester's
-  sessions carry its group until it expires (see `elevate/1`).  Must be in sudo mode
+  The requester's sessions then carry its group until it expires (see `elevate/1`), and a request naming a cluster
+  also returns its jwt there.  Must be in sudo mode
   """
   @spec fetch_token(binary, User.t) :: {:ok, token} | Console.error
   def fetch_token(id, %User{} = user) do
@@ -214,11 +214,7 @@ defmodule Console.Deployments.TemporaryCredentials do
   end
 
   defp kubernetes_token(%TemporaryCredentialRequest{cluster_id: cluster_id} = req, user) when is_binary(cluster_id) do
-    %{credential: cred} = Repo.preload(req, [:credential])
-    case TemporaryCredential.target?(cred, :kubernetes) do
-      true -> jit_token(req, user)
-      false -> {:ok, nil}
-    end
+    jit_token(req, user)
   end
   defp kubernetes_token(_, _), do: {:ok, nil}
 
@@ -253,7 +249,9 @@ defmodule Console.Deployments.TemporaryCredentials do
     end)
     |> execute(extract: :cancelled)
     |> tap(fn
-      {:ok, %TemporaryCredentialRequest{user_id: uid}} -> bust(uid)
+      {:ok, %TemporaryCredentialRequest{id: id, user_id: uid}} ->
+        bust(uid)
+        @local_cache.delete({:jit_live, id})
       _ -> :ok
     end)
     |> audit(:cancel, user)
@@ -261,7 +259,7 @@ defmodule Console.Deployments.TemporaryCredentials do
 
   @doc """
   Adds a user's console elevations to their groups: the group of each live, fulfilled request of theirs whose
-  credential still targets the console and still grants that group.  The groups carry their expiry (see
+  credential still grants that group.  The groups carry their expiry (see
   `Console.Schema.Group.live/2`), so they lapse exactly on time wherever the user is held.
 
   Only interactive sessions are elevated (see `Console.Guardian`), never access tokens, agents or other jwts, and
@@ -288,13 +286,27 @@ defmodule Console.Deployments.TemporaryCredentials do
   end
   def elevate(user, _), do: user
 
-  @doc "The live console elevation of a user, if they have one, for starting workbench jobs under it"
-  @spec elevation(User.t) :: Console.Schema.Group.t | nil
-  def elevation(%User{groups: groups}) when is_list(groups) do
+  @doc "A live console elevation of a user's, by its request, for starting a workbench job under it"
+  @spec elevation(User.t, binary) :: Console.Schema.Group.t | nil
+  def elevation(%User{groups: groups}, request_id) when is_list(groups) and is_binary(request_id) do
     Console.Schema.Group.live(groups)
-    |> Enum.find(&match?(%{elevation: %{request_id: _}}, &1))
+    |> Enum.find(&match?(%{elevation: %{request_id: ^request_id}}, &1))
   end
-  def elevation(_), do: nil
+  def elevation(_, _), do: nil
+
+  @doc """
+  Whether an elevation's request is still live, fulfilled and unexpired, so one cancelled while a user is held (a
+  running workbench job, say) stops counting too, within seconds on other nodes.  See `Console.Schema.Group.live/2`
+  """
+  @spec live_request?(binary) :: boolean
+  def live_request?(id) when is_binary(id) do
+    Console.Cache.fetch_or_store(@local_cache, {:jit_live, id}, fn ->
+      TemporaryCredentialRequest.for_status(:fulfilled)
+      |> TemporaryCredentialRequest.live()
+      |> Repo.get(id)
+      |> if(do: :live, else: :ended)
+    end, ttl: :timer.seconds(10)) == :live
+  end
 
   defp add_groups(%User{} = user, elevations) do
     user = Repo.preload(user, [:groups])
@@ -315,16 +327,14 @@ defmodule Console.Deployments.TemporaryCredentials do
     |> TemporaryCredentialRequest.live()
     |> Repo.all()
     |> Repo.preload([:credential])
-    |> Enum.filter(fn %{credential: cred} = req ->
-      TemporaryCredential.target?(cred, :console) and cred.group_name == req.group_name
-    end)
+    |> Enum.filter(fn %{credential: cred} = req -> cred.group_name == req.group_name end)
     |> Enum.flat_map(fn req ->
       case Users.get_group_by_name(req.group_name) do
         %Console.Schema.Group{jit: true} = group ->
           [%{group | elevation: %{
             request_id: req.id,
             cluster_id: req.cluster_id,
-            kubernetes: TemporaryCredential.target?(req.credential, :kubernetes),
+            kubernetes: not is_nil(req.cluster_id),
             expires_at: req.expires_at
           }}]
         _ -> []
@@ -401,16 +411,13 @@ defmodule Console.Deployments.TemporaryCredentials do
     end
   end
 
-  # a kubernetes credential is requested on a cluster it applies to that the user can read, a console only one on none
-  defp requestable_on(%TemporaryCredential{} = cred, cluster_id, user) do
-    case {TemporaryCredential.target?(cred, :kubernetes), cluster_id} do
-      {true, id} when is_binary(id) ->
-        with {:ok, cluster} <- readable_cluster(id, user),
-          do: on_cluster(cred, cluster)
-      {true, _} -> {:error, "pick the cluster you need this credential on"}
-      {false, _} -> :ok
-    end
+  # a request naming a cluster needs one the credential applies to that the user can read, one naming none only
+  # elevates their console permissions
+  defp requestable_on(%TemporaryCredential{} = cred, cluster_id, user) when is_binary(cluster_id) do
+    with {:ok, cluster} <- readable_cluster(cluster_id, user),
+      do: on_cluster(cred, cluster)
   end
+  defp requestable_on(_, _, _), do: :ok
 
   # rechecked at fetch, since a cluster's tags or project may have changed since it was requested
   defp on_cluster(%TemporaryCredential{} = cred, %Cluster{} = cluster) do

@@ -11390,11 +11390,6 @@ func (in *TemporaryCredentialSpec) DeepCopyInto(out *TemporaryCredentialSpec) {
 		*out = new(bool)
 		**out = **in
 	}
-	if in.Targets != nil {
-		in, out := &in.Targets, &out.Targets
-		*out = make([]TemporaryCredentialTarget, len(*in))
-		copy(*out, *in)
-	}
 	if in.ProjectRef != nil {
 		in, out := &in.ProjectRef, &out.ProjectRef
 		*out = new(v1.ObjectReference)

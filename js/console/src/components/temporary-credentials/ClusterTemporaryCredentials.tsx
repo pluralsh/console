@@ -44,11 +44,8 @@ import {
   approvalCounts,
   formatCountdown,
   formatDeadline,
-  formatTargets,
   RequestStatusChip,
   requestDeadline,
-  targetsConsole,
-  targetsKubernetes,
   useNow,
   useRefetchPermissions,
   useTemporaryClusterCredentials,
@@ -182,8 +179,8 @@ function ClusterTemporaryCredentials({ cluster }: { cluster: ClusterInfo }) {
     >
       <Body2P $color="text-light">
         Temporary credentials grant elevated, time limited access to this
-        cluster once enough approvers sign off. Request one, share the approval
-        link, and fetch the credential once it's approved.
+        cluster and the console once enough approvers sign off. Request one,
+        share the approval link, and activate it once it's approved.
       </Body2P>
       {fetched && (
         <FetchedTokenPanel
@@ -289,13 +286,11 @@ export function Detail({
 export function CredentialCard({
   credential,
   clusterId,
-  disabledReason,
   onRequested,
 }: {
   credential: TemporaryCredentialFragment
-  // unset for console only credentials, whose requests have no cluster
+  // the cluster a request also gets kubernetes access on, unset for console access only
   clusterId?: string
-  disabledReason?: string
   onRequested: () => void
 }) {
   const [requesting, setRequesting] = useState(false)
@@ -333,22 +328,12 @@ export function CredentialCard({
             )}
           </Flex>
           {!requesting && (
-            <Tooltip
-              label={disabledReason}
-              placement="top"
-              displayOn={disabledReason ? undefined : 'none'}
+            <Button
+              small
+              onClick={() => setRequesting(true)}
             >
-              {/* disabled buttons don't fire pointer events, the tooltip hangs off the wrapper */}
-              <span>
-                <Button
-                  small
-                  disabled={!!disabledReason}
-                  onClick={() => setRequesting(true)}
-                >
-                  Request
-                </Button>
-              </span>
-            </Tooltip>
+              Request
+            </Button>
           )}
         </Flex>
         <Flex
@@ -356,7 +341,6 @@ export function CredentialCard({
           wrap="wrap"
         >
           <Detail label="Group">{credential.groupName}</Detail>
-          <Detail label="Grants">{formatTargets(credential)}</Detail>
           <Detail label="Duration">{credential.duration}</Detail>
           <Detail label="Approvals needed">
             {credential.approvalsRequired}
@@ -436,8 +420,7 @@ export function RequestCard({
     !request.expired
   const elevating =
     request.status === TemporaryCredentialRequestStatus.Fulfilled &&
-    !request.expired &&
-    targetsConsole(request.credential)
+    !request.expired
   const inUse = useTemporaryClusterCredentials().find(
     (c) => c.requestId === request.id
   )
@@ -495,9 +478,10 @@ export function RequestCard({
               cluster={cluster}
               onFetched={(token) => onFetched?.(token)}
             />
-          ) : targetsKubernetes(request.credential) ? (
+          ) : request.clusterId ? (
+            // its kubernetes credential is only ever shown once, where it can be used
             <CaptionP $color="text-light">
-              Fetch it from the Kubernetes dashboard of{' '}
+              Activate it from the Kubernetes dashboard of{' '}
               {request.cluster?.name ?? 'its cluster'}.
             </CaptionP>
           ) : (
@@ -588,7 +572,7 @@ function FetchCredential({
     const fetched = result?.data?.fetchTemporaryCredential
 
     if (!fetched) return
-    if (targetsConsole(request.credential)) refetchPermissions()
+    refetchPermissions()
     if (!fetched.token) return
 
     if (useInDashboard)
@@ -616,7 +600,7 @@ function FetchCredential({
     >
       {error && (
         <GqlError
-          header="Cannot fetch this credential"
+          header="Cannot activate this credential"
           error={error}
         />
       )}
@@ -628,10 +612,8 @@ function FetchCredential({
         Use this credential in the dashboard for this cluster
       </Checkbox>
       <CaptionP $color="text-xlight">
-        The credential can only be fetched once, and you'll be asked to log in
-        again first.
-        {targetsConsole(request.credential) &&
-          ' Fetching also elevates your console permissions until it expires.'}
+        Activating elevates your console permissions too, and shows this
+        cluster's credential only once. You'll be asked to log in again first.
       </CaptionP>
       <Flex justify="flex-end">
         <Button
@@ -639,7 +621,7 @@ function FetchCredential({
           loading={loading}
           onClick={fetch}
         >
-          Fetch credential
+          Activate
         </Button>
       </Flex>
     </Flex>
@@ -670,7 +652,8 @@ function FetchedTokenPanel({
       >
         <Body2P>
           This is the only time this credential is shown, it can't be fetched or
-          shown again. It expires{' '}
+          shown again. Your console permissions are elevated until it expires
+          too. It expires{' '}
           {remaining > 0
             ? `in ${formatCountdown(remaining)} (${formatDeadline(fetched.expiresAt)})`
             : 'now'}
@@ -702,7 +685,7 @@ function FetchedTokenPanel({
   )
 }
 
-// activates an approved console only request: your console sessions carry its group until it expires
+// activates an approved request with no cluster: your console sessions carry its group until it expires
 function ActivateElevation({
   request,
   onActivated,
@@ -825,7 +808,7 @@ export function EndElevationConfirm({
         <>
           Drop <Body2BoldP as="span">{request.groupName}</Body2BoldP> from your
           console permissions now? You'd need a new request to get it back.
-          {targetsKubernetes(request.credential) &&
+          {!!request.clusterId &&
             ' A fetched Kubernetes credential stays valid until it expires.'}
         </>
       }
