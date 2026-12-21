@@ -1159,6 +1159,7 @@ func TestQueuedPromptsAreShownAndEditable(t *testing.T) {
 		t.Fatal("emptied a queued prompt")
 	}
 
+	eventually(t, "first prompt active", func() bool { return len(h.calls(t, "_active")) > 0 })
 	// Send now jumps the queue and interrupts the running turn.
 	update("p3", devboxv1.QueuedPromptAction_QUEUED_PROMPT_ACTION_SEND_NOW, "")
 	eventually(t, "promoted prompt to run", func() bool { return contains(h.agentText(s.GetSessionId()), "echo:third") })
