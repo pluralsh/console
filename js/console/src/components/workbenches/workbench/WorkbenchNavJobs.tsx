@@ -5,11 +5,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import styled from 'styled-components'
 
+import { truncateKeepingChips } from 'components/utils/contentEditableChips'
 import { toCounts } from 'components/utils/display/DisplayPanel'
 import { useFetchPaginatedData } from 'components/utils/table/useFetchPaginatedData'
 import { TRUNCATE } from 'components/utils/truncate'
 import {
-  Delta,
   useWorkbenchJobStatusCountsQuery,
   WorkbenchJobStatus,
 } from 'generated/graphql'
@@ -17,13 +17,18 @@ import { WorkbenchJobsForStatusDocument } from 'generated/graphql-documents'
 import { getWorkbenchJobAbsPath } from 'routes/workbenchesRoutesConsts'
 import { mapExistingNodes } from 'utils/graphql'
 import { WORKBENCH_JOB_FALLBACK_POLL_INTERVAL } from './job/usePollWhileRunning'
-import { useWorkbenchJobDeltaListener } from './useWorkbenchJobsDelta'
-import { JobStatusIcon } from './WorkbenchJobsGroupedList'
+import {
+  GroupRefresh,
+  JobStatusIcon,
+  useJobDeltaRefresh,
+} from './WorkbenchJobsGroupedList'
 import { WorkbenchStoredPromptMarkdown } from './WorkbenchStoredPromptMarkdown'
 
 const NAV_JOBS_PER_STATUS = 5
 const NAV_JOBS_WINDOW_DAYS = 7
 const RUNS_KEY_PATH = ['workbench', 'runs']
+// a single line is shown, so there's no need to parse more than fits in it
+const PROMPT_MAX_CHARS = 300
 
 // open jobs first, then finished ones by outcome
 const GROUP_ORDER = [
@@ -54,19 +59,8 @@ export function WorkbenchNavJobs({ workbenchId }: { workbenchId: string }) {
     fetchPolicy: 'cache-and-network',
     pollInterval: WORKBENCH_JOB_FALLBACK_POLL_INTERVAL,
   })
-  const [version, setVersion] = useState(0)
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-
-  // gathers a burst of deltas into one refresh of the counts and groups
-  useWorkbenchJobDeltaListener(workbenchId, (delta) => {
-    if (delta === Delta.Update || timer.current) return
-    timer.current = setTimeout(() => {
-      timer.current = undefined
-      refetch()
-      setVersion((v) => v + 1)
-    }, 300)
-  })
+  // refreshes the counts and the groups a job left or joined
+  const { listedStatuses, refresh } = useJobDeltaRefresh(workbenchId, refetch)
 
   const counts = toCounts(
     (data ?? previousData)?.workbench?.runCounts?.statuses,
@@ -85,7 +79,8 @@ export function WorkbenchNavJobs({ workbenchId }: { workbenchId: string }) {
           status={status}
           count={counts[status] ?? 0}
           insertedAfter={insertedAfter}
-          version={version}
+          listedStatuses={listedStatuses}
+          refresh={refresh}
         />
       ))}
     </ListSC>
@@ -97,13 +92,15 @@ function NavJobsGroup({
   status,
   count,
   insertedAfter,
-  version,
+  listedStatuses,
+  refresh,
 }: {
   workbenchId: string
   status: WorkbenchJobStatus
   count: number
   insertedAfter: string
-  version: number
+  listedStatuses: Map<string, WorkbenchJobStatus>
+  refresh: GroupRefresh
 }) {
   const [open, setOpen] = useState(status !== WorkbenchJobStatus.Cancelled)
 
@@ -125,7 +122,8 @@ function NavJobsGroup({
           workbenchId={workbenchId}
           status={status}
           insertedAfter={insertedAfter}
-          version={version}
+          listedStatuses={listedStatuses}
+          refresh={refresh}
         />
       )}
     </div>
@@ -136,12 +134,14 @@ function NavJobsRows({
   workbenchId,
   status,
   insertedAfter,
-  version,
+  listedStatuses,
+  refresh,
 }: {
   workbenchId: string
   status: WorkbenchJobStatus
   insertedAfter: string
-  version: number
+  listedStatuses: Map<string, WorkbenchJobStatus>
+  refresh: GroupRefresh
 }) {
   const { data, refetch } = useFetchPaginatedData(
     {
@@ -155,28 +155,42 @@ function NavJobsRows({
   )
   const jobs = useMemo(() => mapExistingNodes(data?.workbench?.runs), [data])
 
-  const seen = useRef(version)
+  // keyed by this group's status rather than each job's: the subscription
+  // rewrites a moved job's status in the cache before its delta is handled
   useEffect(() => {
-    if (seen.current === version) return
-    seen.current = version
-    refetch()
-  }, [refetch, version])
+    jobs.forEach((job) => listedStatuses.set(job.id, status))
+
+    return () =>
+      jobs.forEach((job) => {
+        if (listedStatuses.get(job.id) === status) listedStatuses.delete(job.id)
+      })
+  }, [jobs, listedStatuses, status])
+
+  const seenVersion = useRef(refresh.version)
+  useEffect(() => {
+    if (refresh.version === seenVersion.current) return
+    seenVersion.current = refresh.version
+    if (refresh.statuses.has(status)) refetch()
+  }, [refetch, refresh, status])
 
   return (
     <>
       {jobs.map((job) => (
-        <JobRowSC
-          key={job.id}
-          to={getWorkbenchJobAbsPath({
-            workbenchId: job.workbench?.id ?? workbenchId,
-            jobId: job.id,
-          })}
-        >
-          <WorkbenchStoredPromptMarkdown
-            text={(job.prompt ?? '').slice(0, 120)}
-            density="tableCell"
-            clampLines={1}
+        <JobRowSC key={job.id}>
+          <JobRowLinkSC
+            to={getWorkbenchJobAbsPath({
+              workbenchId: job.workbench?.id ?? workbenchId,
+              jobId: job.id,
+            })}
+            aria-label="View job"
           />
+          <JobPromptSC>
+            <WorkbenchStoredPromptMarkdown
+              text={truncateKeepingChips(job.prompt ?? '', PROMPT_MAX_CHARS)}
+              density="tableCell"
+              clampLines={1}
+            />
+          </JobPromptSC>
         </JobRowSC>
       ))}
     </>
@@ -201,17 +215,30 @@ const GroupHeaderSC = styled.button(({ theme }) => ({
   '&:hover': { color: theme.colors.text },
 }))
 
-const JobRowSC = styled(Link)(({ theme }) => ({
+// the row's link sits under its prompt, which can render links of its own, so
+// links never nest; the prompt is a non-interactive preview
+const JobRowSC = styled.div(({ theme }) => ({
   ...theme.partials.text.caption,
-  ...TRUNCATE,
   borderRadius: theme.borderRadiuses.medium,
   color: theme.colors['text-light'],
-  display: 'block',
   marginLeft: theme.spacing.large,
   padding: `${theme.spacing.xxsmall}px ${theme.spacing.xsmall}px`,
-  textDecoration: 'none',
-  '&:hover': {
+  position: 'relative',
+  '&:has(> a:hover)': {
     backgroundColor: theme.colors['fill-zero-hover'],
     color: theme.colors.text,
   },
 }))
+
+const JobRowLinkSC = styled(Link)(({ theme }) => ({
+  borderRadius: 'inherit',
+  inset: 0,
+  position: 'absolute',
+  '&:focus-visible': { outline: theme.borders['outline-focused'] },
+}))
+
+const JobPromptSC = styled.div({
+  ...TRUNCATE,
+  pointerEvents: 'none',
+  position: 'relative',
+})
