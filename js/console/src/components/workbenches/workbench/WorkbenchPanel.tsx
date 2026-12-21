@@ -140,7 +140,7 @@ export function useWorkbenchPanelAutoOpen(workbenchId: string) {
   }, [workbenchId, setSidePanel, closeSidePanel])
 }
 
-// The panel's tabs while it's closed, with the workbench's tools stacked below
+// The panel's tabs while it's closed, with the workbench's tools listed below
 // them so what the workbench can use stays in view
 export function WorkbenchPanelRail({ workbenchId }: { workbenchId: string }) {
   const { pathname } = useLocation()
@@ -171,14 +171,14 @@ export function WorkbenchPanelRail({ workbenchId }: { workbenchId: string }) {
       {tools.length > 0 && (
         <>
           <DividerSC />
-          <StackSC>
+          <ToolListSC>
             {tools.slice(0, RAIL_TOOLS_MAX).map((tool) => (
               <Tooltip
                 key={tool.id}
                 label={tool.name}
                 placement="left"
               >
-                <CoinSC
+                <ToolIconSC
                   type="button"
                   aria-label={tool.name}
                   onClick={() => open('tools')}
@@ -187,7 +187,7 @@ export function WorkbenchPanelRail({ workbenchId }: { workbenchId: string }) {
                     type={tool.tool}
                     provider={tool.cloudConnection?.provider}
                   />
-                </CoinSC>
+                </ToolIconSC>
               </Tooltip>
             ))}
             {hiddenTools > 0 && (
@@ -204,7 +204,7 @@ export function WorkbenchPanelRail({ workbenchId }: { workbenchId: string }) {
                 </MoreButtonSC>
               </Tooltip>
             )}
-          </StackSC>
+          </ToolListSC>
         </>
       )}
     </RailSC>
@@ -480,44 +480,32 @@ const DividerSC = styled.div(({ theme }) => ({
   margin: `${theme.spacing.xsmall} ${theme.spacing.xxsmall}`,
 }))
 
-const STACK_ICON_SIZE = 16
-// how far each icon tucks under the one below it
-const STACK_OVERLAP = 4
+// the rail's own icon size
+const TOOL_ICON_SIZE = 14
 
-// the tools overlapping like an avatar stack
-const StackSC = styled.div({
+// the tools, listed down the rail
+const ToolListSC = styled.div(({ theme }) => ({
   alignItems: 'center',
   display: 'flex',
   flexDirection: 'column',
   flexShrink: 0,
-  isolation: 'isolate',
-})
+  gap: theme.spacing.xxsmall,
+}))
 
-// a bare tool icon; the hovered one rises to the top of the stack
-const CoinSC = styled.button(({ theme }) => ({
+const ToolIconSC = styled.button(({ theme }) => ({
   ...theme.partials.reset.button,
   alignItems: 'center',
-  color: theme.colors['icon-light'],
+  borderRadius: theme.borderRadiuses.medium,
   cursor: 'pointer',
   display: 'flex',
   flexShrink: 0,
-  height: STACK_ICON_SIZE,
+  height: TOOL_ICON_SIZE,
   justifyContent: 'center',
-  position: 'relative',
-  transition: 'transform 0.1s ease',
-  width: STACK_ICON_SIZE,
-  '&:not(:first-child)': { marginTop: -STACK_OVERLAP },
-  '& svg': { height: STACK_ICON_SIZE, width: STACK_ICON_SIZE },
-  '&:hover': { transform: 'scale(1.15)', zIndex: 1 },
-  '&:focus-visible': {
-    borderRadius: theme.borderRadiuses.medium,
-    outline: theme.borders['outline-focused'],
-    zIndex: 1,
-  },
-  '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+  width: TOOL_ICON_SIZE,
+  '& svg': { height: TOOL_ICON_SIZE, width: TOOL_ICON_SIZE },
+  '&:focus-visible': { outline: theme.borders['outline-focused'] },
 }))
 
-// clear of the icons above it, so it isn't read as one of them
 const MoreButtonSC = styled.button(({ theme }) => ({
   ...theme.partials.reset.button,
   ...theme.partials.text.caption,
@@ -526,7 +514,6 @@ const MoreButtonSC = styled.button(({ theme }) => ({
   cursor: 'pointer',
   flexShrink: 0,
   fontSize: 10,
-  marginTop: theme.spacing.xxsmall,
   padding: `0 ${theme.spacing.xxsmall}`,
   '&:hover': { color: theme.colors.text },
   '&:focus-visible': { outline: theme.borders['outline-focused'] },
