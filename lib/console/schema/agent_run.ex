@@ -49,6 +49,7 @@ defmodule Console.Schema.AgentRun do
     field :approved_at,      :utc_datetime_usec
 
     field :tool, :map, virtual: true
+    field :activity, :map, virtual: true
 
     embeds_one :pod_reference, NamespacedName, on_replace: :update
 
@@ -80,9 +81,10 @@ defmodule Console.Schema.AgentRun do
     belongs_to :flow,    Flow
     belongs_to :session, AgentSession
 
-    has_one :workbench_job_activity_agent_run, WorkbenchJobActivityAgentRun
-    has_one :workbench_job_activity, through: [:workbench_job_activity_agent_run, :workbench_job_activity]
-    has_one :workbench_job, through: [:workbench_job_activity, :workbench_job]
+    has_many :activity_associations, WorkbenchJobActivityAgentRun, preload_order: [desc: :inserted_at, desc: :id]
+    # The view exposes only the latest association, so preloads stay singular after a continuation.
+    has_one :workbench_job_link, Console.Schema.AgentRunWorkbenchJob, foreign_key: :agent_run_id
+    has_one :workbench_job, through: [:workbench_job_link, :workbench_job]
 
     has_many :pull_requests, PullRequest
     has_many :messages,      AgentMessage, on_replace: :delete
@@ -117,12 +119,33 @@ defmodule Console.Schema.AgentRun do
     from(ar in query, where: ar.status == ^status)
   end
 
-  def for_workbench_job(query \\ __MODULE__, job_id) do
+  def for_workbench(query, workbench_id) do
+    links = from(link in WorkbenchJobActivityAgentRun,
+      join: activity in assoc(link, :workbench_job_activity),
+      join: job in assoc(activity, :workbench_job),
+      where: job.workbench_id == ^workbench_id,
+      select: link.agent_run_id
+    )
+    from(ar in query, where: ar.id in subquery(links))
+  end
+
+  def for_pr_url(query, url) do
     from(ar in query,
-      join: association in WorkbenchJobActivityAgentRun,
-      on: association.agent_run_id == ar.id,
-      join: activity in WorkbenchJobActivity,
-      on: activity.id == association.workbench_job_activity_id,
+      left_join: pr in assoc(ar, :pull_requests),
+      where: ar.mode != :review and (pr.url == ^url or ar.followup_pr_url == ^url),
+      distinct: true
+    )
+  end
+
+  # Only the job currently using a run can cancel it.
+  def for_workbench_job(query \\ __MODULE__, job_id) do
+    latest = from(link in WorkbenchJobActivityAgentRun,
+      distinct: link.agent_run_id,
+      order_by: [asc: link.agent_run_id, desc: link.inserted_at, desc: link.id]
+    )
+    from(ar in query,
+      join: link in subquery(latest), on: link.agent_run_id == ar.id,
+      join: activity in WorkbenchJobActivity, on: activity.id == link.workbench_job_activity_id,
       where: activity.workbench_job_id == ^job_id
     )
   end

@@ -195,7 +195,7 @@ func TestEnsureAnalysisPersistedAfterInitialRun_runsInWriteMode(t *testing.T) {
 	m.AssertExpectations(t)
 }
 
-func TestBabysitLoopSkipsBabysitForAnalyzeMode(t *testing.T) {
+func TestRestoredAnalyzeTurnChecksFreshAnalysisBeforeSkippingBabysit(t *testing.T) {
 	t.Parallel()
 
 	m := mocks.NewClientMock(t)
@@ -206,14 +206,18 @@ func TestBabysitLoopSkipsBabysitForAnalyzeMode(t *testing.T) {
 			Analysis: "details",
 		},
 	}
+	m.On("GetAgentRun", mock.Anything, "r1").Return(&gqlclient.AgentRunFragment{ID: "r1"}, nil).Once()
 	m.On("GetAgentRun", mock.Anything, "r1").Return(full, nil).Once()
 
 	rt := &recordingTool{}
 	in := &agentRunController{
 		consoleClient: m,
 		agentRun: &agentrunv1.AgentRun{
-			Mode:    gqlclient.AgentRunModeAnalyze,
-			Babysit: true,
+			Mode:       gqlclient.AgentRunModeAnalyze,
+			Babysit:    true,
+			Followup:   true,
+			SessionURL: "https://example.com/session.tgz",
+			Prompts:    []*gqlclient.AgentPromptFragment{{Seq: 2, Prompt: "investigate further"}},
 		},
 		agentRunID: "r1",
 		done:       make(chan struct{}),
@@ -221,10 +225,13 @@ func TestBabysitLoopSkipsBabysitForAnalyzeMode(t *testing.T) {
 		errChan:    make(chan error, 1),
 		tool:       rt,
 	}
-	close(in.runDone)
+	require.True(t, in.applyFollowupBootPrompt())
+	require.NoError(t, in.restoreFollowupSession(t.Context()))
+	require.NoError(t, in.postExecHook()())
 
 	in.babysitLoop(context.Background(), rt.BabysitRun)
 
+	require.Equal(t, 1, rt.analysisFollowUps)
 	require.Equal(t, 0, rt.configureBabysit)
 	require.Equal(t, 0, rt.babysitRuns)
 	select {

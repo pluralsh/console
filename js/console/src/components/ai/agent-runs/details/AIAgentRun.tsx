@@ -156,8 +156,10 @@ export function AIAgentRun() {
     !!run?.status &&
     TERMINAL_AGENT_RUN_STATUSES.has(run.status) &&
     run.mode !== AgentRunMode.Review &&
-    !!configuration?.objectStoreEnabled &&
-    !!run.upload?.session
+    ((devboxBacked &&
+      !!run.devboxInstanceId &&
+      !!run.devboxInstanceSessionId) ||
+      (!!configuration?.objectStoreEnabled && !!run.upload?.session))
   const canReprompt =
     isPromptConsuming ||
     (run?.status === AgentRunStatus.Running && (run.approval || run.babysit)) ||
@@ -294,7 +296,7 @@ export function AIAgentRun() {
                   $height={400}
                 />
               ) : null}
-              {run && !devboxBacked && canReprompt && (
+              {run && canReprompt && (!devboxBacked || canTerminalReprompt) && (
                 <AgentRunRepromptInput run={run} />
               )}
             </Flex>

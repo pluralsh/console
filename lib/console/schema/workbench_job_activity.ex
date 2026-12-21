@@ -36,6 +36,8 @@ defmodule Console.Schema.WorkbenchJobActivity do
       field :call_id,   :string
       field :name,      :string
       field :arguments, :map
+      # Run usage is cumulative. Keep the baseline with the call so an engine restart can still account for this turn.
+      embeds_one :starting_usage, Console.Schema.AIUsage, on_replace: :update
     end
 
     embeds_one :result, WorkbenchJobResult, on_replace: :update, primary_key: false do
@@ -161,6 +163,7 @@ defmodule Console.Schema.WorkbenchJobActivity do
   def tool_call_changeset(model, attrs) do
     model
     |> cast(attrs, ~w(call_id name arguments)a)
+    |> cast_embed(:starting_usage)
     |> sanitize_text([:call_id, :name, :arguments])
   end
 

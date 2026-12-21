@@ -58,7 +58,7 @@ defmodule Console.AI.Workbench.Activity do
   defp subscribe(%AgentRun{id: id} = run, timeout) when is_binary(id) do
     group = agent_group(id)
     :ok = :pg.join(group, self())
-    %Subscription{id: id, group: group, topic: :wb_agent, timeout: timeout, resource: run, max_iter: max_iterations(timeout)}
+    %Subscription{id: id, group: group, topic: :wb_agent, timeout: timeout, resource: refetch(run), max_iter: max_iterations(timeout)}
   end
 
   defp await(%Subscription{} = subscription, completed?) do
@@ -78,6 +78,9 @@ defmodule Console.AI.Workbench.Activity do
   defp poll(%Subscription{iter: i, max_iter: mi}, _) when i >= mi, do: :timeout
   defp poll(%Subscription{id: id, topic: topic, timeout: timeout, resource: resource} = subscription, completed?) do
     receive do
+      # A delayed completion event may belong to a prior turn on this same run.
+      {:wb_agent, %{id: ^id}} when topic == :wb_agent ->
+        do_await(%{subscription | resource: refetch(resource), iter: subscription.iter + 1}, completed?)
       {^topic, %{id: ^id} = updated} ->
         if completed?.(updated),
           do: {:completed, updated},

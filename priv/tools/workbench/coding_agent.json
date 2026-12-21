@@ -4,23 +4,23 @@
         "mode": {
             "type": "string",
             "enum": ["analyze", "write"],
-            "description": "The mode of the coding agent. Use analyze to gather information, or write to generate a PR."
+            "description": "Required for new runs. The mode of the coding agent. Use analyze to gather information, or write to generate a PR."
         },
         "repository": {
             "type": "string",
-            "description": "The url of the repository to create a PR for"
+            "description": "Required for new runs. The repository URL to analyze or modify."
         },
         "base_branch": {
             "type": "string",
-            "description": "Optional. The branch to clone and use as the pull request base. Leave it blank unless explicitly prompted to set it. Do not use this for follow-up runs."
+            "description": "Optional. The branch to clone and use as the pull request base. Leave it blank unless explicitly prompted to set it."
         },
-        "head_branch": {
+        "run_id": {
             "type": "string",
-            "description": "Required when `followup` is true. The existing pull request's head branch. The harness checks out this branch before starting the agent so it can commit and push its additional work there."
+            "description": "ID of a finished coding run to continue with the new prompt. Its session, repository and mode are reused."
         },
         "pr_url": {
             "type": "string",
-            "description": "Required whenever `followup` is true. The URL of the existing pull request to continue."
+            "description": "For a continuation when run_id is unknown, the pull request URL to look up on this workbench."
         },
         "prompt": {
             "type": "string", 
@@ -34,11 +34,7 @@
         "babysit": {
             "type": "boolean",
             "description": "When true, requests babysitting behavior for this run. Enables the agent to track CI failures and user comments.  Useful for application code prs or complex changes"
-        },
-        "followup": {
-            "type": "boolean",
-            "description": "When true, this run performs additional work on an existing pull request. You MUST always provide `pr_url` (the existing PR URL) and `head_branch` (that PR's head branch). The agent commits and pushes to the current branch; it does not create a branch or a new pull request."
         }
     },
-    "required": ["mode", "repository", "prompt"]
+    "required": ["prompt"]
 }

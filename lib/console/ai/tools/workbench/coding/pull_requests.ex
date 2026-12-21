@@ -31,6 +31,7 @@ defmodule Console.AI.Tools.Workbench.Coding.PullRequests do
 
   defp format(%PullRequest{} = pr) do
     %{
+      agent_run_id: pr.agent_run_id,
       title: pr.title,
       url: pr.url,
       body: pr.body,

@@ -3,7 +3,8 @@ defmodule Console.AI.Tools.Workbench.CodingAgentTest do
 
   alias Console.AI.Tool
   alias Console.AI.Tools.Workbench.CodingAgent
-  alias Console.Schema.{AgentRun, Workbench, WorkbenchJob, WorkbenchJobActivity}
+  alias Console.Deployments.{Agents, Workbenches}
+  alias Console.Schema.{AgentPrompt, AgentRun, Workbench, WorkbenchJob, WorkbenchJobActivity}
 
   describe "changeset/2" do
     test "only exposes review mode when enabled for the job" do
@@ -91,7 +92,7 @@ defmodule Console.AI.Tools.Workbench.CodingAgentTest do
       assert pr_url == "https://github.com/pluralsh/console/pull/1"
     end
 
-    test "review mode rejects followup runs" do
+    test "review mode rejects a run_id" do
       job = %WorkbenchJob{
         modes: %WorkbenchJob.Modes{
           coding: %WorkbenchJob.Modes.Coding{review: true}
@@ -104,14 +105,13 @@ defmodule Console.AI.Tools.Workbench.CodingAgentTest do
           "mode" => "review",
           "repository" => "https://github.com/pluralsh/console.git",
           "prompt" => "review the pull request",
-          "followup" => true,
+          "run_id" => Ecto.UUID.generate(),
           "base_branch" => "agent/review",
-          "head_branch" => "agent/follow-up",
           "pr_url" => "https://github.com/pluralsh/console/pull/1"
         })
         |> Ecto.Changeset.apply_action(:update)
 
-      assert "cannot be enabled in review mode" in errors_on(changeset).followup
+      assert "review mode cannot continue a prior run" in errors_on(changeset).run_id
     end
 
     test "job babysit mode forces babysitting on" do
@@ -150,33 +150,17 @@ defmodule Console.AI.Tools.Workbench.CodingAgentTest do
                |> Ecto.Changeset.apply_action(:update)
     end
 
-    test "followup requires a head branch and pr url" do
-      {:error, changeset} =
-        %CodingAgent{workbench: %Workbench{}, job: %WorkbenchJob{}}
-        |> CodingAgent.changeset(%{
-          "mode" => "write",
-          "repository" => "https://github.com/pluralsh/console.git",
-          "prompt" => "update the readme",
-          "followup" => true
-        })
-        |> Ecto.Changeset.apply_action(:update)
+    test "rejects legacy continuation arguments even when supplied on their own" do
+      tool = %CodingAgent{workbench: %Workbench{}, job: %WorkbenchJob{}}
+      attrs = %{"mode" => "write", "repository" => "https://github.com/pluralsh/console.git", "prompt" => "fix it"}
 
-      assert "can't be blank" in errors_on(changeset).head_branch
-      assert "can't be blank" in errors_on(changeset).pr_url
-
-      assert {:ok, %CodingAgent{followup: true, head_branch: "agent/follow-up", pr_url: url}} =
-               %CodingAgent{workbench: %Workbench{}, job: %WorkbenchJob{}}
-               |> CodingAgent.changeset(%{
-                 "mode" => "write",
-                 "repository" => "https://github.com/pluralsh/console.git",
-                 "prompt" => "update the readme",
-                 "followup" => true,
-                 "head_branch" => "agent/follow-up",
-                 "pr_url" => "https://github.com/pluralsh/console/pull/1"
-               })
-               |> Ecto.Changeset.apply_action(:update)
-
-      assert url == "https://github.com/pluralsh/console/pull/1"
+      for {field, value} <- [{"followup", true}, {"head_branch", "agent/old"}] do
+        refute Map.has_key?(CodingAgent.json_schema(tool)["properties"], field)
+        assert {:error, cs} = Tool.validate(tool, Map.put(attrs, field, value))
+        assert Enum.any?(errors_on(cs).run_id, &String.contains?(&1, "Use run_id"))
+      end
+      assert {:error, cs} = Tool.validate(tool, %{"prompt" => "start fresh"})
+      assert errors_on(cs).mode && errors_on(cs).repository
     end
 
     test "job plan mode requires analyze mode" do
@@ -239,6 +223,144 @@ defmodule Console.AI.Tools.Workbench.CodingAgentTest do
     ], assigns)
 
     EEx.eval_file(Console.priv_filename(["prompts", "workbench", "job.md.eex"]), assigns: assigns)
+  end
+
+  describe "continuing a prior coding run" do
+    setup do
+      user = insert(:user)
+      job = insert(:workbench_job, user: user)
+      Tool.context(user: user)
+      Mimic.stub(Console, :conf, fn
+        :object_store -> true
+        key -> Mimic.call_original(Console, :conf, [key])
+      end)
+      tool = %CodingAgent{workbench: job.workbench, job: job}
+      {:ok, job: job, user: user, tool: tool}
+    end
+
+    test "run_id requeues the same run with a new activity and prompt attachments", c do
+      run = prior_run(c.job, c.user)
+      insert(:agent_run_upload, agent_run: run)
+      Mimic.stub(Console.PseudoFS, :enabled?, fn -> true end)
+      wid = c.job.workbench_id
+      Mimic.expect(Console.PseudoFS, :stat, fn ^wid, "/notes.txt" ->
+        {:ok, %Pseudofs.V1.StatResponse{kind: :FILE, size: 7}}
+      end)
+
+      {:ok, args} = Tool.validate(c.tool, %{"run_id" => run.id, "prompt" => "read the notes", "attachments" => ["/workbench/notes.txt"]})
+      assert {:ok, updated} = CodingAgent.implement(args)
+      assert updated.id == run.id
+      assert updated.status == :pending
+      assert updated.followup
+      assert Repo.aggregate(AgentRun, :count) == 1
+      assert %{type: :coding, status: :running, prompt: "read the notes", agent_run_id: id} = updated.activity
+      assert id == run.id
+      assert length(Repo.all(WorkbenchJobActivity.for_agent_run(id))) == 2
+
+      prompt = Repo.get_by!(AgentPrompt, agent_run_id: id) |> Repo.preload(:attachments)
+      assert prompt.prompt =~ "read the notes"
+      assert prompt.prompt =~ "MUST call updateAgentRunAnalysis again"
+      assert [%{path: "/notes.txt", workbench_id: ^wid}] = prompt.attachments
+    end
+
+    test "pr_url selects the latest matching run owned by the actor on the workbench", c do
+      old = prior_run(c.job, c.user, inserted_at: Timex.shift(Timex.now(), minutes: -1))
+      pr = insert(:pull_request, agent_run: old)
+      job = insert(:workbench_job, workbench: c.job.workbench, user: c.user)
+      latest = prior_run(job, c.user, followup_pr_url: pr.url)
+      insert(:agent_run_upload, agent_run: latest)
+      prior_run(c.job, insert(:user), followup_pr_url: pr.url)
+      prior_run(insert(:workbench_job), c.user, followup_pr_url: pr.url)
+
+      {:ok, args} = Tool.validate(c.tool, %{"pr_url" => pr.url, "prompt" => "revise it"})
+      assert {:ok, updated} = CodingAgent.implement(args)
+      assert updated.id == latest.id
+      assert Repo.preload(updated, :workbench_job).workbench_job.id == c.job.id
+      assert refetch(old).status == :successful
+
+      {:ok, _} = update_record(updated, %{status: :running})
+      {:ok, _} = Workbenches.cancel_job_subagents(job)
+      assert refetch(updated).status == :running
+    end
+
+    test "a newer review does not shadow the run that created the PR", c do
+      run = prior_run(c.job, c.user, inserted_at: Timex.shift(Timex.now(), minutes: -1))
+      pr = insert(:pull_request, agent_run: run)
+      insert(:agent_run_upload, agent_run: run)
+      prior_run(c.job, c.user, mode: :review, followup_pr_url: pr.url)
+      assert {:ok, updated} = CodingAgent.implement(%{c.tool | pr_url: pr.url, prompt: "revise it"})
+      assert updated.id == run.id
+    end
+
+    test "a terminal run retains its result until Workbench finishes the activity", c do
+      run = prior_run(c.job, c.user, babysit: true)
+      insert(:agent_run_upload, agent_run: run)
+      args = %{c.tool | run_id: run.id, prompt: "continue"}
+      assert {:ok, turn} = CodingAgent.implement(args)
+      analysis = %{summary: "first", analysis: "details"}
+      {:ok, _} = update_record(turn, %{status: :successful, analysis: analysis})
+
+      assert {:error, "Workbench is still collecting" <> _} = CodingAgent.implement(args)
+      assert {:error, "Workbench is still collecting" <> _} = Agents.create_prompt("next", run.id, c.user)
+      assert refetch(run).analysis.summary == "first"
+      assert length(Repo.all(WorkbenchJobActivity.for_agent_run(run.id))) == 2
+
+      {:ok, _} = Workbenches.update_job_activity(%{status: :successful, result: %{output: "details"}}, turn.activity)
+      assert {:ok, _} = Agents.create_prompt("next", run.id, c.user)
+      assert %{analysis: nil, babysit: true} = refetch(run)
+    end
+
+    test "continuations apply the current job's forced and disabled babysitting settings", c do
+      for enabled <- [true, false] do
+        run = prior_run(c.job, c.user, babysit: not enabled)
+        insert(:agent_run_upload, agent_run: run)
+        modes = %WorkbenchJob.Modes{coding: %WorkbenchJob.Modes.Coding{babysit: enabled}}
+        tool = %{c.tool | job: %{c.job | modes: modes}, workbench: %Workbench{}}
+        {:ok, args} = Tool.validate(tool, %{"run_id" => run.id, "prompt" => "continue", "babysit" => not enabled})
+        assert {:ok, _} = CodingAgent.implement(args)
+        assert refetch(run).babysit == enabled
+      end
+    end
+
+    test "a failed file link rolls back the continuation and its activity", c do
+      run = prior_run(c.job, c.user)
+      insert(:agent_run_upload, agent_run: run)
+      Mimic.stub(Console.PseudoFS, :enabled?, fn -> true end)
+      args = %{c.tool | run_id: run.id, prompt: "read the file", attachments: ["/outside/workbench"]}
+      assert {:error, _} = CodingAgent.implement(args)
+      assert refetch(run).status == :successful
+      refute Repo.get_by(AgentPrompt, agent_run_id: run.id)
+      assert [%{status: :successful}] = Repo.all(WorkbenchJobActivity.for_workbench_job(c.job.id))
+    end
+
+    test "another owner or workbench cannot use the run ID", c do
+      for run <- [prior_run(c.job, insert(:user)), prior_run(insert(:workbench_job), c.user)] do
+        assert {:error, "no matching prior run" <> _} = CodingAgent.implement(%{c.tool | run_id: run.id, prompt: "continue"})
+        refute Repo.get_by(AgentPrompt, agent_run_id: run.id)
+      end
+    end
+
+    test "rejects active, review and non-resumable runs", c do
+      for {attrs, message} <- [
+        {[status: :running], "has not finished"},
+        {[mode: :review], "review mode"},
+        {[], "Start a new coding run"},
+        {[runner_type: :devbox], "Start a new coding run"}
+      ] do
+        run = prior_run(c.job, c.user, attrs)
+        assert {:error, reason} = CodingAgent.implement(%{c.tool | run_id: run.id, prompt: "continue"})
+        assert reason =~ message
+        refute Repo.get_by(AgentPrompt, agent_run_id: run.id)
+      end
+    end
+  end
+
+  defp prior_run(job, user, attrs \\ []) do
+    run = insert(:agent_run, Keyword.merge([user: user, status: :successful], attrs))
+    activity = insert(:workbench_job_activity, type: :coding, workbench_job: job)
+    {:ok, activity} = Workbenches.associate_agent_run(activity, run.id)
+    {:ok, _} = Workbenches.update_job_activity(%{status: :successful, result: %{output: "original result"}}, activity)
+    run
   end
 
   describe "implement/1" do
@@ -334,30 +456,6 @@ defmodule Console.AI.Tools.Workbench.CodingAgentTest do
       %{attachments: [attachment]} = Repo.preload(run, :attachments)
       assert attachment.path == "/_plrl_/uploads/1/error.png"
       assert attachment.filetype == "image/png"
-    end
-
-    test "passes approval, followup, head branch, and pr url through to the agent run" do
-      user = insert(:user)
-      runtime = insert(:agent_runtime, create_bindings: [%{user_id: user.id}])
-      Tool.context(user: user, runtime: runtime)
-
-      assert {:ok, %AgentRun{id: run_id, approval: true, followup: true, branch: nil, head_branch: "agent/follow-up", followup_pr_url: "https://github.com/pluralsh/console/pull/1"}} =
-               CodingAgent.implement(%CodingAgent{
-                 mode: :write,
-                 repository: "https://github.com/pluralsh/console.git",
-                 prompt: "update the readme",
-                 approval: true,
-                 followup: true,
-                 head_branch: "agent/follow-up",
-                 pr_url: "https://github.com/pluralsh/console/pull/1"
-               })
-
-      run = Repo.get!(AgentRun, run_id)
-      assert run.approval == true
-      assert run.followup == true
-      assert run.branch == nil
-      assert run.head_branch == "agent/follow-up"
-      assert run.followup_pr_url == "https://github.com/pluralsh/console/pull/1"
     end
 
     test "creates an agent run when base_branch is nil" do

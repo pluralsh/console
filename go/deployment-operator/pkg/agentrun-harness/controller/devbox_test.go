@@ -103,12 +103,17 @@ func TestDevboxTerminalRepromptUsesQueuedKeyWithoutArchive(t *testing.T) {
 	client := &devboxTestClient{run: &console.AgentRunFragment{
 		ID: "agent", RunnerType: console.AgentRunnerTypeDevbox, Status: console.AgentRunStatusPending, Mode: console.AgentRunModeAnalyze,
 		Prompt: "Original investigation", Followup: lo.ToPtr(true), Prompts: []*console.AgentPromptFragment{{Seq: 22, Prompt: "Check an additional log"}},
-		Analysis: &console.AgentAnalysisFragment{Summary: "summary", Analysis: "details"},
 	}}
+	client.turn = func(key string) (*console.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn, error) {
+		if key == "analysis:22:1" {
+			client.run.Analysis = &console.AgentAnalysisFragment{Summary: "additional log", Analysis: "fresh details"}
+		}
+		return &console.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn{State: "successful"}, nil
+	}
 	ctrl, err := NewAgentRunController(WithAgentRun("agent"), WithConsoleClient(client))
 	require.NoError(t, err)
 	require.NoError(t, ctrl.Start(t.Context()))
-	require.Equal(t, []string{"user:22"}, client.keys)
+	require.Equal(t, []string{"user:22", "analysis:22:1"}, client.keys)
 	require.Equal(t, "Check an additional log", client.prompts["user:22"])
 }
 

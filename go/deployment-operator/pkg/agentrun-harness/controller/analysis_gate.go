@@ -32,7 +32,7 @@ func analysisPersisted(frag *gqlclient.AgentRunFragment) bool {
 func buildAnalysisFollowUpPrompt(attempt int) string {
 	return fmt.Sprintf(
 		"You finished the previous turn without calling the MCP tool updateAgentRunAnalysis (follow-up %d/%d). "+
-			"You must call updateAgentRunAnalysis now with a non-empty summary and detailed analysis reflecting your investigation. "+
+			"You must call updateAgentRunAnalysis now with a non-empty summary and detailed analysis covering the work you just completed in this turn. "+
 			"If it is not directly visible and tool_search is available, use tool_search for the exact name updateAgentRunAnalysis; "+
 			"do not use list_mcp_resources because resources are not tools. "+
 			"Do not end the session until that tool call succeeds.",
@@ -107,7 +107,15 @@ func (in *agentRunController) ensureAnalysisPersistedAfterInitialRun(ctx context
 		}
 
 		klog.V(log.LogLevelInfo).InfoS("analysis missing after initial or follow-up run; reprompting", "followUp", i+1)
-		err = in.followUp(ctx, fmt.Sprintf("analysis:%d", i+1), buildAnalysisFollowUpPrompt(i+1))
+		key := fmt.Sprintf("analysis:%d", i+1)
+		// Devbox turns are idempotent by key. Each terminal reprompt needs its own
+		// analysis retries, even when the previous boot already used all of them.
+		if in.isDevbox() && in.agentRun.Followup {
+			if boot := nextPrompt(in.agentRun.Prompts, 0); boot != nil {
+				key = fmt.Sprintf("analysis:%d:%d", boot.Seq, i+1)
+			}
+		}
+		err = in.followUp(ctx, key, buildAnalysisFollowUpPrompt(i+1))
 		in.uploadAgentRunArtifacts(context.Background())
 		if err != nil {
 			in.errChan <- err

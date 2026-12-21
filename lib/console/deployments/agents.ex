@@ -474,7 +474,21 @@ defmodule Console.Deployments.Agents do
   harness can restore the uploaded session and continue from prior history.
   """
   @spec create_prompt(binary, binary, User.t, [Plug.Upload.t], [binary]) :: prompt_resp
-  def create_prompt(prompt, run_id, %User{} = user, attachments \\ [], files \\ []) do
+  def create_prompt(prompt, run_id, user, attachments \\ [], files \\ []) do
+    with {:ok, %{prompt: history}} <- queue_prompt(prompt, run_id, user, attachments, files, nil, nil),
+      do: {:ok, history}
+  end
+
+  # Create the activity under the same run lock as the requeue. A competing call must not attach
+  # an activity to a pending run or fall through to the ordinary mid-run queue.
+  def create_prompt(prompt, run_id, user, attachments, files, create_activity, babysit \\ nil) when is_function(create_activity, 1) do
+    with {:ok, %{activity: activity, requeue: {:requeued, run}}} <- queue_prompt(prompt, run_id, user, attachments, files, create_activity, babysit) do
+      Workbenches.notify({:ok, activity}, :update)
+      {:ok, %{run | activity: activity}}
+    end
+  end
+
+  defp queue_prompt(prompt, run_id, %User{} = user, attachments, files, create_activity, babysit) do
     start_transaction()
     |> add_operation(:run, fn _ ->
       run =
@@ -482,24 +496,26 @@ defmodule Console.Deployments.Agents do
         |> Repo.get!(run_id)
         |> Repo.preload([:upload])
 
-      with {:ok, run} <- allow(run, user, :update) do
-        validate_terminal_reprompt(run)
-      end
+      with {:ok, run} <- allow(run, user, :update),
+           {:ok, run} <- validate_terminal_reprompt(run),
+        do: ensure_result_collected(run)
     end)
-    |> add_operation(:requeue, fn %{run: run} -> requeue_terminal_run(run) end)
-    |> add_operation(:prompt, fn _ ->
+    |> add_operation(:activity, fn %{run: run} -> prompt_activity(run, create_activity) end)
+    |> add_operation(:requeue, fn %{run: run} -> requeue_terminal_run(run, babysit) end)
+    |> add_operation(:text, fn %{run: run} -> {:ok, followup_prompt(run, prompt)} end)
+    |> add_operation(:prompt, fn %{text: text} ->
       %AgentPromptHistory{}
-      |> AgentPromptHistory.changeset(%{prompt: prompt, agent_run_id: run_id})
+      |> AgentPromptHistory.changeset(%{prompt: text, agent_run_id: run_id})
       |> Repo.insert()
     end)
-    |> add_operation(:agent_prompt, fn _ ->
+    |> add_operation(:agent_prompt, fn %{text: text} ->
       %AgentPrompt{}
-      |> AgentPrompt.changeset(%{prompt: prompt, agent_run_id: run_id})
+      |> AgentPrompt.changeset(%{prompt: text, agent_run_id: run_id})
       |> Repo.insert()
     end)
-    |> add_operation(:message, fn _ ->
+    |> add_operation(:message, fn %{text: text} ->
       %AgentMessage{}
-      |> AgentMessage.changeset(%{role: :user, message: prompt, agent_run_id: run_id})
+      |> AgentMessage.changeset(%{role: :user, message: text, agent_run_id: run_id})
       |> Repo.insert()
     end)
     |> add_operation(:attachments, fn %{run: run, agent_prompt: agent_prompt} ->
@@ -512,15 +528,43 @@ defmodule Console.Deployments.Agents do
     end)
     |> execute()
     |> case do
-      {:ok, %{prompt: history, requeue: {:requeued, run}}} ->
+      {:ok, %{requeue: {:requeued, run}}} = result ->
         notify({:ok, run}, :update)
-        {:ok, history}
-      {:ok, %{prompt: history, agent_prompt: prompt}} ->
+        result
+      {:ok, %{agent_prompt: prompt}} = result ->
         handle_notify(PubSub.AgentPromptCreated, prompt)
-        {:ok, history}
+        result
       err -> err
     end
   end
+
+  # A run can finish before Workbench saves its analysis and usage on the activity.
+  # Check under the run lock before adding the next activity or clearing the analysis.
+  defp ensure_result_collected(%AgentRun{status: status, id: id} = run) when is_terminal(status) do
+    pending = WorkbenchJobActivity.for_agent_run(id)
+              |> WorkbenchJobActivity.for_type(:coding)
+              |> WorkbenchJobActivity.for_status(:running)
+
+    case Repo.exists?(pending) do
+      true -> {:error, "Workbench is still collecting the previous result. Retry shortly"}
+      false -> {:ok, run}
+    end
+  end
+  defp ensure_result_collected(run), do: {:ok, run}
+
+  defp prompt_activity(_, nil), do: {:ok, nil}
+  defp prompt_activity(%AgentRun{status: status} = run, create) when is_terminal(status), do: create.(run)
+  defp prompt_activity(_, _), do: {:error, "the prior coding run has not finished"}
+
+  @analysis_instruction "Before finishing this turn, you MUST call updateAgentRunAnalysis again with a fresh summary and detailed analysis. The previous analysis is no longer valid."
+
+  defp followup_prompt(%AgentRun{status: status}, prompt) when is_terminal(status) do
+    case String.contains?(prompt, "updateAgentRunAnalysis") do
+      true -> prompt
+      false -> "#{prompt}\n\n#{@analysis_instruction}"
+    end
+  end
+  defp followup_prompt(_, prompt), do: prompt
 
   defp validate_terminal_reprompt(%AgentRun{status: status, mode: :review}) when is_terminal(status),
     do: {:error, "review mode agent runs cannot be reprompted"}
@@ -548,7 +592,7 @@ defmodule Console.Deployments.Agents do
 
   # Keep AgentRun.prompt as the original task. The follow-up text is stored on
   # AgentPrompt and claimed by the harness at boot via applyFollowupBootPrompt.
-  defp requeue_terminal_run(%AgentRun{status: status, id: run_id} = run) when is_terminal(status) do
+  defp requeue_terminal_run(%AgentRun{status: status, id: run_id} = run, babysit) when is_terminal(status) do
     AgentPrompt.for_run(run_id)
     |> Repo.delete_all()
 
@@ -556,17 +600,19 @@ defmodule Console.Deployments.Agents do
     |> AgentRun.changeset(%{
       status: :pending,
       followup: true,
+      babysit: if(is_nil(babysit), do: run.babysit, else: babysit),
       error: nil,
       pod_reference: nil,
       approved_at: nil
     })
+    |> Ecto.Changeset.put_embed(:analysis, nil)
     |> Repo.update()
     |> case do
       {:ok, updated} -> {:ok, {:requeued, updated}}
       err -> err
     end
   end
-  defp requeue_terminal_run(%AgentRun{} = run), do: {:ok, {:noop, run}}
+  defp requeue_terminal_run(%AgentRun{} = run, _), do: {:ok, {:noop, run}}
 
   # attachments live in a workbench's filesystem, so only runs spawned by a workbench can have them
   defp run_attachments(_, _, _, empty) when empty in [nil, []], do: {:ok, []}
@@ -597,7 +643,7 @@ defmodule Console.Deployments.Agents do
     end
   end
   defp create_run_pr(run, %{title: t, body: b, base: ba, head: he} = attrs, user) do
-    run = Repo.preload(run, [runtime: :connection, workbench_job_activity_agent_run: [workbench_job_activity: :workbench_job]])
+    run = Repo.preload(run, [:workbench_job, runtime: :connection])
     shas = Map.new(attrs[:commit_shas] || [], & {&1[:branch], &1[:sha]})
     with {:ok, run} <- allow(run, user, :pr),
          %ScmConnection{} = conn <- scm_connection(run),
@@ -952,11 +998,8 @@ defmodule Console.Deployments.Agents do
     end
   end
 
-  defp workbench_pr_attrs(%AgentRun{
-    workbench_job_activity_agent_run: %{
-      workbench_job_activity: %{workbench_job_id: job_id, workbench_job: %{workbench_id: workbench_id}}
-    }
-  }), do: %{workbench_job_id: job_id, workbench_id: workbench_id}
+  defp workbench_pr_attrs(%AgentRun{workbench_job: %WorkbenchJob{id: id, workbench_id: wid}}),
+    do: %{workbench_job_id: id, workbench_id: wid}
   defp workbench_pr_attrs(_), do: %{}
 
   EEx.function_from_file(:defp, :pr_blob, Path.join([:code.priv_dir(:console), "pr", "agent_review.md.eex"]), [:assigns])

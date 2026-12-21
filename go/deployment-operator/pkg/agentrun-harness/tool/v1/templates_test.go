@@ -165,6 +165,28 @@ func TestSystemPromptTemplate_OmitsOriginalTaskWhenPromptEmpty(t *testing.T) {
 	}
 }
 
+func TestSystemPromptTemplate_AnalyzeFollowupRequiresFreshAnalysis(t *testing.T) {
+	templateDir := filepath.Join("..", "..", "..", "..", "dockerfiles", "agent-harness", "system")
+	content, err := systemPromptTemplate(filepath.Join(templateDir, "analyze.md.tmpl"), &SystemPromptTemplateInput{
+		Mode:          console.AgentRunModeAnalyze,
+		Followup:      true,
+		WorkDir:       "/work",
+		RepositoryDir: "/work/repo",
+	})
+	if err != nil {
+		t.Fatalf("systemPromptTemplate() failed: %v", err)
+	}
+	for _, expected := range []string{
+		"Follow-up analysis",
+		"updateAgentRunAnalysis",
+		"no longer valid",
+	} {
+		if !strings.Contains(content, expected) {
+			t.Fatalf("expected analyze follow-up instructions to contain %q", expected)
+		}
+	}
+}
+
 func TestSystemPromptTemplate_FollowupInstructions(t *testing.T) {
 	templateDir := filepath.Join("..", "..", "..", "..", "dockerfiles", "agent-harness", "system")
 	content, err := systemPromptTemplate(filepath.Join(templateDir, "write.md.tmpl"), &SystemPromptTemplateInput{
@@ -181,6 +203,8 @@ func TestSystemPromptTemplate_FollowupInstructions(t *testing.T) {
 		"Do **not** create or switch to a branch.",
 		"Do **not** open another pull request.",
 		"Plural MCP `createCommit`",
+		"updateAgentRunAnalysis",
+		"no longer valid",
 	} {
 		if !strings.Contains(content, expected) {
 			t.Fatalf("expected follow-up instructions to contain %q", expected)
