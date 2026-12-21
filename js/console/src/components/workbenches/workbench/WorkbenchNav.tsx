@@ -5,9 +5,13 @@ import {
   FolderIcon,
   ICON_FRAME_ICON_SIZE,
   ListIcon,
+  MenuCollapseIcon,
+  MenuOpenIcon,
   RocketIcon,
   TestTubeIcon,
   TicketIcon,
+  Tooltip,
+  WrapWithIf,
 } from '@pluralsh/design-system'
 import { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
@@ -20,10 +24,13 @@ import {
   WORKBENCHES_ISSUES_REL_PATH,
   WORKBENCHES_MONITORING_REL_PATH,
 } from 'routes/workbenchesRoutesConsts'
+import usePersistedState from 'components/hooks/usePersistedState'
 import styled from 'styled-components'
 import { navItemFill, WorkbenchNavJobs } from './WorkbenchNavJobs'
 
 export const WORKBENCH_NAV_WIDTH = 240
+// a 32px icon button, the items' padding on both sides and the nav's border
+const WORKBENCH_NAV_COLLAPSED_WIDTH = 49
 // the size menu items use for their icons
 const NAV_ICON_SIZE = ICON_FRAME_ICON_SIZE.small
 
@@ -51,6 +58,11 @@ export function WorkbenchNav({
   filesEnabled: boolean
   hasInProgressJobs: boolean
 }) {
+  // collapsed to its icons, e.g. to give a page like monitoring the room
+  const [collapsed, setCollapsed] = usePersistedState(
+    'workbench-nav-collapsed',
+    false
+  )
   const items: NavItem[] = [
     { label: 'Launch', icon: <RocketIcon />, tab: '' },
     { label: 'Code', icon: <CodeIcon />, tab: WORKBENCH_DEVBOXES_REL_PATH },
@@ -58,7 +70,7 @@ export function WorkbenchNav({
       label: 'Jobs',
       icon: <ListIcon />,
       tab: WORKBENCH_JOBS_REL_PATH,
-      badge: hasInProgressJobs && <InProgressDotSC />,
+      badge: hasInProgressJobs && <InProgressDotSC className="in-progress" />,
     },
     {
       label: 'Monitoring',
@@ -87,38 +99,57 @@ export function WorkbenchNav({
   ]
 
   return (
-    <NavSC>
+    <NavSC $collapsed={collapsed}>
       <ItemsSC>
         {items.map((item) => {
-          const expanded = !!item.children?.some((c) => c.tab === tab)
+          const childActive = !!item.children?.some((c) => c.tab === tab)
+          // collapsed, a parent stands in for its children
+          const expanded = childActive && !collapsed
+          const link = (
+            <NavItemSC
+              to={item.tab ? `${basePath}/${item.tab}` : basePath}
+              $active={
+                item.children ? childActive && collapsed : tab === item.tab
+              }
+              $collapsed={collapsed}
+              aria-label={collapsed ? item.label : undefined}
+              aria-expanded={item.children && !collapsed ? expanded : undefined}
+            >
+              <IconSC>{item.icon}</IconSC>
+              {!collapsed && <span css={{ flex: 1 }}>{item.label}</span>}
+              {item.badge}
+              {item.children && !collapsed && (
+                <CaretDownIcon
+                  size={10}
+                  color="icon-xlight"
+                  css={{
+                    transform: expanded ? undefined : 'rotate(-90deg)',
+                    transition: 'transform 0.15s ease',
+                  }}
+                />
+              )}
+            </NavItemSC>
+          )
 
           return (
             <div key={item.label}>
-              <NavItemSC
-                to={item.tab ? `${basePath}/${item.tab}` : basePath}
-                $active={!item.children && tab === item.tab}
-                aria-expanded={item.children ? expanded : undefined}
-              >
-                <IconSC>{item.icon}</IconSC>
-                <span css={{ flex: 1 }}>{item.label}</span>
-                {item.badge}
-                {item.children && (
-                  <CaretDownIcon
-                    size={10}
-                    color="icon-xlight"
-                    css={{
-                      transform: expanded ? undefined : 'rotate(-90deg)',
-                      transition: 'transform 0.15s ease',
-                    }}
-                  />
-                )}
-              </NavItemSC>
+              {collapsed ? (
+                <Tooltip
+                  label={item.label}
+                  placement="right"
+                >
+                  {link}
+                </Tooltip>
+              ) : (
+                link
+              )}
               {expanded &&
                 item.children?.map((child) => (
                   <NavItemSC
                     key={child.tab}
                     to={`${basePath}/${child.tab}`}
                     $active={tab === child.tab}
+                    $collapsed={false}
                     $nested
                   >
                     {child.label}
@@ -128,15 +159,43 @@ export function WorkbenchNav({
           )
         })}
       </ItemsSC>
-      <JobsSC>
-        <JobsHeaderSC>Recent jobs</JobsHeaderSC>
-        <WorkbenchNavJobs workbenchId={workbenchId} />
-      </JobsSC>
+      {collapsed ? (
+        <div css={{ flex: 1 }} />
+      ) : (
+        <JobsSC>
+          <JobsHeaderSC>Recent jobs</JobsHeaderSC>
+          <WorkbenchNavJobs workbenchId={workbenchId} />
+        </JobsSC>
+      )}
+      {/* the app sidebar's toggle */}
+      <WrapWithIf
+        condition={collapsed}
+        wrapper={
+          <Tooltip
+            label="Expand"
+            placement="right"
+          />
+        }
+      >
+        <ToggleSC
+          type="button"
+          $collapsed={collapsed}
+          aria-label={collapsed ? 'Expand' : undefined}
+          onClick={() => setCollapsed((c) => !c)}
+        >
+          {collapsed ? (
+            <MenuOpenIcon color="icon-xlight" />
+          ) : (
+            <MenuCollapseIcon color="icon-xlight" />
+          )}
+          {!collapsed && 'Collapse'}
+        </ToggleSC>
+      </WrapWithIf>
     </NavSC>
   )
 }
 
-const NavSC = styled.nav(({ theme }) => ({
+const NavSC = styled.nav<{ $collapsed: boolean }>(({ theme, $collapsed }) => ({
   backgroundColor: theme.colors['fill-accent'],
   borderRight: theme.borders.hairline,
   boxSizing: 'border-box',
@@ -144,7 +203,11 @@ const NavSC = styled.nav(({ theme }) => ({
   flexDirection: 'column',
   flexShrink: 0,
   minHeight: 0,
-  width: WORKBENCH_NAV_WIDTH,
+  overflow: 'hidden',
+  transition: 'width 0.2s ease-in-out',
+  whiteSpace: 'nowrap',
+  width: $collapsed ? WORKBENCH_NAV_COLLAPSED_WIDTH : WORKBENCH_NAV_WIDTH,
+  '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
 }))
 
 const ItemsSC = styled.div(({ theme }) => ({
@@ -157,27 +220,56 @@ const ItemsSC = styled.div(({ theme }) => ({
 
 // Inset, rounded pills like dropdown menu items, filled like the app sidebar's
 // items, which sit on the same background
-const NavItemSC = styled(Link)<{ $active: boolean; $nested?: boolean }>(
-  ({ theme, $active, $nested }) => ({
+const NavItemSC = styled(Link)<{
+  $active: boolean
+  $collapsed: boolean
+  $nested?: boolean
+}>(({ theme, $active, $collapsed, $nested }) => ({
+  ...theme.partials.text.body2,
+  alignItems: 'center',
+  background: $active ? navItemFill(theme, 'active') : 'transparent',
+  borderRadius: theme.borderRadiuses.medium,
+  color: $active ? theme.colors.text : theme.colors['text-light'],
+  display: 'flex',
+  flexShrink: 0,
+  gap: theme.spacing.small,
+  height: 32,
+  // the icons line up with the recent jobs below; nested rows line their
+  // labels up with their parent's
+  padding: $nested
+    ? `0 ${theme.spacing.xsmall} 0 calc(${theme.spacing.xsmall} + ${NAV_ICON_SIZE}px + ${theme.spacing.small})`
+    : `0 ${theme.spacing.xsmall}`,
+  position: 'relative',
+  ...($collapsed && { justifyContent: 'center', padding: 0, width: 32 }),
+  textDecoration: 'none',
+  '&:hover': {
+    background: $active ? undefined : navItemFill(theme, 'hover'),
+    color: theme.colors.text,
+  },
+  '&:focus-visible': { outline: theme.borders['outline-focused'] },
+  // collapsed, the in-progress dot marks the icon's corner
+  ...($collapsed && {
+    '& > .in-progress': { position: 'absolute', right: 4, top: 4 },
+  }),
+}))
+
+// the app sidebar's collapse toggle
+const ToggleSC = styled.button<{ $collapsed: boolean }>(
+  ({ theme, $collapsed }) => ({
+    ...theme.partials.reset.button,
     ...theme.partials.text.body2,
     alignItems: 'center',
-    background: $active ? navItemFill(theme, 'active') : 'transparent',
-    borderRadius: theme.borderRadiuses.medium,
-    color: $active ? theme.colors.text : theme.colors['text-light'],
+    borderTop: theme.borders.hairline,
+    color: theme.colors['text-xlight'],
+    cursor: 'pointer',
     display: 'flex',
     flexShrink: 0,
-    gap: theme.spacing.small,
-    height: 32,
-    // the icons line up with the recent jobs below; nested rows line their
-    // labels up with their parent's
-    padding: $nested
-      ? `0 ${theme.spacing.xsmall} 0 calc(${theme.spacing.xsmall} + ${NAV_ICON_SIZE}px + ${theme.spacing.small})`
-      : `0 ${theme.spacing.xsmall}`,
-    textDecoration: 'none',
-    '&:hover': {
-      background: $active ? undefined : navItemFill(theme, 'hover'),
-      color: theme.colors.text,
-    },
+    gap: theme.spacing.xsmall,
+    height: 40,
+    justifyContent: $collapsed ? 'center' : 'flex-start',
+    padding: $collapsed ? 0 : `0 ${theme.spacing.medium}`,
+    width: '100%',
+    '&:hover': { background: navItemFill(theme, 'hover') },
     '&:focus-visible': { outline: theme.borders['outline-focused'] },
   })
 )
