@@ -771,6 +771,41 @@ defmodule Console.Devboxes.IngestTest do
   end
 
   describe "#devbox_pull_request/4" do
+    test "it still records the pull request when its caller is killed mid-create, and asks the scm to adopt on retry" do
+      insert(:scm_connection, default: true)
+      inst = insert(:devbox_instance)
+      thread = insert(:devbox_instance_session, instance: inst)
+      me = self()
+
+      expect(Console.Deployments.Pr.Dispatcher, :pr, fn _, _, _, _, _, _, opts ->
+        assert opts[:adopt_existing]
+        send(me, :scm_called)
+        receive do: (:continue -> :ok)
+        {:ok, %{url: "https://github.com/pluralsh/console/pull/7", title: "a pr"}}
+      end)
+
+      # stands in for the grpc handler, killed when the gateway's MCP client hangs up
+      caller = spawn(fn ->
+        # a grpc handler isn't a test process, but needs this one's db sandbox and mocks
+        Process.put(:"$callers", [me])
+        Ingest.devbox_pull_request(%{attributes: %{
+          repository: "https://github.com/pluralsh/console.git", title: "a pr", body: "",
+          base_branch: "main", head_branch: "devbox/branch"
+        }}, inst.id, thread.id, inst.devbox.cluster)
+      end)
+
+      assert_receive :scm_called
+      [task] = Task.Supervisor.children(Console.Devboxes.TaskSupervisor)
+      Process.exit(caller, :kill)
+      ref = Process.monitor(task)
+      send(task, :continue)
+      assert_receive {:DOWN, ^ref, _, _, _}, 5_000
+
+      pr = Console.Repo.get_by!(Console.Schema.PullRequest, url: "https://github.com/pluralsh/console/pull/7")
+      assert pr.devbox_instance_id == inst.id
+      assert pr.source == :mcp
+    end
+
     test "it creates an attributed pull request" do
       insert(:scm_connection, default: true)
       inst = insert(:devbox_instance)

@@ -22,7 +22,7 @@ defmodule Console.Deployments.Pr.Impl.Github do
             title: title,
             body: body,
             base: pr.branch || "main",
-          }, if(pr.draft, do: %{draft: true}, else: %{}))) do
+          }, if(pr.draft, do: %{draft: true}, else: %{})), !!pr.adopt_existing) do
       maybe_add_labels(client, owner, repo, result["number"], labels)
       {:ok, %{title: title, url: url, body: body, ref: branch, base: pr.branch || "main", owner: owner(result)}}
     end
@@ -30,23 +30,24 @@ defmodule Console.Deployments.Pr.Impl.Github do
 
   # tentacat raises on transport errors, and a dropped connection or timeout can still have created the pull request.
   # So transient failures are retried, and a retry github rejects as a duplicate adopts the open pull request for
-  # the branch, which the earlier attempt most likely created.
-  defp create_pull(client, owner, repo, attrs, attempt \\ 1) do
+  # the branch, which the earlier attempt most likely created.  `adopt` does the same on a first attempt, for callers
+  # retrying a create whose answer they lost.
+  defp create_pull(client, owner, repo, attrs, adopt, attempt \\ 1) do
     case safe_request(fn -> Tentacat.Pulls.create(client, owner, repo, attrs) end) do
       {_, %{"html_url" => _} = result, _} -> {:ok, result}
-      {422, body, _} when attempt > 1 -> existing_pull(client, owner, repo, attrs, 422, body)
+      {422, body, _} when attempt > 1 or adopt -> existing_pull(client, owner, repo, attrs, 422, body)
       {status, _, _} when is_integer(status) and status >= 500 and attempt < @create_attempts ->
-        retry_create(client, owner, repo, attrs, attempt)
+        retry_create(client, owner, repo, attrs, adopt, attempt)
       {:error, %HTTPoison.Error{reason: reason}} when reason in @transient_errors and attempt < @create_attempts ->
-        retry_create(client, owner, repo, attrs, attempt)
+        retry_create(client, owner, repo, attrs, adopt, attempt)
       {:error, %HTTPoison.Error{reason: reason}} -> {:error, "failed to create pull request: #{inspect(reason)}"}
       {status, body, _} -> existing_or_error(client, owner, repo, attrs, status, body)
     end
   end
 
-  defp retry_create(client, owner, repo, attrs, attempt) do
+  defp retry_create(client, owner, repo, attrs, adopt, attempt) do
     :timer.sleep(@retry_backoff * attempt)
-    create_pull(client, owner, repo, attrs, attempt + 1)
+    create_pull(client, owner, repo, attrs, adopt, attempt + 1)
   end
 
   # an empty or 5xx response can still have created the pull request, so look for one before giving up

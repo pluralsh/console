@@ -34,6 +34,9 @@ defmodule Console.Schema.PrAutomation do
     field :labels,           {:array, :string}
     field :ignore_templates, :boolean, virtual: true
     field :draft,            :boolean, virtual: true
+    # adopt the open pull request for the branch when the scm says one already exists, for callers retrying a create
+    # whose answer they lost (see `Console.Devboxes.Ingest.devbox_pull_request/4`)
+    field :adopt_existing,   :boolean, virtual: true
 
     embeds_one :git, Service.Git, on_replace: :update
     embeds_one :proxy, ScmConnection.Proxy, on_replace: :update
