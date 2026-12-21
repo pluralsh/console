@@ -39,9 +39,10 @@ export function TemporaryCredentialHeaderChips() {
     prevCount.current = count
   }, [count, refetchPermissions])
 
-  // a token the dashboard holds whose request we can't see (it's still loading, say) keeps a chip of its own
+  // the dashboard holds at most one token per cluster, from one specific request: match on that, not the cluster.
+  // A token whose request we can't see (it's still loading, say) keeps a chip of its own
   const unmatched = dashboard.filter(
-    (c) => !requests.some((r) => r.clusterId === c.clusterId)
+    (c) => !requests.some((r) => r.id === c.requestId)
   )
 
   return (
@@ -50,7 +51,7 @@ export function TemporaryCredentialHeaderChips() {
         <RequestChip
           key={request.id}
           request={request}
-          dashboard={dashboard.find((c) => c.clusterId === request.clusterId)}
+          dashboard={dashboard.find((c) => c.requestId === request.id)}
           onEnded={() => refetch()}
         />
       ))}
@@ -113,8 +114,8 @@ function RequestChip({
         open={confirming}
         onClose={() => setConfirming(false)}
         onEnded={() => {
-          if (request.clusterId)
-            clearTemporaryClusterCredential(request.clusterId)
+          // only this request's token, never another active credential's on the same cluster
+          if (dashboard) clearTemporaryClusterCredential(dashboard.clusterId)
           onEnded()
         }}
       />
