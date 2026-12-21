@@ -47,6 +47,7 @@ defmodule Console.Devboxes.AgentRunsTest do
     assert {:ok, run} = create_run(c)
     inst = Devboxes.get_instance!(run.devbox_instance_id)
     assert run.runner_type == :devbox
+    assert inst.managed_run_id == run.id
     assert {inst.devbox_id, inst.workbench_id, inst.user_id, inst.snapshot_id, inst.status} ==
       {c.box.id, c.wb.id, c.user.id, snap.id, :pending}
     assert inst.repositories == [@repo]
@@ -427,6 +428,28 @@ defmodule Console.Devboxes.AgentRunsTest do
   end
 
   defp running(run), do: Devboxes.get_instance!(run.devbox_instance_id) |> Ecto.Changeset.change(status: :running) |> Repo.update!()
+
+  describe "#bind_instance/1" do
+    test "a devbox-backed run claims its instance, which never moves to another run" do
+      inst = insert(:devbox_instance)
+      run = insert(:agent_run, runner_type: :devbox, devbox_instance_id: inst.id)
+      {:ok, _} = AgentRuns.bind_instance(run)
+      assert refetch(inst).managed_run_id == run.id
+
+      # idempotent for its own run, and once that run's pruned, no other run can take the instance over
+      {:ok, _} = AgentRuns.bind_instance(run)
+      Console.Repo.delete!(run)
+      other = insert(:agent_run, runner_type: :devbox, devbox_instance_id: inst.id)
+      {:error, msg} = AgentRuns.bind_instance(other)
+      assert msg =~ "cannot be rebound"
+      assert refetch(inst).managed_run_id == run.id
+    end
+
+    test "kubernetes runs don't touch any instance" do
+      run = insert(:agent_run, runner_type: :kubernetes)
+      {:ok, ^run} = AgentRuns.bind_instance(run)
+    end
+  end
 
   defp checkout do
     expect(Control.Test, :list_repositories, fn _ -> {:ok, [%{path: "/home/dev/console", remote: @repo, branch: "main"}]} end)

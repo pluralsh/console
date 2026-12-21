@@ -170,4 +170,11 @@ defmodule Console.TestHelpers do
       _ -> false
     end
   end
+
+  @doc "inserts a devbox-backed agent run bound to its instance, as `Console.Deployments.Agents.create_agent_run/3` does"
+  def insert_devbox_run(attrs) do
+    run = Console.Factory.insert(:agent_run, attrs)
+    {:ok, run} = Console.Devboxes.AgentRuns.bind_instance(run)
+    run
+  end
 end
