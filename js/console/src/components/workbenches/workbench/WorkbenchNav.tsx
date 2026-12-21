@@ -41,6 +41,8 @@ type NavItem = {
   tab: string
   children?: { label: string; tab: string }[]
   badge?: ReactNode
+  // pages that want the room: opening them collapses the nav
+  collapsesNav?: boolean
 }
 
 // The workbench's left nav: its pages on top, and a small status grouped list
@@ -70,12 +72,14 @@ export function WorkbenchNav({
       label: 'Jobs',
       icon: <ListIcon />,
       tab: WORKBENCH_JOBS_REL_PATH,
+      collapsesNav: true,
       badge: hasInProgressJobs && <InProgressDotSC className="in-progress" />,
     },
     {
       label: 'Monitoring',
       icon: <DashboardIcon />,
       tab: WORKBENCHES_MONITORING_REL_PATH,
+      collapsesNav: true,
     },
     ...(filesEnabled
       ? [
@@ -83,6 +87,7 @@ export function WorkbenchNav({
             label: 'Files',
             icon: <FolderIcon />,
             tab: WORKBENCHES_FILES_REL_PATH,
+            collapsesNav: true,
           },
         ]
       : []),
@@ -112,6 +117,7 @@ export function WorkbenchNav({
                 item.children ? childActive && collapsed : tab === item.tab
               }
               $collapsed={collapsed}
+              onClick={() => item.collapsesNav && setCollapsed(true)}
               aria-label={collapsed ? item.label : undefined}
               aria-expanded={item.children && !collapsed ? expanded : undefined}
             >

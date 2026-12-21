@@ -1,14 +1,11 @@
 import { useDebounce } from '@react-hooks-library/core'
 import {
-  DisplayButton,
-  DisplayPanel,
   toCounts,
-  useDisplaySidecar,
   useDisplayState,
 } from 'components/utils/display/DisplayPanel'
 import { useFetchPaginatedData } from 'components/utils/table/useFetchPaginatedData'
 import { WorkbenchMonitoringContent } from 'components/workbenches/common/WorkbenchMonitoringContent'
-import { WorkbenchHeaderSearch } from 'components/workbenches/common/WorkbenchSearchInput'
+import { useWorkbenchFiltersSidebar } from 'components/workbenches/common/WorkbenchFiltersSidebar'
 import {
   Delta,
   SortDirection,
@@ -198,7 +195,6 @@ export function WorkbenchJobs() {
       }
   const listError = searching ? search.error : error
   const filtered = hasUncheckedJobFilters(filters)
-  const displaySidecar = useDisplaySidecar(grouped)
   const emptyState = {
     searching,
     filtered,
@@ -210,53 +206,51 @@ export function WorkbenchJobs() {
     loading: !list.loaded && list.loading,
     emptyState,
   }
+  const displayOptions = (
+    <WorkbenchJobsDisplayOptions
+      state={display}
+      onChange={updateDisplay}
+      statusCounts={statusCounts}
+      prStateCounts={prStateCounts}
+      users={users}
+      searching={searching}
+    />
+  )
+  // the list and board views: search and display options in a left sidebar
+  const filtersSidebar = useWorkbenchFiltersSidebar({
+    storageKey: 'workbench-jobs',
+    search: searchString,
+    onSearchChange: setSearchString,
+    placeholder: 'Search jobs',
+    children: displayOptions,
+  })
+  // the details view: its job list is the sidebar, with the display options
+  // in a popover beside its search
   const details = useWorkbenchJobsDetails({
     ...listProps,
     workbenchId,
     searchString,
     onSearchChange: setSearchString,
     active: view === 'details',
+    displayOptions,
+    filtered,
   })
   const showDetails = view === 'details' && !listError && !filterEmptyKind
 
   return (
     <WorkbenchPageLayout
-      sidecar={
-        displaySidecar.isOpen && (
-          <DisplayPanel>
-            <WorkbenchJobsDisplayOptions
-              state={display}
-              onChange={updateDisplay}
-              statusCounts={statusCounts}
-              prStateCounts={prStateCounts}
-              users={users}
-              searching={searching}
-            />
-          </DisplayPanel>
-        )
-      }
-      {...(showDetails && {
-        sidebar: {
-          kind: 'custom',
-          content: details.sidebar,
-          width: DETAILS_LIST_WIDTH,
-        },
-      })}
-      headerActions={
-        <>
-          {!showDetails && (
-            <WorkbenchHeaderSearch
-              value={searchString}
-              onChange={setSearchString}
-              placeholder="Search jobs"
-            />
-          )}
-          <DisplayButton
-            showDot={filtered}
-            expanded={displaySidecar.isOpen}
-            onClick={displaySidecar.toggle}
-          />
-        </>
+      sidebar={
+        showDetails
+          ? {
+              kind: 'custom',
+              content: details.sidebar,
+              width: DETAILS_LIST_WIDTH,
+            }
+          : {
+              kind: 'custom',
+              content: filtersSidebar.content,
+              width: filtersSidebar.width,
+            }
       }
     >
       {showDetails ? (

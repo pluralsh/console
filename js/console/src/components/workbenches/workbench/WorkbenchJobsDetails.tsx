@@ -34,13 +34,14 @@ import {
   WorkbenchJobPrIcon,
   WorkbenchPrStatusChip,
 } from 'components/workbenches/common/WorkbenchJobPrIcon'
+import { DisplayPopover } from 'components/utils/display/DisplayPanel'
 import { WorkbenchSearchInput } from 'components/workbenches/common/WorkbenchSearchInput'
 import {
   PullRequestBasicFragment,
   WorkbenchJobTinyFragment,
 } from 'generated/graphql'
 import { isEmpty } from 'lodash'
-import { useMemo } from 'react'
+import { ReactNode, useMemo } from 'react'
 import styled from 'styled-components'
 import { formatShortAge, fromNow } from 'utils/datetime'
 import { ensureURLValidity } from 'utils/url'
@@ -78,6 +79,8 @@ export function useWorkbenchJobsDetails({
   onSearchChange,
   active,
   emptyState,
+  displayOptions,
+  filtered,
 }: {
   workbenchId: string
   jobs: WorkbenchJobTinyFragment[]
@@ -92,6 +95,10 @@ export function useWorkbenchJobsDetails({
   // the details view is shown
   active: boolean
   emptyState: EmptyListState
+  // the page's display options, in a popover beside the search, so the view
+  // can be switched back
+  displayOptions: ReactNode
+  filtered: boolean
 }) {
   const { selected, setSelectedId, detailsOpen, setDetailsOpen } =
     useDetailsViewState(jobs)
@@ -108,6 +115,10 @@ export function useWorkbenchJobsDetails({
           onChange={onSearchChange}
           placeholder="Search jobs"
         />
+        {/* the row stretches its children, so this one opts out inline */}
+        <div style={{ flex: 'none' }}>
+          <DisplayPopover showDot={filtered}>{displayOptions}</DisplayPopover>
+        </div>
       </DetailsListSearchSC>
       <DetailsListItemsSC>
         {isEmpty(jobs) ? (
