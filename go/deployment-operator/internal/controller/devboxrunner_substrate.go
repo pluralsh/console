@@ -678,6 +678,17 @@ func devboxTemplateNeedsPreview(template *ateapi.ActorTemplate) bool {
 	return lo.ContainsBy(template.Volumes, func(v *ateapi.Volume) bool { return v.External != nil })
 }
 
+const agyStorageHost = "storage.googleapis.com"
+
+func allowsAgyDownload(host string, port int32) bool {
+	switch strings.ToLower(host) {
+	case agyStorageHost, "*.googleapis.com", v1alpha1.PublicEgressHost:
+		return port == 443
+	default:
+		return false
+	}
+}
+
 // devboxGoldenEgressPolicy lets the golden boot reach what it needs: the hosts of spec.repositories with the box's
 // SCM credentials injected (through the gateway's credential provider), then for the bootstrap script and mise the
 // runner's HTTP allowlist, package servers and OCI registries (TLS passthrough, as for instances) and mise's own
@@ -712,13 +723,24 @@ func devboxGoldenEgressPolicy(runner *v1alpha1.DevboxRunner) *ateapi.EgressPolic
 	https := map[int32][]string{}
 	passthrough := map[int32][]string{}
 	cleartext := map[int32][]string{}
+	// If the only work is installing Antigravity, narrow the runner's existing
+	// permissions to the download host. Never override disabled package presets.
+	installOnly := len(repos) == 0 && !hasMise && lo.FromPtr(runner.Spec.BootstrapScript) == ""
 	add := func(hosts map[int32][]string, host string, port int32) {
+		if installOnly {
+			if !allowsAgyDownload(host, port) {
+				return
+			}
+			host = agyStorageHost
+		}
 		if claim(host, port) {
 			hosts[port] = append(hosts[port], host)
 		}
 	}
 	for _, entry := range runner.Spec.HTTPAllowlist {
 		switch {
+		case installOnly && lo.FromPtr(entry.Cleartext):
+			continue
 		case lo.FromPtr(entry.Cleartext):
 			add(cleartext, entry.Host, entry.EffectivePort())
 		case lo.FromPtr(entry.Passthrough):
@@ -741,6 +763,9 @@ func devboxGoldenEgressPolicy(runner *v1alpha1.DevboxRunner) *ateapi.EgressPolic
 	for _, host := range runner.Spec.OCIRegistryHosts() {
 		add(passthrough, host, 443)
 	}
+	if installOnly && runner.Spec.PublicEgress() {
+		add(passthrough, agyStorageHost, 443)
+	}
 
 	var rules []*ateapi.EgressRule
 	for _, port := range sortedPorts(https) {
@@ -759,7 +784,7 @@ func devboxGoldenEgressPolicy(runner *v1alpha1.DevboxRunner) *ateapi.EgressPolic
 			Hostnames: cleartext[port], Ports: &ateapi.Ports{Numbers: []int32{port}},
 		}})
 	}
-	if runner.Spec.PublicEgress() {
+	if runner.Spec.PublicEgress() && !installOnly {
 		rules = append(rules,
 			&ateapi.EgressRule{TlsPassthrough: &ateapi.TlsPassthroughRule{
 				Hostnames: []string{v1alpha1.PublicEgressHost}, Ports: &ateapi.Ports{Numbers: []int32{443}},
@@ -807,7 +832,7 @@ func (r *DevboxRunnerReconciler) reconcileRevisions(ctx context.Context, api sub
 		if _, err := api.CreateActorTemplate(ctx, template, devboxTemplateNeedsPreview(template)); err != nil {
 			msg := fmt.Sprintf("creating ActorTemplate %s: %s", name, err)
 			if template.GoldenEgressPolicy != nil && strings.Contains(err.Error(), "golden_egress_policy: Forbidden") {
-				msg += "; repositories, mise and bootstrapScript need Substrate's GoldenEgressPolicy preview gate (agent-substrate previewGates)"
+				msg += "; network access during golden boot needs Substrate's GoldenEgressPolicy preview gate (agent-substrate previewGates)"
 			}
 			utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxTemplateReadyConditionType, metav1.ConditionFalse, v1alpha1.DevboxFailedReason, msg)
 			return err
@@ -830,6 +855,12 @@ func (r *DevboxRunnerReconciler) reconcileRevisions(ctx context.Context, api sub
 			Image:     image,
 			Phase:     v1alpha1.DevboxRevisionBuilding,
 			CreatedAt: lo.ToPtr(metav1.Now()),
+		}
+		for _, agent := range runner.Spec.Agents {
+			if agent.Type == v1alpha1.DevboxAgentAgy {
+				rev.AgyAdapterPin = lo.ToPtr(lo.FromPtr(agent.AdapterVersion))
+				break
+			}
 		}
 		if storage := runner.Spec.HomeStorage(); storage != v1alpha1.DevboxHomeSnapshot {
 			rev.HomeStorage = &storage

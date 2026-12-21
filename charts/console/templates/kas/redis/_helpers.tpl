@@ -74,9 +74,9 @@ Return the path to the cert file.
 */}}
 {{- define "redis.tlsCert" -}}
 {{- if (include "redis.createTlsSecret" . ) -}}
-    {{- printf "/opt/bitnami/redis/certs/%s" "tls.crt" -}}
+    {{- printf "/opt/redis-chart/certs/%s" "tls.crt" -}}
 {{- else -}}
-    {{- required "Certificate filename is required when TLS in enabled" .Values.kas.redis.tls.certFilename | printf "/opt/bitnami/redis/certs/%s" -}}
+    {{- required "Certificate filename is required when TLS in enabled" .Values.kas.redis.tls.certFilename | printf "/opt/redis-chart/certs/%s" -}}
 {{- end -}}
 {{- end -}}
 
@@ -85,9 +85,9 @@ Return the path to the cert key file.
 */}}
 {{- define "redis.tlsCertKey" -}}
 {{- if (include "redis.createTlsSecret" . ) -}}
-    {{- printf "/opt/bitnami/redis/certs/%s" "tls.key" -}}
+    {{- printf "/opt/redis-chart/certs/%s" "tls.key" -}}
 {{- else -}}
-    {{- required "Certificate Key filename is required when TLS in enabled" .Values.kas.redis.tls.certKeyFilename | printf "/opt/bitnami/redis/certs/%s" -}}
+    {{- required "Certificate Key filename is required when TLS in enabled" .Values.kas.redis.tls.certKeyFilename | printf "/opt/redis-chart/certs/%s" -}}
 {{- end -}}
 {{- end -}}
 
@@ -96,9 +96,9 @@ Return the path to the CA cert file.
 */}}
 {{- define "redis.tlsCACert" -}}
 {{- if (include "redis.createTlsSecret" . ) -}}
-    {{- printf "/opt/bitnami/redis/certs/%s" "ca.crt" -}}
+    {{- printf "/opt/redis-chart/certs/%s" "ca.crt" -}}
 {{- else }}
-    {{- ternary "" (printf "/opt/bitnami/redis/certs/%s" .Values.kas.redis.tls.certCAFilename) (empty .Values.kas.redis.tls.certCAFilename) }}
+    {{- ternary "" (printf "/opt/redis-chart/certs/%s" .Values.kas.redis.tls.certCAFilename) (empty .Values.kas.redis.tls.certCAFilename) }}
 {{- end -}}
 {{- end -}}
 
@@ -107,7 +107,7 @@ Return the path to the DH params file.
 */}}
 {{- define "redis.tlsDHParams" -}}
 {{- if .Values.kas.redis.tls.dhParamsFilename -}}
-{{- printf "/opt/bitnami/redis/certs/%s" .Values.kas.redis.tls.dhParamsFilename -}}
+{{- printf "/opt/redis-chart/certs/%s" .Values.kas.redis.tls.dhParamsFilename -}}
 {{- end -}}
 {{- end -}}
 
@@ -228,3 +228,15 @@ to prevent unnecessary application restarts on chart version bumps.
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{/*
+Render a redis security context, adapted for OpenShift by kas.redis.global.compatibility.openshift.adaptSecurityContext.
+common.compatibility.renderSecurityContext reads .Values.global from the context it's given, and the top-level global is
+shared with every subchart, so hand it a context scoped to the redis values instead.
+Usage:
+{{ include "redis.renderSecurityContext" (dict "secContext" .Values.kas.redis.master.containerSecurityContext "context" $) }}
+*/}}
+{{- define "redis.renderSecurityContext" -}}
+{{- $scoped := dict "Values" (dict "global" .context.Values.kas.redis.global) "Capabilities" .context.Capabilities -}}
+{{- include "common.compatibility.renderSecurityContext" (dict "secContext" .secContext "context" $scoped) -}}
+{{- end -}}

@@ -39,6 +39,7 @@ enum AgentType {
   AGENT_TYPE_OPENCODE = 3;
   AGENT_TYPE_GEMINI = 4;
   AGENT_TYPE_PI = 5;
+  AGENT_TYPE_AGY = 6;
 }
 
 // InstanceStatus is the DevboxInstance state machine (DBX-60), kept in sync between console and the gateway.
@@ -63,8 +64,10 @@ enum BillingMode {
   BILLING_MODE_UNSPECIFIED = 0;
   // Through the console AI proxy, with the instance's proxy token injected at egress.
   BILLING_MODE_PROXY = 1;
-  // On the instance owner's linked Claude or ChatGPT plan.
+  // On the instance owner's personal account.
   BILLING_MODE_SUBSCRIPTION = 2;
+  // Direct Gemini API usage on the owner's key, injected by egress.
+  BILLING_MODE_API_KEY = 3;
 }
 
 // Autonomy is how a thread's permission requests are answered. The levels are ordered: a cap of AUTO allows
@@ -268,15 +271,15 @@ enum SuspendReason {
 message AgentLaunch {
   AgentType agent = 1;
   BillingMode billing = 2;
-  // AgentCredential ID when billing is SUBSCRIPTION. The secret is fetched with GetInstanceCredentials.
+  // Linked AgentCredential ID. Empty for proxy and native Google sign-in.
   string credential_id = 3;
-  // `claude_oauth_token`, `codex_chatgpt_auth` or `codex_access_token`.
+  // Linked credential kind or `agy_oauth` for native Google sign-in.
   string credential_kind = 4;
   // Negotiate ACP v2 when the adapter serves it (DevboxRunner.spec.agents[].acpV2).
   bool acp_v2 = 5;
   // Owner opted in to let collaborators prompt threads on this subscription-backed agent.
   bool allow_collaborators = 6;
-  // Models the console AI proxy serves this agent, set when billing is PROXY. Unset leaves the harness defaults.
+  // Allowed proxy models, or native ACP IDs for personal Antigravity billing.
   ProxyModels proxy_models = 7;
 }
 

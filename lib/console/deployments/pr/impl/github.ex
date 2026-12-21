@@ -34,21 +34,36 @@ defmodule Console.Deployments.Pr.Impl.Github do
   defp create_pull(client, owner, repo, attrs, attempt \\ 1) do
     case safe_request(fn -> Tentacat.Pulls.create(client, owner, repo, attrs) end) do
       {_, %{"html_url" => _} = result, _} -> {:ok, result}
-      {422, body, _} when attempt > 1 -> existing_pull(client, owner, repo, attrs, body)
+      {422, body, _} when attempt > 1 -> existing_pull(client, owner, repo, attrs, 422, body)
+      {status, _, _} when is_integer(status) and status >= 500 and attempt < @create_attempts ->
+        retry_create(client, owner, repo, attrs, attempt)
       {:error, %HTTPoison.Error{reason: reason}} when reason in @transient_errors and attempt < @create_attempts ->
-        :timer.sleep(@retry_backoff * attempt)
-        create_pull(client, owner, repo, attrs, attempt + 1)
+        retry_create(client, owner, repo, attrs, attempt)
       {:error, %HTTPoison.Error{reason: reason}} -> {:error, "failed to create pull request: #{inspect(reason)}"}
-      {_, body, _} -> {:error, "failed to create pull request: #{Jason.encode!(body)}"}
+      {status, body, _} -> existing_or_error(client, owner, repo, attrs, status, body)
     end
   end
 
-  defp existing_pull(client, owner, repo, %{head: head, base: base}, create_error) do
+  defp retry_create(client, owner, repo, attrs, attempt) do
+    :timer.sleep(@retry_backoff * attempt)
+    create_pull(client, owner, repo, attrs, attempt + 1)
+  end
+
+  # an empty or 5xx response can still have created the pull request, so look for one before giving up
+  defp existing_or_error(client, owner, repo, attrs, status, body) when is_integer(status) and status >= 500,
+    do: existing_pull(client, owner, repo, attrs, status, body)
+  defp existing_or_error(_, _, _, _, status, body), do: {:error, create_error(status, body)}
+
+  defp existing_pull(client, owner, repo, %{head: head, base: base}, status, create_error) do
     case safe_request(fn -> Tentacat.Pulls.filter(client, owner, repo, %{head: "#{owner}:#{head}", base: base, state: "open"}) end) do
       {200, [%{"html_url" => _} = result | _], _} -> {:ok, result}
-      _ -> {:error, "failed to create pull request: #{Jason.encode!(create_error)}"}
+      _ -> {:error, create_error(status, create_error)}
     end
   end
+
+  # github can answer with an empty body (nil), which would otherwise render as a bare "null"
+  defp create_error(status, body) when body in [nil, "", %{}, []], do: "failed to create pull request: github responded with status #{inspect(status)} and no body"
+  defp create_error(status, body), do: "failed to create pull request: [#{inspect(status)}] #{Jason.encode!(body)}"
 
   defp safe_request(fun) do
     fun.()

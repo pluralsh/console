@@ -15,6 +15,11 @@ import { createLink } from './absintheUploadLink'
 import { createClient } from 'graphql-ws'
 import { Socket as PhoenixSocket } from 'phoenix'
 import { mergeConnectionsByNodeId } from 'utils/graphql'
+import {
+  keepAnswer,
+  mergeInstanceInteractions,
+  mergeInteractionState,
+} from 'components/workbenches/workbench/devboxes/devboxInteractions'
 import { isDocumentHidden, onReturnToTab } from 'utils/visibility'
 
 import fragments from '../generated/fragments.json'
@@ -50,6 +55,22 @@ export const authenticatedCacheConfig: InMemoryCacheConfig = {
     // an entity is only unique by session, type and id (claude's thinking and
     // its reply share an api message id), and the timeline reducer owns them
     DevboxEntity: { keyFields: false },
+    // a devbox question or approval reaches the cache from index deltas and from queries, and a query read before a
+    // delta can land after it. A request only moves forward (pending, then answered, cancelled or expired), so the
+    // older write can't reopen an answered form, and the instance's pending list keeps what a delta just added
+    DevboxInteraction: {
+      fields: {
+        state: { merge: mergeInteractionState },
+        answeredAt: { merge: keepAnswer },
+        response: { merge: keepAnswer },
+        answeredBy: { merge: keepAnswer },
+      },
+    },
+    DevboxInstance: {
+      fields: {
+        interactions: { merge: mergeInstanceInteractions },
+      },
+    },
     Command: {
       fields: {
         exitCode: {

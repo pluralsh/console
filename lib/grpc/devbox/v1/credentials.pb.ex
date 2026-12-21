@@ -14,6 +14,7 @@ defmodule Devbox.V1.CredentialKind do
   field :CREDENTIAL_KIND_OIDC, 4
   field :CREDENTIAL_KIND_CLAUDE_OAUTH, 5
   field :CREDENTIAL_KIND_CODEX, 6
+  field :CREDENTIAL_KIND_GEMINI_API_KEY, 7
 end
 
 defmodule Devbox.V1.CodexCredentialMode do

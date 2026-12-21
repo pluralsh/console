@@ -563,6 +563,27 @@ defmodule Console.Devboxes.ThreadsTest do
   end
 
   describe "#import_thread/3" do
+    test "it imports an Antigravity conversation from the directory returned by session/list" do
+      deployment_settings(ai: %{
+        enabled: true, provider: :vertex,
+        vertex: %{project: "project", location: "us-central1", model: "gemini-a"}
+      })
+      agent = %Devbox.Agent{
+        type: :agy, probe_status: :ok, default: true,
+        session_capabilities: %Devbox.Agent.SessionCapabilities{list: true, load: true}
+      }
+      inst = owned_instance(agent: :agy, devbox_attrs: [agents: [agent], autonomy: %Devbox.AutonomyPolicy{default: :full, max: :full}])
+      session = %{agent: :agy, session_id: "native", title: "Native conversation", cwd: "/home/dev/checkout"}
+      expect(Control.Test, :list_sessions, fn _ -> {:ok, [session]} end)
+      expect(Control.Test, :import_thread, fn _, thread ->
+        assert thread.cwd == "~/checkout"
+        assert thread.acp_session_id == "native"
+        {:ok, %{}}
+      end)
+      assert {:ok, [listed]} = Threads.importable_sessions(inst.id, inst.user)
+      assert {:ok, %{imported: true, agent: :agy}} = Threads.import_thread(listed, inst.id, inst.user)
+    end
+
     test "it imports a session as a thread" do
       inst = owned_instance()
 
@@ -669,6 +690,10 @@ defmodule Console.Devboxes.ThreadsTest do
     test "it lists running writable instances whose agent can import" do
       inst = owned_instance(writer: true)
       _ended = owned_instance(workbench_attrs: [write_bindings: []], status: :suspended, user: inst.user)
+      for mode <- ~w(subscription api_key) do
+        insert(:devbox_instance, user: insert(:user), status: :running, workbench: inst.workbench,
+          devbox: inst.devbox, agent_billing: %{"agy" => %{"billing" => mode}})
+      end
       other = insert(:user)
       _readable = insert(:devbox_instance, user: other, status: :running, workbench: insert(:workbench, read_bindings: [%{user_id: inst.user_id}]))
 

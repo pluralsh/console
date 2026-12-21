@@ -155,7 +155,12 @@ export function proxyModelValues(
   const reported = (option.options ?? []).filter(isNonNullable)
   const values = proxyModels.map(
     (id) =>
-      reported.find((o) => o.value === id || o.value === `plural/${id}`) ?? {
+      reported.find(
+        (o) =>
+          o.value === id ||
+          o.value === `plural/${id}` ||
+          (id.startsWith('vertex/gemini-') && id === `vertex/${o.value}`)
+      ) ?? {
         value: id,
       }
   )

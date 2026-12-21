@@ -573,6 +573,18 @@ describe('composerOptions', () => {
 })
 
 describe('proxyModelValues', () => {
+  it('shows a bare Antigravity model only once', () => {
+    const option = {
+      configId: 'model',
+      category: 'model',
+      currentValue: 'gemini-a',
+      options: [{ value: 'gemini-a' }, { value: 'gemini-b' }],
+    }
+    expect(
+      proxyModelValues(option, ['vertex/gemini-a', 'vertex/gemini-b'])
+    ).toEqual(option.options)
+  })
+
   it("lists the proxy's models under the agent's IDs, keeping a current alias", () => {
     const option = {
       configId: 'model',

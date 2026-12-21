@@ -13,6 +13,7 @@ defmodule Devbox.V1.AgentType do
   field :AGENT_TYPE_OPENCODE, 3
   field :AGENT_TYPE_GEMINI, 4
   field :AGENT_TYPE_PI, 5
+  field :AGENT_TYPE_AGY, 6
 end
 
 defmodule Devbox.V1.InstanceStatus do
@@ -47,6 +48,7 @@ defmodule Devbox.V1.BillingMode do
   field :BILLING_MODE_UNSPECIFIED, 0
   field :BILLING_MODE_PROXY, 1
   field :BILLING_MODE_SUBSCRIPTION, 2
+  field :BILLING_MODE_API_KEY, 3
 end
 
 defmodule Devbox.V1.Autonomy do

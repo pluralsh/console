@@ -60,6 +60,17 @@ defmodule Console.Devboxes.AgentCredentials.Verifier.Http do
     |> result(meta)
   end
 
+  def verify(:gemini_api_key, key, meta) do
+    # Never follow a redirect with the key or include vendor response bodies in errors.
+    case Req.get("https://generativelanguage.googleapis.com/v1beta/models",
+           headers: [{"x-goog-api-key", key}], params: [pageSize: 1],
+           retry: false, redirect: false, receive_timeout: 10_000) do
+      {:ok, %Req.Response{status: 200, body: %{"models" => [_ | _]}}} -> {:ok, meta}
+      {:ok, %Req.Response{status: status}} -> {:error, "Google could not verify this Gemini API key (#{status})"}
+      _ -> {:error, "could not reach Google to verify the Gemini API key"}
+    end
+  end
+
   def verify(kind, _, _), do: {:error, "cannot verify #{kind} credentials"}
 
   defp account_header(%{"account_id" => id}) when is_binary(id), do: [{"chatgpt-account-id", id}]

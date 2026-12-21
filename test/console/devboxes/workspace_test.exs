@@ -4,6 +4,30 @@ defmodule Console.Devboxes.WorkspaceTest do
   alias Console.Devboxes.{Control, StreamToken, Workspace}
 
   describe "open_stream/4" do
+    test "only the owner can open Google sign-in on an opted-in personal account instance" do
+      user = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: user.id}],
+        configuration: %Console.Schema.Workbench.Configuration{
+          devbox: %Console.Schema.Workbench.Configuration.Devbox{allow_subscription_credentials: true}
+        })
+      personal = %{"agy" => %{"billing" => "subscription"}}
+      inst = instance(user: user, workbench: wb, agent_billing: personal)
+      {:ok, stream} = Workspace.open_stream(inst.id, :agy_login, %{}, user)
+      {:ok, claims} = StreamToken.verify(stream.token)
+      assert claims["kind"] == "agy_login"
+      assert claims["sub"] == user.id
+      assert claims["instance"] == inst.id
+      assert {:error, _} = Workspace.open_stream(inst.id, :agy_login, %{}, admin_user())
+
+      for billing <- [nil, %{"agy" => %{"billing" => "api_key"}}] do
+        other = instance(user: user, workbench: wb, agent_billing: billing)
+        assert {:error, _} = Workspace.open_stream(other.id, :agy_login, %{}, user)
+      end
+
+      disabled = instance(agent_billing: personal)
+      assert {:error, _} = Workspace.open_stream(disabled.id, :agy_login, %{}, disabled.user)
+    end
+
     test "it mints a short-lived token bound to the stream" do
       inst = instance()
 

@@ -29,9 +29,18 @@ it('copies unsent text into an editable new draft only on request', () => {
       <MissingSession
         instanceId="box"
         threadId="old"
-        pending={[pending]}
+        pending={[
+          pending,
+          {
+            ...pending,
+            promptId: 'mcp-approval:local',
+            text: 'local result',
+            files: [new File(['result'], 'internal.txt')],
+          },
+        ]}
         queue={[
           { prompt_id: 'p1', text: 'duplicate' },
+          { prompt_id: 'mcp-approval:server', text: 'queued result' },
           { prompt_id: 'p2', text: 'queued text', attachments: ['old.txt'] },
         ]}
         openNew={openNew}
@@ -39,6 +48,7 @@ it('copies unsent text into an editable new draft only on request', () => {
     </ThemeProvider>
   )
   expect(screen.getByText(/restored snapshot/)).toBeTruthy()
+  expect(screen.getByText(/Reattach files/)).toBeTruthy()
   expect(screen.queryByLabelText('Prompt')).toBeNull()
   expect(openNew).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: /Start a new session/ }))
@@ -63,8 +73,32 @@ it('copies unsent text into an editable new draft only on request', () => {
   ])
     expect(text?.split(part)).toHaveLength(2)
   expect(text).not.toContain('duplicate')
+  expect(text).not.toContain('queued result')
+  expect(text).not.toContain('local result')
   expect(screen.getAllByText('notes.md')).toHaveLength(1)
+  expect(screen.queryByText('internal.txt')).toBeNull()
   expect(send).not.toHaveBeenCalled()
+})
+
+it('ignores attachments from internal outcomes when suggesting reattachment', () => {
+  render(
+    <ThemeProvider theme={styledThemeDark}>
+      <MissingSession
+        instanceId="box"
+        threadId="old"
+        pending={[]}
+        queue={[
+          {
+            prompt_id: 'mcp-approval:only',
+            text: 'internal result',
+            attachments: ['internal.txt'],
+          },
+        ]}
+        openNew={vi.fn()}
+      />
+    </ThemeProvider>
+  )
+  expect(screen.queryByText(/Reattach files/)).toBeNull()
 })
 
 it('disables Retry on an already failed message', () => {

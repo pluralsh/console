@@ -2075,6 +2075,11 @@ func (in *DevboxRevision) DeepCopyInto(out *DevboxRevision) {
 		*out = new(string)
 		**out = **in
 	}
+	if in.AgyAdapterPin != nil {
+		in, out := &in.AgyAdapterPin, &out.AgyAdapterPin
+		*out = new(string)
+		**out = **in
+	}
 	if in.HomeStorage != nil {
 		in, out := &in.HomeStorage, &out.HomeStorage
 		*out = new(DevboxHomeStorage)

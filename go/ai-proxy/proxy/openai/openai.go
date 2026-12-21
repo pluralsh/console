@@ -1,28 +1,28 @@
 package openai
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httputil"
+	"net/url"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/prometheus/sigv4"
-	"k8s.io/klog/v2"
+	"golang.org/x/oauth2"
 
 	"github.com/pluralsh/console/go/ai-proxy/api"
 	"github.com/pluralsh/console/go/ai-proxy/api/openai"
 	"github.com/pluralsh/console/go/ai-proxy/internal/helpers"
-	"github.com/pluralsh/console/go/ai-proxy/internal/log"
 )
 
 type OpenAIProxy struct {
 	proxy        *httputil.ReverseProxy
 	tokenRotator helpers.TokenRotator
+	overlays     api.Overlays
+	embeddings   bool
+	vertexTokens oauth2.TokenSource
 }
 
 type mantleSigV4RoundTripper struct {
@@ -68,15 +68,12 @@ func removeMantleSigV4ProxyHeaders(header http.Header) {
 	}
 }
 
-func (o *OpenAIProxy) Proxy() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		o.proxy.ServeHTTP(w, r)
-	}
-}
-
-func NewOpenAIProxy(host string, tokenRotator *helpers.RoundRobinTokenRotator, mantleConfig api.MantleConfig) (api.OpenAIProxy, error) {
+func NewOpenAIProxy(host string, tokenRotator *helpers.RoundRobinTokenRotator, overlays api.Overlays) (api.OpenAIProxy, error) {
 	if len(tokenRotator.Tokens) == 0 {
 		return nil, fmt.Errorf("at least one token is required")
+	}
+	if err := validateAzure(overlays.Azure); err != nil {
+		return nil, err
 	}
 
 	parsedURL, err := helpers.ParseProviderBaseURL(host)
@@ -84,15 +81,25 @@ func NewOpenAIProxy(host string, tokenRotator *helpers.RoundRobinTokenRotator, m
 		return nil, err
 	}
 
+	vertexTokens, err := newVertexTokens(overlays.Vertex)
+	if err != nil {
+		return nil, err
+	}
+
 	var transport http.RoundTripper
-	if mantleConfig.SigV4 {
-		transport, err = newMantleSigV4RoundTripper(context.Background(), mantleConfig)
+	if overlays.Mantle.SigV4 {
+		transport, err = newMantleSigV4RoundTripper(context.Background(), overlays.Mantle)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	reverse := &httputil.ReverseProxy{
+	proxy := &OpenAIProxy{
+		tokenRotator: tokenRotator,
+		overlays:     overlays,
+		vertexTokens: vertexTokens,
+	}
+	proxy.proxy = &httputil.ReverseProxy{
 		Transport: transport,
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetXForwarded()
@@ -102,43 +109,44 @@ func NewOpenAIProxy(host string, tokenRotator *helpers.RoundRobinTokenRotator, m
 				targetPath = "/v1/responses"
 			}
 
-			target := *parsedURL
-			token := tokenRotator.GetNextToken()
-			upstreamPath := targetPath
-			mantleRequest := mantleConfig.Enabled() && routeToMantle(r, mantleConfig.ModelPrefixes)
-			if mantleRequest {
-				target.Scheme = "https"
-				target.Host = fmt.Sprintf("bedrock-mantle.%s.api.aws", mantleConfig.AWSRegion)
-				target.Path = "/openai/v1"
-				upstreamPath = strings.TrimRight(target.Path, "/") + strings.TrimPrefix(targetPath, "/v1")
-
-				if !mantleConfig.SigV4 {
-					token = mantleConfig.APIKey
-				}
+			switch targetFrom(r.In.Context()) {
+			case targetMantle:
+				proxy.rewriteMantle(r, targetPath)
+			case targetAzure:
+				applyAzure(r, overlays.Azure.Endpoint, azureUpstreamPath(r.In.URL.Path), overlays.Azure.APIKey)
+			case targetVertex:
+				applyVertex(r, overlays.Vertex.Project, overlays.Vertex.Location, vertexTokenFrom(r.In.Context()))
+			default:
+				proxy.rewriteOpenAI(r, parsedURL, targetPath)
 			}
 
-			if !mantleRequest || !mantleConfig.SigV4 {
-				r.Out.Header.Set("Authorization", "Bearer "+token)
-			} else {
-				r.Out.Header.Del("Authorization")
-			}
-			r.Out.URL.Scheme = target.Scheme
-			r.Out.URL.Host = target.Host
-			r.Out.Host = target.Host
-			r.Out.URL.Path = upstreamPath
-
-			klog.V(log.LogLevelDebug).InfoS(
-				"proxying request",
-				"from", fmt.Sprintf("%s %s", r.In.Method, r.In.URL.Path),
-				"to", r.Out.URL.String(),
-			)
+			logProxy(r)
 		},
 	}
 
-	return &OpenAIProxy{
-		proxy:        reverse,
-		tokenRotator: tokenRotator,
-	}, nil
+	return proxy, nil
+}
+
+func (o *OpenAIProxy) rewriteOpenAI(r *httputil.ProxyRequest, base *url.URL, path string) {
+	r.Out.Header.Del("api-key")
+	r.Out.Header.Set("Authorization", "Bearer "+o.tokenRotator.GetNextToken())
+	r.Out.URL.Scheme = base.Scheme
+	r.Out.URL.Host = base.Host
+	r.Out.Host = base.Host
+	r.Out.URL.Path = path
+}
+
+func (o *OpenAIProxy) rewriteMantle(r *httputil.ProxyRequest, targetPath string) {
+	r.Out.URL.Scheme = "https"
+	r.Out.URL.Host = fmt.Sprintf("bedrock-mantle.%s.api.aws", strings.TrimSpace(o.overlays.Mantle.AWSRegion))
+	r.Out.Host = r.Out.URL.Host
+	r.Out.URL.Path = "/openai/v1" + strings.TrimPrefix(targetPath, "/v1")
+	r.Out.Header.Del("api-key")
+	if o.overlays.Mantle.SigV4 {
+		r.Out.Header.Del("Authorization")
+		return
+	}
+	r.Out.Header.Set("Authorization", "Bearer "+o.overlays.Mantle.APIKey)
 }
 
 func newMantleSigV4RoundTripper(ctx context.Context, mantleConfig api.MantleConfig) (http.RoundTripper, error) {
@@ -175,57 +183,4 @@ func newMantleSigV4RoundTripperWithBase(ctx context.Context, mantleConfig api.Ma
 		signer:     signer,
 		next:       base,
 	}, nil
-}
-
-func routeToMantle(r *httputil.ProxyRequest, modelPrefixes []string) bool {
-	if r.Out.Body == nil {
-		return false
-	}
-
-	body, err := io.ReadAll(r.Out.Body)
-	if err != nil {
-		klog.ErrorS(err, "failed to read OpenAI request body")
-		return false
-	}
-	defer func() { _ = r.Out.Body.Close() }()
-
-	r.Out.Body = io.NopCloser(bytes.NewReader(body))
-	var payload map[string]any
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return false
-	}
-
-	model, ok := payload["model"].(string)
-	if !ok || !hasModelPrefix(model, modelPrefixes) {
-		return false
-	}
-
-	if !strings.HasPrefix(model, "openai.") {
-		payload["model"] = "openai." + model
-		rewrittenBody, err := json.Marshal(payload)
-		if err != nil {
-			klog.ErrorS(err, "failed to rewrite OpenAI model for Amazon Bedrock Mantle")
-			return false
-		}
-
-		r.Out.Body = io.NopCloser(bytes.NewReader(rewrittenBody))
-		r.Out.ContentLength = int64(len(rewrittenBody))
-		if r.Out.Header == nil {
-			r.Out.Header = make(http.Header)
-		}
-		r.Out.Header.Set("Content-Length", fmt.Sprint(len(rewrittenBody)))
-	}
-
-	return true
-}
-
-func hasModelPrefix(model string, prefixes []string) bool {
-	for _, prefix := range prefixes {
-		prefix = strings.TrimSpace(prefix)
-		if prefix != "" && strings.HasPrefix(strings.TrimPrefix(model, "openai."), strings.TrimPrefix(prefix, "openai.")) {
-			return true
-		}
-	}
-
-	return false
 }

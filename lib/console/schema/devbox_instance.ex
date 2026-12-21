@@ -199,6 +199,15 @@ defmodule Console.Schema.DevboxInstance do
   def can_transition?(same, same), do: true
   def can_transition?(from, to), do: Enum.member?(Map.get(@transitions, from, []), to)
 
+  # Apply before pagination and before joining the workbench inbox. An AGY
+  # entry can also be a legacy billing string. Omitted entries use the proxy.
+  def visible_to(query, %User{id: id}) do
+    from(i in query,
+      where: i.user_id == ^id or
+        fragment("lower(coalesce(? #>> '{agy,billing}', ? ->> 'agy', 'proxy')) = 'proxy'", i.agent_billing, i.agent_billing)
+    )
+  end
+
   def for_workbench(query \\ __MODULE__, workbench_id) do
     from(i in query, where: i.workbench_id == ^workbench_id)
   end

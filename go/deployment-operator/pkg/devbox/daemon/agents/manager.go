@@ -113,6 +113,8 @@ type Manager struct {
 	cancel context.CancelFunc
 
 	mu           sync.Mutex
+	agyLoginDone chan struct{}
+	agyPlan      *agyPlanHint
 	instanceID   string
 	defaultAgent devboxv1.AgentType
 	defaultModel string
@@ -229,16 +231,44 @@ func (m *Manager) PersistAcceptance() error {
 // Configure applies the instance configuration from Initialize.
 func (m *Manager) Configure(instanceID string, agent devboxv1.AgentType, model string, options []*devboxv1.ConfigOptionSetting, launches []*devboxv1.AgentLaunch, maxRunning int) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	// Reinitialization may remove the agent or narrow its gateway catalog.
+	delete(m.launches, devboxv1.AgentType_AGENT_TYPE_AGY)
+	if m.instanceID != instanceID {
+		m.agyPlan = nil
+	}
 	m.instanceID = instanceID
 	m.defaultAgent, m.defaultModel, m.defaultOpts = agent, model, options
 	for _, l := range launches {
 		m.launches[l.GetAgent()] = l
 	}
+	if m.launches[devboxv1.AgentType_AGENT_TYPE_AGY].GetBilling() != devboxv1.BillingMode_BILLING_MODE_SUBSCRIPTION {
+		m.agyPlan = nil
+	}
 	if maxRunning > 0 {
 		m.opts.MaxRunning = maxRunning
 	}
 	m.dirty = true
+	old := m.detachStaleAgyLocked()
+	m.mu.Unlock()
+	if old != nil {
+		old.stop(0)
+	}
+}
+
+// The gateway model list (including the helper model) is fixed at process start.
+// Detach before stopping so no new session can use the superseded policy.
+func (m *Manager) detachStaleAgyLocked() *agentConn {
+	const agent = devboxv1.AgentType_AGENT_TYPE_AGY
+	if c := m.conns[agent]; c != nil && !m.agyCurrentLocked(c) {
+		delete(m.conns, agent)
+		m.detachSessionsLocked(agent)
+		return c
+	}
+	return nil
+}
+
+func (m *Manager) agyCurrentLocked(c *agentConn) bool {
+	return m.checkAutonomyLocked(c.agent) == nil && proto.Equal(c.launch, m.launches[c.agent])
 }
 
 // Start loads persisted threads, re-resumes open threads in the background and runs the settle sweeper and
@@ -610,6 +640,9 @@ func (m *Manager) BusyReasons(now time.Time) []*devboxv1.BusyReason {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*devboxv1.BusyReason
+	if m.agyLoginDone != nil {
+		out = append(out, &devboxv1.BusyReason{Kind: devboxv1.BusyReasonKind_BUSY_REASON_KIND_INTERACTIVE_STREAM, Detail: "Google sign-in"})
+	}
 	unanswered := map[*thread]bool{}
 	for _, in := range m.interactions {
 		if in.proto.GetState() != devboxv1.InteractionState_INTERACTION_STATE_PENDING {

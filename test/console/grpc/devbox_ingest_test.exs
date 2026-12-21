@@ -119,6 +119,36 @@ defmodule Console.GRPC.DevboxIngestTest do
   end
 
   describe "get_instance_credentials/2" do
+    test "only a direct Antigravity launch can request the owner's Gemini key" do
+      cluster = insert(:cluster, allow_agents: true)
+      devbox = insert(:devbox, cluster: cluster)
+      wb = insert(:workbench, configuration: %Console.Schema.Workbench.Configuration{
+        devbox: %Console.Schema.Workbench.Configuration.Devbox{allow_subscription_credentials: true}
+      })
+      owner = insert(:user)
+      {:ok, linked} = Console.Devboxes.AgentCredentials.link(%{
+        kind: :gemini_api_key, secret: String.duplicate("a", 36)
+      }, owner)
+      selector = %V1.CredentialSelector{kind: :CREDENTIAL_KIND_GEMINI_API_KEY}
+      fetch = fn billing ->
+        inst = insert(:devbox_instance, devbox: devbox, workbench: wb, user: owner, agent_billing: billing)
+        Ingest.get_instance_credentials(
+          %V1.GetInstanceCredentialsRequest{instance_id: inst.id, credentials: [selector]},
+          authed(cluster)
+        )
+      end
+
+      assert_raise GRPC.RPCError, fn -> fetch.(nil) end
+      assert_raise GRPC.RPCError, fn -> fetch.(%{"agy" => %{"billing" => "subscription"}}) end
+      billing = %{"agy" => %{"billing" => "api_key", "credential_kind" => "gemini_api_key", "credential_id" => linked.id}}
+      %V1.GetInstanceCredentialsResponse{credentials: [cred]} = fetch.(billing)
+      assert cred.kind == selector.kind
+      assert cred.credential_id == linked.id
+      assert cred.host == "generativelanguage.googleapis.com"
+      assert cred.header_name == "x-goog-api-key"
+      assert cred.header_format == "%s"
+    end
+
     test "it mints proxy credentials for a live instance" do
       cluster = insert(:cluster, allow_agents: true)
       inst = insert(:devbox_instance, devbox: build(:devbox, cluster: cluster))
