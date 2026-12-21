@@ -1,9 +1,4 @@
-import {
-  CameraIcon,
-  DocumentIcon,
-  FolderIcon,
-  Tooltip,
-} from '@pluralsh/design-system'
+import { DocumentIcon, FolderIcon, Tooltip } from '@pluralsh/design-system'
 import { FileTypeIcon } from 'components/utils/fileTree'
 import { SelectElementIcon } from 'components/utils/icons/SelectElementIcon'
 import { InlineA } from 'components/utils/typography/Text'
@@ -155,6 +150,16 @@ export function DevboxMarkdownLink({
   )
 }
 
+// a file's type icon, by its name (an image's, a pdf's), as attachments show
+function AttachmentIcon({ path }: { path: string }) {
+  return (
+    <FileTypeIcon
+      fileName={path.split('/').pop() || path}
+      size={12}
+    />
+  )
+}
+
 // an image in the box (a screenshot the transcript links rather than carries) as
 // a chip that opens it in the files panel; plain text outside a devbox
 export function DevboxImageLink({
@@ -167,7 +172,7 @@ export function DevboxImageLink({
   const openFile = useContext(DevboxFileOpenContext)?.openFile
   if (!openFile)
     return (
-      <ChipBody icon={<CameraIcon size={12} />}>
+      <ChipBody icon={<AttachmentIcon path={path} />}>
         {label || path.split('/').pop() || path}
       </ChipBody>
     )
@@ -204,7 +209,9 @@ function DevboxImageChip({
           onOpen()
         }}
       >
-        <ChipBody icon={<CameraIcon size={12} />}>{label || name}</ChipBody>
+        <ChipBody icon={<AttachmentIcon path={path} />}>
+          {label || name}
+        </ChipBody>
       </ChipButtonSC>
     </Tooltip>
   )
@@ -223,8 +230,6 @@ export function DevboxFileChip({
       icon={
         directory ? (
           <FolderIcon size={12} />
-        ) : isDevboxImagePath(path) ? (
-          <CameraIcon size={12} />
         ) : (
           <FileTypeIcon
             fileName={name}

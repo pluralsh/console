@@ -662,7 +662,8 @@ export function ContentBlockView({ block }: { block: DevboxContentBlock }) {
         return (
           <DevboxImageLink
             path={imagePath}
-            label={block.title || 'Image'}
+            // its file name unless it has a real title
+            label={block.title || block.name || undefined}
           />
         )
       return (

@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ChatMarkdown } from './ChatMarkdown'
 import {
   DevboxFileOpenContext,
+  DevboxImageLink,
   devboxLinkPath,
   devboxLocalUrl,
   withSlashCommandChip,
@@ -103,6 +104,20 @@ describe('DevboxFileChip', () => {
     expect(screen.getByText('Screenshot of element')).toBeTruthy()
     // other links stay links
     expect(screen.getByText('docs').closest('a')).toBeTruthy()
+  })
+
+  it('names an attachment by its file, with its file type icon', () => {
+    render(
+      <ThemeProvider theme={styledThemeDark}>
+        <DevboxFileOpenContext value={{ openFile: vi.fn() }}>
+          <DevboxImageLink path="/home/devbox/.uploads/sidebar.png" />
+        </DevboxFileOpenContext>
+      </ThemeProvider>
+    )
+    expect(screen.getByText('sidebar.png')).toBeTruthy()
+    expect(screen.getByRole('img').getAttribute('src')).toContain(
+      'file_type_image'
+    )
   })
 
   it('renders a plain chip outside a devbox', () => {

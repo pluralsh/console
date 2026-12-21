@@ -319,8 +319,8 @@ function InstanceRow({
         })}
         aria-label={name}
       />
+      {/* no status icon: the group's header says it (favorites say it in a chip) */}
       <RowTextSC>
-        <DevboxInstanceStatusIcon instance={instance} />
         <NameSC>{name}</NameSC>
         {instance.shortSummary && (
           <SummarySC>{instance.shortSummary}</SummarySC>

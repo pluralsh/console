@@ -15,11 +15,8 @@ import {
   WorkbenchSidePanel,
 } from './WorkbenchSidePanel'
 
-// about 100 characters of the prompt's 14px text per line, inside the box's
-// padding: the upper end of comfortable line lengths for reading
-const PROMPT_MAX_WIDTH = 880
-// the recent jobs (and devboxes) below it
-const LISTS_MAX_WIDTH = 1200
+// the prompt and the recent jobs (and devboxes) below it share one width
+const CONTENT_MAX_WIDTH = 1200
 
 // The workbench's default page: its tools, webhooks, chatbots and crons down
 // the side, the prompt, and below it the recent jobs, beside the live devbox
@@ -96,7 +93,7 @@ const ActionsSC = styled.div(({ theme }) => ({
 const PromptSC = styled.div({
   display: 'flex',
   flexDirection: 'column',
-  maxWidth: PROMPT_MAX_WIDTH,
+  maxWidth: CONTENT_MAX_WIDTH,
   width: '100%',
 })
 
@@ -104,7 +101,7 @@ const ListsSC = styled.div<{ $columns: number }>(({ theme, $columns }) => ({
   columnGap: theme.spacing.xlarge,
   display: 'grid',
   gridTemplateColumns: `repeat(${$columns}, minmax(0, 1fr))`,
-  maxWidth: LISTS_MAX_WIDTH,
+  maxWidth: CONTENT_MAX_WIDTH,
   rowGap: theme.spacing.large,
   width: '100%',
 }))
