@@ -489,7 +489,7 @@ const ToolListSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   flexShrink: 0,
-  gap: theme.spacing.xsmall,
+  gap: theme.spacing.small,
 }))
 
 const ToolIconSC = styled.button(({ theme }) => ({

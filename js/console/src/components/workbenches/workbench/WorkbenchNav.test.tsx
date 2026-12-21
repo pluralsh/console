@@ -64,6 +64,39 @@ describe('WorkbenchNav', () => {
     expect(isCollapsed()).toBe(true)
   })
 
+  it('expands again on leaving them, if it collapsed itself', () => {
+    const { rerender } = renderNav()
+    rerender(nav('monitoring'))
+    // moving between those pages keeps it collapsed
+    rerender(nav('files'))
+    expect(isCollapsed()).toBe(true)
+
+    rerender(nav(''))
+
+    expect(isCollapsed()).toBe(false)
+  })
+
+  it('stays collapsed on leaving them, if the user collapsed it', () => {
+    const { rerender } = renderNav()
+    fireEvent.click(screen.getByText('Collapse'))
+    rerender(nav('monitoring'))
+
+    rerender(nav(''))
+
+    expect(isCollapsed()).toBe(true)
+  })
+
+  it("doesn't re-expand after a manual expand and collapse there", () => {
+    const { rerender } = renderNav()
+    rerender(nav('monitoring'))
+    fireEvent.click(screen.getByLabelText('Expand'))
+    fireEvent.click(screen.getByText('Collapse'))
+
+    rerender(nav(''))
+
+    expect(isCollapsed()).toBe(true)
+  })
+
   it('stays expanded on other pages', () => {
     const { rerender } = renderNav()
 

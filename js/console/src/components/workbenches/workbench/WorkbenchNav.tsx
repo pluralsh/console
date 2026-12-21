@@ -70,12 +70,27 @@ export function WorkbenchNav({
     false
   )
   // Pages that want the room collapse the nav on arrival, however they're
-  // reached (the nav, a link, back). Expanding it there sticks until the page
-  // changes. Adjusted while rendering, so the nav never paints expanded first.
+  // reached (the nav, a link, back), and leaving them for another page brings
+  // it back. Only a collapse the nav did itself is undone: one the user chose
+  // stays, and expanding it by hand there sticks. Adjusted while rendering, so
+  // the nav never paints in the wrong state first.
   const [seenTab, setSeenTab] = useState<string | null>(null)
+  const [autoCollapsed, setAutoCollapsed] = useState(false)
   if (tab !== seenTab) {
     setSeenTab(tab)
-    if (COLLAPSING_TABS.has(tab)) setCollapsed(true)
+    if (COLLAPSING_TABS.has(tab)) {
+      if (!collapsed) {
+        setCollapsed(true)
+        setAutoCollapsed(true)
+      }
+    } else if (autoCollapsed) {
+      setCollapsed(false)
+      setAutoCollapsed(false)
+    }
+  }
+  const toggle = () => {
+    setAutoCollapsed(false)
+    setCollapsed(!collapsed)
   }
   const items: NavItem[] = [
     { label: 'Launch', icon: <RocketIcon />, tab: '' },
@@ -191,7 +206,7 @@ export function WorkbenchNav({
           type="button"
           $collapsed={collapsed}
           aria-label={collapsed ? 'Expand' : undefined}
-          onClick={() => setCollapsed((c) => !c)}
+          onClick={toggle}
         >
           {collapsed ? (
             <MenuOpenIcon color="icon-xlight" />
