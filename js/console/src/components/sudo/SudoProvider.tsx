@@ -3,7 +3,6 @@ import {
   Button,
   Callout,
   Flex,
-  LoadingSpinner,
   Modal,
 } from '@pluralsh/design-system'
 import { GqlError } from 'components/utils/Alert'
@@ -260,7 +259,7 @@ function SudoModal({
     <Modal
       open
       onClose={cancel}
-      header="Confirm it's you"
+      header="Enabling Sudo Mode"
       actions={
         <Flex gap="medium">
           <Button
@@ -269,15 +268,14 @@ function SudoModal({
           >
             Cancel
           </Button>
-          {phase === 'confirm' && (
-            <Button
-              disabled={!oidcUri}
-              loading={!oidcUri && !loadError}
-              onClick={start}
-            >
-              Continue
-            </Button>
-          )}
+          <Button
+            disabled={!oidcUri}
+            // waiting on the login popup, or on its url
+            loading={phase === 'waiting' || (!oidcUri && !loadError)}
+            onClick={start}
+          >
+            Log in
+          </Button>
         </Flex>
       }
     >
@@ -285,35 +283,18 @@ function SudoModal({
         direction="column"
         gap="medium"
       >
-        <Body2P>
-          This action needs a recent login. You'll be asked to log in again with
-          your identity provider, in a popup window, to confirm it's you. Once
-          you have, this action and other sensitive actions for the next few
-          minutes go through without asking again.
-        </Body2P>
-        {phase === 'waiting' && (
-          <Flex
-            gap="small"
-            align="center"
-          >
-            <LoadingSpinner />
-            <Body2P $color="text-light">
-              Waiting for you to finish logging in in the popup window. If you
-              closed it, cancel and try again.
-            </Body2P>
-          </Flex>
-        )}
+        <Body2P>You must log in again to perform this action.</Body2P>
         {loginError && (
           <Callout
             severity="danger"
-            title="Couldn't confirm it's you"
+            title="Login failed"
           >
             {loginError}
           </Callout>
         )}
         {loadError && (
           <GqlError
-            header="Cannot start a sudo login"
+            header="Sudo mode is unavailable"
             error={loadError}
           />
         )}
