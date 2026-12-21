@@ -20,7 +20,7 @@ import {
   WORKBENCHES_MONITORING_REL_PATH,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
-import { WorkbenchNavJobs } from './WorkbenchNavJobs'
+import { navItemFill, WorkbenchNavJobs } from './WorkbenchNavJobs'
 
 export const WORKBENCH_NAV_WIDTH = 240
 const NAV_ICON_SIZE = 14
@@ -35,7 +35,7 @@ type NavItem = {
 }
 
 // The workbench's left nav: its pages on top, and a small status grouped list
-// of recent jobs below. Rows are styled like PageSidebarNav's, with icons.
+// of recent jobs below.
 export function WorkbenchNav({
   workbenchId,
   basePath,
@@ -149,39 +149,34 @@ const ItemsSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   flexShrink: 0,
-  padding: `${theme.spacing.small} 0`,
+  gap: theme.spacing.xxxsmall,
+  padding: theme.spacing.xsmall,
 }))
 
-// PageSidebarNav's rows: full bleed, the active one accented on the right edge
+// Inset, rounded pills like dropdown menu items, filled like the app sidebar's
+// items, which sit on the same background
 const NavItemSC = styled(Link)<{ $active: boolean; $nested?: boolean }>(
   ({ theme, $active, $nested }) => ({
     ...theme.partials.text.body2,
     alignItems: 'center',
-    backgroundColor: $active ? theme.colors['fill-zero-selected'] : undefined,
-    boxShadow: $active
-      ? `inset -2px 0 0 ${theme.colors['border-primary']}`
-      : undefined,
+    background: $active ? navItemFill(theme, 'active') : 'transparent',
+    borderRadius: theme.borderRadiuses.medium,
     color: $active ? theme.colors.text : theme.colors['text-light'],
     display: 'flex',
     flexShrink: 0,
     gap: theme.spacing.small,
-    height: 36,
-    // nested rows line their labels up with their parent's
+    height: 32,
+    // the icons line up with the recent jobs below; nested rows line their
+    // labels up with their parent's
     padding: $nested
-      ? `0 ${theme.spacing.medium} 0 calc(${theme.spacing.medium} + ${NAV_ICON_SIZE}px + ${theme.spacing.small})`
-      : `0 ${theme.spacing.medium}`,
+      ? `0 ${theme.spacing.xsmall} 0 calc(${theme.spacing.xsmall} + ${NAV_ICON_SIZE}px + ${theme.spacing.small})`
+      : `0 ${theme.spacing.xsmall}`,
     textDecoration: 'none',
-    ...($active && { fontWeight: 600 }),
     '&:hover': {
-      backgroundColor: $active
-        ? theme.colors['fill-zero-selected']
-        : theme.colors['fill-zero-hover'],
+      background: $active ? undefined : navItemFill(theme, 'hover'),
       color: theme.colors.text,
     },
-    '&:focus-visible': {
-      outline: theme.borders['outline-focused'],
-      outlineOffset: -1,
-    },
+    '&:focus-visible': { outline: theme.borders['outline-focused'] },
   })
 )
 

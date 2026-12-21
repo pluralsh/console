@@ -2,7 +2,8 @@ import dayjs from 'dayjs'
 import { startCase } from 'lodash'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import styled from 'styled-components'
+import { navInteractionFill } from 'components/utils/sidebar/SidebarItem'
+import styled, { DefaultTheme } from 'styled-components'
 
 import { truncateKeepingChips } from 'components/utils/contentEditableChips'
 import { toCounts } from 'components/utils/display/DisplayPanel'
@@ -217,6 +218,18 @@ function NavJobsRows({
   )
 }
 
+// the app sidebar's fills, kept soft on light chrome
+export function navItemFill(theme: DefaultTheme, state: 'active' | 'hover') {
+  if (theme.mode === 'light')
+    return navInteractionFill(
+      theme.colors['fill-accent'],
+      state === 'active' ? 0.04 : 0.025
+    )
+  return theme.colors[
+    state === 'active' ? 'fill-zero-selected' : 'fill-zero-hover'
+  ]
+}
+
 const ListSC = styled.div({ display: 'flex', flexDirection: 'column' })
 
 // the devbox thread list's group headers
@@ -230,25 +243,24 @@ const GroupHeaderWrapSC = styled.div(({ theme }) => ({
   zIndex: 1,
 }))
 
-// the devbox thread list's rows; the row's link sits under its content, which
+// the devbox thread list's rows, inset like the nav's items; the row's link sits under its content, which
 // can render links of its own, so links never nest
 const JobRowSC = styled.div(({ theme }) => ({
   alignItems: 'center',
+  borderRadius: theme.borderRadiuses.medium,
   display: 'flex',
   gap: theme.spacing.xsmall,
-  paddingLeft: theme.spacing.medium,
-  paddingRight: theme.spacing.small,
+  margin: `0 ${theme.spacing.xsmall}`,
+  padding: `0 ${theme.spacing.xsmall}`,
   position: 'relative',
-  '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
+  '&:hover': { background: navItemFill(theme, 'hover') },
 }))
 
 const JobRowLinkSC = styled(Link)(({ theme }) => ({
+  borderRadius: 'inherit',
   inset: 0,
   position: 'absolute',
-  '&:focus-visible': {
-    outline: theme.borders['outline-focused'],
-    outlineOffset: -1,
-  },
+  '&:focus-visible': { outline: theme.borders['outline-focused'] },
 }))
 
 const JobBodySC = styled.div(({ theme }) => ({
