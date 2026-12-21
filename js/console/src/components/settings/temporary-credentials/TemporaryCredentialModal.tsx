@@ -243,8 +243,7 @@ function TemporaryCredentialForm({
           >
             {step === 0 ? 'Cancel' : 'Back'}
           </Button>
-          {/* editing can save from any step, creating walks through them */}
-          {(last || editing) && (
+          {last && (
             <Button
               disabled={!valid}
               loading={loading}
@@ -255,7 +254,6 @@ function TemporaryCredentialForm({
           )}
           {!last && (
             <Button
-              secondary={editing}
               disabled={step === 0 && !valid}
               onClick={() => setStep(step + 1)}
             >
