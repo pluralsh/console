@@ -311,6 +311,9 @@ const GroupHeaderSC = styled.button<{ $color: IconColor }>(
       gap: theme.spacing.small,
       height: 36,
       flexShrink: 0,
+      // a button sizes to its content, even in a block
+      width: '100%',
+      boxSizing: 'border-box',
       marginBottom: theme.spacing.xxsmall,
       padding: `0 ${theme.spacing.medium}`,
       color: theme.colors.text,

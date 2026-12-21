@@ -51,6 +51,19 @@ describe('SidebarProvider', () => {
     expect(localStorage.getItem('plural-sidebar-expanded')).toBe('false')
   })
 
+  it('can collapse on a devbox, remembering that apart from elsewhere', () => {
+    localStorage.setItem('plural-sidebar-expanded', 'false')
+
+    const { unmount } = renderProvider('/workbenches/wb-1/devboxes/instances/i')
+    // expanded until first collapsed there
+    expect(screen.getByText('true:false')).toBeTruthy()
+    unmount()
+
+    localStorage.setItem('plural-sidebar-expanded-devboxes', 'false')
+    renderProvider('/workbenches/wb-1/devboxes')
+    expect(screen.getByText('false:false')).toBeTruthy()
+  })
+
   it("follows the user's choice everywhere else", () => {
     localStorage.setItem('plural-sidebar-expanded', 'false')
 

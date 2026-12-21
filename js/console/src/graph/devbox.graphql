@@ -292,6 +292,7 @@ fragment DevboxInstanceTiny on DevboxInstance {
   statusReason
   foregroundState
   needsReview
+  agentRunId
   runningThreads
   waitingThreads
   keepAwakeUntil
@@ -312,6 +313,7 @@ fragment DevboxInstanceTiny on DevboxInstance {
     id
     name
     email
+    profile
   }
   insertedAt
   updatedAt

@@ -26,15 +26,35 @@ const pr = (n: number, status: PrStatus) =>
     status,
   }) as DevboxPullRequestFragment
 
-function renderRow(prs: DevboxPullRequestFragment[]) {
+function renderRow(
+  prs: DevboxPullRequestFragment[],
+  {
+    nested = false,
+    actions,
+    thread = {},
+  }: {
+    nested?: boolean
+    actions?: React.ReactNode
+    thread?: Partial<DevboxThreadFragment>
+  } = {}
+) {
   const onSelect = vi.fn()
   render(
     // the PR list's title column links within the app
     <MemoryRouter>
       <ThemeProvider theme={styledThemeDark}>
         <ThreadRow
-          thread={{ id: 't-1', title: 'Docker daemon' } as DevboxThreadFragment}
+          thread={
+            {
+              id: 't-1',
+              title: 'Docker daemon',
+              agent: DevboxAgentType.Claude,
+              ...thread,
+            } as DevboxThreadFragment
+          }
           state={'idle' as never}
+          nested={nested}
+          actions={actions}
           selected={false}
           unread={false}
           prs={prs}
@@ -83,6 +103,29 @@ describe('ThreadRow', () => {
   it('shows no chip for a thread without pull requests', () => {
     renderRow([])
     expect(screen.queryByText(/PR/)).toBeNull()
+  })
+
+  it('reads on one line: the agent, the title and a short age', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-21T12:00:00Z') })
+    renderRow([], {
+      thread: { lastActivityAt: '2026-12-21T11:55:00Z' },
+      actions: <button type="button">menu</button>,
+    })
+    vi.useRealTimers()
+
+    expect(screen.getByText('5m').className).toContain('thread-age')
+    expect(screen.getByText('menu').closest('.thread-actions')).toBeTruthy()
+    expect(
+      screen.getByText('Docker daemon').closest('button')?.querySelector('svg')
+    ).toBeTruthy()
+    expect(screen.queryByText(/Claude Code/)).toBeNull()
+  })
+
+  it('shows a subagent with no agent icon', () => {
+    renderRow([], { nested: true })
+    expect(
+      screen.getByText('Docker daemon').closest('button')?.querySelector('svg')
+    ).toBeNull()
   })
 })
 

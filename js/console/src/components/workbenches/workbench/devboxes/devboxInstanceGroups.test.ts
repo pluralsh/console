@@ -1,7 +1,7 @@
 import { DevboxForegroundState, DevboxInstanceStatus } from 'generated/graphql'
 import { describe, expect, it } from 'vitest'
 
-import { groupDevboxInstances } from './WorkbenchLaunchDevboxes'
+import { groupDevboxInstances } from './devboxInstanceGroups'
 
 const instance = (
   id: string,
@@ -38,6 +38,7 @@ describe('groupDevboxInstances', () => {
       ['running', ['running']],
       ['starting', ['starting', 'resuming']],
       ['suspended', ['suspended', 'snapshotting']],
+      ['ended', ['ended']],
     ])
   })
 

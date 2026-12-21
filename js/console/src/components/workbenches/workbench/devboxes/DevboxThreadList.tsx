@@ -1,5 +1,4 @@
 import {
-  BotIcon,
   Button,
   Chip,
   CloseIcon,
@@ -48,7 +47,7 @@ import {
 import { ReactNode, useMemo, useState } from 'react'
 import { JOB_STATUS_COLORS, JobStatusIcon } from '../WorkbenchJobsGroupedList'
 import styled from 'styled-components'
-import { fromNow } from 'utils/datetime'
+import { formatShortAge, fromNow } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
 import { isUnsupportedError } from './devboxErrors'
 import { isInstanceTerminal } from './devboxIdle'
@@ -406,49 +405,44 @@ export function ThreadRow({
   onSelect: () => void
   actions?: React.ReactNode
 }) {
+  const age = formatShortAge(thread.lastActivityAt)
+
+  // one line: the agent, the title, and its age, which the row's menu takes
+  // over on hover. Subagents read as part of their parent: no agent, no menu
   return (
     <ThreadRowSC
       $selected={selected}
       $nested={nested}
+      $hasActions={!!actions}
     >
       <ThreadButtonSC
         type="button"
         onClick={onSelect}
         aria-current={selected}
+        title={`${threadTitle(thread)} · ${agentLabel(thread.agent)}${
+          thread.lastActivityAt ? ` · ${fromNow(thread.lastActivityAt)}` : ''
+        }`}
       >
-        <Flex
-          gap="xsmall"
-          align="center"
-          css={{ minWidth: 0 }}
-        >
-          {nested && <BotIcon size={10} />}
-          {unread && <UnreadDotSC aria-label="unread" />}
-          <ThreadTitleSC $unread={unread}>{threadTitle(thread)}</ThreadTitleSC>
-          {STATE_SEVERITY[state] && (
-            <Chip
-              size="small"
-              severity={STATE_SEVERITY[state]}
-              icon={needsAttention(state) ? <WarningIcon /> : undefined}
-              css={{ flexShrink: 0 }}
-            >
-              {state}
-            </Chip>
-          )}
-        </Flex>
-        <ThreadMetaSC>
+        {!nested && (
           <AgentIconSC>
             <DevboxAgentIcon
               agent={thread.agent}
               size={12}
             />
           </AgentIconSC>
-          <MetaTextSC>
-            {agentLabel(thread.agent)}
-            {thread.lastActivityAt
-              ? ` · ${fromNow(thread.lastActivityAt)}`
-              : ''}
-          </MetaTextSC>
-        </ThreadMetaSC>
+        )}
+        {unread && <UnreadDotSC aria-label="unread" />}
+        <ThreadTitleSC $unread={unread}>{threadTitle(thread)}</ThreadTitleSC>
+        {STATE_SEVERITY[state] && (
+          <Chip
+            size="small"
+            severity={STATE_SEVERITY[state]}
+            icon={needsAttention(state) ? <WarningIcon /> : undefined}
+            css={{ flexShrink: 0 }}
+          >
+            {state}
+          </Chip>
+        )}
       </ThreadButtonSC>
       {/* beside the thread's button, so opening a PR doesn't also select the thread */}
       <WorkbenchJobPrChip
@@ -457,7 +451,10 @@ export function ThreadRow({
         fillLevel={0}
         iconOnly
       />
-      {actions}
+      <TrailingSC>
+        {age && <AgeSC className="thread-age">{age}</AgeSC>}
+        {actions && <ActionsSC className="thread-actions">{actions}</ActionsSC>}
+      </TrailingSC>
     </ThreadRowSC>
   )
 }
@@ -612,31 +609,58 @@ const GroupHeaderWrapSC = styled.div(({ theme }) => ({
   backgroundColor: theme.colors['fill-accent'],
 }))
 
-const ThreadRowSC = styled.div<{ $selected: boolean; $nested: boolean }>(
-  ({ theme, $selected, $nested }) => ({
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing.xxsmall,
-    paddingLeft: $nested ? theme.spacing.xlarge : theme.spacing.medium,
-    paddingRight: theme.spacing.xsmall,
-    backgroundColor: $selected
-      ? theme.colors['fill-zero-selected']
-      : 'transparent',
-    '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
-  })
-)
+const ThreadRowSC = styled.div<{
+  $selected: boolean
+  $nested: boolean
+  $hasActions: boolean
+}>(({ theme, $selected, $nested, $hasActions }) => ({
+  display: 'flex',
+  alignItems: 'center',
+  gap: theme.spacing.xxsmall,
+  minHeight: 32,
+  paddingLeft: $nested ? theme.spacing.xlarge : theme.spacing.medium,
+  paddingRight: theme.spacing.xsmall,
+  backgroundColor: $selected
+    ? theme.colors['fill-zero-selected']
+    : 'transparent',
+  '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
+  // the menu takes the age's place while the row is hovered or in use
+  '.thread-actions': { display: 'none' },
+  ...($hasActions && {
+    '&:hover, &:focus-within': {
+      '.thread-age': { display: 'none' },
+      '.thread-actions': { display: 'flex' },
+    },
+  }),
+}))
 
 const ThreadButtonSC = styled.button(({ theme }) => ({
   ...theme.partials.reset.button,
   flex: 1,
   minWidth: 0,
   display: 'flex',
-  flexDirection: 'column',
-  gap: theme.spacing.xxxsmall,
+  alignItems: 'center',
+  gap: theme.spacing.xsmall,
   padding: `${theme.spacing.xsmall} 0`,
   textAlign: 'left',
   color: theme.colors.text,
 }))
+
+// fixed width, so the title doesn't shift as the menu swaps in
+const TrailingSC = styled.span({
+  display: 'flex',
+  flexShrink: 0,
+  justifyContent: 'flex-end',
+  minWidth: 32,
+})
+
+const AgeSC = styled.span(({ theme }) => ({
+  ...theme.partials.text.caption,
+  color: theme.colors['text-xlight'],
+  whiteSpace: 'nowrap',
+}))
+
+const ActionsSC = styled.span({ alignItems: 'center' })
 
 const ThreadTitleSC = styled.span<{ $unread: boolean }>(
   ({ theme, $unread }) => ({

@@ -54,6 +54,7 @@ import { SELF_SERVICE_ABS_PATH } from 'routes/selfServiceRoutesConsts.tsx'
 import { EDGE_ABS_PATH } from '../../routes/edgeRoutes.tsx'
 import {
   WORKBENCHES_ABS_PATH,
+  isWorkbenchDevboxesPath,
   workbenchIdFromPath,
 } from '../../routes/workbenchesRoutesConsts.tsx'
 import { WorkbenchSidebarNav } from 'components/workbenches/workbench/WorkbenchSidebarNav'
@@ -96,13 +97,33 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
     'sidebar-expanded',
     false
   )
-  // on a workbench the sidebar holds its nav, so it's always expanded there;
-  // the user's choice is left alone and applies again everywhere else
-  const isExpansionLocked = !!workbenchIdFromPath(useLocation().pathname)
-  const isExpanded = storedExpanded || isExpansionLocked
+  // a devbox's sessions and panel want the room, so there it collapses on its
+  // own say, expanded until first collapsed
+  const [devboxesExpanded, setDevboxesExpanded] = usePersistedState<boolean>(
+    'sidebar-expanded-devboxes',
+    true
+  )
+  const { pathname } = useLocation()
+  const onDevboxes = isWorkbenchDevboxesPath(pathname)
+  // elsewhere on a workbench the sidebar holds its nav, so it's always
+  // expanded; the user's choice is left alone and applies again off workbenches
+  const isExpansionLocked = !!workbenchIdFromPath(pathname) && !onDevboxes
+  const isExpanded = onDevboxes
+    ? devboxesExpanded
+    : storedExpanded || isExpansionLocked
   const ctx = useMemo(
-    () => ({ isExpanded, isExpansionLocked, setIsExpanded }),
-    [isExpanded, isExpansionLocked, setIsExpanded]
+    () => ({
+      isExpanded,
+      isExpansionLocked,
+      setIsExpanded: onDevboxes ? setDevboxesExpanded : setIsExpanded,
+    }),
+    [
+      isExpanded,
+      isExpansionLocked,
+      onDevboxes,
+      setDevboxesExpanded,
+      setIsExpanded,
+    ]
   )
   return <SidebarContext value={ctx}>{children}</SidebarContext>
 }

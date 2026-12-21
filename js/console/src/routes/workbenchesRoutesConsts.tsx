@@ -99,6 +99,14 @@ export function workbenchIdFromPath(pathname: string): string | null {
   return id && !WORKBENCHES_TOP_LEVEL_SEGMENTS.has(id) ? id : null
 }
 
+// a workbench's devboxes pages, where the app sidebar can collapse for room
+export const isWorkbenchDevboxesPath = (pathname: string) =>
+  !!workbenchIdFromPath(pathname) &&
+  !!matchPath(
+    `${WORKBENCH_ABS_PATH_MATCHER}/${WORKBENCH_DEVBOXES_REL_PATH}/*`,
+    pathname
+  )
+
 export const getWorkbenchAbsPath = (workbenchId: Nullable<string>) =>
   `${WORKBENCHES_ABS_PATH}/${workbenchId ?? ''}`
 

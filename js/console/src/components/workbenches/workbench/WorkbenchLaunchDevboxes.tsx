@@ -4,10 +4,7 @@ import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { navItemFill } from 'components/utils/sidebar/SidebarItem'
 import { TRUNCATE } from 'components/utils/truncate'
 import { CaptionP, Subtitle2H1 } from 'components/utils/typography/Text'
-import {
-  ListGroup,
-  ListGroupHeader,
-} from 'components/workbenches/common/WorkbenchGroupedList'
+import { ListGroupHeader } from 'components/workbenches/common/WorkbenchGroupedList'
 import {
   DevboxInstanceTinyFragment,
   useWorkbenchDevboxInstancesQuery,
@@ -15,18 +12,17 @@ import {
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  getWorkbenchAbsPath,
+  getWorkbenchDevboxesAbsPath,
   getWorkbenchDevboxInstanceAbsPath,
-  WORKBENCH_DEVBOXES_REL_PATH,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
 import { mapExistingNodes } from 'utils/graphql'
+import { DevboxInstanceStatusIcon } from './devboxes/DevboxInstanceStatusIcon'
 import {
-  DevboxInstanceCondition,
-  DevboxInstanceStatusIcon,
-  instanceCondition,
-} from './devboxes/DevboxInstanceStatusIcon'
+  DevboxGroupDef,
+  groupDevboxInstances,
+} from './devboxes/devboxInstanceGroups'
 import { agentLabel } from './devboxes/devboxStartForm'
 import { useDevboxWorkbenchDeltas } from './devboxes/useDevboxWorkbenchDeltas'
 import { WORKBENCH_JOB_FALLBACK_POLL_INTERVAL } from './job/usePollWhileRunning'
@@ -34,63 +30,6 @@ import { WORKBENCH_JOB_FALLBACK_POLL_INTERVAL } from './job/usePollWhileRunning'
 // live instances only; ended ones are on the devboxes page
 const INSTANCES_LIMIT = 50
 const PER_GROUP = 5
-
-type DevboxGroup = 'needsReview' | 'running' | 'starting' | 'suspended'
-
-// the main states, Linear-style: what needs someone first, then what's working
-const GROUPS: {
-  key: DevboxGroup
-  label: string
-  color: ListGroup<DevboxGroup>['color']
-  conditions: DevboxInstanceCondition[]
-}[] = [
-  {
-    key: 'needsReview',
-    label: 'Needs review',
-    color: 'icon-warning',
-    conditions: ['needsYou'],
-  },
-  {
-    key: 'running',
-    label: 'Running',
-    color: 'icon-success',
-    conditions: ['running'],
-  },
-  {
-    key: 'starting',
-    label: 'Starting',
-    color: 'icon-info',
-    conditions: ['starting', 'resuming'],
-  },
-  {
-    key: 'suspended',
-    label: 'Suspended',
-    color: 'icon-xlight',
-    conditions: ['snapshotting', 'suspended'],
-  },
-]
-
-type InstanceInput = Pick<
-  DevboxInstanceTinyFragment,
-  | 'status'
-  | 'statusReason'
-  | 'foregroundState'
-  | 'needsReview'
-  | 'lastActivityAt'
->
-
-// the instances in each main state, most recently active first, skipping
-// states with none (and ended instances, which have no group)
-export function groupDevboxInstances<T extends InstanceInput>(instances: T[]) {
-  return GROUPS.map((group) => ({
-    ...group,
-    instances: instances
-      .filter((i) => group.conditions.includes(instanceCondition(i)))
-      .toSorted((a, b) =>
-        (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '')
-      ),
-  })).filter((group) => group.instances.length > 0)
-}
 
 // A workbench's live devbox instances on its launch page, grouped by state
 export function WorkbenchLaunchDevboxes({
@@ -109,7 +48,7 @@ export function WorkbenchLaunchDevboxes({
   useDevboxWorkbenchDeltas(workbenchId, { onInstanceListChange: refetch })
   const result = data ?? previousData
   const instances = mapExistingNodes(result?.workbench?.devboxInstances)
-  const devboxesPath = `${getWorkbenchAbsPath(workbenchId)}/${WORKBENCH_DEVBOXES_REL_PATH}`
+  const devboxesPath = getWorkbenchDevboxesAbsPath(workbenchId)
 
   const groups = groupDevboxInstances(instances)
 
@@ -157,7 +96,7 @@ function InstanceGroup({
   devboxesPath,
 }: {
   workbenchId: string
-  group: (typeof GROUPS)[number] & { instances: DevboxInstanceTinyFragment[] }
+  group: DevboxGroupDef & { instances: DevboxInstanceTinyFragment[] }
   devboxesPath: string
 }) {
   const [open, setOpen] = useState(true)
