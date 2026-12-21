@@ -379,8 +379,9 @@ export const GroupRowSC = styled.div(({ theme }) => ({
   height: GROUP_ROW_HEIGHT,
   padding: `0 ${theme.spacing.medium}`,
   borderRadius: theme.borderRadiuses.large,
-  // the row's own target, not a link or chip in it
-  '&:has(> a:hover)': { backgroundColor: theme.colors['fill-zero-hover'] },
+  // anywhere on the row, chips included, so the hover never flickers off as
+  // the pointer crosses them
+  '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
 }))
 
 const rowTargetStyles = (theme: DefaultTheme) =>
@@ -408,8 +409,13 @@ export const GroupRowTitleSC = styled.span(({ theme }) => ({
   pointerEvents: 'none',
 }))
 
+// Raised above the row's target so its chips stay clickable. Only the chips
+// take the pointer: empty space in the column (e.g. a fixed width chips column)
+// falls through to the row's target, so the whole row opens it.
 export const GroupRowRaisedSC = styled.div(({ theme }) => ({
   position: 'relative',
+  pointerEvents: 'none',
+  '& > *': { pointerEvents: 'auto' },
   display: 'flex',
   alignItems: 'center',
   gap: theme.spacing.small,

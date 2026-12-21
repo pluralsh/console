@@ -239,7 +239,7 @@ const JobRowSC = styled.div(({ theme }) => ({
   paddingLeft: theme.spacing.medium,
   paddingRight: theme.spacing.small,
   position: 'relative',
-  '&:has(> a:hover)': { backgroundColor: theme.colors['fill-zero-hover'] },
+  '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
 }))
 
 const JobRowLinkSC = styled(Link)(({ theme }) => ({
