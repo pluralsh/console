@@ -70,6 +70,11 @@ export function GroupsList({
           fullHeightWrap
           virtualizeRows
           {...membershipExpandTableProps}
+          // temporary credential groups never have members, so there's nothing to expand
+          getRowCanExpand={(row) => !row.original.jit}
+          onRowClick={(_e, row) => {
+            if (row.getCanExpand()) row.getToggleExpandedHandler()()
+          }}
           data={groups}
           loading={!data && loading}
           columns={groupsCols}
