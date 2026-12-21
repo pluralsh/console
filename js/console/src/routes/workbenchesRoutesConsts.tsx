@@ -1,3 +1,4 @@
+import { matchPath } from 'react-router-dom'
 import { type AgentRunDevboxFragment, AgentRunStatus } from 'generated/graphql'
 import {
   AI_AGENT_RUN_BACK_LABEL_PARAM,
@@ -78,6 +79,26 @@ export const WORKBENCHES_CREATE_ABS_PATH = `${WORKBENCHES_ABS_PATH}/${WORKBENCHE
 
 // a single workbench's page; append `/*` to also match the pages under it
 export const WORKBENCH_ABS_PATH_MATCHER = `${WORKBENCHES_ABS_PATH}/:${WORKBENCH_PARAM_ID}`
+// top-level workbenches pages whose paths look like a single workbench's
+const WORKBENCHES_TOP_LEVEL_SEGMENTS = new Set([
+  WORKBENCHES_CREATE_REL_PATH,
+  WORKBENCHES_TOOLS_REL_PATH,
+  WORKBENCHES_TOOLS_ADD_REL_PATH,
+  WORKBENCHES_TOOLS_YOUR_REL_PATH,
+  WORKBENCHES_EVALS_REL_PATH,
+  WORKBENCHES_USAGE_REL_PATH,
+  WORKBENCHES_ALERTS_REL_PATH,
+  WORKBENCHES_ISSUES_REL_PATH,
+])
+
+// the workbench a path is on, if it's one of a single workbench's pages
+export function workbenchIdFromPath(pathname: string): string | null {
+  const id = matchPath(`${WORKBENCH_ABS_PATH_MATCHER}/*`, pathname)?.params[
+    WORKBENCH_PARAM_ID
+  ]
+  return id && !WORKBENCHES_TOP_LEVEL_SEGMENTS.has(id) ? id : null
+}
+
 export const getWorkbenchAbsPath = (workbenchId: Nullable<string>) =>
   `${WORKBENCHES_ABS_PATH}/${workbenchId ?? ''}`
 

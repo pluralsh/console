@@ -2,8 +2,8 @@ import dayjs from 'dayjs'
 import { startCase } from 'lodash'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { navInteractionFill } from 'components/utils/sidebar/SidebarItem'
-import styled, { DefaultTheme } from 'styled-components'
+import { navItemFill } from 'components/utils/sidebar/SidebarItem'
+import styled from 'styled-components'
 
 import { truncateKeepingChips } from 'components/utils/contentEditableChips'
 import { toCounts } from 'components/utils/display/DisplayPanel'
@@ -28,8 +28,8 @@ import {
 } from './WorkbenchJobsGroupedList'
 import { WorkbenchStoredPromptMarkdown } from './WorkbenchStoredPromptMarkdown'
 
-const NAV_JOBS_PER_STATUS = 5
-const NAV_JOBS_WINDOW_DAYS = 7
+const JOBS_PER_STATUS = 5
+const JOBS_WINDOW_DAYS = 7
 const RUNS_KEY_PATH = ['workbench', 'runs']
 // a single line is shown, so there's no need to parse more than fits in it
 const PROMPT_MAX_CHARS = 300
@@ -44,11 +44,11 @@ const GROUP_ORDER = [
   WorkbenchJobStatus.Cancelled,
 ]
 
-// a small, status grouped list of recent jobs for the workbench nav
-export function WorkbenchNavJobs({ workbenchId }: { workbenchId: string }) {
+// a compact, status grouped list of recent jobs, for narrow columns
+export function WorkbenchCompactJobs({ workbenchId }: { workbenchId: string }) {
   // stable for the visit, so polling doesn't move the window every render
   const insertedAfter = useMemo(
-    () => dayjs().subtract(NAV_JOBS_WINDOW_DAYS, 'day').toISOString(),
+    () => dayjs().subtract(JOBS_WINDOW_DAYS, 'day').toISOString(),
     []
   )
   const { data, previousData, refetch } = useWorkbenchJobStatusCountsQuery({
@@ -77,7 +77,7 @@ export function WorkbenchNavJobs({ workbenchId }: { workbenchId: string }) {
   return (
     <ListSC>
       {statuses.map((status) => (
-        <NavJobsGroup
+        <JobsGroup
           key={status}
           workbenchId={workbenchId}
           status={status}
@@ -91,7 +91,7 @@ export function WorkbenchNavJobs({ workbenchId }: { workbenchId: string }) {
   )
 }
 
-function NavJobsGroup({
+function JobsGroup({
   workbenchId,
   status,
   count,
@@ -110,21 +110,19 @@ function NavJobsGroup({
 
   return (
     <div>
-      <GroupHeaderWrapSC>
-        <ListGroupHeader
-          group={{
-            key: status,
-            label: startCase(status.toLowerCase()),
-            icon: <JobStatusIcon status={status} />,
-            color: JOB_STATUS_COLORS[status],
-            count,
-          }}
-          collapsed={!open}
-          onToggle={() => setOpen((o) => !o)}
-        />
-      </GroupHeaderWrapSC>
+      <ListGroupHeader
+        group={{
+          key: status,
+          label: startCase(status.toLowerCase()),
+          icon: <JobStatusIcon status={status} />,
+          color: JOB_STATUS_COLORS[status],
+          count,
+        }}
+        collapsed={!open}
+        onToggle={() => setOpen((o) => !o)}
+      />
       {open && (
-        <NavJobsRows
+        <JobsRows
           workbenchId={workbenchId}
           status={status}
           insertedAfter={insertedAfter}
@@ -136,7 +134,7 @@ function NavJobsGroup({
   )
 }
 
-function NavJobsRows({
+function JobsRows({
   workbenchId,
   status,
   insertedAfter,
@@ -154,7 +152,7 @@ function NavJobsRows({
       pollInterval: WORKBENCH_JOB_FALLBACK_POLL_INTERVAL,
       query: WorkbenchJobsForStatusDocument,
       keyPath: RUNS_KEY_PATH,
-      pageSize: NAV_JOBS_PER_STATUS,
+      pageSize: JOBS_PER_STATUS,
       keepLoadedPages: true,
     },
     { id: workbenchId, status, insertedAfter }
@@ -218,32 +216,13 @@ function NavJobsRows({
   )
 }
 
-// the app sidebar's fills, kept soft on light chrome
-export function navItemFill(theme: DefaultTheme, state: 'active' | 'hover') {
-  if (theme.mode === 'light')
-    return navInteractionFill(
-      theme.colors['fill-accent'],
-      state === 'active' ? 0.04 : 0.025
-    )
-  return theme.colors[
-    state === 'active' ? 'fill-zero-selected' : 'fill-zero-hover'
-  ]
-}
-
-const ListSC = styled.div({ display: 'flex', flexDirection: 'column' })
-
-// the devbox thread list's group headers
-const GroupHeaderWrapSC = styled.div(({ theme }) => ({
-  backgroundColor: theme.colors['fill-accent'],
+const ListSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
-  padding: `${theme.spacing.xsmall} ${theme.spacing.xsmall} 0`,
-  position: 'sticky',
-  top: 0,
-  zIndex: 1,
+  gap: theme.spacing.xsmall,
 }))
 
-// the devbox thread list's rows, inset like the nav's items; the row's link sits under its content, which
+// the devbox thread list's rows, inset like the sidebar's items; the row's link sits under its content, which
 // can render links of its own, so links never nest
 const JobRowSC = styled.div(({ theme }) => ({
   alignItems: 'center',

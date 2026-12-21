@@ -17,6 +17,7 @@ import {
 
 import {
   createContext,
+  Fragment,
   Dispatch,
   ReactElement,
   ReactNode,
@@ -51,7 +52,11 @@ import { TRUNCATE } from 'components/utils/truncate.ts'
 import { FLOWS_ABS_PATH } from 'routes/flowRoutesConsts.tsx'
 import { SELF_SERVICE_ABS_PATH } from 'routes/selfServiceRoutesConsts.tsx'
 import { EDGE_ABS_PATH } from '../../routes/edgeRoutes.tsx'
-import { WORKBENCHES_ABS_PATH } from '../../routes/workbenchesRoutesConsts.tsx'
+import {
+  WORKBENCHES_ABS_PATH,
+  workbenchIdFromPath,
+} from '../../routes/workbenchesRoutesConsts.tsx'
+import { WorkbenchSidebarNav } from 'components/workbenches/workbench/WorkbenchSidebarNav'
 import CommandPaletteShortcuts from '../commandpalette/CommandPaletteShortcuts.tsx'
 import { HelpLauncher } from 'components/help/HelpLauncher.tsx'
 import { ApplicationUpdateNavButton } from './ApplicationUpdateNavButton.tsx'
@@ -77,20 +82,27 @@ type MenuItem = {
 
 type SidebarContextT = {
   isExpanded: boolean
+  // expanded whatever the user chose, e.g. on a workbench for its nested nav
+  isExpansionLocked: boolean
   setIsExpanded: Dispatch<SetStateAction<boolean>>
 }
 export const SidebarContext = createContext<SidebarContextT>({
   isExpanded: false,
+  isExpansionLocked: false,
   setIsExpanded: () => {},
 })
 export function SidebarProvider({ children }: { children: ReactNode }) {
-  const [isExpanded, setIsExpanded] = usePersistedState<boolean>(
+  const [storedExpanded, setIsExpanded] = usePersistedState<boolean>(
     'sidebar-expanded',
     false
   )
+  // on a workbench the sidebar holds its nav, so it's always expanded there;
+  // the user's choice is left alone and applies again everywhere else
+  const isExpansionLocked = !!workbenchIdFromPath(useLocation().pathname)
+  const isExpanded = storedExpanded || isExpansionLocked
   const ctx = useMemo(
-    () => ({ isExpanded, setIsExpanded }),
-    [isExpanded, setIsExpanded]
+    () => ({ isExpanded, isExpansionLocked, setIsExpanded }),
+    [isExpanded, isExpansionLocked, setIsExpanded]
   )
   return <SidebarContext value={ctx}>{children}</SidebarContext>
 }
@@ -220,10 +232,11 @@ function isActiveMenuItem(
 }
 
 export function Sidebar() {
-  const { isExpanded, setIsExpanded } = use(SidebarContext)
+  const { isExpanded, isExpansionLocked, setIsExpanded } = use(SidebarContext)
   const { me, configuration, personaConfiguration } = useLogin()
   const { featureFlags } = use(FeatureFlagContext)
   const { pathname } = useLocation()
+  const workbenchId = workbenchIdFromPath(pathname)
   const theme = useTheme()
   const isActive = useCallback(
     (menuItem: MenuItemPath) => isActiveMenuItem(menuItem, pathname),
@@ -267,30 +280,36 @@ export function Sidebar() {
         minHeight={0}
       >
         <SidebarNavItemsSC>
-          {menuItems.map((item, i) =>
-            item.path === '/' && updateAvailable ? (
+          {menuItems.map((item, i) => {
+            // on a workbench its pages nest under Workbenches, and the current
+            // page is the highlighted one
+            const nested =
+              item.path === WORKBENCHES_ABS_PATH && workbenchId && isExpanded
+            return item.path === '/' && updateAvailable ? (
               <ApplicationUpdateNavButton key={i} />
             ) : (
-              <SidebarItem
-                key={i}
-                asLink
-                to={item.path}
-                active={isActive(item)}
-                expandedLabel={item.expandedLabel}
-                tooltip={
-                  <Flex
-                    gap="small"
-                    align="center"
-                  >
-                    {item.expandedLabel}
-                    <CommandPaletteShortcuts shortcuts={item.hotkeys} />
-                  </Flex>
-                }
-              >
-                {item.icon}
-              </SidebarItem>
+              <Fragment key={i}>
+                <SidebarItem
+                  asLink
+                  to={item.path}
+                  active={!nested && isActive(item)}
+                  expandedLabel={item.expandedLabel}
+                  tooltip={
+                    <Flex
+                      gap="small"
+                      align="center"
+                    >
+                      {item.expandedLabel}
+                      <CommandPaletteShortcuts shortcuts={item.hotkeys} />
+                    </Flex>
+                  }
+                >
+                  {item.icon}
+                </SidebarItem>
+                {nested && <WorkbenchSidebarNav workbenchId={workbenchId} />}
+              </Fragment>
             )
-          )}
+          })}
         </SidebarNavItemsSC>
         <Flex flex={1} />
         <HelpLauncher />
@@ -299,35 +318,38 @@ export function Sidebar() {
           <ConsoleVersion version={configuration.consoleVersion} />
         )}
       </SidebarSection>
-      <div css={{ height: 40, width: '100%', flexShrink: 0 }}>
-        <WrapWithIf
-          condition={!isExpanded}
-          wrapper={
-            <Tooltip
-              label="Expand sidebar"
-              placement="right"
-              css={{ whiteSpace: 'nowrap' }}
-            />
-          }
-        >
-          <ToggleSidebarButtonSC
-            type="button"
-            $isExpanded={isExpanded}
-            onClick={(e) => {
-              e.stopPropagation()
-              setIsExpanded((x: boolean) => !x)
-            }}
-            aria-label={isExpanded ? undefined : 'Expand sidebar'}
+      {/* expansion is locked on a workbench, which holds its nav here */}
+      {!isExpansionLocked && (
+        <div css={{ height: 40, width: '100%', flexShrink: 0 }}>
+          <WrapWithIf
+            condition={!isExpanded}
+            wrapper={
+              <Tooltip
+                label="Expand sidebar"
+                placement="right"
+                css={{ whiteSpace: 'nowrap' }}
+              />
+            }
           >
-            {isExpanded ? (
-              <MenuCollapseIcon color="icon-xlight" />
-            ) : (
-              <MenuOpenIcon color="icon-xlight" />
-            )}
-            {isExpanded ? 'Collapse' : null}
-          </ToggleSidebarButtonSC>
-        </WrapWithIf>
-      </div>
+            <ToggleSidebarButtonSC
+              type="button"
+              $isExpanded={isExpanded}
+              onClick={(e) => {
+                e.stopPropagation()
+                setIsExpanded((x: boolean) => !x)
+              }}
+              aria-label={isExpanded ? undefined : 'Expand sidebar'}
+            >
+              {isExpanded ? (
+                <MenuCollapseIcon color="icon-xlight" />
+              ) : (
+                <MenuOpenIcon color="icon-xlight" />
+              )}
+              {isExpanded ? 'Collapse' : null}
+            </ToggleSidebarButtonSC>
+          </WrapWithIf>
+        </div>
+      )}
     </SidebarSC>
   )
 }

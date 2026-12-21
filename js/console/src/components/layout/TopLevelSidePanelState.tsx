@@ -21,7 +21,6 @@ import {
 import { AI_AGENT_RUNS_PATH_MATCHER_ABS } from 'routes/aiRoutesConsts'
 import {
   WORKBENCH_CHATBOTS_PATH_MATCHER_ABS,
-  WORKBENCH_ABS_PATH_MATCHER,
   WORKBENCH_DEVBOX_INSTANCE_ABS_PATH,
   WORKBENCH_JOBS_PATH_MATCHER_ABS,
   WORKBENCH_TOOLS_ADD_PATH_MATCHER_ABS,
@@ -35,7 +34,6 @@ export type SidePanel =
   | 'webhook-setup-guide'
   | 'workbench-job'
   | 'devbox'
-  | 'workbench'
 
 export type SidePanelWidthOverride = {
   minWidth?: number
@@ -61,8 +59,6 @@ const ALLOWED_ROUTES: Record<Exclude<SidePanel, 'ai-chat'>, string[]> = {
   ],
   'workbench-job': [WORKBENCH_JOBS_PATH_MATCHER_ABS],
   devbox: [WORKBENCH_DEVBOX_INSTANCE_ABS_PATH],
-  // a workbench's tools, webhooks, crons and chatbots, on any of its pages
-  workbench: [WORKBENCH_ABS_PATH_MATCHER, `${WORKBENCH_ABS_PATH_MATCHER}/*`],
   'agent-run': [AI_AGENT_RUNS_PATH_MATCHER_ABS],
 }
 

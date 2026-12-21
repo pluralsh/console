@@ -18,9 +18,6 @@ import {
 } from '@pluralsh/design-system'
 import { WorkbenchEmptyState } from 'components/workbenches/common/WorkbenchEmptyState'
 import {
-  Delta,
-  useWorkbenchJobCountsQuery,
-  WorkbenchJobStatus,
   useDeleteWorkbenchMutation,
   useWorkbenchQuery,
   WorkbenchQuery,
@@ -74,16 +71,9 @@ import {
 } from 'routes/workbenchesRoutesConsts'
 import styled, { useTheme } from 'styled-components'
 import { WorkbenchPanelSlot } from './WorkbenchPanelSlot'
-import { WorkbenchNav } from './WorkbenchNav'
-import { useWorkbenchPanelAutoOpen, WorkbenchPanelRail } from './WorkbenchPanel'
 import { WorkbenchForkModal } from './WorkbenchForkModal'
 import { WorkbenchToolsEditModal } from './WorkbenchToolsEditModal'
-import {
-  useWorkbenchJobDeltaListener,
-  useWorkbenchJobsDelta,
-} from './useWorkbenchJobsDelta'
-import { WORKBENCH_JOB_FALLBACK_POLL_INTERVAL } from './job/usePollWhileRunning'
-import { isJobRunning } from './job/WorkbenchJobActivity'
+import { useWorkbenchJobsDelta } from './useWorkbenchJobsDelta'
 
 export const getWorkbenchBreadcrumbs = (
   workbench: Nullable<WorkbenchTinyFragment>
@@ -253,8 +243,7 @@ export function WorkbenchPageLayout({
 export function WorkbenchTabs() {
   const theme = useTheme()
   const outletContext = useOutletContext<WorkbenchOutletContext>()
-  const { workbenchId, workbench } = outletContext
-  useWorkbenchPanelAutoOpen(workbenchId)
+  const { workbench } = outletContext
   const [layout, setLayout] = useState(EMPTY_TABS_LAYOUT)
   const [sidebarEl, setSidebarEl] = useState<HTMLDivElement | null>(null)
   const [sidecarEl, setSidecarEl] = useState<HTMLDivElement | null>(null)
@@ -287,9 +276,6 @@ export function WorkbenchTabs() {
     )
   )
 
-  const workbenchBasePath = getWorkbenchAbsPath(workbenchId)
-  const hasInProgressJobs = useWorkbenchHasInProgressJobs(workbenchId)
-
   return (
     <WorkbenchTabsContext.Provider value={tabsContext}>
       <Flex
@@ -298,13 +284,6 @@ export function WorkbenchTabs() {
         minHeight={0}
         overflow="hidden"
       >
-        <WorkbenchNav
-          workbenchId={workbenchId}
-          basePath={workbenchBasePath}
-          tab={tab}
-          filesEnabled={!!workbench?.filesystemEnabled}
-          hasInProgressJobs={hasInProgressJobs}
-        />
         <WorkbenchPanelSlot
           ref={setSidebarEl}
           edge="left"
@@ -340,7 +319,6 @@ export function WorkbenchTabs() {
             />
           </PageRowSC>
         </Flex>
-        <WorkbenchPanelRail workbenchId={workbenchId} />
       </Flex>
     </WorkbenchTabsContext.Provider>
   )
@@ -465,33 +443,6 @@ export function WorkbenchActions() {
         />
       </MoreMenu>
     </>
-  )
-}
-
-// reads the status counts rather than a page of jobs, so this poll never
-// overwrites the paginated jobs list in the cache
-function useWorkbenchHasInProgressJobs(workbenchId: string) {
-  const { data, refetch } = useWorkbenchJobCountsQuery({
-    variables: { id: workbenchId },
-    skip: !workbenchId,
-    pollInterval: WORKBENCH_JOB_FALLBACK_POLL_INTERVAL,
-    fetchPolicy: 'cache-and-network',
-  })
-
-  // only a new job or one that stopped running changes whether any are in progress
-  useWorkbenchJobDeltaListener(workbenchId, (delta, job) => {
-    if (delta === Delta.Create || !isJobRunning(job.status)) refetch()
-  })
-
-  return useMemo(
-    () =>
-      (data?.workbench?.runCounts?.statuses ?? []).some(
-        (entry) =>
-          !!entry?.count &&
-          (entry.status === WorkbenchJobStatus.Pending ||
-            entry.status === WorkbenchJobStatus.Running)
-      ),
-    [data]
   )
 }
 

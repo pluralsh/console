@@ -22,6 +22,19 @@ export function navInteractionFill(fillAccent: string, amount: number) {
   }
 }
 
+// the sidebar items' fills, kept soft on light chrome, for rows that should
+// highlight like them
+export function navItemFill(theme: DefaultTheme, state: 'active' | 'hover') {
+  if (theme.mode === 'light')
+    return navInteractionFill(
+      theme.colors['fill-accent'],
+      state === 'active' ? 0.04 : 0.025
+    )
+  return theme.colors[
+    state === 'active' ? 'fill-zero-selected' : 'fill-zero-hover'
+  ]
+}
+
 // Expanded items stretch across their section, bleeding into its padding, so
 // every icon sits the same distance from the sidebar edge (as the collapse
 // toggle's) whatever wraps the item. Collapsed ones are centered squares.
