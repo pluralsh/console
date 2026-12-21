@@ -6,6 +6,11 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
   ecto_enum :temporary_credential_request_status, TemporaryCredentialRequest.Status
   ecto_enum :temporary_credential_decision, TemporaryCredentialApproval.Decision
 
+  enum :temporary_credential_target do
+    value :kubernetes, description: "the group goes in a fetched jwt, for kubernetes rbac on the request's cluster"
+    value :console, description: "the group counts in console rbac for the requester's sessions while the request lasts"
+  end
+
   @desc "A just in time kubernetes credential users can request, see TemporaryCredential in the docs"
   input_object :temporary_credential_attributes do
     field :name,                      non_null(:string)
@@ -14,6 +19,7 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
     field :duration,                  non_null(:string), description: "how long a fetched credential lasts, eg 30m, at most the console's CONSOLE_JIT_MAX_DURATION (1h by default)"
     field :approvals_required,        :integer, description: "how many distinct approvers must approve a request, 1 by default"
     field :allow_admin_self_approval, :boolean, description: "whether an admin may approve their own request, false by default"
+    field :targets,                   list_of(:temporary_credential_target), description: "where the credential's group counts, kubernetes by default"
     field :project_id,                :id, description: "only clusters in this project can use this credential"
     field :tags,                      :json, description: "only clusters with all of these tags (a map of name to value) can use this credential"
     field :clusters,                  list_of(:temporary_credential_cluster_attributes), description: "only these clusters, within the project and tags if set, can use this credential.  At least one of project, tags or clusters is required"
@@ -27,7 +33,7 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
 
   input_object :temporary_credential_request_attributes do
     field :credential_id, non_null(:id)
-    field :cluster_id,    non_null(:id)
+    field :cluster_id,    :id, description: "the cluster you need it on, required for credentials targeting kubernetes"
     field :reason,        :string, description: "why you need this credential, shown to approvers"
   end
 
@@ -39,6 +45,7 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
     field :duration,                  non_null(:string)
     field :approvals_required,        non_null(:integer)
     field :allow_admin_self_approval, :boolean
+    field :targets,                   list_of(:temporary_credential_target)
     field :tags,                      :map, description: "only clusters with all of these tags can use this credential"
 
     field :project_id,       :id, description: "only clusters in this project can use this credential"
@@ -105,7 +112,7 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
 
   @desc "a temporary credential's jwt, only ever returned once"
   object :temporary_credential_token do
-    field :token,      non_null(:string), description: "the jwt, use it against KAS as you would your own"
+    field :token,      :string, description: "the jwt, use it against KAS as you would your own, for credentials targeting kubernetes"
     field :expires_at, non_null(:datetime)
     field :request,    non_null(:temporary_credential_request)
   end
@@ -148,6 +155,7 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
       arg :credential_id, :id
       arg :cluster_id,    :id
       arg :status,        :temporary_credential_request_status
+      arg :live,          :boolean, description: "only requests still waiting on approval or fetching, or with an unexpired credential"
 
       resolve &Deployments.list_temporary_credential_requests/2
     end
@@ -203,7 +211,7 @@ defmodule Console.GraphQl.Deployments.TemporaryCredential do
       safe_resolve &Deployments.cancel_temporary_credential_request/2
     end
 
-    @desc "fetches an approved request's jwt, once, as its requester.  Needs sudo mode"
+    @desc "activates an approved request, once, as its requester: returns its jwt for a credential targeting kubernetes, and elevates your console sessions for one targeting the console.  Needs sudo mode"
     field :fetch_temporary_credential, :temporary_credential_token do
       middleware Authenticated
       middleware SudoRequired

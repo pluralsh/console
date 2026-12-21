@@ -8,7 +8,9 @@ import { Navigate, Route, RouteObject, Routes } from 'react-router-dom'
 
 import { GitHubSetup } from 'components/cloud-setup/GitHubSetup.tsx'
 import { TemporaryCredentialRequestPage } from 'components/temporary-credentials/TemporaryCredentialRequestPage'
+import { ProfileTemporaryCredentials } from 'components/temporary-credentials/ConsoleTemporaryCredentials'
 import {
+  PROFILE_TEMPORARY_CREDENTIALS_REL_PATH,
   TEMPORARY_CREDENTIAL_REQUEST_PARAM_ID,
   TEMPORARY_CREDENTIAL_REQUEST_REL_PATH,
 } from './temporaryCredentialsRoutesConsts'
@@ -66,6 +68,10 @@ const profileRoutes = [
     <Route
       path={AI_SUBSCRIPTIONS_REL_PATH}
       element={<AiSubscriptions />}
+    />
+    <Route
+      path={PROFILE_TEMPORARY_CREDENTIALS_REL_PATH}
+      element={<ProfileTemporaryCredentials />}
     />
   </Route>,
 ]

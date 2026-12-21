@@ -30,12 +30,13 @@ defmodule Console.Deployments.TemporaryCredentials do
     TemporaryCredentialApproval
   }
 
+  @local_cache Console.conf(:local_cache)
   @pending_ttl [hours: 24]
   @fetch_ttl [hours: 1]
 
   @type credential_resp :: {:ok, TemporaryCredential.t} | Console.error
   @type request_resp :: {:ok, TemporaryCredentialRequest.t} | Console.error
-  @type token :: %{token: binary, expires_at: DateTime.t, request: TemporaryCredentialRequest.t}
+  @type token :: %{token: binary | nil, expires_at: DateTime.t, request: TemporaryCredentialRequest.t}
 
   @spec get_credential!(binary) :: TemporaryCredential.t
   def get_credential!(id), do: Repo.get!(TemporaryCredential, id)
@@ -72,7 +73,7 @@ defmodule Console.Deployments.TemporaryCredentials do
       |> allow(user, :write)
       |> when_ok(&Repo.insert_or_update/1)
     end)
-    |> add_operation(:group, fn %{credential: cred} -> Users.upsert_group(cred.group_name) end)
+    |> add_operation(:group, fn %{credential: cred} -> Users.upsert_jit_group(cred.group_name) end)
     |> add_operation(:cancelled, fn
       %{existing: nil} -> {:ok, 0}
       %{credential: cred} -> cancel_open(cred)
@@ -90,12 +91,17 @@ defmodule Console.Deployments.TemporaryCredentials do
     |> audit(:delete, user)
   end
 
-  @doc "Requests a credential on one of its clusters, as a user allowed to"
+  @doc """
+  Requests a credential, as a user allowed to: on one of its clusters if it targets kubernetes, otherwise for no
+  cluster at all
+  """
   @spec create_request(map, User.t) :: request_resp
   #
   # The credential is locked while the request is made, so it's never snapshotted mid update: an update either lands
   # first, and the request copies it, or after, and cancels the request along with the credential's other open ones.
-  def create_request(%{credential_id: id, cluster_id: cluster_id} = attrs, %User{} = user) do
+  def create_request(%{credential_id: id} = attrs, %User{} = user) do
+    cluster_id = attrs[:cluster_id]
+
     start_transaction()
     |> add_operation(:credential, fn _ ->
       case TemporaryCredential.with_lock() |> Repo.get(id) do
@@ -106,8 +112,7 @@ defmodule Console.Deployments.TemporaryCredentials do
     |> add_operation(:allowed, fn %{credential: cred} ->
       with :ok <- human(user),
            {:ok, cred} <- allow(cred, user, :request),
-           {:ok, cluster} <- readable_cluster(cluster_id, user),
-           :ok <- on_cluster(cred, cluster),
+           :ok <- requestable_on(cred, cluster_id, user),
         do: {:ok, cred}
     end)
     |> add_operation(:request, fn %{credential: cred} ->
@@ -115,7 +120,7 @@ defmodule Console.Deployments.TemporaryCredentials do
       |> TemporaryCredentialRequest.changeset(%{
         credential_id: cred.id,
         user_id: user.id,
-        cluster_id: cluster_id,
+        cluster_id: if(TemporaryCredential.target?(cred, :kubernetes), do: cluster_id),
         reason: attrs[:reason],
         group_name: cred.group_name,
         duration: cred.duration,
@@ -177,8 +182,9 @@ defmodule Console.Deployments.TemporaryCredentials do
   end
 
   @doc """
-  Fetches an approved request's jwt, as its requester, once: the request is then fulfilled and never yields another.
-  Must be in sudo mode
+  Activates an approved request, as its requester, once: the request is then fulfilled and never yields another.
+  For a credential targeting kubernetes, this returns its jwt, for one targeting the console, the requester's
+  sessions carry its group until it expires (see `elevate/1`).  Must be in sudo mode
   """
   @spec fetch_token(binary, User.t) :: {:ok, token} | Console.error
   def fetch_token(id, %User{} = user) do
@@ -196,43 +202,138 @@ defmodule Console.Deployments.TemporaryCredentials do
       })
       |> Repo.update()
     end)
-    |> add_operation(:token, fn %{fulfilled: req} ->
+    |> add_operation(:token, fn %{fulfilled: req} -> kubernetes_token(req, user) end)
+    |> execute()
+    |> case do
+      {:ok, %{fulfilled: req, token: token}} ->
+        bust(user)
+        audit({:ok, req}, :fetch, user)
+        {:ok, %{token: token, expires_at: req.expires_at, request: req}}
+      err -> err
+    end
+  end
+
+  defp kubernetes_token(%TemporaryCredentialRequest{cluster_id: cluster_id} = req, user) when is_binary(cluster_id) do
+    %{credential: cred} = Repo.preload(req, [:credential])
+    case TemporaryCredential.target?(cred, :kubernetes) do
+      true -> jit_token(req, user)
+      false -> {:ok, nil}
+    end
+  end
+  defp kubernetes_token(_, _), do: {:ok, nil}
+
+  defp jit_token(req, user) do
       Console.Guardian.encode_and_sign(user, %{},
         token_type: Console.Guardian.jit_typ(),
         ttl: {ttl(req), :second},
         jit: %{cluster_id: req.cluster_id, group: req.group_name, request_id: req.id}
       )
       |> case do
-        {:ok, token, claims} -> {:ok, {token, claims}}
+        {:ok, token, _} -> {:ok, token}
         err -> err
       end
-    end)
-    |> execute()
-    |> case do
-      {:ok, %{fulfilled: req, token: {token, %{"exp" => exp}}}} ->
-        audit({:ok, req}, :fetch, user)
-        {:ok, %{token: token, expires_at: DateTime.from_unix!(exp), request: req}}
-      err -> err
-    end
   end
 
-  @doc "Cancels an open request, as its requester or an admin"
+  @doc """
+  Cancels an open request, or ends a fulfilled one's console elevation early, as its requester or an admin.  A jwt
+  already fetched for kubernetes can't be recalled, it lasts until it expires.
+  """
   @spec cancel_request(binary, User.t) :: request_resp
   def cancel_request(id, %User{} = user) do
     start_transaction()
     |> add_operation(:request, fn _ -> lock_request(id) end)
     |> add_operation(:cancelled, fn
-      %{request: %TemporaryCredentialRequest{status: s} = req} when s in [:pending, :approved] ->
+      %{request: %TemporaryCredentialRequest{status: s} = req} when s in [:pending, :approved, :fulfilled] ->
         case {req.user_id == user.id, user} do
           {true, _} -> cancel(req)
           {_, %User{roles: %{admin: true}}} -> cancel(req)
           _ -> {:error, "only the requester or an admin can cancel a request"}
         end
-      _ -> {:error, "only an open request can be cancelled"}
+      _ -> {:error, "only an open or fulfilled request can be cancelled"}
     end)
     |> execute(extract: :cancelled)
+    |> tap(fn
+      {:ok, %TemporaryCredentialRequest{user_id: uid}} -> bust(uid)
+      _ -> :ok
+    end)
     |> audit(:cancel, user)
   end
+
+  @doc """
+  Adds a user's console elevations to their groups: the group of each live, fulfilled request of theirs whose
+  credential still targets the console and still grants that group.  The groups carry their expiry (see
+  `Console.Schema.Group.live/2`), so they lapse exactly on time wherever the user is held.
+
+  Only interactive sessions are elevated (see `Console.Guardian`), never access tokens, agents or other jwts, and
+  never through a database membership.
+  """
+  @spec elevate(User.t) :: User.t
+  def elevate(%User{id: id} = user) do
+    case live_elevations(id) do
+      [] -> user
+      elevations -> add_groups(user, elevations)
+    end
+  end
+
+  @doc """
+  Elevates a user with one request of theirs, if it's still a live console elevation, as workbench jobs started under
+  one do (see `Console.Schema.WorkbenchJob`)
+  """
+  @spec elevate(User.t, binary | nil) :: User.t
+  def elevate(%User{id: uid} = user, request_id) when is_binary(request_id) do
+    case Enum.filter(fetch_elevations(uid), & &1.elevation.request_id == request_id) do
+      [] -> user
+      elevations -> add_groups(user, elevations)
+    end
+  end
+  def elevate(user, _), do: user
+
+  @doc "The live console elevation of a user, if they have one, for starting workbench jobs under it"
+  @spec elevation(User.t) :: Console.Schema.Group.t | nil
+  def elevation(%User{groups: groups}) when is_list(groups) do
+    Console.Schema.Group.live(groups)
+    |> Enum.find(&match?(%{elevation: %{request_id: _}}, &1))
+  end
+  def elevation(_), do: nil
+
+  defp add_groups(%User{} = user, elevations) do
+    user = Repo.preload(user, [:groups])
+    known = MapSet.new(user.groups, & &1.id)
+    %{user | groups: user.groups ++ Enum.reject(elevations, &MapSet.member?(known, &1.id))}
+  end
+
+  defp live_elevations(user_id) do
+    Console.Cache.fetch_or_store(@local_cache, {:jit_elevations, user_id}, fn -> fetch_elevations(user_id) end,
+      ttl: :timer.seconds(30), negative_ttl: :timer.seconds(30))
+    |> Kernel.||([])
+    |> Console.Schema.Group.live()
+  end
+
+  defp fetch_elevations(user_id) do
+    TemporaryCredentialRequest.for_user(user_id)
+    |> TemporaryCredentialRequest.for_status(:fulfilled)
+    |> TemporaryCredentialRequest.live()
+    |> Repo.all()
+    |> Repo.preload([:credential])
+    |> Enum.filter(fn %{credential: cred} = req ->
+      TemporaryCredential.target?(cred, :console) and cred.group_name == req.group_name
+    end)
+    |> Enum.flat_map(fn req ->
+      case Users.get_group_by_name(req.group_name) do
+        %Console.Schema.Group{jit: true} = group ->
+          [%{group | elevation: %{
+            request_id: req.id,
+            cluster_id: req.cluster_id,
+            kubernetes: TemporaryCredential.target?(req.credential, :kubernetes),
+            expires_at: req.expires_at
+          }}]
+        _ -> []
+      end
+    end)
+  end
+
+  defp bust(%User{id: id}), do: bust(id)
+  defp bust(id) when is_binary(id), do: @local_cache.delete({:jit_elevations, id})
 
   @doc "Whether a user may see a request: its requester, admins, and anyone who can approve its credential"
   @spec visible(TemporaryCredentialRequest.t, User.t) :: request_resp
@@ -278,8 +379,7 @@ defmodule Console.Deployments.TemporaryCredentials do
     with false <- TemporaryCredentialRequest.expired?(req),
          :ok <- human(user),
          {:ok, _} <- allow(cred, user, :request),
-         {:ok, cluster} <- readable_cluster(req.cluster_id, user),
-         :ok <- on_cluster(cred, cluster) do
+         :ok <- requestable_on(cred, req.cluster_id, user) do
       {:ok, true}
     else
       true -> {:error, "this approval has expired, make a new request"}
@@ -298,6 +398,17 @@ defmodule Console.Deployments.TemporaryCredentials do
     case email == Users.console_email() do
       true -> {:error, "the console's own user cannot request or approve temporary credentials"}
       false -> :ok
+    end
+  end
+
+  # a kubernetes credential is requested on a cluster it applies to that the user can read, a console only one on none
+  defp requestable_on(%TemporaryCredential{} = cred, cluster_id, user) do
+    case {TemporaryCredential.target?(cred, :kubernetes), cluster_id} do
+      {true, id} when is_binary(id) ->
+        with {:ok, cluster} <- readable_cluster(id, user),
+          do: on_cluster(cred, cluster)
+      {true, _} -> {:error, "pick the cluster you need this credential on"}
+      {false, _} -> :ok
     end
   end
 

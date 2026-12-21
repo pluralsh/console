@@ -232,6 +232,7 @@ func TestTemporaryCredentialAttributesSendAllLists(t *testing.T) {
 		"name":            "jit",
 		"groupName":       "plrl:jit:jit",
 		"duration":        "30m",
+		"targets":         []any{"KUBERNETES"},
 		"projectId":       nil,
 		"tags":            "{}",
 		"clusters":        []any{},
@@ -257,6 +258,26 @@ func TestTemporaryCredentialAttributesSendSelectors(t *testing.T) {
 	expectField(t, got, "projectId", "project-id")
 	expectField(t, got, "tags", `{"env":"prod"}`)
 	expectField(t, got, "clusters", []any{})
+}
+
+func TestTemporaryCredentialAttributesSendTargets(t *testing.T) {
+	console := TemporaryCredentialTargetConsole
+	kubernetes := TemporaryCredentialTargetKubernetes
+	got := encodeVariables(t, TemporaryCredentialAttributes{
+		Name:      "jit",
+		GroupName: "plrl:jit:jit",
+		Duration:  "30m",
+		Targets:   []*TemporaryCredentialTarget{&console, &kubernetes},
+	})
+	expectField(t, got, "targets", []any{"CONSOLE", "KUBERNETES"})
+
+	got = encodeVariables(t, TemporaryCredentialAttributes{
+		Name:      "jit",
+		GroupName: "plrl:jit:jit",
+		Duration:  "30m",
+		Targets:   []*TemporaryCredentialTarget{},
+	})
+	expectField(t, got, "targets", []any{"KUBERNETES"})
 }
 
 func TestWorkbenchSkillsAttributesSendEmptyFiles(t *testing.T) {

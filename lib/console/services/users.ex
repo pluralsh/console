@@ -629,8 +629,28 @@ defmodule Console.Services.Users do
     end
   end
 
+  @doc """
+  The `plrl:jit:*` group of a temporary credential, only ever made through `Console.Deployments.TemporaryCredentials`.
+  It's never a normal group: it has no members, and can't be created, renamed or deleted like one.
+  """
+  @spec upsert_jit_group(binary) :: group_resp
+  def upsert_jit_group(name) do
+    case {Group.jit_name?(name), get_group_by_name(name)} do
+      {false, _} -> {:error, "#{name} isn't a temporary credential group"}
+      {_, %Group{} = group} -> {:ok, group}
+      {_, nil} -> do_create_group(%{name: name, description: "a temporary credential's group, managed by Plural"})
+    end
+  end
+
   @spec create_group(map, list(binary) | nil) :: group_resp
   def create_group(attrs, user_ids \\ nil) do
+    case jit_attrs?(attrs) do
+      true -> {:error, "#{Group.jit_prefix()}* groups are made by temporary credentials, not by hand"}
+      false -> do_create_group(attrs, user_ids)
+    end
+  end
+
+  defp do_create_group(attrs, user_ids \\ nil) do
     start_transaction()
     |> add_operation(:group, fn _ ->
       %Group{}
@@ -652,16 +672,23 @@ defmodule Console.Services.Users do
   @spec delete_group(binary) :: group_resp
   def delete_group(group_id) do
     get_group!(group_id)
-    |> Repo.delete()
+    |> not_jit()
+    |> when_ok(&Repo.delete/1)
   end
 
   @spec update_group(map, binary) :: group_resp
   def update_group(attrs, group_id) do
     start_transaction()
     |> add_operation(:group, fn _ ->
-      get_group!(group_id)
-      |> Group.changeset(attrs)
-      |> Repo.update()
+      with {:ok, group} <- not_jit(get_group!(group_id)),
+           false <- jit_attrs?(attrs) do
+        group
+        |> Group.changeset(attrs)
+        |> Repo.update()
+      else
+        true -> {:error, "a group can't be renamed to a temporary credential group"}
+        err -> err
+      end
     end)
     |> add_operation(:members, fn
       %{group: %Group{id: id, global: true, global_changed: true}} ->
@@ -674,6 +701,12 @@ defmodule Console.Services.Users do
     end)
     |> execute(extract: :group)
   end
+
+  defp not_jit(%Group{jit: true}), do: {:error, "temporary credential groups are managed by their credential and can't be edited"}
+  defp not_jit(%Group{} = group), do: {:ok, group}
+
+  defp jit_attrs?(%{name: name}) when is_binary(name), do: Group.jit_name?(name)
+  defp jit_attrs?(_), do: false
 
   @spec create_group_member(map, binary) :: group_member_resp
   def create_group_member(%{user_id: user_id} = attrs, group_id) do

@@ -4505,6 +4505,7 @@ export const GroupFragmentDoc = /*#__PURE__*/ gql`
   name
   description
   global
+  jit
   memberCount
   insertedAt
   updatedAt
@@ -6158,6 +6159,7 @@ export const TemporaryCredentialFragmentDoc = /*#__PURE__*/ gql`
   duration
   approvalsRequired
   allowAdminSelfApproval
+  targets
   canRequest
   canApprove
   projectId
@@ -6220,6 +6222,7 @@ export const TemporaryCredentialRequestFragmentDoc = /*#__PURE__*/ gql`
     id
     name
     description
+    targets
     project {
       id
       name
@@ -12559,12 +12562,13 @@ export const TemporaryCredentialRequestDocument = /*#__PURE__*/ gql`
 }
     ${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialRequestQuery, Types.TemporaryCredentialRequestQueryVariables>;
 export const TemporaryCredentialRequestsDocument = /*#__PURE__*/ gql`
-    query TemporaryCredentialRequests($approvable: Boolean, $credentialId: ID, $clusterId: ID, $status: TemporaryCredentialRequestStatus, $first: Int = 100, $after: String) {
+    query TemporaryCredentialRequests($approvable: Boolean, $credentialId: ID, $clusterId: ID, $status: TemporaryCredentialRequestStatus, $live: Boolean, $first: Int = 100, $after: String) {
   temporaryCredentialRequests(
     approvable: $approvable
     credentialId: $credentialId
     clusterId: $clusterId
     status: $status
+    live: $live
     first: $first
     after: $after
   ) {

@@ -1,4 +1,4 @@
--file("/Users/michaelguarino/.asdf/installs/erlang/28.5/lib/parsetools-2.7.1/include/leexinc.hrl", 0).
+-file("/usr/local/lib/erlang/lib/parsetools-2.7.1/include/leexinc.hrl", 0).
 %%
 %% %CopyrightBegin%
 %%
@@ -55,7 +55,7 @@ to_float(TokenChars) ->
       erlang:error(badarg)
   end.
 
--file("/Users/michaelguarino/.asdf/installs/erlang/28.5/lib/parsetools-2.7.1/include/leexinc.hrl", 47).
+-file("/usr/local/lib/erlang/lib/parsetools-2.7.1/include/leexinc.hrl", 47).
 
 format_error({illegal,S}) -> ["illegal characters ",io_lib:write_string(S)];
 format_error({user,S}) -> S.
@@ -607,4 +607,4 @@ yyaction_9(TokenChars, TokenLine) ->
 -file("src/console_ai_workbenches_calculator_lexer.xrl", 17).
 yyaction_10(TokenChars, TokenLine) ->
      { token, { number, TokenLine, to_float (TokenChars) } } .
--file("/Users/michaelguarino/.asdf/installs/erlang/28.5/lib/parsetools-2.7.1/include/leexinc.hrl", 377).
+-file("/usr/local/lib/erlang/lib/parsetools-2.7.1/include/leexinc.hrl", 377).

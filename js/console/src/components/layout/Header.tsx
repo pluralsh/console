@@ -9,6 +9,7 @@ import AwaitingReviewLauncher from '../awaiting-review/AwaitingReviewLauncher'
 import NotificationsLauncher from '../notifications/NotificationsLauncher'
 
 import { ChatbotLauncher } from 'components/ai/chatbot/Chatbot'
+import { ConsoleElevationHeaderChips } from 'components/temporary-credentials/ConsoleElevationHeaderChip'
 import { TemporaryCredentialHeaderChips } from 'components/temporary-credentials/TemporaryCredentialHeaderChip'
 import DemoBanner from './DemoBanner'
 import { HeaderProjectSelect } from './HeaderProjectSelect'
@@ -79,6 +80,7 @@ export default function Header() {
           gap="small"
           flexShrink={0}
         >
+          <ConsoleElevationHeaderChips />
           <TemporaryCredentialHeaderChips />
           <BillingLegacyUserMessage />
           <AwaitingReviewLauncher />

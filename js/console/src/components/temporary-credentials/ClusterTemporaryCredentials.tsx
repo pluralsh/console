@@ -9,9 +9,11 @@ import {
   Flyover,
   Input,
   KeyIcon,
+  Tooltip,
 } from '@pluralsh/design-system'
 import { useSudoMutation } from 'components/sudo/useSudoMutation'
 import { GqlError } from 'components/utils/Alert'
+import { Confirm } from 'components/utils/Confirm'
 import LoadingIndicator from 'components/utils/LoadingIndicator'
 import {
   Body2BoldP,
@@ -42,13 +44,21 @@ import {
   approvalCounts,
   formatCountdown,
   formatDeadline,
+  formatTargets,
   RequestStatusChip,
   requestDeadline,
+  targetsConsole,
+  targetsKubernetes,
   useNow,
+  useRefetchPermissions,
   useTemporaryClusterCredentials,
 } from './temporaryCredentialUtils'
 
-type ClusterInfo = { id: string; name: string; handle?: Nullable<string> }
+export type ClusterInfo = {
+  id: string
+  name: string
+  handle?: Nullable<string>
+}
 
 type FetchedToken = {
   requestId: string
@@ -72,6 +82,7 @@ export function useHasRequestableTemporaryCredentials(
     variables: {
       clusterId,
       status: TemporaryCredentialRequestStatus.Approved,
+      live: true,
       first: 1,
     },
     skip: !clusterId,
@@ -149,7 +160,8 @@ function ClusterTemporaryCredentials({ cluster }: { cluster: ClusterInfo }) {
     loading: requestsLoading,
     refetch: refetchRequests,
   } = useTemporaryCredentialRequestsQuery({
-    variables: { clusterId: cluster.id },
+    // only what's still in play, history isn't useful here
+    variables: { clusterId: cluster.id, live: true },
     fetchPolicy: 'cache-and-network',
     pollInterval: 10_000,
   })
@@ -203,6 +215,7 @@ function ClusterTemporaryCredentials({ cluster }: { cluster: ClusterInfo }) {
                 setFetched(token)
                 refetchRequests()
               }}
+              onChanged={() => refetchRequests()}
             />
           ))
         )}
@@ -236,7 +249,13 @@ function ClusterTemporaryCredentials({ cluster }: { cluster: ClusterInfo }) {
   )
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({
+  title,
+  children,
+}: {
+  title: string
+  children: ReactNode
+}) {
   return (
     <Flex
       direction="column"
@@ -248,7 +267,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Detail({ label, children }: { label: string; children: ReactNode }) {
+export function Detail({
+  label,
+  children,
+}: {
+  label: string
+  children: ReactNode
+}) {
   return (
     <Flex
       direction="column"
@@ -261,13 +286,16 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function CredentialCard({
+export function CredentialCard({
   credential,
   clusterId,
+  disabledReason,
   onRequested,
 }: {
   credential: TemporaryCredentialFragment
-  clusterId: string
+  // unset for console only credentials, whose requests have no cluster
+  clusterId?: string
+  disabledReason?: string
   onRequested: () => void
 }) {
   const [requesting, setRequesting] = useState(false)
@@ -305,12 +333,22 @@ function CredentialCard({
             )}
           </Flex>
           {!requesting && (
-            <Button
-              small
-              onClick={() => setRequesting(true)}
+            <Tooltip
+              label={disabledReason}
+              placement="top"
+              displayOn={disabledReason ? undefined : 'none'}
             >
-              Request
-            </Button>
+              {/* disabled buttons don't fire pointer events, the tooltip hangs off the wrapper */}
+              <span>
+                <Button
+                  small
+                  disabled={!!disabledReason}
+                  onClick={() => setRequesting(true)}
+                >
+                  Request
+                </Button>
+              </span>
+            </Tooltip>
           )}
         </Flex>
         <Flex
@@ -318,6 +356,7 @@ function CredentialCard({
           wrap="wrap"
         >
           <Detail label="Group">{credential.groupName}</Detail>
+          <Detail label="Grants">{formatTargets(credential)}</Detail>
           <Detail label="Duration">{credential.duration}</Detail>
           <Detail label="Approvals needed">
             {credential.approvalsRequired}
@@ -375,14 +414,17 @@ function CredentialCard({
   )
 }
 
-function RequestCard({
+export function RequestCard({
   request,
   cluster,
   onFetched,
+  onChanged,
 }: {
   request: TemporaryCredentialRequestFragment
-  cluster: ClusterInfo
-  onFetched: (token: FetchedToken) => void
+  // the cluster dashboard this is shown in, unset outside of one
+  cluster?: ClusterInfo
+  onFetched?: (token: FetchedToken) => void
+  onChanged?: () => void
 }) {
   const { approved } = approvalCounts(request)
   const deadline = requestDeadline(request)
@@ -392,6 +434,10 @@ function RequestCard({
   const approvedAndFetchable =
     request.status === TemporaryCredentialRequestStatus.Approved &&
     !request.expired
+  const elevating =
+    request.status === TemporaryCredentialRequestStatus.Fulfilled &&
+    !request.expired &&
+    targetsConsole(request.credential)
   const inUse = useTemporaryClusterCredentials().find(
     (c) => c.requestId === request.id
   )
@@ -442,11 +488,28 @@ function RequestCard({
         </Flex>
         {request.reason && <Detail label="Reason">{request.reason}</Detail>}
         {pending && <PendingActions request={request} />}
-        {approvedAndFetchable && (
-          <FetchCredential
+        {approvedAndFetchable &&
+          (cluster ? (
+            <FetchCredential
+              request={request}
+              cluster={cluster}
+              onFetched={(token) => onFetched?.(token)}
+            />
+          ) : targetsKubernetes(request.credential) ? (
+            <CaptionP $color="text-light">
+              Fetch it from the Kubernetes dashboard of{' '}
+              {request.cluster?.name ?? 'its cluster'}.
+            </CaptionP>
+          ) : (
+            <ActivateElevation
+              request={request}
+              onActivated={onChanged}
+            />
+          ))}
+        {elevating && (
+          <EndElevation
             request={request}
-            cluster={cluster}
-            onFetched={onFetched}
+            onEnded={onChanged}
           />
         )}
         {inUse && (
@@ -515,6 +578,7 @@ function FetchCredential({
   onFetched: (token: FetchedToken) => void
 }) {
   const [useInDashboard, setUseInDashboard] = useState(false)
+  const refetchPermissions = useRefetchPermissions()
   const [mutation, { loading, error }] = useSudoMutation(
     FetchTemporaryCredentialDocument
   )
@@ -524,6 +588,8 @@ function FetchCredential({
     const fetched = result?.data?.fetchTemporaryCredential
 
     if (!fetched) return
+    if (targetsConsole(request.credential)) refetchPermissions()
+    if (!fetched.token) return
 
     if (useInDashboard)
       setTemporaryClusterCredential({
@@ -564,6 +630,8 @@ function FetchCredential({
       <CaptionP $color="text-xlight">
         The credential can only be fetched once, and you'll be asked to log in
         again first.
+        {targetsConsole(request.credential) &&
+          ' Fetching also elevates your console permissions until it expires.'}
       </CaptionP>
       <Flex justify="flex-end">
         <Button
@@ -631,5 +699,136 @@ function FetchedTokenPanel({
         </Flex>
       </Flex>
     </Callout>
+  )
+}
+
+// activates an approved console only request: your console sessions carry its group until it expires
+function ActivateElevation({
+  request,
+  onActivated,
+}: {
+  request: TemporaryCredentialRequestFragment
+  onActivated?: () => void
+}) {
+  const refetchPermissions = useRefetchPermissions()
+  const [mutation, { loading, error }] = useSudoMutation(
+    FetchTemporaryCredentialDocument
+  )
+
+  const activate = async () => {
+    const result = await mutation({ variables: { id: request.id } })
+
+    if (!result?.data?.fetchTemporaryCredential) return
+    onActivated?.()
+    refetchPermissions()
+  }
+
+  return (
+    <Flex
+      direction="column"
+      gap="small"
+    >
+      {error && (
+        <GqlError
+          header="Cannot activate this credential"
+          error={error}
+        />
+      )}
+      <Flex
+        justify="flex-end"
+        align="center"
+        gap="small"
+      >
+        <CaptionP $color="text-xlight">
+          You'll be asked to log in again.
+        </CaptionP>
+        <Tooltip
+          placement="top"
+          label={`Adds ${request.groupName} to your console permissions for ${request.duration}. They can take up to 30s to apply.`}
+        >
+          <Button
+            small
+            loading={loading}
+            onClick={activate}
+          >
+            Activate
+          </Button>
+        </Tooltip>
+      </Flex>
+    </Flex>
+  )
+}
+
+// ends a live console elevation early, a fetched kubernetes token stays valid until it expires
+export function EndElevation({
+  request,
+  onEnded,
+}: {
+  request: TemporaryCredentialRequestFragment
+  onEnded?: () => void
+}) {
+  const [confirming, setConfirming] = useState(false)
+
+  return (
+    <Flex justify="flex-end">
+      <Button
+        small
+        secondary
+        destructive
+        onClick={() => setConfirming(true)}
+      >
+        End elevation
+      </Button>
+      <EndElevationConfirm
+        request={request}
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        onEnded={onEnded}
+      />
+    </Flex>
+  )
+}
+
+export function EndElevationConfirm({
+  request,
+  open,
+  onClose,
+  onEnded,
+}: {
+  request: TemporaryCredentialRequestFragment
+  open: boolean
+  onClose: () => void
+  onEnded?: () => void
+}) {
+  const refetchPermissions = useRefetchPermissions()
+  const [mutation, { loading, error }] =
+    useCancelTemporaryCredentialRequestMutation({
+      variables: { id: request.id },
+      onCompleted: () => {
+        onClose()
+        onEnded?.()
+        refetchPermissions()
+      },
+    })
+
+  return (
+    <Confirm
+      open={open}
+      close={onClose}
+      destructive
+      label="End elevation"
+      loading={loading}
+      error={error}
+      submit={() => mutation().catch(() => {})}
+      title="End elevation"
+      text={
+        <>
+          Drop <Body2BoldP as="span">{request.groupName}</Body2BoldP> from your
+          console permissions now? You'd need a new request to get it back.
+          {targetsKubernetes(request.credential) &&
+            ' A fetched Kubernetes credential stays valid until it expires.'}
+        </>
+      }
+    />
   )
 }

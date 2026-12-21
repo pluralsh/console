@@ -1,11 +1,21 @@
 import { Chip, ChipSeverity } from '@pluralsh/design-system'
+import { useApolloClient } from '@apollo/client'
 import {
   TemporaryCredentialDecision,
   TemporaryCredentialRequestFragment,
   TemporaryCredentialRequestStatus,
+  TemporaryCredentialTarget,
+  useTemporaryCredentialRequestsQuery,
 } from 'generated/graphql'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { formatDateTime } from 'utils/datetime'
+import { mapExistingNodes } from 'utils/graphql'
 
 import {
   getTemporaryClusterCredentialsSnapshot,
@@ -28,6 +38,98 @@ export function formatCredentialTags(tags: Nullable<Record<string, unknown>>) {
   return credentialTagEntries(tags)
     .map(({ name, value }) => `${name}: ${value}`)
     .join(', ')
+}
+
+export const TARGET_LABEL: Record<TemporaryCredentialTarget, string> = {
+  [TemporaryCredentialTarget.Kubernetes]: 'Kubernetes',
+  [TemporaryCredentialTarget.Console]: 'Console',
+}
+
+// a credential's targets, kubernetes when unset as on the server
+export function credentialTargets(
+  credential: Nullable<{
+    targets?: Nullable<Nullable<TemporaryCredentialTarget>[]>
+  }>
+): TemporaryCredentialTarget[] {
+  const targets = (credential?.targets ?? []).filter(
+    (t): t is TemporaryCredentialTarget => !!t
+  )
+
+  return targets.length > 0 ? targets : [TemporaryCredentialTarget.Kubernetes]
+}
+
+export function formatTargets(
+  credential: Nullable<{
+    targets?: Nullable<Nullable<TemporaryCredentialTarget>[]>
+  }>
+) {
+  return credentialTargets(credential)
+    .map((t) => TARGET_LABEL[t])
+    .join(' + ')
+}
+
+export const targetsConsole = (
+  credential: Nullable<{
+    targets?: Nullable<Nullable<TemporaryCredentialTarget>[]>
+  }>
+) =>
+  !!credential &&
+  credentialTargets(credential).includes(TemporaryCredentialTarget.Console)
+
+export const targetsKubernetes = (
+  credential: Nullable<{
+    targets?: Nullable<Nullable<TemporaryCredentialTarget>[]>
+  }>
+) =>
+  !!credential &&
+  credentialTargets(credential).includes(TemporaryCredentialTarget.Kubernetes)
+
+export const stripJitPrefix = (groupName: string) =>
+  groupName.startsWith(JIT_GROUP_PREFIX)
+    ? groupName.slice(JIT_GROUP_PREFIX.length)
+    : groupName
+
+// the current user's activated requests whose credential elevates console permissions, soonest expiry first.
+// Polls modestly, and drops ones that expire in between polls
+export function useConsoleElevations() {
+  const { data, refetch } = useTemporaryCredentialRequestsQuery({
+    variables: {
+      status: TemporaryCredentialRequestStatus.Fulfilled,
+      live: true,
+    },
+    fetchPolicy: 'cache-and-network',
+    pollInterval: 30_000,
+  })
+  const now = useNow(5_000)
+  const elevations = useMemo(
+    () =>
+      mapExistingNodes(data?.temporaryCredentialRequests)
+        .filter(
+          (r) =>
+            targetsConsole(r.credential) &&
+            !!r.expiresAt &&
+            new Date(r.expiresAt).getTime() > now
+        )
+        .sort(
+          (a, b) =>
+            new Date(a.expiresAt ?? 0).getTime() -
+            new Date(b.expiresAt ?? 0).getTime()
+        ),
+    [data?.temporaryCredentialRequests, now]
+  )
+
+  return { elevations, refetch }
+}
+
+// console permissions are checked per request, so refetching what's on screen picks up a granted or dropped
+// elevation (the server may cache them for up to 30s)
+export function useRefetchPermissions() {
+  const client = useApolloClient()
+
+  return useCallback(
+    () => client.refetchQueries({ include: 'active' }).catch(() => {}),
+    [client]
+  )
 }
 
 export function useTemporaryClusterCredentials() {
@@ -93,9 +195,9 @@ export function requestDeadline(
         at: request.pendingExpiresAt,
       }
     case TemporaryCredentialRequestStatus.Approved:
-      return { label: 'Fetch by', at: request.approvalExpiresAt }
+      return { label: 'Fetch or activate by', at: request.approvalExpiresAt }
     case TemporaryCredentialRequestStatus.Fulfilled:
-      return { label: 'Credential expires', at: request.expiresAt }
+      return { label: 'Expires', at: request.expiresAt }
     default:
       return undefined
   }
@@ -125,8 +227,17 @@ const STATUS_LABEL: Record<TemporaryCredentialRequestStatus, string> = {
 export function RequestStatusChip({
   request,
 }: {
-  request: Pick<TemporaryCredentialRequestFragment, 'status' | 'expired'>
+  request: Pick<TemporaryCredentialRequestFragment, 'status' | 'expired'> &
+    Partial<Pick<TemporaryCredentialRequestFragment, 'credential'>>
 }) {
+  // an activated console elevation has nothing to fetch
+  const activeLabel =
+    request.status === TemporaryCredentialRequestStatus.Fulfilled &&
+    !targetsKubernetes(request.credential) &&
+    !!request.credential
+      ? 'Active'
+      : undefined
+
   if (request.expired)
     return (
       <Chip
@@ -144,7 +255,7 @@ export function RequestStatusChip({
       size="small"
       severity={STATUS_SEVERITY[request.status]}
     >
-      {STATUS_LABEL[request.status]}
+      {activeLabel ?? STATUS_LABEL[request.status]}
     </Chip>
   )
 }

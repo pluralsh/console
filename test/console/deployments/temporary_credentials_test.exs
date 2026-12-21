@@ -443,6 +443,46 @@ defmodule Console.Deployments.TemporaryCredentialsTest do
     end
   end
 
+  describe "request lifecycle" do
+    test "live requests are open and unlapsed, or fulfilled with an unexpired credential" do
+      past = Timex.now() |> Timex.shift(minutes: -5)
+      future = Timex.now() |> Timex.shift(minutes: 5)
+      live = [
+        insert(:temporary_credential_request, status: :pending, pending_expires_at: future),
+        insert(:temporary_credential_request, status: :approved, approval_expires_at: future),
+        insert(:temporary_credential_request, status: :fulfilled, expires_at: future)
+      ]
+      insert(:temporary_credential_request, status: :pending, pending_expires_at: past)
+      insert(:temporary_credential_request, status: :approved, approval_expires_at: past)
+      insert(:temporary_credential_request, status: :fulfilled, expires_at: past)
+      insert(:temporary_credential_request, status: :denied)
+      insert(:temporary_credential_request, status: :cancelled)
+
+      TemporaryCredentialRequest.live()
+      |> Console.Repo.all()
+      |> ids_equal(live)
+    end
+
+    test "the cron prunes requests finished for over a week, and nothing live" do
+      old = Timex.now() |> Timex.shift(days: -8)
+      future = Timex.now() |> Timex.shift(minutes: 5)
+      pruned = [
+        insert(:temporary_credential_request, status: :denied, updated_at: old),
+        insert(:temporary_credential_request, status: :fulfilled, expires_at: old, updated_at: old),
+        insert(:temporary_credential_request, status: :pending, pending_expires_at: old, updated_at: old)
+      ]
+      kept = [
+        insert(:temporary_credential_request, status: :denied),
+        insert(:temporary_credential_request, status: :pending, pending_expires_at: future, updated_at: old)
+      ]
+
+      Console.Deployments.Cron.prune_temporary_credential_requests()
+
+      for r <- pruned, do: refute refetch(r)
+      for r <- kept, do: assert refetch(r)
+    end
+  end
+
   describe "jit groups" do
     test "they can never have members" do
       group = insert(:group, name: "plrl:jit:admins", jit: true)
@@ -450,10 +490,23 @@ defmodule Console.Deployments.TemporaryCredentialsTest do
       assert cs.errors[:group_id]
     end
 
-    test "a group created with a jit name is a jit group, and can't be global" do
-      {:ok, %Group{jit: true}} = Users.create_group(%{name: "plrl:jit:sre"})
-      {:error, _} = Users.create_group(%{name: "plrl:jit:everyone", global: true})
+    test "jit groups are only made by temporary credentials, and are always jit groups" do
+      {:error, _} = Users.create_group(%{name: "plrl:jit:sre"})
+      {:ok, %Group{jit: true}} = Users.upsert_jit_group("plrl:jit:sre")
+      {:error, _} = Users.upsert_jit_group("sre")
       {:ok, %Group{jit: false}} = Users.create_group(%{name: "sre"})
+    end
+
+    test "jit groups can't be renamed or deleted by hand" do
+      {:ok, group} = Users.upsert_jit_group("plrl:jit:sre")
+      {:error, _} = Users.update_group(%{name: "sre", description: "mine now"}, group.id)
+      {:error, _} = Users.update_group(%{description: "mine now"}, group.id)
+      {:error, _} = Users.delete_group(group.id)
+      assert refetch(group)
+    end
+
+    test "the db still refuses a global jit group, whatever path makes it" do
+      {:error, _} = %Group{} |> Group.changeset(%{name: "plrl:jit:everyone", global: true}) |> Console.Repo.insert()
     end
 
     test "a group with members can't be renamed to a jit group" do

@@ -11726,13 +11726,14 @@ type TemplateContextAttributes struct {
 }
 
 type TemporaryCredential struct {
-	ID                     string  `json:"id"`
-	Name                   string  `json:"name"`
-	Description            *string `json:"description,omitempty"`
-	GroupName              string  `json:"groupName"`
-	Duration               string  `json:"duration"`
-	ApprovalsRequired      int64   `json:"approvalsRequired"`
-	AllowAdminSelfApproval *bool   `json:"allowAdminSelfApproval,omitempty"`
+	ID                     string                       `json:"id"`
+	Name                   string                       `json:"name"`
+	Description            *string                      `json:"description,omitempty"`
+	GroupName              string                       `json:"groupName"`
+	Duration               string                       `json:"duration"`
+	ApprovalsRequired      int64                        `json:"approvalsRequired"`
+	AllowAdminSelfApproval *bool                        `json:"allowAdminSelfApproval,omitempty"`
+	Targets                []*TemporaryCredentialTarget `json:"targets,omitempty"`
 	// only clusters with all of these tags can use this credential
 	Tags map[string]any `json:"tags,omitempty"`
 	// only clusters in this project can use this credential
@@ -11771,6 +11772,8 @@ type TemporaryCredentialAttributes struct {
 	ApprovalsRequired *int64 `json:"approvalsRequired,omitempty"`
 	// whether an admin may approve their own request, false by default
 	AllowAdminSelfApproval *bool `json:"allowAdminSelfApproval,omitempty"`
+	// where the credential's group counts, kubernetes by default
+	Targets []*TemporaryCredentialTarget `json:"targets,omitempty"`
 	// only clusters in this project can use this credential
 	ProjectID *string `json:"projectId,omitempty"`
 	// only clusters with all of these tags (a map of name to value) can use this credential
@@ -11835,7 +11838,8 @@ type TemporaryCredentialRequest struct {
 
 type TemporaryCredentialRequestAttributes struct {
 	CredentialID string `json:"credentialId"`
-	ClusterID    string `json:"clusterId"`
+	// the cluster you need it on, required for credentials targeting kubernetes
+	ClusterID *string `json:"clusterId,omitempty"`
 	// why you need this credential, shown to approvers
 	Reason *string `json:"reason,omitempty"`
 }
@@ -11852,8 +11856,8 @@ type TemporaryCredentialRequestEdge struct {
 
 // a temporary credential's jwt, only ever returned once
 type TemporaryCredentialToken struct {
-	// the jwt, use it against KAS as you would your own
-	Token     string                     `json:"token"`
+	// the jwt, use it against KAS as you would your own, for credentials targeting kubernetes
+	Token     *string                    `json:"token,omitempty"`
 	ExpiresAt string                     `json:"expiresAt"`
 	Request   TemporaryCredentialRequest `json:"request"`
 }
@@ -13371,6 +13375,8 @@ type WorkbenchJobAttributes struct {
 	Modes *WorkbenchJobModesAttributes `json:"modes,omitempty"`
 	// files to attach to the prompt, which are uploaded to the workbench filesystem
 	Attachments []*graphql.Upload `json:"attachments,omitempty"`
+	// run this job under your live temporary credential, with its group's console access (and kubernetes access on its cluster) until it expires
+	Elevated *bool `json:"elevated,omitempty"`
 }
 
 type WorkbenchJobBudget struct {
@@ -23692,6 +23698,63 @@ func (e *TemporaryCredentialRequestStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e TemporaryCredentialRequestStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type TemporaryCredentialTarget string
+
+const (
+	// the group goes in a fetched jwt, for kubernetes rbac on the request's cluster
+	TemporaryCredentialTargetKubernetes TemporaryCredentialTarget = "KUBERNETES"
+	// the group counts in console rbac for the requester's sessions while the request lasts
+	TemporaryCredentialTargetConsole TemporaryCredentialTarget = "CONSOLE"
+)
+
+var AllTemporaryCredentialTarget = []TemporaryCredentialTarget{
+	TemporaryCredentialTargetKubernetes,
+	TemporaryCredentialTargetConsole,
+}
+
+func (e TemporaryCredentialTarget) IsValid() bool {
+	switch e {
+	case TemporaryCredentialTargetKubernetes, TemporaryCredentialTargetConsole:
+		return true
+	}
+	return false
+}
+
+func (e TemporaryCredentialTarget) String() string {
+	return string(e)
+}
+
+func (e *TemporaryCredentialTarget) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = TemporaryCredentialTarget(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid TemporaryCredentialTarget", str)
+	}
+	return nil
+}
+
+func (e TemporaryCredentialTarget) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *TemporaryCredentialTarget) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e TemporaryCredentialTarget) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

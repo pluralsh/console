@@ -300,8 +300,9 @@ defmodule Console.GraphQl.Resolvers.User do
     {:ok, Enum.at(@colors, rem(integral, length(@colors)))}
   end
 
+  # the jwt of an interactive login, the only one a console elevation reaches, see `Console.Guardian.session_claims/0`
   defp with_jwt({:ok, user}) do
-    with {:ok, token, _} <- Console.Guardian.encode_and_sign(user),
+    with {:ok, token, _} <- Console.Guardian.encode_and_sign(user, Console.Guardian.session_claims()),
         do: {:ok, %{user | jwt: token}}
   end
   defp with_jwt(error), do: error

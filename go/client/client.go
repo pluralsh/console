@@ -8902,6 +8902,7 @@ type TemporaryCredentialFragment struct {
 	Duration               string                                  "json:\"duration\" graphql:\"duration\""
 	ApprovalsRequired      int64                                   "json:\"approvalsRequired\" graphql:\"approvalsRequired\""
 	AllowAdminSelfApproval *bool                                   "json:\"allowAdminSelfApproval,omitempty\" graphql:\"allowAdminSelfApproval\""
+	Targets                []*TemporaryCredentialTarget            "json:\"targets,omitempty\" graphql:\"targets\""
 	Tags                   map[string]any                          "json:\"tags,omitempty\" graphql:\"tags\""
 	Project                *TemporaryCredentialFragment_Project    "json:\"project,omitempty\" graphql:\"project\""
 	Clusters               []*TemporaryCredentialFragment_Clusters "json:\"clusters,omitempty\" graphql:\"clusters\""
@@ -8952,6 +8953,12 @@ func (t *TemporaryCredentialFragment) GetAllowAdminSelfApproval() *bool {
 		t = &TemporaryCredentialFragment{}
 	}
 	return t.AllowAdminSelfApproval
+}
+func (t *TemporaryCredentialFragment) GetTargets() []*TemporaryCredentialTarget {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.Targets
 }
 func (t *TemporaryCredentialFragment) GetTags() map[string]any {
 	if t == nil {
@@ -82233,6 +82240,7 @@ fragment TemporaryCredentialFragment on TemporaryCredential {
 	duration
 	approvalsRequired
 	allowAdminSelfApproval
+	targets
 	tags
 	project {
 		id
@@ -82306,6 +82314,7 @@ fragment TemporaryCredentialFragment on TemporaryCredential {
 	duration
 	approvalsRequired
 	allowAdminSelfApproval
+	targets
 	tags
 	project {
 		id
@@ -82379,6 +82388,7 @@ fragment TemporaryCredentialFragment on TemporaryCredential {
 	duration
 	approvalsRequired
 	allowAdminSelfApproval
+	targets
 	tags
 	project {
 		id
@@ -82452,6 +82462,7 @@ fragment TemporaryCredentialFragment on TemporaryCredential {
 	duration
 	approvalsRequired
 	allowAdminSelfApproval
+	targets
 	tags
 	project {
 		id

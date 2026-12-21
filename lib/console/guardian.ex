@@ -72,6 +72,16 @@ defmodule Console.Guardian do
   @spec jit_claims() :: {binary, binary}
   def jit_claims(), do: {@jit_cluster, @jit_request}
 
+  @session "plrl.session"
+
+  @doc """
+  Claims marking the jwt of an interactive login (sign in, oidc, refresh).  Only those sessions carry a user's live
+  console elevations (`Console.Deployments.TemporaryCredentials.elevate/1`), never access tokens, agents' or other
+  jwts minted for a user.
+  """
+  @spec session_claims() :: map
+  def session_claims(), do: %{@session => true}
+
   @doc """
   The cluster a valid temporary credential jwt is for.  It's still never a login, this only lets services that key
   their state by cluster (like the dashboard api's cache) recognize one.
@@ -139,7 +149,7 @@ defmodule Console.Guardian do
     case possibly_cached(id, claims) do
       %User{} = user ->
         Logger.info "user #{user.email} logged in"
-        {:ok, add_scopes(user, claims)}
+        {:ok, add_scopes(user, claims) |> maybe_elevate(claims)}
       res ->
         Logger.info "got unexpected fetch_user result #{inspect(res)}"
         {:error, :not_found}
@@ -160,6 +170,10 @@ defmodule Console.Guardian do
       |> Console.Services.Rbac.preload()
     end, ttl: :timer.minutes(1), negative_ttl: :timer.minutes(1))
   end
+
+  defp maybe_elevate(%User{scopes: nil} = user, %{@session => true}),
+    do: Console.Deployments.TemporaryCredentials.elevate(user)
+  defp maybe_elevate(user, _), do: user
 
   def add_scopes(%User{} = user, %{"scopes" => [_ | _] = scopes}) do
     %{user | scopes: Enum.map(scopes, & %Scope{api: &1})}

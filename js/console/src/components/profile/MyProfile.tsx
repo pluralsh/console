@@ -20,6 +20,7 @@ import { Directory } from 'components/layout/SideNavEntries'
 import { RESPONSIVE_LAYOUT_CONTENT_WIDTH } from 'components/utils/layout/ResponsiveLayoutContentContainer'
 import { TRUNCATE } from 'components/utils/truncate'
 import { Body2BoldP, CaptionP } from 'components/utils/typography/Text'
+import { PROFILE_TEMPORARY_CREDENTIALS_REL_PATH } from 'routes/temporaryCredentialsRoutesConsts'
 
 const PROFILE_ABS_PATH = '/profile'
 
@@ -29,6 +30,10 @@ const directory: Directory = [
   { path: 'security', label: 'Security' },
   { path: 'groups', label: 'Groups' },
   { path: 'access-tokens', label: 'Access tokens' },
+  {
+    path: PROFILE_TEMPORARY_CREDENTIALS_REL_PATH,
+    label: 'Temporary credentials',
+  },
 ]
 
 const devboxesDirectory: Directory = [

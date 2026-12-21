@@ -17,7 +17,9 @@ import {
   approvalCounts,
   formatCredentialTags,
   formatDeadline,
+  formatTargets,
   RequestStatusChip,
+  targetsKubernetes,
 } from 'components/temporary-credentials/temporaryCredentialUtils'
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
@@ -67,10 +69,9 @@ export function TemporaryCredentialsSettings() {
       css={{ overflow: 'auto', paddingBottom: 24 }}
     >
       <SettingsDescription>
-        Just in time Kubernetes credentials: users request one for a cluster,
-        approvers sign off, and the requester gets a short lived credential
-        carrying an otherwise empty group that your RoleBindings grant
-        permissions to.
+        Just in time credentials: users request one, approvers sign off, and the
+        requester gets an otherwise empty group for a short while, in a
+        Kubernetes token for a cluster, in their console permissions, or both.
       </SettingsDescription>
       {isAdmin && (
         <PageToolbarPortal>
@@ -138,6 +139,11 @@ function RequestsToApprove() {
       ) : (
         requests.map((request) => {
           const { approved } = approvalCounts(request)
+          const target = request.cluster
+            ? `on ${request.cluster.name}`
+            : targetsKubernetes(request.credential)
+              ? 'on a cluster'
+              : 'for the console'
 
           return (
             <Link
@@ -155,7 +161,7 @@ function RequestsToApprove() {
                   gap="medium"
                 >
                   <StackedText
-                    first={`${request.user?.name ?? 'Someone'} requests ${request.credential?.name ?? request.groupName} on ${request.cluster?.name ?? 'a cluster'}`}
+                    first={`${request.user?.name ?? 'Someone'} requests ${request.credential?.name ?? request.groupName} ${target}`}
                     firstPartialType="body2Bold"
                     firstColor="text"
                     second={`${request.reason || 'No reason given'} · ${approved} of ${request.approvalsRequired} approvals · lapses ${formatDeadline(request.pendingExpiresAt)}`}
@@ -200,6 +206,10 @@ function CredentialsTable({ isAdmin }: { isAdmin: boolean }) {
       columnHelper.accessor((c) => c.groupName, {
         id: 'group',
         header: 'Group',
+      }),
+      columnHelper.accessor((c) => formatTargets(c), {
+        id: 'targets',
+        header: 'Grants',
       }),
       columnHelper.accessor((c) => c.duration, {
         id: 'duration',
@@ -263,7 +273,7 @@ function CredentialsTable({ isAdmin }: { isAdmin: boolean }) {
         message="No temporary credentials yet"
         description={
           isAdmin
-            ? 'Create one to let users request time limited, approved access to clusters.'
+            ? 'Create one to let users request time limited, approved access.'
             : 'You can neither request nor approve any temporary credentials.'
         }
       />

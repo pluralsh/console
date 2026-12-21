@@ -10,6 +10,9 @@ defmodule Console.Schema.Group do
     field :jit,         :boolean, default: false
 
     field :global_changed, :boolean, virtual: true
+    # set only on a jit group a live temporary credential put in a user's groups, never stored, see
+    # `Console.Deployments.TemporaryCredentials.elevate/1`: %{request_id, cluster_id, kubernetes, expires_at}
+    field :elevation,      :map, virtual: true
 
     has_many :members, GroupMember
     has_many :role_bindings, RoleBinding
@@ -30,6 +33,17 @@ defmodule Console.Schema.Group do
   @doc "The prefix of the groups only a temporary credential's jwt can carry"
   @spec jit_prefix() :: binary
   def jit_prefix(), do: @jit_prefix
+
+  @doc "a user's groups without the elevations of theirs that expired, for anything holding a user for a while"
+  @spec live([t], DateTime.t) :: [t]
+  def live(groups, now \\ DateTime.utc_now())
+  def live(groups, now) when is_list(groups) do
+    Enum.reject(groups, fn
+      %__MODULE__{elevation: %{expires_at: %DateTime{} = at}} -> DateTime.compare(at, now) != :gt
+      _ -> false
+    end)
+  end
+  def live(groups, _), do: groups
 
   @doc "Whether a group name is a temporary credential's group"
   @spec jit_name?(any) :: boolean

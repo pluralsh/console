@@ -1,6 +1,8 @@
 import {
   Button,
+  Chip,
   EyeIcon,
+  InfoOutlineIcon,
   Flex,
   IconFrame,
   Modal,
@@ -40,6 +42,9 @@ import type { GroupsListMeta } from './GroupsList'
 
 const COPY_MEMBERS_PAGE_SIZE = 1000
 
+const JIT_GROUP_TOOLTIP =
+  "Managed by a temporary credential and not editable. It never has members: only a fetched temporary credential carries it, until it expires. Bind it in a cluster's Kubernetes RBAC to grant that access."
+
 const columnHelper = createColumnHelper<GroupFragment>()
 
 const ColGroupInfo = columnHelper.accessor((group) => group, {
@@ -51,7 +56,25 @@ const ColGroupInfo = columnHelper.accessor((group) => group, {
 
     return (
       <StackedText
-        first={group?.name}
+        first={
+          group?.jit ? (
+            <Flex
+              gap="small"
+              align="center"
+            >
+              {group.name}
+              <Chip
+                size="small"
+                severity="info"
+                tooltip={JIT_GROUP_TOOLTIP}
+              >
+                Temporary credential
+              </Chip>
+            </Flex>
+          ) : (
+            group?.name
+          )
+        }
         second={group?.description || 'no description'}
         firstColor="text"
         gap="xxxsmall"
@@ -92,7 +115,13 @@ const ColActions = columnHelper.accessor((group) => group, {
     return (
       <>
         <HoverActions>
-          {editable ? (
+          {group.jit ? (
+            <IconFrame
+              size="small"
+              tooltip={JIT_GROUP_TOOLTIP}
+              icon={<InfoOutlineIcon />}
+            />
+          ) : editable ? (
             <>
               <IconFrame
                 clickable

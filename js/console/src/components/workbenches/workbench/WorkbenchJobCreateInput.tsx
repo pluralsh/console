@@ -15,6 +15,7 @@ import {
   ChatOptionPill,
 } from 'components/ai/chatbot/input/ChatInput'
 import { useAutofocusRef } from 'components/hooks/useAutofocusRef'
+import { WorkbenchTemporaryCredentialButton } from 'components/temporary-credentials/WorkbenchTemporaryCredentialButton'
 import { GqlError } from 'components/utils/Alert'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import {
@@ -96,6 +97,8 @@ export function WorkbenchJobCreateInput({
     modes: WorkbenchJobModesAttributes | null
   } | null>(null)
   const [attachments, setAttachments] = useState<File[]>([])
+  // run under the user's live console elevation, the button turns it off when there's none
+  const [elevated, setElevated] = useState(false)
   const [selectedModelState, setSelectedModelState] = useState<{
     workbenchId: Nullable<string>
     model: Nullable<WorkbenchJobModelAttributes>
@@ -185,6 +188,7 @@ export function WorkbenchJobCreateInput({
           ...(filesystemEnabled && !isEmpty(attachments)
             ? { attachments }
             : {}),
+          ...(elevated ? { elevated: true } : {}),
         },
       },
     })
@@ -263,6 +267,11 @@ export function WorkbenchJobCreateInput({
                   onSelectPrompt={handleSelectSavedPrompt}
                 />
               )}
+              <WorkbenchTemporaryCredentialButton
+                elevated={elevated}
+                onElevatedChange={setElevated}
+                disabled={disabled || loading}
+              />
               {setWorkbenchId && (
                 <WorkbenchPillSelector
                   workbenchId={workbenchId}

@@ -101,6 +101,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.TemporaryCredential do
       {:credential_id, id}, q when is_binary(id) -> TemporaryCredentialRequest.for_credential(q, id)
       {:cluster_id, id}, q when is_binary(id) -> TemporaryCredentialRequest.for_cluster(q, id)
       {:status, s}, q when not is_nil(s) -> TemporaryCredentialRequest.for_status(q, s)
+      {:live, true}, q -> TemporaryCredentialRequest.live(q)
       _, q -> q
     end)
   end

@@ -2,6 +2,7 @@ defmodule Console.Deployments.Policies.Rbac do
   alias Console.Repo
   alias Console.Deployments.Settings
   alias Console.Schema.{
+    Group,
     Cluster,
     ClusterProvider,
     Service,
@@ -100,7 +101,7 @@ defmodule Console.Deployments.Policies.Rbac do
     |> evaluate(user, action)
     |> case do
       true -> query
-      _ -> fallback.(query, user.id, Enum.map(user.groups, & &1.id))
+      _ -> fallback.(query, user.id, Enum.map(Group.live(user.groups), & &1.id))
     end
   end
 
@@ -163,6 +164,9 @@ defmodule Console.Deployments.Policies.Rbac do
   # global settings bindings don't make anyone a requester or approver
   def evaluate(%TemporaryCredential{} = cred, user, :read),
     do: evaluate(cred, user, :request) || evaluate(cred, user, :approve)
+  # nor does an elevation, whose jit group never counts toward requesting or approving one
+  def evaluate(%TemporaryCredential{} = cred, %User{groups: [_ | _] = groups} = user, action) when action in [:request, :approve],
+    do: recurse(cred, %{user | groups: Enum.reject(groups, & &1.jit)}, action)
   def evaluate(%TemporaryCredential{} = cred, user, action) when action in [:request, :approve],
     do: recurse(cred, user, action)
   def evaluate(%TemporaryCredential{}, _, _), do: false
@@ -530,7 +534,8 @@ defmodule Console.Deployments.Policies.Rbac do
   end
   defp has_binding?(_, _), do: false
 
-  defp has_group?(groups, %User{groups: [_ | _] = ugroups}), do: Enum.any?(ugroups, &MapSet.member?(groups, &1.id))
+  # an elevation lapses mid request or job the moment it expires, see `Console.Schema.Group.live/2`
+  defp has_group?(groups, %User{groups: [_ | _] = ugroups}), do: Enum.any?(Group.live(ugroups), &MapSet.member?(groups, &1.id))
   defp has_group?(_, _), do: false
 
   defp bindings(resource, action) do

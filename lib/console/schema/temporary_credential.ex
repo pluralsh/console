@@ -20,6 +20,9 @@ defmodule Console.Schema.TemporaryCredential do
     field :request_policy_id,         :binary_id
     field :approve_policy_id,         :binary_id
     field :tags,                      {:map, :string}
+    # where its group counts: kubernetes rbac, through the jwt a request fetches, and console rbac, while a fetched
+    # request lasts, see `Console.Deployments.TemporaryCredentials.elevate/1`
+    field :targets,                   {:array, Ecto.Enum}, values: [:kubernetes, :console], default: [:kubernetes]
 
     belongs_to :project, Project
 
@@ -90,6 +93,7 @@ defmodule Console.Schema.TemporaryCredential do
     chosen = from(tc in explicit, where: tc.cluster_id == ^id)
 
     from(c in query, as: :credential,
+      where: fragment("'kubernetes' = ANY(?)", c.targets),
       where: fragment("coalesce(?, '{}'::jsonb) <@ ?::jsonb", c.tags, type(^tags, :map)),
       where: not exists(subquery(explicit)) or exists(subquery(chosen)),
       # an unscoped credential applies nowhere, never everywhere
@@ -117,11 +121,17 @@ defmodule Console.Schema.TemporaryCredential do
   @spec matches?(t, Cluster.t) :: boolean
   def matches?(%__MODULE__{clusters: clusters} = cred, %Cluster{} = cluster) when is_list(clusters) do
     tags = Tag.as_map(cluster.tags)
-    scoped?(cred)
+    target?(cred, :kubernetes)
+    and scoped?(cred)
     and (is_nil(cred.project_id) or cred.project_id == cluster.project_id)
     and Enum.all?(cred.tags || %{}, fn {k, v} -> Map.get(tags, k) == v end)
     and (clusters == [] or Enum.any?(clusters, & &1.cluster_id == cluster.id))
   end
+
+  @doc "Whether a credential's group counts in kubernetes or console rbac"
+  @spec target?(t, :kubernetes | :console) :: boolean
+  def target?(%__MODULE__{targets: targets}, target) when is_list(targets), do: target in targets
+  def target?(_, _), do: false
 
   def none(query \\ __MODULE__), do: from(c in query, where: false)
 
@@ -141,7 +151,8 @@ defmodule Console.Schema.TemporaryCredential do
     from(c in query, preload: ^preloads)
   end
 
-  defp user_groups(%User{groups: groups}) when is_list(groups), do: Enum.map(groups, & &1.id)
+  # an elevation never makes anyone a requester or approver of a credential
+  defp user_groups(%User{groups: groups}) when is_list(groups), do: Enum.reject(groups, & &1.jit) |> Enum.map(& &1.id)
   defp user_groups(_), do: []
 
   @doc "The longest a temporary credential's jwt may last, `CONSOLE_JIT_MAX_DURATION`, 1h unless configured"
@@ -165,7 +176,7 @@ defmodule Console.Schema.TemporaryCredential do
   end
   def duration_seconds(_), do: :error
 
-  @valid ~w(name description group_name duration approvals_required allow_admin_self_approval project_id tags)a
+  @valid ~w(name description group_name duration approvals_required allow_admin_self_approval project_id tags targets)a
 
   def changeset(model, attrs \\ %{}) do
     model
@@ -173,6 +184,7 @@ defmodule Console.Schema.TemporaryCredential do
     |> cast_assoc(:clusters)
     |> cast_assoc(:request_bindings)
     |> cast_assoc(:approve_bindings)
+    |> validate_length(:targets, min: 1)
     |> validate_scoped()
     |> foreign_key_constraint(:project_id)
     |> put_new_change(:request_policy_id, &Ecto.UUID.generate/0)
@@ -189,6 +201,13 @@ defmodule Console.Schema.TemporaryCredential do
   # a credential with no selectors would apply to every cluster, which has to be asked for explicitly with tags or a
   # project instead
   defp validate_scoped(cs) do
+    case :kubernetes in (get_field(cs, :targets) || []) do
+      true -> validate_cluster_scope(cs)
+      false -> cs
+    end
+  end
+
+  defp validate_cluster_scope(cs) do
     tags = get_field(cs, :tags) || %{}
     case {get_field(cs, :project_id), map_size(tags), get_field(cs, :clusters) || []} do
       {nil, 0, []} -> add_error(cs, :clusters, "set a project, tags or clusters to scope this credential to")

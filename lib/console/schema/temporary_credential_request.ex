@@ -63,6 +63,25 @@ defmodule Console.Schema.TemporaryCredentialRequest do
     from(r in query, where: r.status == ^status)
   end
 
+  @doc "requests still in play: waiting on approvers, waiting to be fetched, or with a credential that hasn't expired"
+  def live(query \\ __MODULE__, now \\ DateTime.utc_now()) do
+    from(r in query,
+      where: (r.status == ^:pending and r.pending_expires_at > ^now)
+        or (r.status == ^:approved and r.approval_expires_at > ^now)
+        or (r.status == ^:fulfilled and r.expires_at > ^now)
+    )
+  end
+
+  @retention_days 7
+
+  @doc "requests done with (lapsed, expired, denied or cancelled) for longer than a week, for the cron to prune"
+  def expired(query \\ __MODULE__) do
+    now = DateTime.utc_now()
+    cutoff = Timex.shift(now, days: -@retention_days)
+    live = live(__MODULE__, now) |> select([r], r.id)
+    from(r in query, where: r.updated_at < ^cutoff and r.id not in subquery(live))
+  end
+
   def open(query \\ __MODULE__) do
     from(r in query, where: r.status in ^[:pending, :approved])
   end
@@ -75,7 +94,7 @@ defmodule Console.Schema.TemporaryCredentialRequest do
     model
     |> cast(attrs, [:credential_id, :user_id, :cluster_id, :reason, :group_name, :duration, :approvals_required, :pending_expires_at])
     |> put_new_change(:external_id, fn -> Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false) end)
-    |> validate_required([:credential_id, :user_id, :cluster_id, :group_name, :duration, :approvals_required, :external_id])
+    |> validate_required([:credential_id, :user_id, :group_name, :duration, :approvals_required, :external_id])
     |> validate_length(:reason, max: 2_000)
     |> foreign_key_constraint(:credential_id)
     |> foreign_key_constraint(:user_id)
