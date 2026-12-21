@@ -39,11 +39,6 @@ export function formatCredentialTags(tags: Nullable<Record<string, unknown>>) {
     .join(', ')
 }
 
-export const stripJitPrefix = (groupName: string) =>
-  groupName.startsWith(JIT_GROUP_PREFIX)
-    ? groupName.slice(JIT_GROUP_PREFIX.length)
-    : groupName
-
 // the current user's activated requests, each elevating their console permissions while it lasts, soonest expiry
 // first.
 // Polls modestly, and drops ones that expire in between polls

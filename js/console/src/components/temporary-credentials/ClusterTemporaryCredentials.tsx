@@ -1,6 +1,5 @@
 import {
   Button,
-  Callout,
   Card,
   Checkbox,
   Chip,
@@ -37,6 +36,7 @@ import {
 } from 'helpers/temporaryCredentialStore'
 import { isEmpty } from 'lodash'
 import { ReactNode, useMemo, useState } from 'react'
+import { useTheme } from 'styled-components'
 import { getTemporaryCredentialApprovalLink } from 'routes/temporaryCredentialsRoutesConsts'
 import { mapExistingNodes } from 'utils/graphql'
 
@@ -178,9 +178,9 @@ function ClusterTemporaryCredentials({ cluster }: { cluster: ClusterInfo }) {
       gap="large"
     >
       <Body2P $color="text-light">
-        Temporary credentials grant elevated, time limited access to this
-        cluster and the console once enough approvers sign off. Request one,
-        share the approval link, and activate it once it's approved.
+        Temporary credentials grant extra, time limited access to this cluster
+        and the console once enough approvers sign off. Request one, share the
+        approval link, and activate it once it's approved.
       </Body2P>
       {fetched && (
         <FetchedTokenPanel
@@ -612,8 +612,8 @@ function FetchCredential({
         Use this credential in the dashboard for this cluster
       </Checkbox>
       <CaptionP $color="text-xlight">
-        Activating elevates your console permissions too, and shows this
-        cluster's credential only once. You'll be asked to log in again first.
+        Its group also applies to your Plural permissions until it expires. The
+        cluster credential is shown once. You'll log in again first.
       </CaptionP>
       <Flex justify="flex-end">
         <Button
@@ -637,23 +637,22 @@ function FetchedTokenPanel({
   cluster: ClusterInfo
   onDismiss: () => void
 }) {
+  const theme = useTheme()
   const now = useNow()
   const remaining = new Date(fetched.expiresAt).getTime() - now
   const handle = cluster.handle ?? cluster.name
 
+  // a plain card: the callout's content overflowed its right padding
   return (
-    <Callout
-      severity="warning"
-      title="Copy your credential now"
-    >
+    <Card css={{ padding: theme.spacing.medium, minWidth: 0 }}>
       <Flex
         direction="column"
         gap="small"
+        minWidth={0}
       >
-        <Body2P>
-          This is the only time this credential is shown, it can't be fetched or
-          shown again. Your console permissions are elevated until it expires
-          too. It expires{' '}
+        <Body2BoldP>Copy your credential now</Body2BoldP>
+        <Body2P $color="text-light">
+          It's only shown once, and expires{' '}
           {remaining > 0
             ? `in ${formatCountdown(remaining)} (${formatDeadline(fetched.expiresAt)})`
             : 'now'}
@@ -662,9 +661,8 @@ function FetchedTokenPanel({
         <Codeline displayText="•••••••• (click copy to copy the token)">
           {fetched.token}
         </Codeline>
-        <Body2P>
-          To use it with kubectl, generate a kubeconfig with the Plural CLI. It
-          reads the token from stdin, e.g. straight from your clipboard:
+        <Body2P $color="text-light">
+          For kubectl, generate a kubeconfig from your clipboard:
         </Body2P>
         <Codeline>{`pbpaste | plural cd clusters kubeconfig @${handle} --temp -`}</Codeline>
         <CaptionP $color="text-light">
@@ -681,7 +679,7 @@ function FetchedTokenPanel({
           </Button>
         </Flex>
       </Flex>
-    </Callout>
+    </Card>
   )
 }
 
@@ -760,7 +758,7 @@ export function EndElevation({
         destructive
         onClick={() => setConfirming(true)}
       >
-        End elevation
+        End credential
       </Button>
       <EndElevationConfirm
         request={request}
@@ -799,17 +797,17 @@ export function EndElevationConfirm({
       open={open}
       close={onClose}
       destructive
-      label="End elevation"
+      label="End credential"
       loading={loading}
       error={error}
       submit={() => mutation().catch(() => {})}
-      title="End elevation"
+      title="End temporary credential"
       text={
         <>
           Drop <Body2BoldP as="span">{request.groupName}</Body2BoldP> from your
-          console permissions now? You'd need a new request to get it back.
+          permissions now? You'd need a new request to get it back.
           {!!request.clusterId &&
-            ' A fetched Kubernetes credential stays valid until it expires.'}
+            ' A copied Kubernetes credential stays valid until it expires.'}
         </>
       }
     />

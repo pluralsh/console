@@ -43,7 +43,7 @@ import type { GroupsListMeta } from './GroupsList'
 const COPY_MEMBERS_PAGE_SIZE = 1000
 
 const JIT_GROUP_TOOLTIP =
-  "Managed by a temporary credential and not editable. It never has members: users only carry it while an activated temporary credential of theirs lasts. Bind it anywhere in Plural, or in a cluster's Kubernetes RBAC, to grant that elevated access."
+  "Managed by a temporary credential and not editable. It never has members: users only carry it while an activated temporary credential of theirs lasts. Bind it anywhere in Plural, or in a cluster's Kubernetes RBAC, to grant access through it."
 
 const columnHelper = createColumnHelper<GroupFragment>()
 

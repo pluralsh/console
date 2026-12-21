@@ -5,28 +5,124 @@ import {
   IconFrame,
   Tooltip,
 } from '@pluralsh/design-system'
+import { TemporaryCredentialRequestFragment } from 'generated/graphql'
 import {
   clearTemporaryClusterCredential,
   TemporaryClusterCredential,
 } from 'helpers/temporaryCredentialStore'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { PROFILE_TEMPORARY_CREDENTIALS_ABS_PATH } from 'routes/temporaryCredentialsRoutesConsts'
 
+import { EndElevationConfirm } from './ClusterTemporaryCredentials'
 import {
   formatCountdown,
+  formatDeadline,
+  useConsoleElevations,
   useNow,
+  useRefetchPermissions,
   useTemporaryClusterCredentials,
 } from './temporaryCredentialUtils'
 
-// shown in the app header while the dashboard reads any cluster with a temporary credential
+// one chip per active temporary credential of yours, in the app header
 export function TemporaryCredentialHeaderChips() {
-  return useTemporaryClusterCredentials().map((credential) => (
-    <TemporaryCredentialHeaderChip
-      key={credential.clusterId}
-      credential={credential}
-    />
-  ))
+  const { elevations: requests, refetch } = useConsoleElevations()
+  const dashboard = useTemporaryClusterCredentials()
+  const refetchPermissions = useRefetchPermissions()
+
+  // permissions drop once a credential lapses, refresh what's on screen when one does
+  const count = requests.length
+  const prevCount = useRef(count)
+
+  useEffect(() => {
+    if (count < prevCount.current) refetchPermissions()
+    prevCount.current = count
+  }, [count, refetchPermissions])
+
+  // a token the dashboard holds whose request we can't see (it's still loading, say) keeps a chip of its own
+  const unmatched = dashboard.filter(
+    (c) => !requests.some((r) => r.clusterId === c.clusterId)
+  )
+
+  return (
+    <>
+      {requests.map((request) => (
+        <RequestChip
+          key={request.id}
+          request={request}
+          dashboard={dashboard.find((c) => c.clusterId === request.clusterId)}
+          onEnded={() => refetch()}
+        />
+      ))}
+      {unmatched.map((credential) => (
+        <DashboardChip
+          key={credential.clusterId}
+          credential={credential}
+        />
+      ))}
+    </>
+  )
 }
 
-function TemporaryCredentialHeaderChip({
+function RequestChip({
+  request,
+  dashboard,
+  onEnded,
+}: {
+  request: TemporaryCredentialRequestFragment
+  dashboard: Nullable<TemporaryClusterCredential>
+  onEnded: () => void
+}) {
+  const navigate = useNavigate()
+  const now = useNow()
+  const [confirming, setConfirming] = useState(false)
+  const remaining = new Date(request.expiresAt ?? 0).getTime() - now
+  const cluster = request.cluster?.name ?? dashboard?.clusterName
+
+  if (remaining <= 0) return null
+
+  return (
+    <Flex
+      align="center"
+      gap="xxsmall"
+    >
+      <Tooltip
+        placement="bottom"
+        label={`${request.groupName} applies to your permissions${cluster ? ` and ${cluster}'s Kubernetes access` : ''}${dashboard ? ', and the dashboard uses it there' : ''} until ${formatDeadline(request.expiresAt)}.`}
+      >
+        <Chip
+          size="small"
+          severity="warning"
+          clickable
+          onClick={() => navigate(PROFILE_TEMPORARY_CREDENTIALS_ABS_PATH)}
+          css={{ whiteSpace: 'nowrap' }}
+        >
+          Temporary credential · {cluster ? `${cluster} · ` : ''}
+          {request.groupName} · expires in {formatCountdown(remaining)}
+        </Chip>
+      </Tooltip>
+      <IconFrame
+        clickable
+        size="small"
+        icon={<CloseIcon />}
+        tooltip="End this temporary credential"
+        onClick={() => setConfirming(true)}
+      />
+      <EndElevationConfirm
+        request={request}
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        onEnded={() => {
+          if (request.clusterId)
+            clearTemporaryClusterCredential(request.clusterId)
+          onEnded()
+        }}
+      />
+    </Flex>
+  )
+}
+
+function DashboardChip({
   credential,
 }: {
   credential: TemporaryClusterCredential
@@ -39,31 +135,19 @@ function TemporaryCredentialHeaderChip({
       align="center"
       gap="xxsmall"
     >
-      <Tooltip
-        placement="bottom"
-        label={
-          <>
-            The Kubernetes dashboard is using a temporary credential with
-            elevated permissions (group {credential.groupName}) for {cluster},
-            in place of your own identity. It stops when it expires or when you
-            stop using it, and a reload also drops it.
-          </>
-        }
+      <Chip
+        size="small"
+        severity="warning"
+        css={{ whiteSpace: 'nowrap' }}
       >
-        <Chip
-          size="small"
-          severity="warning"
-          css={{ whiteSpace: 'nowrap' }}
-        >
-          Temporary credential · {cluster} · {credential.groupName} · expires in{' '}
-          {formatCountdown(credential.expiresAt - now)}
-        </Chip>
-      </Tooltip>
+        Temporary credential · {cluster} · {credential.groupName} · expires in{' '}
+        {formatCountdown(credential.expiresAt - now)}
+      </Chip>
       <IconFrame
         clickable
         size="small"
         icon={<CloseIcon />}
-        tooltip="Stop using this temporary credential"
+        tooltip="Stop using it in the dashboard"
         onClick={() => clearTemporaryClusterCredential(credential.clusterId)}
       />
     </Flex>
