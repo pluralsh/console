@@ -862,17 +862,37 @@ defmodule Console.Devboxes.Ingest do
          {:ok, inst} <- Devboxes.ensure_live(Devboxes.get_instance!(instance_id) |> Repo.preload([:devbox])),
          {:ok, thread} <- pr_thread(inst, thread_id),
          %{repository: _, title: _, head_branch: _, base_branch: _} = pr <- attrs[:attributes] || attrs do
-      create_devbox_pr(inst, thread, pr, %{
+      extra = %{
         source: :mcp,
         metadata: %{
           subagent_session_id: blank(attrs[:subagent_session_id]),
           tool_call_id: blank(attrs[:tool_call_id]),
           position: attrs[:position]
         }
-      })
+      }
+      detached(fn -> create_devbox_pr(inst, thread, pr, extra) end)
     else
       %{} -> {:error, "pull request attributes require a repository, title, head and base branch"}
       err -> err
+    end
+  end
+
+  # Opening a pull request is two steps, the scm then our record, and a caller dropping in between (the gateway's MCP
+  # client disconnecting cancels its grpc call, which kills this handler) used to leave a pull request we never
+  # recorded.  So they run in a task the caller can't take down, which records the pull request whether or not anyone
+  # is still waiting.  A caller retrying after losing the answer adopts the open pull request for its branch.
+  @pr_timeout :timer.minutes(2)
+
+  defp detached(fun) do
+    caller = self()
+    task = Task.Supervisor.async_nolink(Console.Devboxes.TaskSupervisor, fn ->
+      Console.Services.Base.put_event_source(caller)
+      fun.()
+    end)
+    case Task.yield(task, @pr_timeout) do
+      {:ok, res} -> res
+      {:exit, reason} -> {:error, "failed to open the pull request: #{inspect(reason)}"}
+      nil -> {:error, "still opening the pull request, list the instance's pull requests shortly to see it"}
     end
   end
 
@@ -917,7 +937,7 @@ defmodule Console.Devboxes.Ingest do
          {:ok, conn} <- backfill_token(conn),
          conn = %{conn | commit_shas: commit_shas(pr[:commit_shas])},
          {:ok, pr_info} <- Dispatcher.pr(conn, title, pr[:body] || "", to_http(conn, repo), base, head,
-                                         draft: !!pr[:draft], labels: pr[:labels] || []) do
+                                         draft: !!pr[:draft], labels: pr[:labels] || [], adopt_existing: true) do
       attrs =
         pr_info
         |> Map.merge(attribution(inst, thread, run))
@@ -1069,7 +1089,7 @@ defmodule Console.Devboxes.Ingest do
       thread_id: pr.devbox_instance_session_id,
       op: :pull_request,
       payload: %{"id" => pr.id, "url" => pr.url, "title" => pr.title, "source" => to_string(pr.source)}
-    }, nil, self())
+    }, nil, nil)
     %{pull_request: pr, created: action == :created}
   end
 

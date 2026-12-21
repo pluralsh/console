@@ -74,6 +74,7 @@ rules:
   - servicecontexts
   - servicedeployments
   - stackdefinitions
+  - temporarycredentials
   - upgradeplancallouts
   - workbenchcrons
   - workbenches
@@ -138,6 +139,7 @@ rules:
   - servicecontexts/finalizers
   - servicedeployments/finalizers
   - stackdefinitions/finalizers
+  - temporarycredentials/finalizers
   - upgradeplancallouts/finalizers
   - workbenchcrons/finalizers
   - workbenches/finalizers
@@ -196,6 +198,7 @@ rules:
   - servicecontexts/status
   - servicedeployments/status
   - stackdefinitions/status
+  - temporarycredentials/status
   - upgradeplancallouts/status
   - workbenchcrons/status
   - workbenches/status

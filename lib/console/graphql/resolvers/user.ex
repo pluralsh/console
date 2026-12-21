@@ -123,6 +123,14 @@ defmodule Console.GraphQl.Resolvers.User do
     end
   end
 
+  def sudo_login_info(args, %{context: %{current_user: user}}) do
+    with {:ok, uri} <- Console.Sudo.login_url(user, args[:redirect]),
+      do: {:ok, %{oidc_uri: uri, external: Console.conf(:oidc_login), oidc_name: Console.conf(:oidc_name)}}
+  end
+
+  def sudo_callback(args, %{context: %{current_user: user}}),
+    do: Console.Sudo.callback(user, args)
+
   def oauth_callback(args, _) do
     with {:ok, claims} <- OAuth.retrieve_claims(args) do
       Map.new(claims, fn
@@ -292,8 +300,9 @@ defmodule Console.GraphQl.Resolvers.User do
     {:ok, Enum.at(@colors, rem(integral, length(@colors)))}
   end
 
+  # the jwt of an interactive login, the only one a console elevation reaches, see `Console.Guardian.session_claims/0`
   defp with_jwt({:ok, user}) do
-    with {:ok, token, _} <- Console.Guardian.encode_and_sign(user),
+    with {:ok, token, _} <- Console.Guardian.encode_and_sign(user, Console.Guardian.session_claims()),
         do: {:ok, %{user | jwt: token}}
   end
   defp with_jwt(error), do: error

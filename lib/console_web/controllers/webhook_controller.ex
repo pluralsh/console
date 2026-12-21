@@ -11,11 +11,20 @@ defmodule ConsoleWeb.WebhookController do
   def cluster(conn, _) do
     with {:ok, _, token} <- ConsoleWeb.Plugs.Token.get_bearer_token(conn),
          ["plrl", id, auth] <- String.split(token, ":"),
-         {:ok, _, _} <- Console.Guardian.resource_from_token(auth),
+         true <- dashboard_token?(auth, id),
          %Cluster{id: id} <- Clusters.get_cluster(id) do
       send_resp(conn, 200, id)
     else
       _ -> send_resp(conn, 400, "invalid token")
+    end
+  end
+
+  # the dashboard api only maps a token to its cluster here, to key its cache, so a temporary credential's jwt works
+  # too, though only for its own cluster
+  defp dashboard_token?(auth, id) do
+    case Console.Guardian.resource_from_token(auth) do
+      {:ok, _, _} -> true
+      _ -> Console.Guardian.jit_cluster(auth) == {:ok, id}
     end
   end
 

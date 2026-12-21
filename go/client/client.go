@@ -359,6 +359,10 @@ type ConsoleClient interface {
 	CreateStackDefinition(ctx context.Context, attributes StackDefinitionAttributes, interceptors ...clientv2.RequestInterceptor) (*CreateStackDefinition, error)
 	UpdateStackDefinition(ctx context.Context, id string, attributes StackDefinitionAttributes, interceptors ...clientv2.RequestInterceptor) (*UpdateStackDefinition, error)
 	DeleteStackDefinition(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*DeleteStackDefinition, error)
+	GetTemporaryCredential(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetTemporaryCredential, error)
+	GetTemporaryCredentialByName(ctx context.Context, name string, interceptors ...clientv2.RequestInterceptor) (*GetTemporaryCredentialByName, error)
+	UpsertTemporaryCredential(ctx context.Context, attributes TemporaryCredentialAttributes, interceptors ...clientv2.RequestInterceptor) (*UpsertTemporaryCredential, error)
+	DeleteTemporaryCredential(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*DeleteTemporaryCredential, error)
 	ListAccessTokens(ctx context.Context, cursor *string, before *string, last *int64, interceptors ...clientv2.RequestInterceptor) (*ListAccessTokens, error)
 	GetAccessToken(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetAccessToken, error)
 	TokenExchange(ctx context.Context, token string, interceptors ...clientv2.RequestInterceptor) (*TokenExchange, error)
@@ -8888,6 +8892,108 @@ func (t *StackDefinitionFragment) GetDeleteSteps() []*StackDefinitionFragment_De
 		t = &StackDefinitionFragment{}
 	}
 	return t.DeleteSteps
+}
+
+type TemporaryCredentialFragment struct {
+	ID                     string                                  "json:\"id\" graphql:\"id\""
+	Name                   string                                  "json:\"name\" graphql:\"name\""
+	Description            *string                                 "json:\"description,omitempty\" graphql:\"description\""
+	GroupName              string                                  "json:\"groupName\" graphql:\"groupName\""
+	Duration               string                                  "json:\"duration\" graphql:\"duration\""
+	ApprovalsRequired      int64                                   "json:\"approvalsRequired\" graphql:\"approvalsRequired\""
+	AllowAdminSelfApproval *bool                                   "json:\"allowAdminSelfApproval,omitempty\" graphql:\"allowAdminSelfApproval\""
+	Tags                   map[string]any                          "json:\"tags,omitempty\" graphql:\"tags\""
+	Project                *TemporaryCredentialFragment_Project    "json:\"project,omitempty\" graphql:\"project\""
+	Clusters               []*TemporaryCredentialFragment_Clusters "json:\"clusters,omitempty\" graphql:\"clusters\""
+	RequestBindings        []*PolicyBindingFragment                "json:\"requestBindings,omitempty\" graphql:\"requestBindings\""
+	ApproveBindings        []*PolicyBindingFragment                "json:\"approveBindings,omitempty\" graphql:\"approveBindings\""
+	InsertedAt             *string                                 "json:\"insertedAt,omitempty\" graphql:\"insertedAt\""
+	UpdatedAt              *string                                 "json:\"updatedAt,omitempty\" graphql:\"updatedAt\""
+}
+
+func (t *TemporaryCredentialFragment) GetID() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.ID
+}
+func (t *TemporaryCredentialFragment) GetName() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.Name
+}
+func (t *TemporaryCredentialFragment) GetDescription() *string {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.Description
+}
+func (t *TemporaryCredentialFragment) GetGroupName() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.GroupName
+}
+func (t *TemporaryCredentialFragment) GetDuration() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.Duration
+}
+func (t *TemporaryCredentialFragment) GetApprovalsRequired() int64 {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.ApprovalsRequired
+}
+func (t *TemporaryCredentialFragment) GetAllowAdminSelfApproval() *bool {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.AllowAdminSelfApproval
+}
+func (t *TemporaryCredentialFragment) GetTags() map[string]any {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.Tags
+}
+func (t *TemporaryCredentialFragment) GetProject() *TemporaryCredentialFragment_Project {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.Project
+}
+func (t *TemporaryCredentialFragment) GetClusters() []*TemporaryCredentialFragment_Clusters {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.Clusters
+}
+func (t *TemporaryCredentialFragment) GetRequestBindings() []*PolicyBindingFragment {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.RequestBindings
+}
+func (t *TemporaryCredentialFragment) GetApproveBindings() []*PolicyBindingFragment {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.ApproveBindings
+}
+func (t *TemporaryCredentialFragment) GetInsertedAt() *string {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.InsertedAt
+}
+func (t *TemporaryCredentialFragment) GetUpdatedAt() *string {
+	if t == nil {
+		t = &TemporaryCredentialFragment{}
+	}
+	return t.UpdatedAt
 }
 
 type AccessTokenFragment struct {
@@ -17902,6 +18008,60 @@ func (t *StackDefinitionFragment_DeleteSteps) GetStage() *StepStage {
 		t = &StackDefinitionFragment_DeleteSteps{}
 	}
 	return &t.Stage
+}
+
+type TemporaryCredentialFragment_Project struct {
+	ID   string "json:\"id\" graphql:\"id\""
+	Name string "json:\"name\" graphql:\"name\""
+}
+
+func (t *TemporaryCredentialFragment_Project) GetID() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment_Project{}
+	}
+	return t.ID
+}
+func (t *TemporaryCredentialFragment_Project) GetName() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment_Project{}
+	}
+	return t.Name
+}
+
+type TemporaryCredentialFragment_Clusters_Cluster struct {
+	Handle *string "json:\"handle,omitempty\" graphql:\"handle\""
+	ID     string  "json:\"id\" graphql:\"id\""
+}
+
+func (t *TemporaryCredentialFragment_Clusters_Cluster) GetHandle() *string {
+	if t == nil {
+		t = &TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.Handle
+}
+func (t *TemporaryCredentialFragment_Clusters_Cluster) GetID() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.ID
+}
+
+type TemporaryCredentialFragment_Clusters struct {
+	Cluster *TemporaryCredentialFragment_Clusters_Cluster "json:\"cluster,omitempty\" graphql:\"cluster\""
+	ID      string                                        "json:\"id\" graphql:\"id\""
+}
+
+func (t *TemporaryCredentialFragment_Clusters) GetCluster() *TemporaryCredentialFragment_Clusters_Cluster {
+	if t == nil {
+		t = &TemporaryCredentialFragment_Clusters{}
+	}
+	return t.Cluster
+}
+func (t *TemporaryCredentialFragment_Clusters) GetID() string {
+	if t == nil {
+		t = &TemporaryCredentialFragment_Clusters{}
+	}
+	return t.ID
 }
 
 type WorkbenchFragment_AgentRuntime_TinyAgentRuntimeFragment_Cluster struct {
@@ -41364,6 +41524,222 @@ func (t *DeleteStackDefinition_DeleteStackDefinition_StackDefinitionFragment_Del
 	return &t.Stage
 }
 
+type GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Project struct {
+	ID   string "json:\"id\" graphql:\"id\""
+	Name string "json:\"name\" graphql:\"name\""
+}
+
+func (t *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Project) GetID() string {
+	if t == nil {
+		t = &GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.ID
+}
+func (t *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Project) GetName() string {
+	if t == nil {
+		t = &GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.Name
+}
+
+type GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster struct {
+	Handle *string "json:\"handle,omitempty\" graphql:\"handle\""
+	ID     string  "json:\"id\" graphql:\"id\""
+}
+
+func (t *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetHandle() *string {
+	if t == nil {
+		t = &GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.Handle
+}
+func (t *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetID() string {
+	if t == nil {
+		t = &GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.ID
+}
+
+type GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters struct {
+	Cluster *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster "json:\"cluster,omitempty\" graphql:\"cluster\""
+	ID      string                                                                                   "json:\"id\" graphql:\"id\""
+}
+
+func (t *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters) GetCluster() *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster {
+	if t == nil {
+		t = &GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.Cluster
+}
+func (t *GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters) GetID() string {
+	if t == nil {
+		t = &GetTemporaryCredential_TemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.ID
+}
+
+type GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Project struct {
+	ID   string "json:\"id\" graphql:\"id\""
+	Name string "json:\"name\" graphql:\"name\""
+}
+
+func (t *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Project) GetID() string {
+	if t == nil {
+		t = &GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.ID
+}
+func (t *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Project) GetName() string {
+	if t == nil {
+		t = &GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.Name
+}
+
+type GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster struct {
+	Handle *string "json:\"handle,omitempty\" graphql:\"handle\""
+	ID     string  "json:\"id\" graphql:\"id\""
+}
+
+func (t *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetHandle() *string {
+	if t == nil {
+		t = &GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.Handle
+}
+func (t *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetID() string {
+	if t == nil {
+		t = &GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.ID
+}
+
+type GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters struct {
+	Cluster *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster "json:\"cluster,omitempty\" graphql:\"cluster\""
+	ID      string                                                                                         "json:\"id\" graphql:\"id\""
+}
+
+func (t *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters) GetCluster() *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster {
+	if t == nil {
+		t = &GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.Cluster
+}
+func (t *GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters) GetID() string {
+	if t == nil {
+		t = &GetTemporaryCredentialByName_TemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.ID
+}
+
+type UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Project struct {
+	ID   string "json:\"id\" graphql:\"id\""
+	Name string "json:\"name\" graphql:\"name\""
+}
+
+func (t *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Project) GetID() string {
+	if t == nil {
+		t = &UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.ID
+}
+func (t *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Project) GetName() string {
+	if t == nil {
+		t = &UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.Name
+}
+
+type UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster struct {
+	Handle *string "json:\"handle,omitempty\" graphql:\"handle\""
+	ID     string  "json:\"id\" graphql:\"id\""
+}
+
+func (t *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetHandle() *string {
+	if t == nil {
+		t = &UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.Handle
+}
+func (t *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetID() string {
+	if t == nil {
+		t = &UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.ID
+}
+
+type UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters struct {
+	Cluster *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster "json:\"cluster,omitempty\" graphql:\"cluster\""
+	ID      string                                                                                            "json:\"id\" graphql:\"id\""
+}
+
+func (t *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters) GetCluster() *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster {
+	if t == nil {
+		t = &UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.Cluster
+}
+func (t *UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters) GetID() string {
+	if t == nil {
+		t = &UpsertTemporaryCredential_UpsertTemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.ID
+}
+
+type DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Project struct {
+	ID   string "json:\"id\" graphql:\"id\""
+	Name string "json:\"name\" graphql:\"name\""
+}
+
+func (t *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Project) GetID() string {
+	if t == nil {
+		t = &DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.ID
+}
+func (t *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Project) GetName() string {
+	if t == nil {
+		t = &DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Project{}
+	}
+	return t.Name
+}
+
+type DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster struct {
+	Handle *string "json:\"handle,omitempty\" graphql:\"handle\""
+	ID     string  "json:\"id\" graphql:\"id\""
+}
+
+func (t *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetHandle() *string {
+	if t == nil {
+		t = &DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.Handle
+}
+func (t *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster) GetID() string {
+	if t == nil {
+		t = &DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster{}
+	}
+	return t.ID
+}
+
+type DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters struct {
+	Cluster *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster "json:\"cluster,omitempty\" graphql:\"cluster\""
+	ID      string                                                                                            "json:\"id\" graphql:\"id\""
+}
+
+func (t *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters) GetCluster() *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters_Cluster {
+	if t == nil {
+		t = &DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.Cluster
+}
+func (t *DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters) GetID() string {
+	if t == nil {
+		t = &DeleteTemporaryCredential_DeleteTemporaryCredential_TemporaryCredentialFragment_Clusters{}
+	}
+	return t.ID
+}
+
 type ListAccessTokens_AccessTokens_Edges struct {
 	Node *AccessTokenFragment "json:\"node,omitempty\" graphql:\"node\""
 }
@@ -56232,6 +56608,50 @@ func (t *DeleteStackDefinition) GetDeleteStackDefinition() *StackDefinitionFragm
 		t = &DeleteStackDefinition{}
 	}
 	return t.DeleteStackDefinition
+}
+
+type GetTemporaryCredential struct {
+	TemporaryCredential *TemporaryCredentialFragment "json:\"temporaryCredential,omitempty\" graphql:\"temporaryCredential\""
+}
+
+func (t *GetTemporaryCredential) GetTemporaryCredential() *TemporaryCredentialFragment {
+	if t == nil {
+		t = &GetTemporaryCredential{}
+	}
+	return t.TemporaryCredential
+}
+
+type GetTemporaryCredentialByName struct {
+	TemporaryCredential *TemporaryCredentialFragment "json:\"temporaryCredential,omitempty\" graphql:\"temporaryCredential\""
+}
+
+func (t *GetTemporaryCredentialByName) GetTemporaryCredential() *TemporaryCredentialFragment {
+	if t == nil {
+		t = &GetTemporaryCredentialByName{}
+	}
+	return t.TemporaryCredential
+}
+
+type UpsertTemporaryCredential struct {
+	UpsertTemporaryCredential *TemporaryCredentialFragment "json:\"upsertTemporaryCredential,omitempty\" graphql:\"upsertTemporaryCredential\""
+}
+
+func (t *UpsertTemporaryCredential) GetUpsertTemporaryCredential() *TemporaryCredentialFragment {
+	if t == nil {
+		t = &UpsertTemporaryCredential{}
+	}
+	return t.UpsertTemporaryCredential
+}
+
+type DeleteTemporaryCredential struct {
+	DeleteTemporaryCredential *TemporaryCredentialFragment "json:\"deleteTemporaryCredential,omitempty\" graphql:\"deleteTemporaryCredential\""
+}
+
+func (t *DeleteTemporaryCredential) GetDeleteTemporaryCredential() *TemporaryCredentialFragment {
+	if t == nil {
+		t = &DeleteTemporaryCredential{}
+	}
+	return t.DeleteTemporaryCredential
 }
 
 type ListAccessTokens struct {
@@ -81800,6 +82220,298 @@ func (c *Client) DeleteStackDefinition(ctx context.Context, id string, intercept
 	return &res, nil
 }
 
+const GetTemporaryCredentialDocument = `query GetTemporaryCredential ($id: ID!) {
+	temporaryCredential(id: $id) {
+		... TemporaryCredentialFragment
+	}
+}
+fragment TemporaryCredentialFragment on TemporaryCredential {
+	id
+	name
+	description
+	groupName
+	duration
+	approvalsRequired
+	allowAdminSelfApproval
+	tags
+	project {
+		id
+		name
+	}
+	clusters {
+		id
+		cluster {
+			id
+			handle
+		}
+	}
+	requestBindings {
+		... PolicyBindingFragment
+	}
+	approveBindings {
+		... PolicyBindingFragment
+	}
+	insertedAt
+	updatedAt
+}
+fragment PolicyBindingFragment on PolicyBinding {
+	id
+	group {
+		... GroupFragment
+	}
+	user {
+		... UserFragment
+	}
+}
+fragment GroupFragment on Group {
+	id
+	name
+	description
+	global
+}
+fragment UserFragment on User {
+	name
+	id
+	email
+}
+`
+
+func (c *Client) GetTemporaryCredential(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*GetTemporaryCredential, error) {
+	vars := map[string]any{
+		"id": id,
+	}
+
+	var res GetTemporaryCredential
+	if err := c.Client.Post(ctx, "GetTemporaryCredential", GetTemporaryCredentialDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
+const GetTemporaryCredentialByNameDocument = `query GetTemporaryCredentialByName ($name: String!) {
+	temporaryCredential(name: $name) {
+		... TemporaryCredentialFragment
+	}
+}
+fragment TemporaryCredentialFragment on TemporaryCredential {
+	id
+	name
+	description
+	groupName
+	duration
+	approvalsRequired
+	allowAdminSelfApproval
+	tags
+	project {
+		id
+		name
+	}
+	clusters {
+		id
+		cluster {
+			id
+			handle
+		}
+	}
+	requestBindings {
+		... PolicyBindingFragment
+	}
+	approveBindings {
+		... PolicyBindingFragment
+	}
+	insertedAt
+	updatedAt
+}
+fragment PolicyBindingFragment on PolicyBinding {
+	id
+	group {
+		... GroupFragment
+	}
+	user {
+		... UserFragment
+	}
+}
+fragment GroupFragment on Group {
+	id
+	name
+	description
+	global
+}
+fragment UserFragment on User {
+	name
+	id
+	email
+}
+`
+
+func (c *Client) GetTemporaryCredentialByName(ctx context.Context, name string, interceptors ...clientv2.RequestInterceptor) (*GetTemporaryCredentialByName, error) {
+	vars := map[string]any{
+		"name": name,
+	}
+
+	var res GetTemporaryCredentialByName
+	if err := c.Client.Post(ctx, "GetTemporaryCredentialByName", GetTemporaryCredentialByNameDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
+const UpsertTemporaryCredentialDocument = `mutation UpsertTemporaryCredential ($attributes: TemporaryCredentialAttributes!) {
+	upsertTemporaryCredential(attributes: $attributes) {
+		... TemporaryCredentialFragment
+	}
+}
+fragment TemporaryCredentialFragment on TemporaryCredential {
+	id
+	name
+	description
+	groupName
+	duration
+	approvalsRequired
+	allowAdminSelfApproval
+	tags
+	project {
+		id
+		name
+	}
+	clusters {
+		id
+		cluster {
+			id
+			handle
+		}
+	}
+	requestBindings {
+		... PolicyBindingFragment
+	}
+	approveBindings {
+		... PolicyBindingFragment
+	}
+	insertedAt
+	updatedAt
+}
+fragment PolicyBindingFragment on PolicyBinding {
+	id
+	group {
+		... GroupFragment
+	}
+	user {
+		... UserFragment
+	}
+}
+fragment GroupFragment on Group {
+	id
+	name
+	description
+	global
+}
+fragment UserFragment on User {
+	name
+	id
+	email
+}
+`
+
+func (c *Client) UpsertTemporaryCredential(ctx context.Context, attributes TemporaryCredentialAttributes, interceptors ...clientv2.RequestInterceptor) (*UpsertTemporaryCredential, error) {
+	vars := map[string]any{
+		"attributes": attributes,
+	}
+
+	var res UpsertTemporaryCredential
+	if err := c.Client.Post(ctx, "UpsertTemporaryCredential", UpsertTemporaryCredentialDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
+const DeleteTemporaryCredentialDocument = `mutation DeleteTemporaryCredential ($id: ID!) {
+	deleteTemporaryCredential(id: $id) {
+		... TemporaryCredentialFragment
+	}
+}
+fragment TemporaryCredentialFragment on TemporaryCredential {
+	id
+	name
+	description
+	groupName
+	duration
+	approvalsRequired
+	allowAdminSelfApproval
+	tags
+	project {
+		id
+		name
+	}
+	clusters {
+		id
+		cluster {
+			id
+			handle
+		}
+	}
+	requestBindings {
+		... PolicyBindingFragment
+	}
+	approveBindings {
+		... PolicyBindingFragment
+	}
+	insertedAt
+	updatedAt
+}
+fragment PolicyBindingFragment on PolicyBinding {
+	id
+	group {
+		... GroupFragment
+	}
+	user {
+		... UserFragment
+	}
+}
+fragment GroupFragment on Group {
+	id
+	name
+	description
+	global
+}
+fragment UserFragment on User {
+	name
+	id
+	email
+}
+`
+
+func (c *Client) DeleteTemporaryCredential(ctx context.Context, id string, interceptors ...clientv2.RequestInterceptor) (*DeleteTemporaryCredential, error) {
+	vars := map[string]any{
+		"id": id,
+	}
+
+	var res DeleteTemporaryCredential
+	if err := c.Client.Post(ctx, "DeleteTemporaryCredential", DeleteTemporaryCredentialDocument, &res, vars, interceptors...); err != nil {
+		if c.Client.ParseDataWhenErrors {
+			return &res, err
+		}
+
+		return nil, err
+	}
+
+	return &res, nil
+}
+
 const ListAccessTokensDocument = `query ListAccessTokens ($cursor: String, $before: String, $last: Int) {
 	accessTokens(after: $cursor, first: 100, before: $before, last: $last) {
 		edges {
@@ -85908,6 +86620,10 @@ var DocumentOperationNames = map[string]string{
 	CreateStackDefinitionDocument:                     "CreateStackDefinition",
 	UpdateStackDefinitionDocument:                     "UpdateStackDefinition",
 	DeleteStackDefinitionDocument:                     "DeleteStackDefinition",
+	GetTemporaryCredentialDocument:                    "GetTemporaryCredential",
+	GetTemporaryCredentialByNameDocument:              "GetTemporaryCredentialByName",
+	UpsertTemporaryCredentialDocument:                 "UpsertTemporaryCredential",
+	DeleteTemporaryCredentialDocument:                 "DeleteTemporaryCredential",
 	ListAccessTokensDocument:                          "ListAccessTokens",
 	GetAccessTokenDocument:                            "GetAccessToken",
 	TokenExchangeDocument:                             "TokenExchange",

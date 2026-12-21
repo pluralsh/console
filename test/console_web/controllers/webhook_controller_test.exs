@@ -16,6 +16,37 @@ defmodule ConsoleWeb.WebhookControllerTest do
 
       assert resp == cluster.id
     end
+
+    test "it accepts a temporary credential's jwt, but only for its own cluster", %{conn: conn} do
+      cluster = insert(:cluster)
+      other = insert(:cluster)
+      user = insert(:user)
+
+      {:ok, token, _} = Console.Guardian.encode_and_sign(user, %{},
+        token_type: Console.Guardian.jit_typ(),
+        ttl: {10, :minute},
+        jit: %{cluster_id: cluster.id, group: "plrl:jit:ops", request_id: Ecto.UUID.generate()}
+      )
+
+      resp =
+        conn
+        |> put_req_header("authorization", "Bearer plrl:#{cluster.id}:#{token}")
+        |> get("/v1/dashboard/cluster")
+        |> response(200)
+      assert resp == cluster.id
+
+      build_conn()
+      |> put_req_header("authorization", "Bearer plrl:#{other.id}:#{token}")
+      |> get("/v1/dashboard/cluster")
+      |> response(400)
+
+      # a sudo jwt is no good either
+      {:ok, sudo, _} = Console.Guardian.encode_and_sign(user, %{}, token_type: Console.Guardian.sudo_typ(), ttl: {10, :minute})
+      build_conn()
+      |> put_req_header("authorization", "Bearer plrl:#{cluster.id}:#{sudo}")
+      |> get("/v1/dashboard/cluster")
+      |> response(400)
+    end
   end
 
   describe "#teams/2" do

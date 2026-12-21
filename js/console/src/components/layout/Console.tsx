@@ -28,6 +28,7 @@ import { FeatureFlagProvider } from 'components/flows/FeatureFlagContext'
 import { useNativeDomEvent } from 'components/hooks/useNativeDomEvent'
 import { AccessTokenProvider } from 'components/profile/access-tokens/AccessTokenContext'
 import { SimpleToastProvider } from 'components/utils/SimpleToastContext'
+import { SudoProvider } from 'components/sudo/SudoProvider'
 import { QoveScriptLoader } from '../QoveScriptLoader'
 import { SentryInitializer } from '../SentryInitializer'
 import Header from './Header'
@@ -60,7 +61,9 @@ export default function Console() {
                                       <FeatureFlagProvider>
                                         <CommandPaletteProvider>
                                           <SimpleToastProvider>
-                                            <ConsoleContent />
+                                            <SudoProvider>
+                                              <ConsoleContent />
+                                            </SudoProvider>
                                           </SimpleToastProvider>
                                         </CommandPaletteProvider>
                                       </FeatureFlagProvider>

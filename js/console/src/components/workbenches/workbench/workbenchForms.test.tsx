@@ -110,6 +110,10 @@ vi.mock('components/ai/chatbot/input/ChatInput', () => ({
   ChatOptionPill: 'div',
   ChatInputSimple: ({ options }: any) => options.props.children[0],
 }))
+vi.mock(
+  'components/temporary-credentials/WorkbenchTemporaryCredentialButton',
+  () => ({ WorkbenchTemporaryCredentialButton: () => null })
+)
 vi.mock('components/hooks/useAutofocusRef', () => ({
   useAutofocusRef: () => ({ current: null }),
 }))

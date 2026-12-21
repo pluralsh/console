@@ -89,15 +89,16 @@ defmodule Console.Services.OAuth do
   end
 
   @doc """
-  Formats a valid oidc redirect uri, or raises if none can be generated
+  Formats a valid oidc redirect uri, or raises if none can be generated.  `extra` is merged into oidcc's authorization
+  options, eg a `state` and `nonce` of the caller's own or a `url_extension` forcing a fresh login (see `Console.Sudo`)
   """
-  @spec redirect_uri(binary | nil) :: binary
-  def redirect_uri(redirect) do
-    opts = create_pkce_token(%{
+  @spec redirect_uri(binary | nil, map) :: binary
+  def redirect_uri(redirect, extra \\ %{}) do
+    opts = create_pkce_token(Map.merge(%{
       redirect_uri: redirect || configuration(:redirect_uri),
       state: state_token(),
       scopes: scopes()
-    }, configuration(:pkce_enabled))
+    }, extra), configuration(:pkce_enabled))
 
     opts
     |> add_auth_method()

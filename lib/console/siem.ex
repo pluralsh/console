@@ -73,4 +73,33 @@ defmodule Console.Siem do
       :ok
     end
   end
+  @doc """
+  Records a step in a temporary credential's lifecycle: defining one, requesting it, approving, denying, cancelling
+  and fetching its jwt.  The jwt itself is never included
+  """
+  @spec temporary_credential(atom, User.t, struct) :: :ok
+  def temporary_credential(action, actor, resource) do
+    if enabled?() do
+      Event.new(
+        category: :api,
+        type: :temporary_credential,
+        action: action,
+        actor: Event.actor(actor),
+        item: %{id: resource.id},
+        details: temporary_credential_details(resource)
+      )
+      |> submit()
+    else
+      :ok
+    end
+  end
+
+  defp temporary_credential_details(%Console.Schema.TemporaryCredentialRequest{} = req) do
+    Map.take(req, ~w(credential_id user_id cluster_id group_name duration status approvals_required expires_at)a)
+    |> Console.drop_nils()
+  end
+  defp temporary_credential_details(%Console.Schema.TemporaryCredential{} = cred) do
+    Map.take(cred, ~w(name group_name duration approvals_required allow_admin_self_approval)a)
+  end
+  defp temporary_credential_details(_), do: %{}
 end

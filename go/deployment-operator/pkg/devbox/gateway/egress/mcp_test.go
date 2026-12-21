@@ -611,3 +611,28 @@ func TestMCPCreatePullRequestCarriesDifficultyAndCommitShas(t *testing.T) {
 		t.Fatalf("an unknown changeType should be rejected: %s", res.text())
 	}
 }
+
+// A client hanging up mid-call cancels its request's context, and used to cancel console's create too, after it had
+// opened the pull request but before it recorded it for the instance.
+func TestMCPCreatePullRequestOutlivesItsClient(t *testing.T) {
+	f := newMCPFixture(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	ctx = WithCaller(ctx, &Caller{ThreadID: "thread-7", Instance: &InstanceInfo{
+		InstanceID: "i1", BoxID: "box-1", SCMHosts: []string{"github.com"},
+		AllowedRepositories: []string{"https://github.com/pluralsh/console"},
+	}})
+
+	out, err := f.mcp.openPullRequest(ctx, prInput{
+		Repository: "https://github.com/pluralsh/console", Title: "Fix", Body: "Body", Head: "feat/fix", Base: "master", ChangeType: "APPLICATION",
+	}, "")
+	if err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+	if len(f.ingest.prCtxErrs) != 1 || f.ingest.prCtxErrs[0] != nil {
+		t.Fatalf("console's create must not see the client's cancellation, got %v", f.ingest.prCtxErrs)
+	}
+	if out.PullRequestURL == "" {
+		t.Fatal("want the pull request's url")
+	}
+}

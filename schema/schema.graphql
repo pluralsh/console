@@ -17,6 +17,9 @@ type RootQueryType {
 
   loginInfo(redirect: String): LoginInfo
 
+  "the url of your identity provider forcing you to log in again, to enter sudo mode"
+  sudoLoginInfo(redirect: String): LoginInfo
+
   invite(id: String!): Invite
 
   groups(after: String, first: Int, before: String, last: Int, q: String): GroupConnection
@@ -906,6 +909,52 @@ type RootQueryType {
 
   devbox(id: ID, name: String, clusterId: ID): Devbox
 
+  "temporary credentials you can request or approve"
+  temporaryCredentials(
+    after: String
+
+    first: Int
+
+    before: String
+
+    last: Int
+
+    q: String
+
+    "only credentials usable on this cluster, none if you can't read it"
+    clusterId: ID
+
+    "only credentials you can request"
+    requestable: Boolean
+  ): TemporaryCredentialConnection
+
+  temporaryCredential(id: ID, name: String): TemporaryCredential
+
+  "a request, by id or by the external id of its approval link, visible to its requester and approvers"
+  temporaryCredentialRequest(id: ID, externalId: String): TemporaryCredentialRequest
+
+  "your own requests, or with approvable, the requests you can approve"
+  temporaryCredentialRequests(
+    after: String
+
+    first: Int
+
+    before: String
+
+    last: Int
+
+    approvable: Boolean
+
+    credentialId: ID
+
+    clusterId: ID
+
+    status: TemporaryCredentialRequestStatus
+
+    "only requests still waiting on approval or fetching, or with an unexpired credential"
+    live: Boolean
+  ): TemporaryCredentialRequestConnection
+
   aiInsight(id: ID!): AiInsight
 
   "General api to query the configured LLM for your console"
@@ -992,6 +1041,9 @@ type RootMutationType {
   readNotifications: User
 
   signup(inviteId: String!, attributes: UserAttributes!): User
+
+  "exchanges the code of a sudo login (see sudoLoginInfo) for a short lived sudo token, sent in the x-plural-sudo header"
+  sudoCallback(code: String!, state: String!, redirect: String): SudoToken
 
   oauthCallback(code: String!, redirect: String, state: String): User
 
@@ -2063,6 +2115,24 @@ type RootMutationType {
 
   mintDevboxProbeToken(id: ID!): DevboxProbeToken
 
+  "creates or updates a temporary credential by name, admins only.  Updating one cancels its open requests"
+  upsertTemporaryCredential(attributes: TemporaryCredentialAttributes!): TemporaryCredential
+
+  deleteTemporaryCredential(id: ID!): TemporaryCredential
+
+  createTemporaryCredentialRequest(attributes: TemporaryCredentialRequestAttributes!): TemporaryCredentialRequest
+
+  "approves a request, needs sudo mode"
+  approveTemporaryCredentialRequest(id: ID!): TemporaryCredentialRequest
+
+  "denies a request, needs sudo mode"
+  denyTemporaryCredentialRequest(id: ID!): TemporaryCredentialRequest
+
+  cancelTemporaryCredentialRequest(id: ID!): TemporaryCredentialRequest
+
+  "activates an approved request, once, as its requester: elevates your console sessions while it lasts, and returns its jwt if it names a cluster.  Needs sudo mode"
+  fetchTemporaryCredential(id: ID!): TemporaryCredentialToken
+
   "a reusable mutation for updating rbac settings on core services"
   updateRbac(
     rbac: RbacAttributes!, serviceId: ID, clusterId: ID, providerId: ID, pipelineId: ID, stackId: ID, projectId: ID, catalogId: ID, flowId: ID, serverId: ID
@@ -2300,6 +2370,196 @@ type PolicyBinding {
 input RbacAttributes {
   readBindings: [PolicyBindingAttributes]
   writeBindings: [PolicyBindingAttributes]
+}
+
+enum TemporaryCredentialRequestStatus {
+  PENDING
+  APPROVED
+  DENIED
+  FULFILLED
+  CANCELLED
+}
+
+enum TemporaryCredentialDecision {
+  APPROVE
+  DENY
+}
+
+"A just in time kubernetes credential users can request, see TemporaryCredential in the docs"
+input TemporaryCredentialAttributes {
+  name: String!
+
+  description: String
+
+  "the group the credential's jwt carries, must be named plrl:jit:{name}"
+  groupName: String!
+
+  "how long a fetched credential lasts, eg 30m, at most the console's CONSOLE_JIT_MAX_DURATION (1h by default)"
+  duration: String!
+
+  "how many distinct approvers must approve a request, 1 by default"
+  approvalsRequired: Int
+
+  "whether an admin may approve their own request, false by default"
+  allowAdminSelfApproval: Boolean
+
+  "only clusters in this project can use this credential"
+  projectId: ID
+
+  "only clusters with all of these tags (a map of name to value) can use this credential"
+  tags: Json
+
+  "only these clusters, within the project and tags if set, can use this credential.  At least one of project, tags or clusters is required"
+  clusters: [TemporaryCredentialClusterAttributes]
+
+  "users and groups who can request this credential"
+  requestBindings: [PolicyBindingAttributes]
+
+  "users and groups who can approve requests of this credential"
+  approveBindings: [PolicyBindingAttributes]
+}
+
+input TemporaryCredentialClusterAttributes {
+  clusterId: ID!
+}
+
+input TemporaryCredentialRequestAttributes {
+  credentialId: ID!
+
+  "a cluster you need its jwt on, one the credential applies to, leave empty to only elevate your console permissions"
+  clusterId: ID
+
+  "why you need this credential, shown to approvers"
+  reason: String
+}
+
+type TemporaryCredential {
+  id: ID!
+
+  name: String!
+
+  description: String
+
+  groupName: String!
+
+  duration: String!
+
+  approvalsRequired: Int!
+
+  allowAdminSelfApproval: Boolean
+
+  "only clusters with all of these tags can use this credential"
+  tags: Map
+
+  "only clusters in this project can use this credential"
+  projectId: ID
+
+  "only clusters in this project can use this credential, shown if you can read the project"
+  project: Project
+
+  "only these clusters, within the project and tags if set, can use this credential"
+  clusters: [TemporaryCredentialCluster]
+
+  requestBindings: [PolicyBinding]
+
+  approveBindings: [PolicyBinding]
+
+  "whether you can request this credential"
+  canRequest: Boolean
+
+  "whether you can approve requests of this credential"
+  canApprove: Boolean
+
+  insertedAt: DateTime
+
+  updatedAt: DateTime
+}
+
+type TemporaryCredentialCluster {
+  id: ID!
+
+  "the cluster, if you can read it"
+  cluster: Cluster
+}
+
+type TemporaryCredentialRequest {
+  id: ID!
+
+  "the high entropy id of this request's approval link"
+  externalId: String!
+
+  reason: String
+
+  status: TemporaryCredentialRequestStatus!
+
+  groupName: String!
+
+  duration: String!
+
+  approvalsRequired: Int!
+
+  "when this request lapses if it isn't approved"
+  pendingExpiresAt: DateTime
+
+  approvedAt: DateTime
+
+  "when this approval lapses if its credential isn't fetched"
+  approvalExpiresAt: DateTime
+
+  fulfilledAt: DateTime
+
+  "when the fetched credential expires"
+  expiresAt: DateTime
+
+  "whether this request's current step has lapsed"
+  expired: Boolean!
+
+  credential: TemporaryCredential
+
+  "the cluster this request also gets a jwt on, if it names one"
+  clusterId: ID
+
+  "the cluster this request is for, if you can read it"
+  cluster: Cluster
+
+  user: User
+
+  approvals: [TemporaryCredentialApproval]
+
+  "whether you can approve or deny this request now"
+  canRespond: Boolean
+
+  insertedAt: DateTime
+
+  updatedAt: DateTime
+}
+
+type TemporaryCredentialApproval {
+  id: ID!
+  decision: TemporaryCredentialDecision!
+  user: User
+  insertedAt: DateTime
+  updatedAt: DateTime
+}
+
+"a temporary credential's jwt, only ever returned once"
+type TemporaryCredentialToken {
+  "the jwt, use it against KAS as you would your own, for requests naming a cluster"
+  token: String
+
+  expiresAt: DateTime!
+
+  request: TemporaryCredentialRequest!
+}
+
+type TemporaryCredentialConnection {
+  pageInfo: PageInfo!
+  edges: [TemporaryCredentialEdge]
+}
+
+type TemporaryCredentialRequestConnection {
+  pageInfo: PageInfo!
+  edges: [TemporaryCredentialRequestEdge]
 }
 
 enum DevboxStatus {
@@ -5229,6 +5489,9 @@ input WorkbenchJobAttributes {
 
   "files to attach to the prompt, which are uploaded to the workbench filesystem"
   attachments: [Upload]
+
+  "the id of a live temporary credential request of yours to run this job under, with its group's console access (and kubernetes access on its cluster) until it ends"
+  elevationId: ID
 }
 
 input WorkbenchJobModesAttributes {
@@ -21460,6 +21723,9 @@ type Group {
   "automatically adds all users in the system to this group"
   global: Boolean
 
+  "a temporary credential's group (named plrl:jit:*), which never has members and is only carried by that credential's jwt"
+  jit: Boolean
+
   "number of users in this group"
   memberCount: Int
 
@@ -21493,6 +21759,12 @@ type RoleBinding {
   group: Group
   insertedAt: DateTime
   updatedAt: DateTime
+}
+
+"proof of a recent re-login, sent in the x-plural-sudo header to perform sensitive actions"
+type SudoToken {
+  token: String!
+  expiresAt: DateTime!
 }
 
 type LoginInfo {
@@ -22348,5 +22620,15 @@ type DevboxInstanceEdge {
 
 type DevboxEdge {
   node: Devbox
+  cursor: String
+}
+
+type TemporaryCredentialRequestEdge {
+  node: TemporaryCredentialRequest
+  cursor: String
+}
+
+type TemporaryCredentialEdge {
+  node: TemporaryCredential
   cursor: String
 }

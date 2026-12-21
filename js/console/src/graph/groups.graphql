@@ -12,6 +12,7 @@ fragment Group on Group {
   name
   description
   global
+  jit
   memberCount
   insertedAt
   updatedAt

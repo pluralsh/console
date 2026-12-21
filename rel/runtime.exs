@@ -418,6 +418,10 @@ if is_set("CONSOLE_REFRESH_TOKEN_EXPIRY") do
   config :console, :refresh_token_expiry, get_env("CONSOLE_REFRESH_TOKEN_EXPIRY")
 end
 
+if is_set("CONSOLE_JIT_MAX_DURATION") do
+  config :console, :jit_max_duration, get_env("CONSOLE_JIT_MAX_DURATION")
+end
+
 if get_env("CONSOLE_OIDC_SYNC") == "full" do
   config :console, :oidc_sync, :full
 end

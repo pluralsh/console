@@ -188,13 +188,13 @@ func TestJWTProxyAuthorizerWithSalt(t *testing.T) {
 		claims := userClaims("user-1")
 		claims = salted(claims, "user-1", "build-salt")
 
-		resp, err := authorizer.Authorize(ctx, signToken(t, claims))
+		resp, err := authorizer.Authorize(ctx, signToken(t, claims), testClusterID)
 		require.NoError(t, err)
 		assert.Equal(t, "user-1", resp.GetUser().GetId())
 	})
 
 	t.Run("rejects a jwt signed with the secret but missing the salt claim", func(t *testing.T) {
-		_, err := authorizer.Authorize(ctx, signToken(t, userClaims("user-1")))
+		_, err := authorizer.Authorize(ctx, signToken(t, userClaims("user-1")), testClusterID)
 		require.ErrorIs(t, err, ErrInvalidSalt)
 		assert.NotErrorIs(t, err, ErrUnsupportedProxyJWTToken, "so the proxy falls back to console, which rejects it too")
 	})
@@ -203,7 +203,7 @@ func TestJWTProxyAuthorizerWithSalt(t *testing.T) {
 		claims := userClaims("user-1")
 		claims = salted(claims, "user-2", "build-salt")
 
-		_, err := authorizer.Authorize(ctx, signToken(t, claims))
+		_, err := authorizer.Authorize(ctx, signToken(t, claims), testClusterID)
 		require.ErrorIs(t, err, ErrInvalidSalt)
 	})
 
@@ -211,7 +211,7 @@ func TestJWTProxyAuthorizerWithSalt(t *testing.T) {
 		claims := userClaims("user-1")
 		claims = salted(claims, "user-1", "guess")
 
-		_, err := authorizer.Authorize(ctx, signToken(t, claims))
+		_, err := authorizer.Authorize(ctx, signToken(t, claims), testClusterID)
 		require.ErrorIs(t, err, ErrInvalidSalt)
 	})
 
@@ -219,7 +219,7 @@ func TestJWTProxyAuthorizerWithSalt(t *testing.T) {
 		claims := salted(userClaims("user-1"), "user-1", "build-salt")
 		delete(claims, SaltTimestampClaim)
 
-		_, err := authorizer.Authorize(ctx, signToken(t, claims))
+		_, err := authorizer.Authorize(ctx, signToken(t, claims), testClusterID)
 		require.ErrorIs(t, err, ErrInvalidSalt)
 	})
 
@@ -227,7 +227,7 @@ func TestJWTProxyAuthorizerWithSalt(t *testing.T) {
 		claims := salted(userClaims("user-1"), "user-1", "build-salt")
 		claims[SaltTimestampClaim] = claims[SaltTimestampClaim].(int64) - 60
 
-		_, err := authorizer.Authorize(ctx, signToken(t, claims))
+		_, err := authorizer.Authorize(ctx, signToken(t, claims), testClusterID)
 		require.ErrorIs(t, err, ErrInvalidSalt)
 	})
 
@@ -235,7 +235,7 @@ func TestJWTProxyAuthorizerWithSalt(t *testing.T) {
 		claims := salted(userClaims("user-1"), "user-1", "build-salt")
 		claims["exp"] = time.Now().Add(SaltMaxAge + time.Hour).Unix()
 
-		_, err := authorizer.Authorize(ctx, signToken(t, claims))
+		_, err := authorizer.Authorize(ctx, signToken(t, claims), testClusterID)
 		require.ErrorIs(t, err, ErrInvalidSalt)
 	})
 
@@ -245,7 +245,7 @@ func TestJWTProxyAuthorizerWithSalt(t *testing.T) {
 			claims[SaltTimestampClaim] = ts
 			claims[SaltClaim] = SaltClaimValue("user-1", ts, "build-salt")
 
-			_, err := authorizer.Authorize(ctx, signToken(t, claims))
+			_, err := authorizer.Authorize(ctx, signToken(t, claims), testClusterID)
 			require.ErrorIs(t, err, ErrInvalidSalt)
 		}
 	})
@@ -259,14 +259,14 @@ func TestJWTProxyAuthorizerRefetchesSaltAfterConsoleUpgrade(t *testing.T) {
 
 	claims := userClaims("user-1")
 	claims = salted(claims, "user-1", "old-salt")
-	_, err := authorizer.Authorize(ctx, signToken(t, claims))
+	_, err := authorizer.Authorize(ctx, signToken(t, claims), testClusterID)
 	require.NoError(t, err)
 
 	// a new console build has a new salt
 	client.salt = "new-salt"
 	clock.advance(time.Minute)
 	claims = salted(claims, "user-1", "new-salt")
-	_, err = authorizer.Authorize(ctx, signToken(t, claims))
+	_, err = authorizer.Authorize(ctx, signToken(t, claims), testClusterID)
 	require.NoError(t, err)
 }
 
@@ -275,21 +275,21 @@ func TestJWTProxyAuthorizerWithoutSalt(t *testing.T) {
 
 	t.Run("no salt source skips the check", func(t *testing.T) {
 		authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, nil, nil)
-		_, err := authorizer.Authorize(ctx, signToken(t, userClaims("user-1")))
+		_, err := authorizer.Authorize(ctx, signToken(t, userClaims("user-1")), testClusterID)
 		require.NoError(t, err)
 	})
 
 	t.Run("console without a salt skips the check", func(t *testing.T) {
 		source, _ := newTestSource(&fakeSaltClient{salt: ""})
 		authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, source, nil)
-		_, err := authorizer.Authorize(ctx, signToken(t, userClaims("user-1")))
+		_, err := authorizer.Authorize(ctx, signToken(t, userClaims("user-1")), testClusterID)
 		require.NoError(t, err)
 	})
 
 	t.Run("fails closed when the salt can't be fetched", func(t *testing.T) {
 		source, _ := newTestSource(&fakeSaltClient{err: errors.New("unavailable")})
 		authorizer := NewJWTProxyAuthorizer(zap.NewNop(), testSecret, source, nil)
-		_, err := authorizer.Authorize(ctx, signToken(t, userClaims("user-1")))
+		_, err := authorizer.Authorize(ctx, signToken(t, userClaims("user-1")), testClusterID)
 		require.Error(t, err)
 	})
 }

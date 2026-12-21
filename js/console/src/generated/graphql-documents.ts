@@ -4505,6 +4505,7 @@ export const GroupFragmentDoc = /*#__PURE__*/ gql`
   name
   description
   global
+  jit
   memberCount
   insertedAt
   updatedAt
@@ -6142,6 +6143,107 @@ export const CustomStackRunFragmentDoc = /*#__PURE__*/ gql`
   }
 }
     ${PrConfigurationFragmentDoc}` as unknown as DocumentNode<Types.CustomStackRunFragment, unknown>;
+export const TemporaryCredentialClusterFragmentDoc = /*#__PURE__*/ gql`
+    fragment TemporaryCredentialCluster on Cluster {
+  id
+  name
+  handle
+}
+    ` as unknown as DocumentNode<Types.TemporaryCredentialClusterFragment, unknown>;
+export const TemporaryCredentialFragmentDoc = /*#__PURE__*/ gql`
+    fragment TemporaryCredential on TemporaryCredential {
+  id
+  name
+  description
+  groupName
+  duration
+  approvalsRequired
+  allowAdminSelfApproval
+  canRequest
+  canApprove
+  projectId
+  project {
+    id
+    name
+  }
+  tags
+  clusters {
+    id
+    cluster {
+      ...TemporaryCredentialCluster
+    }
+  }
+  insertedAt
+  updatedAt
+}
+    ${TemporaryCredentialClusterFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialFragment, unknown>;
+export const TemporaryCredentialWithBindingsFragmentDoc = /*#__PURE__*/ gql`
+    fragment TemporaryCredentialWithBindings on TemporaryCredential {
+  ...TemporaryCredential
+  requestBindings {
+    ...PolicyBinding
+  }
+  approveBindings {
+    ...PolicyBinding
+  }
+}
+    ${TemporaryCredentialFragmentDoc}
+${PolicyBindingFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialWithBindingsFragment, unknown>;
+export const TemporaryCredentialApprovalFragmentDoc = /*#__PURE__*/ gql`
+    fragment TemporaryCredentialApproval on TemporaryCredentialApproval {
+  id
+  decision
+  user {
+    id
+    name
+    email
+  }
+  insertedAt
+}
+    ` as unknown as DocumentNode<Types.TemporaryCredentialApprovalFragment, unknown>;
+export const TemporaryCredentialRequestFragmentDoc = /*#__PURE__*/ gql`
+    fragment TemporaryCredentialRequest on TemporaryCredentialRequest {
+  id
+  externalId
+  reason
+  status
+  groupName
+  duration
+  approvalsRequired
+  pendingExpiresAt
+  approvedAt
+  approvalExpiresAt
+  fulfilledAt
+  expiresAt
+  expired
+  canRespond
+  credential {
+    id
+    name
+    description
+    project {
+      id
+      name
+    }
+    tags
+  }
+  clusterId
+  cluster {
+    ...TemporaryCredentialCluster
+  }
+  user {
+    id
+    name
+    email
+  }
+  approvals {
+    ...TemporaryCredentialApproval
+  }
+  insertedAt
+  updatedAt
+}
+    ${TemporaryCredentialClusterFragmentDoc}
+${TemporaryCredentialApprovalFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialRequestFragment, unknown>;
 export const AccessTokenFragmentDoc = /*#__PURE__*/ gql`
     fragment AccessToken on AccessToken {
   id
@@ -12423,6 +12525,132 @@ export const LogsDeltaDocument = /*#__PURE__*/ gql`
   }
 }
     ` as unknown as DocumentNode<Types.LogsDeltaSubscription, Types.LogsDeltaSubscriptionVariables>;
+export const TemporaryCredentialsDocument = /*#__PURE__*/ gql`
+    query TemporaryCredentials($q: String, $clusterId: ID, $requestable: Boolean, $first: Int = 100, $after: String) {
+  temporaryCredentials(
+    q: $q
+    clusterId: $clusterId
+    requestable: $requestable
+    first: $first
+    after: $after
+  ) {
+    pageInfo {
+      ...PageInfo
+    }
+    edges {
+      node {
+        ...TemporaryCredential
+      }
+    }
+  }
+}
+    ${PageInfoFragmentDoc}
+${TemporaryCredentialFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialsQuery, Types.TemporaryCredentialsQueryVariables>;
+export const TemporaryCredentialDocument = /*#__PURE__*/ gql`
+    query TemporaryCredential($id: ID, $name: String) {
+  temporaryCredential(id: $id, name: $name) {
+    ...TemporaryCredentialWithBindings
+  }
+}
+    ${TemporaryCredentialWithBindingsFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialQuery, Types.TemporaryCredentialQueryVariables>;
+export const TemporaryCredentialRequestDocument = /*#__PURE__*/ gql`
+    query TemporaryCredentialRequest($id: ID, $externalId: String) {
+  temporaryCredentialRequest(id: $id, externalId: $externalId) {
+    ...TemporaryCredentialRequest
+  }
+}
+    ${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialRequestQuery, Types.TemporaryCredentialRequestQueryVariables>;
+export const TemporaryCredentialRequestsDocument = /*#__PURE__*/ gql`
+    query TemporaryCredentialRequests($approvable: Boolean, $credentialId: ID, $clusterId: ID, $status: TemporaryCredentialRequestStatus, $live: Boolean, $first: Int = 100, $after: String) {
+  temporaryCredentialRequests(
+    approvable: $approvable
+    credentialId: $credentialId
+    clusterId: $clusterId
+    status: $status
+    live: $live
+    first: $first
+    after: $after
+  ) {
+    pageInfo {
+      ...PageInfo
+    }
+    edges {
+      node {
+        ...TemporaryCredentialRequest
+      }
+    }
+  }
+}
+    ${PageInfoFragmentDoc}
+${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.TemporaryCredentialRequestsQuery, Types.TemporaryCredentialRequestsQueryVariables>;
+export const SudoLoginInfoDocument = /*#__PURE__*/ gql`
+    query SudoLoginInfo($redirect: String) {
+  sudoLoginInfo(redirect: $redirect) {
+    oidcUri
+  }
+}
+    ` as unknown as DocumentNode<Types.SudoLoginInfoQuery, Types.SudoLoginInfoQueryVariables>;
+export const SudoCallbackDocument = /*#__PURE__*/ gql`
+    mutation SudoCallback($code: String!, $state: String!, $redirect: String) {
+  sudoCallback(code: $code, state: $state, redirect: $redirect) {
+    token
+    expiresAt
+  }
+}
+    ` as unknown as DocumentNode<Types.SudoCallbackMutation, Types.SudoCallbackMutationVariables>;
+export const UpsertTemporaryCredentialDocument = /*#__PURE__*/ gql`
+    mutation UpsertTemporaryCredential($attributes: TemporaryCredentialAttributes!) {
+  upsertTemporaryCredential(attributes: $attributes) {
+    ...TemporaryCredentialWithBindings
+  }
+}
+    ${TemporaryCredentialWithBindingsFragmentDoc}` as unknown as DocumentNode<Types.UpsertTemporaryCredentialMutation, Types.UpsertTemporaryCredentialMutationVariables>;
+export const DeleteTemporaryCredentialDocument = /*#__PURE__*/ gql`
+    mutation DeleteTemporaryCredential($id: ID!) {
+  deleteTemporaryCredential(id: $id) {
+    id
+  }
+}
+    ` as unknown as DocumentNode<Types.DeleteTemporaryCredentialMutation, Types.DeleteTemporaryCredentialMutationVariables>;
+export const CreateTemporaryCredentialRequestDocument = /*#__PURE__*/ gql`
+    mutation CreateTemporaryCredentialRequest($attributes: TemporaryCredentialRequestAttributes!) {
+  createTemporaryCredentialRequest(attributes: $attributes) {
+    ...TemporaryCredentialRequest
+  }
+}
+    ${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.CreateTemporaryCredentialRequestMutation, Types.CreateTemporaryCredentialRequestMutationVariables>;
+export const ApproveTemporaryCredentialRequestDocument = /*#__PURE__*/ gql`
+    mutation ApproveTemporaryCredentialRequest($id: ID!) {
+  approveTemporaryCredentialRequest(id: $id) {
+    ...TemporaryCredentialRequest
+  }
+}
+    ${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.ApproveTemporaryCredentialRequestMutation, Types.ApproveTemporaryCredentialRequestMutationVariables>;
+export const DenyTemporaryCredentialRequestDocument = /*#__PURE__*/ gql`
+    mutation DenyTemporaryCredentialRequest($id: ID!) {
+  denyTemporaryCredentialRequest(id: $id) {
+    ...TemporaryCredentialRequest
+  }
+}
+    ${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.DenyTemporaryCredentialRequestMutation, Types.DenyTemporaryCredentialRequestMutationVariables>;
+export const CancelTemporaryCredentialRequestDocument = /*#__PURE__*/ gql`
+    mutation CancelTemporaryCredentialRequest($id: ID!) {
+  cancelTemporaryCredentialRequest(id: $id) {
+    ...TemporaryCredentialRequest
+  }
+}
+    ${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.CancelTemporaryCredentialRequestMutation, Types.CancelTemporaryCredentialRequestMutationVariables>;
+export const FetchTemporaryCredentialDocument = /*#__PURE__*/ gql`
+    mutation FetchTemporaryCredential($id: ID!) {
+  fetchTemporaryCredential(id: $id) {
+    token
+    expiresAt
+    request {
+      ...TemporaryCredentialRequest
+    }
+  }
+}
+    ${TemporaryCredentialRequestFragmentDoc}` as unknown as DocumentNode<Types.FetchTemporaryCredentialMutation, Types.FetchTemporaryCredentialMutationVariables>;
 export const AccessTokensDocument = /*#__PURE__*/ gql`
     query AccessTokens {
   accessTokens(first: 500) {

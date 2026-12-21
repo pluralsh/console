@@ -186,8 +186,7 @@ defmodule Console.Deployments.Clusters do
   def control_plane(%Cluster{} = cluster), do: control_plane(cluster, Users.console(), %{"cached" => true})
 
   def control_plane(%Cluster{id: id}, %User{} = user, claims \\ %{}) do
-    # the console reaching the cluster itself, which is the only way KAS lets its own user in, see Console.Guardian.internal_claim/0
-    with {:ok, token, _} <- Console.Guardian.encode_and_sign(user, Map.merge(claims, user_claims(user)), internal: true) do
+    with {:ok, token, _} <- control_plane_token(id, user, claims) do
       kas_service = Console.conf(:kas_service)
 
       {kas_url, tls?} =
@@ -205,6 +204,29 @@ defmodule Console.Deployments.Clusters do
       }
     end
   end
+
+  # A user elevated by a live temporary credential that targets kubernetes on this very cluster reaches it with a short
+  # jit jwt carrying its group, as the credential's own fetched jwt would.  Everything else is the console reaching the
+  # cluster itself, which is the only way KAS lets its own user in, see Console.Guardian.internal_claim/0, and never
+  # carries a jit group.
+  defp control_plane_token(cluster_id, %User{groups: groups} = user, claims) when is_list(groups) do
+    now = DateTime.utc_now()
+    Console.Schema.Group.live(groups, now)
+    |> Enum.find(&match?(%{elevation: %{kubernetes: true, cluster_id: ^cluster_id}}, &1))
+    |> case do
+      %{name: group, elevation: %{request_id: req, expires_at: at}} ->
+        Console.Guardian.encode_and_sign(user, %{},
+          token_type: Console.Guardian.jit_typ(),
+          ttl: {max(min(DateTime.diff(at, now), 300), 1), :second},
+          jit: %{cluster_id: cluster_id, group: group, request_id: req}
+        )
+      nil -> internal_token(user, claims)
+    end
+  end
+  defp control_plane_token(_, user, claims), do: internal_token(user, claims)
+
+  defp internal_token(user, claims),
+    do: Console.Guardian.encode_and_sign(user, Map.merge(claims, user_claims(user)), internal: true)
 
   defp user_claims(%User{email: email, groups: [_| _] = groups}),
     do: %{"groups" => Enum.map(groups, & &1.name), "email" => email, "user.email" => email}

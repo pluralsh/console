@@ -6,7 +6,7 @@
 -spec token_value(tuple()) -> float().
 token_value({_Token, _Line, Value}) -> Value.
 
--file("/Users/michaelguarino/.asdf/installs/erlang/28.5/lib/parsetools-2.7.1/include/yeccpre.hrl", 0).
+-file("/usr/local/lib/erlang/lib/parsetools-2.7.1/include/yeccpre.hrl", 0).
 %%
 %% %CopyrightBegin%
 %%

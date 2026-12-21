@@ -70,7 +70,7 @@ defmodule Console.Deployments.Policy.Input do
       "email" => email,
       "service_account" => !!service_account,
       "roles" => actor_roles(roles),
-      "groups" => if(is_list(groups), do: Enum.map(groups, & &1.name), else: [])
+      "groups" => if(is_list(groups), do: Enum.map(Console.Schema.Group.live(groups), & &1.name), else: [])
     }
   end
 

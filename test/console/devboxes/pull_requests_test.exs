@@ -24,7 +24,7 @@ defmodule Console.Devboxes.PullRequestsTest do
     test "an instance-level request checks the agent run before preparing or pushing a checkout" do
       inst = readable_instance()
       thread = insert(:devbox_instance_session, instance: inst)
-      run = insert(:agent_run, user: inst.user, runner_type: :devbox, approval: true,
+      run = insert_devbox_run( user: inst.user, runner_type: :devbox, approval: true,
         devbox_instance_id: inst.id, devbox_instance_session_id: thread.id)
       reject(&PullRequests.spawn_job/1)
       assert {:error, "managed pull requests require the bound thread"} = PullRequests.managed_run(inst, nil, nil, :mcp)
@@ -47,7 +47,7 @@ defmodule Console.Devboxes.PullRequestsTest do
     test "an assigned follow-up PR blocks creation even without a local PR record" do
       inst = readable_instance()
       thread = insert(:devbox_instance_session, instance: inst)
-      insert(:agent_run, user: inst.user, runner_type: :devbox, devbox_instance_id: inst.id,
+      insert_devbox_run( user: inst.user, runner_type: :devbox, devbox_instance_id: inst.id,
         devbox_instance_session_id: thread.id, followup: true, followup_pr_url: "https://github.com/pluralsh/console/pull/42")
 
       reject(&PullRequests.spawn_job/1)
@@ -59,7 +59,7 @@ defmodule Console.Devboxes.PullRequestsTest do
     test "a managed instance can read only its recorded PRs and its active follow-up target" do
       inst = readable_instance()
       target = "https://github.com/pluralsh/console/pull/42"
-      run = insert(:agent_run, user: inst.user, runner_type: :devbox, devbox_instance_id: inst.id, followup_pr_url: target)
+      run = insert_devbox_run( user: inst.user, runner_type: :devbox, devbox_instance_id: inst.id, followup_pr_url: target)
       own = insert(:pull_request, devbox_instance_id: inst.id, agent_run_id: run.id)
       other = insert(:pull_request, devbox_instance_id: inst.id, devbox_id: inst.devbox_id)
       ingest = Console.Devboxes.Ingest
@@ -74,7 +74,7 @@ defmodule Console.Devboxes.PullRequestsTest do
       inst = readable_instance()
       thread = insert(:devbox_instance_session, instance: inst)
       child = insert(:devbox_instance_session, instance: inst, parent: thread, kind: :subagent)
-      run = insert(:agent_run, user: inst.user, runner_type: :devbox, devbox_instance_id: inst.id, devbox_instance_session_id: thread.id)
+      run = insert_devbox_run( user: inst.user, runner_type: :devbox, devbox_instance_id: inst.id, devbox_instance_session_id: thread.id)
       job = insert(:workbench_job, workbench: inst.workbench, user: inst.user)
       activity = insert(:workbench_job_activity, workbench_job: job)
       Repo.insert!(%Console.Schema.WorkbenchJobActivityAgentRun{workbench_job_activity_id: activity.id, agent_run_id: run.id})

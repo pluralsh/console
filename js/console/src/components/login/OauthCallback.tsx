@@ -17,8 +17,10 @@ import {
   useOauthCallbackMutation,
 } from 'generated/graphql'
 import { getLoginReturnPath } from 'helpers/refreshToken'
+import { getPendingSudoLogin } from 'helpers/sudoLogin'
 import { handleOauthChallenge } from './Login'
 import { LoginPortal } from './LoginPortal'
+import { SudoCallback } from './SudoCallback'
 
 function OAuthError({ error: { error, error_description: description } }: any) {
   return (
@@ -35,6 +37,24 @@ function OAuthError({ error: { error, error_description: description } }: any) {
 }
 
 export function OAuthCallback() {
+  const location = useLocation()
+  const { state } = qs.parse(location.search)
+  // a sudo login (see helpers/sudoLogin) comes back through this same callback, told apart by the state it saved
+  const sudoLogin = getPendingSudoLogin(
+    typeof state === 'string' ? state : null
+  )
+
+  return sudoLogin ? (
+    <SudoCallback
+      login={sudoLogin}
+      state={state as string}
+    />
+  ) : (
+    <LoginCallback />
+  )
+}
+
+function LoginCallback() {
   const location = useLocation()
   const navigate = useNavigate()
   const theme = useTheme()

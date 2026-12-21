@@ -28,6 +28,10 @@ import (
 // with the actor JWT.
 const MCPPath = "/mcp"
 
+// pullRequestTimeout bounds console opening and recording a pull request, which outlives the MCP request that asked
+// for it. Console's own limit is two minutes.
+const pullRequestTimeout = 150 * time.Second
+
 const (
 	CreatePullRequestTool       = "create_pull_request"
 	CreateLinkedPullRequestTool = "create_linked_pull_requests"
@@ -293,7 +297,11 @@ func (m *mcpServer) openPullRequest(ctx context.Context, in prInput, toolCall st
 	}
 
 	difficulty, shas := m.sizePullRequest(ctx, caller.Instance, in, repo, checkout, base)
-	resp, err := m.ingest.DevboxPullRequest(ctx, &devboxv1.DevboxPullRequestRequest{
+	// The MCP client hanging up mustn't cancel console mid-create: it may have opened the pull request but not yet
+	// recorded it for this instance. Console finishes both regardless, this only stops us aborting the call.
+	pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pullRequestTimeout)
+	defer cancel()
+	resp, err := m.ingest.DevboxPullRequest(pctx, &devboxv1.DevboxPullRequestRequest{
 		InstanceId: caller.Instance.InstanceID,
 		ThreadId:   caller.ThreadID,
 		ToolCallId: toolCall,

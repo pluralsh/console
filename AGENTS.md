@@ -30,6 +30,7 @@ Before you create a branch or start changing anything, run `git fetch origin` an
 
 * On a branch that already exists, fetch and bring in the default branch before you continue, and again before you push.
 * After merging or rebasing, regenerate generated files (`make update-schema`, the Go `make generate`/`make manifests`/`make codegen-crd-docs`, `make sync` in `js/documentation`) instead of resolving them by hand, and re-check that your new migration's version is still the latest and unique.
+* Migrations must run on postgres-compatible dbs without plpgsql: no triggers or stored functions. Enforce invariants with plain constraints (checks, composite foreign keys) and in the application, in the same transaction as the write.
 * The only reason to skip this is a deliberate one, like stacking on another unmerged branch. Say so in the PR description when you do.
 
 ## Federated workload documents
@@ -39,6 +40,17 @@ Scoped workload tokens (agent run, stack run and sentinel harnesses, the devbox 
 * Changing a Go client document or fragment that one of those workloads uses changes its persisted hash. `make update-schema` runs `mix federation.documents`, which appends the new hash; commit the file with the regenerated client. Never remove entries, or operators still sending them start failing with "token scopes not satisfied".
 * Changing a subscription the operator builds (`go/deployment-operator/pkg/websocket`) means adding its new text under `subscriptions` next to the old one. The websocket tests fail until you do.
 * Giving a workload a new root field means adding it to that workload's scope under `scopes`, and releasing the console before the operator that sends it.
+
+## Temporary (JIT) kubernetes credentials
+
+Groups named `plrl:jit:*` are bound by operators in kubernetes RBAC on the promise that only an approved temporary credential's jwt (`typ: "jit"`, minted only by `Console.Deployments.TemporaryCredentials` through `Console.Guardian`'s `jit:` option) ever carries one, and only for its `plrl.cluster`. Keep it that way:
+
+* Never add a path that puts group names into a jwt or token response without dropping `Console.Schema.Group.jit_name?/1` ones (see `Console.Guardian`, `Console.JWT.Mcp`, KAS's `WithoutJITGroups`).
+* The db refuses members and role bindings for jit groups with plain constraints (a composite fk on `(group_id, group_jit)` to `groups (id, jit)`, see `AddJitGroupConstraints`), and `Console.Services.Users` refuses them first. Don't work around either, skip jit groups when syncing from an identity provider, and don't reach for triggers or plpgsql: the console runs on postgres-compatible dbs without them.
+* Which clusters a credential applies to is decided in one place, twice: `TemporaryCredential.matches?/2` (checked at request and again at fetch) and its query form `TemporaryCredential.for_cluster/2`. Every selector a credential sets (project, tags, explicit clusters) narrows the set, and at least one is required, so a credential never silently applies to every cluster. Change both together, and never let a project's deletion leave its credentials unscoped (the fk cascades).
+* A fulfilled request's group counts in console rbac too, elevating its requester in memory only, and its jwt (only for a request naming a cluster) in that cluster's kubernetes rbac: `TemporaryCredentials.elevate/1` adds the group of each live fulfilled request (carrying its expiry, which `Console.Schema.Group.live/2` enforces wherever permissions are checked), and only for interactive login sessions (`Console.Guardian.session_claims/0`), never access tokens, agents' or scoped jwts. Never turn an elevation into a db membership, never let a jit group count toward requesting or approving a credential, and never let one reach a role binding (the db refuses it) or a token leaving the console (Hydra, MCP).
+* Workbench jobs run elevated only via `workbench_jobs.elevation_id`, set when the elevated user opts in at creation and dropped when someone else follows up; `Clusters.control_plane/3` mints a jit jwt only for the elevation's own cluster.
+* `jit` and `sudo` jwts are never console logins (`Console.Guardian.resource_from_claims/1`). New mutations that should need a fresh re-login use the `SudoRequired` middleware (`Console.Sudo`).
 
 ## Pull requests
 

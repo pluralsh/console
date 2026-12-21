@@ -24,6 +24,7 @@ import { isDocumentHidden, onReturnToTab } from 'utils/visibility'
 
 import fragments from '../generated/fragments.json'
 import { fetchToken } from './auth'
+import { sudoHeaders } from './sudo'
 
 import { onErrorHandler } from './refreshToken'
 import { shouldRetryRequest } from './retryPolicy'
@@ -165,11 +166,13 @@ export function buildClient(
   }
   const httpLink = createLink({ uri: gqlUrl, fetch: customFetch })
 
-  const authLink = setContext((_, { headers }) => {
+  const authLink = setContext(({ operationName }, { headers }) => {
     const authorization = currentAuthorization()
     const authHeaders = authorization ? { authorization } : {}
 
-    return { headers: { ...headers, ...authHeaders } }
+    return {
+      headers: { ...headers, ...authHeaders, ...sudoHeaders(operationName) },
+    }
   })
 
   const errorLink = onError(onErrorHandler)
