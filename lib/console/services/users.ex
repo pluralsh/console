@@ -603,18 +603,32 @@ defmodule Console.Services.Users do
 
   @spec create_role(map) :: role_resp
   def create_role(attrs) do
-    %Role{}
-    |> Role.changeset(attrs)
-    |> Repo.insert()
+    with :ok <- no_jit_bindings(attrs) do
+      %Role{}
+      |> Role.changeset(attrs)
+      |> Repo.insert()
+    end
   end
 
   @spec update_role(map, binary) :: role_resp
   def update_role(attrs, id) do
-    get_role!(id)
-    |> Repo.preload([:role_bindings])
-    |> Role.changeset(attrs)
-    |> Repo.update()
+    with :ok <- no_jit_bindings(attrs) do
+      get_role!(id)
+      |> Repo.preload([:role_bindings])
+      |> Role.changeset(attrs)
+      |> Repo.update()
+    end
   end
+
+  # a jit group bound to a role would let any approver mint that role temporarily, the db refuses it too
+  defp no_jit_bindings(%{role_bindings: [_ | _] = bindings}) do
+    ids = Enum.map(bindings, & &1[:group_id]) |> Enum.filter(& &1)
+    case Group.jit_in(ids) |> Repo.exists?() do
+      false -> :ok
+      true -> {:error, "temporary credential groups cannot be bound to roles"}
+    end
+  end
+  defp no_jit_bindings(_), do: :ok
 
   @spec delete_role(binary) :: role_resp
   def delete_role(id) do
@@ -710,6 +724,13 @@ defmodule Console.Services.Users do
 
   @spec create_group_member(map, binary) :: group_member_resp
   def create_group_member(%{user_id: user_id} = attrs, group_id) do
+    case get_group!(group_id) do
+      %Group{jit: true} -> {:error, "temporary credential groups cannot have members"}
+      _ -> do_create_group_member(attrs, user_id, group_id)
+    end
+  end
+
+  defp do_create_group_member(attrs, user_id, group_id) do
     case get_group_member(group_id, user_id) do
       nil -> %GroupMember{group_id: group_id, user_id: user_id}
       %GroupMember{} = gm -> gm

@@ -54,6 +54,10 @@ defmodule Console.Schema.Group do
   def jit_name?(@jit_prefix <> _), do: true
   def jit_name?(_), do: false
 
+  def jit_in(query \\ __MODULE__, ids) do
+    from(g in query, where: g.jit and g.id in ^ids)
+  end
+
   def not_jit(query \\ __MODULE__) do
     from(g in query, where: not g.jit)
   end
@@ -75,7 +79,8 @@ defmodule Console.Schema.Group do
     |> validate_required([:name])
     |> put_jit()
     |> check_constraint(:global, name: :groups_jit_not_global, message: "temporary credential groups cannot be global")
-    |> check_constraint(:name, name: :groups_jit_without_members, message: "a group with members cannot be renamed to a temporary credential group")
+    |> foreign_key_constraint(:name, name: :group_members_group_jit_fkey, message: "a group with members cannot become a temporary credential group")
+    |> foreign_key_constraint(:name, name: :role_bindings_group_jit_fkey, message: "a group bound to roles cannot become a temporary credential group")
     |> change_markers(global: :global_changed)
   end
 

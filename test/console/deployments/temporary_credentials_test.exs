@@ -468,10 +468,41 @@ defmodule Console.Deployments.TemporaryCredentialsTest do
   end
 
   describe "jit groups" do
-    test "they can never have members" do
+    test "they can never have members, whatever path tries" do
       group = insert(:group, name: "plrl:jit:admins", jit: true)
-      {:error, %Ecto.Changeset{} = cs} = Users.create_group_member(%{user_id: insert(:user).id}, group.id)
+      user = insert(:user)
+      {:error, "temporary credential groups cannot have members"} = Users.create_group_member(%{user_id: user.id}, group.id)
+
+      # the db refuses it too, with plain constraints
+      {:error, %Ecto.Changeset{} = cs} =
+        %Console.Schema.GroupMember{}
+        |> Console.Schema.GroupMember.changeset(%{group_id: group.id, user_id: user.id})
+        |> Console.Repo.insert()
       assert cs.errors[:group_id]
+
+      assert_raise Postgrex.Error, fn ->
+        Console.Repo.insert_all(Console.Schema.GroupMember, [%{
+          id: Ecto.UUID.generate(), group_id: group.id, user_id: user.id,
+          inserted_at: DateTime.utc_now(), updated_at: DateTime.utc_now()
+        }])
+      end
+    end
+
+    test "a group with members or role bindings can't become a jit group, even bypassing the api" do
+      member = insert(:group_member)
+      {:error, %Ecto.Changeset{}} =
+        member.group |> Ecto.Changeset.change(%{jit: true, name: "plrl:jit:sneaky"}) |> Group.changeset(%{}) |> Console.Repo.update()
+
+      binding = insert(:role_binding, group: insert(:group), user: nil)
+      {:error, _} = Users.update_group(%{name: "plrl:jit:sneaky"}, binding.group_id)
+      assert_raise Postgrex.Error, fn ->
+        Console.Repo.update_all(Ecto.Query.where(Group, id: ^binding.group_id), set: [jit: true, name: "plrl:jit:sneaky"])
+      end
+    end
+
+    test "roles can't be bound to jit groups" do
+      {:ok, group} = Users.upsert_jit_group("plrl:jit:admins")
+      {:error, _} = Users.create_role(%{name: "jit-admin", repositories: ["*"], permissions: %{read: true}, role_bindings: [%{group_id: group.id}]})
     end
 
     test "jit groups are only made by temporary credentials, and are always jit groups" do

@@ -1,9 +1,8 @@
 defmodule Console.Repo.Migrations.AddTemporaryCredentials do
   use Ecto.Migration
 
-  # Groups named `plrl:jit:*` are only ever carried by a temporary credential's jwt, so kubernetes rbac bound to them
-  # stays inert until one is issued.  The db refuses to give them members, whatever path tries: oidc group sync, the
-  # api, bulk inserts for global groups.
+  # Groups named `plrl:jit:*` are only ever carried by a temporary credential, so rbac bound to them stays inert until
+  # one is activated.  AddJitGroupConstraints makes the db refuse them members, with plain constraints.
   def up do
     alter table(:groups) do
       add :jit, :boolean, default: false, null: false
@@ -16,40 +15,6 @@ defmodule Console.Repo.Migrations.AddTemporaryCredentials do
 
     create constraint(:groups, :groups_jit_name, check: "jit = (left(name, 9) = 'plrl:jit:')")
     create constraint(:groups, :groups_jit_not_global, check: "NOT (jit AND coalesce(global, false))")
-
-    execute """
-    CREATE OR REPLACE FUNCTION group_members_refuse_jit() RETURNS trigger AS $$
-    BEGIN
-      IF EXISTS (SELECT 1 FROM groups WHERE id = NEW.group_id AND jit) THEN
-        RAISE EXCEPTION 'temporary credential groups cannot have members'
-          USING ERRCODE = 'check_violation', CONSTRAINT = 'group_members_no_jit_groups';
-      END IF;
-      RETURN NEW;
-    END;
-    $$ LANGUAGE plpgsql
-    """
-
-    execute """
-    CREATE TRIGGER group_members_refuse_jit BEFORE INSERT OR UPDATE ON group_members
-      FOR EACH ROW EXECUTE FUNCTION group_members_refuse_jit()
-    """
-
-    execute """
-    CREATE OR REPLACE FUNCTION groups_refuse_jit_members() RETURNS trigger AS $$
-    BEGIN
-      IF NEW.jit AND NOT OLD.jit AND EXISTS (SELECT 1 FROM group_members WHERE group_id = NEW.id) THEN
-        RAISE EXCEPTION 'a group with members cannot become a temporary credential group'
-          USING ERRCODE = 'check_violation', CONSTRAINT = 'groups_jit_without_members';
-      END IF;
-      RETURN NEW;
-    END;
-    $$ LANGUAGE plpgsql
-    """
-
-    execute """
-    CREATE TRIGGER groups_refuse_jit_members BEFORE UPDATE ON groups
-      FOR EACH ROW EXECUTE FUNCTION groups_refuse_jit_members()
-    """
 
     create table(:temporary_credentials, primary_key: false) do
       add :id,                        :uuid, primary_key: true
@@ -123,11 +88,6 @@ defmodule Console.Repo.Migrations.AddTemporaryCredentials do
     drop table(:temporary_credential_requests)
     drop table(:temporary_credential_clusters)
     drop table(:temporary_credentials)
-
-    execute "DROP TRIGGER IF EXISTS groups_refuse_jit_members ON groups"
-    execute "DROP FUNCTION IF EXISTS groups_refuse_jit_members()"
-    execute "DROP TRIGGER IF EXISTS group_members_refuse_jit ON group_members"
-    execute "DROP FUNCTION IF EXISTS group_members_refuse_jit()"
 
     drop constraint(:groups, :groups_jit_not_global)
     drop constraint(:groups, :groups_jit_name)

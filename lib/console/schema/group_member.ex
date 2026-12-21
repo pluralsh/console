@@ -44,7 +44,7 @@ defmodule Console.Schema.GroupMember do
     |> foreign_key_constraint(:user_id)
     |> foreign_key_constraint(:group_id)
     |> unique_constraint([:group_id, :user_id])
-    |> check_constraint(:group_id, name: :group_members_no_jit_groups, message: "temporary credential groups cannot have members")
+    |> foreign_key_constraint(:group_id, name: :group_members_group_jit_fkey, message: "temporary credential groups cannot have members")
     |> validate_required([:group_id, :user_id])
   end
 end
