@@ -1,4 +1,4 @@
-import { CaretLeftIcon } from '@pluralsh/design-system'
+import { CaretLeftIcon, Tooltip } from '@pluralsh/design-system'
 import { PanelRailButton, PanelRailSC } from 'components/layout/PanelRail'
 import usePersistedState from 'components/hooks/usePersistedState'
 import { Fragment, ReactNode } from 'react'
@@ -140,25 +140,37 @@ function CollapsedRail({
           return (
             <Fragment key={key}>
               {i > 0 && <DividerSC />}
-              {items.slice(0, RAIL_GROUP_MAX).map((item) => (
-                <PanelRailButton
-                  key={item.key}
-                  label={item.label}
-                  tooltipPlacement="left"
-                  onClick={item.onClick}
-                >
-                  {item.icon}
-                </PanelRailButton>
-              ))}
-              {hidden > 0 && (
-                <PanelRailButton
-                  label={`${hidden} more ${noun}`}
-                  tooltipPlacement="left"
-                  onClick={onExpand}
-                >
-                  <MoreCountSC>+{hidden}</MoreCountSC>
-                </PanelRailButton>
-              )}
+              <StackSC>
+                {items.slice(0, RAIL_GROUP_MAX).map((item) => (
+                  <Tooltip
+                    key={item.key}
+                    label={item.label}
+                    placement="left"
+                  >
+                    <CoinSC
+                      type="button"
+                      aria-label={item.label}
+                      onClick={item.onClick}
+                    >
+                      {item.icon}
+                    </CoinSC>
+                  </Tooltip>
+                ))}
+                {hidden > 0 && (
+                  <Tooltip
+                    label={`${hidden} more ${noun}`}
+                    placement="left"
+                  >
+                    <CoinSC
+                      type="button"
+                      aria-label={`${hidden} more ${noun}`}
+                      onClick={onExpand}
+                    >
+                      <MoreCountSC>+{hidden}</MoreCountSC>
+                    </CoinSC>
+                  </Tooltip>
+                )}
+              </StackSC>
             </Fragment>
           )
         })}
@@ -216,14 +228,62 @@ const GroupsSC = styled.div(({ theme }) => ({
   overflowY: 'auto',
 }))
 
+const COIN_SIZE = 26
+const COIN_ICON_SIZE = 14
+// how far each badge tucks under the one above it
+const COIN_OVERLAP = 8
+
 const DividerSC = styled.div(({ theme }) => ({
   alignSelf: 'stretch',
   borderTop: theme.borders.hairline,
   flexShrink: 0,
-  margin: `${theme.spacing.xxsmall} ${theme.spacing.xxsmall}`,
+  margin: `${theme.spacing.xsmall} ${theme.spacing.xxsmall}`,
+}))
+
+// a group's badges overlapping like an avatar stack, each over the bottom of
+// the one above it
+const StackSC = styled.div({
+  alignItems: 'center',
+  display: 'flex',
+  flexDirection: 'column',
+  flexShrink: 0,
+  isolation: 'isolate',
+})
+
+// a round badge, ringed in the rail's color so overlapping badges read apart;
+// the hovered one rises to the top of its stack
+const CoinSC = styled.button(({ theme }) => ({
+  ...theme.partials.reset.button,
+  alignItems: 'center',
+  backgroundColor: theme.colors['fill-two'],
+  border: `2px solid ${theme.colors['fill-accent']}`,
+  borderRadius: '50%',
+  boxSizing: 'border-box',
+  color: theme.colors['icon-light'],
+  cursor: 'pointer',
+  display: 'flex',
+  flexShrink: 0,
+  height: COIN_SIZE,
+  justifyContent: 'center',
+  position: 'relative',
+  transition: 'transform 0.1s ease',
+  width: COIN_SIZE,
+  '&:not(:first-child)': { marginTop: -COIN_OVERLAP },
+  '& svg': { height: COIN_ICON_SIZE, width: COIN_ICON_SIZE },
+  '&:hover': {
+    backgroundColor: theme.colors['fill-two-hover'],
+    transform: 'scale(1.1)',
+    zIndex: 1,
+  },
+  '&:focus-visible': {
+    outline: theme.borders['outline-focused'],
+    zIndex: 1,
+  },
+  '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
 }))
 
 const MoreCountSC = styled.span(({ theme }) => ({
   ...theme.partials.text.caption,
-  color: theme.colors['text-xlight'],
+  color: theme.colors['text-light'],
+  fontSize: 10,
 }))
