@@ -486,6 +486,9 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :needs_review,        :boolean,
       description: "whether a thread is waiting on a person: a permission request or question, or a workbench MCP approval",
       resolve: &Console.GraphQl.Resolvers.DevboxReviewLoader.resolve/3
+    field :agent_run_id,        :id,
+      description: "the agent run (e.g. a workbench job's) that started this instance, if one did",
+      resolve: fn instance, _, _ -> {:ok, instance.managed_run_id} end
     field :running_threads,     :integer
     field :waiting_threads,     :integer
     field :keep_awake_until,    :datetime

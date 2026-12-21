@@ -4439,7 +4439,9 @@ type DevboxInstance struct {
 	// requires_action if any thread needs you
 	ForegroundState *DevboxForegroundState `json:"foregroundState,omitempty"`
 	// whether a thread is waiting on a person: a permission request or question, or a workbench MCP approval
-	NeedsReview      *bool                    `json:"needsReview,omitempty"`
+	NeedsReview *bool `json:"needsReview,omitempty"`
+	// the agent run (e.g. a workbench job's) that started this instance, if one did
+	AgentRunID       *string                  `json:"agentRunId,omitempty"`
 	RunningThreads   *int64                   `json:"runningThreads,omitempty"`
 	WaitingThreads   *int64                   `json:"waitingThreads,omitempty"`
 	KeepAwakeUntil   *string                  `json:"keepAwakeUntil,omitempty"`

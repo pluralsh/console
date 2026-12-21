@@ -270,6 +270,25 @@ defmodule Console.GraphQl.Deployments.DevboxQueriesTest do
       assert by_id == %{asked.id => true, approval.id => true, running.id => false, closed.id => false}
     end
 
+    test "it says which agent run started an instance" do
+      user = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      run_id = Ecto.UUID.generate()
+      managed = insert(:devbox_instance, workbench: wb, managed_run_id: run_id)
+      started = insert(:devbox_instance, workbench: wb)
+
+      {:ok, %{data: %{"workbench" => found}}} = run_query("""
+        query Workbench($id: ID!) {
+          workbench(id: $id) {
+            devboxInstances(first: 10) { edges { node { id agentRunId } } }
+          }
+        }
+      """, %{"id" => wb.id}, %{current_user: user})
+
+      by_id = from_connection(found["devboxInstances"]) |> Map.new(& {&1["id"], &1["agentRunId"]})
+      assert by_id == %{managed.id => run_id, started.id => nil}
+    end
+
     test "it hides ended instances unless asked for them" do
       user = insert(:user)
       wb = insert(:workbench, read_bindings: [%{user_id: user.id}])

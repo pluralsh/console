@@ -3096,6 +3096,9 @@ type DevboxInstance {
   "whether a thread is waiting on a person: a permission request or question, or a workbench MCP approval"
   needsReview: Boolean
 
+  "the agent run (e.g. a workbench job's) that started this instance, if one did"
+  agentRunId: ID
+
   runningThreads: Int
 
   waitingThreads: Int
