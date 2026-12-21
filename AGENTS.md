@@ -30,6 +30,7 @@ Before you create a branch or start changing anything, run `git fetch origin` an
 
 * On a branch that already exists, fetch and bring in the default branch before you continue, and again before you push.
 * After merging or rebasing, regenerate generated files (`make update-schema`, the Go `make generate`/`make manifests`/`make codegen-crd-docs`, `make sync` in `js/documentation`) instead of resolving them by hand, and re-check that your new migration's version is still the latest and unique.
+* Migrations must run on postgres-compatible dbs without plpgsql: no triggers or stored functions. Enforce invariants with plain constraints (checks, composite foreign keys) and in the application, in the same transaction as the write.
 * The only reason to skip this is a deliberate one, like stacking on another unmerged branch. Say so in the PR description when you do.
 
 ## Federated workload documents

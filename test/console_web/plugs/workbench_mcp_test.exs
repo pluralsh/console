@@ -128,7 +128,7 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
       inst = insert(:devbox_instance, user: owner)
       thread = insert(:devbox_instance_session, instance: inst)
       sibling = insert(:devbox_instance_session, instance: inst)
-      run = insert(:agent_run, runner_type: :devbox, devbox_instance: inst, devbox_instance_session: thread, user: owner, mode: :analyze)
+      run = insert_devbox_run( runner_type: :devbox, devbox_instance: inst, devbox_instance_session: thread, user: owner, mode: :analyze)
       {:ok, token, _} = Console.Devboxes.Credentials.console_token(inst)
       session = devbox_handshake(token, inst.workbench_id, thread.id)
       call = fn id, name, args -> devbox_call(token, inst.workbench_id, session, id, "tools/call", %{name: name, arguments: args}) end
@@ -160,7 +160,7 @@ defmodule ConsoleWeb.Plugs.WorkbenchMCPTest do
       thread = insert(:devbox_instance_session, instance: inst)
       conn = insert(:scm_connection, default: true)
       pr = insert(:pull_request, url: "https://github.com/pluralsh/console/pull/42")
-      insert(:agent_run, runner_type: :devbox, devbox_instance: inst, devbox_instance_session: thread,
+      insert_devbox_run( runner_type: :devbox, devbox_instance: inst, devbox_instance_session: thread,
         user: owner, mode: :review, followup_pr_url: pr.url)
       {:ok, token, _} = Console.Devboxes.Credentials.console_token(inst)
       session = devbox_handshake(token, inst.workbench_id, thread.id)

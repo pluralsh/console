@@ -14,7 +14,7 @@ defmodule Console.Devboxes.ManagedInstanceAccessTest do
     root = insert(:devbox_instance_session, instance: inst, user: owner)
     other_thread = insert(:devbox_instance_session, instance: inst, user: reader)
     interaction = insert(:devbox_instance_interaction, session: other_thread, instance: inst)
-    run = insert(:agent_run, user: owner, runtime: build(:agent_runtime, cluster: inst.devbox.cluster),
+    run = insert_devbox_run(user: owner, runtime: build(:agent_runtime, cluster: inst.devbox.cluster),
                  runner_type: :devbox, devbox_instance_id: inst.id, devbox_instance_session_id: root.id)
     {:ok, owner: owner, reader: reader, writer: writer, inst: inst, root: root, thread: other_thread, interaction: interaction, run: run}
   end

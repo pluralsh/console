@@ -857,7 +857,7 @@ defmodule Console.Devboxes.IngestTest do
       wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
       inst = insert(:devbox_instance, user: user, workbench: wb)
       thread = insert(:devbox_instance_session, instance: inst)
-      run = insert(:agent_run, user: user, runner_type: :devbox, devbox_instance_id: inst.id,
+      run = insert_devbox_run( user: user, runner_type: :devbox, devbox_instance_id: inst.id,
         devbox_instance_session_id: thread.id)
       flow = insert(:flow)
       webhook = insert(:pull_request, flow: flow, url: "https://github.com/pluralsh/console/pull/42", metadata: %{"provider" => "github"})

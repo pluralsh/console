@@ -69,6 +69,22 @@ defmodule Console.Devboxes.AgentRuns do
     end
   end
 
+  @doc """
+  Records on a devbox-backed run's instance that it's managed by that run, in the run's own transaction.  The id
+  outlives the run, so a pruned run's instance stays managed rather than turning ordinary, and an instance never
+  moves to another run.
+  """
+  @spec bind_instance(AgentRun.t) :: {:ok, AgentRun.t} | Console.error
+  def bind_instance(%AgentRun{runner_type: :devbox, devbox_instance_id: iid, id: rid} = run) when is_binary(iid) do
+    DevboxInstance.claimable(iid, rid)
+    |> Repo.update_all(set: [managed_run_id: rid])
+    |> case do
+      {1, _} -> {:ok, run}
+      _ -> {:error, "a managed devbox cannot be rebound to a different run"}
+    end
+  end
+  def bind_instance(%AgentRun{} = run), do: {:ok, run}
+
   def reserve(%AgentRuntime{runner_type: :kubernetes}, task, _), do: {:ok, nil, task}
   def reserve(%AgentRuntime{runner_type: :devbox} = runtime, %{activity: %WorkbenchJobActivity{workbench_job_id: jid}, repository: repo} = task, user) when is_binary(repo) do
     attrs = %{devbox_id: runtime.devbox_id, snapshot_id: runtime.snapshot_id, agent: runtime.type,
