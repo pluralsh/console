@@ -160,6 +160,14 @@ export function DevboxThreadList({
   )
   const [renaming, setRenaming] = useState<Nullable<DevboxThreadFragment>>(null)
   const [deleting, setDeleting] = useState<Nullable<DevboxThreadFragment>>(null)
+  // groups folded while viewing a thread, overriding what would hold them
+  // open; switching threads lets them open again
+  const [folded, setFolded] = useState<{
+    threadId: Nullable<string>
+    stages: DevboxThreadStage[]
+  }>({ threadId: null, stages: [] })
+  const foldedWhileViewing =
+    folded.threadId === selectedThreadId ? folded.stages : []
   const [collapsed, setCollapsed] = usePersistedState<DevboxThreadStage[]>(
     COLLAPSED_STAGES_KEY,
     [DevboxThreadStage.Completed]
@@ -288,24 +296,30 @@ export function DevboxThreadList({
             t.id === selectedThreadId ||
             t.children.some((c) => c.id === selectedThreadId)
         )
-        // a thread waiting on the user is never folded out of sight
+        // a group opens for the thread being viewed or one waiting on the user,
+        // unless folded while viewing it; folding never leaves the thread
         const holdsAttention = group.threads.some((t) =>
           [t, ...t.children].some((c) => needsAttention(stateOf(c)))
         )
+        const foldedHere = foldedWhileViewing.includes(group.stage)
         const open =
-          holdsSelected || holdsAttention || !collapsed.includes(group.stage)
+          !foldedHere &&
+          (holdsSelected || holdsAttention || !collapsed.includes(group.stage))
         return (
           <GroupSC key={group.stage}>
             <ThreadGroupHeaderSC
               type="button"
               aria-expanded={open}
-              onClick={() =>
-                setCollapsed(
-                  collapsed.includes(group.stage)
-                    ? collapsed.filter((s) => s !== group.stage)
-                    : [...collapsed, group.stage]
-                )
-              }
+              onClick={() => {
+                const others = collapsed.filter((s) => s !== group.stage)
+                setCollapsed(open ? [...others, group.stage] : others)
+                setFolded({
+                  threadId: selectedThreadId,
+                  stages: open
+                    ? [...foldedWhileViewing, group.stage]
+                    : foldedWhileViewing.filter((s) => s !== group.stage),
+                })
+              }}
             >
               <GroupIconSC>{STAGE_STYLES[group.stage].icon}</GroupIconSC>
               <span>{group.label}</span>

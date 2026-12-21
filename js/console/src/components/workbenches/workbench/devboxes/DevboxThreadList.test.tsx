@@ -191,6 +191,51 @@ describe('DevboxThreadList', () => {
     expect(running.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText('Busy')).toBeNull()
   })
+
+  it('folds the group of the thread being viewed without leaving it', () => {
+    const onSelect = vi.fn()
+    render(
+      <MockedProvider mocks={[]}>
+        <MemoryRouter>
+          <ThemeProvider theme={styledThemeDark}>
+            <SimpleToastProvider>
+              <DevboxThreadList
+                instance={
+                  {
+                    id: 'box',
+                    status: DevboxInstanceStatus.Running,
+                    threads: [
+                      {
+                        id: 'done',
+                        title: 'Done',
+                        stage: DevboxThreadStage.Completed,
+                        kind: DevboxThreadKind.Thread,
+                        agent: DevboxAgentType.Claude,
+                      },
+                    ],
+                  } as unknown as DevboxInstanceFragment
+                }
+                selectedThreadId="done"
+                onSelect={onSelect}
+              />
+            </SimpleToastProvider>
+          </ThemeProvider>
+        </MemoryRouter>
+      </MockedProvider>
+    )
+
+    // completed starts folded, but opens for the thread being viewed
+    const completed = screen.getByRole('button', { name: /Completed/ })
+    expect(screen.getByText('Done')).toBeTruthy()
+
+    fireEvent.click(completed)
+    expect(completed.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('Done')).toBeNull()
+    expect(onSelect).not.toHaveBeenCalled()
+
+    fireEvent.click(completed)
+    expect(screen.getByText('Done')).toBeTruthy()
+  })
 })
 
 describe('ImportThreadModal', () => {
