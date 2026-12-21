@@ -47,6 +47,10 @@ import {
   shortDigest,
 } from 'components/workbenches/workbench/devboxes/DevboxChips'
 import {
+  devboxProblems,
+  IMAGE_OUTDATED,
+} from 'components/workbenches/workbench/devboxes/devboxConditions'
+import {
   DevboxIssuer,
   devboxTrustSnippets,
 } from 'components/workbenches/workbench/devboxes/devboxCloudTrust'
@@ -234,37 +238,22 @@ function Prop({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-const IMAGE_OUTDATED = 'ImageOutdated'
-
-// conditions that name a problem, so they're healthy when false
-const PROBLEM_WHEN_TRUE = new Set([IMAGE_OUTDATED, 'Draining'])
-
 function DevboxConditions({ box }: { box: DevboxFragment }) {
-  const failing = (box.conditions ?? [])
-    .filter(isNonNullable)
-    .filter((c) =>
-      PROBLEM_WHEN_TRUE.has(c.type) ? c.status === 'True' : c.status !== 'True'
-    )
-  if (!failing.length) return null
+  const problems = devboxProblems(box)
+  if (!problems.length) return null
   return (
     <Flex
       direction="column"
       gap="xsmall"
     >
-      {failing.map((c) => (
+      {problems.map(({ type, title, message }) => (
         <Callout
-          key={c.type}
+          key={type}
           severity="warning"
-          title={
-            c.type === IMAGE_OUTDATED
-              ? 'Base image is outdated'
-              : c.reason
-                ? `${c.type}: ${c.reason}`
-                : c.type
-          }
+          title={title}
         >
-          {c.message}
-          {c.type === IMAGE_OUTDATED &&
+          {message}
+          {type === IMAGE_OUTDATED &&
             ' Rebuild the image on the new devbox base image.'}
         </Callout>
       ))}

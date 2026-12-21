@@ -13,7 +13,7 @@ import {
   WebhookSetupGuidePanelContent,
   WebhookSetupGuidePanelProvider,
 } from 'components/workbenches/workbench/webhooks/WebhookSetupGuidePanel'
-import { ReactNode, use } from 'react'
+import { ReactNode, use, useSyncExternalStore } from 'react'
 import {
   SIDEBAR_EXPANDED_WIDTH,
   SIDEBAR_WIDTH,
@@ -22,6 +22,7 @@ import {
 import styled from 'styled-components'
 import {
   SidePanel,
+  sidePanelBounds,
   TopLevelSidePanelProvider,
   useTopLevelSidePanel,
 } from './TopLevelSidePanelState'
@@ -39,15 +40,30 @@ export const DEFAULT_MIN_WIDTH = 500
 export const DEFAULT_MAX_WIDTH_VW = 40
 const SIDE_PANEL_WIDTH_TRANSITION = '0.3s ease-in-out'
 
+const subscribeToResize = (onResize: () => void) => {
+  window.addEventListener('resize', onResize)
+  return () => window.removeEventListener('resize', onResize)
+}
+
 export function TopLevelSidePanel() {
   const { sidePanel, widthOverride } = useTopLevelSidePanel()
   const { isExpanded } = use(SidebarContext)
   const sidebarWidth = isExpanded ? SIDEBAR_EXPANDED_WIDTH : SIDEBAR_WIDTH
+  const windowWidth = useSyncExternalStore(
+    subscribeToResize,
+    () => window.innerWidth
+  )
+  const { minWidth, maxWidthPx } = sidePanelBounds(
+    widthOverride?.minWidth ?? DEFAULT_MIN_WIDTH,
+    widthOverride?.minContentWidth,
+    windowWidth - sidebarWidth
+  )
   const { calculatedPanelWidth, dragHandleProps, isDragging } =
     useResizablePane(
-      widthOverride?.minWidth ?? DEFAULT_MIN_WIDTH,
+      minWidth,
       widthOverride?.maxWidthVw ?? DEFAULT_MAX_WIDTH_VW,
-      widthOverride?.initialWidthVw
+      widthOverride?.initialWidthVw,
+      { maxWidthPx }
     )
   const fullWidth = !!widthOverride?.fullWidth
   const panelWidth = fullWidth

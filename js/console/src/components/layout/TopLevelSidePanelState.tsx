@@ -39,6 +39,8 @@ export type SidePanelWidthOverride = {
   minWidth?: number
   maxWidthVw?: number
   initialWidthVw?: number
+  // room the page keeps beside the panel, which gives way to it
+  minContentWidth?: number
   fullWidth?: boolean
 }
 
@@ -102,15 +104,37 @@ export function useTopLevelSidePanel() {
   return use(TopLevelSidePanelContext)
 }
 
+// below this a panel is no use, so the page gives way instead
+const SIDE_PANEL_FLOOR = 360
+
+// the panel's narrowest and widest, once the page has the room it asked for
+export function sidePanelBounds(
+  minWidth: number,
+  minContentWidth: Nullable<number>,
+  // what's left of the window beside the app's sidebar
+  available: number
+) {
+  if (!minContentWidth) return { minWidth }
+  const maxWidthPx = Math.max(SIDE_PANEL_FLOOR, available - minContentWidth)
+  return { minWidth: Math.min(minWidth, maxWidthPx), maxWidthPx }
+}
+
 // only one instance of this should be called at a time
 // removes override when caller is unmounted
 export function useSidePanelWidth(override: SidePanelWidthOverride | null) {
   const { setWidthOverride } = useTopLevelSidePanel()
-  const { minWidth, maxWidthVw, initialWidthVw, fullWidth } = override ?? {}
+  const { minWidth, maxWidthVw, initialWidthVw, minContentWidth, fullWidth } =
+    override ?? {}
   const hasOverride = !!override
   useEffect(() => {
     if (!hasOverride) return
-    setWidthOverride({ minWidth, maxWidthVw, initialWidthVw, fullWidth })
+    setWidthOverride({
+      minWidth,
+      maxWidthVw,
+      initialWidthVw,
+      minContentWidth,
+      fullWidth,
+    })
     return () => setWidthOverride(null)
   }, [
     setWidthOverride,
@@ -118,6 +142,7 @@ export function useSidePanelWidth(override: SidePanelWidthOverride | null) {
     minWidth,
     maxWidthVw,
     initialWidthVw,
+    minContentWidth,
     fullWidth,
   ])
 }

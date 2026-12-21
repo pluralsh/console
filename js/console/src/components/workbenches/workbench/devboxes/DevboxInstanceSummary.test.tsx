@@ -1,8 +1,10 @@
 import { styledThemeDark } from '@pluralsh/design-system'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { DevboxInstanceTinyFragment } from 'generated/graphql'
+import { DevboxInstanceFragment, DevboxInstanceStatus } from 'generated/graphql'
+import { MemoryRouter } from 'react-router-dom'
+import { getAiSettingsDevboxAbsPath } from 'routes/settingsRoutesConst'
 import { ThemeProvider } from 'styled-components'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const summarize = vi.fn()
 vi.mock('generated/graphql', async (original) => ({
@@ -13,24 +15,73 @@ vi.mock('components/utils/SimpleToastContext', () => ({
   useSimpleToast: () => ({ popToast: vi.fn() }),
 }))
 
+const login = vi.hoisted(() => ({ admin: false }))
+vi.mock('components/contexts', () => ({
+  useLogin: () => ({ me: { id: 'u1', roles: { admin: login.admin } } }),
+}))
+
 const { DevboxInstanceSummary, summaryOutdated } = await import(
   './DevboxInstanceSummary'
 )
 
-const instance = (attrs: Partial<DevboxInstanceTinyFragment>) =>
-  ({ id: 'inst-1', ...attrs }) as DevboxInstanceTinyFragment
+const instance = (attrs: Partial<DevboxInstanceFragment>) =>
+  ({ id: 'inst-1', ...attrs }) as DevboxInstanceFragment
 
-const renderShelf = (inst: DevboxInstanceTinyFragment, onClose = vi.fn()) =>
+const renderShelf = (inst: DevboxInstanceFragment, onClose = vi.fn()) =>
   render(
     <ThemeProvider theme={styledThemeDark}>
-      <DevboxInstanceSummary
-        instance={inst}
-        onClose={onClose}
-      />
+      <MemoryRouter>
+        <DevboxInstanceSummary
+          instance={inst}
+          now={new Date('2026-12-04T12:00:00Z')}
+          onClose={onClose}
+        />
+      </MemoryRouter>
     </ThemeProvider>
   )
 
+const withBox = instance({
+  status: DevboxInstanceStatus.Running,
+  awakeSince: '2026-12-04T09:45:00Z',
+  devbox: {
+    id: 'box-1',
+    name: 'devbox-vm',
+    image: 'ghcr.io/example/devbox:1',
+    cluster: { id: 'c1', name: 'prod-us' },
+    conditions: [{ type: 'ImageOutdated', status: 'True', reason: 'Outdated' }],
+  } as DevboxInstanceFragment['devbox'],
+})
+
 describe('DevboxInstanceSummary', () => {
+  beforeEach(() => {
+    login.admin = false
+  })
+
+  it('shows where the instance runs and the details of its box', () => {
+    renderShelf(withBox)
+    for (const text of [
+      'Up 2h 15m',
+      'prod-us',
+      'devbox-vm',
+      'ghcr.io/example/devbox:1',
+      'Base image is outdated',
+    ])
+      expect(screen.getByText(text)).toBeTruthy()
+  })
+
+  it("links to its box's settings for admins only", () => {
+    const { unmount } = renderShelf(withBox)
+    expect(screen.queryByRole('link')).toBeNull()
+    unmount()
+    login.admin = true
+    renderShelf(withBox)
+    expect(
+      screen
+        .getByRole('link', { name: 'Open in settings' })
+        .getAttribute('href')
+    ).toBe(getAiSettingsDevboxAbsPath('box-1'))
+  })
+
   it('shows the summary, refreshes it and closes', () => {
     const onClose = vi.fn()
     renderShelf(

@@ -32,10 +32,12 @@ function renderRow(
     stage,
     state = 'idle',
     instanceStatus = DevboxInstanceStatus.Running,
+    nested,
   }: {
     stage?: DevboxThreadStage
     state?: DevboxThreadState
     instanceStatus?: DevboxInstanceStatus
+    nested?: boolean
   } = {}
 ) {
   const onSelect = vi.fn()
@@ -54,6 +56,7 @@ function renderRow(
           }
           state={state}
           instanceStatus={instanceStatus}
+          nested={nested}
           selected={false}
           unread={false}
           prs={prs}
@@ -122,6 +125,12 @@ describe('ThreadRow', () => {
     expect(agent.compareDocumentPosition(title) & after).toBeTruthy()
     expect(title.compareDocumentPosition(progress) & after).toBeTruthy()
     expect(screen.queryByText('Claude Code')).toBeNull()
+  })
+
+  it('leaves the agent to the parent on a subagent', () => {
+    renderRow([], { nested: true })
+    expect(screen.queryByText('Docker daemon')).not.toBeNull()
+    expect(screen.queryByLabelText('Claude Code')).toBeNull()
   })
 
   it('has no text about the state of a completed session', () => {

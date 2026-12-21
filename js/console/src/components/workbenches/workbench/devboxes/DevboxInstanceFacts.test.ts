@@ -10,7 +10,7 @@ import {
   billingBadges,
   instanceDetails,
   instanceUptime,
-} from './DevboxInstanceHeader'
+} from './DevboxInstanceFacts'
 
 const now = new Date('2026-11-20T12:00:00Z')
 
