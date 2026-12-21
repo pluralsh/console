@@ -98,10 +98,12 @@ const DURATION_RE = /^(\d+h)?(\d+m)?(\d+s)?$/
 
 type ClusterOption = { id: string; name: string }
 
-// the stepper's vertical titles are uppercase, and wrap, by default
+// the stepper sits in the modal header, whose overline style (uppercase, spaced) it'd otherwise inherit
 const StepTitle = styled.div(({ theme }) => ({
+  ...theme.partials.text.body2,
   marginRight: theme.spacing.small,
   textTransform: 'none',
+  letterSpacing: 'normal',
   whiteSpace: 'nowrap',
 }))
 
