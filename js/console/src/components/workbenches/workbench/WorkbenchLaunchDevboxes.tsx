@@ -1,4 +1,4 @@
-import { Button } from '@pluralsh/design-system'
+import { Button, Chip, CodeIcon } from '@pluralsh/design-system'
 import { GqlError } from 'components/utils/Alert'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { CaptionP, Subtitle2H1 } from 'components/utils/typography/Text'
@@ -15,7 +15,6 @@ import {
   getWorkbenchDevboxInstanceAbsPath,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
-import { fromNow } from 'utils/datetime'
 import { mapExistingNodes } from 'utils/graphql'
 import { DevboxInstanceStatusIcon } from './devboxes/DevboxInstanceStatusIcon'
 import {
@@ -25,11 +24,10 @@ import {
 import { useDevboxWorkbenchDeltas } from './devboxes/useDevboxWorkbenchDeltas'
 import { WORKBENCH_JOB_FALLBACK_POLL_INTERVAL } from './job/usePollWhileRunning'
 import {
-  CompactRowBodySC,
   CompactRowLinkSC,
-  CompactRowMetaSC,
   CompactRowRaisedSC,
   CompactRowSC,
+  CompactRowTail,
   CompactRowTitleSC,
 } from './WorkbenchCompactJobs'
 
@@ -132,30 +130,33 @@ function InstanceGroup({
                 })}
                 aria-label={`View ${instance.name || 'devbox'}`}
               />
-              <CompactRowBodySC>
-                <CompactRowTitleSC>
-                  {instance.name || 'Devbox'}
-                  {instance.shortSummary && (
-                    <SummarySC> {instance.shortSummary}</SummarySC>
-                  )}
-                </CompactRowTitleSC>
-                <CompactRowMetaSC>
-                  {[
-                    instance.insertedAt && fromNow(instance.insertedAt),
-                    instance.user?.name,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </CompactRowMetaSC>
-              </CompactRowBodySC>
+              <CompactRowTitleSC>
+                {instance.shortSummary || (
+                  <UntitledSC>No summary yet</UntitledSC>
+                )}
+              </CompactRowTitleSC>
               {/* above the row's link, so opening a PR doesn't also open the devbox */}
               <CompactRowRaisedSC>
+                {instance.name && (
+                  <Chip
+                    size="small"
+                    fillLevel={1}
+                    icon={<CodeIcon />}
+                    truncateWidth={120}
+                  >
+                    {instance.name}
+                  </Chip>
+                )}
                 <WorkbenchJobPrChip
                   pullRequests={instance.pullRequests}
                   fillLevel={0}
                   iconOnly
                 />
               </CompactRowRaisedSC>
+              <CompactRowTail
+                user={instance.user}
+                date={instance.insertedAt}
+              />
             </CompactRowSC>
           ))}
           {hidden > 0 && (
@@ -187,9 +188,8 @@ const ListSC = styled.div(({ theme }) => ({
   gap: theme.spacing.xsmall,
 }))
 
-const SummarySC = styled.span(({ theme }) => ({
-  color: theme.colors['text-light'],
-  marginLeft: theme.spacing.xxsmall,
+const UntitledSC = styled.span(({ theme }) => ({
+  color: theme.colors['text-xlight'],
 }))
 
 const MoreLinkSC = styled(Link)(({ theme }) => ({

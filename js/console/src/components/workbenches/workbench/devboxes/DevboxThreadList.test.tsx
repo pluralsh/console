@@ -116,7 +116,7 @@ describe('ThreadRow', () => {
     expect(screen.queryByText(/PR/)).toBeNull()
   })
 
-  it('reads on one line: the agent, the title and a short age', () => {
+  it('shows the title over the agent and a short age, with a menu', () => {
     vi.useFakeTimers({ now: new Date('2026-12-21T12:00:00Z') })
     renderRow([], {
       thread: { lastActivityAt: '2026-12-21T11:55:00Z' },
@@ -124,16 +124,23 @@ describe('ThreadRow', () => {
     })
     vi.useRealTimers()
 
-    expect(screen.getByText('5m').className).toContain('thread-age')
+    expect(screen.getByText('Docker daemon')).toBeTruthy()
+    expect(screen.getByText('Claude Code · 5m')).toBeTruthy()
     expect(screen.getByText('menu').closest('.thread-actions')).toBeTruthy()
     expect(
       screen.getByText('Docker daemon').closest('button')?.querySelector('svg')
     ).toBeTruthy()
-    expect(screen.queryByText(/Claude Code/)).toBeNull()
   })
 
-  it('shows a subagent with no agent icon', () => {
-    renderRow([], { nested: true })
+  it('shows a subagent on one line, with no agent', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-21T12:00:00Z') })
+    renderRow([], {
+      nested: true,
+      thread: { lastActivityAt: '2026-12-21T10:00:00Z' },
+    })
+    vi.useRealTimers()
+    expect(screen.getByText('2h')).toBeTruthy()
+    expect(screen.queryByText(/Claude Code/)).toBeNull()
     expect(
       screen.getByText('Docker daemon').closest('button')?.querySelector('svg')
     ).toBeNull()

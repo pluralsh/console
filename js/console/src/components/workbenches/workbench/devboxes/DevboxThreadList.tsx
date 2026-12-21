@@ -272,18 +272,22 @@ export function DevboxThreadList({
             ) : null
           }
         />
-        {thread.children.map((child) => (
-          <ThreadRow
-            key={child.id}
-            nested
-            thread={child}
-            state={stateOf(child)}
-            selected={child.id === selectedThreadId}
-            unread={unread.has(child.id)}
-            prs={threadPrs.get(child.id)}
-            onSelect={() => onSelect(child.id)}
-          />
-        ))}
+        {thread.children.length > 0 && (
+          <SubagentsSC>
+            {thread.children.map((child) => (
+              <ThreadRow
+                key={child.id}
+                nested
+                thread={child}
+                state={stateOf(child)}
+                selected={child.id === selectedThreadId}
+                unread={unread.has(child.id)}
+                prs={threadPrs.get(child.id)}
+                onSelect={() => onSelect(child.id)}
+              />
+            ))}
+          </SubagentsSC>
+        )}
       </div>
     )
   }
@@ -413,42 +417,52 @@ export function ThreadRow({
   actions?: React.ReactNode
 }) {
   const age = formatShortAge(thread.lastActivityAt)
+  const stateChip = STATE_SEVERITY[state] && (
+    <Chip
+      size="small"
+      severity={STATE_SEVERITY[state]}
+      icon={needsAttention(state) ? <WarningIcon /> : undefined}
+      css={{ flexShrink: 0 }}
+    >
+      {state}
+    </Chip>
+  )
 
-  // one line: the agent, the title, and its age, which the row's menu takes
-  // over on hover. Subagents read as part of their parent: no agent, no menu
+  // a thread reads on two lines, its title over its agent and age; a
+  // subagent, on one under its parent's tree line, with no agent or menu
   return (
     <ThreadRowSC
       $selected={selected}
       $nested={nested}
-      $hasActions={!!actions}
     >
       <ThreadButtonSC
         type="button"
         onClick={onSelect}
         aria-current={selected}
-        title={`${threadTitle(thread)} · ${agentLabel(thread.agent)}${
-          thread.lastActivityAt ? ` · ${fromNow(thread.lastActivityAt)}` : ''
-        }`}
+        title={
+          thread.lastActivityAt
+            ? `${threadTitle(thread)} · ${fromNow(thread.lastActivityAt)}`
+            : threadTitle(thread)
+        }
       >
+        <ThreadLineSC>
+          {unread && <UnreadDotSC aria-label="unread" />}
+          <ThreadTitleSC $unread={unread}>{threadTitle(thread)}</ThreadTitleSC>
+          {stateChip}
+          {nested && age && <AgeSC>{age}</AgeSC>}
+        </ThreadLineSC>
         {!nested && (
-          <AgentIconSC>
-            <DevboxAgentIcon
-              agent={thread.agent}
-              size={12}
-            />
-          </AgentIconSC>
-        )}
-        {unread && <UnreadDotSC aria-label="unread" />}
-        <ThreadTitleSC $unread={unread}>{threadTitle(thread)}</ThreadTitleSC>
-        {STATE_SEVERITY[state] && (
-          <Chip
-            size="small"
-            severity={STATE_SEVERITY[state]}
-            icon={needsAttention(state) ? <WarningIcon /> : undefined}
-            css={{ flexShrink: 0 }}
-          >
-            {state}
-          </Chip>
+          <ThreadMetaSC>
+            <AgentIconSC>
+              <DevboxAgentIcon
+                agent={thread.agent}
+                size={12}
+              />
+            </AgentIconSC>
+            <MetaTextSC>
+              {[agentLabel(thread.agent), age].filter(Boolean).join(' · ')}
+            </MetaTextSC>
+          </ThreadMetaSC>
         )}
       </ThreadButtonSC>
       {/* beside the thread's button, so opening a PR doesn't also select the thread */}
@@ -458,10 +472,7 @@ export function ThreadRow({
         fillLevel={0}
         iconOnly
       />
-      <TrailingSC>
-        {age && <AgeSC className="thread-age">{age}</AgeSC>}
-        {actions && <ActionsSC className="thread-actions">{actions}</ActionsSC>}
-      </TrailingSC>
+      {actions && <ActionsSC className="thread-actions">{actions}</ActionsSC>}
     </ThreadRowSC>
   )
 }
@@ -637,29 +648,29 @@ const GroupCountSC = styled.span(({ theme }) => ({
   color: theme.colors['text-xlight'],
 }))
 
-const ThreadRowSC = styled.div<{
-  $selected: boolean
-  $nested: boolean
-  $hasActions: boolean
-}>(({ theme, $selected, $nested, $hasActions }) => ({
-  display: 'flex',
-  alignItems: 'center',
-  gap: theme.spacing.xxsmall,
-  minHeight: 32,
-  paddingLeft: $nested ? theme.spacing.xlarge : theme.spacing.medium,
-  paddingRight: theme.spacing.xsmall,
-  backgroundColor: $selected
-    ? theme.colors['fill-zero-selected']
-    : 'transparent',
-  '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
-  // the menu takes the age's place while the row is hovered or in use
-  '.thread-actions': { display: 'none' },
-  ...($hasActions && {
-    '&:hover, &:focus-within': {
-      '.thread-age': { display: 'none' },
-      '.thread-actions': { display: 'flex' },
-    },
-  }),
+const ThreadRowSC = styled.div<{ $selected: boolean; $nested: boolean }>(
+  ({ theme, $selected, $nested }) => ({
+    display: 'flex',
+    alignItems: 'center',
+    gap: theme.spacing.xxsmall,
+    // a subagent's row starts after its parent's tree line
+    paddingLeft: $nested ? theme.spacing.small : theme.spacing.medium,
+    paddingRight: theme.spacing.xsmall,
+    backgroundColor: $selected
+      ? theme.colors['fill-zero-selected']
+      : 'transparent',
+    '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
+    // the menu shows while the row is hovered or in use
+    '.thread-actions': { opacity: 0 },
+    '&:hover .thread-actions, &:focus-within .thread-actions': { opacity: 1 },
+  })
+)
+
+// a thread's subagents, hung off a line down from under its agent icon, like
+// a tree
+const SubagentsSC = styled.div(({ theme }) => ({
+  borderLeft: theme.borders.default,
+  marginLeft: `calc(${theme.spacing.medium} + 5px)`,
 }))
 
 const ThreadButtonSC = styled.button(({ theme }) => ({
@@ -667,28 +678,32 @@ const ThreadButtonSC = styled.button(({ theme }) => ({
   flex: 1,
   minWidth: 0,
   display: 'flex',
-  alignItems: 'center',
-  gap: theme.spacing.xsmall,
+  flexDirection: 'column',
+  gap: theme.spacing.xxxsmall,
   padding: `${theme.spacing.xsmall} 0`,
   textAlign: 'left',
   color: theme.colors.text,
 }))
 
-// fixed width, so the title doesn't shift as the menu swaps in
-const TrailingSC = styled.span({
+const ThreadLineSC = styled.span(({ theme }) => ({
   display: 'flex',
-  flexShrink: 0,
-  justifyContent: 'flex-end',
-  minWidth: 32,
-})
+  alignItems: 'center',
+  gap: theme.spacing.xsmall,
+  minWidth: 0,
+}))
 
 const AgeSC = styled.span(({ theme }) => ({
   ...theme.partials.text.caption,
   color: theme.colors['text-xlight'],
+  flexShrink: 0,
   whiteSpace: 'nowrap',
 }))
 
-const ActionsSC = styled.span({ alignItems: 'center' })
+const ActionsSC = styled.span({
+  alignItems: 'center',
+  display: 'flex',
+  transition: 'opacity 0.1s ease',
+})
 
 const ThreadTitleSC = styled.span<{ $unread: boolean }>(
   ({ theme, $unread }) => ({

@@ -1,3 +1,4 @@
+import { AppIcon, Tooltip } from '@pluralsh/design-system'
 import dayjs from 'dayjs'
 import { startCase } from 'lodash'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -17,7 +18,7 @@ import {
 } from 'generated/graphql'
 import { WorkbenchJobsForStatusDocument } from 'generated/graphql-documents'
 import { getWorkbenchJobAbsPath } from 'routes/workbenchesRoutesConsts'
-import { fromNow } from 'utils/datetime'
+import { formatShortAge, fromNow } from 'utils/datetime'
 import { mapExistingNodes } from 'utils/graphql'
 import { WORKBENCH_JOB_FALLBACK_POLL_INTERVAL } from './job/usePollWhileRunning'
 import {
@@ -26,6 +27,7 @@ import {
   JobStatusIcon,
   useJobDeltaRefresh,
 } from './WorkbenchJobsGroupedList'
+import { JobSourceChips } from './WorkbenchJobsTable'
 import { WorkbenchStoredPromptMarkdown } from './WorkbenchStoredPromptMarkdown'
 
 const JOBS_PER_STATUS = 5
@@ -188,30 +190,64 @@ function JobsRows({
             })}
             aria-label="View job"
           />
-          <CompactRowBodySC>
-            <CompactRowTitleSC>
-              <WorkbenchStoredPromptMarkdown
-                text={truncateKeepingChips(job.prompt ?? '', PROMPT_MAX_CHARS)}
-                density="tableCell"
-                clampLines={1}
-              />
-            </CompactRowTitleSC>
-            <CompactRowMetaSC>
-              {[job.insertedAt && fromNow(job.insertedAt), job.user?.name]
-                .filter(Boolean)
-                .join(' · ')}
-            </CompactRowMetaSC>
-          </CompactRowBodySC>
-          {/* above the row's link, so opening a PR doesn't also open the job */}
+          <CompactRowTitleSC>
+            <WorkbenchStoredPromptMarkdown
+              text={truncateKeepingChips(job.prompt ?? '', PROMPT_MAX_CHARS)}
+              density="tableCell"
+              clampLines={1}
+            />
+          </CompactRowTitleSC>
+          {/* above the row's link, so opening a chip doesn't also open the job */}
           <CompactRowRaisedSC>
+            <JobSourceChips
+              job={job}
+              fillLevel={1}
+            />
             <WorkbenchJobPrChip
               pullRequests={job.pullRequests}
               fillLevel={0}
               iconOnly
             />
           </CompactRowRaisedSC>
+          <CompactRowTail
+            user={job.user}
+            date={job.insertedAt}
+          />
         </CompactRowSC>
       ))}
+    </>
+  )
+}
+
+// who started a row's job or devbox, and how long ago, in fixed columns so
+// every row's ends line up
+export function CompactRowTail({
+  user,
+  date,
+}: {
+  user: Nullable<{ name: string; profile?: Nullable<string> }>
+  date: Nullable<string>
+}) {
+  return (
+    <>
+      <CompactRowAvatarSC>
+        {user && (
+          <Tooltip
+            placement="top"
+            label={user.name}
+          >
+            <AppIcon
+              url={user.profile ?? undefined}
+              name={user.name}
+              size="xxxsmall"
+              spacing={user.profile ? 'none' : undefined}
+            />
+          </Tooltip>
+        )}
+      </CompactRowAvatarSC>
+      <CompactRowAgeSC title={date ? fromNow(date) : undefined}>
+        {date ? formatShortAge(date) : ''}
+      </CompactRowAgeSC>
     </>
   )
 }
@@ -222,15 +258,17 @@ const ListSC = styled.div(({ theme }) => ({
   gap: theme.spacing.xsmall,
 }))
 
-// a compact row, shared with launch's devboxes so the two columns match: inset like the sidebar's items; the row's link sits under its content, which
-// can render links of its own, so links never nest
+// A compact row on one line, shared with launch's devboxes so the two columns
+// match: inset like the sidebar's items. The row's link sits under its
+// content, which can render links of its own, so links never nest
 export const CompactRowSC = styled.div(({ theme }) => ({
   alignItems: 'center',
   borderRadius: theme.borderRadiuses.medium,
   display: 'flex',
-  gap: theme.spacing.xsmall,
+  gap: theme.spacing.small,
+  height: 36,
   margin: `0 ${theme.spacing.xsmall}`,
-  padding: `0 ${theme.spacing.xsmall}`,
+  padding: `0 ${theme.spacing.small}`,
   position: 'relative',
   '&:hover': { background: navItemFill(theme, 'hover') },
 }))
@@ -242,31 +280,41 @@ export const CompactRowLinkSC = styled(Link)(({ theme }) => ({
   '&:focus-visible': { outline: theme.borders['outline-focused'] },
 }))
 
-export const CompactRowBodySC = styled.div(({ theme }) => ({
-  display: 'flex',
-  flex: 1,
-  flexDirection: 'column',
-  gap: theme.spacing.xxxsmall,
-  minWidth: 0,
-  padding: `${theme.spacing.xsmall} 0`,
-  pointerEvents: 'none',
-  position: 'relative',
-}))
-
 export const CompactRowTitleSC = styled.div(({ theme }) => ({
   ...theme.partials.text.body2,
   ...TRUNCATE,
   color: theme.colors.text,
+  flex: 1,
+  minWidth: 0,
+  pointerEvents: 'none',
+  position: 'relative',
 }))
 
-export const CompactRowMetaSC = styled.span(({ theme }) => ({
-  ...theme.partials.text.caption,
-  ...TRUNCATE,
-  color: theme.colors['text-xlight'],
-}))
-
-export const CompactRowRaisedSC = styled.div({
+// raised above the row's link so its chips stay clickable
+export const CompactRowRaisedSC = styled.div(({ theme }) => ({
+  alignItems: 'center',
   display: 'flex',
   flexShrink: 0,
+  gap: theme.spacing.xsmall,
+  maxWidth: '50%',
+  minWidth: 0,
   position: 'relative',
+}))
+
+const CompactRowAvatarSC = styled.div({
+  display: 'flex',
+  flexShrink: 0,
+  justifyContent: 'center',
+  position: 'relative',
+  width: 20,
 })
+
+const CompactRowAgeSC = styled.span(({ theme }) => ({
+  ...theme.partials.text.caption,
+  color: theme.colors['text-xlight'],
+  flexShrink: 0,
+  pointerEvents: 'none',
+  position: 'relative',
+  textAlign: 'right',
+  width: 32,
+}))

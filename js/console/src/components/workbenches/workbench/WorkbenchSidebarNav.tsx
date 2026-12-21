@@ -283,7 +283,11 @@ const rowStyles = (theme: DefaultTheme) =>
     minWidth: 0,
     padding: `0 ${theme.spacing.small}`,
     textDecoration: 'none',
-    '&:focus-visible': { outline: theme.borders['outline-focused'] },
+    // inset: the sidebar clips anything past its edge
+    '&:focus-visible': {
+      outline: theme.borders['outline-focused'],
+      outlineOffset: -1,
+    },
   }) as const
 
 const NavItemSC = styled(Link)<{ $active: boolean; $nested?: boolean }>(
