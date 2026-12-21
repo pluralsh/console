@@ -13,7 +13,7 @@ import {
   Tooltip,
   WrapWithIf,
 } from '@pluralsh/design-system'
-import { ReactNode } from 'react'
+import { ReactNode, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   WORKBENCH_DEVBOXES_REL_PATH,
@@ -34,6 +34,13 @@ const WORKBENCH_NAV_COLLAPSED_WIDTH = 49
 // the size menu items use for their icons
 const NAV_ICON_SIZE = ICON_FRAME_ICON_SIZE.small
 
+// pages with wide content of their own
+const COLLAPSING_TABS = new Set([
+  WORKBENCH_JOBS_REL_PATH,
+  WORKBENCHES_MONITORING_REL_PATH,
+  WORKBENCHES_FILES_REL_PATH,
+])
+
 type NavItem = {
   label: string
   icon: ReactNode
@@ -41,8 +48,6 @@ type NavItem = {
   tab: string
   children?: { label: string; tab: string }[]
   badge?: ReactNode
-  // pages that want the room: opening them collapses the nav
-  collapsesNav?: boolean
 }
 
 // The workbench's left nav: its pages on top, and a small status grouped list
@@ -65,6 +70,14 @@ export function WorkbenchNav({
     'workbench-nav-collapsed',
     false
   )
+  // Pages that want the room collapse the nav on arrival, however they're
+  // reached (the nav, a link, back). Expanding it there sticks until the page
+  // changes. Adjusted while rendering, so the nav never paints expanded first.
+  const [seenTab, setSeenTab] = useState<string | null>(null)
+  if (tab !== seenTab) {
+    setSeenTab(tab)
+    if (COLLAPSING_TABS.has(tab)) setCollapsed(true)
+  }
   const items: NavItem[] = [
     { label: 'Launch', icon: <RocketIcon />, tab: '' },
     { label: 'Code', icon: <CodeIcon />, tab: WORKBENCH_DEVBOXES_REL_PATH },
@@ -72,14 +85,12 @@ export function WorkbenchNav({
       label: 'Jobs',
       icon: <ListIcon />,
       tab: WORKBENCH_JOBS_REL_PATH,
-      collapsesNav: true,
       badge: hasInProgressJobs && <InProgressDotSC className="in-progress" />,
     },
     {
       label: 'Monitoring',
       icon: <DashboardIcon />,
       tab: WORKBENCHES_MONITORING_REL_PATH,
-      collapsesNav: true,
     },
     ...(filesEnabled
       ? [
@@ -87,7 +98,6 @@ export function WorkbenchNav({
             label: 'Files',
             icon: <FolderIcon />,
             tab: WORKBENCHES_FILES_REL_PATH,
-            collapsesNav: true,
           },
         ]
       : []),
@@ -117,7 +127,6 @@ export function WorkbenchNav({
                 item.children ? childActive && collapsed : tab === item.tab
               }
               $collapsed={collapsed}
-              onClick={() => item.collapsesNav && setCollapsed(true)}
               aria-label={collapsed ? item.label : undefined}
               aria-expanded={item.children && !collapsed ? expanded : undefined}
             >
