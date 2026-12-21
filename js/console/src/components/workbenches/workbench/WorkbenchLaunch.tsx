@@ -1,7 +1,11 @@
 import { Flex } from '@pluralsh/design-system'
 import { WorkbenchJobCreateInput } from './WorkbenchJobCreateInput'
 import { useOutletContext } from 'react-router-dom'
-import { WorkbenchOutletContext, WorkbenchPageLayout } from './Workbench'
+import {
+  WorkbenchActions,
+  WorkbenchOutletContext,
+  WorkbenchPageLayout,
+} from './Workbench'
 import styled from 'styled-components'
 
 const PROMPT_MAX_WIDTH = 720
@@ -13,6 +17,9 @@ export function WorkbenchLaunch() {
   return (
     <WorkbenchPageLayout>
       <WrapperSC>
+        <ActionsSC>
+          <WorkbenchActions />
+        </ActionsSC>
         <WorkbenchJobCreateInput
           workbenchId={workbenchId}
           workbenchLoading={isLoading}
@@ -31,4 +38,15 @@ const WrapperSC = styled(Flex)(({ theme }) => ({
   minHeight: 400,
   overflow: 'auto',
   padding: theme.spacing.large,
+  position: 'relative',
+}))
+
+// pinned to the viewport's top right, out of the centered prompt's way
+const ActionsSC = styled.div(({ theme }) => ({
+  alignItems: 'center',
+  display: 'flex',
+  gap: theme.spacing.small,
+  position: 'absolute',
+  right: theme.spacing.large,
+  top: theme.spacing.large,
 }))

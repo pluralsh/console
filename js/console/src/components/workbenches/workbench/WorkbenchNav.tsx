@@ -1,13 +1,12 @@
 import {
   CaretDownIcon,
-  CaretRightIcon,
-  ChecklistIcon,
-  CheckedShieldIcon,
+  CodeIcon,
+  DashboardIcon,
   FolderIcon,
   ListIcon,
-  MonitorIcon,
   RocketIcon,
-  TerminalIcon,
+  TestTubeIcon,
+  TicketIcon,
 } from '@pluralsh/design-system'
 import { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
@@ -23,7 +22,8 @@ import {
 import styled from 'styled-components'
 import { WorkbenchNavJobs } from './WorkbenchNavJobs'
 
-export const WORKBENCH_NAV_WIDTH = 232
+export const WORKBENCH_NAV_WIDTH = 240
+const NAV_ICON_SIZE = 14
 
 type NavItem = {
   label: string
@@ -35,25 +35,23 @@ type NavItem = {
 }
 
 // The workbench's left nav: its pages on top, and a small status grouped list
-// of recent jobs below. `actions` sit in the header, beside the workbench name.
+// of recent jobs below. Rows are styled like PageSidebarNav's, with icons.
 export function WorkbenchNav({
   workbenchId,
   basePath,
   tab,
   filesEnabled,
   hasInProgressJobs,
-  actions,
 }: {
   workbenchId: string
   basePath: string
   tab: string
   filesEnabled: boolean
   hasInProgressJobs: boolean
-  actions: ReactNode
 }) {
   const items: NavItem[] = [
     { label: 'Launch', icon: <RocketIcon />, tab: '' },
-    { label: 'Code', icon: <TerminalIcon />, tab: WORKBENCH_DEVBOXES_REL_PATH },
+    { label: 'Code', icon: <CodeIcon />, tab: WORKBENCH_DEVBOXES_REL_PATH },
     {
       label: 'Jobs',
       icon: <ListIcon />,
@@ -62,7 +60,7 @@ export function WorkbenchNav({
     },
     {
       label: 'Monitoring',
-      icon: <MonitorIcon />,
+      icon: <DashboardIcon />,
       tab: WORKBENCHES_MONITORING_REL_PATH,
     },
     ...(filesEnabled
@@ -75,55 +73,54 @@ export function WorkbenchNav({
         ]
       : []),
     {
-      label: 'Work Items',
-      icon: <ChecklistIcon />,
+      label: 'Work items',
+      icon: <TicketIcon />,
       tab: WORKBENCHES_ISSUES_REL_PATH,
       children: [
         { label: 'Issues', tab: WORKBENCHES_ISSUES_REL_PATH },
         { label: 'Alerts', tab: WORKBENCHES_ALERTS_REL_PATH },
       ],
     },
-    {
-      label: 'Evals',
-      icon: <CheckedShieldIcon />,
-      tab: WORKBENCHES_EVALS_REL_PATH,
-    },
+    { label: 'Evals', icon: <TestTubeIcon />, tab: WORKBENCHES_EVALS_REL_PATH },
   ]
 
   return (
     <NavSC>
-      <ActionsSC>{actions}</ActionsSC>
       <ItemsSC>
         {items.map((item) => {
-          const childTabs = item.children?.map((c) => c.tab) ?? []
-          const expanded = childTabs.includes(tab)
-          const active = item.children ? expanded : tab === item.tab
+          const expanded = !!item.children?.some((c) => c.tab === tab)
 
           return (
             <div key={item.label}>
-              <NavLinkSC
+              <NavItemSC
                 to={item.tab ? `${basePath}/${item.tab}` : basePath}
-                $active={active && !expanded}
+                $active={!item.children && tab === item.tab}
+                aria-expanded={item.children ? expanded : undefined}
               >
-                {item.icon}
+                <IconSC>{item.icon}</IconSC>
                 <span css={{ flex: 1 }}>{item.label}</span>
                 {item.badge}
-                {item.children &&
-                  (expanded ? (
-                    <CaretDownIcon size={10} />
-                  ) : (
-                    <CaretRightIcon size={10} />
-                  ))}
-              </NavLinkSC>
+                {item.children && (
+                  <CaretDownIcon
+                    size={10}
+                    color="icon-xlight"
+                    css={{
+                      transform: expanded ? undefined : 'rotate(-90deg)',
+                      transition: 'transform 0.15s ease',
+                    }}
+                  />
+                )}
+              </NavItemSC>
               {expanded &&
                 item.children?.map((child) => (
-                  <SubLinkSC
+                  <NavItemSC
                     key={child.tab}
                     to={`${basePath}/${child.tab}`}
                     $active={tab === child.tab}
+                    $nested
                   >
                     {child.label}
-                  </SubLinkSC>
+                  </NavItemSC>
                 ))}
             </div>
           )
@@ -148,50 +145,51 @@ const NavSC = styled.nav(({ theme }) => ({
   width: WORKBENCH_NAV_WIDTH,
 }))
 
-const ActionsSC = styled.div(({ theme }) => ({
-  alignItems: 'center',
-  display: 'flex',
-  gap: theme.spacing.xsmall,
-  justifyContent: 'flex-end',
-  padding: `${theme.spacing.small}px ${theme.spacing.small}px 0`,
-}))
-
 const ItemsSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
-  gap: theme.spacing.xxsmall,
-  padding: theme.spacing.small,
+  flexShrink: 0,
+  padding: `${theme.spacing.small} 0`,
 }))
 
-const NavLinkSC = styled(Link)<{ $active: boolean }>(({ theme, $active }) => ({
-  ...theme.partials.text.body2,
-  alignItems: 'center',
-  backgroundColor: $active ? theme.colors['fill-zero-selected'] : 'transparent',
-  borderRadius: theme.borderRadiuses.medium,
-  color: $active ? theme.colors.text : theme.colors['text-light'],
+// PageSidebarNav's rows: full bleed, the active one accented on the right edge
+const NavItemSC = styled(Link)<{ $active: boolean; $nested?: boolean }>(
+  ({ theme, $active, $nested }) => ({
+    ...theme.partials.text.body2,
+    alignItems: 'center',
+    backgroundColor: $active ? theme.colors['fill-zero-selected'] : undefined,
+    boxShadow: $active
+      ? `inset -2px 0 0 ${theme.colors['border-primary']}`
+      : undefined,
+    color: $active ? theme.colors.text : theme.colors['text-light'],
+    display: 'flex',
+    flexShrink: 0,
+    gap: theme.spacing.small,
+    height: 36,
+    // nested rows line their labels up with their parent's
+    padding: $nested
+      ? `0 ${theme.spacing.medium} 0 calc(${theme.spacing.medium} + ${NAV_ICON_SIZE}px + ${theme.spacing.small})`
+      : `0 ${theme.spacing.medium}`,
+    textDecoration: 'none',
+    ...($active && { fontWeight: 600 }),
+    '&:hover': {
+      backgroundColor: $active
+        ? theme.colors['fill-zero-selected']
+        : theme.colors['fill-zero-hover'],
+      color: theme.colors.text,
+    },
+    '&:focus-visible': {
+      outline: theme.borders['outline-focused'],
+      outlineOffset: -1,
+    },
+  })
+)
+
+const IconSC = styled.span(({ theme }) => ({
+  color: theme.colors['icon-light'],
   display: 'flex',
-  gap: theme.spacing.small,
-  padding: `${theme.spacing.xsmall}px ${theme.spacing.small}px`,
-  textDecoration: 'none',
-  '&:hover': {
-    backgroundColor: theme.colors['fill-zero-hover'],
-    color: theme.colors.text,
-  },
-}))
-
-const SubLinkSC = styled(Link)<{ $active: boolean }>(({ theme, $active }) => ({
-  ...theme.partials.text.body2,
-  backgroundColor: $active ? theme.colors['fill-zero-selected'] : 'transparent',
-  borderRadius: theme.borderRadiuses.medium,
-  color: $active ? theme.colors.text : theme.colors['text-light'],
-  display: 'block',
-  margin: `${theme.spacing.xxsmall}px 0 0`,
-  padding: `${theme.spacing.xsmall}px ${theme.spacing.small}px ${theme.spacing.xsmall}px ${theme.spacing.xlarge + theme.spacing.xsmall}px`,
-  textDecoration: 'none',
-  '&:hover': {
-    backgroundColor: theme.colors['fill-zero-hover'],
-    color: theme.colors.text,
-  },
+  flexShrink: 0,
+  '& svg': { height: NAV_ICON_SIZE, width: NAV_ICON_SIZE },
 }))
 
 const JobsSC = styled.div(({ theme }) => ({
@@ -199,16 +197,16 @@ const JobsSC = styled.div(({ theme }) => ({
   display: 'flex',
   flex: 1,
   flexDirection: 'column',
-  gap: theme.spacing.xsmall,
   minHeight: 0,
   overflowY: 'auto',
-  padding: theme.spacing.small,
+  paddingBottom: theme.spacing.medium,
 }))
 
+// the devbox sidebar's section header
 const JobsHeaderSC = styled.div(({ theme }) => ({
   ...theme.partials.text.caption,
   color: theme.colors['text-xlight'],
-  padding: `0 ${theme.spacing.xsmall}px`,
+  padding: `${theme.spacing.small} ${theme.spacing.medium} ${theme.spacing.xxsmall}`,
 }))
 
 const InProgressDotSC = styled.span(({ theme }) => ({

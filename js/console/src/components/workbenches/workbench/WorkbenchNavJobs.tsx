@@ -1,4 +1,3 @@
-import { CaretDownIcon, CaretRightIcon } from '@pluralsh/design-system'
 import dayjs from 'dayjs'
 import { startCase } from 'lodash'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -7,6 +6,8 @@ import styled from 'styled-components'
 
 import { truncateKeepingChips } from 'components/utils/contentEditableChips'
 import { toCounts } from 'components/utils/display/DisplayPanel'
+import { ListGroupHeader } from 'components/workbenches/common/WorkbenchGroupedList'
+import { WorkbenchJobPrChip } from 'components/workbenches/common/WorkbenchJobPrIcon'
 import { useFetchPaginatedData } from 'components/utils/table/useFetchPaginatedData'
 import { TRUNCATE } from 'components/utils/truncate'
 import {
@@ -15,10 +16,12 @@ import {
 } from 'generated/graphql'
 import { WorkbenchJobsForStatusDocument } from 'generated/graphql-documents'
 import { getWorkbenchJobAbsPath } from 'routes/workbenchesRoutesConsts'
+import { fromNow } from 'utils/datetime'
 import { mapExistingNodes } from 'utils/graphql'
 import { WORKBENCH_JOB_FALLBACK_POLL_INTERVAL } from './job/usePollWhileRunning'
 import {
   GroupRefresh,
+  JOB_STATUS_COLORS,
   JobStatusIcon,
   useJobDeltaRefresh,
 } from './WorkbenchJobsGroupedList'
@@ -106,17 +109,19 @@ function NavJobsGroup({
 
   return (
     <div>
-      <GroupHeaderSC
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-      >
-        {open ? <CaretDownIcon size={10} /> : <CaretRightIcon size={10} />}
-        <JobStatusIcon status={status} />
-        <span css={{ flex: 1, textAlign: 'left' }}>
-          {startCase(status.toLowerCase())}
-        </span>
-        <span>{count}</span>
-      </GroupHeaderSC>
+      <GroupHeaderWrapSC>
+        <ListGroupHeader
+          group={{
+            key: status,
+            label: startCase(status.toLowerCase()),
+            icon: <JobStatusIcon status={status} />,
+            color: JOB_STATUS_COLORS[status],
+            count,
+          }}
+          collapsed={!open}
+          onToggle={() => setOpen((o) => !o)}
+        />
+      </GroupHeaderWrapSC>
       {open && (
         <NavJobsRows
           workbenchId={workbenchId}
@@ -184,61 +189,93 @@ function NavJobsRows({
             })}
             aria-label="View job"
           />
-          <JobPromptSC>
-            <WorkbenchStoredPromptMarkdown
-              text={truncateKeepingChips(job.prompt ?? '', PROMPT_MAX_CHARS)}
-              density="tableCell"
-              clampLines={1}
+          <JobBodySC>
+            <JobTitleSC>
+              <WorkbenchStoredPromptMarkdown
+                text={truncateKeepingChips(job.prompt ?? '', PROMPT_MAX_CHARS)}
+                density="tableCell"
+                clampLines={1}
+              />
+            </JobTitleSC>
+            <JobMetaSC>
+              {[job.insertedAt && fromNow(job.insertedAt), job.user?.name]
+                .filter(Boolean)
+                .join(' · ')}
+            </JobMetaSC>
+          </JobBodySC>
+          {/* above the row's link, so opening a PR doesn't also open the job */}
+          <RaisedSC>
+            <WorkbenchJobPrChip
+              pullRequests={job.pullRequests}
+              fillLevel={0}
+              iconOnly
             />
-          </JobPromptSC>
+          </RaisedSC>
         </JobRowSC>
       ))}
     </>
   )
 }
 
-const ListSC = styled.div(({ theme }) => ({
+const ListSC = styled.div({ display: 'flex', flexDirection: 'column' })
+
+// the devbox thread list's group headers
+const GroupHeaderWrapSC = styled.div(({ theme }) => ({
+  backgroundColor: theme.colors['fill-accent'],
   display: 'flex',
   flexDirection: 'column',
-  gap: theme.spacing.xsmall,
+  padding: `${theme.spacing.xsmall} ${theme.spacing.xsmall} 0`,
+  position: 'sticky',
+  top: 0,
+  zIndex: 1,
 }))
 
-const GroupHeaderSC = styled.button(({ theme }) => ({
-  ...theme.partials.reset.button,
-  ...theme.partials.text.caption,
+// the devbox thread list's rows; the row's link sits under its content, which
+// can render links of its own, so links never nest
+const JobRowSC = styled.div(({ theme }) => ({
   alignItems: 'center',
-  color: theme.colors['text-light'],
   display: 'flex',
   gap: theme.spacing.xsmall,
-  padding: `${theme.spacing.xxsmall}px ${theme.spacing.xsmall}px`,
-  width: '100%',
-  '&:hover': { color: theme.colors.text },
-}))
-
-// the row's link sits under its prompt, which can render links of its own, so
-// links never nest; the prompt is a non-interactive preview
-const JobRowSC = styled.div(({ theme }) => ({
-  ...theme.partials.text.caption,
-  borderRadius: theme.borderRadiuses.medium,
-  color: theme.colors['text-light'],
-  marginLeft: theme.spacing.large,
-  padding: `${theme.spacing.xxsmall}px ${theme.spacing.xsmall}px`,
+  paddingLeft: theme.spacing.medium,
+  paddingRight: theme.spacing.small,
   position: 'relative',
-  '&:has(> a:hover)': {
-    backgroundColor: theme.colors['fill-zero-hover'],
-    color: theme.colors.text,
-  },
+  '&:has(> a:hover)': { backgroundColor: theme.colors['fill-zero-hover'] },
 }))
 
 const JobRowLinkSC = styled(Link)(({ theme }) => ({
-  borderRadius: 'inherit',
   inset: 0,
   position: 'absolute',
-  '&:focus-visible': { outline: theme.borders['outline-focused'] },
+  '&:focus-visible': {
+    outline: theme.borders['outline-focused'],
+    outlineOffset: -1,
+  },
 }))
 
-const JobPromptSC = styled.div({
-  ...TRUNCATE,
+const JobBodySC = styled.div(({ theme }) => ({
+  display: 'flex',
+  flex: 1,
+  flexDirection: 'column',
+  gap: theme.spacing.xxxsmall,
+  minWidth: 0,
+  padding: `${theme.spacing.xsmall} 0`,
   pointerEvents: 'none',
+  position: 'relative',
+}))
+
+const JobTitleSC = styled.div(({ theme }) => ({
+  ...theme.partials.text.body2,
+  ...TRUNCATE,
+  color: theme.colors.text,
+}))
+
+const JobMetaSC = styled.span(({ theme }) => ({
+  ...theme.partials.text.caption,
+  ...TRUNCATE,
+  color: theme.colors['text-xlight'],
+}))
+
+const RaisedSC = styled.div({
+  display: 'flex',
+  flexShrink: 0,
   position: 'relative',
 })

@@ -1,10 +1,10 @@
-import { CaretLeftIcon, ClockIcon, IconFrame } from '@pluralsh/design-system'
+import { CaretLeftIcon } from '@pluralsh/design-system'
+import { PanelRailButton, PanelRailSC } from 'components/layout/PanelRail'
 import usePersistedState from 'components/hooks/usePersistedState'
 import { Fragment, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   getWorkbenchChatbotEditAbsPath,
-  getWorkbenchCronScheduleEditAbsPath,
   getWorkbenchWebhookTriggerEditAbsPath,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
@@ -19,7 +19,8 @@ import {
 } from './WorkbenchSidePanel'
 import { getWebhookIcon } from './webhooks/utils'
 
-export const WORKBENCH_RAIL_COLLAPSED_WIDTH = 48
+// the panel rail's 32px buttons, its padding on both sides and its border
+const WORKBENCH_RAIL_COLLAPSED_WIDTH = 49
 const WORKBENCH_RAIL_EXPANDED_WIDTH = 250
 
 // Tools, webhooks, chatbots and crons, docked to the right of every workbench
@@ -62,6 +63,9 @@ export function WorkbenchRightRail({
   )
 }
 
+// at most this many icons per group, the rest behind a "+N" that opens the shelf
+const RAIL_GROUP_MAX = 5
+
 function CollapsedRail({
   workbenchId,
   onOpenToolsEdit,
@@ -72,115 +76,114 @@ function CollapsedRail({
   onExpand: () => void
 }) {
   const navigate = useNavigate()
-  const { tools, webhooks, chatbots, crons } =
-    useWorkbenchTriggersSummary(workbenchId)
+  const { tools, webhooks, chatbots } = useWorkbenchTriggersSummary(workbenchId)
 
-  const groups: { key: string; items: ReactNode[] }[] = [
+  const groups: RailGroup[] = [
     {
       key: 'tools',
-      items: tools.map((tool) => (
-        <IconFrame
-          key={tool.id}
-          clickable
-          size="medium"
-          tooltip={tool.name}
-          tooltipProps={{ placement: 'left' }}
-          icon={
-            <WorkbenchToolIcon
-              type={tool.tool}
-              provider={tool.cloudConnection?.provider}
-            />
-          }
-          onClick={onOpenToolsEdit}
-        />
-      )),
+      noun: 'tools',
+      items: tools.map((tool) => ({
+        key: tool.id,
+        label: tool.name,
+        icon: (
+          <WorkbenchToolIcon
+            type={tool.tool}
+            provider={tool.cloudConnection?.provider}
+          />
+        ),
+        onClick: onOpenToolsEdit,
+      })),
     },
     {
       key: 'webhooks',
-      items: webhooks.map((webhook) => (
-        <IconFrame
-          key={webhook.id}
-          clickable
-          size="medium"
-          tooltip={webhook.name}
-          tooltipProps={{ placement: 'left' }}
-          icon={getWebhookIcon(webhook)}
-          onClick={() =>
-            navigate(
-              getWorkbenchWebhookTriggerEditAbsPath({
-                workbenchId,
-                webhookId: webhook.id,
-              })
-            )
-          }
-        />
-      )),
+      noun: 'webhooks',
+      items: webhooks.map((webhook) => ({
+        key: webhook.id,
+        label: webhook.name ?? 'Webhook',
+        icon: getWebhookIcon(webhook),
+        onClick: () =>
+          navigate(
+            getWorkbenchWebhookTriggerEditAbsPath({
+              workbenchId,
+              webhookId: webhook.id,
+            })
+          ),
+      })),
     },
     {
       key: 'chatbots',
-      items: chatbots.map((chatbot) => (
-        <IconFrame
-          key={chatbot.id}
-          clickable
-          size="medium"
-          tooltip={formatChatbotChannelLabel({
+      noun: 'chatbots',
+      items: chatbots.map((chatbot) => ({
+        key: chatbot.id,
+        label:
+          formatChatbotChannelLabel({
             type: chatbot.chatConnection?.type,
             channel: chatbot.channel,
-          })}
-          tooltipProps={{ placement: 'left' }}
-          icon={chatProviderConnectionIcon(chatbot.chatConnection?.type)}
-          onClick={() =>
-            navigate(
-              getWorkbenchChatbotEditAbsPath({
-                workbenchId,
-                chatbotId: chatbot.id,
-              })
-            )
-          }
-        />
-      )),
-    },
-    {
-      key: 'crons',
-      items: crons.map((cron) => (
-        <IconFrame
-          key={cron.id}
-          clickable
-          size="medium"
-          tooltip={cron.crontab}
-          tooltipProps={{ placement: 'left' }}
-          icon={<ClockIcon />}
-          onClick={() =>
-            navigate(
-              getWorkbenchCronScheduleEditAbsPath({
-                workbenchId,
-                cronId: cron.id,
-              })
-            )
-          }
-        />
-      )),
+          }) ?? 'Chatbot',
+        icon: chatProviderConnectionIcon(chatbot.chatConnection?.type),
+        onClick: () =>
+          navigate(
+            getWorkbenchChatbotEditAbsPath({
+              workbenchId,
+              chatbotId: chatbot.id,
+            })
+          ),
+      })),
     },
   ].filter(({ items }) => items.length > 0)
 
   return (
     <CollapsedSC>
-      <IconFrame
-        clickable
-        size="medium"
-        tooltip="Expand"
-        tooltipProps={{ placement: 'left' }}
-        icon={<CaretLeftIcon />}
+      <GroupsSC>
+        {groups.map(({ key, noun, items }, i) => {
+          const hidden = items.length - RAIL_GROUP_MAX
+          return (
+            <Fragment key={key}>
+              {i > 0 && <DividerSC />}
+              {items.slice(0, RAIL_GROUP_MAX).map((item) => (
+                <PanelRailButton
+                  key={item.key}
+                  label={item.label}
+                  tooltipPlacement="left"
+                  onClick={item.onClick}
+                >
+                  {item.icon}
+                </PanelRailButton>
+              ))}
+              {hidden > 0 && (
+                <PanelRailButton
+                  label={`${hidden} more ${noun}`}
+                  tooltipPlacement="left"
+                  onClick={onExpand}
+                >
+                  <MoreCountSC>+{hidden}</MoreCountSC>
+                </PanelRailButton>
+              )}
+            </Fragment>
+          )
+        })}
+      </GroupsSC>
+      <DividerSC />
+      <PanelRailButton
+        label="Expand"
+        tooltipPlacement="left"
         onClick={onExpand}
-      />
-      {groups.map(({ key, items }) => (
-        <Fragment key={key}>
-          <DividerSC />
-          {items}
-        </Fragment>
-      ))}
+      >
+        <CaretLeftIcon />
+      </PanelRailButton>
     </CollapsedSC>
   )
+}
+
+type RailGroup = {
+  key: string
+  noun: string
+  items: {
+    key: string
+    label: string
+    icon: ReactNode
+    onClick: () => void
+  }[]
 }
 
 const RailSC = styled.div<{ $width: number }>(({ theme, $width }) => ({
@@ -195,22 +198,32 @@ const RailSC = styled.div<{ $width: number }>(({ theme, $width }) => ({
   '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
 }))
 
-const CollapsedSC = styled.div(({ theme }) => ({
-  alignItems: 'center',
-  borderLeft: theme.borders.hairline,
+// the panel rail's own look; the expand button stays pinned to the bottom
+const CollapsedSC = styled(PanelRailSC)({
   boxSizing: 'border-box',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: theme.spacing.xsmall,
   height: '100%',
+  width: WORKBENCH_RAIL_COLLAPSED_WIDTH,
+})
+
+const GroupsSC = styled.div(({ theme }) => ({
+  alignItems: 'center',
+  display: 'flex',
+  flex: 1,
+  flexDirection: 'column',
+  gap: theme.spacing.xxsmall,
+  minHeight: 0,
   overflowX: 'hidden',
   overflowY: 'auto',
-  padding: theme.spacing.xsmall,
-  width: WORKBENCH_RAIL_COLLAPSED_WIDTH,
 }))
 
 const DividerSC = styled.div(({ theme }) => ({
   alignSelf: 'stretch',
   borderTop: theme.borders.hairline,
-  margin: `${theme.spacing.xxsmall}px ${theme.spacing.xsmall}px`,
+  flexShrink: 0,
+  margin: `${theme.spacing.xxsmall} ${theme.spacing.xxsmall}`,
+}))
+
+const MoreCountSC = styled.span(({ theme }) => ({
+  ...theme.partials.text.caption,
+  color: theme.colors['text-xlight'],
 }))
