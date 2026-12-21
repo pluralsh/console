@@ -18,6 +18,7 @@ import {
   SidePanelContent,
 } from 'components/ai/chatbot/SidePanelShared'
 import { PanelRail } from 'components/layout/PanelRail'
+import { PanelTabSC, PanelTabStripSC } from 'components/layout/PanelTabs'
 import {
   SidePanel,
   useTopLevelSidePanel,
@@ -372,11 +373,11 @@ export function DevboxPanelContent() {
   return (
     <SidePanelContent>
       <PanelHeaderSC>
-        <TabStripSC role="tablist">
+        <PanelTabStripSC role="tablist">
           {tabs.map((t) => {
             const selected = t.key === active.key
             const button = (
-              <TabSC
+              <PanelTabSC
                 key={t.key}
                 type="button"
                 role="tab"
@@ -392,7 +393,7 @@ export function DevboxPanelContent() {
                 {t.key === 'prs' ? prTabIcon(pullRequests, t.icon) : t.icon}
                 {selected && <span>{t.label}</span>}
                 {t.key === 'changes' && <DevboxDiffStat stat={changes} />}
-              </TabSC>
+              </PanelTabSC>
             )
             return selected ? (
               button
@@ -410,7 +411,7 @@ export function DevboxPanelContent() {
               </Tooltip>
             )
           })}
-        </TabStripSC>
+        </PanelTabStripSC>
         <HeaderActionsSC ref={setHeaderActions} />
         <IconFrame
           clickable
@@ -509,48 +510,6 @@ export function DevboxPanelContent() {
     </SidePanelContent>
   )
 }
-
-const TabStripSC = styled.div(({ theme }) => ({
-  display: 'flex',
-  alignItems: 'center',
-  gap: theme.spacing.small,
-  flex: 1,
-  minWidth: 0,
-  overflowX: 'auto',
-}))
-
-// matches the job panel's sub-tabs; only the selected one carries its name
-const TabSC = styled.button<{ $selected: boolean }>(({ theme, $selected }) => {
-  const selectedFill =
-    theme.mode === 'light'
-      ? theme.colors.grey[50]
-      : theme.colors['fill-one-selected']
-  return {
-    ...theme.partials.reset.button,
-    ...theme.partials.text.caption,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: theme.spacing.xsmall,
-    flexShrink: 0,
-    height: 28,
-    minWidth: 28,
-    justifyContent: 'center',
-    padding: `0 ${$selected ? theme.spacing.small : 0}`,
-    borderRadius: theme.borderRadiuses.medium,
-    cursor: 'pointer',
-    color: $selected ? theme.colors.text : theme.colors['icon-light'],
-    backgroundColor: $selected ? selectedFill : 'transparent',
-    boxShadow: $selected
-      ? `inset 0 0 0 ${theme.borderWidths.default}px ${theme.colors.border}`
-      : 'none',
-    '&:hover': {
-      backgroundColor: $selected
-        ? selectedFill
-        : theme.colors['fill-zero-hover'],
-    },
-    '&:focus-visible': { outline: theme.borders['outline-focused'] },
-  }
-})
 
 const HeaderActionsSC = styled.div(({ theme }) => ({
   display: 'flex',

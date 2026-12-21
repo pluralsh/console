@@ -9,6 +9,7 @@ import {
 } from 'components/ai/agent-runs/details/AgentRunPanel'
 import { DevboxPanelContent } from 'components/workbenches/workbench/devboxes/DevboxControlPanel'
 import { WorkbenchJobPanelContent } from 'components/workbenches/workbench/job/WorkbenchJobPanel'
+import { WorkbenchPanelContent } from 'components/workbenches/workbench/WorkbenchPanel'
 import {
   WebhookSetupGuidePanelContent,
   WebhookSetupGuidePanelProvider,
@@ -101,6 +102,8 @@ function TopLevelSidePanelContent({
       return <WorkbenchJobPanelContent />
     case 'devbox':
       return <DevboxPanelContent />
+    case 'workbench':
+      return <WorkbenchPanelContent />
     case 'agent-run':
       return <AgentRunPanelContent />
     case 'ai-chat':

@@ -75,7 +75,7 @@ import {
 import styled, { useTheme } from 'styled-components'
 import { WorkbenchPanelSlot } from './WorkbenchPanelSlot'
 import { WorkbenchNav } from './WorkbenchNav'
-import { WorkbenchRightRail } from './WorkbenchRightRail'
+import { useWorkbenchPanelAutoOpen, WorkbenchPanelRail } from './WorkbenchPanel'
 import { WorkbenchForkModal } from './WorkbenchForkModal'
 import { WorkbenchToolsEditModal } from './WorkbenchToolsEditModal'
 import {
@@ -253,7 +253,8 @@ export function WorkbenchPageLayout({
 export function WorkbenchTabs() {
   const theme = useTheme()
   const outletContext = useOutletContext<WorkbenchOutletContext>()
-  const { workbenchId, workbench, openToolsEdit } = outletContext
+  const { workbenchId, workbench } = outletContext
+  useWorkbenchPanelAutoOpen(workbenchId)
   const [layout, setLayout] = useState(EMPTY_TABS_LAYOUT)
   const [sidebarEl, setSidebarEl] = useState<HTMLDivElement | null>(null)
   const [sidecarEl, setSidecarEl] = useState<HTMLDivElement | null>(null)
@@ -339,10 +340,7 @@ export function WorkbenchTabs() {
             />
           </PageRowSC>
         </Flex>
-        <WorkbenchRightRail
-          workbenchId={workbenchId}
-          onOpenToolsEdit={openToolsEdit}
-        />
+        <WorkbenchPanelRail workbenchId={workbenchId} />
       </Flex>
     </WorkbenchTabsContext.Provider>
   )

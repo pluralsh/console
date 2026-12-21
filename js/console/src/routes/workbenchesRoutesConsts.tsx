@@ -76,6 +76,8 @@ export const getWorkbenchToolEditAbsPath = (toolId: Nullable<string>) =>
 
 export const WORKBENCHES_CREATE_ABS_PATH = `${WORKBENCHES_ABS_PATH}/${WORKBENCHES_CREATE_REL_PATH}`
 
+// a single workbench's page; append `/*` to also match the pages under it
+export const WORKBENCH_ABS_PATH_MATCHER = `${WORKBENCHES_ABS_PATH}/:${WORKBENCH_PARAM_ID}`
 export const getWorkbenchAbsPath = (workbenchId: Nullable<string>) =>
   `${WORKBENCHES_ABS_PATH}/${workbenchId ?? ''}`
 
