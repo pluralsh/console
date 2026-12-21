@@ -211,14 +211,21 @@ defmodule Console.Schema.DevboxInstanceSession do
     from(s in query, where: is_nil(s.parent_id) and s.parent_acp_session_id == ^parent_acp_session_id)
   end
 
-  # Tag only threads the daemon knew before the reset. Console reserves new rows before CreateThread.
+  # A queued first prompt confirms a background start even before the first index row.
+  # Leave bare reservations made before CreateThread alone.
   # Keep a copy of the old queue for the composer, separate from the restored daemon's running queue.
   def mark_recovering(instance_id, token) do
     from(s in for_instance(instance_id),
       where: s.kind == ^:thread and s.status != ^:deleted,
-      where: not is_nil(s.acp_session_id) or s.revision > 0 or not is_nil(s.recovery),
+      where: not is_nil(s.acp_session_id) or s.revision > 0 or not is_nil(s.recovery) or fragment("?->0 IS NOT NULL", s.queued_prompts),
       update: [set: [recovery: fragment("COALESCE(?, '{}'::jsonb) || jsonb_build_object('token', ?::text, 'queue', COALESCE(NULLIF(?, '[]'::jsonb), ?->'queue'))",
                                         s.recovery, ^token, s.queued_prompts, s.recovery)]])
+  end
+
+  def dismissed_ids(instance_id) do
+    from(s in for_instance(instance_id),
+      where: s.status == ^:deleted and s.recovery["missing"] == true,
+      select: s.id)
   end
 
   def recovering(instance_id) do

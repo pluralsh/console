@@ -957,7 +957,9 @@ defmodule Console.Devboxes.Threads do
   def sessions(instance_id, %User{} = user) do
     with {:ok, inst} <- read_instance(instance_id, user) do
       case Control.get_sessions(inst) do
-        {:ok, sessions} -> {:ok, sessions}
+        {:ok, sessions} ->
+          dismissed = DevboxInstanceSession.dismissed_ids(inst.id) |> Repo.all() |> MapSet.new()
+          {:ok, Enum.reject(sessions, &MapSet.member?(dismissed, &1[:thread_id]))}
         {:error, reason} when reason in [:not_connected, :suspended, :starting] ->
           {:ok, DevboxInstanceSession.for_instance(inst.id) |> DevboxInstanceSession.visible() |> Repo.all()}
         err -> Error.control(err)

@@ -36,12 +36,26 @@ it('copies unsent text into an editable new draft only on request', () => {
           pending,
           {
             ...pending,
+            promptId: 'sent',
+            state: 'sent',
+            text: 'already delivered',
+          },
+          {
+            ...pending,
+            promptId: 'file',
+            state: 'sent',
+            text: '',
+            files: [new File(['data'], 'queued.md')],
+          },
+          {
+            ...pending,
             promptId: 'mcp-approval:local',
             text: 'local result',
             files: [new File(['result'], 'internal.txt')],
           },
         ]}
         queue={[
+          { prompt_id: 'file', text: null, attachments: ['queued.md'] },
           { prompt_id: 'p1', text: 'duplicate' },
           { prompt_id: 'mcp-approval:server', text: 'queued result' },
           { prompt_id: 'p2', text: 'queued text', attachments: ['old.txt'] },
@@ -76,14 +90,17 @@ it('copies unsent text into an editable new draft only on request', () => {
   ])
     expect(text?.split(part)).toHaveLength(2)
   expect(text).not.toContain('duplicate')
+  expect(text).not.toContain('already delivered')
   expect(text).not.toContain('queued result')
   expect(text).not.toContain('local result')
   expect(screen.getAllByText('notes.md')).toHaveLength(1)
+  expect(screen.getAllByText('queued.md')).toHaveLength(1)
   expect(screen.queryByText('internal.txt')).toBeNull()
   expect(send).not.toHaveBeenCalled()
 })
 
-it('preserves the draft before dismissal and navigates only on success', async () => {
+it('copies the draft and navigates only on successful dismissal', async () => {
+  persistComposerDraft('new:restored', { text: 'existing', files: [] })
   const openNew = vi.fn()
   const request = {
     query: DismissDevboxThreadDocument,
@@ -125,22 +142,28 @@ it('preserves the draft before dismissal and navigates only on success', async (
   confirm()
   expect(await screen.findByText(/Already restored/)).toBeTruthy()
   expect(openNew).not.toHaveBeenCalled()
+  const renderDraft = () =>
+    render(
+      <ThemeProvider theme={styledThemeDark}>
+        <DevboxComposer
+          draftKey="new:restored"
+          commands={[]}
+          onSubmit={vi.fn()}
+        />
+      </ThemeProvider>
+    )
+  const draft = renderDraft()
+  expect(screen.getByLabelText('Prompt').textContent).toBe('existing')
+  draft.unmount()
   confirm()
   await waitFor(() => expect(openNew).toHaveBeenCalledOnce())
   notice.unmount()
-  render(
-    <ThemeProvider theme={styledThemeDark}>
-      <DevboxComposer
-        draftKey="new:restored"
-        commands={[]}
-        onSubmit={vi.fn()}
-      />
-    </ThemeProvider>
-  )
+  renderDraft()
   expect(
     screen.getByLabelText('Prompt').textContent?.split('keep queued')
   ).toHaveLength(2)
   expect(screen.getByText('notes.md')).toBeTruthy()
+  expect(screen.getByLabelText('Prompt').textContent).toContain('existing')
 })
 
 it('keeps recovery available in a tab where another viewer dismissed the session', () => {

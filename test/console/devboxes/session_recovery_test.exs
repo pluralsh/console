@@ -31,6 +31,8 @@ defmodule Console.Devboxes.SessionRecoveryTest do
     kept = insert(:devbox_instance_session, instance: inst, revision: 30)
     waiting = insert(:devbox_instance_session, instance: inst, revision: 1, acp_session_id: nil)
     reserved = insert(:devbox_instance_session, instance: inst, revision: 0, acp_session_id: nil)
+    accepted = insert(:devbox_instance_session, instance: inst, revision: 0, acp_session_id: nil,
+      queued_prompts: [%Session.QueuedPrompt{prompt_id: "first", text: "start here"}])
     subagent = insert(:devbox_instance_session, instance: inst, kind: :subagent)
     deleted = insert(:devbox_instance_session, instance: inst, status: :deleted)
     {:ok, _} = Ingest.reset_index(inst)
@@ -44,10 +46,13 @@ defmodule Console.Devboxes.SessionRecoveryTest do
     end
     expect(Control.Test, :session_inventory, fn _ -> {:ok, [%{kind: :SESSION_KIND_THREAD}]} end)
     assert :defer = SessionRecovery.reconcile(inst)
+    refute Session.display_error(refetch(accepted))
     assert Console.Repo.exists?(Console.Schema.DevboxInstance.with_pending_recovery())
     expect(Control.Test, :session_inventory, fn _ -> {:ok, [row(kept), row(waiting)]} end)
     assert :ok = SessionRecovery.reconcile(inst)
     assert %{"reason" => "SESSION_UNAVAILABLE"} = Session.display_error(refetch(old))
+    assert %{"reason" => "SESSION_UNAVAILABLE", "queue" => [%{"text" => "start here"}]} = Session.display_error(refetch(accepted))
+    assert {:error, "This session was not" <> _} = Threads.send_prompt(accepted.id, "again", inst.user)
     refute Console.Repo.exists?(Console.Schema.DevboxInstance.with_pending_recovery())
     assert %{revision: 11, entity_count: 4, status: :active} = refetch(kept)
     for thread <- [kept, waiting, reserved, fresh, subagent, deleted], do: refute(refetch(thread).recovery)
@@ -85,7 +90,7 @@ defmodule Console.Devboxes.SessionRecoveryTest do
     assert %{status: :active, recovery: nil} = refetch(thread)
   end
 
-  test "a dismissed session stays hidden across resets and replay without losing the audit row", %{inst: inst} do
+  test "a dismissed session stays hidden across resets and replay without losing the audit row", %{inst: inst, old: old} do
     thread = insert(:devbox_instance_session, instance: inst, user: inst.user, entity_count: 7,
       queued_prompts: [%Session.QueuedPrompt{prompt_id: "keep", text: "saved"}])
     {:ok, _} = Ingest.reset_index(inst)
@@ -104,6 +109,13 @@ defmodule Console.Devboxes.SessionRecoveryTest do
     assert refetch(thread).usage.total_tokens == 32
     assert %{status: :deleted, entity_count: 7, recovery: %{"queue" => [%{"text" => "saved"}]}} = refetch(thread)
     refute Console.Repo.get(Session.visible(), thread.id)
+    kept = row(old)
+    expect(Control.Test, :get_sessions, fn _ -> {:ok, [replay, kept]} end)
+    assert {:ok, [^kept]} = Threads.sessions(inst.id, inst.user)
+    expect(Control.Test, :get_sessions, fn _ -> {:error, :suspended} end)
+    assert {:ok, indexed} = Threads.sessions(inst.id, inst.user)
+    assert Enum.any?(indexed, &(&1.id == old.id))
+    refute Enum.any?(indexed, &(&1.id == thread.id))
   end
 
   test "an in-flight inventory cannot overwrite a positive row or a second reset", %{inst: inst, old: old} do

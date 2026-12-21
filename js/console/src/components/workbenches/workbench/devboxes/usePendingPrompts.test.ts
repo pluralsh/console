@@ -8,6 +8,31 @@ import { usePendingPrompts } from './usePendingPrompts'
 const send = () => Promise.resolve()
 
 describe('usePendingPrompts', () => {
+  it('trusts an echoed message when the mutation response was lost', async () => {
+    const request = vi.fn().mockRejectedValue(new Error('offline'))
+    const { result } = renderHook(() =>
+      usePendingPrompts('lost-response', request)
+    )
+    await act(async () => result.current.submit('already delivered', []))
+    const [failed] = result.current.pending
+    act(() => result.current.settle(new Set([failed.promptId]), new Set()))
+    expect(result.current.pending).toEqual([])
+  })
+
+  it('drops old sent prompts beyond the newest page but keeps new ones', async () => {
+    const first = renderHook(() => usePendingPrompts('paged', send))
+    await act(async () => first.result.current.submit('old', []))
+    first.unmount()
+    const missing = renderHook(() => usePendingPrompts('paged', send, true))
+    act(() => missing.result.current.settle(new Set(), new Set(), true))
+    expect(missing.result.current.pending[0].text).toBe('old')
+    missing.unmount()
+    const { result } = renderHook(() => usePendingPrompts('paged', send))
+    await act(async () => result.current.submit('new', []))
+    act(() => result.current.settle(new Set(), new Set(), true))
+    expect(result.current.pending.map((p) => p.text)).toEqual(['new'])
+  })
+
   it('keeps a send that fails after leaving the chat available for recovery', async () => {
     const request = Promise.withResolvers<void>()
     const file = new File(['work'], 'work.txt')
@@ -80,10 +105,7 @@ describe('usePendingPrompts', () => {
       return prompts
     })
     await act(async () => result.current.submit('second', []))
-    expect(result.current.pending.map((p) => p.state)).toEqual([
-      'sending',
-      'failed',
-    ])
+    expect(result.current.pending.map((p) => p.state)).toEqual(['failed'])
     await act(async () => request.resolve())
     expect(result.current.pending).toMatchObject([
       { text: 'second', state: 'failed' },

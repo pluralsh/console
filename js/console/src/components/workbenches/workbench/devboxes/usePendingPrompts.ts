@@ -3,6 +3,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from 'react'
 import {
@@ -31,6 +32,8 @@ export function usePendingPrompts(
   const pending = useSyncExternalStore(subscribeToPrompts, () =>
     pendingForThread(threadId)
   )
+  // The keyed pane may reopen after a sent message has fallen off the newest page.
+  const [prior] = useState(() => new WeakSet(pending))
   const sendRef = useRef(send)
   useEffect(() => {
     sendRef.current = send
@@ -97,21 +100,22 @@ export function usePendingPrompts(
     [pending, run, threadId, unavailable]
   )
 
-  // Recheck on send completion too: the echo can arrive before the mutation
-  // resolves. Only a message (not the startup queue) settles a first prompt.
+  // A real echo wins even if the response was lost. The startup queue is
+  // temporary, so keep the first prompt until its message arrives.
   const settle = useCallback(
-    (echoed: Set<string>, queued: Set<string>) => {
-      const done = pending.filter(
-        (p) =>
-          p.state === 'sent' &&
-          (echoed.has(p.promptId) || (!p.first && queued.has(p.promptId)))
-      )
+    (echoed: Set<string>, queued: Set<string>, hasMore = false) => {
+      const done = pending.filter((p) => {
+        if (echoed.has(p.promptId)) return true
+        if (unavailable) return false
+        if (!p.first && queued.has(p.promptId)) return true
+        return hasMore && p.state === 'sent' && prior.has(p)
+      })
       if (done.length)
         updatePendingPrompts(threadId, (cur) =>
           cur.filter((p) => !done.includes(p))
         )
     },
-    [pending, threadId]
+    [pending, prior, threadId, unavailable]
   )
 
   return { pending, submit, lookup, settle }
