@@ -1,6 +1,6 @@
 import { styledThemeDark } from '@pluralsh/design-system'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { DevboxInstanceTinyFragment } from 'generated/graphql'
+import { DevboxInstanceFragment, DevboxInstanceStatus } from 'generated/graphql'
 import { ThemeProvider } from 'styled-components'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -17,14 +17,17 @@ const { DevboxInstanceSummary, summaryOutdated } = await import(
   './DevboxInstanceSummary'
 )
 
-const instance = (attrs: Partial<DevboxInstanceTinyFragment>) =>
-  ({ id: 'inst-1', ...attrs }) as DevboxInstanceTinyFragment
+const instance = (attrs: Partial<DevboxInstanceFragment>) =>
+  ({ id: 'inst-1', ...attrs }) as DevboxInstanceFragment
 
-const renderShelf = (inst: DevboxInstanceTinyFragment, onClose = vi.fn()) =>
+const NOW = new Date('2026-12-04T12:00:00Z')
+
+const renderShelf = (inst: DevboxInstanceFragment, onClose = vi.fn()) =>
   render(
     <ThemeProvider theme={styledThemeDark}>
       <DevboxInstanceSummary
         instance={inst}
+        now={NOW}
         onClose={onClose}
       />
     </ThemeProvider>
@@ -47,6 +50,25 @@ describe('DevboxInstanceSummary', () => {
     expect(summarize).toHaveBeenCalled()
     fireEvent.click(screen.getByLabelText('Close summary'))
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('lists where it runs, how long it has been up and who started it', () => {
+    renderShelf(
+      instance({
+        status: DevboxInstanceStatus.Running,
+        awakeSince: '2026-12-04T10:00:00Z',
+        user: { id: 'u', name: 'Sam Lee', email: 'sam@example.com' },
+        devbox: {
+          id: 'box',
+          name: 'devbox-vm',
+          cluster: { id: 'c', name: 'devbox-dev' },
+        } as DevboxInstanceFragment['devbox'],
+      })
+    )
+    const facts = screen.getByLabelText('Instance details')
+    expect(facts.textContent).toContain('Clusterdevbox-dev')
+    expect(facts.textContent).toContain('Up2h')
+    expect(facts.textContent).toContain('Started bySam Lee')
   })
 
   it('offers to write a summary when there is none', () => {

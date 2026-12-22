@@ -26,7 +26,6 @@ import {
 import dayjs from 'dayjs'
 import { useLogin } from 'components/contexts'
 import { GqlError } from 'components/utils/Alert'
-import { DistroProviderIcon } from 'components/utils/ClusterDistro'
 import { Confirm } from 'components/utils/Confirm'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import {
@@ -39,9 +38,8 @@ import {
   useKeepDevboxInstanceAwakeMutation,
   useSuspendDevboxInstanceMutation,
 } from 'generated/graphql'
-import { Fragment, ReactElement, ReactNode, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { getAiSettingsDevboxAbsPath } from 'routes/settingsRoutesConst'
+import { ReactElement, ReactNode, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { WORKBENCH_DEVBOX_THREAD_QUERY_PARAM } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
 import { formatDateTime, fromNow } from 'utils/datetime'
@@ -70,6 +68,7 @@ import { rootThread, selectedThread } from './devboxThreads'
 import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
 import { DevboxResource, devboxResources } from './devboxSizing'
 import { useKeepAwakeActions } from './DevboxKeepAwakeMenu'
+import { DevboxRunnerModal } from './DevboxRunnerModal'
 import { DevboxSlideMenu, MenuAction } from './DevboxSlideMenu'
 
 type InstanceDetail = { label: string; value: string; tooltip?: string }
@@ -233,6 +232,7 @@ export function DevboxInstanceHeader({
 }) {
   const { popToast } = useSimpleToast()
   const [stopOpen, setStopOpen] = useState(false)
+  const [runnerOpen, setRunnerOpen] = useState(false)
   const [snapshotOpen, setSnapshotOpen] = useState(false)
   const [switching, setSwitching] =
     useState<Nullable<{ agent: DevboxAgentType; to: DevboxBilling }>>(null)
@@ -269,27 +269,12 @@ export function DevboxInstanceHeader({
     instanceBilling(instance, agent) === 'subscription'
 
   const box = instance.devbox
-  const cluster = box?.cluster
-  const uptime = instanceUptime(instance, now)
   const resources = devboxResources(box?.resources)
-  const details = instanceDetails(instance)
-  // where it runs | its size | what it's doing | who pays, on one line so the
-  // header keeps its fixed height
+  // its size | who pays, on one line so the header keeps its fixed height;
+  // where it runs, how long it's been up and what it's doing are in the info
+  // shelf
   const detailGroups = (
     [
-      cluster?.name && {
-        key: 'cluster',
-        items: (
-          <DetailSC>
-            <DistroProviderIcon
-              distro={cluster.distro}
-              provider={cluster.provider?.name}
-              size={DETAIL_ICON_SIZE}
-            />
-            {cluster.name}
-          </DetailSC>
-        ),
-      },
       !!resources.length && {
         key: 'size',
         items: resources.map(({ kind, value, label }) => {
@@ -309,19 +294,6 @@ export function DevboxInstanceHeader({
             </DetailSC>
           )
         }),
-      },
-      !!details.length && {
-        key: 'details',
-        items: details.map(({ label, value, tooltip }) =>
-          withTooltip(
-            label,
-            tooltip,
-            <DetailSC key={label}>
-              <DetailLabelSC>{label}</DetailLabelSC>
-              <span>{value}</span>
-            </DetailSC>
-          )
-        ),
       },
       !!badges.length && {
         key: 'billing',
@@ -447,7 +419,11 @@ export function DevboxInstanceHeader({
         <TitleNameSC>
           {box?.name && (
             <>
-              <TitleBoxSC to={getAiSettingsDevboxAbsPath(box.id)}>
+              <TitleBoxSC
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => setRunnerOpen(true)}
+              >
                 {box.name}
               </TitleBoxSC>
               <TitleSlashSC>/</TitleSlashSC>
@@ -460,30 +436,20 @@ export function DevboxInstanceHeader({
             clickable
             size="small"
             type={summaryOpen ? 'secondary' : 'tertiary'}
-            aria-label="What this instance has been doing"
+            aria-label="Instance details and summary"
             aria-expanded={!!summaryOpen}
-            tooltip={
-              summaryOpen ? 'Hide summary' : 'What this instance has been doing'
-            }
+            tooltip={summaryOpen ? 'Hide details' : 'Details and summary'}
             icon={<InfoOutlineIcon />}
             onClick={onToggleSummary}
           />
         )}
-        {uptime &&
-          withTooltip(
-            'uptime',
-            uptime.tooltip,
-            <UptimeSC>
-              {uptime.label} {uptime.value}
-            </UptimeSC>
-          )}
         {!!detailGroups.length && (
           <DetailsSC>
             {detailGroups.map(({ key, items }) => (
-              <Fragment key={key}>
+              <DetailGroupSC key={key}>
                 <DividerSC />
-                <DetailGroupSC>{items}</DetailGroupSC>
-              </Fragment>
+                {items}
+              </DetailGroupSC>
             ))}
           </DetailsSC>
         )}
@@ -537,6 +503,13 @@ export function DevboxInstanceHeader({
           />
         )}
       </Flex>
+      {box && (
+        <DevboxRunnerModal
+          devbox={box}
+          open={runnerOpen}
+          onClose={() => setRunnerOpen(false)}
+        />
+      )}
       <Confirm
         open={stopOpen}
         close={() => setStopOpen(false)}
@@ -668,7 +641,10 @@ const TitleNameSC = styled.span(({ theme }) => ({
   color: theme.colors.text,
 }))
 
-const TitleBoxSC = styled(Link)(({ theme }) => ({
+const TitleBoxSC = styled.button(({ theme }) => ({
+  ...theme.partials.reset.button,
+  font: 'inherit',
+  cursor: 'pointer',
   color: theme.colors['text-light'],
   textDecoration: 'none',
   '&:hover': { color: theme.colors.text, textDecoration: 'underline' },
@@ -680,29 +656,29 @@ const TitleSlashSC = styled.span(({ theme }) => ({
   color: theme.colors['text-xlight'],
 }))
 
-const UptimeSC = styled.span(({ theme }) => ({
-  ...theme.partials.text.caption,
-  flexShrink: 0,
-  whiteSpace: 'nowrap',
-  color: theme.colors['text-xlight'],
-}))
-
-// ellipsized; items stay inline so the ellipsis can cut mid-item
+// One line: a group that doesn't fit wraps onto a second line, which is
+// clipped, so groups drop out whole (billing first, then size) instead of
+// being cut off mid-item behind an ellipsis
 const DetailsSC = styled.div(({ theme }) => ({
   ...theme.partials.text.caption,
+  alignItems: 'center',
+  color: theme.colors['text-light'],
+  display: 'flex',
   flex: '0 1 auto',
+  flexWrap: 'wrap',
+  height: 24,
   minWidth: 0,
   overflow: 'hidden',
-  whiteSpace: 'nowrap',
-  textOverflow: 'ellipsis',
-  color: theme.colors['text-light'],
+  rowGap: 24,
 }))
 
 const DetailGroupSC = styled.span(({ theme }) => ({
-  display: 'inline-flex',
   alignItems: 'center',
+  display: 'inline-flex',
+  flexShrink: 0,
   gap: theme.spacing.small,
-  verticalAlign: 'middle',
+  height: 24,
+  whiteSpace: 'nowrap',
 }))
 
 const DetailSC = styled.span(({ theme }) => ({
@@ -711,18 +687,12 @@ const DetailSC = styled.span(({ theme }) => ({
   gap: theme.spacing.xxsmall,
 }))
 
-const DetailLabelSC = styled.span(({ theme }) => ({
-  color: theme.colors['text-xlight'],
-}))
-
 const DividerSC = styled.span(({ theme }) => ({
   display: 'inline-block',
   width: 1,
   height: 12,
-  margin: `0 ${theme.spacing.small}`,
-  verticalAlign: 'middle',
+  margin: `0 ${theme.spacing.xxsmall}`,
   backgroundColor: theme.colors['border-hairline'],
-  '&:first-child': { marginLeft: 0 },
 }))
 
 function SnapshotModal({

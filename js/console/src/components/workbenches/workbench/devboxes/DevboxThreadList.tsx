@@ -713,6 +713,9 @@ const ThreadTitleSC = styled.span<{ $unread: boolean }>(
   ({ theme, $unread }) => ({
     ...TRUNCATE,
     ...($unread ? theme.partials.text.body2Bold : theme.partials.text.body2),
+    // a step down from body text, nearer the 12px group headers and meta
+    fontSize: 13,
+    lineHeight: '20px',
     flex: 1,
     minWidth: 0,
   })
