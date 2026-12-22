@@ -2,6 +2,7 @@ import usePersistedState from 'components/hooks/usePersistedState'
 import { toggleListValue } from 'components/utils/display/DisplayPanel'
 import { DevboxInstanceTinyFragment } from 'generated/graphql'
 import { useCallback } from 'react'
+import { instanceCondition } from './DevboxInstanceStatusIcon'
 
 export type DevboxScope = 'all' | 'yours' | 'favorites'
 
@@ -100,4 +101,56 @@ export function useDevboxFavorites() {
   )
 
   return { favoriteIds, toggleFavorite }
+}
+
+export type DevboxSwitcherGroupKey = 'favorites' | 'needsReview' | 'recent'
+
+type SwitcherInput = Pick<
+  DevboxInstanceTinyFragment,
+  | 'id'
+  | 'status'
+  | 'statusReason'
+  | 'foregroundState'
+  | 'needsReview'
+  | 'lastActivityAt'
+>
+
+// The instance switcher's groups: favorites, then what needs someone, then
+// the rest by recent activity (the first `recentLimit` of them unless
+// searching, when every match shows)
+export function devboxSwitcherGroups<T extends SwitcherInput>(
+  instances: T[],
+  favoriteIds: string[],
+  recentLimit: Nullable<number>
+) {
+  const recentFirst = (list: T[]) =>
+    list.toSorted((a, b) =>
+      (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '')
+    )
+  const favorite = (i: T) => favoriteIds.includes(i.id)
+  const rest = instances.filter((i) => !favorite(i))
+  const needsReview = (i: T) => instanceCondition(i) === 'needsYou'
+  const recent = recentFirst(rest.filter((i) => !needsReview(i)))
+  const groups: {
+    key: DevboxSwitcherGroupKey
+    label: string
+    instances: T[]
+  }[] = [
+    {
+      key: 'favorites',
+      label: 'Favorites',
+      instances: recentFirst(instances.filter(favorite)),
+    },
+    {
+      key: 'needsReview',
+      label: 'Needs review',
+      instances: recentFirst(rest.filter(needsReview)),
+    },
+    {
+      key: 'recent',
+      label: 'Recent',
+      instances: recentLimit ? recent.slice(0, recentLimit) : recent,
+    },
+  ]
+  return groups.filter((group) => group.instances.length > 0)
 }

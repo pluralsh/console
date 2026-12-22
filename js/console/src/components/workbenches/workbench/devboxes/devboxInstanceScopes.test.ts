@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
+import { DevboxForegroundState, DevboxInstanceStatus } from 'generated/graphql'
 import {
+  devboxSwitcherGroups,
   inDevboxScope,
   matchesDevboxSearch,
   sortDevboxInstances,
@@ -64,5 +66,49 @@ describe('matchesDevboxSearch', () => {
     for (const search of ['lark', 'PAYMENTS', 'sam lee', 'example.com', ' '])
       expect(matchesDevboxSearch(instance, search)).toBe(true)
     expect(matchesDevboxSearch(instance, 'checkout')).toBe(false)
+  })
+})
+
+describe('devboxSwitcherGroups', () => {
+  const instance = (
+    id: string,
+    lastActivityAt: string,
+    extra: { needsReview?: boolean; status?: DevboxInstanceStatus } = {}
+  ) => ({
+    id,
+    lastActivityAt,
+    status: DevboxInstanceStatus.Running,
+    statusReason: null,
+    foregroundState: DevboxForegroundState.Running,
+    ...extra,
+  })
+  const instances = [
+    instance('old', '2026-12-18T00:00:00Z'),
+    instance('starred', '2026-12-19T00:00:00Z', { needsReview: true }),
+    instance('asks', '2026-12-20T00:00:00Z', { needsReview: true }),
+    instance('new', '2026-12-21T00:00:00Z'),
+    instance('asleep', '2026-12-17T00:00:00Z', {
+      status: DevboxInstanceStatus.Suspended,
+    }),
+  ]
+  const shape = (groups: ReturnType<typeof devboxSwitcherGroups>) =>
+    groups.map(({ key, instances }) => [key, instances.map(({ id }) => id)])
+
+  it('lists favorites, then what needs review, then recent activity', () => {
+    expect(shape(devboxSwitcherGroups(instances, ['starred'], 8))).toEqual([
+      ['favorites', ['starred']],
+      ['needsReview', ['asks']],
+      ['recent', ['new', 'old', 'asleep']],
+    ])
+  })
+
+  it('caps recent instances unless searching, and skips empty groups', () => {
+    expect(shape(devboxSwitcherGroups(instances, [], 2))).toEqual([
+      ['needsReview', ['asks', 'starred']],
+      ['recent', ['new', 'old']],
+    ])
+    expect(shape(devboxSwitcherGroups(instances, [], null))[1][1]).toHaveLength(
+      3
+    )
   })
 })
