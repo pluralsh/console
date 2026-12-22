@@ -150,7 +150,7 @@ describe('ThreadRow', () => {
 describe('DevboxThreadList', () => {
   afterEach(() => localStorage.clear())
 
-  it('groups threads under quiet headers that fold their group', () => {
+  it('groups threads under quiet headers that fold their group', async () => {
     const thread = (id: string, title: string, stage: DevboxThreadStage) => ({
       id,
       title,
@@ -196,10 +196,10 @@ describe('DevboxThreadList', () => {
 
     fireEvent.click(running)
     expect(running.getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByText('Busy')).toBeNull()
+    await waitFor(() => expect(screen.queryByText('Busy')).toBeNull())
   })
 
-  it('folds the group of the thread being viewed without leaving it', () => {
+  it('folds the group of the thread being viewed without leaving it', async () => {
     const onSelect = vi.fn()
     render(
       <MockedProvider mocks={[]}>
@@ -237,14 +237,14 @@ describe('DevboxThreadList', () => {
 
     fireEvent.click(completed)
     expect(completed.getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByText('Done')).toBeNull()
+    await waitFor(() => expect(screen.queryByText('Done')).toBeNull())
     expect(onSelect).not.toHaveBeenCalled()
 
     fireEvent.click(completed)
     expect(screen.getByText('Done')).toBeTruthy()
   })
 
-  it('folds subagents under their thread with a +/-', () => {
+  it('folds subagents under their thread with a +/-', async () => {
     render(
       <MockedProvider mocks={[]}>
         <MemoryRouter>
@@ -285,7 +285,7 @@ describe('DevboxThreadList', () => {
     // shown until folded
     expect(screen.getByText('Child')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Hide 1 subagent' }))
-    expect(screen.queryByText('Child')).toBeNull()
+    await waitFor(() => expect(screen.queryByText('Child')).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: 'Show 1 subagent' }))
     expect(screen.getByText('Child')).toBeTruthy()
   })

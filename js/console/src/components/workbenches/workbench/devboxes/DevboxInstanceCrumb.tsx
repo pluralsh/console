@@ -16,6 +16,7 @@ import { useLogin } from 'components/contexts'
 import { FlowFavoriteButton } from 'components/flows/FlowFavoriteButton'
 import { CrumbTriggerButton } from 'components/layout/CrumbSelect'
 import { TRUNCATE } from 'components/utils/truncate'
+import { Collapse } from 'components/workbenches/common/Collapse'
 import {
   QuietGroupHeader,
   QuietGroupSC,
@@ -229,8 +230,8 @@ export function DevboxSwitcher({
                     )
                   }
                 />
-                {isOpen &&
-                  group.instances.map((instance) => (
+                <Collapse open={isOpen}>
+                  {group.instances.map((instance) => (
                     <SwitcherRow
                       key={instance.id}
                       instance={instance}
@@ -243,6 +244,7 @@ export function DevboxSwitcher({
                       onOpen={onClose}
                     />
                   ))}
+                </Collapse>
               </QuietGroupSC>
             )
           })

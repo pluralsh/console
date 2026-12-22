@@ -18,6 +18,7 @@ import { WorkbenchJobPrChip } from 'components/workbenches/common/WorkbenchJobPr
 import { ApolloError } from '@apollo/client'
 import usePersistedState from 'components/hooks/usePersistedState'
 import { ProgressRingGlyph } from 'components/workbenches/common/IssueStatusGlyph'
+import { Collapse } from 'components/workbenches/common/Collapse'
 import { PlusMinusSC } from 'components/workbenches/common/PlusMinus'
 import {
   QuietGroupHeader,
@@ -305,19 +306,22 @@ export function DevboxThreadList({
             ) : null
           }
         />
-        {showSubagents &&
-          thread.children.map((child) => (
-            <ThreadRow
-              key={child.id}
-              nested
-              thread={child}
-              state={stateOf(child)}
-              selected={child.id === selectedThreadId}
-              unread={unread.has(child.id)}
-              prs={threadPrs.get(child.id)}
-              onSelect={() => onSelect(child.id)}
-            />
-          ))}
+        {hasSubagents && (
+          <Collapse open={showSubagents}>
+            {thread.children.map((child) => (
+              <ThreadRow
+                key={child.id}
+                nested
+                thread={child}
+                state={stateOf(child)}
+                selected={child.id === selectedThreadId}
+                unread={unread.has(child.id)}
+                prs={threadPrs.get(child.id)}
+                onSelect={() => onSelect(child.id)}
+              />
+            ))}
+          </Collapse>
+        )}
       </div>
     )
   }
@@ -357,7 +361,7 @@ export function DevboxThreadList({
                 })
               }}
             />
-            {open && group.threads.map(renderThread)}
+            <Collapse open={open}>{group.threads.map(renderThread)}</Collapse>
           </QuietGroupSC>
         )
       })}
