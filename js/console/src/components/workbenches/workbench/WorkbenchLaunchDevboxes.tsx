@@ -143,6 +143,8 @@ function InstanceGroup({
                     fillLevel={1}
                     icon={<CodeIcon />}
                     truncateWidth={120}
+                    // just a label: clicks fall through to the row's link
+                    css={{ '&&': { pointerEvents: 'none' } }}
                   >
                     {instance.name}
                   </Chip>

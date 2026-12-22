@@ -290,8 +290,11 @@ export const CompactRowTitleSC = styled.div(({ theme }) => ({
   position: 'relative',
 }))
 
-// raised above the row's link so its chips stay clickable
+// raised above the row's link so its chips stay clickable; only the chips
+// take the pointer, so a click between them still opens the row
 export const CompactRowRaisedSC = styled.div(({ theme }) => ({
+  pointerEvents: 'none',
+  '& > *': { pointerEvents: 'auto' },
   alignItems: 'center',
   display: 'flex',
   flexShrink: 0,
