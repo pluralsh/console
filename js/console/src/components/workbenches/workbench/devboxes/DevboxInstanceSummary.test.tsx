@@ -4,18 +4,7 @@ import { DevboxInstanceFragment, DevboxInstanceStatus } from 'generated/graphql'
 import { ThemeProvider } from 'styled-components'
 import { describe, expect, it, vi } from 'vitest'
 
-const summarize = vi.fn()
-vi.mock('generated/graphql', async (original) => ({
-  ...(await original<typeof import('generated/graphql')>()),
-  useSummarizeDevboxInstanceMutation: () => [summarize, { loading: false }],
-}))
-vi.mock('components/utils/SimpleToastContext', () => ({
-  useSimpleToast: () => ({ popToast: vi.fn() }),
-}))
-
-const { DevboxInstanceSummary, summaryOutdated } = await import(
-  './DevboxInstanceSummary'
-)
+import { DevboxInstanceSummary, summaryOutdated } from './DevboxInstanceSummary'
 
 const instance = (attrs: Partial<DevboxInstanceFragment>) =>
   ({ id: 'inst-1', ...attrs }) as DevboxInstanceFragment
@@ -34,7 +23,7 @@ const renderShelf = (inst: DevboxInstanceFragment, onClose = vi.fn()) =>
   )
 
 describe('DevboxInstanceSummary', () => {
-  it('shows the summary, refreshes it and closes', () => {
+  it('shows the summary and closes, with no way to rewrite it by hand', () => {
     const onClose = vi.fn()
     renderShelf(
       instance({
@@ -46,8 +35,7 @@ describe('DevboxInstanceSummary', () => {
     )
     expect(screen.getByText('Fixing the flaky ingest test.')).toBeTruthy()
     expect(screen.getByText(/there has been activity since/)).toBeTruthy()
-    fireEvent.click(screen.getByText('Refresh'))
-    expect(summarize).toHaveBeenCalled()
+    expect(screen.queryByText('Refresh')).toBeNull()
     fireEvent.click(screen.getByLabelText('Close summary'))
     expect(onClose).toHaveBeenCalled()
   })
@@ -71,10 +59,10 @@ describe('DevboxInstanceSummary', () => {
     expect(facts.textContent).toContain('Started bySam Lee')
   })
 
-  it('offers to write a summary when there is none', () => {
+  it('says when there is no summary yet', () => {
     renderShelf(instance({}))
     expect(screen.getByText(/No summary yet/)).toBeTruthy()
-    expect(screen.getByText('Summarize')).toBeTruthy()
+    expect(screen.queryByText('Summarize')).toBeNull()
   })
 
   it('counts a summary as outdated only once there was activity after it', () => {
