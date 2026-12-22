@@ -3,7 +3,26 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { ThemeProvider } from 'styled-components'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { crashNoticeVisible, DevboxCrashNotice } from './DevboxCrashNotice'
+import {
+  crashNoticeVisible,
+  DevboxCloneNotice,
+  DevboxCrashNotice,
+} from './DevboxCrashNotice'
+
+it('shows which clones failed and hides the warning when resolved', () => {
+  const notice = (reason: string | null) => (
+    <ThemeProvider theme={styledThemeDark}>
+      <DevboxCloneNotice reason={reason} />
+    </ThemeProvider>
+  )
+  const { rerender } = render(notice('Clone failed: acme/api (timed out)'))
+  expect(screen.getByText(/acme\/api \(timed out\)/)).toBeTruthy()
+  expect(screen.getByText(/other repositories/)).toBeTruthy()
+  rerender(notice(null))
+  expect(screen.queryByText(/Clone failed/)).toBeNull()
+  rerender(notice('resuming'))
+  expect(screen.queryByText(/other repositories/)).toBeNull()
+})
 
 const hoursAgo = (hours: number) =>
   new Date(Date.now() - hours * 3600_000).toISOString()

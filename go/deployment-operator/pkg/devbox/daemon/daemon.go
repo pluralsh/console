@@ -886,12 +886,17 @@ func (d *Daemon) setStatus(s string) {
 	d.mu.Unlock()
 }
 
+// Workspace setup can fail independently of the daemon's session inventory.
+func (d *Daemon) readyLocked() bool {
+	return d.status == StatusReady || d.status == StatusDegraded
+}
+
 // health reports readiness, clearing the restore flag and refetching credentials scrubbed for a snapshot.
 func (d *Daemon) health() *devboxv1.HealthResponse {
 	d.mu.Lock()
 	resp := &devboxv1.HealthResponse{Status: d.status, Version: d.cfg.Version, BootId: d.bootID,
 		Restored: d.restored, WorkspaceHydrated: d.ws.Hydrated(), HomeError: d.home.error()}
-	resp.Ready = d.status == StatusReady || d.status == StatusDegraded
+	resp.Ready = d.readyLocked()
 	d.restored = false
 	scrubbed := d.scrubbed
 	d.scrubbed = false

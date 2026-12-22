@@ -36,7 +36,7 @@ import { writeDevboxRows } from './devboxRowOrder'
 import { DevboxChangesViewer } from './DevboxChangesViewer'
 import { DevboxFileViewer } from './DevboxFileViewer'
 import { DevboxInstanceSummary } from './DevboxInstanceSummary'
-import { DevboxCrashNotice } from './DevboxCrashNotice'
+import { DevboxCloneNotice, DevboxCrashNotice } from './DevboxCrashNotice'
 import {
   effectiveMaxDeferral,
   hydrationProgress,
@@ -344,6 +344,7 @@ export function DevboxInstanceView({
           key={instance.id}
           instance={instance}
         />
+        {live && <DevboxCloneNotice reason={instance.statusReason} />}
         {live && browserInMain && instance.devbox?.browser ? (
           <DevboxBrowserView
             instanceId={instanceId}

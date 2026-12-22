@@ -129,7 +129,8 @@ export function DevboxThreadPane({
   const live = isInstanceLive(instance.status)
   // an ended instance's actor is deleted, and its transcript with it
   const ended = isInstanceTerminal(instance.status)
-  const unavailable = isMissingSession(thread)
+  const checking = live && thread.error?.reason === 'SESSION_RECOVERING'
+  const unavailable = checking || isMissingSession(thread)
   const running = thread.foregroundState === DevboxForegroundState.Running
   const sessionId = thread.sessionId
   const session = sessionId ? timeline.store.sessions[sessionId] : undefined
@@ -549,6 +550,7 @@ export function DevboxThreadPane({
           key={thread.id}
           instanceId={instance.id}
           threadId={thread.id}
+          checking={checking}
           dismissed={thread.status === DevboxThreadStatus.Deleted}
           queue={thread.error?.queue}
           pending={pendingPrompts.pending}
@@ -771,6 +773,7 @@ function SubagentCard({
 export function MissingSession({
   instanceId,
   threadId,
+  checking = false,
   dismissed = false,
   queue,
   pending,
@@ -778,12 +781,24 @@ export function MissingSession({
 }: {
   instanceId: string
   threadId: string
+  checking?: boolean
   dismissed?: boolean
   queue: unknown
   pending: PendingPrompt[]
   openNew: () => void
 }) {
   const [confirmDismiss, setConfirmDismiss] = useState(false)
+  if (checking)
+    return (
+      <Callout
+        severity="info"
+        title="Checking session recovery"
+      >
+        You can send messages once the devbox confirms this session is
+        available.
+      </Callout>
+    )
+
   const queued = Array.isArray(queue)
     ? queue.filter(
         (q) =>

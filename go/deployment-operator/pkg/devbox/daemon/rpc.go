@@ -343,7 +343,7 @@ func (d *Daemon) GetSessions(ctx context.Context, req *devboxv1.GetSessionsReque
 	}
 	defer d.initMu.Unlock()
 	d.mu.Lock()
-	id, ready := d.req.GetInstanceId(), d.status == StatusReady
+	id, ready := d.req.GetInstanceId(), d.readyLocked()
 	d.mu.Unlock()
 	rows, complete := d.agents.Inventory()
 	if ready && complete && id != "" && id == req.GetInstanceId() &&

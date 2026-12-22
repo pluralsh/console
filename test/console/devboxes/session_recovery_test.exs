@@ -21,6 +21,7 @@ defmodule Console.Devboxes.SessionRecoveryTest do
     cluster = inst.devbox.cluster
     {:ok, _} = Ingest.report_instance_status(%{instance_id: inst.id, status: :suspended, index_reset: true}, cluster)
     refute Console.Repo.exists?(Console.Schema.DevboxInstance.with_pending_recovery())
+    assert_receive {:event, %Console.PubSub.DevboxThreadUpdated{item: %{recovery: %{"token" => _}}}}
     expect(Control.Test, :session_inventory, fn %{status: :running} -> {:ok, []} end)
     {:ok, _} = Ingest.report_instance_status(%{instance_id: inst.id, status: :running}, cluster)
     assert_receive {:event, %Console.PubSub.DevboxThreadUpdated{item: %{recovery: %{"missing" => true}}}}, 2000
@@ -42,11 +43,12 @@ defmodule Console.Devboxes.SessionRecoveryTest do
     for reason <- [:starting, :not_connected, :suspended, :timeout, :incomplete] do
       expect(Control.Test, :session_inventory, fn _ -> {:error, reason} end)
       assert :defer = SessionRecovery.reconcile(inst)
-      refute Session.display_error(refetch(old))
+      assert %{"reason" => "SESSION_RECOVERING"} = Session.display_error(refetch(old))
     end
     expect(Control.Test, :session_inventory, fn _ -> {:ok, [%{kind: :SESSION_KIND_THREAD}]} end)
     assert :defer = SessionRecovery.reconcile(inst)
-    refute Session.display_error(refetch(accepted))
+    assert %{"reason" => "SESSION_RECOVERING"} = Session.display_error(refetch(accepted))
+    assert {:error, "Checking session recovery" <> _} = Threads.send_prompt(accepted.id, "wait", inst.user)
     assert Console.Repo.exists?(Console.Schema.DevboxInstance.with_pending_recovery())
     expect(Control.Test, :session_inventory, fn _ -> {:ok, [row(kept), row(waiting)]} end)
     assert :ok = SessionRecovery.reconcile(inst)

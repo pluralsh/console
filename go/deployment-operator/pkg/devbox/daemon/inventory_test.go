@@ -46,6 +46,11 @@ func TestSessionInventory(t *testing.T) {
 	if !complete("box") {
 		t.Fatal("only the initialized instance can confirm an empty inventory")
 	}
+	// A failed clone degrades the workspace without losing the session index.
+	r.d.setStatus(StatusDegraded)
+	if !complete("box") {
+		t.Fatal("a degraded workspace blocked a complete session inventory")
+	}
 	r.d.initMu.Lock()
 	busy := complete("box")
 	r.d.initMu.Unlock()

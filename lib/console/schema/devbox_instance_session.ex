@@ -237,6 +237,8 @@ defmodule Console.Schema.DevboxInstanceSession do
   def display_error(%__MODULE__{recovery: %{"missing" => true} = recovery}),
     do: %{"reason" => "SESSION_UNAVAILABLE", "message" => "This session was not in the snapshot restored after the crash.",
           "queue" => recovery["queue"] || []}
+  def display_error(%__MODULE__{recovery: %{"token" => _}}),
+    do: %{"reason" => "SESSION_RECOVERING", "message" => "Checking session recovery"}
   def display_error(%__MODULE__{error: error}), do: error
 
   def visible(query \\ __MODULE__) do

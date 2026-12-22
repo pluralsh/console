@@ -1020,6 +1020,8 @@ defmodule Console.Devboxes.Threads do
 
   defp active(%DevboxInstanceSession{recovery: %{"missing" => true}}),
     do: {:error, "This session was not in the restored snapshot. Start a new session to continue."}
+  defp active(%DevboxInstanceSession{recovery: %{"token" => _}}),
+    do: {:error, "Checking session recovery. Wait for the devbox to confirm this session is available."}
   defp active(%DevboxInstanceSession{status: status} = thread) when status in ~w(active waiting)a, do: {:ok, thread}
   defp active(%DevboxInstanceSession{status: status}), do: {:error, "thread is #{status}, resume it first"}
 

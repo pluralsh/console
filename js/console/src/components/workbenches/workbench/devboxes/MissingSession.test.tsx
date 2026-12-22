@@ -22,6 +22,24 @@ const pending = {
   state: 'failed' as const,
 }
 
+it('waits for confirmation before offering to recover or dismiss a session', () => {
+  render(
+    <ThemeProvider theme={styledThemeDark}>
+      <MissingSession
+        checking
+        instanceId="box"
+        threadId="checking"
+        pending={[]}
+        queue={[]}
+        openNew={vi.fn()}
+      />
+    </ThemeProvider>
+  )
+  expect(screen.getByText('Checking session recovery')).toBeTruthy()
+  expect(screen.queryByText(/restored snapshot/)).toBeNull()
+  expect(screen.queryByRole('button')).toBeNull()
+})
+
 it('copies unsent text into an editable new draft only on request', () => {
   const openNew = vi.fn()
   const send = vi.fn()
