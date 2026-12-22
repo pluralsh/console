@@ -2,7 +2,12 @@ package core
 
 import (
 	"context"
+	"net"
 	"testing"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 )
@@ -64,5 +69,34 @@ func TestSetConsoleSignInUnknownInstance(t *testing.T) {
 	h := newHarness(t, nil)
 	if _, err := h.g.SetConsoleSignIn(context.Background(), &devboxv1.SetConsoleSignInRequest{InstanceId: "nope", Enabled: true}); err == nil {
 		t.Fatal("want an error for an unknown instance")
+	}
+}
+
+// console reaches the gateway through KAS as devbox.v1.Gateway, so the RPC has to be served there, not just be a
+// method on Gateway
+func TestSetConsoleSignInIsServedOverGRPC(t *testing.T) {
+	h := newHarness(t, nil)
+	h.running("inst-1")
+
+	lis := bufconn.Listen(1 << 20)
+	srv := grpc.NewServer()
+	devboxv1.RegisterGatewayServer(srv, h.g)
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+	conn, err := grpc.NewClient("passthrough:///gateway",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	_, err = devboxv1.NewGatewayClient(conn).SetConsoleSignIn(context.Background(), &devboxv1.SetConsoleSignInRequest{InstanceId: "inst-1", Enabled: true})
+	if err != nil {
+		t.Fatalf("SetConsoleSignIn over gRPC: %v", err)
+	}
+	if consoleInjects(t, h) {
+		t.Fatal("the opt-in didn't take effect")
 	}
 }
