@@ -74,55 +74,66 @@ export function DevboxInstanceSummary({
   // the summary, then the instance's facts in a row under it
   return (
     <ShelfSC aria-label="Instance summary">
-      <BodySC>
-        {instance.summary ? (
-          <TextSC>{instance.summary}</TextSC>
-        ) : (
-          <EmptySC>
-            No summary yet. One is written once this instance's sessions have
-            done some work.
-          </EmptySC>
-        )}
-        {instance.summarizedAt && (
-          <MetaSC title={formatDateTime(instance.summarizedAt)}>
-            Summarized {fromNow(instance.summarizedAt)}
-            {outdated && ' · there has been activity since'}
-          </MetaSC>
-        )}
-        <FactsSC aria-label="Instance details">
-          {instanceFacts(instance, now).map(({ label, value, tooltip }) => (
-            <FactSC
-              key={label}
-              title={tooltip}
-            >
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </FactSC>
-          ))}
-        </FactsSC>
-      </BodySC>
-      <IconFrame
-        clickable
-        size="small"
-        aria-label="Close summary"
-        tooltip="Close summary"
-        icon={<CloseIcon />}
-        onClick={onClose}
-        css={{ flexShrink: 0 }}
-      />
+      <TopSC>
+        <BodySC>
+          {instance.summary ? (
+            <TextSC>{instance.summary}</TextSC>
+          ) : (
+            <EmptySC>
+              No summary yet. One is written once this instance's sessions have
+              done some work.
+            </EmptySC>
+          )}
+          {instance.summarizedAt && (
+            <MetaSC title={formatDateTime(instance.summarizedAt)}>
+              Summarized {fromNow(instance.summarizedAt)}
+              {outdated && ' · there has been activity since'}
+            </MetaSC>
+          )}
+        </BodySC>
+        <IconFrame
+          clickable
+          size="small"
+          aria-label="Close summary"
+          tooltip="Close summary"
+          icon={<CloseIcon />}
+          onClick={onClose}
+          css={{ flexShrink: 0 }}
+        />
+      </TopSC>
+      <FactsSC aria-label="Instance details">
+        {instanceFacts(instance, now).map(({ label, value, tooltip }) => (
+          <FactSC
+            key={label}
+            title={tooltip}
+          >
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </FactSC>
+        ))}
+      </FactsSC>
     </ShelfSC>
   )
 }
 
+// the summary over the instance's facts, a hairline across the whole shelf
+// between them
 const ShelfSC = styled.section(({ theme }) => ({
   display: 'flex',
-  alignItems: 'flex-start',
-  gap: theme.spacing.medium,
+  flexDirection: 'column',
   flexShrink: 0,
-  maxHeight: 240,
-  padding: `${theme.spacing.small} ${theme.spacing.large}`,
+  maxHeight: 280,
   backgroundColor: theme.colors['fill-zero'],
   borderBottom: theme.borders.hairline,
+}))
+
+const TopSC = styled.div(({ theme }) => ({
+  alignItems: 'flex-start',
+  display: 'flex',
+  flex: 1,
+  gap: theme.spacing.medium,
+  minHeight: 0,
+  padding: `${theme.spacing.small} ${theme.spacing.large}`,
 }))
 
 const BodySC = styled.div(({ theme }) => ({
@@ -153,14 +164,15 @@ const MetaSC = styled.span(({ theme }) => ({
   color: theme.colors['text-xlight'],
 }))
 
-// the facts in a row under the summary, wrapping as needed, above a hairline
+// the facts in a row under the summary, wrapping as needed
 const FactsSC = styled.dl(({ theme }) => ({
   borderTop: theme.borders.hairline,
   columnGap: theme.spacing.large,
   display: 'flex',
+  flexShrink: 0,
   flexWrap: 'wrap',
-  margin: `${theme.spacing.xsmall} 0 0`,
-  paddingTop: theme.spacing.small,
+  margin: 0,
+  padding: `${theme.spacing.small} ${theme.spacing.large}`,
   rowGap: theme.spacing.xxsmall,
   '&:empty': { display: 'none' },
 }))
