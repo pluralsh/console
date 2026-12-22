@@ -115,6 +115,8 @@ defmodule Console.Schema.DevboxInstance do
     field :repositories,           {:array, :string}
     field :config_options,         :map
     field :agent_billing,          :map
+    # the owner let a console sign-in made inside the box reach console as itself
+    field :console_sign_in,        :boolean, default: false
     field :max_running_threads,    :integer, default: 4
     field :status,                 Status, default: :pending
     field :status_reason,          :string
@@ -348,6 +350,10 @@ defmodule Console.Schema.DevboxInstance do
             viewer_lease_until viewer_linger_until crashed_at crash_reason keep_awake_until keep_awake_by_id awake_since index_revision status_generation
             lease_generation running_threads waiting_threads started_at suspended_at resume_requested_at completed_at last_activity_at
             credentials_revoked_at summary short_summary summarized_at next_summary_at workbench_id devbox_id snapshot_id user_id)a
+
+  @doc "Sets the owner's console sign-in opt-in; deliberately outside `changeset/2`, so only that path changes it"
+  def console_sign_in_changeset(model, enabled) when is_boolean(enabled),
+    do: change(model, console_sign_in: enabled)
 
   def changeset(model, attrs \\ %{}) do
     model

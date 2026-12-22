@@ -4440,6 +4440,8 @@ type DevboxInstance struct {
 	ForegroundState *DevboxForegroundState `json:"foregroundState,omitempty"`
 	// whether a thread is waiting on a person: a permission request or question, or a workbench MCP approval
 	NeedsReview *bool `json:"needsReview,omitempty"`
+	// whether the owner lets a console sign-in made inside the box reach console as themselves
+	ConsoleSignIn *bool `json:"consoleSignIn,omitempty"`
 	// the agent run (e.g. a workbench job's) that started this instance, if one did
 	AgentRunID       *string                  `json:"agentRunId,omitempty"`
 	RunningThreads   *int64                   `json:"runningThreads,omitempty"`

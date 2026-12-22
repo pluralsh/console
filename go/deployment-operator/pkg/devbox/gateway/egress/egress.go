@@ -48,6 +48,10 @@ type InstanceInfo struct {
 	SCMHosts []string
 	// ConsoleHost is the console host serving the AI proxy and workbench MCP, e.g. console.example.com.
 	ConsoleHost string
+	// ConsoleSignIn is the owner's opt-in to signing in to console from inside the box. The console-host rule
+	// then injects nothing, and the authz processor swaps in the console credential only for the placeholder,
+	// so a real sign-in's Authorization reaches console (which checks it belongs to the owner).
+	ConsoleSignIn bool
 	// AgentBilling maps an agent ("claude", "codex", or the AGENT_TYPE_* enum name) to "proxy", "subscription" or "api_key".
 	AgentBilling map[string]string
 	// CloudIdentityHosts are the token-exchange and API hosts of the box's cloud identities (section 4.9).

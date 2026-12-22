@@ -92,6 +92,7 @@ func newAuthzFixture(t *testing.T, info *InstanceInfo) *authzFixture {
 	creds := newCredentialCache(ingest, logr.Discard())
 	srv := &authzServer{
 		actors:   newActorCache(resolver, time.Minute),
+		creds:    creds,
 		gitlab:   newGitLabResolver(creds),
 		ingest:   ingest,
 		log:      logr.Discard(),

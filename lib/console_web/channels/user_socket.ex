@@ -6,12 +6,15 @@ defmodule ConsoleWeb.UserSocket do
   channel "pod:*", ConsoleWeb.ShellChannel
   channel "ai:*", ConsoleWeb.AIChannel
 
-  def connect(params, socket) do
-    case build_context(params) do
-      {:ok, context} ->
-        socket = assign(socket, :user_id, context.current_user.id)
-        socket = assign(socket, :user, context.current_user)
-        {:ok, Absinthe.Phoenix.Socket.put_options(socket, context: context)}
+  # a sign-in arriving from a devbox is held to its owner's opt-in (see Console.Devboxes.console_sign_in_allowed?/2)
+  def connect(params, socket, connect_info \\ %{}) do
+    from = Console.Devboxes.sign_in_instance(connect_info[:x_headers])
+    with {:ok, context} <- build_context(params),
+         true <- Console.Devboxes.console_sign_in_allowed?(from, context.current_user) do
+      socket = assign(socket, :user_id, context.current_user.id)
+      socket = assign(socket, :user, context.current_user)
+      {:ok, Absinthe.Phoenix.Socket.put_options(socket, context: context)}
+    else
       _ -> {:error, :unauthorized}
     end
   end

@@ -77,6 +77,7 @@ defmodule Devbox.V1.CreateInstanceRequest do
   field :idempotency_key, 18, type: :string, json_name: "idempotencyKey"
   field :decision_review, 19, type: :bool, json_name: "decisionReview"
   field :agent_run, 20, type: :bool, json_name: "agentRun"
+  field :console_sign_in, 21, type: :bool, json_name: "consoleSignIn"
 end
 
 defmodule Devbox.V1.CreateInstanceResponse do
@@ -228,6 +229,27 @@ defmodule Devbox.V1.SetAgentBillingResponse do
 
   field :connection, 1, type: Devbox.V1.AgentConnection
   field :thread_ids, 2, repeated: true, type: :string, json_name: "threadIds"
+end
+
+defmodule Devbox.V1.SetConsoleSignInRequest do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.SetConsoleSignInRequest",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
+
+  field :instance_id, 1, type: :string, json_name: "instanceId"
+  field :enabled, 2, type: :bool
+end
+
+defmodule Devbox.V1.SetConsoleSignInResponse do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "devbox.v1.SetConsoleSignInResponse",
+    protoc_gen_elixir_version: "0.16.0",
+    syntax: :proto3
 end
 
 defmodule Devbox.V1.ThreadRef do
@@ -742,6 +764,8 @@ defmodule Devbox.V1.Control.Service do
   rpc :DeleteSnapshot, Devbox.V1.DeleteSnapshotRequest, Devbox.V1.DeleteSnapshotResponse
 
   rpc :SetAgentBilling, Devbox.V1.SetAgentBillingRequest, Devbox.V1.SetAgentBillingResponse
+
+  rpc :SetConsoleSignIn, Devbox.V1.SetConsoleSignInRequest, Devbox.V1.SetConsoleSignInResponse
 
   rpc :CreateThread, Devbox.V1.CreateThreadRequest, Devbox.V1.ThreadResponse
 

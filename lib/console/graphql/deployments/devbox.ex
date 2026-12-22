@@ -486,6 +486,8 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :needs_review,        :boolean,
       description: "whether a thread is waiting on a person: a permission request or question, or a workbench MCP approval",
       resolve: &Console.GraphQl.Resolvers.DevboxReviewLoader.resolve/3
+    field :console_sign_in,     :boolean,
+      description: "whether the owner lets a console sign-in made inside the box reach console as themselves"
     field :agent_run_id,        :id,
       description: "the agent run (e.g. a workbench job's) that started this instance, if one did",
       resolve: fn instance, _, _ -> {:ok, instance.managed_run_id} end
@@ -1570,6 +1572,19 @@ defmodule Console.GraphQl.Deployments.Devbox do
       arg :attributes,  non_null(:devbox_agent_billing_attributes)
 
       resolve &Deployments.set_devbox_agent_billing/2
+    end
+
+    @desc """
+    Lets (or stops) a console sign-in made inside your instance's box reach console as you, instead of egress
+    replacing it with the instance's narrow console credential.  Agents in the box can then act as you in console.
+    """
+    field :set_devbox_console_sign_in, :devbox_instance do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :write
+      arg :instance_id, non_null(:id)
+      arg :enabled,     non_null(:boolean)
+
+      resolve &Deployments.set_devbox_console_sign_in/2
     end
 
     @desc "Verifies and saves your coding agent subscription or API key"

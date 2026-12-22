@@ -49,6 +49,7 @@ func (g *Gateway) instanceInfo(ctx context.Context, inst *Instance) (*egress.Ins
 		AllowedRepositories: slices.Clone(req.GetAllowedRepositories()),
 		HTTPAllowlist:       slices.Clone(runner.HTTPAllowlist),
 		ConsoleHost:         hostOf(g.cfg.ConsoleURL),
+		ConsoleSignIn:       req.GetConsoleSignIn(),
 		AgentBilling:        map[string]string{},
 		CloudIdentityHosts:  slices.Clone(runner.CloudIdentityHosts),
 		Checkouts:           inst.aggregate.GetCheckouts(),

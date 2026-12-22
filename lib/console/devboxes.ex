@@ -566,6 +566,67 @@ defmodule Console.Devboxes do
   end
 
   @doc """
+  Lets (or stops) a console sign-in made inside the instance's box reach console as itself (owner only).  Off by
+  default: egress otherwise replaces Authorization on every console request from the box with the instance's narrow
+  console credential, so an agent in the box can't use a sign-in it finds there to act as the owner.  Turning it on
+  is that trade, which console still bounds to the owner's own sign-in (see `ConsoleWeb.Plugs.DevboxSignIn`).
+
+  Saved before the gateway call either way: on is reverted if the gateway refuses, and off stays off (console then
+  refuses sign-ins from the box even while egress still passes them).
+  """
+  @spec set_console_sign_in(binary, boolean, User.t) :: instance_resp
+  def set_console_sign_in(id, enabled, %User{id: uid} = user) when is_boolean(enabled) do
+    with %DevboxInstance{user_id: ^uid} = inst <- get_instance!(id),
+         {:ok, inst} <- ensure_live(inst),
+         {:ok, updated} <- save_console_sign_in(inst, enabled, user) do
+      case Control.set_console_sign_in(updated, enabled) |> control_result(updated) do
+        {:ok, updated} -> notify({:ok, updated}, :update)
+        err ->
+          if enabled, do: save_console_sign_in(updated, false, user)
+          err
+      end
+    else
+      %DevboxInstance{} -> {:error, "only the instance's owner can let a console sign-in through"}
+      err -> err
+    end
+  end
+
+  @sign_in_header "x-plural-devbox-instance"
+
+  @doc "The header egress tags every console request from a devbox with, naming its instance"
+  def sign_in_header(), do: @sign_in_header
+
+  @doc """
+  Whether a user's own console sign-in may be used from the devbox instance a request came from (`nil` when it
+  didn't come from one): only the instance's owner's, and only while they've opted in and it's live.  Egress sets the
+  instance on every console request from a box, so a sign-in found in a box can't be used from it without that.
+  """
+  @spec console_sign_in_allowed?(binary | nil, User.t | term) :: boolean
+  def console_sign_in_allowed?(nil, _), do: true
+  def console_sign_in_allowed?(id, %User{id: uid}) when is_binary(id) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %DevboxInstance{console_sign_in: true, user_id: ^uid} = inst <- Repo.get(DevboxInstance, id) do
+      not DevboxInstance.terminal?(inst)
+    else
+      _ -> false
+    end
+  end
+  def console_sign_in_allowed?(_, _), do: false
+
+  @doc "The devbox instance a socket's connection came from, from its `x_headers` connect info"
+  @spec sign_in_instance([{binary, binary}] | nil) :: binary | nil
+  def sign_in_instance(x_headers) when is_list(x_headers) do
+    Enum.find_value(x_headers, fn {k, v} -> String.downcase(k) == @sign_in_header && v end)
+  end
+  def sign_in_instance(_), do: nil
+
+  defp save_console_sign_in(inst, enabled, user) do
+    DevboxInstance.console_sign_in_changeset(inst, enabled)
+    |> allow(user, :prompt)
+    |> when_ok(:update)
+  end
+
+  @doc """
   Cancels an instance.  Allowed for its owner and workbench writers.  The actor is deleted asynchronously off the
   `DevboxInstanceEnded` event (see `delete_actor/1`), so this succeeds even if the cluster is offline.
   """
