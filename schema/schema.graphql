@@ -4554,6 +4554,9 @@ input AgentRunStatusAttributes {
   "the status of this agent run"
   status: AgentRunStatus!
 
+  "the queued prompt the harness is starting"
+  promptId: ID
+
   "ignored, messages are created with createAgentMessage"
   messages: [AgentMessageAttributes] @deprecated(reason: "use createAgentMessage instead")
 

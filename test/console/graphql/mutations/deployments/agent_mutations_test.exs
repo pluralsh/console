@@ -286,6 +286,27 @@ defmodule Console.GraphQL.Mutations.Deployments.AgentMutationsTest do
   end
 
   describe "updateAgentRun" do
+    test "only dispatching the expected prompt clears an earlier turn's analysis" do
+      cluster = insert(:cluster, allow_agents: true)
+      runtime = insert(:agent_runtime, cluster: cluster)
+      target = Ecto.UUID.generate()
+      run = insert(:agent_run, runtime: runtime, pending_prompt_id: target,
+        analysis: %{summary: "previous", analysis: "earlier answer"})
+
+      for id <- [Ecto.UUID.generate(), target] do
+        assert {:ok, %{data: %{"updateAgentRun" => %{"status" => "RUNNING"}}}} = run_query("""
+          mutation Update($id: ID!, $attrs: AgentRunStatusAttributes!) {
+            updateAgentRun(id: $id, attributes: $attrs) { status }
+          }
+        """, %{"id" => run.id, "attrs" => %{"status" => "RUNNING", "promptId" => id}}, %{cluster: cluster})
+
+        case id do
+          ^target -> assert %{pending_prompt_id: nil, analysis: nil} = refetch(run)
+          _ -> assert %{pending_prompt_id: ^target, analysis: %{summary: "previous"}} = refetch(run)
+        end
+      end
+    end
+
     test "a cluster can update an agent run" do
       cluster = insert(:cluster, allow_agents: true)
       runtime = insert(:agent_runtime, cluster: cluster)

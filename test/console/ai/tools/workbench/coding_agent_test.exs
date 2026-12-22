@@ -297,19 +297,27 @@ defmodule Console.AI.Tools.Workbench.CodingAgentTest do
       cluster = insert(:cluster)
       run = prior_run(c.job, c.user, mode: :analyze, status: :running, runtime: insert(:agent_runtime, cluster: cluster),
         analysis: %{summary: "previous", analysis: "old details"}, pod_reference: %{name: "agent", namespace: "ns"})
+      assert {:ok, _} = Agents.create_prompt("earlier prompt", run.id, c.user)
       args = %{c.tool | run_id: run.id, prompt: "explain the test"}
       assert {:ok, updated} = CodingAgent.implement(args)
       assert updated.id == run.id
       assert updated.pod_reference == run.pod_reference
       assert %{status: :running, analysis: nil, followup: false, activity: %{status: :running}} = updated
-      assert [prompt] = Repo.all(AgentPrompt.for_run(run.id))
+      assert [earlier, prompt] = AgentPrompt.for_run(run.id) |> AgentPrompt.ordered() |> Repo.all()
+      assert updated.pending_prompt_id == prompt.id
       assert prompt.prompt =~ "explain the test"
       assert prompt.prompt =~ "updateAgentRunAnalysis"
       assert_receive {:event, %Console.PubSub.AgentPromptCreated{item: %{id: id}}} when id == prompt.id
 
+      assert {:ok, _} = Agents.update_agent_run(%{status: :running, prompt_id: earlier.id}, run.id, cluster)
+      assert {:ok, _} = Agents.update_analysis(%{summary: "unrelated", analysis: "earlier answer"}, run.id, c.user)
       assert {:ok, %{status: :running}} = Agents.update_agent_run(%{status: :successful}, run.id, cluster)
       assert {:timeout, _} = Activity.await_run(run, 10)
+      assert {:ok, %{pending_prompt_id: nil, analysis: nil}} =
+        Agents.update_agent_run(%{status: :running, prompt_id: prompt.id}, run.id, cluster)
+      assert {:timeout, _} = Activity.await_run(run, 10)
       assert {:ok, _} = Agents.update_analysis(%{summary: "fresh", analysis: "new details"}, run.id, c.user)
+      assert {:ok, _} = Agents.update_agent_run(%{status: :running, prompt_id: prompt.id}, run.id, cluster)
       assert {:success, %{analysis: %{summary: "fresh"}}} = Activity.await_run(run, 100)
       assert {:error, "Workbench is still collecting" <> _} = CodingAgent.implement(args)
       assert {:ok, %{status: :successful}} = Agents.update_agent_run(%{status: :successful}, run.id, cluster)
@@ -328,10 +336,26 @@ defmodule Console.AI.Tools.Workbench.CodingAgentTest do
       assert [%{prompt: "existing prompt"}, next] = AgentPrompt.for_run(run.id) |> AgentPrompt.ordered() |> Repo.all()
       assert next.prompt =~ "fix the typo"
       assert {:ok, %{status: :running}} = Agents.update_agent_run(%{status: :babysitting}, run.id, cluster)
+      assert {:ok, _} = Agents.update_agent_run(%{status: :running, prompt_id: next.id}, run.id, cluster)
       assert {:timeout, _} = Activity.await_run(run, 10)
       assert {:ok, _} = Agents.update_analysis(%{summary: "fixed", analysis: "corrected typo"}, run.id, c.user)
       assert {:ok, %{status: :babysitting}} = Agents.update_agent_run(%{status: :babysitting}, run.id, cluster)
       assert {:success, %{analysis: %{summary: "fixed"}}} = Activity.await_run(run, 100)
+    end
+
+    test "live write continuations reject incompatible babysitting policies before adding a turn", c do
+      run = prior_run(c.job, c.user, mode: :write, status: :babysitting, babysit: true,
+        analysis: %{summary: "previous", analysis: "old details"})
+      pr = insert(:pull_request, agent_run: run)
+      tool = %{c.tool | workbench: %Workbench{}}
+      for selector <- [%{"pr_url" => pr.url}, %{"run_id" => run.id}] do
+        {:ok, args} = Tool.validate(tool, Map.merge(selector, %{"prompt" => "fix the typo", "babysit" => true}))
+        assert args.babysit == false
+        assert {:error, "a live coding run cannot change its babysitting setting" <> _} = CodingAgent.implement(args)
+        assert %{status: :babysitting, babysit: true, analysis: %{summary: "previous"}} = refetch(run)
+        refute Repo.exists?(AgentPrompt.for_run(run.id))
+        assert Repo.aggregate(WorkbenchJobActivity.for_agent_run(run.id), :count) == 1
+      end
     end
 
     test "an ordinary mid-run prompt does not intercept the harness's completion", c do

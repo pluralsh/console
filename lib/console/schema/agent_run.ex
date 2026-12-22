@@ -42,6 +42,7 @@ defmodule Console.Schema.AgentRun do
     field :head_branch,      :string
     field :error,            :binary
     field :followup,         :boolean, default: false
+    field :pending_prompt_id, :binary_id
     field :followup_pr_url,  :string
     field :check_id,         :string
     field :consumed,         :binary_id
@@ -96,6 +97,7 @@ defmodule Console.Schema.AgentRun do
   end
 
   # A Workbench turn can finish before the harness exits.
+  def workbench_complete?(%__MODULE__{status: status, pending_prompt_id: id}) when not is_nil(id) and not is_terminal(status), do: false
   def workbench_complete?(%__MODULE__{mode: :analyze, status: :running, analysis: %__MODULE__.Analysis{}}), do: true
   def workbench_complete?(%__MODULE__{status: status}), do: is_terminal(status) or status == :babysitting
 
@@ -166,7 +168,7 @@ defmodule Console.Schema.AgentRun do
     from(ar in query, order_by: ^order)
   end
 
-  @valid ~w(status language consumed approval approved_at language_version shared babysit babysit_interval prompt repository runtime_id user_id flow_id session_id mode branch head_branch error followup followup_pr_url review_depth check_id)a
+  @valid ~w(status language consumed approval approved_at language_version shared babysit babysit_interval prompt repository runtime_id user_id flow_id session_id mode branch head_branch error followup followup_pr_url review_depth check_id pending_prompt_id)a
 
   def changeset(model, attrs \\ %{}) do
     model

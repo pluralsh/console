@@ -86,10 +86,9 @@ func (in *agentRunController) drainDevboxPrompts(ctx context.Context) error {
 		return err
 	}
 	for prompt := nextPrompt(run.Prompts, in.lastPromptSeq); prompt != nil; prompt = nextPrompt(run.Prompts, in.lastPromptSeq) {
-		if err := in.devboxTurn(ctx, fmt.Sprintf("user:%d", prompt.Seq), prompt.Prompt, devboxTurnPollInterval); err != nil {
+		if err := in.dispatchUserPrompt(ctx, prompt, false); err != nil {
 			return err
 		}
-		in.lastPromptSeq = prompt.Seq
 	}
 	return nil
 }

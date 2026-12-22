@@ -259,10 +259,17 @@ defmodule Console.Deployments.Agents do
     |> notify(:update)
   end
 
+  # Earlier prompts can report analysis while the Workbench turn is still queued.
+  # Only the matching dispatch opens that turn and discards the earlier result.
+  defp protect_queued_turn(%AgentRun{pending_prompt_id: id}, %{status: :running, prompt_id: id} = attrs) when is_binary(id),
+    do: Map.merge(attrs, %{pending_prompt_id: nil, analysis: nil})
+
   # A live Workbench continuation can clear analysis between the harness's last
   # poll and its completion update. Return RUNNING so it drains the queue first.
   # Devbox finalization already checks persisted turn IDs below.
   defp protect_queued_turn(%AgentRun{runner_type: :devbox}, %{status: :successful} = attrs), do: attrs
+  defp protect_queued_turn(%AgentRun{pending_prompt_id: id}, %{status: status} = attrs)
+       when is_binary(id) and status in [:successful, :babysitting], do: %{attrs | status: :running}
   defp protect_queued_turn(%AgentRun{id: id, status: :running, analysis: nil}, %{status: status} = attrs)
        when status in [:successful, :babysitting] do
     case running_activities(id) |> WorkbenchJobActivity.live_followups() |> Repo.exists?() do
@@ -502,6 +509,7 @@ defmodule Console.Deployments.Agents do
   end
 
   defp queue_prompt(prompt, run_id, %User{} = user, attachments, files, create_activity, babysit) do
+    prompt_id = Ecto.UUID.generate()
     start_transaction()
     |> add_operation(:run, fn _ ->
       run =
@@ -514,7 +522,7 @@ defmodule Console.Deployments.Agents do
         do: ensure_result_collected(run, create_activity)
     end)
     |> add_operation(:activity, fn %{run: run} -> prompt_activity(run, create_activity) end)
-    |> add_operation(:requeue, fn %{run: run, activity: activity} -> prepare_turn(run, activity, babysit) end)
+    |> add_operation(:requeue, fn %{run: run, activity: activity} -> prepare_turn(run, activity, babysit, prompt_id) end)
     |> add_operation(:text, fn %{run: run} -> {:ok, followup_prompt(run, prompt)} end)
     |> add_operation(:prompt, fn %{text: text} ->
       %AgentPromptHistory{}
@@ -522,7 +530,7 @@ defmodule Console.Deployments.Agents do
       |> Repo.insert()
     end)
     |> add_operation(:agent_prompt, fn %{text: text} ->
-      %AgentPrompt{}
+      %AgentPrompt{id: prompt_id}
       |> AgentPrompt.changeset(%{prompt: text, agent_run_id: run_id})
       |> Repo.insert()
     end)
@@ -612,7 +620,7 @@ defmodule Console.Deployments.Agents do
 
   # Keep AgentRun.prompt as the original task. The follow-up text is stored on
   # AgentPrompt and claimed by the harness at boot via applyFollowupBootPrompt.
-  defp prepare_turn(%AgentRun{status: status, id: run_id} = run, _, babysit) when is_terminal(status) do
+  defp prepare_turn(%AgentRun{status: status, id: run_id} = run, _, babysit, _) when is_terminal(status) do
     AgentPrompt.for_run(run_id)
     |> Repo.delete_all()
 
@@ -620,6 +628,7 @@ defmodule Console.Deployments.Agents do
     |> AgentRun.changeset(%{
       status: :pending,
       followup: true,
+      pending_prompt_id: nil,
       babysit: if(is_nil(babysit), do: run.babysit, else: babysit),
       error: nil,
       pod_reference: nil,
@@ -634,11 +643,14 @@ defmodule Console.Deployments.Agents do
   end
   # Keep the live session, queue and approval intact. Neither the old analysis nor
   # the previous babysitting status may satisfy the new activity's waiter.
-  defp prepare_turn(run, %WorkbenchJobActivity{}, _) do
-    with {:ok, updated} <- AgentRun.changeset(run, %{status: :running, analysis: nil}) |> Repo.update(),
+  defp prepare_turn(%AgentRun{mode: :write, babysit: current}, %WorkbenchJobActivity{}, requested, _)
+       when is_boolean(requested) and current != requested,
+    do: {:error, "a live coding run cannot change its babysitting setting"}
+  defp prepare_turn(run, %WorkbenchJobActivity{}, _, prompt_id) do
+    with {:ok, updated} <- AgentRun.changeset(run, %{status: :running, analysis: nil, pending_prompt_id: prompt_id}) |> Repo.update(),
       do: {:ok, {:queued, updated}}
   end
-  defp prepare_turn(run, nil, _), do: {:ok, {:noop, run}}
+  defp prepare_turn(run, nil, _, _), do: {:ok, {:noop, run}}
 
   # attachments live in a workbench's filesystem, so only runs spawned by a workbench can have them
   defp run_attachments(_, _, _, empty) when empty in [nil, []], do: {:ok, []}
@@ -866,7 +878,8 @@ defmodule Console.Deployments.Agents do
   def update_analysis(analysis, run_id, %User{} = user) do
     start_transaction()
     |> add_operation(:run, fn _ ->
-      get_agent_run!(run_id)
+      AgentRun.with_lock()
+      |> Repo.get!(run_id)
       |> allow(user, :update)
     end)
     |> add_operation(:update, fn %{run: run} ->

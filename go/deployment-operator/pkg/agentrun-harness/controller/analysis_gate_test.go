@@ -183,10 +183,13 @@ func TestLiveAnalyzeContinuation(t *testing.T) {
 				agentRun:   &agentrunv1.AgentRun{Mode: gqlclient.AgentRunModeAnalyze},
 				agentRunID: "r1", consoleClient: m, tool: rt, lastPromptSeq: 4, errChan: make(chan error, 1),
 			}
-			queued := []*gqlclient.AgentPromptFragment{{Seq: 4, Prompt: "prior turn"}, {Seq: 7, Prompt: "explain the test"}}
+			queued := []*gqlclient.AgentPromptFragment{{Seq: 4, Prompt: "prior turn"}, {ID: "target", Seq: 7, Prompt: "explain the test"}}
 			update := func(want, got gqlclient.AgentRunStatus) {
 				m.On("UpdateAgentRun", mock.Anything, "r1", mock.MatchedBy(func(attrs gqlclient.AgentRunStatusAttributes) bool {
-					return attrs.Status == want
+					if want == gqlclient.AgentRunStatusRunning {
+						return attrs.Status == want && attrs.PromptID != nil && *attrs.PromptID == "target"
+					}
+					return attrs.Status == want && attrs.PromptID == nil
 				})).Return(&gqlclient.AgentRunUpdateFragment{ID: "r1", Status: got}, nil).Once()
 			}
 			if late {
