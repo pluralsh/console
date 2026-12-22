@@ -93,6 +93,21 @@ func (m *Manager) Timeline(ctx context.Context, req *devboxv1.GetTimelineRequest
 
 // Sessions returns every thread and subagent row, oldest first, and the live agent connections.
 func (m *Manager) Sessions() *devboxv1.GetSessionsResponse {
+	rows, _ := m.Inventory()
+	return rows
+}
+
+// MarkInventoryIncomplete records an unreadable or missing instance identity before Start.
+// Keep the uncertainty across flushes and restarts, until Forget replaces the instance.
+func (m *Manager) MarkInventoryIncomplete() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.incomplete = true
+}
+
+// Inventory checks completeness under the same lock as the rows. A failed load, a missing
+// file on restart or a thread still being created makes an omission inconclusive.
+func (m *Manager) Inventory() (*devboxv1.GetSessionsResponse, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make([]*devboxv1.Session, 0, len(m.threads)+len(m.sessions))
@@ -107,5 +122,6 @@ func (m *Manager) Sessions() *devboxv1.GetSessionsResponse {
 	sort.SliceStable(out, func(i, j int) bool {
 		return out[i].GetCreatedAt().AsTime().Before(out[j].GetCreatedAt().AsTime())
 	})
-	return &devboxv1.GetSessionsResponse{Sessions: out, Connections: m.connectionsLocked()}
+	complete := m.loadErr == nil && !m.incomplete && len(m.creating) == 0
+	return &devboxv1.GetSessionsResponse{Sessions: out, Connections: m.connectionsLocked()}, complete
 }

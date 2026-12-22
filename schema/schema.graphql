@@ -2025,6 +2025,8 @@ type RootMutationType {
 
   deleteDevboxThread(id: ID!): DevboxThread
 
+  dismissDevboxThread(id: ID!): DevboxThread
+
   forkDevboxThread(id: ID!, title: String): DevboxThread
 
   renameDevboxThread(id: ID!, title: String!): DevboxThread

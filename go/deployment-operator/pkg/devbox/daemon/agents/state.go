@@ -352,6 +352,7 @@ type persistedInteraction struct {
 }
 
 type persistedState struct {
+	Incomplete   bool                   `json:"incomplete,omitempty"`
 	Threads      []persistedThread      `json:"threads"`
 	Subagents    []persistedSession     `json:"subagents,omitempty"`
 	Interactions []persistedInteraction `json:"interactions,omitempty"`
@@ -428,7 +429,11 @@ func (m *Manager) saveLocked() error {
 
 // encodeStateLocked snapshots thread state as the state file's contents, so it can be written outside mu.
 func (m *Manager) encodeStateLocked() ([]byte, error) {
-	st := persistedState{AggRevision: m.aggRevision}
+	// Stop and synchronous prompt admission can still flush after Start failed.
+	if m.loadErr != nil {
+		return nil, m.loadErr
+	}
+	st := persistedState{AggRevision: m.aggRevision, Incomplete: m.incomplete}
 	for _, t := range m.threads {
 		pt := persistedThread{
 			ActivePromptID: t.activePromptID,
@@ -486,11 +491,25 @@ func (m *Manager) load() error {
 	if m.opts.StateDir == "" {
 		return nil
 	}
-	var st persistedState
-	ok, err := fsutil.ReadJSON(m.statePath(), &st)
-	if err != nil || !ok {
+	// Distinguish an empty inventory ("threads": null or []) from a truncated state object.
+	var disk struct {
+		persistedState
+		Threads json.RawMessage `json:"threads"`
+	}
+	ok, err := fsutil.ReadJSON(m.statePath(), &disk)
+	if err != nil {
 		return err
 	}
+	if !ok {
+		// Only a new home, before the first Initialize, starts with no thread state.
+		m.incomplete = m.incomplete || m.instanceID != ""
+		return nil
+	}
+	st := disk.persistedState
+	if err := json.Unmarshal(disk.Threads, &st.Threads); err != nil {
+		return err
+	}
+	m.incomplete = m.incomplete || st.Incomplete
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// rows go out before the state recording their revisions is written, so a crash between the two would have

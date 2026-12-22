@@ -35,6 +35,26 @@ defmodule Console.Devboxes.IngestTest do
       assert refetch(inst).idle_state.idle
     end
 
+    test "clone warnings reach subscribers, exclude raw git errors and clear on recovery" do
+      inst = insert(:devbox_instance, status: :running)
+      beat = fn conditions ->
+        Ingest.heartbeat(%{instances: [%{instance_id: inst.id, idle: %{idle: false}, conditions: conditions}]}, inst.devbox.cluster)
+      end
+      warning = %{metadata: %{"type" => "workspace_hydration_failed"}, message: "acme/api (timed out), acme/web"}
+      beat.([warning])
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %{status_reason: "Clone failed: acme/api (timed out), acme/web"}}}
+      {:ok, _} = Ingest.report_instance_status(%{instance_id: inst.id, status: :running}, inst.devbox.cluster)
+      assert refetch(inst).status_reason == "Clone failed: acme/api (timed out), acme/web"
+      beat.([%{warning | message: "clone https://user:password@example.org/api: fatal: early EOF"}])
+      assert refetch(inst).status_reason == "Clone failed"
+      beat.([])
+      assert_receive {:event, %PubSub.DevboxInstanceUpdated{item: %{status_reason: nil}}}
+      refute refetch(inst).status_reason
+      {:ok, _} = Ingest.report_instance_status(%{instance_id: inst.id, status: :running, message: "other warning"}, inst.devbox.cluster)
+      beat.([warning])
+      assert refetch(inst).status_reason == "other warning"
+    end
+
     test "a heartbeat replaces the previous idle state" do
       inst = insert(:devbox_instance, idle_state: %{idle: true, suspends_at: Timex.now(), message: "idle"})
 

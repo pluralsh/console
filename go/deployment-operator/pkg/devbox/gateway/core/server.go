@@ -4,7 +4,9 @@ import (
 	"context"
 	"slices"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -396,7 +398,19 @@ func (g *Gateway) GetSessions(ctx context.Context, req *devboxv1.GetSessionsRequ
 	if err != nil {
 		return nil, err
 	}
-	return d.GetSessions(ctx, req)
+	var header metadata.MD
+	resp, err := d.GetSessions(ctx, req, grpc.Header(&header))
+	if err != nil {
+		return nil, err
+	}
+	// Forward only the daemon's confirmation for this instance. Never infer it from the rows.
+	key := devboxv1.SessionsCompleteMetadataKey
+	if ids := header.Get(key); len(ids) == 1 && ids[0] == req.GetInstanceId() {
+		if err := grpc.SetHeader(ctx, metadata.Pairs(key, ids[0])); err != nil {
+			return nil, err
+		}
+	}
+	return resp, nil
 }
 
 // ---- leases ----

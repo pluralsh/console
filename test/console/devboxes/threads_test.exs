@@ -126,6 +126,25 @@ defmodule Console.Devboxes.ThreadsTest do
       assert deleted.status == :deleted
     end
 
+    test "a late close response cannot overwrite a dismissal during the RPC" do
+      thread = owned_thread()
+      expect(Control.Test, :close_thread, fn _, row ->
+        row
+        |> DevboxInstanceSession.changeset(%{status: :deleted, recovery: %{"missing" => true}})
+        |> Console.Repo.update!()
+        :ok
+      end)
+
+      assert {:error, "This session is unavailable" <> _} = Threads.close_thread(thread.id, thread.user)
+    end
+
+    test "a workbench writer can dismiss a confirmed missing thread without a daemon call" do
+      inst = owned_instance(writer: true)
+      thread = insert(:devbox_instance_session, instance: inst, user: insert(:user), recovery: %{"missing" => true})
+      reject(&Control.Test.delete_thread/2)
+      assert {:ok, %{status: :deleted}} = Threads.dismiss_thread(thread.id, inst.user)
+    end
+
     test "unsupported lifecycle operations return a typed error" do
       thread = owned_thread(devbox_attrs: [agents: [%Devbox.Agent{type: :claude, default: true}]])
 
@@ -163,6 +182,14 @@ defmodule Console.Devboxes.ThreadsTest do
   end
 
   describe "#send_prompt/4" do
+    test "a thread missing from the restored snapshot cannot be prompted or retried" do
+      thread = owned_thread(recovery: %{"missing" => true})
+      reject(&Control.Test.send_prompt/5)
+      assert {:error, message} = Threads.send_prompt(thread.id, "keep me", thread.user)
+      assert message =~ "restored snapshot"
+      assert {:error, ^message} = Threads.send_prompt(thread.id, "keep me", thread.user, [], prompt_id: "retry")
+    end
+
     test "it sends ACP content blocks" do
       thread = owned_thread()
       expect(Control.Test, :send_prompt, fn _, %{id: id}, [%{"type" => "text", "text" => "do it"}], [], _ ->

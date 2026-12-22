@@ -336,8 +336,23 @@ func (d *Daemon) GetTimeline(ctx context.Context, req *devboxv1.GetTimelineReque
 	return resp, nil
 }
 
-func (d *Daemon) GetSessions(context.Context, *devboxv1.GetSessionsRequest) (*devboxv1.GetSessionsResponse, error) {
-	return d.agents.Sessions(), nil
+func (d *Daemon) GetSessions(ctx context.Context, req *devboxv1.GetSessionsRequest) (*devboxv1.GetSessionsResponse, error) {
+	// Don't certify an inventory while Initialize is replacing the instance or its home.
+	if !d.initMu.TryLock() {
+		return d.agents.Sessions(), nil
+	}
+	defer d.initMu.Unlock()
+	d.mu.Lock()
+	id, ready := d.req.GetInstanceId(), d.readyLocked()
+	d.mu.Unlock()
+	rows, complete := d.agents.Inventory()
+	if ready && complete && id != "" && id == req.GetInstanceId() &&
+		d.home.error() == "" && d.epoch != "" && d.diskEpoch() == d.epoch && d.memoryCurrent() {
+		if err := grpc.SetHeader(ctx, metadata.Pairs(devboxv1.SessionsCompleteMetadataKey, id)); err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
 }
 
 // ---- threads ----

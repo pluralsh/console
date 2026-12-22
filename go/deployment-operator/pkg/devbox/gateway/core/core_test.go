@@ -1828,3 +1828,35 @@ func TestWideningScopePermanentlyDisqualifiesSnapshots(t *testing.T) {
 		t.Fatalf("expected durably cleared scope, got %+v, %v", saved, err)
 	}
 }
+
+func TestSessionInventoryConfirmation(t *testing.T) {
+	h := newHarness(t, nil)
+	h.running("inst-1")
+	lis := bufconn.Listen(1 << 20)
+	srv := grpc.NewServer()
+	h.g.Register(srv)
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+	conn, err := grpc.NewClient("passthrough:///bufnet",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	c := devboxv1.NewGatewayClient(conn)
+	for _, id := range []string{"", "wrong", "inst-1"} {
+		h.daemon.mu.Lock()
+		h.daemon.inventoryID = id
+		h.daemon.mu.Unlock()
+		var md metadata.MD
+		res, err := c.GetSessions(t.Context(), &devboxv1.GetSessionsRequest{InstanceId: "inst-1"}, grpc.Header(&md))
+		if err != nil || len(res.GetSessions()) != 1 {
+			t.Fatalf("sessions = %v, %v", res, err)
+		}
+		got := md.Get(devboxv1.SessionsCompleteMetadataKey)
+		if (id == "inst-1" && !slices.Equal(got, []string{id})) || (id != "inst-1" && len(got) != 0) {
+			t.Fatalf("confirmation for %q = %v", id, got)
+		}
+	}
+}

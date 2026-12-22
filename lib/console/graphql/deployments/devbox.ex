@@ -708,7 +708,7 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :entity_count,      :integer
     field :foreground_state,  :devbox_foreground_state
     field :stop_reason,       :string
-    field :error,             :map
+    field :error,             :map, resolve: fn s, _, _ -> {:ok, DevboxInstanceSession.display_error(s)} end
     field :background_work,   :map
     field :billing,           :string
     field :revision,          :integer
@@ -1447,6 +1447,14 @@ defmodule Console.GraphQl.Deployments.Devbox do
       arg :id, non_null(:id)
 
       resolve &Deployments.delete_devbox_thread/2
+    end
+
+    field :dismiss_devbox_thread, :devbox_thread do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :write
+      arg :id, non_null(:id)
+
+      resolve &Deployments.dismiss_devbox_thread/2
     end
 
     field :fork_devbox_thread, :devbox_thread do

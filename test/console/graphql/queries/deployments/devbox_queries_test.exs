@@ -124,6 +124,19 @@ defmodule Console.GraphQl.Deployments.DevboxQueriesTest do
       assert by_id[sub.id]["parentToolCallId"] == "toolu_1"
     end
 
+    test "a missing session stays visible with a recovery explanation" do
+      user = insert(:user)
+      inst = insert(:devbox_instance, workbench: insert(:workbench, read_bindings: [%{user_id: user.id}]))
+      insert(:devbox_instance_session, instance: inst, recovery: %{"missing" => true})
+
+      {:ok, %{data: %{"devboxInstance" => %{"threads" => [thread]}}}} = run_query("""
+        query Instance($id: ID!) { devboxInstance(id: $id) { threads { error } } }
+      """, %{"id" => inst.id}, %{current_user: user})
+
+      assert %{"reason" => "SESSION_UNAVAILABLE", "message" => message} = thread["error"]
+      assert message =~ "snapshot"
+    end
+
     test "it stages threads and filters them by stage" do
       user = insert(:user)
       inst = insert(:devbox_instance, workbench: insert(:workbench, read_bindings: [%{user_id: user.id}]))

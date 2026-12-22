@@ -274,6 +274,8 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
   def close_devbox_thread(%{id: id}, %{context: %{current_user: user}}), do: Threads.close_thread(id, user)
   def delete_devbox_thread(%{id: id}, %{context: %{current_user: user}}), do: Threads.delete_thread(id, user)
 
+  def dismiss_devbox_thread(%{id: id}, %{context: %{current_user: user}}), do: Threads.dismiss_thread(id, user)
+
   def fork_devbox_thread(%{id: id} = args, %{context: %{current_user: user}}),
     do: Threads.fork_thread(id, Map.take(args, [:title]), user)
 

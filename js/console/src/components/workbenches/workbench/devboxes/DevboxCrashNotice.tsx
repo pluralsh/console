@@ -81,6 +81,24 @@ export function DevboxCrashNotice({
   )
 }
 
+export function DevboxCloneNotice({ reason }: { reason: Nullable<string> }) {
+  if (reason !== 'Clone failed' && !reason?.startsWith('Clone failed: '))
+    return null
+
+  return (
+    <NoticeSC>
+      <Callout
+        severity="warning"
+        size="compact"
+        title={reason}
+      >
+        You can still work with the other repositories. Check repository access
+        and network connectivity before retrying the clone.
+      </Callout>
+    </NoticeSC>
+  )
+}
+
 const NoticeSC = styled.div(({ theme }) => ({
   flexShrink: 0,
   padding: `${theme.spacing.small} ${theme.spacing.large} 0`,

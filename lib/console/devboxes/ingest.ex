@@ -89,7 +89,7 @@ defmodule Console.Devboxes.Ingest do
   # under the row lock, like status reports: a heartbeat carries the gateway's last idle state, which a status report
   # committed meanwhile can have overtaken, and writing it would take clients back to it (a box shown still preparing
   # its worktrees after it finished, say) until the next change
-  defp heartbeat_instance(%DevboxInstance{id: id}, %{idle: %{} = idle}) do
+  defp heartbeat_instance(%DevboxInstance{id: id}, %{idle: %{} = idle} = beat) do
     start_transaction()
     |> add_operation(:instance, fn _ -> {:ok, Repo.get(DevboxInstance.with_lock(), id)} end)
     |> add_operation(:update, fn
@@ -97,7 +97,7 @@ defmodule Console.Devboxes.Ingest do
         case awake?(status) and this_run?(inst, idle) and newer_idle?(inst, idle) do
           true ->
             inst
-            |> DevboxInstance.changeset(%{idle_state: idle_state(idle)})
+            |> DevboxInstance.changeset(%{idle_state: idle_state(idle), status_reason: heartbeat_reason(inst, beat)})
             |> Repo.update()
           false -> {:ok, nil}
         end
@@ -110,6 +110,25 @@ defmodule Console.Devboxes.Ingest do
     end
   end
   defp heartbeat_instance(_, _), do: :ok
+
+  # Only the clone warning belongs to the heartbeat. Never replace a lifecycle error or forward
+  # an older daemon's raw git command, remote URL or stderr to clients.
+  @clone_warning "Clone failed"
+  @clone_name ~r/\A[\w.-]+(?:\/[\w.-]+)?(?: \(timed out\))?\z/
+  defp heartbeat_reason(%{status_reason: reason}, %{conditions: conditions}) when is_list(conditions) do
+    if is_nil(reason) or match?(@clone_warning <> _, reason) do
+      Enum.find_value(conditions, fn
+        %{metadata: %{"type" => "workspace_hydration_failed"}} = condition ->
+          names = condition[:message] || ""
+          if byte_size(names) <= 1024 and Enum.all?(String.split(names, ", "), &Regex.match?(@clone_name, &1)),
+            do: @clone_warning <> ": " <> names, else: @clone_warning
+        _ -> nil
+      end)
+    else
+      reason
+    end
+  end
+  defp heartbeat_reason(inst, _), do: inst.status_reason
 
   defp awake?(status), do: status in ~w(running snapshotting)a
 
@@ -148,6 +167,7 @@ defmodule Console.Devboxes.Ingest do
     |> case do
       {:ok, %{instance: old, update: update, reset: reset}} ->
         publish_reset(reset)
+        Console.Devboxes.SessionRecovery.schedule(old, update, reset)
         case {update, reset} do
           {_, {inst, _}} -> Devboxes.notify({:ok, inst}, :update)
           {{:changed, inst}, _} -> Devboxes.notify({:ok, inst}, :update)
@@ -172,10 +192,14 @@ defmodule Console.Devboxes.Ingest do
   @spec reset_index(DevboxInstance.t) :: {:ok, {DevboxInstance.t, %{sessions: list, interactions: list}}} | error
   def reset_index(%DevboxInstance{id: id} = inst) do
     now = DateTime.utc_now()
-    stuck =
+    unless inst.managed_run_id do
+      DevboxInstanceSession.mark_recovering(id, Ecto.UUID.generate())
+      |> Repo.update_all([])
+    end
+    {stuck, idle} =
       DevboxInstanceSession.for_instance(id)
       |> Repo.all()
-      |> Enum.filter(&stuck?/1)
+      |> Enum.split_with(&stuck?/1)
 
     # console's own interactions (mcp approvals) don't live on the box, so a revert has nothing to expire of them
     pending =
@@ -195,7 +219,9 @@ defmodule Console.Devboxes.Ingest do
       |> DevboxInstanceInteraction.pending()
       |> Repo.update_all(set: [state: :expired, answered_at: now])
       Repo.update_all(DevboxInstanceInteraction.for_instance(id), set: [revision: 0])
-      sessions = Enum.map(sessions, &%{&1 | revision: 0})
+      # Idle conversations need a delta too, so open tabs pause sending until inventory confirms them.
+      recovering = Enum.filter(idle, &match?(%{"token" => _}, &1.recovery))
+      sessions = Enum.map(sessions ++ recovering, &%{&1 | revision: 0})
       interactions = Enum.map(pending, &%{&1 | state: :expired, answered_at: now, revision: 0})
       reset_aggregate(inst)
       |> when_ok(& {&1, %{sessions: sessions, interactions: interactions}})
@@ -249,8 +275,9 @@ defmodule Console.Devboxes.Ingest do
         # idleness belongs to one awake run: what's reported with a suspend or a resume is the last run's, and
         # the resumed daemon reports its own
         base = if awake?(inst.status) and awake?(status), do: base, else: Map.put(base, :idle_state, idle_state(%{}))
+        reason = status_reason(attrs) || ongoing_warning(inst, status)
         inst
-        |> DevboxInstance.changeset(Map.merge(base, %{status: status, status_reason: status_reason(attrs)}))
+        |> DevboxInstance.changeset(Map.merge(base, %{status: status, status_reason: reason}))
         |> Repo.update()
         |> when_ok(&revoke_if_ended/1)
         |> when_ok(& {:changed, &1})
@@ -271,7 +298,7 @@ defmodule Console.Devboxes.Ingest do
   # clients show idleness and the busy reasons (an agent's background commands, clone progress), so a heartbeat
   # changing either is broadcast; a busy reason's moving `until` alone isn't
   defp notify_idle({:ok, new} = res, old) do
-    if idle_changed?(old, new), do: Devboxes.notify(res, :update), else: res
+    if old.status_reason != new.status_reason or idle_changed?(old, new), do: Devboxes.notify(res, :update), else: res
   end
   defp notify_idle(res, _), do: res
 
@@ -288,6 +315,10 @@ defmodule Console.Devboxes.Ingest do
       false -> {:ok, inst}
     end
   end
+
+  # The gateway also reports idle changes as running -> running, without conditions.
+  defp ongoing_warning(%{status: :running, status_reason: @clone_warning <> _ = warning}, :running), do: warning
+  defp ongoing_warning(_, _), do: nil
 
   defp status_reason(%{error: %{message: msg}}) when is_binary(msg) and byte_size(msg) > 0, do: msg
   defp status_reason(%{message: msg}) when is_binary(msg) and byte_size(msg) > 0, do: msg
@@ -417,8 +448,18 @@ defmodule Console.Devboxes.Ingest do
     revision = attrs[:revision] || 0
     case existing do
       %DevboxInstanceSession{revision: rev} when is_integer(rev) and rev >= revision and revision > 0 -> {:ok, nil}
+      # A later snapshot can replay a dismissed thread. Account for usage without
+      # reviving the thread or overwriting its audit history and saved queue.
+      %DevboxInstanceSession{status: :deleted, recovery: %{"missing" => true}} ->
+        case session_attrs(attrs) do
+          %{usage: _} = reported ->
+            DevboxInstanceSession.changeset(existing, Map.take(reported, [:usage, :billing, :revision]))
+            |> Repo.update()
+          _ -> {:ok, nil}
+        end
       _ ->
-        attrs = session_attrs(attrs)
+        # A positive row supersedes both a pending inventory and an earlier absence.
+        attrs = Map.put(session_attrs(attrs), :recovery, nil)
         (existing || %DevboxInstanceSession{instance_id: instance_id})
         |> DevboxInstanceSession.changeset(Map.merge(attrs, parent_link(instance_id, existing, attrs)))
         |> Repo.insert_or_update()

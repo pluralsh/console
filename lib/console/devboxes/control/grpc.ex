@@ -324,6 +324,17 @@ defmodule Console.Devboxes.Control.Grpc do
       do: {:ok, Proto.to_map(sessions)}
   end
 
+  # An older daemon or gateway can return a successful but unverified list.
+  @impl true
+  def session_inventory(%DevboxInstance{id: id} = inst) do
+    with {:ok, channel} <- connect(),
+         {:ok, metadata} <- Auth.control_metadata(cluster_id(inst)),
+         {:ok, %V1.GetSessionsResponse{sessions: rows}, %{headers: %{"devbox-sessions-complete" => ^id}}} <-
+           Stub.get_sessions(channel, %V1.GetSessionsRequest{instance_id: id}, metadata: metadata, timeout: @timeout, return_headers: true),
+      do: {:ok, Proto.to_map(rows)},
+      else: (_ -> {:error, :incomplete})
+  end
+
   @impl true
   def set_instance_leases(inst, %{generation: gen, leases: leases}) do
     req = %V1.SetInstanceLeasesRequest{

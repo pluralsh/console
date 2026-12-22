@@ -61,6 +61,8 @@ defmodule Console.Devboxes.Control do
   @callback get_timeline(instance, session_id :: binary, opts :: map) :: result
   @doc "The thread and subagent tree; resolves to `{:ok, [map]}`"
   @callback get_sessions(instance) :: result
+  @doc "GetSessions with positive confirmation from the restored daemon. No index fallback."
+  @callback session_inventory(instance) :: result
 
   @doc "Viewer and deferral leases, as absolute expiry times"
   @callback set_instance_leases(instance, leases :: map) :: result
@@ -122,6 +124,7 @@ defmodule Console.Devboxes.Control do
     list_commands: 2,
     get_timeline: 3,
     get_sessions: 1,
+    session_inventory: 1,
     set_instance_leases: 2,
     add_repository: 2,
     list_repositories: 1,

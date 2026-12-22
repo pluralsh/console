@@ -216,6 +216,17 @@ func contains(list []string, want string) bool {
 	return false
 }
 
+func TestInventoryDuringCreation(t *testing.T) {
+	m := &Manager{creating: map[string]int{"pending": 1}}
+	if _, complete := m.Inventory(); complete {
+		t.Fatal("inventory confirmed during thread creation")
+	}
+	delete(m.creating, "pending")
+	if _, complete := m.Inventory(); !complete {
+		t.Fatal("inventory still incomplete after creation finished")
+	}
+}
+
 func TestSessionLifecycle(t *testing.T) {
 	h := newManager(t, 4)
 	s := h.create(t, "t1")
@@ -1148,6 +1159,7 @@ func TestQueuedPromptsAreShownAndEditable(t *testing.T) {
 		t.Fatal("emptied a queued prompt")
 	}
 
+	eventually(t, "first prompt active", func() bool { return len(h.calls(t, "_active")) > 0 })
 	// Send now jumps the queue and interrupts the running turn.
 	update("p3", devboxv1.QueuedPromptAction_QUEUED_PROMPT_ACTION_SEND_NOW, "")
 	eventually(t, "promoted prompt to run", func() bool { return contains(h.agentText(s.GetSessionId()), "echo:third") })

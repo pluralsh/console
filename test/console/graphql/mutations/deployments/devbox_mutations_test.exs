@@ -420,6 +420,22 @@ defmodule Console.GraphQl.Deployments.DevboxMutationsTest do
     end
   end
 
+  describe "dismissDevboxThread" do
+    test "only a user allowed to delete the missing thread can dismiss it" do
+      inst = owned_instance()
+      creator = insert(:user)
+      thread = insert(:devbox_instance_session, instance: inst, user: creator, recovery: %{"missing" => true})
+      mutation = "mutation Dismiss($id: ID!) { dismissDevboxThread(id: $id) { id status } }"
+
+      assert {:ok, %{errors: [_ | _]}} = run_query(mutation, %{"id" => thread.id}, %{current_user: inst.user})
+      assert refetch(thread).status == :active
+      assert {:ok, %{errors: [_ | _]}} = run_query(mutation, %{"id" => thread.id}, %{current_user: creator})
+      mine = insert(:devbox_instance_session, instance: inst, user: inst.user, recovery: %{"missing" => true})
+      assert {:ok, %{data: %{"dismissDevboxThread" => %{"status" => "DELETED"}}}} =
+        run_query(mutation, %{"id" => mine.id}, %{current_user: inst.user})
+    end
+  end
+
   describe "renameDevboxThread" do
     test "it renames a thread" do
       inst = owned_instance()

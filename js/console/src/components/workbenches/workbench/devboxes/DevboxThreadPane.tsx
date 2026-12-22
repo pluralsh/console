@@ -29,6 +29,7 @@ import {
   DevboxToolCallFragment,
   DevboxForegroundState,
   useCancelDevboxPromptMutation,
+  useDismissDevboxThreadMutation,
   useDevboxInstanceCommandsQuery,
   usePromptDevboxThreadMutation,
   useResumeDevboxInstanceMutation,
@@ -55,7 +56,7 @@ import { useFollowBottom } from './useFollowBottom'
 import { isMcpOutcomePrompt } from './DevboxMcpApproval'
 import { unmatchedQuestionCalls, useQuestionRecovery } from './devboxQuestions'
 import { DevboxAgentIcon, DevboxAgentLabel } from './DevboxChips'
-import { DevboxComposer } from './DevboxComposer'
+import { copyRecoveryDraft, DevboxComposer } from './DevboxComposer'
 import { useDevboxGoogleLogin } from './DevboxGoogleLogin'
 import { useDevboxPanel } from './DevboxControlPanel'
 import { describeThreadError, isInstanceStartingError } from './devboxErrors'
@@ -80,8 +81,10 @@ import { DevboxBackgroundCommands } from './DevboxBackgroundCommands'
 import { DevboxQueuedPrompts } from './DevboxQueuedPrompts'
 import {
   echoedPromptIds,
+  PendingPrompt,
   PendingPromptContext,
   queuedPromptIds,
+  updatePendingPrompts,
   withPendingPrompts,
 } from './devboxPendingPrompts'
 import { usePendingPrompts } from './usePendingPrompts'
@@ -95,6 +98,8 @@ import {
 import {
   availableThreadActions,
   capabilitiesFor,
+  isMissingSession,
+  NEW_SESSION,
   threadTitle,
 } from './devboxThreads'
 import {
@@ -124,6 +129,9 @@ export function DevboxThreadPane({
   const live = isInstanceLive(instance.status)
   // an ended instance's actor is deleted, and its transcript with it
   const ended = isInstanceTerminal(instance.status)
+  const checking = live && thread.error?.reason === 'SESSION_RECOVERING'
+  const unavailable = checking || isMissingSession(thread)
+  const running = thread.foregroundState === DevboxForegroundState.Running
   const sessionId = thread.sessionId
   const session = sessionId ? timeline.store.sessions[sessionId] : undefined
   const sessionError = sessionId ? timeline.errors[sessionId] : undefined
@@ -140,23 +148,26 @@ export function DevboxThreadPane({
   // `live` is a dependency so a load that failed while the box was waking
   // (INSTANCE_STARTING) runs again once it's running
   useEffect(() => {
-    if (!ended) ensureSession(sessionId)
-  }, [ended, live, ensureSession, sessionId])
-  useRetryWhileStarting(timeline, sessionId, ended)
+    if (!ended && !unavailable) ensureSession(sessionId)
+  }, [ended, live, ensureSession, sessionId, unavailable])
+  useRetryWhileStarting(timeline, sessionId, ended || unavailable)
 
   const [prompt, promptState] = usePromptDevboxThreadMutation()
   // a sent prompt is shown at once, and swapped for the box's message when it arrives
-  const pendingPrompts = usePendingPrompts(thread.id, (p) =>
-    prompt({
-      variables: {
-        id: thread.id,
-        prompt: p.text || null,
-        promptId: p.promptId,
-        ...(p.files.length > 0 ? { attachments: p.files } : {}),
-      },
-    }).then(({ errors }) => {
-      if (errors?.length) throw new Error(errors[0].message)
-    })
+  const pendingPrompts = usePendingPrompts(
+    thread.id,
+    (p) =>
+      prompt({
+        variables: {
+          id: thread.id,
+          prompt: p.text || null,
+          promptId: p.promptId,
+          ...(p.files.length > 0 ? { attachments: p.files } : {}),
+        },
+      }).then(({ errors }) => {
+        if (errors?.length) throw new Error(errors[0].message)
+      }),
+    unavailable
   )
   const transcript = selectOrderedEntities(session)
   const { opening, entities: opened } = openingTranscript(
@@ -165,10 +176,11 @@ export function DevboxThreadPane({
     transcript
   )
   const { settle } = pendingPrompts
+  const paged = !running && session?.loaded && session.hasMore
   // the box's own messages: the opening ones built from the queue carry the prompt id too, and would settle it early
   useEffect(
-    () => settle(echoedPromptIds(transcript), queuedPromptIds(thread)),
-    [settle, thread, transcript]
+    () => settle(echoedPromptIds(transcript), queuedPromptIds(thread), paged),
+    [settle, thread, transcript, paged]
   )
   // an approval outcome console delivered as a prompt is shown on the approval's card, not as a message
   const entities = withPendingPrompts(
@@ -224,7 +236,10 @@ export function DevboxThreadPane({
   )
   // a question the transcript shows pending with no request behind it gets the instance refetched until the request
   // arrives, rather than waiting on a reload
-  useQuestionRecovery(unmatchedQuestionCalls(entities, interactions), !ended)
+  useQuestionRecovery(
+    unmatchedQuestionCalls(entities, interactions),
+    !ended && !unavailable
+  )
   // the transcript answers what it can place, under the tool call or on the
   // subagent's card; every other request gets a card of its own
   const unplacedInteractions = ({
@@ -312,7 +327,7 @@ export function DevboxThreadPane({
   const [switchState, setSwitchState] = useState({ loading: false })
   const { data: commandsData } = useDevboxInstanceCommandsQuery({
     variables: { threadId: thread.id },
-    skip: !live || thread.status === DevboxThreadStatus.Closed,
+    skip: unavailable || !live || thread.status === DevboxThreadStatus.Closed,
     fetchPolicy: 'cache-and-network',
   })
   const commands =
@@ -336,11 +351,11 @@ export function DevboxThreadPane({
   )
   const personal =
     agy && instanceBilling(instance, thread.agent) === 'subscription'
-  const canSignIn = personal && live && !subagent
+  const canSignIn = personal && live && !subagent && !unavailable
   const login = useDevboxGoogleLogin(
     canSignIn ? instance.id : null,
     openStream,
-    personal &&
+    canSignIn &&
       describeThreadError(
         { ...thread, billing: 'subscription' },
         entities.at(-1)
@@ -349,10 +364,7 @@ export function DevboxThreadPane({
   const mcpTools = useMcpToolIndex(instance.id)
 
   // the box starts a new thread's session in the background, with the first prompt queued on it
-  const starting =
-    !sessionId &&
-    !subagent &&
-    thread.foregroundState === DevboxForegroundState.Running
+  const starting = !sessionId && !subagent && running
   const { openFile, showPlan, isOpen, tab, browserToMain } = useDevboxPanel()
   // a vnc ticket with a url opens it in the box's browser, which is then shown
   // where it already is, or in the main view
@@ -408,7 +420,8 @@ export function DevboxThreadPane({
       >
         <ScrollSC ref={scrollRef}>
           <ContentSC ref={contentRef}>
-            {sessionError &&
+            {!unavailable &&
+              sessionError &&
               (isInstanceStartingError(sessionError) ? (
                 <Callout
                   severity="info"
@@ -450,9 +463,7 @@ export function DevboxThreadPane({
                   }}
                   subagents={subagents}
                   complete={!!session?.loaded && !session.hasMore}
-                  running={
-                    thread.foregroundState === DevboxForegroundState.Running
-                  }
+                  running={running}
                   renderSubagent={(s, spawner) => (
                     <SubagentCard
                       subagent={s}
@@ -465,7 +476,7 @@ export function DevboxThreadPane({
                     />
                   )}
                   empty={
-                    ended ? (
+                    unavailable ? null : ended ? (
                       <DevboxUnavailable
                         title="Transcript unavailable"
                         message="This instance has ended, so its transcript isn't available anymore."
@@ -512,13 +523,17 @@ export function DevboxThreadPane({
           </ContentSC>
         </ScrollSC>
       </DevboxFileOpenContext>
-      {login.panel}
-      <ThreadErrorBanner
-        hasLoginPanel={canSignIn}
-        lastEntity={entities.at(-1)}
-        thread={thread}
-        instance={instance}
-      />
+      {!unavailable && (
+        <>
+          {login.panel}
+          <ThreadErrorBanner
+            hasLoginPanel={canSignIn}
+            lastEntity={entities.at(-1)}
+            thread={thread}
+            instance={instance}
+          />
+        </>
+      )}
       {thread.agentRunId && promptState.error && (
         <GqlError error={promptState.error} />
       )}
@@ -530,9 +545,20 @@ export function DevboxThreadPane({
           close={() => setConfirmCancel(false)}
         />
       )}
-      {!subagent &&
-      !canResumeWithPrompt &&
-      instance.status === DevboxInstanceStatus.Suspended ? (
+      {unavailable ? (
+        <MissingSession
+          key={thread.id}
+          instanceId={instance.id}
+          threadId={thread.id}
+          checking={checking}
+          dismissed={thread.status === DevboxThreadStatus.Deleted}
+          queue={thread.error?.queue}
+          pending={pendingPrompts.pending}
+          openNew={() => openThread(NEW_SESSION)}
+        />
+      ) : !subagent &&
+        !canResumeWithPrompt &&
+        instance.status === DevboxInstanceStatus.Suspended ? (
         <ResumeInstance instanceId={instance.id} />
       ) : !subagent &&
         !canResumeWithPrompt &&
@@ -555,9 +581,7 @@ export function DevboxThreadPane({
             {!opening && (
               <DevboxQueuedPrompts
                 thread={thread}
-                running={
-                  thread.foregroundState === DevboxForegroundState.Running
-                }
+                running={running}
               />
             )}
             <DevboxComposer
@@ -607,7 +631,7 @@ export function DevboxThreadPane({
                 />
               }
               modelSwitchable={agent?.modelSwitchable !== false}
-              running={thread.foregroundState === DevboxForegroundState.Running}
+              running={running}
               disabled={
                 login.blocked || ((closed || !live) && !canResumeWithPrompt)
               }
@@ -742,6 +766,135 @@ function SubagentCard({
       latestTool={running ? latestToolCall(entities) : null}
       toolCall={toolCall}
       onOpen={onOpen}
+    />
+  )
+}
+
+export function MissingSession({
+  instanceId,
+  threadId,
+  checking = false,
+  dismissed = false,
+  queue,
+  pending,
+  openNew,
+}: {
+  instanceId: string
+  threadId: string
+  checking?: boolean
+  dismissed?: boolean
+  queue: unknown
+  pending: PendingPrompt[]
+  openNew: () => void
+}) {
+  const [confirmDismiss, setConfirmDismiss] = useState(false)
+  if (checking)
+    return (
+      <Callout
+        severity="info"
+        title="Checking session recovery"
+      >
+        You can send messages once the devbox confirms this session is
+        available.
+      </Callout>
+    )
+
+  const queued = Array.isArray(queue)
+    ? queue.filter(
+        (q) =>
+          typeof q?.prompt_id !== 'string' || !isMcpOutcomePrompt(q.prompt_id)
+      )
+    : []
+  const unsent = pending.filter(
+    (p) => p.state !== 'sent' && !isMcpOutcomePrompt(p.promptId)
+  )
+  const prompts = queued.flatMap((q) => {
+    const local = pending.find((p) => p.promptId === q?.prompt_id)
+    if (local && local.state !== 'sent') return []
+    const text = typeof q?.text === 'string' ? q.text : ''
+    return [{ text, files: local?.files ?? [] }]
+  })
+  const startNew = () => {
+    copyRecoveryDraft(instanceId, threadId, [...prompts, ...unsent])
+    openNew()
+  }
+  return (
+    <Callout
+      severity="warning"
+      title={
+        dismissed ? 'Session dismissed' : 'Session unavailable after recovery'
+      }
+    >
+      <Flex
+        direction="column"
+        gap="small"
+      >
+        <span>
+          The restored snapshot didn’t contain this session. You can review your
+          unsent text in a new session before sending it.
+          {queued.some((q) => q?.attachments?.length) &&
+            ' Reattach files from the old queue.'}
+        </span>
+        <Button
+          small
+          secondary
+          onClick={startNew}
+        >
+          Start a new session with unsent text
+        </Button>
+        {!dismissed && (
+          <Button
+            small
+            secondary
+            onClick={() => setConfirmDismiss(true)}
+          >
+            Dismiss session
+          </Button>
+        )}
+        {!dismissed && confirmDismiss && (
+          <DismissSessionDialog
+            threadId={threadId}
+            close={() => setConfirmDismiss(false)}
+            onDismiss={startNew}
+          />
+        )}
+      </Flex>
+    </Callout>
+  )
+}
+
+function DismissSessionDialog({
+  threadId,
+  close,
+  onDismiss,
+}: {
+  threadId: string
+  close: () => void
+  onDismiss: () => void
+}) {
+  const [dismiss, { loading, error }] = useDismissDevboxThreadMutation()
+  return (
+    <Confirm
+      open
+      destructive
+      title="Dismiss this session permanently?"
+      label="Dismiss and copy draft"
+      text="This hides the session for everyone, even if it returns in a later snapshot. Its audit history stays intact. Your unsent work will open in a new draft without sending anything."
+      close={close}
+      loading={loading}
+      error={error}
+      submit={() =>
+        dismiss({
+          variables: { id: threadId },
+          onCompleted: (data) => {
+            if (data.dismissDevboxThread?.status !== DevboxThreadStatus.Deleted)
+              return
+            onDismiss()
+            updatePendingPrompts(threadId, () => [])
+          },
+          onError: () => {}, // The confirmation shows the error.
+        })
+      }
     />
   )
 }

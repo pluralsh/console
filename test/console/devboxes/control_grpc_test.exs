@@ -49,6 +49,8 @@ defmodule Console.Devboxes.Control.GrpcTest do
     def get_sessions(%V1.GetSessionsRequest{}, stream) do
       send(:persistent_term.get({__MODULE__, :test}), :get_sessions)
       maybe_drop(stream)
+      if id = :persistent_term.get({__MODULE__, :inventory}, nil),
+        do: GRPC.Server.set_headers(stream, %{"devbox-sessions-complete" => id})
       %V1.GetSessionsResponse{}
     end
 
@@ -221,6 +223,16 @@ defmodule Console.Devboxes.Control.GrpcTest do
   @tag :capture_log
   test "unimplemented maps to unsupported", %{inst: inst} do
     assert Grpc.resume_instance(inst) == {:error, :unsupported}
+  end
+
+  test "an empty inventory needs positive confirmation for this instance", %{inst: inst} do
+    on_exit(fn -> :persistent_term.erase({FakeControl, :inventory}) end)
+    assert {:ok, []} = Grpc.get_sessions(inst)
+    assert {:error, :incomplete} = Grpc.session_inventory(inst)
+    :persistent_term.put({FakeControl, :inventory}, "another-instance")
+    assert {:error, :incomplete} = Grpc.session_inventory(inst)
+    :persistent_term.put({FakeControl, :inventory}, inst.id)
+    assert {:ok, []} = Grpc.session_inventory(inst)
   end
 
   describe "a connection dropped under a call" do

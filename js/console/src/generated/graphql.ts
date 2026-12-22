@@ -12001,6 +12001,7 @@ export type RootMutationType = {
   detachServiceDeployment?: Maybe<ServiceDeployment>;
   detachStack?: Maybe<InfrastructureStack>;
   devboxAgentRunTurn?: Maybe<DevboxAgentRunTurn>;
+  dismissDevboxThread?: Maybe<DevboxThread>;
   dismissOnboarding?: Maybe<DeploymentSettings>;
   enableDeployments?: Maybe<DeploymentSettings>;
   enqueueWorkbenchPrFollowup?: Maybe<QueuedPrompt>;
@@ -13255,6 +13256,11 @@ export type RootMutationTypeDevboxAgentRunTurnArgs = {
   id: Scalars['ID']['input'];
   key: Scalars['String']['input'];
   prompt: Scalars['String']['input'];
+};
+
+
+export type RootMutationTypeDismissDevboxThreadArgs = {
+  id: Scalars['ID']['input'];
 };
 
 
@@ -25501,6 +25507,13 @@ export type DeleteDevboxThreadMutationVariables = Exact<{
 
 export type DeleteDevboxThreadMutation = { __typename?: 'RootMutationType', deleteDevboxThread?: { __typename?: 'DevboxThread', id: string, agentRunId?: string | null, sessionId?: string | null, kind: DevboxThreadKind, agent?: DevboxAgentType | null, title?: string | null, agentTitle?: string | null, model?: string | null, cwd?: string | null, worktreeRepos?: Array<string | null> | null, status: DevboxThreadStatus, stage: DevboxThreadStage, imported?: boolean | null, lastActivityAt?: string | null, entityCount?: number | null, foregroundState?: DevboxForegroundState | null, stopReason?: string | null, error?: Record<string, unknown> | null, backgroundWork?: Record<string, unknown> | null, billing?: string | null, revision?: number | null, parentToolCallId?: string | null, insertedAt?: string | null, updatedAt?: string | null, configOptions?: Array<{ __typename?: 'DevboxConfigOption', configId: string, name?: string | null, description?: string | null, category?: string | null, type?: string | null, currentValue?: string | null, options?: Array<{ __typename?: 'DevboxConfigOptionValue', value: string, name?: string | null, description?: string | null, group?: string | null } | null> | null } | null> | null, availableCommands?: Array<{ __typename?: 'DevboxCommand', name: string, description?: string | null, inputHint?: string | null } | null> | null, usage?: { __typename?: 'DevboxUsage', inputTokens?: number | null, outputTokens?: number | null, cachedTokens?: number | null, reasoningTokens?: number | null, totalTokens?: number | null, contextSize?: number | null, contextUsed?: number | null, totalCost?: number | null, currency?: string | null } | null, queuedPrompts?: Array<{ __typename?: 'DevboxQueuedPrompt', promptId: string, text?: string | null, attachments?: Array<string | null> | null, queuedAt?: string | null } | null> | null, parent?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null };
 
+export type DismissDevboxThreadMutationVariables = Exact<{
+  id: Scalars['ID']['input'];
+}>;
+
+
+export type DismissDevboxThreadMutation = { __typename?: 'RootMutationType', dismissDevboxThread?: { __typename?: 'DevboxThread', id: string, agentRunId?: string | null, sessionId?: string | null, kind: DevboxThreadKind, agent?: DevboxAgentType | null, title?: string | null, agentTitle?: string | null, model?: string | null, cwd?: string | null, worktreeRepos?: Array<string | null> | null, status: DevboxThreadStatus, stage: DevboxThreadStage, imported?: boolean | null, lastActivityAt?: string | null, entityCount?: number | null, foregroundState?: DevboxForegroundState | null, stopReason?: string | null, error?: Record<string, unknown> | null, backgroundWork?: Record<string, unknown> | null, billing?: string | null, revision?: number | null, parentToolCallId?: string | null, insertedAt?: string | null, updatedAt?: string | null, configOptions?: Array<{ __typename?: 'DevboxConfigOption', configId: string, name?: string | null, description?: string | null, category?: string | null, type?: string | null, currentValue?: string | null, options?: Array<{ __typename?: 'DevboxConfigOptionValue', value: string, name?: string | null, description?: string | null, group?: string | null } | null> | null } | null> | null, availableCommands?: Array<{ __typename?: 'DevboxCommand', name: string, description?: string | null, inputHint?: string | null } | null> | null, usage?: { __typename?: 'DevboxUsage', inputTokens?: number | null, outputTokens?: number | null, cachedTokens?: number | null, reasoningTokens?: number | null, totalTokens?: number | null, contextSize?: number | null, contextUsed?: number | null, totalCost?: number | null, currency?: string | null } | null, queuedPrompts?: Array<{ __typename?: 'DevboxQueuedPrompt', promptId: string, text?: string | null, attachments?: Array<string | null> | null, queuedAt?: string | null } | null> | null, parent?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null };
+
 export type ForkDevboxThreadMutationVariables = Exact<{
   id: Scalars['ID']['input'];
   title?: InputMaybe<Scalars['String']['input']>;
@@ -37714,6 +37727,32 @@ export function useDeleteDevboxThreadMutation(baseOptions?: Apollo.MutationHookO
 export type DeleteDevboxThreadMutationHookResult = ReturnType<typeof useDeleteDevboxThreadMutation>;
 export type DeleteDevboxThreadMutationResult = Apollo.MutationResult<DeleteDevboxThreadMutation>;
 export type DeleteDevboxThreadMutationOptions = Apollo.BaseMutationOptions<DeleteDevboxThreadMutation, DeleteDevboxThreadMutationVariables>;
+export type DismissDevboxThreadMutationFn = Apollo.MutationFunction<DismissDevboxThreadMutation, DismissDevboxThreadMutationVariables>;
+
+/**
+ * __useDismissDevboxThreadMutation__
+ *
+ * To run a mutation, you first call `useDismissDevboxThreadMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `useDismissDevboxThreadMutation` returns a tuple that includes:
+ * - A mutate function that you can call at any time to execute the mutation
+ * - An object with fields that represent the current status of the mutation's execution
+ *
+ * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
+ *
+ * @example
+ * const [dismissDevboxThreadMutation, { data, loading, error }] = useDismissDevboxThreadMutation({
+ *   variables: {
+ *      id: // value for 'id'
+ *   },
+ * });
+ */
+export function useDismissDevboxThreadMutation(baseOptions?: Apollo.MutationHookOptions<DismissDevboxThreadMutation, DismissDevboxThreadMutationVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useMutation<DismissDevboxThreadMutation, DismissDevboxThreadMutationVariables>(Operations.DismissDevboxThread, options);
+      }
+export type DismissDevboxThreadMutationHookResult = ReturnType<typeof useDismissDevboxThreadMutation>;
+export type DismissDevboxThreadMutationResult = Apollo.MutationResult<DismissDevboxThreadMutation>;
+export type DismissDevboxThreadMutationOptions = Apollo.BaseMutationOptions<DismissDevboxThreadMutation, DismissDevboxThreadMutationVariables>;
 export type ForkDevboxThreadMutationFn = Apollo.MutationFunction<ForkDevboxThreadMutation, ForkDevboxThreadMutationVariables>;
 
 /**
@@ -48835,6 +48874,7 @@ export const namedOperations = {
     ResumeDevboxThread: 'ResumeDevboxThread',
     CloseDevboxThread: 'CloseDevboxThread',
     DeleteDevboxThread: 'DeleteDevboxThread',
+    DismissDevboxThread: 'DismissDevboxThread',
     ForkDevboxThread: 'ForkDevboxThread',
     RenameDevboxThread: 'RenameDevboxThread',
     PromptDevboxThread: 'PromptDevboxThread',

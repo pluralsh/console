@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/gitutil"
@@ -134,6 +135,41 @@ func checkProgress(t *testing.T, seen []string, want ...string) {
 	}
 	if i != len(want) {
 		t.Fatalf("progress %q stopped short of %q", seen, want)
+	}
+}
+
+func TestHydrationReportsCloneDeadline(t *testing.T) {
+	m, _ := newWorkspace(t)
+	m.opts.CloneRetry = -1
+	var warning string
+	m.opts.Condition = func(_, _, msg string, _ bool) { warning = msg }
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now())
+	defer cancel()
+	if err := m.Hydrate(ctx, "box", []*devboxv1.RepositorySpec{{Url: "/acme/api"}}); err == nil {
+		t.Fatal("expected the caller's shorter deadline to interrupt the clone")
+	}
+	if warning != "acme/api (timed out)" {
+		t.Fatalf("unexpected timeout warning: %q", warning)
+	}
+}
+
+func TestHydrationReportsFailedRepositories(t *testing.T) {
+	m, _ := newWorkspace(t)
+	var warnings []string
+	m.opts.Condition = func(kind, severity, msg string, active bool) {
+		if kind == "workspace_hydration_failed" && active {
+			warnings = append(warnings, msg)
+		}
+	}
+	repos := []*devboxv1.RepositorySpec{
+		{Url: "https://user:password@example.org/acme/api.git", Directory: "../invalid"},
+		{Url: "git@example.org:acme/web.git", Directory: "../invalid"},
+	}
+	if err := m.Hydrate(context.Background(), "box", repos); err == nil {
+		t.Fatal("expected invalid checkout directories to fail")
+	}
+	if !slices.Equal(warnings, []string{"acme/api, acme/web"}) {
+		t.Fatalf("unexpected clone warnings: %v", warnings)
 	}
 }
 
@@ -589,7 +625,7 @@ func TestHydrationRetriesUnreachableClones(t *testing.T) {
 	if err := open().Hydrate(context.Background(), "instance", repos); err == nil {
 		t.Fatal("hydrating from a missing remote should fail")
 	}
-	if len(conds) != 1 || !conds[0].active {
+	if len(conds) != 1 || !conds[0].active || conds[0].msg != "acme/api" {
 		t.Fatalf("conditions = %v, want one active failure", conds)
 	}
 	m := open()

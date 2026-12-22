@@ -91,6 +91,7 @@ defmodule Console.Schema.DevboxInstanceSession do
     field :foreground_state,      DevboxInstance.ForegroundState, default: :idle
     field :stop_reason,           :string
     field :error,                 :map
+    field :recovery,              :map
     field :background_work,       :map
     # console's own, never the daemon's: see Console.Devboxes.Threads.raise_mcp_approval/2
     field :mcp_approval_pending,  :boolean, default: false
@@ -210,6 +211,36 @@ defmodule Console.Schema.DevboxInstanceSession do
     from(s in query, where: is_nil(s.parent_id) and s.parent_acp_session_id == ^parent_acp_session_id)
   end
 
+  # A queued first prompt confirms a background start even before the first index row.
+  # Leave bare reservations made before CreateThread alone.
+  # Keep a copy of the old queue for the composer, separate from the restored daemon's running queue.
+  def mark_recovering(instance_id, token) do
+    from(s in for_instance(instance_id),
+      where: s.kind == ^:thread and s.status != ^:deleted,
+      where: not is_nil(s.acp_session_id) or s.revision > 0 or not is_nil(s.recovery) or fragment("?->0 IS NOT NULL", s.queued_prompts),
+      update: [set: [recovery: fragment("COALESCE(?, '{}'::jsonb) || jsonb_build_object('token', ?::text, 'queue', COALESCE(NULLIF(?, '[]'::jsonb), ?->'queue'))",
+                                        s.recovery, ^token, s.queued_prompts, s.recovery)]])
+  end
+
+  def dismissed_ids(instance_id) do
+    from(s in for_instance(instance_id),
+      where: s.status == ^:deleted and s.recovery["missing"] == true,
+      select: s.id)
+  end
+
+  def recovering(instance_id) do
+    from(s in for_instance(instance_id),
+      where: s.status != ^:deleted and not is_nil(s.recovery["token"]),
+      order_by: [asc: s.id])
+  end
+
+  def display_error(%__MODULE__{recovery: %{"missing" => true} = recovery}),
+    do: %{"reason" => "SESSION_UNAVAILABLE", "message" => "This session was not in the snapshot restored after the crash.",
+          "queue" => recovery["queue"] || []}
+  def display_error(%__MODULE__{recovery: %{"token" => _}}),
+    do: %{"reason" => "SESSION_RECOVERING", "message" => "Checking session recovery"}
+  def display_error(%__MODULE__{error: error}), do: error
+
   def visible(query \\ __MODULE__) do
     from(s in query, where: s.status != ^:deleted)
   end
@@ -224,7 +255,7 @@ defmodule Console.Schema.DevboxInstanceSession do
 
   @valid ~w(instance_id acp_session_id kind parent_id parent_acp_session_id agent title user_title cwd worktree_repos
             worktree_path status imported user_id last_activity_at entity_count foreground_state stop_reason error
-            background_work billing revision parent_tool_call_id)a
+            background_work billing revision parent_tool_call_id recovery)a
 
   def changeset(model, attrs \\ %{}) do
     model

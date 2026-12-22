@@ -8,9 +8,11 @@ import {
 } from 'generated/graphql'
 import { describe, expect, it } from 'vitest'
 import {
+  availableThreadActions,
   buildThreadTree,
   groupThreadsByStage,
   rootThread,
+  selectedThread,
   threadState,
   threadTitle,
 } from './devboxThreads'
@@ -84,6 +86,34 @@ describe('threadState', () => {
 })
 
 describe('groupThreadsByStage', () => {
+  it('archives missing chats, keeps them reachable and restores them on a positive update', () => {
+    const missing = thread('old', DevboxThreadStage.Running, {
+      error: { reason: 'SESSION_UNAVAILABLE' },
+    })
+    const live = thread('live', DevboxThreadStage.Completed)
+    const chats = [missing, live]
+    expect(
+      groupThreadsByStage(buildThreadTree(chats)).map((g) => g.label)
+    ).toEqual(['Completed', 'Unavailable'])
+    expect(selectedThread(chats, null)).toBe(live)
+    expect(selectedThread([missing], null)).toBeUndefined()
+    expect(selectedThread(chats, 'old')).toBe(missing)
+    expect(availableThreadActions(missing, { fork: true })).toEqual([])
+
+    const restored = { ...missing, error: null }
+    expect(selectedThread([restored], null)).toBe(restored)
+    expect(groupThreadsByStage(buildThreadTree([restored]))[0].label).toBe(
+      'Running'
+    )
+    const dismissed = { ...missing, status: DevboxThreadStatus.Deleted }
+    expect(selectedThread([dismissed, live], 'old')).toBe(dismissed)
+    expect(selectedThread([dismissed, live], null)).toBe(live)
+    expect(selectedThread([{ ...dismissed, error: null }, live], 'old')).toBe(
+      live
+    )
+    expect(buildThreadTree([dismissed])).toEqual([])
+  })
+
   it('groups top-level threads by stage, needs review first, dropping empty stages', () => {
     const tree = buildThreadTree([
       thread('done', DevboxThreadStage.Completed, {

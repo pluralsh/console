@@ -116,6 +116,32 @@ export function persistComposerDraft(key: string, draft: ComposerDraft) {
   else composerDrafts.set(key, draft)
 }
 
+// Copy only on request. Leave the old draft intact and keep anything already typed in New session.
+export function copyRecoveryDraft(
+  instanceId: string,
+  threadId: string,
+  prompts: ComposerDraft[]
+) {
+  const key = `new:${instanceId}`
+  const existing = composerDrafts.get(key)
+  const parts = [...prompts, composerDrafts.get(threadId)]
+  const incoming = parts
+    .map((p) => p?.text)
+    .filter(Boolean)
+    .join('\n\n')
+  const previous = existing?.text ?? ''
+  const copied = previous === incoming || previous.endsWith(`\n\n${incoming}`)
+  persistComposerDraft(key, {
+    text: copied ? previous : [previous, incoming].filter(Boolean).join('\n\n'),
+    files: [
+      ...new Set([
+        ...(existing?.files ?? []),
+        ...parts.flatMap((p) => p?.files ?? []),
+      ]),
+    ],
+  })
+}
+
 type ConfigValue = NonNullable<
   NonNullable<DevboxConfigOptionFragment['options']>[number]
 >

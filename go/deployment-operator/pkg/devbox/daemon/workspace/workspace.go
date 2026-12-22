@@ -45,8 +45,8 @@ const (
 	DefaultPrecloneRetry = 5 * time.Minute
 	cloneBackoff         = time.Second
 	maxCloneBackoff      = 20 * time.Second
-	// refetchTimeout bounds each git command refreshing a precloned repository on an instance's first boot.
-	refetchTimeout = 5 * time.Minute
+	// Large repositories can take minutes to download, both on a fresh clone and a refetch.
+	fetchTimeout = 5 * time.Minute
 	// worktreeParallelism bounds the concurrent checkouts when a thread gets worktrees of many repositories.
 	worktreeParallelism = 4
 )
@@ -387,14 +387,16 @@ func (m *Manager) cloneInto(ctx context.Context, spec *devboxv1.RepositorySpec, 
 		args = append(args, "--branch", spec.GetBranch())
 	}
 	args = append(args, "--", spec.GetUrl(), dir)
-	run := gitutil.Run
-	if preclone {
-		run = func(ctx context.Context, dir string, args ...string) ([]byte, error) {
-			return gitutil.RunTimeout(ctx, 0, dir, args...)
-		}
+	if !preclone {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, fetchTimeout)
+		defer cancel()
 	}
-	if _, err := run(ctx, m.opts.Home, args...); err != nil {
+	if _, err := gitutil.RunTimeout(ctx, 0, m.opts.Home, args...); err != nil {
 		_ = os.RemoveAll(dir)
+		if ctx.Err() == context.DeadlineExceeded {
+			return "", derr.New(codes.DeadlineExceeded, devboxv1.ErrorReason_ERROR_REASON_UNSPECIFIED, "repository clone timed out", nil)
+		}
 		var ge *gitutil.Error
 		if errors.As(err, &ge) && (strings.Contains(ge.Stderr, "403") || strings.Contains(strings.ToLower(ge.Stderr), "forbidden")) {
 			return "", derr.New(codes.PermissionDenied, devboxv1.ErrorReason_ERROR_REASON_REPOSITORY_NOT_ALLOWED, "repository is not allowlisted: "+spec.GetUrl(), map[string]string{"url": spec.GetUrl()})
@@ -508,11 +510,23 @@ func (m *Manager) Hydrate(ctx context.Context, instanceID string, repos []*devbo
 		defer m.setHydration(nil)
 		m.refetch(ctx, repos)
 		failed, transient := m.cloneAll(ctx, repos, false)
+		// The gateway keeps one condition per type. List every failure without git stderr or credentials.
+		var names []string
 		for _, r := range repos {
 			if err, ok := failed[r]; ok {
 				errs = append(errs, err)
-				m.condition("workspace_hydration_failed", "warning", fmt.Sprintf("clone %s: %v", r.GetUrl(), err), true)
+				owner, name := RepoName(r.GetUrl())
+				if owner != "" {
+					name = owner + "/" + name
+				}
+				if derr.Code(err) == codes.DeadlineExceeded {
+					name += " (timed out)"
+				}
+				names = append(names, name)
 			}
+		}
+		if len(names) > 0 {
+			m.condition("workspace_hydration_failed", "warning", strings.Join(names, ", "), true)
 		}
 		m.mu.Lock()
 		if len(failed) == 0 && m.st.ClonesFailed {
@@ -598,7 +612,7 @@ func switchSnapshotBranch(ctx context.Context, dir, branch string) error {
 	// Fetching directly into a local branch without force refuses divergent history
 	// and branches in use by another worktree. A failed fetch must not select a stale ref.
 	ref := "refs/heads/" + branch
-	if _, err := gitutil.RunTimeout(ctx, refetchTimeout, dir, "fetch", "--quiet", "--no-tags", "origin", ref+":"+ref); err != nil {
+	if _, err := gitutil.RunTimeout(ctx, fetchTimeout, dir, "fetch", "--quiet", "--no-tags", "origin", ref+":"+ref); err != nil {
 		return err
 	}
 	_, err = gitutil.Run(ctx, dir, gitutil.Checkout("switch", "--quiet", "--no-guess", "--no-overwrite-ignore", branch)...)
@@ -659,7 +673,7 @@ func (m *Manager) refetchOne(ctx context.Context, repos []*devboxv1.RepositorySp
 			break
 		}
 	}
-	if _, err := gitutil.RunTimeout(ctx, refetchTimeout, dir, "fetch", "--quiet", "--prune", "origin"); err != nil {
+	if _, err := gitutil.RunTimeout(ctx, fetchTimeout, dir, "fetch", "--quiet", "--prune", "origin"); err != nil {
 		log.Warn("refetching precloned repository; keeping the golden boot's checkout", "err", err)
 		return
 	}
@@ -721,7 +735,7 @@ func (m *Manager) cloneAll(ctx context.Context, repos []*devboxv1.RepositorySpec
 				switch {
 				case err == nil:
 					delete(failed, r)
-				case derr.Code(err) == codes.Unavailable ||
+				case derr.Code(err) == codes.Unavailable || derr.Code(err) == codes.DeadlineExceeded ||
 					preclone && derr.Code(err) != codes.InvalidArgument && derr.Code(err) != codes.AlreadyExists:
 					failed[r] = err
 					retry = append(retry, r)

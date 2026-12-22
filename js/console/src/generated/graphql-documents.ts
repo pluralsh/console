@@ -10534,6 +10534,13 @@ export const DeleteDevboxThreadDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxThreadFragmentDoc}` as unknown as DocumentNode<Types.DeleteDevboxThreadMutation, Types.DeleteDevboxThreadMutationVariables>;
+export const DismissDevboxThreadDocument = /*#__PURE__*/ gql`
+    mutation DismissDevboxThread($id: ID!) {
+  dismissDevboxThread(id: $id) {
+    ...DevboxThread
+  }
+}
+    ${DevboxThreadFragmentDoc}` as unknown as DocumentNode<Types.DismissDevboxThreadMutation, Types.DismissDevboxThreadMutationVariables>;
 export const ForkDevboxThreadDocument = /*#__PURE__*/ gql`
     mutation ForkDevboxThread($id: ID!, $title: String) {
   forkDevboxThread(id: $id, title: $title) {
