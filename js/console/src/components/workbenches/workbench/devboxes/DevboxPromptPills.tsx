@@ -75,19 +75,22 @@ export function AutonomyPillSelect({
       title={levels.find((c) => c.value === value)?.label}
       trigger={
         <>
-          <AutonomyBars level={levels.findIndex((c) => c.value === value)} />
-          Autonomy
+          <AutonomyBars
+            level={levels.findIndex((c) => c.value === value)}
+            total={levels.length}
+          />
+          {levels.find((c) => c.value === value)?.label ?? 'Autonomy'}
         </>
       }
     >
       {levels.map((c, i) => (
         <ListBoxItem
           key={c.value}
-          label={c.label}
+          label={c.menuLabel ?? c.label}
           leftContent={
             <AutonomyBars
               level={i}
-              width={levels.length}
+              total={levels.length}
             />
           }
           disabled={!!c.unavailable}
@@ -98,15 +101,15 @@ export function AutonomyPillSelect({
   )
 }
 
-// one bar per level, so manual shows one, auto two and full three
-function AutonomyBars({ level, width }: { level: number; width?: number }) {
+// one bar per level: bars up to the current level are orange, the rest grey
+function AutonomyBars({ level, total }: { level: number; total: number }) {
   return (
-    <BarsSC
-      aria-hidden
-      $width={width}
-    >
-      {Array.from({ length: Math.max(level, 0) + 1 }, (_, i) => (
-        <BarSC key={i} />
+    <BarsSC aria-hidden>
+      {Array.from({ length: total }, (_, i) => (
+        <BarSC
+          key={i}
+          $filled={i <= level}
+        />
       ))}
     </BarsSC>
   )
@@ -115,17 +118,18 @@ function AutonomyBars({ level, width }: { level: number; width?: number }) {
 const BAR_WIDTH = 4
 const BAR_GAP = 2
 
-const BarsSC = styled.span<{ $width?: number }>(({ $width }) => ({
+const BarsSC = styled.span({
   display: 'inline-flex',
   alignItems: 'center',
   gap: BAR_GAP,
   flexShrink: 0,
-  ...($width && { width: $width * (BAR_WIDTH + BAR_GAP) - BAR_GAP }),
-}))
+})
 
-const BarSC = styled.span(({ theme }) => ({
+const BarSC = styled.span<{ $filled: boolean }>(({ theme, $filled }) => ({
   width: BAR_WIDTH,
   height: 12,
   borderRadius: 1,
-  backgroundColor: theme.colors.orange[400],
+  backgroundColor: $filled
+    ? theme.colors.orange[400]
+    : theme.colors['border-input'],
 }))
