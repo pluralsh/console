@@ -1,6 +1,12 @@
 import { uniqBy } from 'lodash'
-import { useDevboxChangesQuery } from 'generated/graphql'
+import {
+  useDevboxChangesQuery,
+  useDevboxInstanceQuery,
+} from 'generated/graphql'
 import { useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { WORKBENCH_DEVBOX_THREAD_QUERY_PARAM } from 'routes/workbenchesRoutesConsts'
+import { rootThread, selectedThread } from './devboxThreads'
 import {
   DevboxChangedFile,
   DevboxChangeGroup,
@@ -16,16 +22,38 @@ const POLL_INTERVAL = 15_000
 export const changeKey = (group: DevboxChangeGroup, file: DevboxChangedFile) =>
   group.path ? `${group.path}/${file.path}` : file.path
 
-// the sidebar and the main view share one query, so a refresh in either updates both
+// The thread in view's changes: its own worktrees, or the main checkouts if
+// it works in those (a subagent's are the thread it works for). Without a
+// thread the box would report every thread's worktrees at once.
+export function useDevboxChangesThread(instanceId: Nullable<string>) {
+  const [params] = useSearchParams()
+  // shares the instance view's query, so this costs no request
+  const { data } = useDevboxInstanceQuery({
+    variables: { id: instanceId ?? '' },
+    skip: !instanceId,
+    fetchPolicy: 'cache-first',
+  })
+  const threads = data?.devboxInstance?.threads
+  const threadId = rootThread(
+    threads,
+    selectedThread(threads, params.get(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM))
+  )?.id
+  return { threadId, ready: !!data }
+}
+
+// every view of the changes shares one query per thread, so a refresh in any
+// updates them all
 export function useDevboxChanges(
   instanceId: Nullable<string>,
   live: boolean,
   { poll = false }: { poll?: boolean } = {}
 ) {
+  const { threadId, ready } = useDevboxChangesThread(instanceId)
   const { data, previousData, error, loading, refetch } = useDevboxChangesQuery(
     {
-      variables: { instanceId: instanceId ?? '', includeDiff: true },
-      skip: !instanceId || !live,
+      variables: { instanceId: instanceId ?? '', threadId, includeDiff: true },
+      // waits for the threads, rather than flashing every thread's changes
+      skip: !instanceId || !live || !ready,
       fetchPolicy: 'cache-and-network',
       nextFetchPolicy: 'cache-first',
       pollInterval: poll ? POLL_INTERVAL : 0,
@@ -49,7 +77,8 @@ export type DevboxChangeStat = {
   deletions: number
 }
 
-// outstanding lines across every repo, for badging the Changes tab
+// outstanding lines across the thread in view's repos, for badging the
+// Changes tab
 export function useDevboxChangeStat(
   instanceId: Nullable<string>,
   live: boolean

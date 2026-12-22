@@ -195,7 +195,6 @@ function ChangeTreeItem({
             {node.repository?.branch && (
               <Chip size="small">{node.repository.branch}</Chip>
             )}
-            <DotSC aria-hidden />
           </MetaSC>
         </RowSC>
       }
@@ -293,14 +292,5 @@ const StatusLetterSC = styled.span<{ $status: Nullable<string> }>(
     color: statusColor(theme, $status),
   })
 )
-
-const DotSC = styled.span(({ theme }) => ({
-  width: 6,
-  height: 6,
-  marginRight: 3,
-  borderRadius: '50%',
-  backgroundColor: theme.colors['icon-success'],
-  opacity: 0.6,
-}))
 
 const PaddedSC = styled.div(({ theme }) => ({ padding: theme.spacing.medium }))
