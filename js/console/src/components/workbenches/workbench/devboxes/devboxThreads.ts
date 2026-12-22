@@ -38,13 +38,20 @@ export function selectedThread(
 ) {
   if (threadId === NEW_SESSION) return undefined
   const all = (threads ?? []).filter(isNonNullable)
+  // else the most recently active top-level thread, not the server's order
   return (
     all.find((t) => t.id === threadId) ??
-    all.find(
-      (t) =>
-        t.kind !== DevboxThreadKind.Subagent &&
-        t.status !== DevboxThreadStatus.Deleted
-    )
+    all
+      .filter(
+        (t) =>
+          t.kind !== DevboxThreadKind.Subagent &&
+          t.status !== DevboxThreadStatus.Deleted
+      )
+      .toSorted((a, b) =>
+        `${b.lastActivityAt ?? b.insertedAt ?? ''}`.localeCompare(
+          `${a.lastActivityAt ?? a.insertedAt ?? ''}`
+        )
+      )[0]
   )
 }
 

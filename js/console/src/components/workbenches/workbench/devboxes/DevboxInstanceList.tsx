@@ -256,15 +256,15 @@ export function DevboxInstanceList({ workbenchId }: { workbenchId: string }) {
                 </ScopeTabSC>
               ))}
             </ScopesSC>
-            <SearchSC>
-              <WorkbenchSearchInput
-                size="small"
-                value={search}
-                onChange={setSearch}
-                placeholder="Find by name, work or person"
-              />
-            </SearchSC>
           </SubheaderStartSC>
+          <SearchSC>
+            <WorkbenchSearchInput
+              size="small"
+              value={search}
+              onChange={setSearch}
+              placeholder="Find by name, work or person"
+            />
+          </SearchSC>
           <DisplayButton
             showDot={!isDefaultDisplay(display)}
             expanded={displaySidecar.isOpen}
@@ -453,7 +453,8 @@ const PageSC = styled.div(({ theme }) => ({
   padding: theme.spacing.large,
 }))
 
-// the subheader's left side; the Display and New instance buttons sit right
+// the subheader's scope chips, on the left; search, Display and New instance
+// sit right
 const SubheaderStartSC = styled.div(({ theme }) => ({
   alignItems: 'center',
   display: 'flex',

@@ -11,6 +11,7 @@ import {
   buildThreadTree,
   groupThreadsByStage,
   rootThread,
+  selectedThread,
   threadState,
   threadTitle,
 } from './devboxThreads'
@@ -130,5 +131,35 @@ describe('rootThread', () => {
     expect(rootThread(threads, top)?.id).toBe('top')
     expect(rootThread(threads, orphan)?.id).toBe('orphan')
     expect(rootThread(threads, undefined)).toBeUndefined()
+  })
+})
+
+describe('selectedThread', () => {
+  const thread = (
+    id: string,
+    lastActivityAt: string,
+    extra: Partial<DevboxThreadFragment> = {}
+  ) =>
+    ({
+      id,
+      lastActivityAt,
+      kind: DevboxThreadKind.Thread,
+      status: DevboxThreadStatus.Active,
+      ...extra,
+    }) as DevboxThreadFragment
+
+  const threads = [
+    thread('old', '2026-12-20T00:00:00Z'),
+    thread('new', '2026-12-21T00:00:00Z'),
+    thread('sub', '2026-12-22T00:00:00Z', { kind: DevboxThreadKind.Subagent }),
+  ]
+
+  it('opens the thread asked for', () => {
+    expect(selectedThread(threads, 'old')?.id).toBe('old')
+  })
+
+  it('else the most recently active top-level thread', () => {
+    expect(selectedThread(threads, null)?.id).toBe('new')
+    expect(selectedThread(threads, 'gone')?.id).toBe('new')
   })
 })

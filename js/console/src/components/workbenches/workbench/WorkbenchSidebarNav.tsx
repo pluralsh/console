@@ -257,8 +257,10 @@ const NestedSC = styled.nav(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   gap: theme.spacing.xxxsmall,
-  // line up with the sidebar items, which bleed into the section's padding
-  margin: `0 -${theme.spacing.xsmall} ${theme.spacing.xsmall}`,
+  // lines up on the left with the sidebar items, which bleed into the
+  // section's padding; not on the right, where the item list clips anything
+  // past its edge (it scrolls), which cut off the rows' right padding
+  margin: `0 0 ${theme.spacing.xsmall} -${theme.spacing.xsmall}`,
   paddingLeft: theme.spacing.large,
   position: 'relative',
   '&::before': {

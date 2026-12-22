@@ -1,12 +1,13 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
 import { useSidePanelWidth } from 'components/layout/TopLevelSidePanel'
 import { useDevboxInstanceQuery } from 'generated/graphql'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useLayoutEffect, useMemo } from 'react'
 import { useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import {
   getWorkbenchDevboxesAbsPath,
   WORKBENCH_DEVBOX_INSTANCE_PARAM_ID,
   WORKBENCH_DEVBOX_NEW_QUERY_PARAM,
+  WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
 import {
@@ -23,7 +24,9 @@ import { DevboxInstanceCrumb } from './DevboxInstanceCrumb'
 import { DevboxInstanceList } from './DevboxInstanceList'
 import { DevboxInstanceView } from './DevboxInstanceView'
 import { DevboxNewInstance } from './DevboxNewInstance'
+import { lastDevboxThread, rememberDevboxThread } from './devboxLastThread'
 import { DevboxThreadSwitchProvider } from './DevboxThreadSwitch'
+import { NEW_SESSION } from './devboxThreads'
 import { extractPlans } from './devboxPlans'
 import { publishDevboxPlans } from './devboxPlansStore'
 import { selectOrderedEntities } from './devboxTimeline'
@@ -55,6 +58,28 @@ export function DevboxWorkspace() {
 export function DevboxInstancePage() {
   const { workbenchId, workbench } = useOutletContext<WorkbenchOutletContext>()
   const instanceId = useParams()[WORKBENCH_DEVBOX_INSTANCE_PARAM_ID] ?? ''
+  const [params, setParams] = useSearchParams()
+  const threadId = params.get(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM)
+  // remembers the thread open in each instance, and opened without one (from
+  // the list, the breadcrumb or launch) goes back to it, before painting so
+  // another thread never flashes up first
+  useEffect(() => {
+    if (instanceId && threadId && threadId !== NEW_SESSION)
+      rememberDevboxThread(instanceId, threadId)
+  }, [instanceId, threadId])
+  useLayoutEffect(() => {
+    if (threadId) return
+    const last = lastDevboxThread(instanceId)
+    if (last)
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.set(WORKBENCH_DEVBOX_THREAD_QUERY_PARAM, last)
+          return next
+        },
+        { replace: true }
+      )
+  }, [instanceId, threadId, setParams])
   const { data } = useDevboxInstanceQuery({
     variables: { id: instanceId },
     skip: !instanceId,
