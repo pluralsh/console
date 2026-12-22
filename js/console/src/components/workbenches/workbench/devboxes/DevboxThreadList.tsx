@@ -226,13 +226,9 @@ export function DevboxThreadList({
   if (!tree.length)
     return <WorkbenchEmptyText>No sessions yet</WorkbenchEmptyText>
 
-  // a thread's subagents fold under it, opening on their own for one being
-  // viewed or waiting on the user until folded by hand
+  // a thread's subagents show under it until folded by hand
   const subagentsOpen = (thread: DevboxThreadNode) =>
-    openSubagents[thread.id] ??
-    thread.children.some(
-      (c) => c.id === selectedThreadId || needsAttention(stateOf(c))
-    )
+    openSubagents[thread.id] ?? true
 
   const renderThread = (thread: DevboxThreadNode) => {
     const actions = availableThreadActions(

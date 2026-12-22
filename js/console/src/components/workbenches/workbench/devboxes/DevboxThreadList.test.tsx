@@ -282,11 +282,12 @@ describe('DevboxThreadList', () => {
       </MockedProvider>
     )
 
-    expect(screen.queryByText('Child')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Show 1 subagent' }))
+    // shown until folded
     expect(screen.getByText('Child')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Hide 1 subagent' }))
     expect(screen.queryByText('Child')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1 subagent' }))
+    expect(screen.getByText('Child')).toBeTruthy()
   })
 })
 
