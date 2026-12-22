@@ -4017,6 +4017,7 @@ export const DevboxInteractionFragmentDoc = /*#__PURE__*/ gql`
 export const DevboxInstanceFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxInstance on DevboxInstance {
   ...DevboxInstanceTiny
+  consoleSignIn
   crashedAt
   crashReason
   configOptions
@@ -10208,6 +10209,14 @@ export const WriteDevboxFileDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxFileEntryFragmentDoc}` as unknown as DocumentNode<Types.WriteDevboxFileMutation, Types.WriteDevboxFileMutationVariables>;
+export const SetDevboxConsoleSignInDocument = /*#__PURE__*/ gql`
+    mutation SetDevboxConsoleSignIn($instanceId: ID!, $enabled: Boolean!) {
+  setDevboxConsoleSignIn(instanceId: $instanceId, enabled: $enabled) {
+    id
+    consoleSignIn
+  }
+}
+    ` as unknown as DocumentNode<Types.SetDevboxConsoleSignInMutation, Types.SetDevboxConsoleSignInMutationVariables>;
 export const SetDevboxAgentBillingDocument = /*#__PURE__*/ gql`
     mutation SetDevboxAgentBilling($instanceId: ID!, $attributes: DevboxAgentBillingAttributes!) {
   setDevboxAgentBilling(instanceId: $instanceId, attributes: $attributes) {

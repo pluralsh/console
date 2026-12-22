@@ -20,6 +20,7 @@ import {
   MoonIcon,
   PlayFilledIcon,
   RamIcon,
+  ShieldLockIcon,
   StopIcon,
   Tooltip,
 } from '@pluralsh/design-system'
@@ -36,6 +37,7 @@ import {
   useCancelDevboxKeepAwakeMutation,
   useCreateDevboxSnapshotMutation,
   useKeepDevboxInstanceAwakeMutation,
+  useSetDevboxConsoleSignInMutation,
   useSuspendDevboxInstanceMutation,
 } from 'generated/graphql'
 import { ReactElement, ReactNode, useState } from 'react'
@@ -133,6 +135,7 @@ function elapsed(from: string, now: Date) {
 }
 
 const AWAKE_MENU_KEY = 'awake-menu'
+const CONSOLE_SIGN_IN_KEY = 'console-sign-in'
 const AWAKE_BACK_KEY = 'awake-back'
 const BILLING_KEY = 'billing-'
 const ATTACH_KEY = 'attach-plan-'
@@ -232,6 +235,7 @@ export function DevboxInstanceHeader({
 }) {
   const { popToast } = useSimpleToast()
   const [stopOpen, setStopOpen] = useState(false)
+  const [signInOpen, setSignInOpen] = useState(false)
   const [snapshotOpen, setSnapshotOpen] = useState(false)
   const [switching, setSwitching] =
     useState<Nullable<{ agent: DevboxAgentType; to: DevboxBilling }>>(null)
@@ -257,6 +261,10 @@ export function DevboxInstanceHeader({
   const [cancelKeepAwake, cancelKeepAwakeState] =
     useCancelDevboxKeepAwakeMutation({ onError })
   const [suspend, suspendState] = useSuspendDevboxInstanceMutation({ onError })
+  const [setConsoleSignIn, consoleSignInState] =
+    useSetDevboxConsoleSignInMutation({
+      onCompleted: () => setSignInOpen(false),
+    })
   const [stop, stopState] = useCancelDevboxInstanceMutation({
     onCompleted: () => setStopOpen(false),
   })
@@ -389,6 +397,15 @@ export function DevboxInstanceHeader({
           label: 'Import a session',
           icon: <DownloadIcon size={ICON_FRAME_ICON_SIZE.small} />,
         },
+      // the owner's call alone: it lets agents in the box act as them in console
+      owner &&
+        live && {
+          key: CONSOLE_SIGN_IN_KEY,
+          label: instance.consoleSignIn
+            ? 'Block console sign-in from this box'
+            : 'Allow console sign-in from this box',
+          icon: <ShieldLockIcon size={ICON_FRAME_ICON_SIZE.small} />,
+        },
       live && {
         key: 'suspend',
         label: 'Suspend',
@@ -483,6 +500,15 @@ export function DevboxInstanceHeader({
               if (key === 'snapshot') setSnapshotOpen(true)
               if (key === 'import') onImportSession?.()
               if (key === 'suspend') suspend({ variables: { id: instance.id } })
+              if (key === CONSOLE_SIGN_IN_KEY) {
+                // turning it off needs no warning
+                if (instance.consoleSignIn)
+                  setConsoleSignIn({
+                    variables: { instanceId: instance.id, enabled: false },
+                    onError,
+                  })
+                else setSignInOpen(true)
+              }
               if (key === 'stop') setStopOpen(true)
               const sw = switches.find(
                 (s) => `${BILLING_KEY}${s.agent}` === key
@@ -496,6 +522,20 @@ export function DevboxInstanceHeader({
           />
         )}
       </Flex>
+      <Confirm
+        open={signInOpen}
+        close={() => setSignInOpen(false)}
+        label="Allow sign-in"
+        title="Allow console sign-in from this box?"
+        text="Normally console requests from this box always run as the devbox, which can only reach its AI proxy, workbench MCP and files, so signing in to console inside the box doesn't work. Allowing it lets a sign-in you make here reach console as you. Agents in the box can read that sign-in and act as you in console, so only allow it while you need it. It applies to your own sign-in only, and you can block it again from this menu."
+        loading={consoleSignInState.loading}
+        error={consoleSignInState.error}
+        submit={() =>
+          setConsoleSignIn({
+            variables: { instanceId: instance.id, enabled: true },
+          })
+        }
+      />
       <Confirm
         open={stopOpen}
         close={() => setStopOpen(false)}
