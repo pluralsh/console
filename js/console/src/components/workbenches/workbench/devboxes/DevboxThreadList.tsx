@@ -502,8 +502,20 @@ export function ThreadRow({
         fillLevel={0}
         iconOnly
       />
-      {actions && <ActionsSC className="thread-actions">{actions}</ActionsSC>}
-      {expander}
+      {/* a top-level row's last slot is always there, so idle PR chips line
+          up: the +/- when it has subagents, else where the menu shows on
+          hover. With a +/- there, the menu shows just before it instead */}
+      {expander && actions && (
+        <ActionsSC className="thread-actions">{actions}</ActionsSC>
+      )}
+      {!nested && (
+        <EndSlotSC>
+          {expander ??
+            (actions && (
+              <ActionsSC className="thread-actions">{actions}</ActionsSC>
+            ))}
+        </EndSlotSC>
+      )}
     </ThreadRowSC>
   )
 }
@@ -711,6 +723,13 @@ const AgeSC = styled.span(({ theme }) => ({
 }))
 
 const ActionsSC = styled.span({ alignItems: 'center' })
+
+const EndSlotSC = styled.span({
+  display: 'flex',
+  flexShrink: 0,
+  justifyContent: 'center',
+  width: 24,
+})
 
 const ThreadTitleSC = styled.span<{ $unread: boolean }>(
   ({ theme, $unread }) => ({
