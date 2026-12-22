@@ -147,12 +147,7 @@ function getMenuItems({
       text: 'Home',
       expandedLabel: 'Home',
       // the logomark beside the wordmark: the Plural logo
-      expandedContent: (
-        <PluralLogoWord
-          height={15}
-          color="currentColor"
-        />
-      ),
+      expandedContent: <SidebarHomeWordmark />,
       icon: homeIcon,
       path: '/',
       hotkeys: ['shift H'],
@@ -280,14 +275,7 @@ export function Sidebar() {
         featureFlags,
         cdPath: defaultCDPath,
         personaConfig: personaConfiguration,
-        homeIcon: (
-          <SidebarLogoSC
-            role="img"
-            aria-label="Plural console"
-          >
-            <PluralLogoMark height={20} />
-          </SidebarLogoSC>
-        ),
+        homeIcon: <SidebarLogomark />,
       }),
     [
       configuration?.isSandbox,
@@ -410,6 +398,39 @@ const ConsoleVersionSC = styled.span<{ $isExpanded: boolean }>(
     }),
   })
 )
+
+// the wordmark's box; its letters fill about three quarters of it, so this
+// sets them a little larger than the labels below
+const WORDMARK_HEIGHT = 19
+
+// the expanded home item: the wordmark beside the logomark
+export function SidebarHomeWordmark() {
+  return (
+    <WordmarkSC>
+      <PluralLogoWord
+        height={WORDMARK_HEIGHT}
+        color="currentColor"
+      />
+    </WordmarkSC>
+  )
+}
+
+// set further from the logomark than labels are from their icons
+const WordmarkSC = styled.span(({ theme }) => ({
+  display: 'flex',
+  marginLeft: theme.spacing.xsmall,
+}))
+
+export function SidebarLogomark() {
+  return (
+    <SidebarLogoSC
+      role="img"
+      aria-label="Plural console"
+    >
+      <PluralLogoMark height={20} />
+    </SidebarLogoSC>
+  )
+}
 
 // the logomark, vector and in the theme's text color, in the 24px box the
 // other items' icons line up with
