@@ -24,6 +24,7 @@ import {
   SetStateAction,
   use,
   useCallback,
+  useEffect,
   useMemo,
 } from 'react'
 import { useLocation } from 'react-router-dom'
@@ -115,6 +116,14 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
     ]
   )
   return <SidebarContext value={ctx}>{children}</SidebarContext>
+}
+
+// expands the sidebar as a page opens, leaving it to the user after that
+export function useExpandSidebarOnMount() {
+  const { setIsExpanded } = use(SidebarContext)
+  useEffect(() => {
+    setIsExpanded(true)
+  }, [setIsExpanded])
 }
 
 // Keep hotkeys in sync with js/console/src/components/commandpalette/commands.ts.

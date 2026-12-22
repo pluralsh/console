@@ -1,7 +1,11 @@
 import { MockedProvider } from '@apollo/client/testing'
 import { styledThemeDark } from '@pluralsh/design-system'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { SidebarContext, SidebarProvider } from 'components/layout/Sidebar'
+import {
+  SidebarContext,
+  SidebarProvider,
+  useExpandSidebarOnMount,
+} from 'components/layout/Sidebar'
 import { use } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { workbenchIdFromPath } from 'routes/workbenchesRoutesConsts'
@@ -59,6 +63,27 @@ describe('SidebarProvider', () => {
 
     // remembered across the workbench's pages
     renderProvider('/workbenches/wb-1/devboxes')
+    expect(screen.getByText('false')).toBeTruthy()
+  })
+
+  it('expands again on a page that asks to, like Launch', () => {
+    localStorage.setItem('plural-sidebar-expanded-workbench', 'false')
+    function Launch() {
+      useExpandSidebarOnMount()
+      return <ExpansionProbe />
+    }
+
+    render(
+      <MemoryRouter initialEntries={['/workbenches/wb-1']}>
+        <SidebarProvider>
+          <Launch />
+        </SidebarProvider>
+      </MemoryRouter>
+    )
+    expect(screen.getByText('true')).toBeTruthy()
+
+    // and can still be collapsed there
+    fireEvent.click(screen.getByText('true'))
     expect(screen.getByText('false')).toBeTruthy()
   })
 

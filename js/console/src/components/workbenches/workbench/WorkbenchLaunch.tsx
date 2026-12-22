@@ -1,3 +1,4 @@
+import { useExpandSidebarOnMount } from 'components/layout/Sidebar'
 import { useWorkbenchDevboxesQuery } from 'generated/graphql'
 import { useOutletContext } from 'react-router-dom'
 import styled from 'styled-components'
@@ -31,6 +32,9 @@ export function WorkbenchLaunch() {
   })
   const hasDevboxRunner =
     !!devboxesData?.workbench?.devboxes?.some(isNonNullable)
+  // the workbench's home: back here, its nav in the app sidebar always shows
+  // again, however it was left elsewhere
+  useExpandSidebarOnMount()
 
   return (
     <WorkbenchPageLayout
