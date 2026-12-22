@@ -243,6 +243,51 @@ describe('DevboxThreadList', () => {
     fireEvent.click(completed)
     expect(screen.getByText('Done')).toBeTruthy()
   })
+
+  it('folds subagents under their thread with a +/-', () => {
+    render(
+      <MockedProvider mocks={[]}>
+        <MemoryRouter>
+          <ThemeProvider theme={styledThemeDark}>
+            <SimpleToastProvider>
+              <DevboxThreadList
+                instance={
+                  {
+                    id: 'box',
+                    status: DevboxInstanceStatus.Running,
+                    threads: [
+                      {
+                        id: 'parent',
+                        title: 'Parent',
+                        stage: DevboxThreadStage.Running,
+                        kind: DevboxThreadKind.Thread,
+                        agent: DevboxAgentType.Claude,
+                      },
+                      {
+                        id: 'child',
+                        title: 'Child',
+                        stage: DevboxThreadStage.Running,
+                        kind: DevboxThreadKind.Subagent,
+                        parent: { id: 'parent' },
+                      },
+                    ],
+                  } as unknown as DevboxInstanceFragment
+                }
+                selectedThreadId="parent"
+                onSelect={() => {}}
+              />
+            </SimpleToastProvider>
+          </ThemeProvider>
+        </MemoryRouter>
+      </MockedProvider>
+    )
+
+    expect(screen.queryByText('Child')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1 subagent' }))
+    expect(screen.getByText('Child')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Hide 1 subagent' }))
+    expect(screen.queryByText('Child')).toBeNull()
+  })
 })
 
 describe('ImportThreadModal', () => {

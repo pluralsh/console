@@ -3610,7 +3610,6 @@ export const DevboxInstanceTinyFragmentDoc = /*#__PURE__*/ gql`
   statusReason
   foregroundState
   needsReview
-  agentRunId
   runningThreads
   waitingThreads
   keepAwakeUntil

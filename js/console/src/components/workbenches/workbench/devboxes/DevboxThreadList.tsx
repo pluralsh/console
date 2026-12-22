@@ -168,6 +168,9 @@ export function DevboxThreadList({
   }>({ threadId: null, stages: [] })
   const foldedWhileViewing =
     folded.threadId === selectedThreadId ? folded.stages : []
+  const [openSubagents, setOpenSubagents] = useState<Record<string, boolean>>(
+    {}
+  )
   const [collapsed, setCollapsed] = usePersistedState<DevboxThreadStage[]>(
     COLLAPSED_STAGES_KEY,
     [DevboxThreadStage.Completed]
@@ -223,6 +226,14 @@ export function DevboxThreadList({
   if (!tree.length)
     return <WorkbenchEmptyText>No sessions yet</WorkbenchEmptyText>
 
+  // a thread's subagents fold under it, opening on their own for one being
+  // viewed or waiting on the user until folded by hand
+  const subagentsOpen = (thread: DevboxThreadNode) =>
+    openSubagents[thread.id] ??
+    thread.children.some(
+      (c) => c.id === selectedThreadId || needsAttention(stateOf(c))
+    )
+
   const renderThread = (thread: DevboxThreadNode) => {
     const actions = availableThreadActions(
       thread,
@@ -233,10 +244,32 @@ export function DevboxThreadList({
     const blocked: DevboxThreadAction[] = disabled
       ? actions.filter((a) => a !== 'rename')
       : []
+    const hasSubagents = thread.children.length > 0
+    const showSubagents = hasSubagents && subagentsOpen(thread)
     return (
       <div key={thread.id}>
         <ThreadRow
           thread={thread}
+          expander={
+            hasSubagents && (
+              <ExpanderSC
+                type="button"
+                aria-expanded={showSubagents}
+                aria-label={`${showSubagents ? 'Hide' : 'Show'} ${thread.children.length} subagent${thread.children.length === 1 ? '' : 's'}`}
+                onClick={() =>
+                  setOpenSubagents((open) => ({
+                    ...open,
+                    [thread.id]: !showSubagents,
+                  }))
+                }
+              >
+                <PlusMinusSC
+                  $open={showSubagents}
+                  aria-hidden
+                />
+              </ExpanderSC>
+            )
+          }
           state={stateOf(thread)}
           selected={thread.id === selectedThreadId}
           unread={unread.has(thread.id)}
@@ -272,22 +305,19 @@ export function DevboxThreadList({
             ) : null
           }
         />
-        {thread.children.length > 0 && (
-          <SubagentsSC>
-            {thread.children.map((child) => (
-              <ThreadRow
-                key={child.id}
-                nested
-                thread={child}
-                state={stateOf(child)}
-                selected={child.id === selectedThreadId}
-                unread={unread.has(child.id)}
-                prs={threadPrs.get(child.id)}
-                onSelect={() => onSelect(child.id)}
-              />
-            ))}
-          </SubagentsSC>
-        )}
+        {showSubagents &&
+          thread.children.map((child) => (
+            <ThreadRow
+              key={child.id}
+              nested
+              thread={child}
+              state={stateOf(child)}
+              selected={child.id === selectedThreadId}
+              unread={unread.has(child.id)}
+              prs={threadPrs.get(child.id)}
+              onSelect={() => onSelect(child.id)}
+            />
+          ))}
       </div>
     )
   }
@@ -406,6 +436,7 @@ export function ThreadRow({
   prs,
   onSelect,
   actions,
+  expander,
 }: {
   thread: DevboxThreadFragment
   state: DevboxThreadState
@@ -415,6 +446,8 @@ export function ThreadRow({
   prs?: DevboxPullRequestFragment[]
   onSelect: () => void
   actions?: React.ReactNode
+  // folds the thread's subagents, at the row's end, the menu just before it
+  expander?: React.ReactNode
 }) {
   const age = formatShortAge(thread.lastActivityAt)
   const stateChip = STATE_SEVERITY[state] && (
@@ -429,7 +462,7 @@ export function ThreadRow({
   )
 
   // a thread reads on two lines, its title over its agent and age; a
-  // subagent, on one under its parent's tree line, with no agent or menu
+  // subagent, on one, indented under its parent, with no agent or menu
   return (
     <ThreadRowSC
       $selected={selected}
@@ -473,6 +506,7 @@ export function ThreadRow({
         iconOnly
       />
       {actions && <ActionsSC className="thread-actions">{actions}</ActionsSC>}
+      {expander}
     </ThreadRowSC>
   )
 }
@@ -653,8 +687,8 @@ const ThreadRowSC = styled.div<{ $selected: boolean; $nested: boolean }>(
     display: 'flex',
     alignItems: 'center',
     gap: theme.spacing.xxsmall,
-    // a subagent's row starts after its parent's tree line
-    paddingLeft: $nested ? theme.spacing.small : theme.spacing.medium,
+    // a subagent's row is indented under its parent's
+    paddingLeft: $nested ? theme.spacing.xlarge : theme.spacing.medium,
     paddingRight: theme.spacing.xsmall,
     backgroundColor: $selected
       ? theme.colors['fill-zero-selected']
@@ -666,11 +700,19 @@ const ThreadRowSC = styled.div<{ $selected: boolean; $nested: boolean }>(
   })
 )
 
-// a thread's subagents, hung off a line down from under its agent icon, like
-// a tree
-const SubagentsSC = styled.div(({ theme }) => ({
-  borderLeft: theme.borders.default,
-  marginLeft: `calc(${theme.spacing.medium} + 5px)`,
+const ExpanderSC = styled.button(({ theme }) => ({
+  ...theme.partials.reset.button,
+  alignItems: 'center',
+  borderRadius: theme.borderRadiuses.medium,
+  color: theme.colors['icon-xlight'],
+  cursor: 'pointer',
+  display: 'flex',
+  flexShrink: 0,
+  height: 24,
+  justifyContent: 'center',
+  width: 24,
+  '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
+  '&:focus-visible': { outline: theme.borders['outline-focused'] },
 }))
 
 const ThreadButtonSC = styled.button(({ theme }) => ({

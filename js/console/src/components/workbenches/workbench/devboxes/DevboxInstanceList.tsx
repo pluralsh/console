@@ -3,8 +3,8 @@ import {
   Button,
   Chip,
   PlusIcon,
+  Radio,
   StarIcon,
-  Switch,
   Tooltip,
 } from '@pluralsh/design-system'
 import { useLogin } from 'components/contexts'
@@ -12,9 +12,13 @@ import { FlowFavoriteButton } from 'components/flows/FlowFavoriteButton'
 import usePersistedState from 'components/hooks/usePersistedState'
 import { GqlError } from 'components/utils/Alert'
 import {
-  DisplayPopover,
+  DisplayButton,
+  DisplayFilterSection,
+  DisplayPanel,
+  DisplayRadioGroup,
   DisplaySection,
-  DisplaySectionHeader,
+  DisplaySortHeader,
+  useDisplaySidecar,
 } from 'components/utils/display/DisplayPanel'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import { TRUNCATE } from 'components/utils/truncate'
@@ -30,6 +34,7 @@ import { WorkbenchJobPrChip } from 'components/workbenches/common/WorkbenchJobPr
 import { WorkbenchSearchInput } from 'components/workbenches/common/WorkbenchSearchInput'
 import {
   DevboxInstanceTinyFragment,
+  SortDirection,
   useWorkbenchDevboxInstancesQuery,
 } from 'generated/graphql'
 import { ReactNode, useState } from 'react'
@@ -49,15 +54,17 @@ import {
   instanceCondition,
 } from './DevboxInstanceStatusIcon'
 import {
-  byLastActivity,
+  DEVBOX_GROUPS,
   DevboxGroupKey,
   groupDevboxInstances,
 } from './devboxInstanceGroups'
 import {
   DEVBOX_SCOPES,
-  DevboxScope,
+  DevboxSort,
   inDevboxScope,
   matchesDevboxSearch,
+  sortDevboxInstances,
+  toDevboxScope,
   useDevboxFavorites,
 } from './devboxInstanceScopes'
 import { useDevboxWorkbenchDeltas } from './useDevboxWorkbenchDeltas'
@@ -66,27 +73,50 @@ const PAGE_SIZE = 100
 
 type ListGroupKey = DevboxGroupKey | 'favorites'
 
-// ended ones are folded until asked for
-const DEFAULT_COLLAPSED: ListGroupKey[] = ['ended']
+const STATUS_OPTIONS = DEVBOX_GROUPS.map(({ key }) => key)
+const STATUS_LABELS = Object.fromEntries(
+  DEVBOX_GROUPS.map(({ key, label }) => [key, label])
+) as Record<DevboxGroupKey, string>
+
+type DisplayState = {
+  statuses: DevboxGroupKey[]
+  sort: DevboxSort
+  direction: SortDirection
+}
+
+// every live state; ended instances only when asked for
+const DEFAULT_DISPLAY: DisplayState = {
+  statuses: STATUS_OPTIONS.filter((key) => key !== 'ended'),
+  sort: 'activity',
+  direction: SortDirection.Desc,
+}
+
+const isDefaultDisplay = ({ statuses, sort, direction }: DisplayState) =>
+  statuses.length === DEFAULT_DISPLAY.statuses.length &&
+  DEFAULT_DISPLAY.statuses.every((s) => statuses.includes(s)) &&
+  sort === DEFAULT_DISPLAY.sort &&
+  direction === DEFAULT_DISPLAY.direction
 
 // A workbench's devbox instances: scoped to whose they are, searchable, and
 // grouped by state under the user's favorites, Linear-style
 export function DevboxInstanceList({ workbenchId }: { workbenchId: string }) {
   const { me } = useLogin()
-  const [scope, setScope] = usePersistedState<DevboxScope>(
-    // renamed when the default became All, so the old default doesn't stick
+  const [storedScope, setScope] = usePersistedState<string>(
     'devbox-list-scope-v2',
     'all'
   )
-  const [showEnded, setShowEnded] = usePersistedState<boolean>(
-    'devbox-list-show-ended',
-    false
+  const scope = toDevboxScope(storedScope)
+  const [display, setDisplay] = usePersistedState<DisplayState>(
+    'devbox-list-display',
+    DEFAULT_DISPLAY
   )
+  const displaySidecar = useDisplaySidecar(true)
   const [search, setSearch] = useState('')
   // grown rather than paged, so polls and refetches keep what's loaded
   const [limit, setLimit] = useState(PAGE_SIZE)
-  const [collapsed, setCollapsed] = useState(DEFAULT_COLLAPSED)
+  const [collapsed, setCollapsed] = useState<ListGroupKey[]>([])
   const { favoriteIds, toggleFavorite } = useDevboxFavorites()
+  const showEnded = display.statuses.includes('ended')
 
   const { data, previousData, loading, error, refetch } =
     useWorkbenchDevboxInstancesQuery({
@@ -107,10 +137,25 @@ export function DevboxInstanceList({ workbenchId }: { workbenchId: string }) {
   const scopeCtx = { userId: me?.id, favoriteIds }
   const searched = instances.filter((i) => matchesDevboxSearch(i, search))
   const scoped = searched.filter((i) => inDevboxScope(i, scope, scopeCtx))
+  // what each status filter would show, before it's applied
+  const byStatus = groupDevboxInstances(scoped)
+  const statusCounts = Object.fromEntries(
+    byStatus.map((group) => [group.key, group.instances.length])
+  ) as Partial<Record<DevboxGroupKey, number>>
+  const sort = (list: DevboxInstanceTinyFragment[]) =>
+    sortDevboxInstances(
+      list,
+      display.sort,
+      display.direction === SortDirection.Desc
+    )
+  const shownGroups = byStatus.filter((group) =>
+    display.statuses.includes(group.key)
+  )
+  const shown = shownGroups.flatMap((group) => group.instances)
   // the favorites view is just them, by state; elsewhere they sit on top
   const pinFavorites = scope !== 'favorites'
   const favorites = pinFavorites
-    ? scoped.filter((i) => favoriteIds.includes(i.id)).toSorted(byLastActivity)
+    ? sort(shown.filter((i) => favoriteIds.includes(i.id)))
     : []
   const groups = [
     ...(favorites.length
@@ -129,34 +174,104 @@ export function DevboxInstanceList({ workbenchId }: { workbenchId: string }) {
           },
         ]
       : []),
-    ...groupDevboxInstances(
-      pinFavorites ? scoped.filter((i) => !favoriteIds.includes(i.id)) : scoped
-    ).map((group) => ({
-      ...group,
-      icon: <DevboxInstanceStatusIcon instance={group.instances[0]} />,
-    })),
+    ...shownGroups
+      .map((group) => ({
+        ...group,
+        icon: <DevboxInstanceStatusIcon instance={group.instances[0]} />,
+        instances: sort(
+          pinFavorites
+            ? group.instances.filter((i) => !favoriteIds.includes(i.id))
+            : group.instances
+        ),
+      }))
+      .filter((group) => group.instances.length > 0),
   ]
   const startPath = getWorkbenchDevboxStartAbsPath({ workbenchId })
+  const more = connection?.pageInfo?.hasNextPage ? '+' : ''
 
   return (
     <WorkbenchPageLayout
+      sidecar={
+        displaySidecar.isOpen && (
+          <DisplayPanel>
+            <DisplayFilterSection
+              title="Status"
+              options={STATUS_OPTIONS}
+              selected={display.statuses}
+              counts={statusCounts}
+              getLabel={(key) => STATUS_LABELS[key]}
+              compact
+              onChange={(statuses) => setDisplay({ ...display, statuses })}
+            />
+            <DisplaySection>
+              <DisplaySortHeader
+                direction={display.direction}
+                onChange={(direction) => setDisplay({ ...display, direction })}
+              />
+              <DisplayRadioGroup
+                value={display.sort}
+                onChange={(value) =>
+                  setDisplay({ ...display, sort: value as DevboxSort })
+                }
+              >
+                <Radio
+                  small
+                  value="activity"
+                >
+                  Last updated
+                </Radio>
+                <Radio
+                  small
+                  value="name"
+                >
+                  Name
+                </Radio>
+              </DisplayRadioGroup>
+            </DisplaySection>
+          </DisplayPanel>
+        )
+      }
       headerActions={
         <>
-          <DisplayPopover showDot={showEnded}>
-            <DisplaySection>
-              <DisplaySectionHeader>Instances</DisplaySectionHeader>
-              <Switch
+          <SubheaderStartSC>
+            <ScopesSC
+              role="tablist"
+              aria-label="Whose instances"
+            >
+              {DEVBOX_SCOPES.map(({ key, label }) => (
+                <ScopeTabSC
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={scope === key}
+                  $selected={scope === key}
+                  onClick={() => setScope(key)}
+                >
+                  {label} (
+                  {
+                    searched.filter((i) => inDevboxScope(i, key, scopeCtx))
+                      .length
+                  }
+                  {more})
+                </ScopeTabSC>
+              ))}
+            </ScopesSC>
+            <SearchSC>
+              <WorkbenchSearchInput
                 size="small"
-                checked={showEnded}
-                onChange={setShowEnded}
-              >
-                Show ended instances
-              </Switch>
-            </DisplaySection>
-          </DisplayPopover>
+                value={search}
+                onChange={setSearch}
+                placeholder="Find by name, work or person"
+              />
+            </SearchSC>
+          </SubheaderStartSC>
+          <DisplayButton
+            showDot={!isDefaultDisplay(display)}
+            expanded={displaySidecar.isOpen}
+            onClick={displaySidecar.toggle}
+          />
           <Button
             small
-            secondary
             as={Link}
             to={startPath}
             startIcon={<PlusIcon size={12} />}
@@ -167,35 +282,6 @@ export function DevboxInstanceList({ workbenchId }: { workbenchId: string }) {
       }
     >
       <PageSC>
-        <ToolbarSC>
-          <ScopesSC
-            role="tablist"
-            aria-label="Whose instances"
-          >
-            {DEVBOX_SCOPES.map(({ key, label }) => (
-              <ScopeTabSC
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={scope === key}
-                $selected={scope === key}
-                onClick={() => setScope(key)}
-              >
-                {label} (
-                {searched.filter((i) => inDevboxScope(i, key, scopeCtx)).length}
-                {connection?.pageInfo?.hasNextPage ? '+' : ''})
-              </ScopeTabSC>
-            ))}
-          </ScopesSC>
-          <SearchSC>
-            <WorkbenchSearchInput
-              size="small"
-              value={search}
-              onChange={setSearch}
-              placeholder="Find by name, work or person"
-            />
-          </SearchSC>
-        </ToolbarSC>
         {error && <GqlError error={error} />}
         {!result && loading ? (
           <RectangleSkeleton
@@ -208,7 +294,7 @@ export function DevboxInstanceList({ workbenchId }: { workbenchId: string }) {
               ? 'No instances match your search'
               : scope === 'favorites'
                 ? 'Star an instance to keep it here'
-                : `No ${showEnded ? '' : 'live '}instances here`}
+                : 'No instances here'}
           </WorkbenchEmptyText>
         ) : (
           <ListSC>
@@ -367,12 +453,13 @@ const PageSC = styled.div(({ theme }) => ({
   padding: theme.spacing.large,
 }))
 
-const ToolbarSC = styled.div(({ theme }) => ({
+// the subheader's left side; the Display and New instance buttons sit right
+const SubheaderStartSC = styled.div(({ theme }) => ({
   alignItems: 'center',
   display: 'flex',
-  flexWrap: 'wrap',
+  flex: 1,
   gap: theme.spacing.small,
-  justifyContent: 'space-between',
+  minWidth: 0,
 }))
 
 const ScopesSC = styled.div(({ theme }) => ({
@@ -404,7 +491,7 @@ const ScopeTabSC = styled.button<{ $selected: boolean }>(
   })
 )
 
-const SearchSC = styled.div({ width: 280, maxWidth: '100%' })
+const SearchSC = styled.div({ width: 280, minWidth: 160 })
 
 const ListSC = styled.div({ display: 'flex', flexDirection: 'column' })
 

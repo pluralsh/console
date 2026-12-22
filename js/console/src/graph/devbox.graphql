@@ -292,7 +292,6 @@ fragment DevboxInstanceTiny on DevboxInstance {
   statusReason
   foregroundState
   needsReview
-  agentRunId
   runningThreads
   waitingThreads
   keepAwakeUntil
