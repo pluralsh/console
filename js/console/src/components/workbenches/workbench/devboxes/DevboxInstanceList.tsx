@@ -295,6 +295,7 @@ export function DevboxInstanceList({ workbenchId }: { workbenchId: string }) {
               : scope === 'favorites'
                 ? 'Star an instance to keep it here'
                 : 'No instances here'}
+            {connection?.pageInfo?.hasNextPage && ' among those loaded so far'}
           </WorkbenchEmptyText>
         ) : (
           <ListSC>
@@ -334,18 +335,20 @@ export function DevboxInstanceList({ workbenchId }: { workbenchId: string }) {
                 </div>
               )
             })}
-            {connection?.pageInfo?.hasNextPage && (
-              <Button
-                small
-                tertiary
-                loading={loading}
-                css={{ alignSelf: 'center' }}
-                onClick={() => setLimit((l) => l + PAGE_SIZE)}
-              >
-                Load more instances
-              </Button>
-            )}
           </ListSC>
+        )}
+        {/* also under an empty result: filters only see the instances loaded
+            so far, and older ones may match */}
+        {result && connection?.pageInfo?.hasNextPage && (
+          <Button
+            small
+            tertiary
+            loading={loading}
+            css={{ alignSelf: 'center' }}
+            onClick={() => setLimit((l) => l + PAGE_SIZE)}
+          >
+            Load more instances
+          </Button>
         )}
       </PageSC>
     </WorkbenchPageLayout>
