@@ -331,9 +331,8 @@ export function DevboxThreadPane({
     thread.status !== DevboxThreadStatus.Deleted &&
     (live || instance.status === DevboxInstanceStatus.Suspended)
   const subagent = thread.kind === DevboxThreadKind.Subagent
-  const { listFiles, searchFiles, openStream } = useDevboxWorkspaceApi(
-    live ? instance.id : null
-  )
+  const { listFiles, searchFiles, openStream, readFile } =
+    useDevboxWorkspaceApi(live ? instance.id : null)
   const personal =
     agy && instanceBilling(instance, thread.agent) === 'subscription'
   const canSignIn = personal && live && !subagent
@@ -402,7 +401,13 @@ export function DevboxThreadPane({
       <DevboxFileOpenContext
         value={
           live
-            ? { openFile, openPlan: showPlan, cwd: thread.cwd, openUrl }
+            ? {
+                openFile,
+                openPlan: showPlan,
+                cwd: thread.cwd,
+                openUrl,
+                readFile,
+              }
             : null
         }
       >

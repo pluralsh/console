@@ -15,6 +15,7 @@ import {
   DEVBOX_FILE_TAG,
   DEVBOX_PLAN_ATTRIBUTES,
   DEVBOX_PLAN_TAG,
+  DevboxMarkdownImage,
   DevboxMarkdownLink,
   devboxFileChipComponents,
 } from './DevboxFileChip'
@@ -86,6 +87,7 @@ export function ChatMarkdown({
           th: ChatTh,
           td: ChatTd,
           a: DevboxMarkdownLink,
+          img: DevboxMarkdownImage,
           ...components,
         }}
       />

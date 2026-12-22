@@ -3,7 +3,13 @@ import { FileTypeIcon } from 'components/utils/fileTree'
 import { SelectElementIcon } from 'components/utils/icons/SelectElementIcon'
 import { InlineA } from 'components/utils/typography/Text'
 import escape from 'lodash/escape'
-import { createContext, ReactNode, useContext } from 'react'
+import {
+  createContext,
+  ReactNode,
+  useContext,
+  useEffect,
+  useState,
+} from 'react'
 import type { ExtraProps } from 'react-markdown'
 import styled from 'styled-components'
 import { ChipBody } from './input/autocomplete/PlrlChipMdRenderers'
@@ -33,6 +39,8 @@ export type DevboxFileOpener = {
   openPlan?: (path: string) => void
   cwd?: Nullable<string>
   openUrl?: (url: string) => void
+  // reads a file off the box, so the transcript can show its images inline
+  readFile?: (path: string) => Promise<{ dataUrl?: Nullable<string> }>
 }
 
 export const DevboxFileOpenContext =
@@ -182,6 +190,104 @@ export function DevboxImageLink({
       label={label}
       onOpen={() => openFile(path)}
     />
+  )
+}
+
+// images read off a box, by its reader, so re-renders and repeats of one
+// image in a transcript don't fetch it again
+const loadedImages = new WeakMap<object, Map<string, string>>()
+
+function useDevboxImage(
+  path: Nullable<string>,
+  readFile: DevboxFileOpener['readFile']
+) {
+  const cached =
+    (path && readFile && loadedImages.get(readFile)?.get(path)) || null
+  const [state, setState] = useState<{
+    path: Nullable<string>
+    src: Nullable<string>
+    failed: boolean
+  }>({ path, src: cached, failed: false })
+  const current =
+    state.path === path ? state : { path, src: cached, failed: false }
+
+  useEffect(() => {
+    if (!path || !readFile || current.src || current.failed) return
+    let cancelled = false
+    readFile(path)
+      .then(({ dataUrl }) => {
+        if (cancelled) return
+        if (!dataUrl) throw new Error('not an image')
+        const byPath = loadedImages.get(readFile) ?? new Map<string, string>()
+        byPath.set(path, dataUrl)
+        loadedImages.set(readFile, byPath)
+        setState({ path, src: dataUrl, failed: false })
+      })
+      .catch(() => {
+        if (!cancelled) setState({ path, src: null, failed: true })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [path, readFile, current.src, current.failed])
+
+  return current
+}
+
+// A markdown image. One on the box (`![screenshot](/home/dev/shot.png)`) is
+// read off it and shown inline, opening in the files panel on click; until
+// it loads it holds its place, and if it can't it's the image's chip.
+// Anything else is a plain image.
+export function DevboxMarkdownImage({
+  src,
+  alt,
+}: { src?: string; alt?: string } & ExtraProps) {
+  const opener = useContext(DevboxFileOpenContext)
+  const path = opener?.readFile ? devboxLinkPath(src, opener.cwd) : null
+  const local = !!path && isDevboxImagePath(path)
+  const image = useDevboxImage(local ? path : null, opener?.readFile)
+
+  if (!local || !opener)
+    return (
+      <PlainImageSC
+        src={src}
+        alt={alt ?? ''}
+      />
+    )
+  if (image.failed)
+    return (
+      <DevboxImageChip
+        path={path}
+        label={alt}
+        onOpen={() => opener.openFile(path)}
+      />
+    )
+  if (!image.src)
+    return (
+      <ImagePlaceholderSC
+        role="img"
+        aria-label={`Loading ${alt || path}`}
+      />
+    )
+  return (
+    <Tooltip
+      label={`Open ${path.split('/').pop()}`}
+      placement="top"
+    >
+      <InlineImageButtonSC
+        type="button"
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          opener.openFile(path)
+        }}
+      >
+        <img
+          src={image.src}
+          alt={alt || path}
+        />
+      </InlineImageButtonSC>
+    </Tooltip>
   )
 }
 
@@ -373,6 +479,36 @@ const TooltipLinesSC = styled.span({
 const CommandSC = styled.span(({ theme }) => ({
   fontFamily: theme.fontFamilies.mono,
   color: theme.colors['text-primary-accent'],
+}))
+
+const PlainImageSC = styled.img({ display: 'inline', maxWidth: '100%' })
+
+// big enough to see, never taller than a screenful of transcript
+const InlineImageButtonSC = styled.button(({ theme }) => ({
+  ...theme.partials.reset.button,
+  cursor: 'zoom-in',
+  display: 'block',
+  margin: `${theme.spacing.xsmall} 0`,
+  maxWidth: '100%',
+  img: {
+    border: theme.borders['fill-two'],
+    borderRadius: theme.borderRadiuses.medium,
+    display: 'block',
+    height: 'auto',
+    maxHeight: 480,
+    maxWidth: '100%',
+  },
+  '&:focus-visible': { outline: theme.borders['outline-focused'] },
+}))
+
+const ImagePlaceholderSC = styled.span(({ theme }) => ({
+  backgroundColor: theme.colors['fill-two'],
+  borderRadius: theme.borderRadiuses.medium,
+  display: 'block',
+  height: 160,
+  margin: `${theme.spacing.xsmall} 0`,
+  maxWidth: '100%',
+  width: 320,
 }))
 
 const ChipButtonSC = styled.button(({ theme }) => ({

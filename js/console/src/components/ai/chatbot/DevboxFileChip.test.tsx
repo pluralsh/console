@@ -1,5 +1,5 @@
 import { styledThemeDark } from '@pluralsh/design-system'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { ThemeProvider } from 'styled-components'
 import { describe, expect, it, vi } from 'vitest'
@@ -266,5 +266,57 @@ describe('devboxLocalUrl', () => {
       '',
     ])
       expect(devboxLocalUrl(href)).toBeNull()
+  })
+})
+
+describe('DevboxMarkdownImage', () => {
+  const renderImage = (
+    text: string,
+    readFile?: (path: string) => Promise<{ dataUrl?: string }>
+  ) => {
+    const openFile = vi.fn()
+    render(
+      <MemoryRouter>
+        <ThemeProvider theme={styledThemeDark}>
+          <DevboxFileOpenContext
+            value={{ openFile, readFile, cwd: '/home/dev' }}
+          >
+            <ChatMarkdown text={text} />
+          </DevboxFileOpenContext>
+        </ThemeProvider>
+      </MemoryRouter>
+    )
+    return openFile
+  }
+
+  it('shows an image on the box inline, opening it in the files panel', async () => {
+    const readFile = vi.fn(async () => ({
+      dataUrl: 'data:image/png;base64,AAAA',
+    }))
+    const openFile = renderImage('![the sidebar](/home/dev/shot.png)', readFile)
+
+    const img = await screen.findByAltText('the sidebar')
+    expect(img.getAttribute('src')).toBe('data:image/png;base64,AAAA')
+    expect(readFile).toHaveBeenCalledWith('/home/dev/shot.png')
+
+    fireEvent.click(img)
+    expect(openFile).toHaveBeenCalledWith('/home/dev/shot.png')
+  })
+
+  it("falls back to the image's chip when it can't be read", async () => {
+    renderImage('![the sidebar](/home/dev/missing.png)', async () => {
+      throw new Error('gone')
+    })
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /missing\.png/ })).toBeTruthy()
+    )
+  })
+
+  it('leaves images off the box as plain images', () => {
+    renderImage('![logo](https://example.com/logo.png)', vi.fn())
+    expect(screen.getByAltText('logo').getAttribute('src')).toBe(
+      'https://example.com/logo.png'
+    )
   })
 })
