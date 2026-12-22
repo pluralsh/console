@@ -2,6 +2,7 @@ defmodule Console.AI.Tools.Workbench.CodingAgentTest do
   use Console.DataCase, async: true
 
   alias Console.AI.Tool
+  alias Console.AI.Workbench.Activity
   alias Console.AI.Tools.Workbench.CodingAgent
   alias Console.Deployments.{Agents, Workbenches}
   alias Console.Schema.{AgentPrompt, AgentRun, Workbench, WorkbenchJob, WorkbenchJobActivity}
@@ -292,6 +293,56 @@ defmodule Console.AI.Tools.Workbench.CodingAgentTest do
       assert updated.id == run.id
     end
 
+    test "run_id queues a live analyze turn and ignores the previous result and late completion", c do
+      cluster = insert(:cluster)
+      run = prior_run(c.job, c.user, mode: :analyze, status: :running, runtime: insert(:agent_runtime, cluster: cluster),
+        analysis: %{summary: "previous", analysis: "old details"}, pod_reference: %{name: "agent", namespace: "ns"})
+      args = %{c.tool | run_id: run.id, prompt: "explain the test"}
+      assert {:ok, updated} = CodingAgent.implement(args)
+      assert updated.id == run.id
+      assert updated.pod_reference == run.pod_reference
+      assert %{status: :running, analysis: nil, followup: false, activity: %{status: :running}} = updated
+      assert [prompt] = Repo.all(AgentPrompt.for_run(run.id))
+      assert prompt.prompt =~ "explain the test"
+      assert prompt.prompt =~ "updateAgentRunAnalysis"
+      assert_receive {:event, %Console.PubSub.AgentPromptCreated{item: %{id: id}}} when id == prompt.id
+
+      assert {:ok, %{status: :running}} = Agents.update_agent_run(%{status: :successful}, run.id, cluster)
+      assert {:timeout, _} = Activity.await_run(run, 10)
+      assert {:ok, _} = Agents.update_analysis(%{summary: "fresh", analysis: "new details"}, run.id, c.user)
+      assert {:success, %{analysis: %{summary: "fresh"}}} = Activity.await_run(run, 100)
+      assert {:error, "Workbench is still collecting" <> _} = CodingAgent.implement(args)
+      assert {:ok, %{status: :successful}} = Agents.update_agent_run(%{status: :successful}, run.id, cluster)
+      assert Repo.aggregate(WorkbenchJobActivity.for_agent_run(run.id), :count) == 2
+    end
+
+    test "pr_url continues a babysitting write session without restarting or deleting queued prompts", c do
+      cluster = insert(:cluster)
+      run = prior_run(c.job, c.user, mode: :write, status: :babysitting, babysit: true,
+        runtime: insert(:agent_runtime, cluster: cluster), analysis: %{summary: "first", analysis: "previous change"})
+      pr = insert(:pull_request, agent_run: run)
+      assert {:ok, _} = Agents.create_prompt("existing prompt", run.id, c.user)
+      assert {:ok, updated} = CodingAgent.implement(%{c.tool | pr_url: pr.url, prompt: "fix the typo"})
+      assert updated.id == run.id
+      assert %{status: :running, analysis: nil, followup: false, babysit: true} = updated
+      assert [%{prompt: "existing prompt"}, next] = AgentPrompt.for_run(run.id) |> AgentPrompt.ordered() |> Repo.all()
+      assert next.prompt =~ "fix the typo"
+      assert {:ok, %{status: :running}} = Agents.update_agent_run(%{status: :babysitting}, run.id, cluster)
+      assert {:timeout, _} = Activity.await_run(run, 10)
+      assert {:ok, _} = Agents.update_analysis(%{summary: "fixed", analysis: "corrected typo"}, run.id, c.user)
+      assert {:ok, %{status: :babysitting}} = Agents.update_agent_run(%{status: :babysitting}, run.id, cluster)
+      assert {:success, %{analysis: %{summary: "fixed"}}} = Activity.await_run(run, 100)
+    end
+
+    test "an ordinary mid-run prompt does not intercept the harness's completion", c do
+      cluster = insert(:cluster)
+      run = insert(:agent_run, user: c.user, runtime: insert(:agent_runtime, cluster: cluster))
+      activity = insert(:workbench_job_activity, type: :coding, workbench_job: c.job)
+      assert {:ok, _} = Workbenches.associate_agent_run(activity, run.id)
+      assert {:ok, _} = Agents.create_prompt("extra context", run.id, c.user)
+      assert {:ok, %{status: :successful}} = Agents.update_agent_run(%{status: :successful}, run.id, cluster)
+    end
+
     test "a terminal run retains its result until Workbench finishes the activity", c do
       run = prior_run(c.job, c.user, babysit: true)
       insert(:agent_run_upload, agent_run: run)
@@ -333,16 +384,41 @@ defmodule Console.AI.Tools.Workbench.CodingAgentTest do
       assert [%{status: :successful}] = Repo.all(WorkbenchJobActivity.for_workbench_job(c.job.id))
     end
 
-    test "another owner or workbench cannot use the run ID", c do
+    test "competing continuations create only one new activity and queued prompt", c do
+      box = insert(:devbox_instance, user: c.user, status: :suspended)
+      thread = insert(:devbox_instance_session, instance: box, user: c.user)
+      run = prior_run(c.job, c.user, runner_type: :devbox, devbox_instance: box, devbox_instance_session: thread)
+
+      tasks = for text <- ~w(alpha beta) do
+        Task.async(fn ->
+          Tool.context(user: c.user)
+          CodingAgent.implement(%{c.tool | run_id: run.id, prompt: text})
+        end)
+      end
+
+      {accepted, rejected} = Task.await_many(tasks) |> Enum.split_with(&match?({:ok, _}, &1))
+      assert [{:ok, %{activity: %{prompt: prompt}}}] = accepted
+      assert [{:error, "the prior coding run has not finished" <> _}] = rejected
+      assert [queued] = Repo.all(AgentPrompt.for_run(run.id))
+      assert String.starts_with?(queued.prompt, prompt)
+      assert Repo.aggregate(WorkbenchJobActivity.for_workbench_job(c.job.id), :count) == 2
+    end
+
+    test "another owner or workbench cannot use the run ID or PR URL", c do
       for run <- [prior_run(c.job, insert(:user)), prior_run(insert(:workbench_job), c.user)] do
+        pr = insert(:pull_request, agent_run: run)
         assert {:error, "no matching prior run" <> _} = CodingAgent.implement(%{c.tool | run_id: run.id, prompt: "continue"})
+        assert {:error, "no matching prior run" <> _} = CodingAgent.implement(%{c.tool | pr_url: pr.url, prompt: "continue"})
         refute Repo.get_by(AgentPrompt, agent_run_id: run.id)
       end
     end
 
-    test "rejects active, review and non-resumable runs", c do
+    test "rejects unfinished, review and non-resumable runs", c do
       for {attrs, message} <- [
         {[status: :running], "has not finished"},
+        {[mode: :analyze, status: :running], "has not finished"},
+        {[mode: :write, status: :pending_approval], "has not finished"},
+        {[mode: :review, status: :babysitting], "review mode"},
         {[mode: :review], "review mode"},
         {[], "Start a new coding run"},
         {[runner_type: :devbox], "Start a new coding run"}

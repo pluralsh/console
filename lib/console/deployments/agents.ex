@@ -237,6 +237,7 @@ defmodule Console.Deployments.Agents do
       _ -> {:ok, nil}
     end)
     |> add_operation(:update, fn %{run: run} ->
+      attrs = protect_queued_turn(run, attrs)
       case run do
         %AgentRun{runner_type: :devbox, status: status} when is_terminal(status) -> {:ok, run}
         %AgentRun{runner_type: :devbox} ->
@@ -257,6 +258,19 @@ defmodule Console.Deployments.Agents do
     end
     |> notify(:update)
   end
+
+  # A live Workbench continuation can clear analysis between the harness's last
+  # poll and its completion update. Return RUNNING so it drains the queue first.
+  # Devbox finalization already checks persisted turn IDs below.
+  defp protect_queued_turn(%AgentRun{runner_type: :devbox}, %{status: :successful} = attrs), do: attrs
+  defp protect_queued_turn(%AgentRun{id: id, status: :running, analysis: nil}, %{status: status} = attrs)
+       when status in [:successful, :babysitting] do
+    case running_activities(id) |> WorkbenchJobActivity.live_followups() |> Repo.exists?() do
+      true -> %{attrs | status: :running}
+      false -> attrs
+    end
+  end
+  defp protect_queued_turn(_, attrs), do: attrs
 
   # The composer may commit a prompt between the harness's last queue poll and this update.
   # A pending run with an exited harness pod is scheduled again with the same devbox and turn IDs.
@@ -479,10 +493,9 @@ defmodule Console.Deployments.Agents do
       do: {:ok, history}
   end
 
-  # Create the activity under the same run lock as the requeue. A competing call must not attach
-  # an activity to a pending run or fall through to the ordinary mid-run queue.
+  # Claim the previous result and attach the next activity under the same run lock.
   def create_prompt(prompt, run_id, user, attachments, files, create_activity, babysit \\ nil) when is_function(create_activity, 1) do
-    with {:ok, %{activity: activity, requeue: {:requeued, run}}} <- queue_prompt(prompt, run_id, user, attachments, files, create_activity, babysit) do
+    with {:ok, %{activity: activity, requeue: {_, run}}} <- queue_prompt(prompt, run_id, user, attachments, files, create_activity, babysit) do
       Workbenches.notify({:ok, activity}, :update)
       {:ok, %{run | activity: activity}}
     end
@@ -498,10 +511,10 @@ defmodule Console.Deployments.Agents do
 
       with {:ok, run} <- allow(run, user, :update),
            {:ok, run} <- validate_terminal_reprompt(run),
-        do: ensure_result_collected(run)
+        do: ensure_result_collected(run, create_activity)
     end)
     |> add_operation(:activity, fn %{run: run} -> prompt_activity(run, create_activity) end)
-    |> add_operation(:requeue, fn %{run: run} -> requeue_terminal_run(run, babysit) end)
+    |> add_operation(:requeue, fn %{run: run, activity: activity} -> prepare_turn(run, activity, babysit) end)
     |> add_operation(:text, fn %{run: run} -> {:ok, followup_prompt(run, prompt)} end)
     |> add_operation(:prompt, fn %{text: text} ->
       %AgentPromptHistory{}
@@ -540,21 +553,28 @@ defmodule Console.Deployments.Agents do
 
   # A run can finish before Workbench saves its analysis and usage on the activity.
   # Check under the run lock before adding the next activity or clearing the analysis.
-  defp ensure_result_collected(%AgentRun{status: status, id: id} = run) when is_terminal(status) do
-    pending = WorkbenchJobActivity.for_agent_run(id)
-              |> WorkbenchJobActivity.for_type(:coding)
-              |> WorkbenchJobActivity.for_status(:running)
-
-    case Repo.exists?(pending) do
+  defp ensure_result_collected(%AgentRun{status: status} = run, nil) when not is_terminal(status), do: {:ok, run}
+  defp ensure_result_collected(%AgentRun{} = run, _) do
+    case AgentRun.workbench_complete?(run) and Repo.exists?(running_activities(run.id)) do
       true -> {:error, "Workbench is still collecting the previous result. Retry shortly"}
       false -> {:ok, run}
     end
   end
-  defp ensure_result_collected(run), do: {:ok, run}
+
+  defp running_activities(id) do
+    WorkbenchJobActivity.for_agent_run(id)
+    |> WorkbenchJobActivity.for_type(:coding)
+    |> WorkbenchJobActivity.for_status(:running)
+  end
 
   defp prompt_activity(_, nil), do: {:ok, nil}
-  defp prompt_activity(%AgentRun{status: status} = run, create) when is_terminal(status), do: create.(run)
-  defp prompt_activity(_, _), do: {:error, "the prior coding run has not finished"}
+  defp prompt_activity(%AgentRun{mode: :review}, _), do: {:error, "review mode agent runs cannot be reprompted"}
+  defp prompt_activity(run, create) do
+    case AgentRun.workbench_complete?(run) do
+      true -> create.(run)
+      false -> {:error, "the prior coding run has not finished"}
+    end
+  end
 
   @analysis_instruction "Before finishing this turn, you MUST call updateAgentRunAnalysis again with a fresh summary and detailed analysis. The previous analysis is no longer valid."
 
@@ -592,7 +612,7 @@ defmodule Console.Deployments.Agents do
 
   # Keep AgentRun.prompt as the original task. The follow-up text is stored on
   # AgentPrompt and claimed by the harness at boot via applyFollowupBootPrompt.
-  defp requeue_terminal_run(%AgentRun{status: status, id: run_id} = run, babysit) when is_terminal(status) do
+  defp prepare_turn(%AgentRun{status: status, id: run_id} = run, _, babysit) when is_terminal(status) do
     AgentPrompt.for_run(run_id)
     |> Repo.delete_all()
 
@@ -612,7 +632,13 @@ defmodule Console.Deployments.Agents do
       err -> err
     end
   end
-  defp requeue_terminal_run(%AgentRun{} = run, _), do: {:ok, {:noop, run}}
+  # Keep the live session, queue and approval intact. Neither the old analysis nor
+  # the previous babysitting status may satisfy the new activity's waiter.
+  defp prepare_turn(run, %WorkbenchJobActivity{}, _) do
+    with {:ok, updated} <- AgentRun.changeset(run, %{status: :running, analysis: nil}) |> Repo.update(),
+      do: {:ok, {:queued, updated}}
+  end
+  defp prepare_turn(run, nil, _), do: {:ok, {:noop, run}}
 
   # attachments live in a workbench's filesystem, so only runs spawned by a workbench can have them
   defp run_attachments(_, _, _, empty) when empty in [nil, []], do: {:ok, []}

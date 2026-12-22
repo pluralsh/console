@@ -36,6 +36,7 @@ defmodule Console.Schema.WorkbenchJobActivity do
       field :call_id,   :string
       field :name,      :string
       field :arguments, :map
+      field :live_followup, :boolean, default: false
       # Run usage is cumulative. Keep the baseline with the call so an engine restart can still account for this turn.
       embeds_one :starting_usage, Console.Schema.AIUsage, on_replace: :update
     end
@@ -127,6 +128,10 @@ defmodule Console.Schema.WorkbenchJobActivity do
     from(a in query, where: a.agent_run_id == ^agent_run_id)
   end
 
+  def live_followups(query \\ __MODULE__) do
+    from(a in query, where: a.tool_call["live_followup"] == true)
+  end
+
   def for_status(query \\ __MODULE__, status) do
     from(a in query, where: a.status == ^status)
   end
@@ -163,6 +168,7 @@ defmodule Console.Schema.WorkbenchJobActivity do
   defp activity_tool_call_changeset(model, attrs) do
     model
     |> tool_call_changeset(attrs)
+    |> cast(attrs, [:live_followup])
     |> cast_embed(:starting_usage)
   end
 

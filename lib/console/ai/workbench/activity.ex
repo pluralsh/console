@@ -42,7 +42,7 @@ defmodule Console.AI.Workbench.Activity do
   def await_run(%AgentRun{} = run, timeout \\ @timeout) do
     run
     |> subscribe(timeout)
-    |> await(&completed_run?/1)
+    |> await(&AgentRun.workbench_complete?/1)
     |> case do
       {:completed, %AgentRun{status: status} = run} when status in [:failed, :cancelled] -> {:failed, run}
       {:completed, run} -> {:success, run}
@@ -101,9 +101,4 @@ defmodule Console.AI.Workbench.Activity do
 
   defp completed_activity?(%WorkbenchJobActivity{status: status}),
     do: status in [:successful, :failed, :cancelled, :rejected]
-
-  defp completed_run?(%AgentRun{mode: :write, status: status, pull_requests: [_ | _]})
-    when status in [:successful, :babysitting, :failed, :cancelled], do: true
-  defp completed_run?(%AgentRun{mode: :analyze, analysis: %AgentRun.Analysis{}}), do: true
-  defp completed_run?(%AgentRun{status: status}), do: status in [:successful, :babysitting, :failed, :cancelled]
 end

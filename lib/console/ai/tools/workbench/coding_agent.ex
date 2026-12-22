@@ -178,8 +178,13 @@ defmodule Console.AI.Tools.Workbench.CodingAgent do
     do: query |> AgentRun.for_pr_url(url) |> AgentRun.ordered(desc: :inserted_at, desc: :id) |> AgentRun.with_limit(1) |> Repo.one()
 
   defp associate_activity(args, run) do
+    metadata = %{
+      starting_usage: run.usage && AIUsage.to_map(run.usage),
+      live_followup: run.status in [:running, :babysitting]
+    }
+
     with :ok <- validate_prior(run, args),
-         {:ok, activity} <- create_activity(args, run.usage),
+         {:ok, activity} <- create_activity(args, metadata),
       do: Workbenches.associate_agent_run(activity, run.id)
   end
 
@@ -207,8 +212,8 @@ defmodule Console.AI.Tools.Workbench.CodingAgent do
   end
   defp ensure_activity(args), do: {:ok, args}
 
-  defp create_activity(%{job: job, prompt: prompt, id: tool}, starting_usage \\ nil) do
-    call = Map.put(tool_call(tool), :starting_usage, starting_usage && AIUsage.to_map(starting_usage))
+  defp create_activity(%{job: job, prompt: prompt, id: tool}, metadata \\ %{}) do
+    call = Map.merge(tool_call(tool), metadata)
     Workbenches.create_job_activity(%{type: :coding, status: :pending, prompt: prompt, tool_call: call}, job)
   end
 

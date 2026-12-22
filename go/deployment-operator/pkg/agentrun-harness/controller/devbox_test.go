@@ -66,7 +66,7 @@ func TestDevboxStartResumesApprovalWithoutLocalProviderOrSession(t *testing.T) {
 		status: &console.AgentRunStatusFragment{Status: console.AgentRunStatusPendingApproval, ApprovedAt: lo.ToPtr("2026-01-02T03:04:05Z")},
 	}
 	client.turn = func(key string) (*console.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn, error) {
-		if key == "analysis:1" {
+		if key == "analysis:9:1" {
 			client.run.Analysis = &console.AgentAnalysisFragment{Summary: "summary", Analysis: "details"}
 		}
 		return &console.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn{State: "successful"}, nil
@@ -84,7 +84,7 @@ func TestDevboxStartResumesApprovalWithoutLocalProviderOrSession(t *testing.T) {
 		require.Equal(t, console.AgentRunStatusSuccessful, client.lastUpdate.Status)
 	}
 	start()
-	require.Equal(t, []string{"initial", "user:3", "user:9", "analysis:1", "approval:2026-01-02T03:04:05Z"}, client.keys)
+	require.Equal(t, []string{"initial", "user:3", "user:9", "analysis:9:1", "approval:2026-01-02T03:04:05Z"}, client.keys)
 	require.Contains(t, client.prompts["initial"], "wait for the user to approve")
 	require.Contains(t, client.prompts["initial"], "devbox/run-run-id")
 	require.Contains(t, client.prompts["initial"], "Use the test fixture")
@@ -115,6 +115,25 @@ func TestDevboxTerminalRepromptUsesQueuedKeyWithoutArchive(t *testing.T) {
 	require.NoError(t, ctrl.Start(t.Context()))
 	require.Equal(t, []string{"user:22", "analysis:22:1"}, client.keys)
 	require.Equal(t, "Check an additional log", client.prompts["user:22"])
+}
+
+func TestDevboxLiveContinuationRetriesAnalysisForTheNewTurn(t *testing.T) {
+	client := &devboxTestClient{run: &console.AgentRunFragment{
+		ID: "agent", RunnerType: console.AgentRunnerTypeDevbox, Mode: console.AgentRunModeAnalyze,
+		Prompts: []*console.AgentPromptFragment{{Seq: 13, Prompt: "new question"}},
+	}}
+	client.turn = func(key string) (*console.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn, error) {
+		if key == "analysis:13:1" {
+			client.run.Analysis = &console.AgentAnalysisFragment{Summary: "fresh", Analysis: "new answer"}
+		}
+		return &console.ReconcileDevboxAgentRunTurn_DevboxAgentRunTurn{State: "successful"}, nil
+	}
+	ctrl, err := NewAgentRunController(WithAgentRun("agent"), WithConsoleClient(client))
+	require.NoError(t, err)
+	in := ctrl.(*agentRunController)
+	require.NoError(t, in.verifyAnalysis(t.Context(), true))
+	require.Equal(t, []string{"user:13", "analysis:13:1"}, client.keys)
+	require.Equal(t, "new question", client.prompts["user:13"])
 }
 
 func TestDevboxInterruptedTurnRetriesItsKey(t *testing.T) {

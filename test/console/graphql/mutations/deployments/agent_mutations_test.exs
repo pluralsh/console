@@ -1,7 +1,7 @@
 defmodule Console.GraphQL.Mutations.Deployments.AgentMutationsTest do
   use Console.DataCase, async: true
   use Mimic
-  alias Console.Schema.AgentRuntime
+  alias Console.Schema.{AgentMessage, AgentPrompt, AgentPromptHistory, AgentRuntime}
 
   describe "upsertAgentRuntime" do
     test "a cluster can upsert an agent runtime" do
@@ -191,18 +191,97 @@ defmodule Console.GraphQL.Mutations.Deployments.AgentMutationsTest do
       runtime = insert(:agent_runtime, create_bindings: [%{user_id: user.id}])
       run = insert(:agent_run, runtime: runtime, user: user)
 
-      {:ok, %{data: %{"createAgentRunPrompt" => found}}} = run_query("""
-        mutation Prompt($id: ID!, $prompt: String!) {
-          createAgentRunPrompt(id: $id, prompt: $prompt) {
-            id
-            prompt
-          }
-        }
-      """, %{"id" => run.id, "prompt" => "please adjust this"}, %{current_user: user})
+      {:ok, %{data: %{"createAgentRunPrompt" => found}}} = reprompt(run.id, user, "please adjust this")
 
       assert found["id"]
       refute found["id"] == run.id
       assert found["prompt"] == "please adjust this"
+    end
+
+    test "malformed and nonexistent run IDs return a resource error" do
+      user = insert(:user)
+
+      for id <- ["not-a-uuid", Ecto.UUID.generate()] do
+        assert {:ok, %{data: %{"createAgentRunPrompt" => nil}, errors: [%{message: "could not find resource"}]}} =
+          reprompt(id, user, "continue")
+      end
+    end
+
+    test "another user cannot requeue a shared run or clear its analysis" do
+      run = insert(:agent_run, shared: true, status: :successful, analysis: %{summary: "previous", analysis: "details"})
+      insert(:agent_run_upload, agent_run: run)
+      stub(Console, :conf, fn :object_store -> true end)
+      assert_rejected(run, insert(:user), "forbidden")
+    end
+
+    test "a finished review cannot be reprompted by its owner" do
+      user = insert(:user)
+      run = insert(:agent_run, mode: :review, user: user, status: :successful)
+      assert_rejected(run, user, "review mode agent runs cannot be reprompted")
+    end
+
+    test "a completed devbox or deleted thread cannot resume even with an uploaded session" do
+      user = insert(:user)
+      for {box_status, thread_status} <- [{:completed, :active}, {:suspended, :deleted}] do
+        box = insert(:devbox_instance, user: user, status: box_status)
+        thread = insert(:devbox_instance_session, instance: box, user: user, status: thread_status)
+        run = insert(:agent_run, user: user, status: :successful, runner_type: :devbox,
+          devbox_instance: box, devbox_instance_session: thread)
+        insert(:agent_run_upload, agent_run: run)
+
+        assert_rejected(run, user, "the bound devbox or thread has ended; start a new agent run")
+      end
+    end
+
+    test "a Kubernetes run needs both object storage and a saved session" do
+      user = insert(:user)
+      run = insert(:agent_run, user: user, status: :failed)
+      stub(Console, :conf, fn :object_store -> true end)
+      assert_rejected(run, user, "agent run has no uploaded session to restore")
+
+      insert(:agent_run_upload, agent_run: run)
+      stub(Console, :conf, fn :object_store -> false end)
+      assert_rejected(run, user, "object store is not enabled for this instance, agent run reprompting requires session uploads")
+    end
+
+    test "overlapping prompts restart a completed run once and preserve both messages" do
+      user = insert(:user)
+      box = insert(:devbox_instance, user: user, status: :suspended)
+      thread = insert(:devbox_instance_session, instance: box, user: user)
+      run = insert(:agent_run, user: user, status: :successful, runner_type: :devbox,
+        devbox_instance: box, devbox_instance_session: thread)
+
+      tasks = for text <- ~w(alpha beta), do: Task.async(fn -> reprompt(run.id, user, text) end)
+      for result <- Task.await_many(tasks) do
+        assert {:ok, %{data: %{"createAgentRunPrompt" => %{"id" => id}}}} = result
+        assert id
+      end
+
+      assert %{status: :pending, followup: true} = refetch(run)
+      assert [first, second] = AgentPrompt.for_run(run.id) |> AgentPrompt.ordered() |> Repo.all()
+      assert first.prompt =~ "updateAgentRunAnalysis"
+      assert second.prompt in ~w(alpha beta)
+      assert Enum.sort([hd(String.split(first.prompt, "\n")), second.prompt]) == ~w(alpha beta)
+      assert Repo.aggregate(AgentPromptHistory.for_run(run.id), :count) == 2
+      assert Repo.aggregate(AgentMessage.for_run(run.id), :count) == 2
+    end
+  end
+
+  defp reprompt(id, user, prompt) do
+    run_query("""
+      mutation Prompt($id: ID!, $prompt: String!) {
+        createAgentRunPrompt(id: $id, prompt: $prompt) { id prompt }
+      }
+    """, %{"id" => id, "prompt" => prompt}, %{current_user: user})
+  end
+
+  defp assert_rejected(run, user, reason) do
+    before = refetch(run)
+    assert {:ok, %{data: %{"createAgentRunPrompt" => nil}, errors: [%{message: ^reason}]}} =
+      reprompt(run.id, user, "continue")
+    assert refetch(run) == before
+    for schema <- [AgentPrompt, AgentPromptHistory, AgentMessage] do
+      refute Repo.exists?(schema.for_run(run.id))
     end
   end
 

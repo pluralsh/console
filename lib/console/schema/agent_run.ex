@@ -95,6 +95,10 @@ defmodule Console.Schema.AgentRun do
     timestamps()
   end
 
+  # A Workbench turn can finish before the harness exits.
+  def workbench_complete?(%__MODULE__{mode: :analyze, status: :running, analysis: %__MODULE__.Analysis{}}), do: true
+  def workbench_complete?(%__MODULE__{status: status}), do: is_terminal(status) or status == :babysitting
+
   def for_runtime(query \\ __MODULE__, runtime_id) do
     from(ar in query, where: ar.runtime_id == ^runtime_id)
   end

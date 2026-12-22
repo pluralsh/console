@@ -72,6 +72,11 @@ func (in *agentRunController) startDevbox(ctx context.Context) (err error) {
 	if err := context.Cause(ctx); err != nil {
 		return err
 	}
+	// A continuation may have invalidated the result since the initial gate.
+	// Verify the last drained turn before reporting success.
+	if analysisGateEnabled(in.agentRun.Mode) {
+		return in.verifyAnalysis(ctx, true)
+	}
 	return in.drainDevboxPrompts(ctx)
 }
 

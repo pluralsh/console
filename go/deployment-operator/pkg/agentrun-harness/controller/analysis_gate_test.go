@@ -100,6 +100,7 @@ func TestCanStartStatusStillRejectsRunning(t *testing.T) {
 
 type recordingTool struct {
 	analysisFollowUps int
+	prompts           []string
 	babysitRuns       int
 	configureBabysit  int
 	followErr         error
@@ -123,8 +124,9 @@ func (t *recordingTool) OnMessage(toolv1.MessageCallback) {}
 
 func (t *recordingTool) OnOutput(toolv1.OutputCallback) {}
 
-func (t *recordingTool) FollowUpRun(context.Context, string) error {
+func (t *recordingTool) FollowUpRun(_ context.Context, prompt string) error {
 	t.analysisFollowUps++
+	t.prompts = append(t.prompts, prompt)
 	return t.followErr
 }
 
@@ -170,6 +172,42 @@ func TestAnalysisGateEnabled(t *testing.T) {
 	require.True(t, analysisGateEnabled(gqlclient.AgentRunModeAnalyze))
 	require.True(t, analysisGateEnabled(gqlclient.AgentRunModeWrite))
 	require.True(t, analysisGateEnabled(gqlclient.AgentRunModeReview))
+}
+
+func TestLiveAnalyzeContinuation(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		t.Run(fmt.Sprintf("duringFinalUpdate=%v", late), func(t *testing.T) {
+			m := mocks.NewClientMock(t)
+			rt := &recordingTool{}
+			in := &agentRunController{
+				agentRun:   &agentrunv1.AgentRun{Mode: gqlclient.AgentRunModeAnalyze},
+				agentRunID: "r1", consoleClient: m, tool: rt, lastPromptSeq: 4, errChan: make(chan error, 1),
+			}
+			queued := []*gqlclient.AgentPromptFragment{{Seq: 4, Prompt: "prior turn"}, {Seq: 7, Prompt: "explain the test"}}
+			update := func(want, got gqlclient.AgentRunStatus) {
+				m.On("UpdateAgentRun", mock.Anything, "r1", mock.MatchedBy(func(attrs gqlclient.AgentRunStatusAttributes) bool {
+					return attrs.Status == want
+				})).Return(&gqlclient.AgentRunUpdateFragment{ID: "r1", Status: got}, nil).Once()
+			}
+			if late {
+				update(gqlclient.AgentRunStatusSuccessful, gqlclient.AgentRunStatusRunning)
+				update(gqlclient.AgentRunStatusSuccessful, gqlclient.AgentRunStatusSuccessful)
+			}
+			update(gqlclient.AgentRunStatusRunning, gqlclient.AgentRunStatusRunning)
+			m.On("GetAgentRun", mock.Anything, "r1").Return(&gqlclient.AgentRunFragment{Prompts: queued}, nil).Once()
+			m.On("GetAgentRun", mock.Anything, "r1").Return(&gqlclient.AgentRunFragment{
+				Prompts: queued, Analysis: &gqlclient.AgentAnalysisFragment{Summary: "fresh", Analysis: "details"},
+			}, nil).Once()
+
+			if late {
+				require.NoError(t, in.completeAgentRun(t.Context(), gqlclient.AgentRunStatusSuccessful, nil))
+			} else {
+				require.True(t, in.ensureAnalysisPersistedAfterInitialRun(t.Context()))
+			}
+			require.Equal(t, []string{"explain the test"}, rt.prompts)
+			require.EqualValues(t, 7, in.lastPromptSeq)
+		})
+	}
 }
 
 func TestEnsureAnalysisPersistedAfterInitialRun_runsInWriteMode(t *testing.T) {

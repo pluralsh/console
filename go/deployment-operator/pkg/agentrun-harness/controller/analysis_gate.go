@@ -77,50 +77,60 @@ func (in *agentRunController) ensureAnalysisPersistedAfterInitialRun(ctx context
 		return false
 	}
 
-	for i := 0; i <= maxAnalysisFollowUps; i++ {
+	if err := in.verifyAnalysis(ctx, in.agentRun.Mode == gqlclient.AgentRunModeAnalyze); err != nil {
+		in.errChan <- err
+		return false
+	}
+	return true
+}
+
+// ANALYZE has no post-run prompt loop. A queued turn can invalidate the saved
+// analysis before the initial check, or while the harness is reporting success.
+func (in *agentRunController) verifyAnalysis(ctx context.Context, drainPrompts bool) error {
+	for i := 0; ; {
 		if err := ctx.Err(); err != nil {
-			return false
+			return err
 		}
 		if i > 0 {
 			select {
 			case <-ctx.Done():
-				return false
+				return ctx.Err()
 			case <-time.After(analysisPersistPollDelay):
 			}
 		}
 
 		frag, err := in.consoleClient.GetAgentRun(ctx, in.agentRunID)
 		if err != nil {
-			in.errChan <- fmt.Errorf("get agent run for analysis verification: %w", err)
-			return false
+			return fmt.Errorf("get agent run for analysis verification: %w", err)
+		}
+		if drainPrompts && frag != nil {
+			if prompt := nextPrompt(frag.Prompts, in.lastPromptSeq); prompt != nil {
+				if err := in.dispatchUserPrompt(ctx, prompt, false); err != nil {
+					return err
+				}
+				i = 0
+				continue
+			}
 		}
 		if analysisPersisted(frag) {
 			klog.V(log.LogLevelInfo).InfoS("analysis verification satisfied", "attempt", i)
-			return true
+			return nil
 		}
 		if i == maxAnalysisFollowUps {
-			in.errChan <- fmt.Errorf(
-				"agent run finished in %s mode without calling updateAgentRunAnalysis after follow-up reprompts",
-				in.agentRun.Mode,
-			)
-			return false
+			return fmt.Errorf("agent run finished in %s mode without calling updateAgentRunAnalysis after follow-up reprompts", in.agentRun.Mode)
 		}
 
-		klog.V(log.LogLevelInfo).InfoS("analysis missing after initial or follow-up run; reprompting", "followUp", i+1)
-		key := fmt.Sprintf("analysis:%d", i+1)
-		// Devbox turns are idempotent by key. Each terminal reprompt needs its own
-		// analysis retries, even when the previous boot already used all of them.
-		if in.isDevbox() && in.agentRun.Followup {
-			if boot := nextPrompt(in.agentRun.Prompts, 0); boot != nil {
-				key = fmt.Sprintf("analysis:%d:%d", boot.Seq, i+1)
-			}
+		i++
+		klog.V(log.LogLevelInfo).InfoS("analysis missing after initial or follow-up run; reprompting", "followUp", i)
+		key := fmt.Sprintf("analysis:%d", i)
+		// Devbox turns are idempotent by key. Give each user turn its own retries.
+		if in.isDevbox() && in.lastPromptSeq > 0 {
+			key = fmt.Sprintf("analysis:%d:%d", in.lastPromptSeq, i)
 		}
-		err = in.followUp(ctx, key, buildAnalysisFollowUpPrompt(i+1))
+		err = in.followUp(ctx, key, buildAnalysisFollowUpPrompt(i))
 		in.uploadAgentRunArtifacts(context.Background())
 		if err != nil {
-			in.errChan <- err
-			return false
+			return err
 		}
 	}
-	return false
 }
