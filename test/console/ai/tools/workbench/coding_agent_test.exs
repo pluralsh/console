@@ -356,6 +356,7 @@ defmodule Console.AI.Tools.Workbench.CodingAgentTest do
         refute Repo.exists?(AgentPrompt.for_run(run.id))
         assert Repo.aggregate(WorkbenchJobActivity.for_agent_run(run.id), :count) == 1
       end
+      refute_new_activity_events(c.job.id, "fix the typo")
     end
 
     test "an ordinary mid-run prompt does not intercept the harness's completion", c do
@@ -406,6 +407,7 @@ defmodule Console.AI.Tools.Workbench.CodingAgentTest do
       assert refetch(run).status == :successful
       refute Repo.get_by(AgentPrompt, agent_run_id: run.id)
       assert [%{status: :successful}] = Repo.all(WorkbenchJobActivity.for_workbench_job(c.job.id))
+      refute_new_activity_events(c.job.id, args.prompt)
     end
 
     test "competing continuations create only one new activity and queued prompt", c do
@@ -453,6 +455,11 @@ defmodule Console.AI.Tools.Workbench.CodingAgentTest do
         refute Repo.get_by(AgentPrompt, agent_run_id: run.id)
       end
     end
+  end
+
+  defp refute_new_activity_events(job_id, prompt) do
+    refute_receive {:event, %Console.PubSub.WorkbenchJobActivityCreated{item: %{workbench_job_id: ^job_id}}}
+    refute_receive {:event, %Console.PubSub.WorkbenchJobActivityUpdated{item: %{workbench_job_id: ^job_id, prompt: ^prompt}}}
   end
 
   defp prior_run(job, user, attrs \\ []) do

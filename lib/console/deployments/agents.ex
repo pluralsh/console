@@ -521,8 +521,7 @@ defmodule Console.Deployments.Agents do
            {:ok, run} <- validate_terminal_reprompt(run),
         do: ensure_result_collected(run, create_activity)
     end)
-    |> add_operation(:activity, fn %{run: run} -> prompt_activity(run, create_activity) end)
-    |> add_operation(:requeue, fn %{run: run, activity: activity} -> prepare_turn(run, activity, babysit, prompt_id) end)
+    |> add_operation(:requeue, fn %{run: run} -> prepare_turn(run, create_activity, babysit, prompt_id) end)
     |> add_operation(:text, fn %{run: run} -> {:ok, followup_prompt(run, prompt)} end)
     |> add_operation(:prompt, fn %{text: text} ->
       %AgentPromptHistory{}
@@ -547,6 +546,9 @@ defmodule Console.Deployments.Agents do
       assocs = %{agent_prompt_id: agent_prompt.id, agent_run_id: run.id}
       run_attachments(run, assocs, &Attachments.link(files, &1, &2), files)
     end)
+    # Creating the activity publishes events that a rollback cannot retract.
+    # Finish checking the turn policy and linking files before invoking the callback.
+    |> add_operation(:activity, fn %{run: run} -> prompt_activity(run, create_activity) end)
     |> execute()
     |> case do
       {:ok, %{requeue: {:requeued, run}}} = result ->
@@ -576,13 +578,7 @@ defmodule Console.Deployments.Agents do
   end
 
   defp prompt_activity(_, nil), do: {:ok, nil}
-  defp prompt_activity(%AgentRun{mode: :review}, _), do: {:error, "review mode agent runs cannot be reprompted"}
-  defp prompt_activity(run, create) do
-    case AgentRun.workbench_complete?(run) do
-      true -> create.(run)
-      false -> {:error, "the prior coding run has not finished"}
-    end
-  end
+  defp prompt_activity(run, create), do: create.(run)
 
   @analysis_instruction "Before finishing this turn, you MUST call updateAgentRunAnalysis again with a fresh summary and detailed analysis. The previous analysis is no longer valid."
 
@@ -641,16 +637,20 @@ defmodule Console.Deployments.Agents do
       err -> err
     end
   end
-  # Keep the live session, queue and approval intact. Neither the old analysis nor
-  # the previous babysitting status may satisfy the new activity's waiter.
-  defp prepare_turn(%AgentRun{mode: :write, babysit: current}, %WorkbenchJobActivity{}, requested, _)
+  defp prepare_turn(run, nil, _, _), do: {:ok, {:noop, run}}
+  defp prepare_turn(%AgentRun{mode: :review}, _, _, _), do: {:error, "review mode agent runs cannot be reprompted"}
+  defp prepare_turn(%AgentRun{mode: :write, status: :babysitting, babysit: current}, _, requested, _)
        when is_boolean(requested) and current != requested,
     do: {:error, "a live coding run cannot change its babysitting setting"}
-  defp prepare_turn(run, %WorkbenchJobActivity{}, _, prompt_id) do
-    with {:ok, updated} <- AgentRun.changeset(run, %{status: :running, analysis: nil, pending_prompt_id: prompt_id}) |> Repo.update(),
-      do: {:ok, {:queued, updated}}
+  defp prepare_turn(run, _, _, prompt_id) do
+    with true <- AgentRun.workbench_complete?(run),
+         {:ok, updated} <- AgentRun.changeset(run, %{status: :running, analysis: nil, pending_prompt_id: prompt_id}) |> Repo.update() do
+      {:ok, {:queued, updated}}
+    else
+      false -> {:error, "the prior coding run has not finished"}
+      err -> err
+    end
   end
-  defp prepare_turn(run, nil, _, _), do: {:ok, {:noop, run}}
 
   # attachments live in a workbench's filesystem, so only runs spawned by a workbench can have them
   defp run_attachments(_, _, _, empty) when empty in [nil, []], do: {:ok, []}
