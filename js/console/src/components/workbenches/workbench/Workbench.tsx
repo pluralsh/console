@@ -36,6 +36,10 @@ import {
   PageSidecarSC,
 } from 'components/layout/PageLayout'
 import { useWorkbenchOptions } from 'components/workbenches/useWorkbenchOptions'
+import {
+  WORKBENCH_OPTION_WIDTH,
+  workbenchOptionItem,
+} from 'components/workbenches/common/WorkbenchOptionItem'
 import { getTabCrumb } from 'utils/getTabCrumb'
 import {
   createContext,
@@ -104,17 +108,12 @@ function WorkbenchCrumbSelect({
       label={workbench.name}
       selectedKey={workbench.id}
       onSelectionChange={(id) => navigate(getWorkbenchAbsPath(id))}
+      width={WORKBENCH_OPTION_WIDTH}
     >
       {(workbenches.some(({ id }) => id === workbench.id)
         ? workbenches
         : [workbench, ...workbenches]
-      ).map(({ id, name }) => (
-        <ListBoxItem
-          key={id}
-          label={name}
-          textValue={name}
-        />
-      ))}
+      ).map(workbenchOptionItem)}
     </CrumbSelect>
   )
 }

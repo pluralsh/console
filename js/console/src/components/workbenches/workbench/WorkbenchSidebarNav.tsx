@@ -3,7 +3,6 @@ import {
   DashboardIcon,
   FolderIcon,
   ICON_FRAME_ICON_SIZE,
-  ListBoxItem,
   ListIcon,
   RocketIcon,
   Select,
@@ -14,6 +13,10 @@ import { PlusMinusSC } from 'components/workbenches/common/PlusMinus'
 import { navItemFill } from 'components/utils/sidebar/SidebarItem'
 import { TRUNCATE } from 'components/utils/truncate'
 import { useWorkbenchOptions } from 'components/workbenches/useWorkbenchOptions'
+import {
+  WORKBENCH_OPTION_WIDTH,
+  workbenchOptionItem,
+} from 'components/workbenches/common/WorkbenchOptionItem'
 import {
   Delta,
   useWorkbenchJobCountsQuery,
@@ -163,7 +166,10 @@ function WorkbenchSwitcher({
   const options = workbenches.some(({ id }) => id === workbenchId)
     ? workbenches
     : name
-      ? [{ id: workbenchId, name }, ...workbenches]
+      ? [
+          { id: workbenchId, name, description: null, tools: null },
+          ...workbenches,
+        ]
       : workbenches
 
   return (
@@ -177,17 +183,11 @@ function WorkbenchSwitcher({
           navigate(getWorkbenchAbsPath(`${key}`))
       }}
       placement="left"
-      width={240}
+      width={WORKBENCH_OPTION_WIDTH}
       maxHeight={360}
       triggerButton={<SwitcherTrigger label={name ?? ''} />}
     >
-      {options.map(({ id, name }) => (
-        <ListBoxItem
-          key={id}
-          label={name}
-          textValue={name}
-        />
-      ))}
+      {options.map(workbenchOptionItem)}
     </Select>
   )
 }
