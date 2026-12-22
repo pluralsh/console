@@ -8,6 +8,7 @@ import {
   AppIcon,
   Card,
   SearchIcon,
+  StarIcon,
   Tooltip,
   useFloatingDropdown,
 } from '@pluralsh/design-system'
@@ -20,6 +21,7 @@ import {
   QuietGroupSC,
 } from 'components/workbenches/common/QuietGroupHeader'
 import {
+  DevboxInstanceStatus,
   DevboxInstanceTinyFragment,
   useDevboxInstanceQuery,
   useWorkbenchDevboxInstancesQuery,
@@ -45,16 +47,22 @@ import { useDevboxWorkbenchDeltas } from './useDevboxWorkbenchDeltas'
 
 const PAGE_SIZE = 100
 const DROPDOWN_WIDTH = 400
-// recent instances listed when not searching; the rest are a search or the
-// list page away
-const RECENT_LIMIT = 8
+// a status group's icon: the status's own, as its instances show it
+const GROUP_ICON_STATUS: Partial<
+  Record<DevboxSwitcherGroupKey, DevboxInstanceStatus>
+> = {
+  running: DevboxInstanceStatus.Running,
+  suspended: DevboxInstanceStatus.Suspended,
+  starting: DevboxInstanceStatus.Pending,
+  ended: DevboxInstanceStatus.Completed,
+}
 
 const nameOf = (i: Pick<DevboxInstanceTinyFragment, 'id' | 'name'>) =>
   i.name || i.id.slice(0, 8)
 
 // The instance's breadcrumb: its name and liveness, opening a searchable
-// switcher of the workbench's instances: favorites, those needing review,
-// and recent ones, each group foldable
+// switcher of the workbench's instances: favorites, then by status (running,
+// then suspended), each group foldable
 export function DevboxInstanceCrumb({
   workbenchId,
   instanceId,
@@ -170,11 +178,7 @@ export function DevboxSwitcher({
     ? listed
     : [...listed, current]
   const matches = instances.filter((i) => matchesDevboxSearch(i, search))
-  const groups = devboxSwitcherGroups(
-    matches,
-    favoriteIds,
-    search.trim() ? null : RECENT_LIMIT
-  )
+  const groups = devboxSwitcherGroups(matches, favoriteIds)
   const pathOf = (id: string) =>
     getWorkbenchDevboxInstanceAbsPath({ workbenchId, instanceId: id })
   const open = (path: string) => {
@@ -215,6 +219,7 @@ export function DevboxSwitcher({
                 <QuietGroupHeader
                   label={group.label}
                   count={group.instances.length}
+                  icon={groupIcon(group.key)}
                   open={isOpen}
                   onToggle={() =>
                     setFolded((keys) =>
@@ -260,6 +265,18 @@ export function DevboxSwitcher({
       </FooterSC>
     </>
   )
+}
+
+function groupIcon(key: DevboxSwitcherGroupKey) {
+  const status = GROUP_ICON_STATUS[key]
+  return key === 'favorites' ? (
+    <StarIcon color="icon-warning" />
+  ) : status ? (
+    <DevboxInstanceStatusIcon
+      instance={{ status, statusReason: null, foregroundState: null }}
+      size={12}
+    />
+  ) : undefined
 }
 
 function SwitcherRow({

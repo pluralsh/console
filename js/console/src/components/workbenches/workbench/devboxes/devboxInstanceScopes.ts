@@ -2,7 +2,10 @@ import usePersistedState from 'components/hooks/usePersistedState'
 import { toggleListValue } from 'components/utils/display/DisplayPanel'
 import { DevboxInstanceTinyFragment } from 'generated/graphql'
 import { useCallback } from 'react'
-import { instanceCondition } from './DevboxInstanceStatusIcon'
+import {
+  DevboxInstanceCondition,
+  instanceCondition,
+} from './DevboxInstanceStatusIcon'
 
 export type DevboxScope = 'all' | 'yours' | 'favorites'
 
@@ -103,7 +106,12 @@ export function useDevboxFavorites() {
   return { favoriteIds, toggleFavorite }
 }
 
-export type DevboxSwitcherGroupKey = 'favorites' | 'needsReview' | 'recent'
+export type DevboxSwitcherGroupKey =
+  | 'favorites'
+  | 'running'
+  | 'suspended'
+  | 'starting'
+  | 'ended'
 
 type SwitcherInput = Pick<
   DevboxInstanceTinyFragment,
@@ -115,22 +123,43 @@ type SwitcherInput = Pick<
   | 'lastActivityAt'
 >
 
-// The instance switcher's groups: favorites, then what needs someone, then
-// the rest by recent activity (the first `recentLimit` of them unless
-// searching, when every match shows)
+// the switcher's status groups, in order, by the conditions each takes;
+// running includes what needs review (it is running, and its icon says so)
+const SWITCHER_STATUSES: {
+  key: Exclude<DevboxSwitcherGroupKey, 'favorites'>
+  label: string
+  conditions: DevboxInstanceCondition[]
+}[] = [
+  { key: 'running', label: 'Running', conditions: ['needsYou', 'running'] },
+  {
+    key: 'suspended',
+    label: 'Suspended',
+    conditions: ['suspended', 'snapshotting'],
+  },
+  { key: 'starting', label: 'Starting', conditions: ['starting', 'resuming'] },
+  {
+    key: 'ended',
+    label: 'Ended',
+    conditions: ['completed', 'stopped', 'failed'],
+  },
+]
+
+// The instance switcher's groups: favorites on top, then the rest by status,
+// running first, then suspended. Within a group, what needs review leads,
+// then the most recently active
 export function devboxSwitcherGroups<T extends SwitcherInput>(
   instances: T[],
-  favoriteIds: string[],
-  recentLimit: Nullable<number>
+  favoriteIds: string[]
 ) {
-  const recentFirst = (list: T[]) =>
-    list.toSorted((a, b) =>
-      (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '')
+  const ordered = (list: T[]) =>
+    list.toSorted(
+      (a, b) =>
+        Number(instanceCondition(b) === 'needsYou') -
+          Number(instanceCondition(a) === 'needsYou') ||
+        (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '')
     )
   const favorite = (i: T) => favoriteIds.includes(i.id)
   const rest = instances.filter((i) => !favorite(i))
-  const needsReview = (i: T) => instanceCondition(i) === 'needsYou'
-  const recent = recentFirst(rest.filter((i) => !needsReview(i)))
   const groups: {
     key: DevboxSwitcherGroupKey
     label: string
@@ -139,18 +168,15 @@ export function devboxSwitcherGroups<T extends SwitcherInput>(
     {
       key: 'favorites',
       label: 'Favorites',
-      instances: recentFirst(instances.filter(favorite)),
+      instances: ordered(instances.filter(favorite)),
     },
-    {
-      key: 'needsReview',
-      label: 'Needs review',
-      instances: recentFirst(rest.filter(needsReview)),
-    },
-    {
-      key: 'recent',
-      label: 'Recent',
-      instances: recentLimit ? recent.slice(0, recentLimit) : recent,
-    },
+    ...SWITCHER_STATUSES.map(({ key, label, conditions }) => ({
+      key,
+      label,
+      instances: ordered(
+        rest.filter((i) => conditions.includes(instanceCondition(i)))
+      ),
+    })),
   ]
   return groups.filter((group) => group.instances.length > 0)
 }

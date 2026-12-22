@@ -94,21 +94,17 @@ describe('devboxSwitcherGroups', () => {
   const shape = (groups: ReturnType<typeof devboxSwitcherGroups>) =>
     groups.map(({ key, instances }) => [key, instances.map(({ id }) => id)])
 
-  it('lists favorites, then what needs review, then recent activity', () => {
-    expect(shape(devboxSwitcherGroups(instances, ['starred'], 8))).toEqual([
+  it('lists favorites, then running (what needs review first), then suspended', () => {
+    expect(shape(devboxSwitcherGroups(instances, ['starred']))).toEqual([
       ['favorites', ['starred']],
-      ['needsReview', ['asks']],
-      ['recent', ['new', 'old', 'asleep']],
+      ['running', ['asks', 'new', 'old']],
+      ['suspended', ['asleep']],
     ])
   })
 
-  it('caps recent instances unless searching, and skips empty groups', () => {
-    expect(shape(devboxSwitcherGroups(instances, [], 2))).toEqual([
-      ['needsReview', ['asks', 'starred']],
-      ['recent', ['new', 'old']],
-    ])
-    expect(shape(devboxSwitcherGroups(instances, [], null))[1][1]).toHaveLength(
-      3
-    )
+  it('skips empty groups', () => {
+    expect(
+      shape(devboxSwitcherGroups([instances[4]], [])).map(([key]) => key)
+    ).toEqual(['suspended'])
   })
 })
