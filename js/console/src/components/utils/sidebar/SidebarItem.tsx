@@ -10,6 +10,9 @@ import { Link, LinkProps } from 'react-router-dom'
 type SidebarItemProps = ComponentPropsWithRef<'button'> & {
   tooltip?: ReactNode
   expandedLabel?: string
+  // shown instead of the label when expanded (e.g. a wordmark), the label
+  // still naming it for screen readers
+  expandedContent?: ReactNode
   active?: boolean
 } & ({ asLink?: never } | ({ asLink: true } & LinkProps))
 
@@ -58,6 +61,7 @@ export function SidebarItem({
   asLink,
   tooltip,
   expandedLabel,
+  expandedContent,
   active,
   children,
   ...props
@@ -81,7 +85,14 @@ export function SidebarItem({
         $isExpanded={isExpanded}
       >
         {children}
-        {isExpanded && expandedLabel ? (
+        {isExpanded && expandedContent ? (
+          <span
+            aria-label={expandedLabel}
+            css={{ display: 'flex', minWidth: 0 }}
+          >
+            {expandedContent}
+          </span>
+        ) : isExpanded && expandedLabel ? (
           <span
             title={expandedLabel}
             css={{ ...TRUNCATE, minWidth: 0 }}

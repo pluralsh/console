@@ -9,6 +9,7 @@ import {
   KubernetesAltIcon,
   MenuCollapseIcon,
   MenuOpenIcon,
+  PluralLogoWord,
   Tooltip,
   WarningShieldIcon,
   WorkbenchIcon,
@@ -80,6 +81,7 @@ type MenuItem = {
   hotkeys?: string[]
   enabled?: boolean
   expandedLabel: string
+  expandedContent?: ReactNode
 }
 
 type SidebarContextT = {
@@ -145,6 +147,13 @@ function getMenuItems({
     {
       text: 'Home',
       expandedLabel: 'Home',
+      // the logomark beside the wordmark: the Plural logo
+      expandedContent: (
+        <PluralLogoWord
+          height={15}
+          color="currentColor"
+        />
+      ),
       icon: homeIcon,
       path: '/',
       hotkeys: ['shift H'],
@@ -313,6 +322,7 @@ export function Sidebar() {
                   to={item.path}
                   active={!nested && isActive(item)}
                   expandedLabel={item.expandedLabel}
+                  expandedContent={item.expandedContent}
                   tooltip={
                     <Flex
                       gap="small"
