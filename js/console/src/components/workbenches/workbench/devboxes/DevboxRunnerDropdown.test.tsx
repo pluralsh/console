@@ -1,20 +1,18 @@
 import { styledThemeDark } from '@pluralsh/design-system'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { DevboxAgentType, DevboxFragment } from 'generated/graphql'
 import { MemoryRouter } from 'react-router-dom'
 import { ThemeProvider } from 'styled-components'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
-import { DevboxRunnerModal } from './DevboxRunnerModal'
+import { DevboxRunnerDropdown } from './DevboxRunnerDropdown'
 
-describe('DevboxRunnerModal', () => {
+describe('DevboxRunnerDropdown', () => {
   it("shows the runner's basics, with its settings a link away", () => {
     render(
       <MemoryRouter>
         <ThemeProvider theme={styledThemeDark}>
-          <DevboxRunnerModal
-            open
-            onClose={vi.fn()}
+          <DevboxRunnerDropdown
             devbox={
               {
                 id: 'box-1',
@@ -31,6 +29,9 @@ describe('DevboxRunnerModal', () => {
         </ThemeProvider>
       </MemoryRouter>
     )
+
+    expect(screen.queryByText('devbox-dev')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'devbox-vm' }))
 
     expect(screen.getByText('devbox-dev')).toBeTruthy()
     expect(screen.getByText('Claude Code (default)')).toBeTruthy()

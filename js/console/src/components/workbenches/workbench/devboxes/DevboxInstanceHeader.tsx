@@ -68,7 +68,7 @@ import { rootThread, selectedThread } from './devboxThreads'
 import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
 import { DevboxResource, devboxResources } from './devboxSizing'
 import { useKeepAwakeActions } from './DevboxKeepAwakeMenu'
-import { DevboxRunnerModal } from './DevboxRunnerModal'
+import { DevboxRunnerDropdown } from './DevboxRunnerDropdown'
 import { DevboxSlideMenu, MenuAction } from './DevboxSlideMenu'
 
 type InstanceDetail = { label: string; value: string; tooltip?: string }
@@ -232,7 +232,6 @@ export function DevboxInstanceHeader({
 }) {
   const { popToast } = useSimpleToast()
   const [stopOpen, setStopOpen] = useState(false)
-  const [runnerOpen, setRunnerOpen] = useState(false)
   const [snapshotOpen, setSnapshotOpen] = useState(false)
   const [switching, setSwitching] =
     useState<Nullable<{ agent: DevboxAgentType; to: DevboxBilling }>>(null)
@@ -419,13 +418,7 @@ export function DevboxInstanceHeader({
         <TitleNameSC>
           {box?.name && (
             <>
-              <TitleBoxSC
-                type="button"
-                aria-haspopup="dialog"
-                onClick={() => setRunnerOpen(true)}
-              >
-                {box.name}
-              </TitleBoxSC>
+              <DevboxRunnerDropdown devbox={box} />
               <TitleSlashSC>/</TitleSlashSC>
             </>
           )}
@@ -503,13 +496,6 @@ export function DevboxInstanceHeader({
           />
         )}
       </Flex>
-      {box && (
-        <DevboxRunnerModal
-          devbox={box}
-          open={runnerOpen}
-          onClose={() => setRunnerOpen(false)}
-        />
-      )}
       <Confirm
         open={stopOpen}
         close={() => setStopOpen(false)}
@@ -639,16 +625,6 @@ const TitleNameSC = styled.span(({ theme }) => ({
   whiteSpace: 'nowrap',
   textOverflow: 'ellipsis',
   color: theme.colors.text,
-}))
-
-const TitleBoxSC = styled.button(({ theme }) => ({
-  ...theme.partials.reset.button,
-  font: 'inherit',
-  cursor: 'pointer',
-  color: theme.colors['text-light'],
-  textDecoration: 'none',
-  '&:hover': { color: theme.colors.text, textDecoration: 'underline' },
-  '&:focus-visible': { outline: theme.borders['outline-focused'] },
 }))
 
 const TitleSlashSC = styled.span(({ theme }) => ({
