@@ -9,6 +9,7 @@ import {
   KubernetesAltIcon,
   MenuCollapseIcon,
   MenuOpenIcon,
+  PluralLogoMark,
   PluralLogoWord,
   Tooltip,
   WarningShieldIcon,
@@ -29,7 +30,7 @@ import {
   useMemo,
 } from 'react'
 import { useLocation } from 'react-router-dom'
-import styled, { useTheme } from 'styled-components'
+import styled from 'styled-components'
 
 import { useDefaultCDPath } from 'components/cd/ContinuousDeployment'
 import { useCDEnabled } from 'components/cd/utils/useCDEnabled'
@@ -69,8 +70,6 @@ import { StacksNavIcon } from 'components/awaiting-review/StacksNavIcon'
 export const SIDEBAR_WIDTH = 64
 // wide enough for a workbench's nested pages (e.g. Work items with its +/-)
 export const SIDEBAR_EXPANDED_WIDTH = 200
-const APP_ICON_LIGHT = '/plural-logo.png'
-const APP_ICON_DARK = '/plural-logo-white.png'
 
 type MenuItem = {
   text: string
@@ -265,7 +264,6 @@ export function Sidebar() {
   const { featureFlags } = use(FeatureFlagContext)
   const { pathname } = useLocation()
   const workbenchId = workbenchIdFromPath(pathname)
-  const theme = useTheme()
   const isActive = useCallback(
     (menuItem: MenuItemPath) => isActiveMenuItem(menuItem, pathname),
     [pathname]
@@ -284,9 +282,11 @@ export function Sidebar() {
         personaConfig: personaConfiguration,
         homeIcon: (
           <SidebarLogoSC
-            src={theme.mode === 'light' ? APP_ICON_LIGHT : APP_ICON_DARK}
-            alt="Plural console"
-          />
+            role="img"
+            aria-label="Plural console"
+          >
+            <PluralLogoMark height={20} />
+          </SidebarLogoSC>
         ),
       }),
     [
@@ -295,7 +295,6 @@ export function Sidebar() {
       featureFlags,
       defaultCDPath,
       personaConfiguration,
-      theme.mode,
     ]
   )
 
@@ -412,13 +411,19 @@ const ConsoleVersionSC = styled.span<{ $isExpanded: boolean }>(
   })
 )
 
-const SidebarLogoSC = styled.img({
-  width: 24,
+// the logomark, vector and in the theme's text color, in the 24px box the
+// other items' icons line up with
+const SidebarLogoSC = styled.span(({ theme }) => ({
+  alignItems: 'center',
+  color: theme.colors.text,
+  display: 'flex',
+  flexShrink: 0,
   height: 24,
-  objectFit: 'contain',
+  justifyContent: 'center',
   marginLeft: '-0.25rem',
   marginRight: '-0.25rem',
-})
+  width: 24,
+}))
 
 const ToggleSidebarButtonSC = styled.button<{
   $isExpanded: boolean
