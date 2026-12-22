@@ -61,6 +61,29 @@ defmodule ConsoleWeb.Plugs.DevboxSignInTest do
       {:ok, _, _} = ConsoleWeb.GraphqlWSSocket.handle_init(params, gql_ws_socket(inst.id))
     end
 
+    test "a graphql-ws sign-in from a devbox closes when it's revoked" do
+      inst = insert(:devbox_instance, status: :running, console_sign_in: true)
+      {:ok, token, _} = Console.Guardian.encode_and_sign(inst.user)
+
+      {:ok, _, socket} = ConsoleWeb.GraphqlWSSocket.handle_init(%{"token" => "Bearer #{token}"}, gql_ws_socket(inst.id))
+      Devboxes.revoke_console_sign_ins(inst.id)
+
+      assert_receive %Phoenix.Socket.Broadcast{event: "disconnect"} = msg
+      assert {:stop, :normal, _} = ConsoleWeb.GraphqlWSSocket.handle_message(msg, socket)
+    end
+
+    test "a user socket from a devbox is identified by it, so revoking disconnects it" do
+      inst = insert(:devbox_instance, status: :running, console_sign_in: true)
+      {:ok, token, _} = Console.Guardian.encode_and_sign(inst.user)
+      params = %{"token" => "Bearer #{token}"}
+
+      {:ok, socket} = ConsoleWeb.UserSocket.connect(params, %Phoenix.Socket{}, %{x_headers: [{Devboxes.sign_in_header(), inst.id}]})
+      assert ConsoleWeb.UserSocket.id(socket) == Devboxes.sign_in_topic(inst.id)
+
+      {:ok, socket} = ConsoleWeb.UserSocket.connect(params, %Phoenix.Socket{}, %{x_headers: []})
+      assert ConsoleWeb.UserSocket.id(socket) == nil
+    end
+
     test "the user socket does too" do
       inst = insert(:devbox_instance, status: :running)
       {:ok, token, _} = Console.Guardian.encode_and_sign(inst.user)

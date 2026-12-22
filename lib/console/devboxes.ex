@@ -579,6 +579,8 @@ defmodule Console.Devboxes do
     with %DevboxInstance{user_id: ^uid} = inst <- get_instance!(id),
          {:ok, inst} <- ensure_live(inst),
          {:ok, updated} <- save_console_sign_in(inst, enabled, user) do
+      # sockets only check the opt-in as they connect, so blocking closes the open ones
+      unless enabled, do: revoke_console_sign_ins(updated.id)
       case Control.set_console_sign_in(updated, enabled) |> control_result(updated) do
         {:ok, updated} -> notify({:ok, updated}, :update)
         err ->
@@ -612,6 +614,19 @@ defmodule Console.Devboxes do
     end
   end
   def console_sign_in_allowed?(_, _), do: false
+
+  @doc """
+  The topic the sockets a sign-in opened from a devbox instance listen on, so they close when the owner blocks
+  sign-ins from it or it ends (`ConsoleWeb.UserSocket` uses it as its socket id; `ConsoleWeb.GraphqlWSSocket`
+  subscribes to it)
+  """
+  def sign_in_topic(instance_id), do: "devbox_sign_in:#{instance_id}"
+
+  @doc "Closes every socket a sign-in opened from the instance (see `sign_in_topic/1`)"
+  def revoke_console_sign_ins(instance_id) do
+    topic = sign_in_topic(instance_id)
+    Phoenix.PubSub.broadcast(Console.PubSub, topic, %Phoenix.Socket.Broadcast{topic: topic, event: "disconnect", payload: %{}})
+  end
 
   @doc "The devbox instance a socket's connection came from, from its `x_headers` connect info"
   @spec sign_in_instance([{binary, binary}] | nil) :: binary | nil
@@ -1128,8 +1143,20 @@ defmodule Console.Devboxes do
   end
 
   def notify({:ok, %DevboxInstance{} = inst}, :create), do: Live.notify(PubSub.DevboxInstanceCreated, inst)
-  def notify({:ok, %DevboxInstance{} = inst}, :update), do: Live.notify(PubSub.DevboxInstanceUpdated, inst)
-  def notify({:ok, %DevboxInstance{} = inst}, :end), do: Live.notify(PubSub.DevboxInstanceEnded, inst)
+  def notify({:ok, %DevboxInstance{} = inst}, :update) do
+    revoke_if_ended(inst)
+    Live.notify(PubSub.DevboxInstanceUpdated, inst)
+  end
+  def notify({:ok, %DevboxInstance{} = inst}, :end) do
+    revoke_if_ended(inst)
+    Live.notify(PubSub.DevboxInstanceEnded, inst)
+  end
   def notify({:ok, %DevboxSnapshot{} = snap}, :update), do: Live.notify(PubSub.DevboxSnapshotUpdated, snap)
   def notify(pass, _), do: pass
+
+  # an ended instance's opt-in no longer holds, so its sign-in sockets close (ingest reports the end as an update)
+  defp revoke_if_ended(%DevboxInstance{console_sign_in: true} = inst) do
+    if DevboxInstance.terminal?(inst), do: revoke_console_sign_ins(inst.id)
+  end
+  defp revoke_if_ended(_), do: :ok
 end

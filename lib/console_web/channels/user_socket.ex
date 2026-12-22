@@ -13,6 +13,7 @@ defmodule ConsoleWeb.UserSocket do
          true <- Console.Devboxes.console_sign_in_allowed?(from, context.current_user) do
       socket = assign(socket, :user_id, context.current_user.id)
       socket = assign(socket, :user, context.current_user)
+      socket = assign(socket, :devbox_instance_id, from)
       {:ok, Absinthe.Phoenix.Socket.put_options(socket, context: context)}
     else
       _ -> {:error, :unauthorized}
@@ -30,5 +31,8 @@ defmodule ConsoleWeb.UserSocket do
   def fetch_token(%{"token" => "Bearer " <> token}), do: {:ok, token}
   def fetch_token(_), do: {:error, :notoken}
 
+  # a sign-in from a devbox closes when its owner blocks sign-ins from it or it ends (see
+  # Console.Devboxes.revoke_console_sign_ins/1)
+  def id(%{assigns: %{devbox_instance_id: id}}) when is_binary(id), do: Console.Devboxes.sign_in_topic(id)
   def id(_socket), do: nil
 end

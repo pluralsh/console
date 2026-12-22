@@ -12,7 +12,10 @@ defmodule ConsoleWeb.GraphqlWSSocket do
     with {:ok, token} <- fetch_token(params),
          {:ok, current_user} <- resolve_user(token),
          # a sign-in arriving from a devbox is held to its owner's opt-in
-         true <- Console.Devboxes.console_sign_in_allowed?(sign_in_instance(socket), current_user) do
+         from = sign_in_instance(socket),
+         true <- Console.Devboxes.console_sign_in_allowed?(from, current_user) do
+      # closes when the owner blocks sign-ins from that devbox or it ends
+      if from, do: Phoenix.PubSub.subscribe(Console.PubSub, Console.Devboxes.sign_in_topic(from))
       :timer.send_interval(@gql_ping_interval, :gql_ws_keepalive)
       # subscriptions authorize every delivery against this user, so its groups must be loaded up front
       current_user = Console.Services.Rbac.preload(current_user)
@@ -24,6 +27,7 @@ defmodule ConsoleWeb.GraphqlWSSocket do
 
   # graphql-ws text-frame ping - see ExternalGraphqlWSSocket below for rationale
   @impl Absinthe.GraphqlWS.Socket
+  def handle_message(%Phoenix.Socket.Broadcast{event: "disconnect"}, socket), do: {:stop, :normal, socket}
   def handle_message(:gql_ws_keepalive, socket),
     do: {:push, {:text, ~s({"type":"ping"})}, socket}
   def handle_message(_message, socket), do: {:ok, socket}

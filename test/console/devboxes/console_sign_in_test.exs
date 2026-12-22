@@ -48,6 +48,32 @@ defmodule Console.Devboxes.ConsoleSignInTest do
       refute reload(inst).console_sign_in
     end
 
+    test "blocking closes the sockets a sign-in opened from the box" do
+      inst = owned(console_sign_in: true)
+      Phoenix.PubSub.subscribe(Console.PubSub, Devboxes.sign_in_topic(inst.id))
+      expect(Control.Test, :set_console_sign_in, fn _, false -> :ok end)
+
+      {:ok, _} = Devboxes.set_console_sign_in(inst.id, false, inst.user)
+      assert_receive %Phoenix.Socket.Broadcast{event: "disconnect"}
+    end
+
+    test "an opted-in instance ending closes them too" do
+      inst = owned(console_sign_in: true)
+      other = owned(console_sign_in: false)
+      Phoenix.PubSub.subscribe(Console.PubSub, Devboxes.sign_in_topic(inst.id))
+      Phoenix.PubSub.subscribe(Console.PubSub, Devboxes.sign_in_topic(other.id))
+
+      Devboxes.notify({:ok, %{inst | status: :running}}, :update)
+      refute_receive %Phoenix.Socket.Broadcast{event: "disconnect"}, 50
+
+      Devboxes.notify({:ok, %{other | status: :completed}}, :update)
+      refute_receive %Phoenix.Socket.Broadcast{event: "disconnect"}, 50
+
+      Devboxes.notify({:ok, %{inst | status: :completed}}, :update)
+      assert_receive %Phoenix.Socket.Broadcast{event: "disconnect", topic: topic}
+      assert topic == Devboxes.sign_in_topic(inst.id)
+    end
+
     test "turning it off stays off even if the gateway refuses" do
       inst = owned(console_sign_in: true)
       expect(Control.Test, :set_console_sign_in, fn _, false -> {:error, "gateway unavailable"} end)
