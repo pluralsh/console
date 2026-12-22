@@ -660,9 +660,12 @@ const ThreadRowSC = styled.div<{ $selected: boolean; $nested: boolean }>(
       ? theme.colors['fill-zero-selected']
       : 'transparent',
     '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
-    // the menu shows while the row is hovered or in use
-    '.thread-actions': { opacity: 0 },
-    '&:hover .thread-actions, &:focus-within .thread-actions': { opacity: 1 },
+    // the menu takes no room until the row is hovered, focused or the menu is
+    // open, so idle rows' PR chips line up at the row's end; showing it moves
+    // the chip left
+    '.thread-actions': { display: 'none' },
+    '&:hover .thread-actions, &:focus-within .thread-actions, & .thread-actions:has([aria-expanded="true"])':
+      { display: 'flex' },
   })
 )
 
@@ -707,11 +710,7 @@ const AgeSC = styled.span(({ theme }) => ({
   whiteSpace: 'nowrap',
 }))
 
-const ActionsSC = styled.span({
-  alignItems: 'center',
-  display: 'flex',
-  transition: 'opacity 0.1s ease',
-})
+const ActionsSC = styled.span({ alignItems: 'center' })
 
 const ThreadTitleSC = styled.span<{ $unread: boolean }>(
   ({ theme, $unread }) => ({
