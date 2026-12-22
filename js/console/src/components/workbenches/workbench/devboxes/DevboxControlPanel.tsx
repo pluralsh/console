@@ -40,6 +40,7 @@ import {
   WORKBENCH_DEVBOX_CHANGE_QUERY_PARAM,
   WORKBENCH_DEVBOX_INSTANCE_ABS_PATH,
   WORKBENCH_DEVBOX_FILE_QUERY_PARAM,
+  WORKBENCH_DEVBOX_PANEL_FILE_QUERY_PARAM,
   WORKBENCH_DEVBOX_INSTANCE_PARAM_ID,
   WORKBENCH_DEVBOX_PR_QUERY_PARAM,
   WORKBENCH_DEVBOX_TAB_QUERY_PARAM,
@@ -55,6 +56,7 @@ import {
   diffStatLabel,
 } from './DevboxDiffStat'
 import { DevboxDiffTab } from './DevboxDiffTab'
+import { DevboxFileViewer } from './DevboxFileViewer'
 import { DevboxFilesTab } from './DevboxFilesTab'
 import { isInstanceLive } from './devboxIdle'
 import { pullRequestsStatus, useDevboxPullRequests } from './devboxPullRequests'
@@ -200,6 +202,28 @@ export function useDevboxPanel() {
     })
     setOpen(true)
   }
+  // a file linked from the conversation opens in the panel's files tab, so
+  // reading it doesn't take the conversation away; a trailing `/` only reveals
+  // a directory in the tree
+  const peekFile = (path: string) => {
+    if (path.endsWith('/')) return openFile(path)
+    update({
+      [WORKBENCH_DEVBOX_TAB_QUERY_PARAM]: null,
+      [WORKBENCH_DEVBOX_PANEL_FILE_QUERY_PARAM]: path,
+      [WORKBENCH_DEVBOX_PR_QUERY_PARAM]: null,
+    })
+    setOpen(true)
+  }
+  const closePanelFile = () =>
+    update({ [WORKBENCH_DEVBOX_PANEL_FILE_QUERY_PARAM]: null })
+  // moves the panel's file to the main view, the tree beside it again
+  const panelFileToMain = (path: string) =>
+    update({
+      [WORKBENCH_DEVBOX_PANEL_FILE_QUERY_PARAM]: null,
+      [WORKBENCH_DEVBOX_FILE_QUERY_PARAM]: path,
+      [WORKBENCH_DEVBOX_CHANGE_QUERY_PARAM]: null,
+      [WORKBENCH_DEVBOX_VIEW_QUERY_PARAM]: null,
+    })
   // a plan opens in the main view with the plans tab beside it
   const showPlan = (path: string) => {
     update({
@@ -246,6 +270,10 @@ export function useDevboxPanel() {
     viewedFile: file && !file.endsWith('/') ? file : null,
     selectFile,
     openFile,
+    peekFile,
+    panelFile: params.get(WORKBENCH_DEVBOX_PANEL_FILE_QUERY_PARAM),
+    closePanelFile,
+    panelFileToMain,
     showPlan,
     change,
     selectChange,
@@ -337,6 +365,9 @@ export function DevboxPanelContent() {
     threadId,
     file: filePath,
     selectFile,
+    panelFile,
+    closePanelFile,
+    panelFileToMain,
     showPlan,
     change,
     selectChange,
@@ -431,15 +462,24 @@ export function DevboxPanelContent() {
             active.key === 'browser'
           }
         >
-          {active.key === 'files' && (
-            <DevboxFilesTab
-              instanceId={instanceId}
-              api={api}
-              live={live}
-              selected={filePath}
-              onSelect={selectFile}
-            />
-          )}
+          {active.key === 'files' &&
+            (live && panelFile ? (
+              <DevboxFileViewer
+                key={panelFile}
+                api={api}
+                path={panelFile}
+                onClose={closePanelFile}
+                onExpand={() => panelFileToMain(panelFile)}
+              />
+            ) : (
+              <DevboxFilesTab
+                instanceId={instanceId}
+                api={api}
+                live={live}
+                selected={filePath}
+                onSelect={selectFile}
+              />
+            ))}
           {active.key === 'plans' && (
             <DevboxPlansTab
               plans={plans}

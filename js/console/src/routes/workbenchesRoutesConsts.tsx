@@ -325,6 +325,8 @@ export const WORKBENCH_DEVBOX_THREAD_QUERY_PARAM = 'thread'
 export const WORKBENCH_DEVBOX_TAB_QUERY_PARAM = 'tab'
 export const WORKBENCH_DEVBOX_VIEW_QUERY_PARAM = 'view'
 export const WORKBENCH_DEVBOX_FILE_QUERY_PARAM = 'file'
+// a file shown in the side panel's files tab rather than the main view
+export const WORKBENCH_DEVBOX_PANEL_FILE_QUERY_PARAM = 'panelFile'
 export const WORKBENCH_DEVBOX_CHANGE_QUERY_PARAM = 'change'
 export const WORKBENCH_DEVBOX_PR_QUERY_PARAM = 'pr'
 export const WORKBENCH_DEVBOX_POSITION_QUERY_PARAM = 'position'

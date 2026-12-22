@@ -352,7 +352,14 @@ export function DevboxThreadPane({
     !sessionId &&
     !subagent &&
     thread.foregroundState === DevboxForegroundState.Running
-  const { openFile, showPlan, isOpen, tab, browserToMain } = useDevboxPanel()
+  // linked files open in the side panel, beside the conversation
+  const {
+    peekFile: openFile,
+    showPlan,
+    isOpen,
+    tab,
+    browserToMain,
+  } = useDevboxPanel()
   // a vnc ticket with a url opens it in the box's browser, which is then shown
   // where it already is, or in the main view
   const openUrl =

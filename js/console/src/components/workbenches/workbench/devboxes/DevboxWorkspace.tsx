@@ -113,10 +113,11 @@ export function DevboxInstancePage() {
       [workbench, workbenchId, instanceId, instanceName]
     )
   )
-  const { tab } = useDevboxPanel()
+  const { tab, panelFile } = useDevboxPanel()
   // the trees open what's picked in the main view, so they take the usual side panel width
   useSidePanelWidth(
-    WIDE_PANEL_TABS.has(tab)
+    // a file opened in the panel reads better wide too
+    WIDE_PANEL_TABS.has(tab) || (tab === 'files' && panelFile)
       ? { minWidth: 360, maxWidthVw: 70, initialWidthVw: 40 }
       : null
   )
