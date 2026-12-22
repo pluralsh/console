@@ -320,3 +320,28 @@ describe('DevboxMarkdownImage', () => {
     )
   })
 })
+
+describe('inline code paths', () => {
+  it('opens a path written as inline code in the files panel', () => {
+    const openFile = vi.fn()
+    renderMarkdown(
+      'saved to `/home/dev/.threads/abc/sidebar-preview.png`, then ran `yarn lint` in `js/console` and `/`',
+      openFile
+    )
+
+    fireEvent.click(
+      screen.getByText('/home/dev/.threads/abc/sidebar-preview.png')
+    )
+    expect(openFile).toHaveBeenCalledWith(
+      '/home/dev/.threads/abc/sidebar-preview.png'
+    )
+    // only absolute paths: commands, relative paths and the root stay code
+    for (const code of ['yarn lint', 'js/console', '/'])
+      expect(screen.getByText(code).closest('button')).toBeNull()
+  })
+
+  it('keeps paths as plain code outside a devbox', () => {
+    renderMarkdown('see `/home/dev/notes.md`')
+    expect(screen.getByText('/home/dev/notes.md').closest('button')).toBeNull()
+  })
+})

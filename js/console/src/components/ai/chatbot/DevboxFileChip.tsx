@@ -193,6 +193,19 @@ export function DevboxImageLink({
   )
 }
 
+// an absolute path written as inline code (`/home/dev/notes.md`), with a
+// line suffix at most and no spaces
+const CODE_PATH = /^\/[^\s`'"<>]+\/[^\s`'"<>]*[^\s`'"<>.,;:]$/
+
+// The path a span of inline code names on the box, if it's an absolute one
+// and the transcript can open files
+export function useDevboxCodePath(text: Nullable<string>) {
+  const opener = useContext(DevboxFileOpenContext)
+  if (!opener || !text || !CODE_PATH.test(text.trim())) return null
+  const path = devboxLinkPath(text.trim(), opener.cwd)
+  return path ? { path, open: () => opener.openFile(path) } : null
+}
+
 // images read off a box, by its reader, so re-renders and repeats of one
 // image in a transcript don't fetch it again
 const loadedImages = new WeakMap<object, Map<string, string>>()
