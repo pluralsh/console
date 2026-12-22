@@ -23,7 +23,7 @@ import {
   WorkbenchJobModesAttributes,
 } from 'generated/graphql'
 import { isEqual, truncate } from 'lodash'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   getWorkbenchCronSchedulesAbsPath,
@@ -109,20 +109,15 @@ export function CronScheduleForm({ mode }: { mode: 'create' | 'edit' }) {
 
   const cron = mode === 'edit' ? (cronData?.workbenchCron ?? null) : null
 
-  const effectiveUserId = useMemo(
-    () => formState.userId || (mode === 'create' ? (me?.id ?? '') : ''),
-    [formState.userId, mode, me?.id]
-  )
+  const effectiveUserId =
+    formState.userId || (mode === 'create' ? (me?.id ?? '') : '')
 
-  const normalizedFormState = useMemo(
-    () => ({ ...formState, userId: effectiveUserId }),
-    [formState, effectiveUserId]
-  )
+  const normalizedFormState = {
+    ...formState,
+    userId: effectiveUserId,
+  }
 
-  const preview = useMemo(
-    () => buildCronPreview(formState.crontab),
-    [formState.crontab]
-  )
+  const preview = buildCronPreview(formState.crontab)
 
   const prompt = formState.prompt.trim()
   const crontab = formState.crontab.trim()
@@ -174,19 +169,14 @@ export function CronScheduleForm({ mode }: { mode: 'create' | 'edit' }) {
     else createWorkbenchCron()
   }
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getWorkbenchBreadcrumbs(workbench),
-        {
-          label: 'cron schedules',
-          url: getWorkbenchCronSchedulesAbsPath(workbenchId),
-        },
-        { label: mode === 'create' ? 'create' : 'edit' },
-      ],
-      [mode, workbench, workbenchId]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getWorkbenchBreadcrumbs(workbench),
+    {
+      label: 'cron schedules',
+      url: getWorkbenchCronSchedulesAbsPath(workbenchId),
+    },
+    { label: mode === 'create' ? 'create' : 'edit' },
+  ])
 
   if (workbenchError) return <GqlError error={workbenchError} />
 

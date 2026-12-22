@@ -4,7 +4,7 @@ import { CatalogFragment, CatalogSearchItemFragment } from 'generated/graphql'
 import { CSSProperties, useTheme } from 'styled-components'
 import { getCatalogAbsPath } from 'routes/selfServiceRoutesConsts'
 import { useNavigate } from 'react-router-dom'
-import { ReactNode, useCallback } from 'react'
+import { ReactNode } from 'react'
 import { isEmpty } from 'lodash'
 import { iconUrl } from 'utils/icon'
 
@@ -59,17 +59,14 @@ export function CatalogsGrid({
 export function CardGrid({ onBottomReached, styles, children }: CardGridProps) {
   const theme = useTheme()
 
-  const handleBottomReached = useCallback(
-    (element?: HTMLDivElement | undefined) => {
-      if (!onBottomReached || !element) return
+  const handleBottomReached = (element?: HTMLDivElement | undefined) => {
+    if (!onBottomReached || !element) return
 
-      const { scrollHeight, scrollTop, clientHeight } = element
-      if (scrollHeight - scrollTop - clientHeight < fetchMargin) {
-        onBottomReached()
-      }
-    },
-    [onBottomReached]
-  )
+    const { scrollHeight, scrollTop, clientHeight } = element
+    if (scrollHeight - scrollTop - clientHeight < fetchMargin) {
+      onBottomReached()
+    }
+  }
 
   return (
     <div

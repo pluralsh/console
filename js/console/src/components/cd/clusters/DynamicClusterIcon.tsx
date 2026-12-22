@@ -60,7 +60,7 @@ export function DynamicClusterIcon({
 
     return ''
   }, [deleting, upgrading, protect, self])
-  const pending = useMemo(() => deleting || upgrading, [deleting, upgrading])
+  const pending = deleting || upgrading
 
   return (
     <DynamicClusterIconSC>

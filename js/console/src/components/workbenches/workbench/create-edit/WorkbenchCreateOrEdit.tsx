@@ -22,7 +22,7 @@ import {
   WorkbenchSkillAttributes,
   WorkbenchSkillSubagent,
 } from 'generated/graphql'
-import { createContext, ReactNode, useContext, useMemo, useState } from 'react'
+import { createContext, ReactNode, useContext, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   getWorkbenchAbsPath,
@@ -143,13 +143,9 @@ export function WorkbenchCreateOrEdit({ mode }: { mode: 'create' | 'edit' }) {
   const workbench = data?.workbench
 
   useSetBreadcrumbs(
-    useMemo(
-      () =>
-        workbench
-          ? [...getWorkbenchBreadcrumbs(workbench), { label: 'edit' }]
-          : getWorkbenchesBreadcrumbs(mode === 'create' ? 'create' : undefined),
-      [workbench, mode]
-    )
+    workbench
+      ? [...getWorkbenchBreadcrumbs(workbench), { label: 'edit' }]
+      : getWorkbenchesBreadcrumbs(mode === 'create' ? 'create' : undefined)
   )
 
   if (error)
@@ -228,16 +224,13 @@ function WorkbenchForm({
   const [cardTabs, setCardTabs] = useState<ReactNode | null>(null)
   const [footerActions, setFooterActions] = useState<ReactNode | null>(null)
   const [rightContent, setRightContent] = useState<ReactNode | null>(null)
-  const formContextValue = useMemo<WorkbenchFormContextValue>(
-    () => ({
-      setTabs: setCardTabs,
-      setFooterActions,
-      setRightContent,
-      workbenchId,
-      isCreateMode,
-    }),
-    [isCreateMode, workbenchId]
-  )
+  const formContextValue: WorkbenchFormContextValue = {
+    setTabs: setCardTabs,
+    setFooterActions,
+    setRightContent,
+    workbenchId,
+    isCreateMode,
+  }
   const [stepStatuses, setStepStatuses] = useState<
     Record<WorkbenchStepLabel, StepStatus>
   >(INITIAL_STEP_STATUSES)

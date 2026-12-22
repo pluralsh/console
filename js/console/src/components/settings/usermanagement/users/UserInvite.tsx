@@ -5,7 +5,7 @@ import {
   Modal,
   ValidatedInput,
 } from '@pluralsh/design-system'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 
 import { apiHost } from 'utils/hostname'
 
@@ -24,12 +24,12 @@ export default function UserInvite({ small }: { small?: boolean }) {
     variables: { attributes: { email } },
     onCompleted: (data) => setInvite(data?.createInvite),
   })
-  const resetAndClose = useCallback(() => {
+  const resetAndClose = () => {
     setEmail('')
     setInvite(null)
     setOpen(false)
     reset()
-  }, [reset])
+  }
 
   return (
     <>

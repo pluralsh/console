@@ -5,7 +5,7 @@ import {
   WorkbenchJobActivityFragment,
   WorkbenchJobActivityStatus,
 } from 'generated/graphql'
-import { ReactNode, useMemo, useState } from 'react'
+import { ReactNode, useState } from 'react'
 import { combineExecChunks, ExecChunkMap } from './workbenchJobExecUtils'
 
 export function WorkbenchJobExecDetails({
@@ -42,10 +42,7 @@ export function WorkbenchJobExecDetails({
     },
   })
 
-  const stdout = useMemo(
-    () => combineExecChunks(stream.chunks),
-    [stream.chunks]
-  )
+  const stdout = combineExecChunks(stream.chunks)
   const output = activity.result?.output?.trim()
   const completedOutput =
     output &&

@@ -20,7 +20,7 @@ import {
 } from 'generated/graphql'
 import { ServiceAccountsDocument } from 'generated/graphql-documents'
 import { startServiceAccountImpersonation } from 'helpers/impersonation'
-import { FormEvent, useMemo, useState } from 'react'
+import { FormEvent, useState } from 'react'
 import { useTheme } from 'styled-components'
 import { mapExistingNodes } from 'utils/graphql'
 
@@ -160,10 +160,7 @@ function ServiceAccountSelect({
       },
       { q: debouncedQ || undefined }
     )
-  const serviceAccounts = useMemo(
-    () => mapExistingNodes(data?.serviceAccounts),
-    [data?.serviceAccounts]
-  )
+  const serviceAccounts = mapExistingNodes(data?.serviceAccounts)
 
   return (
     <Flex

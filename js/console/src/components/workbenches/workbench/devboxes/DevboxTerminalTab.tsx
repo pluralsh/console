@@ -15,14 +15,7 @@ import TerminalThemeContext from 'components/terminal/TerminalThemeContext'
 import { normalizedThemes } from 'components/terminal/themes'
 import { loadWebglRenderer } from 'components/terminal/webgl'
 import { debounce } from 'lodash'
-import {
-  use,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react'
+import { use, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import styled from 'styled-components'
 import { DevboxNotRunning, DevboxUnavailable } from './DevboxUnavailable'
@@ -313,32 +306,6 @@ function DevboxTerminal({
   const terminalIdRef = useRef<Nullable<string>>(
     replacementShell(shellKey, terminalId) ?? terminalId
   )
-  // Every terminal open is shared per tab while it's in flight, and the id it
-  // returns is kept, even when the connection that asked for it is gone by
-  // then: asking for a lost terminal starts a new shell, so a second request
-  // (the panel remounting, Reconnect) would start another
-  const open = useCallback<typeof openStream>(
-    (opts) => {
-      if (opts.kind !== 'terminal') return openStream(opts)
-      let opening = creatingShells.get(shellKey)
-      if (!opening) {
-        opening = openStream(opts)
-        creatingShells.set(shellKey, opening)
-        opening
-          .then(({ terminalId }) => {
-            if (terminalId)
-              createdShells.set(shellKey, {
-                terminalId,
-                replaces: opts.terminalId,
-              })
-          })
-          .catch(() => {})
-          .finally(() => creatingShells.delete(shellKey))
-      }
-      return opening
-    },
-    [openStream, shellKey]
-  )
   const callbacks = useRef({ onTerminalId, onTitle, onControl })
   useLayoutEffect(() => {
     callbacks.current = { onTerminalId, onTitle, onControl }
@@ -347,7 +314,29 @@ function DevboxTerminal({
   useEffect(() => {
     if (!elRef.current || !started) return
     const { dispose, close } = startDevboxTerminal(elRef.current, {
-      openStream: open,
+      // Every terminal open is shared per tab while it's in flight, and the id it
+      // returns is kept, even when the connection that asked for it is gone by
+      // then: asking for a lost terminal starts a new shell, so a second request
+      // (the panel remounting, Reconnect) would start another
+      openStream: (opts) => {
+        if (opts.kind !== 'terminal') return openStream(opts)
+        let opening = creatingShells.get(shellKey)
+        if (!opening) {
+          opening = openStream(opts)
+          creatingShells.set(shellKey, opening)
+          opening
+            .then(({ terminalId }) => {
+              if (terminalId)
+                createdShells.set(shellKey, {
+                  terminalId,
+                  replaces: opts.terminalId,
+                })
+            })
+            .catch(() => {})
+            .finally(() => creatingShells.delete(shellKey))
+        }
+        return opening
+      },
       terminalId: terminalIdRef.current,
       theme: terminalTheme,
       onState: setState,
@@ -370,7 +359,7 @@ function DevboxTerminal({
       dispose()
     }
     // attempt forces a fresh connection after a manual reconnect
-  }, [open, terminalTheme, attempt, started, shellKey])
+  }, [openStream, terminalTheme, attempt, started, shellKey])
 
   const reconnect = () => {
     // an exited shell can't be reattached, so start a new one in its place

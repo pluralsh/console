@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import sortBy from 'lodash/sortBy'
 import { useTheme } from 'styled-components'
 import { Chip, IconFrame, Input, PlusIcon } from '@pluralsh/design-system'
@@ -23,10 +23,7 @@ export function TagSelection({
   const [tagValue, setTagValue] = useState('')
   const tagNameRef = useRef<HTMLInputElement>(null)
   const tagValueRef = useRef<HTMLInputElement>(null)
-  const sortedTags = useMemo(
-    () => sortBy(tagsToNameValue(tags), ['name']),
-    [tags]
-  )
+  const sortedTags = sortBy(tagsToNameValue(tags), ['name'])
   const tagIsValid = validateTagName(tagName) && validateTagValue(tagValue)
 
   const addTag = () => {

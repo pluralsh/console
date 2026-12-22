@@ -1,5 +1,5 @@
 import { EmptyState, useSetBreadcrumbs } from '@pluralsh/design-system'
-import { useMemo } from 'react'
+
 import { useParams } from 'react-router-dom'
 
 import { useCurrentFlow } from 'components/flows/hooks/useCurrentFlow'
@@ -60,10 +60,7 @@ export function ServiceComponent() {
   })
 
   const serviceDeployment = data?.serviceDeployment
-  const components = useMemo(
-    () => serviceDeployment?.components?.filter(isNonNullable) ?? [],
-    [serviceDeployment?.components]
-  )
+  const components = serviceDeployment?.components?.filter(isNonNullable) ?? []
 
   const component: Nullable<ServiceDeploymentComponentFragment> =
     data?.serviceDeployment?.components?.find(
@@ -71,16 +68,12 @@ export function ServiceComponent() {
     )
 
   useSetBreadcrumbs(
-    useMemo(
-      () =>
-        getServiceComponentBreadcrumbs({
-          cluster: serviceDeployment?.cluster || { id: clusterId ?? '' },
-          service: serviceDeployment || { id: serviceId ?? '' },
-          flow: flowData?.flow,
-          component,
-        }),
-      [serviceDeployment, clusterId, serviceId, flowData?.flow, component]
-    )
+    getServiceComponentBreadcrumbs({
+      cluster: serviceDeployment?.cluster || { id: clusterId ?? '' },
+      service: serviceDeployment || { id: serviceId ?? '' },
+      flow: flowData?.flow,
+      component,
+    })
   )
 
   if (error) return <GqlError error={error} />

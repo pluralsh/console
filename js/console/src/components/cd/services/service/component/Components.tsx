@@ -5,7 +5,7 @@ import {
   Select,
   SelectButton,
 } from '@pluralsh/design-system'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 
 import { type Key } from '@react-types/shared'
 import styled from 'styled-components'
@@ -111,7 +111,7 @@ type ComponentKindSelectArray = Pick<
 export function useComponentKindSelect(
   components: Nullable<ComponentKindSelectArray>
 ) {
-  const kinds = useMemo(() => getUniqueKinds(components || []), [components])
+  const kinds = getUniqueKinds(components || [])
   const [selectedKinds, setSelectedKinds] = useState<Set<string>>(
     new Set<string>()
   )

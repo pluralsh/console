@@ -30,7 +30,7 @@ import {
   WorkbenchJobTinyFragment,
 } from 'generated/graphql'
 import { isEmpty } from 'lodash'
-import { useMemo } from 'react'
+
 import { Link } from 'react-router-dom'
 import { getWorkbenchJobAbsPath } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
@@ -87,10 +87,7 @@ function RecentJobsSection() {
     pollInterval: POLL_INTERVAL,
   })
 
-  const jobs = useMemo(
-    () => data?.recentWorkbenchJobs?.filter(isNonNullable) ?? [],
-    [data]
-  )
+  const jobs = data?.recentWorkbenchJobs?.filter(isNonNullable) ?? []
 
   if (error) return <GqlError error={error} />
   if (isEmpty(jobs) && !loading) return null
@@ -188,10 +185,7 @@ function YourWorkbenchesSection() {
     fetchPolicy: 'cache-and-network',
   })
   const { favoriteIds, toggleFavorite } = useWorkbenchFavorites()
-  const workbenches = useMemo(
-    () => mapExistingNodes(data?.workbenches).slice(0, 3),
-    [data]
-  )
+  const workbenches = mapExistingNodes(data?.workbenches).slice(0, 3)
 
   if (error) return <GqlError error={error} />
   if (isEmpty(workbenches) && !loading) return null

@@ -3,7 +3,7 @@ import {
   useDevboxPlanDocumentsQuery,
 } from 'generated/graphql'
 import { isNonNullable } from 'utils/isNonNullable'
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { mergePlans } from './devboxPlans'
 import { useDevboxPlans } from './devboxPlansStore'
 import { rootThread } from './devboxThreads'
@@ -39,8 +39,5 @@ export function useDevboxThreadPlans(
     if (touched && instanceId && threadId && live) refetch().catch(() => {})
   }, [touched, instanceId, threadId, live, refetch])
 
-  return useMemo(
-    () => mergePlans(data?.devboxPlanDocuments, seen),
-    [data?.devboxPlanDocuments, seen]
-  )
+  return mergePlans(data?.devboxPlanDocuments, seen)
 }

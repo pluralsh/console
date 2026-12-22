@@ -72,21 +72,18 @@ export function ChatbotActionsPanel({
     [curSession]
   )
 
-  const prCallMessages = useMemo(() => {
-    return messages.filter((message) => message.type === ChatType.PrCall)
-  }, [messages])
-
-  const hasData = useMemo(
-    () =>
-      !isEmpty(prCallMessages) ||
-      !!pr ||
-      !isEmpty(prs) ||
-      !!service ||
-      !isEmpty(services) ||
-      !!stack ||
-      !isEmpty(stacks),
-    [pr, prCallMessages, prs, service, services, stack, stacks]
+  const prCallMessages = messages.filter(
+    (message) => message.type === ChatType.PrCall
   )
+
+  const hasData =
+    !isEmpty(prCallMessages) ||
+    !!pr ||
+    !isEmpty(prs) ||
+    !!service ||
+    !isEmpty(services) ||
+    !!stack ||
+    !isEmpty(stacks)
 
   useEffect(() => {
     if (!loading) setActionsPanelOpen(hasData)

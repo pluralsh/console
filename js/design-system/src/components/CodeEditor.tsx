@@ -1,4 +1,4 @@
-import { type Dispatch, useCallback, useEffect, useMemo, useState } from 'react'
+import { type Dispatch, useEffect, useState } from 'react'
 import Flex from './Flex'
 import styled, { useTheme } from 'styled-components'
 
@@ -55,19 +55,16 @@ export default function CodeEditor({
   const [copied, setCopied] = useState<boolean>(false)
   const changed = current !== (value ?? '')
 
-  const onEditorMount = useCallback(
-    (editor: any) => {
-      if (!monaco) return
+  const onEditorMount = (editor: any) => {
+    if (!monaco) return
 
-      editor.addAction({
-        id: 'remeasure-fonts',
-        label: 'Remeasure Fonts',
-        keybindings: [monaco?.KeyMod?.CtrlCmd | monaco?.KeyCode?.KeyB],
-        run: () => monaco?.editor?.remeasureFonts(),
-      })
-    },
-    [monaco]
-  )
+    editor.addAction({
+      id: 'remeasure-fonts',
+      label: 'Remeasure Fonts',
+      keybindings: [monaco?.KeyMod?.CtrlCmd | monaco?.KeyCode?.KeyB],
+      run: () => monaco?.editor?.remeasureFonts(),
+    })
+  }
 
   useEffect(() => {
     if (copied) {
@@ -88,10 +85,7 @@ export default function CodeEditor({
     )
   }, [monaco, theme.mode])
 
-  const mergedOptions = useMemo(
-    () => merge({}, defaultOptions, options),
-    [options]
-  )
+  const mergedOptions = merge({}, defaultOptions, options)
 
   return (
     <Card

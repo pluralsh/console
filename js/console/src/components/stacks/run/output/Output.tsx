@@ -1,4 +1,4 @@
-import { ReactNode, useMemo } from 'react'
+import { ReactNode } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import {
   CheckIcon,
@@ -42,14 +42,11 @@ const colSecret = columnHelper.accessor((o) => o.secret, {
   cell: ({ getValue }) => (getValue() ? <CheckIcon /> : <CloseIcon />),
 })
 
-function useColumns(): Array<object> {
-  return useMemo(() => [colName, colValue, colSecret], [])
-}
+const columns = [colName, colValue, colSecret]
 
 export default function StackRunOutput(): ReactNode {
   const { stackRun } = useOutletContext<StackRunOutletContextT>()
   const isEmpty = (stackRun.output ?? []).length === 0
-  const columns = useColumns()
 
   return isEmpty ? (
     <EmptyState message="No output available for this run." />

@@ -1,4 +1,4 @@
-import { ComponentProps, useCallback, useState } from 'react'
+import { ComponentProps, useState } from 'react'
 import { Button, FormField, Input, Modal } from '@pluralsh/design-system'
 import { useTheme } from 'styled-components'
 import { useNavigate } from 'react-router-dom'
@@ -50,22 +50,19 @@ export function CreateScmConectionWebhookModalBase({
   const { owner } = formState
   const connectionId = connection?.id
   const allowSubmit = owner && connectionId
-  const onSubmit = useCallback(
-    (e) => {
-      e.preventDefault()
-      if (success) {
-        navigate(PR_SCM_WEBHOOKS_ABS_PATH)
+  const onSubmit = (e) => {
+    e.preventDefault()
+    if (success) {
+      navigate(PR_SCM_WEBHOOKS_ABS_PATH)
 
-        return
-      }
-      if (allowSubmit) {
-        mutation({
-          variables: { connectionId, owner: owner.trim() },
-        })
-      }
-    },
-    [allowSubmit, connectionId, mutation, navigate, owner, success]
-  )
+      return
+    }
+    if (allowSubmit) {
+      mutation({
+        variables: { connectionId, owner: owner.trim() },
+      })
+    }
+  }
 
   return (
     <Modal

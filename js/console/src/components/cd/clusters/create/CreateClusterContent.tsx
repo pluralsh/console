@@ -65,20 +65,18 @@ export function CreateClusterContent({
     new: { attributes, setAttributes },
   } = useCreateClusterContext()
 
-  const enabledProviders = useMemo(
-    () => clusterProviders.map((p) => p.cloud) as ProviderCloud[],
-    [clusterProviders]
-  )
+  const enabledProviders = clusterProviders.map(
+    (p) => p.cloud
+  ) as ProviderCloud[]
 
   const provider =
     clusterProviders.find(
       (provider) => provider.id === attributes.providerId
     ) || clusterProviders?.[0]
   const prevProvider = usePrevious(provider)
-  const credentialList = useMemo(
-    () => [...(provider?.credentials?.filter(isNonNullable) || [])],
-    [provider?.credentials]
-  )
+  const credentialList = [
+    ...(provider?.credentials?.filter(isNonNullable) || []),
+  ]
 
   // Make sure version remains valid when provider changes
   useEffect(() => {

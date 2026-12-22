@@ -33,7 +33,6 @@ import {
   ReactElement,
   ReactNode,
   UIEvent,
-  useMemo,
   useState,
 } from 'react'
 import styled, { useTheme } from 'styled-components'
@@ -58,14 +57,9 @@ export function AttachWorkbenchesModal({
     string,
     WorkbenchTinyFragment
   > | null>(null)
-  const selectedWorkbenches = useMemo(
-    () =>
-      editedSelection ??
-      new Map(
-        attachedWorkbenches.map((workbench) => [workbench.id, workbench])
-      ),
-    [editedSelection, attachedWorkbenches]
-  )
+  const selectedWorkbenches =
+    editedSelection ??
+    new Map(attachedWorkbenches.map((workbench) => [workbench.id, workbench]))
   const close = () => {
     setEditedSelection(null)
     onClose?.()
@@ -91,19 +85,12 @@ export function AttachWorkbenchesModal({
       },
     })
 
-  const allWorkbenches = useMemo(
-    () => mapExistingNodes(data?.workbenches),
-    [data]
-  )
+  const allWorkbenches = mapExistingNodes(data?.workbenches)
 
-  const attached = useMemo(
-    () => [...selectedWorkbenches.values()],
-    [selectedWorkbenches]
-  )
+  const attached = [...selectedWorkbenches.values()]
 
-  const available = useMemo(
-    () => allWorkbenches.filter(({ id }) => !selectedWorkbenches.has(id)),
-    [allWorkbenches, selectedWorkbenches]
+  const available = allWorkbenches.filter(
+    ({ id }) => !selectedWorkbenches.has(id)
   )
 
   const addWorkbench = (workbench: WorkbenchTinyFragment) =>

@@ -45,7 +45,7 @@ import {
   WorkbenchMonitorDetailsFragment,
 } from 'generated/graphql'
 import { isEmpty, isNil, times, upperFirst } from 'lodash'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -154,10 +154,7 @@ function MonitorDetailView({
   const [fullscreen, setFullscreen] = useState(false)
   const fullscreenTriggerRef = useRef<HTMLDivElement>(null)
   const containerRef = useDefinitionPanelContainer()
-  const definitionYaml = useMemo(
-    () => monitorDefinitionYaml(monitor),
-    [monitor]
-  )
+  const definitionYaml = monitorDefinitionYaml(monitor)
   const jobsQuery = useMonitorJobs(workbenchId, monitor.id)
   const investigatingJob = jobsQuery.jobs.find((job) =>
     INVESTIGATING_JOB_STATUSES.has(job.status)
@@ -454,10 +451,7 @@ function MetricsThresholdPreview({
   })
   const data = currentData ?? previousData
 
-  const points = useMemo(
-    () => metricsToThresholdPoints(data?.monitor?.preview?.metrics),
-    [data]
-  )
+  const points = metricsToThresholdPoints(data?.monitor?.preview?.metrics)
 
   if (!data && loading)
     return (
@@ -523,25 +517,13 @@ function LogThresholdPreview({
   })
   const data = currentData ?? previousData
 
-  const buckets = useMemo(
-    () => data?.logAggregationBuckets?.filter(isNonNullable) ?? [],
-    [data]
-  )
-
-  const graphData = useMemo(
-    () => [
-      {
-        id: 'Log count',
-        data: buckets
-          .map((b) => ({ x: toDateOrUndef(b.timestamp), y: b.count }))
-          .filter(
-            (point): point is { x: Date; y: number } =>
-              !isNil(point.x) && !isNil(point.y)
-          ),
-      },
-    ],
-    [buckets]
-  )
+  const points = (data?.logAggregationBuckets ?? [])
+    .filter(isNonNullable)
+    .map((b) => ({ x: toDateOrUndef(b.timestamp), y: b.count }))
+    .filter(
+      (point): point is { x: Date; y: number } =>
+        !isNil(point.x) && !isNil(point.y)
+    )
 
   if (!data && loading)
     return (
@@ -551,7 +533,7 @@ function LogThresholdPreview({
       />
     )
   if (error && !data) return <GqlError error={error} />
-  if (isEmpty(graphData[0].data))
+  if (isEmpty(points))
     return (
       <WorkbenchEmptyState
         variant="plain"
@@ -564,7 +546,7 @@ function LogThresholdPreview({
   return (
     <ThresholdLineChart
       id="Log count"
-      points={graphData[0].data}
+      points={points}
       threshold={threshold.value}
       yMin={0}
     />
@@ -594,7 +576,7 @@ function useMonitorJobs(workbenchId: string | undefined, monitorId: string) {
     if (delta === Delta.Create) refetch()
   })
   const data = result.data ?? result.previousData
-  const jobs = useMemo(() => mapExistingNodes(data?.workbench?.runs), [data])
+  const jobs = mapExistingNodes(data?.workbench?.runs)
 
   return { ...result, data, jobs }
 }

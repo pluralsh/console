@@ -147,25 +147,21 @@ export function WebhookTriggerForm({ mode }: { mode: 'create' | 'edit' }) {
 
   const routeDraftState = routeState?.draftState
 
+  const defaults = getInitialFormState(
+    webhook,
+    mode === 'create' ? me?.id : undefined
+  )
+  const base = routeDraftState ? { ...defaults, ...routeDraftState } : defaults
+
   // Source form state: defaults from the loaded webhook (or empty create state), then any
   // in-progress draft from router state merged on top so older drafts without new fields
   // still pick up defaults instead of replacing the whole shape.
-  const sourceFormState = useMemo(() => {
-    const defaults = getInitialFormState(
-      webhook,
-      mode === 'create' ? me?.id : undefined
-    )
-    const base = routeDraftState
-      ? { ...defaults, ...routeDraftState }
-      : defaults
-
-    return {
-      ...base,
-      ...(webhookKeyParam ? { selectedWebhookKey: webhookKeyParam } : {}),
-      prompt: base.prompt ?? '',
-      userId: base.userId ?? webhook?.userId ?? me?.id ?? '',
-    }
-  }, [routeDraftState, webhookKeyParam, webhook, me?.id, mode])
+  const sourceFormState = {
+    ...base,
+    ...(webhookKeyParam ? { selectedWebhookKey: webhookKeyParam } : {}),
+    prompt: base.prompt ?? '',
+    userId: base.userId ?? webhook?.userId ?? me?.id ?? '',
+  }
 
   // Local form draft state that can be modified as the user interacts with the form.
   const [formDraft, setFormDraft] =
@@ -204,14 +200,8 @@ export function WebhookTriggerForm({ mode }: { mode: 'create' | 'edit' }) {
     fetchPolicy: 'cache-and-network',
   })
 
-  const observabilityWebhooks = useMemo(
-    () => mapExistingNodes(obsData?.observabilityWebhooks),
-    [obsData]
-  )
-  const issueWebhooks = useMemo(
-    () => mapExistingNodes(issueData?.issueWebhooks),
-    [issueData]
-  )
+  const observabilityWebhooks = mapExistingNodes(obsData?.observabilityWebhooks)
+  const issueWebhooks = mapExistingNodes(issueData?.issueWebhooks)
   const selectedWebhookIcon = useMemo(() => {
     const selectedKey = formState.selectedWebhookKey
     if (!selectedKey) return undefined
@@ -312,19 +302,14 @@ export function WebhookTriggerForm({ mode }: { mode: 'create' | 'edit' }) {
     else createWorkbenchWebhook()
   }
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getWorkbenchBreadcrumbs(workbench),
-        {
-          label: 'webhook trigger',
-          url: getWorkbenchWebhookTriggersAbsPath(workbenchId),
-        },
-        { label: mode === 'create' ? 'create' : 'edit' },
-      ],
-      [mode, workbench, workbenchId]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getWorkbenchBreadcrumbs(workbench),
+    {
+      label: 'webhook trigger',
+      url: getWorkbenchWebhookTriggersAbsPath(workbenchId),
+    },
+    { label: mode === 'create' ? 'create' : 'edit' },
+  ])
 
   if (workbenchError) return <GqlError error={workbenchError} />
 

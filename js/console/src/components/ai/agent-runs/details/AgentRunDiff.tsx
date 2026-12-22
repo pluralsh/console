@@ -26,7 +26,7 @@ import { CaptionP } from 'components/utils/typography/Text'
 import { TRUNCATE, TRUNCATE_LEFT } from 'components/utils/truncate'
 import { parsePatch } from 'diff'
 import pluralize from 'pluralize'
-import { useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import styled, { type DefaultTheme, useTheme } from 'styled-components'
 import { fetchAgentRunUpload } from 'utils/agentRun'
 import { getFileTypeIconKey } from 'utils/file'
@@ -238,32 +238,25 @@ export function AgentRunDiff({
     enabled: !!runId,
     staleTime: Infinity,
   })
-  const files = useMemo(
-    () => (content ? splitPatchFiles(content) : []),
-    [content]
+  const files = content ? splitPatchFiles(content) : []
+  const totals = files.reduce(
+    (acc, file) => ({
+      additions: acc.additions + file.additions,
+      deletions: acc.deletions + file.deletions,
+    }),
+    { additions: 0, deletions: 0 }
   )
-  const totals = useMemo(
-    () =>
-      files.reduce(
-        (acc, file) => ({
-          additions: acc.additions + file.additions,
-          deletions: acc.deletions + file.deletions,
-        }),
-        { additions: 0, deletions: 0 }
-      ),
-    [files]
-  )
-  const tree = useMemo(() => buildTree(files), [files])
+  const tree = buildTree(files)
   const [selectedPath, setSelectedPath] = useState<string>()
   const [expandedItems, setExpandedItems] = useState<string[]>([])
-  const { nodeMap, parentMap } = useMemo(() => buildNodeLookup(tree), [tree])
+  const { nodeMap, parentMap } = buildNodeLookup(tree)
   const selectedNode = selectedPath ? nodeMap.get(selectedPath) : undefined
   const selectedFile = selectedNode?.file ?? files[0]
   const parentOfSelectedId = selectedFile && parentMap.get(selectedFile.path)
 
-  const toggleFullscreen = useCallback(() => {
+  const toggleFullscreen = () => {
     onFullscreenChange?.(!isFullscreen)
-  }, [isFullscreen, onFullscreenChange])
+  }
 
   useKeyDown('Escape', () => isFullscreen && onFullscreenChange?.(false))
 

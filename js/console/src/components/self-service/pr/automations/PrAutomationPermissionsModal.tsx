@@ -1,6 +1,6 @@
 import { Button, Modal } from '@pluralsh/design-system'
 import { useTheme } from 'styled-components'
-import { FormEvent, useCallback, useMemo, useState } from 'react'
+import { FormEvent, useState } from 'react'
 import isEqual from 'lodash/isEqual'
 import uniqWith from 'lodash/uniqWith'
 import {
@@ -51,14 +51,8 @@ export function PrAutomationPermissionsModal({
     onClose()
   }
 
-  const uniqueCreateBindings = useMemo(
-    () => uniqWith(createBindings, isEqual),
-    [createBindings]
-  )
-  const uniqueWriteBindings = useMemo(
-    () => uniqWith(writeBindings, isEqual),
-    [writeBindings]
-  )
+  const uniqueCreateBindings = uniqWith(createBindings, isEqual)
+  const uniqueWriteBindings = uniqWith(writeBindings, isEqual)
   const [mutation, { loading: mutationLoading, error: mutationError }] =
     useUpdatePrAutomationMutation({
       onCompleted: () => {
@@ -68,29 +62,26 @@ export function PrAutomationPermissionsModal({
     })
   const allowSubmit = createBindings && writeBindings
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (id && createBindings && writeBindings) {
-        const vars = {
-          variables: {
-            id,
-            attributes: {
-              createBindings: createBindings
-                ?.filter(isNonNullable)
-                .map(bindingToBindingAttributes),
-              writeBindings: writeBindings
-                ?.filter(isNonNullable)
-                .map(bindingToBindingAttributes),
-            },
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (id && createBindings && writeBindings) {
+      const vars = {
+        variables: {
+          id,
+          attributes: {
+            createBindings: createBindings
+              ?.filter(isNonNullable)
+              .map(bindingToBindingAttributes),
+            writeBindings: writeBindings
+              ?.filter(isNonNullable)
+              .map(bindingToBindingAttributes),
           },
-        }
-
-        mutation(vars)
+        },
       }
-    },
-    [id, createBindings, writeBindings, mutation]
-  )
+
+      mutation(vars)
+    }
+  }
 
   return (
     <Modal

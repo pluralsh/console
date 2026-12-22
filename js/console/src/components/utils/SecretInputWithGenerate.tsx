@@ -1,7 +1,7 @@
 import { Flex, IconFrame, Input, ReloadIcon } from '@pluralsh/design-system'
 import { InputRevealer } from 'components/cd/providers/InputRevealer'
 import { generateRandomAlphanumeric } from 'utils/generateRandomAlphanumeric'
-import { ChangeEvent, ComponentProps, useCallback } from 'react'
+import { ChangeEvent, ComponentProps } from 'react'
 
 type SecretInputWithGenerateProps = {
   value: string
@@ -19,11 +19,11 @@ export function SecretInputWithGenerate({
   defaultRevealed = false,
   ...props
 }: SecretInputWithGenerateProps) {
-  const handleGenerate = useCallback(() => {
+  const handleGenerate = () => {
     onChange?.({
       target: { value: generateRandomAlphanumeric() },
     } as ChangeEvent<HTMLInputElement>)
-  }, [onChange])
+  }
 
   return (
     <Flex

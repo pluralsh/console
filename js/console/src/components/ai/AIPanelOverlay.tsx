@@ -1,5 +1,5 @@
 import { AnimatedDiv, useResizeObserver } from '@pluralsh/design-system'
-import { ReactNode, RefObject, useMemo, useRef, useState } from 'react'
+import { ReactNode, RefObject, useRef, useState } from 'react'
 import { useTransition } from '@react-spring/web'
 
 import { useClickOutside, useKeyDown } from '@react-hooks-library/core'
@@ -25,7 +25,7 @@ export function AIPanelOverlay({
 }) {
   const theme = useTheme()
   const ref = useRef<any>(undefined)
-  const transitionProps = useMemo(() => getTransitionProps(open), [open])
+  const transitionProps = getTransitionProps(open)
   const transitions = useTransition(open ? [true] : [], transitionProps)
   const maxHeight = useOverlayMaxHeight(ref, 64)
 

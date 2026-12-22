@@ -1,5 +1,5 @@
 import { EmptyState, useSetBreadcrumbs } from '@pluralsh/design-system'
-import { useMemo } from 'react'
+
 import { useOutletContext } from 'react-router-dom'
 import { ReactFlowProvider } from '@xyflow/react'
 
@@ -13,12 +13,10 @@ import { StackStateGraph } from './StackStateGraph'
 export default function StackState() {
   const { stack } = useOutletContext() as StackOutletContextT
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getBreadcrumbs(stack.id, stack.name), { label: 'state' }],
-      [stack]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(stack.id, stack.name),
+    { label: 'state' },
+  ])
 
   const { data, loading } = useStackStateQuery({
     variables: { id: stack.id ?? '' },

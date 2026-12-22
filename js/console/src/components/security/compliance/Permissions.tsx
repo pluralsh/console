@@ -5,7 +5,7 @@ import {
   Modal,
   PeopleIcon,
 } from '@pluralsh/design-system'
-import { FormEvent, useCallback, useMemo, useState } from 'react'
+import { FormEvent, useState } from 'react'
 
 import { ModalMountTransition } from 'components/utils/ModalMountTransition'
 import {
@@ -40,7 +40,7 @@ export function PermissionsModal({
     onClose?.()
   }
 
-  const uniqueBindings = useMemo(() => uniqWith(bindings, isEqual), [bindings])
+  const uniqueBindings = uniqWith(bindings, isEqual)
 
   const [mutation, { loading, error }] =
     useUpsertComplianceReportGeneratorMutation({
@@ -49,25 +49,22 @@ export function PermissionsModal({
       },
     })
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (bindings) {
-        mutation({
-          variables: {
-            attributes: {
-              name: generator.name,
-              format: generator.format,
-              readBindings: bindings
-                ?.filter(isNonNullable)
-                .map(bindingToBindingAttributes),
-            },
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (bindings) {
+      mutation({
+        variables: {
+          attributes: {
+            name: generator.name,
+            format: generator.format,
+            readBindings: bindings
+              ?.filter(isNonNullable)
+              .map(bindingToBindingAttributes),
           },
-        })
-      }
-    },
-    [bindings, generator.name, generator.format, mutation]
-  )
+        },
+      })
+    }
+  }
 
   return (
     <Modal

@@ -4,7 +4,7 @@ import {
   ListIcon,
   NetworkInterfaceIcon,
 } from '@pluralsh/design-system'
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { Outlet, useMatch, useParams, useSearchParams } from 'react-router-dom'
 import { ToolbarSearchInput } from 'components/layout/PageToolbar'
 
@@ -57,17 +57,15 @@ export default function ClusterServices() {
     ])
   }, [setMoreMenuItems])
 
-  const context: ServicesContextT = useMemo(
-    () => ({
-      setRefetch,
-      clusterId,
-      q,
-      setQ: (newQ: string) =>
-        (newQ || null) !== q &&
-        setSearchParams({ ...(newQ && { q: newQ }) }, { replace: true }),
-    }),
-    [setRefetch, clusterId, q, setSearchParams]
-  )
+  const context: ServicesContextT = {
+    setRefetch,
+    clusterId,
+    q,
+
+    setQ: (newQ: string) =>
+      (newQ || null) !== q &&
+      setSearchParams({ ...(newQ && { q: newQ }) }, { replace: true }),
+  }
 
   const [searchString, setSearchString] = useServicesSearch(
     context.q,
@@ -75,29 +73,24 @@ export default function ClusterServices() {
   )
 
   useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <>
-          {!tab && (
-            <ToolbarSearchInput
-              placeholder="Search services"
-              value={searchString}
-              onChange={setSearchString}
-            />
-          )}
-          <ButtonGroup
-            size="small"
-            iconSize={ICON_FRAME_ICON_SIZE.small}
-            directory={directory}
-            toPath={(path) =>
-              `${getClusterDetailsPath({ clusterId })}/${CLUSTER_SERVICES_PATH}/${path}`
-            }
-            tab={tab}
-          />
-        </>
-      ),
-      [clusterId, tab, searchString, setSearchString]
-    )
+    <>
+      {!tab && (
+        <ToolbarSearchInput
+          placeholder="Search services"
+          value={searchString}
+          onChange={setSearchString}
+        />
+      )}
+      <ButtonGroup
+        size="small"
+        iconSize={ICON_FRAME_ICON_SIZE.small}
+        directory={directory}
+        toPath={(path) =>
+          `${getClusterDetailsPath({ clusterId })}/${CLUSTER_SERVICES_PATH}/${path}`
+        }
+        tab={tab}
+      />
+    </>
   )
 
   return (

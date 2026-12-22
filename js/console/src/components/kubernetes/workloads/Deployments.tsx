@@ -75,7 +75,7 @@ export default function Deployments() {
   const cluster = useCluster()
   const { hasNamespaceFilterActive } = useDataSelect()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   const { colName, colNamespace, colLabels, colCreationTimestamp, colAction } =
     useDefaultColumns(columnHelper)

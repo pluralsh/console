@@ -18,25 +18,22 @@ import {
   useUpdateChatThreadMutation,
 } from 'generated/graphql'
 import { capitalize } from 'lodash'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 
 export function AgentSessionTypeSelect() {
   const { currentThread } = useChatbot()
   const [open, setOpen] = useState(false)
 
   const [mutation, { loading: loading, error }] = useUpdateChatThreadMutation()
-  const updateSessionType = useCallback(
-    (type: AgentSessionType | null) => {
-      if (!currentThread?.id || type === currentThread?.session?.type) return
-      mutation({
-        variables: {
-          id: currentThread?.id,
-          attributes: { session: { type }, summary: currentThread?.summary },
-        },
-      })
-    },
-    [currentThread, mutation]
-  )
+  const updateSessionType = (type: AgentSessionType | null) => {
+    if (!currentThread?.id || type === currentThread?.session?.type) return
+    mutation({
+      variables: {
+        id: currentThread?.id,
+        attributes: { session: { type }, summary: currentThread?.summary },
+      },
+    })
+  }
 
   const curType = currentThread?.session?.type
 

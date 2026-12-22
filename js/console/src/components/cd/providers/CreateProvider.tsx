@@ -125,17 +125,14 @@ export function CreateProviderModal({
   )
   const noMoreClouds = isEmpty(enabledProviders)
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (noMoreClouds) {
-        onClose?.()
-      } else if (!disabled && !loading) {
-        mutation()
-      }
-    },
-    [disabled, loading, mutation, noMoreClouds, onClose]
-  )
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (noMoreClouds) {
+      onClose?.()
+    } else if (!disabled && !loading) {
+      mutation()
+    }
+  }
 
   switch (selectedCloud) {
     case ProviderCloud.AWS:

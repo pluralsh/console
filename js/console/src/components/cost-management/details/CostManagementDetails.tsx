@@ -19,7 +19,7 @@ import {
   ClusterUsageNamespacesDocument,
   ClusterUsageScalingRecommendationsDocument,
 } from 'generated/graphql-documents'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Outlet, useParams } from 'react-router-dom'
 import {
   CM_NAMESPACES_REL_PATH,
@@ -84,40 +84,28 @@ export function CostManagementDetails() {
     { id, q: throttledRecommendationsQ || undefined, type: recType }
   )
 
-  const ctx = useMemo(() => {
-    return {
-      clusterName: namespacesQuery?.data?.clusterUsage?.cluster?.name,
-      historyQuery,
-      namespacesQuery,
-      namespaceQ,
-      setNamespaceQ,
-      recommendationsQuery,
-      recommendationsQ,
-      setRecommendationsQ,
-      recType,
-      setRecType,
-    }
-  }, [
+  const ctx = {
+    clusterName: namespacesQuery?.data?.clusterUsage?.cluster?.name,
     historyQuery,
     namespacesQuery,
     namespaceQ,
+    setNamespaceQ,
     recommendationsQuery,
     recommendationsQ,
+    setRecommendationsQ,
     recType,
-  ])
+    setRecType,
+  }
 
   const basePath = getCostManagementDetailsPath(id)
-  const tabs = useMemo(
-    () => [
-      { label: 'Overview', path: `${basePath}/${CM_OVERVIEW_REL_PATH}` },
-      { label: 'Namespaces', path: `${basePath}/${CM_NAMESPACES_REL_PATH}` },
-      {
-        label: 'Recommendations',
-        path: `${basePath}/${CM_RECOMMENDATIONS_REL_PATH}`,
-      },
-    ],
-    [basePath]
-  )
+  const tabs = [
+    { label: 'Overview', path: `${basePath}/${CM_OVERVIEW_REL_PATH}` },
+    { label: 'Namespaces', path: `${basePath}/${CM_NAMESPACES_REL_PATH}` },
+    {
+      label: 'Recommendations',
+      path: `${basePath}/${CM_RECOMMENDATIONS_REL_PATH}`,
+    },
+  ]
 
   return (
     <PageColumnSC>

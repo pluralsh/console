@@ -11,11 +11,9 @@ import {
   type ReactNode,
   type RefObject,
   createContext,
-  useCallback,
   useContext,
   useEffect,
   useId,
-  useMemo,
   useState,
 } from 'react'
 import useMeasure from 'react-use-measure'
@@ -290,10 +288,9 @@ export function TreeNavEntry({
     setPrevHasActiveDescendents(hasActiveDescendents)
     if (hasActiveDescendents) setIsOpen(true)
   }
-  const navEntryContextVal = useMemo(
-    () => ({ setIsActiveDescendant: setActiveState }),
-    [setActiveState]
-  )
+  const navEntryContextVal = {
+    setIsActiveDescendant: setActiveState,
+  }
 
   useEffect(() => {
     setIsActiveDescendant({ id, value: active || hasActiveDescendents })
@@ -303,18 +300,15 @@ export function TreeNavEntry({
     setIsActiveDescendant({ id, value: false })
   })
 
-  const changeOpen = useCallback(
-    (open: boolean) => {
-      if (open !== isOpen) {
-        setIsOpen(open)
-        onOpenChange?.(open)
-      }
-    },
-    [isOpen, onOpenChange]
-  )
-  const toggleOpen = useCallback(() => {
+  const changeOpen = (open: boolean) => {
+    if (open !== isOpen) {
+      setIsOpen(open)
+      onOpenChange?.(open)
+    }
+  }
+  const toggleOpen = () => {
     changeOpen(!isOpen)
-  }, [changeOpen, isOpen])
+  }
   const [measureRef, { height }] = useMeasure()
   const prevHeight = usePrevious(height)
 
@@ -335,7 +329,9 @@ export function TreeNavEntry({
         },
   })
 
-  const contextValue = useMemo(() => ({ keyboardNavigable: isOpen }), [isOpen])
+  const contextValue = {
+    keyboardNavigable: isOpen,
+  }
   const { desktop } = useContext(NavContext)
 
   const hasSections = children && Children.count(children) > 0

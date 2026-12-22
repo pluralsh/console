@@ -76,10 +76,7 @@ export function SavedPromptForm({ mode }: { mode: 'create' | 'edit' }) {
     fetchPolicy: 'cache-and-network',
   })
 
-  const prompts = useMemo(
-    () => mapExistingNodes(promptsData?.workbench?.prompts),
-    [promptsData]
-  )
+  const prompts = mapExistingNodes(promptsData?.workbench?.prompts)
   const savedPrompt = useMemo(
     () => prompts.find((prompt) => prompt.id === savedPromptId) ?? null,
     [prompts, savedPromptId]
@@ -141,19 +138,14 @@ export function SavedPromptForm({ mode }: { mode: 'create' | 'edit' }) {
     else createWorkbenchPrompt()
   }
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getWorkbenchBreadcrumbs(workbench),
-        {
-          label: 'saved prompts',
-          url: getWorkbenchSavedPromptsAbsPath(workbenchId),
-        },
-        { label: mode === 'create' ? 'create' : 'edit' },
-      ],
-      [mode, workbench, workbenchId]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getWorkbenchBreadcrumbs(workbench),
+    {
+      label: 'saved prompts',
+      url: getWorkbenchSavedPromptsAbsPath(workbenchId),
+    },
+    { label: mode === 'create' ? 'create' : 'edit' },
+  ])
 
   if (workbenchError) return <GqlError error={workbenchError} />
 

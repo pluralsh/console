@@ -1,4 +1,4 @@
-import { ReactElement, useMemo } from 'react'
+import { ReactElement } from 'react'
 import { Outlet, useParams } from 'react-router-dom'
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
 import { useQuery } from '@tanstack/react-query'
@@ -35,19 +35,14 @@ export default function ClusterRole(): ReactElement<any> {
     refetchInterval: 30_000,
   })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getBreadcrumbs(cluster),
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(cluster),
 
-        {
-          label: name ?? '',
-          url: getResourceDetailsAbsPath(clusterId, Kind.ClusterRole, name),
-        },
-      ],
-      [cluster, clusterId, name]
-    )
-  )
+    {
+      label: name ?? '',
+      url: getResourceDetailsAbsPath(clusterId, Kind.ClusterRole, name),
+    },
+  ])
 
   if (error) {
     return <GqlError error={error} />

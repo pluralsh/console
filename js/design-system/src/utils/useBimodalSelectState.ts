@@ -19,7 +19,7 @@ import { useFormValidationState } from '@react-stately/form'
 import { useMenuTriggerState } from 'react-stately'
 import { type AriaSelectProps } from '@react-types/select'
 import { type ListProps, type SelectState, useListState } from 'react-stately'
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useControlledState } from '@react-stately/utils'
 import { type Key, type Node, type Selection } from '@react-types/shared'
 
@@ -66,10 +66,8 @@ function useBimodalSelectState<T extends object>({
     selectionMode === 'single' ? onSelectChangeProp : undefined
   )
   const listStateRef = useRef<ReturnType<typeof useListState>>(undefined)
-  const getAllKeys = useCallback(
-    () => new Set<Key>(listStateRef.current?.collection?.getKeys() ?? []),
-    []
-  )
+  const getAllKeys = () =>
+    new Set<Key>(listStateRef.current?.collection?.getKeys() ?? [])
   const selectedKeys =
     selectionMode === 'multiple'
       ? props.selectedKeys
@@ -78,33 +76,23 @@ function useBimodalSelectState<T extends object>({
         : new Set<Key>()
   const triggerState = useMenuTriggerState(props)
 
-  const onSelectionChange = useCallback(
-    (keys: Selection) => {
-      if (selectionMode === 'single' && keys !== 'all') {
-        const key = keys.values().next().value ?? null
+  const onSelectionChange = (keys: Selection) => {
+    if (selectionMode === 'single' && keys !== 'all') {
+      const key = keys.values().next().value ?? null
 
-        // Always fire onSelectionChange, even if the key is the same
-        // as the current key (useControlledState does not).
-        if (key === selectedKey && onSelectChangeProp) {
-          onSelectChangeProp(key)
-        }
+      // Always fire onSelectionChange, even if the key is the same
+      // as the current key (useControlledState does not).
+      if (key === selectedKey && onSelectChangeProp) {
+        onSelectChangeProp(key)
+      }
 
-        setSelectedKey(key)
-        triggerState.close()
-      }
-      if (selectionMode === 'multiple') {
-        onSelectChangeProp?.(keys === 'all' ? getAllKeys() : keys)
-      }
-    },
-    [
-      getAllKeys,
-      onSelectChangeProp,
-      selectedKey,
-      selectionMode,
-      setSelectedKey,
-      triggerState,
-    ]
-  )
+      setSelectedKey(key)
+      triggerState.close()
+    }
+    if (selectionMode === 'multiple') {
+      onSelectChangeProp?.(keys === 'all' ? getAllKeys() : keys)
+    }
+  }
 
   const listState = useListState({
     disallowEmptySelection: selectionMode === 'single',

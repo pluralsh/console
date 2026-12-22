@@ -18,7 +18,7 @@ import {
   AiInsightSummaryFragment,
   ChatThreadTinyFragment,
 } from 'generated/graphql'
-import { ComponentProps, ComponentPropsWithRef, useCallback } from 'react'
+import { ComponentProps, ComponentPropsWithRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { getFlowDetailsPath } from 'routes/flowRoutesConsts.tsx'
 import styled, { useTheme } from 'styled-components'
@@ -66,9 +66,9 @@ export function AITableEntry({
 
   const isStale = isAfter(dayjs(), dayjs(timestamp).add(24, 'hours'))
 
-  const onClick = useCallback(() => {
+  const onClick = () => {
     if (thread) goToThread(thread.id)
-  }, [thread, goToThread])
+  }
 
   if (!thread) return null
 

@@ -27,7 +27,7 @@ import {
   WorkbenchJobModesAttributes,
 } from 'generated/graphql'
 import { isEqual } from 'lodash'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import {
   useLocation,
   useNavigate,
@@ -125,28 +125,21 @@ export function ChatbotForm({ mode }: { mode: 'create' | 'edit' }) {
     fetchPolicy: 'cache-and-network',
   })
 
-  const connections = useMemo(
-    () => mapExistingNodes(connectionsData?.chatProviderConnections),
-    [connectionsData]
+  const connections = mapExistingNodes(connectionsData?.chatProviderConnections)
+
+  const defaults = getInitialFormState(
+    chatbot,
+    mode === 'create' ? me?.id : undefined
   )
+  const base = routeState?.draftState
+    ? { ...defaults, ...routeState.draftState }
+    : defaults
 
-  const sourceFormState = useMemo(() => {
-    const defaults = getInitialFormState(
-      chatbot,
-      mode === 'create' ? me?.id : undefined
-    )
-    const base = routeState?.draftState
-      ? { ...defaults, ...routeState.draftState }
-      : defaults
-
-    return {
-      ...base,
-      ...(selectedChatbotParam
-        ? { chatConnectionId: selectedChatbotParam }
-        : {}),
-      userId: base.userId ?? chatbot?.userId ?? me?.id ?? '',
-    }
-  }, [routeState, selectedChatbotParam, chatbot, me?.id, mode])
+  const sourceFormState = {
+    ...base,
+    ...(selectedChatbotParam ? { chatConnectionId: selectedChatbotParam } : {}),
+    userId: base.userId ?? chatbot?.userId ?? me?.id ?? '',
+  }
 
   const [formDraft, setFormDraft] = useState<Nullable<ChatbotFormState>>(null)
   const formState = formDraft ?? sourceFormState
@@ -223,16 +216,11 @@ export function ChatbotForm({ mode }: { mode: 'create' | 'edit' }) {
       },
     })
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getWorkbenchBreadcrumbs(workbench),
-        { label: 'chatbots', url: getWorkbenchChatbotsAbsPath(workbenchId) },
-        { label: mode === 'create' ? 'create' : 'edit' },
-      ],
-      [mode, workbench, workbenchId]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getWorkbenchBreadcrumbs(workbench),
+    { label: 'chatbots', url: getWorkbenchChatbotsAbsPath(workbenchId) },
+    { label: mode === 'create' ? 'create' : 'edit' },
+  ])
 
   if (workbenchError) return <GqlError error={workbenchError} />
 

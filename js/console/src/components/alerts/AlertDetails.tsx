@@ -29,7 +29,7 @@ import {
   useAlertQuery,
 } from 'generated/graphql'
 import { isEmpty, upperFirst } from 'lodash'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   ALERT_PARAM_ID,
@@ -60,18 +60,13 @@ export function AlertDetails() {
   })
   const alert = data?.alert
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        { label: 'alerts' },
-        {
-          label: (alert && getAlertHeading(alert)) || alertId,
-          url: getAlertAbsPath(alertId),
-        },
-      ],
-      [alert, alertId]
-    )
-  )
+  useSetBreadcrumbs([
+    { label: 'alerts' },
+    {
+      label: (alert && getAlertHeading(alert)) || alertId,
+      url: getAlertAbsPath(alertId),
+    },
+  ])
 
   if (!alert && loading) return <LoadingIndicator />
 
@@ -196,10 +191,7 @@ function AlertHeader({
 
 function AlertTimeseries({ alert }: { alert: AlertDetailsFragment }) {
   const threshold = alert.timeseries?.threshold
-  const points = useMemo(
-    () => metricsToThresholdPoints(alert.timeseries?.metrics),
-    [alert.timeseries?.metrics]
-  )
+  const points = metricsToThresholdPoints(alert.timeseries?.metrics)
 
   // only monitor alerts record the series they fired on
   if (threshold == null && isEmpty(points)) return null

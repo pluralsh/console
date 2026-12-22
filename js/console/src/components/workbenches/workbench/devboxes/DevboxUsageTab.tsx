@@ -10,7 +10,6 @@ import {
   DevboxThreadFragment,
   useDevboxInstanceUsageQuery,
 } from 'generated/graphql'
-import { useMemo } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { threadTitle } from './devboxThreads'
 import {
@@ -45,15 +44,11 @@ export function DevboxUsageTab({
     variables: { id: instance.id },
     fetchPolicy: 'cache-and-network',
   })
-  const threads = useMemo(
-    () =>
-      mergeUsageThreads<UsageThread>(
-        instance.threads,
-        data?.devboxInstance?.usageThreads
-      ),
-    [instance.threads, data?.devboxInstance?.usageThreads]
+  const threads = mergeUsageThreads<UsageThread>(
+    instance.threads,
+    data?.devboxInstance?.usageThreads
   )
-  const rows = useMemo(() => instanceUsageRows(threads), [threads])
+  const rows = instanceUsageRows(threads)
   const currency =
     thread?.usage?.currency ??
     threads.find((t) => t.usage?.currency)?.usage?.currency

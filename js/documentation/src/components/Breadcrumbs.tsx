@@ -1,4 +1,4 @@
-import { Fragment, useMemo } from 'react'
+import { Fragment } from 'react'
 
 import NextLink from 'next/link'
 import { useRouter } from 'next/router'
@@ -33,10 +33,7 @@ export default function Breadcrumbs() {
   const path = getBarePathFromPath(asPath)
   const navData = useNavMenu()
 
-  const crumbs = useMemo(
-    () => [{ label: 'Docs', url: '/' }, ...findCrumbs(path, navData)],
-    [navData, path]
-  )
+  const crumbs = [{ label: 'Docs', url: '/' }, ...findCrumbs(path, navData)]
 
   if (crumbs.length <= 1) {
     return null

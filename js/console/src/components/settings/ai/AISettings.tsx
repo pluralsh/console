@@ -1,6 +1,6 @@
 import { Outlet, useMatch } from 'react-router-dom'
 
-import { Suspense, useMemo } from 'react'
+import { Suspense } from 'react'
 import { useDeploymentSettingsSuspenseQuery } from 'generated/graphql'
 
 import {
@@ -46,17 +46,13 @@ export function AISettings() {
   const { data: deploymentSettings } = useDeploymentSettingsSuspenseQuery()
   const aiEnabled = deploymentSettings.deploymentSettings?.ai?.enabled ?? false
 
-  const tabs = useMemo(
-    () =>
-      directory.map(({ path, label, requiresAi }) => ({
-        label,
-        path: getAISettingsAbsPath(path),
-        enabled: !requiresAi || aiEnabled || path === tab,
-      })),
-    [aiEnabled, tab]
-  )
+  const tabs = directory.map(({ path, label, requiresAi }) => ({
+    label,
+    path: getAISettingsAbsPath(path),
+    enabled: !requiresAi || aiEnabled || path === tab,
+  }))
 
-  useSetBreadcrumbs(useMemo(() => getAISettingsBreadcrumbs(tab ?? ''), [tab]))
+  useSetBreadcrumbs(getAISettingsBreadcrumbs(tab ?? ''))
 
   return (
     <>

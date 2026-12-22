@@ -20,7 +20,7 @@ import {
 } from 'components/workbenches/common/WorkbenchBoard'
 import { WorkbenchAlertFragment, AlertState } from 'generated/graphql'
 import { isEmpty } from 'lodash'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { DetailsCaptionSC } from 'components/workbenches/common/WorkbenchDetailsView'
 import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
@@ -54,10 +54,7 @@ export function WorkbenchAlertsBoard({
 
   // forget an alert that left the list, so it can't reopen on a later poll
   if (openAlertId && !openAlert) setOpenAlertId(undefined)
-  const firing = useMemo(
-    () => alerts.filter(({ state }) => state === AlertState.Firing),
-    [alerts]
-  )
+  const firing = alerts.filter(({ state }) => state === AlertState.Firing)
 
   if (isEmpty(alerts))
     return (

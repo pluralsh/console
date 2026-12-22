@@ -1,10 +1,4 @@
-import {
-  ComponentProps,
-  SubmitEventHandler,
-  useCallback,
-  useContext,
-  useState,
-} from 'react'
+import { ComponentProps, SubmitEventHandler, useContext, useState } from 'react'
 import {
   BriefcaseIcon,
   Button,
@@ -193,24 +187,21 @@ export function PersonaCreateModal({
   const attributesValid = !!name
   const allowSubmit = attributesValid
 
-  const onSubmit: SubmitEventHandler<HTMLElement> = useCallback(
-    (e) => {
-      e.preventDefault()
-      if (bindings && allowSubmit) {
-        mutation({
-          variables: {
-            attributes: {
-              name,
-              description,
-              configuration,
-              bindings: bindingsToBindingAttributes(bindings),
-            },
+  const onSubmit: SubmitEventHandler<HTMLElement> = (e) => {
+    e.preventDefault()
+    if (bindings && allowSubmit) {
+      mutation({
+        variables: {
+          attributes: {
+            name,
+            description,
+            configuration,
+            bindings: bindingsToBindingAttributes(bindings),
           },
-        })
-      }
-    },
-    [allowSubmit, bindings, configuration, description, mutation, name]
-  )
+        },
+      })
+    }
+  }
 
   return (
     <Modal

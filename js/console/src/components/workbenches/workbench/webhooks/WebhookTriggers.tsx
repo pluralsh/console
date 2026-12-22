@@ -65,15 +65,10 @@ export function WebhookTriggers() {
     [data]
   )
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getWorkbenchBreadcrumbs(workbench),
-        { label: 'webhook trigger' },
-      ],
-      [workbench]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getWorkbenchBreadcrumbs(workbench),
+    { label: 'webhook trigger' },
+  ])
 
   const columns = useMemo(
     () =>

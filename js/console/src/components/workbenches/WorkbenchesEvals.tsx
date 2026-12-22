@@ -5,7 +5,7 @@ import { WorkbenchesEvalsAvgTimelineGraph } from 'components/workbenches/Workben
 import { WorkbenchesEvalsMergeRateGraph } from 'components/workbenches/WorkbenchesEvalsMergeRateGraph'
 import { GqlError } from 'components/utils/Alert'
 import { useWorkbenchDashboardQuery } from 'generated/graphql'
-import { useMemo } from 'react'
+
 import { Flex } from '@pluralsh/design-system'
 import { useTheme } from 'styled-components'
 
@@ -17,17 +17,15 @@ export function WorkbenchesEvals() {
     pollInterval: 30_000,
   })
 
-  const { totalPrsMerged, overallWorkbenchAvg, mergeRateAvg } = useMemo(() => {
-    return {
-      totalPrsMerged: data?.workbenchAggregates?.pullRequests ?? 0,
-      overallWorkbenchAvg: data?.workbenchAggregates?.evalResults ?? 0,
-      mergeRateAvg: clamp(
-        (data?.workbenchAggregates?.pullRequestMergeRate ?? 0) * 100,
-        0,
-        100
-      ),
-    }
-  }, [data])
+  const { totalPrsMerged, overallWorkbenchAvg, mergeRateAvg } = {
+    totalPrsMerged: data?.workbenchAggregates?.pullRequests ?? 0,
+    overallWorkbenchAvg: data?.workbenchAggregates?.evalResults ?? 0,
+    mergeRateAvg: clamp(
+      (data?.workbenchAggregates?.pullRequestMergeRate ?? 0) * 100,
+      0,
+      100
+    ),
+  }
 
   if (error) return <GqlError error={error} />
 

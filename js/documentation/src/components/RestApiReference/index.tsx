@@ -4,7 +4,7 @@
  * Data passed as props; no fetching.
  */
 
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 
 import { CheckIcon, CopyIcon } from '@pluralsh/design-system'
 import { useRouter } from 'next/router'
@@ -86,15 +86,12 @@ export function RestApiReference({
 
   useSetRestNav(apiSections, selectedId)
 
-  const breadcrumbs = useMemo(
-    () => [
-      { label: 'Docs', url: '/' },
-      { label: 'API Reference', url: '/api-reference' },
-      { label: 'REST API Reference', url: '/api-reference/rest' },
-      { label: currentLabel },
-    ],
-    [currentLabel]
-  )
+  const breadcrumbs = [
+    { label: 'Docs', url: '/' },
+    { label: 'API Reference', url: '/api-reference' },
+    { label: 'REST API Reference', url: '/api-reference/rest' },
+    { label: currentLabel },
+  ]
 
   return (
     <PageGrid>

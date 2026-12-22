@@ -49,9 +49,9 @@ export function WorkbenchesIntegrations() {
   const [filtersVisible, setFiltersVisible] = useState(true)
   const [selectedCategories, setSelectedCategories] = useState<string[]>([])
 
-  const categories = useMemo(
-    () => getFilterOptions(WORKBENCH_TOOL_CARDS, (card) => card.categoryLabels),
-    []
+  const categories = getFilterOptions(
+    WORKBENCH_TOOL_CARDS,
+    (card) => card.categoryLabels
   )
 
   const filteredCards = useMemo(() => {
@@ -88,23 +88,18 @@ export function WorkbenchesIntegrations() {
   }
 
   useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <>
-          <ToolbarSearchInput
-            placeholder="Search workbench connectors"
-            value={query}
-            onChange={setQuery}
-          />
-          <DisplayButton
-            showDot={selectedCategories.length > 0}
-            expanded={filtersVisible}
-            onClick={() => setFiltersVisible((visible) => !visible)}
-          />
-        </>
-      ),
-      [query, filtersVisible, selectedCategories.length]
-    )
+    <>
+      <ToolbarSearchInput
+        placeholder="Search workbench connectors"
+        value={query}
+        onChange={setQuery}
+      />
+      <DisplayButton
+        showDot={selectedCategories.length > 0}
+        expanded={filtersVisible}
+        onClick={() => setFiltersVisible((visible) => !visible)}
+      />
+    </>
   )
 
   return (

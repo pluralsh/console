@@ -16,7 +16,7 @@ import {
   PullRequestEvidenceFragment,
 } from 'generated/graphql'
 import { groupBy, isEmpty } from 'lodash'
-import { ReactElement, ReactNode, useMemo, useRef, useState } from 'react'
+import { ReactElement, ReactNode, useRef, useState } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { AlertsEvidencePanel } from './AlertEvidencePanel'
 import { KnowledgeEvidencePanel } from './KnowledgeEvidencePanel'
@@ -58,10 +58,7 @@ export function InsightEvidence({
   const theme = useTheme()
   const tabStateRef = useRef<any>(null)
 
-  const aggregatedEvidence = useMemo(
-    () => aggregateInsightEvidence(evidence),
-    [evidence]
-  )
+  const aggregatedEvidence = aggregateInsightEvidence(evidence)
 
   const [evidenceType, setEvidenceType] = useState<EvidenceType | undefined>(
     () =>

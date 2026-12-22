@@ -16,14 +16,7 @@ import { PageColumnSC, PageRowSC } from 'components/layout/PageLayout'
 import { PageToolbar } from 'components/layout/PageToolbar'
 import { ResponsivePageFullWidth } from 'components/utils/layout/ResponsivePageFullWidth'
 import { isFunction } from 'lodash'
-import {
-  createContext,
-  ReactNode,
-  Suspense,
-  useContext,
-  useMemo,
-  useState,
-} from 'react'
+import { createContext, ReactNode, Suspense, useContext, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Outlet,
@@ -192,60 +185,42 @@ export function Cluster() {
 
   const cluster = data?.cluster
   const meshEnabled = !!cluster?.operationalLayout?.serviceMesh
-  const directory = useMemo(
-    () =>
-      getDirectory({
-        cluster,
-        logsEnabled,
-        isVCluster: cluster?.virtual ?? false,
-        metricsEnabled,
-        meshEnabled,
-      }).filter((t) => t.enabled !== false),
-    [cluster, logsEnabled, metricsEnabled, meshEnabled]
-  )
-  const tabs = useMemo(
-    () =>
-      directory.map(({ label, path }) => ({
-        key: path,
-        label,
-        path: `${CLUSTER_ABS_PATH}/${path}`.replace(
-          `:${CLUSTER_PARAM_ID}`,
-          clusterId ?? ''
-        ),
-      })),
-    [directory, clusterId]
-  )
+  const directory = getDirectory({
+    cluster,
+    logsEnabled,
+    isVCluster: cluster?.virtual ?? false,
+    metricsEnabled,
+    meshEnabled,
+  }).filter((t) => t.enabled !== false)
+  const tabs = directory.map(({ label, path }) => ({
+    key: path,
+    label,
+    path: `${CLUSTER_ABS_PATH}/${path}`.replace(
+      `:${CLUSTER_PARAM_ID}`,
+      clusterId ?? ''
+    ),
+  }))
 
   const [headerContent, setHeaderContent] = useState<ReactNode>()
   const [sidebarSlot, setSidebarSlot] = useState<HTMLDivElement | null>(null)
   const [menuKey, setMenuKey] = useState<string>('')
-  const sharedMenuItems = useMemo(
-    () => (cluster ? getSharedMenuItems(cluster) : []),
-    [cluster]
-  )
+  const sharedMenuItems = cluster ? getSharedMenuItems(cluster) : []
   // items added by the current tab's page, shown after the shared ones
   const [tabMenuItems, setTabMenuItems] = useState<Array<MoreMenuItem>>([])
   const moreMenuItems = [...sharedMenuItems, ...tabMenuItems]
 
-  const pageHeaderContext = useMemo(
-    () => ({
-      setHeaderContent,
-      setMoreMenuItems: setTabMenuItems,
-      menuKey,
-      setMenuKey,
-    }),
-    [menuKey]
-  )
+  const pageHeaderContext = {
+    setHeaderContent,
+    setMoreMenuItems: setTabMenuItems,
+    menuKey,
+    setMenuKey,
+  }
 
-  const crumbs: Breadcrumb[] = useMemo(
-    () =>
-      getClusterBreadcrumbs({
-        cluster: cluster || { id: clusterId || '' },
-        tab,
-        detailsTab,
-      }),
-    [cluster, clusterId, detailsTab, tab]
-  )
+  const crumbs: Breadcrumb[] = getClusterBreadcrumbs({
+    cluster: cluster || { id: clusterId || '' },
+    tab,
+    detailsTab,
+  })
 
   useSetBreadcrumbs(crumbs)
   const [prevTab, setPrevTab] = useState(tab)

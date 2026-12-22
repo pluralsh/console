@@ -9,7 +9,7 @@ import {
   TabList,
 } from '@pluralsh/design-system'
 import { WorkbenchEmptyState } from 'components/workbenches/common/WorkbenchEmptyState'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Link,
   useNavigate,
@@ -69,11 +69,9 @@ export function WorkbenchEvals() {
     fetchPolicy: 'cache-and-network',
   })
 
-  const evalRows = useMemo(() => {
-    return mapExistingNodes(data?.workbench?.evalResults).filter(
-      (r): r is EvalRow => !!r.workbenchJob
-    )
-  }, [data])
+  const evalRows = mapExistingNodes(data?.workbench?.evalResults).filter(
+    (r): r is EvalRow => !!r.workbenchJob
+  )
 
   const selectedEvalRowFromPath =
     evalRows.find((r) => r.id === evalResultIdFromPath) ?? null
@@ -105,11 +103,8 @@ export function WorkbenchEvals() {
     )
   }, [evalResultIdFromPath, navigate, selectedEvalRow?.id, workbenchId])
 
-  const onSelectEvalResultId = useCallback(
-    (evalResultId: string) =>
-      navigate(getWorkbenchEvalResultAbsPath({ workbenchId, evalResultId })),
-    [navigate, workbenchId]
-  )
+  const onSelectEvalResultId = (evalResultId: string) =>
+    navigate(getWorkbenchEvalResultAbsPath({ workbenchId, evalResultId }))
 
   return (
     <WorkbenchPageLayout

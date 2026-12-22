@@ -7,13 +7,7 @@ import {
 } from 'generated/graphql'
 import isEqual from 'lodash/isEqual'
 import uniqWith from 'lodash/uniqWith'
-import {
-  ComponentProps,
-  FormEvent,
-  useCallback,
-  useMemo,
-  useState,
-} from 'react'
+import { ComponentProps, FormEvent, useMemo, useState } from 'react'
 
 import { FormBindings } from 'components/utils/bindings.tsx'
 import { StepBody } from 'components/cd/ModalAlt.tsx'
@@ -81,13 +75,10 @@ export function AIAgentRuntimePermissionsModalInner({
   const allowSubmit =
     JSON.stringify(uniqueCreateBindings) !== JSON.stringify(initialBindings)
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (allowSubmit) mutation()
-    },
-    [allowSubmit, mutation]
-  )
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (allowSubmit) mutation()
+  }
 
   return (
     <form onSubmit={onSubmit}>

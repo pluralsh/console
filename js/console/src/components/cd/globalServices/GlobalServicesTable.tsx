@@ -3,7 +3,7 @@ import { Table } from '@pluralsh/design-system'
 import { GqlError } from 'components/utils/Alert'
 import { GlobalServiceFragment } from 'generated/graphql'
 import { GlobalServicesDocument } from 'generated/graphql-documents'
-import { ComponentProps, memo, useEffect, useMemo } from 'react'
+import { ComponentProps, useEffect, useMemo } from 'react'
 import { getGlobalServiceDetailsPath } from 'routes/cdRoutesConsts'
 import { Edge } from 'utils/graphql'
 
@@ -16,7 +16,7 @@ import { useFetchPaginatedData } from '../../utils/table/useFetchPaginatedData'
 import { Link } from 'react-router-dom'
 import { columns } from './GlobalServices'
 
-function GlobalServicesTableComponent({
+export function GlobalServicesTable({
   searchString = '',
   setRefetch,
 }: {
@@ -78,5 +78,3 @@ function GlobalServicesTableComponent({
     />
   )
 }
-
-export const GlobalServicesTable = memo(GlobalServicesTableComponent)

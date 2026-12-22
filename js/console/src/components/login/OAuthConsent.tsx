@@ -1,6 +1,6 @@
 import { Button, Flex, IconFrame } from '@pluralsh/design-system'
 import queryString, { ParsedQuery } from 'query-string'
-import { useCallback } from 'react'
+
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTheme } from 'styled-components'
 
@@ -72,10 +72,10 @@ export function OAuthConsent() {
     },
   })
 
-  const logout = useCallback(() => {
+  const logout = () => {
     clearLocalStorage()
     navigate('/login')
-  }, [navigate])
+  }
 
   if (!data || userLoading) return <FullPageLoadingIndicator />
 

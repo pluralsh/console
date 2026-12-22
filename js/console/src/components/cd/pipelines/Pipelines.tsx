@@ -1,6 +1,6 @@
 import { POLL_INTERVAL } from 'components/cluster/constants'
 import { Table, useSetBreadcrumbs } from '@pluralsh/design-system'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { PIPELINES_ABS_PATH } from 'routes/cdRoutesConsts'
@@ -47,16 +47,11 @@ export function Pipelines() {
 
   useSetBreadcrumbs(PIPELINES_CRUMBS)
   useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <ToolbarSearchInput
-          placeholder="Search pipelines"
-          value={searchString}
-          onChange={setSearchString}
-        />
-      ),
-      [searchString]
-    )
+    <ToolbarSearchInput
+      placeholder="Search pipelines"
+      value={searchString}
+      onChange={setSearchString}
+    />
   )
 
   if (error) return <GqlError error={error} />

@@ -6,7 +6,7 @@ import {
   SidecarItem,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
-import { createContext, useContext, useMemo, useState } from 'react'
+import { createContext, useContext, useState } from 'react'
 import { Outlet, useMatch, useOutletContext, useParams } from 'react-router-dom'
 import capitalize from 'lodash/capitalize'
 
@@ -84,6 +84,7 @@ type OutletContextT = {
   metadata: Nullable<JobFragment['metadata']>
   raw: Nullable<JobFragment['raw']>
   spec: Nullable<JobFragment['spec']>
+  clusterId?: Nullable<string>
 }
 export const usePipelineJob = () => useOutletContext<OutletContextT>()
 
@@ -103,33 +104,17 @@ export default function PipelineJob() {
   })
 
   useSetBreadcrumbs(
-    useMemo(
-      () => getPipelineJobBreadcrumbs({ gate: data?.pipelineGate, tab }),
-      [data?.pipelineGate, tab]
-    )
+    getPipelineJobBreadcrumbs({ gate: data?.pipelineGate, tab })
   )
-  const outletContext: OutletContextT = useMemo(
-    () => ({
-      refetch,
-      status: data?.pipelineGate?.job?.status,
-      metadata: data?.pipelineGate?.job?.metadata,
-      raw: data?.pipelineGate?.job?.raw,
-      spec: data?.pipelineGate?.job?.spec,
-      clusterId: data?.pipelineGate?.cluster?.id,
-    }),
-    [
-      data?.pipelineGate?.cluster?.id,
-      data?.pipelineGate?.job?.metadata,
-      data?.pipelineGate?.job?.raw,
-      data?.pipelineGate?.job?.spec,
-      data?.pipelineGate?.job?.status,
-      refetch,
-    ]
-  )
-  const podsContext = useMemo(
-    () => data?.pipelineGate?.job?.pods || [],
-    [data?.pipelineGate?.job?.pods]
-  )
+  const outletContext: OutletContextT = {
+    refetch,
+    status: data?.pipelineGate?.job?.status,
+    metadata: data?.pipelineGate?.job?.metadata,
+    raw: data?.pipelineGate?.job?.raw,
+    spec: data?.pipelineGate?.job?.spec,
+    clusterId: data?.pipelineGate?.cluster?.id,
+  }
+  const podsContext = data?.pipelineGate?.job?.pods || []
   let content = <Outlet context={outletContext} />
   const gate = data?.pipelineGate
   const job = gate?.job

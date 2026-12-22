@@ -9,7 +9,7 @@ import { GqlError } from 'components/utils/Alert'
 import LoadingIndicator from 'components/utils/LoadingIndicator'
 import { useWebhookSetupGuidePanel } from 'components/workbenches/workbench/webhooks/WebhookSetupGuidePanel'
 import { useChatProviderConnectionQuery } from 'generated/graphql'
-import { useEffect, useEffectEvent, useMemo } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   CHATBOTS_SETTINGS_ABS_PATH,
@@ -34,21 +34,13 @@ export function ChatbotEditSettings() {
   })
   const chatbot = data?.chatProviderConnection
   const editPath = getChatbotsSettingsEditAbsPath({ chatbotId })
-  const setupGuide = useMemo(
-    () => chatbotSetupGuide(chatbot?.type),
-    [chatbot?.type]
-  )
+  const setupGuide = chatbotSetupGuide(chatbot?.type)
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...SETTINGS_BREADCRUMBS,
-        { label: 'chatbots', url: CHATBOTS_SETTINGS_ABS_PATH },
-        { label: 'edit chatbot', url: editPath },
-      ],
-      [editPath]
-    )
-  )
+  useSetBreadcrumbs([
+    ...SETTINGS_BREADCRUMBS,
+    { label: 'chatbots', url: CHATBOTS_SETTINGS_ABS_PATH },
+    { label: 'edit chatbot', url: editPath },
+  ])
 
   const onUnmount = useEffectEvent(() => {
     if (isOpen) closeSetupGuidePanel()

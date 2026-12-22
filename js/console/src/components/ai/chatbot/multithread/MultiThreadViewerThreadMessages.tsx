@@ -5,7 +5,7 @@ import {
   useChatThreadMessagesQuery,
 } from 'generated/graphql'
 import { isEmpty } from 'lodash'
-import { useMemo } from 'react'
+
 import styled from 'styled-components'
 import { mapExistingNodes } from 'utils/graphql'
 import { useChatStreaming } from '../useChatStreaming'
@@ -22,10 +22,7 @@ export function MultiThreadViewerThreadMessages({
     variables: { id: thread.id },
     fetchPolicy: 'cache-and-network',
   })
-  const messages = useMemo(
-    () => mapExistingNodes(data?.chatThread?.chats).toReversed(),
-    [data?.chatThread?.chats]
-  )
+  const messages = mapExistingNodes(data?.chatThread?.chats).toReversed()
 
   const lastMessageId = messages[messages.length - 1]?.id
   const { streaming, streamedChatFragments } = useChatStreaming({

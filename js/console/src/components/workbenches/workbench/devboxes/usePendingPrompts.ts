@@ -1,5 +1,5 @@
 import { ApolloError } from '@apollo/client'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   heldFirstPrompt,
   newPromptId,
@@ -34,83 +34,65 @@ export function usePendingPrompts(
       setPending((cur) => [...cur, first])
   }
   // the list belongs to a thread: another one starts empty
-  const pending = useMemo(
-    () => all.filter((p) => p.threadId === threadId),
-    [all, threadId]
-  )
+  const pending = all.filter((p) => p.threadId === threadId)
   const sendRef = useRef(send)
   useEffect(() => {
     sendRef.current = send
   }, [send])
 
-  const update = useCallback(
-    (promptId: string, patch: Partial<PendingPrompt>) =>
-      setPending((cur) =>
-        cur.map((p) => (p.promptId === promptId ? { ...p, ...patch } : p))
-      ),
-    []
-  )
+  const update = (promptId: string, patch: Partial<PendingPrompt>) =>
+    setPending((cur) =>
+      cur.map((p) => (p.promptId === promptId ? { ...p, ...patch } : p))
+    )
 
-  const run = useCallback(
-    (prompt: PendingPrompt) => {
-      update(prompt.promptId, { state: 'sending', error: undefined })
-      return sendRef
-        .current(prompt)
-        .then(() => update(prompt.promptId, { state: 'sent' }))
-        .catch((e: ApolloError | Error) =>
-          update(prompt.promptId, {
-            state: 'failed',
-            error: pendingFailureMessage(e, isInstanceStartingError(e)),
-          })
-        )
+  const run = (prompt: PendingPrompt) => {
+    update(prompt.promptId, { state: 'sending', error: undefined })
+    return sendRef
+      .current(prompt)
+      .then(() => update(prompt.promptId, { state: 'sent' }))
+      .catch((e: ApolloError | Error) =>
+        update(prompt.promptId, {
+          state: 'failed',
+          error: pendingFailureMessage(e, isInstanceStartingError(e)),
+        })
+      )
+  }
+
+  const submit = (text: string, files: File[]) => {
+    const prompt: PendingPrompt = {
+      threadId,
+      promptId: newPromptId(),
+      text,
+      files,
+      state: 'sending',
+    }
+    setPending((cur) => [...cur, prompt])
+    void run(prompt)
+  }
+
+  const lookup: PendingPromptLookup = {
+    get: (promptId) => pending.find((p) => p.promptId === promptId),
+    retry: (promptId) => {
+      const prompt = pending.find((p) => p.promptId === promptId)
+      if (prompt) void run(prompt)
     },
-    [update]
-  )
-
-  const submit = useCallback(
-    (text: string, files: File[]) => {
-      const prompt: PendingPrompt = {
-        threadId,
-        promptId: newPromptId(),
-        text,
-        files,
-        state: 'sending',
-      }
-      setPending((cur) => [...cur, prompt])
-      void run(prompt)
+    dismiss: (promptId) => {
+      releaseFirstPrompt(promptId)
+      setPending((cur) => cur.filter((p) => p.promptId !== promptId))
     },
-    [run, threadId]
-  )
+  }
 
-  const lookup: PendingPromptLookup = useMemo(
-    () => ({
-      get: (promptId) => pending.find((p) => p.promptId === promptId),
-      retry: (promptId) => {
-        const prompt = pending.find((p) => p.promptId === promptId)
-        if (prompt) void run(prompt)
-      },
-      dismiss: (promptId) => {
-        releaseFirstPrompt(promptId)
-        setPending((cur) => cur.filter((p) => p.promptId !== promptId))
-      },
-    }),
-    [pending, run]
-  )
-
-  // a prompt the transcript or the queue now shows no longer needs holding, except a first prompt, which only its
-  // message settles (see holdFirstPrompt)
-  const settle = useCallback(
-    (echoed: Set<string>, queued: Set<string>) =>
-      setPending((cur) => {
-        const done = (p: PendingPrompt) =>
-          p.state === 'sent' &&
-          (echoed.has(p.promptId) || (!p.first && queued.has(p.promptId)))
-        cur.filter(done).forEach((p) => releaseFirstPrompt(p.promptId))
-        const next = cur.filter((p) => !done(p))
-        return next.length === cur.length ? cur : next
-      }),
-    []
-  )
+  // The queue can settle later prompts, but only an echoed message settles
+  // the first prompt (see holdFirstPrompt).
+  const settle = (echoed: Set<string>, queued: Set<string>) =>
+    setPending((cur) => {
+      const done = (p: PendingPrompt) =>
+        p.state === 'sent' &&
+        (echoed.has(p.promptId) || (!p.first && queued.has(p.promptId)))
+      cur.filter(done).forEach((p) => releaseFirstPrompt(p.promptId))
+      const next = cur.filter((p) => !done(p))
+      return next.length === cur.length ? cur : next
+    })
 
   return { pending, submit, lookup, settle }
 }

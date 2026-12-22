@@ -9,7 +9,7 @@ import { getTabCrumb } from 'utils/getTabCrumb'
 import { PageToolbar } from 'components/layout/PageToolbar'
 import { GqlError } from 'components/utils/Alert'
 import { PolicyFragment, usePolicyQuery } from 'generated/graphql'
-import { ReactNode, useMemo, useState } from 'react'
+import { ReactNode, useState } from 'react'
 import { Link, Outlet, useMatch, useParams } from 'react-router-dom'
 import {
   POLICIES_ABS_PATH,
@@ -51,54 +51,47 @@ export function PolicyDetails() {
     ? (policy.workbenchAttachmentCount ?? 0) +
       (policy.stackAttachmentCount ?? 0)
     : undefined
-  const directory = useMemo(
-    () => [
-      {
-        label: 'Definition',
-        path: getPolicyDetailsAbsPath(id ?? '', POLICIES_DEFINITION_REL_PATH),
-      },
-      {
-        label: (
-          <TabLabelWithCount
-            label="Evaluations"
-            count={policy?.evaluationCount}
-          />
-        ),
-        path: getPolicyDetailsAbsPath(id ?? '', POLICIES_EVALUATIONS_REL_PATH),
-      },
-      {
-        label: (
-          <TabLabelWithCount
-            label="Attachments"
-            count={attachmentCount}
-          />
-        ),
-        path: getPolicyDetailsAbsPath(id ?? '', POLICIES_ATTACHMENTS_REL_PATH),
-      },
-    ],
-    [id, attachmentCount, policy?.evaluationCount]
-  )
+  const directory = [
+    {
+      label: 'Definition',
+      path: getPolicyDetailsAbsPath(id ?? '', POLICIES_DEFINITION_REL_PATH),
+    },
+    {
+      label: (
+        <TabLabelWithCount
+          label="Evaluations"
+          count={policy?.evaluationCount}
+        />
+      ),
+      path: getPolicyDetailsAbsPath(id ?? '', POLICIES_EVALUATIONS_REL_PATH),
+    },
+    {
+      label: (
+        <TabLabelWithCount
+          label="Attachments"
+          count={attachmentCount}
+        />
+      ),
+      path: getPolicyDetailsAbsPath(id ?? '', POLICIES_ATTACHMENTS_REL_PATH),
+    },
+  ]
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        { label: SECURITY_REL_PATH, url: SECURITY_ABS_PATH },
-        { label: POLICIES_REL_PATH, url: POLICIES_ABS_PATH },
-        {
-          label: policy?.name ?? id ?? '',
-          url: getPolicyDetailsAbsPath(id ?? ''),
-        },
-        ...getTabCrumb(`${POLICIES_ABS_PATH}/${id ?? ''}`, tab),
-      ],
-      [id, policy?.name, tab]
-    )
-  )
+  useSetBreadcrumbs([
+    { label: SECURITY_REL_PATH, url: SECURITY_ABS_PATH },
+    { label: POLICIES_REL_PATH, url: POLICIES_ABS_PATH },
+    {
+      label: policy?.name ?? id ?? '',
+      url: getPolicyDetailsAbsPath(id ?? ''),
+    },
+    ...getTabCrumb(`${POLICIES_ABS_PATH}/${id ?? ''}`, tab),
+  ])
 
   const [headerActions, setHeaderActions] = useState<ReactNode>(null)
-  const ctx: PolicyDetailsContext = useMemo(
-    () => ({ policy, loading, setHeaderActions }),
-    [policy, loading]
-  )
+  const ctx: PolicyDetailsContext = {
+    policy,
+    loading,
+    setHeaderActions,
+  }
 
   if (error) {
     return (

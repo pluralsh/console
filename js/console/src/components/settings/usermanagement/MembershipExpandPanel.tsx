@@ -142,7 +142,7 @@ function useCopyList(getText: () => Promise<string>) {
     return () => clearTimeout(timeout)
   }, [copied])
 
-  const handleCopy = useCallback(() => {
+  const handleCopy = () => {
     setCopying(true)
     return getText()
       .then((text) => window.navigator.clipboard.writeText(text))
@@ -157,7 +157,7 @@ function useCopyList(getText: () => Promise<string>) {
         })
       )
       .finally(() => setCopying(false))
-  }, [getText, popToast])
+  }
 
   return { copied, copying, handleCopy }
 }
@@ -179,11 +179,8 @@ export function MembershipExpandPanel({
   previewRows?: number
   children?: ReactNode
 }) {
-  const { copied, copying, handleCopy } = useCopyList(
-    useCallback(
-      () => (getCopyText ? getCopyText() : Promise.resolve(copyText ?? '')),
-      [copyText, getCopyText]
-    )
+  const { copied, copying, handleCopy } = useCopyList(() =>
+    getCopyText ? getCopyText() : Promise.resolve(copyText ?? '')
   )
   const items = Children.toArray(children).slice(0, MEMBERSHIP_VISIBLE_ROWS)
   const showEmpty = !loading && items.length === 0

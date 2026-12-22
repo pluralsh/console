@@ -11,7 +11,7 @@ import {
   TrashCanIcon,
 } from '@pluralsh/design-system'
 import { WorkbenchEmptyState } from 'components/workbenches/common/WorkbenchEmptyState'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTheme } from 'styled-components'
 
 import { StackedText } from 'components/utils/table/StackedText'
@@ -100,19 +100,12 @@ export function KnowledgeSubStep({
     useUpdateWorkbenchKnowledgeMutation()
   const [deleteKnowledge] = useDeleteWorkbenchKnowledgeMutation()
   const [mutationError, setMutationError] = useState<Nullable<string>>(null)
-  const existingNames = useMemo(
-    () => entries.map((entry) => entry.name),
-    [entries]
-  )
+  const existingNames = entries.map((entry) => entry.name)
   const [editingId, setEditingId] = useState<string | null>(null)
 
-  const editingEntry = useMemo(
-    () =>
-      !editingId
-        ? null
-        : (entries.find((entry) => entry.id === editingId) ?? null),
-    [editingId, entries]
-  )
+  const editingEntry = !editingId
+    ? null
+    : (entries.find((entry) => entry.id === editingId) ?? null)
 
   const handleEdit = (id: string) => setEditingId(id)
 
@@ -308,15 +301,11 @@ function KnowledgeForm({
   const [currentStep, setCurrentStep] = useState<KnowledgeFormStep>('metadata')
   const { setFooterActions } = useWorkbenchFormFooterActions()
   const { setRightContent } = useWorkbenchFormCardRightContent()
-  const validationError = useMemo(
-    () =>
-      validateKnowledgeName({
-        draftName: draft.name,
-        existingNames,
-        editingName: initialEntry.name,
-      }),
-    [draft.name, existingNames, initialEntry.name]
-  )
+  const validationError = validateKnowledgeName({
+    draftName: draft.name,
+    existingNames,
+    editingName: initialEntry.name,
+  })
   const canContinue = !!draft.name.trim() && !validationError
   const canSave = canContinue && !!draft.knowledge.trim()
   const updateDraft = (next: WorkbenchFormKnowledge) => {

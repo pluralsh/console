@@ -1,4 +1,3 @@
-import { useMemo } from 'react'
 import styled from 'styled-components'
 import { type RenderableTreeNode } from '@markdoc/markdoc'
 
@@ -36,10 +35,7 @@ export function Fence({
   process,
   ...props
 }: CodeProps & { process: boolean }) {
-  const codeString = useMemo(
-    () => toCodeString({ process, children, content }),
-    [process, children, content]
-  )
+  const codeString = toCodeString({ process, children, content })
 
   if (
     showHeader === undefined &&

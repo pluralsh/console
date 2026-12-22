@@ -30,7 +30,7 @@ import {
 } from 'generated/graphql'
 import { isNonNullable } from 'utils/isNonNullable'
 import { isValidJson } from 'utils/isValidJson'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import {
   FormCardSC,
   SidebarBtnSC,
@@ -221,13 +221,9 @@ export function WorkbenchToolForm({
   const [currentStep, setCurrentStep] =
     useState<WorkbenchToolFormStep>('configuration')
   const supportsApproval = workbenchToolSupportsApproval(type)
-  const toolFormSteps = useMemo(
-    () =>
-      supportsApproval
-        ? [...BASE_TOOL_FORM_STEPS, APPROVALS_TOOL_FORM_STEP]
-        : BASE_TOOL_FORM_STEPS,
-    [supportsApproval]
-  )
+  const toolFormSteps = supportsApproval
+    ? [...BASE_TOOL_FORM_STEPS, APPROVALS_TOOL_FORM_STEP]
+    : BASE_TOOL_FORM_STEPS
   const defaultCategories =
     type === WorkbenchToolType.Mcp
       ? [WorkbenchToolCategory.Integration]

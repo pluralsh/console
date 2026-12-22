@@ -1,7 +1,6 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
 import { createColumnHelper } from '@tanstack/react-table'
 import { isEmpty } from 'lodash'
-import { useMemo } from 'react'
 
 import { KubernetesClusterFragment } from '../../../generated/graphql'
 import {
@@ -60,25 +59,22 @@ export function useIngressesColumns(): Array<object> {
   const { colAction, colName, colNamespace, colLabels, colCreationTimestamp } =
     useDefaultColumns(columnHelper)
 
-  return useMemo(
-    () => [
-      colName,
-      colNamespace,
-      colEndpoints,
-      colHosts,
-      colLabels,
-      colCreationTimestamp,
-      colAction,
-    ],
-    [colName, colNamespace, colLabels, colCreationTimestamp, colAction]
-  )
+  return [
+    colName,
+    colNamespace,
+    colEndpoints,
+    colHosts,
+    colLabels,
+    colCreationTimestamp,
+    colAction,
+  ]
 }
 
 export default function Ingresses() {
   const cluster = useCluster()
   const { hasNamespaceFilterActive } = useDataSelect()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   const columns = useIngressesColumns()
 

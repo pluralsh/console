@@ -1,6 +1,6 @@
 import { Button, Modal } from '@pluralsh/design-system'
 import styled, { useTheme } from 'styled-components'
-import { FormEvent, ReactNode, useCallback, useMemo, useState } from 'react'
+import { FormEvent, ReactNode, useState } from 'react'
 import isEqual from 'lodash/isEqual'
 import uniqWith from 'lodash/uniqWith'
 import upperFirst from 'lodash/upperFirst'
@@ -102,14 +102,8 @@ export function PermissionsModal({
     onClose()
   }
 
-  const uniqueReadBindings = useMemo(
-    () => uniqWith(readBindings, isEqual),
-    [readBindings]
-  )
-  const uniqueWriteBindings = useMemo(
-    () => uniqWith(writeBindings, isEqual),
-    [writeBindings]
-  )
+  const uniqueReadBindings = uniqWith(readBindings, isEqual)
+  const uniqueWriteBindings = uniqWith(writeBindings, isEqual)
   const [mutation, { loading: mutationLoading, error: mutationError }] =
     useUpdateRbacMutation({
       onCompleted: () => {
@@ -119,28 +113,25 @@ export function PermissionsModal({
     })
   const allowSubmit = readBindings && writeBindings
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
 
-      if (!allowSubmit) return
+    if (!allowSubmit) return
 
-      mutation({
-        variables: {
-          [idType]: id,
-          rbac: {
-            readBindings: readBindings
-              ?.filter(isNonNullable)
-              .map(bindingToBindingAttributes),
-            writeBindings: writeBindings
-              ?.filter(isNonNullable)
-              .map(bindingToBindingAttributes),
-          },
+    mutation({
+      variables: {
+        [idType]: id,
+        rbac: {
+          readBindings: readBindings
+            ?.filter(isNonNullable)
+            .map(bindingToBindingAttributes),
+          writeBindings: writeBindings
+            ?.filter(isNonNullable)
+            .map(bindingToBindingAttributes),
         },
-      })
-    },
-    [allowSubmit, mutation, idType, id, readBindings, writeBindings]
-  )
+      },
+    })
+  }
   // idType expected to be in the form 'labelId'
   const forLabel = idType.slice(0, -2)
 

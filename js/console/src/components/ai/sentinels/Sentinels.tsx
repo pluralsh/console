@@ -66,23 +66,17 @@ export function Sentinels() {
       pollInterval: POLL_INTERVAL,
     })
   const { sentinelStatistics } = statsData || statsPreviousData || {}
-  const statusCounts = useMemo(
-    () => getStatusCountMap(sentinelStatistics?.filter(isNonNullable) ?? []),
-    [sentinelStatistics]
+  const statusCounts = getStatusCountMap(
+    sentinelStatistics?.filter(isNonNullable) ?? []
   )
 
-  useSetBreadcrumbs(useMemo(() => getSentinelsBreadcrumbs(), []))
+  useSetBreadcrumbs(getSentinelsBreadcrumbs())
   useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <ToolbarSearchInput
-          placeholder="Search by sentinel name"
-          value={filterString}
-          onChange={setFilterString}
-        />
-      ),
-      [filterString]
-    )
+    <ToolbarSearchInput
+      placeholder="Search by sentinel name"
+      value={filterString}
+      onChange={setFilterString}
+    />
   )
 
   if (error) return <GqlError error={error} />

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Button, useSetBreadcrumbs } from '@pluralsh/design-system'
 
 import { CD_REL_PATH, GLOBAL_SERVICES_REL_PATH } from 'routes/cdRoutesConsts'
@@ -49,31 +49,26 @@ export function GlobalServices() {
   useSetBreadcrumbs(crumbs)
 
   useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <>
-          <ToolbarSearchInput
-            placeholder="Search global services"
-            value={searchString}
-            onChange={setSearchString}
-          />
-          <Button
-            small
-            onClick={() => setIsModalOpen(true)}
-          >
-            New Global Service
-          </Button>
-          <YamlGeneratorModal
-            open={isModalOpen}
-            onClose={() => setIsModalOpen(false)}
-            refetch={refetch}
-            header="Create global service"
-            kind="GlobalService"
-          />
-        </>
-      ),
-      [searchString, isModalOpen, refetch]
-    )
+    <>
+      <ToolbarSearchInput
+        placeholder="Search global services"
+        value={searchString}
+        onChange={setSearchString}
+      />
+      <Button
+        small
+        onClick={() => setIsModalOpen(true)}
+      >
+        New Global Service
+      </Button>
+      <YamlGeneratorModal
+        open={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        refetch={refetch}
+        header="Create global service"
+        kind="GlobalService"
+      />
+    </>
   )
 
   return (

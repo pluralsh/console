@@ -29,8 +29,6 @@ import {
   ComponentProps,
   ReactElement,
   ReactNode,
-  useCallback,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -67,14 +65,11 @@ export function useDisplayState<S extends { view: DisplayView }>(
         : defaults.view
   )
   const [filters, setFilters] = useState(() => omit(defaults, 'view'))
-  const display = useMemo(() => ({ ...filters, view }) as S, [filters, view])
-  const updateDisplay = useCallback(
-    ({ view: nextView, ...nextFilters }: S) => {
-      setFilters(nextFilters)
-      setView(nextView)
-    },
-    [setView]
-  )
+  const display = { ...filters, view } as S
+  const updateDisplay = ({ view: nextView, ...nextFilters }: S) => {
+    setFilters(nextFilters)
+    setView(nextView)
+  }
 
   return { display, filters, updateDisplay }
 }

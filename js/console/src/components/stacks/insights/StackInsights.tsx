@@ -1,6 +1,6 @@
 import { Flex, useSetBreadcrumbs } from '@pluralsh/design-system'
 import { InsightRefresh } from 'components/ai/insights/InsightRefresh.tsx'
-import { useMemo } from 'react'
+
 import { useOutletContext } from 'react-router-dom'
 import { AISuggestFix } from '../../ai/chatbot/AISuggestFix.tsx'
 import { InsightDisplay } from '../../ai/insights/InsightDisplay.tsx'
@@ -10,12 +10,10 @@ import { getBreadcrumbs, StackOutletContextT } from '../Stacks'
 export function StackInsights() {
   const { stack, loading } = useOutletContext() as StackOutletContextT
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getBreadcrumbs(stack.id, stack.name), { label: 'insights' }],
-      [stack]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(stack.id, stack.name),
+    { label: 'insights' },
+  ])
 
   return (
     <Flex

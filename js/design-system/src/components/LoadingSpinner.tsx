@@ -1,9 +1,7 @@
 import {
   type ComponentPropsWithRef,
   type ReactNode,
-  useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -154,7 +152,7 @@ function CenteringWrapper({ children }: { children: ReactNode }) {
   )
   const ref = useRef<HTMLDivElement>(null)
 
-  const onSizeChange = useCallback(() => {
+  const onSizeChange = () => {
     const nextTop = ref.current?.getBoundingClientRect().top
 
     if (nextTop == null) return
@@ -165,7 +163,7 @@ function CenteringWrapper({ children }: { children: ReactNode }) {
     if (window.innerHeight !== windowHeight) {
       setWindowHeight(window.innerHeight - nextTop)
     }
-  }, [top, windowHeight])
+  }
 
   useResizeObserver(ref, onSizeChange)
   useIsomorphicLayoutEffect(() => {
@@ -178,13 +176,9 @@ function CenteringWrapper({ children }: { children: ReactNode }) {
     }
   })
 
-  const wrapperHeight = useMemo(
-    () =>
-      `${
-        top === null || windowHeight === null ? '100vh' : windowHeight - top
-      }px`,
-    [top, windowHeight]
-  )
+  const wrapperHeight = `${
+    top === null || windowHeight === null ? '100vh' : windowHeight - top
+  }px`
 
   return (
     <Flex

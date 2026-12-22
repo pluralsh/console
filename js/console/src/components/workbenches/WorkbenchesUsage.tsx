@@ -51,25 +51,16 @@ export function WorkbenchesUsage() {
     fetchPolicy: 'cache-and-network',
   })
 
-  const entries = useMemo(
-    () =>
-      (data?.workbenchUsage ?? []).filter(
-        (entry): entry is UsageEntry => entry != null
-      ),
-    [data?.workbenchUsage]
+  const entries = (data?.workbenchUsage ?? []).filter(
+    (entry): entry is UsageEntry => entry != null
   )
-  const totals = useMemo(() => deriveTotals(entries), [entries])
+  const totals = deriveTotals(entries)
 
   useSetPageHeaderContent(
-    useMemo(
-      () => (
-        <RangeButtonGroup
-          range={range}
-          setRange={setRange}
-        />
-      ),
-      [range]
-    )
+    <RangeButtonGroup
+      range={range}
+      setRange={setRange}
+    />
   )
 
   if (error) return <GqlError error={error} />
@@ -201,7 +192,7 @@ function UsageLineChart({
     () => buildAggregateSeries(entries, getValue),
     [entries, getValue]
   )
-  const xTickValues = useMemo(() => getEdgeTickValues(series), [series])
+  const xTickValues = getEdgeTickValues(series)
   const lineChartTheme = {
     ...chartTheme,
     axis: {
@@ -377,10 +368,7 @@ function UsageByWorkbenchCard({
 }) {
   const theme = useTheme()
   const layout = getUsageLayout(theme)
-  const rows = useMemo(
-    () => deriveWorkbenchCostRows(entries, theme),
-    [entries, theme]
-  )
+  const rows = deriveWorkbenchCostRows(entries, theme)
   const totalCost = rows.reduce((sum, row) => sum + row.cost, 0)
   const hasData = rows.length > 0 && totalCost > 0
 

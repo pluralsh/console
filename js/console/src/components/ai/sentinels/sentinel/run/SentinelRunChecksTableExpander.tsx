@@ -129,7 +129,7 @@ function IntegrationTestExpander({
     () => mapExistingNodes(data?.sentinelRun?.jobs),
     [data?.sentinelRun?.jobs]
   )
-  const statusCounts = useMemo(() => getJobStatusCounts(result), [result])
+  const statusCounts = getJobStatusCounts(result)
 
   if (error) return <GqlError error={error} />
 

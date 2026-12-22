@@ -62,12 +62,10 @@ export default function StackVariables() {
     [stack.variables]
   )
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getBreadcrumbs(stack.id, stack.name), { label: 'variables' }],
-      [stack]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getBreadcrumbs(stack.id, stack.name),
+    { label: 'variables' },
+  ])
 
   return (
     <div css={{ overflow: 'hidden', height: '100%' }}>

@@ -8,7 +8,7 @@ import { useFetchPaginatedData } from 'components/utils/table/useFetchPaginatedD
 import { CatalogsDocument } from 'generated/graphql-documents'
 import Fuse from 'fuse.js'
 import { chain, countBy, isEmpty } from 'lodash'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTheme } from 'styled-components'
 import { mapExistingNodes } from 'utils/graphql'
 import { CatalogsFilters } from './CatalogsFilters'
@@ -65,15 +65,12 @@ export function Catalogs() {
       keyPath: ['catalogs'],
     })
 
-  const catalogs = useMemo(
-    () => mapExistingNodes(data?.catalogs),
-    [data?.catalogs]
-  )
+  const catalogs = mapExistingNodes(data?.catalogs)
 
-  const resetFilters = useCallback(() => {
+  const resetFilters = () => {
     setAuthorFilters([])
     setCategoryFilters([])
-  }, [])
+  }
 
   const hasActiveFilters = !isEmpty(authorFilters) || !isEmpty(categoryFilters)
 
@@ -93,27 +90,17 @@ export function Catalogs() {
     return catalogs
   }, [catalogs, debouncedSearchQuery, useFallbackSearch])
 
-  const authors = useMemo(
-    () => getCatalogFilters(filterCatalogs, 'author'),
-    [filterCatalogs]
-  )
+  const authors = getCatalogFilters(filterCatalogs, 'author')
 
-  const categories = useMemo(
-    () => getCatalogFilters(filterCatalogs, 'category'),
-    [filterCatalogs]
-  )
+  const categories = getCatalogFilters(filterCatalogs, 'category')
 
-  const displayCatalogs = useMemo(
-    () =>
-      filterCatalogs.filter(({ author, category }) =>
-        matchesCatalogFilters({
-          author,
-          authorFilters,
-          category,
-          categoryFilters,
-        })
-      ),
-    [authorFilters, categoryFilters, filterCatalogs]
+  const displayCatalogs = filterCatalogs.filter(({ author, category }) =>
+    matchesCatalogFilters({
+      author,
+      authorFilters,
+      category,
+      categoryFilters,
+    })
   )
 
   if (error) return <GqlError error={error} />

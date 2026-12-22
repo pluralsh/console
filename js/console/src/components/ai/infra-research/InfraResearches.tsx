@@ -52,7 +52,7 @@ export function InfraResearches() {
   const isLoading = !data && loading
   const noExistingData = isEmpty(infraResearches) && !(isLoading || error)
 
-  useSetBreadcrumbs(useMemo(() => getInfraResearchesBreadcrumbs(), []))
+  useSetBreadcrumbs(getInfraResearchesBreadcrumbs())
 
   return (
     <Flex

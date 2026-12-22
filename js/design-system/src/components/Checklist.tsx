@@ -3,9 +3,7 @@ import {
   type Dispatch,
   type JSX,
   type ReactElement,
-  useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -123,46 +121,29 @@ function ChecklistUnstyled({
   const [finishedContainerHeight, setFinishedContainerHeight] =
     useState<number>(-1)
 
-  const onSelectionChangeWrapper = useCallback(
-    (idx: number | null) => {
-      if (idx !== null && (idx >= children.length || idx < 0)) return
-      onSelectionChange?.(idx)
-    },
-    [children, onSelectionChange]
-  )
-  const onFocusChangeWrapper = useCallback(
-    (idx: number) => {
-      if (idx >= children.length || idx < -1) return
-      onFocusChange?.(idx)
-    },
-    [children, onFocusChange]
-  )
+  const onSelectionChangeWrapper = (idx: number | null) => {
+    if (idx !== null && (idx >= children.length || idx < 0)) return
+    onSelectionChange?.(idx)
+  }
+  const onFocusChangeWrapper = (idx: number) => {
+    if (idx >= children.length || idx < -1) return
+    onFocusChange?.(idx)
+  }
 
-  const checklistItemInnerWrapper = useMemo(
-    () =>
-      children.map((child, index) => (
-        <ChecklistItemInner
-          {...child.props}
-          key={index}
-          index={index}
-          selected={selectedKey === index}
-          focused={focusedKey === index}
-          completed={(completedKey ?? -1) >= index}
-          onSelectionChange={onSelectionChangeWrapper}
-          onFocusChange={onFocusChangeWrapper}
-        >
-          {child}
-        </ChecklistItemInner>
-      )),
-    [
-      children,
-      selectedKey,
-      focusedKey,
-      completedKey,
-      onSelectionChangeWrapper,
-      onFocusChangeWrapper,
-    ]
-  )
+  const checklistItemInnerWrapper = children.map((child, index) => (
+    <ChecklistItemInner
+      {...child.props}
+      key={index}
+      index={index}
+      selected={selectedKey === index}
+      focused={focusedKey === index}
+      completed={(completedKey ?? -1) >= index}
+      onSelectionChange={onSelectionChangeWrapper}
+      onFocusChange={onFocusChangeWrapper}
+    >
+      {child}
+    </ChecklistItemInner>
+  ))
 
   useEffect(() => {
     if (!itemsContainerRef.current || !finishedContainerRef.current) return

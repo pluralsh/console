@@ -6,7 +6,7 @@ import {
   useCatalogSearchQuery,
 } from 'generated/graphql'
 import { chain } from 'lodash'
-import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 
 export type SearchDropdownItem = {
@@ -76,87 +76,57 @@ export function useSelfServiceCatalogSearch(): SelfServiceSearchState {
     if (semanticSearchFailed) toastSearchFailure()
   }, [semanticSearchFailed])
 
-  const searchResults = useMemo(
-    () => data?.catalogSearch?.filter(hasValue) ?? [],
-    [data?.catalogSearch]
+  const searchResults = data?.catalogSearch?.filter(hasValue) ?? []
+
+  const semanticCatalogs: CatalogSearchItemFragment[] = !useSemanticSearch
+    ? []
+    : chain(searchResults)
+        .map(({ catalog }) => catalog)
+        .filter(hasValue)
+        .uniqBy('id')
+        .value()
+
+  const semanticPrAutomations: PrAutomationSearchItemFragment[] =
+    !useSemanticSearch
+      ? []
+      : chain(searchResults)
+          .map(({ prAutomation }) => prAutomation)
+          .filter(hasValue)
+          .uniqBy('id')
+          .value()
+
+  const panelCatalogItems: SearchDropdownItem[] = semanticCatalogs.map(
+    ({ id, name, description, category, icon, darkIcon }) => ({
+      id,
+      name,
+      description,
+      category,
+      icon,
+      darkIcon,
+    })
   )
 
-  const semanticCatalogs = useMemo(
-    (): CatalogSearchItemFragment[] =>
-      !useSemanticSearch
-        ? []
-        : chain(searchResults)
-            .map(({ catalog }) => catalog)
-            .filter(hasValue)
-            .uniqBy('id')
-            .value(),
-    [searchResults, useSemanticSearch]
-  )
+  const panelPrAutomationItems: SearchDropdownItem[] =
+    semanticPrAutomations.map(
+      ({ id, name, documentation, icon, darkIcon }) => ({
+        id,
+        name,
+        description: documentation,
+        icon,
+        darkIcon,
+      })
+    )
 
-  const semanticPrAutomations = useMemo(
-    (): PrAutomationSearchItemFragment[] =>
-      !useSemanticSearch
-        ? []
-        : chain(searchResults)
-            .map(({ prAutomation }) => prAutomation)
-            .filter(hasValue)
-            .uniqBy('id')
-            .value(),
-    [searchResults, useSemanticSearch]
-  )
-
-  const panelCatalogItems = useMemo(
-    (): SearchDropdownItem[] =>
-      semanticCatalogs.map(
-        ({ id, name, description, category, icon, darkIcon }) => ({
-          id,
-          name,
-          description,
-          category,
-          icon,
-          darkIcon,
-        })
-      ),
-    [semanticCatalogs]
-  )
-
-  const panelPrAutomationItems = useMemo(
-    (): SearchDropdownItem[] =>
-      semanticPrAutomations.map(
-        ({ id, name, documentation, icon, darkIcon }) => ({
-          id,
-          name,
-          description: documentation,
-          icon,
-          darkIcon,
-        })
-      ),
-    [semanticPrAutomations]
-  )
-
-  return useMemo(
-    () => ({
-      searchQuery,
-      setSearchQuery,
-      debouncedSearchQuery,
-      hasActiveSearch,
-      semanticSearchEnabled,
-      isSearchPending,
-      useFallbackSearch,
-      showDropdown: semanticSearchEnabled && !semanticSearchFailed,
-      panelCatalogItems,
-      panelPrAutomationItems,
-    }),
-    [
-      debouncedSearchQuery,
-      hasActiveSearch,
-      isSearchPending,
-      panelCatalogItems,
-      panelPrAutomationItems,
-      searchQuery,
-      semanticSearchEnabled,
-      semanticSearchFailed,
-      useFallbackSearch,
-    ]
-  )
+  return {
+    searchQuery,
+    setSearchQuery,
+    debouncedSearchQuery,
+    hasActiveSearch,
+    semanticSearchEnabled,
+    isSearchPending,
+    useFallbackSearch,
+    showDropdown: semanticSearchEnabled && !semanticSearchFailed,
+    panelCatalogItems,
+    panelPrAutomationItems,
+  }
 }

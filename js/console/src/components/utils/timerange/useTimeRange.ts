@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   absoluteRange,
   DEFAULT_TIME_RANGE,
@@ -72,19 +72,14 @@ export function useTimeRange(
   const [now, setNow] = useLiveMinute(range.live)
   const [revision, setRevision] = useState(0)
 
-  const timeWindow = useMemo(() => rangeWindow(range, now), [range, now])
-  const setRange = useCallback(
-    (next: TimeRange) => {
-      setRangeState(next)
-      setNow(startOfCurrentMinute())
-      setRevision((current) => current + 1)
-    },
-    [setNow]
-  )
-  const selectWindow = useCallback(
-    (start: Date, end: Date) => setRange(absoluteRange(start, end)),
-    [setRange]
-  )
+  const timeWindow = rangeWindow(range, now)
+  const setRange = (next: TimeRange) => {
+    setRangeState(next)
+    setNow(startOfCurrentMinute())
+    setRevision((current) => current + 1)
+  }
+  const selectWindow = (start: Date, end: Date) =>
+    setRange(absoluteRange(start, end))
 
   return { range, now, timeWindow, revision, setRange, selectWindow }
 }

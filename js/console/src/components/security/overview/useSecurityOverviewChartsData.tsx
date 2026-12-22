@@ -6,7 +6,6 @@ import {
   VulnerabilityStatistic,
   VulnReportGrade,
 } from 'generated/graphql'
-import { useMemo } from 'react'
 
 import { CHART_COLOR_MAP } from 'components/utils/RadialBarChart'
 
@@ -60,90 +59,80 @@ export function useSecurityOverviewChartsData(filters?: {
     (stat): stat is VulnerabilityStatistic => stat !== null
   )
 
-  const clusterPolicyChartData: SecurityChartData = useMemo(
-    () =>
-      !clusterPolicyStats?.policyStatistics
-        ? []
-        : [
-            {
-              id: 'cluster-violations',
-              data: [
-                {
-                  x: 'Without violations',
-                  y:
-                    clusterPolicyStats?.policyStatistics?.find(
-                      (stat) => stat?.aggregate === 'none'
-                    )?.count ?? 0,
-                  color: CHART_COLOR_MAP.green,
-                },
-                {
-                  x: 'With violations',
-                  y:
-                    clusterPolicyStats?.policyStatistics?.find(
-                      (stat) => stat?.aggregate === 'exists'
-                    )?.count ?? 0,
-                  color: CHART_COLOR_MAP.red,
-                },
-              ],
-            },
-          ],
-    [clusterPolicyStats?.policyStatistics]
-  )
+  const clusterPolicyChartData: SecurityChartData =
+    !clusterPolicyStats?.policyStatistics
+      ? []
+      : [
+          {
+            id: 'cluster-violations',
+            data: [
+              {
+                x: 'Without violations',
+                y:
+                  clusterPolicyStats?.policyStatistics?.find(
+                    (stat) => stat?.aggregate === 'none'
+                  )?.count ?? 0,
+                color: CHART_COLOR_MAP.green,
+              },
+              {
+                x: 'With violations',
+                y:
+                  clusterPolicyStats?.policyStatistics?.find(
+                    (stat) => stat?.aggregate === 'exists'
+                  )?.count ?? 0,
+                color: CHART_COLOR_MAP.red,
+              },
+            ],
+          },
+        ]
 
-  const enforcementChartData: SecurityChartData = useMemo(
-    () =>
-      !enforcementStats?.policyStatistics
-        ? []
-        : [
-            {
-              id: 'constraints-by-enforcement',
-              data: [
-                {
-                  x: 'Dryrun',
-                  y:
-                    enforcementStats?.policyStatistics?.find(
-                      (stat) => stat?.aggregate === 'dry_run'
-                    )?.count ?? 0,
-                  color: CHART_COLOR_MAP.green,
-                },
-                {
-                  x: 'Warn',
-                  y:
-                    enforcementStats?.policyStatistics?.find(
-                      (stat) => stat?.aggregate === 'warn'
-                    )?.count ?? 0,
-                  color: CHART_COLOR_MAP.yellow,
-                },
-                {
-                  x: 'Deny',
-                  y:
-                    enforcementStats?.policyStatistics?.find(
-                      (stat) => stat?.aggregate === 'deny'
-                    )?.count ?? 0,
-                  color: CHART_COLOR_MAP.red,
-                },
-              ],
-            },
-          ],
-    [enforcementStats?.policyStatistics]
-  )
+  const enforcementChartData: SecurityChartData =
+    !enforcementStats?.policyStatistics
+      ? []
+      : [
+          {
+            id: 'constraints-by-enforcement',
+            data: [
+              {
+                x: 'Dryrun',
+                y:
+                  enforcementStats?.policyStatistics?.find(
+                    (stat) => stat?.aggregate === 'dry_run'
+                  )?.count ?? 0,
+                color: CHART_COLOR_MAP.green,
+              },
+              {
+                x: 'Warn',
+                y:
+                  enforcementStats?.policyStatistics?.find(
+                    (stat) => stat?.aggregate === 'warn'
+                  )?.count ?? 0,
+                color: CHART_COLOR_MAP.yellow,
+              },
+              {
+                x: 'Deny',
+                y:
+                  enforcementStats?.policyStatistics?.find(
+                    (stat) => stat?.aggregate === 'deny'
+                  )?.count ?? 0,
+                color: CHART_COLOR_MAP.red,
+              },
+            ],
+          },
+        ]
 
-  const vulnChartData: SecurityChartData = useMemo(
-    () =>
-      !vulnStats
-        ? []
-        : [
-            {
-              id: 'vulnerability-stats',
-              data: vulnStats.map((stat) => ({
-                x: stat?.grade,
-                y: stat?.count,
-                color: GRADE_COLOR_MAP[stat?.grade ?? VulnReportGrade.F],
-              })),
-            },
-          ],
-    [vulnStats]
-  )
+  const vulnChartData: SecurityChartData = !vulnStats
+    ? []
+    : [
+        {
+          id: 'vulnerability-stats',
+          data: vulnStats.map((stat) => ({
+            x: stat?.grade,
+            y: stat?.count,
+            color: GRADE_COLOR_MAP[stat?.grade ?? VulnReportGrade.F],
+          })),
+        },
+      ]
 
   return {
     clusterPolicyChartData,

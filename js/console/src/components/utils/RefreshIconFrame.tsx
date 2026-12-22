@@ -4,7 +4,7 @@ import {
   ReloadIcon,
   Spinner,
 } from '@pluralsh/design-system'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 
 export default function IconFrameRefreshButton({
   refetch,
@@ -18,12 +18,12 @@ export default function IconFrameRefreshButton({
   const [clickedRecently, setClickedRecently] = useState(false)
   const timeoutRef = useRef<NodeJS.Timeout | undefined>(undefined)
 
-  const handleClick = useCallback(() => {
+  const handleClick = () => {
     if (timeoutRef.current) clearTimeout(timeoutRef.current)
     refetch()
     setClickedRecently(true)
     timeoutRef.current = setTimeout(() => setClickedRecently(false), 2500)
-  }, [refetch])
+  }
 
   return (
     <IconFrame

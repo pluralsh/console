@@ -33,7 +33,7 @@ import {
   useWorkbenchQuery,
   WorkbenchMonitorDetailsFragment,
 } from 'generated/graphql'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   getWorkbenchMonitoringAbsPath,
@@ -68,15 +68,10 @@ export function WorkbenchMonitorSettings() {
   })
   const monitor = data?.monitor
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [
-        ...getWorkbenchBreadcrumbs(workbench),
-        { label: 'monitor settings' },
-      ],
-      [workbench]
-    )
-  )
+  useSetBreadcrumbs([
+    ...getWorkbenchBreadcrumbs(workbench),
+    { label: 'monitor settings' },
+  ])
 
   if (error && !monitor) return <GqlError error={error} />
   if (!monitor && loading)

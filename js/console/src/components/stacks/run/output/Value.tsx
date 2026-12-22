@@ -21,13 +21,9 @@ export default function OutputValue({
   secret,
 }: OutputValueProps): ReactNode {
   const [hidden, setHidden] = useState(secret)
-  const displayValue = useMemo(
-    () =>
-      hidden
-        ? Array(value.length).fill('•', 0, Math.min(10, value.length)).join('')
-        : value,
-    [hidden, value]
-  )
+  const displayValue = hidden
+    ? Array(value.length).fill('•', 0, Math.min(10, value.length)).join('')
+    : value
   const { isObject, object } = useMemo(() => {
     try {
       return { isObject: true, object: JSON.parse(value) }

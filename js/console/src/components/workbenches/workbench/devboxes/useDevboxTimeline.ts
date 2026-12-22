@@ -87,19 +87,16 @@ export function useDevboxTimelineStore(instanceId: Nullable<string>) {
     [client, instanceId]
   )
 
-  const ensureSession = useCallback(
-    (sessionId: Nullable<string>) => {
-      if (!sessionId || requested.current.has(sessionId)) return
-      requested.current.add(sessionId)
-      fetchPage(sessionId, false)
-    },
-    [fetchPage]
-  )
+  const ensureSession = (sessionId: Nullable<string>) => {
+    if (!sessionId || requested.current.has(sessionId)) return
+    requested.current.add(sessionId)
+    fetchPage(sessionId, false)
+  }
 
   // after a reconnect, deltas may have been missed: reload loaded sessions
-  const reload = useCallback(() => {
+  const reload = () => {
     for (const sessionId of requested.current) fetchPage(sessionId, false)
-  }, [fetchPage])
+  }
   const subscriptionDown = useSubscriptionRecovery(entityDeltas, {
     skip: !instanceId,
     onRecover: reload,

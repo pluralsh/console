@@ -16,7 +16,7 @@ import { TRUNCATE } from 'components/utils/truncate'
 import { Body1P, Body2BoldP, Body2P } from 'components/utils/typography/Text'
 import { McpToolFragment } from 'generated/graphql'
 import { groupBy } from 'lodash'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AI_MCP_SERVERS_ABS_PATH } from 'routes/aiRoutesConsts'
 import styled, { useTheme } from 'styled-components'
@@ -35,10 +35,7 @@ export function McpServerShelf({ zIndex }: { zIndex?: number }) {
   const theme = useTheme()
   const { mcpPanelOpen, setMcpPanelOpen, currentThread } = useChatbot()
 
-  const tools = useMemo(
-    () => currentThread?.tools?.filter(isNonNullable) ?? [],
-    [currentThread?.tools]
-  )
+  const tools = currentThread?.tools?.filter(isNonNullable) ?? []
 
   const [selectedToolDetails, setSelectedToolDetails] = useState<{
     serverName: string

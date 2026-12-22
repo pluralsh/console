@@ -25,7 +25,7 @@ import {
   WorkbenchJobActivityTraceFragment,
 } from 'generated/graphql'
 import { groupBy, isEmpty, maxBy, sortBy } from 'lodash'
-import { type ReactNode, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 import styled from 'styled-components'
 import { COLORS } from 'utils/color'
 import { isNonNullable } from 'utils/isNonNullable'
@@ -86,26 +86,15 @@ type DashboardPanelsProps = {
 
 export function WorkbenchDashboardPanels(props: DashboardPanelsProps) {
   const { graphs } = props
-  const sections = useMemo(
-    () =>
-      sortBy(
-        graphs.filter((graph) => graph.type === DashboardGraphType.Section),
-        [(graph) => graph.layout?.y ?? 0, (graph) => graph.layout?.x ?? 0]
-      ),
-    [graphs]
+  const sections = sortBy(
+    graphs.filter((graph) => graph.type === DashboardGraphType.Section),
+    [(graph) => graph.layout?.y ?? 0, (graph) => graph.layout?.x ?? 0]
   )
-  const sectionIds = useMemo(
-    () => new Set(sections.map((section) => section.identifier)),
-    [sections]
-  )
-  const unsectioned = useMemo(
-    () =>
-      graphs.filter(
-        (graph) =>
-          graph.type !== DashboardGraphType.Section &&
-          (!graph.sectionId || !sectionIds.has(graph.sectionId))
-      ),
-    [graphs, sectionIds]
+  const sectionIds = new Set(sections.map((section) => section.identifier))
+  const unsectioned = graphs.filter(
+    (graph) =>
+      graph.type !== DashboardGraphType.Section &&
+      (!graph.sectionId || !sectionIds.has(graph.sectionId))
   )
 
   if (graphs.length === 0) {
@@ -175,27 +164,20 @@ function DashboardGraphGrid({
   onUpdate,
   columns: minColumns = 1,
 }: DashboardPanelsProps) {
-  const columns = useMemo(
-    () =>
-      Math.max(
-        minColumns,
-        ...graphs.map(
-          (graph) => (graph.layout?.x ?? 0) + (graph.layout?.w ?? 1)
-        )
-      ),
-    [graphs, minColumns]
+  const columns = Math.max(
+    minColumns,
+    ...graphs.map((graph) => (graph.layout?.x ?? 0) + (graph.layout?.w ?? 1))
   )
 
-  const rows = useMemo(() => {
-    const grouped = groupBy(graphs, (graph) => graph.layout?.y ?? 0)
-    return sortBy(
-      Object.entries(grouped).map(([yKey, rowGraphs]) => ({
-        y: Number(yKey),
-        graphs: sortBy(rowGraphs, (graph) => graph.layout?.x ?? 0),
-      })),
-      'y'
-    )
-  }, [graphs])
+  const grouped = groupBy(graphs, (graph) => graph.layout?.y ?? 0)
+
+  const rows = sortBy(
+    Object.entries(grouped).map(([yKey, rowGraphs]) => ({
+      y: Number(yKey),
+      graphs: sortBy(rowGraphs, (graph) => graph.layout?.x ?? 0),
+    })),
+    'y'
+  )
 
   return (
     <GraphGridSC>
@@ -342,23 +324,17 @@ function DataDashboardPanel({
   const [fullscreen, setFullscreen] = useState(false)
   const [selectedSeriesId, setSelectedSeriesId] = useState<string | null>(null)
   const fullscreenTriggerRef = useRef<HTMLDivElement>(null)
-  const { series, logs, traces } = useMemo(
-    () => ({
-      series: getMetricSeriesFromResponses(data?.series),
-      logs: data?.logs?.filter(isNonNullable) ?? [],
-      traces: data?.traces?.filter(isNonNullable) ?? [],
-    }),
-    [data]
-  )
-  const panelRangeSelect = useMemo(
-    () =>
-      onRangeSelect &&
-      ((start: Date, end: Date) => {
-        setFullscreen(false)
-        onRangeSelect(start, end)
-      }),
-    [onRangeSelect]
-  )
+  const { series, logs, traces } = {
+    series: getMetricSeriesFromResponses(data?.series),
+    logs: data?.logs?.filter(isNonNullable) ?? [],
+    traces: data?.traces?.filter(isNonNullable) ?? [],
+  }
+  const panelRangeSelect =
+    onRangeSelect &&
+    ((start: Date, end: Date) => {
+      setFullscreen(false)
+      onRangeSelect(start, end)
+    })
   const tool = graph.datasource?.tool
   const toolType = graph.workbenchTool?.tool ?? tool
   // trace panels open the trace view's own full screen layout instead
@@ -617,26 +593,19 @@ function PanelContent({
     ({ id }) => id === selectedSeriesId
   )
   const effectiveSelectedId = selectedSeriesIndex >= 0 ? selectedSeriesId : null
-  const visibleSeries = useMemo(
-    () =>
-      effectiveSelectedId
-        ? series.filter(({ id }) => id === effectiveSelectedId)
-        : series,
-    [series, effectiveSelectedId]
-  )
-  const timeWindow = useMemo(
-    () => ({ start: new Date(timeRange.start), end: new Date(timeRange.end) }),
-    [timeRange.start, timeRange.end]
-  )
-  const lineProps = useMemo(
-    () => ({
-      colors:
-        selectedSeriesIndex >= 0
-          ? [COLORS[selectedSeriesIndex % COLORS.length]]
-          : COLORS,
-    }),
-    [selectedSeriesIndex]
-  )
+  const visibleSeries = effectiveSelectedId
+    ? series.filter(({ id }) => id === effectiveSelectedId)
+    : series
+  const timeWindow = {
+    start: new Date(timeRange.start),
+    end: new Date(timeRange.end),
+  }
+  const lineProps = {
+    colors:
+      selectedSeriesIndex >= 0
+        ? [COLORS[selectedSeriesIndex % COLORS.length]]
+        : COLORS,
+  }
 
   switch (type) {
     case DashboardGraphType.Logs:

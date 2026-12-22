@@ -5,13 +5,7 @@ import { InputMaybe } from 'generated/graphql'
 import { isDocumentHidden } from 'utils/visibility'
 import { isEqual, isUndefined, omit, omitBy } from 'lodash'
 
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useState,
-} from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { extendConnection, updateNestedConnection } from 'utils/graphql'
 import { VirtualSlice } from './table/useFetchPaginatedData'
 
@@ -72,7 +66,9 @@ export function useSlicePolling<
     return () => clearInterval(intervalId)
   }, [interval, loading, paused, skip])
 
-  return useMemo(() => ({ refetch }), [refetch])
+  return {
+    refetch,
+  }
 }
 
 export function useFetchSlice<
@@ -83,7 +79,7 @@ export function useFetchSlice<
   },
 >(queryResult: QueryResult<QData, QVariables>, options: FetchSliceOptions) {
   const { virtualSlice, pageSize, keyPath } = options
-  const queryKey = useMemo(() => keyPath[keyPath.length - 1], [keyPath])
+  const queryKey = keyPath[keyPath.length - 1]
   const [endCursors, setEndCursors] = useState<
     { index: number; cursor: string }[]
   >([])
@@ -125,14 +121,11 @@ export function useFetchSlice<
 
   const { fetchMore, observable } = queryResult
 
-  return useCallback(
-    () =>
-      fetchMore({
-        variables: { after, first },
-        updateQuery: appendPage(keyPath, observable),
-      }),
-    [fetchMore, after, first, keyPath, observable]
-  )
+  return () =>
+    fetchMore({
+      variables: { after, first },
+      updateQuery: appendPage(keyPath, observable),
+    })
 }
 
 // Most loaded items that lists keeping their loaded pages still poll.
@@ -155,21 +148,18 @@ function useRefetchLoaded<
   const loadedCount: number = queryResult?.data?.[queryKey]?.edges?.length ?? 0
   const { fetchMore, observable } = queryResult
 
-  const refetchLoaded = useCallback(
-    () =>
-      fetchMore({
-        variables: { first: loadedCount, after: null },
-        updateQuery: (prev, { fetchMoreResult, variables: sent }) =>
-          // a page loaded meanwhile would be dropped, so this poll is skipped
-          // and the next one covers it
-          isStaleResponse(observable, sent) ||
-          (reduceNestedData(keyPath, prev)?.[queryKey]?.edges?.length ?? 0) >
-            loadedCount
-            ? prev
-            : (fetchMoreResult ?? prev),
-      }),
-    [fetchMore, keyPath, loadedCount, queryKey, observable]
-  )
+  const refetchLoaded = () =>
+    fetchMore({
+      variables: { first: loadedCount, after: null },
+      updateQuery: (prev, { fetchMoreResult, variables: sent }) =>
+        // a page loaded meanwhile would be dropped, so this poll is skipped
+        // and the next one covers it
+        isStaleResponse(observable, sent) ||
+        (reduceNestedData(keyPath, prev)?.[queryKey]?.edges?.length ?? 0) >
+          loadedCount
+          ? prev
+          : (fetchMoreResult ?? prev),
+    })
 
   return { refetchLoaded, loadedCount }
 }

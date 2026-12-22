@@ -42,7 +42,7 @@ export default function Secrets() {
   const { hasNamespaceFilterActive } = useDataSelect()
   const [refetch, setRefetch] = useState<any>()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
   useSetPageHeaderAction(
     <CreateSecretButton
       text="Create secret"

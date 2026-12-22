@@ -1,6 +1,6 @@
 import styled, { useTheme } from 'styled-components'
 import { useTransition, animated } from '@react-spring/web'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useClickOutside, useKeyDown } from '@react-hooks-library/core'
 
 import { useUnreadAppNotificationsQuery } from '../../generated/graphql'
@@ -14,7 +14,7 @@ export default function NotificationsLauncher() {
   const theme = useTheme()
   const ref = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState<boolean>(false)
-  const toggle = useCallback(() => setOpen(!open), [open, setOpen])
+  const toggle = () => setOpen(!open)
 
   const transitions = useTransition(open ? [true] : [], {
     from: { opacity: 0, scale: 0.65 },

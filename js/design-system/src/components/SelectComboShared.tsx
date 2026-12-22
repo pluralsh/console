@@ -1,6 +1,6 @@
 import { type Key, type Selection } from '@react-types/shared'
 import { isNil } from 'lodash-es'
-import { type RefObject, useCallback, useRef } from 'react'
+import { type RefObject, useRef } from 'react'
 import { type ListState } from 'react-stately'
 
 import { type ComboBoxProps } from './ComboBox'
@@ -46,10 +46,8 @@ function useSelectComboStateProps<T extends TType>({
   nextFocusedKeyRef,
 }: UseSelectComboStatePropsArgs<T>): UseSelectComboStatePropsReturn<T> {
   const temporarilyPreventClose = useRef(false)
-  const getCurrentKeys = useCallback(
-    () => new Set<Key>(stateRef.current?.selectionManager.selectedKeys ?? []),
-    [stateRef]
-  )
+  const getCurrentKeys = () =>
+    new Set<Key>(stateRef.current?.selectionManager.selectedKeys ?? [])
 
   return {
     onOpenChange: (open: boolean, ...args: any[]) => {

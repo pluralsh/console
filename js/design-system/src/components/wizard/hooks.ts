@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useContext,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { useContext, useState, useSyncExternalStore } from 'react'
 import { isEmpty, isEqual } from 'lodash-es'
 
 import { type ContextProps, type StepConfig, WizardContext } from './context'
@@ -12,75 +6,60 @@ import { type ContextProps, type StepConfig, WizardContext } from './context'
 const useActive = <T = unknown>() => {
   const ctx = useContext(WizardContext) as ContextProps<T>
   const { steps, setSteps, active: activeIdx } = ctx
-  const active = useMemo(() => steps.at(activeIdx), [activeIdx, steps])
-  const valid = useMemo(
-    () => !active || active.isDefault || active.isValid,
-    [active]
-  )
-  const completed = useMemo(
-    () => !!active && !active.isDefault && !!active.isCompleted,
-    [active]
-  )
+  const active = steps.at(activeIdx)
+  const valid = !active || active.isDefault || active.isValid
+  const completed = !!active && !active.isDefault && !!active.isCompleted
 
-  const setValid = useCallback(
-    (valid: boolean) => {
-      setSteps((steps) => {
-        const active = steps.at(activeIdx)
+  const setValid = (valid: boolean) => {
+    setSteps((steps) => {
+      const active = steps.at(activeIdx)
 
-        if (!active || valid === active.isValid) {
-          return steps
-        }
+      if (!active || valid === active.isValid) {
+        return steps
+      }
 
-        const updated = { ...active, isValid: valid } as StepConfig<T>
-        const arr = Array.from(steps)
+      const updated = { ...active, isValid: valid } as StepConfig<T>
+      const arr = Array.from(steps)
 
-        arr[activeIdx] = updated
+      arr[activeIdx] = updated
 
-        return arr
-      })
-    },
-    [activeIdx, setSteps]
-  )
+      return arr
+    })
+  }
 
-  const setCompleted = useCallback(
-    (completed: boolean) => {
-      setSteps((steps) => {
-        const active = steps.at(activeIdx)
+  const setCompleted = (completed: boolean) => {
+    setSteps((steps) => {
+      const active = steps.at(activeIdx)
 
-        if (!active || completed === active.isCompleted) {
-          return steps
-        }
+      if (!active || completed === active.isCompleted) {
+        return steps
+      }
 
-        const updated = { ...active, isCompleted: completed } as StepConfig<T>
-        const arr = Array.from(steps)
+      const updated = { ...active, isCompleted: completed } as StepConfig<T>
+      const arr = Array.from(steps)
 
-        arr[activeIdx] = updated
+      arr[activeIdx] = updated
 
-        return arr
-      })
-    },
-    [activeIdx, setSteps]
-  )
+      return arr
+    })
+  }
 
-  const setData = useCallback(
-    (data: T) => {
-      setSteps((steps) => {
-        const active = steps.at(activeIdx)
+  const setData = (data: T) => {
+    setSteps((steps) => {
+      const active = steps.at(activeIdx)
 
-        if (!active || isEmpty(data) || isEqual(data, active.data)) {
-          return steps
-        }
+      if (!active || isEmpty(data) || isEqual(data, active.data)) {
+        return steps
+      }
 
-        const updated = { ...active, data } as StepConfig<T>
-        const arr = Array.from(steps)
+      const updated = { ...active, data } as StepConfig<T>
+      const arr = Array.from(steps)
 
-        arr[activeIdx] = updated
+      arr[activeIdx] = updated
 
-        return arr
-      })
-    },
-    [activeIdx, setSteps]
-  )
+      return arr
+    })
+  }
 
   return {
     active,
@@ -97,7 +76,7 @@ const useNavigation = () => {
     WizardContext
   ) as ContextProps
 
-  const onNext = useCallback(() => {
+  const onNext = () => {
     const currentStep = steps.at(active)
     if (!currentStep) return -1
     const idx = steps.findIndex((s) => s.key === currentStep.key)
@@ -113,9 +92,9 @@ const useNavigation = () => {
     if (nextIdx >= steps.length) return idx
 
     setActive(nextIdx)
-  }, [steps, active, setActive])
+  }
 
-  const onBack = useCallback(() => {
+  const onBack = () => {
     const currentStep = steps.at(active)
     if (!currentStep) return -1
     const idx = steps.findIndex((s) => s.key === currentStep.key)
@@ -131,35 +110,32 @@ const useNavigation = () => {
     if (prevIdx < 0) return idx
 
     setActive(prevIdx)
-  }, [steps, active, setActive])
+  }
 
-  const onReset = useCallback(() => {
+  const onReset = () => {
     setActive(0)
     setCompleted(false)
     setSteps((steps) =>
       steps.filter((step) => step.isDefault || step.isPlaceholder)
     )
-  }, [setActive, setSteps, setCompleted])
+  }
 
-  const onEdit = useCallback(
-    (step: StepConfig) => {
-      const idx = steps.findIndex((s) => s.key === step.key)
+  const onEdit = (step: StepConfig) => {
+    const idx = steps.findIndex((s) => s.key === step.key)
 
-      if (idx < 0) return
+    if (idx < 0) return
 
-      setActive(idx)
-    },
-    [setActive, steps]
-  )
+    setActive(idx)
+  }
 
-  const onReturn = useCallback(() => {
+  const onReturn = () => {
     const last = steps.length - 1
 
     setActive(last)
-  }, [setActive, steps])
+  }
 
-  const isFirst = useMemo(() => active === 0, [active])
-  const isLast = useMemo(() => active === steps.length - 1, [active, steps])
+  const isFirst = active === 0
+  const isLast = active === steps.length - 1
 
   return {
     onBack,
@@ -175,38 +151,28 @@ const useNavigation = () => {
 const usePicker = () => {
   const { steps, setSteps } = useContext(WizardContext) as ContextProps
 
-  const onSelect = useCallback(
-    (elem: StepConfig) => {
-      setSteps((steps) => {
-        const idx = steps.findIndex((s) => s.label === elem.label)
-        const isDependency = steps.at(idx)?.isDependency
-        const arr = Array.from(steps)
+  const onSelect = (elem: StepConfig) => {
+    setSteps((steps) => {
+      const idx = steps.findIndex((s) => s.label === elem.label)
+      const isDependency = steps.at(idx)?.isDependency
+      const arr = Array.from(steps)
 
-        if (idx > -1) {
-          arr.splice(idx, 1)
-        }
+      if (idx > -1) {
+        arr.splice(idx, 1)
+      }
 
-        if (idx < 0 || (idx > -1 && isDependency)) {
-          arr.splice(-2, 0, elem)
-        }
+      if (idx < 0 || (idx > -1 && isDependency)) {
+        arr.splice(-2, 0, elem)
+      }
 
-        return arr
-      })
-    },
-    [setSteps]
+      return arr
+    })
+  }
+
+  const selected = steps.filter(
+    (step) => !step.isDefault && !step.isPlaceholder && !step.isDependency
   )
-
-  const selected = useMemo(
-    () =>
-      steps.filter(
-        (step) => !step.isDefault && !step.isPlaceholder && !step.isDependency
-      ),
-    [steps]
-  )
-  const requiredLength = useMemo(
-    () => steps.filter((step) => step.isRequired).length,
-    [steps]
-  )
+  const requiredLength = steps.filter((step) => step.isRequired).length
   const selectedCount = (selected.length || 0) - requiredLength
 
   return {
@@ -218,9 +184,8 @@ const usePicker = () => {
 
 const useStepper = <T = unknown>() => {
   const { steps } = useContext(WizardContext) as ContextProps<T>
-  const selected = useMemo(
-    () => steps.filter((step) => !step.isDefault && !step.isPlaceholder),
-    [steps]
+  const selected = steps.filter(
+    (step) => !step.isDefault && !step.isPlaceholder
   )
   const selectedCount = selected?.length || 0
 

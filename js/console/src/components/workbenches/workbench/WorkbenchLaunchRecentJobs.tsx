@@ -36,7 +36,9 @@ export function WorkbenchLaunchRecentJobs({
     () => dayjs().subtract(LAUNCH_JOBS_WINDOW_DAYS, 'day').toISOString(),
     []
   )
-  const filters = useMemo(() => ({ insertedAfter }), [insertedAfter])
+  const filters = {
+    insertedAfter,
+  }
   const { data, previousData, loading, error } =
     useWorkbenchJobStatusCountsQuery({
       // same variables as the list below, so both share one polled query

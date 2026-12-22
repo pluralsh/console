@@ -5,7 +5,7 @@ import {
   ServiceUpdateAttributes,
   useUpdateServiceDeploymentMutation,
 } from 'generated/graphql'
-import { FormEvent, useCallback, useEffect, useMemo, useRef } from 'react'
+import { FormEvent, useEffect, useMemo, useRef } from 'react'
 import { useTheme } from 'styled-components'
 
 import { ModalMountTransition } from 'components/utils/ModalMountTransition'
@@ -105,21 +105,18 @@ export function ModalForm({
         onClose?.()
       },
     })
-  const closeModal = useCallback(() => {
+  const closeModal = () => {
     onClose?.()
-  }, [onClose])
+  }
 
   const disabled = !hasUpdates
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (disabled) {
-        return
-      }
-      updateService()
-    },
-    [disabled, updateService]
-  )
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (disabled) {
+      return
+    }
+    updateService()
+  }
 
   const inputRef = useRef<HTMLInputElement>(undefined)
 

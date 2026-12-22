@@ -1,13 +1,5 @@
 import { useLegacyAiChatEnabled } from 'components/ai/useLegacyAiChatEnabled'
-import {
-  ReactNode,
-  createContext,
-  use,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react'
+import { ReactNode, createContext, use, useEffect, useState } from 'react'
 import { matchPath, useLocation } from 'react-router-dom'
 import {
   AI_SETTINGS_MCP_SERVERS_EDIT_PATH_MATCHER_ABS,
@@ -175,33 +167,24 @@ export function TopLevelSidePanelProvider({
   // request is never clobbered by the previous route's panel.
   if (requested && !sidePanel) setRequested(null)
 
-  const closeSidePanel = useCallback(
-    (panel: SidePanel) =>
-      setRequested((current) => (current === panel ? null : current)),
-    []
-  )
+  const closeSidePanel = (panel: SidePanel) =>
+    setRequested((current) => (current === panel ? null : current))
 
   const [panelTabs, setPanelTabs] = useState<
     Partial<Record<SidePanel, SidePanelTab>>
   >({})
-  const setPanelTab = useCallback(
-    (panel: SidePanel, tab: SidePanelTab) =>
-      setPanelTabs((tabs) => ({ ...tabs, [panel]: tab })),
-    []
-  )
+  const setPanelTab = (panel: SidePanel, tab: SidePanelTab) =>
+    setPanelTabs((tabs) => ({ ...tabs, [panel]: tab }))
 
-  const ctx = useMemo(
-    () => ({
-      sidePanel,
-      setSidePanel: setRequested,
-      closeSidePanel,
-      widthOverride,
-      setWidthOverride,
-      panelTabs,
-      setPanelTab,
-    }),
-    [sidePanel, closeSidePanel, widthOverride, panelTabs, setPanelTab]
-  )
+  const ctx = {
+    sidePanel,
+    setSidePanel: setRequested,
+    closeSidePanel,
+    widthOverride,
+    setWidthOverride,
+    panelTabs,
+    setPanelTab,
+  }
 
   return (
     <TopLevelSidePanelContext value={ctx}>{children}</TopLevelSidePanelContext>

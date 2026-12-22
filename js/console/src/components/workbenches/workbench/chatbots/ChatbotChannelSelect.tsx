@@ -13,7 +13,7 @@ import { GqlError } from 'components/utils/Alert'
 import { InlineA } from 'components/utils/typography/Text'
 import { useSearchConversationsQuery } from 'generated/graphql'
 import { isEmpty } from 'lodash'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { isNonNullable } from 'utils/isNonNullable'
 
 const CHANNEL_HINT =
@@ -44,10 +44,7 @@ export function ChatbotChannelSelect({
     fetchPolicy: 'network-only',
   })
 
-  const conversations = useMemo(
-    () => (data?.searchConversations ?? []).filter(isNonNullable),
-    [data?.searchConversations]
-  )
+  const conversations = (data?.searchConversations ?? []).filter(isNonNullable)
 
   const isDisabled = disabled || !chatConnectionId
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import {
   Button,
   LoopingLogo,
@@ -49,7 +49,7 @@ export default function NotificationSinks() {
     keyPath: ['notificationSinks'],
   })
 
-  useSetPageHeaderContent(useMemo(() => <CreateSinkButton />, []))
+  useSetPageHeaderContent(<CreateSinkButton />)
 
   if (error) {
     return <GqlError error={error} />

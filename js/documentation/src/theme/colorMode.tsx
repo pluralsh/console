@@ -1,9 +1,7 @@
 import {
   createContext,
   type PropsWithChildren,
-  useCallback,
   useContext,
-  useMemo,
   useSyncExternalStore,
 } from 'react'
 
@@ -76,23 +74,20 @@ export function ColorModeProvider({ children }: PropsWithChildren) {
     () => DEFAULT_COLOR_MODE
   )
 
-  const setMode = useCallback((next: ColorMode) => {
+  const setMode = (next: ColorMode) => {
     document.documentElement.setAttribute(ATTR, next)
     try {
       localStorage.setItem(COLOR_MODE_KEY, next)
     } catch {
       // Storage can be unavailable (private mode); the choice just won't stick.
     }
-  }, [])
+  }
 
-  const value = useMemo(
-    () => ({
-      mode,
-      setMode,
-      toggle: () => setMode(mode === 'dark' ? 'light' : 'dark'),
-    }),
-    [mode, setMode]
-  )
+  const value = {
+    mode,
+    setMode,
+    toggle: () => setMode(mode === 'dark' ? 'light' : 'dark'),
+  }
 
   return (
     <ColorModeContext.Provider value={value}>

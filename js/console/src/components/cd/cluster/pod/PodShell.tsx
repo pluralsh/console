@@ -3,7 +3,7 @@ import { useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import { FormField, ListBoxItem, Select } from '@pluralsh/design-system'
 import { ScrollablePage } from 'components/utils/layout/ScrollablePage'
 import { Pod, useServiceDeploymentTinyQuery } from 'generated/graphql'
-import { useMemo } from 'react'
+
 import { useTheme } from 'styled-components'
 
 import { Shell } from 'components/cluster/containers/ContainerShell'
@@ -17,13 +17,10 @@ export default function PodShell() {
     throw new Error('This cloud shell can only be used in a pod context')
 
   const theme = useTheme()
-  const containers: Array<string> = useMemo(
-    () => [
-      ...(pod.spec?.initContainers?.map((c) => c!.name!) ?? []),
-      ...(pod.spec?.containers?.map((c) => c!.name!) ?? []),
-    ],
-    [pod]
-  )
+  const containers: Array<string> = [
+    ...(pod.spec?.initContainers?.map((c) => c!.name!) ?? []),
+    ...(pod.spec?.containers?.map((c) => c!.name!) ?? []),
+  ]
   const selectedContainer =
     searchParams.get('container') ?? containers.at(0) ?? ''
 

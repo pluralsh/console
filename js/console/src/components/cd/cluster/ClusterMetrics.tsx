@@ -46,7 +46,7 @@ import {
   useRangeQueryData,
   useTimeRange,
 } from 'components/utils/timerange/useTimeRange'
-import { type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import {
   Link,
   Outlet,
@@ -121,17 +121,14 @@ export function ClusterMetrics({
     METRICS_DIRECTORY.find(({ path }) => pathname.endsWith(path))?.path ??
     'timeseries'
 
-  const viewToggle = useMemo(
-    () => (
-      <ButtonGroup
-        // matches the time range select inline, the small toolbar inputs otherwise
-        size={inlineToggle ? 'medium' : 'small'}
-        directory={METRICS_DIRECTORY}
-        tab={currentTab}
-        toPath={(path) => `${metricsPath}/${path}`}
-      />
-    ),
-    [metricsPath, currentTab, inlineToggle]
+  const viewToggle = (
+    <ButtonGroup
+      // matches the time range select inline, the small toolbar inputs otherwise
+      size={inlineToggle ? 'medium' : 'small'}
+      directory={METRICS_DIRECTORY}
+      tab={currentTab}
+      toPath={(path) => `${metricsPath}/${path}`}
+    />
   )
 
   useSetPageHeaderContent(inlineToggle ? undefined : viewToggle)
@@ -173,7 +170,7 @@ export function ClusterMetricsTimeseries() {
   const { clusterId } = useParams()
   const timeRange = useTimeRange()
   const [grouping, setGrouping] = useState(ClusterMetricsGrouping.Cluster)
-  const sections = useMemo(() => clusterMetricSections(grouping), [grouping])
+  const sections = clusterMetricSections(grouping)
   const viewToggle = useViewToggle()
 
   return (
@@ -316,9 +313,8 @@ export function ClusterMetricsHeatmap() {
   })
   const metricsLoading = metricsQueryLoading || deploymentSettingsLoading
 
-  const { cpuMetrics, memMetrics, podsMetrics } = useMemo(
-    () => processClusterMetrics(metricsData?.cluster),
-    [metricsData?.cluster]
+  const { cpuMetrics, memMetrics, podsMetrics } = processClusterMetrics(
+    metricsData?.cluster
   )
 
   const hasMetrics =
@@ -474,23 +470,24 @@ export function useClusterHeatmapData({
     pollInterval: 60_000,
   })
 
-  const ret = useMemo(
-    () => ({
-      utilCpuHeatMap:
-        utilData?.cluster?.heatMap?.cpu?.filter(isNonNullable) ?? [],
-      utilMemoryHeatMap:
-        utilData?.cluster?.heatMap?.memory?.filter(isNonNullable) ?? [],
-      noisyCpuHeatMap:
-        nnData?.cluster?.noisyNeighbors?.cpu?.filter(isNonNullable) ?? [],
-      noisyMemoryHeatMap:
-        nnData?.cluster?.noisyNeighbors?.memory?.filter(isNonNullable) ?? [],
-      utilLoading: !utilData && utilLoading,
-      utilError,
-      nnLoading: !nnData && nnLoading,
-      nnError,
-    }),
-    [utilData, nnData, utilLoading, utilError, nnLoading, nnError]
-  )
+  const ret = {
+    utilCpuHeatMap:
+      utilData?.cluster?.heatMap?.cpu?.filter(isNonNullable) ?? [],
+
+    utilMemoryHeatMap:
+      utilData?.cluster?.heatMap?.memory?.filter(isNonNullable) ?? [],
+
+    noisyCpuHeatMap:
+      nnData?.cluster?.noisyNeighbors?.cpu?.filter(isNonNullable) ?? [],
+
+    noisyMemoryHeatMap:
+      nnData?.cluster?.noisyNeighbors?.memory?.filter(isNonNullable) ?? [],
+
+    utilLoading: !utilData && utilLoading,
+    utilError,
+    nnLoading: !nnData && nnLoading,
+    nnError,
+  }
 
   return ret
 }

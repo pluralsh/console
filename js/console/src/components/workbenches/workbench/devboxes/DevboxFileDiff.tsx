@@ -8,7 +8,7 @@ import {
 import { FileTypeIcon } from 'components/utils/fileTree'
 import { TRUNCATE_LEFT } from 'components/utils/truncate'
 import { diffLines } from 'diff'
-import { ReactNode, useMemo } from 'react'
+import { ReactNode } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { basename } from '../files/workbenchFilePaths'
 import { DiffStat } from './DevboxChangesViewer'
@@ -23,10 +23,7 @@ export function DevboxFileDiff({
   diff: ApprovalDiff
   status?: ReactNode
 }) {
-  const { additions, deletions } = useMemo(
-    () => countChanges(diff.oldText, diff.newText),
-    [diff.oldText, diff.newText]
-  )
+  const { additions, deletions } = countChanges(diff.oldText, diff.newText)
   const theme = useTheme()
   const parentFill = useFillLevel()
   return (

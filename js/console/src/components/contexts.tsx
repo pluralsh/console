@@ -10,7 +10,6 @@ import {
   use,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
 } from 'react'
 
@@ -79,10 +78,7 @@ export function LoginContextProvider({
 }: {
   value?: MeQuery | undefined
 } & Omit<ComponentProps<typeof LoginContext.Provider>, 'value'>) {
-  const personaConfig = useMemo(
-    () => reducePersonaConfigs(valueProp?.me?.personas),
-    [valueProp?.me?.personas]
-  )
+  const personaConfig = reducePersonaConfigs(valueProp?.me?.personas)
 
   const [logout] = useLogoutMutation({
     onCompleted: completeLogout,
@@ -120,18 +116,14 @@ export function LoginContextProvider({
     }
   }, [impersonating, jwt, refresh])
 
-  const value = useMemo(
-    () =>
-      !valueProp
-        ? DEFAULT_LOGIN
-        : {
-            me: valueProp.me,
-            configuration: valueProp.configuration,
-            personaConfiguration: personaConfig,
-            logout,
-          },
-    [logout, personaConfig, valueProp]
-  )
+  const value = !valueProp
+    ? DEFAULT_LOGIN
+    : {
+        me: valueProp.me,
+        configuration: valueProp.configuration,
+        personaConfiguration: personaConfig,
+        logout,
+      }
 
   return (
     <LoginContext

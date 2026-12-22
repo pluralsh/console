@@ -20,7 +20,7 @@ import {
   UserFragment,
 } from 'generated/graphql'
 import { produce } from 'immer'
-import { Dispatch, SetStateAction, useCallback, useState } from 'react'
+import { Dispatch, SetStateAction, useState } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { isNonNullable } from 'utils/isNonNullable'
 
@@ -225,18 +225,16 @@ export function UrlsInput({
 }) {
   const [value, setValue] = useState<string>('')
 
-  const addUrl = useCallback(() => {
+  const addUrl = () => {
     const url = value.trim()
     if (!url || urls.includes(url)) return
 
     setUrls([...urls, url])
     setValue('')
-  }, [value, urls, setUrls])
+  }
 
-  const removeUrl = useCallback(
-    (url: string) => setUrls(urls.filter((item) => item !== url)),
-    [setUrls, urls]
-  )
+  const removeUrl = (url: string) =>
+    setUrls(urls.filter((item) => item !== url))
 
   return (
     <Flex

@@ -84,10 +84,7 @@ export function useSearchableWorkbenchOptions(workbenchId: Nullable<string>) {
       }
     )
 
-  const listed = useMemo(
-    () => mapExistingNodes(data?.workbenches),
-    [data?.workbenches]
-  )
+  const listed = mapExistingNodes(data?.workbenches)
   const fetchedWorkbench = data?.workbench
   const selectedWorkbench =
     (fetchedWorkbench && fetchedWorkbench.id === workbenchId
@@ -95,10 +92,9 @@ export function useSearchableWorkbenchOptions(workbenchId: Nullable<string>) {
       : null) ??
     listed.find((workbench) => workbench.id === workbenchId) ??
     null
-  const workbenches = useMemo(
-    () => (search ? listed : withCurrentWorkbench(listed, selectedWorkbench)),
-    [listed, search, selectedWorkbench]
-  )
+  const workbenches = search
+    ? listed
+    : withCurrentWorkbench(listed, selectedWorkbench)
 
   return {
     workbenches,

@@ -1,7 +1,6 @@
 import { Chip, Flex, useSetBreadcrumbs } from '@pluralsh/design-system'
 import { createColumnHelper } from '@tanstack/react-table'
 import { filesize } from 'filesize'
-import { useMemo } from 'react'
 
 import { KubernetesClusterFragment, Maybe } from '../../../generated/graphql'
 import { PodPod, PodPodList } from '../../../generated/kubernetes'
@@ -215,22 +214,19 @@ export function usePodsColumns(): Array<object> {
   const { colName, colNamespace, colCreationTimestamp, colAction } =
     useDefaultColumns(columnHelper)
 
-  return useMemo(
-    () => [
-      colName,
-      colNamespace,
-      colContainers,
-      colNode,
-      colImages,
-      colRestarts,
-      colCpu,
-      colMemory,
-      colGPU,
-      colCreationTimestamp,
-      colAction,
-    ],
-    [colName, colNamespace, colCreationTimestamp, colAction]
-  )
+  return [
+    colName,
+    colNamespace,
+    colContainers,
+    colNode,
+    colImages,
+    colRestarts,
+    colCpu,
+    colMemory,
+    colGPU,
+    colCreationTimestamp,
+    colAction,
+  ]
 }
 
 export default function Pods() {
@@ -238,7 +234,7 @@ export default function Pods() {
   const { hasNamespaceFilterActive } = useDataSelect()
   const columns = usePodsColumns()
 
-  useSetBreadcrumbs(useMemo(() => getBreadcrumbs(cluster), [cluster]))
+  useSetBreadcrumbs(getBreadcrumbs(cluster))
 
   return (
     <ResourceList<PodPodList, PodPod>

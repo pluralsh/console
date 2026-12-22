@@ -66,17 +66,13 @@ export function PolicyEvaluationsSidePanel({
   const negativeKey: PolicyEvalDecisionFilter = binding ? 'no-match' : 'deny'
   const positiveKey: PolicyEvalDecisionFilter = binding ? 'match' : 'allow'
 
-  const annotatedEvals = useMemo<AnnotatedEval[]>(
-    () =>
-      evals.map((evaluation) => ({
-        evaluation,
-        decision: getPolicyEvalDecision(
-          evaluation.output as PolicyEvalMap,
-          policyType
-        ),
-      })),
-    [evals, policyType]
-  )
+  const annotatedEvals: AnnotatedEval[] = evals.map((evaluation) => ({
+    evaluation,
+    decision: getPolicyEvalDecision(
+      evaluation.output as PolicyEvalMap,
+      policyType
+    ),
+  }))
 
   const { filteredEvals, filterOptions } = useMemo(() => {
     const [negative, positive] = partition(

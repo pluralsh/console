@@ -1,5 +1,5 @@
 import { Input, ListBoxItem, Select } from '@pluralsh/design-system'
-import { useMemo } from 'react'
+
 import { useTheme } from 'styled-components'
 import { isNonNullable } from 'utils/isNonNullable'
 import { coerce, rsort } from 'semver'
@@ -27,15 +27,9 @@ export function NameVersionHandle({
   setHandle?: (handle: string) => void
 }) {
   const theme = useTheme()
-  const filteredVersions = useMemo(
-    () =>
-      rsort<string>(
-        (versions?.filter(isNonNullable) || []).map(
-          (v) => coerce(v)?.version ?? v
-        )
-      ).map((v) => trimVersion(v)),
-    [versions]
-  )
+  const filteredVersions = rsort<string>(
+    (versions?.filter(isNonNullable) || []).map((v) => coerce(v)?.version ?? v)
+  ).map((v) => trimVersion(v))
 
   return (
     <div

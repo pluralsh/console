@@ -3,7 +3,7 @@ import {
   RuntimeServiceDetailsFragment,
   useRuntimeServiceQuery,
 } from 'generated/graphql'
-import { useMemo, useRef } from 'react'
+import { useRef } from 'react'
 import { Outlet, useMatch, useParams } from 'react-router-dom'
 import { useTheme } from 'styled-components'
 import {
@@ -71,42 +71,38 @@ export default function ClusterAddon() {
   const addOn = addOnData?.runtimeService
   const isLoading = !addOn && (addOnLoading || loading)
 
-  const context: ClusterAddOnOutletContextT = useMemo(
-    () => ({ addOn, kubeVersion }),
-    [addOn, kubeVersion]
-  )
+  const context: ClusterAddOnOutletContextT = {
+    addOn,
+    kubeVersion,
+  }
 
   useSetPageHeaderContent(
-    useMemo(
-      () =>
-        addOnId ? (
-          <TabList
-            stateRef={tabStateRef}
-            stateProps={{
-              orientation: 'horizontal',
-              selectedKey: currentTab?.path,
-            }}
+    addOnId ? (
+      <TabList
+        stateRef={tabStateRef}
+        stateProps={{
+          orientation: 'horizontal',
+          selectedKey: currentTab?.path,
+        }}
+      >
+        {directory.map(({ label, path }) => (
+          <LinkTabWrap
+            subTab
+            key={path}
+            textValue={label}
+            to={`${pathPrefix}/${path}`}
           >
-            {directory.map(({ label, path }) => (
-              <LinkTabWrap
-                subTab
-                key={path}
-                textValue={label}
-                to={`${pathPrefix}/${path}`}
-              >
-                <SubTab
-                  key={path}
-                  size="small"
-                  textValue={label}
-                >
-                  {label}
-                </SubTab>
-              </LinkTabWrap>
-            ))}
-          </TabList>
-        ) : undefined,
-      [addOnId, currentTab?.path, pathPrefix]
-    )
+            <SubTab
+              key={path}
+              size="small"
+              textValue={label}
+            >
+              {label}
+            </SubTab>
+          </LinkTabWrap>
+        ))}
+      </TabList>
+    ) : undefined
   )
 
   if (!addOn && !isLoading)

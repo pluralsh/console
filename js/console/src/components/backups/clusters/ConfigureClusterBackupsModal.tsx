@@ -51,15 +51,12 @@ export default function ConfigureClusterBackupsModal({
 
   const disabled = !clusterId || !storeId
 
-  const onSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault()
-      if (!disabled && !loading) {
-        mutation()
-      }
-    },
-    [disabled, loading, mutation]
-  )
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!disabled && !loading) {
+      mutation()
+    }
+  }
 
   if (loadError) {
     return (

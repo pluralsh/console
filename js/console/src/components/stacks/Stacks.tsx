@@ -194,9 +194,8 @@ export function Stacks() {
     [data?.infrastructureStacks]
   )
 
-  const tinyStack: Nullable<StackTinyFragment> = useMemo(
-    () => stacks.find((stk) => stk.id === stackId),
-    [stackId, stacks]
+  const tinyStack: Nullable<StackTinyFragment> = stacks.find(
+    (stk) => stk.id === stackId
   )
 
   const { data: stackData, error: stackError } = useStackQuery({
@@ -210,21 +209,14 @@ export function Stacks() {
   useStackDeltas()
   useStackRunDeltas(stackId)
 
-  const fullStack = useMemo(() => stackData?.infrastructureStack, [stackData])
-  const directory = useMemo(
-    () => getDirectory(fullStack, !!ai?.enabled),
-    [ai?.enabled, fullStack]
-  )
-  const tabs = useMemo(
-    () =>
-      directory
-        .filter(({ enabled }) => enabled)
-        .map(({ label, path }) => ({
-          label,
-          path: `${getStacksAbsPath(stackId)}/${path}`,
-        })),
-    [directory, stackId]
-  )
+  const fullStack = stackData?.infrastructureStack
+  const directory = getDirectory(fullStack, !!ai?.enabled)
+  const tabs = directory
+    .filter(({ enabled }) => enabled)
+    .map(({ label, path }) => ({
+      label,
+      path: `${getStacksAbsPath(stackId)}/${path}`,
+    }))
   const deleteLabel = fullStack?.deletedAt
     ? 'Retry stack delete'
     : 'Delete  stack'
@@ -235,12 +227,7 @@ export function Stacks() {
       navigate(getStacksAbsPath(stacks[0]?.id), { replace: true })
   }, [stacks, stackId, navigate])
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getBreadcrumbs(fullStack?.id, fullStack?.name)],
-      [fullStack]
-    )
-  )
+  useSetBreadcrumbs([...getBreadcrumbs(fullStack?.id, fullStack?.name)])
 
   if (error)
     return (

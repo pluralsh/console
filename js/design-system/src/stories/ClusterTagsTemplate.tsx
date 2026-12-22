@@ -1,4 +1,4 @@
-import { type ComponentProps, type Key, useMemo, useState } from 'react'
+import { type ComponentProps, type Key, useState } from 'react'
 import Fuse, { type FuseResult } from 'fuse.js'
 
 import { isEqual, uniqWith } from 'lodash-es'
@@ -61,32 +61,22 @@ export function ClusterTagsTemplate({
 }) {
   const theme = useTheme()
   const [selectedTagKeys, setSelectedTagKeys] = useState(new Set<Key>())
-  const selectedTagArr = useMemo(() => [...selectedTagKeys], [selectedTagKeys])
+  const selectedTagArr = [...selectedTagKeys]
   const [inputValue, setInputValue] = useState('')
   const [isOpen, setIsOpen] = useState(false)
 
-  const fuse = useMemo(
-    () =>
-      new Fuse(tags, {
-        includeScore: true,
-        shouldSort: true,
-        threshold: 0.3,
-        keys: ['name', 'value'],
-      }),
-    []
-  )
+  const fuse = new Fuse(tags, {
+    includeScore: true,
+    shouldSort: true,
+    threshold: 0.3,
+    keys: ['name', 'value'],
+  })
 
-  const searchResults = useMemo(() => {
-    let ret: FuseResult<Tag>[]
-
-    if (inputValue) {
-      ret = fuse.search(inputValue)
-    } else {
-      ret = tags.map((tag, i) => ({ item: tag, score: 1, refIndex: i }))
-    }
-
-    return ret.filter((tag) => !selectedTagKeys.has(tagToKey(tag.item)))
-  }, [fuse, inputValue, selectedTagKeys])
+  const searchResults: FuseResult<Tag>[] = (
+    inputValue
+      ? fuse.search(inputValue)
+      : tags.map((tag, i) => ({ item: tag, score: 1, refIndex: i }))
+  ).filter((tag) => !selectedTagKeys.has(tagToKey(tag.item)))
 
   const onSelectionChange: ComponentProps<
     typeof ComboBox

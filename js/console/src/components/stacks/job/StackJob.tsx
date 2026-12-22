@@ -6,7 +6,7 @@ import {
   Prop,
   useSetBreadcrumbs,
 } from '@pluralsh/design-system'
-import { useMemo } from 'react'
+
 import { useOutletContext } from 'react-router-dom'
 import { isEmpty } from 'lodash'
 import { useTheme } from 'styled-components'
@@ -17,12 +17,7 @@ export default function StackJob() {
   const theme = useTheme()
   const { stack } = useOutletContext() as StackOutletContextT
 
-  useSetBreadcrumbs(
-    useMemo(
-      () => [...getBreadcrumbs(stack.id, stack.name), { label: 'job' }],
-      [stack]
-    )
-  )
+  useSetBreadcrumbs([...getBreadcrumbs(stack.id, stack.name), { label: 'job' }])
 
   if (!stack.jobSpec) return <EmptyState message="No job spec found." />
 

@@ -5,7 +5,7 @@ import { WorkbenchViewJobChip } from 'components/workbenches/common/WorkbenchVie
 import { CaptionP } from 'components/utils/typography/Text'
 import { IssueStatus, WorkbenchIssueFragment } from 'generated/graphql'
 import { includes, isEmpty } from 'lodash'
-import { useMemo } from 'react'
+
 import styled from 'styled-components'
 import { fromNow } from 'utils/datetime'
 import {
@@ -39,11 +39,10 @@ export function WorkbenchIssuesBoard({
   fetchNextPage: () => void
   fallbackWorkbenchId?: string
 }) {
-  const grouped = useMemo(() => groupIssuesByStatus(issues), [issues])
+  const grouped = groupIssuesByStatus(issues)
 
-  const visibleStatuses = useMemo(
-    () => ISSUE_STATUS_OPTIONS.filter((status) => includes(statuses, status)),
-    [statuses]
+  const visibleStatuses = ISSUE_STATUS_OPTIONS.filter((status) =>
+    includes(statuses, status)
   )
 
   if (loading && isEmpty(issues)) {

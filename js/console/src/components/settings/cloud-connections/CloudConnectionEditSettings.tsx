@@ -1,5 +1,4 @@
 import {
-  Breadcrumb,
   Button,
   EmptyState,
   SidePanelOpenIcon,
@@ -11,7 +10,7 @@ import { GqlError } from 'components/utils/Alert'
 import LoadingIndicator from 'components/utils/LoadingIndicator'
 import { useWebhookSetupGuidePanel } from 'components/workbenches/workbench/webhooks/WebhookSetupGuidePanel'
 import { Provider, useCloudConnectionQuery } from 'generated/graphql'
-import { useEffect, useEffectEvent, useMemo, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   CLOUD_CONNECTIONS_SETTINGS_ABS_PATH,
@@ -46,19 +45,14 @@ export function CloudConnectionEditSettings() {
     cloudConnectionId,
   })
 
-  useSetBreadcrumbs(
-    useMemo<Breadcrumb[]>(
-      () => [
-        ...SETTINGS_BREADCRUMBS,
-        {
-          label: 'cloud connections',
-          url: CLOUD_CONNECTIONS_SETTINGS_ABS_PATH,
-        },
-        { label: 'edit cloud connection', url: editPath },
-      ],
-      [editPath]
-    )
-  )
+  useSetBreadcrumbs([
+    ...SETTINGS_BREADCRUMBS,
+    {
+      label: 'cloud connections',
+      url: CLOUD_CONNECTIONS_SETTINGS_ABS_PATH,
+    },
+    { label: 'edit cloud connection', url: editPath },
+  ])
 
   const openGuide = useEffectEvent(() =>
     openSetupGuidePanel({

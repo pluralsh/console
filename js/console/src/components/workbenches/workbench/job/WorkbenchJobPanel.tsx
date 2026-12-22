@@ -32,14 +32,7 @@ import {
   WorkbenchJobFragment,
 } from 'generated/graphql'
 import { isEmpty, uniqBy } from 'lodash'
-import {
-  ReactElement,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { ReactElement, useEffect, useRef, useState } from 'react'
 import { matchPath, useLocation } from 'react-router-dom'
 import {
   WORKBENCH_JOB_ABS_PATH,
@@ -85,7 +78,7 @@ export function WorkbenchJobPanelContent() {
   const tabStateRef = useRef<any>(null)
   const data = useWorkbenchJobTabsData(jobId)
   const { job, isLoading, areActionsLoading } = data
-  const tabs = useMemo(() => getWorkbenchJobPanelTabs(data), [data])
+  const tabs = getWorkbenchJobPanelTabs(data)
   const requested = panelTab?.key === jobId ? panelTab.tab : 'Result'
   const selectedTab =
     tabs.find(({ label }) => label === requested)?.label ?? tabs[0]?.label
@@ -209,85 +202,59 @@ export function useWorkbenchJobTabsData(
     isLoading: areActionsLoading,
   } = useWorkbenchJobActionSummary(jobId, { running })
 
-  const activities = useMemo(
-    () =>
-      activitiesData?.workbenchJob?.activities?.edges
-        ?.map((edge) => edge?.node)
-        .filter(isNonNullable) ?? [],
-    [activitiesData]
+  const activities =
+    activitiesData?.workbenchJob?.activities?.edges
+      ?.map((edge) => edge?.node)
+      .filter(isNonNullable) ?? []
+  const pullRequests = job?.pullRequests?.filter(isNonNullable) ?? []
+  const generatedPrs = pullRequests.filter(
+    (pr): pr is PullRequestBasicFragment =>
+      isNonNullable(pr) && pr.url !== PATCH_PR_URL
   )
-  const pullRequests = useMemo(
-    () => job?.pullRequests?.filter(isNonNullable) ?? [],
-    [job?.pullRequests]
-  )
-  const generatedPrs = useMemo(
-    () =>
-      pullRequests.filter(
-        (pr): pr is PullRequestBasicFragment =>
-          isNonNullable(pr) && pr.url !== PATCH_PR_URL
-      ),
-    [pullRequests]
-  )
-  const draftPrs = useMemo((): WorkbenchJobDraftPr[] => {
-    const agentRuns = uniqBy(
-      activities
-        .flatMap((activity) =>
-          [activity.agentRun, ...(activity.agentRuns ?? [])].filter(
-            isNonNullable
-          )
-        )
-        .filter(isNonNullable),
-      'id'
-    ).filter(
-      (run) =>
-        run.status === AgentRunStatus.PendingApproval &&
-        !run.approvedAt &&
-        !!run.upload?.patch
-    )
-
-    const agentRunDrafts: WorkbenchJobDraftPr[] = agentRuns.map((agentRun) => ({
-      type: 'agentRun',
-      agentRun,
-    }))
-
-    const linkedPrIds = new Set(
-      agentRuns.flatMap(
-        (run) =>
-          run.pullRequests?.map((pr) => pr?.id).filter(isNonNullable) ?? []
+  const agentRuns = uniqBy(
+    activities
+      .flatMap((activity) =>
+        [activity.agentRun, ...(activity.agentRuns ?? [])].filter(isNonNullable)
       )
-    )
-
-    const patchPrDrafts: WorkbenchJobDraftPr[] = pullRequests
-      .filter(
-        (pr): pr is PullRequestBasicFragment =>
-          isNonNullable(pr) && pr.url === PATCH_PR_URL
-      )
-      .filter((pr) => !linkedPrIds.has(pr.id))
-      .map((pullRequest) => ({ type: 'patchPr', pullRequest }))
-
-    return [...agentRunDrafts, ...patchPrDrafts]
-  }, [activities, pullRequests])
-
-  return useMemo(
-    () => ({
-      job,
-      isLoading,
-      areActionsLoading,
-      generatedPrs,
-      draftPrs,
-      hasActions,
-      hasActionsAwaitingApproval,
-    }),
-    [
-      areActionsLoading,
-      draftPrs,
-      generatedPrs,
-      hasActions,
-      hasActionsAwaitingApproval,
-      isLoading,
-      job,
-    ]
+      .filter(isNonNullable),
+    'id'
+  ).filter(
+    (run) =>
+      run.status === AgentRunStatus.PendingApproval &&
+      !run.approvedAt &&
+      !!run.upload?.patch
   )
+
+  const agentRunDrafts: WorkbenchJobDraftPr[] = agentRuns.map((agentRun) => ({
+    type: 'agentRun',
+    agentRun,
+  }))
+
+  const linkedPrIds = new Set(
+    agentRuns.flatMap(
+      (run) => run.pullRequests?.map((pr) => pr?.id).filter(isNonNullable) ?? []
+    )
+  )
+
+  const patchPrDrafts: WorkbenchJobDraftPr[] = pullRequests
+    .filter(
+      (pr): pr is PullRequestBasicFragment =>
+        isNonNullable(pr) && pr.url === PATCH_PR_URL
+    )
+    .filter((pr) => !linkedPrIds.has(pr.id))
+    .map((pullRequest) => ({ type: 'patchPr', pullRequest }))
+
+  const draftPrs: WorkbenchJobDraftPr[] = [...agentRunDrafts, ...patchPrDrafts]
+
+  return {
+    job,
+    isLoading,
+    areActionsLoading,
+    generatedPrs,
+    draftPrs,
+    hasActions,
+    hasActionsAwaitingApproval,
+  }
 }
 
 // Keeps the selection on an available tab as tabs appear and disappear.
@@ -342,21 +309,15 @@ export function useWorkbenchJobPanel(autoOpen?: Nullable<SidePanelAutoOpen>) {
   const { sidePanel, setSidePanel, closeSidePanel, panelTabs, setPanelTab } =
     useTopLevelSidePanel()
   const isOpen = sidePanel === SIDE_PANEL_TYPE
-  const setOpen = useCallback(
-    (open: boolean) =>
-      open ? setSidePanel(SIDE_PANEL_TYPE) : closeSidePanel(SIDE_PANEL_TYPE),
-    [setSidePanel, closeSidePanel]
-  )
+  const setOpen = (open: boolean) =>
+    open ? setSidePanel(SIDE_PANEL_TYPE) : closeSidePanel(SIDE_PANEL_TYPE)
   useSidePanelAutoOpen(SIDE_PANEL_TYPE, autoOpen)
 
   return {
     isOpen,
     setOpen,
     panelTab: panelTabs[SIDE_PANEL_TYPE],
-    setPanelTab: useCallback(
-      (tab: SidePanelTab) => setPanelTab(SIDE_PANEL_TYPE, tab),
-      [setPanelTab]
-    ),
+    setPanelTab: (tab: SidePanelTab) => setPanelTab(SIDE_PANEL_TYPE, tab),
   }
 }
 

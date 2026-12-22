@@ -4,7 +4,7 @@ import { SliceTooltip } from 'components/utils/ChartTooltip'
 import { dateFormat, useGraphTheme } from 'components/utils/Graph'
 import { niceTimeTicks } from 'components/utils/timeTicks'
 import { isEmpty } from 'lodash'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import styled, { useTheme } from 'styled-components'
 import { COLORS } from 'utils/color'
 import { thresholdYScale } from './thresholdScale'
@@ -129,25 +129,22 @@ function thresholdTimeAxis(points: { x: Date }[], width: number) {
 
 function useThresholdLayer(value: number) {
   const { colors } = useTheme()
-  return useCallback(
-    ({
-      yScale,
-      innerWidth,
-    }: {
-      yScale: (v: number) => number
-      innerWidth: number
-    }) => (
-      <text
-        x={innerWidth}
-        y={yScale(value)}
-        dy="-0.5em"
-        textAnchor="end"
-        css={{ fill: colors['border-danger'], fontSize: '0.75rem' }}
-      >
-        Threshold {value}
-      </text>
-    ),
-    [colors, value]
+  return ({
+    yScale,
+    innerWidth,
+  }: {
+    yScale: (v: number) => number
+    innerWidth: number
+  }) => (
+    <text
+      x={innerWidth}
+      y={yScale(value)}
+      dy="-0.5em"
+      textAnchor="end"
+      css={{ fill: colors['border-danger'], fontSize: '0.75rem' }}
+    >
+      Threshold {value}
+    </text>
   )
 }
 
