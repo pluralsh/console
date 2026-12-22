@@ -55,12 +55,12 @@
                         "type": "string",
                         "description": "The value of the tag"
                     }
-                }
-            },
-            "required": [
-                "name",
-                "value"
-            ]
+                },
+                "required": [
+                    "name",
+                    "value"
+                ]
+            }
         }
     }
 }

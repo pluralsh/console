@@ -153,17 +153,22 @@ defmodule Console.Schema.WorkbenchJobActivity do
     |> cast(attrs, @valid)
     |> sanitize_text([:prompt])
     |> cast_embed(:result, with: &result_changeset/2)
-    |> cast_embed(:tool_call, with: &tool_call_changeset/2)
+    |> cast_embed(:tool_call, with: &activity_tool_call_changeset/2)
     |> foreign_key_constraint(:workbench_job_id)
     |> foreign_key_constraint(:agent_run_id)
     |> foreign_key_constraint(:user_id)
     |> validate_required([:status, :type, :prompt, :workbench_job_id])
   end
 
+  defp activity_tool_call_changeset(model, attrs) do
+    model
+    |> tool_call_changeset(attrs)
+    |> cast_embed(:starting_usage)
+  end
+
   def tool_call_changeset(model, attrs) do
     model
     |> cast(attrs, ~w(call_id name arguments)a)
-    |> cast_embed(:starting_usage)
     |> sanitize_text([:call_id, :name, :arguments])
   end
 

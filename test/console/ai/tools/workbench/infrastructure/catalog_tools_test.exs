@@ -18,6 +18,12 @@ defmodule Console.AI.Tools.Workbench.Infrastructure.CatalogToolsTest do
   alias Console.Schema.VulnerabilityReport
 
   describe "ClusterList (plrl_clusters)" do
+    test "requires name and value on each tag object" do
+      tags = get_in(ClusterList.json_schema(%ClusterList{}), ["properties", "tags"])
+      refute Map.has_key?(tags, "required")
+      assert tags["items"]["required"] == ["name", "value"]
+    end
+
     test "returns {:ok, json} including clusters the user can read" do
       user = insert(:user)
       cluster = insert(:cluster, read_bindings: [%{user_id: user.id}])
