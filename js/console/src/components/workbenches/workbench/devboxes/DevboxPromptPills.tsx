@@ -65,6 +65,7 @@ export function AutonomyPillSelect({
   onSelect: (value: string) => void
   disabled?: boolean
 }) {
+  const current = levels.find((c) => c.value === value)
   return (
     <PillSelect
       label="Autonomy"
@@ -72,11 +73,12 @@ export function AutonomyPillSelect({
       onSelect={onSelect}
       disabled={disabled}
       showArrow={false}
-      title={levels.find((c) => c.value === value)?.label}
+      title={current?.label}
       trigger={
         <>
           <AutonomyBars level={levels.findIndex((c) => c.value === value)} />
-          Autonomy
+          {/* the level itself; the bars and the title say it's autonomy */}
+          {current?.label ?? 'Autonomy'}
         </>
       }
     >
