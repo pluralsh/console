@@ -75,7 +75,7 @@ import {
   WORKBENCHES_EDIT_REL_PATH,
   WORKBENCHES_ISSUES_REL_PATH,
 } from 'routes/workbenchesRoutesConsts'
-import { ToolbarTabs } from 'components/layout/PageToolbar'
+import { PAGE_TOOLBAR_HEIGHT, ToolbarTabs } from 'components/layout/PageToolbar'
 import styled, { useTheme } from 'styled-components'
 import { WorkbenchPanelSlot } from './WorkbenchPanelSlot'
 import { WorkbenchForkModal } from './WorkbenchForkModal'
@@ -495,9 +495,12 @@ const ActionsBarSC = styled.div<{ $visible: boolean }>(
     alignItems: 'center',
     borderBottom: theme.borders.hairline,
     display: $visible ? 'flex' : 'none',
+    flexShrink: 0,
     gap: theme.spacing.small,
+    // level with a details list's search row beside it, whatever it holds
+    height: PAGE_TOOLBAR_HEIGHT,
     justifyContent: 'flex-end',
-    padding: theme.spacing.small,
+    padding: `0 ${theme.spacing.small}`,
   })
 )
 
