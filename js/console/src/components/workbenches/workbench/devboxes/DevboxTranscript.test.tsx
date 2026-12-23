@@ -328,6 +328,48 @@ describe('DevboxTranscript', () => {
     expect(container.textContent).not.toContain('Asking for your input')
   })
 
+  it('shows a compaction call as a plain note, not a tool, outside tool groups', () => {
+    const read = (position: number) =>
+      entity({
+        type: DevboxEntityType.ToolCall,
+        position,
+        toolCall: {
+          toolCallId: `tc-${position}`,
+          kind: 'read',
+          status: 'completed',
+          rawInput: { file_path: `${position}.ts` },
+          content: [],
+        },
+      })
+    const { container } = renderTranscript(
+      <DevboxTranscript
+        entities={[
+          read(1),
+          entity({
+            type: DevboxEntityType.ToolCall,
+            position: 2,
+            toolCall: {
+              toolCallId: 'compact',
+              kind: 'other',
+              title: 'Compact conversation',
+              status: 'completed',
+              meta: { jetbrains: { air: { contextCompaction: {} } } },
+              content: [],
+            },
+          }),
+          read(3),
+        ]}
+      />
+    )
+    const note = container.querySelector('[data-entity="compaction-call"]')!
+    expect(note.textContent).toBe('Compact conversation')
+    expect(note.querySelector('svg, button')).toBeNull()
+    expect(note.closest('button')).toBeNull()
+    expect(
+      container.querySelectorAll('[data-entity="compaction-call"]')
+    ).toHaveLength(1)
+  })
+
   it('groups consecutive tool calls and keeps commands standalone', async () => {
     const tool = (
       position: number,

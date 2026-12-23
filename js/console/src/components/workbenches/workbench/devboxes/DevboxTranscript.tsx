@@ -755,6 +755,8 @@ function isGroupableToolCall(entity: DevboxEntityFragment) {
     return false
   // edits stay in the stream so their diffs can be read without expanding a rollup
   if (isFileEditToolCall(entity.toolCall)) return false
+  // and compactions, which read as a note between turns rather than a tool
+  if (isCompactionToolCall(entity.toolCall)) return false
   // and questions, so what was answered stays visible
   if (askedQuestions(entity.toolCall)) return false
   const { name, arguments: args } = toolIdentity(entity.toolCall)
@@ -838,6 +840,32 @@ function ToolCallGroup({
   )
 }
 
+// claude-agent-acp reports compacting the context as a tool call, marked in its
+// _meta, with nothing in it to show
+export function isCompactionToolCall(toolCall: DevboxToolCallFragment) {
+  const meta = toolCall.meta as Nullable<Record<string, any>>
+  return meta?.jetbrains?.air?.contextCompaction != null
+}
+
+// a plain note, no icon and nothing to open
+function CompactionCallView({
+  title,
+  pending,
+}: {
+  title: Nullable<string>
+  pending: boolean
+}) {
+  return (
+    <Body2P
+      data-entity="compaction-call"
+      $color="text-xlight"
+      $shimmer={pending}
+    >
+      {title || 'Compact conversation'}
+    </Body2P>
+  )
+}
+
 function ToolCallView({
   entity,
   terminal,
@@ -849,6 +877,13 @@ function ToolCallView({
   const mcpTools = use(McpToolIndexContext)
   const toolCall = entity.toolCall
   if (!toolCall) return null
+  if (isCompactionToolCall(toolCall))
+    return (
+      <CompactionCallView
+        title={toolCall.title}
+        pending={isPendingStatus(toolStatus(entity))}
+      />
+    )
   const content = (toolCall.content ?? []).filter(isNonNullable)
   const status = toolStatus(entity)
   const review = toolCall.toolCallId?.startsWith(GUARDIAN_REVIEW_PREFIX)
