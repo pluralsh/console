@@ -283,7 +283,7 @@ function groupIcon(key: DevboxSwitcherGroupKey) {
   ) : undefined
 }
 
-function SwitcherRow({
+export function SwitcherRow({
   instance,
   to,
   current,
@@ -324,7 +324,15 @@ function SwitcherRow({
         )}
       </RowTextSC>
       {showStatus && (
-        <RaisedSC>
+        // raised for its tooltip, so it links too, or a click on it would do
+        // nothing. The row's link already takes keyboard focus
+        <RaisedSC
+          as={Link}
+          to={to}
+          tabIndex={-1}
+          aria-hidden
+          onClick={onOpen}
+        >
           <DevboxInstanceStatusIcon
             instance={instance}
             size={12}
