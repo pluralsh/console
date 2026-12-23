@@ -187,7 +187,7 @@ func (b *Browser) Available() bool {
 
 func (b *Browser) touch() { b.lastActivity.Store(b.opts.Clock.Now().UnixNano()) }
 
-// LastActivity is the last time a stream carried bytes or the browser was started.
+// LastActivity is the last time a viewer or agent sent something over a stream, or the browser was started.
 func (b *Browser) LastActivity() time.Time { return time.Unix(0, b.lastActivity.Load()) }
 
 // Streams is the number of open VNC/CDP/preview streams.
@@ -581,20 +581,25 @@ func (b *Browser) ServeCDP(ctx context.Context) error {
 	}
 }
 
-// Pipe copies bytes both ways, counting the stream and its activity.
-func (b *Browser) Pipe(a, c io.ReadWriteCloser) {
+// Pipe copies bytes both ways between a client and the browser side, counting the stream. Only the client's bytes
+// count as activity: what the browser sends back (CDP events, screen updates) flows whenever a page is busy, polling
+// or retrying a dead server, with nobody using it, and counting it kept the box awake for as long as an agent's
+// browser tool stayed connected.
+func (b *Browser) Pipe(client, upstream io.ReadWriteCloser) {
 	b.streams.Add(1)
 	defer b.streams.Add(-1)
 	done := make(chan struct{}, 2)
-	cp := func(dst io.Writer, src io.Reader) {
-		_, _ = io.Copy(&activityWriter{w: dst, b: b}, src)
+	go func() {
+		_, _ = io.Copy(&activityWriter{w: upstream, b: b}, client)
 		done <- struct{}{}
-	}
-	go cp(a, c)
-	go cp(c, a)
+	}()
+	go func() {
+		_, _ = io.Copy(client, upstream)
+		done <- struct{}{}
+	}()
 	<-done
-	_ = a.Close()
-	_ = c.Close()
+	_ = client.Close()
+	_ = upstream.Close()
 	<-done
 }
 
