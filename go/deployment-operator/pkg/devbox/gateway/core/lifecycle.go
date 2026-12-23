@@ -803,6 +803,8 @@ func (g *Gateway) retarget(ctx context.Context, inst *Instance, to revisionTarge
 		}
 		inst.mu.Lock()
 		before.Status, before.SuspendReason, before.SuspendedAt = inst.rec.Status, inst.rec.SuspendReason, inst.rec.SuspendedAt
+		// a crashed actor SetTemplate reverted stays reverted: console must still reset its index (markReverted)
+		before.IndexReset = before.IndexReset || inst.rec.IndexReset
 		inst.rec = before
 		inst.mu.Unlock()
 		if perr := g.persist(ctx, &before); perr != nil {

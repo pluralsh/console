@@ -769,3 +769,25 @@ func TestMovingACrashedActorResetsTheIndex(t *testing.T) {
 		t.Fatal("console was never told to reset its index of the reverted box")
 	}
 }
+
+// A move that reverts a crashed actor and then fails keeps the revert's pending index reset, which console still
+// needs: the record goes back to its old revision, not to before the revert.
+func TestAFailedMoveOfACrashedActorKeepsTheIndexReset(t *testing.T) {
+	h := newHarness(t, nil)
+	inst := h.running("inst-1")
+	h.suspended(inst)
+	h.release(true)
+	h.ate.SetState(testAtespace, "dbx-inst-1", ateapi.ActorState_ACTOR_STATE_CRASHED, "")
+	h.ate.FailUpdate = status.Error(codes.PermissionDenied, "not allowed")
+	h.ate.FailUpdateTimes = 1 << 20
+
+	h.g.updateOnResume(context.Background(), inst)
+
+	rec := inst.record()
+	if rec.TemplateRevision != 2 || rec.Rebase != nil {
+		t.Fatalf("record = %+v, want it back on revision 2", rec)
+	}
+	if !rec.IndexReset {
+		t.Fatal("the revert's pending index reset was lost with the failed move")
+	}
+}

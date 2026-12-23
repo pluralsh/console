@@ -331,6 +331,9 @@ func TestAGoldenBootFinishedBeforeItsSeedIsRebuilt(t *testing.T) {
 	if rev.Phase != v1alpha1.DevboxRevisionRetired || !strings.HasPrefix(lo.FromPtr(rev.Message), devboxHomeSeedRebuild) {
 		t.Fatalf("revision = %+v, want it retired for a rebuild", rev)
 	}
+	if rev.GoldenTag == nil {
+		t.Fatal("the retired revision's golden tag isn't recorded, so garbage collection would take it for a snapshot's")
+	}
 	if want := devboxGoldenHomeSeed(tmpl.GetMetadata().GetUid()); lo.FromPtr(rev.HomeSeed) != want {
 		t.Fatalf("seed = %v, want %s", rev.HomeSeed, want)
 	}

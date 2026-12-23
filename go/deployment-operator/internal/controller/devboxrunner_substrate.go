@@ -1011,6 +1011,8 @@ func (r *DevboxRunnerReconciler) advanceBuilding(ctx context.Context, api substr
 		return nil
 	}
 	if published {
+		// Recorded so garbage collection knows the tag as the revision's own, not an instance snapshot's.
+		rev.GoldenTag = &tag
 		// The golden boot finished before its seed was published (an operator restart, a lost status write), so the
 		// gateway, which only claims seeds of Building revisions, never claimed its home, and Substrate deleted it
 		// with the golden actor. No instance could start on this revision: build it again rather than probe it.
