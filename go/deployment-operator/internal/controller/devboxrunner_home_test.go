@@ -1,6 +1,9 @@
 package controller
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"testing"
 
 	. "github.com/onsi/gomega"
@@ -270,4 +273,25 @@ func TestBlockPreflight(t *testing.T) {
 // snapshotHomeRunner keeps its home on the node, in its snapshots.
 func snapshotHomeRunner() *v1alpha1.DevboxRunner {
 	return &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{Home: &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeSnapshot)}}}
+}
+
+// A Block home's volume mode is part of its runner class: Substrate doesn't move an actor between templates whose
+// home's mode differs, so a mode change must be another class. A Filesystem home keeps its class's name.
+func TestBlockHomeClassNameCoversTheVolumeMode(t *testing.T) {
+	params := map[string]string{"type": "gp3", "group": "ates"}
+	fs := devboxBlockHomeStorageClassName("ates", "block.devbox.plural.sh", params, nil, false)
+	raw := devboxBlockHomeStorageClassName("ates", "block.devbox.plural.sh", params, nil, true)
+	if fs == raw {
+		t.Fatalf("Filesystem and Block mode homes share class %s", fs)
+	}
+	// the name a Filesystem home's class had before the mode was part of it
+	data, _ := json.Marshal(struct {
+		Provisioner string
+		Params      map[string]string
+		Reclaim     *corev1.PersistentVolumeReclaimPolicy
+	}{"block.devbox.plural.sh", params, nil})
+	sum := sha256.Sum256(data)
+	if want := "devbox-home.ates." + hex.EncodeToString(sum[:])[:devboxHomeClassHashLength]; fs != want {
+		t.Fatalf("Filesystem home class = %s, want the earlier name %s", fs, want)
+	}
 }

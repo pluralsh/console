@@ -22,6 +22,11 @@ const (
 	AnnotationProvider  = "block.devbox.plural.sh/provider"
 	AnnotationPreflight = "block.devbox.plural.sh/preflight"
 	PreflightOK         = "ok"
+	// AnnotationSeedClaims reports on the driver's StorageClass that it lets the devbox-gateway claim seeds and
+	// seed homes (ParamClaimSeed, CreateVolume from a seed), so the operator can give a runner's revisions one
+	// class and move instances between them. SeedClaimsV1 is the only value.
+	AnnotationSeedClaims = "block.devbox.plural.sh/seed-claims"
+	SeedClaimsV1         = "v1"
 )
 
 // Provider is what the controller's preflight found out about the provider.
@@ -162,7 +167,8 @@ func (k *KubeDisks) snapshotClassFor(ctx context.Context, provider string) (clas
 
 // AnnotateStorageClass reports the provider's preflight on the named StorageClass, where the operator reads it.
 func AnnotateStorageClass(ctx context.Context, c client.Client, name string, p *Provider) error {
-	patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q,%q:%q}}}`, AnnotationProvider, p.Name, AnnotationPreflight, p.Preflight())
+	patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q,%q:%q,%q:%q}}}`, AnnotationProvider, p.Name, AnnotationPreflight, p.Preflight(),
+		AnnotationSeedClaims, SeedClaimsV1)
 	sc := &storagev1.StorageClass{}
 	sc.Name = name
 	if err := c.Patch(ctx, sc, client.RawPatch(types.MergePatchType, []byte(patch))); err != nil {

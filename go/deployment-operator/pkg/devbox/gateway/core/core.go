@@ -18,9 +18,11 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/actors"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/egress"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/homes"
 )
 
 // Router reaches daemons through atenet-router (see package router).
@@ -41,7 +43,7 @@ type CredentialService interface {
 	InstanceCredential(ctx context.Context, instanceID string, sel *devboxv1.CredentialSelector) (*devboxv1.InstanceCredential, error)
 }
 
-// Seeds saves the JuiceFS homes of snapshotted instances (juicefs.Client).
+// Seeds saves the JuiceFS homes of snapshotted instances (homedriver.Client).
 type Seeds interface {
 	SaveSeed(ctx context.Context, seedID, volumeID string) error
 	DeleteSeed(ctx context.Context, seedID string) error
@@ -141,6 +143,9 @@ type Deps struct {
 	Credentials CredentialService
 	// Seeds is optional; without it snapshots of JuiceFS homes keep no copy of the home.
 	Seeds Seeds
+	// Homes are the drivers that seed external homes from their revision's golden home, by storage
+	// (homedriver.Client); instances of a runner whose storage has none can't start.
+	Homes map[v1alpha1.DevboxHomeStorage]homes.Driver
 	Log   logr.Logger
 	Now   func() time.Time
 }
@@ -361,19 +366,9 @@ func (g *Gateway) setStatus(ctx context.Context, inst *Instance, u statusUpdate)
 	inst.rec.UpdatedAt = now
 	rec := inst.rec
 	// taken under inst.mu, so reports of this record order the same way its changes did (see resetIndex)
-	req := &devboxv1.ReportInstanceStatusRequest{
-		InstanceId:       inst.ID,
-		Status:           u.status,
-		SuspendReason:    u.reason,
-		Message:          u.message,
-		Error:            u.err,
-		ActorId:          rec.ActorID(),
-		ImageDigest:      rec.ImageDigest,
-		TemplateRevision: rec.TemplateRevision,
-		Idle:             inst.idle,
-		Generation:       g.nextGeneration(),
-		Crash:            u.crash,
-	}
+	req := statusReport(&rec, inst.idle)
+	req.Status, req.SuspendReason, req.Message, req.Error = u.status, u.reason, u.message, u.err
+	req.Generation, req.Crash = g.nextGeneration(), u.crash
 	inst.mu.Unlock()
 
 	if err := g.persist(ctx, &rec); err != nil {
@@ -384,6 +379,41 @@ func (g *Gateway) setStatus(ctx context.Context, inst *Instance, u statusUpdate)
 	if rec.IndexReset {
 		g.resetIndex(ctx, inst)
 	}
+}
+
+// statusReport is the record as console sees it.
+func statusReport(rec *Record, idle *devboxv1.IdleState) *devboxv1.ReportInstanceStatusRequest {
+	return &devboxv1.ReportInstanceStatusRequest{
+		InstanceId:       rec.InstanceID,
+		Status:           rec.status(),
+		SuspendReason:    devboxv1.SuspendReason(devboxv1.SuspendReason_value[rec.SuspendReason]),
+		Message:          rec.Message,
+		ActorId:          rec.ActorID(),
+		ImageDigest:      rec.ImageDigest,
+		TemplateRevision: rec.TemplateRevision,
+		Idle:             idle,
+		DaemonVersion:    rec.DaemonVersion,
+		RebaseState:      rec.rebaseState(),
+		RebaseMessage:    rec.RebaseMessage,
+		RebaseRevision:   rec.RebaseRevision,
+	}
+}
+
+// reportRecord persists the record and reports it without a status change, so a suspended instance keeps its
+// suspend time and reason. It's ordered with the instance's other reports like setStatus's (see reportOrdered).
+func (g *Gateway) reportRecord(ctx context.Context, inst *Instance) {
+	inst.resetting.Lock()
+	defer inst.resetting.Unlock()
+	inst.mu.Lock()
+	inst.rec.UpdatedAt = g.now()
+	rec := inst.rec
+	req := statusReport(&rec, inst.idle)
+	req.Generation = g.nextGeneration()
+	inst.mu.Unlock()
+	if err := g.persist(ctx, &rec); err != nil {
+		g.log.Error(err, "persisting instance record", "instance", inst.ID)
+	}
+	g.report(ctx, req)
 }
 
 // reportOrdered sends a status report of inst under inst.resetting, the lock reset reports are sent under, taking its

@@ -1,7 +1,7 @@
 defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
   use Console.GraphQl.Resolvers.Deployments.Base
   alias Console.Devboxes
-  alias Console.Devboxes.{AgentCredentials, Billing, Ingest, Summary, Threads, Workspace}
+  alias Console.Devboxes.{AgentCredentials, Billing, Ingest, Summary, Threads, Updates, Workspace}
   alias Console.WorkloadIdentity.Snippets
   alias Console.AI.Workbench.MCP.Toolset
   alias Console.Schema.{
@@ -11,6 +11,7 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
     DevboxInstanceSession,
     DevboxInstanceInteraction,
     DevboxSnapshot,
+    DevboxUpdateCampaign,
     User,
     Workbench,
     WorkbenchTool
@@ -234,6 +235,25 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
   defp stop_result({:ok, %DevboxInstance{} = inst} = result, _),
     do: if(Billing.personal_agy?(inst), do: {:ok, nil}, else: result)
   defp stop_result(result, _), do: result
+
+  def rebase_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Updates.rebase_instance(id, user)
+
+  def create_devbox_update_campaign(%{devbox_id: id} = args, %{context: %{current_user: user}}),
+    do: Updates.create_campaign(Map.get(args, :attributes) || %{}, id, user)
+
+  def cancel_devbox_update_campaign(%{id: id}, %{context: %{current_user: user}}), do: Updates.cancel_campaign(id, user)
+
+  def devbox_outdated_instances(%Devbox{id: id}, _, _), do: {:ok, Updates.outdated_count(id)}
+
+  def devbox_update_campaigns(%Devbox{id: id}, args, _) do
+    DevboxUpdateCampaign.for_devbox(id)
+    |> DevboxUpdateCampaign.ordered()
+    |> DevboxUpdateCampaign.with_limit(min(args[:first] || 10, 100))
+    |> Console.Repo.all()
+    |> ok()
+  end
+
+  def devbox_update_campaign_progress(%DevboxUpdateCampaign{} = campaign, _, _), do: {:ok, Updates.progress(campaign)}
 
   def resume_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.resume_instance(id, user)
   def summarize_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Summary.summarize_instance(id, user)
