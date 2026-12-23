@@ -325,6 +325,49 @@ func (k *KubeRunners) Invalidate(name string) {
 	delete(k.cache, name)
 }
 
+// setUpdatePolicy reads the runner's spec.instanceUpdatePolicy (see runUpdatePolicy).
+func (r *Runner) setUpdatePolicy(obj *v1alpha1.DevboxRunner) {
+	mode := obj.InstanceUpdateMode()
+	r.UpdateOnResume = mode != v1alpha1.DevboxInstanceUpdateManual
+	r.UpdateOnIdle = mode == v1alpha1.DevboxInstanceUpdateOnIdle
+	if p := obj.Spec.InstanceUpdatePolicy; p != nil && p.ForceAfter != nil {
+		r.ForceAfter = p.ForceAfter.Duration
+	}
+}
+
+// setRevisions records the runner's revisions, and what new instances start from out of the current one (Revision).
+func (r *Runner) setRevisions(revs []v1alpha1.DevboxRevision) {
+	for _, rev := range revs {
+		home := homeOf(rev)
+		r.Revisions[rev.Revision] = RunnerRevision{
+			Template: rev.Name, GoldenTag: deref(rev.GoldenTag), Home: home,
+			Image: rev.Image, AgyAdapterPin: rev.AgyAdapterPin,
+		}
+		if rev.Revision == r.Revision {
+			r.setCurrent(rev, home)
+		}
+	}
+}
+
+func (r *Runner) setCurrent(rev v1alpha1.DevboxRevision, home Home) {
+	r.GoldenTag = deref(rev.GoldenTag)
+	r.DaemonVersion = deref(rev.DaemonVersion)
+	r.Home = home
+	r.Agents = rev.Agents
+	// revisions from before readyAt count from their creation
+	if t := lo.FromPtr(rev.ReadyAt); !t.IsZero() {
+		r.RevisionReady = t.Time
+	} else if t := lo.FromPtr(rev.CreatedAt); !t.IsZero() {
+		r.RevisionReady = t.Time
+	}
+	if r.Template == "" {
+		r.Template = rev.Name
+	}
+	if d := digestOf(rev.Image); d != "" {
+		r.ImageDigest = d
+	}
+}
+
 // RunnerFromCRD converts a DevboxRunner.
 func RunnerFromCRD(obj *v1alpha1.DevboxRunner) *Runner {
 	st := obj.Status
@@ -336,40 +379,12 @@ func RunnerFromCRD(obj *v1alpha1.DevboxRunner) *Runner {
 		ImageDigest:         digestOf(deref(st.ResolvedImage)),
 		Revisions:           map[int64]RunnerRevision{},
 		AllowedRepositories: obj.Spec.AllowedRepositories,
-		UpdateOnResume:      obj.InstanceUpdateMode() != v1alpha1.DevboxInstanceUpdateManual,
-		UpdateOnIdle:        obj.InstanceUpdateMode() == v1alpha1.DevboxInstanceUpdateOnIdle,
 	}
-	if p := obj.Spec.InstanceUpdatePolicy; p != nil && p.ForceAfter != nil {
-		r.ForceAfter = p.ForceAfter.Duration
-	}
+	r.setUpdatePolicy(obj)
 	if st.TemplateRevision != nil {
 		r.Revision = *st.TemplateRevision
 	}
-	for _, rev := range st.Revisions {
-		home := homeOf(rev)
-		r.Revisions[rev.Revision] = RunnerRevision{
-			Template: rev.Name, GoldenTag: deref(rev.GoldenTag), Home: home,
-			Image: rev.Image, AgyAdapterPin: rev.AgyAdapterPin,
-		}
-		if rev.Revision == r.Revision {
-			r.GoldenTag = deref(rev.GoldenTag)
-			r.DaemonVersion = deref(rev.DaemonVersion)
-			r.Home = home
-			r.Agents = rev.Agents
-			// revisions from before readyAt count from their creation
-			if t := lo.FromPtr(rev.ReadyAt); !t.IsZero() {
-				r.RevisionReady = t.Time
-			} else if t := lo.FromPtr(rev.CreatedAt); !t.IsZero() {
-				r.RevisionReady = t.Time
-			}
-			if r.Template == "" {
-				r.Template = rev.Name
-			}
-			if d := digestOf(rev.Image); d != "" {
-				r.ImageDigest = d
-			}
-		}
-	}
+	r.setRevisions(st.Revisions)
 	for _, repo := range obj.Spec.EffectiveRepositories() {
 		r.Repositories = append(r.Repositories, repo.URL)
 	}

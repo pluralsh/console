@@ -1,4 +1,4 @@
-package artifacts
+package session
 
 import (
 	"context"

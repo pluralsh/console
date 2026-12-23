@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/tool/artifacts"
+	sessionarchive "github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/tool/artifacts/session"
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/actors"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gitremote"
@@ -267,7 +267,7 @@ func (g *Gateway) SeedAgentSession(ctx context.Context, req *devboxv1.SeedAgentS
 	}
 	archive := req.GetSessionArchive()
 	if len(archive) == 0 {
-		archive, err = artifacts.DownloadSessionArchive(ctx, req.GetSessionUrl())
+		archive, err = sessionarchive.DownloadSessionArchive(ctx, req.GetSessionUrl())
 		if err != nil {
 			return nil, status.Errorf(codes.FailedPrecondition, "download session archive: %v", err)
 		}
