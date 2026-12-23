@@ -11,6 +11,13 @@ versions:
   summary: null
   chart_version: 9.6.0
   images: ['docker.elastic.co/elastic-agent/elastic-agent:9.6.0', 'registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.16.0']
+- version: 9.5.8
+  kube: ['1.38', '1.37', '1.36']
+  requirements: []
+  incompatibilities: []
+  summary: null
+  chart_version: 9.5.8
+  images: ['docker.elastic.co/elastic-agent/elastic-agent:9.5.8', 'registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.16.0']
 - version: 9.5.3
   kube: ['1.37', '1.36', '1.35']
   requirements: []
@@ -102,6 +109,13 @@ versions:
   summary: null
   chart_version: 9.0.0
   images: ['docker.elastic.co/elastic-agent/elastic-agent:9.0.0', 'registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.15.0']
+- version: 8.19.27
+  kube: ['1.38', '1.37', '1.36']
+  requirements: []
+  incompatibilities: []
+  summary: null
+  chart_version: 8.19.27
+  images: ['docker.elastic.co/elastic-agent/elastic-agent:8.19.27', 'registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.16.0']
 - version: 8.19.21
   kube: ['1.37', '1.36', '1.35']
   requirements: []
