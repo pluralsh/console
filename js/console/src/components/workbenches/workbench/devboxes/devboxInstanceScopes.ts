@@ -123,14 +123,15 @@ type SwitcherInput = Pick<
   | 'lastActivityAt'
 >
 
-// the switcher's status groups, in order, by the conditions each takes;
-// running includes what needs review (it is running, and its icon says so)
+// the switcher's status groups, in order, by the conditions each takes, the
+// first being the one its header's icon shows. running includes what needs
+// review (it is running, and its row's icon says so)
 const SWITCHER_STATUSES: {
   key: Exclude<DevboxSwitcherGroupKey, 'favorites'>
   label: string
-  conditions: DevboxInstanceCondition[]
+  conditions: [DevboxInstanceCondition, ...DevboxInstanceCondition[]]
 }[] = [
-  { key: 'running', label: 'Running', conditions: ['needsYou', 'running'] },
+  { key: 'running', label: 'Running', conditions: ['running', 'needsYou'] },
   {
     key: 'suspended',
     label: 'Suspended',
@@ -143,6 +144,18 @@ const SWITCHER_STATUSES: {
     conditions: ['completed', 'stopped', 'failed'],
   },
 ]
+
+// whether a switcher row needs its own status icon: only when it says more
+// than its group's header, which it never does for favorites (their header is
+// a star, whatever state they're in)
+export function switcherRowShowsStatus(
+  group: DevboxSwitcherGroupKey,
+  instance: Parameters<typeof instanceCondition>[0]
+) {
+  const header = SWITCHER_STATUSES.find(({ key }) => key === group)
+    ?.conditions[0]
+  return instanceCondition(instance) !== header
+}
 
 // The instance switcher's groups: favorites on top, then the rest by status,
 // running first, then suspended. Within a group, what needs review leads,

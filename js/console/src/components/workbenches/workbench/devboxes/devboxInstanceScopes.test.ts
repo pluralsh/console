@@ -6,6 +6,7 @@ import {
   inDevboxScope,
   matchesDevboxSearch,
   sortDevboxInstances,
+  switcherRowShowsStatus,
   toDevboxScope,
 } from './devboxInstanceScopes'
 
@@ -106,5 +107,57 @@ describe('devboxSwitcherGroups', () => {
     expect(
       shape(devboxSwitcherGroups([instances[4]], [])).map(([key]) => key)
     ).toEqual(['suspended'])
+  })
+})
+
+describe('switcherRowShowsStatus', () => {
+  const status = (
+    status: DevboxInstanceStatus,
+    extra: { needsReview?: boolean; statusReason?: string } = {}
+  ) => ({ status, statusReason: null, foregroundState: null, ...extra })
+
+  it("leaves the status to the group header when the row's matches it", () => {
+    expect(
+      switcherRowShowsStatus('running', status(DevboxInstanceStatus.Running))
+    ).toBe(false)
+    expect(
+      switcherRowShowsStatus(
+        'suspended',
+        status(DevboxInstanceStatus.Suspended)
+      )
+    ).toBe(false)
+    expect(
+      switcherRowShowsStatus('starting', status(DevboxInstanceStatus.Pending))
+    ).toBe(false)
+    expect(
+      switcherRowShowsStatus('ended', status(DevboxInstanceStatus.Completed))
+    ).toBe(false)
+  })
+
+  it('shows the states a group holds besides its header', () => {
+    expect(
+      switcherRowShowsStatus(
+        'running',
+        status(DevboxInstanceStatus.Running, { needsReview: true })
+      )
+    ).toBe(true)
+    expect(
+      switcherRowShowsStatus(
+        'suspended',
+        status(DevboxInstanceStatus.Snapshotting)
+      )
+    ).toBe(true)
+    expect(
+      switcherRowShowsStatus('ended', status(DevboxInstanceStatus.Failed))
+    ).toBe(true)
+    expect(
+      switcherRowShowsStatus('ended', status(DevboxInstanceStatus.Cancelled))
+    ).toBe(true)
+  })
+
+  it('always shows it for favorites, whose header is a star', () => {
+    expect(
+      switcherRowShowsStatus('favorites', status(DevboxInstanceStatus.Running))
+    ).toBe(true)
   })
 })
