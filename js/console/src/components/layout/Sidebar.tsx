@@ -19,7 +19,6 @@ import {
 
 import {
   createContext,
-  Fragment,
   Dispatch,
   ReactElement,
   ReactNode,
@@ -91,33 +90,83 @@ export const SidebarContext = createContext<SidebarContextT>({
   isExpanded: false,
   setIsExpanded: () => {},
 })
+// The app's two modes. On a workbench the sidebar holds that workbench's pages
+// (workbench mode); elsewhere, the infra pages (infra mode). Pages that belong to
+// both (the workbenches list, settings, your profile) keep the mode the user came
+// from, so opening the workbenches list from a workbench doesn't leave it.
+export type SidebarMode =
+  | { mode: 'infra'; workbenchId?: never }
+  | { mode: 'workbench'; workbenchId: string }
+
+const INFRA_MODE: SidebarMode = { mode: 'infra' }
+
+const SHARED_PATHS = [WORKBENCHES_ABS_PATH, SETTINGS_ABS_PATH, '/profile']
+
+// the mode a page sets, or null for one that keeps the current mode
+export function sidebarModeForPath(pathname: string): SidebarMode | null {
+  const workbenchId = workbenchIdFromPath(pathname)
+  if (workbenchId) return { mode: 'workbench', workbenchId }
+  if (
+    SHARED_PATHS.some(
+      (path) => pathname === path || pathname.startsWith(`${path}/`)
+    )
+  )
+    return null
+  return INFRA_MODE
+}
+
+export const SidebarModeContext = createContext<SidebarMode>(INFRA_MODE)
+
 export function SidebarProvider({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation()
+  const [storedMode, setStoredMode] = usePersistedState<SidebarMode>(
+    'sidebar-mode',
+    INFRA_MODE
+  )
+  const pathMode = sidebarModeForPath(pathname)
+  const mode = pathMode ?? storedMode
+  // remembered as it changes (during render, rather than in an effect), for
+  // the shared pages and the next visit
+  if (
+    pathMode &&
+    (pathMode.mode !== storedMode.mode ||
+      pathMode.workbenchId !== storedMode.workbenchId)
+  )
+    setStoredMode(pathMode)
+
   const [storedExpanded, setStoredExpanded] = usePersistedState<boolean>(
     'sidebar-expanded',
     false
   )
-  // on a workbench the sidebar holds its nav, so there it's expanded until the
-  // user collapses it there, apart from their choice everywhere else
+  // in workbench mode the sidebar holds the workbench's pages, so there it's
+  // expanded until the user collapses it there, apart from their choice in
+  // infra mode
   const [workbenchExpanded, setWorkbenchExpanded] = usePersistedState<boolean>(
     'sidebar-expanded-workbench',
     true
   )
-  const onWorkbench = !!workbenchIdFromPath(useLocation().pathname)
+  const inWorkbench = mode.mode === 'workbench'
   const ctx = useMemo(
     () =>
-      onWorkbench
+      inWorkbench
         ? { isExpanded: workbenchExpanded, setIsExpanded: setWorkbenchExpanded }
         : { isExpanded: storedExpanded, setIsExpanded: setStoredExpanded },
     [
-      onWorkbench,
+      inWorkbench,
       workbenchExpanded,
       setWorkbenchExpanded,
       storedExpanded,
       setStoredExpanded,
     ]
   )
-  return <SidebarContext value={ctx}>{children}</SidebarContext>
+  return (
+    <SidebarModeContext value={mode}>
+      <SidebarContext value={ctx}>{children}</SidebarContext>
+    </SidebarModeContext>
+  )
 }
+
+export const useSidebarMode = () => use(SidebarModeContext)
 
 // expands the sidebar as a page opens, leaving it to the user after that
 export function useExpandSidebarOnMount() {
@@ -255,10 +304,11 @@ function isActiveMenuItem(
 
 export function Sidebar() {
   const { isExpanded, setIsExpanded } = use(SidebarContext)
+  const sidebarMode = useSidebarMode()
   const { me, configuration, personaConfiguration } = useLogin()
   const { featureFlags } = use(FeatureFlagContext)
   const { pathname } = useLocation()
-  const workbenchId = workbenchIdFromPath(pathname)
+  const onWorkbench = !!workbenchIdFromPath(pathname)
   const isActive = useCallback(
     (menuItem: MenuItemPath) => isActiveMenuItem(menuItem, pathname),
     [pathname]
@@ -288,6 +338,47 @@ export function Sidebar() {
 
   if (!me) return null
 
+  // workbench mode keeps only the home logo, Workbenches and Settings, and
+  // puts the workbench's pages between them
+  const shown =
+    sidebarMode.mode === 'workbench'
+      ? menuItems.filter(
+          (item) => item.path === '/' || item.path === WORKBENCHES_ABS_PATH
+        )
+      : menuItems
+  const settings =
+    sidebarMode.mode === 'workbench'
+      ? menuItems.find((item) => item.path === SETTINGS_ABS_PATH)
+      : undefined
+
+  const renderItem = (item: MenuItem) =>
+    item.path === '/' && updateAvailable ? (
+      <ApplicationUpdateNavButton key={item.path} />
+    ) : (
+      <SidebarItem
+        key={item.path}
+        asLink
+        to={item.path}
+        // a workbench's own pages are its pages' items, not Workbenches
+        active={
+          isActive(item) && !(item.path === WORKBENCHES_ABS_PATH && onWorkbench)
+        }
+        expandedLabel={item.expandedLabel}
+        expandedContent={item.expandedContent}
+        tooltip={
+          <Flex
+            gap="small"
+            align="center"
+          >
+            {item.expandedLabel}
+            <CommandPaletteShortcuts shortcuts={item.hotkeys} />
+          </Flex>
+        }
+      >
+        {item.icon}
+      </SidebarItem>
+    )
+
   return (
     <SidebarSC $isExpanded={isExpanded}>
       <SidebarSection
@@ -295,37 +386,11 @@ export function Sidebar() {
         minHeight={0}
       >
         <SidebarNavItemsSC>
-          {menuItems.map((item, i) => {
-            // on a workbench its pages nest under Workbenches, and the current
-            // page is the highlighted one
-            const nested =
-              item.path === WORKBENCHES_ABS_PATH && workbenchId && isExpanded
-            return item.path === '/' && updateAvailable ? (
-              <ApplicationUpdateNavButton key={i} />
-            ) : (
-              <Fragment key={i}>
-                <SidebarItem
-                  asLink
-                  to={item.path}
-                  active={!nested && isActive(item)}
-                  expandedLabel={item.expandedLabel}
-                  expandedContent={item.expandedContent}
-                  tooltip={
-                    <Flex
-                      gap="small"
-                      align="center"
-                    >
-                      {item.expandedLabel}
-                      <CommandPaletteShortcuts shortcuts={item.hotkeys} />
-                    </Flex>
-                  }
-                >
-                  {item.icon}
-                </SidebarItem>
-                {nested && <WorkbenchSidebarNav workbenchId={workbenchId} />}
-              </Fragment>
-            )
-          })}
+          {shown.map(renderItem)}
+          {sidebarMode.mode === 'workbench' && (
+            <WorkbenchSidebarNav workbenchId={sidebarMode.workbenchId} />
+          )}
+          {settings && renderItem(settings)}
         </SidebarNavItemsSC>
         <Flex flex={1} />
         <HelpLauncher />

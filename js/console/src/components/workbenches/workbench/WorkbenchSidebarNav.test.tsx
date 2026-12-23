@@ -4,10 +4,12 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import {
   SidebarContext,
   SidebarProvider,
+  sidebarModeForPath,
   useExpandSidebarOnMount,
+  useSidebarMode,
 } from 'components/layout/Sidebar'
 import { use } from 'react'
-import { MemoryRouter } from 'react-router-dom'
+import { Link, MemoryRouter } from 'react-router-dom'
 import { workbenchIdFromPath } from 'routes/workbenchesRoutesConsts'
 import { ThemeProvider } from 'styled-components'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -97,12 +99,72 @@ describe('SidebarProvider', () => {
   })
 })
 
+describe('sidebar modes', () => {
+  afterEach(() => localStorage.clear())
+
+  it('is workbench mode on a workbench, infra mode on infra pages', () => {
+    expect(sidebarModeForPath('/workbenches/wb-1/jobs')).toEqual({
+      mode: 'workbench',
+      workbenchId: 'wb-1',
+    })
+    expect(sidebarModeForPath('/cd/clusters')).toEqual({ mode: 'infra' })
+    expect(sidebarModeForPath('/')).toEqual({ mode: 'infra' })
+  })
+
+  it('keeps the mode on pages both share', () => {
+    for (const path of [
+      '/workbenches',
+      '/workbenches/tools',
+      '/settings/global',
+      '/profile',
+    ])
+      expect(sidebarModeForPath(path)).toBeNull()
+  })
+
+  function ModeProbe() {
+    const { mode, workbenchId } = useSidebarMode()
+    return (
+      <>
+        <span>{`${mode}:${workbenchId ?? ''}`}</span>
+        <Link to="/workbenches">workbenches</Link>
+        <Link to="/cd/clusters">cd</Link>
+        <Link to="/workbenches/wb-2">wb-2</Link>
+      </>
+    )
+  }
+
+  it('stays in workbench mode on the workbenches list, until an infra page', () => {
+    render(
+      <MemoryRouter initialEntries={['/workbenches/wb-1']}>
+        <SidebarProvider>
+          <ModeProbe />
+        </SidebarProvider>
+      </MemoryRouter>
+    )
+    expect(screen.getByText('workbench:wb-1')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('workbenches'))
+    expect(screen.getByText('workbench:wb-1')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('cd'))
+    expect(screen.getByText('infra:')).toBeTruthy()
+
+    // and the list keeps infra mode, until a workbench
+    fireEvent.click(screen.getByText('workbenches'))
+    expect(screen.getByText('infra:')).toBeTruthy()
+    fireEvent.click(screen.getByText('wb-2'))
+    expect(screen.getByText('workbench:wb-2')).toBeTruthy()
+  })
+})
+
 const renderNav = (path: string) =>
   render(
     <MockedProvider mocks={[]}>
       <MemoryRouter initialEntries={[path]}>
         <ThemeProvider theme={styledThemeDark}>
-          <WorkbenchSidebarNav workbenchId="wb-1" />
+          <SidebarContext value={{ isExpanded: true, setIsExpanded: () => {} }}>
+            <WorkbenchSidebarNav workbenchId="wb-1" />
+          </SidebarContext>
         </ThemeProvider>
       </MemoryRouter>
     </MockedProvider>
@@ -122,16 +184,19 @@ describe('WorkbenchSidebarNav', () => {
     ).toBeNull()
   })
 
-  it('opens work items on its issues or alerts', () => {
-    const { unmount } = renderNav('/workbenches/wb-1')
-    expect(screen.queryByText('Issues')).toBeNull()
-    unmount()
-
+  it('has work items as one page, current on its issues or alerts', () => {
     renderNav('/workbenches/wb-1/alerts')
 
-    expect(screen.getByText('Issues')).toBeTruthy()
-    expect(
-      screen.getByText('Alerts').closest('a')?.getAttribute('aria-current')
-    ).toBe('page')
+    expect(screen.queryByText('Issues')).toBeNull()
+    expect(screen.queryByText('Alerts')).toBeNull()
+    const workItems = screen.getByText('Work items').closest('a')
+    expect(workItems?.getAttribute('aria-current')).toBe('page')
+    expect(workItems?.getAttribute('href')).toBe('/workbenches/wb-1/issues')
+  })
+
+  it("marks none current on a page that isn't the workbench's", () => {
+    renderNav('/workbenches')
+
+    expect(document.querySelector('[aria-current="page"]')).toBeNull()
   })
 })

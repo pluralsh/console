@@ -71,8 +71,11 @@ import {
   WORKBENCH_ADDED_TOOL_QUERY_PARAM,
   WORKBENCH_PARAM_ID,
   WORKBENCHES_ABS_PATH,
+  WORKBENCHES_ALERTS_REL_PATH,
   WORKBENCHES_EDIT_REL_PATH,
+  WORKBENCHES_ISSUES_REL_PATH,
 } from 'routes/workbenchesRoutesConsts'
+import { ToolbarTabs } from 'components/layout/PageToolbar'
 import styled, { useTheme } from 'styled-components'
 import { WorkbenchPanelSlot } from './WorkbenchPanelSlot'
 import { WorkbenchForkModal } from './WorkbenchForkModal'
@@ -303,8 +306,12 @@ export function WorkbenchTabs() {
                 : theme.colors['fill-zero'],
           }}
         >
-          {/* only takes up room when a page has actions, e.g. search */}
-          <ActionsBarSC $visible={hasHeaderActions}>
+          {/* only takes up room when a page has actions, e.g. search, or
+          subtabs, as work items' issues and alerts */}
+          <ActionsBarSC $visible={hasHeaderActions || isWorkItemsTab(tab)}>
+            {workbench && isWorkItemsTab(tab) && (
+              <WorkItemsTabs workbenchId={workbench.id} />
+            )}
             <HeaderActionsSC ref={setHeaderActionsEl} />
           </ActionsBarSC>
           <PageRowSC>
@@ -447,6 +454,39 @@ export function WorkbenchActions() {
 
 // scrolls in place of the page column, which the sidecar row clips
 const ContentColumnSC = styled(PageColumnSC)({ overflow: 'auto' })
+
+const isWorkItemsTab = (tab: string) =>
+  tab === WORKBENCHES_ISSUES_REL_PATH || tab === WORKBENCHES_ALERTS_REL_PATH
+
+// work items is one page in the sidebar, its issues and alerts tabs on it
+function WorkItemsTabs({ workbenchId }: { workbenchId: string }) {
+  const basePath = getWorkbenchAbsPath(workbenchId)
+
+  return (
+    <WorkItemsTabsSC>
+      <ToolbarTabs
+        directory={[
+          {
+            label: 'Issues',
+            path: `${basePath}/${WORKBENCHES_ISSUES_REL_PATH}`,
+          },
+          {
+            label: 'Alerts',
+            path: `${basePath}/${WORKBENCHES_ALERTS_REL_PATH}`,
+          },
+        ]}
+      />
+    </WorkItemsTabsSC>
+  )
+}
+
+// the tabs at the start, the page's actions at the end
+const WorkItemsTabsSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  marginLeft: theme.spacing.small,
+  marginRight: 'auto',
+  minWidth: 0,
+}))
 
 const HeaderActionsSC = styled.div({ display: 'contents' })
 

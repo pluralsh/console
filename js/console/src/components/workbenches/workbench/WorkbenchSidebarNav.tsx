@@ -2,15 +2,14 @@ import {
   CodeIcon,
   DashboardIcon,
   FolderIcon,
-  ICON_FRAME_ICON_SIZE,
   ListIcon,
   RocketIcon,
   Select,
   TestTubeIcon,
   TicketIcon,
 } from '@pluralsh/design-system'
-import { PlusMinusSC } from 'components/workbenches/common/PlusMinus'
-import { navItemFill } from 'components/utils/sidebar/SidebarItem'
+import { SidebarContext } from 'components/layout/Sidebar'
+import { navItemFill, SidebarItem } from 'components/utils/sidebar/SidebarItem'
 import { TRUNCATE } from 'components/utils/truncate'
 import { useWorkbenchOptions } from 'components/workbenches/useWorkbenchOptions'
 import {
@@ -23,13 +22,14 @@ import {
   useWorkbenchQuery,
   WorkbenchJobStatus,
 } from 'generated/graphql'
-import { ComponentProps, ReactNode, useMemo, useState } from 'react'
-import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom'
+import { ComponentProps, ReactNode, use, useMemo, useState } from 'react'
+import { matchPath, useLocation, useNavigate } from 'react-router-dom'
 import {
   getWorkbenchAbsPath,
   WORKBENCH_ABS_PATH_MATCHER,
   WORKBENCH_DEVBOXES_REL_PATH,
   WORKBENCH_JOBS_REL_PATH,
+  WORKBENCH_PARAM_ID,
   WORKBENCHES_ALERTS_REL_PATH,
   WORKBENCHES_EVALS_REL_PATH,
   WORKBENCHES_FILES_REL_PATH,
@@ -41,26 +41,28 @@ import { WORKBENCH_JOB_FALLBACK_POLL_INTERVAL } from './job/usePollWhileRunning'
 import { isJobRunning } from './job/WorkbenchJobActivity'
 import { useWorkbenchJobDeltaListener } from './useWorkbenchJobsDelta'
 
-// the size menu items use for their icons
-const NAV_ICON_SIZE = ICON_FRAME_ICON_SIZE.small
-
 type NavItem = {
   label: string
   icon: ReactNode
   // the first path segment under the workbench, '' for launch
   tab: string
-  children?: { label: string; tab: string }[]
-  badge?: ReactNode
+  // other tabs it's the item for, e.g. work items' alerts beside its issues
+  alsoTabs?: string[]
+  badge?: boolean
 }
 
-// A workbench's pages, nested in the app sidebar under Workbenches while on
-// one, with a selector to switch to another workbench.
+// A workbench's pages, the sidebar's items in workbench mode, under a selector
+// to switch to another workbench.
 export function WorkbenchSidebarNav({ workbenchId }: { workbenchId: string }) {
+  const { isExpanded } = use(SidebarContext)
   const { pathname } = useLocation()
   const basePath = getWorkbenchAbsPath(workbenchId)
+  // the current page's tab, if it's one of this workbench's
+  const match = matchPath(`${WORKBENCH_ABS_PATH_MATCHER}/:tab?/*`, pathname)
   const tab =
-    matchPath(`${WORKBENCH_ABS_PATH_MATCHER}/:tab?/*`, pathname)?.params.tab ??
-    ''
+    match?.params[WORKBENCH_PARAM_ID] === workbenchId
+      ? (match.params.tab ?? '')
+      : null
   // shares the workbench page's query
   const { data } = useWorkbenchQuery({
     variables: { id: workbenchId },
@@ -76,7 +78,7 @@ export function WorkbenchSidebarNav({ workbenchId }: { workbenchId: string }) {
       label: 'Jobs',
       icon: <ListIcon />,
       tab: WORKBENCH_JOBS_REL_PATH,
-      badge: hasInProgressJobs && <InProgressDotSC aria-label="in progress" />,
+      badge: hasInProgressJobs,
     },
     {
       label: 'Monitoring',
@@ -96,59 +98,41 @@ export function WorkbenchSidebarNav({ workbenchId }: { workbenchId: string }) {
       label: 'Work items',
       icon: <TicketIcon />,
       tab: WORKBENCHES_ISSUES_REL_PATH,
-      children: [
-        { label: 'Issues', tab: WORKBENCHES_ISSUES_REL_PATH },
-        { label: 'Alerts', tab: WORKBENCHES_ALERTS_REL_PATH },
-      ],
+      alsoTabs: [WORKBENCHES_ALERTS_REL_PATH],
     },
     { label: 'Evals', icon: <TestTubeIcon />, tab: WORKBENCHES_EVALS_REL_PATH },
   ]
 
   return (
-    <NestedSC aria-label="Workbench">
-      <WorkbenchSwitcher
-        workbenchId={workbenchId}
-        name={workbench?.name}
-      />
+    <>
+      {isExpanded && (
+        <WorkbenchSwitcher
+          workbenchId={workbenchId}
+          name={workbench?.name}
+        />
+      )}
       {items.map((item) => {
-        const expanded = !!item.children?.some((c) => c.tab === tab)
+        const active =
+          tab != null && (tab === item.tab || !!item.alsoTabs?.includes(tab))
 
         return (
-          <div key={item.label}>
-            <NavItemSC
-              to={item.tab ? `${basePath}/${item.tab}` : basePath}
-              $active={!item.children && tab === item.tab}
-              aria-current={
-                !item.children && tab === item.tab ? 'page' : undefined
-              }
-              aria-expanded={item.children ? expanded : undefined}
-            >
-              <IconSC>{item.icon}</IconSC>
-              <LabelSC>{item.label}</LabelSC>
-              {item.badge}
-              {item.children && (
-                <PlusMinusSC
-                  $open={expanded}
-                  aria-hidden
-                />
-              )}
-            </NavItemSC>
-            {expanded &&
-              item.children?.map((child) => (
-                <NavItemSC
-                  key={child.tab}
-                  to={`${basePath}/${child.tab}`}
-                  $active={tab === child.tab}
-                  aria-current={tab === child.tab ? 'page' : undefined}
-                  $nested
-                >
-                  <LabelSC>{child.label}</LabelSC>
-                </NavItemSC>
-              ))}
-          </div>
+          <SidebarItem
+            key={item.label}
+            asLink
+            to={item.tab ? `${basePath}/${item.tab}` : basePath}
+            active={active}
+            aria-current={active ? 'page' : undefined}
+            expandedLabel={item.label}
+            tooltip={item.label}
+          >
+            <IconSC>
+              {item.icon}
+              {item.badge && <InProgressDotSC aria-label="in progress" />}
+            </IconSC>
+          </SidebarItem>
         )
       })}
-    </NestedSC>
+    </>
   )
 }
 
@@ -250,29 +234,6 @@ export function useWorkbenchHasInProgressJobs(workbenchId: string) {
   )
 }
 
-// under the Workbenches item, its pages indented along a guide line from its
-// icon, like a tree
-const NestedSC = styled.nav(({ theme }) => ({
-  alignSelf: 'stretch',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: theme.spacing.xxxsmall,
-  // lines up on the left with the sidebar items, which bleed into the
-  // section's padding; not on the right, where the item list clips anything
-  // past its edge (it scrolls), which cut off the rows' right padding
-  margin: `0 0 ${theme.spacing.xsmall} -${theme.spacing.xsmall}`,
-  paddingLeft: theme.spacing.large,
-  position: 'relative',
-  '&::before': {
-    borderLeft: theme.borders.hairline,
-    bottom: theme.spacing.xxsmall,
-    content: '""',
-    left: theme.spacing.medium,
-    position: 'absolute',
-    top: theme.spacing.xxsmall,
-  },
-}))
-
 const rowStyles = (theme: DefaultTheme) =>
   ({
     ...theme.partials.text.body2,
@@ -292,46 +253,36 @@ const rowStyles = (theme: DefaultTheme) =>
     },
   }) as const
 
-const NavItemSC = styled(Link)<{ $active: boolean; $nested?: boolean }>(
-  ({ theme, $active, $nested }) => ({
-    ...rowStyles(theme),
-    background: $active ? navItemFill(theme, 'active') : 'transparent',
-    color: $active ? theme.colors.text : theme.colors['text-light'],
-    // nested rows line their labels up with their parent's
-    ...($nested && {
-      paddingLeft: `calc(${theme.spacing.small} + ${NAV_ICON_SIZE}px + ${theme.spacing.small})`,
-    }),
-    '&:hover': {
-      background: $active ? undefined : navItemFill(theme, 'hover'),
-      color: theme.colors.text,
-    },
-  })
-)
-
 const SwitcherTriggerSC = styled.button(({ theme }) => ({
   ...theme.partials.reset.button,
   ...rowStyles(theme),
   color: theme.colors.text,
+  alignSelf: 'stretch',
   cursor: 'pointer',
+  height: 40,
   justifyContent: 'space-between',
-  marginBottom: theme.spacing.xxsmall,
-  width: '100%',
+  // stretched across the section like the items below it
+  margin: `${theme.spacing.xsmall} -${theme.spacing.xsmall} 0`,
+  width: 'auto',
   '&:hover': { background: navItemFill(theme, 'hover') },
 }))
 
-const IconSC = styled.span(({ theme }) => ({
-  color: theme.colors['icon-light'],
+// the in-progress dot sits on the icon's corner, so it shows collapsed too
+const IconSC = styled.span({
   display: 'flex',
   flexShrink: 0,
-  '& svg': { height: NAV_ICON_SIZE, width: NAV_ICON_SIZE },
-}))
+  position: 'relative',
+})
 
 const LabelSC = styled.span({ ...TRUNCATE, flex: 1, minWidth: 0 })
 
 const InProgressDotSC = styled.span(({ theme }) => ({
   backgroundColor: theme.colors['icon-info'],
   borderRadius: '50%',
-  flexShrink: 0,
+  boxShadow: `0 0 0 2px ${theme.colors['fill-accent']}`,
   height: 6,
+  position: 'absolute',
+  right: -2,
+  top: -2,
   width: 6,
 }))
