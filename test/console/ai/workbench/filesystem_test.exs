@@ -268,7 +268,7 @@ defmodule Console.AI.Workbench.FilesystemTest do
   end
 
   describe "write_bytes_at" do
-    test "appends at the end, overwrites from the start, and splices in between" do
+    test "appends at the end and rewrites a whole file, but won't splice into one" do
       stat = fn size -> {:ok, %StatResponse{kind: :FILE, size: size}} end
 
       expect(PseudoFS, :stat, fn @tenant, "/f.bin" -> stat.(3) end)
@@ -279,10 +279,11 @@ defmodule Console.AI.Workbench.FilesystemTest do
       expect(PseudoFS, :write_bytes, fn @tenant, "/f.bin", "abc" -> {:ok, 3} end)
       assert os(:write_bytes_at, [{:path, "/workbench/f.bin"}, 0, {:bytes, "abc"}]) == {:ok, 3}
 
+      # a read-modify-write would save a stale copy over concurrent changes
+      reject(PseudoFS, :read_bytes, 2)
       expect(PseudoFS, :stat, fn @tenant, "/f.bin" -> stat.(6) end)
-      expect(PseudoFS, :read_bytes, fn @tenant, "/f.bin" -> {:ok, "abcdef"} end)
-      expect(PseudoFS, :write_bytes, fn @tenant, "/f.bin", "abXYef" -> {:ok, 6} end)
-      assert os(:write_bytes_at, [{:path, "/workbench/f.bin"}, 2, {:bytes, "XY"}]) == {:ok, 2}
+      assert {:error, :os_error, msg} = os(:write_bytes_at, [{:path, "/workbench/f.bin"}, 2, {:bytes, "XY"}])
+      assert msg =~ "writing into the middle"
 
       expect(PseudoFS, :stat, fn @tenant, "/f.bin" -> stat.(1) end)
       assert {:error, :value_error, _} = os(:write_bytes_at, [{:path, "/workbench/f.bin"}, 5, {:bytes, "x"}])
@@ -328,20 +329,42 @@ defmodule Console.AI.Workbench.FilesystemTest do
       assert import_module("helpers") == :not_found
     end
 
-    test "depth, size and count are limited" do
+    test "files and the call's total are limited by size" do
+      %{module_bytes: per_file, total_bytes: total} = Filesystem.import_limits()
+
       reject(PseudoFS, :read_text, 2)
-      assert {:error, :import_error, msg} = import_module("a.b.c.d", ["/workbench/scripts/python/a/b/c"])
-      assert msg =~ "nested at most 3 names deep"
-
-      stub(PseudoFS, :stat, fn @tenant, _ -> {:ok, %StatResponse{kind: :FILE, size: 300 * 1024}} end)
+      stub(PseudoFS, :stat, fn @tenant, _ -> {:ok, %StatResponse{kind: :FILE, size: per_file + 1}} end)
       assert {:error, :import_error, msg} = import_module("big")
-      assert msg =~ "at most 256KB"
+      assert msg =~ "at most 1MB"
 
-      stub(PseudoFS, :stat, fn @tenant, _ -> {:ok, %StatResponse{kind: :FILE, size: 1}} end)
       imported = :counters.new(1, [:atomics])
-      :counters.put(imported, 1, Filesystem.import_limits().max_modules)
+      :counters.put(imported, 1, total - 10)
+      stub(PseudoFS, :stat, fn @tenant, _ -> {:ok, %StatResponse{kind: :FILE, size: 11}} end)
       assert {:error, :import_error, msg} = import_module("one_more", ["/workbench"], imported)
-      assert msg =~ "at most 50 modules"
+      assert msg =~ "at most 5MB of modules"
+    end
+
+    test "the size is checked again on what was read, and charged to the call" do
+      %{module_bytes: per_file} = Filesystem.import_limits()
+      stub(PseudoFS, :stat, fn @tenant, _ -> {:ok, %StatResponse{kind: :FILE, size: 6}} end)
+
+      # the file grew between the stat and the read
+      expect(PseudoFS, :read_text, fn @tenant, _ -> {:ok, String.duplicate("#", per_file + 1)} end)
+      assert {:error, :import_error, _} = import_module("grown")
+
+      imported = :counters.new(1, [:atomics])
+      expect(PseudoFS, :read_text, fn @tenant, _ -> {:ok, "x = 1\n"} end)
+      assert {:module_file, _, _} = import_module("small", ["/workbench"], imported)
+      assert :counters.get(imported, 1) == 6
+    end
+
+    test "nesting isn't limited" do
+      stub(PseudoFS, :stat, fn @tenant, _ -> @not_found end)
+      expect(PseudoFS, :stat, fn @tenant, "/scripts/python/a/b/c/d/e/__init__.py" -> @not_found end)
+      expect(PseudoFS, :stat, fn @tenant, "/scripts/python/a/b/c/d/e.py" -> {:ok, %StatResponse{kind: :FILE, size: 1}} end)
+      expect(PseudoFS, :read_text, fn @tenant, _ -> {:ok, "\n"} end)
+      assert {:module_file, "/workbench/scripts/python/a/b/c/d/e.py", _} =
+        import_module("a.b.c.d.e", ["/workbench/scripts/python/a/b/c/d"])
     end
 
     test "other read failures fail the import" do

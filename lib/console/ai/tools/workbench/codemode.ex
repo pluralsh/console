@@ -60,9 +60,7 @@ defmodule Console.AI.Tools.Workbench.Codemode do
       file_updates: codemode.file_updates,
       file_deletes: codemode.file_deletes,
       fs_root: Filesystem.root(),
-      uploads: Filesystem.virtual(Filesystem.uploads()),
-      scripts: Filesystem.virtual(Filesystem.scripts()),
-      import_limits: Filesystem.import_limits()
+      uploads: Filesystem.virtual(Filesystem.uploads())
     )
   end
 

@@ -204,24 +204,52 @@ defmodule Console.AI.Workbench.FilesystemSandboxTest do
       assert Jason.decode!(out)["result"] == %{"found" => false, "notes" => "hello"}
     end
 
-    test "imports past the depth limit fail" do
-      serve_scripts(%{
-        "/scripts/python/a/__init__.py" => "",
-        "/scripts/python/a/b/__init__.py" => "",
-        "/scripts/python/a/b/c/__init__.py" => "",
-        "/scripts/python/a/b/c/d.py" => "x = 1\n"
-      })
+    test "the import budget spans the whole call" do
+      # comments compile to nothing, so these only weigh on the byte budget
+      module = "# " <> String.duplicate("x", 900 * 1024) <> "\n"
+      serve_scripts(Map.new(1..6, &{"/scripts/python/m#{&1}.py", module}))
+
       python = """
+      loaded = []
       try:
-        import a.b.c.d
-        r = "imported"
+        import m1, m2, m3, m4, m5, m6
       except ImportError as e:
-        r = str(e)
-      r
+        loaded.append(str(e))
+      loaded
       """
 
       {:ok, out} = Codemode.implement(%Codemode{tools: [], python: python, workbench_id: @tenant})
-      assert Jason.decode!(out)["result"] =~ "nested at most 3 names deep"
+      assert [msg] = Jason.decode!(out)["result"]
+      assert msg =~ "m6.py: a sandbox call may import at most 5MB"
     end
+  end
+
+  # binary handles write at their position (write_bytes_at) since the monty v1.7 upgrade
+  test "binary files written through a handle keep every write" do
+    stub(PseudoFS, :enabled?, fn -> true end)
+    {:ok, file} = Agent.start_link(fn -> "old contents" end)
+
+    stub(PseudoFS, :open, fn @tenant, "/out.bin", "wb" ->
+      Agent.update(file, fn _ -> "" end)
+      {:ok, %Pseudofs.V1.FileHandle{}}
+    end)
+    stub(PseudoFS, :stat, fn @tenant, "/out.bin" ->
+      {:ok, %Pseudofs.V1.StatResponse{kind: :FILE, size: Agent.get(file, &byte_size/1)}}
+    end)
+    stub(PseudoFS, :append_bytes, fn @tenant, "/out.bin", data ->
+      Agent.update(file, &(&1 <> data))
+      {:ok, byte_size(data)}
+    end)
+
+    python = """
+    with open("/workbench/out.bin", "wb") as f:
+      f.write(b"abc")
+      f.write(b"def")
+    "done"
+    """
+
+    {:ok, out} = Codemode.implement(%Codemode{tools: [], python: python, workbench_id: @tenant})
+    assert Jason.decode!(out)["result"] == "done"
+    assert Agent.get(file, & &1) == "abcdef"
   end
 end
