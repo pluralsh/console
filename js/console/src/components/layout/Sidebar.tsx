@@ -434,7 +434,7 @@ const ConsoleVersionSC = styled.span<{ $isExpanded: boolean }>(
     ...($isExpanded && {
       alignSelf: 'stretch',
       margin: `${theme.spacing.xsmall} 0`,
-      paddingLeft: `calc(${theme.spacing.small} - ${theme.spacing.xsmall})`,
+      paddingLeft: theme.spacing.small,
       textAlign: 'left',
     }),
   })
@@ -498,7 +498,8 @@ const ToggleSidebarButtonSC = styled.button<{
   alignItems: 'center',
   justifyContent: $isExpanded ? 'flex-start' : 'center',
   gap: theme.spacing.xsmall,
-  padding: $isExpanded ? `0 ${theme.spacing.medium}` : theme.spacing.small,
+  // its icon in line with the items' (the section's padding and theirs)
+  padding: $isExpanded ? `0 ${theme.spacing.large}` : theme.spacing.small,
   whiteSpace: 'nowrap',
   color: theme.colors['text-xlight'],
   cursor: 'pointer',
