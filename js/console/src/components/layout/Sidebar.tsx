@@ -25,7 +25,6 @@ import {
   SetStateAction,
   use,
   useCallback,
-  useEffect,
   useMemo,
 } from 'react'
 import { useLocation } from 'react-router-dom'
@@ -134,30 +133,13 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
   )
     setStoredMode(pathMode)
 
-  const [storedExpanded, setStoredExpanded] = usePersistedState<boolean>(
+  const [isExpanded, setIsExpanded] = usePersistedState<boolean>(
     'sidebar-expanded',
     false
   )
-  // in workbench mode the sidebar holds the workbench's pages, so there it's
-  // expanded until the user collapses it there, apart from their choice in
-  // infra mode
-  const [workbenchExpanded, setWorkbenchExpanded] = usePersistedState<boolean>(
-    'sidebar-expanded-workbench',
-    true
-  )
-  const inWorkbench = mode.mode === 'workbench'
   const ctx = useMemo(
-    () =>
-      inWorkbench
-        ? { isExpanded: workbenchExpanded, setIsExpanded: setWorkbenchExpanded }
-        : { isExpanded: storedExpanded, setIsExpanded: setStoredExpanded },
-    [
-      inWorkbench,
-      workbenchExpanded,
-      setWorkbenchExpanded,
-      storedExpanded,
-      setStoredExpanded,
-    ]
+    () => ({ isExpanded, setIsExpanded }),
+    [isExpanded, setIsExpanded]
   )
   return (
     <SidebarModeContext value={mode}>
@@ -167,14 +149,6 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
 }
 
 export const useSidebarMode = () => use(SidebarModeContext)
-
-// expands the sidebar as a page opens, leaving it to the user after that
-export function useExpandSidebarOnMount() {
-  const { setIsExpanded } = use(SidebarContext)
-  useEffect(() => {
-    setIsExpanded(true)
-  }, [setIsExpanded])
-}
 
 // Keep hotkeys in sync with js/console/src/components/commandpalette/commands.ts.
 function getMenuItems({
@@ -484,6 +458,8 @@ export function SidebarHomeWordmark() {
 const WordmarkSC = styled.span(({ theme }) => ({
   display: 'flex',
   marginLeft: theme.spacing.xsmall,
+  // kept at its size, unlike the items' icons
+  '&& svg': { height: WORDMARK_HEIGHT, width: 'auto' },
 }))
 
 export function SidebarLogomark() {
@@ -509,6 +485,8 @@ const SidebarLogoSC = styled.span(({ theme }) => ({
   marginLeft: '-0.25rem',
   marginRight: '-0.25rem',
   width: 24,
+  // kept at its size, larger than the items' icons
+  '&& svg': { height: 20, width: 'auto' },
 }))
 
 const ToggleSidebarButtonSC = styled.button<{

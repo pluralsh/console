@@ -5,7 +5,6 @@ import {
   SidebarContext,
   SidebarProvider,
   sidebarModeForPath,
-  useExpandSidebarOnMount,
   useSidebarMode,
 } from 'components/layout/Sidebar'
 import { use } from 'react'
@@ -53,49 +52,16 @@ const renderProvider = (path: string) =>
 describe('SidebarProvider', () => {
   afterEach(() => localStorage.clear())
 
-  it('is expanded on a workbench until collapsed there', () => {
-    localStorage.setItem('plural-sidebar-expanded', 'false')
-
+  it('keeps one expanded state, whatever the mode', () => {
     const { unmount } = renderProvider('/workbenches/wb-1/monitoring')
-    expect(screen.getByText('true')).toBeTruthy()
-
-    fireEvent.click(screen.getByText('true'))
     expect(screen.getByText('false')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('false'))
+    expect(screen.getByText('true')).toBeTruthy()
     unmount()
 
-    // remembered across the workbench's pages
-    renderProvider('/workbenches/wb-1/devboxes')
-    expect(screen.getByText('false')).toBeTruthy()
-  })
-
-  it('expands again on a page that asks to, like Launch', () => {
-    localStorage.setItem('plural-sidebar-expanded-workbench', 'false')
-    function Launch() {
-      useExpandSidebarOnMount()
-      return <ExpansionProbe />
-    }
-
-    render(
-      <MemoryRouter initialEntries={['/workbenches/wb-1']}>
-        <SidebarProvider>
-          <Launch />
-        </SidebarProvider>
-      </MemoryRouter>
-    )
+    renderProvider('/cd/clusters')
     expect(screen.getByText('true')).toBeTruthy()
-
-    // and can still be collapsed there
-    fireEvent.click(screen.getByText('true'))
-    expect(screen.getByText('false')).toBeTruthy()
-  })
-
-  it("follows the user's choice everywhere else", () => {
-    localStorage.setItem('plural-sidebar-expanded', 'false')
-    localStorage.setItem('plural-sidebar-expanded-workbench', 'true')
-
-    renderProvider('/workbenches/alerts')
-
-    expect(screen.getByText('false')).toBeTruthy()
   })
 })
 

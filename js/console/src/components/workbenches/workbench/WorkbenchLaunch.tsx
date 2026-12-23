@@ -1,4 +1,3 @@
-import { useExpandSidebarOnMount } from 'components/layout/Sidebar'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
 import {
   useWorkbenchDevboxesQuery,
@@ -48,9 +47,6 @@ export function WorkbenchLaunch() {
     })
   const lists = launchListsLayout(devboxesData, devboxesError)
   const hasDevboxRunner = lists === 'split'
-  // the workbench's home: back here, its nav in the app sidebar always shows
-  // again, however it was left elsewhere
-  useExpandSidebarOnMount()
 
   return (
     <WorkbenchPageLayout

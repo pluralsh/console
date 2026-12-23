@@ -41,11 +41,15 @@ export function navItemFill(theme: DefaultTheme, state: 'active' | 'hover') {
 // Expanded items stretch across their section, bleeding into its padding, so
 // every icon sits the same distance from the sidebar edge (as the collapse
 // toggle's) whatever wraps the item. Collapsed ones are centered squares.
+export const SIDEBAR_ITEM_SIZE = 36
+// the items' icons and labels, a step smaller than the page's
+export const SIDEBAR_ICON_SIZE = 14
+
 export function sidebarItemLayout(theme: DefaultTheme, isExpanded: boolean) {
   return {
     flexShrink: 0,
     flexGrow: 0,
-    height: 40,
+    height: SIDEBAR_ITEM_SIZE,
     padding: theme.spacing.small,
     ...(isExpanded
       ? {
@@ -53,7 +57,7 @@ export function sidebarItemLayout(theme: DefaultTheme, isExpanded: boolean) {
           width: 'auto',
           margin: `0 -${theme.spacing.xsmall}`,
         }
-      : { alignSelf: 'center', width: 40 }),
+      : { alignSelf: 'center', width: SIDEBAR_ITEM_SIZE }),
   } as const
 }
 
@@ -123,6 +127,9 @@ const ItemSC = styled.button<{
     gap: theme.spacing.xsmall,
     textDecoration: 'none',
     whiteSpace: 'nowrap',
+    ...theme.partials.text.body2,
+    fontSize: '0.8125rem',
+    '& svg': { height: SIDEBAR_ICON_SIZE, width: SIDEBAR_ICON_SIZE },
     ...sidebarItemLayout(theme, $isExpanded),
     borderRadius: theme.borderRadiuses.medium,
     overflow: 'hidden',
