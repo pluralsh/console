@@ -7,3 +7,5 @@ When running type checks on the front end code, always use `yarn tsc --build` (o
 When opening a pull request with the devbox `create_pull_request` tool, always follow the repo's PR/MR template, whichever SCM it's on (see AGENTS.md, "Pull requests").
 
 Before branching or starting work, always `git fetch origin` and base your branch on the up to date default branch, unless there's a good reason not to (see AGENTS.md, "Starting work").
+
+Don't add cron jobs, database-polling timers or frontend polling without scrutiny: we minimize load on the central database. Read `.cursor/skills/console-cron-jobs/SKILL.md` first (see AGENTS.md, "Broad elixir style guidance").
