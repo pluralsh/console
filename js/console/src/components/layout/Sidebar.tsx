@@ -65,9 +65,9 @@ import { useApplicationUpdateAvailable } from './applicationUpdate.ts'
 import { ProfileMenu } from './ProfileMenu.tsx'
 import { StacksNavIcon } from 'components/awaiting-review/StacksNavIcon'
 
-export const SIDEBAR_WIDTH = 64
+export const SIDEBAR_WIDTH = '4rem'
 // wide enough for a workbench's nested pages (e.g. Work items with its +/-)
-export const SIDEBAR_EXPANDED_WIDTH = 200
+export const SIDEBAR_EXPANDED_WIDTH = '12.5rem'
 
 type MenuItem = {
   text: string
@@ -340,7 +340,7 @@ export function Sidebar() {
         expandedLabel={item.expandedLabel}
         expandedContent={item.expandedContent}
         // the logo stands apart from the items below it
-        style={item.path === '/' ? { marginBottom: 8 } : undefined}
+        style={item.path === '/' ? { marginBottom: '0.5rem' } : undefined}
         tooltip={
           <Flex
             gap="small"
@@ -375,7 +375,7 @@ export function Sidebar() {
           <ConsoleVersion version={configuration.consoleVersion} />
         )}
       </SidebarSection>
-      <div css={{ height: 40, width: '100%', flexShrink: 0 }}>
+      <div css={{ height: '2.5rem', width: '100%', flexShrink: 0 }}>
         <WrapWithIf
           condition={!isExpanded}
           wrapper={
@@ -442,16 +442,13 @@ const ConsoleVersionSC = styled.span<{ $isExpanded: boolean }>(
 
 // the wordmark's box; its letters fill about three quarters of it, so this
 // sets them a little larger than the labels below
-const WORDMARK_HEIGHT = 19
+const WORDMARK_HEIGHT = '1.1875rem'
 
 // the expanded home item: the wordmark beside the logomark
 export function SidebarHomeWordmark() {
   return (
     <WordmarkSC>
-      <PluralLogoWord
-        height={WORDMARK_HEIGHT}
-        color="currentColor"
-      />
+      <PluralLogoWord color="currentColor" />
     </WordmarkSC>
   )
 }
@@ -470,7 +467,7 @@ export function SidebarLogomark() {
       role="img"
       aria-label="Plural console"
     >
-      <PluralLogoMark height={20} />
+      <PluralLogoMark />
     </SidebarLogoSC>
   )
 }
@@ -482,13 +479,13 @@ const SidebarLogoSC = styled.span(({ theme }) => ({
   color: theme.colors.text,
   display: 'flex',
   flexShrink: 0,
-  height: 24,
+  height: '1.5rem',
   justifyContent: 'center',
   marginLeft: '-0.25rem',
   marginRight: '-0.25rem',
-  width: 24,
+  width: '1.5rem',
   // kept at its size, larger than the items' icons
-  '&& svg': { height: 20, width: 'auto' },
+  '&& svg': { height: '1.25rem', width: 'auto' },
 }))
 
 const ToggleSidebarButtonSC = styled.button<{

@@ -157,10 +157,10 @@ const IconSC = styled.span({
 const InProgressDotSC = styled.span(({ theme }) => ({
   backgroundColor: theme.colors['icon-info'],
   borderRadius: '50%',
-  boxShadow: `0 0 0 2px ${theme.colors['fill-accent']}`,
-  height: 6,
+  boxShadow: `0 0 0 0.125rem ${theme.colors['fill-accent']}`,
+  height: '0.375rem',
   position: 'absolute',
-  right: -2,
-  top: -2,
-  width: 6,
+  right: '-0.125rem',
+  top: '-0.125rem',
+  width: '0.375rem',
 }))

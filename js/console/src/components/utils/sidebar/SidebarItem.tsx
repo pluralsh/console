@@ -41,9 +41,9 @@ export function navItemFill(theme: DefaultTheme, state: 'active' | 'hover') {
 // Expanded items stretch across their section, bleeding into its padding, so
 // every icon sits the same distance from the sidebar edge (as the collapse
 // toggle's) whatever wraps the item. Collapsed ones are centered squares.
-export const SIDEBAR_ITEM_SIZE = 32
+export const SIDEBAR_ITEM_SIZE = '2rem'
 // the items' icons and labels, a step smaller than the page's
-export const SIDEBAR_ICON_SIZE = 14
+export const SIDEBAR_ICON_SIZE = '0.875rem'
 
 export function sidebarItemLayout(theme: DefaultTheme, isExpanded: boolean) {
   return {
