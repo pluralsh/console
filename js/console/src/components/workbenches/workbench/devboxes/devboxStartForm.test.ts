@@ -20,6 +20,8 @@ import {
   instanceBilling,
   isProxyBilled,
   modelDisplayName,
+  defaultModelOf,
+  modelDisplayNameOf,
   modelsOf,
   proxyModelOf,
   reconcileStartValues,
@@ -161,6 +163,60 @@ describe('devbox start form', () => {
     ).toBe(false)
   })
 
+  describe('a floating default alias', () => {
+    const alias = {
+      id: 'default',
+      name: 'Default (recommended)',
+      description: 'Opus 5.5 · Most capable for complex work',
+    }
+    const opus = {
+      id: 'opus',
+      name: 'Opus',
+      description: 'Opus 5.5 · Most capable for complex work',
+    }
+    const sonnet = {
+      id: 'sonnet',
+      name: 'Sonnet',
+      description: 'Sonnet 5.5 · Best for everyday tasks',
+    }
+    const plan = (models: (typeof alias)[]) =>
+      ({
+        ...claude,
+        subscriptionDefaultModel: 'default',
+        subscriptionModels: models,
+      }) as DevboxAgentFragment
+
+    it('pins a new session or instance to the model it resolves to', () => {
+      const agent = plan([alias, sonnet, opus])
+      expect(modelsOf(agent, 'subscription').map((m) => m.id)).toEqual([
+        'sonnet',
+        'opus',
+      ])
+      expect(defaultModelOf(agent, 'subscription')).toBe('opus')
+      const pinnedBox = { ...box, agents: [agent] }
+      const values = defaultStartValues(pinnedBox, [], {
+        [DevboxAgentType.Claude]: 'subscription',
+      })
+      expect(values.model).toBe('opus')
+      expect(hasStartErrors(validateStartValues(values, pinnedBox))).toBe(false)
+    })
+
+    it('stays offered when the list has nothing to pin it to', () => {
+      const agent = plan([alias, sonnet])
+      expect(modelsOf(agent, 'subscription').map((m) => m.id)).toEqual([
+        'default',
+        'sonnet',
+      ])
+      expect(defaultModelOf(agent, 'subscription')).toBe('default')
+    })
+
+    it('still names a session already on it', () => {
+      expect(modelDisplayNameOf(plan([alias, opus]), 'default')).toBe(
+        'Default (Opus 5.5)'
+      )
+    })
+  })
+
   it('offers the proxy models, or the probed ones on a subscription', () => {
     const proxied = {
       ...claude,
@@ -271,21 +327,42 @@ describe('devbox start form', () => {
 })
 
 describe('modelDisplayName', () => {
-  it('resolves an alias to the model it points at', () => {
+  it('names an alias as the default, with the model it points at', () => {
     expect(
       modelDisplayName({
         id: 'default',
         name: 'Default (recommended)',
         description: 'Opus 4.5 · Most capable for complex work',
       })
-    ).toBe('Opus 4.5')
+    ).toBe('Default (Opus 4.5)')
     expect(
       modelDisplayName({
         id: 'default',
         name: 'Default (recommended)',
         description: 'Use the default model (currently Sonnet 4.5) · $3/$15',
       })
-    ).toBe('Sonnet 4.5')
+    ).toBe('Default (Sonnet 4.5)')
+  })
+
+  // otherwise a new session started on the default reads as one on Opus in the
+  // composer, then shows as "Default" once it's running
+  it('never names the default like the model it points at', () => {
+    const models = [
+      {
+        id: 'default',
+        name: 'Default (recommended)',
+        description: 'Opus 5.5 · Most capable for complex work',
+      },
+      {
+        id: 'opus',
+        name: 'Opus',
+        description: 'Opus 5.5 · Most capable for complex work',
+      },
+    ]
+    expect(models.map(modelDisplayName)).toEqual([
+      'Default (Opus 5.5)',
+      'Opus 5.5',
+    ])
   })
 
   it('adds the version a named model describes', () => {
