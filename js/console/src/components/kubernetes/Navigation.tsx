@@ -1,5 +1,5 @@
 import { ApolloError } from '@apollo/client'
-import { ReactNode, useMemo, useState } from 'react'
+import { ReactNode, useCallback, useMemo, useState } from 'react'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import {
@@ -40,11 +40,29 @@ import {
   useHasRequestableTemporaryCredentials,
 } from '../temporary-credentials/ClusterTemporaryCredentials'
 import { useCluster } from './Cluster'
-import { DataSelectInputs } from './common/DataSelect'
+import { DataSelectInputs, useDataSelect } from './common/DataSelect'
 
 export const NAMESPACE_PARAM = 'namespace'
+// sections without the namespace select
+const UNFILTERED_SECTIONS = [METRICS_REL_PATH, LOGS_REL_PATH, AUDIT_REL_PATH]
 export const FILTER_PARAM = 'filter'
 export { LAST_SELECTED_CLUSTER_KEY } from './clusterSelection'
+
+// The query a sidebar section link carries: the namespace, into the sections
+// that filter by it. Otherwise a section change drops it and the namespace
+// select writes it back mid-navigation, which could supersede the section's
+// redirect to its first tab and leave its page blank. Not the name filter,
+// which a section change clears
+export function useSectionLinkSearch() {
+  const { namespace } = useDataSelect()
+  return useCallback(
+    ({ path }: { path: string }) =>
+      namespace && !UNFILTERED_SECTIONS.includes(path)
+        ? `?${new URLSearchParams({ [NAMESPACE_PARAM]: namespace })}`
+        : '',
+    [namespace]
+  )
+}
 
 export default function Navigation({ error }: { error?: ApolloError }) {
   const navigate = useNavigate()
@@ -64,6 +82,7 @@ export default function Navigation({ error }: { error?: ApolloError }) {
   )
   const showDataSelect =
     !error && !isObservabilityPath && !pathname.includes(AUDIT_REL_PATH)
+  const linkSearch = useSectionLinkSearch()
 
   const directory: Directory = useMemo(
     () => [
@@ -108,6 +127,7 @@ export default function Navigation({ error }: { error?: ApolloError }) {
           <PageSidebarNav
             directory={directory}
             pathPrefix={pathPrefix}
+            linkSearch={linkSearch}
           />
           {cluster && canRequestTemporaryCredentials && (
             <PageSidebarFooterSC>

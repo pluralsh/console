@@ -22,6 +22,7 @@ import PersistentVolume, {
   PersistentVolumeInfo,
 } from 'components/kubernetes/storage/PersistentVolume'
 import { Navigate, Route } from 'react-router-dom'
+import { NavigateKeepingSearch } from '../components/kubernetes/common/NavigateKeepingSearch'
 import Audit from '../components/kubernetes/audit/Audit.tsx'
 
 import Root from '../components/kubernetes/Cluster'
@@ -209,12 +210,7 @@ export const kubernetesRoutes = (
     >
       <Route
         index
-        element={
-          <Navigate
-            replace
-            to={WORKLOADS_REL_PATH}
-          />
-        }
+        element={<NavigateKeepingSearch to={WORKLOADS_REL_PATH} />}
       />
       <Route
         path={WORKLOADS_REL_PATH}
@@ -222,12 +218,7 @@ export const kubernetesRoutes = (
       >
         <Route
           index
-          element={
-            <Navigate
-              replace
-              to={DEPLOYMENTS_REL_PATH}
-            />
-          }
+          element={<NavigateKeepingSearch to={DEPLOYMENTS_REL_PATH} />}
         />
         <Route
           path={DEPLOYMENTS_REL_PATH}
@@ -268,12 +259,7 @@ export const kubernetesRoutes = (
       >
         <Route
           index
-          element={
-            <Navigate
-              replace
-              to={SERVICES_REL_PATH}
-            />
-          }
+          element={<NavigateKeepingSearch to={SERVICES_REL_PATH} />}
         />
         <Route
           path={SERVICES_REL_PATH}
@@ -299,10 +285,7 @@ export const kubernetesRoutes = (
         <Route
           index
           element={
-            <Navigate
-              replace
-              to={PERSISTENT_VOLUME_CLAIMS_REL_PATH}
-            />
+            <NavigateKeepingSearch to={PERSISTENT_VOLUME_CLAIMS_REL_PATH} />
           }
         />
         <Route
@@ -324,12 +307,7 @@ export const kubernetesRoutes = (
       >
         <Route
           index
-          element={
-            <Navigate
-              replace
-              to={CONFIG_MAPS_REL_PATH}
-            />
-          }
+          element={<NavigateKeepingSearch to={CONFIG_MAPS_REL_PATH} />}
         />
         <Route
           path={CONFIG_MAPS_REL_PATH}
@@ -346,12 +324,7 @@ export const kubernetesRoutes = (
       >
         <Route
           index
-          element={
-            <Navigate
-              replace
-              to={NODES_REL_PATH}
-            />
-          }
+          element={<NavigateKeepingSearch to={NODES_REL_PATH} />}
         />
         <Route
           path={NODES_REL_PATH}
@@ -380,12 +353,7 @@ export const kubernetesRoutes = (
       >
         <Route
           index
-          element={
-            <Navigate
-              replace
-              to={ROLES_REL_PATH}
-            />
-          }
+          element={<NavigateKeepingSearch to={ROLES_REL_PATH} />}
         />
         <Route
           path={ROLES_REL_PATH}
