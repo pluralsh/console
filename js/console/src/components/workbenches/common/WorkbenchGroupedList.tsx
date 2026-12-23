@@ -286,13 +286,15 @@ const ListSC = styled.div<{ $fill: boolean }>(({ $fill }) => ({
 }))
 
 // A group: its sticky header's containing block, so the next group pushes the
-// header out, spaced from the next so its last row doesn't butt against it. A
-// margin rather than padding, so the header leaves before the gap does.
+// header out, spaced from the next so its last row doesn't butt against it, by
+// the same gap as between its header and first row (GroupHeaderSC's margin), so
+// a highlighted row sits evenly between them. A margin rather than padding, so
+// the header leaves before the gap does.
 export const ListGroupSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   flexShrink: 0,
-  marginBottom: theme.spacing.small,
+  marginBottom: theme.spacing.xxsmall,
 }))
 
 // tinted with its status color, but opaque, so the rows scroll under it unseen.
