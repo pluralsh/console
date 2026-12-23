@@ -94,6 +94,16 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
 
   def devbox_instance(%{id: id}, ctx), do: Devboxes.fetch_instance(id, actor(ctx))
 
+  # the caller's own live instances waiting on them, newest first, for the awaiting review panel: found by the owner
+  # index on `devbox_instances(user_id)`, then each one's threads by their `instance_id` index
+  def list_devbox_reviews(args, %{context: %{current_user: user}}) do
+    DevboxInstance.for_user(user.id)
+    |> DevboxInstance.live()
+    |> DevboxInstance.needing_review()
+    |> DevboxInstance.ordered()
+    |> paginate(args)
+  end
+
   def list_workbench_devbox_instances(workbench, args, %{context: %{current_user: user}}) do
     DevboxInstance.for_workbench(workbench.id)
     |> DevboxInstance.visible_to(user)

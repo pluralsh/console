@@ -259,6 +259,24 @@ defmodule Console.Schema.DevboxInstance do
     from(i in query, where: i.status not in ^@terminal)
   end
 
+  @doc """
+  Instances with a thread waiting on a person, as `needsReview` reports: the daemon says one requires action, or a
+  thread is in `DevboxInstanceSession`'s `:needs_review` stage (a permission request, question or workbench MCP
+  approval pending). The thread check looks up the instance's sessions by their `instance_id` index.
+  """
+  def needing_review(query \\ __MODULE__) do
+    waiting =
+      from(s in Console.Schema.DevboxInstanceSession,
+        where: s.instance_id == parent_as(:instance).id,
+        select: 1
+      )
+      |> Console.Schema.DevboxInstanceSession.for_stages([:needs_review])
+
+    from(i in query, as: :instance,
+      where: i.foreground_state == ^:requires_action or exists(waiting)
+    )
+  end
+
   # how long after a thread's summary changes its instance's is rewritten: changes that land meanwhile share it
   @summary_delay 120
 

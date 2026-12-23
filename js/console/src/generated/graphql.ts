@@ -14331,6 +14331,8 @@ export type RootQueryType = {
   /** The plan documents agents wrote on an instance, newest first */
   devboxPlanDocuments?: Maybe<Array<Maybe<DevboxPlanDocument>>>;
   devboxRepositories?: Maybe<Array<Maybe<DevboxRepository>>>;
+  /** Your live devbox instances with a thread waiting on you: a permission request, question or workbench MCP approval */
+  devboxReviews?: Maybe<DevboxInstanceConnection>;
   devboxSessions?: Maybe<Array<Maybe<DevboxSessionSummary>>>;
   devboxSnapshot?: Maybe<DevboxSnapshot>;
   devboxThread?: Maybe<DevboxThread>;
@@ -15065,6 +15067,14 @@ export type RootQueryTypeDevboxPlanDocumentsArgs = {
 
 export type RootQueryTypeDevboxRepositoriesArgs = {
   instanceId: Scalars['ID']['input'];
+};
+
+
+export type RootQueryTypeDevboxReviewsArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
+  before?: InputMaybe<Scalars['String']['input']>;
+  first?: InputMaybe<Scalars['Int']['input']>;
+  last?: InputMaybe<Scalars['Int']['input']>;
 };
 
 
@@ -16241,6 +16251,11 @@ export type RootSubscriptionType = {
   devboxInstanceStatusDelta?: Maybe<DevboxInstanceDelta>;
   /** Pull requests the instance is preparing */
   devboxPullRequestJobDelta?: Maybe<DevboxPullRequestJobDelta>;
+  /**
+   * Changes to your own devbox instances, for keeping `devboxReviews` current: each comes with the instance's
+   * `needsReview`, so a client refetches only when an instance starts or stops waiting on you
+   */
+  devboxReviewDelta?: Maybe<DevboxInstanceDelta>;
   devboxSnapshotDelta?: Maybe<DevboxSnapshotDelta>;
   devboxThreadDelta?: Maybe<DevboxThreadDelta>;
   /** Changes to any stack the current user can read, including status changes from its runs */
@@ -23467,6 +23482,20 @@ export type PendingApprovalWorkbenchActivitiesQueryVariables = Exact<{
 
 
 export type PendingApprovalWorkbenchActivitiesQuery = { __typename?: 'RootQueryType', workbenchJobActivities?: { __typename?: 'WorkbenchJobActivityConnection', edges?: Array<{ __typename?: 'WorkbenchJobActivityEdge', node?: { __typename?: 'WorkbenchJobActivity', id: string, type?: WorkbenchJobActivityType | null, status: WorkbenchJobActivityStatus, prompt?: string | null, result?: { __typename?: 'WorkbenchJobActivityResult', explanation?: string | null, functionCall?: { __typename?: 'WorkbenchJobActivityFunctionCall', name?: string | null, input?: Record<string, unknown> | null, toolId?: string | null, tool?: { __typename?: 'WorkbenchTool', id: string, name: string, tool: WorkbenchToolType, configuration?: { __typename?: 'WorkbenchToolConfiguration', lambda?: { __typename?: 'WorkbenchToolLambdaConnection', description?: string | null } | null, cloudRun?: { __typename?: 'WorkbenchToolCloudRunConnection', description?: string | null } | null, azureFunction?: { __typename?: 'WorkbenchToolAzureFunctionConnection', description?: string | null } | null } | null } | null } | null, kubeRequest?: { __typename?: 'WorkbenchJobActivityKubeRequest', handle?: string | null, method?: string | null, path?: string | null } | null, kubeDrain?: { __typename?: 'WorkbenchJobActivityKubeDrain', handle?: string | null, node?: string | null, explanation?: string | null } | null, kubeExec?: { __typename?: 'WorkbenchJobActivityKubeExec', handle?: string | null, command?: string | null, namespace?: string | null, pod?: string | null, container?: string | null } | null } | null, workbenchJob?: { __typename?: 'WorkbenchJob', id: string, prompt?: string | null, insertedAt?: string | null, result?: { __typename?: 'WorkbenchJobResult', workingTheory?: string | null } | null, workbench?: { __typename?: 'Workbench', id: string, name: string } | null } | null } | null } | null> | null } | null };
+
+export type AwaitingReviewDevboxInstanceFragment = { __typename?: 'DevboxInstance', id: string, name?: string | null, shortSummary?: string | null, needsReview?: boolean | null, lastActivityAt?: string | null, workbench?: { __typename?: 'Workbench', id: string, name: string } | null };
+
+export type PendingReviewDevboxInstancesQueryVariables = Exact<{
+  first?: InputMaybe<Scalars['Int']['input']>;
+}>;
+
+
+export type PendingReviewDevboxInstancesQuery = { __typename?: 'RootQueryType', devboxReviews?: { __typename?: 'DevboxInstanceConnection', edges?: Array<{ __typename?: 'DevboxInstanceEdge', node?: { __typename?: 'DevboxInstance', id: string, name?: string | null, shortSummary?: string | null, needsReview?: boolean | null, lastActivityAt?: string | null, workbench?: { __typename?: 'Workbench', id: string, name: string } | null } | null } | null> | null } | null };
+
+export type DevboxReviewDeltaSubscriptionVariables = Exact<{ [key: string]: never; }>;
+
+
+export type DevboxReviewDeltaSubscription = { __typename?: 'RootSubscriptionType', devboxReviewDelta?: { __typename?: 'DevboxInstanceDelta', delta?: Delta | null, payload?: { __typename?: 'DevboxInstance', id: string, status: DevboxInstanceStatus, needsReview?: boolean | null } | null } | null };
 
 export type ObjectStoreFragment = { __typename?: 'ObjectStore', id: string, name: string, insertedAt?: string | null, updatedAt?: string | null, s3?: { __typename?: 'S3Store', bucket: string, region?: string | null, endpoint?: string | null, accessKeyId: string } | null, azure?: { __typename?: 'AzureStore', container: string, storageAccount: string, resourceGroup: string, subscriptionId: string, clientId: string, tenantId: string } | null, gcs?: { __typename?: 'GcsStore', bucket: string } | null };
 
@@ -31662,6 +31691,64 @@ export type PendingApprovalWorkbenchActivitiesQueryHookResult = ReturnType<typeo
 export type PendingApprovalWorkbenchActivitiesLazyQueryHookResult = ReturnType<typeof usePendingApprovalWorkbenchActivitiesLazyQuery>;
 export type PendingApprovalWorkbenchActivitiesSuspenseQueryHookResult = ReturnType<typeof usePendingApprovalWorkbenchActivitiesSuspenseQuery>;
 export type PendingApprovalWorkbenchActivitiesQueryResult = Apollo.QueryResult<PendingApprovalWorkbenchActivitiesQuery, PendingApprovalWorkbenchActivitiesQueryVariables>;
+
+/**
+ * __usePendingReviewDevboxInstancesQuery__
+ *
+ * To run a query within a React component, call `usePendingReviewDevboxInstancesQuery` and pass it any options that fit your needs.
+ * When your component renders, `usePendingReviewDevboxInstancesQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = usePendingReviewDevboxInstancesQuery({
+ *   variables: {
+ *      first: // value for 'first'
+ *   },
+ * });
+ */
+export function usePendingReviewDevboxInstancesQuery(baseOptions?: Apollo.QueryHookOptions<PendingReviewDevboxInstancesQuery, PendingReviewDevboxInstancesQueryVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useQuery<PendingReviewDevboxInstancesQuery, PendingReviewDevboxInstancesQueryVariables>(Operations.PendingReviewDevboxInstances, options);
+      }
+export function usePendingReviewDevboxInstancesLazyQuery(baseOptions?: Apollo.LazyQueryHookOptions<PendingReviewDevboxInstancesQuery, PendingReviewDevboxInstancesQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return Apollo.useLazyQuery<PendingReviewDevboxInstancesQuery, PendingReviewDevboxInstancesQueryVariables>(Operations.PendingReviewDevboxInstances, options);
+        }
+// @ts-ignore
+export function usePendingReviewDevboxInstancesSuspenseQuery(baseOptions?: Apollo.SuspenseQueryHookOptions<PendingReviewDevboxInstancesQuery, PendingReviewDevboxInstancesQueryVariables>): Apollo.UseSuspenseQueryResult<PendingReviewDevboxInstancesQuery, PendingReviewDevboxInstancesQueryVariables>;
+export function usePendingReviewDevboxInstancesSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<PendingReviewDevboxInstancesQuery, PendingReviewDevboxInstancesQueryVariables>): Apollo.UseSuspenseQueryResult<PendingReviewDevboxInstancesQuery | undefined, PendingReviewDevboxInstancesQueryVariables>;
+export function usePendingReviewDevboxInstancesSuspenseQuery(baseOptions?: Apollo.SkipToken | Apollo.SuspenseQueryHookOptions<PendingReviewDevboxInstancesQuery, PendingReviewDevboxInstancesQueryVariables>) {
+          const options = baseOptions === Apollo.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return Apollo.useSuspenseQuery<PendingReviewDevboxInstancesQuery, PendingReviewDevboxInstancesQueryVariables>(Operations.PendingReviewDevboxInstances, options);
+        }
+export type PendingReviewDevboxInstancesQueryHookResult = ReturnType<typeof usePendingReviewDevboxInstancesQuery>;
+export type PendingReviewDevboxInstancesLazyQueryHookResult = ReturnType<typeof usePendingReviewDevboxInstancesLazyQuery>;
+export type PendingReviewDevboxInstancesSuspenseQueryHookResult = ReturnType<typeof usePendingReviewDevboxInstancesSuspenseQuery>;
+export type PendingReviewDevboxInstancesQueryResult = Apollo.QueryResult<PendingReviewDevboxInstancesQuery, PendingReviewDevboxInstancesQueryVariables>;
+
+/**
+ * __useDevboxReviewDeltaSubscription__
+ *
+ * To run a query within a React component, call `useDevboxReviewDeltaSubscription` and pass it any options that fit your needs.
+ * When your component renders, `useDevboxReviewDeltaSubscription` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the subscription, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useDevboxReviewDeltaSubscription({
+ *   variables: {
+ *   },
+ * });
+ */
+export function useDevboxReviewDeltaSubscription(baseOptions?: Apollo.SubscriptionHookOptions<DevboxReviewDeltaSubscription, DevboxReviewDeltaSubscriptionVariables>) {
+        const options = {...defaultOptions, ...baseOptions}
+        return Apollo.useSubscription<DevboxReviewDeltaSubscription, DevboxReviewDeltaSubscriptionVariables>(Operations.DevboxReviewDelta, options);
+      }
+export type DevboxReviewDeltaSubscriptionHookResult = ReturnType<typeof useDevboxReviewDeltaSubscription>;
+export type DevboxReviewDeltaSubscriptionResult = Apollo.SubscriptionResult<DevboxReviewDeltaSubscription>;
 
 /**
  * __useObjectStoresQuery__
@@ -48492,6 +48579,7 @@ export const namedOperations = {
     PendingApprovalStacks: 'PendingApprovalStacks',
     PendingApprovalAgentRuns: 'PendingApprovalAgentRuns',
     PendingApprovalWorkbenchActivities: 'PendingApprovalWorkbenchActivities',
+    PendingReviewDevboxInstances: 'PendingReviewDevboxInstances',
     ObjectStores: 'ObjectStores',
     ClustersObjectStores: 'ClustersObjectStores',
     ClusterBackup: 'ClusterBackup',
@@ -49031,6 +49119,7 @@ export const namedOperations = {
     AgentMessageOutputDelta: 'AgentMessageOutputDelta',
     AgentRunDelta: 'AgentRunDelta',
     AIChatStream: 'AIChatStream',
+    DevboxReviewDelta: 'DevboxReviewDelta',
     ClusterDelta: 'ClusterDelta',
     ServiceDeploymentDelta: 'ServiceDeploymentDelta',
     DevboxInstanceStatusDelta: 'DevboxInstanceStatusDelta',
@@ -49119,6 +49208,7 @@ export const namedOperations = {
     AwaitingReviewStack: 'AwaitingReviewStack',
     AwaitingReviewAgentRun: 'AwaitingReviewAgentRun',
     AwaitingReviewWorkbenchActivity: 'AwaitingReviewWorkbenchActivity',
+    AwaitingReviewDevboxInstance: 'AwaitingReviewDevboxInstance',
     ObjectStore: 'ObjectStore',
     ClustersObjectStores: 'ClustersObjectStores',
     ClusterBackup: 'ClusterBackup',

@@ -833,6 +833,9 @@ type RootQueryType {
 
   searchConversations(chatConnectionId: ID!, query: String): [ChatbotConversation]
 
+  "Your live devbox instances with a thread waiting on you: a permission request, question or workbench MCP approval"
+  devboxReviews(after: String, first: Int, before: String, last: Int): DevboxInstanceConnection
+
   devboxes(after: String, first: Int, before: String, last: Int, q: String, clusterId: ID, workbenchId: ID): DevboxConnection
 
   devboxAgents(workbenchId: ID!, devboxId: ID!): [DevboxAgent]
@@ -2294,6 +2297,12 @@ type RootSubscriptionType {
   ): WorkbenchCanvasBlock
 
   workbenchExecStream(activityId: ID!): WorkbenchJobExecStream
+
+  """
+  Changes to your own devbox instances, for keeping `devboxReviews` current: each comes with the instance's
+  `needsReview`, so a client refetches only when an instance starts or stops waiting on you
+  """
+  devboxReviewDelta: DevboxInstanceDelta
 
   devboxInstanceStatusDelta(id: ID, workbenchId: ID): DevboxInstanceDelta
 

@@ -467,6 +467,16 @@
          "name": "PendingApprovalWorkbenchActivities",
          "body": "query PendingApprovalWorkbenchActivities($first: Int = 100) {\n  workbenchJobActivities(first: $first, status: NEEDS_APPROVAL) {\n    edges {\n      node {\n        ...AwaitingReviewWorkbenchActivity\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n}\n\nfragment AwaitingReviewWorkbenchActivity on WorkbenchJobActivity {\n  id\n  type\n  status\n  prompt\n  result {\n    explanation\n    functionCall {\n      name\n      input\n      toolId\n      tool {\n        id\n        name\n        tool\n        configuration {\n          lambda {\n            description\n            __typename\n          }\n          cloudRun {\n            description\n            __typename\n          }\n          azureFunction {\n            description\n            __typename\n          }\n          __typename\n        }\n        __typename\n      }\n      __typename\n    }\n    kubeRequest {\n      handle\n      method\n      path\n      __typename\n    }\n    kubeDrain {\n      handle\n      node\n      explanation\n      __typename\n    }\n    kubeExec {\n      handle\n      command\n      namespace\n      pod\n      container\n      __typename\n    }\n    __typename\n  }\n  workbenchJob {\n    id\n    prompt\n    insertedAt\n    result {\n      workingTheory\n      __typename\n    }\n    workbench {\n      id\n      name\n      __typename\n    }\n    __typename\n  }\n  __typename\n}"
       },
+      "sha256:ef61d3c16e4f9fd5cdb90a66e3a1a2d18818169f2b30b7c352b265f3a38a5cbb": {
+         "type": "query",
+         "name": "PendingReviewDevboxInstances",
+         "body": "query PendingReviewDevboxInstances($first: Int = 50) {\n  devboxReviews(first: $first) {\n    edges {\n      node {\n        ...AwaitingReviewDevboxInstance\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n}\n\nfragment AwaitingReviewDevboxInstance on DevboxInstance {\n  id\n  name\n  shortSummary\n  needsReview\n  lastActivityAt\n  workbench {\n    id\n    name\n    __typename\n  }\n  __typename\n}"
+      },
+      "sha256:10638a284b5b3f175bde7038ed7cbbd696f524cd731dd4b8250a93bffa814d3c": {
+         "type": "subscription",
+         "name": "DevboxReviewDelta",
+         "body": "subscription DevboxReviewDelta {\n  devboxReviewDelta {\n    delta\n    payload {\n      id\n      status\n      needsReview\n      __typename\n    }\n    __typename\n  }\n}"
+      },
       "sha256:988ccffca43dd7f6a0d38dc29d76ea7b85bb4b829d0df9f1ae79511ca4472221": {
          "type": "query",
          "name": "ObjectStores",

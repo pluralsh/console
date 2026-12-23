@@ -667,7 +667,10 @@ defmodule Console.Devboxes.Threads do
     end)
     |> execute(extract: :update)
     |> case do
-      {:ok, %DevboxInstanceSession{} = thread} -> notify({:ok, thread}, :update)
+      {:ok, %DevboxInstanceSession{} = thread} ->
+        notify({:ok, thread}, :update)
+        # the flag decides the instance's needsReview without touching the instance, so its owner hears it here
+        Console.Devboxes.publish_review(thread.instance_id)
       _ -> :ok
     end
   end

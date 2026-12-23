@@ -1445,6 +1445,19 @@ export const AwaitingReviewWorkbenchActivityFragmentDoc = /*#__PURE__*/ gql`
   }
 }
     ` as unknown as DocumentNode<Types.AwaitingReviewWorkbenchActivityFragment, unknown>;
+export const AwaitingReviewDevboxInstanceFragmentDoc = /*#__PURE__*/ gql`
+    fragment AwaitingReviewDevboxInstance on DevboxInstance {
+  id
+  name
+  shortSummary
+  needsReview
+  lastActivityAt
+  workbench {
+    id
+    name
+  }
+}
+    ` as unknown as DocumentNode<Types.AwaitingReviewDevboxInstanceFragment, unknown>;
 export const ObjectStoreFragmentDoc = /*#__PURE__*/ gql`
     fragment ObjectStore on ObjectStore {
   id
@@ -8581,6 +8594,29 @@ export const PendingApprovalWorkbenchActivitiesDocument = /*#__PURE__*/ gql`
   }
 }
     ${AwaitingReviewWorkbenchActivityFragmentDoc}` as unknown as DocumentNode<Types.PendingApprovalWorkbenchActivitiesQuery, Types.PendingApprovalWorkbenchActivitiesQueryVariables>;
+export const PendingReviewDevboxInstancesDocument = /*#__PURE__*/ gql`
+    query PendingReviewDevboxInstances($first: Int = 50) {
+  devboxReviews(first: $first) {
+    edges {
+      node {
+        ...AwaitingReviewDevboxInstance
+      }
+    }
+  }
+}
+    ${AwaitingReviewDevboxInstanceFragmentDoc}` as unknown as DocumentNode<Types.PendingReviewDevboxInstancesQuery, Types.PendingReviewDevboxInstancesQueryVariables>;
+export const DevboxReviewDeltaDocument = /*#__PURE__*/ gql`
+    subscription DevboxReviewDelta {
+  devboxReviewDelta {
+    delta
+    payload {
+      id
+      status
+      needsReview
+    }
+  }
+}
+    ` as unknown as DocumentNode<Types.DevboxReviewDeltaSubscription, Types.DevboxReviewDeltaSubscriptionVariables>;
 export const ObjectStoresDocument = /*#__PURE__*/ gql`
     query ObjectStores($after: String, $first: Int = 100, $before: String, $last: Int) {
   objectStores(after: $after, first: $first, before: $before, last: $last) {
