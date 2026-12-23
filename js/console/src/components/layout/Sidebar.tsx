@@ -339,6 +339,8 @@ export function Sidebar() {
         }
         expandedLabel={item.expandedLabel}
         expandedContent={item.expandedContent}
+        // the logo stands apart from the items below it
+        style={item.path === '/' ? { marginBottom: 8 } : undefined}
         tooltip={
           <Flex
             gap="small"
