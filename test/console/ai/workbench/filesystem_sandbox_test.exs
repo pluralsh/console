@@ -142,4 +142,86 @@ defmodule Console.AI.Workbench.FilesystemSandboxTest do
     # deletes were the job's own choice, the workbench's setting only being their default
     assert Jason.decode!(out)["result"] == %{"write" => "denied", "unlink" => "allowed"}
   end
+
+  describe "importing scripts" do
+    setup do
+      stub(PseudoFS, :enabled?, fn -> true end)
+      :ok
+    end
+
+    defp serve_scripts(files) do
+      not_found = {:error, %GRPC.RPCError{status: 5, message: "not found"}}
+      stub(PseudoFS, :stat, fn @tenant, path ->
+        case Map.fetch(files, path) do
+          {:ok, source} -> {:ok, %Pseudofs.V1.StatResponse{kind: :FILE, size: byte_size(source)}}
+          :error -> not_found
+        end
+      end)
+      stub(PseudoFS, :read_text, fn @tenant, path ->
+        case Map.fetch(files, path) do
+          {:ok, source} -> {:ok, source}
+          :error -> not_found
+        end
+      end)
+    end
+
+    test "modules and packages under scripts/python import by name" do
+      serve_scripts(%{
+        "/scripts/python/helpers.py" => "def double(x):\n    return x * 2\n",
+        "/scripts/python/reports/__init__.py" => "from reports.fmt import shout\n",
+        "/scripts/python/reports/fmt.py" => "import helpers\ndef shout(s):\n    return s.upper() * helpers.double(1)\n"
+      })
+
+      python = """
+      import helpers
+      from reports import shout
+      import reports.fmt
+      {"double": helpers.double(21), "shout": shout("hi"), "file": reports.fmt.__file__}
+      """
+
+      {:ok, out} = Codemode.implement(%Codemode{tools: [], python: python, workbench_id: @tenant})
+      assert Jason.decode!(out)["result"] == %{
+        "double" => 42,
+        "shout" => "HIHI",
+        "file" => "/workbench/scripts/python/reports/fmt.py"
+      }
+    end
+
+    test "only scripts/python is importable, and relative paths still resolve against the workbench" do
+      serve_scripts(%{"/helpers.py" => "x = 1\n", "/notes.md" => "hello"})
+
+      python = """
+      from pathlib import Path
+      try:
+        import helpers
+        found = True
+      except ModuleNotFoundError:
+        found = False
+      {"found": found, "notes": Path("notes.md").read_text()}
+      """
+
+      {:ok, out} = Codemode.implement(%Codemode{tools: [], python: python, workbench_id: @tenant})
+      assert Jason.decode!(out)["result"] == %{"found" => false, "notes" => "hello"}
+    end
+
+    test "imports past the depth limit fail" do
+      serve_scripts(%{
+        "/scripts/python/a/__init__.py" => "",
+        "/scripts/python/a/b/__init__.py" => "",
+        "/scripts/python/a/b/c/__init__.py" => "",
+        "/scripts/python/a/b/c/d.py" => "x = 1\n"
+      })
+      python = """
+      try:
+        import a.b.c.d
+        r = "imported"
+      except ImportError as e:
+        r = str(e)
+      r
+      """
+
+      {:ok, out} = Codemode.implement(%Codemode{tools: [], python: python, workbench_id: @tenant})
+      assert Jason.decode!(out)["result"] =~ "nested at most 3 names deep"
+    end
+  end
 end

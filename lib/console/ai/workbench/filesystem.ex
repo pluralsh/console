@@ -3,6 +3,8 @@ defmodule Console.AI.Workbench.Filesystem do
   Exposes a workbench's pseudofs tenant to the python sandbox.  The tenant root is mounted at
   `/workbench`, implementing the os callbacks monty uses for `pathlib` and `open`, alongside `glob`,
   `grep`, csv/yaml parsers and archive extraction, which monty doesn't natively support.
+
+  Python modules saved under `/workbench/scripts/python` can be imported by name, see `import_module/3`.
   """
   alias Console.PseudoFS
   alias Console.AI.Workbench.Filesystem.{Archives, Formats}
@@ -15,12 +17,20 @@ defmodule Console.AI.Workbench.Filesystem do
   @grep_limit 200
   @csv_limit 10_000
 
+  # where importable python modules live (relative to the tenant root), and how much a single sandbox call may load
+  # from it: modules at most @max_module_depth dotted names deep (so at most two package directories), at most
+  # @max_modules module files, each at most @max_module_bytes
+  @scripts "/scripts/python"
+  @max_module_depth 3
+  @max_modules 50
+  @max_module_bytes 256 * 1024
+
   @s_ifreg 0o100_000
   @s_ifdir 0o040_000
 
   # os callbacks that change the filesystem, by the file action that has to be enabled for them.  `open` depends
   # on its mode, see access_needed/3
-  @updates ~w(write_text write_bytes append_text append_bytes mkdir rename)a
+  @updates ~w(write_text write_bytes write_bytes_at append_text append_bytes mkdir rename)a
   @deletes ~w(unlink rmdir)a
 
   @typedoc """
@@ -31,6 +41,12 @@ defmodule Console.AI.Workbench.Filesystem do
 
   @doc "where the workbench filesystem is mounted within the python sandbox"
   def root, do: @root
+
+  @doc "the directory (relative to the tenant root) python modules are imported from"
+  def scripts, do: @scripts
+
+  @doc "limits on what a single sandbox call may import from `scripts/0`"
+  def import_limits, do: %{max_depth: @max_module_depth, max_modules: @max_modules, max_bytes: @max_module_bytes}
 
   @doc "the directory (relative to the tenant root) where prompt attachments are uploaded"
   def uploads, do: @uploads
@@ -77,9 +93,97 @@ defmodule Console.AI.Workbench.Filesystem do
   @spec os(binary, access) :: %{atom => function}
   def os(tenant, access \\ []) do
     access = access(access)
-    ~w(exists is_file is_dir is_symlink read_text read_bytes write_text write_bytes append_text
-       append_bytes open mkdir unlink rmdir iterdir stat rename resolve absolute)a
+    # imports are counted across a whole sandbox call, which builds its os callbacks once
+    imported = :counters.new(1, [:atomics])
+
+    ~w(exists is_file is_dir is_symlink read_text read_bytes write_text write_bytes write_bytes_at
+       append_text append_bytes open mkdir unlink rmdir iterdir stat rename resolve absolute)a
     |> Map.new(fn fun -> {fun, fn args, kwargs -> handle(tenant, access, fun, args, kwargs) end} end)
+    |> Map.put(:import, fn args, _ -> import_module(tenant, imported, args) end)
+  end
+
+  @doc """
+  Answers a sandbox `import` with a module file from `#{@root}#{@scripts}`, so `import helpers` runs
+  `scripts/python/helpers.py` (or the package `scripts/python/helpers/__init__.py`) and packages can import their
+  submodules.  Nothing outside that directory is importable, whatever the sandbox's working directory, and a call
+  may import at most `#{@max_modules}` modules of at most `#{@max_module_bytes}` bytes each, nested at most
+  `#{@max_module_depth}` names deep.  `imported` counts the modules loaded so far in the call.
+  """
+  @spec import_module(binary, :counters.counters_ref(), list) ::
+          {:module_file, binary, binary} | :not_found | {:error, atom, binary}
+  def import_module(tenant, imported, [module, search_path]) when is_binary(module) and is_list(search_path) do
+    with :ok <- module_depth(module) do
+      module
+      |> ExMonty.Sandbox.import_candidates(module_dirs(module, search_path))
+      |> Enum.reduce_while(:not_found, fn vpath, acc ->
+        case read_module(tenant, imported, vpath) do
+          :missing -> {:cont, acc}
+          found -> {:halt, found}
+        end
+      end)
+    end
+  end
+  def import_module(_, _, _), do: {:error, :import_error, "invalid import"}
+
+  defp module_depth(module) do
+    case length(String.split(module, ".")) > @max_module_depth do
+      true -> {:error, :import_error, "can't import #{module}: modules under #{virtual(@scripts)} may be nested at most #{@max_module_depth} names deep"}
+      false -> :ok
+    end
+  end
+
+  # a top-level import searches the scripts directory instead of the working directory, and a submodule only the
+  # parts of its package's __path__ under it
+  defp module_dirs(module, search_path) do
+    case String.contains?(module, ".") do
+      false -> [virtual(@scripts)]
+      true -> Enum.filter(search_path, &in_scripts?/1)
+    end
+  end
+
+  defp in_scripts?(dir) when is_binary(dir) do
+    scripts = virtual(@scripts)
+    case normalize(dir) do
+      ^scripts -> true
+      dir -> String.starts_with?(dir, scripts <> "/")
+    end
+  end
+  defp in_scripts?(_), do: false
+
+  defp read_module(tenant, imported, vpath) do
+    with true <- in_scripts?(vpath),
+         {:ok, fspath} <- tenant_location(normalize(vpath)),
+         {:ok, %StatResponse{} = stat} <- PseudoFS.stat(tenant, fspath),
+         :file <- PseudoFS.kind(stat.kind),
+         :ok <- module_size(vpath, stat.size),
+         :ok <- count_module(imported, vpath),
+         {:ok, source} <- PseudoFS.read_text(tenant, fspath) do
+      {:module_file, normalize(vpath), source}
+    else
+      {:error, :import_error, _} = err -> err
+      {:error, err} -> module_error(err, vpath)
+      _ -> :missing
+    end
+  end
+
+  defp module_size(vpath, size) when size > @max_module_bytes,
+    do: {:error, :import_error, "can't import #{vpath}: module files may be at most #{div(@max_module_bytes, 1024)}KB"}
+  defp module_size(_, _), do: :ok
+
+  defp count_module(imported, vpath) do
+    :counters.add(imported, 1, 1)
+    case :counters.get(imported, 1) > @max_modules do
+      true -> {:error, :import_error, "can't import #{vpath}: a sandbox call may import at most #{@max_modules} modules"}
+      false -> :ok
+    end
+  end
+
+  # a missing candidate moves the search on, anything else fails the import
+  defp module_error(err, vpath) do
+    case PseudoFS.error_kind(err) do
+      kind when kind in [:not_found, :not_directory, :is_directory] -> :missing
+      _ -> {:error, :import_error, "can't import #{vpath}: #{PseudoFS.error_message(err)}"}
+    end
   end
 
   @doc "sandbox functions for searching the workbench filesystem and parsing structured files, with `access` as for `os/2`"
@@ -158,6 +262,14 @@ defmodule Console.AI.Workbench.Filesystem do
   defp dispatch(t, :write_bytes, v, p, [content | _], _),
     do: PseudoFS.write_bytes(t, p, bytes(content)) |> result(v)
 
+  # a binary handle's write at its position: an append at the end of the file, else a rewrite of the spliced file
+  defp dispatch(t, :write_bytes_at, v, p, [offset, content | _], _) when is_integer(offset) and offset >= 0 do
+    content = bytes(content)
+    with {:ok, %StatResponse{size: size}} <- PseudoFS.stat(t, p) |> result(v),
+         {:ok, _} <- write_at(t, v, p, offset, size, content),
+      do: {:ok, byte_size(content)}
+  end
+
   defp dispatch(t, :append_text, v, p, [content | _], _) do
     with {:ok, content} <- text(content),
          {:ok, _} <- PseudoFS.append_text(t, p, content) |> result(v),
@@ -202,6 +314,19 @@ defmodule Console.AI.Workbench.Filesystem do
 
   defp dispatch(_, fun, _, _, _, _),
     do: {:error, :type_error, "invalid arguments for os operation #{fun}"}
+
+  defp write_at(_, v, _, offset, size, _) when offset > size,
+    do: {:error, :value_error, "can't write at offset #{offset} past the end of '#{v}'"}
+  defp write_at(t, v, p, size, size, content), do: PseudoFS.append_bytes(t, p, content) |> result(v)
+  defp write_at(t, v, p, 0, size, content) when byte_size(content) >= size,
+    do: PseudoFS.write_bytes(t, p, content) |> result(v)
+  defp write_at(t, v, p, offset, _, content) do
+    with {:ok, existing} <- PseudoFS.read_bytes(t, p) |> result(v) do
+      <<head::binary-size(offset), rest::binary>> = existing
+      tail = binary_part(rest, min(byte_size(content), byte_size(rest)), max(byte_size(rest) - byte_size(content), 0))
+      PseudoFS.write_bytes(t, p, head <> content <> tail) |> result(v)
+    end
+  end
 
   defp glob(tenant, args, kwargs) do
     with {:ok, [pattern, max]} <- arguments(args, kwargs, [{"pattern", nil}, {"max_results", @glob_limit}]),

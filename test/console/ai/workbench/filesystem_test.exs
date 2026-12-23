@@ -266,4 +266,88 @@ defmodule Console.AI.Workbench.FilesystemTest do
       refute Codemode.description(%Codemode{tools: [], workbench_id: @tenant}) =~ "## Workbench filesystem"
     end
   end
+
+  describe "write_bytes_at" do
+    test "appends at the end, overwrites from the start, and splices in between" do
+      stat = fn size -> {:ok, %StatResponse{kind: :FILE, size: size}} end
+
+      expect(PseudoFS, :stat, fn @tenant, "/f.bin" -> stat.(3) end)
+      expect(PseudoFS, :append_bytes, fn @tenant, "/f.bin", "de" -> {:ok, 2} end)
+      assert os(:write_bytes_at, [{:path, "/workbench/f.bin"}, 3, {:bytes, "de"}]) == {:ok, 2}
+
+      expect(PseudoFS, :stat, fn @tenant, "/f.bin" -> stat.(2) end)
+      expect(PseudoFS, :write_bytes, fn @tenant, "/f.bin", "abc" -> {:ok, 3} end)
+      assert os(:write_bytes_at, [{:path, "/workbench/f.bin"}, 0, {:bytes, "abc"}]) == {:ok, 3}
+
+      expect(PseudoFS, :stat, fn @tenant, "/f.bin" -> stat.(6) end)
+      expect(PseudoFS, :read_bytes, fn @tenant, "/f.bin" -> {:ok, "abcdef"} end)
+      expect(PseudoFS, :write_bytes, fn @tenant, "/f.bin", "abXYef" -> {:ok, 6} end)
+      assert os(:write_bytes_at, [{:path, "/workbench/f.bin"}, 2, {:bytes, "XY"}]) == {:ok, 2}
+
+      expect(PseudoFS, :stat, fn @tenant, "/f.bin" -> stat.(1) end)
+      assert {:error, :value_error, _} = os(:write_bytes_at, [{:path, "/workbench/f.bin"}, 5, {:bytes, "x"}])
+    end
+
+    test "is an update" do
+      reject(PseudoFS, :stat, 2)
+      assert {:error, :permission_error, _} =
+        os_with([updates: false], :write_bytes_at, [{:path, "/workbench/f.bin"}, 0, {:bytes, "x"}])
+    end
+  end
+
+  describe "import" do
+    @not_found {:error, %GRPC.RPCError{status: 5, message: "not found"}}
+
+    defp import_module(module, search_path \\ ["/workbench"], imported \\ :counters.new(1, [:atomics])),
+      do: Filesystem.import_module(@tenant, imported, [module, search_path])
+
+    test "a top-level import searches scripts/python, package first, whatever the working directory" do
+      expect(PseudoFS, :stat, fn @tenant, "/scripts/python/helpers/__init__.py" -> @not_found end)
+      expect(PseudoFS, :stat, fn @tenant, "/scripts/python/helpers.py" -> {:ok, %StatResponse{kind: :FILE, size: 6}} end)
+      expect(PseudoFS, :read_text, fn @tenant, "/scripts/python/helpers.py" -> {:ok, "x = 1\n"} end)
+
+      assert import_module("helpers") == {:module_file, "/workbench/scripts/python/helpers.py", "x = 1\n"}
+    end
+
+    test "submodules only search their package directory if it's under scripts/python" do
+      reject(PseudoFS, :stat, 2)
+      assert import_module("pkg.sub", ["/workbench/other", "/scratch"]) == :not_found
+      assert import_module("pkg.sub", ["/workbench/scripts/python/../../other"]) == :not_found
+    end
+
+    test "invalid module names have nothing to search" do
+      reject(PseudoFS, :stat, 2)
+      assert import_module("../etc") == :not_found
+    end
+
+    test "directories and missing files move the search on" do
+      stub(PseudoFS, :stat, fn
+        @tenant, "/scripts/python/helpers/__init__.py" -> {:ok, %StatResponse{kind: :DIRECTORY, size: 0}}
+        @tenant, "/scripts/python/helpers.py" -> @not_found
+      end)
+      assert import_module("helpers") == :not_found
+    end
+
+    test "depth, size and count are limited" do
+      reject(PseudoFS, :read_text, 2)
+      assert {:error, :import_error, msg} = import_module("a.b.c.d", ["/workbench/scripts/python/a/b/c"])
+      assert msg =~ "nested at most 3 names deep"
+
+      stub(PseudoFS, :stat, fn @tenant, _ -> {:ok, %StatResponse{kind: :FILE, size: 300 * 1024}} end)
+      assert {:error, :import_error, msg} = import_module("big")
+      assert msg =~ "at most 256KB"
+
+      stub(PseudoFS, :stat, fn @tenant, _ -> {:ok, %StatResponse{kind: :FILE, size: 1}} end)
+      imported = :counters.new(1, [:atomics])
+      :counters.put(imported, 1, Filesystem.import_limits().max_modules)
+      assert {:error, :import_error, msg} = import_module("one_more", ["/workbench"], imported)
+      assert msg =~ "at most 50 modules"
+    end
+
+    test "other read failures fail the import" do
+      stub(PseudoFS, :stat, fn @tenant, _ -> {:error, %GRPC.RPCError{status: 14, message: "unavailable"}} end)
+      assert {:error, :import_error, msg} = import_module("helpers")
+      assert msg =~ "unavailable"
+    end
+  end
 end

@@ -10,6 +10,9 @@ defmodule Console.AI.Tools.Workbench.Codemode do
   require EEx
 
   @max_output_bytes 100_000
+  # every tool, file and import call suspends the sandbox; monty's default cap of 1000 is low for scripts that walk a
+  # directory or page through a tool, and the time limit already bounds a run
+  @max_suspensions 10_000
   @max_runtime_ms :timer.minutes(1)
   @max_wait_ms :timer.minutes(2)
 
@@ -57,7 +60,9 @@ defmodule Console.AI.Tools.Workbench.Codemode do
       file_updates: codemode.file_updates,
       file_deletes: codemode.file_deletes,
       fs_root: Filesystem.root(),
-      uploads: Filesystem.virtual(Filesystem.uploads())
+      uploads: Filesystem.virtual(Filesystem.uploads()),
+      scripts: Filesystem.virtual(Filesystem.scripts()),
+      import_limits: Filesystem.import_limits()
     )
   end
 
@@ -89,7 +94,8 @@ defmodule Console.AI.Tools.Workbench.Codemode do
             # per-workbench memory limit, see Workbench.sandbox_memory/1
             max_memory: codemode.max_memory || Workbench.sandbox_memory(nil),
             # call stack depth limit
-            max_recursion_depth: 100
+            max_recursion_depth: 100,
+            max_suspensions: @max_suspensions
           }
         ] ++ fs_os(codemode)
       )
@@ -145,9 +151,10 @@ defmodule Console.AI.Tools.Workbench.Codemode do
     end
   end
 
+  # relative paths resolve against the workbench root, and imports are answered from its scripts directory
   defp fs_os(%__MODULE__{workbench_id: wid} = codemode) do
     case Filesystem.enabled?(wid) do
-      true -> [os: Filesystem.os(wid, file_access(codemode))]
+      true -> [os: Filesystem.os(wid, file_access(codemode)), cwd: Filesystem.root()]
       false -> []
     end
   end

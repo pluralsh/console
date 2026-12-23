@@ -24,6 +24,14 @@ This workbench has a persistent filesystem mounted at `<%= @fs_root %>`. Unlike 
   - `read_yaml(path=None, text=None)` returns a list of yaml documents.
   - `extract_archive(path, destination=None)` unpacks a zip or tar archive into the filesystem.
 
+### Reusable scripts
+
+Python modules saved under `<%= @scripts %>` can be imported by name, so reusable helpers don't have to be re-sent in every program: `import k8s_helpers` runs `<%= @scripts %>/k8s_helpers.py`, and `from reports import summarize` the package `<%= @scripts %>/reports/__init__.py`. Modules in a package import each other absolutely (`from reports import charts`, not `from . import charts`). Check what's there with `glob("<%= @scripts %>/**/*.py")` before writing a helper from scratch.
+
+- Modules run in the same sandbox, so they can call the functions available here, and are imported once per sandbox call.
+- Imports only search `<%= @scripts %>`; nothing else is importable. Modules may be nested at most <%= @import_limits.max_depth %> names deep (`pkg.sub.module`), at most <%= div(@import_limits.max_bytes, 1024) %>KB each, and a single call may import at most <%= @import_limits.max_modules %> of them.
+- When a helper is worth keeping<%= if @file_updates do %>, save it there as a module with clear function names and a docstring, rather than repeating its code across calls<% else %> and file updates are turned off, suggest the user allow file updates so it can be saved there<% end %>. Don't overwrite modules you didn't write without being asked.
+
 The user controls what this job may change in `<%= @fs_root %>` through its file actions. Anything not allowed fails with a `PermissionError`; don't try to work around it:
 <%= if @file_updates do %>- File updates are allowed: you may create, overwrite, append to, move and rename files, and create directories.
 <% else %>- File updates are turned off, so `<%= @fs_root %>` is read only: no writes, appends, `mkdir`, `rename`, `write_csv` or `extract_archive`, and `open()` only in `r`/`rb` mode. Write working files to `/scratch` instead, and if the user wants something saved, tell them to allow file updates.
