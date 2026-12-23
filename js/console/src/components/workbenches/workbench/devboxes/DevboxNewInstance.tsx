@@ -3,13 +3,19 @@ import {
   Flex,
   FormField,
   ListBoxItem,
+  Modal,
   Select,
   Switch,
 } from '@pluralsh/design-system'
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
 import { RectangleSkeleton } from 'components/utils/SkeletonLoaders'
-import { Body1P, CaptionP, Title2H1 } from 'components/utils/typography/Text'
+import {
+  Body1P,
+  Body2P,
+  CaptionP,
+  Title2H1,
+} from 'components/utils/typography/Text'
 import {
   AgentCredentialKind,
   DevboxAgentType,
@@ -23,7 +29,7 @@ import {
   useWorkbenchDevboxesQuery,
   useWorkbenchDevboxSnapshotsQuery,
 } from 'generated/graphql'
-import { useMemo, useState } from 'react'
+import { ReactNode, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   getWorkbenchDevboxInstanceAbsPath,
@@ -58,7 +64,18 @@ import { DevboxLaunchPreview, isLaunchPreview } from './DevboxLaunchPreview'
 
 const FRESH_START = 'fresh'
 
-export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
+const DESCRIPTION =
+  "A cloud dev machine with this workbench's tools, your repositories and a coding agent."
+
+// the form starting an instance: a modal over the instance list when `onClose` is given, else a page of its own
+// (only the dev-only launch preview uses that, since its preview needs the whole content area)
+export function DevboxNewInstance({
+  workbenchId,
+  onClose,
+}: {
+  workbenchId: string
+  onClose?: () => void
+}) {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [deleting, setDeleting] = useState(false)
@@ -188,6 +205,238 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
     } else create({ variables: { workbenchId, attributes } })
   }
 
+  const mutationError = createState.error ?? restoreState.error
+  const confirmDelete = (
+    <Confirm
+      open={deleting}
+      close={() => setDeleting(false)}
+      destructive
+      label="Delete"
+      loading={deleteState.loading}
+      error={deleteState.error}
+      submit={() =>
+        snapshot && deleteSnapshot({ variables: { id: snapshot.id } })
+      }
+      title="Delete snapshot"
+      text={`Delete ${snapshot?.name || 'this snapshot'}? Instances can no longer be started from it.`}
+    />
+  )
+  const launchButton = (
+    <Button
+      loading={createState.loading || restoreState.loading}
+      disabled={!!invalid && !preview}
+      onClick={start}
+    >
+      Launch instance
+    </Button>
+  )
+  const attachButton = (
+    <Button
+      as={Link}
+      to={getWorkbenchEditDevboxesAbsPath(workbenchId)}
+      {...(onClose ? {} : { small: true })}
+    >
+      Attach devbox
+    </Button>
+  )
+  const fields = (
+    <>
+      {mutationError && <GqlError error={mutationError} />}
+      <FormField
+        label="Devbox"
+        error={!!invalid}
+        hint={invalid ?? (box ? boxDescription(box) : undefined)}
+      >
+        <Select
+          label="Pick a devbox"
+          selectedKey={box?.id ?? null}
+          onSelectionChange={(key) => setSelection(`${key}`)}
+        >
+          {boxes.map((b) => (
+            <ListBoxItem
+              key={b.id}
+              label={b.name}
+              description={boxDescription(b)}
+            />
+          ))}
+        </Select>
+      </FormField>
+      {!!boxSnapshots.length && (
+        <FormField
+          label="Snapshot"
+          hint={
+            snapshot?.fidelity === DevboxSnapshotFidelity.Filesystem
+              ? 'Restores files only; processes and agent memory start fresh'
+              : undefined
+          }
+        >
+          <Flex
+            gap="small"
+            align="center"
+          >
+            <SelectWrapSC>
+              <Select
+                label="Fresh start"
+                selectedKey={snapshot?.id ?? FRESH_START}
+                onSelectionChange={(key) =>
+                  setSelection(
+                    box?.id,
+                    key === FRESH_START ? undefined : `${key}`
+                  )
+                }
+              >
+                {[
+                  <ListBoxItem
+                    key={FRESH_START}
+                    label="Fresh start"
+                  />,
+                  ...boxSnapshots.map((s) => (
+                    <ListBoxItem
+                      key={s.id}
+                      label={s.name || s.id.slice(0, 8)}
+                      description={
+                        s.instance?.name ? `from ${s.instance.name}` : undefined
+                      }
+                    />
+                  )),
+                ]}
+              </Select>
+            </SelectWrapSC>
+            {snapshot && (
+              <Button
+                small
+                tertiary
+                destructive
+                onClick={() => setDeleting(true)}
+              >
+                Delete
+              </Button>
+            )}
+          </Flex>
+        </FormField>
+      )}
+      {personalAgy && box && (
+        <FormField label="Antigravity billing">
+          <Select
+            label="Antigravity billing"
+            selectedKey={agyMode}
+            onSelectionChange={(key) =>
+              setAgyChoice({ boxId: box.id, mode: key as DevboxBilling })
+            }
+          >
+            <ListBoxItem
+              key="proxy"
+              label="Plural AI proxy"
+            />
+            <ListBoxItem
+              key="subscription"
+              label="Google account"
+            />
+            <ListBoxItem
+              key="api_key"
+              label="Gemini API key"
+            />
+          </Select>
+          {agyMode !== 'proxy' && (
+            <CaptionP $color="text-light">
+              Only you can use this instance. Snapshots are disabled. Usage
+              bypasses the workbench budget.
+              {agyMode === 'subscription' ? (
+                <>
+                  {' '}
+                  After launch, sign in with a personal or eligible Google
+                  Workspace account. Workspace usage may be billed to your
+                  organization.
+                </>
+              ) : (
+                !hasKey && (
+                  <>
+                    {' '}
+                    <Link to={AI_SUBSCRIPTIONS_ABS_PATH}>
+                      Link a Gemini API key
+                    </Link>{' '}
+                    before starting.
+                  </>
+                )
+              )}
+            </CaptionP>
+          )}
+        </FormField>
+      )}
+      {allowsSubscriptions &&
+        !!(plans.covered.length || plans.uncovered.length) && (
+          <Flex
+            direction="column"
+            gap="xxsmall"
+          >
+            <Switch
+              checked={usePlans}
+              disabled={!plans.covered.length}
+              onChange={setUsePlans}
+            >
+              Use my personal subscriptions
+            </Switch>
+            <CaptionP $color="text-xlight">
+              <PersonalPlansCaption
+                plans={plans}
+                on={usePlans}
+              />
+            </CaptionP>
+          </Flex>
+        )}
+    </>
+  )
+  const loadingSkeleton = (
+    <RectangleSkeleton
+      $height={240}
+      $width="100%"
+    />
+  )
+  const noDevboxes =
+    'A devbox is the environment coding agents work in. Attach one to this workbench to start instances.'
+
+  if (onClose) {
+    let body: ReactNode = fields
+    if (!data && loading) body = loadingSkeleton
+    else if (!boxes.length)
+      body = (
+        <>
+          {error && <GqlError error={error} />}
+          <Body2P $color="text-light">
+            No devboxes attached. {noDevboxes}
+          </Body2P>
+        </>
+      )
+    return (
+      <Modal
+        open
+        onClose={onClose}
+        header="Start a devbox"
+        actions={
+          <Flex gap="small">
+            <Button
+              secondary
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
+            {!data && loading
+              ? null
+              : boxes.length
+                ? launchButton
+                : attachButton}
+          </Flex>
+        }
+      >
+        <ModalFormSC>
+          <Body2P $color="text-light">{DESCRIPTION}</Body2P>
+          {body}
+        </ModalFormSC>
+        {confirmDelete}
+      </Modal>
+    )
+  }
+
   if (previewing)
     return (
       <PreviewSC>
@@ -199,15 +448,7 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
       </PreviewSC>
     )
 
-  if (!data && loading)
-    return (
-      <CenterSC>
-        <RectangleSkeleton
-          $height={240}
-          $width="100%"
-        />
-      </CenterSC>
-    )
+  if (!data && loading) return <CenterSC>{loadingSkeleton}</CenterSC>
 
   // fills the content area like the other workbench tabs' empty states; the
   // narrow centred column is only for the new instance form
@@ -217,196 +458,24 @@ export function DevboxNewInstance({ workbenchId }: { workbenchId: string }) {
         {error && <GqlError error={error} />}
         <WorkbenchEmptyState
           message="No devboxes attached"
-          description="A devbox is the environment coding agents work in. Attach one to this workbench to start instances."
+          description={noDevboxes}
         >
-          <Button
-            small
-            as={Link}
-            to={getWorkbenchEditDevboxesAbsPath(workbenchId)}
-          >
-            Attach devbox
-          </Button>
+          {attachButton}
         </WorkbenchEmptyState>
       </>
     )
 
-  const mutationError = createState.error ?? restoreState.error
   return (
     <CenterSC>
       <FormSC>
         <HeadingSC>
           <Title2H1>Start a devbox</Title2H1>
-          <Body1P $color="text-light">
-            A cloud dev machine with this workbench&apos;s tools, your
-            repositories and a coding agent.
-          </Body1P>
+          <Body1P $color="text-light">{DESCRIPTION}</Body1P>
         </HeadingSC>
-        {mutationError && <GqlError error={mutationError} />}
-        <FormField
-          label="Devbox"
-          error={!!invalid}
-          hint={invalid ?? (box ? boxDescription(box) : undefined)}
-        >
-          <Select
-            label="Pick a devbox"
-            selectedKey={box?.id ?? null}
-            onSelectionChange={(key) => setSelection(`${key}`)}
-          >
-            {boxes.map((b) => (
-              <ListBoxItem
-                key={b.id}
-                label={b.name}
-                description={boxDescription(b)}
-              />
-            ))}
-          </Select>
-        </FormField>
-        {!!boxSnapshots.length && (
-          <FormField
-            label="Snapshot"
-            hint={
-              snapshot?.fidelity === DevboxSnapshotFidelity.Filesystem
-                ? 'Restores files only; processes and agent memory start fresh'
-                : undefined
-            }
-          >
-            <Flex
-              gap="small"
-              align="center"
-            >
-              <SelectWrapSC>
-                <Select
-                  label="Fresh start"
-                  selectedKey={snapshot?.id ?? FRESH_START}
-                  onSelectionChange={(key) =>
-                    setSelection(
-                      box?.id,
-                      key === FRESH_START ? undefined : `${key}`
-                    )
-                  }
-                >
-                  {[
-                    <ListBoxItem
-                      key={FRESH_START}
-                      label="Fresh start"
-                    />,
-                    ...boxSnapshots.map((s) => (
-                      <ListBoxItem
-                        key={s.id}
-                        label={s.name || s.id.slice(0, 8)}
-                        description={
-                          s.instance?.name
-                            ? `from ${s.instance.name}`
-                            : undefined
-                        }
-                      />
-                    )),
-                  ]}
-                </Select>
-              </SelectWrapSC>
-              {snapshot && (
-                <Button
-                  small
-                  tertiary
-                  destructive
-                  onClick={() => setDeleting(true)}
-                >
-                  Delete
-                </Button>
-              )}
-            </Flex>
-          </FormField>
-        )}
-        {personalAgy && box && (
-          <FormField label="Antigravity billing">
-            <Select
-              label="Antigravity billing"
-              selectedKey={agyMode}
-              onSelectionChange={(key) =>
-                setAgyChoice({ boxId: box.id, mode: key as DevboxBilling })
-              }
-            >
-              <ListBoxItem
-                key="proxy"
-                label="Plural AI proxy"
-              />
-              <ListBoxItem
-                key="subscription"
-                label="Google account"
-              />
-              <ListBoxItem
-                key="api_key"
-                label="Gemini API key"
-              />
-            </Select>
-            {agyMode !== 'proxy' && (
-              <CaptionP $color="text-light">
-                Only you can use this instance. Snapshots are disabled. Usage
-                bypasses the workbench budget.
-                {agyMode === 'subscription' ? (
-                  <>
-                    {' '}
-                    After launch, sign in with a personal or eligible Google
-                    Workspace account. Workspace usage may be billed to your
-                    organization.
-                  </>
-                ) : (
-                  !hasKey && (
-                    <>
-                      {' '}
-                      <Link to={AI_SUBSCRIPTIONS_ABS_PATH}>
-                        Link a Gemini API key
-                      </Link>{' '}
-                      before starting.
-                    </>
-                  )
-                )}
-              </CaptionP>
-            )}
-          </FormField>
-        )}
-        {allowsSubscriptions &&
-          !!(plans.covered.length || plans.uncovered.length) && (
-            <Flex
-              direction="column"
-              gap="xxsmall"
-            >
-              <Switch
-                checked={usePlans}
-                disabled={!plans.covered.length}
-                onChange={setUsePlans}
-              >
-                Use my personal subscriptions
-              </Switch>
-              <CaptionP $color="text-xlight">
-                <PersonalPlansCaption
-                  plans={plans}
-                  on={usePlans}
-                />
-              </CaptionP>
-            </Flex>
-          )}
-        <Button
-          loading={createState.loading || restoreState.loading}
-          disabled={!!invalid && !preview}
-          onClick={start}
-        >
-          Launch instance
-        </Button>
+        {fields}
+        {launchButton}
       </FormSC>
-      <Confirm
-        open={deleting}
-        close={() => setDeleting(false)}
-        destructive
-        label="Delete"
-        loading={deleteState.loading}
-        error={deleteState.error}
-        submit={() =>
-          snapshot && deleteSnapshot({ variables: { id: snapshot.id } })
-        }
-        title="Delete snapshot"
-        text={`Delete ${snapshot?.name || 'this snapshot'}? Instances can no longer be started from it.`}
-      />
+      {confirmDelete}
     </CenterSC>
   )
 }
@@ -448,6 +517,12 @@ const FormSC = styled.div(({ theme }) => ({
   width: '100%',
   maxWidth: 440,
   margin: '0 auto',
+}))
+
+const ModalFormSC = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: theme.spacing.large,
 }))
 
 const HeadingSC = styled.div(({ theme }) => ({
