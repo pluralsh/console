@@ -228,7 +228,7 @@ func (g *Gateway) doProvision(ctx context.Context, inst *Instance, src *startSou
 	var wakeErr error
 	start := func() error {
 		if retarget != "" {
-			if err := g.deps.Actors.SetTemplate(ctx, ref, retarget); err != nil {
+			if err := g.deps.Actors.SetTemplateReverting(ctx, ref, retarget, func() { g.markReverted(ctx, inst) }); err != nil {
 				return fmt.Errorf("moving actor %s to template %s: %w", ref, retarget, err)
 			}
 			inst.mu.Lock()
@@ -796,7 +796,7 @@ func (g *Gateway) retarget(ctx context.Context, inst *Instance, to revisionTarge
 		inst.mu.Unlock()
 		return errRecord(err)
 	}
-	if err := g.deps.Actors.SetTemplate(ctx, ref, to.template); err != nil {
+	if err := g.deps.Actors.SetTemplateReverting(ctx, ref, to.template, func() { g.markReverted(ctx, inst) }); err != nil {
 		// The update may have landed although the call failed (a timeout): the record follows the actor.
 		if a, gerr := g.deps.Actors.GetActor(ctx, ref); gerr == nil && a.GetActorTemplate().GetName() == to.template {
 			return nil
@@ -885,7 +885,7 @@ func (g *Gateway) rollbackRebase(ctx context.Context, inst *Instance, cause erro
 			}
 		}
 	}
-	if err := g.deps.Actors.SetTemplate(ctx, ref, intent.FromTemplate); err != nil {
+	if err := g.deps.Actors.SetTemplateReverting(ctx, ref, intent.FromTemplate, func() { g.markReverted(ctx, inst) }); err != nil {
 		// The actor is suspended, still pointed at the new template.
 		return fail("moving the actor back to its previous template", err)
 	}
@@ -1038,10 +1038,11 @@ func (g *Gateway) rebase(ctx context.Context, inst *Instance, to revisionTarget,
 // another resume while this one runs, which during a capacity shortfall could be minutes of one ResumeInstance
 // per open tab every ping through KAS. The wake ends with RUNNING or, on failure, reportSuspended.
 func (g *Gateway) reportResuming(ctx context.Context, inst *Instance) {
-	rec := inst.record()
-	req := statusReport(&rec, nil)
-	req.Status, req.SuspendReason, req.Message = devboxv1.InstanceStatus_INSTANCE_STATUS_PROVISIONING, 0, resumingMessage
-	g.reportOrdered(ctx, inst, req)
+	g.reportOrdered(ctx, inst, func(rec *Record) *devboxv1.ReportInstanceStatusRequest {
+		req := statusReport(rec, nil)
+		req.Status, req.SuspendReason, req.Message = devboxv1.InstanceStatus_INSTANCE_STATUS_PROVISIONING, 0, resumingMessage
+		return req
+	})
 }
 
 // resumingMessage is the status reason console shows while a suspended instance wakes.
@@ -1056,10 +1057,12 @@ const resumingMessage = "resuming"
 // and an explicit resume answers without asking the gateway, so one console didn't acknowledge is kept pending and
 // the health loop resends it (retryReport) until console accepts it or a newer status supersedes it.
 func (g *Gateway) reportSuspended(ctx context.Context, inst *Instance, message string) {
-	rec := inst.record()
-	req := statusReport(&rec, nil)
-	req.Status, req.Message = devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED, message
-	if !g.reportOrdered(ctx, inst, req) {
+	req, ok := g.reportOrdered(ctx, inst, func(rec *Record) *devboxv1.ReportInstanceStatusRequest {
+		req := statusReport(rec, nil)
+		req.Status, req.Message = devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED, message
+		return req
+	})
+	if !ok {
 		inst.mu.Lock()
 		inst.pendingReport = req
 		inst.mu.Unlock()

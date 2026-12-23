@@ -883,10 +883,11 @@ func devboxConsoleUpdateMode(mode v1alpha1.DevboxInstanceUpdateMode) console.Dev
 	}
 }
 
-// devboxForceAfterSeconds is spec.instanceUpdatePolicy.forceAfter in seconds, nil when unset.
+// devboxForceAfterSeconds is spec.instanceUpdatePolicy.forceAfter in seconds, 0 when unset: never nil, which the
+// upsert would leave out and console would keep a removed value for.
 func devboxForceAfterSeconds(runner *v1alpha1.DevboxRunner) *int64 {
 	if p := runner.Spec.InstanceUpdatePolicy; p != nil && p.ForceAfter != nil && p.ForceAfter.Duration > 0 {
 		return lo.ToPtr(int64(p.ForceAfter.Duration / time.Second))
 	}
-	return nil
+	return lo.ToPtr(int64(0))
 }

@@ -982,7 +982,9 @@ func (r *DevboxRunnerReconciler) advanceBuilding(ctx context.Context, api substr
 	}
 
 	// The gateway claims the golden boot's home for this seed while the boot runs. A Block class names it first.
+	published := false
 	if rev.HomeStorageClass != nil && rev.HomeSeed == nil {
+		published = true
 		rev.HomeSeed = new(devboxGoldenHomeSeed(tmpl.GetMetadata().GetUid()))
 		if lo.FromPtr(rev.HomeStorage) == v1alpha1.DevboxHomeBlock {
 			if err := r.keepBlockHomeSeeds(ctx, runner); err != nil {
@@ -1006,6 +1008,14 @@ func (r *DevboxRunnerReconciler) advanceBuilding(ctx context.Context, api substr
 	}
 	tag := golden.GetGoldenTag().GetName()
 	if tag == "" {
+		return nil
+	}
+	if published {
+		// The golden boot finished before its seed was published (an operator restart, a lost status write), so the
+		// gateway, which only claims seeds of Building revisions, never claimed its home, and Substrate deleted it
+		// with the golden actor. No instance could start on this revision: build it again rather than probe it.
+		rev.Phase = v1alpha1.DevboxRevisionRetired
+		rev.Message = new(devboxHomeSeedRebuild + "the golden boot finished before its home's seed was published")
 		return nil
 	}
 

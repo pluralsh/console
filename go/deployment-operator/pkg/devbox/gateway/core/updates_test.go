@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/samber/lo"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
@@ -203,5 +204,39 @@ func TestRunnerFromCRDUpdatePolicy(t *testing.T) {
 	}
 	if _, ok := r.forceDeadline(); ok {
 		t.Fatal("a deadline without forceAfter")
+	}
+}
+
+// Idle reports and a deadline set concurrently: the newest report console applies (the highest generation) always
+// carries the deadline the gateway holds, so the countdown never disappears.
+func TestIdleReportsNeverOvertakeANewerDeadline(t *testing.T) {
+	h := newHarness(t, nil)
+	inst := h.running("inst-1")
+	f := &forwarder{g: h.g, inst: inst}
+	for i := range 50 {
+		deadline := h.g.now().Add(time.Duration(i+1) * time.Minute)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			f.setIdle(&devboxv1.IdleState{Idle: i%2 == 0, IdleSince: timestamppb.New(time.Unix(int64(i), 0))})
+		}()
+		h.g.setUpdateDeadline(context.Background(), inst, &deadline)
+		<-done
+		h.eventually("idle reported", func() bool {
+			inst.mu.Lock()
+			defer inst.mu.Unlock()
+			return !inst.idleReporting
+		})
+		h.ingest.mu.Lock()
+		var newest *devboxv1.ReportInstanceStatusRequest
+		for _, s := range h.ingest.statuses {
+			if s.GetInstanceId() == inst.ID && (newest == nil || s.GetGeneration() > newest.GetGeneration()) {
+				newest = s
+			}
+		}
+		h.ingest.mu.Unlock()
+		if got := newest.GetUpdateDeadline().AsTime(); !got.Equal(deadline) {
+			t.Fatalf("round %d: the newest report carries deadline %s, want %s", i, got, deadline)
+		}
 	}
 }

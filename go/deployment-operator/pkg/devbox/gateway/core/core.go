@@ -444,15 +444,23 @@ func (g *Gateway) reportRecord(ctx context.Context, inst *Instance) {
 	g.report(ctx, req)
 }
 
-// reportOrdered sends a status report of inst under inst.resetting, the lock reset reports are sent under, taking its
-// generation there if it has none. Console answers a report older than one it has applied without applying it,
-// index_reset included, and the gateway takes that answer as the reset applied: so no status report may get a newer
-// generation while a reset report is in flight, or the box's restored events would be forwarded to an index that
-// was never reset, and dropped. A report console treats as stale is then only ever a copy of one already applied.
-func (g *Gateway) reportOrdered(ctx context.Context, inst *Instance, req *devboxv1.ReportInstanceStatusRequest) bool {
+// reportOrdered sends a status report of inst that build makes from its record, under inst.resetting, the lock
+// reset reports are sent under, and inst.mu, where it takes its generation: so a report carries the record as of its
+// generation, and one of an older record can't overtake a newer one (an update deadline set since, say) and undo it.
+// Console answers a report older than one it has applied without applying it, index_reset included, and the gateway
+// takes that answer as the reset applied: so no status report may get a newer generation while a reset report is in
+// flight, or the box's restored events would be forwarded to an index that was never reset, and dropped. A report
+// console treats as stale is then only ever a copy of one already applied. Returns the report and whether console
+// acknowledged it.
+func (g *Gateway) reportOrdered(ctx context.Context, inst *Instance, build func(rec *Record) *devboxv1.ReportInstanceStatusRequest) (*devboxv1.ReportInstanceStatusRequest, bool) {
 	inst.resetting.Lock()
 	defer inst.resetting.Unlock()
-	return g.report(ctx, req)
+	inst.mu.Lock()
+	rec := inst.rec
+	req := build(&rec)
+	req.Generation = g.nextGeneration()
+	inst.mu.Unlock()
+	return req, g.report(ctx, req)
 }
 
 // report sends a status report, retrying briefly; false means console never acknowledged it.

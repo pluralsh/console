@@ -225,6 +225,12 @@ const suspendBeforeMoveTimeout = 10 * time.Minute
 // flight that still holds the actor, such as a suspend still detaching an external home, or Substrate briefly
 // unreachable.
 func (c *Client) SetTemplate(ctx context.Context, ref Ref, template string) error {
+	return c.SetTemplateReverting(ctx, ref, template, nil)
+}
+
+// SetTemplateReverting is SetTemplate calling beforeRevert, when not nil, each time before it reverts a crashed
+// actor, as ResumeReverting does: the gateway records the revert, so console resets its index of the box.
+func (c *Client) SetTemplateReverting(ctx context.Context, ref Ref, template string, beforeRevert func()) error {
 	return c.converge(ctx, setTemplateAttempts, func() (bool, error) {
 		actor, err := c.GetActor(ctx, ref)
 		if err != nil {
@@ -235,6 +241,9 @@ func (c *Client) SetTemplate(ctx context.Context, ref Ref, template string) erro
 		}
 		switch actor.GetStatus().GetState() {
 		case ateapi.ActorState_ACTOR_STATE_CRASHED:
+			if beforeRevert != nil {
+				beforeRevert()
+			}
 			if err := c.Revert(ctx, ref); err != nil {
 				return false, fmt.Errorf("reverting the crashed actor: %w", err)
 			}

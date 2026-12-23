@@ -747,3 +747,25 @@ func TestAnAgentRunsInstanceIsNeverMoved(t *testing.T) {
 		t.Errorf("the onResume policy moved an agent run's instance to %s", got)
 	}
 }
+
+// A suspended instance whose actor crashed behind the gateway is reverted when it's moved: console is told to reset
+// its index, as for any revert.
+func TestMovingACrashedActorResetsTheIndex(t *testing.T) {
+	h := newHarness(t, nil)
+	inst := h.running("inst-1")
+	h.suspended(inst)
+	h.release(true)
+	h.ate.SetState(testAtespace, "dbx-inst-1", ateapi.ActorState_ACTOR_STATE_CRASHED, "")
+
+	if _, err := h.g.ResumeInstance(context.Background(), &devboxv1.InstanceActionRequest{InstanceId: inst.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := inst.record(); rec.TemplateRevision != 3 || rec.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
+		t.Fatalf("record = %+v", rec)
+	}
+	h.ingest.mu.Lock()
+	defer h.ingest.mu.Unlock()
+	if !slices.ContainsFunc(h.ingest.statuses, (*devboxv1.ReportInstanceStatusRequest).GetIndexReset) {
+		t.Fatal("console was never told to reset its index of the reverted box")
+	}
+}

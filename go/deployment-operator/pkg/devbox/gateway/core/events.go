@@ -384,16 +384,19 @@ func (f *forwarder) setIdle(idle *devboxv1.IdleState) {
 func (f *forwarder) reportIdle(ctx context.Context) {
 	inst := f.inst
 	for {
+		// ordered with the instance's other reports (see reportOrdered): an idle report carries the record, its
+		// update deadline included, and must not overtake a newer one
+		inst.resetting.Lock()
 		inst.mu.Lock()
 		rec, idle := inst.rec, inst.idle
 		if !inst.idleDirty || rec.status() != devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING {
 			inst.idleReporting = false
 			inst.mu.Unlock()
+			inst.resetting.Unlock()
 			return
 		}
 		inst.idleDirty = false
-		inst.mu.Unlock()
-		f.g.report(ctx, &devboxv1.ReportInstanceStatusRequest{
+		req := &devboxv1.ReportInstanceStatusRequest{
 			InstanceId:       inst.ID,
 			Status:           devboxv1.InstanceStatus_INSTANCE_STATUS_RUNNING,
 			ActorId:          rec.ActorID(),
@@ -401,7 +404,11 @@ func (f *forwarder) reportIdle(ctx context.Context) {
 			TemplateRevision: rec.TemplateRevision,
 			Idle:             idle,
 			UpdateDeadline:   rec.updateDeadline(),
-		})
+			Generation:       f.g.nextGeneration(),
+		}
+		inst.mu.Unlock()
+		f.g.report(ctx, req)
+		inst.resetting.Unlock()
 	}
 }
 
