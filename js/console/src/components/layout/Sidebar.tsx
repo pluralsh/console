@@ -517,7 +517,7 @@ const SidebarNavItemsSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   alignItems: 'center',
-  gap: theme.spacing.xxsmall,
+  gap: theme.spacing.xxxsmall,
   width: '100%',
   minHeight: 0,
   overflowX: 'hidden',
