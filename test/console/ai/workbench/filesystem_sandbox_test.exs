@@ -142,4 +142,114 @@ defmodule Console.AI.Workbench.FilesystemSandboxTest do
     # deletes were the job's own choice, the workbench's setting only being their default
     assert Jason.decode!(out)["result"] == %{"write" => "denied", "unlink" => "allowed"}
   end
+
+  describe "importing scripts" do
+    setup do
+      stub(PseudoFS, :enabled?, fn -> true end)
+      :ok
+    end
+
+    defp serve_scripts(files) do
+      not_found = {:error, %GRPC.RPCError{status: 5, message: "not found"}}
+      stub(PseudoFS, :stat, fn @tenant, path ->
+        case Map.fetch(files, path) do
+          {:ok, source} -> {:ok, %Pseudofs.V1.StatResponse{kind: :FILE, size: byte_size(source)}}
+          :error -> not_found
+        end
+      end)
+      stub(PseudoFS, :read_text, fn @tenant, path ->
+        case Map.fetch(files, path) do
+          {:ok, source} -> {:ok, source}
+          :error -> not_found
+        end
+      end)
+    end
+
+    test "modules and packages under scripts/python import by name" do
+      serve_scripts(%{
+        "/scripts/python/helpers.py" => "def double(x):\n    return x * 2\n",
+        "/scripts/python/reports/__init__.py" => "from reports.fmt import shout\n",
+        "/scripts/python/reports/fmt.py" => "import helpers\ndef shout(s):\n    return s.upper() * helpers.double(1)\n"
+      })
+
+      python = """
+      import helpers
+      from reports import shout
+      import reports.fmt
+      {"double": helpers.double(21), "shout": shout("hi"), "file": reports.fmt.__file__}
+      """
+
+      {:ok, out} = Codemode.implement(%Codemode{tools: [], python: python, workbench_id: @tenant})
+      assert Jason.decode!(out)["result"] == %{
+        "double" => 42,
+        "shout" => "HIHI",
+        "file" => "/workbench/scripts/python/reports/fmt.py"
+      }
+    end
+
+    test "only scripts/python is importable, and relative paths still resolve against the workbench" do
+      serve_scripts(%{"/helpers.py" => "x = 1\n", "/notes.md" => "hello"})
+
+      python = """
+      from pathlib import Path
+      try:
+        import helpers
+        found = True
+      except ModuleNotFoundError:
+        found = False
+      {"found": found, "notes": Path("notes.md").read_text()}
+      """
+
+      {:ok, out} = Codemode.implement(%Codemode{tools: [], python: python, workbench_id: @tenant})
+      assert Jason.decode!(out)["result"] == %{"found" => false, "notes" => "hello"}
+    end
+
+    test "the import budget spans the whole call" do
+      # comments compile to nothing, so these only weigh on the byte budget
+      module = "# " <> String.duplicate("x", 900 * 1024) <> "\n"
+      serve_scripts(Map.new(1..6, &{"/scripts/python/m#{&1}.py", module}))
+
+      python = """
+      loaded = []
+      try:
+        import m1, m2, m3, m4, m5, m6
+      except ImportError as e:
+        loaded.append(str(e))
+      loaded
+      """
+
+      {:ok, out} = Codemode.implement(%Codemode{tools: [], python: python, workbench_id: @tenant})
+      assert [msg] = Jason.decode!(out)["result"]
+      assert msg =~ "m6.py: a sandbox call may import at most 5MB"
+    end
+  end
+
+  # binary handles write at their position (write_bytes_at) since the monty v1.7 upgrade
+  test "binary files written through a handle keep every write" do
+    stub(PseudoFS, :enabled?, fn -> true end)
+    {:ok, file} = Agent.start_link(fn -> "old contents" end)
+
+    stub(PseudoFS, :open, fn @tenant, "/out.bin", "wb" ->
+      Agent.update(file, fn _ -> "" end)
+      {:ok, %Pseudofs.V1.FileHandle{}}
+    end)
+    stub(PseudoFS, :stat, fn @tenant, "/out.bin" ->
+      {:ok, %Pseudofs.V1.StatResponse{kind: :FILE, size: Agent.get(file, &byte_size/1)}}
+    end)
+    stub(PseudoFS, :append_bytes, fn @tenant, "/out.bin", data ->
+      Agent.update(file, &(&1 <> data))
+      {:ok, byte_size(data)}
+    end)
+
+    python = """
+    with open("/workbench/out.bin", "wb") as f:
+      f.write(b"abc")
+      f.write(b"def")
+    "done"
+    """
+
+    {:ok, out} = Codemode.implement(%Codemode{tools: [], python: python, workbench_id: @tenant})
+    assert Jason.decode!(out)["result"] == "done"
+    assert Agent.get(file, & &1) == "abcdef"
+  end
 end

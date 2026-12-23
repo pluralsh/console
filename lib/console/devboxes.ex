@@ -1142,6 +1142,31 @@ defmodule Console.Devboxes do
     dt
   end
 
+  @doc "The subscription topic of a user's own devbox instances, which their awaiting review panel follows"
+  @spec review_topic(binary) :: binary
+  def review_topic(user_id), do: "users:#{user_id}:devbox_reviews"
+
+  @doc """
+  Tells an instance's owner its review state may have changed when that's decided outside the instance row, as a
+  workbench MCP approval raised or settled on one of its threads is: their awaiting review panel follows their
+  instances, so it learns of it without polling.
+  """
+  @spec publish_review(binary) :: :ok
+  def publish_review(instance_id) do
+    case Repo.get(DevboxInstance, instance_id) do
+      %DevboxInstance{user_id: uid} = inst when is_binary(uid) ->
+        Absinthe.Subscription.publish(ConsoleWeb.Endpoint, %{payload: inst, delta: :update},
+          devbox_review_delta: review_topic(uid))
+        :ok
+      _ -> :ok
+    end
+  rescue
+    # a failed publish costs the owner a prompt update (their panel's poll catches it up), never the caller's write
+    e ->
+      Logger.error("failed to publish devbox review for #{instance_id}: #{Exception.message(e)}")
+      :ok
+  end
+
   def notify({:ok, %DevboxInstance{} = inst}, :create), do: Live.notify(PubSub.DevboxInstanceCreated, inst)
   def notify({:ok, %DevboxInstance{} = inst}, :update) do
     revoke_if_ended(inst)

@@ -1129,6 +1129,14 @@ defmodule Console.GraphQl.Deployments.Devbox do
   end
 
   object :devbox_queries do
+    @desc "Your live devbox instances with a thread waiting on you: a permission request, question or workbench MCP approval"
+    connection field :devbox_reviews, node_type: :devbox_instance do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :read
+
+      resolve &Deployments.list_devbox_reviews/2
+    end
+
     connection field :devboxes, node_type: :devbox do
       middleware Authenticated
       middleware Scope, resource: :workbench, action: :read
@@ -1613,6 +1621,17 @@ defmodule Console.GraphQl.Deployments.Devbox do
   end
 
   object :devbox_subscriptions do
+    @desc """
+    Changes to your own devbox instances, for keeping `devboxReviews` current: each comes with the instance's
+    `needsReview`, so a client refetches only when an instance starts or stops waiting on you
+    """
+    field :devbox_review_delta, :devbox_instance_delta do
+      config fn
+        _, %{context: %{current_user: %{id: uid}}} when is_binary(uid) -> {:ok, topic: Console.Devboxes.review_topic(uid)}
+        _, _ -> {:error, "forbidden"}
+      end
+    end
+
     field :devbox_instance_status_delta, :devbox_instance_delta do
       arg :id,           :id
       arg :workbench_id, :id

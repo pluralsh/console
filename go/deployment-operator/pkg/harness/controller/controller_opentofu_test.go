@@ -47,6 +47,22 @@ func TestOpenTofuStackRun(t *testing.T) {
 	t.Setenv("PATH", bin)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CHECKPOINT_DISABLE", "1")
+	// The steps stream tofu's output to os.Stdout, and its last write ends in a color reset with no newline: `go test
+	// -json` then misses this test's "--- PASS" line and gotestsum reports it failed. Keep it out of the test output,
+	// logging it only if the test fails.
+	out, err := os.Create(filepath.Join(t.TempDir(), "tofu.log"))
+	require.NoError(t, err)
+	stdout := os.Stdout
+	os.Stdout = out
+	t.Cleanup(func() {
+		os.Stdout = stdout
+		_ = out.Close()
+		if t.Failed() {
+			if b, err := os.ReadFile(out.Name()); err == nil {
+				t.Logf("tofu output:\n%s", b)
+			}
+		}
+	})
 	for _, key := range []string{"TF_CLI_CONFIG_FILE", "TF_CLI_ARGS", "TF_CLI_ARGS_init", "TF_CLI_ARGS_plan", "TF_CLI_ARGS_apply", "TF_CLI_ARGS_show", "TF_DATA_DIR", "TF_WORKSPACE", "TF_LOG"} {
 		t.Setenv(key, "")
 	}

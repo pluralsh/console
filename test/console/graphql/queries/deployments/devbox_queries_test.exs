@@ -49,6 +49,55 @@ defmodule Console.GraphQl.Deployments.DevboxQueriesTest do
     end
   end
 
+  describe "devboxReviews" do
+    test "it lists only your own live instances with a thread waiting on you" do
+      user = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      asking = insert(:devbox_instance, user: user, workbench: wb, foreground_state: :requires_action)
+      thread_asks = insert(:devbox_instance, user: user, workbench: wb)
+      insert(:devbox_instance_session, instance: thread_asks, foreground_state: :requires_action)
+      approval = insert(:devbox_instance, user: user, workbench: wb)
+      insert(:devbox_instance_session, instance: approval, mcp_approval_pending: true)
+
+      # nothing waiting, or the thread waiting is gone
+      idle = insert(:devbox_instance, user: user, workbench: wb)
+      insert(:devbox_instance_session, instance: idle, foreground_state: :running)
+      closed = insert(:devbox_instance, user: user, workbench: wb)
+      insert(:devbox_instance_session, instance: closed, status: :closed, foreground_state: :requires_action)
+      # ended, or someone else's
+      insert(:devbox_instance, user: user, workbench: wb, status: :completed, foreground_state: :requires_action)
+      theirs = insert(:devbox_instance, workbench: wb, foreground_state: :requires_action)
+      insert(:devbox_instance_session, instance: theirs, mcp_approval_pending: true)
+
+      {:ok, %{data: %{"devboxReviews" => found}}} = run_query("""
+        query { devboxReviews(first: 10) { edges { node { id needsReview workbench { id } } } } }
+      """, %{}, %{current_user: user})
+
+      found = from_connection(found)
+      assert ids_equal(found, [asking, thread_asks, approval])
+      assert Enum.all?(found, & &1["needsReview"] && &1["workbench"]["id"] == wb.id)
+    end
+
+    test "the query probes the owner index, and each instance's threads by theirs" do
+      user = insert(:user)
+      query =
+        Console.Schema.DevboxInstance.for_user(user.id)
+        |> Console.Schema.DevboxInstance.live()
+        |> Console.Schema.DevboxInstance.needing_review()
+
+      {sql, params} = Console.Repo.to_sql(:all, query)
+      # tables this small are cheaper to scan, so only rule that out to see what the planner can use
+      Console.Repo.query!("SET LOCAL enable_seqscan = off")
+      plan =
+        Console.Repo.query!("EXPLAIN #{sql}", params).rows
+        |> Enum.map_join("\n", &hd/1)
+
+      assert plan =~ "devbox_instances_user_id_index"
+      # any index leading with instance_id serves it; the planner picks between them
+      assert plan =~ ~r/Index (Only )?Scan using \S+ on devbox_instance_sessions \S+[^\n]*\n\s+Index Cond: \(instance_id = /
+    end
+  end
+
   describe "devboxInstance" do
     test "workbench readers can read an instance with its threads and pending interactions" do
       user = insert(:user)

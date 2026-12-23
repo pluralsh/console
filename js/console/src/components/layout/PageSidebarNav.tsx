@@ -16,10 +16,14 @@ export function PageSidebarNav({
   directory,
   pathPrefix = '',
   loading = false,
+  linkSearch,
 }: {
   directory: Directory
   pathPrefix?: string
   loading?: boolean
+  // a query to carry onto an entry's link, e.g. a filter shared across
+  // sections. Only the link takes it; the active row still matches the path
+  linkSearch?: (entry: NonNullable<Directory[number]>) => string
 }) {
   const { pathname } = useLocation()
   const currentPath = removeTrailingSlashes(getBarePathFromPath(pathname)) || ''
@@ -51,7 +55,7 @@ export function PageSidebarNav({
         return (
           <NavItemSC
             key={fullPath}
-            to={fullPath}
+            to={`${fullPath}${linkSearch?.(entry) ?? ''}`}
             $active={active}
             aria-current={active ? 'page' : undefined}
           >

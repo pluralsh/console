@@ -1,12 +1,14 @@
 import { useSetBreadcrumbs } from '@pluralsh/design-system'
 import { useSidePanelWidth } from 'components/layout/TopLevelSidePanel'
 import { useDevboxInstanceQuery } from 'generated/graphql'
-import { useEffect, useLayoutEffect, useMemo } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react'
 import { useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import {
   getWorkbenchDevboxesAbsPath,
   WORKBENCH_DEVBOX_INSTANCE_PARAM_ID,
   WORKBENCH_DEVBOX_NEW_QUERY_PARAM,
+  WORKBENCH_DEVBOX_START_BOX_QUERY_PARAM,
+  WORKBENCH_DEVBOX_START_SNAPSHOT_QUERY_PARAM,
   WORKBENCH_DEVBOX_THREAD_QUERY_PARAM,
 } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
@@ -24,6 +26,7 @@ import { DevboxInstanceCrumb } from './DevboxInstanceCrumb'
 import { DevboxInstanceList } from './DevboxInstanceList'
 import { DevboxInstanceView } from './DevboxInstanceView'
 import { DevboxNewInstance } from './DevboxNewInstance'
+import { isLaunchPreview } from './DevboxLaunchPreview'
 import { lastDevboxThread, rememberDevboxThread } from './devboxLastThread'
 import { DevboxThreadSwitchProvider } from './DevboxThreadSwitch'
 import { NEW_SESSION } from './devboxThreads'
@@ -38,17 +41,45 @@ import {
 
 const WIDE_PANEL_TABS = new Set<DevboxPanelTab>(['terminal', 'browser'])
 
-// the devboxes tab: the workbench's instances, or the form starting one
+// the devboxes tab: the workbench's instances, with the form starting one in a
+// modal over them while the url asks for it (`?new`, see getWorkbenchDevboxStartAbsPath)
 export function DevboxWorkspace() {
   const { workbenchId } = useOutletContext<WorkbenchOutletContext>()
-  const creating = useSearchParams()[0].has(WORKBENCH_DEVBOX_NEW_QUERY_PARAM)
+  const [params, setParams] = useSearchParams()
+  const creating = params.has(WORKBENCH_DEVBOX_NEW_QUERY_PARAM)
+  const closeForm = useCallback(
+    () =>
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.delete(WORKBENCH_DEVBOX_NEW_QUERY_PARAM)
+          next.delete(WORKBENCH_DEVBOX_START_BOX_QUERY_PARAM)
+          next.delete(WORKBENCH_DEVBOX_START_SNAPSHOT_QUERY_PARAM)
+          return next
+        },
+        { replace: true }
+      ),
+    [setParams]
+  )
 
-  return creating ? (
-    <WorkbenchPageLayout>
-      <DevboxNewInstance workbenchId={workbenchId} />
-    </WorkbenchPageLayout>
-  ) : (
-    <DevboxInstanceList workbenchId={workbenchId} />
+  // the dev-only launch preview plays the whole launch, so it keeps a page
+  if (creating && isLaunchPreview(params))
+    return (
+      <WorkbenchPageLayout>
+        <DevboxNewInstance workbenchId={workbenchId} />
+      </WorkbenchPageLayout>
+    )
+
+  return (
+    <>
+      <DevboxInstanceList workbenchId={workbenchId} />
+      {creating && (
+        <DevboxNewInstance
+          workbenchId={workbenchId}
+          onClose={closeForm}
+        />
+      )}
+    </>
   )
 }
 

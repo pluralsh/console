@@ -91,6 +91,8 @@ export { RegisterGitHubAppDocument as RegisterGitHubApp } from './graphql-docume
 export { PendingApprovalStacksDocument as PendingApprovalStacks } from './graphql-documents'
 export { PendingApprovalAgentRunsDocument as PendingApprovalAgentRuns } from './graphql-documents'
 export { PendingApprovalWorkbenchActivitiesDocument as PendingApprovalWorkbenchActivities } from './graphql-documents'
+export { PendingReviewDevboxInstancesDocument as PendingReviewDevboxInstances } from './graphql-documents'
+export { DevboxReviewDeltaDocument as DevboxReviewDelta } from './graphql-documents'
 export { ObjectStoresDocument as ObjectStores } from './graphql-documents'
 export { ClustersObjectStoresDocument as ClustersObjectStores } from './graphql-documents'
 export { ClusterBackupDocument as ClusterBackup } from './graphql-documents'

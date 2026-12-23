@@ -174,6 +174,9 @@ func TestCheckActorRecoversACrashRightAway(t *testing.T) {
 	inst := h.running("inst-1")
 	h.ate.SetState(testAtespace, "dbx-inst-1", ateapi.ActorState_ACTOR_STATE_CRASHED, "")
 
+	// the forwarder checks the actor itself when its stream breaks, which a loaded runner can make it do before the
+	// crash: past the spacing between checks, this one runs whatever it already saw
+	h.clock.advance(healthCheckSpacing)
 	h.g.checkActor(inst)
 
 	h.eventually("suspended", func() bool { return inst.status() == devboxv1.InstanceStatus_INSTANCE_STATUS_SUSPENDED })

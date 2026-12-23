@@ -91,7 +91,8 @@ export const modelConfigOption = (agent: Nullable<DevboxAgentFragment>) =>
 // the models offered under a billing: the AI proxy's, or on a subscription the
 // probed models narrowed by the box's allowlist; the model config option's
 // values when the catalog lists none
-export function modelsOf(
+// every model the agent lists under a billing, aliases included
+function catalogOf(
   agent: Nullable<DevboxAgentFragment>,
   billing: DevboxBilling = 'proxy'
 ) {
@@ -117,6 +118,32 @@ export function modelsOf(
   )
 }
 
+type ModelEntry = ReturnType<typeof catalogOf>[number]
+
+const isDefaultAlias = (m: Pick<ModelEntry, 'id' | 'name'>) =>
+  /^default\b/i.test(m.name || m.id)
+
+// the concrete entry a "Default" alias stands for, by the model it resolves to
+// ("Default (Opus 5.5)" is the entry shown as "Opus 5.5"), if the list has one
+function pinnedModel(alias: ModelEntry, models: ModelEntry[]) {
+  const resolved = modelDisplayName(alias).match(/^Default \((.+)\)$/)?.[1]
+  return resolved
+    ? models.find((m) => !isDefaultAlias(m) && modelDisplayName(m) === resolved)
+    : undefined
+}
+
+// The models a session or instance can pick. A "Default" alias floats: the
+// agent may move it to another model later, so where the list has the model it
+// resolves to now, that's offered instead and the alias isn't, and a pick gets
+// precisely the model it names
+export function modelsOf(
+  agent: Nullable<DevboxAgentFragment>,
+  billing: DevboxBilling = 'proxy'
+) {
+  const models = catalogOf(agent, billing)
+  return models.filter((m) => !(isDefaultAlias(m) && pinnedModel(m, models)))
+}
+
 const PROXY_PROVIDERS: Record<string, AiProvider> = {
   anthropic: AiProvider.Anthropic,
   bedrock: AiProvider.Bedrock,
@@ -135,8 +162,11 @@ export function proxyModelOf(id: Nullable<string>) {
   return provider && rest.length ? { provider, slug: rest.join('/') } : null
 }
 
-// agents list aliases like Claude Code's "Default (recommended)", whose
-// description leads with the model it resolves to, e.g. "Opus 5.5 · Most capable"
+// Agents list aliases like Claude Code's "Default (recommended)", whose
+// description leads with the model it resolves to, e.g. "Opus 5.5 · Most capable".
+// An alias keeps saying it's the default ("Default (Opus 5.5)"): named only for
+// the model it resolves to, it reads the same as that model's own entry, and a
+// session started on it then shows as "Default" once it's running
 export function modelDisplayName(model: {
   id: string
   name?: Nullable<string>
@@ -152,12 +182,13 @@ export function modelDisplayName(model: {
   ).trim()
   const alias = /^default\b/i.test(name)
   const usable = !!resolved && resolved.length <= 32
-  if (
-    usable &&
-    (alias || resolved.toLowerCase().startsWith(name.toLowerCase()))
-  )
+  if (alias)
+    return usable
+      ? `Default (${resolved})`
+      : name.replace(/\s*\(recommended\)\s*$/i, '')
+  if (usable && resolved.toLowerCase().startsWith(name.toLowerCase()))
     return resolved
-  return alias ? name.replace(/\s*\(recommended\)\s*$/i, '') : name
+  return name
 }
 
 export function modelDisplayNameOf(
@@ -165,7 +196,7 @@ export function modelDisplayNameOf(
   id: Nullable<string>
 ) {
   if (!id) return null
-  const model = [...modelsOf(agent), ...modelsOf(agent, 'subscription')].find(
+  const model = [...catalogOf(agent), ...catalogOf(agent, 'subscription')].find(
     (m) => m.id === id
   )
   return model ? modelDisplayName(model) : (proxyModelOf(id)?.slug ?? id)
@@ -175,13 +206,20 @@ export function defaultModelOf(
   agent: Nullable<DevboxAgentFragment>,
   billing: DevboxBilling = 'proxy'
 ) {
+  const catalog = catalogOf(agent, billing)
   const models = modelsOf(agent, billing)
   const preferred = [
     billing !== 'proxy' ? agent?.subscriptionDefaultModel : agent?.defaultModel,
     modelConfigOption(agent)?.currentValue,
   ]
-  for (const id of preferred)
-    if (id && (!models.length || models.some((m) => m.id === id))) return id
+  for (const id of preferred) {
+    if (!id) continue
+    // a default alias starts on the model it resolves to now, pinned
+    const alias = catalog.find((m) => m.id === id && isDefaultAlias(m))
+    const pinned = alias && pinnedModel(alias, catalog)
+    if (pinned) return pinned.id
+    if (!models.length || models.some((m) => m.id === id)) return id
+  }
   return models[0]?.id ?? null
 }
 

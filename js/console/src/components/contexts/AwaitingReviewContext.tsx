@@ -1,21 +1,49 @@
 import { ApolloError } from '@apollo/client'
 import {
   AwaitingReviewAgentRunFragment,
+  AwaitingReviewDevboxInstanceFragment,
   AwaitingReviewStackFragment,
   AwaitingReviewWorkbenchActivityFragment,
+  DevboxInstanceStatus,
+  useDevboxReviewDeltaSubscription,
   usePendingApprovalAgentRunsQuery,
   usePendingApprovalStacksQuery,
   usePendingApprovalWorkbenchActivitiesQuery,
+  usePendingReviewDevboxInstancesQuery,
 } from 'generated/graphql'
-import { createContext, ReactNode, use, useMemo } from 'react'
+import {
+  createContext,
+  ReactNode,
+  use,
+  useEffect,
+  useMemo,
+  useRef,
+} from 'react'
 import { mapExistingNodes } from 'utils/graphql'
 
 const POLL_INTERVAL = 60 * 1000
+// your devboxes waiting on you arrive over `devboxReviewDelta`; the poll only
+// catches up what a dropped socket missed
+const DEVBOX_POLL_INTERVAL = 5 * 60 * 1000
+
+const ENDED: ReadonlySet<DevboxInstanceStatus> = new Set([
+  DevboxInstanceStatus.Completed,
+  DevboxInstanceStatus.Failed,
+  DevboxInstanceStatus.Cancelled,
+])
+
+// whether a pushed instance belongs in the list: `devboxReviews` only lists
+// live instances, so an ended one doesn't, whatever its last state
+export const devboxWaitsOnYou = (instance: {
+  status: DevboxInstanceStatus
+  needsReview?: Nullable<boolean>
+}) => !!instance.needsReview && !ENDED.has(instance.status)
 
 type AwaitingReviewContextValue = {
   stacks: AwaitingReviewStackFragment[]
   agentRuns: AwaitingReviewAgentRunFragment[]
   activities: AwaitingReviewWorkbenchActivityFragment[]
+  devboxes: AwaitingReviewDevboxInstanceFragment[]
   count: number
   loading: boolean
   error?: ApolloError
@@ -25,6 +53,7 @@ const AwaitingReviewContext = createContext<AwaitingReviewContextValue>({
   stacks: [],
   agentRuns: [],
   activities: [],
+  devboxes: [],
   count: 0,
   loading: false,
 })
@@ -61,6 +90,36 @@ export function AwaitingReviewProvider({ children }: { children: ReactNode }) {
     fetchPolicy: 'cache-and-network',
   })
 
+  const {
+    data: devboxesData,
+    loading: devboxesLoading,
+    error: devboxesError,
+    refetch: refetchDevboxes,
+  } = usePendingReviewDevboxInstancesQuery({
+    pollInterval: DEVBOX_POLL_INTERVAL,
+    fetchPolicy: 'cache-and-network',
+  })
+  const devboxes = useMemo(
+    () => mapExistingNodes(devboxesData?.devboxReviews),
+    [devboxesData?.devboxReviews]
+  )
+  // every change to one of your instances comes through, so refetch only when
+  // one starts or stops waiting on you
+  const listed = useRef(new Set<string>())
+  useEffect(() => {
+    listed.current = new Set(devboxes.map(({ id }) => id))
+  }, [devboxes])
+  useDevboxReviewDeltaSubscription({
+    onData: ({ data }) => {
+      const instance = data.data?.devboxReviewDelta?.payload
+      if (
+        instance &&
+        devboxWaitsOnYou(instance) !== listed.current.has(instance.id)
+      )
+        refetchDevboxes()
+    },
+  })
+
   const stacks = useMemo(
     () => mapExistingNodes(stacksData?.infrastructureStacks),
     [stacksData?.infrastructureStacks]
@@ -81,20 +140,29 @@ export function AwaitingReviewProvider({ children }: { children: ReactNode }) {
       stacks,
       agentRuns,
       activities,
-      count: stacks.length + agentRuns.length + activities.length,
-      loading: stacksLoading || agentRunsLoading || activitiesLoading,
-      error: stacksError ?? agentRunsError ?? activitiesError,
+      devboxes,
+      count:
+        stacks.length + agentRuns.length + activities.length + devboxes.length,
+      loading:
+        stacksLoading ||
+        agentRunsLoading ||
+        activitiesLoading ||
+        devboxesLoading,
+      error: stacksError ?? agentRunsError ?? activitiesError ?? devboxesError,
     }),
     [
       stacks,
       agentRuns,
       activities,
+      devboxes,
       stacksLoading,
       agentRunsLoading,
       activitiesLoading,
+      devboxesLoading,
       stacksError,
       agentRunsError,
       activitiesError,
+      devboxesError,
     ]
   )
 

@@ -47,7 +47,7 @@ export default function AwaitingReviewLauncher() {
     setOpen(false)
   })
 
-  const { stacks, agentRuns, activities, count, loading, error } =
+  const { stacks, agentRuns, activities, devboxes, count, loading, error } =
     useAwaitingReview()
 
   useLayoutEffect(() => {
@@ -97,6 +97,7 @@ export default function AwaitingReviewLauncher() {
                   stacks={stacks}
                   agentRuns={agentRuns}
                   activities={activities}
+                  devboxes={devboxes}
                   loading={loading}
                   error={error}
                   onClose={() => setOpen(false)}

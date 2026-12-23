@@ -142,3 +142,37 @@ query PendingApprovalWorkbenchActivities($first: Int = 100) {
     }
   }
 }
+
+fragment AwaitingReviewDevboxInstance on DevboxInstance {
+  id
+  name
+  shortSummary
+  needsReview
+  lastActivityAt
+  workbench {
+    id
+    name
+  }
+}
+
+query PendingReviewDevboxInstances($first: Int = 50) {
+  devboxReviews(first: $first) {
+    edges {
+      node {
+        ...AwaitingReviewDevboxInstance
+      }
+    }
+  }
+}
+
+# your own instances as they change, each with whether it needs review
+subscription DevboxReviewDelta {
+  devboxReviewDelta {
+    delta
+    payload {
+      id
+      status
+      needsReview
+    }
+  }
+}

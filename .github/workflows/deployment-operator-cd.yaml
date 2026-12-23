@@ -155,14 +155,6 @@ jobs:
           images: |
             docker.io/pluralsh/deployment-operator
             ghcr.io/pluralsh/deployment-operator
-      - name: slack webhook
-        uses: 8398a7/action-slack@v3
-        with:
-          status: ${{ job.status }}
-          fields: workflow,job,repo,message,commit,author
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK }}
-        if: always()
   bump:
     name: Bump Chart Version
     runs-on: ubuntu-latest

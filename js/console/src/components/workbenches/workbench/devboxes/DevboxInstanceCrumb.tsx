@@ -42,6 +42,7 @@ import {
   devboxSwitcherGroups,
   DevboxSwitcherGroupKey,
   matchesDevboxSearch,
+  switcherRowShowsStatus,
   useDevboxFavorites,
 } from './devboxInstanceScopes'
 import { useDevboxWorkbenchDeltas } from './useDevboxWorkbenchDeltas'
@@ -237,6 +238,7 @@ export function DevboxSwitcher({
                       instance={instance}
                       to={pathOf(instance.id)}
                       current={instance.id === current.id}
+                      showStatus={switcherRowShowsStatus(group.key, instance)}
                       // who started it, unless it's the viewer
                       showUser={!!instance.user && instance.user.id !== me?.id}
                       favorited={favoriteIds.includes(instance.id)}
@@ -281,10 +283,11 @@ function groupIcon(key: DevboxSwitcherGroupKey) {
   ) : undefined
 }
 
-function SwitcherRow({
+export function SwitcherRow({
   instance,
   to,
   current,
+  showStatus,
   showUser,
   favorited,
   onToggleFavorite,
@@ -293,6 +296,8 @@ function SwitcherRow({
   instance: DevboxInstanceTinyFragment
   to: string
   current: boolean
+  // the group header shows the state of most rows, so only the others repeat it
+  showStatus: boolean
   showUser: boolean
   favorited: boolean
   onToggleFavorite: () => void
@@ -312,13 +317,28 @@ function SwitcherRow({
         }
         onClick={onOpen}
       />
-      <DevboxInstanceStatusIcon instance={instance} />
       <RowTextSC>
         <RowNameSC>{name}</RowNameSC>
         {instance.shortSummary && (
           <RowSummarySC>{instance.shortSummary}</RowSummarySC>
         )}
       </RowTextSC>
+      {showStatus && (
+        // raised for its tooltip, so it links too, or a click on it would do
+        // nothing. The row's link already takes keyboard focus
+        <RaisedSC
+          as={Link}
+          to={to}
+          tabIndex={-1}
+          aria-hidden
+          onClick={onOpen}
+        >
+          <DevboxInstanceStatusIcon
+            instance={instance}
+            size={12}
+          />
+        </RaisedSC>
+      )}
       {showUser && instance.user && (
         <RaisedSC>
           <Tooltip
@@ -398,7 +418,8 @@ const RowSC = styled.div<{ $current: boolean }>(({ theme, $current }) => ({
   backgroundColor: $current ? theme.colors['fill-two-selected'] : undefined,
   display: 'flex',
   gap: theme.spacing.small,
-  padding: `${theme.spacing.xsmall} ${theme.spacing.small} ${theme.spacing.xsmall} ${theme.spacing.medium}`,
+  // names line up with the group header's label, past its 12px icon
+  padding: `${theme.spacing.xsmall} ${theme.spacing.small} ${theme.spacing.xsmall} calc(${theme.spacing.medium} + 12px + ${theme.spacing.xsmall})`,
   position: 'relative',
   '&:hover': { backgroundColor: theme.colors['fill-two-hover'] },
 }))
