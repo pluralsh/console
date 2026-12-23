@@ -3585,31 +3585,6 @@ export const ClusterNamespaceUsageFragmentDoc = /*#__PURE__*/ gql`
   storageCost
 }
     ` as unknown as DocumentNode<Types.ClusterNamespaceUsageFragment, unknown>;
-export const DevboxUpdateCampaignFragmentDoc = /*#__PURE__*/ gql`
-    fragment DevboxUpdateCampaign on DevboxUpdateCampaign {
-  id
-  force
-  status
-  reason
-  startsAt
-  noticeMinutes
-  deadlineAt
-  expiresAt
-  maxConcurrency
-  completedAt
-  insertedAt
-  progress {
-    outdated
-    updated
-    failed
-  }
-  user {
-    id
-    name
-    email
-  }
-}
-    ` as unknown as DocumentNode<Types.DevboxUpdateCampaignFragment, unknown>;
 export const DevboxUpdatesFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxUpdates on Devbox {
   id
@@ -3617,12 +3592,10 @@ export const DevboxUpdatesFragmentDoc = /*#__PURE__*/ gql`
   runtimeImage
   daemonVersion
   updateMode
+  updateForceAfter
   outdatedInstances
-  updateCampaigns(first: 5) {
-    ...DevboxUpdateCampaign
-  }
 }
-    ${DevboxUpdateCampaignFragmentDoc}` as unknown as DocumentNode<Types.DevboxUpdatesFragment, unknown>;
+    ` as unknown as DocumentNode<Types.DevboxUpdatesFragment, unknown>;
 export const DevboxSnapshotFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxSnapshot on DevboxSnapshot {
   id
@@ -3679,11 +3652,6 @@ export const DevboxInstanceTinyFragmentDoc = /*#__PURE__*/ gql`
   rebaseError
   rebaseRevision
   updateDeadlineAt
-  updateCampaign {
-    id
-    force
-    reason
-  }
   devbox {
     id
     name
@@ -10514,20 +10482,6 @@ export const RebaseDevboxInstanceDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxInstanceTinyFragmentDoc}` as unknown as DocumentNode<Types.RebaseDevboxInstanceMutation, Types.RebaseDevboxInstanceMutationVariables>;
-export const CreateDevboxUpdateCampaignDocument = /*#__PURE__*/ gql`
-    mutation CreateDevboxUpdateCampaign($devboxId: ID!, $attributes: DevboxUpdateCampaignAttributes) {
-  createDevboxUpdateCampaign(devboxId: $devboxId, attributes: $attributes) {
-    ...DevboxUpdateCampaign
-  }
-}
-    ${DevboxUpdateCampaignFragmentDoc}` as unknown as DocumentNode<Types.CreateDevboxUpdateCampaignMutation, Types.CreateDevboxUpdateCampaignMutationVariables>;
-export const CancelDevboxUpdateCampaignDocument = /*#__PURE__*/ gql`
-    mutation CancelDevboxUpdateCampaign($id: ID!) {
-  cancelDevboxUpdateCampaign(id: $id) {
-    ...DevboxUpdateCampaign
-  }
-}
-    ${DevboxUpdateCampaignFragmentDoc}` as unknown as DocumentNode<Types.CancelDevboxUpdateCampaignMutation, Types.CancelDevboxUpdateCampaignMutationVariables>;
 export const PingDevboxInstanceDocument = /*#__PURE__*/ gql`
     mutation PingDevboxInstance($id: ID!) {
   pingDevboxInstance(id: $id) {

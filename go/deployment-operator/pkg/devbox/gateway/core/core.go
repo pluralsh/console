@@ -92,6 +92,12 @@ type Config struct {
 	// node restart, when the gateway can start before it; the wait doubles up to AdoptRetryMax.
 	AdoptRetry    time.Duration
 	AdoptRetryMax time.Duration
+	// UpdateInterval is how often the gateway applies its runners' instance update policies (runUpdatePolicy);
+	// UpdateMoves bounds the moves that starts at once, and UpdateRetry is the least time before it tries an
+	// instance again after a move that didn't happen.
+	UpdateInterval time.Duration
+	UpdateMoves    int
+	UpdateRetry    time.Duration
 }
 
 func (c *Config) defaults() {
@@ -119,6 +125,11 @@ func (c *Config) defaults() {
 	set(&c.RegistrationBackoff, 2*time.Second)
 	set(&c.AdoptRetry, time.Second)
 	set(&c.AdoptRetryMax, 30*time.Second)
+	set(&c.UpdateInterval, 30*time.Second)
+	set(&c.UpdateRetry, 10*time.Minute)
+	if c.UpdateMoves <= 0 {
+		c.UpdateMoves = 2
+	}
 	if c.MaxBatch <= 0 {
 		c.MaxBatch = 256
 	}
@@ -181,6 +192,11 @@ type Gateway struct {
 	deltaOnce sync.Once
 
 	evictionDisabled bool
+
+	// updateSlots holds a token for every move runUpdatePolicy has under way (Config.UpdateMoves);
+	// updateAttempts maps an instance ID to when it last started one.
+	updateSlots    chan struct{}
+	updateAttempts sync.Map
 }
 
 // New builds a Gateway. Call Run to start its background loops.
@@ -197,16 +213,17 @@ func New(cfg Config, deps Deps) (*Gateway, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Gateway{
-		cfg:       cfg,
-		deps:      deps,
-		log:       deps.Log,
-		now:       deps.Now,
-		ctx:       ctx,
-		cancel:    cancel,
-		instances: map[string]*Instance{},
-		byActor:   map[string]*Instance{},
-		clusterID: cfg.ClusterID,
-		streams:   newStreamRegistry(),
+		cfg:         cfg,
+		deps:        deps,
+		log:         deps.Log,
+		now:         deps.Now,
+		ctx:         ctx,
+		cancel:      cancel,
+		instances:   map[string]*Instance{},
+		byActor:     map[string]*Instance{},
+		clusterID:   cfg.ClusterID,
+		streams:     newStreamRegistry(),
+		updateSlots: make(chan struct{}, cfg.UpdateMoves),
 	}, nil
 }
 
@@ -225,7 +242,7 @@ func (g *Gateway) Register(s grpc.ServiceRegistrar) {
 // then stops event forwarders and waits for background operations.
 func (g *Gateway) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
-	loops := []func(context.Context){g.runIngest, g.runBackstops, g.runEvictionWatch, g.runHealth}
+	loops := []func(context.Context){g.runIngest, g.runBackstops, g.runEvictionWatch, g.runHealth, g.runUpdatePolicy}
 	for _, loop := range loops {
 		wg.Add(1)
 		go func() {
@@ -302,6 +319,7 @@ func (g *Gateway) remove(inst *Instance) {
 	if g.instances[inst.ID] == inst {
 		delete(g.instances, inst.ID)
 		delete(g.byActor, inst.ActorID())
+		g.updateAttempts.Delete(inst.ID)
 	}
 }
 
@@ -396,7 +414,17 @@ func statusReport(rec *Record, idle *devboxv1.IdleState) *devboxv1.ReportInstanc
 		RebaseState:      rec.rebaseState(),
 		RebaseMessage:    rec.RebaseMessage,
 		RebaseRevision:   rec.RebaseRevision,
+		UpdateDeadline:   rec.updateDeadline(),
 	}
+}
+
+// updateDeadline is the record's UpdateDeadline as reported: every report of the record carries it, and console
+// clears its copy when one doesn't.
+func (r *Record) updateDeadline() *timestamppb.Timestamp {
+	if r.UpdateDeadline == nil {
+		return nil
+	}
+	return timestamppb.New(*r.UpdateDeadline)
 }
 
 // reportRecord persists the record and reports it without a status change, so a suspended instance keeps its

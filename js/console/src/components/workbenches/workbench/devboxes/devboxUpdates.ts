@@ -2,12 +2,9 @@ import {
   DevboxInstanceStatus,
   DevboxInstanceTinyFragment,
   DevboxRebaseState,
-  DevboxUpdateCampaignFragment,
-  DevboxUpdateCampaignStatus,
   DevboxUpdateMode,
 } from 'generated/graphql'
 import dayjs from 'dayjs'
-import { formatDateTime } from 'utils/datetime'
 
 // what the update state of an instance needs
 export type UpdatableInstance = Pick<
@@ -117,43 +114,31 @@ export function deadlineText(deadline: string, now: Date): string {
 }
 
 export const updateModeLabel = (mode: Nullable<DevboxUpdateMode>) =>
-  mode === DevboxUpdateMode.Manual ? 'Manual' : 'On resume'
+  mode === DevboxUpdateMode.Manual
+    ? 'Manual'
+    : mode === DevboxUpdateMode.OnIdle
+      ? 'On idle'
+      : 'On resume'
 
 export const updateModeDescription = (mode: Nullable<DevboxUpdateMode>) =>
   mode === DevboxUpdateMode.Manual
-    ? 'Instances stay on their version until a user or an admin updates them.'
-    : 'A suspended instance moves to the current version the next time it is resumed.'
+    ? 'Instances stay on their version until their owner updates them.'
+    : mode === DevboxUpdateMode.OnIdle
+      ? 'An instance moves to the current version when it is next resumed, or once nobody is using it.'
+      : 'A suspended instance moves to the current version the next time it is resumed.'
 
-export const isCampaignActive = (
-  c: Nullable<Pick<DevboxUpdateCampaignFragment, 'status'>>
-) =>
-  c?.status === DevboxUpdateCampaignStatus.Pending ||
-  c?.status === DevboxUpdateCampaignStatus.Running
-
-// one line on where a campaign stands
-export function campaignSummary(
-  c: Pick<
-    DevboxUpdateCampaignFragment,
-    'status' | 'force' | 'progress' | 'deadlineAt' | 'startsAt'
-  >,
-  now: Date
-): string {
-  const { outdated = 0, updated = 0, failed = 0 } = c.progress ?? {}
-  // what the campaign did; how many of the box's instances are outdated only matters while it runs, since
-  // later revisions make instances outdated again
-  const done = [`${updated} updated`, failed ? `${failed} failed` : null]
-    .filter(Boolean)
-    .join(', ')
-  const counts = `${done}, ${outdated} still outdated`
-  if (c.status === DevboxUpdateCampaignStatus.Cancelled)
-    return `Cancelled: ${done}`
-  if (c.status === DevboxUpdateCampaignStatus.Completed)
-    return `Finished: ${done}`
-  if (c.startsAt && dayjs(c.startsAt).isAfter(now))
-    return `Starts ${formatDateTime(c.startsAt)}`
-  if (c.force && c.deadlineAt && dayjs(c.deadlineAt).isAfter(now))
-    return `Instances in use restart ${deadlineText(c.deadlineAt, now)}: ${counts}`
-  return `Running: ${counts}`
+// "after 1 day", "after 2 hours", "after 30 minutes": how long instances may stay on an old version
+export function forceAfterText(seconds: Nullable<number>): string {
+  if (!seconds) return 'Never'
+  const units: [number, string][] = [
+    [86400, 'day'],
+    [3600, 'hour'],
+    [60, 'minute'],
+  ]
+  for (const [size, unit] of units)
+    if (seconds >= size && seconds % size === 0) {
+      const n = seconds / size
+      return `After ${n} ${unit}${n === 1 ? '' : 's'}`
+    }
+  return `After ${seconds} seconds`
 }
-
-export const NOTICE_MINUTES = { min: 10, max: 30, default: 15 }

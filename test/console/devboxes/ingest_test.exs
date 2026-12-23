@@ -213,7 +213,7 @@ defmodule Console.Devboxes.IngestTest do
     end
 
     test "it records the daemon version and the outcome of an update to another revision" do
-      inst = insert(:devbox_instance, status: :suspended, template_revision: "2", rebase_attempts: 2, update_deadline_at: DateTime.utc_now())
+      inst = insert(:devbox_instance, status: :suspended, template_revision: "2")
       cluster = inst.devbox.cluster
 
       {:ok, moving} = Ingest.report_instance_status(%{
@@ -226,7 +226,6 @@ defmodule Console.Devboxes.IngestTest do
       }, cluster)
       assert moving.rebase_state == :in_progress
       assert moving.rebase_revision == "3"
-      assert moving.update_deadline_at
 
       {:ok, updated} = Ingest.report_instance_status(%{
         instance_id: inst.id,
@@ -240,15 +239,10 @@ defmodule Console.Devboxes.IngestTest do
       assert updated.template_revision == "3"
       assert updated.daemon_version == "0.12.1"
       assert updated.rebase_state == :succeeded
-      assert updated.rebase_attempts == 0
       assert updated.last_rebased_at
-      refute updated.update_deadline_at
       refute updated.rebase_error
 
-      # the gateway repeats the outcome with every report, which isn't another update: a deadline scheduled since,
-      # for a newer revision, stays
-      deadline = DateTime.add(DateTime.utc_now(), 600)
-      updated = Console.Repo.update!(Ecto.Changeset.change(updated, update_deadline_at: deadline))
+      # the gateway repeats the outcome with every report, which isn't another update
       {:ok, again} = Ingest.report_instance_status(%{
         instance_id: inst.id,
         status: :INSTANCE_STATUS_SUSPENDED,
@@ -258,12 +252,29 @@ defmodule Console.Devboxes.IngestTest do
         rebase_revision: 3
       }, cluster)
       assert DateTime.compare(again.last_rebased_at, updated.last_rebased_at) == :eq
-      assert DateTime.compare(again.update_deadline_at, deadline) == :eq
 
       # and a report without one leaves it alone
       {:ok, same} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_RUNNING, generation: 4}, cluster)
       assert same.rebase_state == :succeeded
       assert same.daemon_version == "0.12.1"
+    end
+
+    test "the deadline of a forced update follows the gateway's reports" do
+      inst = insert(:devbox_instance, status: :running, template_revision: "2")
+      cluster = inst.devbox.cluster
+      deadline = DateTime.add(DateTime.utc_now(), 600) |> DateTime.truncate(:second)
+
+      {:ok, warned} = Ingest.report_instance_status(%{
+        instance_id: inst.id,
+        status: :INSTANCE_STATUS_RUNNING,
+        generation: 1,
+        update_deadline: %{seconds: DateTime.to_unix(deadline), nanos: 0}
+      }, cluster)
+      assert DateTime.compare(warned.update_deadline_at, deadline) == :eq
+
+      # every report of the gateway's record carries it, so one without clears it
+      {:ok, cleared} = Ingest.report_instance_status(%{instance_id: inst.id, status: :INSTANCE_STATUS_RUNNING, generation: 2}, cluster)
+      refute cleared.update_deadline_at
     end
 
     test "a failed update keeps its reason and the revision the instance went back to" do

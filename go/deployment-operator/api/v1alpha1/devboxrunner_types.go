@@ -86,12 +86,15 @@ const (
 )
 
 // DevboxInstanceUpdateMode controls how existing instances move to a new template revision.
-// +kubebuilder:validation:Enum=onResume;manual
+// +kubebuilder:validation:Enum=onResume;onIdle;manual
 type DevboxInstanceUpdateMode string
 
 const (
 	// DevboxInstanceUpdateOnResume moves a suspended instance to the current revision when it is next resumed.
 	DevboxInstanceUpdateOnResume DevboxInstanceUpdateMode = "onResume"
+	// DevboxInstanceUpdateOnIdle does what onResume does, and also moves a running instance once its daemon reports
+	// it idle (nobody viewing it, no agent working).
+	DevboxInstanceUpdateOnIdle DevboxInstanceUpdateMode = "onIdle"
 	// DevboxInstanceUpdateManual leaves instances on their revision until a user or admin updates them.
 	DevboxInstanceUpdateManual DevboxInstanceUpdateMode = "manual"
 )
@@ -347,11 +350,17 @@ type DevboxRuntime struct {
 }
 
 type DevboxInstanceUpdatePolicy struct {
-	// Mode is onResume (default) or manual. Console-driven updates (a user's or admin's update, a forced
-	// remediation) apply in both modes.
+	// Mode is onResume (default), onIdle or manual. The devbox-gateway applies it on its own; an instance's owner
+	// can also update it from Plural in every mode.
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:default=onResume
 	Mode *DevboxInstanceUpdateMode `json:"mode,omitempty"`
+
+	// ForceAfter is how long after a revision becomes the runner's current one the gateway restarts instances
+	// still behind it, even while they're in use, whatever the mode. Until then their users see when it will
+	// happen. Unset never forces an update. Meant for security fixes: set it for the release that carries one.
+	// +kubebuilder:validation:Optional
+	ForceAfter *metav1.Duration `json:"forceAfter,omitempty"`
 }
 
 type DevboxImageUpdatePolicy struct {
@@ -1372,6 +1381,10 @@ type DevboxRevision struct {
 	Message *string `json:"message,omitempty"`
 	// +kubebuilder:validation:Optional
 	CreatedAt *metav1.Time `json:"createdAt,omitempty"`
+	// ReadyAt is when the revision passed its probe and became ready to serve, which spec.instanceUpdatePolicy's
+	// forceAfter counts from.
+	// +kubebuilder:validation:Optional
+	ReadyAt *metav1.Time `json:"readyAt,omitempty"`
 }
 
 type DevboxAgentStatus struct {

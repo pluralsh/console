@@ -4832,18 +4832,13 @@ export type Devbox = {
   scmConnections?: Maybe<Array<Maybe<ScmConnection>>>;
   status?: Maybe<DevboxStatus>;
   templateRevision?: Maybe<Scalars['String']['output']>;
-  /** the box's update campaigns, newest first */
-  updateCampaigns?: Maybe<Array<Maybe<DevboxUpdateCampaign>>>;
-  /** on_resume moves an outdated instance to the current revision when it is next resumed */
+  /** seconds after a revision becomes current that the gateway restarts instances still behind it, even in use; unset never forces */
+  updateForceAfter?: Maybe<Scalars['Int']['output']>;
+  /** on_resume moves an outdated instance to the current revision when it is next resumed, on_idle also once it's idle; the devbox-gateway applies it */
   updateMode?: Maybe<DevboxUpdateMode>;
   updatedAt?: Maybe<Scalars['DateTime']['output']>;
   /** the box's workload identity issuer and how to trust it from cloud accounts */
   workloadIdentity?: Maybe<DevboxWorkloadIdentity>;
-};
-
-
-export type DevboxUpdateCampaignsArgs = {
-  first?: InputMaybe<Scalars['Int']['input']>;
 };
 
 export type DevboxAgent = {
@@ -4986,6 +4981,8 @@ export type DevboxAttributes = {
   status?: InputMaybe<DevboxStatus>;
   /** the golden template revision instances boot from */
   templateRevision?: InputMaybe<Scalars['String']['input']>;
+  /** seconds after a revision becomes current that instances still behind it are restarted, even in use */
+  updateForceAfter?: InputMaybe<Scalars['Int']['input']>;
   /** how instances move to a new template revision */
   updateMode?: InputMaybe<DevboxUpdateMode>;
 };
@@ -5489,8 +5486,7 @@ export type DevboxInstance = {
   templateRevision?: Maybe<Scalars['String']['output']>;
   /** the instance's threads and their subagents (kind SUBAGENT, under their parent) */
   threads?: Maybe<Array<Maybe<DevboxThread>>>;
-  updateCampaign?: Maybe<DevboxUpdateCampaign>;
-  /** when a forced update will restart this instance; its processes and anything outside the home directory are lost */
+  /** when the runner's forced update (forceAfter) will restart this instance; its processes and anything outside the home directory are lost */
   updateDeadlineAt?: Maybe<Scalars['DateTime']['output']>;
   updatedAt?: Maybe<Scalars['DateTime']['output']>;
   user?: Maybe<User>;
@@ -6157,61 +6153,9 @@ export type DevboxUnknownContent = {
   variant?: Maybe<Scalars['String']['output']>;
 };
 
-/** An admin's request to move every outdated instance of a box to its current template revision */
-export type DevboxUpdateCampaign = {
-  __typename?: 'DevboxUpdateCampaign';
-  completedAt?: Maybe<Scalars['DateTime']['output']>;
-  /** when a forced campaign starts restarting instances that are in use */
-  deadlineAt?: Maybe<Scalars['DateTime']['output']>;
-  devbox?: Maybe<Devbox>;
-  /** when the campaign stops waiting for instances to become idle */
-  expiresAt?: Maybe<Scalars['DateTime']['output']>;
-  /** whether instances in use are restarted too, once the deadline passes */
-  force: Scalars['Boolean']['output'];
-  id: Scalars['ID']['output'];
-  insertedAt?: Maybe<Scalars['DateTime']['output']>;
-  maxConcurrency?: Maybe<Scalars['Int']['output']>;
-  noticeMinutes?: Maybe<Scalars['Int']['output']>;
-  progress?: Maybe<DevboxUpdateCampaignProgress>;
-  reason?: Maybe<Scalars['String']['output']>;
-  startsAt?: Maybe<Scalars['DateTime']['output']>;
-  status: DevboxUpdateCampaignStatus;
-  updatedAt?: Maybe<Scalars['DateTime']['output']>;
-  user?: Maybe<User>;
-};
-
-export type DevboxUpdateCampaignAttributes = {
-  /** also restart instances that are in use, after the notice period (admins only) */
-  force?: InputMaybe<Scalars['Boolean']['input']>;
-  /** how many instances update at once, default 5 */
-  maxConcurrency?: InputMaybe<Scalars['Int']['input']>;
-  /** how long users of a forced campaign are warned before their instance restarts, 10 to 30, default 15 */
-  noticeMinutes?: InputMaybe<Scalars['Int']['input']>;
-  /** shown to the users whose instances are restarted */
-  reason?: InputMaybe<Scalars['String']['input']>;
-  /** when to start, now if unset */
-  startsAt?: InputMaybe<Scalars['DateTime']['input']>;
-};
-
-export type DevboxUpdateCampaignProgress = {
-  __typename?: 'DevboxUpdateCampaignProgress';
-  /** instances whose update failed and was rolled back */
-  failed: Scalars['Int']['output'];
-  /** live instances of the box still behind its current revision */
-  outdated: Scalars['Int']['output'];
-  /** instances this campaign updated */
-  updated: Scalars['Int']['output'];
-};
-
-export enum DevboxUpdateCampaignStatus {
-  Cancelled = 'CANCELLED',
-  Completed = 'COMPLETED',
-  Pending = 'PENDING',
-  Running = 'RUNNING'
-}
-
 export enum DevboxUpdateMode {
   Manual = 'MANUAL',
+  OnIdle = 'ON_IDLE',
   OnResume = 'ON_RESUME'
 }
 
@@ -11910,7 +11854,6 @@ export type RootMutationType = {
   cancelDevboxInstance?: Maybe<DevboxInstance>;
   cancelDevboxKeepAwake?: Maybe<DevboxInstance>;
   cancelDevboxPrompt?: Maybe<DevboxThread>;
-  cancelDevboxUpdateCampaign?: Maybe<DevboxUpdateCampaign>;
   cancelTemporaryCredentialRequest?: Maybe<TemporaryCredentialRequest>;
   /** Cancels a workbench job. Allowed for the job owner or users with write access to the workbench. */
   cancelWorkbenchJob?: Maybe<WorkbenchJob>;
@@ -11956,8 +11899,6 @@ export type RootMutationType = {
   createDevboxPullRequest?: Maybe<DevboxPullRequestJob>;
   createDevboxSnapshot?: Maybe<DevboxSnapshot>;
   createDevboxThread?: Maybe<DevboxThread>;
-  /** Starts updating every outdated instance of a box. Forcing it (admins only) also restarts instances in use after the notice period */
-  createDevboxUpdateCampaign?: Maybe<DevboxUpdateCampaign>;
   createFederatedCredential?: Maybe<FederatedCredential>;
   createGitRepository?: Maybe<GitRepository>;
   createGlobalService?: Maybe<GlobalService>;
@@ -12471,11 +12412,6 @@ export type RootMutationTypeCancelDevboxPromptArgs = {
 };
 
 
-export type RootMutationTypeCancelDevboxUpdateCampaignArgs = {
-  id: Scalars['ID']['input'];
-};
-
-
 export type RootMutationTypeCancelTemporaryCredentialRequestArgs = {
   id: Scalars['ID']['input'];
 };
@@ -12671,12 +12607,6 @@ export type RootMutationTypeCreateDevboxSnapshotArgs = {
 export type RootMutationTypeCreateDevboxThreadArgs = {
   attributes?: InputMaybe<DevboxThreadAttributes>;
   instanceId: Scalars['ID']['input'];
-};
-
-
-export type RootMutationTypeCreateDevboxUpdateCampaignArgs = {
-  attributes?: InputMaybe<DevboxUpdateCampaignAttributes>;
-  devboxId: Scalars['ID']['input'];
 };
 
 
@@ -25045,9 +24975,7 @@ export type DevboxTinyFragment = { __typename?: 'Devbox', id: string, name: stri
 
 export type DevboxFragment = { __typename?: 'Devbox', resources?: Record<string, unknown> | null, allowedRepositories?: Array<string | null> | null, insertedAt?: string | null, updatedAt?: string | null, id: string, name: string, status?: DevboxStatus | null, image?: string | null, resolvedImage?: string | null, templateRevision?: string | null, revision?: number | null, daemonVersion?: string | null, updateMode?: DevboxUpdateMode | null, browser?: boolean | null, maxInstances?: number | null, lastHeartbeatAt?: string | null, decisionReview?: boolean | null, agents?: Array<{ __typename?: 'DevboxAgent', type: DevboxAgentType, default?: boolean | null, probeStatus?: DevboxProbeStatus | null, adapterName?: string | null, adapterVersion?: string | null, protocolVersion?: number | null, acpV2?: boolean | null, modelSwitchable?: boolean | null, probeError?: string | null, defaultModel?: string | null, subscriptionDefaultModel?: string | null, models?: Array<{ __typename?: 'DevboxModel', id: string, name?: string | null, description?: string | null } | null> | null, subscriptionModels?: Array<{ __typename?: 'DevboxModel', id: string, name?: string | null, description?: string | null } | null> | null, commands?: Array<{ __typename?: 'DevboxCommand', name: string, description?: string | null, inputHint?: string | null } | null> | null, configOptions?: Array<{ __typename?: 'DevboxConfigOption', configId: string, name?: string | null, description?: string | null, category?: string | null, type?: string | null, currentValue?: string | null, options?: Array<{ __typename?: 'DevboxConfigOptionValue', value: string, name?: string | null, description?: string | null, group?: string | null } | null> | null } | null> | null, sessionCapabilities?: { __typename?: 'DevboxSessionCapabilities', list?: boolean | null, resume?: boolean | null, load?: boolean | null, close?: boolean | null, delete?: boolean | null, fork?: boolean | null } | null } | null> | null, httpAllowlist?: Array<{ __typename?: 'DevboxHttpAllow', host: string, port?: number | null, passthrough?: boolean | null } | null> | null, idlePolicy?: { __typename?: 'DevboxIdlePolicy', activityWindow?: number | null, cpuThreshold?: number | null, gracePeriod?: number | null, maxDeferral?: number | null, maxContinuousAwake?: number | null, completeAfter?: number | null } | null, conditions?: Array<{ __typename?: 'DevboxCondition', type: string, status: string, reason?: string | null, message?: string | null } | null> | null, scmConnections?: Array<{ __typename?: 'ScmConnection', id: string, name: string, type: ScmType } | null> | null, cloudIdentities?: Array<{ __typename?: 'DevboxCloudIdentity', name: string, provider: DevboxCloudProvider, default?: boolean | null, roleArn?: string | null, workloadIdentityProvider?: string | null, serviceAccount?: string | null, tenantId?: string | null, clientId?: string | null } | null> | null, workloadIdentity?: { __typename?: 'DevboxWorkloadIdentity', issuerUrl: string, subject: string, audiences?: Array<string | null> | null, snippets?: Array<{ __typename?: 'DevboxTrustSnippet', provider: DevboxCloudProvider, format: DevboxSnippetFormat, title: string, content: string } | null> | null } | null, autonomy: { __typename?: 'DevboxAutonomyPolicy', default: DevboxAutonomy, max: DevboxAutonomy }, cluster?: { __typename?: 'Cluster', id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null };
 
-export type DevboxUpdateCampaignFragment = { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, status: DevboxUpdateCampaignStatus, reason?: string | null, startsAt?: string | null, noticeMinutes?: number | null, deadlineAt?: string | null, expiresAt?: string | null, maxConcurrency?: number | null, completedAt?: string | null, insertedAt?: string | null, progress?: { __typename?: 'DevboxUpdateCampaignProgress', outdated: number, updated: number, failed: number } | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null };
-
-export type DevboxUpdatesFragment = { __typename?: 'Devbox', id: string, revision?: number | null, runtimeImage?: string | null, daemonVersion?: string | null, updateMode?: DevboxUpdateMode | null, outdatedInstances?: number | null, updateCampaigns?: Array<{ __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, status: DevboxUpdateCampaignStatus, reason?: string | null, startsAt?: string | null, noticeMinutes?: number | null, deadlineAt?: string | null, expiresAt?: string | null, maxConcurrency?: number | null, completedAt?: string | null, insertedAt?: string | null, progress?: { __typename?: 'DevboxUpdateCampaignProgress', outdated: number, updated: number, failed: number } | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null> | null };
+export type DevboxUpdatesFragment = { __typename?: 'Devbox', id: string, revision?: number | null, runtimeImage?: string | null, daemonVersion?: string | null, updateMode?: DevboxUpdateMode | null, updateForceAfter?: number | null, outdatedInstances?: number | null };
 
 export type DevboxUsageFragment = { __typename?: 'DevboxUsage', inputTokens?: number | null, outputTokens?: number | null, cachedTokens?: number | null, reasoningTokens?: number | null, totalTokens?: number | null, contextSize?: number | null, contextUsed?: number | null, totalCost?: number | null, currency?: string | null };
 
@@ -25069,7 +24997,7 @@ export type DevboxInteractionFragment = { __typename?: 'DevboxInteraction', id: 
 
 export type DevboxSnapshotFragment = { __typename?: 'DevboxSnapshot', id: string, name?: string | null, status: DevboxSnapshotStatus, fidelity?: DevboxSnapshotFidelity | null, sizeBytes?: any | null, error?: string | null, templateRevision?: string | null, insertedAt?: string | null, updatedAt?: string | null, devbox?: { __typename?: 'Devbox', id: string, name: string, templateRevision?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null };
 
-export type DevboxInstanceTinyFragment = { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, updateCampaign?: { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, reason?: string | null } | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null };
+export type DevboxInstanceTinyFragment = { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null };
 
 export type DevboxInstanceFragment = { __typename?: 'DevboxInstance', consoleSignIn?: boolean | null, crashedAt?: string | null, crashReason?: string | null, configOptions?: Record<string, unknown> | null, maxRunningThreads?: number | null, imageDigest?: string | null, restoreFidelity?: DevboxSnapshotFidelity | null, completedAt?: string | null, id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, agentConnections?: Array<{ __typename?: 'DevboxAgentConnection', agent?: DevboxAgentType | null, protocolVersion?: number | null, adapterName?: string | null, adapterVersion?: string | null, capabilities?: Record<string, unknown> | null, billing?: string | null } | null> | null, agentBilling?: Array<{ __typename?: 'DevboxAgentBilling', agent?: DevboxAgentType | null, billing?: DevboxBillingMode | null, credentialKind?: string | null, allowCollaborators?: boolean | null } | null> | null, checkouts?: Array<{ __typename?: 'DevboxCheckout', path?: string | null, name?: string | null, remoteUrl?: string | null, defaultBranch?: string | null, branch?: string | null, headSha?: string | null, dirty?: boolean | null, worktreeThreadId?: string | null, ahead?: number | null, behind?: number | null } | null> | null, idleState?: { __typename?: 'DevboxIdleState', idle?: boolean | null, idleSince?: string | null, suspendsAt?: string | null, busyReasons?: Array<Record<string, unknown> | null> | null, message?: string | null } | null, leases?: Array<{ __typename?: 'DevboxLease', kind: DevboxLeaseKind, expiresAt: string, holder?: { __typename?: 'User', id: string, name: string, email: string } | null } | null> | null, keepAwakeBy?: { __typename?: 'User', id: string, name: string, email: string } | null, workbench?: { __typename?: 'Workbench', id: string, name: string } | null, snapshot?: { __typename?: 'DevboxSnapshot', id: string, name?: string | null, fidelity?: DevboxSnapshotFidelity | null } | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null, resources?: Record<string, unknown> | null, allowedRepositories?: Array<string | null> | null, insertedAt?: string | null, updatedAt?: string | null, status?: DevboxStatus | null, image?: string | null, resolvedImage?: string | null, templateRevision?: string | null, updateMode?: DevboxUpdateMode | null, maxInstances?: number | null, lastHeartbeatAt?: string | null, decisionReview?: boolean | null, agents?: Array<{ __typename?: 'DevboxAgent', type: DevboxAgentType, default?: boolean | null, probeStatus?: DevboxProbeStatus | null, adapterName?: string | null, adapterVersion?: string | null, protocolVersion?: number | null, acpV2?: boolean | null, modelSwitchable?: boolean | null, probeError?: string | null, defaultModel?: string | null, subscriptionDefaultModel?: string | null, models?: Array<{ __typename?: 'DevboxModel', id: string, name?: string | null, description?: string | null } | null> | null, subscriptionModels?: Array<{ __typename?: 'DevboxModel', id: string, name?: string | null, description?: string | null } | null> | null, commands?: Array<{ __typename?: 'DevboxCommand', name: string, description?: string | null, inputHint?: string | null } | null> | null, configOptions?: Array<{ __typename?: 'DevboxConfigOption', configId: string, name?: string | null, description?: string | null, category?: string | null, type?: string | null, currentValue?: string | null, options?: Array<{ __typename?: 'DevboxConfigOptionValue', value: string, name?: string | null, description?: string | null, group?: string | null } | null> | null } | null> | null, sessionCapabilities?: { __typename?: 'DevboxSessionCapabilities', list?: boolean | null, resume?: boolean | null, load?: boolean | null, close?: boolean | null, delete?: boolean | null, fork?: boolean | null } | null } | null> | null, httpAllowlist?: Array<{ __typename?: 'DevboxHttpAllow', host: string, port?: number | null, passthrough?: boolean | null } | null> | null, idlePolicy?: { __typename?: 'DevboxIdlePolicy', activityWindow?: number | null, cpuThreshold?: number | null, gracePeriod?: number | null, maxDeferral?: number | null, maxContinuousAwake?: number | null, completeAfter?: number | null } | null, conditions?: Array<{ __typename?: 'DevboxCondition', type: string, status: string, reason?: string | null, message?: string | null } | null> | null, scmConnections?: Array<{ __typename?: 'ScmConnection', id: string, name: string, type: ScmType } | null> | null, cloudIdentities?: Array<{ __typename?: 'DevboxCloudIdentity', name: string, provider: DevboxCloudProvider, default?: boolean | null, roleArn?: string | null, workloadIdentityProvider?: string | null, serviceAccount?: string | null, tenantId?: string | null, clientId?: string | null } | null> | null, workloadIdentity?: { __typename?: 'DevboxWorkloadIdentity', issuerUrl: string, subject: string, audiences?: Array<string | null> | null, snippets?: Array<{ __typename?: 'DevboxTrustSnippet', provider: DevboxCloudProvider, format: DevboxSnippetFormat, title: string, content: string } | null> | null } | null, autonomy: { __typename?: 'DevboxAutonomyPolicy', default: DevboxAutonomy, max: DevboxAutonomy }, cluster?: { __typename?: 'Cluster', id: string, name: string, handle?: string | null, distro?: ClusterDistro | null, provider?: { __typename?: 'ClusterProvider', name: string, cloud: string } | null } | null } | null, threads?: Array<{ __typename?: 'DevboxThread', id: string, agentRunId?: string | null, sessionId?: string | null, kind: DevboxThreadKind, agent?: DevboxAgentType | null, title?: string | null, agentTitle?: string | null, model?: string | null, cwd?: string | null, worktreeRepos?: Array<string | null> | null, status: DevboxThreadStatus, stage: DevboxThreadStage, imported?: boolean | null, lastActivityAt?: string | null, entityCount?: number | null, foregroundState?: DevboxForegroundState | null, stopReason?: string | null, error?: Record<string, unknown> | null, backgroundWork?: Record<string, unknown> | null, billing?: string | null, revision?: number | null, parentToolCallId?: string | null, insertedAt?: string | null, updatedAt?: string | null, configOptions?: Array<{ __typename?: 'DevboxConfigOption', configId: string, name?: string | null, description?: string | null, category?: string | null, type?: string | null, currentValue?: string | null, options?: Array<{ __typename?: 'DevboxConfigOptionValue', value: string, name?: string | null, description?: string | null, group?: string | null } | null> | null } | null> | null, availableCommands?: Array<{ __typename?: 'DevboxCommand', name: string, description?: string | null, inputHint?: string | null } | null> | null, usage?: { __typename?: 'DevboxUsage', inputTokens?: number | null, outputTokens?: number | null, cachedTokens?: number | null, reasoningTokens?: number | null, totalTokens?: number | null, contextSize?: number | null, contextUsed?: number | null, totalCost?: number | null, currency?: string | null } | null, queuedPrompts?: Array<{ __typename?: 'DevboxQueuedPrompt', promptId: string, text?: string | null, attachments?: Array<string | null> | null, queuedAt?: string | null } | null> | null, parent?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null> | null, interactions?: Array<{ __typename?: 'DevboxInteraction', id: string, externalId: string, toolCallId?: string | null, kind: DevboxInteractionKind, state: DevboxInteractionState, title?: string | null, message?: string | null, requestedSchema?: Record<string, unknown> | null, url?: string | null, response?: Record<string, unknown> | null, answeredAt?: string | null, expiresAt?: string | null, answeredByPolicy?: string | null, mcpApprovalId?: string | null, insertedAt?: string | null, updatedAt?: string | null, options?: Array<{ __typename?: 'DevboxPermissionOption', optionId: string, name?: string | null, kind?: string | null } | null> | null, toolCall?: { __typename?: 'DevboxToolCall', toolCallId?: string | null, title?: string | null, kind?: string | null, status?: string | null, rawInput?: Record<string, unknown> | null, rawOutput?: Record<string, unknown> | null, meta?: Record<string, unknown> | null, locations?: Array<{ __typename?: 'DevboxToolCallLocation', path?: string | null, line?: number | null } | null> | null, content?: Array<
         | { __typename?: 'DevboxToolCallBlock', type: DevboxToolCallContentType, content?:
@@ -25083,7 +25011,7 @@ export type DevboxInstanceFragment = { __typename?: 'DevboxInstance', consoleSig
         | { __typename?: 'DevboxToolCallDiff', type: DevboxToolCallContentType, path?: string | null, oldText?: string | null, newText?: string | null }
         | { __typename?: 'DevboxToolCallTerminal', type: DevboxToolCallContentType, terminalId?: string | null }
         | { __typename?: 'DevboxToolCallUnknown', type: DevboxToolCallContentType, variant?: string | null, raw?: Record<string, unknown> | null }
-       | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null, updateCampaign?: { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, reason?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null };
+       | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null };
 
 export type DevboxAgentBillingFragment = { __typename?: 'DevboxAgentBilling', agent?: DevboxAgentType | null, billing?: DevboxBillingMode | null, credentialKind?: string | null, allowCollaborators?: boolean | null };
 
@@ -25240,7 +25168,7 @@ export type DevboxUpdatesQueryVariables = Exact<{
 }>;
 
 
-export type DevboxUpdatesQuery = { __typename?: 'RootQueryType', devbox?: { __typename?: 'Devbox', id: string, revision?: number | null, runtimeImage?: string | null, daemonVersion?: string | null, updateMode?: DevboxUpdateMode | null, outdatedInstances?: number | null, updateCampaigns?: Array<{ __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, status: DevboxUpdateCampaignStatus, reason?: string | null, startsAt?: string | null, noticeMinutes?: number | null, deadlineAt?: string | null, expiresAt?: string | null, maxConcurrency?: number | null, completedAt?: string | null, insertedAt?: string | null, progress?: { __typename?: 'DevboxUpdateCampaignProgress', outdated: number, updated: number, failed: number } | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null> | null } | null };
+export type DevboxUpdatesQuery = { __typename?: 'RootQueryType', devbox?: { __typename?: 'Devbox', id: string, revision?: number | null, runtimeImage?: string | null, daemonVersion?: string | null, updateMode?: DevboxUpdateMode | null, updateForceAfter?: number | null, outdatedInstances?: number | null } | null };
 
 export type DevboxAgentsQueryVariables = Exact<{
   workbenchId: Scalars['ID']['input'];
@@ -25260,7 +25188,7 @@ export type WorkbenchDevboxInstancesQueryVariables = Exact<{
 }>;
 
 
-export type WorkbenchDevboxInstancesQuery = { __typename?: 'RootQueryType', workbench?: { __typename?: 'Workbench', id: string, devboxInstances?: { __typename?: 'DevboxInstanceConnection', pageInfo: { __typename?: 'PageInfo', hasNextPage: boolean, endCursor?: string | null, hasPreviousPage: boolean, startCursor?: string | null }, edges?: Array<{ __typename?: 'DevboxInstanceEdge', node?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, updateCampaign?: { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, reason?: string | null } | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null } | null> | null } | null } | null };
+export type WorkbenchDevboxInstancesQuery = { __typename?: 'RootQueryType', workbench?: { __typename?: 'Workbench', id: string, devboxInstances?: { __typename?: 'DevboxInstanceConnection', pageInfo: { __typename?: 'PageInfo', hasNextPage: boolean, endCursor?: string | null, hasPreviousPage: boolean, startCursor?: string | null }, edges?: Array<{ __typename?: 'DevboxInstanceEdge', node?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null } | null> | null } | null } | null };
 
 export type WorkbenchDevboxSnapshotsQueryVariables = Exact<{
   id: Scalars['ID']['input'];
@@ -25307,7 +25235,7 @@ export type DevboxInstanceQuery = { __typename?: 'RootQueryType', devboxInstance
           | { __typename?: 'DevboxToolCallDiff', type: DevboxToolCallContentType, path?: string | null, oldText?: string | null, newText?: string | null }
           | { __typename?: 'DevboxToolCallTerminal', type: DevboxToolCallContentType, terminalId?: string | null }
           | { __typename?: 'DevboxToolCallUnknown', type: DevboxToolCallContentType, variant?: string | null, raw?: Record<string, unknown> | null }
-         | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null, updateCampaign?: { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, reason?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
+         | null> | null } | null, thread?: { __typename?: 'DevboxThread', id: string, sessionId?: string | null, title?: string | null } | null, instance?: { __typename?: 'DevboxInstance', id: string, name?: string | null } | null, answeredBy?: { __typename?: 'User', id: string, name: string, email: string } | null, review?: { __typename?: 'DevboxInteractionReview', verdict?: string | null, confidence?: number | null, risk?: string | null, model?: string | null, escalation?: string | null } | null } | null> | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
 
 export type DevboxInstanceThreadsQueryVariables = Exact<{
   id: Scalars['ID']['input'];
@@ -25561,7 +25489,7 @@ export type CreateDevboxInstanceMutationVariables = Exact<{
 }>;
 
 
-export type CreateDevboxInstanceMutation = { __typename?: 'RootMutationType', createDevboxInstance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, updateCampaign?: { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, reason?: string | null } | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
+export type CreateDevboxInstanceMutation = { __typename?: 'RootMutationType', createDevboxInstance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
 
 export type RestoreDevboxSnapshotMutationVariables = Exact<{
   id: Scalars['ID']['input'];
@@ -25569,57 +25497,42 @@ export type RestoreDevboxSnapshotMutationVariables = Exact<{
 }>;
 
 
-export type RestoreDevboxSnapshotMutation = { __typename?: 'RootMutationType', restoreDevboxSnapshot?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, updateCampaign?: { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, reason?: string | null } | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
+export type RestoreDevboxSnapshotMutation = { __typename?: 'RootMutationType', restoreDevboxSnapshot?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
 
 export type CancelDevboxInstanceMutationVariables = Exact<{
   id: Scalars['ID']['input'];
 }>;
 
 
-export type CancelDevboxInstanceMutation = { __typename?: 'RootMutationType', cancelDevboxInstance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, updateCampaign?: { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, reason?: string | null } | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
+export type CancelDevboxInstanceMutation = { __typename?: 'RootMutationType', cancelDevboxInstance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
 
 export type SuspendDevboxInstanceMutationVariables = Exact<{
   id: Scalars['ID']['input'];
 }>;
 
 
-export type SuspendDevboxInstanceMutation = { __typename?: 'RootMutationType', suspendDevboxInstance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, updateCampaign?: { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, reason?: string | null } | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
+export type SuspendDevboxInstanceMutation = { __typename?: 'RootMutationType', suspendDevboxInstance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
 
 export type ResumeDevboxInstanceMutationVariables = Exact<{
   id: Scalars['ID']['input'];
 }>;
 
 
-export type ResumeDevboxInstanceMutation = { __typename?: 'RootMutationType', resumeDevboxInstance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, updateCampaign?: { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, reason?: string | null } | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
+export type ResumeDevboxInstanceMutation = { __typename?: 'RootMutationType', resumeDevboxInstance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
 
 export type SummarizeDevboxInstanceMutationVariables = Exact<{
   id: Scalars['ID']['input'];
 }>;
 
 
-export type SummarizeDevboxInstanceMutation = { __typename?: 'RootMutationType', summarizeDevboxInstance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, updateCampaign?: { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, reason?: string | null } | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
+export type SummarizeDevboxInstanceMutation = { __typename?: 'RootMutationType', summarizeDevboxInstance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
 
 export type RebaseDevboxInstanceMutationVariables = Exact<{
   id: Scalars['ID']['input'];
 }>;
 
 
-export type RebaseDevboxInstanceMutation = { __typename?: 'RootMutationType', rebaseDevboxInstance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, updateCampaign?: { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, reason?: string | null } | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
-
-export type CreateDevboxUpdateCampaignMutationVariables = Exact<{
-  devboxId: Scalars['ID']['input'];
-  attributes?: InputMaybe<DevboxUpdateCampaignAttributes>;
-}>;
-
-
-export type CreateDevboxUpdateCampaignMutation = { __typename?: 'RootMutationType', createDevboxUpdateCampaign?: { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, status: DevboxUpdateCampaignStatus, reason?: string | null, startsAt?: string | null, noticeMinutes?: number | null, deadlineAt?: string | null, expiresAt?: string | null, maxConcurrency?: number | null, completedAt?: string | null, insertedAt?: string | null, progress?: { __typename?: 'DevboxUpdateCampaignProgress', outdated: number, updated: number, failed: number } | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null };
-
-export type CancelDevboxUpdateCampaignMutationVariables = Exact<{
-  id: Scalars['ID']['input'];
-}>;
-
-
-export type CancelDevboxUpdateCampaignMutation = { __typename?: 'RootMutationType', cancelDevboxUpdateCampaign?: { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, status: DevboxUpdateCampaignStatus, reason?: string | null, startsAt?: string | null, noticeMinutes?: number | null, deadlineAt?: string | null, expiresAt?: string | null, maxConcurrency?: number | null, completedAt?: string | null, insertedAt?: string | null, progress?: { __typename?: 'DevboxUpdateCampaignProgress', outdated: number, updated: number, failed: number } | null, user?: { __typename?: 'User', id: string, name: string, email: string } | null } | null };
+export type RebaseDevboxInstanceMutation = { __typename?: 'RootMutationType', rebaseDevboxInstance?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null };
 
 export type PingDevboxInstanceMutationVariables = Exact<{
   id: Scalars['ID']['input'];
@@ -25804,7 +25717,7 @@ export type DevboxInstanceStatusDeltaSubscriptionVariables = Exact<{
 }>;
 
 
-export type DevboxInstanceStatusDeltaSubscription = { __typename?: 'RootSubscriptionType', devboxInstanceStatusDelta?: { __typename?: 'DevboxInstanceDelta', delta?: Delta | null, payload?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, agentConnections?: Array<{ __typename?: 'DevboxAgentConnection', agent?: DevboxAgentType | null, protocolVersion?: number | null, adapterName?: string | null, adapterVersion?: string | null, capabilities?: Record<string, unknown> | null, billing?: string | null } | null> | null, checkouts?: Array<{ __typename?: 'DevboxCheckout', path?: string | null, name?: string | null, remoteUrl?: string | null, defaultBranch?: string | null, branch?: string | null, headSha?: string | null, dirty?: boolean | null, worktreeThreadId?: string | null, ahead?: number | null, behind?: number | null } | null> | null, idleState?: { __typename?: 'DevboxIdleState', idle?: boolean | null, idleSince?: string | null, suspendsAt?: string | null, busyReasons?: Array<Record<string, unknown> | null> | null, message?: string | null } | null, updateCampaign?: { __typename?: 'DevboxUpdateCampaign', id: string, force: boolean, reason?: string | null } | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null } | null };
+export type DevboxInstanceStatusDeltaSubscription = { __typename?: 'RootSubscriptionType', devboxInstanceStatusDelta?: { __typename?: 'DevboxInstanceDelta', delta?: Delta | null, payload?: { __typename?: 'DevboxInstance', id: string, name?: string | null, agent?: DevboxAgentType | null, requestedModel?: string | null, repositories?: Array<string | null> | null, status: DevboxInstanceStatus, statusReason?: string | null, foregroundState?: DevboxForegroundState | null, needsReview?: boolean | null, runningThreads?: number | null, waitingThreads?: number | null, keepAwakeUntil?: string | null, awakeSince?: string | null, startedAt?: string | null, suspendedAt?: string | null, lastActivityAt?: string | null, viewerCount?: number | null, summary?: string | null, shortSummary?: string | null, summarizedAt?: string | null, templateRevision?: string | null, daemonVersion?: string | null, outdated?: boolean | null, rebaseState?: DevboxRebaseState | null, rebaseError?: string | null, rebaseRevision?: string | null, updateDeadlineAt?: string | null, insertedAt?: string | null, updatedAt?: string | null, agentConnections?: Array<{ __typename?: 'DevboxAgentConnection', agent?: DevboxAgentType | null, protocolVersion?: number | null, adapterName?: string | null, adapterVersion?: string | null, capabilities?: Record<string, unknown> | null, billing?: string | null } | null> | null, checkouts?: Array<{ __typename?: 'DevboxCheckout', path?: string | null, name?: string | null, remoteUrl?: string | null, defaultBranch?: string | null, branch?: string | null, headSha?: string | null, dirty?: boolean | null, worktreeThreadId?: string | null, ahead?: number | null, behind?: number | null } | null> | null, idleState?: { __typename?: 'DevboxIdleState', idle?: boolean | null, idleSince?: string | null, suspendsAt?: string | null, busyReasons?: Array<Record<string, unknown> | null> | null, message?: string | null } | null, devbox?: { __typename?: 'Devbox', id: string, name: string, browser?: boolean | null, revision?: number | null, daemonVersion?: string | null } | null, user?: { __typename?: 'User', id: string, name: string, email: string, profile?: string | null } | null, pullRequests?: Array<{ __typename?: 'PullRequest', id: string, url: string, title?: string | null, creator?: string | null, status?: PrStatus | null, insertedAt?: string | null, updatedAt?: string | null } | null> | null } | null } | null };
 
 export type DevboxThreadDeltaSubscriptionVariables = Exact<{
   instanceId: Scalars['ID']['input'];
@@ -37724,59 +37637,6 @@ export function useRebaseDevboxInstanceMutation(baseOptions?: Apollo.MutationHoo
 export type RebaseDevboxInstanceMutationHookResult = ReturnType<typeof useRebaseDevboxInstanceMutation>;
 export type RebaseDevboxInstanceMutationResult = Apollo.MutationResult<RebaseDevboxInstanceMutation>;
 export type RebaseDevboxInstanceMutationOptions = Apollo.BaseMutationOptions<RebaseDevboxInstanceMutation, RebaseDevboxInstanceMutationVariables>;
-export type CreateDevboxUpdateCampaignMutationFn = Apollo.MutationFunction<CreateDevboxUpdateCampaignMutation, CreateDevboxUpdateCampaignMutationVariables>;
-
-/**
- * __useCreateDevboxUpdateCampaignMutation__
- *
- * To run a mutation, you first call `useCreateDevboxUpdateCampaignMutation` within a React component and pass it any options that fit your needs.
- * When your component renders, `useCreateDevboxUpdateCampaignMutation` returns a tuple that includes:
- * - A mutate function that you can call at any time to execute the mutation
- * - An object with fields that represent the current status of the mutation's execution
- *
- * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
- *
- * @example
- * const [createDevboxUpdateCampaignMutation, { data, loading, error }] = useCreateDevboxUpdateCampaignMutation({
- *   variables: {
- *      devboxId: // value for 'devboxId'
- *      attributes: // value for 'attributes'
- *   },
- * });
- */
-export function useCreateDevboxUpdateCampaignMutation(baseOptions?: Apollo.MutationHookOptions<CreateDevboxUpdateCampaignMutation, CreateDevboxUpdateCampaignMutationVariables>) {
-        const options = {...defaultOptions, ...baseOptions}
-        return Apollo.useMutation<CreateDevboxUpdateCampaignMutation, CreateDevboxUpdateCampaignMutationVariables>(Operations.CreateDevboxUpdateCampaign, options);
-      }
-export type CreateDevboxUpdateCampaignMutationHookResult = ReturnType<typeof useCreateDevboxUpdateCampaignMutation>;
-export type CreateDevboxUpdateCampaignMutationResult = Apollo.MutationResult<CreateDevboxUpdateCampaignMutation>;
-export type CreateDevboxUpdateCampaignMutationOptions = Apollo.BaseMutationOptions<CreateDevboxUpdateCampaignMutation, CreateDevboxUpdateCampaignMutationVariables>;
-export type CancelDevboxUpdateCampaignMutationFn = Apollo.MutationFunction<CancelDevboxUpdateCampaignMutation, CancelDevboxUpdateCampaignMutationVariables>;
-
-/**
- * __useCancelDevboxUpdateCampaignMutation__
- *
- * To run a mutation, you first call `useCancelDevboxUpdateCampaignMutation` within a React component and pass it any options that fit your needs.
- * When your component renders, `useCancelDevboxUpdateCampaignMutation` returns a tuple that includes:
- * - A mutate function that you can call at any time to execute the mutation
- * - An object with fields that represent the current status of the mutation's execution
- *
- * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
- *
- * @example
- * const [cancelDevboxUpdateCampaignMutation, { data, loading, error }] = useCancelDevboxUpdateCampaignMutation({
- *   variables: {
- *      id: // value for 'id'
- *   },
- * });
- */
-export function useCancelDevboxUpdateCampaignMutation(baseOptions?: Apollo.MutationHookOptions<CancelDevboxUpdateCampaignMutation, CancelDevboxUpdateCampaignMutationVariables>) {
-        const options = {...defaultOptions, ...baseOptions}
-        return Apollo.useMutation<CancelDevboxUpdateCampaignMutation, CancelDevboxUpdateCampaignMutationVariables>(Operations.CancelDevboxUpdateCampaign, options);
-      }
-export type CancelDevboxUpdateCampaignMutationHookResult = ReturnType<typeof useCancelDevboxUpdateCampaignMutation>;
-export type CancelDevboxUpdateCampaignMutationResult = Apollo.MutationResult<CancelDevboxUpdateCampaignMutation>;
-export type CancelDevboxUpdateCampaignMutationOptions = Apollo.BaseMutationOptions<CancelDevboxUpdateCampaignMutation, CancelDevboxUpdateCampaignMutationVariables>;
 export type PingDevboxInstanceMutationFn = Apollo.MutationFunction<PingDevboxInstanceMutation, PingDevboxInstanceMutationVariables>;
 
 /**
@@ -49243,8 +49103,6 @@ export const namedOperations = {
     ResumeDevboxInstance: 'ResumeDevboxInstance',
     SummarizeDevboxInstance: 'SummarizeDevboxInstance',
     RebaseDevboxInstance: 'RebaseDevboxInstance',
-    CreateDevboxUpdateCampaign: 'CreateDevboxUpdateCampaign',
-    CancelDevboxUpdateCampaign: 'CancelDevboxUpdateCampaign',
     PingDevboxInstance: 'PingDevboxInstance',
     LeaveDevboxInstance: 'LeaveDevboxInstance',
     KeepDevboxInstanceAwake: 'KeepDevboxInstanceAwake',
@@ -49597,7 +49455,6 @@ export const namedOperations = {
     DevboxAgent: 'DevboxAgent',
     DevboxTiny: 'DevboxTiny',
     Devbox: 'Devbox',
-    DevboxUpdateCampaign: 'DevboxUpdateCampaign',
     DevboxUpdates: 'DevboxUpdates',
     DevboxUsage: 'DevboxUsage',
     DevboxThread: 'DevboxThread',

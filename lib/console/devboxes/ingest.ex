@@ -245,6 +245,8 @@ defmodule Console.Devboxes.Ingest do
     })
     |> Map.merge(crash(attrs))
     |> Map.merge(rebase_attrs(inst, attrs))
+    # every report of a gateway's record carries the deadline of a forced update, so one without clears it
+    |> Map.put(:update_deadline_at, Acp.timestamp(attrs[:update_deadline]))
 
     case status && DevboxInstance.can_transition?(inst.status, status) do
       true ->
@@ -282,12 +284,10 @@ defmodule Console.Devboxes.Ingest do
     end
   end
 
-  # a repeated success is no new update: it mustn't end a deadline scheduled since for a newer revision
+  # a repeated success is no new update
   defp succeeded_attrs(%DevboxInstance{rebase_state: :succeeded, rebase_revision: revision}, revision), do: %{}
-  defp succeeded_attrs(_, revision) do
-    %{rebase_state: :succeeded, rebase_revision: revision, rebase_error: nil, rebase_attempts: 0,
-      update_deadline_at: nil, last_rebased_at: DateTime.utc_now()}
-  end
+  defp succeeded_attrs(_, revision),
+    do: %{rebase_state: :succeeded, rebase_revision: revision, rebase_error: nil, last_rebased_at: DateTime.utc_now()}
 
   # clients show idleness and the busy reasons (an agent's background commands, clone progress), so a heartbeat
   # changing either is broadcast; a busy reason's moving `until` alone isn't

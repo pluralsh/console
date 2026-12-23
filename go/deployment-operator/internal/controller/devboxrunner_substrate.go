@@ -1093,6 +1093,9 @@ func (r *DevboxRunnerReconciler) advanceProbing(ctx context.Context, runner *v1a
 	}
 	rev.Phase = v1alpha1.DevboxRevisionReady
 	rev.Message = nil
+	if rev.ReadyAt == nil {
+		rev.ReadyAt = lo.ToPtr(metav1.Now())
+	}
 	if len(evaluation.Warnings) > 0 {
 		utils.MarkCondition(runner.SetCondition, v1alpha1.DevboxAgentProbeConditionType, metav1.ConditionTrue, v1alpha1.DevboxAgentProbeWarningReason,
 			strings.Join(evaluation.Warnings, "; "))

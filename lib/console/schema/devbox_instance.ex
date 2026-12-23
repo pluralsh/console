@@ -6,7 +6,6 @@ defmodule Console.Schema.DevboxInstance do
     DevboxSnapshot,
     DevboxInstanceSession,
     DevboxInstanceInteraction,
-    DevboxUpdateCampaign,
     PullRequest,
     User
   }
@@ -129,8 +128,6 @@ defmodule Console.Schema.DevboxInstance do
     field :rebase_state,           RebaseState
     field :rebase_error,           :string
     field :rebase_revision,        :string
-    field :rebase_attempts,        :integer, default: 0
-    field :rebase_requested_at,    :utc_datetime_usec
     field :last_rebased_at,        :utc_datetime_usec
     field :update_deadline_at,     :utc_datetime_usec
     field :restore_fidelity,       Fidelity
@@ -194,7 +191,6 @@ defmodule Console.Schema.DevboxInstance do
     belongs_to :snapshot,      DevboxSnapshot
     belongs_to :user,          User
     belongs_to :keep_awake_by, User
-    belongs_to :update_campaign, DevboxUpdateCampaign
 
     has_many :sessions,      DevboxInstanceSession, foreign_key: :instance_id
     has_many :threads,       DevboxInstanceSession, foreign_key: :instance_id, where: [kind: :thread]
@@ -238,15 +234,6 @@ defmodule Console.Schema.DevboxInstance do
 
   def for_status(query \\ __MODULE__, status) do
     from(i in query, where: i.status == ^status)
-  end
-
-  def for_campaign(query \\ __MODULE__, campaign_id) do
-    from(i in query, where: i.update_campaign_id == ^campaign_id)
-  end
-
-  @doc "the instance while it still holds the update claimed at `requested_at`, which no outcome has settled yet"
-  def claimed(query \\ __MODULE__, id, requested_at) do
-    from(i in query, where: i.id == ^id and i.rebase_state == ^:in_progress and i.rebase_requested_at == ^requested_at)
   end
 
   @doc """
@@ -425,8 +412,7 @@ defmodule Console.Schema.DevboxInstance do
             viewer_lease_until viewer_linger_until crashed_at crash_reason keep_awake_until keep_awake_by_id awake_since index_revision status_generation
             lease_generation running_threads waiting_threads started_at suspended_at resume_requested_at completed_at last_activity_at
             credentials_revoked_at summary short_summary summarized_at next_summary_at workbench_id devbox_id snapshot_id user_id
-            daemon_version rebase_state rebase_error rebase_revision rebase_attempts rebase_requested_at last_rebased_at
-            update_deadline_at update_campaign_id)a
+            daemon_version rebase_state rebase_error rebase_revision last_rebased_at update_deadline_at)a
 
   @doc "Sets the owner's console sign-in opt-in; deliberately outside `changeset/2`, so only that path changes it"
   def console_sign_in_changeset(model, enabled) when is_boolean(enabled),

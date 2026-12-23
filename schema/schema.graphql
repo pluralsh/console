@@ -1994,11 +1994,6 @@ type RootMutationType {
   "Moves an outdated instance to its box's current template revision. A running instance restarts: its processes and anything outside the home directory are lost, the home directory and threads are kept"
   rebaseDevboxInstance(id: ID!): DevboxInstance
 
-  "Starts updating every outdated instance of a box. Forcing it (admins only) also restarts instances in use after the notice period"
-  createDevboxUpdateCampaign(devboxId: ID!, attributes: DevboxUpdateCampaignAttributes): DevboxUpdateCampaign
-
-  cancelDevboxUpdateCampaign(id: ID!): DevboxUpdateCampaign
-
   "Marks you as viewing an instance (call about every 30s while its tab is visible), which keeps it awake and resumes it if suspended"
   pingDevboxInstance(id: ID!): DevboxInstance
 
@@ -2684,19 +2679,13 @@ enum DevboxAutonomy {
 enum DevboxUpdateMode {
   ON_RESUME
   MANUAL
+  ON_IDLE
 }
 
 enum DevboxRebaseState {
   IN_PROGRESS
   SUCCEEDED
   FAILED
-}
-
-enum DevboxUpdateCampaignStatus {
-  PENDING
-  RUNNING
-  COMPLETED
-  CANCELLED
 }
 
 enum AgentCredentialProvider {
@@ -2852,6 +2841,9 @@ input DevboxAttributes {
 
   "how instances move to a new template revision"
   updateMode: DevboxUpdateMode
+
+  "seconds after a revision becomes current that instances still behind it are restarted, even in use"
+  updateForceAfter: Int
 
   status: DevboxStatus
 
@@ -3052,23 +3044,6 @@ input DevboxHeartbeatAttributes {
   conditions: [DevboxConditionAttributes]
 }
 
-input DevboxUpdateCampaignAttributes {
-  "also restart instances that are in use, after the notice period (admins only)"
-  force: Boolean
-
-  "shown to the users whose instances are restarted"
-  reason: String
-
-  "when to start, now if unset"
-  startsAt: DateTime
-
-  "how long users of a forced campaign are warned before their instance restarts, 10 to 30, default 15"
-  noticeMinutes: Int
-
-  "how many instances update at once, default 5"
-  maxConcurrency: Int
-}
-
 input DevboxConfigValueAttributes {
   "the ACP config option id"
   configId: String!
@@ -3214,8 +3189,11 @@ type Devbox {
   "the devbox-daemon version new and updated instances run"
   daemonVersion: String
 
-  "on_resume moves an outdated instance to the current revision when it is next resumed"
+  "on_resume moves an outdated instance to the current revision when it is next resumed, on_idle also once it's idle; the devbox-gateway applies it"
   updateMode: DevboxUpdateMode
+
+  "seconds after a revision becomes current that the gateway restarts instances still behind it, even in use; unset never forces"
+  updateForceAfter: Int
 
   status: DevboxStatus
 
@@ -3258,62 +3236,9 @@ type Devbox {
   "how many live instances are behind the box's current template revision"
   outdatedInstances: Int
 
-  "the box's update campaigns, newest first"
-  updateCampaigns(
-    "how many to return, 10 by default"
-    first: Int
-  ): [DevboxUpdateCampaign]
-
   insertedAt: DateTime
 
   updatedAt: DateTime
-}
-
-"An admin's request to move every outdated instance of a box to its current template revision"
-type DevboxUpdateCampaign {
-  id: ID!
-
-  "whether instances in use are restarted too, once the deadline passes"
-  force: Boolean!
-
-  status: DevboxUpdateCampaignStatus!
-
-  reason: String
-
-  startsAt: DateTime
-
-  noticeMinutes: Int
-
-  "when a forced campaign starts restarting instances that are in use"
-  deadlineAt: DateTime
-
-  "when the campaign stops waiting for instances to become idle"
-  expiresAt: DateTime
-
-  maxConcurrency: Int
-
-  completedAt: DateTime
-
-  progress: DevboxUpdateCampaignProgress
-
-  devbox: Devbox
-
-  user: User
-
-  insertedAt: DateTime
-
-  updatedAt: DateTime
-}
-
-type DevboxUpdateCampaignProgress {
-  "live instances of the box still behind its current revision"
-  outdated: Int!
-
-  "instances this campaign updated"
-  updated: Int!
-
-  "instances whose update failed and was rolled back"
-  failed: Int!
 }
 
 type DevboxCloudIdentity {
@@ -3505,10 +3430,8 @@ type DevboxInstance {
 
   lastRebasedAt: DateTime
 
-  "when a forced update will restart this instance; its processes and anything outside the home directory are lost"
+  "when the runner's forced update (forceAfter) will restart this instance; its processes and anything outside the home directory are lost"
   updateDeadlineAt: DateTime
-
-  updateCampaign: DevboxUpdateCampaign
 
   "filesystem if the box's template changed since the snapshot, so the instance cold-boots"
   restoreFidelity: DevboxSnapshotFidelity

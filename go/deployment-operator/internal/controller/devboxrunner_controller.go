@@ -498,15 +498,15 @@ func (r *DevboxRunnerReconciler) devboxAttributes(runner *v1alpha1.DevboxRunner,
 	runtime, daemonVersion := servingRuntime(runner)
 	passthrough := runner.Spec.PassthroughPresetHosts()
 	attrs := console.DevboxAttributes{
-		Name:             runner.ConsoleName(),
-		Image:            &image,
-		ResolvedImage:    r.servingImage(runner),
-		TemplateRevision: runner.Status.TemplateName,
-		Revision:         runner.Status.TemplateRevision,
-		RuntimeImage:     runtime,
-		DaemonVersion:    daemonVersion,
-		UpdateMode: lo.ToPtr(lo.Ternary(runner.InstanceUpdateMode() == v1alpha1.DevboxInstanceUpdateManual,
-			console.DevboxUpdateModeManual, console.DevboxUpdateModeOnResume)),
+		Name:                runner.ConsoleName(),
+		Image:               &image,
+		ResolvedImage:       r.servingImage(runner),
+		TemplateRevision:    runner.Status.TemplateName,
+		Revision:            runner.Status.TemplateRevision,
+		RuntimeImage:        runtime,
+		DaemonVersion:       daemonVersion,
+		UpdateMode:          lo.ToPtr(devboxConsoleUpdateMode(runner.InstanceUpdateMode())),
+		UpdateForceAfter:    devboxForceAfterSeconds(runner),
 		Resources:           lo.ToPtr(string(resourcesJSON)),
 		AllowedRepositories: lo.ToSlicePtr(runner.Spec.AllowedRepositories),
 		Browser:             lo.ToPtr(runner.Spec.Browser != nil && runner.Spec.Browser.Enabled),
@@ -869,4 +869,24 @@ func (r *DevboxRunnerReconciler) allRunners(ctx context.Context, _ client.Object
 	return lo.Map(list.Items, func(runner v1alpha1.DevboxRunner, _ int) reconcile.Request {
 		return reconcile.Request{NamespacedName: types.NamespacedName{Name: runner.Name}}
 	})
+}
+
+// devboxConsoleUpdateMode is the runner's instance update mode as console shows it.
+func devboxConsoleUpdateMode(mode v1alpha1.DevboxInstanceUpdateMode) console.DevboxUpdateMode {
+	switch mode {
+	case v1alpha1.DevboxInstanceUpdateManual:
+		return console.DevboxUpdateModeManual
+	case v1alpha1.DevboxInstanceUpdateOnIdle:
+		return console.DevboxUpdateModeOnIdle
+	default:
+		return console.DevboxUpdateModeOnResume
+	}
+}
+
+// devboxForceAfterSeconds is spec.instanceUpdatePolicy.forceAfter in seconds, nil when unset.
+func devboxForceAfterSeconds(runner *v1alpha1.DevboxRunner) *int64 {
+	if p := runner.Spec.InstanceUpdatePolicy; p != nil && p.ForceAfter != nil && p.ForceAfter.Duration > 0 {
+		return lo.ToPtr(int64(p.ForceAfter.Duration / time.Second))
+	}
+	return nil
 }

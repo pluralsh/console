@@ -822,6 +822,7 @@ func (g *Gateway) completeRebase(inst *Instance) (int64, bool) {
 	}
 	inst.rec.Rebase = nil
 	inst.rec.SkipRevision = 0
+	inst.rec.UpdateDeadline = nil
 	inst.rec.RebaseState = devboxv1.RebaseState_REBASE_STATE_SUCCEEDED.String()
 	inst.rec.RebaseMessage = ""
 	inst.rec.RebaseRevision = inst.rec.TemplateRevision
@@ -920,14 +921,21 @@ func (g *Gateway) updateOnResume(ctx context.Context, inst *Instance) {
 	}
 	rec := inst.record()
 	runner, err := g.deps.Runners.Get(ctx, rec.Runner)
-	if err != nil || !runner.UpdateOnResume {
+	// a passed forceAfter deadline applies in every mode, manual too
+	forced := err == nil && runner.forcedNow(g.now())
+	if err != nil || (!runner.UpdateOnResume && !forced) {
 		return
 	}
 	to, err := runner.target(0)
 	if err != nil || to.revision <= rec.TemplateRevision || to.revision == rec.SkipRevision {
 		return
 	}
-	if err := runner.movable(rec.TemplateRevision, inst.request().GetAgents(), to); err != nil {
+	// a forced update goes ahead without an agent the instance was offered (see RebaseInstance)
+	keep := inst.request().GetAgents()
+	if forced {
+		keep = nil
+	}
+	if err := runner.movable(rec.TemplateRevision, keep, to); err != nil {
 		g.log.Info("not updating instance on resume", "instance", inst.ID, "revision", to.revision, "why", err.Error())
 		return
 	}
@@ -965,7 +973,8 @@ func (g *Gateway) rebase(ctx context.Context, inst *Instance, to revisionTarget,
 		return
 	}
 	if onlyIfIdle && inst.inUse() {
-		fail(errInUse)
+		// in use again since the move was decided: nothing failed, a later pass tries again
+		g.log.Info("not moving an instance that is in use", "instance", inst.ID, "revision", to.revision, "reason", reason)
 		return
 	}
 	g.log.Info("moving instance to another revision", "instance", inst.ID, "revision", to.revision, "running", wasRunning, "reason", reason)
@@ -1030,14 +1039,9 @@ func (g *Gateway) rebase(ctx context.Context, inst *Instance, to revisionTarget,
 // per open tab every ping through KAS. The wake ends with RUNNING or, on failure, reportSuspended.
 func (g *Gateway) reportResuming(ctx context.Context, inst *Instance) {
 	rec := inst.record()
-	g.reportOrdered(ctx, inst, &devboxv1.ReportInstanceStatusRequest{
-		InstanceId:       inst.ID,
-		Status:           devboxv1.InstanceStatus_INSTANCE_STATUS_PROVISIONING,
-		Message:          resumingMessage,
-		ActorId:          rec.ActorID(),
-		ImageDigest:      rec.ImageDigest,
-		TemplateRevision: rec.TemplateRevision,
-	})
+	req := statusReport(&rec, nil)
+	req.Status, req.SuspendReason, req.Message = devboxv1.InstanceStatus_INSTANCE_STATUS_PROVISIONING, 0, resumingMessage
+	g.reportOrdered(ctx, inst, req)
 }
 
 // resumingMessage is the status reason console shows while a suspended instance wakes.

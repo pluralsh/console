@@ -39,6 +39,9 @@ type Record struct {
 	RebaseRevision int64  `json:"rebaseRevision,omitempty"`
 	// SkipRevision is a revision the instance didn't start on; the runner's onResume policy won't try it again.
 	SkipRevision int64 `json:"skipRevision,omitempty"`
+	// UpdateDeadline is when the runner's forceAfter restarts the instance onto the current revision, while it's
+	// behind it (see runUpdatePolicy).
+	UpdateDeadline *time.Time `json:"updateDeadline,omitempty"`
 
 	// Zone is the zone the actor is pinned to, where its home lives.
 	Zone string `json:"zone,omitempty"`

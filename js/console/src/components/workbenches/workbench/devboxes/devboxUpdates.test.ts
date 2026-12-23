@@ -1,16 +1,14 @@
 import {
   DevboxInstanceStatus,
   DevboxRebaseState,
-  DevboxUpdateCampaignStatus,
   DevboxUpdateMode,
 } from 'generated/graphql'
 import { describe, expect, it } from 'vitest'
 
 import {
-  campaignSummary,
   canUpdate,
   deadlineText,
-  isCampaignActive,
+  forceAfterText,
   UpdatableInstance,
   updateChip,
   updateConfirmText,
@@ -135,58 +133,21 @@ describe('deadlineText', () => {
   })
 })
 
-describe('campaigns', () => {
-  const campaign = {
-    status: DevboxUpdateCampaignStatus.Running,
-    force: false,
-    startsAt: '2026-11-24T11:00:00Z',
-    deadlineAt: null,
-    progress: { outdated: 2, updated: 5, failed: 0 },
-  }
-
-  it('knows which are active', () => {
-    expect(isCampaignActive(campaign)).toBe(true)
-    expect(
-      isCampaignActive({ status: DevboxUpdateCampaignStatus.Pending })
-    ).toBe(true)
-    expect(
-      isCampaignActive({ status: DevboxUpdateCampaignStatus.Completed })
-    ).toBe(false)
-    expect(isCampaignActive(null)).toBe(false)
-  })
-
-  it('summarizes progress', () => {
-    expect(campaignSummary(campaign, now)).toBe(
-      'Running: 5 updated, 2 still outdated'
-    )
-    expect(
-      campaignSummary(
-        {
-          ...campaign,
-          progress: { outdated: 1, updated: 5, failed: 1 },
-          status: DevboxUpdateCampaignStatus.Completed,
-        },
-        now
-      )
-    ).toBe('Finished: 5 updated, 1 failed')
-  })
-
-  it('shows the deadline of a forced campaign', () => {
-    expect(
-      campaignSummary(
-        { ...campaign, force: true, deadlineAt: '2026-11-24T12:10:00Z' },
-        now
-      )
-    ).toBe(
-      'Instances in use restart in 10 minutes: 5 updated, 2 still outdated'
-    )
-  })
-})
-
 describe('updateModeLabel', () => {
   it('defaults to on resume', () => {
     expect(updateModeLabel(DevboxUpdateMode.Manual)).toBe('Manual')
     expect(updateModeLabel(DevboxUpdateMode.OnResume)).toBe('On resume')
+    expect(updateModeLabel(DevboxUpdateMode.OnIdle)).toBe('On idle')
     expect(updateModeLabel(null)).toBe('On resume')
+  })
+})
+
+describe('forceAfterText', () => {
+  it('uses the largest whole unit', () => {
+    expect(forceAfterText(null)).toBe('Never')
+    expect(forceAfterText(86400)).toBe('After 1 day')
+    expect(forceAfterText(7200)).toBe('After 2 hours')
+    expect(forceAfterText(1800)).toBe('After 30 minutes')
+    expect(forceAfterText(90)).toBe('After 90 seconds')
   })
 })

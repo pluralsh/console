@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samber/lo"
+
 	"google.golang.org/protobuf/types/known/durationpb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -42,8 +44,13 @@ type Runner struct {
 	// Revisions maps every revision that still exists to its template and golden tag.
 	Revisions map[int64]RunnerRevision
 	// UpdateOnResume is the runner's instance update policy: a suspended instance behind Revision moves to it
-	// when it is resumed.
+	// when it is resumed. UpdateOnIdle (which implies it) also moves a running one once it's idle.
 	UpdateOnResume bool
+	UpdateOnIdle   bool
+	// ForceAfter is how long after Revision became ready instances behind it are moved even while in use; zero
+	// never forces. RevisionReady is when that was.
+	ForceAfter    time.Duration
+	RevisionReady time.Time
 
 	AllowedRepositories []string
 	// Repositories are the URLs golden boots preclone; instances refetch them on boot.
@@ -329,7 +336,11 @@ func RunnerFromCRD(obj *v1alpha1.DevboxRunner) *Runner {
 		ImageDigest:         digestOf(deref(st.ResolvedImage)),
 		Revisions:           map[int64]RunnerRevision{},
 		AllowedRepositories: obj.Spec.AllowedRepositories,
-		UpdateOnResume:      obj.InstanceUpdateMode() == v1alpha1.DevboxInstanceUpdateOnResume,
+		UpdateOnResume:      obj.InstanceUpdateMode() != v1alpha1.DevboxInstanceUpdateManual,
+		UpdateOnIdle:        obj.InstanceUpdateMode() == v1alpha1.DevboxInstanceUpdateOnIdle,
+	}
+	if p := obj.Spec.InstanceUpdatePolicy; p != nil && p.ForceAfter != nil {
+		r.ForceAfter = p.ForceAfter.Duration
 	}
 	if st.TemplateRevision != nil {
 		r.Revision = *st.TemplateRevision
@@ -345,6 +356,12 @@ func RunnerFromCRD(obj *v1alpha1.DevboxRunner) *Runner {
 			r.DaemonVersion = deref(rev.DaemonVersion)
 			r.Home = home
 			r.Agents = rev.Agents
+			// revisions from before readyAt count from their creation
+			if t := lo.FromPtr(rev.ReadyAt); !t.IsZero() {
+				r.RevisionReady = t.Time
+			} else if t := lo.FromPtr(rev.CreatedAt); !t.IsZero() {
+				r.RevisionReady = t.Time
+			}
 			if r.Template == "" {
 				r.Template = rev.Name
 			}

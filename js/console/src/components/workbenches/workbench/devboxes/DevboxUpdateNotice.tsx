@@ -15,8 +15,8 @@ import {
   UPDATE_LOSES,
 } from './devboxUpdates'
 
-// An admin forced an update of the box: the instance restarts at the deadline whatever it is doing, so its
-// users are told when, what they lose, and can take the restart at a moment of their choosing.
+// The box forces updates (its runner's forceAfter): the gateway restarts the instance at the deadline whatever it is
+// doing, so its users are told when, what they lose, and can take the restart at a moment of their choosing.
 export function DevboxUpdateNotice({
   instance,
 }: {
@@ -31,7 +31,6 @@ export function DevboxUpdateNotice({
   })
   if (!deadline || !instance.outdated) return null
 
-  const reason = instance.updateCampaign?.reason
   return (
     <Callout
       severity="warning"
@@ -42,7 +41,6 @@ export function DevboxUpdateNotice({
         gap="small"
       >
         <span>
-          {reason ? `${reason}. ` : ''}
           At {formatDateTime(deadline)} it restarts on the box&apos;s current
           version. {UPDATE_KEEPS} {UPDATE_LOSES} {BOOT_SCRIPT_HINT}
         </span>

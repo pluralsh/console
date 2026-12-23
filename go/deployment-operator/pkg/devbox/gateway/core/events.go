@@ -400,6 +400,7 @@ func (f *forwarder) reportIdle(ctx context.Context) {
 			ImageDigest:      rec.ImageDigest,
 			TemplateRevision: rec.TemplateRevision,
 			Idle:             idle,
+			UpdateDeadline:   rec.updateDeadline(),
 		})
 	}
 }

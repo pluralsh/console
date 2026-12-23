@@ -1105,7 +1105,7 @@ _Underlying type:_ _string_
 DevboxInstanceUpdateMode controls how existing instances move to a new template revision.
 
 _Validation:_
-- Enum: [onResume manual]
+- Enum: [onResume onIdle manual]
 
 _Appears in:_
 - [DevboxInstanceUpdatePolicy](#devboxinstanceupdatepolicy)
@@ -1113,6 +1113,7 @@ _Appears in:_
 | Field | Description |
 | --- | --- |
 | `onResume` | DevboxInstanceUpdateOnResume moves a suspended instance to the current revision when it is next resumed.<br /> |
+| `onIdle` | DevboxInstanceUpdateOnIdle does what onResume does, and also moves a running instance once its daemon reports<br />it idle (nobody viewing it, no agent working).<br /> |
 | `manual` | DevboxInstanceUpdateManual leaves instances on their revision until a user or admin updates them.<br /> |
 
 
@@ -1129,7 +1130,8 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `mode` _[DevboxInstanceUpdateMode](#devboxinstanceupdatemode)_ | Mode is onResume (default) or manual. Console-driven updates (a user's or admin's update, a forced<br />remediation) apply in both modes. | onResume | Enum: [onResume manual] <br />Optional: \{\} <br /> |
+| `mode` _[DevboxInstanceUpdateMode](#devboxinstanceupdatemode)_ | Mode is onResume (default), onIdle or manual. The devbox-gateway applies it on its own; an instance's owner<br />can also update it from Plural in every mode. | onResume | Enum: [onResume onIdle manual] <br />Optional: \{\} <br /> |
+| `forceAfter` _[Duration](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#duration-v1-meta)_ | ForceAfter is how long after a revision becomes the runner's current one the gateway restarts instances<br />still behind it, even while they're in use, whatever the mode. Until then their users see when it will<br />happen. Unset never forces an update. Meant for security fixes: set it for the release that carries one. |  | Optional: \{\} <br /> |
 
 
 #### DevboxOAuthProviders
@@ -1268,6 +1270,7 @@ _Appears in:_
 | `homeSeed` _string_ | HomeSeed is the seed the golden boot's external home is captured into, which new instances' homes are cloned<br />from. |  | Optional: \{\} <br /> |
 | `message` _string_ |  |  | Optional: \{\} <br /> |
 | `createdAt` _[Time](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#time-v1-meta)_ |  |  | Optional: \{\} <br /> |
+| `readyAt` _[Time](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#time-v1-meta)_ | ReadyAt is when the revision passed its probe and became ready to serve, which spec.instanceUpdatePolicy's<br />forceAfter counts from. |  | Optional: \{\} <br /> |
 
 
 #### DevboxRevisionPhase

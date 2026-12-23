@@ -3954,8 +3954,10 @@ type Devbox struct {
 	RuntimeImage *string `json:"runtimeImage,omitempty"`
 	// the devbox-daemon version new and updated instances run
 	DaemonVersion *string `json:"daemonVersion,omitempty"`
-	// on_resume moves an outdated instance to the current revision when it is next resumed
-	UpdateMode          *DevboxUpdateMode  `json:"updateMode,omitempty"`
+	// on_resume moves an outdated instance to the current revision when it is next resumed, on_idle also once it's idle; the devbox-gateway applies it
+	UpdateMode *DevboxUpdateMode `json:"updateMode,omitempty"`
+	// seconds after a revision becomes current that the gateway restarts instances still behind it, even in use; unset never forces
+	UpdateForceAfter    *int64             `json:"updateForceAfter,omitempty"`
 	Status              *DevboxStatus      `json:"status,omitempty"`
 	Resources           map[string]any     `json:"resources,omitempty"`
 	AllowedRepositories []*string          `json:"allowedRepositories,omitempty"`
@@ -3978,11 +3980,9 @@ type Devbox struct {
 	// the box's workload identity issuer and how to trust it from cloud accounts
 	WorkloadIdentity *DevboxWorkloadIdentity `json:"workloadIdentity,omitempty"`
 	// how many live instances are behind the box's current template revision
-	OutdatedInstances *int64 `json:"outdatedInstances,omitempty"`
-	// the box's update campaigns, newest first
-	UpdateCampaigns []*DevboxUpdateCampaign `json:"updateCampaigns,omitempty"`
-	InsertedAt      *string                 `json:"insertedAt,omitempty"`
-	UpdatedAt       *string                 `json:"updatedAt,omitempty"`
+	OutdatedInstances *int64  `json:"outdatedInstances,omitempty"`
+	InsertedAt        *string `json:"insertedAt,omitempty"`
+	UpdatedAt         *string `json:"updatedAt,omitempty"`
 }
 
 type DevboxAgent struct {
@@ -4082,7 +4082,9 @@ type DevboxAttributes struct {
 	DaemonVersion *string `json:"daemonVersion,omitempty"`
 	// how instances move to a new template revision
 	UpdateMode *DevboxUpdateMode `json:"updateMode,omitempty"`
-	Status     *DevboxStatus     `json:"status,omitempty"`
+	// seconds after a revision becomes current that instances still behind it are restarted, even in use
+	UpdateForceAfter *int64        `json:"updateForceAfter,omitempty"`
+	Status           *DevboxStatus `json:"status,omitempty"`
 	// the resources for each instance
 	Resources *string `json:"resources,omitempty"`
 	// repositories instances may check out, all if unset
@@ -4468,9 +4470,8 @@ type DevboxInstance struct {
 	// the revision the last update was to
 	RebaseRevision *string `json:"rebaseRevision,omitempty"`
 	LastRebasedAt  *string `json:"lastRebasedAt,omitempty"`
-	// when a forced update will restart this instance; its processes and anything outside the home directory are lost
-	UpdateDeadlineAt *string               `json:"updateDeadlineAt,omitempty"`
-	UpdateCampaign   *DevboxUpdateCampaign `json:"updateCampaign,omitempty"`
+	// when the runner's forced update (forceAfter) will restart this instance; its processes and anything outside the home directory are lost
+	UpdateDeadlineAt *string `json:"updateDeadlineAt,omitempty"`
 	// filesystem if the box's template changed since the snapshot, so the instance cold-boots
 	RestoreFidelity *DevboxSnapshotFidelity `json:"restoreFidelity,omitempty"`
 	// requires_action if any thread needs you
@@ -5020,50 +5021,6 @@ type DevboxUnknownContent struct {
 }
 
 func (DevboxUnknownContent) IsDevboxContentBlock() {}
-
-// An admin's request to move every outdated instance of a box to its current template revision
-type DevboxUpdateCampaign struct {
-	ID string `json:"id"`
-	// whether instances in use are restarted too, once the deadline passes
-	Force         bool                       `json:"force"`
-	Status        DevboxUpdateCampaignStatus `json:"status"`
-	Reason        *string                    `json:"reason,omitempty"`
-	StartsAt      *string                    `json:"startsAt,omitempty"`
-	NoticeMinutes *int64                     `json:"noticeMinutes,omitempty"`
-	// when a forced campaign starts restarting instances that are in use
-	DeadlineAt *string `json:"deadlineAt,omitempty"`
-	// when the campaign stops waiting for instances to become idle
-	ExpiresAt      *string                       `json:"expiresAt,omitempty"`
-	MaxConcurrency *int64                        `json:"maxConcurrency,omitempty"`
-	CompletedAt    *string                       `json:"completedAt,omitempty"`
-	Progress       *DevboxUpdateCampaignProgress `json:"progress,omitempty"`
-	Devbox         *Devbox                       `json:"devbox,omitempty"`
-	User           *User                         `json:"user,omitempty"`
-	InsertedAt     *string                       `json:"insertedAt,omitempty"`
-	UpdatedAt      *string                       `json:"updatedAt,omitempty"`
-}
-
-type DevboxUpdateCampaignAttributes struct {
-	// also restart instances that are in use, after the notice period (admins only)
-	Force *bool `json:"force,omitempty"`
-	// shown to the users whose instances are restarted
-	Reason *string `json:"reason,omitempty"`
-	// when to start, now if unset
-	StartsAt *string `json:"startsAt,omitempty"`
-	// how long users of a forced campaign are warned before their instance restarts, 10 to 30, default 15
-	NoticeMinutes *int64 `json:"noticeMinutes,omitempty"`
-	// how many instances update at once, default 5
-	MaxConcurrency *int64 `json:"maxConcurrency,omitempty"`
-}
-
-type DevboxUpdateCampaignProgress struct {
-	// live instances of the box still behind its current revision
-	Outdated int64 `json:"outdated"`
-	// instances this campaign updated
-	Updated int64 `json:"updated"`
-	// instances whose update failed and was rolled back
-	Failed int64 `json:"failed"`
-}
 
 type DevboxUsage struct {
 	InputTokens     *int64   `json:"inputTokens,omitempty"`
@@ -19158,80 +19115,23 @@ func (e DevboxToolCallContentType) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-type DevboxUpdateCampaignStatus string
-
-const (
-	DevboxUpdateCampaignStatusPending   DevboxUpdateCampaignStatus = "PENDING"
-	DevboxUpdateCampaignStatusRunning   DevboxUpdateCampaignStatus = "RUNNING"
-	DevboxUpdateCampaignStatusCompleted DevboxUpdateCampaignStatus = "COMPLETED"
-	DevboxUpdateCampaignStatusCancelled DevboxUpdateCampaignStatus = "CANCELLED"
-)
-
-var AllDevboxUpdateCampaignStatus = []DevboxUpdateCampaignStatus{
-	DevboxUpdateCampaignStatusPending,
-	DevboxUpdateCampaignStatusRunning,
-	DevboxUpdateCampaignStatusCompleted,
-	DevboxUpdateCampaignStatusCancelled,
-}
-
-func (e DevboxUpdateCampaignStatus) IsValid() bool {
-	switch e {
-	case DevboxUpdateCampaignStatusPending, DevboxUpdateCampaignStatusRunning, DevboxUpdateCampaignStatusCompleted, DevboxUpdateCampaignStatusCancelled:
-		return true
-	}
-	return false
-}
-
-func (e DevboxUpdateCampaignStatus) String() string {
-	return string(e)
-}
-
-func (e *DevboxUpdateCampaignStatus) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = DevboxUpdateCampaignStatus(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid DevboxUpdateCampaignStatus", str)
-	}
-	return nil
-}
-
-func (e DevboxUpdateCampaignStatus) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *DevboxUpdateCampaignStatus) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e DevboxUpdateCampaignStatus) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
 type DevboxUpdateMode string
 
 const (
 	DevboxUpdateModeOnResume DevboxUpdateMode = "ON_RESUME"
 	DevboxUpdateModeManual   DevboxUpdateMode = "MANUAL"
+	DevboxUpdateModeOnIdle   DevboxUpdateMode = "ON_IDLE"
 )
 
 var AllDevboxUpdateMode = []DevboxUpdateMode{
 	DevboxUpdateModeOnResume,
 	DevboxUpdateModeManual,
+	DevboxUpdateModeOnIdle,
 }
 
 func (e DevboxUpdateMode) IsValid() bool {
 	switch e {
-	case DevboxUpdateModeOnResume, DevboxUpdateModeManual:
+	case DevboxUpdateModeOnResume, DevboxUpdateModeManual, DevboxUpdateModeOnIdle:
 		return true
 	}
 	return false

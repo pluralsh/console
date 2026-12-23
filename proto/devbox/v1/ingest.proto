@@ -228,6 +228,9 @@ message ReportInstanceStatusRequest {
   string rebase_message = 16;
   // The revision the move was to.
   int64 rebase_revision = 17;
+  // When the gateway will restart the instance onto its runner's current revision even if it's in use (the
+  // runner's forceAfter), while it's behind that revision. Unset when no update is forced: console clears it.
+  google.protobuf.Timestamp update_deadline = 18;
 }
 
 message ReportInstanceStatusResponse {

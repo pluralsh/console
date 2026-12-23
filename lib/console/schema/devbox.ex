@@ -8,7 +8,7 @@ defmodule Console.Schema.Devbox do
   defenum ProbeStatus, pending: 0, ok: 1, failed: 2, missing: 3
   defenum CloudProvider, aws: 0, gcp: 1, azure: 2
   defenum Autonomy, manual: 0, auto: 1, full: 2
-  defenum UpdateMode, on_resume: 0, manual: 1
+  defenum UpdateMode, on_resume: 0, manual: 1, on_idle: 2
 
   @autonomy_rank %{manual: 0, auto: 1, full: 2}
 
@@ -125,6 +125,7 @@ defmodule Console.Schema.Devbox do
     field :runtime_image,        :string
     field :daemon_version,       :string
     field :update_mode,          UpdateMode, default: :on_resume
+    field :update_force_after,   :integer
     field :status,               Status, default: :pending
     field :resources,            :map
     field :allowed_repositories, {:array, :string}
@@ -260,7 +261,7 @@ defmodule Console.Schema.Devbox do
   def ordered(query \\ __MODULE__, order \\ [asc: :name]) do
     from(d in query, order_by: ^order)
   end
-  @valid ~w(name image resolved_image template_revision revision runtime_image daemon_version update_mode status resources
+  @valid ~w(name image resolved_image template_revision revision runtime_image daemon_version update_mode update_force_after status resources
             allowed_repositories max_instances browser last_heartbeat_at)a
 
   def changeset(model, attrs \\ %{}) do

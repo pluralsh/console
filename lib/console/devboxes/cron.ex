@@ -4,7 +4,7 @@ defmodule Console.Devboxes.Cron do
   """
   require Logger
   alias Console.{Devboxes, WorkloadIdentity}
-  alias Console.Devboxes.{AgentCredentials, Threads, Updates}
+  alias Console.Devboxes.{AgentCredentials, Threads}
 
   @doc "Completes instances suspended longer than their box's `completeAfter`"
   def complete_stale_instances() do
@@ -16,9 +16,6 @@ defmodule Console.Devboxes.Cron do
 
   @doc "Resends late answers whose prompt was cut off before the box took it"
   def deliver_late_answers(), do: Threads.deliver_late_answers()
-
-  @doc "Advances devbox update campaigns: deadlines, then updates of outdated instances within each campaign's concurrency"
-  def advance_update_campaigns(), do: Updates.run()
 
   @doc "Runs a scheduled key rotation step for every enabled workload identity issuer"
   def rotate_workload_identity_keys(), do: WorkloadIdentity.rotate_all()

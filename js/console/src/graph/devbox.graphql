@@ -148,40 +148,14 @@ fragment Devbox on Devbox {
   }
 }
 
-fragment DevboxUpdateCampaign on DevboxUpdateCampaign {
-  id
-  force
-  status
-  reason
-  startsAt
-  noticeMinutes
-  deadlineAt
-  expiresAt
-  maxConcurrency
-  completedAt
-  insertedAt
-  progress {
-    outdated
-    updated
-    failed
-  }
-  user {
-    id
-    name
-    email
-  }
-}
-
 fragment DevboxUpdates on Devbox {
   id
   revision
   runtimeImage
   daemonVersion
   updateMode
+  updateForceAfter
   outdatedInstances
-  updateCampaigns(first: 5) {
-    ...DevboxUpdateCampaign
-  }
 }
 
 fragment DevboxUsage on DevboxUsage {
@@ -349,11 +323,6 @@ fragment DevboxInstanceTiny on DevboxInstance {
   rebaseError
   rebaseRevision
   updateDeadlineAt
-  updateCampaign {
-    id
-    force
-    reason
-  }
   devbox {
     id
     name
@@ -1198,21 +1167,6 @@ mutation SummarizeDevboxInstance($id: ID!) {
 mutation RebaseDevboxInstance($id: ID!) {
   rebaseDevboxInstance(id: $id) {
     ...DevboxInstanceTiny
-  }
-}
-
-mutation CreateDevboxUpdateCampaign(
-  $devboxId: ID!
-  $attributes: DevboxUpdateCampaignAttributes
-) {
-  createDevboxUpdateCampaign(devboxId: $devboxId, attributes: $attributes) {
-    ...DevboxUpdateCampaign
-  }
-}
-
-mutation CancelDevboxUpdateCampaign($id: ID!) {
-  cancelDevboxUpdateCampaign(id: $id) {
-    ...DevboxUpdateCampaign
   }
 }
 
