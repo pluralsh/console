@@ -291,6 +291,7 @@ fragment DevboxInstanceTiny on DevboxInstance {
   status
   statusReason
   foregroundState
+  needsReview
   runningThreads
   waitingThreads
   keepAwakeUntil
@@ -311,6 +312,10 @@ fragment DevboxInstanceTiny on DevboxInstance {
     id
     name
     email
+    profile
+  }
+  pullRequests {
+    ...PullRequestBasic
   }
   insertedAt
   updatedAt
@@ -318,6 +323,7 @@ fragment DevboxInstanceTiny on DevboxInstance {
 
 fragment DevboxInstance on DevboxInstance {
   ...DevboxInstanceTiny
+  consoleSignIn
   crashedAt
   crashReason
   configOptions
@@ -1030,6 +1036,13 @@ mutation WriteDevboxFile(
       ...DevboxFileEntry
     }
     sha256
+  }
+}
+
+mutation SetDevboxConsoleSignIn($instanceId: ID!, $enabled: Boolean!) {
+  setDevboxConsoleSignIn(instanceId: $instanceId, enabled: $enabled) {
+    id
+    consoleSignIn
   }
 }
 

@@ -14,6 +14,7 @@ import { CaptionP, Subtitle2H1 } from 'components/utils/typography/Text'
 import { EmptyListState } from 'components/workbenches/common/WorkbenchBoard'
 import { useWorkbenchJobStatusCountsQuery } from 'generated/graphql'
 import { JOB_STATUS_OPTIONS } from './workbenchJobsDisplay'
+import { WorkbenchCompactJobs } from './WorkbenchCompactJobs'
 import { WorkbenchJobsGroupedList } from './WorkbenchJobsGroupedList'
 
 const LAUNCH_JOBS_PER_STATUS = 5
@@ -28,8 +29,12 @@ const EMPTY_STATE: EmptyListState = {
 
 export function WorkbenchLaunchRecentJobs({
   workbenchId,
+  compact = false,
 }: {
   workbenchId: string
+  // compact rows, for a column beside the devboxes; it then stays in place
+  // with a note when there are no jobs, rather than leaving a gap
+  compact?: boolean
 }) {
   // stable for the visit, so polling doesn't move the window every render
   const insertedAfter = useMemo(
@@ -68,7 +73,7 @@ export function WorkbenchLaunchRecentJobs({
       </SectionSC>
     )
   }
-  if (!hasJobs) return null
+  if (!hasJobs && !compact) return null
 
   return (
     <SectionSC>
@@ -88,16 +93,24 @@ export function WorkbenchLaunchRecentJobs({
           All jobs
         </Button>
       </HeaderSC>
-      <WorkbenchJobsGroupedList
-        workbenchId={workbenchId}
-        statuses={JOB_STATUS_OPTIONS}
-        filters={filters}
-        emptyState={EMPTY_STATE}
-        pageSize={LAUNCH_JOBS_PER_STATUS}
-        capped
-        fill={false}
-        defaultCollapsed={LAUNCH_DEFAULT_COLLAPSED}
-      />
+      {!hasJobs ? (
+        <CaptionP $color="text-xlight">
+          No jobs in the last {LAUNCH_JOBS_WINDOW_DAYS} days
+        </CaptionP>
+      ) : compact ? (
+        <WorkbenchCompactJobs workbenchId={workbenchId} />
+      ) : (
+        <WorkbenchJobsGroupedList
+          workbenchId={workbenchId}
+          statuses={JOB_STATUS_OPTIONS}
+          filters={filters}
+          emptyState={EMPTY_STATE}
+          pageSize={LAUNCH_JOBS_PER_STATUS}
+          capped
+          fill={false}
+          defaultCollapsed={LAUNCH_DEFAULT_COLLAPSED}
+        />
+      )}
     </SectionSC>
   )
 }
@@ -106,6 +119,7 @@ const SectionSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   gap: theme.spacing.medium,
+  minWidth: 0,
 }))
 
 const HeaderSC = styled.div(({ theme }) => ({

@@ -244,6 +244,70 @@ defmodule Console.GraphQl.Deployments.DevboxQueriesTest do
       assert pid == pending.id
     end
 
+    test "it says which instances need review" do
+      user = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      # the daemon reports a permission request or question as the box's foreground state
+      asked = insert(:devbox_instance, workbench: wb, foreground_state: :requires_action)
+      # a workbench MCP approval only console knows of, on one of the box's threads
+      approval = insert(:devbox_instance, workbench: wb)
+      insert(:devbox_instance_session, instance: approval, mcp_approval_pending: true)
+      # running, or an approval on a closed thread, doesn't
+      running = insert(:devbox_instance, workbench: wb, foreground_state: :running)
+      insert(:devbox_instance_session, instance: running, foreground_state: :running)
+      closed = insert(:devbox_instance, workbench: wb)
+      insert(:devbox_instance_session, instance: closed, mcp_approval_pending: true, status: :closed)
+
+      {:ok, %{data: %{"workbench" => found}}} = run_query("""
+        query Workbench($id: ID!) {
+          workbench(id: $id) {
+            devboxInstances(first: 10) { edges { node { id needsReview } } }
+          }
+        }
+      """, %{"id" => wb.id}, %{current_user: user})
+
+      by_id = from_connection(found["devboxInstances"]) |> Map.new(& {&1["id"], &1["needsReview"]})
+      assert by_id == %{asked.id => true, approval.id => true, running.id => false, closed.id => false}
+    end
+
+    test "it says which agent run started an instance" do
+      user = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      run_id = Ecto.UUID.generate()
+      managed = insert(:devbox_instance, workbench: wb, managed_run_id: run_id)
+      started = insert(:devbox_instance, workbench: wb)
+
+      {:ok, %{data: %{"workbench" => found}}} = run_query("""
+        query Workbench($id: ID!) {
+          workbench(id: $id) {
+            devboxInstances(first: 10) { edges { node { id agentRunId } } }
+          }
+        }
+      """, %{"id" => wb.id}, %{current_user: user})
+
+      by_id = from_connection(found["devboxInstances"]) |> Map.new(& {&1["id"], &1["agentRunId"]})
+      assert by_id == %{managed.id => run_id, started.id => nil}
+    end
+
+    test "it sideloads each instance's pull requests" do
+      user = insert(:user)
+      wb = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      with_pr = insert(:devbox_instance, workbench: wb)
+      pr = insert(:pull_request, devbox_instance: with_pr)
+      without = insert(:devbox_instance, workbench: wb)
+
+      {:ok, %{data: %{"workbench" => found}}} = run_query("""
+        query Workbench($id: ID!) {
+          workbench(id: $id) {
+            devboxInstances(first: 10) { edges { node { id pullRequests { id } } } }
+          }
+        }
+      """, %{"id" => wb.id}, %{current_user: user})
+
+      by_id = from_connection(found["devboxInstances"]) |> Map.new(& {&1["id"], &1["pullRequests"]})
+      assert by_id == %{with_pr.id => [%{"id" => pr.id}], without.id => []}
+    end
+
     test "it hides ended instances unless asked for them" do
       user = insert(:user)
       wb = insert(:workbench, read_bindings: [%{user_id: user.id}])

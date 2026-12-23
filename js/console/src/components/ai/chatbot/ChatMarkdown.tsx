@@ -15,7 +15,9 @@ import {
   DEVBOX_FILE_TAG,
   DEVBOX_PLAN_ATTRIBUTES,
   DEVBOX_PLAN_TAG,
+  DevboxMarkdownImage,
   DevboxMarkdownLink,
+  useDevboxCodePath,
   devboxFileChipComponents,
 } from './DevboxFileChip'
 import {
@@ -86,6 +88,7 @@ export function ChatMarkdown({
           th: ChatTh,
           td: ChatTd,
           a: DevboxMarkdownLink,
+          img: DevboxMarkdownImage,
           ...components,
         }}
       />
@@ -222,7 +225,27 @@ function ChatInlineCode({
         {...props}
       />
     )
-  return <QuietInlineCodeSC {...props} />
+  return <InlineCodeOrPath {...props} />
+}
+
+// inline code naming a path on the box opens it in the files panel
+function InlineCodeOrPath(props: HTMLAttributes<HTMLElement>) {
+  const text = typeof props.children === 'string' ? props.children : null
+  const codePath = useDevboxCodePath(text)
+  if (!codePath) return <QuietInlineCodeSC {...props} />
+  return (
+    <CodePathButtonSC
+      type="button"
+      title={`Open ${codePath.path}`}
+      onClick={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        codePath.open()
+      }}
+    >
+      <QuietInlineCodeSC {...props} />
+    </CodePathButtonSC>
+  )
 }
 
 /** Fenced blocks without a language chrome row (avoids PYTHON + Code header). */
@@ -254,6 +277,19 @@ function ChatTable(props: HTMLAttributes<HTMLTableElement>) {
     </ChatTableWrapperSC>
   )
 }
+
+// a path's code span, underlined like a link on hover
+const CodePathButtonSC = styled.button(({ theme }) => ({
+  ...theme.partials.reset.button,
+  cursor: 'pointer',
+  display: 'inline',
+  font: 'inherit',
+  '&:hover code': {
+    color: theme.colors['text-primary-accent'],
+    textDecoration: 'underline',
+  },
+  '&:focus-visible': { outline: theme.borders['outline-focused'] },
+}))
 
 const QuietInlineCodeSC = styled.code(({ theme }) => ({
   ...theme.partials.text.mono,

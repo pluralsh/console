@@ -4437,7 +4437,13 @@ type DevboxInstance struct {
 	// filesystem if the box's template changed since the snapshot, so the instance cold-boots
 	RestoreFidelity *DevboxSnapshotFidelity `json:"restoreFidelity,omitempty"`
 	// requires_action if any thread needs you
-	ForegroundState  *DevboxForegroundState   `json:"foregroundState,omitempty"`
+	ForegroundState *DevboxForegroundState `json:"foregroundState,omitempty"`
+	// whether a thread is waiting on a person: a permission request or question, or a workbench MCP approval
+	NeedsReview *bool `json:"needsReview,omitempty"`
+	// whether the owner lets a console sign-in made inside the box reach console as themselves
+	ConsoleSignIn *bool `json:"consoleSignIn,omitempty"`
+	// the agent run (e.g. a workbench job's) that started this instance, if one did
+	AgentRunID       *string                  `json:"agentRunId,omitempty"`
 	RunningThreads   *int64                   `json:"runningThreads,omitempty"`
 	WaitingThreads   *int64                   `json:"waitingThreads,omitempty"`
 	KeepAwakeUntil   *string                  `json:"keepAwakeUntil,omitempty"`
@@ -4462,12 +4468,14 @@ type DevboxInstance struct {
 	Leases       []*DevboxLease        `json:"leases,omitempty"`
 	AgentBilling []*DevboxAgentBilling `json:"agentBilling,omitempty"`
 	// the workbench MCP's integration tools, by the name agents call them
-	McpTools    []*DevboxMcpTool `json:"mcpTools,omitempty"`
-	Workbench   *Workbench       `json:"workbench,omitempty"`
-	Devbox      *Devbox          `json:"devbox,omitempty"`
-	Snapshot    *DevboxSnapshot  `json:"snapshot,omitempty"`
-	User        *User            `json:"user,omitempty"`
-	KeepAwakeBy *User            `json:"keepAwakeBy,omitempty"`
+	McpTools  []*DevboxMcpTool `json:"mcpTools,omitempty"`
+	Workbench *Workbench       `json:"workbench,omitempty"`
+	// pull requests the instance's agents opened
+	PullRequests []*PullRequest  `json:"pullRequests,omitempty"`
+	Devbox       *Devbox         `json:"devbox,omitempty"`
+	Snapshot     *DevboxSnapshot `json:"snapshot,omitempty"`
+	User         *User           `json:"user,omitempty"`
+	KeepAwakeBy  *User           `json:"keepAwakeBy,omitempty"`
 	// the instance's threads and their subagents (kind SUBAGENT, under their parent)
 	Threads      []*DevboxThread      `json:"threads,omitempty"`
 	Interactions []*DevboxInteraction `json:"interactions,omitempty"`

@@ -20,13 +20,13 @@ import {
   MoonIcon,
   PlayFilledIcon,
   RamIcon,
+  ShieldLockIcon,
   StopIcon,
   Tooltip,
 } from '@pluralsh/design-system'
 import dayjs from 'dayjs'
 import { useLogin } from 'components/contexts'
 import { GqlError } from 'components/utils/Alert'
-import { DistroProviderIcon } from 'components/utils/ClusterDistro'
 import { Confirm } from 'components/utils/Confirm'
 import { useSimpleToast } from 'components/utils/SimpleToastContext'
 import {
@@ -37,11 +37,11 @@ import {
   useCancelDevboxKeepAwakeMutation,
   useCreateDevboxSnapshotMutation,
   useKeepDevboxInstanceAwakeMutation,
+  useSetDevboxConsoleSignInMutation,
   useSuspendDevboxInstanceMutation,
 } from 'generated/graphql'
-import { Fragment, ReactElement, ReactNode, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { getAiSettingsDevboxAbsPath } from 'routes/settingsRoutesConst'
+import { ReactElement, ReactNode, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { WORKBENCH_DEVBOX_THREAD_QUERY_PARAM } from 'routes/workbenchesRoutesConsts'
 import styled from 'styled-components'
 import { formatDateTime, fromNow } from 'utils/datetime'
@@ -70,6 +70,7 @@ import { rootThread, selectedThread } from './devboxThreads'
 import { isInstanceLive, isInstanceTerminal } from './devboxIdle'
 import { DevboxResource, devboxResources } from './devboxSizing'
 import { useKeepAwakeActions } from './DevboxKeepAwakeMenu'
+import { DevboxRunnerDropdown } from './DevboxRunnerDropdown'
 import { DevboxSlideMenu, MenuAction } from './DevboxSlideMenu'
 
 type InstanceDetail = { label: string; value: string; tooltip?: string }
@@ -134,6 +135,7 @@ function elapsed(from: string, now: Date) {
 }
 
 const AWAKE_MENU_KEY = 'awake-menu'
+const CONSOLE_SIGN_IN_KEY = 'console-sign-in'
 const AWAKE_BACK_KEY = 'awake-back'
 const BILLING_KEY = 'billing-'
 const ATTACH_KEY = 'attach-plan-'
@@ -233,6 +235,7 @@ export function DevboxInstanceHeader({
 }) {
   const { popToast } = useSimpleToast()
   const [stopOpen, setStopOpen] = useState(false)
+  const [signInOpen, setSignInOpen] = useState(false)
   const [snapshotOpen, setSnapshotOpen] = useState(false)
   const [switching, setSwitching] =
     useState<Nullable<{ agent: DevboxAgentType; to: DevboxBilling }>>(null)
@@ -258,6 +261,10 @@ export function DevboxInstanceHeader({
   const [cancelKeepAwake, cancelKeepAwakeState] =
     useCancelDevboxKeepAwakeMutation({ onError })
   const [suspend, suspendState] = useSuspendDevboxInstanceMutation({ onError })
+  const [setConsoleSignIn, consoleSignInState] =
+    useSetDevboxConsoleSignInMutation({
+      onCompleted: () => setSignInOpen(false),
+    })
   const [stop, stopState] = useCancelDevboxInstanceMutation({
     onCompleted: () => setStopOpen(false),
   })
@@ -269,27 +276,12 @@ export function DevboxInstanceHeader({
     instanceBilling(instance, agent) === 'subscription'
 
   const box = instance.devbox
-  const cluster = box?.cluster
-  const uptime = instanceUptime(instance, now)
   const resources = devboxResources(box?.resources)
-  const details = instanceDetails(instance)
-  // where it runs | its size | what it's doing | who pays, on one line so the
-  // header keeps its fixed height
+  // its size | who pays, on one line so the header keeps its fixed height;
+  // where it runs, how long it's been up and what it's doing are in the info
+  // shelf
   const detailGroups = (
     [
-      cluster?.name && {
-        key: 'cluster',
-        items: (
-          <DetailSC>
-            <DistroProviderIcon
-              distro={cluster.distro}
-              provider={cluster.provider?.name}
-              size={DETAIL_ICON_SIZE}
-            />
-            {cluster.name}
-          </DetailSC>
-        ),
-      },
       !!resources.length && {
         key: 'size',
         items: resources.map(({ kind, value, label }) => {
@@ -309,19 +301,6 @@ export function DevboxInstanceHeader({
             </DetailSC>
           )
         }),
-      },
-      !!details.length && {
-        key: 'details',
-        items: details.map(({ label, value, tooltip }) =>
-          withTooltip(
-            label,
-            tooltip,
-            <DetailSC key={label}>
-              <DetailLabelSC>{label}</DetailLabelSC>
-              <span>{value}</span>
-            </DetailSC>
-          )
-        ),
       },
       !!badges.length && {
         key: 'billing',
@@ -418,6 +397,15 @@ export function DevboxInstanceHeader({
           label: 'Import a session',
           icon: <DownloadIcon size={ICON_FRAME_ICON_SIZE.small} />,
         },
+      // the owner's call alone: it lets agents in the box act as them in console
+      owner &&
+        live && {
+          key: CONSOLE_SIGN_IN_KEY,
+          label: instance.consoleSignIn
+            ? 'Block console sign-in from this box'
+            : 'Allow console sign-in from this box',
+          icon: <ShieldLockIcon size={ICON_FRAME_ICON_SIZE.small} />,
+        },
       live && {
         key: 'suspend',
         label: 'Suspend',
@@ -447,9 +435,7 @@ export function DevboxInstanceHeader({
         <TitleNameSC>
           {box?.name && (
             <>
-              <TitleBoxSC to={getAiSettingsDevboxAbsPath(box.id)}>
-                {box.name}
-              </TitleBoxSC>
+              <DevboxRunnerDropdown devbox={box} />
               <TitleSlashSC>/</TitleSlashSC>
             </>
           )}
@@ -460,30 +446,20 @@ export function DevboxInstanceHeader({
             clickable
             size="small"
             type={summaryOpen ? 'secondary' : 'tertiary'}
-            aria-label="What this instance has been doing"
+            aria-label="Instance details and summary"
             aria-expanded={!!summaryOpen}
-            tooltip={
-              summaryOpen ? 'Hide summary' : 'What this instance has been doing'
-            }
+            tooltip={summaryOpen ? 'Hide details' : 'Details and summary'}
             icon={<InfoOutlineIcon />}
             onClick={onToggleSummary}
           />
         )}
-        {uptime &&
-          withTooltip(
-            'uptime',
-            uptime.tooltip,
-            <UptimeSC>
-              {uptime.label} {uptime.value}
-            </UptimeSC>
-          )}
         {!!detailGroups.length && (
           <DetailsSC>
             {detailGroups.map(({ key, items }) => (
-              <Fragment key={key}>
+              <DetailGroupSC key={key}>
                 <DividerSC />
-                <DetailGroupSC>{items}</DetailGroupSC>
-              </Fragment>
+                {items}
+              </DetailGroupSC>
             ))}
           </DetailsSC>
         )}
@@ -524,6 +500,15 @@ export function DevboxInstanceHeader({
               if (key === 'snapshot') setSnapshotOpen(true)
               if (key === 'import') onImportSession?.()
               if (key === 'suspend') suspend({ variables: { id: instance.id } })
+              if (key === CONSOLE_SIGN_IN_KEY) {
+                // turning it off needs no warning
+                if (instance.consoleSignIn)
+                  setConsoleSignIn({
+                    variables: { instanceId: instance.id, enabled: false },
+                    onError,
+                  })
+                else setSignInOpen(true)
+              }
               if (key === 'stop') setStopOpen(true)
               const sw = switches.find(
                 (s) => `${BILLING_KEY}${s.agent}` === key
@@ -537,6 +522,20 @@ export function DevboxInstanceHeader({
           />
         )}
       </Flex>
+      <Confirm
+        open={signInOpen}
+        close={() => setSignInOpen(false)}
+        label="Allow sign-in"
+        title="Allow console sign-in from this box?"
+        text="Normally console requests from this box always run as the devbox, which can only reach its AI proxy, workbench MCP and files, so signing in to console inside the box doesn't work. Allowing it lets a sign-in you make here reach console as you. Agents in the box can read that sign-in and act as you in console, so only allow it while you need it. It applies to your own sign-in only, and you can block it again from this menu."
+        loading={consoleSignInState.loading}
+        error={consoleSignInState.error}
+        submit={() =>
+          setConsoleSignIn({
+            variables: { instanceId: instance.id, enabled: true },
+          })
+        }
+      />
       <Confirm
         open={stopOpen}
         close={() => setStopOpen(false)}
@@ -668,41 +667,34 @@ const TitleNameSC = styled.span(({ theme }) => ({
   color: theme.colors.text,
 }))
 
-const TitleBoxSC = styled(Link)(({ theme }) => ({
-  color: theme.colors['text-light'],
-  textDecoration: 'none',
-  '&:hover': { color: theme.colors.text, textDecoration: 'underline' },
-  '&:focus-visible': { outline: theme.borders['outline-focused'] },
-}))
-
 const TitleSlashSC = styled.span(({ theme }) => ({
   margin: `0 ${theme.spacing.xsmall}`,
   color: theme.colors['text-xlight'],
 }))
 
-const UptimeSC = styled.span(({ theme }) => ({
-  ...theme.partials.text.caption,
-  flexShrink: 0,
-  whiteSpace: 'nowrap',
-  color: theme.colors['text-xlight'],
-}))
-
-// ellipsized; items stay inline so the ellipsis can cut mid-item
+// One line: a group that doesn't fit wraps onto a second line, which is
+// clipped, so groups drop out whole (billing first, then size) instead of
+// being cut off mid-item behind an ellipsis
 const DetailsSC = styled.div(({ theme }) => ({
   ...theme.partials.text.caption,
+  alignItems: 'center',
+  color: theme.colors['text-light'],
+  display: 'flex',
   flex: '0 1 auto',
+  flexWrap: 'wrap',
+  height: 24,
   minWidth: 0,
   overflow: 'hidden',
-  whiteSpace: 'nowrap',
-  textOverflow: 'ellipsis',
-  color: theme.colors['text-light'],
+  rowGap: 24,
 }))
 
 const DetailGroupSC = styled.span(({ theme }) => ({
-  display: 'inline-flex',
   alignItems: 'center',
+  display: 'inline-flex',
+  flexShrink: 0,
   gap: theme.spacing.small,
-  verticalAlign: 'middle',
+  height: 24,
+  whiteSpace: 'nowrap',
 }))
 
 const DetailSC = styled.span(({ theme }) => ({
@@ -711,18 +703,12 @@ const DetailSC = styled.span(({ theme }) => ({
   gap: theme.spacing.xxsmall,
 }))
 
-const DetailLabelSC = styled.span(({ theme }) => ({
-  color: theme.colors['text-xlight'],
-}))
-
 const DividerSC = styled.span(({ theme }) => ({
   display: 'inline-block',
   width: 1,
   height: 12,
-  margin: `0 ${theme.spacing.small}`,
-  verticalAlign: 'middle',
+  margin: `0 ${theme.spacing.xxsmall}`,
   backgroundColor: theme.colors['border-hairline'],
-  '&:first-child': { marginLeft: 0 },
 }))
 
 function SnapshotModal({

@@ -68,6 +68,7 @@ func New(cfg Config, deps Deps) (*Service, error) {
 	s.provider = &credentialProvider{actors: s.actors, creds: s.creds, log: log.WithName("credprovider")}
 	s.authz = &authzServer{
 		actors:         s.actors,
+		creds:          s.creds,
 		gitlab:         newGitLabResolver(s.creds),
 		ingest:         deps.Ingest,
 		log:            log.WithName("authz"),

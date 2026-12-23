@@ -235,7 +235,6 @@ export function WorkbenchJobs() {
           </DisplayPanel>
         )
       }
-      showEditWorkbenchButton={false}
       {...(showDetails && {
         sidebar: {
           kind: 'custom',

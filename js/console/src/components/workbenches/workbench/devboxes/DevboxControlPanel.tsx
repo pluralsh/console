@@ -18,6 +18,7 @@ import {
   SidePanelContent,
 } from 'components/ai/chatbot/SidePanelShared'
 import { PanelRail } from 'components/layout/PanelRail'
+import { PanelTabSC, PanelTabStripSC } from 'components/layout/PanelTabs'
 import {
   SidePanel,
   useTopLevelSidePanel,
@@ -39,6 +40,7 @@ import {
   WORKBENCH_DEVBOX_CHANGE_QUERY_PARAM,
   WORKBENCH_DEVBOX_INSTANCE_ABS_PATH,
   WORKBENCH_DEVBOX_FILE_QUERY_PARAM,
+  WORKBENCH_DEVBOX_PANEL_FILE_QUERY_PARAM,
   WORKBENCH_DEVBOX_INSTANCE_PARAM_ID,
   WORKBENCH_DEVBOX_PR_QUERY_PARAM,
   WORKBENCH_DEVBOX_TAB_QUERY_PARAM,
@@ -54,6 +56,7 @@ import {
   diffStatLabel,
 } from './DevboxDiffStat'
 import { DevboxDiffTab } from './DevboxDiffTab'
+import { DevboxFileViewer } from './DevboxFileViewer'
 import { DevboxFilesTab } from './DevboxFilesTab'
 import { isInstanceLive } from './devboxIdle'
 import { pullRequestsStatus, useDevboxPullRequests } from './devboxPullRequests'
@@ -199,6 +202,28 @@ export function useDevboxPanel() {
     })
     setOpen(true)
   }
+  // a file linked from the conversation opens in the panel's files tab, so
+  // reading it doesn't take the conversation away; a trailing `/` only reveals
+  // a directory in the tree
+  const peekFile = (path: string) => {
+    if (path.endsWith('/')) return openFile(path)
+    update({
+      [WORKBENCH_DEVBOX_TAB_QUERY_PARAM]: null,
+      [WORKBENCH_DEVBOX_PANEL_FILE_QUERY_PARAM]: path,
+      [WORKBENCH_DEVBOX_PR_QUERY_PARAM]: null,
+    })
+    setOpen(true)
+  }
+  const closePanelFile = () =>
+    update({ [WORKBENCH_DEVBOX_PANEL_FILE_QUERY_PARAM]: null })
+  // moves the panel's file to the main view, the tree beside it again
+  const panelFileToMain = (path: string) =>
+    update({
+      [WORKBENCH_DEVBOX_PANEL_FILE_QUERY_PARAM]: null,
+      [WORKBENCH_DEVBOX_FILE_QUERY_PARAM]: path,
+      [WORKBENCH_DEVBOX_CHANGE_QUERY_PARAM]: null,
+      [WORKBENCH_DEVBOX_VIEW_QUERY_PARAM]: null,
+    })
   // a plan opens in the main view with the plans tab beside it
   const showPlan = (path: string) => {
     update({
@@ -245,6 +270,10 @@ export function useDevboxPanel() {
     viewedFile: file && !file.endsWith('/') ? file : null,
     selectFile,
     openFile,
+    peekFile,
+    panelFile: params.get(WORKBENCH_DEVBOX_PANEL_FILE_QUERY_PARAM),
+    closePanelFile,
+    panelFileToMain,
     showPlan,
     change,
     selectChange,
@@ -336,6 +365,9 @@ export function DevboxPanelContent() {
     threadId,
     file: filePath,
     selectFile,
+    panelFile,
+    closePanelFile,
+    panelFileToMain,
     showPlan,
     change,
     selectChange,
@@ -372,11 +404,11 @@ export function DevboxPanelContent() {
   return (
     <SidePanelContent>
       <PanelHeaderSC>
-        <TabStripSC role="tablist">
+        <PanelTabStripSC role="tablist">
           {tabs.map((t) => {
             const selected = t.key === active.key
             const button = (
-              <TabSC
+              <PanelTabSC
                 key={t.key}
                 type="button"
                 role="tab"
@@ -392,7 +424,7 @@ export function DevboxPanelContent() {
                 {t.key === 'prs' ? prTabIcon(pullRequests, t.icon) : t.icon}
                 {selected && <span>{t.label}</span>}
                 {t.key === 'changes' && <DevboxDiffStat stat={changes} />}
-              </TabSC>
+              </PanelTabSC>
             )
             return selected ? (
               button
@@ -410,7 +442,7 @@ export function DevboxPanelContent() {
               </Tooltip>
             )
           })}
-        </TabStripSC>
+        </PanelTabStripSC>
         <HeaderActionsSC ref={setHeaderActions} />
         <IconFrame
           clickable
@@ -430,15 +462,24 @@ export function DevboxPanelContent() {
             active.key === 'browser'
           }
         >
-          {active.key === 'files' && (
-            <DevboxFilesTab
-              instanceId={instanceId}
-              api={api}
-              live={live}
-              selected={filePath}
-              onSelect={selectFile}
-            />
-          )}
+          {active.key === 'files' &&
+            (live && panelFile ? (
+              <DevboxFileViewer
+                key={panelFile}
+                api={api}
+                path={panelFile}
+                onClose={closePanelFile}
+                onExpand={() => panelFileToMain(panelFile)}
+              />
+            ) : (
+              <DevboxFilesTab
+                instanceId={instanceId}
+                api={api}
+                live={live}
+                selected={filePath}
+                onSelect={selectFile}
+              />
+            ))}
           {active.key === 'plans' && (
             <DevboxPlansTab
               plans={plans}
@@ -509,48 +550,6 @@ export function DevboxPanelContent() {
     </SidePanelContent>
   )
 }
-
-const TabStripSC = styled.div(({ theme }) => ({
-  display: 'flex',
-  alignItems: 'center',
-  gap: theme.spacing.small,
-  flex: 1,
-  minWidth: 0,
-  overflowX: 'auto',
-}))
-
-// matches the job panel's sub-tabs; only the selected one carries its name
-const TabSC = styled.button<{ $selected: boolean }>(({ theme, $selected }) => {
-  const selectedFill =
-    theme.mode === 'light'
-      ? theme.colors.grey[50]
-      : theme.colors['fill-one-selected']
-  return {
-    ...theme.partials.reset.button,
-    ...theme.partials.text.caption,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: theme.spacing.xsmall,
-    flexShrink: 0,
-    height: 28,
-    minWidth: 28,
-    justifyContent: 'center',
-    padding: `0 ${$selected ? theme.spacing.small : 0}`,
-    borderRadius: theme.borderRadiuses.medium,
-    cursor: 'pointer',
-    color: $selected ? theme.colors.text : theme.colors['icon-light'],
-    backgroundColor: $selected ? selectedFill : 'transparent',
-    boxShadow: $selected
-      ? `inset 0 0 0 ${theme.borderWidths.default}px ${theme.colors.border}`
-      : 'none',
-    '&:hover': {
-      backgroundColor: $selected
-        ? selectedFill
-        : theme.colors['fill-zero-hover'],
-    },
-    '&:focus-visible': { outline: theme.borders['outline-focused'] },
-  }
-})
 
 const HeaderActionsSC = styled.div(({ theme }) => ({
   display: 'flex',

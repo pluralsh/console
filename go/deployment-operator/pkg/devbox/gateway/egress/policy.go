@@ -96,7 +96,13 @@ func BuildPolicy(info InstanceInfo) Policy {
 	}
 
 	if console := normalizeHost(info.ConsoleHost); console != "" {
-		b.Add(Rule{Host: console, Scheme: SchemeHTTPS, InjectHeader: authorizationHeader, SecretURI: SecretURI(id, KindConsole, "")})
+		if info.ConsoleSignIn {
+			// Substrate would replace any Authorization, a sign-in's too; the authz processor injects the
+			// console credential for the placeholder only (see consoleSignIn in authz.go)
+			b.Add(Rule{Host: console, Scheme: SchemeHTTPS})
+		} else {
+			b.Add(Rule{Host: console, Scheme: SchemeHTTPS, InjectHeader: authorizationHeader, SecretURI: SecretURI(id, KindConsole, "")})
+		}
 	}
 	if ai := normalizeHost(info.AIProxyHost); ai != "" {
 		b.Add(Rule{Host: ai, Scheme: SchemeHTTPS, InjectHeader: authorizationHeader, SecretURI: SecretURI(id, KindAIProxy, "")})

@@ -85,7 +85,6 @@ export function WorkbenchMonitoring() {
 
   return (
     <WorkbenchPageLayout
-      showEditWorkbenchButton={!updateTarget}
       sidebar={{
         kind: 'custom',
         content: <WorkbenchMonitoringSidebar workbenchId={workbenchId} />,

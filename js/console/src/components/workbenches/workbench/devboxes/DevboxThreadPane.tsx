@@ -331,9 +331,8 @@ export function DevboxThreadPane({
     thread.status !== DevboxThreadStatus.Deleted &&
     (live || instance.status === DevboxInstanceStatus.Suspended)
   const subagent = thread.kind === DevboxThreadKind.Subagent
-  const { listFiles, searchFiles, openStream } = useDevboxWorkspaceApi(
-    live ? instance.id : null
-  )
+  const { listFiles, searchFiles, openStream, readFile } =
+    useDevboxWorkspaceApi(live ? instance.id : null)
   const personal =
     agy && instanceBilling(instance, thread.agent) === 'subscription'
   const canSignIn = personal && live && !subagent
@@ -353,7 +352,14 @@ export function DevboxThreadPane({
     !sessionId &&
     !subagent &&
     thread.foregroundState === DevboxForegroundState.Running
-  const { openFile, showPlan, isOpen, tab, browserToMain } = useDevboxPanel()
+  // linked files open in the side panel, beside the conversation
+  const {
+    peekFile: openFile,
+    showPlan,
+    isOpen,
+    tab,
+    browserToMain,
+  } = useDevboxPanel()
   // a vnc ticket with a url opens it in the box's browser, which is then shown
   // where it already is, or in the main view
   const openUrl =
@@ -402,7 +408,13 @@ export function DevboxThreadPane({
       <DevboxFileOpenContext
         value={
           live
-            ? { openFile, openPlan: showPlan, cwd: thread.cwd, openUrl }
+            ? {
+                openFile,
+                openPlan: showPlan,
+                cwd: thread.cwd,
+                openUrl,
+                readFile,
+              }
             : null
         }
       >

@@ -109,11 +109,64 @@ type ComposerDraft = { text: string; files: File[] }
 // the composer; the draft has to outlive that or Back to session starts empty
 const composerDrafts = new Map<string, ComposerDraft>()
 
+// the text also goes to local storage, so a refresh or a visit elsewhere
+// doesn't lose a long prompt; attachments can't be stored, so only the memory
+// copy has them
+const STORED_DRAFTS_KEY = 'plural-devbox-composer-drafts'
+const STORED_DRAFTS_MAX = 50
+const STORED_DRAFT_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000
+
+type StoredDrafts = Record<string, { text: string; at: number }>
+
+function readStoredDrafts(): StoredDrafts {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORED_DRAFTS_KEY) ?? '{}')
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+export function storeDraftText(key: string, text: string) {
+  try {
+    const now = Date.now()
+    const drafts = readStoredDrafts()
+    if (text.trim()) drafts[key] = { text, at: now }
+    else delete drafts[key]
+    // the newest few, and none left over from weeks ago
+    const kept = Object.entries(drafts)
+      .filter(
+        ([, d]) =>
+          typeof d?.text === 'string' &&
+          now - (d.at ?? 0) < STORED_DRAFT_MAX_AGE_MS
+      )
+      .toSorted(([, a], [, b]) => b.at - a.at)
+      .slice(0, STORED_DRAFTS_MAX)
+    localStorage.setItem(
+      STORED_DRAFTS_KEY,
+      JSON.stringify(Object.fromEntries(kept))
+    )
+  } catch {
+    // storage full or unavailable: the in-memory draft still works
+  }
+}
+
+function savedDraft(key: Nullable<string>): Nullable<ComposerDraft> {
+  if (!key) return null
+  const inMemory = composerDrafts.get(key)
+  if (inMemory) return inMemory
+  const stored = readStoredDrafts()[key]?.text
+  return typeof stored === 'string' && stored
+    ? { text: stored, files: NO_FILES }
+    : null
+}
+
 // also puts a prompt back for a composer about to mount, such as a queued
 // prompt that was cancelled
 export function persistComposerDraft(key: string, draft: ComposerDraft) {
   if (!draft.text && draft.files.length === 0) composerDrafts.delete(key)
   else composerDrafts.set(key, draft)
+  storeDraftText(key, draft.text)
 }
 
 type ConfigValue = NonNullable<
@@ -222,7 +275,8 @@ export function DevboxComposer({
   onSetConfigOption?: (configId: string, value: string) => void
   onSwitchModel?: (configId: string, value: string) => void
 }) {
-  const saved = draftKey ? composerDrafts.get(draftKey) : undefined
+  // read once: the composer remounts for another draft key
+  const [saved] = useState(() => savedDraft(draftKey))
   const [text, setText] = useState(saved?.text ?? '')
   const [caret, setCaret] = useState(0)
   const [active, setActive] = useState(0)
@@ -240,6 +294,10 @@ export function DevboxComposer({
     if (!draftKey) return
     return () => persistComposerDraft(draftKey, draft.current)
   }, [draftKey])
+  // as it's typed, so it survives a refresh, which never unmounts
+  useEffect(() => {
+    if (draftKey) storeDraftText(draftKey, text)
+  }, [draftKey, text])
 
   useEffect(() => {
     if (autoFocus) ref.current?.focus()

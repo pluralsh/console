@@ -9,6 +9,8 @@ import {
   KubernetesAltIcon,
   MenuCollapseIcon,
   MenuOpenIcon,
+  PluralLogoMark,
+  PluralLogoWord,
   Tooltip,
   WarningShieldIcon,
   WorkbenchIcon,
@@ -26,7 +28,7 @@ import {
   useMemo,
 } from 'react'
 import { useLocation } from 'react-router-dom'
-import styled, { useTheme } from 'styled-components'
+import styled from 'styled-components'
 
 import { useDefaultCDPath } from 'components/cd/ContinuousDeployment'
 import { useCDEnabled } from 'components/cd/utils/useCDEnabled'
@@ -51,7 +53,11 @@ import { TRUNCATE } from 'components/utils/truncate.ts'
 import { FLOWS_ABS_PATH } from 'routes/flowRoutesConsts.tsx'
 import { SELF_SERVICE_ABS_PATH } from 'routes/selfServiceRoutesConsts.tsx'
 import { EDGE_ABS_PATH } from '../../routes/edgeRoutes.tsx'
-import { WORKBENCHES_ABS_PATH } from '../../routes/workbenchesRoutesConsts.tsx'
+import {
+  WORKBENCHES_ABS_PATH,
+  workbenchIdFromPath,
+} from '../../routes/workbenchesRoutesConsts.tsx'
+import { WorkbenchSidebarNav } from 'components/workbenches/workbench/WorkbenchSidebarNav'
 import CommandPaletteShortcuts from '../commandpalette/CommandPaletteShortcuts.tsx'
 import { HelpLauncher } from 'components/help/HelpLauncher.tsx'
 import { ApplicationUpdateNavButton } from './ApplicationUpdateNavButton.tsx'
@@ -59,10 +65,9 @@ import { useApplicationUpdateAvailable } from './applicationUpdate.ts'
 import { ProfileMenu } from './ProfileMenu.tsx'
 import { StacksNavIcon } from 'components/awaiting-review/StacksNavIcon'
 
-export const SIDEBAR_WIDTH = 64
-export const SIDEBAR_EXPANDED_WIDTH = 180
-const APP_ICON_LIGHT = '/plural-logo.png'
-const APP_ICON_DARK = '/plural-logo-white.png'
+export const SIDEBAR_WIDTH = '4rem'
+// wide enough for a workbench's nested pages (e.g. Work items with its +/-)
+export const SIDEBAR_EXPANDED_WIDTH = '12.5rem'
 
 type MenuItem = {
   text: string
@@ -73,6 +78,7 @@ type MenuItem = {
   hotkeys?: string[]
   enabled?: boolean
   expandedLabel: string
+  expandedContent?: ReactNode
 }
 
 type SidebarContextT = {
@@ -83,7 +89,50 @@ export const SidebarContext = createContext<SidebarContextT>({
   isExpanded: false,
   setIsExpanded: () => {},
 })
+// The app's two modes. On a workbench the sidebar holds that workbench's pages
+// (workbench mode); elsewhere, the infra pages (infra mode). Pages that belong to
+// both (the workbenches list, settings, your profile) keep the mode the user came
+// from, so opening the workbenches list from a workbench doesn't leave it.
+export type SidebarMode =
+  | { mode: 'infra'; workbenchId?: never }
+  | { mode: 'workbench'; workbenchId: string }
+
+const INFRA_MODE: SidebarMode = { mode: 'infra' }
+
+const SHARED_PATHS = [WORKBENCHES_ABS_PATH, SETTINGS_ABS_PATH, '/profile']
+
+// the mode a page sets, or null for one that keeps the current mode
+export function sidebarModeForPath(pathname: string): SidebarMode | null {
+  const workbenchId = workbenchIdFromPath(pathname)
+  if (workbenchId) return { mode: 'workbench', workbenchId }
+  if (
+    SHARED_PATHS.some(
+      (path) => pathname === path || pathname.startsWith(`${path}/`)
+    )
+  )
+    return null
+  return INFRA_MODE
+}
+
+export const SidebarModeContext = createContext<SidebarMode>(INFRA_MODE)
+
 export function SidebarProvider({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation()
+  const [storedMode, setStoredMode] = usePersistedState<SidebarMode>(
+    'sidebar-mode',
+    INFRA_MODE
+  )
+  const pathMode = sidebarModeForPath(pathname)
+  const mode = pathMode ?? storedMode
+  // remembered as it changes (during render, rather than in an effect), for
+  // the shared pages and the next visit
+  if (
+    pathMode &&
+    (pathMode.mode !== storedMode.mode ||
+      pathMode.workbenchId !== storedMode.workbenchId)
+  )
+    setStoredMode(pathMode)
+
   const [isExpanded, setIsExpanded] = usePersistedState<boolean>(
     'sidebar-expanded',
     false
@@ -92,8 +141,14 @@ export function SidebarProvider({ children }: { children: ReactNode }) {
     () => ({ isExpanded, setIsExpanded }),
     [isExpanded, setIsExpanded]
   )
-  return <SidebarContext value={ctx}>{children}</SidebarContext>
+  return (
+    <SidebarModeContext value={mode}>
+      <SidebarContext value={ctx}>{children}</SidebarContext>
+    </SidebarModeContext>
+  )
 }
+
+export const useSidebarMode = () => use(SidebarModeContext)
 
 // Keep hotkeys in sync with js/console/src/components/commandpalette/commands.ts.
 function getMenuItems({
@@ -114,6 +169,8 @@ function getMenuItems({
     {
       text: 'Home',
       expandedLabel: 'Home',
+      // the logomark beside the wordmark: the Plural logo
+      expandedContent: <SidebarHomeWordmark />,
       icon: homeIcon,
       path: '/',
       hotkeys: ['shift H'],
@@ -221,10 +278,11 @@ function isActiveMenuItem(
 
 export function Sidebar() {
   const { isExpanded, setIsExpanded } = use(SidebarContext)
+  const sidebarMode = useSidebarMode()
   const { me, configuration, personaConfiguration } = useLogin()
   const { featureFlags } = use(FeatureFlagContext)
   const { pathname } = useLocation()
-  const theme = useTheme()
+  const onWorkbench = !!workbenchIdFromPath(pathname)
   const isActive = useCallback(
     (menuItem: MenuItemPath) => isActiveMenuItem(menuItem, pathname),
     [pathname]
@@ -241,12 +299,7 @@ export function Sidebar() {
         featureFlags,
         cdPath: defaultCDPath,
         personaConfig: personaConfiguration,
-        homeIcon: (
-          <SidebarLogoSC
-            src={theme.mode === 'light' ? APP_ICON_LIGHT : APP_ICON_DARK}
-            alt="Plural console"
-          />
-        ),
+        homeIcon: <SidebarLogomark />,
       }),
     [
       configuration?.isSandbox,
@@ -254,11 +307,53 @@ export function Sidebar() {
       featureFlags,
       defaultCDPath,
       personaConfiguration,
-      theme.mode,
     ]
   )
 
   if (!me) return null
+
+  // workbench mode keeps only the home logo, Workbenches and Settings, and
+  // puts the workbench's pages between them
+  const shown =
+    sidebarMode.mode === 'workbench'
+      ? menuItems.filter(
+          (item) => item.path === '/' || item.path === WORKBENCHES_ABS_PATH
+        )
+      : menuItems
+  const settings =
+    sidebarMode.mode === 'workbench'
+      ? menuItems.find((item) => item.path === SETTINGS_ABS_PATH)
+      : undefined
+
+  const renderItem = (item: MenuItem) =>
+    item.path === '/' && updateAvailable ? (
+      <ApplicationUpdateNavButton key={item.path} />
+    ) : (
+      <SidebarItem
+        key={item.path}
+        asLink
+        to={item.path}
+        // a workbench's own pages are its pages' items, not Workbenches
+        active={
+          isActive(item) && !(item.path === WORKBENCHES_ABS_PATH && onWorkbench)
+        }
+        expandedLabel={item.expandedLabel}
+        expandedContent={item.expandedContent}
+        // the logo stands apart from the items below it
+        style={item.path === '/' ? { marginBottom: '0.5rem' } : undefined}
+        tooltip={
+          <Flex
+            gap="small"
+            align="center"
+          >
+            {item.expandedLabel}
+            <CommandPaletteShortcuts shortcuts={item.hotkeys} />
+          </Flex>
+        }
+      >
+        {item.icon}
+      </SidebarItem>
+    )
 
   return (
     <SidebarSC $isExpanded={isExpanded}>
@@ -267,30 +362,11 @@ export function Sidebar() {
         minHeight={0}
       >
         <SidebarNavItemsSC>
-          {menuItems.map((item, i) =>
-            item.path === '/' && updateAvailable ? (
-              <ApplicationUpdateNavButton key={i} />
-            ) : (
-              <SidebarItem
-                key={i}
-                asLink
-                to={item.path}
-                active={isActive(item)}
-                expandedLabel={item.expandedLabel}
-                tooltip={
-                  <Flex
-                    gap="small"
-                    align="center"
-                  >
-                    {item.expandedLabel}
-                    <CommandPaletteShortcuts shortcuts={item.hotkeys} />
-                  </Flex>
-                }
-              >
-                {item.icon}
-              </SidebarItem>
-            )
+          {shown.map(renderItem)}
+          {sidebarMode.mode === 'workbench' && (
+            <WorkbenchSidebarNav workbenchId={sidebarMode.workbenchId} />
           )}
+          {settings && renderItem(settings)}
         </SidebarNavItemsSC>
         <Flex flex={1} />
         <HelpLauncher />
@@ -299,7 +375,7 @@ export function Sidebar() {
           <ConsoleVersion version={configuration.consoleVersion} />
         )}
       </SidebarSection>
-      <div css={{ height: 40, width: '100%', flexShrink: 0 }}>
+      <div css={{ height: '2.5rem', width: '100%', flexShrink: 0 }}>
         <WrapWithIf
           condition={!isExpanded}
           wrapper={
@@ -358,19 +434,59 @@ const ConsoleVersionSC = styled.span<{ $isExpanded: boolean }>(
     ...($isExpanded && {
       alignSelf: 'stretch',
       margin: `${theme.spacing.xsmall} 0`,
-      paddingLeft: `calc(${theme.spacing.small} - ${theme.spacing.xsmall})`,
+      paddingLeft: theme.spacing.small,
       textAlign: 'left',
     }),
   })
 )
 
-const SidebarLogoSC = styled.img({
-  width: 24,
-  height: 24,
-  objectFit: 'contain',
+// the wordmark's box; its letters fill about three quarters of it, so this
+// sets them a little larger than the labels below
+const WORDMARK_HEIGHT = '1.1875rem'
+
+// the expanded home item: the wordmark beside the logomark
+export function SidebarHomeWordmark() {
+  return (
+    <WordmarkSC>
+      <PluralLogoWord color="currentColor" />
+    </WordmarkSC>
+  )
+}
+
+// set further from the logomark than labels are from their icons
+const WordmarkSC = styled.span(({ theme }) => ({
+  display: 'flex',
+  marginLeft: theme.spacing.xsmall,
+  // kept at its size, unlike the items' icons
+  '&& svg': { height: WORDMARK_HEIGHT, width: 'auto' },
+}))
+
+export function SidebarLogomark() {
+  return (
+    <SidebarLogoSC
+      role="img"
+      aria-label="Plural console"
+    >
+      <PluralLogoMark />
+    </SidebarLogoSC>
+  )
+}
+
+// the logomark, vector and in the theme's text color, in the 24px box the
+// other items' icons line up with
+const SidebarLogoSC = styled.span(({ theme }) => ({
+  alignItems: 'center',
+  color: theme.colors.text,
+  display: 'flex',
+  flexShrink: 0,
+  height: '1.5rem',
+  justifyContent: 'center',
   marginLeft: '-0.25rem',
   marginRight: '-0.25rem',
-})
+  width: '1.5rem',
+  // kept at its size, larger than the items' icons
+  '&& svg': { height: '1.25rem', width: 'auto' },
+}))
 
 const ToggleSidebarButtonSC = styled.button<{
   $isExpanded: boolean
@@ -382,7 +498,8 @@ const ToggleSidebarButtonSC = styled.button<{
   alignItems: 'center',
   justifyContent: $isExpanded ? 'flex-start' : 'center',
   gap: theme.spacing.xsmall,
-  padding: $isExpanded ? `0 ${theme.spacing.medium}` : theme.spacing.small,
+  // its icon in line with the items' (the section's padding and theirs)
+  padding: $isExpanded ? `0 ${theme.spacing.large}` : theme.spacing.small,
   whiteSpace: 'nowrap',
   color: theme.colors['text-xlight'],
   cursor: 'pointer',
@@ -400,7 +517,7 @@ const SidebarNavItemsSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   alignItems: 'center',
-  gap: theme.spacing.xxsmall,
+  gap: theme.spacing.xxxsmall,
   width: '100%',
   minHeight: 0,
   overflowX: 'hidden',

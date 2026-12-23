@@ -1,3 +1,4 @@
+import { matchPath } from 'react-router-dom'
 import { type AgentRunDevboxFragment, AgentRunStatus } from 'generated/graphql'
 import {
   AI_AGENT_RUN_BACK_LABEL_PARAM,
@@ -75,6 +76,28 @@ export const getWorkbenchToolEditAbsPath = (toolId: Nullable<string>) =>
   `${WORKBENCHES_TOOLS_YOUR_ABS_PATH}/${toolId ?? ''}/${WORKBENCHES_EDIT_REL_PATH}`
 
 export const WORKBENCHES_CREATE_ABS_PATH = `${WORKBENCHES_ABS_PATH}/${WORKBENCHES_CREATE_REL_PATH}`
+
+// a single workbench's page; append `/*` to also match the pages under it
+export const WORKBENCH_ABS_PATH_MATCHER = `${WORKBENCHES_ABS_PATH}/:${WORKBENCH_PARAM_ID}`
+// top-level workbenches pages whose paths look like a single workbench's
+const WORKBENCHES_TOP_LEVEL_SEGMENTS = new Set([
+  WORKBENCHES_CREATE_REL_PATH,
+  WORKBENCHES_TOOLS_REL_PATH,
+  WORKBENCHES_TOOLS_ADD_REL_PATH,
+  WORKBENCHES_TOOLS_YOUR_REL_PATH,
+  WORKBENCHES_EVALS_REL_PATH,
+  WORKBENCHES_USAGE_REL_PATH,
+  WORKBENCHES_ALERTS_REL_PATH,
+  WORKBENCHES_ISSUES_REL_PATH,
+])
+
+// the workbench a path is on, if it's one of a single workbench's pages
+export function workbenchIdFromPath(pathname: string): string | null {
+  const id = matchPath(`${WORKBENCH_ABS_PATH_MATCHER}/*`, pathname)?.params[
+    WORKBENCH_PARAM_ID
+  ]
+  return id && !WORKBENCHES_TOP_LEVEL_SEGMENTS.has(id) ? id : null
+}
 
 export const getWorkbenchAbsPath = (workbenchId: Nullable<string>) =>
   `${WORKBENCHES_ABS_PATH}/${workbenchId ?? ''}`
@@ -302,6 +325,8 @@ export const WORKBENCH_DEVBOX_THREAD_QUERY_PARAM = 'thread'
 export const WORKBENCH_DEVBOX_TAB_QUERY_PARAM = 'tab'
 export const WORKBENCH_DEVBOX_VIEW_QUERY_PARAM = 'view'
 export const WORKBENCH_DEVBOX_FILE_QUERY_PARAM = 'file'
+// a file shown in the side panel's files tab rather than the main view
+export const WORKBENCH_DEVBOX_PANEL_FILE_QUERY_PARAM = 'panelFile'
 export const WORKBENCH_DEVBOX_CHANGE_QUERY_PARAM = 'change'
 export const WORKBENCH_DEVBOX_PR_QUERY_PARAM = 'pr'
 export const WORKBENCH_DEVBOX_POSITION_QUERY_PARAM = 'position'

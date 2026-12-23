@@ -47,6 +47,9 @@ service Control {
   // SetAgentBilling restarts one agent connection with different billing ("Switch to Plural AI proxy") and
   // resumes its threads.
   rpc SetAgentBilling(SetAgentBillingRequest) returns (SetAgentBillingResponse);
+  // SetConsoleSignIn lets (or stops) a console sign-in made inside the box reach console as itself, instead of
+  // egress replacing its Authorization with the instance's console credential. Re-applies the egress policy.
+  rpc SetConsoleSignIn(SetConsoleSignInRequest) returns (SetConsoleSignInResponse);
 
   // ---- Threads (each maps to an ACP built-in, section 4.6b) ----
 
@@ -161,6 +164,9 @@ message CreateInstanceRequest {
   bool decision_review = 19;
   // Route SCM PR creation through Console so AgentRun approval and attribution apply.
   bool agent_run = 20;
+  // The owner opted in to signing in to console from inside the box: egress leaves a non-placeholder
+  // Authorization on console-host requests alone (see SetConsoleSignIn).
+  bool console_sign_in = 21;
 }
 
 message CreateInstanceResponse {
@@ -241,6 +247,13 @@ message SetAgentBillingResponse {
   // Threads resumed on the restarted connection.
   repeated string thread_ids = 2;
 }
+
+message SetConsoleSignInRequest {
+  string instance_id = 1;
+  bool enabled = 2;
+}
+
+message SetConsoleSignInResponse {}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Threads

@@ -1,5 +1,4 @@
 import {
-  BotIcon,
   Button,
   Chip,
   CloseIcon,
@@ -19,10 +18,12 @@ import { WorkbenchJobPrChip } from 'components/workbenches/common/WorkbenchJobPr
 import { ApolloError } from '@apollo/client'
 import usePersistedState from 'components/hooks/usePersistedState'
 import { ProgressRingGlyph } from 'components/workbenches/common/IssueStatusGlyph'
+import { Collapse } from 'components/workbenches/common/Collapse'
+import { PlusMinusSC } from 'components/workbenches/common/PlusMinus'
 import {
-  ListGroup,
-  ListGroupHeader,
-} from 'components/workbenches/common/WorkbenchGroupedList'
+  QuietGroupHeader,
+  QuietGroupSC,
+} from 'components/workbenches/common/QuietGroupHeader'
 import { GqlError } from 'components/utils/Alert'
 import { Confirm } from 'components/utils/Confirm'
 import { MoreMenu } from 'components/utils/MoreMenu'
@@ -46,9 +47,9 @@ import {
   WorkbenchJobStatus,
 } from 'generated/graphql'
 import { ReactNode, useMemo, useState } from 'react'
-import { JOB_STATUS_COLORS, JobStatusIcon } from '../WorkbenchJobsGroupedList'
+import { JobStatusIcon } from '../WorkbenchJobsGroupedList'
 import styled from 'styled-components'
-import { fromNow } from 'utils/datetime'
+import { formatShortAge, fromNow } from 'utils/datetime'
 import { isNonNullable } from 'utils/isNonNullable'
 import { isUnsupportedError } from './devboxErrors'
 import { isInstanceTerminal } from './devboxIdle'
@@ -79,12 +80,8 @@ const COLLAPSED_STAGES_KEY = 'plural-devbox-collapsed-thread-stages'
 
 // running and completed read like the matching job statuses; needs review is
 // Linear's In Review ring
-const STAGE_STYLES: Record<
-  DevboxThreadStage,
-  Pick<ListGroup<DevboxThreadStage>, 'icon' | 'color'>
-> = {
+const STAGE_STYLES: Record<DevboxThreadStage, { icon: ReactNode }> = {
   [DevboxThreadStage.NeedsReview]: {
-    color: 'icon-warning',
     icon: (
       <ProgressRingGlyph
         progress={0.75}
@@ -93,11 +90,9 @@ const STAGE_STYLES: Record<
     ),
   },
   [DevboxThreadStage.Running]: {
-    color: JOB_STATUS_COLORS[WorkbenchJobStatus.Running],
     icon: <JobStatusIcon status={WorkbenchJobStatus.Running} />,
   },
   [DevboxThreadStage.Completed]: {
-    color: JOB_STATUS_COLORS[WorkbenchJobStatus.Successful],
     icon: <JobStatusIcon status={WorkbenchJobStatus.Successful} />,
   },
 }
@@ -170,6 +165,17 @@ export function DevboxThreadList({
   )
   const [renaming, setRenaming] = useState<Nullable<DevboxThreadFragment>>(null)
   const [deleting, setDeleting] = useState<Nullable<DevboxThreadFragment>>(null)
+  // groups folded while viewing a thread, overriding what would hold them
+  // open; switching threads lets them open again
+  const [folded, setFolded] = useState<{
+    threadId: Nullable<string>
+    stages: DevboxThreadStage[]
+  }>({ threadId: null, stages: [] })
+  const foldedWhileViewing =
+    folded.threadId === selectedThreadId ? folded.stages : []
+  const [openSubagents, setOpenSubagents] = useState<Record<string, boolean>>(
+    {}
+  )
   const [collapsed, setCollapsed] = usePersistedState<DevboxThreadStage[]>(
     COLLAPSED_STAGES_KEY,
     [DevboxThreadStage.Completed]
@@ -225,6 +231,10 @@ export function DevboxThreadList({
   if (!tree.length)
     return <WorkbenchEmptyText>No sessions yet</WorkbenchEmptyText>
 
+  // a thread's subagents show under it until folded by hand
+  const subagentsOpen = (thread: DevboxThreadNode) =>
+    openSubagents[thread.id] ?? true
+
   const renderThread = (thread: DevboxThreadNode) => {
     const actions = availableThreadActions(
       thread,
@@ -235,10 +245,32 @@ export function DevboxThreadList({
     const blocked: DevboxThreadAction[] = disabled
       ? actions.filter((a) => a !== 'rename')
       : []
+    const hasSubagents = thread.children.length > 0
+    const showSubagents = hasSubagents && subagentsOpen(thread)
     return (
       <div key={thread.id}>
         <ThreadRow
           thread={thread}
+          expander={
+            hasSubagents && (
+              <ExpanderSC
+                type="button"
+                aria-expanded={showSubagents}
+                aria-label={`${showSubagents ? 'Hide' : 'Show'} ${thread.children.length} subagent${thread.children.length === 1 ? '' : 's'}`}
+                onClick={() =>
+                  setOpenSubagents((open) => ({
+                    ...open,
+                    [thread.id]: !showSubagents,
+                  }))
+                }
+              >
+                <PlusMinusSC
+                  $open={showSubagents}
+                  aria-hidden
+                />
+              </ExpanderSC>
+            )
+          }
           state={stateOf(thread)}
           selected={thread.id === selectedThreadId}
           unread={unread.has(thread.id)}
@@ -274,18 +306,22 @@ export function DevboxThreadList({
             ) : null
           }
         />
-        {thread.children.map((child) => (
-          <ThreadRow
-            key={child.id}
-            nested
-            thread={child}
-            state={stateOf(child)}
-            selected={child.id === selectedThreadId}
-            unread={unread.has(child.id)}
-            prs={threadPrs.get(child.id)}
-            onSelect={() => onSelect(child.id)}
-          />
-        ))}
+        {hasSubagents && (
+          <Collapse open={showSubagents}>
+            {thread.children.map((child) => (
+              <ThreadRow
+                key={child.id}
+                nested
+                thread={child}
+                state={stateOf(child)}
+                selected={child.id === selectedThreadId}
+                unread={unread.has(child.id)}
+                prs={threadPrs.get(child.id)}
+                onSelect={() => onSelect(child.id)}
+              />
+            ))}
+          </Collapse>
+        )}
       </div>
     )
   }
@@ -298,34 +334,35 @@ export function DevboxThreadList({
             t.id === selectedThreadId ||
             t.children.some((c) => c.id === selectedThreadId)
         )
-        // a thread waiting on the user is never folded out of sight
+        // a group opens for the thread being viewed or one waiting on the user,
+        // unless folded while viewing it; folding never leaves the thread
         const holdsAttention = group.threads.some((t) =>
           [t, ...t.children].some((c) => needsAttention(stateOf(c)))
         )
+        const foldedHere = foldedWhileViewing.includes(group.stage)
         const open =
-          holdsSelected || holdsAttention || !collapsed.includes(group.stage)
+          !foldedHere &&
+          (holdsSelected || holdsAttention || !collapsed.includes(group.stage))
         return (
-          <div key={group.stage}>
-            <GroupHeaderWrapSC>
-              <ListGroupHeader
-                group={{
-                  key: group.stage,
-                  label: group.label,
-                  count: group.threads.length,
-                  ...STAGE_STYLES[group.stage],
-                }}
-                collapsed={!open}
-                onToggle={() =>
-                  setCollapsed(
-                    collapsed.includes(group.stage)
-                      ? collapsed.filter((s) => s !== group.stage)
-                      : [...collapsed, group.stage]
-                  )
-                }
-              />
-            </GroupHeaderWrapSC>
-            {open && group.threads.map(renderThread)}
-          </div>
+          <QuietGroupSC key={group.stage}>
+            <QuietGroupHeader
+              label={group.label}
+              count={group.threads.length}
+              icon={STAGE_STYLES[group.stage].icon}
+              open={open}
+              onToggle={() => {
+                const others = collapsed.filter((s) => s !== group.stage)
+                setCollapsed(open ? [...others, group.stage] : others)
+                setFolded({
+                  threadId: selectedThreadId,
+                  stages: open
+                    ? [...foldedWhileViewing, group.stage]
+                    : foldedWhileViewing.filter((s) => s !== group.stage),
+                })
+              }}
+            />
+            <Collapse open={open}>{group.threads.map(renderThread)}</Collapse>
+          </QuietGroupSC>
         )
       })}
       {renaming && (
@@ -396,6 +433,7 @@ export function ThreadRow({
   prs,
   onSelect,
   actions,
+  expander,
 }: {
   thread: DevboxThreadFragment
   state: DevboxThreadState
@@ -405,7 +443,23 @@ export function ThreadRow({
   prs?: DevboxPullRequestFragment[]
   onSelect: () => void
   actions?: React.ReactNode
+  // folds the thread's subagents, at the row's end, the menu just before it
+  expander?: React.ReactNode
 }) {
+  const age = formatShortAge(thread.lastActivityAt)
+  const stateChip = STATE_SEVERITY[state] && (
+    <Chip
+      size="small"
+      severity={STATE_SEVERITY[state]}
+      icon={needsAttention(state) ? <WarningIcon /> : undefined}
+      css={{ flexShrink: 0 }}
+    >
+      {state}
+    </Chip>
+  )
+
+  // a thread reads on two lines, its title over its agent and age; a
+  // subagent, on one, indented under its parent, with no agent or menu
   return (
     <ThreadRowSC
       $selected={selected}
@@ -415,40 +469,31 @@ export function ThreadRow({
         type="button"
         onClick={onSelect}
         aria-current={selected}
+        title={
+          thread.lastActivityAt
+            ? `${threadTitle(thread)} · ${fromNow(thread.lastActivityAt)}`
+            : threadTitle(thread)
+        }
       >
-        <Flex
-          gap="xsmall"
-          align="center"
-          css={{ minWidth: 0 }}
-        >
-          {nested && <BotIcon size={10} />}
+        <ThreadLineSC>
           {unread && <UnreadDotSC aria-label="unread" />}
           <ThreadTitleSC $unread={unread}>{threadTitle(thread)}</ThreadTitleSC>
-          {STATE_SEVERITY[state] && (
-            <Chip
-              size="small"
-              severity={STATE_SEVERITY[state]}
-              icon={needsAttention(state) ? <WarningIcon /> : undefined}
-              css={{ flexShrink: 0 }}
-            >
-              {state}
-            </Chip>
-          )}
-        </Flex>
-        <ThreadMetaSC>
-          <AgentIconSC>
-            <DevboxAgentIcon
-              agent={thread.agent}
-              size={12}
-            />
-          </AgentIconSC>
-          <MetaTextSC>
-            {agentLabel(thread.agent)}
-            {thread.lastActivityAt
-              ? ` · ${fromNow(thread.lastActivityAt)}`
-              : ''}
-          </MetaTextSC>
-        </ThreadMetaSC>
+          {stateChip}
+          {nested && age && <AgeSC>{age}</AgeSC>}
+        </ThreadLineSC>
+        {!nested && (
+          <ThreadMetaSC>
+            <AgentIconSC>
+              <DevboxAgentIcon
+                agent={thread.agent}
+                size={12}
+              />
+            </AgentIconSC>
+            <MetaTextSC>
+              {[agentLabel(thread.agent), age].filter(Boolean).join(' · ')}
+            </MetaTextSC>
+          </ThreadMetaSC>
+        )}
       </ThreadButtonSC>
       {/* beside the thread's button, so opening a PR doesn't also select the thread */}
       <WorkbenchJobPrChip
@@ -457,7 +502,20 @@ export function ThreadRow({
         fillLevel={0}
         iconOnly
       />
-      {actions}
+      {/* a top-level row's last slot is always there, so idle PR chips line
+          up: the +/- when it has subagents, else where the menu shows on
+          hover. With a +/- there, the menu shows just before it instead */}
+      {expander && actions && (
+        <ActionsSC className="thread-actions">{actions}</ActionsSC>
+      )}
+      {!nested && (
+        <EndSlotSC>
+          {expander ??
+            (actions && (
+              <ActionsSC className="thread-actions">{actions}</ActionsSC>
+            ))}
+        </EndSlotSC>
+      )}
     </ThreadRowSC>
   )
 }
@@ -602,29 +660,41 @@ function RenameThreadModal({
 
 const ListSC = styled.div({ display: 'flex', flexDirection: 'column' })
 
-const GroupHeaderWrapSC = styled.div(({ theme }) => ({
-  position: 'sticky',
-  top: 0,
-  zIndex: 1,
-  display: 'flex',
-  flexDirection: 'column',
-  padding: `${theme.spacing.xsmall} ${theme.spacing.xsmall} 0`,
-  backgroundColor: theme.colors['fill-accent'],
-}))
-
 const ThreadRowSC = styled.div<{ $selected: boolean; $nested: boolean }>(
   ({ theme, $selected, $nested }) => ({
     display: 'flex',
     alignItems: 'center',
     gap: theme.spacing.xxsmall,
+    // a subagent's row is indented under its parent's
     paddingLeft: $nested ? theme.spacing.xlarge : theme.spacing.medium,
     paddingRight: theme.spacing.xsmall,
     backgroundColor: $selected
       ? theme.colors['fill-zero-selected']
       : 'transparent',
     '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
+    // the menu takes no room until the row is hovered, focused or the menu is
+    // open, so idle rows' PR chips line up at the row's end; showing it moves
+    // the chip left
+    '.thread-actions': { display: 'none' },
+    '&:hover .thread-actions, &:focus-within .thread-actions, & .thread-actions:has([aria-expanded="true"])':
+      { display: 'flex' },
   })
 )
+
+const ExpanderSC = styled.button(({ theme }) => ({
+  ...theme.partials.reset.button,
+  alignItems: 'center',
+  borderRadius: theme.borderRadiuses.medium,
+  color: theme.colors['icon-xlight'],
+  cursor: 'pointer',
+  display: 'flex',
+  flexShrink: 0,
+  height: 24,
+  justifyContent: 'center',
+  width: 24,
+  '&:hover': { backgroundColor: theme.colors['fill-zero-hover'] },
+  '&:focus-visible': { outline: theme.borders['outline-focused'] },
+}))
 
 const ThreadButtonSC = styled.button(({ theme }) => ({
   ...theme.partials.reset.button,
@@ -638,10 +708,36 @@ const ThreadButtonSC = styled.button(({ theme }) => ({
   color: theme.colors.text,
 }))
 
+const ThreadLineSC = styled.span(({ theme }) => ({
+  display: 'flex',
+  alignItems: 'center',
+  gap: theme.spacing.xsmall,
+  minWidth: 0,
+}))
+
+const AgeSC = styled.span(({ theme }) => ({
+  ...theme.partials.text.caption,
+  color: theme.colors['text-xlight'],
+  flexShrink: 0,
+  whiteSpace: 'nowrap',
+}))
+
+const ActionsSC = styled.span({ alignItems: 'center' })
+
+const EndSlotSC = styled.span({
+  display: 'flex',
+  flexShrink: 0,
+  justifyContent: 'center',
+  width: 24,
+})
+
 const ThreadTitleSC = styled.span<{ $unread: boolean }>(
   ({ theme, $unread }) => ({
     ...TRUNCATE,
     ...($unread ? theme.partials.text.body2Bold : theme.partials.text.body2),
+    // a step down from body text, nearer the 12px group headers and meta
+    fontSize: 13,
+    lineHeight: '20px',
     flex: 1,
     minWidth: 0,
   })

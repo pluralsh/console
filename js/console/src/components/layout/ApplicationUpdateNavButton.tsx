@@ -1,6 +1,10 @@
-import { Tooltip, UpdatesIcon, WrapWithIf } from '@pluralsh/design-system'
-import { sidebarItemLayout } from 'components/utils/sidebar/SidebarItem'
-import { use } from 'react'
+import {
+  Button,
+  ICON_FRAME_ICON_SIZE,
+  Tooltip,
+  UpdatesIcon,
+} from '@pluralsh/design-system'
+import { MouseEvent, use } from 'react'
 import styled from 'styled-components'
 
 import {
@@ -9,37 +13,23 @@ import {
 } from './applicationUpdate'
 import { SidebarContext } from './Sidebar'
 
-// laid out like the other sidebar items, so its icon lines up with theirs; it
-// takes the home item's slot, so the margins keep that slot's 40px height
-const UpdateButtonSC = styled.button<{ $isExpanded: boolean }>(
-  ({ theme, $isExpanded }) => ({
-    ...theme.partials.reset.button,
-    ...theme.partials.text.body2Bold,
-    boxSizing: 'border-box',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: $isExpanded ? 'flex-start' : 'center',
-    gap: theme.spacing.xsmall,
-    whiteSpace: 'nowrap',
-    ...sidebarItemLayout(theme, $isExpanded),
-    height: 32,
-    marginTop: 4,
-    marginBottom: 4,
-    ...(!$isExpanded && { width: 32, padding: 0 }),
-    paddingTop: 0,
-    paddingBottom: 0,
-    borderRadius: theme.borderRadiuses.medium,
-    color: theme.colors['text-always-white'],
-    backgroundColor: theme.colors['action-primary'],
-    cursor: 'pointer',
-    '&:hover': {
-      backgroundColor: theme.colors['action-primary-hover'],
-    },
-    '&:focus-visible': {
-      outline: theme.borders['outline-focused'],
-    },
-  })
-)
+// the collapsed sidebar's square, in the home item's 40px slot
+const UpdateButtonSC = styled.button(({ theme }) => ({
+  ...theme.partials.reset.button,
+  alignItems: 'center',
+  alignSelf: 'center',
+  backgroundColor: theme.colors['action-primary'],
+  borderRadius: theme.borderRadiuses.medium,
+  cursor: 'pointer',
+  display: 'flex',
+  flexShrink: 0,
+  height: 32,
+  justifyContent: 'center',
+  margin: '4px 0',
+  width: 32,
+  '&:hover': { backgroundColor: theme.colors['action-primary-hover'] },
+  '&:focus-visible': { outline: theme.borders['outline-focused'] },
+}))
 
 export function ApplicationUpdateNavButton() {
   const { isExpanded } = use(SidebarContext)
@@ -49,31 +39,37 @@ export function ApplicationUpdateNavButton() {
     return null
   }
 
-  return (
-    <WrapWithIf
-      condition={!isExpanded}
-      wrapper={
-        <Tooltip
-          label="A new console version is available. Reload to update."
-          placement="right"
-        />
-      }
+  const update = (e: MouseEvent) => {
+    e.stopPropagation()
+    reloadApplicationUpdate()
+  }
+
+  // expanded, a primary button across the sidebar; collapsed, its icon in a
+  // square with the message in a tooltip
+  return isExpanded ? (
+    <Button
+      small
+      startIcon={<UpdatesIcon size={ICON_FRAME_ICON_SIZE.small} />}
+      onClick={update}
+      css={{ alignSelf: 'stretch', flexShrink: 0, margin: '4px 0' }}
+    >
+      Update
+    </Button>
+  ) : (
+    <Tooltip
+      label="A new console version is available. Reload to update."
+      placement="right"
     >
       <UpdateButtonSC
         type="button"
-        $isExpanded={isExpanded}
-        onClick={(e) => {
-          e.stopPropagation()
-          reloadApplicationUpdate()
-        }}
+        onClick={update}
         aria-label="Update console"
       >
         <UpdatesIcon
           size={16}
           color="text-always-white"
         />
-        {isExpanded && 'Update'}
       </UpdateButtonSC>
-    </WrapWithIf>
+    </Tooltip>
   )
 }

@@ -9,7 +9,7 @@ import {
   within,
 } from '@testing-library/react'
 import { ThemeProvider } from 'styled-components'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   attachmentError,
@@ -18,6 +18,7 @@ import {
   MAX_ATTACHMENTS,
   proxyModelValues,
   withSwitchModels,
+  storeDraftText,
 } from './DevboxComposer'
 import {
   applySlashCommand,
@@ -369,6 +370,60 @@ describe('DevboxComposer picked elements', () => {
 })
 
 describe('DevboxComposer drafts', () => {
+  afterEach(() => localStorage.clear())
+
+  it('keeps the prompt through a refresh, from local storage', () => {
+    const first = render(
+      <ThemeProvider theme={styledThemeDark}>
+        <DevboxComposer
+          commands={commands}
+          draftKey="thread-stored"
+          onSubmit={vi.fn()}
+        />
+      </ThemeProvider>
+    )
+    type(screen.getByLabelText('Prompt'), 'a long prompt')
+    expect(
+      JSON.parse(localStorage.getItem('plural-devbox-composer-drafts') ?? '{}')[
+        'thread-stored'
+      ]?.text
+    ).toBe('a long prompt')
+    first.unmount()
+
+    // a refresh loses the in-memory copy, which a key never mounted lacks too
+    localStorage.setItem(
+      'plural-devbox-composer-drafts',
+      JSON.stringify({
+        'never-mounted': { text: 'from before', at: Date.now() },
+      })
+    )
+    render(
+      <ThemeProvider theme={styledThemeDark}>
+        <DevboxComposer
+          commands={commands}
+          draftKey="never-mounted"
+          onSubmit={vi.fn()}
+        />
+      </ThemeProvider>
+    )
+    expect(valueOf(screen.getByLabelText('Prompt'))).toBe('from before')
+  })
+
+  it('drops stored drafts from weeks ago', () => {
+    localStorage.setItem(
+      'plural-devbox-composer-drafts',
+      JSON.stringify({ old: { text: 'stale', at: 0 } })
+    )
+    storeDraftText('fresh', 'new')
+    expect(
+      Object.keys(
+        JSON.parse(
+          localStorage.getItem('plural-devbox-composer-drafts') ?? '{}'
+        )
+      )
+    ).toEqual(['fresh'])
+  })
+
   it('restores the prompt and attachments after the composer unmounts', () => {
     const key = 'thread-draft'
     const notes = new File(['x'], 'notes.md', { type: 'text/plain' })

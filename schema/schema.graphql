@@ -2099,6 +2099,12 @@ type RootMutationType {
   "Switches one agent of your instance between the AI proxy and your subscription"
   setDevboxAgentBilling(instanceId: ID!, attributes: DevboxAgentBillingAttributes!): DevboxInstance
 
+  """
+  Lets (or stops) a console sign-in made inside your instance's box reach console as you, instead of egress
+  replacing it with the instance's narrow console credential.  Agents in the box can then act as you in console.
+  """
+  setDevboxConsoleSignIn(instanceId: ID!, enabled: Boolean!): DevboxInstance
+
   "Verifies and saves your coding agent subscription or API key"
   linkAgentCredential(attributes: AgentCredentialAttributes!): AgentCredential
 
@@ -3353,6 +3359,15 @@ type DevboxInstance {
   "requires_action if any thread needs you"
   foregroundState: DevboxForegroundState
 
+  "whether a thread is waiting on a person: a permission request or question, or a workbench MCP approval"
+  needsReview: Boolean
+
+  "whether the owner lets a console sign-in made inside the box reach console as themselves"
+  consoleSignIn: Boolean
+
+  "the agent run (e.g. a workbench job's) that started this instance, if one did"
+  agentRunId: ID
+
   runningThreads: Int
 
   waitingThreads: Int
@@ -3399,6 +3414,9 @@ type DevboxInstance {
   mcpTools: [DevboxMcpTool]
 
   workbench: Workbench
+
+  "pull requests the instance's agents opened"
+  pullRequests: [PullRequest]
 
   devbox: Devbox
 

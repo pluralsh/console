@@ -223,7 +223,7 @@ export function WorkbenchJobsGroupedList({
 // one refetch
 const DELTA_REFETCH_DELAY_MS = 300
 
-type GroupRefresh = {
+export type GroupRefresh = {
   version: number
   statuses: ReadonlySet<WorkbenchJobStatus>
 }
@@ -232,7 +232,10 @@ type GroupRefresh = {
 // so job deltas refetch the counts and the groups a job left or joined.
 // Updates that keep a job's status need nothing: its row reads the cache entry
 // the subscription already wrote.
-function useJobDeltaRefresh(workbenchId: string, refetchCounts: () => void) {
+export function useJobDeltaRefresh(
+  workbenchId: string,
+  refetchCounts: () => void
+) {
   // job id -> the status group currently listing it
   const [listedStatuses] = useState(() => new Map<string, WorkbenchJobStatus>())
   const [refresh, setRefresh] = useState<GroupRefresh>({
