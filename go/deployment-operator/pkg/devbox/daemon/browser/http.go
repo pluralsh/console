@@ -42,6 +42,20 @@ func (b *Browser) ServeVNC(w http.ResponseWriter, r *http.Request) {
 	b.Pipe(nc, up)
 }
 
+// viewerAuto are the commands console's voxl client sends by itself while the stream plays: frame acks, pongs and
+// keyframe requests.
+var viewerAuto = map[string]bool{"a": true, "po": true, "kf": true}
+
+// viewerInput is whether a message from the viewer is someone using the browser (input, a resize, a pick), not the
+// client keeping the stream going. voxl's own messages never are: it streams frames whenever the page repaints.
+func viewerInput(typ websocket.MessageType, data []byte) bool {
+	if typ != websocket.MessageText {
+		return true
+	}
+	name, _, _ := strings.Cut(string(data), ",")
+	return !viewerAuto[name]
+}
+
 // ServeStream bridges the /browser/stream WebSocket (console's voxl client) to voxl's on localhost, message by
 // message so text and binary frames keep their type, starting the browser if needed.
 func (b *Browser) ServeStream(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +122,9 @@ func (b *Browser) ServeStream(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return
 			}
-			b.touch()
+			if !fromVoxl && viewerInput(typ, data) {
+				b.touch()
+			}
 			if typ == websocket.MessageText {
 				if fromVoxl {
 					if w, h, ok := screenSize(data); ok {
