@@ -76,7 +76,7 @@ export function WorkbenchGroupedList<K extends string>({
         const isCollapsed = !!collapsed[group.key]
 
         return (
-          <GroupSC key={group.key}>
+          <ListGroupSC key={group.key}>
             <ListGroupHeader
               group={group}
               collapsed={isCollapsed}
@@ -88,7 +88,7 @@ export function WorkbenchGroupedList<K extends string>({
               }
             />
             {!isCollapsed && renderGroup(group, scrollEl)}
-          </GroupSC>
+          </ListGroupSC>
         )
       })}
     </ListSC>
@@ -285,12 +285,15 @@ const ListSC = styled.div<{ $fill: boolean }>(({ $fill }) => ({
       }),
 }))
 
-// the sticky header's containing block, so the next group pushes it out
-const GroupSC = styled.div({
+// A group: its sticky header's containing block, so the next group pushes the
+// header out, spaced from the next so its last row doesn't butt against it. A
+// margin rather than padding, so the header leaves before the gap does.
+export const ListGroupSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   flexShrink: 0,
-})
+  marginBottom: theme.spacing.small,
+}))
 
 // tinted with its status color, but opaque, so the rows scroll under it unseen.
 // Light mode's zero fill is white on a near-white page, so it steps up there.
@@ -359,7 +362,6 @@ const ViewMoreSC = styled.button(({ theme }) => ({
   gap: theme.spacing.small,
   height: 36,
   flexShrink: 0,
-  marginBottom: theme.spacing.small,
   padding: `0 ${theme.spacing.medium}`,
   borderRadius: theme.borderRadiuses.large,
   color: theme.colors['text-light'],

@@ -29,6 +29,7 @@ import {
   GroupRowRaisedSC,
   GroupRowSC,
   ListGroupHeader,
+  ListGroupSC,
 } from 'components/workbenches/common/WorkbenchGroupedList'
 import { WorkbenchJobPrChip } from 'components/workbenches/common/WorkbenchJobPrIcon'
 import { WorkbenchSearchInput } from 'components/workbenches/common/WorkbenchSearchInput'
@@ -302,7 +303,7 @@ export function DevboxInstanceList({ workbenchId }: { workbenchId: string }) {
             {groups.map((group) => {
               const isCollapsed = collapsed.includes(group.key)
               return (
-                <div key={group.key}>
+                <ListGroupSC key={group.key}>
                   <ListGroupHeader
                     group={{
                       key: group.key,
@@ -332,7 +333,7 @@ export function DevboxInstanceList({ workbenchId }: { workbenchId: string }) {
                         onToggleFavorite={() => toggleFavorite(instance.id)}
                       />
                     ))}
-                </div>
+                </ListGroupSC>
               )
             })}
           </ListSC>
@@ -446,6 +447,9 @@ function InstanceRow({
   )
 }
 
+// the list's scroll container. No top padding: a sticky group header pins to
+// the scroll container's padded edge, so it would stop short of the top with
+// rows showing above it. The first child takes the room instead, scrolling away
 const PageSC = styled.div(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
@@ -453,7 +457,8 @@ const PageSC = styled.div(({ theme }) => ({
   gap: theme.spacing.medium,
   minHeight: 0,
   overflow: 'auto',
-  padding: theme.spacing.large,
+  padding: `0 ${theme.spacing.large} ${theme.spacing.large}`,
+  '& > :first-child': { marginTop: theme.spacing.large },
 }))
 
 // the subheader's scope chips, on the left; search, Display and New instance
