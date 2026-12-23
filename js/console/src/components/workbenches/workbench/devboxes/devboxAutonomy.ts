@@ -11,18 +11,18 @@ export const AUTONOMY_LEVELS = [
   {
     value: 'manual',
     label: 'Manual',
-    description: 'Ask before every action that needs permission',
+    description: 'Asks before any action that needs permission',
   },
   {
     value: 'auto',
     label: 'Auto',
-    description:
-      "The agent's reviewer approves safe actions and asks you about the rest",
+    description: 'Runs safe actions and asks about the rest',
   },
   {
     value: 'full',
     label: 'Full',
-    description: 'Approve everything without asking',
+    menuLabel: 'Full autonomy',
+    description: 'Runs everything without asking',
   },
 ] as const
 
@@ -36,6 +36,8 @@ export type DevboxAutonomyPolicy = {
 export type AutonomyChoice = {
   value: string
   label: string
+  // a longer name for the dropdown, where the chip keeps the short label
+  menuLabel?: string
   description: string
   // why the level can't be picked, if it can't
   unavailable?: string

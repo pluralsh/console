@@ -235,6 +235,11 @@ defmodule Console.Schema.DevboxInstance do
 
   # The origin UUID is stamped by the database when the AgentRun binds this instance.
   # An instance with a recorded origin requires the same, still-associated run.
+  @doc "an instance a run can claim: unclaimed, or already that run's"
+  def claimable(query \\ __MODULE__, id, run_id) do
+    from(i in query, where: i.id == ^id and (is_nil(i.managed_run_id) or i.managed_run_id == ^run_id))
+  end
+
   def run_binding(id) do
     from(i in __MODULE__,
       left_join: r in Console.Schema.AgentRun,

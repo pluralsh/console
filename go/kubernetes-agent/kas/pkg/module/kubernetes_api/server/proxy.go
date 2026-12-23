@@ -276,10 +276,19 @@ func (p *kubernetesApiProxy) authenticateAndImpersonateRequest(ctx context.Conte
 
 func (p *kubernetesApiProxy) authorizeProxyUser(ctx context.Context, log *zap.Logger, agentId int64, accessKey, clusterId string) (*pluralapi.AuthorizeProxyUserResponse, *grpctool.ErrResp) {
 	if p.jwtTokenAuthorizer != nil {
-		auth, err := p.jwtTokenAuthorizer.Authorize(ctx, accessKey)
+		auth, err := p.jwtTokenAuthorizer.Authorize(ctx, accessKey, clusterId)
 		if err == nil {
 			log.Debug("Local JWT validation succeeded")
 			return auth, nil
+		}
+
+		// a console jwt which may never reach this cluster, console isn't asked to think again
+		if errors.Is(err, pluralapi.ErrTokenRejected) {
+			log.Info("Local JWT validation rejected the token", logz.Error(err))
+			return nil, &grpctool.ErrResp{
+				StatusCode: http.StatusUnauthorized,
+				Msg:        "Unauthorized",
+			}
 		}
 
 		if !errors.Is(err, pluralapi.ErrUnsupportedProxyJWTToken) {

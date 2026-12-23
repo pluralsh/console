@@ -4,6 +4,7 @@ import { PageHeaderContext } from 'components/cd/ContinuousDeployment'
 import { useLogin } from 'components/contexts'
 import {
   PageContentSC,
+  PageSidebarFooterSC,
   PageSidebarHeaderSC,
   PageSidebarSC,
   PageWithSidebar,
@@ -39,10 +40,11 @@ import {
   PROJECT_SETTINGS_REL_PATH,
   SECURITY_SETTINGS_REL_PATH,
   SETTINGS_ABS_PATH,
+  TEMPORARY_CREDENTIALS_SETTINGS_REL_PATH,
   USER_MANAGEMENT_REL_PATH,
   WEBHOOKS_SETTINGS_REL_PATH,
 } from 'routes/settingsRoutesConst'
-import styled, { useTheme } from 'styled-components'
+import { useTheme } from 'styled-components'
 
 export const getDirectory = (
   personaConfiguration: Nullable<PersonaConfigurationFragment>
@@ -106,6 +108,11 @@ export const getDirectory = (
     label: 'Security',
     enabled: hasAccess(personaConfiguration, 'settings.global', true),
   },
+  {
+    path: TEMPORARY_CREDENTIALS_SETTINGS_REL_PATH,
+    label: 'Temporary credentials',
+    enabled: true,
+  },
 ]
 
 export const SETTINGS_BREADCRUMBS: Breadcrumb[] = [
@@ -164,7 +171,7 @@ export default function Settings() {
             directory={getDirectory(personaConfiguration)}
             pathPrefix={SETTINGS_ABS_PATH}
           />
-          <SidebarFooterSC>
+          <PageSidebarFooterSC>
             <div>
               <CaptionP $color="text-xlight">Account name</CaptionP>
               <Body2P css={TRUNCATE}>{me?.name}</Body2P>
@@ -191,7 +198,7 @@ export default function Settings() {
                 Edit account
               </Button>
             )}
-          </SidebarFooterSC>
+          </PageSidebarFooterSC>
         </PageSidebarSC>
       }
       toolbar={
@@ -220,12 +227,3 @@ export default function Settings() {
     </PageWithSidebar>
   )
 }
-
-const SidebarFooterSC = styled.div(({ theme }) => ({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: theme.spacing.small,
-  flexShrink: 0,
-  padding: theme.spacing.medium,
-  borderTop: theme.borders.default,
-}))

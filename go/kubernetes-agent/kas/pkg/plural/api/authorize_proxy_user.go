@@ -20,9 +20,11 @@ func AuthorizeProxyUser(ctx context.Context, token, clusterId, pluralURL string,
 		AccessAs: &AccessAsProxyAuthorization{
 			AccessAs: &AccessAsProxyAuthorization_User{
 				User: &AccessAsUserAuthorization{
-					Groups: algorithms.Map(resp.TokenExchange.Groups, func(g *console.TokenExchange_TokenExchange_Groups) string {
+					// console never hands out a jit group through the exchange, but should it, it isn't bound by the cluster check
+					// the local path makes, so it is never trusted from here
+					Groups: WithoutJITGroups(algorithms.Map(resp.TokenExchange.Groups, func(g *console.TokenExchange_TokenExchange_Groups) string {
 						return g.Name
-					}),
+					})),
 					Roles: algorithms.Map(resp.TokenExchange.BoundRoles, func(r *console.TokenExchange_TokenExchange_BoundRoles) string {
 						return r.Name
 					}),

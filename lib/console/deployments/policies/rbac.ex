@@ -2,6 +2,7 @@ defmodule Console.Deployments.Policies.Rbac do
   alias Console.Repo
   alias Console.Deployments.Settings
   alias Console.Schema.{
+    Group,
     Cluster,
     ClusterProvider,
     Service,
@@ -38,6 +39,7 @@ defmodule Console.Deployments.Policies.Rbac do
     OIDCProvider,
     PreviewEnvironmentTemplate,
     ComplianceReportGenerator,
+    TemporaryCredential,
     ServiceContext,
     CloudConnection,
     Sentinel,
@@ -99,7 +101,7 @@ defmodule Console.Deployments.Policies.Rbac do
     |> evaluate(user, action)
     |> case do
       true -> query
-      _ -> fallback.(query, user.id, Enum.map(user.groups, & &1.id))
+      _ -> fallback.(query, user.id, Enum.map(Group.live(user.groups), & &1.id))
     end
   end
 
@@ -158,6 +160,16 @@ defmodule Console.Deployments.Policies.Rbac do
     do: recurse(flow, user, action, & &1.project)
   def evaluate(%McpServer{} = mcp, user, action),
     do: recurse(mcp, user, action, & &1.project)
+  # requesters and approvers can read a temporary credential, only admins (who pass every policy) can write one, and
+  # global settings bindings don't make anyone a requester or approver
+  def evaluate(%TemporaryCredential{} = cred, user, :read),
+    do: evaluate(cred, user, :request) || evaluate(cred, user, :approve)
+  # nor does an elevation, whose jit group never counts toward requesting or approving one
+  def evaluate(%TemporaryCredential{} = cred, %User{groups: [_ | _] = groups} = user, action) when action in [:request, :approve],
+    do: recurse(cred, %{user | groups: Enum.reject(groups, & &1.jit)}, action)
+  def evaluate(%TemporaryCredential{} = cred, user, action) when action in [:request, :approve],
+    do: recurse(cred, user, action)
+  def evaluate(%TemporaryCredential{}, _, _), do: false
   def evaluate(%ComplianceReportGenerator{} = gen, user, action),
     do: recurse(gen, user, action, fn _ -> Settings.fetch() end)
   def evaluate(%ServiceContext{} = ctx, user, action),
@@ -400,6 +412,8 @@ defmodule Console.Deployments.Policies.Rbac do
   def preload(%SharedSecret{} = share), do: Repo.preload(share, [:notification_bindings])
   def preload(%PreviewEnvironmentTemplate{} = template),
     do: Repo.preload(template, [flow: @top_preloads])
+  def preload(%TemporaryCredential{} = cred),
+    do: Repo.preload(cred, [:request_bindings, :approve_bindings])
   def preload(%ComplianceReportGenerator{} = gen),
     do: Repo.preload(gen, [:read_bindings])
   def preload(%ServiceContext{} = ctx),
@@ -520,7 +534,8 @@ defmodule Console.Deployments.Policies.Rbac do
   end
   defp has_binding?(_, _), do: false
 
-  defp has_group?(groups, %User{groups: [_ | _] = ugroups}), do: Enum.any?(ugroups, &MapSet.member?(groups, &1.id))
+  # an elevation lapses mid request or job the moment it expires, see `Console.Schema.Group.live/2`
+  defp has_group?(groups, %User{groups: [_ | _] = ugroups}), do: Enum.any?(Group.live(ugroups), &MapSet.member?(groups, &1.id))
   defp has_group?(_, _), do: false
 
   defp bindings(resource, action) do
@@ -536,5 +551,7 @@ defmodule Console.Deployments.Policies.Rbac do
   defp binding_key(:create), do: [:create_bindings, :write_bindings]
   defp binding_key(:assume), do: :assume_bindings
   defp binding_key(:notify), do: :notification_bindings
+  defp binding_key(:request), do: :request_bindings
+  defp binding_key(:approve), do: :approve_bindings
   defp binding_key(_), do: []
 end

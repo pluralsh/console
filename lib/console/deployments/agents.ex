@@ -185,6 +185,7 @@ defmodule Console.Deployments.Agents do
         |> Repo.insert()
       end
     end)
+    |> add_operation(:bound, fn %{run: run} -> DevboxRuns.bind_instance(run) end)
     |> add_operation(:activity, fn %{run: run} ->
       case attrs[:activity] do
         %WorkbenchJobActivity{} = activity ->

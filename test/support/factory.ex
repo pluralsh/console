@@ -42,6 +42,55 @@ defmodule Console.Factory do
     }
   end
 
+  def policy_binding_factory do
+    %Schema.PolicyBinding{policy_id: Ecto.UUID.generate()}
+  end
+
+  def temporary_credential_factory do
+    %Schema.TemporaryCredential{
+      name: sequence(:temporary_credential, &"jit-#{&1}"),
+      group_name: sequence(:temporary_credential_group, &"plrl:jit:group-#{&1}"),
+      duration: "30m",
+      approvals_required: 1,
+      request_policy_id: Ecto.UUID.generate(),
+      approve_policy_id: Ecto.UUID.generate()
+    }
+  end
+
+  def temporary_credential_cluster_factory do
+    %Schema.TemporaryCredentialCluster{
+      credential: build(:temporary_credential),
+      cluster: build(:cluster)
+    }
+  end
+
+  # like a real request, it snapshots its credential's rules unless told otherwise
+  def temporary_credential_request_factory(attrs) do
+    cred = Map.get(attrs, :credential) || build(:temporary_credential)
+
+    %Schema.TemporaryCredentialRequest{
+      external_id: sequence(:temporary_credential_request, &"external-#{&1}-#{Console.rand_alphanum(20)}"),
+      credential: cred,
+      user: build(:user),
+      cluster: build(:cluster),
+      status: :pending,
+      group_name: cred.group_name,
+      duration: cred.duration,
+      approvals_required: cred.approvals_required,
+      pending_expires_at: Timex.now() |> Timex.shift(hours: 1)
+    }
+    |> merge_attributes(attrs)
+    |> evaluate_lazy_attributes()
+  end
+
+  def temporary_credential_approval_factory do
+    %Schema.TemporaryCredentialApproval{
+      request: build(:temporary_credential_request),
+      user: build(:user),
+      decision: :approve
+    }
+  end
+
   def group_member_factory do
     %Schema.GroupMember{
       user: build(:user),

@@ -49,6 +49,6 @@ defmodule Console.AI.Vector.Utils do
   end
   def vector_authz(_, _), do: []
 
-  defp group_ids(%User{groups: [_ | _] = groups}), do: Enum.map(groups, & &1.id)
+  defp group_ids(%User{groups: [_ | _] = groups}), do: Enum.map(Console.Schema.Group.live(groups), & &1.id)
   defp group_ids(_), do: []
 end

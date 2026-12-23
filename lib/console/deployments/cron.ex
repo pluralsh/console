@@ -4,6 +4,7 @@ defmodule Console.Deployments.Cron do
   alias Console.Deployments.{Services, Clusters, Global, Stacks, Git}
   alias Console.Services.Users
   alias Console.Schema.{
+    TemporaryCredentialRequest,
     Cluster,
     Service,
     ServiceComponent,
@@ -354,6 +355,12 @@ defmodule Console.Deployments.Cron do
   def prune_access_tokens() do
     Logger.info "pruning dangling access tokens"
     Console.Schema.AccessToken.expired()
+    |> Repo.delete_all(timeout: 300_000)
+  end
+
+  def prune_temporary_credential_requests() do
+    Logger.info "pruning finished temporary credential requests"
+    TemporaryCredentialRequest.expired()
     |> Repo.delete_all(timeout: 300_000)
   end
 

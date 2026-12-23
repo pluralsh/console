@@ -8,7 +8,8 @@ import {
   useThemeColorMode,
 } from '@pluralsh/design-system'
 import * as Sentry from '@sentry/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { queryClient } from 'helpers/queryClient'
 
 import DocSearchStyles from 'components/help/DocSearchStyles'
 import { ReactNode } from 'react'
@@ -33,7 +34,6 @@ const sentryCreateBrowserRouter =
   Sentry.wrapCreateBrowserRouterV6(createBrowserRouter)
 
 const router = sentryCreateBrowserRouter(rootRoutes)
-const queryClient = new QueryClient()
 
 export default function App() {
   return (

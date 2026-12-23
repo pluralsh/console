@@ -20,5 +20,6 @@ defmodule Console.Schema.RoleBinding do
     |> foreign_key_constraint(:group_id)
     |> unique_constraint([:role_id, :user_id])
     |> unique_constraint([:role_id, :group_id])
+    |> foreign_key_constraint(:group_id, name: :role_bindings_group_jit_fkey, message: "temporary credential groups cannot be bound to roles")
   end
 end

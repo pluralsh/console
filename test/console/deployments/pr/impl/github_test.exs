@@ -209,6 +209,17 @@ defmodule Console.Deployments.Pr.Impl.GithubTest do
       {:error, "failed to create pull request: " <> _} = Github.create(pr, "feature", %{})
     end
 
+    test "a caller retrying a create whose answer it lost adopts the open pull request on a first attempt", %{pr: pr} do
+      expect(Tentacat.Pulls, :create, fn _, _, _, _ ->
+        {422, %{"message" => "Validation Failed", "errors" => [%{"message" => "A pull request already exists for pluralsh:feature."}]}, nil}
+      end)
+      expect(Tentacat.Pulls, :filter, fn _, "pluralsh", "console", %{head: "pluralsh:feature", base: "main", state: "open"} ->
+        {200, [%{"html_url" => "https://github.com/pluralsh/console/pull/3", "number" => 3}], nil}
+      end)
+
+      {:ok, %{url: "https://github.com/pluralsh/console/pull/3"}} = Github.create(%{pr | adopt_existing: true}, "feature", %{})
+    end
+
     test "it gives up on persistent transient errors without raising", %{pr: pr} do
       expect(Tentacat.Pulls, :create, 3, fn _, _, _, _ -> raise HTTPoison.Error, reason: :timeout end)
 

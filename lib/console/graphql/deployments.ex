@@ -48,6 +48,7 @@
   import_types Console.GraphQl.Deployments.Agent
   import_types Console.GraphQl.Deployments.Integration
   import_types Console.GraphQl.Deployments.Devbox
+  import_types Console.GraphQl.Deployments.TemporaryCredential
 
   enum :agent_notification_resource do
     value :service
@@ -96,6 +97,7 @@
     import_fields :integration_queries
     import_fields :devbox_queries
     import_fields :public_devbox_queries
+    import_fields :temporary_credential_queries
   end
 
   object :deployment_mutations do
@@ -126,6 +128,7 @@
     import_fields :integration_mutations
     import_fields :devbox_mutations
     import_fields :public_devbox_mutations
+    import_fields :temporary_credential_mutations
 
     @desc "a reusable mutation for updating rbac settings on core services"
     field :update_rbac, :boolean do

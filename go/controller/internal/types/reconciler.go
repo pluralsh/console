@@ -75,6 +75,7 @@ const (
 	SentinelTriggerReconciler            Reconciler = "sentineltrigger"
 	MonitorReconciler                    Reconciler = "monitor"
 	DashboardReconciler                  Reconciler = "dashboard"
+	TemporaryCredentialReconciler        Reconciler = "temporarycredential"
 )
 
 // ToController maps a Reconciler to its corresponding Controller.

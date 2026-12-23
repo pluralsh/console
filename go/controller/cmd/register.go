@@ -125,6 +125,16 @@ func init() {
 		}
 	})
 
+	types.RegisterController(types.TemporaryCredentialReconciler, func(mgr ctrl.Manager,
+		consoleClient client.ConsoleClient, credentialsCache credentials.NamespaceCredentialsCache) types.Controller {
+		return &controller.TemporaryCredentialReconciler{
+			Client:           mgr.GetClient(),
+			ConsoleClient:    consoleClient,
+			CredentialsCache: credentialsCache,
+			Scheme:           mgr.GetScheme(),
+		}
+	})
+
 	types.RegisterController(types.CustomStackRunReconciler, func(mgr ctrl.Manager, consoleClient client.ConsoleClient,
 		credentialsCache credentials.NamespaceCredentialsCache) types.Controller {
 		return &controller.CustomStackRunReconciler{

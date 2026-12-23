@@ -25,6 +25,7 @@ import ServiceAccounts from 'components/settings/usermanagement/serviceaccounts/
 
 import { AccessTokens } from 'components/profile/access-tokens/AccessTokens'
 import { SecuritySettings } from 'components/settings/security/SecuritySettings'
+import { TemporaryCredentialsSettings } from 'components/settings/temporary-credentials/TemporaryCredentialsSettings'
 
 import { GlobalSettingsSMTP } from 'components/settings/global/GlobalSettingsSMTP'
 
@@ -65,6 +66,7 @@ import {
   NOTIFICATIONS_SINKS_REL_PATH,
   PROJECT_SETTINGS_REL_PATH,
   SETTINGS_REL_PATH,
+  TEMPORARY_CREDENTIALS_SETTINGS_REL_PATH,
   USER_MANAGEMENT_ABS_PATH,
   USER_MANAGEMENT_REL_PATH,
   WEBHOOKS_SETTINGS_EDIT_REL_PATH,
@@ -380,6 +382,10 @@ export const settingsRoutes = (
     <Route
       path={SECURITY_SETTINGS_REL_PATH}
       element={<SecuritySettings />}
+    />
+    <Route
+      path={TEMPORARY_CREDENTIALS_SETTINGS_REL_PATH}
+      element={<TemporaryCredentialsSettings />}
     />
   </Route>
 )

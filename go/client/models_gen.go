@@ -5530,6 +5530,8 @@ type Group struct {
 	Description *string `json:"description,omitempty"`
 	// automatically adds all users in the system to this group
 	Global *bool `json:"global,omitempty"`
+	// a temporary credential's group (named plrl:jit:*), which never has members and is only carried by that credential's jwt
+	Jit *bool `json:"jit,omitempty"`
 	// number of users in this group
 	MemberCount *int64  `json:"memberCount,omitempty"`
 	InsertedAt  *string `json:"insertedAt,omitempty"`
@@ -11627,6 +11629,12 @@ type StatusCondition struct {
 	Type    string `json:"type"`
 }
 
+// proof of a recent re-login, sent in the x-plural-sudo header to perform sensitive actions
+type SudoToken struct {
+	Token     string `json:"token"`
+	ExpiresAt string `json:"expiresAt"`
+}
+
 // Advanced configuration of how to sync resources
 type SyncConfig struct {
 	// whether the agent should auto-create the namespace for this service
@@ -11723,6 +11731,142 @@ type TemplateContext struct {
 // Additional context used to template service metadata during global service reconciliation
 type TemplateContextAttributes struct {
 	Raw *string `json:"raw,omitempty"`
+}
+
+type TemporaryCredential struct {
+	ID                     string  `json:"id"`
+	Name                   string  `json:"name"`
+	Description            *string `json:"description,omitempty"`
+	GroupName              string  `json:"groupName"`
+	Duration               string  `json:"duration"`
+	ApprovalsRequired      int64   `json:"approvalsRequired"`
+	AllowAdminSelfApproval *bool   `json:"allowAdminSelfApproval,omitempty"`
+	// only clusters with all of these tags can use this credential
+	Tags map[string]any `json:"tags,omitempty"`
+	// only clusters in this project can use this credential
+	ProjectID *string `json:"projectId,omitempty"`
+	// only clusters in this project can use this credential, shown if you can read the project
+	Project *Project `json:"project,omitempty"`
+	// only these clusters, within the project and tags if set, can use this credential
+	Clusters        []*TemporaryCredentialCluster `json:"clusters,omitempty"`
+	RequestBindings []*PolicyBinding              `json:"requestBindings,omitempty"`
+	ApproveBindings []*PolicyBinding              `json:"approveBindings,omitempty"`
+	// whether you can request this credential
+	CanRequest *bool `json:"canRequest,omitempty"`
+	// whether you can approve requests of this credential
+	CanApprove *bool   `json:"canApprove,omitempty"`
+	InsertedAt *string `json:"insertedAt,omitempty"`
+	UpdatedAt  *string `json:"updatedAt,omitempty"`
+}
+
+type TemporaryCredentialApproval struct {
+	ID         string                      `json:"id"`
+	Decision   TemporaryCredentialDecision `json:"decision"`
+	User       *User                       `json:"user,omitempty"`
+	InsertedAt *string                     `json:"insertedAt,omitempty"`
+	UpdatedAt  *string                     `json:"updatedAt,omitempty"`
+}
+
+// A just in time kubernetes credential users can request, see TemporaryCredential in the docs
+type TemporaryCredentialAttributes struct {
+	Name        string  `json:"name"`
+	Description *string `json:"description,omitempty"`
+	// the group the credential's jwt carries, must be named plrl:jit:{name}
+	GroupName string `json:"groupName"`
+	// how long a fetched credential lasts, eg 30m, at most the console's CONSOLE_JIT_MAX_DURATION (1h by default)
+	Duration string `json:"duration"`
+	// how many distinct approvers must approve a request, 1 by default
+	ApprovalsRequired *int64 `json:"approvalsRequired,omitempty"`
+	// whether an admin may approve their own request, false by default
+	AllowAdminSelfApproval *bool `json:"allowAdminSelfApproval,omitempty"`
+	// only clusters in this project can use this credential
+	ProjectID *string `json:"projectId,omitempty"`
+	// only clusters with all of these tags (a map of name to value) can use this credential
+	Tags *string `json:"tags,omitempty"`
+	// only these clusters, within the project and tags if set, can use this credential.  At least one of project, tags or clusters is required
+	Clusters []*TemporaryCredentialClusterAttributes `json:"clusters,omitempty"`
+	// users and groups who can request this credential
+	RequestBindings []*PolicyBindingAttributes `json:"requestBindings,omitempty"`
+	// users and groups who can approve requests of this credential
+	ApproveBindings []*PolicyBindingAttributes `json:"approveBindings,omitempty"`
+}
+
+type TemporaryCredentialCluster struct {
+	ID string `json:"id"`
+	// the cluster, if you can read it
+	Cluster *Cluster `json:"cluster,omitempty"`
+}
+
+type TemporaryCredentialClusterAttributes struct {
+	ClusterID string `json:"clusterId"`
+}
+
+type TemporaryCredentialConnection struct {
+	PageInfo PageInfo                   `json:"pageInfo"`
+	Edges    []*TemporaryCredentialEdge `json:"edges,omitempty"`
+}
+
+type TemporaryCredentialEdge struct {
+	Node   *TemporaryCredential `json:"node,omitempty"`
+	Cursor *string              `json:"cursor,omitempty"`
+}
+
+type TemporaryCredentialRequest struct {
+	ID string `json:"id"`
+	// the high entropy id of this request's approval link
+	ExternalID        string                           `json:"externalId"`
+	Reason            *string                          `json:"reason,omitempty"`
+	Status            TemporaryCredentialRequestStatus `json:"status"`
+	GroupName         string                           `json:"groupName"`
+	Duration          string                           `json:"duration"`
+	ApprovalsRequired int64                            `json:"approvalsRequired"`
+	// when this request lapses if it isn't approved
+	PendingExpiresAt *string `json:"pendingExpiresAt,omitempty"`
+	ApprovedAt       *string `json:"approvedAt,omitempty"`
+	// when this approval lapses if its credential isn't fetched
+	ApprovalExpiresAt *string `json:"approvalExpiresAt,omitempty"`
+	FulfilledAt       *string `json:"fulfilledAt,omitempty"`
+	// when the fetched credential expires
+	ExpiresAt *string `json:"expiresAt,omitempty"`
+	// whether this request's current step has lapsed
+	Expired    bool                 `json:"expired"`
+	Credential *TemporaryCredential `json:"credential,omitempty"`
+	// the cluster this request also gets a jwt on, if it names one
+	ClusterID *string `json:"clusterId,omitempty"`
+	// the cluster this request is for, if you can read it
+	Cluster   *Cluster                       `json:"cluster,omitempty"`
+	User      *User                          `json:"user,omitempty"`
+	Approvals []*TemporaryCredentialApproval `json:"approvals,omitempty"`
+	// whether you can approve or deny this request now
+	CanRespond *bool   `json:"canRespond,omitempty"`
+	InsertedAt *string `json:"insertedAt,omitempty"`
+	UpdatedAt  *string `json:"updatedAt,omitempty"`
+}
+
+type TemporaryCredentialRequestAttributes struct {
+	CredentialID string `json:"credentialId"`
+	// a cluster you need its jwt on, one the credential applies to, leave empty to only elevate your console permissions
+	ClusterID *string `json:"clusterId,omitempty"`
+	// why you need this credential, shown to approvers
+	Reason *string `json:"reason,omitempty"`
+}
+
+type TemporaryCredentialRequestConnection struct {
+	PageInfo PageInfo                          `json:"pageInfo"`
+	Edges    []*TemporaryCredentialRequestEdge `json:"edges,omitempty"`
+}
+
+type TemporaryCredentialRequestEdge struct {
+	Node   *TemporaryCredentialRequest `json:"node,omitempty"`
+	Cursor *string                     `json:"cursor,omitempty"`
+}
+
+// a temporary credential's jwt, only ever returned once
+type TemporaryCredentialToken struct {
+	// the jwt, use it against KAS as you would your own, for requests naming a cluster
+	Token     *string                    `json:"token,omitempty"`
+	ExpiresAt string                     `json:"expiresAt"`
+	Request   TemporaryCredentialRequest `json:"request"`
 }
 
 type TerminatedState struct {
@@ -13238,6 +13382,8 @@ type WorkbenchJobAttributes struct {
 	Modes *WorkbenchJobModesAttributes `json:"modes,omitempty"`
 	// files to attach to the prompt, which are uploaded to the workbench filesystem
 	Attachments []*graphql.Upload `json:"attachments,omitempty"`
+	// the id of a live temporary credential request of yours to run this job under, with its group's console access (and kubernetes access on its cluster) until it ends
+	ElevationID *string `json:"elevationId,omitempty"`
 }
 
 type WorkbenchJobBudget struct {
@@ -23443,6 +23589,122 @@ func (e *TagType) UnmarshalJSON(b []byte) error {
 }
 
 func (e TagType) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type TemporaryCredentialDecision string
+
+const (
+	TemporaryCredentialDecisionApprove TemporaryCredentialDecision = "APPROVE"
+	TemporaryCredentialDecisionDeny    TemporaryCredentialDecision = "DENY"
+)
+
+var AllTemporaryCredentialDecision = []TemporaryCredentialDecision{
+	TemporaryCredentialDecisionApprove,
+	TemporaryCredentialDecisionDeny,
+}
+
+func (e TemporaryCredentialDecision) IsValid() bool {
+	switch e {
+	case TemporaryCredentialDecisionApprove, TemporaryCredentialDecisionDeny:
+		return true
+	}
+	return false
+}
+
+func (e TemporaryCredentialDecision) String() string {
+	return string(e)
+}
+
+func (e *TemporaryCredentialDecision) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = TemporaryCredentialDecision(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid TemporaryCredentialDecision", str)
+	}
+	return nil
+}
+
+func (e TemporaryCredentialDecision) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *TemporaryCredentialDecision) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e TemporaryCredentialDecision) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type TemporaryCredentialRequestStatus string
+
+const (
+	TemporaryCredentialRequestStatusPending   TemporaryCredentialRequestStatus = "PENDING"
+	TemporaryCredentialRequestStatusApproved  TemporaryCredentialRequestStatus = "APPROVED"
+	TemporaryCredentialRequestStatusDenied    TemporaryCredentialRequestStatus = "DENIED"
+	TemporaryCredentialRequestStatusFulfilled TemporaryCredentialRequestStatus = "FULFILLED"
+	TemporaryCredentialRequestStatusCancelled TemporaryCredentialRequestStatus = "CANCELLED"
+)
+
+var AllTemporaryCredentialRequestStatus = []TemporaryCredentialRequestStatus{
+	TemporaryCredentialRequestStatusPending,
+	TemporaryCredentialRequestStatusApproved,
+	TemporaryCredentialRequestStatusDenied,
+	TemporaryCredentialRequestStatusFulfilled,
+	TemporaryCredentialRequestStatusCancelled,
+}
+
+func (e TemporaryCredentialRequestStatus) IsValid() bool {
+	switch e {
+	case TemporaryCredentialRequestStatusPending, TemporaryCredentialRequestStatusApproved, TemporaryCredentialRequestStatusDenied, TemporaryCredentialRequestStatusFulfilled, TemporaryCredentialRequestStatusCancelled:
+		return true
+	}
+	return false
+}
+
+func (e TemporaryCredentialRequestStatus) String() string {
+	return string(e)
+}
+
+func (e *TemporaryCredentialRequestStatus) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = TemporaryCredentialRequestStatus(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid TemporaryCredentialRequestStatus", str)
+	}
+	return nil
+}
+
+func (e TemporaryCredentialRequestStatus) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *TemporaryCredentialRequestStatus) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e TemporaryCredentialRequestStatus) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

@@ -110,13 +110,22 @@ defmodule Console.Services.Base do
     end
   end
 
+  @source_pid :console_event_source_pid
+
+  @doc """
+  Makes events this process notifies carry `pid` as their source, for work done in a detached task on another
+  process's behalf
+  """
+  @spec put_event_source(pid) :: term
+  def put_event_source(pid) when is_pid(pid), do: Process.put(@source_pid, pid)
+
   defp build_event(event, resource, additional) do
     attrs = Map.new(additional)
 
     attrs
     |> Map.put(:item, resource)
     |> Map.put(:context, Console.Services.Audits.context())
-    |> Map.put(:source_pid, attrs[:source_pid] || self())
+    |> Map.put(:source_pid, attrs[:source_pid] || Process.get(@source_pid) || self())
     |> event.__struct__()
   end
 
