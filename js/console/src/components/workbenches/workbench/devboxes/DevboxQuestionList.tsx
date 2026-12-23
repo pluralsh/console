@@ -1,5 +1,40 @@
-import { ComponentProps, ReactNode, useRef } from 'react'
+import {
+  Checkbox,
+  Chip,
+  InlineCode,
+  Radio,
+  RadioGroup,
+} from '@pluralsh/design-system'
+import { ComponentProps, Fragment, ReactNode, useRef } from 'react'
 import styled from 'styled-components'
+
+// a code span: text between two equal runs of backticks, on one line
+const CODE_SPAN = /(?<!`)(`+)(?!`)([^\n]*?[^`\n])\1(?!`)/g
+
+// agents write markdown code spans in their questions and options; only those are rendered, the rest stays as written
+export function TextWithCode({ text }: { text: string }) {
+  const parts: ReactNode[] = []
+  let end = 0
+  for (const match of text.matchAll(CODE_SPAN)) {
+    parts.push(
+      text.slice(end, match.index),
+      <InlineCode>{match[2].trim()}</InlineCode>
+    )
+    end = match.index + match[0].length
+  }
+  parts.push(text.slice(end))
+  return parts.map((part, i) => <Fragment key={i}>{part}</Fragment>)
+}
+
+// agents mark the option they recommend with "(Recommended)" in its label; it's shown as a tag next to it instead
+export const RECOMMENDED = /\s*\(recommended\)\s*/i
+
+const withoutRecommended = (label: string) =>
+  label.replace(RECOMMENDED, ' ').trim() || label
+
+// typed text is shown as written: only an option's label carries the tag
+const answerText = ({ label, other }: AnsweredQuestion['answers'][number]) =>
+  other ? label : withoutRecommended(label)
 
 export type AnsweredQuestion = {
   question: string
@@ -10,15 +45,18 @@ export type AnsweredQuestion = {
   placeholder?: string
 }
 
-// questions the agent asked, each with its answer under it as plain text
+// questions the agent asked, each with its answer under it; several answers are listed one to a line
 export function AnsweredQuestions({
+  heading,
   questions,
-  footer,
   ...props
 }: {
+  // who answered, eg "You answered", shown above the first answer
+  heading?: string
   questions: AnsweredQuestion[]
-  footer?: ReactNode
 } & Omit<ComponentProps<'div'>, 'ref'>) {
+  // a reply can read like a question and a question like a statement, so both are labeled, once per card
+  const firstAnswered = questions.findIndex((q) => q.answers.length > 0)
   return (
     <ListSC {...props}>
       {questions.map(({ question, answers, notes, placeholder }, i) => (
@@ -26,26 +64,44 @@ export function AnsweredQuestions({
           key={i}
           data-question
         >
-          <QuestionSC>{question}</QuestionSC>
-          {answers.length ? (
-            <AnswerSC>
-              {answers.map(({ label, other }, j) => (
-                <span key={j}>
-                  {j > 0 && ', '}
-                  <span data-answer={other ? 'other' : 'option'}>{label}</span>
-                </span>
+          {i === 0 && <LabelSC>Agent asked</LabelSC>}
+          <QuestionSC>
+            <TextWithCode text={question} />
+          </QuestionSC>
+          {heading && i === firstAnswered && (
+            <LabelSC $answer>{heading}</LabelSC>
+          )}
+          {answers.length > 1 ? (
+            <AnswersSC>
+              {answers.map((answer, j) => (
+                <li
+                  key={j}
+                  data-answer={answer.other ? 'other' : 'option'}
+                >
+                  <TextWithCode text={answerText(answer)} />
+                </li>
               ))}
+            </AnswersSC>
+          ) : answers.length ? (
+            <AnswerSC data-answer={answers[0].other ? 'other' : 'option'}>
+              <TextWithCode text={answerText(answers[0])} />
             </AnswerSC>
           ) : placeholder ? (
             <PlaceholderSC>{placeholder}</PlaceholderSC>
           ) : null}
-          {notes && <NotesSC>{notes}</NotesSC>}
+          {notes && (
+            <NotesSC>
+              <TextWithCode text={notes} />
+            </NotesSC>
+          )}
         </RowSC>
       ))}
-      {footer && <RowSC>{footer}</RowSC>}
     </ListSC>
   )
 }
+
+// a code span's box is taller than the text styles' own line heights, and would cover the line above
+export const CODE_LINE_HEIGHT = '22px'
 
 const ListSC = styled.div(({ theme }) => ({
   display: 'flex',
@@ -54,6 +110,12 @@ const ListSC = styled.div(({ theme }) => ({
   border: theme.borders.default,
   backgroundColor: theme.colors['fill-one'],
   overflow: 'hidden',
+}))
+
+const LabelSC = styled.div<{ $answer?: boolean }>(({ theme, $answer }) => ({
+  ...theme.partials.text.caption,
+  color: theme.colors['text-xlight'],
+  ...($answer ? { marginTop: theme.spacing.xsmall } : {}),
 }))
 
 const RowSC = styled.div(({ theme }) => ({
@@ -65,17 +127,24 @@ const RowSC = styled.div(({ theme }) => ({
   '& + &': { borderTop: theme.borders.default },
 }))
 
-// the question is a quiet label over its answer, one step down the type scale
 const QuestionSC = styled.div(({ theme }) => ({
-  ...theme.partials.text.caption,
-  color: theme.colors['text-xlight'],
+  ...theme.partials.text.body2,
+  lineHeight: CODE_LINE_HEIGHT,
+  color: theme.colors.text,
   overflowWrap: 'anywhere',
 }))
 
 const AnswerSC = styled.div(({ theme }) => ({
   ...theme.partials.text.body2,
-  color: theme.colors.text,
+  lineHeight: CODE_LINE_HEIGHT,
+  color: theme.colors['text-light'],
   overflowWrap: 'anywhere',
+}))
+
+const AnswersSC = styled(AnswerSC).attrs({ as: 'ul' })(({ theme }) => ({
+  margin: 0,
+  paddingLeft: theme.spacing.medium,
+  listStyle: 'disc',
 }))
 
 const PlaceholderSC = styled.div(({ theme }) => ({
@@ -86,28 +155,33 @@ const PlaceholderSC = styled.div(({ theme }) => ({
 
 const NotesSC = styled.div(({ theme }) => ({
   ...theme.partials.text.caption,
-  color: theme.colors['text-light'],
+  lineHeight: CODE_LINE_HEIGHT,
+  color: theme.colors['text-xlight'],
   overflowWrap: 'anywhere',
 }))
 
-export type Choice = { value: string; label: string }
+export type Choice = {
+  value: string
+  label: string
+  // what picking it means, in a sentence or so
+  description?: string
+}
 
-// a, b, c, ...; past z the rows are numbered
-export const choiceLetter = (i: number) =>
-  i < 26 ? String.fromCharCode(97 + i) : `${i + 1}`
-
-// the free text answer offered as the list's last lettered option
+// the free text answer offered as the list's last option
 export type OtherChoice = {
   value: string
   on: boolean
-  placeholder?: string
-  // picking the row (a click, or focusing its input)
+  // picking the row, with its control or by clicking its input
   onPick: (on: boolean) => void
   onChange: (value: string) => void
 }
 
-// a question's options, each a lettered row picked with a click: one at a time (single), or toggled (multi). The
-// rows carry no border of their own; the picked one gets a tinted fill
+// the Other row's value in the radio group, unlike any option an agent would send
+const OTHER = '__other__'
+const OTHER_LABEL = 'Something else'
+
+// a question's options: radios when one can be picked, checkboxes when any number can. The rows carry no border of
+// their own; the picked one gets a tinted fill
 export function ChoiceList({
   label,
   choices,
@@ -124,62 +198,119 @@ export function ChoiceList({
   other?: OtherChoice
 }) {
   const otherInput = useRef<HTMLInputElement>(null)
-  const role = multi ? 'checkbox' : 'radio'
-  return (
-    <ChoicesSC
-      role={multi ? 'group' : 'radiogroup'}
-      aria-label={label}
-    >
-      {choices.map((c, i) => {
+  // a click on Other's control moves on to its input; arrowing to it doesn't, so the arrow keys keep working
+  const byPointer = useRef(false)
+  const pickOther = (on: boolean) => {
+    other?.onPick(on)
+    if (on && byPointer.current) otherInput.current?.focus()
+  }
+
+  const rows = (
+    <>
+      {choices.map((c) => {
         const on = picked.includes(c.value)
+        const text = (
+          <ChoiceTextSC>
+            <TextWithCode text={withoutRecommended(c.label)} />
+            {RECOMMENDED.test(c.label) && (
+              <>
+                {' '}
+                <RecommendedSC
+                  size="small"
+                  severity="info"
+                >
+                  Recommended
+                </RecommendedSC>
+              </>
+            )}
+            {c.description && (
+              <ChoiceDescriptionSC>
+                <TextWithCode text={c.description} />
+              </ChoiceDescriptionSC>
+            )}
+          </ChoiceTextSC>
+        )
         return (
           <ChoiceSC
             key={c.value}
-            type="button"
-            role={role}
-            aria-checked={on}
             $on={on}
-            onClick={() => onPick(c.value, multi ? !on : true)}
           >
-            <LetterSC
-              aria-hidden
-              $on={on}
-            >
-              {choiceLetter(i)}
-            </LetterSC>
-            <span>{c.label}</span>
+            {multi ? (
+              <Checkbox
+                small
+                checked={on}
+                onChange={(e) => onPick(c.value, e.target.checked)}
+              >
+                {text}
+              </Checkbox>
+            ) : (
+              <Radio
+                small
+                value={c.value}
+              >
+                {text}
+              </Radio>
+            )}
           </ChoiceSC>
         )
       })}
       {other && (
         <ChoiceSC
-          as="div"
           $on={other.on}
+          $other
           data-choice="other"
-          onClick={() => {
-            if (!other.on || multi) other.onPick(multi ? !other.on : true)
-            otherInput.current?.focus()
+          onPointerDown={() => {
+            byPointer.current = true
+          }}
+          onKeyDown={() => {
+            byPointer.current = false
           }}
         >
-          <LetterSC
-            aria-hidden
-            $on={other.on}
-          >
-            {choiceLetter(choices.length)}
-          </LetterSC>
+          {multi ? (
+            <Checkbox
+              small
+              checked={other.on}
+              onChange={(e) => pickOther(e.target.checked)}
+            >
+              <HiddenSC>{OTHER_LABEL}</HiddenSC>
+            </Checkbox>
+          ) : (
+            <Radio
+              small
+              value={OTHER}
+            >
+              <HiddenSC>{OTHER_LABEL}</HiddenSC>
+            </Radio>
+          )}
           <OtherInputSC
             ref={otherInput}
             type="text"
-            aria-label="Other"
-            placeholder={other.placeholder ?? 'Other…'}
+            aria-label={OTHER_LABEL}
+            placeholder={OTHER_LABEL}
             value={other.value}
-            onClick={(e) => e.stopPropagation()}
-            onFocus={() => !other.on && other.onPick(true)}
+            onClick={() => !other.on && other.onPick(true)}
             onChange={(e) => other.onChange(e.currentTarget.value)}
           />
         </ChoiceSC>
       )}
+    </>
+  )
+
+  return multi ? (
+    <ChoicesSC
+      role="group"
+      aria-label={label}
+    >
+      {rows}
     </ChoicesSC>
+  ) : (
+    <RadioGroup
+      aria-label={label}
+      value={other?.on ? OTHER : (picked[0] ?? null)}
+      onChange={(v) => (v === OTHER ? pickOther(true) : onPick(v, true))}
+    >
+      <ChoicesSC>{rows}</ChoicesSC>
+    </RadioGroup>
   )
 }
 
@@ -189,56 +320,69 @@ const ChoicesSC = styled.div(({ theme }) => ({
   gap: theme.spacing.xxxsmall,
 }))
 
-const ChoiceSC = styled.button<{ $on: boolean }>(({ theme, $on }) => ({
-  ...theme.partials.text.body2,
-  display: 'flex',
-  alignItems: 'center',
-  gap: theme.spacing.small,
-  boxSizing: 'border-box',
-  width: '100%',
-  minHeight: 36,
-  textAlign: 'left',
-  padding: `${theme.spacing.xsmall} ${theme.spacing.small}`,
-  border: 'none',
-  borderRadius: theme.borderRadiuses.medium,
-  backgroundColor: $on ? theme.colors['fill-one-selected'] : 'transparent',
-  color: $on ? theme.colors.text : theme.colors['text-light'],
-  cursor: 'pointer',
+const ChoiceSC = styled.div<{ $on: boolean; $other?: boolean }>(
+  ({ theme, $on, $other }) => ({
+    display: 'flex',
+    alignItems: 'center',
+    boxSizing: 'border-box',
+    minHeight: 36,
+    borderRadius: theme.borderRadiuses.medium,
+    backgroundColor: $on ? theme.colors['fill-one-selected'] : 'transparent',
+    '&:hover': {
+      backgroundColor: $on
+        ? theme.colors['fill-one-selected']
+        : theme.colors['fill-one-hover'],
+    },
+    // the control's label fills the row, so a click anywhere on it picks the option
+    '& > label': {
+      // react-aria hides the control's input with position: absolute, which is placed against this
+      position: 'relative',
+      flex: $other ? 'none' : 1,
+      minWidth: 0,
+      padding: `${theme.spacing.xsmall} ${theme.spacing.small}`,
+      // an option can run over several lines, so its control lines up with the first one
+      ...($other
+        ? { gap: 0 }
+        : { alignItems: 'flex-start', '.box': { marginTop: 3 } }),
+    },
+    // the input draws no outline of its own
+    '&:has(input[type="text"]:focus-visible)': {
+      outline: `1px solid ${theme.colors['border-outline-focused']}`,
+      outlineOffset: -1,
+    },
+  })
+)
+
+const ChoiceTextSC = styled.span({
+  lineHeight: CODE_LINE_HEIGHT,
   overflowWrap: 'anywhere',
-  '&:hover': {
-    backgroundColor: $on
-      ? theme.colors['fill-one-selected']
-      : theme.colors['fill-one-hover'],
-    color: theme.colors.text,
-  },
-  // the Other row is a div holding an input, so it's marked while its input has focus
-  '&:focus-visible, &:focus-within': {
-    outline: `1px solid ${theme.colors['border-outline-focused']}`,
-    outlineOffset: -1,
-  },
+})
+
+const ChoiceDescriptionSC = styled.span(({ theme }) => ({
+  ...theme.partials.text.caption,
+  display: 'block',
+  lineHeight: '18px',
+  color: theme.colors['text-xlight'],
 }))
 
-// the letter sits in a small square box, filled once its row is picked
-const LetterSC = styled.span<{ $on: boolean }>(({ theme, $on }) => ({
-  ...theme.partials.text.caption,
-  flexShrink: 0,
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: 20,
-  height: 20,
-  borderRadius: theme.borderRadiuses.medium,
-  border: `1px solid ${
-    $on ? theme.colors['action-primary'] : theme.colors['border-fill-two']
-  }`,
-  backgroundColor: $on ? theme.colors['action-primary'] : 'transparent',
-  color: $on ? theme.colors['text-always-white'] : theme.colors['text-light'],
-  lineHeight: 1,
+const RecommendedSC = styled(Chip)(({ theme }) => ({
+  marginLeft: theme.spacing.xxsmall,
+  verticalAlign: 'middle',
 }))
+
+// the Other control's name for screen readers; its input shows it to everyone else
+const HiddenSC = styled.span({
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clipPath: 'inset(50%)',
+})
 
 const OtherInputSC = styled.input(({ theme }) => ({
   ...theme.partials.text.body2,
   flex: 1,
+  alignSelf: 'stretch',
   minWidth: 0,
   padding: 0,
   border: 'none',
