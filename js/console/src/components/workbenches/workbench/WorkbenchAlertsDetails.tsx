@@ -303,19 +303,21 @@ export function AlertInformation({
   alert: WorkbenchAlertFragment
   standalone?: boolean
 }) {
+  const heading = standalone ? getAlertHeading(alert) : null
   const summary = standalone ? null : getAlertSummary(alert)
+  // on the alert page, don't repeat the heading as the title or summary
+  const title = alert.title !== heading ? alert.title : null
   const annotations = getAlertAnnotations(alert).filter(
-    ([key, value]) =>
-      !(standalone && key === 'summary' && value === getAlertHeading(alert))
+    ([key, value]) => !(standalone && key === 'summary' && value === heading)
   )
   const service = alert.serviceDeployment
 
   return (
     <>
-      {alert.title && (
+      {title && (
         <ExpandablePrompt
           plainText
-          prompt={alert.title}
+          prompt={title}
         />
       )}
       {(summary ||

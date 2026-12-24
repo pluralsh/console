@@ -93,6 +93,29 @@ defmodule Console.GraphQl.Deployments.ObservabilityQueriesTest do
       assert found["serviceDeployment"]["id"] == service.id
     end
 
+    test "it returns saved timeseries points as unix seconds" do
+      user      = insert(:user)
+      workbench = insert(:workbench, read_bindings: [%{user_id: user.id}])
+      ts        = ~U[2026-12-01 10:00:00.123456Z]
+      alert     = insert(:alert,
+        workbench: workbench,
+        timeseries: %{threshold: 5.0, metrics: [%{timestamp: ts, value: 7.5}]}
+      )
+
+      {:ok, %{data: %{"alert" => found}}} = run_query("""
+        query Alert($id: ID!) {
+          alert(id: $id) {
+            timeseries { threshold metrics { timestamp value } }
+          }
+        }
+      """, %{"id" => alert.id}, %{current_user: user})
+
+      assert found["timeseries"]["threshold"] == 5.0
+      [point] = found["timeseries"]["metrics"]
+      assert point["timestamp"] == to_string(DateTime.to_unix(ts))
+      assert point["value"] == "7.5"
+    end
+
     test "it can fetch an alert readable through its flow" do
       user  = insert(:user)
       flow  = insert(:flow, read_bindings: [%{user_id: user.id}])

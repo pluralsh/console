@@ -83,6 +83,16 @@ describe('AlertDetails', () => {
     )
   })
 
+  it('shows the title once when it is the heading', async () => {
+    renderPage({
+      request: { query: AlertDocument, variables: { id: 'alert-1' } },
+      result: { data: { alert } },
+    })
+
+    await screen.findByRole('heading', { name: 'High error rate' })
+    expect(screen.getAllByText('High error rate')).toHaveLength(1)
+  })
+
   it('shows the summary once, plus the alert information', async () => {
     renderPage({
       request: { query: AlertDocument, variables: { id: 'alert-1' } },

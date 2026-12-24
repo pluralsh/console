@@ -20,7 +20,13 @@ defmodule Console.GraphQl.Schema.Base do
   end
 
   object :metric_result do
-    field :timestamp, :long, resolve: fn %{timestamp: ts}, _, _ -> {:ok, ceil(ts)} end
+    # unix seconds; saved alert points carry datetimes, live query results numbers
+    field :timestamp, :long, resolve: fn
+      %{timestamp: %DateTime{} = ts}, _, _ -> {:ok, DateTime.to_unix(ts)}
+      %{timestamp: %NaiveDateTime{} = ts}, _, _ -> {:ok, DateTime.from_naive!(ts, "Etc/UTC") |> DateTime.to_unix()}
+      %{timestamp: ts}, _, _ when is_number(ts) -> {:ok, ceil(ts)}
+      _, _, _ -> {:ok, nil}
+    end
     field :value,     :string
   end
 
