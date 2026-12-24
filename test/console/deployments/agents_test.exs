@@ -949,6 +949,7 @@ defmodule Console.Deployments.AgentsTest do
         user: user,
         status: :successful,
         error: "prior error",
+        analysis: %{summary: "old summary", analysis: "old analysis"},
         approved_at: Timex.now(),
         pod_reference: %{name: "agent-pod", namespace: "plrl-runtime"}
       )
@@ -959,18 +960,21 @@ defmodule Console.Deployments.AgentsTest do
 
       {:ok, prompt} = Agents.create_prompt("continue from here", run.id, user)
 
-      assert prompt.prompt == "continue from here"
+      assert prompt.prompt =~ "continue from here"
+      assert prompt.prompt =~ "updateAgentRunAnalysis"
       requeued = refetch(run)
       assert requeued.status == :pending
       assert requeued.followup
       assert requeued.prompt == run.prompt
+      assert is_nil(requeued.analysis)
       assert is_nil(requeued.error)
       assert is_nil(requeued.approved_at)
       assert is_nil(requeued.pod_reference)
 
       prompts = AgentPrompt.for_run(run.id) |> Repo.all()
       assert length(prompts) == 1
-      assert hd(prompts).prompt == "continue from here"
+      assert hd(prompts).prompt =~ "continue from here"
+      assert hd(prompts).prompt =~ "updateAgentRunAnalysis"
     end
 
     test "terminal runs cannot be requeued without object store" do
@@ -1031,7 +1035,9 @@ defmodule Console.Deployments.AgentsTest do
         |> Repo.all()
         |> Enum.sort_by(& &1.seq)
 
-      assert Enum.map(prompts, & &1.prompt) == ["first follow-up", "second follow-up"]
+      assert Enum.at(prompts, 0).prompt =~ "first follow-up"
+      assert Enum.at(prompts, 0).prompt =~ "updateAgentRunAnalysis"
+      assert Enum.at(prompts, 1).prompt == "second follow-up"
       assert refetch(run).status == :pending
       assert refetch(run).followup
     end

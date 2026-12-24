@@ -55,10 +55,9 @@ func (in *agentRunController) preStart(ctx context.Context) error {
 }
 
 // postStart function is executed after all agent run steps
-func (in *agentRunController) postStart(err error) {
-	in.flushPendingToolCalls()
+func (in *agentRunController) postStart(ctx context.Context, err error) {
 	if in.output != nil {
-		in.output.CloseAll()
+		defer in.output.CloseAll()
 	}
 
 	var status gqlclient.AgentRunStatus
@@ -74,7 +73,7 @@ func (in *agentRunController) postStart(err error) {
 		status = gqlclient.AgentRunStatusFailed
 	}
 
-	if err := in.completeAgentRun(status, err); err != nil {
+	if err := in.completeAgentRun(ctx, status, err); err != nil {
 		errorMsg := err.Error()
 		if _, updateErr := in.updateAgentRun(context.Background(), gqlclient.AgentRunStatusAttributes{
 			Status: gqlclient.AgentRunStatusFailed,

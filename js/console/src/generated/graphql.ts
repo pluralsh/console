@@ -770,6 +770,8 @@ export type AgentRunStatusAttributes = {
   messages?: InputMaybe<Array<InputMaybe<AgentMessageAttributes>>>;
   /** the kubernetes pod this agent is running on */
   podReference?: InputMaybe<NamespacedName>;
+  /** the queued prompt the harness is starting */
+  promptId?: InputMaybe<Scalars['ID']['input']>;
   /** the skills available to this agent run */
   skills?: InputMaybe<Array<InputMaybe<AgentSkillAttributes>>>;
   /** the status of this agent run */

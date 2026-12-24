@@ -2,9 +2,9 @@ defmodule Console.AI.Tools.Workbench.CodingAgent do
   use Console.AI.Tools.Workbench.Base
   import Console.Deployments.Pr.Git, only: [to_http: 2]
   alias Console.AI.Tool
-  alias Console.Schema.{User, AgentRuntime, AgentRun, Workbench, WorkbenchJob, WorkbenchJobActivity}
+  alias Console.Schema.{User, AIUsage, AgentRuntime, AgentRun, Workbench, WorkbenchJob, WorkbenchJobActivity}
   alias Console.Deployments.{Agents, Workbenches}
-  alias Console.PseudoFS
+  alias Console.{PseudoFS, Repo}
 
   embedded_schema do
     field :activity,        :map, virtual: true
@@ -15,29 +15,40 @@ defmodule Console.AI.Tools.Workbench.CodingAgent do
     field :mode,            AgentRun.Mode
     field :babysit,         :boolean
     field :approval,        :boolean
-    field :followup,        :boolean
+    field :run_id,          Ecto.UUID
     field :pr_url,          :string
     field :repository,      :string
     field :base_branch,     :string
-    field :head_branch,     :string
     field :prompt,          :string
     field :attachments,     {:array, :string}
   end
 
-  @valid ~w(mode repository base_branch head_branch prompt babysit approval followup pr_url attachments)a
+  @valid ~w(mode repository base_branch prompt babysit approval run_id pr_url attachments)a
 
   def changeset(%__MODULE__{workbench: bench, job: job} = model, attrs) do
     model
     |> cast(attrs, @valid)
-    |> validate_required(@valid -- [:base_branch, :head_branch, :babysit, :approval, :followup, :pr_url, :attachments])
+    |> validate_required([:prompt])
+    |> validate_run_args(attrs)
     |> fix_mode(bench, job)
-    |> AgentRun.validate_followup_mode()
     |> fix_babysit(bench, job)
     |> fix_approval(bench, job)
     |> validate_repository(bench)
-    |> validate_followup()
-    |> validate_review_branch()
     |> validate_attachments()
+  end
+
+  defp validate_run_args(cs, attrs) do
+    cs = case Enum.any?([:followup, "followup", :head_branch, "head_branch"], &Map.has_key?(attrs, &1)) do
+      true -> add_error(cs, :run_id, "followup and head_branch are no longer supported. Use run_id to continue a coding run")
+      false -> cs
+    end
+
+    case {get_field(cs, :mode), get_field(cs, :run_id), get_field(cs, :pr_url)} do
+      {:review, id, _} when not is_nil(id) -> add_error(cs, :run_id, "review mode cannot continue a prior run")
+      {:review, _, _} -> validate_required(cs, [:repository, :base_branch, :pr_url])
+      {_, nil, nil} -> validate_required(cs, [:mode, :repository])
+      _ -> cs
+    end
   end
 
   defp validate_attachments(cs) do
@@ -123,47 +134,98 @@ defmodule Console.AI.Tools.Workbench.CodingAgent do
   end
   def description(_), do: "Invokes a coding agent to analyze a repository or make a code change. Only use this once you've gathered enough information to craft an effective prompt."
 
-  @run_attrs ~w(mode repository prompt activity babysit approval followup head_branch attachments)a
+  @run_attrs ~w(mode repository prompt activity babysit approval attachments)a
 
-  def implement(%__MODULE__{id: tool} = args) do
-    with {:user, %User{} = user} <- {:user, Tool.actor()},
-         {:runtime, %AgentRuntime{} = runtime} <- {:runtime, Tool.agent_runtime()},
+  def implement(%__MODULE__{} = args) do
+    case Tool.actor() do
+      %User{} = user -> run(args, user)
+      _ -> {:error, "no actor found for this session"}
+    end
+  end
+
+  defp run(%{run_id: id} = args, user) when is_binary(id), do: continue(args, user)
+  defp run(%{mode: mode, pr_url: url} = args, user) when mode != :review and is_binary(url), do: continue(args, user)
+  defp run(args, user) do
+    with %AgentRuntime{} = runtime <- Tool.agent_runtime(),
          {:ok, args} <- ensure_activity(args) do
-      case Agents.create_agent_run(run_args(args), runtime.id, user) do
-        {:ok, run} ->
-          republish_activity(args)
-          {:ok, %{run | tool: tool}}
-        err -> fail_activity(args, err)
-      end
+      Agents.create_agent_run(run_args(args), runtime.id, user)
+      |> finish_activity(args)
     else
-      {:user, _} -> {:error, "no actor found for this session"}
-      {:runtime, _} -> {:error, "no runtime found, you need to manually specify this in the chat context menu"}
+      nil -> {:error, "no runtime found, you need to manually specify this in the chat context menu"}
       err -> err
+    end
+  end
+
+  @analysis_instruction "Before finishing this turn, you MUST call updateAgentRunAnalysis again with a fresh summary and detailed analysis. The workbench can no longer use the previous analysis."
+
+  defp continue(%{job: %WorkbenchJob{workbench_id: wid}} = args, user) do
+    query = AgentRun.for_user(user.id) |> AgentRun.for_workbench(wid)
+    prompt = "#{args.prompt}\n\n#{@analysis_instruction}"
+
+    with %AgentRun{} = prior <- prior_run(query, args),
+         {:ok, run} <- Agents.create_prompt(prompt, prior.id, user, [], args.attachments || [], &associate_activity(args, &1), args.babysit) do
+      {:ok, %{run | tool: args.id}}
+    else
+      nil -> {:error, "no matching prior run owned by this user on this workbench. Start a new coding run"}
+      {:error, reason} when is_binary(reason) -> {:error, "#{reason}. Start a new coding run if this session cannot continue."}
+      err -> err
+    end
+  end
+  defp continue(_, _), do: {:error, "a workbench job is required to continue a coding run"}
+
+  defp prior_run(query, %{run_id: id}) when is_binary(id), do: Repo.get(query, id)
+  defp prior_run(query, %{pr_url: url}),
+    do: query |> AgentRun.for_pr_url(url) |> AgentRun.ordered(desc: :inserted_at, desc: :id) |> AgentRun.with_limit(1) |> Repo.one()
+
+  defp associate_activity(args, run) do
+    metadata = %{
+      starting_usage: run.usage && AIUsage.to_map(run.usage),
+      live_followup: run.status in [:running, :babysitting]
+    }
+
+    with :ok <- validate_prior(run, args),
+         {:ok, activity} <- create_activity(args, metadata),
+      do: Workbenches.associate_agent_run(activity, run.id)
+  end
+
+  defp validate_prior(%{approval: false}, %{approval: true}), do: {:error, "this job requires approval"}
+  defp validate_prior(%{mode: mode}, %{mode: requested}) when not is_nil(requested) and mode != requested,
+    do: {:error, "a continuation must use the prior run's mode"}
+  defp validate_prior(run, args) do
+    # Apply the current job's restrictions to the actual session even if the caller omits its mode and repository.
+    cs = change(%{args | mode: nil, repository: nil}, %{mode: run.mode, repository: run.repository})
+         |> fix_mode(args.workbench, args.job)
+         |> validate_repository(args.workbench)
+    with {:ok, prior} <- apply_action(cs, :validate) do
+      case args.repository do
+        repo when repo in [nil, prior.repository, run.repository] -> :ok
+        _ -> {:error, "a continuation must use the prior run's repository"}
+      end
     end
   end
 
   # runs spawned by the engine get their own activity, which must exist before the run so the run is
   # linked to the workbench job (attachments and pr bookkeeping resolve the job through it)
   defp ensure_activity(%__MODULE__{activity: %WorkbenchJobActivity{}} = args), do: {:ok, args}
-  defp ensure_activity(%__MODULE__{job: %WorkbenchJob{id: id} = job, prompt: prompt, id: tool} = args) when is_binary(id) do
-    %{type: :coding, status: :pending, prompt: prompt, tool_call: tool_call(tool)}
-    |> Workbenches.create_job_activity(job)
-    |> case do
-      {:ok, activity} -> {:ok, %{args | activity: activity, created_activity: true}}
-      err -> err
-    end
+  defp ensure_activity(%__MODULE__{job: %WorkbenchJob{id: id}} = args) when is_binary(id) do
+    with {:ok, activity} <- create_activity(args), do: {:ok, %{args | activity: activity, created_activity: true}}
   end
   defp ensure_activity(args), do: {:ok, args}
 
-  # the association is broadcast from within create_agent_run's transaction, before the run is visible to
-  # subscription resolvers, so rebroadcast once committed for the ui to pick up the run
-  defp republish_activity(%__MODULE__{activity: %WorkbenchJobActivity{id: id}, created_activity: true}) do
-    case Workbenches.get_workbench_job_activity(id) do
-      %WorkbenchJobActivity{} = activity -> Workbenches.notify({:ok, activity}, :update)
-      _ -> :ok
-    end
+  defp create_activity(%{job: job, prompt: prompt, id: tool}, metadata \\ %{}) do
+    call = Map.merge(tool_call(tool), metadata)
+    Workbenches.create_job_activity(%{type: :coding, status: :pending, prompt: prompt, tool_call: call}, job)
   end
-  defp republish_activity(_), do: :ok
+
+  # Association happens inside the run transaction. Reload and publish the committed activity,
+  # and give the engine the exact activity to await for this tool call.
+  defp finish_activity({:ok, run}, %{activity: %WorkbenchJobActivity{id: id}} = args) do
+    activity = Workbenches.get_workbench_job_activity(id)
+    if args.created_activity, do: Workbenches.notify({:ok, activity}, :update)
+    {:ok, %{run | tool: args.id, activity: activity}}
+  end
+  defp finish_activity({:ok, run}, args), do: {:ok, %{run | tool: args.id}}
+  defp finish_activity(err, args), do: fail_activity(args, err)
 
   defp fail_activity(%__MODULE__{activity: %WorkbenchJobActivity{} = activity, created_activity: true}, err) do
     Workbenches.update_job_activity(%{status: :failed, result: %{error: "failed to create agent run: #{format_error(err)}"}}, activity)
@@ -180,35 +242,13 @@ defmodule Console.AI.Tools.Workbench.CodingAgent do
   defp format_error({:error, msg}) when is_binary(msg), do: msg
   defp format_error(err), do: inspect(err)
 
-  defp run_args(tool) do
+  defp run_args(%{mode: :review} = tool), do: Map.put(base_args(tool), :followup_pr_url, tool.pr_url)
+  defp run_args(tool), do: base_args(tool)
+
+  defp base_args(tool) do
     Map.take(tool, @run_attrs)
     |> Map.put(:skills, skills(tool.skills))
-    |> Map.put(:followup_pr_url, tool.pr_url)
-    |> case do
-      %{followup: true} = args -> args
-      %{mode: :review} = args ->
-        args
-        |> Map.drop([:head_branch])
-        |> Map.put(:branch, tool.base_branch)
-      args ->
-        args
-        |> Map.drop([:followup, :head_branch, :followup_pr_url])
-        |> Map.put(:branch, tool.base_branch)
-    end
-  end
-
-  defp validate_followup(cs) do
-    case get_field(cs, :followup) do
-      true -> validate_required(cs, [:head_branch, :pr_url])
-      _ -> cs
-    end
-  end
-
-  defp validate_review_branch(cs) do
-    case get_field(cs, :mode) do
-      :review -> validate_required(cs, [:base_branch, :pr_url])
-      _ -> cs
-    end
+    |> Map.put(:branch, tool.base_branch)
   end
 
   @skill_attrs ~w(name description contents)a

@@ -15,13 +15,13 @@ import (
 // or harness-authored prompt. When restorePendingApproval is true the run is
 // returned to pending_approval after the follow-up so the post-run poll loop
 // can continue waiting for approval.
-func (in *agentRunController) runFollowUpPrompt(ctx context.Context, key, prompt string, restorePendingApproval bool) error {
+func (in *agentRunController) runFollowUpPrompt(ctx context.Context, key, prompt string, promptID *string, restorePendingApproval bool) error {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
 		return nil
 	}
 
-	if _, err := in.updateAgentRun(ctx, gqlclient.AgentRunStatusAttributes{Status: gqlclient.AgentRunStatusRunning}); err != nil {
+	if _, err := in.updateAgentRun(ctx, gqlclient.AgentRunStatusAttributes{Status: gqlclient.AgentRunStatusRunning, PromptID: promptID}); err != nil {
 		return fmt.Errorf("could not update agent run status before follow-up: %w", err)
 	}
 
@@ -83,7 +83,7 @@ func (in *agentRunController) dispatchUserPrompt(ctx context.Context, prompt *gq
 	if !in.isDevbox() {
 		text = in.withAttachments(ctx, promptAttachmentsDir(prompt.Seq), text, prompt.Attachments)
 	}
-	return in.runFollowUpPrompt(ctx, fmt.Sprintf("user:%d", prompt.Seq), text, restorePendingApproval)
+	return in.runFollowUpPrompt(ctx, fmt.Sprintf("user:%d", prompt.Seq), text, &prompt.ID, restorePendingApproval)
 }
 
 // dispatchApprovalGrantedPrompt unlocks PR creation after the user approves.
@@ -115,5 +115,5 @@ func (in *agentRunController) dispatchApprovalGrantedPrompt(ctx context.Context,
 		}
 		prompt += fmt.Sprintf(" Use the exact head branch %q.", headBranch)
 	}
-	return in.runFollowUpPrompt(ctx, "approval:"+*run.ApprovedAt, prompt, false)
+	return in.runFollowUpPrompt(ctx, "approval:"+*run.ApprovedAt, prompt, nil, false)
 }

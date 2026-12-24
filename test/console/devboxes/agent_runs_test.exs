@@ -93,7 +93,7 @@ defmodule Console.Devboxes.AgentRunsTest do
     assert {:ok, %{followup_pr_url: ^target}} = create_run(c, %{mode: :review, followup_pr_url: target})
   end
 
-  test "a workbench write task without followup can open its first pull request", c do
+  test "a new workbench write run can open its first pull request", c do
     Tool.context(user: c.user, runtime: c.runtime)
     tool = %CodingAgent{activity: c.activity, workbench: c.wb, job: c.activity.workbench_job}
     assert {:ok, task} = Tool.validate(tool, %{"mode" => "write", "repository" => @repo, "prompt" => "update the readme"})
@@ -262,11 +262,14 @@ defmodule Console.Devboxes.AgentRunsTest do
     assert error =~ "workbench"
   end
 
-  test "owner can reprompt a closed live root without an archive; workbench-only users cannot prompt or cancel", c do
+  test "owner can reprompt a suspended devbox with a closed thread and no archive", c do
     {:ok, run} = create_run(c)
-    inst = running(run)
+    inst = Devboxes.get_instance!(run.devbox_instance_id) |> Ecto.Changeset.change(status: :suspended) |> Repo.update!()
     thread = insert(:devbox_instance_session, instance: inst, status: :closed, user: c.user)
-    run |> Ecto.Changeset.change(status: :successful, devbox_instance_session_id: thread.id) |> Repo.update!()
+    run
+    |> Ecto.Changeset.change(status: :successful, devbox_instance_session_id: thread.id)
+    |> Ecto.Changeset.put_embed(:analysis, %{summary: "previous", analysis: "previous work"})
+    |> Repo.update!()
     other = insert(:user)
     Repo.insert!(%Console.Schema.PolicyBinding{policy_id: c.wb.write_policy_id, user_id: other.id})
     assert {:error, _} = AgentRuns.cancel_prompt(thread.id, other)
@@ -274,15 +277,29 @@ defmodule Console.Devboxes.AgentRunsTest do
     assert {:error, _} = Devboxes.Threads.update_queued_prompt(thread.id, Ecto.UUID.generate(), :cancel, nil, other)
     assert {:error, _} = Devboxes.Threads.delete_thread(thread.id, other)
     assert {:ok, _} = AgentRuns.user_prompt(thread.id, "resume", c.user, [])
-    assert %{status: :pending, followup: true} = refetch(run)
+    assert %{status: :pending, followup: true, analysis: nil} = refetch(run)
     prompt = Repo.get_by!(AgentPrompt, agent_run_id: run.id)
-    expect(Control.Test, :resume_thread, fn _, sent -> assert sent.id == thread.id; :ok end)
+    expect(Control.Test, :resume_thread, fn %{status: :suspended}, sent -> assert sent.id == thread.id; :ok end)
     expect(Control.Test, :send_prompt, fn _, sent, _, [], _ -> assert sent.id == thread.id; :ok end)
     assert {:ok, %{state: "running"}} = AgentRuns.turn(run.id, "user:#{prompt.seq}", "resume", c.cluster)
     assert {:ok, %{status: :cancelled}} = Agents.cancel_agent_run(run.id, c.user)
     assert refetch(inst).status == :cancelled
     assert {:ok, %{status: :cancelled}} = Agents.update_agent_run(%{status: :successful}, run.id, c.cluster)
     assert {:error, _} = AgentRuns.user_prompt(thread.id, "late", c.user, [])
+  end
+
+  test "a terminal devbox needs a resumable instance and bound thread even with a session upload", c do
+    {:ok, run} = create_run(c)
+    inst = running(run)
+    insert(:agent_run_upload, agent_run: run)
+    {:ok, run} = update_record(run, %{status: :failed})
+    assert {:error, "the bound devbox or thread has ended" <> _} = Agents.create_prompt("continue", run.id, c.user)
+
+    thread = insert(:devbox_instance_session, instance: inst, user: c.user)
+    {:ok, _} = update_record(run, %{devbox_instance_session_id: thread.id})
+    {:ok, _} = update_record(inst, %{status: :completed})
+    assert {:error, "the bound devbox or thread has ended" <> _} = Agents.create_prompt("continue", run.id, c.user)
+    refute Repo.get_by(AgentPrompt, agent_run_id: run.id)
   end
 
   test "a reprompted write run can open its first PR after fresh approval but cannot open a second", c do

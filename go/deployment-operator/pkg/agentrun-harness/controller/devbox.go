@@ -72,6 +72,11 @@ func (in *agentRunController) startDevbox(ctx context.Context) (err error) {
 	if err := context.Cause(ctx); err != nil {
 		return err
 	}
+	// A continuation may have invalidated the result since the initial gate.
+	// Verify the last drained turn before reporting success.
+	if analysisGateEnabled(in.agentRun.Mode) {
+		return in.verifyAnalysis(ctx, true)
+	}
 	return in.drainDevboxPrompts(ctx)
 }
 
@@ -81,10 +86,9 @@ func (in *agentRunController) drainDevboxPrompts(ctx context.Context) error {
 		return err
 	}
 	for prompt := nextPrompt(run.Prompts, in.lastPromptSeq); prompt != nil; prompt = nextPrompt(run.Prompts, in.lastPromptSeq) {
-		if err := in.devboxTurn(ctx, fmt.Sprintf("user:%d", prompt.Seq), prompt.Prompt, devboxTurnPollInterval); err != nil {
+		if err := in.dispatchUserPrompt(ctx, prompt, false); err != nil {
 			return err
 		}
-		in.lastPromptSeq = prompt.Seq
 	}
 	return nil
 }
