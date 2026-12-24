@@ -131,7 +131,7 @@ plural devbox up --existing-cluster --kubeconfig ~/.kube/config --context my-clu
 
 The cluster must run Kubernetes 1.37 or newer, have one node for devboxes, and not run a Plural deployment operator for another registration already: `up` refuses it, since registering it would replace that operator. The CLI copies that context into `~/.plural/devbox-kubeconfig` and never uses your default kubeconfig. If the cluster's admission policy rejects the host probe, add `--skip-checks` and set `--sandbox` and `--disk-budget` explicitly.
 
-`down` never deletes an existing cluster; `down --purge` removes the deployment operator `up` installed on it.
+The CLI never deletes an existing cluster. See [Status and removal](#status-and-removal) for what `down` and `down --purge` leave behind.
 
 ## macOS
 
@@ -149,18 +149,33 @@ plural devbox status   # the setup, its runners and their state
 plural devbox stop     # stop the k3s cluster to free its CPU and memory, keeping its data
 plural devbox start    # start it again; Console reconnects and the runners come back
 plural devbox down     # remove the device from Console, keeping its cluster
-plural devbox down --purge  # also stop and delete the k3s cluster and all devbox data
+plural devbox down --purge  # delete the CLI's k3s cluster or uninstall its operator on an existing cluster
 ```
 
 `stop` and `start` manage the k3s cluster `up` started; with `--existing-cluster`, stop and start that cluster the way you run it. `stop` doesn't suspend running devboxes, so suspend the ones you're using in Console first. A stopped cluster stays off after a reboot until `start`, and Console shows the device as disconnected meanwhile. `down` without `--purge` needs the cluster running, since Console removes its services through it.
 
 Suspend or delete the device's devboxes in Console before `down`: removing a runner waits up to 30 minutes for its running devboxes to suspend. Devboxes that Console has already ended don't hold it up.
 
-`down` removes the device's runners (the default one by taking the `plural.sh/devbox-runner` tag off the cluster, so Console drains it) and the cluster's registration. Unless `--purge` is about to delete the CLI's own k3s cluster, `down` first waits for the runners to go and deletes Agent Substrate's SandboxConfigs while its controller still runs, since that controller clears their finalizer. When the machine can't reach the cluster, `down` stops there rather than have Console delete that controller first. Fix access and run it again, or, for a cluster that's gone for good, detach it in Console and then run `down`. Console then has the cluster's agent delete its services, and `down` waits for that. If either step takes longer than 5 minutes, run `down` again to finish. The cluster keeps running, and `plural devbox up` registers it again.
-
-For the k3s cluster `up` started, `down --purge` also deletes Agent Substrate's data in `/var/lib/ate`. When another k3s, RKE2 or kubelet is installed, or another Kubernetes API server is listening on the machine, it leaves that data, the pod mounts and the network rules to the other cluster, and prints the commands that remove the data and mounts if that cluster doesn't need them.
+`down` removes the device's runners (the default one by taking the `plural.sh/devbox-runner` tag off the cluster, so Console drains it) and the cluster's registration. Unless `--purge` is about to delete the CLI's own k3s cluster, `down` first waits for the runners to go and deletes Agent Substrate's SandboxConfigs while its controller still runs, since that controller clears their finalizer. When the machine can't reach the cluster, `down` stops there rather than have Console delete that controller first. Fix access and run it again, or, for a cluster that's gone for good, detach it in Console and then run `down`. Console then has the cluster's agent delete its services, and `down` waits for that. If either step takes longer than 5 minutes, run `down` again to finish.
 
 The project and its global services stay for the project's other devices. To remove them, delete the project's files from your management repository.
+
+### What stays after `down`
+
+Without `--purge`, the CLI keeps the cluster, `~/.plural/devbox.yml` and `~/.plural/devbox-kubeconfig`. Run `plural devbox up` to register the device again.
+
+The deployment operator stays installed and may keep calling Console. Once Console removes the registration, the operator can log `pingCluster` errors. You may also see the following resources.
+
+* The `ate-system` namespace with completed hook pods
+* Empty namespaces such as `plrl-devbox`, `plrl-telemetry-agent`, `rbac` and `podcertificate-controller-system`
+* Custom resource definitions (CRDs) for `ate.dev` and `plural.sh`
+
+### What `down --purge` removes
+
+You can run `plural devbox down --purge` after `down`. It removes the local state file and the CLI's copy of the kubeconfig once cleanup finishes.
+
+* **CLI-managed k3s.** Purge deletes the cluster and its data, including Agent Substrate's data in `/var/lib/ate`. If another k3s, RKE2 or kubelet is installed, or another Kubernetes API server is listening on the machine, the CLI leaves `/var/lib/ate`, the pod mounts and the network rules in place. It prints commands to remove the data and mounts if the other cluster doesn't need them.
+* **Existing cluster.** Purge keeps the cluster and uninstalls the deployment operator only if the CLI recorded installing it for this device. Namespaces, hook pods and CRDs can remain. Check which workloads use them before removing anything manually.
 
 A machine runs one devbox cluster, which belongs to the user who set it up: another user's `up` and `down --purge` refuse it.
 
