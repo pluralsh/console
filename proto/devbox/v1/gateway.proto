@@ -38,6 +38,7 @@ service Gateway {
   rpc DeleteSnapshot(DeleteSnapshotRequest) returns (DeleteSnapshotResponse);
   rpc SetAgentBilling(SetAgentBillingRequest) returns (SetAgentBillingResponse);
   rpc SetConsoleSignIn(SetConsoleSignInRequest) returns (SetConsoleSignInResponse);
+  rpc RebaseInstance(RebaseInstanceRequest) returns (RebaseInstanceResponse);
 
   rpc CreateThread(CreateThreadRequest) returns (ThreadResponse);
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);

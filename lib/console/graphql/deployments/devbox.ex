@@ -25,6 +25,8 @@ defmodule Console.GraphQl.Deployments.Devbox do
   ecto_enum :pull_request_source, PullRequest.Source
   ecto_enum :devbox_cloud_provider, Devbox.CloudProvider
   ecto_enum :devbox_autonomy, Devbox.Autonomy
+  ecto_enum :devbox_update_mode, Devbox.UpdateMode
+  ecto_enum :devbox_rebase_state, DevboxInstance.RebaseState
   ecto_enum :agent_credential_provider, AgentCredential.Provider
   ecto_enum :agent_credential_kind, AgentCredential.Kind
   ecto_enum :agent_credential_status, AgentCredential.Status
@@ -114,6 +116,12 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :image,                :string, description: "the box image as specified on the DevboxRunner"
     field :resolved_image,       :string, description: "the image pinned by digest"
     field :template_revision,    :string, description: "the golden template revision instances boot from"
+    field :revision,             :integer, description: "the number of the template revision, which instances report as theirs"
+    field :runtime_image,        :string, description: "the runtime sidecar image, pinned by digest, that delivers devbox-daemon"
+    field :daemon_version,       :string, description: "the devbox-daemon version of the runtime image"
+    field :update_mode,          :devbox_update_mode, description: "how instances move to a new template revision"
+    field :update_force_after,   :integer,
+      description: "seconds after a revision becomes current that instances still behind it are restarted, even in use"
     field :status,               :devbox_status
     field :resources,            :json, description: "the resources for each instance"
     field :allowed_repositories, list_of(:string), description: "repositories instances may check out, all if unset"
@@ -235,6 +243,9 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :status,            :devbox_status
     field :resolved_image,    :string
     field :template_revision, :string
+    field :revision,          :integer
+    field :runtime_image,     :string
+    field :daemon_version,    :string
     field :conditions,        list_of(:devbox_condition_attributes)
   end
 
@@ -314,6 +325,13 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :image,                :string
     field :resolved_image,       :string
     field :template_revision,    :string
+    field :revision,             :integer, description: "the number of the template revision new instances start from"
+    field :runtime_image,        :string, description: "the runtime sidecar image, pinned by digest, that delivers devbox-daemon"
+    field :daemon_version,       :string, description: "the devbox-daemon version new and updated instances run"
+    field :update_mode,          :devbox_update_mode,
+      description: "on_resume moves an outdated instance to the current revision when it is next resumed, on_idle also once it's idle; the devbox-gateway applies it"
+    field :update_force_after,   :integer,
+      description: "seconds after a revision becomes current that the gateway restarts instances still behind it, even in use; unset never forces"
     field :status,               :devbox_status
     field :resources,            :map
     field :allowed_repositories, list_of(:string)
@@ -340,6 +358,9 @@ defmodule Console.GraphQl.Deployments.Devbox do
 
     @desc "the box's workload identity issuer and how to trust it from cloud accounts"
     field :workload_identity, :devbox_workload_identity, resolve: &Deployments.devbox_workload_identity/3
+
+    @desc "how many live instances are behind the box's current template revision"
+    field :outdated_instances, :integer, resolve: &Deployments.devbox_outdated_instances/3
 
     timestamps()
   end
@@ -480,6 +501,16 @@ defmodule Console.GraphQl.Deployments.Devbox do
     field :status_reason,       :string
     field :template_revision,   :string
     field :image_digest,        :string
+    field :daemon_version,      :string, description: "the devbox-daemon version the instance runs"
+    field :outdated,            :boolean,
+      description: "whether the box has a newer template revision (a new image or daemon) than the instance runs",
+      resolve: dataloader(Deployments, :devbox, callback: fn devbox, inst, _ -> {:ok, DevboxInstance.outdated?(%{inst | devbox: devbox})} end)
+    field :rebase_state,        :devbox_rebase_state, description: "the outcome of the last update to another template revision"
+    field :rebase_error,        :string, description: "why the last update failed; the instance was returned to the revision it had"
+    field :rebase_revision,     :string, description: "the revision the last update was to"
+    field :last_rebased_at,     :datetime
+    field :update_deadline_at,  :datetime,
+      description: "when the runner's forced update (forceAfter) will restart this instance; its processes and anything outside the home directory are lost"
     field :restore_fidelity,    :devbox_snapshot_fidelity,
       description: "filesystem if the box's template changed since the snapshot, so the instance cold-boots"
     field :foreground_state,    :devbox_foreground_state, description: "requires_action if any thread needs you"
@@ -1351,6 +1382,15 @@ defmodule Console.GraphQl.Deployments.Devbox do
       arg :id, non_null(:id)
 
       resolve &Deployments.resume_devbox_instance/2
+    end
+
+    @desc "Moves an outdated instance to its box's current template revision. A running instance restarts: its processes and anything outside the home directory are lost, the home directory and threads are kept"
+    field :rebase_devbox_instance, :devbox_instance do
+      middleware Authenticated
+      middleware Scope, resource: :workbench, action: :write
+      arg :id, non_null(:id)
+
+      resolve &Deployments.rebase_devbox_instance/2
     end
 
     @desc "Marks you as viewing an instance (call about every 30s while its tab is visible), which keeps it awake and resumes it if suspended"

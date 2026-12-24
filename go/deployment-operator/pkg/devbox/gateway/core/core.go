@@ -18,9 +18,11 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/pluralsh/console/go/deployment-operator/api/v1alpha1"
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/actors"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/egress"
+	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/gateway/homes"
 )
 
 // Router reaches daemons through atenet-router (see package router).
@@ -41,7 +43,7 @@ type CredentialService interface {
 	InstanceCredential(ctx context.Context, instanceID string, sel *devboxv1.CredentialSelector) (*devboxv1.InstanceCredential, error)
 }
 
-// Seeds saves the JuiceFS homes of snapshotted instances (juicefs.Client).
+// Seeds saves the JuiceFS homes of snapshotted instances (homedriver.Client).
 type Seeds interface {
 	SaveSeed(ctx context.Context, seedID, volumeID string) error
 	DeleteSeed(ctx context.Context, seedID string) error
@@ -90,6 +92,12 @@ type Config struct {
 	// node restart, when the gateway can start before it; the wait doubles up to AdoptRetryMax.
 	AdoptRetry    time.Duration
 	AdoptRetryMax time.Duration
+	// UpdateInterval is how often the gateway applies its runners' instance update policies (runUpdatePolicy);
+	// UpdateMoves bounds the moves that starts at once, and UpdateRetry is the least time before it tries an
+	// instance again after a move that didn't happen.
+	UpdateInterval time.Duration
+	UpdateMoves    int
+	UpdateRetry    time.Duration
 }
 
 func (c *Config) defaults() {
@@ -117,6 +125,11 @@ func (c *Config) defaults() {
 	set(&c.RegistrationBackoff, 2*time.Second)
 	set(&c.AdoptRetry, time.Second)
 	set(&c.AdoptRetryMax, 30*time.Second)
+	set(&c.UpdateInterval, 30*time.Second)
+	set(&c.UpdateRetry, 10*time.Minute)
+	if c.UpdateMoves <= 0 {
+		c.UpdateMoves = 2
+	}
 	if c.MaxBatch <= 0 {
 		c.MaxBatch = 256
 	}
@@ -141,6 +154,9 @@ type Deps struct {
 	Credentials CredentialService
 	// Seeds is optional; without it snapshots of JuiceFS homes keep no copy of the home.
 	Seeds Seeds
+	// Homes are the drivers that seed external homes from their revision's golden home, by storage
+	// (homedriver.Client); instances of a runner whose storage has none can't start.
+	Homes map[v1alpha1.DevboxHomeStorage]homes.Driver
 	Log   logr.Logger
 	Now   func() time.Time
 }
@@ -176,6 +192,11 @@ type Gateway struct {
 	deltaOnce sync.Once
 
 	evictionDisabled bool
+
+	// updateSlots holds a token for every move runUpdatePolicy has under way (Config.UpdateMoves);
+	// updateAttempts maps an instance ID to when it last started one.
+	updateSlots    chan struct{}
+	updateAttempts sync.Map
 }
 
 // New builds a Gateway. Call Run to start its background loops.
@@ -192,16 +213,17 @@ func New(cfg Config, deps Deps) (*Gateway, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Gateway{
-		cfg:       cfg,
-		deps:      deps,
-		log:       deps.Log,
-		now:       deps.Now,
-		ctx:       ctx,
-		cancel:    cancel,
-		instances: map[string]*Instance{},
-		byActor:   map[string]*Instance{},
-		clusterID: cfg.ClusterID,
-		streams:   newStreamRegistry(),
+		cfg:         cfg,
+		deps:        deps,
+		log:         deps.Log,
+		now:         deps.Now,
+		ctx:         ctx,
+		cancel:      cancel,
+		instances:   map[string]*Instance{},
+		byActor:     map[string]*Instance{},
+		clusterID:   cfg.ClusterID,
+		streams:     newStreamRegistry(),
+		updateSlots: make(chan struct{}, cfg.UpdateMoves),
 	}, nil
 }
 
@@ -220,7 +242,7 @@ func (g *Gateway) Register(s grpc.ServiceRegistrar) {
 // then stops event forwarders and waits for background operations.
 func (g *Gateway) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
-	loops := []func(context.Context){g.runIngest, g.runBackstops, g.runEvictionWatch, g.runHealth}
+	loops := []func(context.Context){g.runIngest, g.runBackstops, g.runEvictionWatch, g.runHealth, g.runUpdatePolicy}
 	for _, loop := range loops {
 		wg.Add(1)
 		go func() {
@@ -297,6 +319,7 @@ func (g *Gateway) remove(inst *Instance) {
 	if g.instances[inst.ID] == inst {
 		delete(g.instances, inst.ID)
 		delete(g.byActor, inst.ActorID())
+		g.updateAttempts.Delete(inst.ID)
 	}
 }
 
@@ -361,19 +384,9 @@ func (g *Gateway) setStatus(ctx context.Context, inst *Instance, u statusUpdate)
 	inst.rec.UpdatedAt = now
 	rec := inst.rec
 	// taken under inst.mu, so reports of this record order the same way its changes did (see resetIndex)
-	req := &devboxv1.ReportInstanceStatusRequest{
-		InstanceId:       inst.ID,
-		Status:           u.status,
-		SuspendReason:    u.reason,
-		Message:          u.message,
-		Error:            u.err,
-		ActorId:          rec.ActorID(),
-		ImageDigest:      rec.ImageDigest,
-		TemplateRevision: rec.TemplateRevision,
-		Idle:             inst.idle,
-		Generation:       g.nextGeneration(),
-		Crash:            u.crash,
-	}
+	req := statusReport(&rec, inst.idle)
+	req.Status, req.SuspendReason, req.Message, req.Error = u.status, u.reason, u.message, u.err
+	req.Generation, req.Crash = g.nextGeneration(), u.crash
 	inst.mu.Unlock()
 
 	if err := g.persist(ctx, &rec); err != nil {
@@ -386,15 +399,68 @@ func (g *Gateway) setStatus(ctx context.Context, inst *Instance, u statusUpdate)
 	}
 }
 
-// reportOrdered sends a status report of inst under inst.resetting, the lock reset reports are sent under, taking its
-// generation there if it has none. Console answers a report older than one it has applied without applying it,
-// index_reset included, and the gateway takes that answer as the reset applied: so no status report may get a newer
-// generation while a reset report is in flight, or the box's restored events would be forwarded to an index that
-// was never reset, and dropped. A report console treats as stale is then only ever a copy of one already applied.
-func (g *Gateway) reportOrdered(ctx context.Context, inst *Instance, req *devboxv1.ReportInstanceStatusRequest) bool {
+// statusReport is the record as console sees it.
+func statusReport(rec *Record, idle *devboxv1.IdleState) *devboxv1.ReportInstanceStatusRequest {
+	return &devboxv1.ReportInstanceStatusRequest{
+		InstanceId:       rec.InstanceID,
+		Status:           rec.status(),
+		SuspendReason:    devboxv1.SuspendReason(devboxv1.SuspendReason_value[rec.SuspendReason]),
+		Message:          rec.Message,
+		ActorId:          rec.ActorID(),
+		ImageDigest:      rec.ImageDigest,
+		TemplateRevision: rec.TemplateRevision,
+		Idle:             idle,
+		DaemonVersion:    rec.DaemonVersion,
+		RebaseState:      rec.rebaseState(),
+		RebaseMessage:    rec.RebaseMessage,
+		RebaseRevision:   rec.RebaseRevision,
+		UpdateDeadline:   rec.updateDeadline(),
+	}
+}
+
+// updateDeadline is the record's UpdateDeadline as reported: every report of the record carries it, and console
+// clears its copy when one doesn't.
+func (r *Record) updateDeadline() *timestamppb.Timestamp {
+	if r.UpdateDeadline == nil {
+		return nil
+	}
+	return timestamppb.New(*r.UpdateDeadline)
+}
+
+// reportRecord persists the record and reports it without a status change, so a suspended instance keeps its
+// suspend time and reason. It's ordered with the instance's other reports like setStatus's (see reportOrdered).
+func (g *Gateway) reportRecord(ctx context.Context, inst *Instance) {
 	inst.resetting.Lock()
 	defer inst.resetting.Unlock()
-	return g.report(ctx, req)
+	inst.mu.Lock()
+	inst.rec.UpdatedAt = g.now()
+	rec := inst.rec
+	req := statusReport(&rec, inst.idle)
+	req.Generation = g.nextGeneration()
+	inst.mu.Unlock()
+	if err := g.persist(ctx, &rec); err != nil {
+		g.log.Error(err, "persisting instance record", "instance", inst.ID)
+	}
+	g.report(ctx, req)
+}
+
+// reportOrdered sends a status report of inst that build makes from its record, under inst.resetting, the lock
+// reset reports are sent under, and inst.mu, where it takes its generation: so a report carries the record as of its
+// generation, and one of an older record can't overtake a newer one (an update deadline set since, say) and undo it.
+// Console answers a report older than one it has applied without applying it, index_reset included, and the gateway
+// takes that answer as the reset applied: so no status report may get a newer generation while a reset report is in
+// flight, or the box's restored events would be forwarded to an index that was never reset, and dropped. A report
+// console treats as stale is then only ever a copy of one already applied. Returns the report and whether console
+// acknowledged it.
+func (g *Gateway) reportOrdered(ctx context.Context, inst *Instance, build func(rec *Record) *devboxv1.ReportInstanceStatusRequest) (*devboxv1.ReportInstanceStatusRequest, bool) {
+	inst.resetting.Lock()
+	defer inst.resetting.Unlock()
+	inst.mu.Lock()
+	rec := inst.rec
+	req := build(&rec)
+	req.Generation = g.nextGeneration()
+	inst.mu.Unlock()
+	return req, g.report(ctx, req)
 }
 
 // report sends a status report, retrying briefly; false means console never acknowledged it.

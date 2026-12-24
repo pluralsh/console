@@ -3585,6 +3585,17 @@ export const ClusterNamespaceUsageFragmentDoc = /*#__PURE__*/ gql`
   storageCost
 }
     ` as unknown as DocumentNode<Types.ClusterNamespaceUsageFragment, unknown>;
+export const DevboxUpdatesFragmentDoc = /*#__PURE__*/ gql`
+    fragment DevboxUpdates on Devbox {
+  id
+  revision
+  runtimeImage
+  daemonVersion
+  updateMode
+  updateForceAfter
+  outdatedInstances
+}
+    ` as unknown as DocumentNode<Types.DevboxUpdatesFragment, unknown>;
 export const DevboxSnapshotFragmentDoc = /*#__PURE__*/ gql`
     fragment DevboxSnapshot on DevboxSnapshot {
   id
@@ -3634,10 +3645,19 @@ export const DevboxInstanceTinyFragmentDoc = /*#__PURE__*/ gql`
   summary
   shortSummary
   summarizedAt
+  templateRevision
+  daemonVersion
+  outdated
+  rebaseState
+  rebaseError
+  rebaseRevision
+  updateDeadlineAt
   devbox {
     id
     name
     browser
+    revision
+    daemonVersion
   }
   user {
     id
@@ -3682,6 +3702,9 @@ export const DevboxTinyFragmentDoc = /*#__PURE__*/ gql`
   image
   resolvedImage
   templateRevision
+  revision
+  daemonVersion
+  updateMode
   browser
   resources
   maxInstances
@@ -4035,7 +4058,6 @@ export const DevboxInstanceFragmentDoc = /*#__PURE__*/ gql`
   crashReason
   configOptions
   maxRunningThreads
-  templateRevision
   imageDigest
   restoreFidelity
   completedAt
@@ -10092,6 +10114,13 @@ export const DevboxDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxFragmentDoc}` as unknown as DocumentNode<Types.DevboxQuery, Types.DevboxQueryVariables>;
+export const DevboxUpdatesDocument = /*#__PURE__*/ gql`
+    query DevboxUpdates($id: ID!) {
+  devbox(id: $id) {
+    ...DevboxUpdates
+  }
+}
+    ${DevboxUpdatesFragmentDoc}` as unknown as DocumentNode<Types.DevboxUpdatesQuery, Types.DevboxUpdatesQueryVariables>;
 export const DevboxAgentsDocument = /*#__PURE__*/ gql`
     query DevboxAgents($workbenchId: ID!, $devboxId: ID!) {
   devboxAgents(workbenchId: $workbenchId, devboxId: $devboxId) {
@@ -10446,6 +10475,13 @@ export const SummarizeDevboxInstanceDocument = /*#__PURE__*/ gql`
   }
 }
     ${DevboxInstanceTinyFragmentDoc}` as unknown as DocumentNode<Types.SummarizeDevboxInstanceMutation, Types.SummarizeDevboxInstanceMutationVariables>;
+export const RebaseDevboxInstanceDocument = /*#__PURE__*/ gql`
+    mutation RebaseDevboxInstance($id: ID!) {
+  rebaseDevboxInstance(id: $id) {
+    ...DevboxInstanceTiny
+  }
+}
+    ${DevboxInstanceTinyFragmentDoc}` as unknown as DocumentNode<Types.RebaseDevboxInstanceMutation, Types.RebaseDevboxInstanceMutationVariables>;
 export const PingDevboxInstanceDocument = /*#__PURE__*/ gql`
     mutation PingDevboxInstance($id: ID!) {
   pingDevboxInstance(id: $id) {

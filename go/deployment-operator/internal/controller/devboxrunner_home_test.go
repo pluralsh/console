@@ -1,7 +1,13 @@
 package controller
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -270,4 +276,65 @@ func TestBlockPreflight(t *testing.T) {
 // snapshotHomeRunner keeps its home on the node, in its snapshots.
 func snapshotHomeRunner() *v1alpha1.DevboxRunner {
 	return &v1alpha1.DevboxRunner{Spec: v1alpha1.DevboxRunnerSpec{Home: &v1alpha1.DevboxHome{Storage: lo.ToPtr(v1alpha1.DevboxHomeSnapshot)}}}
+}
+
+// A Block home's volume mode is part of its runner class: Substrate doesn't move an actor between templates whose
+// home's mode differs, so a mode change must be another class. A Filesystem home keeps its class's name.
+func TestBlockHomeClassNameCoversTheVolumeMode(t *testing.T) {
+	params := map[string]string{"type": "gp3", "group": "ates"}
+	fs := devboxBlockHomeStorageClassName("ates", "block.devbox.plural.sh", params, nil, false)
+	raw := devboxBlockHomeStorageClassName("ates", "block.devbox.plural.sh", params, nil, true)
+	if fs == raw {
+		t.Fatalf("Filesystem and Block mode homes share class %s", fs)
+	}
+	// the name a Filesystem home's class had before the mode was part of it
+	data, _ := json.Marshal(struct {
+		Provisioner string
+		Params      map[string]string
+		Reclaim     *corev1.PersistentVolumeReclaimPolicy
+	}{"block.devbox.plural.sh", params, nil})
+	sum := sha256.Sum256(data)
+	if want := "devbox-home.ates." + hex.EncodeToString(sum[:])[:devboxHomeClassHashLength]; fs != want {
+		t.Fatalf("Filesystem home class = %s, want the earlier name %s", fs, want)
+	}
+}
+
+// The forced-update delay console shows is always sent, 0 when unset, so removing it clears console's copy.
+func TestDevboxForceAfterSecondsIsAlwaysSent(t *testing.T) {
+	runner := &v1alpha1.DevboxRunner{}
+	if got := devboxForceAfterSeconds(runner); got == nil || *got != 0 {
+		t.Fatalf("unset forceAfter = %v, want 0", got)
+	}
+	runner.Spec.InstanceUpdatePolicy = &v1alpha1.DevboxInstanceUpdatePolicy{ForceAfter: &metav1.Duration{Duration: 90 * time.Minute}}
+	if got := devboxForceAfterSeconds(runner); got == nil || *got != 5400 {
+		t.Fatalf("forceAfter 90m = %v, want 5400", got)
+	}
+}
+
+// A golden boot that finished before its seed was published left a home nobody claimed: the revision is rebuilt
+// at once instead of probed. One whose seed was published while it built is probed as usual.
+func TestAGoldenBootFinishedBeforeItsSeedIsRebuilt(t *testing.T) {
+	ctx := context.Background()
+	sub := newFakeSubstrate()
+	tmpl, err := sub.CreateActorTemplate(ctx, &ateapi.ActorTemplate{Metadata: &ateapi.ResourceMetadata{Atespace: "ates", Name: "r1"}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub.finishGoldenBoot("ates", "r1")
+	storage := v1alpha1.DevboxHomeJuiceFS
+	rev := &v1alpha1.DevboxRevision{Revision: 1, Name: "r1", Phase: v1alpha1.DevboxRevisionBuilding,
+		HomeStorage: &storage, HomeStorageClass: lo.ToPtr("devbox-juicefs")}
+	r := &DevboxRunnerReconciler{}
+	if err := r.advanceBuilding(ctx, sub, &v1alpha1.DevboxRunner{}, "ates", rev); err != nil {
+		t.Fatal(err)
+	}
+	if rev.Phase != v1alpha1.DevboxRevisionRetired || !strings.HasPrefix(lo.FromPtr(rev.Message), devboxHomeSeedRebuild) {
+		t.Fatalf("revision = %+v, want it retired for a rebuild", rev)
+	}
+	if rev.GoldenTag == nil {
+		t.Fatal("the retired revision's golden tag isn't recorded, so garbage collection would take it for a snapshot's")
+	}
+	if want := devboxGoldenHomeSeed(tmpl.GetMetadata().GetUid()); lo.FromPtr(rev.HomeSeed) != want {
+		t.Fatalf("seed = %v, want %s", rev.HomeSeed, want)
+	}
 }

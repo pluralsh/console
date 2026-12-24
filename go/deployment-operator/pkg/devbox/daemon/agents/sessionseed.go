@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/tool/artifacts"
+	sessionarchive "github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/tool/artifacts/session"
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 	"github.com/pluralsh/console/go/deployment-operator/pkg/devbox/daemon/harness"
 )
@@ -19,7 +19,7 @@ func (m *Manager) SeedAgentSession(ctx context.Context, req *devboxv1.SeedAgentS
 	if len(req.GetSessionArchive()) == 0 {
 		return "", "", fmt.Errorf("session archive is empty")
 	}
-	restored, err := artifacts.ExtractSessionArchive(m.opts.Home, req.GetSessionArchive())
+	restored, err := sessionarchive.ExtractSessionArchive(m.opts.Home, req.GetSessionArchive())
 	if err != nil {
 		return "", "", err
 	}
@@ -42,7 +42,7 @@ type commandFunc func(ctx context.Context, name string, args []string, dir strin
 // PlantSession restores a downloaded agent-run archive into the devbox agent's home.
 // OpenCode is imported with its CLI, because copying the export JSON does not update its SQLite store.
 // The caller owns restored.ExtractDir.
-func PlantSession(ctx context.Context, home, cwd string, agent devboxv1.AgentType, restored *artifacts.RestoredSession, run commandFunc) (string, error) {
+func PlantSession(ctx context.Context, home, cwd string, agent devboxv1.AgentType, restored *sessionarchive.RestoredSession, run commandFunc) (string, error) {
 	if restored == nil || restored.Manifest == nil {
 		return "", fmt.Errorf("session manifest is not set")
 	}
@@ -78,7 +78,7 @@ func PlantSession(ctx context.Context, home, cwd string, agent devboxv1.AgentTyp
 	if err != nil {
 		return "", err
 	}
-	if err := artifacts.RestoreArchiveTree(ctx, restored.ExtractDir, archivePath, destination); err != nil {
+	if err := sessionarchive.RestoreArchiveTree(ctx, restored.ExtractDir, archivePath, destination); err != nil {
 		return "", err
 	}
 	return sessionID, nil
@@ -106,12 +106,12 @@ func defaultArchivePath(archivePath, fallback string) string {
 	return archivePath
 }
 
-func importOpenCode(ctx context.Context, home, cwd string, restored *artifacts.RestoredSession, run commandFunc) error {
+func importOpenCode(ctx context.Context, home, cwd string, restored *sessionarchive.RestoredSession, run commandFunc) error {
 	archivePath := restored.Manifest.Session.ArchivePath
 	if archivePath == "" {
 		archivePath = "opencode"
 	}
-	sessionJSON := filepath.Join(restored.ExtractDir, filepath.FromSlash(archivePath), artifacts.SessionJSONName)
+	sessionJSON := filepath.Join(restored.ExtractDir, filepath.FromSlash(archivePath), sessionarchive.SessionJSONName)
 	if _, err := os.Stat(sessionJSON); err != nil {
 		return fmt.Errorf("stat opencode session export %q: %w", sessionJSON, err)
 	}

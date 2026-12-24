@@ -240,9 +240,13 @@ defmodule Console.Devboxes.Ingest do
       actor_ref: blank(attrs[:actor_id]),
       image_digest: blank(attrs[:image_digest]),
       template_revision: attrs[:template_revision] && to_string(attrs[:template_revision]),
+      daemon_version: blank(attrs[:daemon_version]),
       idle_state: attrs[:idle] && this_run?(inst, attrs[:idle]) && newer_idle?(inst, attrs[:idle]) && idle_state(attrs[:idle]) || nil
     })
     |> Map.merge(crash(attrs))
+    |> Map.merge(rebase_attrs(inst, attrs))
+    # every report of a gateway's record carries the deadline of a forced update, so one without clears it
+    |> Map.put(:update_deadline_at, Acp.timestamp(attrs[:update_deadline]))
 
     case status && DevboxInstance.can_transition?(inst.status, status) do
       true ->
@@ -267,6 +271,23 @@ defmodule Console.Devboxes.Ingest do
   defp crash(%{crash: reason} = attrs) when is_binary(reason) and byte_size(reason) > 0,
     do: %{crashed_at: Acp.timestamp(attrs[:observed_at]) || DateTime.utc_now(), crash_reason: String.slice(reason, 0, 255)}
   defp crash(_), do: %{}
+
+  # The gateway repeats the outcome of the instance's last move to another template revision with every report,
+  # and leaves it unspecified when there never was one.
+  defp rebase_attrs(%DevboxInstance{} = inst, attrs) do
+    revision = attrs[:rebase_revision] && to_string(attrs[:rebase_revision])
+    case enum(attrs[:rebase_state], "rebase_state_") do
+      :in_progress -> %{rebase_state: :in_progress, rebase_revision: revision, rebase_error: nil}
+      :succeeded -> succeeded_attrs(inst, revision)
+      :failed -> %{rebase_state: :failed, rebase_revision: revision, rebase_error: blank(attrs[:rebase_message]) || "the update failed"}
+      _ -> %{}
+    end
+  end
+
+  # a repeated success is no new update
+  defp succeeded_attrs(%DevboxInstance{rebase_state: :succeeded, rebase_revision: revision}, revision), do: %{}
+  defp succeeded_attrs(_, revision),
+    do: %{rebase_state: :succeeded, rebase_revision: revision, rebase_error: nil, last_rebased_at: DateTime.utc_now()}
 
   # clients show idleness and the busy reasons (an agent's background commands, clone progress), so a heartbeat
   # changing either is broadcast; a busy reason's moving `until` alone isn't
@@ -328,12 +349,18 @@ defmodule Console.Devboxes.Ingest do
       status: status,
       tag_ref: blank(Acp.get(ref, :tag) || Acp.get(ref, :tag_ref) || Acp.get(ref, :ref)),
       fidelity: enum(Acp.get(ref, :fidelity), "snapshot_fidelity_"),
+      template_revision: snapshot_revision(Acp.get(ref, :template_revision)),
       size_bytes: attrs[:size_bytes],
       error: attrs[:error] && Acp.get(attrs[:error], :message)
     }))
     |> Ecto.Changeset.put_change(:repository_scope, blank(Acp.get(ref, :repository_scope)))
     |> Repo.update()
   end
+
+  # The revision the snapshot was taken on, which the gateway reports: a suspended instance moved to a revision it
+  # hasn't started on yet is still on the one before, not the one Console copied from the instance. 0 is unset.
+  defp snapshot_revision(rev) when is_integer(rev) and rev > 0, do: to_string(rev)
+  defp snapshot_revision(_), do: nil
 
   defp maybe_prune(%DevboxSnapshot{status: :ready, workbench_id: wid}), do: Devboxes.prune_snapshots(wid)
   defp maybe_prune(_), do: []

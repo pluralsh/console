@@ -7,6 +7,7 @@
 5. Avoid usage of `if` and `cond` if a more elegant case expression is possible.
 6. There should never be queries outside of schema modules.
 7. Use Absinthe dataloaders for batched GraphQL fields, not `batch/3`.
+8. Don't add cron jobs (or database-polling timers, or frontend `pollInterval`s) without scrutiny: they are standing load on the central database. Prefer computing on read, reacting to the event that changes the state, or pushing the work to the agent/operator/gateway in the cluster. See `.cursor/skills/console-cron-jobs/SKILL.md`, and justify any new or more frequent job in the PR description.
 
 ## Broad go guidance
 

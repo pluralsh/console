@@ -49,7 +49,7 @@ func (g *Gateway) repin(ctx context.Context, inst *Instance) error {
 	inst.mu.Lock()
 	runner, old := inst.runner, inst.rec.Zone
 	inst.mu.Unlock()
-	if runner == nil || !runner.HomeStorage.Zonal() || len(runner.Zones) == 0 || old == "" || slices.Contains(runner.Zones, old) {
+	if runner == nil || !runner.Home.Storage.Zonal() || len(runner.Zones) == 0 || old == "" || slices.Contains(runner.Zones, old) {
 		return nil
 	}
 	inst.mu.Lock()

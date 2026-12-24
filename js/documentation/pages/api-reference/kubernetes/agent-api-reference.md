@@ -736,6 +736,7 @@ _Validation:_
 _Appears in:_
 - [DevboxAgent](#devboxagent)
 - [DevboxAgentStatus](#devboxagentstatus)
+- [DevboxRevision](#devboxrevision)
 
 | Field | Description |
 | --- | --- |
@@ -1097,6 +1098,42 @@ _Appears in:_
 | `interval` _[Duration](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#duration-v1-meta)_ | Interval between re-resolutions in poll mode. Defaults to 1h. |  | Optional: \{\} <br /> |
 
 
+#### DevboxInstanceUpdateMode
+
+_Underlying type:_ _string_
+
+DevboxInstanceUpdateMode controls how existing instances move to a new template revision.
+
+_Validation:_
+- Enum: [onResume onIdle manual]
+
+_Appears in:_
+- [DevboxInstanceUpdatePolicy](#devboxinstanceupdatepolicy)
+
+| Field | Description |
+| --- | --- |
+| `onResume` | DevboxInstanceUpdateOnResume moves a suspended instance to the current revision when it is next resumed.<br /> |
+| `onIdle` | DevboxInstanceUpdateOnIdle does what onResume does, and also moves a running instance once its daemon reports<br />it idle (nobody viewing it, no agent working).<br /> |
+| `manual` | DevboxInstanceUpdateManual leaves instances on their revision until a user or admin updates them.<br /> |
+
+
+#### DevboxInstanceUpdatePolicy
+
+
+
+
+
+
+
+_Appears in:_
+- [DevboxRunnerSpec](#devboxrunnerspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `mode` _[DevboxInstanceUpdateMode](#devboxinstanceupdatemode)_ | Mode is onResume (default), onIdle or manual. The devbox-gateway applies it on its own; an instance's owner<br />can also update it from Plural in every mode. | onResume | Enum: [onResume onIdle manual] <br />Optional: \{\} <br /> |
+| `forceAfter` _[Duration](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#duration-v1-meta)_ | ForceAfter is how long after a revision becomes the runner's current one the gateway restarts instances<br />still behind it, even while they're in use, whatever the mode. Until then their users see when it will<br />happen. Unset never forces an update. Meant for security fixes: set it for the release that carries one. |  | Optional: \{\} <br /> |
+
+
 #### DevboxOAuthProviders
 
 
@@ -1221,12 +1258,19 @@ _Appears in:_
 | `name` _string_ | Name is the ActorTemplate name. |  |  |
 | `hash` _string_ | Hash of the inputs that produced this revision. |  |  |
 | `image` _string_ |  |  |  |
+| `runtime` _string_ | Runtime is the runtime image of the revision. Empty for revisions from before the runtime sidecar,<br />whose daemon is the one baked into Image. |  | Optional: \{\} <br /> |
+| `daemonVersion` _string_ | DaemonVersion is the devbox-daemon version of Runtime. |  | Optional: \{\} <br /> |
 | `phase` _[DevboxRevisionPhase](#devboxrevisionphase)_ |  |  |  |
 | `goldenTag` _string_ |  |  | Optional: \{\} <br /> |
 | `agyAdapterPin` _string_ | AgyAdapterPin records the Antigravity installation in this revision's golden home.<br />Unset means the runner did not declare agy. An empty string uses the image default. |  | Optional: \{\} <br /> |
 | `homeStorage` _[DevboxHomeStorage](#devboxhomestorage)_ | HomeStorage is where this revision's template keeps /home/dev; unset means Snapshot. |  | Enum: [Block Snapshot] <br />Optional: \{\} <br /> |
+| `homeStorageClass` _string_ | HomeStorageClass is the StorageClass of an external home, the runner's for every revision, so instances<br />can move between revisions that keep the same class and size. Unset on revisions from before that, which<br />each had their own class. |  | Optional: \{\} <br /> |
+| `homeSize` _[Quantity](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#quantity-resource-api)_ | HomeSize is the capacity of an external home. |  | Optional: \{\} <br /> |
+| `agents` _[DevboxAgentType](#devboxagenttype) array_ | Agents are the agents of spec.agents this revision's runtime sidecar installs. An instance only moves to a<br />revision that still has the agents it was created with. Unset on revisions from before that. |  | Enum: [claude codex opencode gemini pi agy] <br />Optional: \{\} <br /> |
+| `homeSeed` _string_ | HomeSeed is the seed the golden boot's external home is captured into, which new instances' homes are cloned<br />from. |  | Optional: \{\} <br /> |
 | `message` _string_ |  |  | Optional: \{\} <br /> |
 | `createdAt` _[Time](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#time-v1-meta)_ |  |  | Optional: \{\} <br /> |
+| `readyAt` _[Time](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#time-v1-meta)_ | ReadyAt is when the revision passed its probe and became ready to serve, which spec.instanceUpdatePolicy's<br />forceAfter counts from. |  | Optional: \{\} <br /> |
 
 
 #### DevboxRevisionPhase
@@ -1298,7 +1342,9 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `name` _string_ | Name of the Devbox in console. Defaults to metadata.name. |  | Optional: \{\} <br /> |
-| `image` _string_ | Image is the devbox image. Defaults to ghcr.io/pluralsh/devbox-fat at the operator's version;<br />ghcr.io/pluralsh/devbox-minimal is the lean alternative. Custom images must meet the image<br />contract (sh.plural.devbox/contract=v1 label, devbox-daemon entrypoint, UID 1000) and are<br />normally built FROM one of these. |  | Optional: \{\} <br /> |
+| `image` _string_ | Image is the devbox environment image: the distribution, tools and browser an instance runs with. Defaults<br />to ghcr.io/pluralsh/devbox-fat at the operator's version; ghcr.io/pluralsh/devbox-minimal is the lean<br />alternative. devbox-daemon and the agents are not taken from this image: the operator delivers them through<br />the runtime sidecar (see spec.runtime). Custom images must meet the requirements at<br />https://docs.plural.sh/plural-features/workbenches/devboxes/environment-images (glibc 2.28 or newer, the<br />sh.plural.devbox/contract=v1 label, UID 1000, a POSIX shell at spec.runtime.shell). |  | Optional: \{\} <br /> |
+| `runtime` _[DevboxRuntime](#devboxruntime)_ | Runtime configures how the operator's devbox-daemon runs next to the environment image. |  | Optional: \{\} <br /> |
+| `instanceUpdatePolicy` _[DevboxInstanceUpdatePolicy](#devboxinstanceupdatepolicy)_ | InstanceUpdatePolicy controls how existing instances move to a new template revision, which a new<br />environment image digest, a new daemon (an operator upgrade) or a template change rolls. Updating<br />restarts the instance's processes and resets its root filesystem to the image; the home directory<br />and agent threads are kept. |  | Optional: \{\} <br /> |
 | `imageUpdatePolicy` _[DevboxImageUpdatePolicy](#devboximageupdatepolicy)_ | ImageUpdatePolicy controls re-resolution of spec.image. Defaults to pinned for digest<br />references and to poll every hour for tag references. |  | Optional: \{\} <br /> |
 | `imagePullSecrets` _[SecretReference](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.29/#secretreference-v1-core) array_ | ImagePullSecrets are dockerconfigjson secrets used only to resolve spec.image to a digest.<br />Nodes pull with their own credentials (Substrate's image credential provider). |  | Optional: \{\} <br /> |
 | `agents` _[DevboxAgent](#devboxagent) array_ | Agents are the coding-agent harnesses this devbox supports. Exactly one must be the default. |  | MaxItems: 6 <br />MinItems: 1 <br />Required: \{\} <br /> |
@@ -1326,6 +1372,25 @@ _Appears in:_
 | `substrate` _[DevboxSubstrate](#devboxsubstrate)_ | Substrate overrides where the operator reaches the Substrate API and the identity it calls it as. The<br />operator mints the token and reads the CA bundle from the cluster when it reconciles the runner, so<br />nothing is mounted into the operator. |  | Optional: \{\} <br /> |
 
 
+
+
+#### DevboxRuntime
+
+
+
+DevboxRuntime configures the plural-runtime sidecar. The runtime image is not configurable here: it is
+ghcr.io/pluralsh/devbox-runtime-core at the operator's version (through the operator's registry mirror
+settings), so every operator upgrade delivers its daemon and agents to every runner. Each instance gets the
+agents of spec.agents (and Playwright MCP with the browser enabled) installed into its home.
+
+
+
+_Appears in:_
+- [DevboxRunnerSpec](#devboxrunnerspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `shell` _string_ | Shell is the absolute path of a POSIX shell in the environment image. The devbox container starts with<br />it, waits for the runtime sidecar to install devbox-daemon and the agents into the home volume and then<br />execs the daemon, and the agents' launchers run with it. Defaults to /bin/sh. |  | Optional: \{\} <br />Pattern: `^/[^\s]+$` <br /> |
 
 
 #### DevboxSandboxClass

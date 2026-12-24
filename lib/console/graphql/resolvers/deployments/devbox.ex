@@ -1,7 +1,7 @@
 defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
   use Console.GraphQl.Resolvers.Deployments.Base
   alias Console.Devboxes
-  alias Console.Devboxes.{AgentCredentials, Billing, Ingest, Summary, Threads, Workspace}
+  alias Console.Devboxes.{AgentCredentials, Billing, Ingest, Summary, Threads, Updates, Workspace}
   alias Console.WorkloadIdentity.Snippets
   alias Console.AI.Workbench.MCP.Toolset
   alias Console.Schema.{
@@ -234,6 +234,10 @@ defmodule Console.GraphQl.Resolvers.Deployments.Devbox do
   defp stop_result({:ok, %DevboxInstance{} = inst} = result, _),
     do: if(Billing.personal_agy?(inst), do: {:ok, nil}, else: result)
   defp stop_result(result, _), do: result
+
+  def rebase_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Updates.rebase_instance(id, user)
+
+  def devbox_outdated_instances(%Devbox{id: id}, _, _), do: {:ok, Updates.outdated_count(id)}
 
   def resume_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Devboxes.resume_instance(id, user)
   def summarize_devbox_instance(%{id: id}, %{context: %{current_user: user}}), do: Summary.summarize_instance(id, user)

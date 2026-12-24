@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/tool/artifacts"
+	sessionarchive "github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/tool/artifacts/session"
 	devboxv1 "github.com/pluralsh/console/go/deployment-operator/pkg/devbox/api/v1"
 )
 
@@ -26,11 +26,11 @@ func TestPlantSessionRestoresClaudeProjects(t *testing.T) {
 	}
 	home := t.TempDir()
 
-	id, err := PlantSession(context.Background(), home, home, devboxv1.AgentType_AGENT_TYPE_CLAUDE, &artifacts.RestoredSession{
+	id, err := PlantSession(context.Background(), home, home, devboxv1.AgentType_AGENT_TYPE_CLAUDE, &sessionarchive.RestoredSession{
 		ExtractDir: extract,
-		Manifest: &artifacts.SessionManifest{
+		Manifest: &sessionarchive.SessionManifest{
 			Provider: "claude",
-			Session:  artifacts.SessionMetadata{ID: "session-1", ArchivePath: "projects"},
+			Session:  sessionarchive.SessionMetadata{ID: "session-1", ArchivePath: "projects"},
 		},
 	}, nil)
 	if err != nil {
@@ -54,7 +54,7 @@ func TestPlantSessionImportsOpenCodeInsteadOfCopying(t *testing.T) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	exportPath := filepath.Join(dir, artifacts.SessionJSONName)
+	exportPath := filepath.Join(dir, sessionarchive.SessionJSONName)
 	if err := os.WriteFile(exportPath, []byte(`{"id":"oc-1"}`), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -67,11 +67,11 @@ func TestPlantSessionImportsOpenCodeInsteadOfCopying(t *testing.T) {
 	var name string
 	var args []string
 	var dirRan string
-	_, err := PlantSession(context.Background(), home, cwd, devboxv1.AgentType_AGENT_TYPE_OPENCODE, &artifacts.RestoredSession{
+	_, err := PlantSession(context.Background(), home, cwd, devboxv1.AgentType_AGENT_TYPE_OPENCODE, &sessionarchive.RestoredSession{
 		ExtractDir: extract,
-		Manifest: &artifacts.SessionManifest{
+		Manifest: &sessionarchive.SessionManifest{
 			Provider: "opencode",
-			Session:  artifacts.SessionMetadata{ID: "oc-1", ArchivePath: "opencode"},
+			Session:  sessionarchive.SessionMetadata{ID: "oc-1", ArchivePath: "opencode"},
 		},
 	}, func(_ context.Context, command string, commandArgs []string, workDir string, _ []string) error {
 		name, args, dirRan = command, append([]string(nil), commandArgs...), workDir
@@ -92,11 +92,11 @@ func TestPlantSessionImportsOpenCodeInsteadOfCopying(t *testing.T) {
 }
 
 func TestPlantSessionRejectsADifferentProvider(t *testing.T) {
-	_, err := PlantSession(context.Background(), t.TempDir(), "", devboxv1.AgentType_AGENT_TYPE_CLAUDE, &artifacts.RestoredSession{
+	_, err := PlantSession(context.Background(), t.TempDir(), "", devboxv1.AgentType_AGENT_TYPE_CLAUDE, &sessionarchive.RestoredSession{
 		ExtractDir: t.TempDir(),
-		Manifest: &artifacts.SessionManifest{
+		Manifest: &sessionarchive.SessionManifest{
 			Provider: "codex",
-			Session:  artifacts.SessionMetadata{ID: "session-1"},
+			Session:  sessionarchive.SessionMetadata{ID: "session-1"},
 		},
 	}, nil)
 	if err == nil || !strings.Contains(err.Error(), "codex") {
@@ -115,11 +115,11 @@ func TestSeedAgentSessionRejectsEmptyArchive(t *testing.T) {
 }
 
 func TestSeedAgentSessionPlantsFromArchiveBytes(t *testing.T) {
-	archive, err := gzipSessionArchive(artifacts.SessionManifest{
+	archive, err := gzipSessionArchive(sessionarchive.SessionManifest{
 		Version:    1,
 		AgentRunID: "run-1",
 		Provider:   "claude",
-		Session:    artifacts.SessionMetadata{ID: "session-bytes", ArchivePath: "projects"},
+		Session:    sessionarchive.SessionMetadata{ID: "session-bytes", ArchivePath: "projects"},
 	}, "projects/demo/session.jsonl", []byte("planted"))
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +146,7 @@ func TestSeedAgentSessionPlantsFromArchiveBytes(t *testing.T) {
 	}
 }
 
-func gzipSessionArchive(manifest artifacts.SessionManifest, path string, body []byte) ([]byte, error) {
+func gzipSessionArchive(manifest sessionarchive.SessionManifest, path string, body []byte) ([]byte, error) {
 	var buf bytes.Buffer
 	gzipWriter := gzip.NewWriter(&buf)
 	tarWriter := tar.NewWriter(gzipWriter)

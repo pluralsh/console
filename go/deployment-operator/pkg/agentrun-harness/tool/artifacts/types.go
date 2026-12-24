@@ -2,12 +2,14 @@ package artifacts
 
 import (
 	"context"
+
+	"github.com/pluralsh/console/go/deployment-operator/pkg/agentrun-harness/tool/artifacts/session"
 )
 
 const (
 	uploadsDirName  = "uploads"
-	SessionTarName  = "agent-session.tar.gz"
-	SessionJSONName = "agent-session.json"
+	SessionTarName  = session.SessionTarName
+	SessionJSONName = session.SessionJSONName
 	PatchFileName   = "changes.patch"
 )
 
@@ -16,26 +18,23 @@ type UploadArtifacts struct {
 	PatchPath   string
 }
 
-type SessionSource struct {
-	Path         string
-	ArchivePath  string
-	ExcludeNames []string
-}
+// The session archive lives in its own package, which devbox-daemon imports without the rest of the harness.
+type (
+	SessionSource           = session.SessionSource
+	SessionManifest         = session.SessionManifest
+	SessionMetadata         = session.SessionMetadata
+	RestoredSession         = session.RestoredSession
+	TarSessionArchiveWriter = session.TarSessionArchiveWriter
+)
 
-type SessionManifest struct {
-	Version    int             `json:"version"`
-	AgentRunID string          `json:"agentRunId"`
-	Provider   string          `json:"provider"`
-	Repository string          `json:"repository"`
-	Branch     string          `json:"branch,omitempty"`
-	Session    SessionMetadata `json:"session"`
-}
-
-type SessionMetadata struct {
-	ID          string `json:"id,omitempty"`
-	Path        string `json:"path,omitempty"`
-	ArchivePath string `json:"archivePath,omitempty"`
-}
+var (
+	DownloadSessionArchive    = session.DownloadSessionArchive
+	ExtractSessionArchive     = session.ExtractSessionArchive
+	DownloadAndExtractSession = session.DownloadAndExtractSession
+	ReadSessionManifest       = session.ReadSessionManifest
+	RestoreArchiveTree        = session.RestoreArchiveTree
+	StageSessionDirectory     = session.StageSessionDirectory
+)
 
 type BuildArtifactsOptions struct {
 	Provider string

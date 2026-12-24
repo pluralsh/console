@@ -3943,11 +3943,21 @@ type DeprecatedCustomResourceEdge struct {
 }
 
 type Devbox struct {
-	ID                  string             `json:"id"`
-	Name                string             `json:"name"`
-	Image               *string            `json:"image,omitempty"`
-	ResolvedImage       *string            `json:"resolvedImage,omitempty"`
-	TemplateRevision    *string            `json:"templateRevision,omitempty"`
+	ID               string  `json:"id"`
+	Name             string  `json:"name"`
+	Image            *string `json:"image,omitempty"`
+	ResolvedImage    *string `json:"resolvedImage,omitempty"`
+	TemplateRevision *string `json:"templateRevision,omitempty"`
+	// the number of the template revision new instances start from
+	Revision *int64 `json:"revision,omitempty"`
+	// the runtime sidecar image, pinned by digest, that delivers devbox-daemon
+	RuntimeImage *string `json:"runtimeImage,omitempty"`
+	// the devbox-daemon version new and updated instances run
+	DaemonVersion *string `json:"daemonVersion,omitempty"`
+	// on_resume moves an outdated instance to the current revision when it is next resumed, on_idle also once it's idle; the devbox-gateway applies it
+	UpdateMode *DevboxUpdateMode `json:"updateMode,omitempty"`
+	// seconds after a revision becomes current that the gateway restarts instances still behind it, even in use; unset never forces
+	UpdateForceAfter    *int64             `json:"updateForceAfter,omitempty"`
 	Status              *DevboxStatus      `json:"status,omitempty"`
 	Resources           map[string]any     `json:"resources,omitempty"`
 	AllowedRepositories []*string          `json:"allowedRepositories,omitempty"`
@@ -3969,8 +3979,10 @@ type Devbox struct {
 	CreateBindings []*PolicyBinding `json:"createBindings,omitempty"`
 	// the box's workload identity issuer and how to trust it from cloud accounts
 	WorkloadIdentity *DevboxWorkloadIdentity `json:"workloadIdentity,omitempty"`
-	InsertedAt       *string                 `json:"insertedAt,omitempty"`
-	UpdatedAt        *string                 `json:"updatedAt,omitempty"`
+	// how many live instances are behind the box's current template revision
+	OutdatedInstances *int64  `json:"outdatedInstances,omitempty"`
+	InsertedAt        *string `json:"insertedAt,omitempty"`
+	UpdatedAt         *string `json:"updatedAt,omitempty"`
 }
 
 type DevboxAgent struct {
@@ -4061,7 +4073,17 @@ type DevboxAttributes struct {
 	// the image pinned by digest
 	ResolvedImage *string `json:"resolvedImage,omitempty"`
 	// the golden template revision instances boot from
-	TemplateRevision *string       `json:"templateRevision,omitempty"`
+	TemplateRevision *string `json:"templateRevision,omitempty"`
+	// the number of the template revision, which instances report as theirs
+	Revision *int64 `json:"revision,omitempty"`
+	// the runtime sidecar image, pinned by digest, that delivers devbox-daemon
+	RuntimeImage *string `json:"runtimeImage,omitempty"`
+	// the devbox-daemon version of the runtime image
+	DaemonVersion *string `json:"daemonVersion,omitempty"`
+	// how instances move to a new template revision
+	UpdateMode *DevboxUpdateMode `json:"updateMode,omitempty"`
+	// seconds after a revision becomes current that instances still behind it are restarted, even in use
+	UpdateForceAfter *int64        `json:"updateForceAfter,omitempty"`
 	Status           *DevboxStatus `json:"status,omitempty"`
 	// the resources for each instance
 	Resources *string `json:"resources,omitempty"`
@@ -4337,6 +4359,9 @@ type DevboxHeartbeatAttributes struct {
 	Status           *DevboxStatus                `json:"status,omitempty"`
 	ResolvedImage    *string                      `json:"resolvedImage,omitempty"`
 	TemplateRevision *string                      `json:"templateRevision,omitempty"`
+	Revision         *int64                       `json:"revision,omitempty"`
+	RuntimeImage     *string                      `json:"runtimeImage,omitempty"`
+	DaemonVersion    *string                      `json:"daemonVersion,omitempty"`
 	Conditions       []*DevboxConditionAttributes `json:"conditions,omitempty"`
 }
 
@@ -4434,6 +4459,19 @@ type DevboxInstance struct {
 	StatusReason      *string              `json:"statusReason,omitempty"`
 	TemplateRevision  *string              `json:"templateRevision,omitempty"`
 	ImageDigest       *string              `json:"imageDigest,omitempty"`
+	// the devbox-daemon version the instance runs
+	DaemonVersion *string `json:"daemonVersion,omitempty"`
+	// whether the box has a newer template revision (a new image or daemon) than the instance runs
+	Outdated *bool `json:"outdated,omitempty"`
+	// the outcome of the last update to another template revision
+	RebaseState *DevboxRebaseState `json:"rebaseState,omitempty"`
+	// why the last update failed; the instance was returned to the revision it had
+	RebaseError *string `json:"rebaseError,omitempty"`
+	// the revision the last update was to
+	RebaseRevision *string `json:"rebaseRevision,omitempty"`
+	LastRebasedAt  *string `json:"lastRebasedAt,omitempty"`
+	// when the runner's forced update (forceAfter) will restart this instance; its processes and anything outside the home directory are lost
+	UpdateDeadlineAt *string `json:"updateDeadlineAt,omitempty"`
 	// filesystem if the box's template changed since the snapshot, so the instance cold-boots
 	RestoreFidelity *DevboxSnapshotFidelity `json:"restoreFidelity,omitempty"`
 	// requires_action if any thread needs you
@@ -18500,6 +18538,63 @@ func (e DevboxQueuedPromptAction) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+type DevboxRebaseState string
+
+const (
+	DevboxRebaseStateInProgress DevboxRebaseState = "IN_PROGRESS"
+	DevboxRebaseStateSucceeded  DevboxRebaseState = "SUCCEEDED"
+	DevboxRebaseStateFailed     DevboxRebaseState = "FAILED"
+)
+
+var AllDevboxRebaseState = []DevboxRebaseState{
+	DevboxRebaseStateInProgress,
+	DevboxRebaseStateSucceeded,
+	DevboxRebaseStateFailed,
+}
+
+func (e DevboxRebaseState) IsValid() bool {
+	switch e {
+	case DevboxRebaseStateInProgress, DevboxRebaseStateSucceeded, DevboxRebaseStateFailed:
+		return true
+	}
+	return false
+}
+
+func (e DevboxRebaseState) String() string {
+	return string(e)
+}
+
+func (e *DevboxRebaseState) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = DevboxRebaseState(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid DevboxRebaseState", str)
+	}
+	return nil
+}
+
+func (e DevboxRebaseState) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *DevboxRebaseState) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e DevboxRebaseState) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
 type DevboxSnapshotFidelity string
 
 const (
@@ -19015,6 +19110,63 @@ func (e *DevboxToolCallContentType) UnmarshalJSON(b []byte) error {
 }
 
 func (e DevboxToolCallContentType) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type DevboxUpdateMode string
+
+const (
+	DevboxUpdateModeOnResume DevboxUpdateMode = "ON_RESUME"
+	DevboxUpdateModeManual   DevboxUpdateMode = "MANUAL"
+	DevboxUpdateModeOnIdle   DevboxUpdateMode = "ON_IDLE"
+)
+
+var AllDevboxUpdateMode = []DevboxUpdateMode{
+	DevboxUpdateModeOnResume,
+	DevboxUpdateModeManual,
+	DevboxUpdateModeOnIdle,
+}
+
+func (e DevboxUpdateMode) IsValid() bool {
+	switch e {
+	case DevboxUpdateModeOnResume, DevboxUpdateModeManual, DevboxUpdateModeOnIdle:
+		return true
+	}
+	return false
+}
+
+func (e DevboxUpdateMode) String() string {
+	return string(e)
+}
+
+func (e *DevboxUpdateMode) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = DevboxUpdateMode(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid DevboxUpdateMode", str)
+	}
+	return nil
+}
+
+func (e DevboxUpdateMode) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *DevboxUpdateMode) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e DevboxUpdateMode) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

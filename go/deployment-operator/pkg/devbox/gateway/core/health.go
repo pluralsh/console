@@ -294,18 +294,8 @@ func (g *Gateway) resetIndexLocked(ctx context.Context, inst *Instance) bool {
 		return true
 	}
 	rec, reverts := inst.rec, inst.reverts
-	req := &devboxv1.ReportInstanceStatusRequest{
-		InstanceId:       inst.ID,
-		Status:           rec.status(),
-		SuspendReason:    devboxv1.SuspendReason(devboxv1.SuspendReason_value[rec.SuspendReason]),
-		Message:          rec.Message,
-		ActorId:          rec.ActorID(),
-		ImageDigest:      rec.ImageDigest,
-		TemplateRevision: rec.TemplateRevision,
-		Idle:             inst.idle,
-		IndexReset:       true,
-		Generation:       g.nextGeneration(),
-	}
+	req := statusReport(&rec, inst.idle)
+	req.IndexReset, req.Generation = true, g.nextGeneration()
 	inst.mu.Unlock()
 	if !g.report(ctx, req) {
 		return false

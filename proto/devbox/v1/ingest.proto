@@ -220,6 +220,17 @@ message ReportInstanceStatusRequest {
   // limit"). Console records it on the instance, so the people working in it can be told why their work since that
   // snapshot is gone. Empty for every other report.
   string crash = 13;
+  // The devbox-daemon version of template_revision. Empty for revisions whose daemon is the image's own.
+  string daemon_version = 14;
+  // The last move to another template revision, if any. UNSPECIFIED leaves console's value as it is.
+  RebaseState rebase_state = 15;
+  // Why the move failed, when rebase_state is FAILED.
+  string rebase_message = 16;
+  // The revision the move was to.
+  int64 rebase_revision = 17;
+  // When the gateway will restart the instance onto its runner's current revision even if it's in use (the
+  // runner's forceAfter), while it's behind that revision. Unset when no update is forced: console clears it.
+  google.protobuf.Timestamp update_deadline = 18;
 }
 
 message ReportInstanceStatusResponse {
