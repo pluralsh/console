@@ -8,7 +8,7 @@ import { useTheme } from 'styled-components'
 type WorkbenchStatProps = {
   label: string
   value: string
-  helper: string
+  helper: ReactNode
   info?: ReactNode
   loading?: boolean
   valueColor?: string
