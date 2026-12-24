@@ -83,6 +83,39 @@ describe('AlertDetails', () => {
     )
   })
 
+  it('shows the title once when it is the heading', async () => {
+    renderPage({
+      request: { query: AlertDocument, variables: { id: 'alert-1' } },
+      result: { data: { alert } },
+    })
+
+    await screen.findByRole('heading', { name: 'High error rate' })
+    expect(screen.getAllByText('High error rate')).toHaveLength(1)
+  })
+
+  it('shows the summary once, plus the alert information', async () => {
+    renderPage({
+      request: { query: AlertDocument, variables: { id: 'alert-1' } },
+      result: {
+        data: {
+          alert: {
+            ...alert,
+            annotations: { summary: 'Too many 500s', runbook: 'r1' },
+            updatedAt: '2026-12-01T10:00:00Z',
+          },
+        },
+      },
+    })
+
+    await screen.findByRole('heading', { name: 'Too many 500s' })
+    expect(screen.getAllByText('Too many 500s')).toHaveLength(1)
+    expect(screen.getByText('Alert information')).toBeTruthy()
+    expect(screen.getByText('Fingerprint')).toBeTruthy()
+    expect(screen.getByText('fp')).toBeTruthy()
+    expect(screen.getByText('errors are up')).toBeTruthy()
+    expect(screen.getByText('runbook')).toBeTruthy()
+  })
+
   it('explains when the alert is missing or not readable', async () => {
     renderPage({
       request: { query: AlertDocument, variables: { id: 'alert-1' } },

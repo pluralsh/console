@@ -104,7 +104,10 @@ export function AlertDetails() {
           <ColumnSC>
             <AlertTimeseries alert={alert} />
             <AlertResolution resolution={alert.resolution?.resolution} />
-            <AlertInformation alert={alert} />
+            <AlertInformation
+              alert={alert}
+              standalone
+            />
           </ColumnSC>
           {alert.insight && (
             <InsightColumnSC>
@@ -243,6 +246,9 @@ function AlertResolution({ resolution }: { resolution: Nullable<string> }) {
 
 const PageSC = styled.div(({ theme }) => ({
   display: 'flex',
+  // keep labels and values close together on wide screens
+  width: '100%',
+  maxWidth: 1400,
   flexDirection: 'column',
   gap: theme.spacing.large,
   paddingBottom: theme.spacing.large,

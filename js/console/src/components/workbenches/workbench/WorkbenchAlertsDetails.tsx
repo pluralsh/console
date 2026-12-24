@@ -293,16 +293,31 @@ function AlertConclusionPanel({
 
 // Alert title, summary fields, annotations and tags; shared by the details
 // view and the board's quick view.
-export function AlertInformation({ alert }: { alert: WorkbenchAlertFragment }) {
-  const summary = getAlertSummary(alert)
+// `standalone` is for the alert page, where the summary is already the page
+// heading: it drops the repeated summary, keeps annotation values next to
+// their labels and adds the fingerprint/updated/message section.
+export function AlertInformation({
+  alert,
+  standalone = false,
+}: {
+  alert: WorkbenchAlertFragment
+  standalone?: boolean
+}) {
+  const heading = standalone ? getAlertHeading(alert) : null
+  const summary = standalone ? null : getAlertSummary(alert)
+  // on the alert page, don't repeat the heading as the title or summary
+  const title = alert.title !== heading ? alert.title : null
+  const annotations = getAlertAnnotations(alert).filter(
+    ([key, value]) => !(standalone && key === 'summary' && value === heading)
+  )
   const service = alert.serviceDeployment
 
   return (
     <>
-      {alert.title && (
+      {title && (
         <ExpandablePrompt
           plainText
-          prompt={alert.title}
+          prompt={title}
         />
       )}
       {(summary ||
@@ -381,10 +396,25 @@ export function AlertInformation({ alert }: { alert: WorkbenchAlertFragment }) {
           )}
         </SummaryCardSC>
       )}
+      {standalone && (
+        <KeyValueSection
+          title="Alert information"
+          entries={[
+            ['Fingerprint', alert.fingerprint],
+            [
+              'Updated',
+              alert.updatedAt
+                ? formatDateTime(alert.updatedAt, 'M/D/YYYY h:mma')
+                : null,
+            ],
+            ['Message', alert.message],
+          ]}
+        />
+      )}
       <KeyValueSection
         title="Annotations"
-        entries={getAlertAnnotations(alert)}
-        valueAlign="right"
+        entries={annotations}
+        valueAlign={standalone ? 'left' : 'right'}
       />
       <KeyValueSection
         title="Tags"
@@ -483,7 +513,7 @@ function KeyValueSection({
   valueAlign = 'left',
 }: {
   title: string
-  entries: [string, string][]
+  entries: [string, Nullable<string>][]
   // right: label fills the row and the value sits at its end (annotations)
   valueAlign?: 'left' | 'right'
 }) {
